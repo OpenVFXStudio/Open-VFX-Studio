@@ -684,6 +684,22 @@ fn effect_part(o: &GraphOptions, idx: usize, start: i64, end: i64, f: &EffectFil
 }
 
 pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphError> {
+    build_graph_on(layers, o, false)
+}
+
+/// [`build_graph`], on black, or with `clear` on a transparent background that stays transparent where nothing is
+/// drawn (ProRes 4444 and GIF exports). A layer that blends (add, screen, multiply) changes the colours of what is
+/// under it, never how transparent it is: over nothing it does not show.
+pub fn build_graph_on(
+    layers: &[Layer],
+    o: &GraphOptions,
+    clear: bool,
+) -> Result<Graph, GraphError> {
+    let (ground, picture) = if clear {
+        ("black@0", "yuva420p")
+    } else {
+        ("black", "yuv420p")
+    };
     let (w, h, fps, range) = (o.width, o.height, o.fps, o.range);
     let sr_n = o.sample_rate.unwrap_or(f64::from(SAMPLE_RATE));
     let sr = js_num(sr_n);
@@ -721,7 +737,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
     let fps_s = js_num(fps);
     if want_v {
         parts.push(format!(
-            "color=c=black:s={}x{}:r={fps_s}:d={},format=yuv420p[v0]",
+            "color=c={ground}:s={}x{}:r={fps_s}:d={},format={picture}[v0]",
             js_num(w),
             js_num(h),
             sec(len_sec)
@@ -789,13 +805,18 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             if cw < 2.0 || ch < 2.0 {
                 continue;
             }
+            // On a transparent background its colours only: a blurred edge would let what is under it show through.
+            let colours = if clear { ":planes=7" } else { "" };
             let effect = match effect {
                 ovs_project::BlurKind::Blur => {
-                    format!("gblur=sigma={}:steps=6:{enable}", sec(strength * kx))
+                    format!(
+                        "gblur=sigma={}:steps=6{colours}:{enable}",
+                        sec(strength * kx)
+                    )
                 }
                 ovs_project::BlurKind::Pixelate => {
                     let b = js_num(js_round(strength * kx).max(1.0));
-                    format!("pixelize=width={b}:height={b}:{enable}")
+                    format!("pixelize=width={b}:height={b}{colours}:{enable}")
                 }
             };
             let (x0, y0) = (js_num(x0), js_num(y0));
@@ -985,13 +1006,21 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                     // then blended with the picture so far in full-range RGB.
                     Some((canvas, mode)) => {
                         parts.push(format!("color=c={canvas}:{canvas_size}{on_main}[k{idx}]"));
+                        let (rgb, mode) = if clear {
+                            (
+                                "gbrap",
+                                format!("c0_mode={mode}:c1_mode={mode}:c2_mode={mode}"),
+                            )
+                        } else {
+                            ("gbrp", format!("all_mode={mode}"))
+                        };
                         // Overlaid in planar RGB, so the layer's edges are not chroma-subsampled before the blend.
                         parts.push(format!(
-                            "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:format=gbrp:{enable},format=gbrp[kb{idx}]"
+                            "[k{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:eof_action=pass:format=gbrp:{enable},format={rgb}[kb{idx}]"
                         ));
-                        parts.push(format!("[v{vi}]format=gbrp[vb{idx}]"));
+                        parts.push(format!("[v{vi}]format={rgb}[vb{idx}]"));
                         parts.push(format!(
-                            "[vb{idx}][kb{idx}]blend=all_mode={mode}:{enable},format=yuv420p[v{}]",
+                            "[vb{idx}][kb{idx}]blend={mode}:{enable},format={picture}[v{}]",
                             vi + 1
                         ));
                     }
@@ -1090,7 +1119,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
 
     if want_v {
         flush_blurs(&mut blurs, &mut parts, &mut vi);
-        parts.push(format!("[v{vi}]format=yuv420p[vout]"));
+        parts.push(format!("[v{vi}]format={picture}[vout]"));
     }
 
     let done = |inputs, parts: Vec<String>| Graph {

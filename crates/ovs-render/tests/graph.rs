@@ -260,7 +260,9 @@ fn has_the_documented_presets() {
     assert_eq!((s.width, s.height), (1080, 1920));
     let p = preset("preview").unwrap();
     assert_eq!((p.width, p.height), (960, 540));
-    assert_eq!(PRESETS.len(), 3);
+    let i = preset("instagram").unwrap();
+    assert_eq!((i.width, i.height), (1080, 1350));
+    assert_eq!(PRESETS.len(), 4);
     assert!(
         y.video_args("h264_nvenc")
             .unwrap()

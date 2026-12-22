@@ -12,9 +12,12 @@ pub mod speed_sound;
 
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 
-pub use compose::graph::{Graph, GraphError, GraphOptions, Only, build_graph, escape_filter_text};
+pub use compose::formats::{Format, GIF_SHORT};
+pub use compose::graph::{
+    Graph, GraphError, GraphOptions, Only, build_graph, build_graph_on, escape_filter_text,
+};
 pub use compose::presets::{
-    LoudnessMeasured, PRESETS, Preset, PresetError, Quality, loudness_args, preset, sized,
+    LoudnessMeasured, PRESETS, Preset, PresetError, Quality, loudness_args, preset, saved_as, sized,
 };
 pub use compose::resolve::{
     Layer, LayerKind, LayerSource, Range, ResolveError, join_path, resolve_timeline,

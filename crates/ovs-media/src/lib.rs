@@ -4,6 +4,7 @@
 mod atomic;
 mod bin;
 mod encoders;
+mod encoders_hevc;
 pub mod grid;
 mod hwdecode;
 pub mod js;
@@ -23,6 +24,7 @@ pub use bin::{
     rebuilt_filters, resolve_tool, run,
 };
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
+pub use encoders_hevc::{HEVC_CANDIDATES, KVAZAAR_PARAMS, detect_hevc};
 pub use grid::{GridRead, grid_lead, grid_read};
 pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, frame_count, probe};
