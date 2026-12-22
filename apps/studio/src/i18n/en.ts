@@ -6,6 +6,7 @@ import { wordsEn } from './words'
 import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
+import { noiseEn, noiseJobsEn } from './noise'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { collectionEn } from './collection'
@@ -1748,6 +1749,7 @@ export const en = {
       level_audio: 'Even out the sound',
       set_master: 'Change the master level',
       set_sound: 'Change how clips sound',
+      remove_noise: 'Remove noise',
       set_ducking: 'Make music quieter under speech',
       mark_beats: 'Mark the beats of the music',
       measure_loudness: 'Measure the loudness',
@@ -2090,6 +2092,7 @@ export const en = {
       chain: (s: string) => `Chain: ${s}`,
       'export-otio': (s: string) => `Export OTIO: ${s}`,
       ...trackJobsEn,
+      ...noiseJobsEn,
     },
     minutesLeft: (n: number) => `${n}m left`,
     secondsLeft: (n: number) => `${n}s left`,
@@ -2177,7 +2180,7 @@ export const en = {
     nothing: 'Nothing here has sound yet.',
     tone: 'Tone',
     voice: 'Voice',
-    field: { low: 'Bass', mid: 'Middle', high: 'Treble', even: 'Even out', clarity: 'Clarity', denoise: 'Remove noise' },
+    field: { low: 'Bass', mid: 'Middle', high: 'Treble', even: 'Even out', clarity: 'Clarity', denoise: 'Hum and hiss' },
     reset: 'Reset',
     making: 'Making the sound. Until then you hear it without these settings.',
     notMade: 'This sound could not be made. You hear the clip without these settings.',
@@ -2220,6 +2223,7 @@ export const en = {
 
   cuts: cutsEn,
   filters: filtersEn,
+  noise: noiseEn,
   projectSettings: projectEn,
   ...alertsEn,
   ...collectionEn,

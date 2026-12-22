@@ -1,4 +1,4 @@
-//! `track-points`: the job Follow object asks a model for (`crate::track::object`). OVS brings no tracker: any model the
+//! `track-points`: the job Follow object asks a model for (`crate::track::object`), one of [`super::contract`]'s. OVS brings no tracker: any model the
 //! person's agent makes with `write_model` does it, as long as it keeps this contract, which OVS checks when the recipe
 //! comes in, at its try run and at every run after. The words an agent reads are in `playbooks/guide/models.md`,
 //! "A model for one of OVS's tools": keep the two alike.
@@ -8,14 +8,13 @@
 //! for every frame of the video every point, in the order given.
 use std::path::Path;
 
-use axum::http::StatusCode;
 use ovs_media::track::Seen;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::contract::does;
 use super::recipe::{Input, Recipe, check_inputs};
 use super::{Models, install};
-use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobCtx, JobError};
 
 pub const TRACK_POINTS: &str = "track-points";
@@ -27,11 +26,6 @@ const AT: &str = "atFrame";
 /// The largest answer that is read.
 const MOST_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Whether `r` says it does this job.
-pub fn does(r: &Recipe) -> bool {
-    r.capabilities.iter().any(|c| c == TRACK_POINTS)
-}
-
 /// Checks the form of a recipe that names the job.
 pub fn check(r: &Recipe) -> Result<(), String> {
     let must = |what: &str| {
@@ -39,7 +33,7 @@ pub fn check(r: &Recipe) -> Result<(), String> {
             "a {TRACK_POINTS} recipe {what} (get_guide(\"models\"), \"A model for one of OVS's tools\")"
         ))
     };
-    if !does(r) {
+    if !does(r, TRACK_POINTS) {
         return if r.output == OUTPUT {
             must("names the capability \"track-points\"")
         } else {
@@ -79,28 +73,6 @@ pub fn example(recipe: &Value, given: &Map<String, Value>) -> Map<String, Value>
         e.insert(AT.into(), json!(0));
     }
     e
-}
-
-/// The installed model that does the job: of several the one installed last. Without one, 409 `NeedsModel`.
-pub fn pick(m: &Models) -> ApiResult<Recipe> {
-    (m.recipes().into_iter())
-        .filter(|r| does(r) && r.family.is_none() && check(r).is_ok() && m.installed(&r.id))
-        .max_by_key(|r| {
-            std::fs::metadata(m.paths.marker(&r.id))
-                .and_then(|f| f.modified())
-                .ok()
-        })
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "NeedsModel",
-                format!(
-                    "No installed model can do this job ({TRACK_POINTS}). OVS brings none: find one that fits this PC and the \
-                     user's work, write it with write_model and let the user allow it. What it gets and must give back: \
-                     get_guide(\"models\"), \"A model for one of OVS's tools\"."
-                ),
-            )
-        })
 }
 
 /// What a tracker is asked.

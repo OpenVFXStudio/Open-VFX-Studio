@@ -4,11 +4,14 @@ use std::time::{Duration, Instant};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
-use crate::session::{ToolSession, arg, arg_num, enc, fail, json_result};
+use crate::answers::short_job;
+use crate::session::{ToolSession, arg, arg_num, enc, fail, json_result, refusal};
 use crate::{ClientError, Core};
 
 /// The settings `set_sound` takes: those of `Clip.sound`.
-const SETTINGS: [&str; 7] = ["pan", "low", "mid", "high", "even", "clarity", "denoise"];
+const SETTINGS: [&str; 8] = [
+    "pan", "low", "mid", "high", "even", "clarity", "denoise", "clean",
+];
 
 impl ToolSession {
     /// `set_master`: the level of everything a sequence plays.
@@ -165,6 +168,59 @@ impl ToolSession {
             )));
         }
         let seq = self.sequence_arg(c, a).await?;
+        let items = match self.clips_of(c, &seq, a).await? {
+            Ok(i) => i,
+            Err(e) => return Ok(e),
+        };
+        let mut ops = vec![];
+        for id in items {
+            let version = self.expected_version(c, &seq, &id).await?;
+            ops.push(json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"sound": sound}, "expect": version}));
+        }
+        self.apply(c, a, ops).await
+    }
+
+    /// `remove_noise`: a model takes the noise out of what the clips play; a job unless all of it was done before.
+    pub(crate) async fn remove_noise<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let run = match self.pick_run(a) {
+            Ok(r) => r,
+            Err(m) => return Ok(fail(m)),
+        };
+        let seq = self.sequence_arg(c, a).await?;
+        let items = match self.clips_of(c, &seq, a).await? {
+            Ok(i) => i,
+            Err(e) => return Ok(e),
+        };
+        let mut body = json!({ "sequence": seq, "items": items, "actor": self.actor(),
+            "oneVoice": a.get("keep") == Some(&json!("main voice")) });
+        for k in ["amount", "again"] {
+            if let Some(v) = a.get(k) {
+                body[k] = v.clone();
+            }
+        }
+        if let Some(r) = run {
+            body["runId"] = json!(r);
+        }
+        match c.request("POST", "/api/noise", Some(&body)).await {
+            Ok(v) => Ok(json_result(&short_job(v))),
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => {
+                Ok(fail(refusal(&e)))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The clips a tool is given as `items` (their ids) or `track` (all of its clips).
+    async fn clips_of<C: Core>(
+        &self,
+        c: &C,
+        seq: &str,
+        a: &Map<String, Value>,
+    ) -> Result<Result<Vec<String>, CallToolResult>, ClientError> {
         let items: Vec<String> = match (a.get("items"), a.get("track")) {
             (Some(i), None) => i
                 .as_array()
@@ -173,11 +229,11 @@ impl ToolSession {
                 .filter_map(|v| v.as_str().map(String::from))
                 .collect(),
             (None, Some(t)) => {
-                let track = match self.track_of(c, &seq, t).await? {
+                let track = match self.track_of(c, seq, t).await? {
                     Ok(t) => t,
-                    Err(e) => return Ok(e),
+                    Err(e) => return Ok(Err(e)),
                 };
-                let sq = self.sequence(c, &seq).await?;
+                let sq = self.sequence(c, seq).await?;
                 (sq["tracks"].as_array().into_iter().flatten())
                     .filter(|t| t["id"] == track.id.as_str())
                     .flat_map(|t| t["items"].as_array().into_iter().flatten())
@@ -186,19 +242,14 @@ impl ToolSession {
                     .collect()
             }
             _ => {
-                return Ok(fail(
+                return Ok(Err(fail(
                     "Invalid: give items (clip ids) or track, one of them.",
-                ));
+                )));
             }
         };
         if items.is_empty() {
-            return Ok(fail("NotFound: there is no clip to set the sound of."));
+            return Ok(Err(fail("NotFound: there is no clip to set the sound of.")));
         }
-        let mut ops = vec![];
-        for id in items {
-            let version = self.expected_version(c, &seq, &id).await?;
-            ops.push(json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"sound": sound}, "expect": version}));
-        }
-        self.apply(c, a, ops).await
+        Ok(Ok(items))
     }
 }

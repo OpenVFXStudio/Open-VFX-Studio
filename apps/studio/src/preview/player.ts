@@ -8,9 +8,10 @@ import { pictureReach, rampGain, sequenceEdges, soundReach, type Edges, type Lay
 import { itemEnd, wordAt, type Blend, type CaptionLook, type Chroma, type ClipItem, type Color, type PageEffect, type Project, type Sequence, type Steady } from '@ovs/project'
 import { CURVE_KEYS, WHEEL_KEYS } from '@ovs/project/grade'
 import { isKeyed } from '@ovs/project/keys'
-import { ducksDb, mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
+import { ducksDb, mixMatrix, toneOf, withoutNoise, type Matrix } from '@ovs/project/sound'
 import { isReverse, keyTime, rate, shownFrame } from '@ovs/project/timemap'
 import type { Ducking } from '../sound/ducking'
+import { useBefore } from '../sound/before'
 import { useStudio } from '../store'
 import { captionShift } from '../words/stack'
 import { withAdjustments } from './adjust'
@@ -97,7 +98,7 @@ type Paged = { clipFrame: number; sourceFrame: number; pages?: PageEffect[]; pag
 /** A clip as the studio has it (its speed map, its tone), sent with the sound request: the core answers for exactly
  *  this clip. `speed` and `tone` are JSON, null in it for a clip without one. */
 type SoundMap = { speed: string; from: number; cut: number; duration: number; in: number; out: number; tone: string }
-type SpeedSound = { sequence: string; item: string; map: SoundMap; version: string }
+type SpeedSound = { sequence: string; item: string; map: SoundMap; version: string; /** Without the clip's noise tools (sound/before.ts). */ before?: boolean }
 export type PlayerLayer =
   | (Common & AssetRef & Masked & Graded & Rated & Mixed & Paged & { type: 'video'; path: string; mediaSec: number; volume: number; hasAudio: boolean })
   | (Common & AssetRef & Masked & Graded & Paged & { type: 'image'; path: string })
@@ -359,13 +360,13 @@ function findClip(sequences: Map<string, Sequence>, current: string, itemId: str
 
 /** A clip's map and tone as its sound is made (with what transitions play past its edges), as JSON, per clip and what it
  *  does at its ends. */
-const soundMaps = new WeakMap<ClipItem, { edges: Edges | undefined; project: Project; map: SoundMap }>()
-function soundMap(project: Project, c: ClipItem, e: Edges | undefined): SoundMap {
+const soundMaps = new WeakMap<ClipItem, { edges: Edges | undefined; project: Project; before: boolean; map: SoundMap }>()
+function soundMap(project: Project, c: ClipItem, e: Edges | undefined, before = false): SoundMap {
   const was = soundMaps.get(c)
-  if (was && was.edges === e && (!e || was.project === project)) return was.map
+  if (was && was.edges === e && was.before === before && (!e || was.project === project)) return was.map
   const r = soundReach(project, c, e)
-  const map: SoundMap = { tone: JSON.stringify(toneOf(c.sound) ?? null), speed: JSON.stringify(c.speed ?? null), from: r.map?.from ?? 0, cut: r.map?.cut ?? 0, duration: r.length, in: r.from, out: r.to }
-  soundMaps.set(c, { edges: e, project, map })
+  const map: SoundMap = { tone: JSON.stringify((before ? withoutNoise(toneOf(c.sound)) : toneOf(c.sound)) ?? null), speed: JSON.stringify(c.speed ?? null), from: r.map?.from ?? 0, cut: r.map?.cut ?? 0, duration: r.length, in: r.from, out: r.to }
+  soundMaps.set(c, { edges: e, project, before, map })
   return map
 }
 
@@ -384,14 +385,15 @@ export function speedRequest(l: PlayerLayer): string | null {
 /** The sound the core makes for a clip with a tone, as the Sound tab asks for it; null without one. */
 export function clipSoundRequest(project: Project, sequence: Sequence, clip: ClipItem): { request: string; version: string } | null {
   if (!toneOf(clip.sound)) return null
-  const version = soundVersion(project, clip.asset)
+  const version = soundVersion(project, clip.asset, toneOf(clip.sound)?.clean)
   return { request: soundRequest({ sequence: sequence.id, item: clip.id, map: soundMap(project, clip, edges(sequence, clip.id)), version }), version }
 }
 /** What a clip's made sound is made from besides its request. */
-const soundVersion = (project: Project, asset: string): string => JSON.stringify([project.fps, project.assets[asset]?.path ?? '', project.assets[asset]?.durationFrames ?? 0])
+const soundVersion = (project: Project, asset: string, clean?: number): string =>
+  JSON.stringify([project.fps, project.assets[asset]?.path ?? '', project.assets[asset]?.durationFrames ?? 0, ...(clean ? [useBefore.getState().cleanings] : [])])
 
-const soundRequest = ({ sequence, item, map: m }: SpeedSound): string =>
-  `/api/speed/sound?sequence=${encodeURIComponent(sequence)}&item=${encodeURIComponent(item)}&speed=${encodeURIComponent(m.speed)}${m.speed === 'null' ? '' : `&from=${m.from}&cut=${m.cut}`}&duration=${m.duration}&in=${m.in}&out=${m.out}&tone=${encodeURIComponent(m.tone)}`
+const soundRequest = ({ sequence, item, map: m, before }: SpeedSound): string =>
+  `/api/speed/sound?sequence=${encodeURIComponent(sequence)}&item=${encodeURIComponent(item)}&speed=${encodeURIComponent(m.speed)}${m.speed === 'null' ? '' : `&from=${m.from}&cut=${m.cut}`}&duration=${m.duration}&in=${m.in}&out=${m.out}&tone=${encodeURIComponent(m.tone)}${before ? '&without=noise' : ''}`
 
 /** What the preview asks the core for a masked layer's masked preview proxy (`/api/vfx/preview?…`); '' for none. */
 export function maskRequest(l: PlayerLayer): string {
@@ -629,12 +631,13 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
   const map = l.speed
   const sound = soundOf(all, l, frame)
-  const tone = sound?.tone
+  const before = !!sound?.tone && useBefore.getState().item === l.itemId
+  const tone = before ? withoutNoise(sound.tone) : sound?.tone
   const found = map || tone || l.kind !== 'audio' ? findClip(sequences, currentSequence, l.itemId) : null
   let sourceSec = s.inSec + (frame - l.start) / fps
   let mediaSec = sourceSec
   const rated: Rated = { rate: 1, playSec: mediaSec }
-  const version = soundVersion(project, s.assetId)
+  const version = soundVersion(project, s.assetId, tone?.clean)
   const seq = found ? sequences.get(found.sequence) : undefined
   // Past its footage (a transition) the nearest frame stands still.
   const hold = l.hold
@@ -665,7 +668,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame)
   const strip = mixed(all, l, sound, sequences.get(currentSequence))
   // The sound the core makes for the clip: a speed clip's through its map, a clip's with its tone.
-  const speedSound = found && (tone || rated.speed?.wav) ? { sequence: found.sequence, item: l.itemId, map: soundMap(project, found.clip, edges(seq, l.itemId)), version } : undefined
+  const speedSound = found && (tone || rated.speed?.wav) ? { sequence: found.sequence, item: l.itemId, map: soundMap(project, found.clip, edges(seq, l.itemId), before), version, ...(before ? { before } : {}) } : undefined
   const toned = !!speedSound && speedReady.has(speedKey(soundRequest(speedSound), version))
   if (l.kind === 'audio') {
     if (found && speedSound && (toned || rated.speed?.wav)) {

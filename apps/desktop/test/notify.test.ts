@@ -60,6 +60,7 @@ describe('what a job is', () => {
     expect(groupOf('generate')).toBe('made')
     expect(groupOf('vfx-remove')).toBe('made')
     expect(groupOf('follow')).toBe('made')
+    expect(groupOf('clean-sound')).toBe('made')
     expect(groupOf('install-addon')).toBe('installs')
   })
   it('a generation is named by its model, never its prompt', () => {

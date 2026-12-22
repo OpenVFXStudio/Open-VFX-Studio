@@ -5,6 +5,7 @@ pub mod caption_plain;
 pub mod caption_sheet;
 pub mod caption_stack;
 pub mod captions;
+pub mod clean;
 pub mod compose;
 pub mod duck;
 pub mod effects;

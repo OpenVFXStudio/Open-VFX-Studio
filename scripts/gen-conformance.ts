@@ -1347,6 +1347,8 @@ function clipSound() {
   ops(F, 'the last setting taken off leaves no block', build(two, [snd({ low: 3 })]), [snd({ low: 0 })])
   ops(F, 'a sound patch of zeros on a clip without settings leaves none', two, [snd({ low: 0, pan: 0 })])
   ops(F, 'sound null takes the whole block off', after(set), [snd(null)])
+  const clean = ops(F, "setItem takes a model's cleaned sound, of the main voice alone", two, [snd({ clean: 0.8, oneVoice: true })])
+  ops(F, 'of everyone again: false takes it off', after(clean), [snd({ oneVoice: false })])
   ops(F, 'both halves of a split keep the settings', after(set), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }])
   const beat = (beats: unknown): Op => ({ op: 'setItem', sequence: SEQ, item: 'c1', patch: { beats } }) as Op
   const marked = ops(F, "setItem marks a clip's beats", two, [beat(true)])
@@ -1354,7 +1356,7 @@ function clipSound() {
   ops(F, 'beats false takes them off', after(marked), [beat(false)])
   ops(F, 'beats null takes them off', after(marked), [beat(null)])
   ops(F, 'beats as a number is Invalid', two, [beat(120)], { want: 'Invalid' })
-  for (const [name, v] of [['a pan past the left', { pan: -1.5 }], ['a band over 12 dB', { high: 12.5 }], ['an amount over 1', { even: 1.5 }], ['an amount under 0', { denoise: -0.5 }], ['text', { mid: '1' }], ['a number for the block', 1], ['a list for the block', []]] as const)
+  for (const [name, v] of [['a pan past the left', { pan: -1.5 }], ['a band over 12 dB', { high: 12.5 }], ['an amount over 1', { even: 1.5 }], ['an amount under 0', { denoise: -0.5 }], ['a cleaned amount over 1', { clean: 1.5 }], ['a number for one voice', { oneVoice: 1 }], ['text', { mid: '1' }], ['a number for the block', 1], ['a list for the block', []]] as const)
     ops(F, `a clip's sound with ${name} is Invalid`, two, [snd(v)], { want: 'Invalid' })
 }
 
@@ -1986,6 +1988,7 @@ function resolves() {
     const own = (sound: object) => mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'v2', sound })]), { ...T('a', 'audio', [vitem('m', 0, 30, { asset: 'm1', sound })]), volumeDb: -2 }])
     res('sound', "a clip's pan is the first strip of its sound", project, [own({ pan: 0.25 })], { start: 0, end: 30 })
     res('sound', "a clip's bands and voice tools reach its sound layer as its tone", project, [own({ pan: -1, low: 3, high: -2, even: 0.5, clarity: 0.25, denoise: 1 })], { start: 0, end: 30 })
+    res('sound', "a model's cleaned sound is of its tone, and whose voice it keeps only with an amount", project, [mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'v2', sound: { clean: 0.8, oneVoice: true } }), vitem('d', 30, 30, { asset: 'v2', sound: { oneVoice: true } })])])], { start: 0, end: 60 })
     const deep = mk([T('ct', 'video', [{ id: 'nest2', type: 'sequence', start: 0, version: 1, sequence: 'grand', in: 0, out: 100 } as Item])], 'child')
     const grand = mk([T('gt', 'video', [vitem('deepclip', 5, 50)])], 'grand')
     res(F, 'two levels of nesting accumulate offsets', project, [parent, deep, grand], { start: 0, end: 1000 })

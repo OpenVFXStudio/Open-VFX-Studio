@@ -16,7 +16,7 @@ pub(crate) struct World {
     state: Arc<Mutex<State>>,
     /// The ops of each edit an agent made.
     edits: Arc<Mutex<Vec<Value>>>,
-    sent: Arc<Mutex<Vec<Sent>>>,
+    pub(crate) sent: Arc<Mutex<Vec<Sent>>>,
     /// What the user does right before the next edit arrives.
     race: Arc<Mutex<Option<Hook>>>,
 }
@@ -126,6 +126,18 @@ impl Core for World {
             }
             ("GET", "/api/audio/mix") => {
                 Ok(json!({"state": "ready", "lufs": -20.5, "truePeak": -3, "target": -14}))
+            }
+            ("POST", "/api/noise") if body.unwrap()["oneVoice"] == true => {
+                Err(ClientError::Core(CoreError {
+                    status: 409,
+                    code: "NeedsModel".into(),
+                    message: "No installed model can do this job (clean-sound).".into(),
+                    item: None,
+                    link: None,
+                }))
+            }
+            ("POST", "/api/noise") => {
+                Ok(json!({"id": "j1", "kind": "clean-sound", "state": "queued", "log": []}))
             }
             ("POST", "/api/audio/loudness") => {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))

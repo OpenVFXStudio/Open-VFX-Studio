@@ -2807,7 +2807,7 @@ pub(crate) fn sound_asset(id: &str, path: &str, secs: i64) -> Asset {
 
 /// Renders `b` with `render_timeline` in `chunk_sec` chunks and reads the render's own sound (the joined slices,
 /// before the loudness pass and AAC, so levels are the mix's): the left channel at 48 kHz.
-async fn render_joined_sound(b: &Built, chunk_sec: f64) -> Vec<f32> {
+pub(crate) async fn render_joined_sound(b: &Built, chunk_sec: f64) -> Vec<f32> {
     let out = b.project_dir.join("결과 out.wav");
     render_wav(b, &out, chunk_sec).await;
     let joined = b.render_dir().join("audio-joined.wav");

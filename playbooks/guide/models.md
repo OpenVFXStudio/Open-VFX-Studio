@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Making media with models","about":"Generating images, video and captions with local models (list_models, install_model, find_models, install_hf_model, generate), and making a model OVS cannot run yet work (write_model), also for a tool of OVS that needs one (Follow object); making a generated asset again from its recipe card (get_recipe, make_again); looks, saved sets of ingredients (list_looks, save_look, update_look, rename_look, generate with look); where pipelines and techniques start (get_guide(\"pipelines\"))."} -->
+<!-- ovs-guide: {"title":"Making media with models","about":"Generating images, video and captions with local models (list_models, install_model, find_models, install_hf_model, generate), and making a model OVS cannot run yet work (write_model), also for a tool of OVS that needs one (Follow object, Remove noise); making a generated asset again from its recipe card (get_recipe, make_again); looks, saved sets of ingredients (list_looks, save_look, update_look, rename_look, generate with look); where pipelines and techniques start (get_guide(\"pipelines\"))."} -->
 # Making media with models
 
 Making media (free local models on the user's GPU, no ComfyUI): `list_models(capability?, installed?, query?)` shows what
@@ -200,7 +200,7 @@ agent brings one in. Such a tool asks for a job by its name (a capability) and t
 one installed last. So any model will do that keeps the job's contract, and the user can change it later. **Look in OVS's own
 collection first** (`find_models({capability})` lists it before Hugging Face): what is there was written by OVS's
 makers for this contract. Only when it has none for this PC, or the user wants another, bring one in yourself. The way in is
-`write_model` as above, with the job's name in `capabilities`; OVS then does the try itself, with its own material, and
+`write_model` as above, with the job's name in `capabilities`; OVS then does the try itself, with its own picture or sound, and
 checks what comes back, there and in every later run (`example` can be `{}`).
 
 *`track-points`: Follow object (`track_object`).*
@@ -225,6 +225,29 @@ checks what comes back, there and in every later run (`example` can be `{}`).
   own suggestion (code and weights MIT; the weights are a pickle, so `weights_only=True` and the SHA-256). CoTracker
   is not for commercial use.
 - It needs a second model, for the outline of what was pointed at: any installed one with `segment` (`list_models`).
+
+*`clean-sound`: Remove noise in the Sound tab.*
+- **It gets** `inputs["audio"]["path"]`: a WAV of 48 000 Hz, two channels, 32-bit float, at most about a minute and a half of
+  a recording at a time, with a second of the sound around the part that is kept; and `inputs["keep"]`: `"everyone"` or
+  `"main voice"`.
+- **It gives back** one sound file, 48 000 Hz with two channels, exactly as many samples
+  long as it got, every sample in its place: OVS mixes it with the recording, so 1 ms late is refused as an echo. Models that
+  work in another rate or with a delay: resample there and back, cut their delay off the start and pad the end. Do not make it
+  louder or quieter, no fade, no limiter. A model with one channel
+  runs on each side, or once when both sides are the same, and gives both.
+- **The recipe:** `kind` and `output` `"audio"`, inputs `{id: "audio", type: "asset", accepts: ["audio"]}` and `{id: "keep", type:
+  "choice", options: ["everyone", "main voice"], default: "everyone"}`; leave `"main voice"` out when the model cannot do it.
+  Everything else it wants (a strength, a chunk length) has a default.
+- **What to look for:** a licence the user can work with (say so when it is not for commercial use); weights in `safetensors`,
+  as a pickle (`.pt`, `.pth`, `.ckpt`) can run code when it is loaded; 48 kHz, as a 16 kHz model takes the brightness out of
+  the voice; made for speech in noise and not only for echo or music; the speed on this PC (the try's answer has
+  `secondsPerMinuteOfSound`; the Sound tab shows the time from it); the language spoken. Listen for swallowed word ends and a
+  watery voice in one of the user's own clips before you say it is good.
+- **Seen on 2026-12-23**, a hint of where to start and not OVS's choice; look for newer ones first:
+  Inworld Voice Isolator v1.5 (Apache-2.0, 48 kHz, 0.5 GB safetensors; other voices too, everyone or the main voice; one day old
+  then, little proven); DPDFNet (Apache-2.0, 48 kHz, 10 to 15 MB, light on the processor; noise only, weights as ONNX or
+  pickle); MossFormer2_SE_48K (Apache-2.0, 48 kHz, from 2024, pickle); DeepFilterNet 3 (MIT or Apache-2.0, 48 kHz, small and fast,
+  older, needs its own compiled package). NVIDIA RE-USE is not for commercial use.
 
 **Gated models (an account needed).** Some models (FLUX.1 [dev] and others) are gated: Hugging Face lets only a signed-in
 user who accepted the model's terms download them. `find_models` shows `needsAccount`. `install_model`,

@@ -1,0 +1,45 @@
+/* The Noise section of the Sound tab (sound/NoiseSection.tsx). */
+.noise-tool {
+  display: flex;
+  flex-direction: column;
+}
+.noise-tool + .noise-tool {
+  margin-top: var(--sp-2);
+}
+/* A tool's whole name shows, on two lines where one is too short. */
+.noise-tool .prop-label {
+  white-space: normal;
+  line-height: 1.25;
+}
+.noise-tool > .snd-note {
+  margin-top: 0;
+}
+.noise-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.noise-actions > button {
+  align-self: center;
+  margin-top: 0;
+}
+
+.noise-name {
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.noise-keep {
+  margin-top: var(--sp-2);
+}
+.noise-actions > progress {
+  flex: 1;
+  min-width: 0;
+}
+.noise-far {
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}

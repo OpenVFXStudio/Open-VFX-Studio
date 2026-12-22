@@ -32,7 +32,7 @@ pub use bin::{
     KEEP_FILTERS, ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool,
     rebuilt_filters, resolve_tool, run, shipped_tool,
 };
-pub use channels::channels;
+pub use channels::{SoundShape, channels, sound_shape};
 pub use colour::{
     Colours, READ, READ_AS_709, TAG_709, escape_filter_text, picture_to_709, rgb_to_709,
 };

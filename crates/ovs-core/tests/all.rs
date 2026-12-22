@@ -55,6 +55,7 @@ mod model_move;
 mod model_storage;
 mod models;
 mod no_encoder;
+mod noise;
 mod on_disk;
 mod own_jobs;
 mod pipelines;

@@ -8,6 +8,7 @@ mod adjust_parity;
 mod caption_stack;
 mod caption_words;
 mod captions;
+mod clean;
 mod color_parity;
 mod combos;
 mod conformance_graph;

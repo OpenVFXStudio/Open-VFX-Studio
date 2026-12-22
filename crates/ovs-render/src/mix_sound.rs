@@ -58,7 +58,10 @@ pub async fn mix_req(
         };
         blocking(move || plan(&s, &q, &d, 60.0, whole)).await??
     };
-    let sounds = sound_jobs(&plan.chunks, &state)?;
+    let mut sounds = sound_jobs(&plan.chunks, &state)?;
+    for s in &mut sounds {
+        s.req = s.req.clone().played(project_dir);
+    }
     let ducking = ducking(&state, seq_id, project_dir).await?;
     let mut parts: Vec<String> = vec!["mix-1".into()];
     parts.extend(plan.chunks.iter().map(|c| c.audio_hash.clone()));

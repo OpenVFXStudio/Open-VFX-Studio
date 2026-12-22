@@ -4,6 +4,7 @@ import { wordsKo } from './words'
 import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
+import { noiseJobsKo, noiseKo } from './noise'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { collectionKo } from './collection'
@@ -1645,6 +1646,7 @@ export const ko: Messages = {
       level_audio: '소리 크기 맞추기',
       set_master: '전체 볼륨 변경',
       set_sound: '클립 소리 변경',
+      remove_noise: '잡음 제거',
       set_ducking: '말할 때 음악 줄이기',
       mark_beats: '음악 박자 표시',
       measure_loudness: '전체 소리 크기 재기',
@@ -1970,6 +1972,7 @@ export const ko: Messages = {
       chain: (s: string) => `작업 묶음: ${s}`,
       'export-otio': (s: string) => `OTIO 내보내기: ${s}`,
       ...trackJobsKo,
+      ...noiseJobsKo,
     },
     minutesLeft: (n: number) => `${n}분 남음`,
     secondsLeft: (n: number) => `${n}초 남음`,
@@ -2044,7 +2047,7 @@ export const ko: Messages = {
     nothing: '아직 소리가 있는 클립이 없어요.',
     tone: '음색',
     voice: '목소리',
-    field: { low: '저음', mid: '중음', high: '고음', even: '크기 고르게', clarity: '또렷하게', denoise: '잡음 제거' },
+    field: { low: '저음', mid: '중음', high: '고음', even: '크기 고르게', clarity: '또렷하게', denoise: '웅웅·치익 소리' },
     reset: '초기화',
     making: '소리를 만들고 있어요. 그동안은 적용하기 전 소리로 들려요.',
     notMade: '이 소리를 만들지 못했어요. 적용하기 전 소리로 들려요.',
@@ -2084,6 +2087,7 @@ export const ko: Messages = {
 
   cuts: cutsKo,
   filters: filtersKo,
+  noise: noiseKo,
   projectSettings: projectKo,
   ...alertsKo,
   ...collectionKo,

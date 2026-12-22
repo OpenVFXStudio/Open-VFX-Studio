@@ -526,7 +526,7 @@ fn prepare_with(
             ),
         ));
     }
-    if super::points::does(&recipe) {
+    if super::contract::does(&recipe, super::points::TRACK_POINTS) {
         return Err(ApiError::invalid(format!(
             "{} makes no media: it follows points for Follow object (track_object).",
             recipe.name

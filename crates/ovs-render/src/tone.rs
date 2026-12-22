@@ -7,11 +7,12 @@
 //! The tone is ffmpeg's own filters, no model: `afftdn` told the noise measured between the words
 //! ([`ovs_media::sound_profile`]), a shelf, a bell and a shelf, `acompressor` set around the recording's own level, and
 //! two gentle bells that bring speech forward. The noise and the level are measured over the whole source file, so
-//! both halves of a split clip come out alike.
+//! both halves of a split clip come out alike. What a model cleaned (`Tone::clean`, `crate::clean`) is mixed in before
+//! all of it.
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use ovs_media::{ProgressFn, RunOpts, SoundProfile, ffmpeg_path, run, with_temp_output};
+use ovs_media::{ProgressFn, RunOpts, SoundProfile, TempDir, ffmpeg_path, run, with_temp_output};
 use ovs_project::SpeedMap;
 use ovs_project::cuts::{SoundReach, sound_reach};
 use ovs_project::ops::State;
@@ -64,6 +65,17 @@ impl ClipSoundReq {
         self.map.as_ref().map_or(self.range.0, |m| m.cut)
     }
 
+    /// This sound as it is heard where nobody can be asked to have its noise removed first (the preview, a reading of the
+    /// mix): without `clean` when that is not there. A render refuses instead (`crate::preflight`).
+    pub fn played(mut self, project_dir: &Path) -> ClipSoundReq {
+        if crate::clean::of(&self, project_dir).is_err()
+            && let Some(t) = &mut self.tone
+        {
+            (t.clean, t.one_voice) = (None, None);
+        }
+        self
+    }
+
     /// The part the time map makes: all of it without a tone, what the tone is put on with one.
     fn speed(&self) -> Option<SoundReq> {
         self.map.as_ref().map(|map| SoundReq {
@@ -100,17 +112,17 @@ pub fn clip_sound_path(req: &ClipSoundReq, project_dir: &Path) -> Result<PathBuf
             .into_owned(),
         None => req.range.0.to_string(),
     };
-    let hash = sha(&[
-        b"clip-tone-1",
-        stamp(&req.src)?.as_bytes(),
-        from.as_bytes(),
-        serde_json::to_string(tone)
-            .map_err(|e| bad(e.to_string()))?
-            .as_bytes(),
-        req.len.to_string().as_bytes(),
-        js_num(req.fps).as_bytes(),
-        req.sample_rate.to_string().as_bytes(),
-    ]);
+    let mut parts = vec![
+        "clip-tone-1".to_string(),
+        stamp(&req.src)?,
+        from,
+        serde_json::to_string(tone).map_err(|e| bad(e.to_string()))?,
+        req.len.to_string(),
+        js_num(req.fps),
+        req.sample_rate.to_string(),
+    ];
+    parts.extend(crate::clean::of(req, project_dir)?.map(|c| c.key()));
+    let hash = sha(&parts.iter().map(String::as_bytes).collect::<Vec<_>>());
     Ok(project_dir
         .join("cache")
         .join("speed")
@@ -131,24 +143,37 @@ pub fn clip_sound_files(
     project_dir: &Path,
 ) -> Result<Vec<PathBuf>, RenderError> {
     let mut files = vec![clip_sound_path(req, project_dir)?];
-    if let (Some(s), true) = (req.speed(), req.tone.is_some()) {
+    // (What a cleaned sound goes through on the way is in a work folder.)
+    let kept = req
+        .tone
+        .is_some_and(|t| t.set().is_none_or(|t| t.clean.is_none()));
+    if let (Some(s), true) = (req.speed(), kept) {
         files.push(speed_sound_path(&s, project_dir)?);
     }
     Ok(files)
 }
 
-/// The noise and the level of `src`, measured once (`<project>/cache/sound/<hash>.json`).
-async fn profile_of(src: &Path, project_dir: &Path) -> Result<SoundProfile, RenderError> {
+/// Where the profile of `src` is kept (`<project>/cache/sound/<hash>.json`).
+fn profile_file(src: &Path, project_dir: &Path) -> Result<(PathBuf, PathBuf), RenderError> {
     let dir = project_dir.join("cache").join("sound");
-    let file = dir.join(format!(
-        "{}.json",
-        sha(&[b"sound-profile-1", stamp(src)?.as_bytes()])
-    ));
-    if let Ok(b) = tokio::fs::read(&file).await
-        && let Ok(p) = serde_json::from_slice(&b)
-    {
+    // 2: with how steady the noise is.
+    let hash = sha(&[b"sound-profile-2", stamp(src)?.as_bytes()]);
+    let file = dir.join(format!("{hash}.json"));
+    Ok((dir, file))
+}
+
+/// The noise and the level of `src` when they have been measured already (a sound with `denoise` or `even` was made).
+pub async fn known_profile(src: &Path, project_dir: &Path) -> Option<SoundProfile> {
+    let (_, file) = profile_file(src, project_dir).ok()?;
+    serde_json::from_slice(&tokio::fs::read(&file).await.ok()?).ok()
+}
+
+/// The noise and the level of `src`, measured once ([`profile_file`]).
+async fn profile_of(src: &Path, project_dir: &Path) -> Result<SoundProfile, RenderError> {
+    if let Some(p) = known_profile(src, project_dir).await {
         return Ok(p);
     }
+    let (dir, file) = profile_file(src, project_dir)?;
     tokio::fs::create_dir_all(&dir).await?;
     let p = ovs_media::sound_profile(src, &dir).await?;
     let json = serde_json::to_vec(&p).map_err(|e| bad(e.to_string()))?;
@@ -235,9 +260,8 @@ pub async fn clip_sound_run(
     on_progress: Option<ProgressFn>,
 ) -> Result<PathBuf, RenderError> {
     let dest = clip_sound_path(req, project_dir)?;
-    let speed = req.speed();
     let Some(tone) = &req.tone else {
-        return match &speed {
+        return match &req.speed() {
             Some(s) => speed_sound_run(s, project_dir, on_progress).await,
             None => Err(bad("a clip without speed or tone has no sound of its own")),
         };
@@ -251,10 +275,26 @@ pub async fn clip_sound_run(
     }
     let sr = f64::from(req.sample_rate);
     let total = (req.len as f64 * sr / req.fps).round() as i64;
-    let profile = match tone.denoise.is_some() || tone.even.is_some() {
+    let mut profile = match tone.denoise.is_some() || tone.even.is_some() {
         true => Some(profile_of(&req.src, project_dir).await?),
         false => None,
     };
+    // With its noise removed the clip is made of a mixed file, and all that comes of that on the way goes when this ends.
+    let work = match crate::clean::of(req, project_dir)? {
+        Some(c) => {
+            let work = TempDir::new_in(dest.parent().unwrap_or(project_dir), "clean").await?;
+            if let Some(p) = &mut profile {
+                p.noise = c.quieter(&p.noise);
+            }
+            Some((c.mixed(req, work.path()).await?, work))
+        }
+        None => None,
+    };
+    let (req, project_dir) = match &work {
+        Some((r, w)) => (r, w.path()),
+        None => (req, project_dir),
+    };
+    let speed = req.speed();
     // The file read, where the clip starts in it, and the lead of it before the clip, in samples.
     let (file, start, lead) = match &speed {
         Some(s) => (speed_sound_run(s, project_dir, None).await?, 0.0, 0),
@@ -327,8 +367,11 @@ mod tests {
         let p = SoundProfile {
             noise: vec![-45.0; 15],
             level: -20.0,
+            pauses: None,
         };
         let all = Tone {
+            clean: None,
+            one_voice: None,
             low: Some(3.0),
             mid: Some(-1.25),
             high: Some(12.0),

@@ -79,7 +79,7 @@ export type ItemPatch = Partial<{
   out: number
   audio: boolean
   /** Merged into a clip's sound settings: a 0 or null takes one off, null for the block all of them. */
-  sound: { [K in keyof ClipSound]: number | null } | null
+  sound: ({ [K in keyof Omit<ClipSound, 'oneVoice'>]: number | null } & { oneVoice?: boolean | null }) | null
   /** Marks the beats of a clip's music; false or null takes the marks off. */
   beats: boolean | null
   /** null removes the link. */

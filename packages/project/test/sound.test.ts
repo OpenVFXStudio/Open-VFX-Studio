@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyOps, schemaVersion, TrackSchema, type Actor, type Op, type OpState, type Sequence } from '../src/index.js'
 import { resolveTimeline } from '../src/resolve.js'
-import { duckDb, ducksDb, mixMatrix, panMatrix } from '../src/sound.js'
+import { duckDb, ducksDb, mixMatrix, panMatrix, toneOf, withoutNoise } from '../src/sound.js'
 import levelCases from '../../../conformance/sound/levels.json' with { type: 'json' }
 import { runLevelsCase, type LevelsCase } from './conformance-runner.js'
 
@@ -82,8 +82,18 @@ describe("a clip's own sound settings", () => {
     expect(undone.ok && soundOf(undone.state)).toStrictEqual({ pan: -0.5, low: 3 })
   })
 
+  it("takes a model's cleaned sound as an amount, of everyone or of the main voice alone", () => {
+    const a = set(state(), { clean: 0.8, oneVoice: true })
+    expect(soundOf(a.state)).toStrictEqual({ clean: 0.8, oneVoice: true })
+    expect(soundOf(set(a.state, { oneVoice: false }).state)).toStrictEqual({ clean: 0.8 })
+    expect(toneOf({ clean: 0.8, oneVoice: true, denoise: 0.2 })).toStrictEqual({ denoise: 0.2, clean: 0.8, oneVoice: true })
+    // Whose voice to keep says nothing without an amount.
+    expect(toneOf({ oneVoice: true })).toBeUndefined()
+    expect(withoutNoise({ low: 1, denoise: 0.2, clean: 0.8, oneVoice: true })).toStrictEqual({ low: 1 })
+  })
+
   it('refuses settings out of range, and a block of another kind', () => {
-    for (const sound of [{ pan: 1.1 }, { low: 12.5 }, { high: -13 }, { even: 1.1 }, { denoise: -0.1 }, { mid: '3' }, 3, []])
+    for (const sound of [{ clean: 1.1 }, { oneVoice: 1 }, { pan: 1.1 }, { low: 12.5 }, { high: -13 }, { even: 1.1 }, { denoise: -0.1 }, { mid: '3' }, 3, []])
       expect(applyOps(state(), [{ op: 'setItem', sequence: 'q', item: 'm', patch: { sound } } as never], josh, new Map()).ok, JSON.stringify(sound)).toBe(false)
   })
 

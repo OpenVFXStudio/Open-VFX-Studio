@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::errors::ApiResult;
 use crate::jobs::{JobCtx, JobError};
 use crate::models::Models;
+use crate::models::contract;
 use crate::models::points::{self, Ask};
 use crate::models::recipe::Recipe;
 use crate::vfx::{Found, engine, ffmpeg, pick_model, unless_cancelled};
@@ -24,7 +25,7 @@ pub struct Followers {
 /// The installed ones, or 409 `NeedsModel` for the first that is missing.
 pub fn pick(m: &Models) -> ApiResult<Followers> {
     Ok(Followers {
-        points: points::pick(m)?,
+        points: contract::pick(m, points::TRACK_POINTS)?,
         outline: pick_model(m, "sam-mask")?,
     })
 }

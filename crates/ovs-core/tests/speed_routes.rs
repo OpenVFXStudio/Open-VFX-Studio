@@ -278,6 +278,20 @@ async fn a_clips_tone_is_made_and_an_older_one_is_not_taken_for_it() {
         .await
         .json();
     assert_eq!(speed_off, json!({ "state": "making" }));
+    // Before and after: without the noise tools the clip is asked for as it is besides.
+    set(json!({ "denoise": 0.5 })).await;
+    let both = format!("{url}&tone=%7B%22low%22:3,%22denoise%22:0.5%7D");
+    let r = s.core.get(&both).await.json();
+    assert_ne!(r["path"], ready["path"]);
+    let j = job_done(&s, r["job"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let before = s.core.get(&format!("{toned}&without=noise")).await.json();
+    assert_eq!(before, ready);
+    // The noise was measured on the way; three seconds are too short to say it comes and goes.
+    let noise = format!("/api/noise?sequence={}&item=plain", s.seq);
+    assert_eq!(s.core.get(&noise).await.json()["unsteady"], false);
+    let half = format!("/api/noise?sequence={}&item=nope", s.seq);
+    assert_eq!(s.core.get(&half).await.status, 404);
 }
 
 /// The preview plays the very file the render makes for the clip (same request, same cache key).

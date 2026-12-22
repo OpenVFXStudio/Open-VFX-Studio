@@ -40,8 +40,9 @@ impl MixStep {
 /// A band of a clip's tone: decibels, least and most.
 pub const BAND_DB: (f64, f64) = (-12.0, 12.0);
 
-/// A clip's own sound settings (`ClipItem::sound`): where it is in the stereo picture, three bands in decibels, and how
-/// much of each voice tool (0..1). Each absent (or 0) one leaves the sound as it is.
+/// A clip's own sound settings (`ClipItem::sound`): where it is in the stereo picture, three bands in decibels, how much
+/// of each voice tool (0..1), and how much of it is a model's cleaned sound. Each absent (or 0) one leaves the sound as
+/// it is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipSound {
@@ -102,6 +103,21 @@ pub struct Tone {
         serialize_with = "num::ser_opt"
     )]
     pub denoise: Option<f64>,
+    /// How much of the sound is exchanged for what a model made of it without its noise (0..1).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub clean: Option<f64>,
+    /// That of the main voice alone (absent: of everyone who speaks).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub one_voice: Option<bool>,
 }
 
 impl Tone {
@@ -114,6 +130,9 @@ impl Tone {
             even: g(self.even),
             clarity: g(self.clarity),
             denoise: g(self.denoise),
+            clean: g(self.clean),
+            // Whose voice to keep says nothing without an amount.
+            one_voice: self.one_voice.filter(|v| *v && g(self.clean).is_some()),
         }
     }
 
@@ -122,11 +141,21 @@ impl Tone {
         let t = self.each(|v| (v != 0.0).then_some(v));
         (t != Tone::default()).then_some(t)
     }
+
+    /// The settings that change something without the noise tools ("before", one press in the Sound tab).
+    pub fn without_noise(self) -> Option<Tone> {
+        Tone {
+            denoise: None,
+            clean: None,
+            ..self
+        }
+        .set()
+    }
 }
 
 impl ClipSound {
     /// Every setting with its name and its range.
-    pub(crate) fn fields(&self) -> [(&'static str, Option<f64>, (f64, f64)); 7] {
+    pub(crate) fn fields(&self) -> [(&'static str, Option<f64>, (f64, f64)); 8] {
         let t = &self.tone;
         [
             ("pan", self.pan, (-1.0, 1.0)),
@@ -136,6 +165,7 @@ impl ClipSound {
             ("even", t.even, (0.0, 1.0)),
             ("clarity", t.clarity, (0.0, 1.0)),
             ("denoise", t.denoise, (0.0, 1.0)),
+            ("clean", t.clean, (0.0, 1.0)),
         ]
     }
 }

@@ -1651,8 +1651,8 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         }
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
-        "set_master" | "set_sound" | "set_ducking" | "mark_beats" | "measure_loudness"
-        | "set_loudness" => strict_keys(schema, args, &[]),
+        "remove_noise" | "set_master" | "set_sound" | "set_ducking" | "mark_beats"
+        | "measure_loudness" | "set_loudness" => strict_keys(schema, args, &[]),
         "set_captions" => crate::schema::strict_items(schema, args, "lines")
             .and_then(|()| strict_keys(schema, args, &[])),
         _ => Ok(()),
@@ -3214,6 +3214,7 @@ impl ToolSession {
             // The sound part (sound.rs).
             "set_master" => self.set_master(c, a).await,
             "set_sound" => self.set_sound(c, a).await,
+            "remove_noise" => self.remove_noise(c, a).await,
             "set_ducking" => self.set_ducking(c, a).await,
             "mark_beats" => self.mark_beats(c, a).await,
             "measure_loudness" => self.measure_loudness(c, a).await,

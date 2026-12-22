@@ -17,6 +17,7 @@ pub mod builds;
 mod caption_times;
 mod captions;
 pub mod collection;
+pub mod contract;
 pub mod engine;
 pub mod family;
 pub mod family_rules;
