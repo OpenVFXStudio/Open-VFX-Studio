@@ -59,7 +59,8 @@ fn solve(pairs: &[Pair], keep: &[bool], turns: bool) -> Option<Motion> {
     })
 }
 
-fn off(m: &Motion, (p, q): &Pair) -> f64 {
+/// How far `m` misses the pair.
+pub(super) fn off(m: &Motion, (p, q): &Pair) -> f64 {
     let r = m.apply(*p);
     (r.0 - q.0).hypot(r.1 - q.1)
 }

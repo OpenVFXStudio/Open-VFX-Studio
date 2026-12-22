@@ -3,7 +3,7 @@
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use super::fit::{Pair, fit_points};
+use super::fit::{Pair, fit_points, off};
 use super::frames::{grey_frames, small_size};
 use super::{Grey, Motion, Progress};
 use crate::{CancellationToken, MediaError, Result, probe};
@@ -109,6 +109,11 @@ const NEAR: f64 = 0.8;
 /// Fewer agreeing places than this, or than this share of them, is not the thing any more.
 const FEWEST: usize = 4;
 const SHARE: f64 = 0.3;
+/// A place that went another way on so many frames running counts no more until it goes along again: it lies on the
+/// thing's edge and shows what is behind it, or something stands before it.
+const STRAYED: u8 = 5;
+/// Where it may come out again is tried with so many places first, and with all of them where these agree.
+const FIRST_LOOK: usize = 16;
 /// Seconds it may be hidden and still be waited for.
 const HIDDEN_SEC: f64 = 0.4;
 /// Grown or turned this much against the picture it is compared with, the comparison starts anew from a later one.
@@ -153,6 +158,8 @@ struct Following {
     area: [f64; 4],
     model: Grey,
     places: Vec<(f32, f32)>,
+    /// Frames running each place went another way.
+    strayed: Vec<u8>,
     /// From the frame pointed at to the one `model` is of.
     base: Motion,
     last: Motion,
@@ -171,6 +178,7 @@ impl Following {
             scale,
             area,
             model,
+            strayed: vec![0; places.len()],
             places,
             base: Motion::STILL,
             last: Motion::STILL,
@@ -181,25 +189,49 @@ impl Following {
         })
     }
 
-    /// Where the thing is on `now` when it is near `guess`.
-    fn look(&self, now: &Grey, guess: &Motion) -> Option<Step> {
+    /// Where the thing is on `now` when it is near `guess`, and which places went along.
+    fn look(&self, now: &Grey, guess: &Motion) -> Option<(Step, Vec<bool>)> {
+        self.look_with(now, guess, 1)
+    }
+
+    /// With every `nth` place.
+    fn look_with(&self, now: &Grey, guess: &Motion, nth: usize) -> Option<(Step, Vec<bool>)> {
         let from = self.base.inverse().then(guess);
         let s = &self.scale;
-        let pairs: Vec<Pair> = self
-            .places
-            .iter()
-            .filter_map(|&p| {
+        let went: Vec<Option<Pair>> = (self.places.iter().step_by(nth))
+            .map(|&p| {
                 let near = s.pixel(from.apply(s.share(p)));
                 let (q, _) = self.model.follow(now, p, near)?;
                 Some((s.share(p), s.share(q)))
             })
             .collect();
-        let f = fit_points(&pairs, NEAR / s.w)?;
-        let sure = f.agree as f64 / self.places.len() as f64;
+        let counts = || (self.strayed.iter().step_by(nth)).map(|n| *n < STRAYED);
+        let pairs: Vec<Pair> = (went.iter().zip(counts()))
+            .filter_map(|(w, c)| w.filter(|_| c))
+            .collect();
+        let near = NEAR / s.w;
+        let f = fit_points(&pairs, near)?;
+        let sure = f.agree as f64 / counts().filter(|c| *c).count() as f64;
         let motion = self.base.then(&f.motion);
         // A jump in size between two frames is a wrong match.
         let grown = (motion.size / guess.size).ln().abs();
-        (f.agree >= FEWEST && sure >= SHARE && grown < 0.25).then_some(Step { motion, sure })
+        let along = (went.iter())
+            .map(|w| w.is_some_and(|w| off(&f.motion, &w) <= near))
+            .collect();
+        (f.agree >= FEWEST && sure >= SHARE && grown < 0.25)
+            .then_some((Step { motion, sure }, along))
+    }
+
+    /// Looks near each of the ways it may have gone on while it was hidden.
+    fn look_again(&self, now: &Grey) -> Option<(Step, Vec<bool>)> {
+        let nth = (self.places.len() / FIRST_LOOK).max(1);
+        self.coming_out().find_map(|m| {
+            let first = self.look_with(now, &m, nth)?;
+            if nth == 1 {
+                return Some(first);
+            }
+            self.look(now, &first.0.motion)
+        })
     }
 
     /// The area on a frame where the thing went by `m`: the box around it, inside the picture.
@@ -257,10 +289,10 @@ impl Following {
             self.look(&now, &self.last.then(&self.speed))
                 .or_else(|| self.look(&now, &self.last))
         } else {
-            self.coming_out().find_map(|m| self.look(&now, &m))
+            self.look_again(&now)
         };
-        let found = found.filter(|s| self.area_at(&s.motion).is_some());
-        let Some(step) = found else {
+        let found = found.filter(|(s, _)| self.area_at(&s.motion).is_some());
+        let Some((step, along)) = found else {
             self.hidden += 1;
             return if self.hidden > self.may_hide {
                 ControlFlow::Break(())
@@ -268,6 +300,9 @@ impl Following {
                 ControlFlow::Continue(None)
             };
         };
+        for (n, along) in self.strayed.iter_mut().zip(along) {
+            *n = if along { 0 } else { n.saturating_add(1) };
+        }
         let frames = (self.hidden + 1) as f64;
         let (a, b) = (self.middle(&self.last), self.middle(&step.motion));
         let now_going = ((b.0 - a.0) / frames, (b.1 - a.1) / frames);
@@ -297,6 +332,7 @@ impl Following {
             let anew = area.map(|a| places(&now, a)).unwrap_or_default();
             if anew.len() >= FEWEST {
                 self.model = now;
+                self.strayed = vec![0; anew.len()];
                 self.places = anew;
                 self.base = step.motion;
             }
