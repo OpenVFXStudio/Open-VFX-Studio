@@ -98,6 +98,13 @@ export function Timeline() {
     return () => cancelAnimationFrame(raf.current)
   }, [view, tracks, rows, size, fps, selection, chosen, palette, blurKind, speedRamp, images, changed, schedule])
 
+  // The graphics process ended and started again: the canvas comes back empty.
+  useEffect(() => {
+    const el = canvas.current
+    el?.addEventListener('contextrestored', schedule)
+    return () => el?.removeEventListener('contextrestored', schedule)
+  }, [schedule])
+
   // The times on the ruler make way for the markers over it.
   useEffect(() => useMarks.subscribe((s, was) => void (s.covered !== was.covered && schedule())), [schedule])
 
