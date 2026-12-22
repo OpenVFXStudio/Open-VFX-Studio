@@ -2065,17 +2065,34 @@
   },
   {
     "name": "render",
-    "description": "Starts a render job for a sequence; poll with get_job. The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item.",
+    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "preset": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "The shape and size: youtube (16:9, 1920x1080), shorts (9:16, 1080x1920, also for Reels and TikTok), instagram (4:5, 1080x1350) or preview (small). With size, the project's own shape is kept instead."
         },
         "outFile": {
           "type": "string",
           "minLength": 1
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "h264",
+            "h265",
+            "prores",
+            "gif",
+            "wav",
+            "m4a"
+          ],
+          "description": "What it is saved as; outFile gets its ending. h264 (default, .mp4, plays everywhere), h265 (.mp4, smaller, newer players), prores (.mov, large, for more editing elsewhere), gif (no sound; 480 on the short side unless size says otherwise; keep it to a few seconds with startSec/endSec), wav or m4a (the sound only)."
+        },
+        "alpha": {
+          "type": "boolean",
+          "description": "prores and gif only: the background stays transparent where nothing is drawn, instead of black."
         },
         "size": {
           "type": "integer",
@@ -2109,6 +2126,37 @@
         "preset",
         "outFile"
       ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "export_queue",
+    "description": "The renders that run and wait, in their order, and those cut off when OVS closed (interrupted: render to the same file again to go on). With job and action, changes the queue: cancel stops a render or takes it out; move puts a waiting one at place to (0: next).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A render's job id"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "cancel",
+            "move"
+          ]
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "With move: its place among the renders that wait."
+        }
+      },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },

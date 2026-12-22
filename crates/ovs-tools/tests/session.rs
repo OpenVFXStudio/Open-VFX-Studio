@@ -188,6 +188,15 @@ impl Core for FakeCore {
                 "items": [{"name": "Inked", "licence": "cc-by-nc-4.0", "label": {"use": "nonCommercial", "credit": true}, "why": "nc"}],
                 "credits": ["Inked — cc-by-nc-4.0"]
             }),
+            "/api/jobs" => json!({"jobs": [
+                {"id": "p1", "kind": "proxy", "state": "running", "label": "x"},
+                {"id": "r2", "kind": "render", "state": "queued", "label": "b.mp4", "progress": 0},
+                {"id": "r1", "kind": "render", "state": "running", "label": "a.mp4", "progress": 0.5, "etaSec": 9},
+                {"id": "r0", "kind": "render", "state": "done", "label": "old.mp4"}
+            ]}),
+            "/api/jobs/r2" => json!({"id": "r2", "kind": "render", "state": "queued"}),
+            "/api/jobs/p1" => json!({"id": "p1", "kind": "proxy", "state": "running"}),
+            "/api/recovery" => json!({"renders": []}),
             "/api/status" => json!({"freeInSec": 0}),
             "/api/comments" => json!({"comments": [], "stopped": {"by": "user", "at": 1}}),
             "/api/models" => json!({"gpu": {}, "models": [
@@ -1062,6 +1071,61 @@ async fn render_tool_renders_a_part() {
             plain.clone(),
         ]
     );
+}
+
+#[tokio::test]
+async fn render_passes_on_the_format_and_export_queue_reads_and_changes_the_queue() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let a = json!({"preset": "youtube", "outFile": "a.mov", "format": "prores", "alpha": true});
+    s.call(&core, "render", args(a.clone())).await;
+    let sent = core.sent();
+    let body = sent.iter().find(|(_, p, _)| p == "/api/render").unwrap();
+    assert_eq!(body.2, Some(a));
+    // An unknown format never gets as far as the core.
+    let bad = json!({"preset": "youtube", "outFile": "a", "format": "avi"});
+    assert_eq!(
+        s.call(&core, "render", args(bad)).await.is_error,
+        Some(true)
+    );
+
+    let r = format!(
+        "{:?}",
+        s.call(&core, "export_queue", args(json!({}))).await.content
+    );
+    let at = |t: &str| r.find(t).unwrap_or_else(|| panic!("no {t}: {r}"));
+    assert!(at("a.mp4") < at("b.mp4"), "the running one first: {r}");
+    assert!(
+        !r.contains("p1") && !r.contains("old.mp4") && !r.contains("interrupted"),
+        "{r}"
+    );
+
+    let mv = json!({"job": "r2", "action": "move", "to": 0});
+    assert_ne!(
+        s.call(&core, "export_queue", args(mv)).await.is_error,
+        Some(true)
+    );
+    let posted = |path: &str| {
+        core.sent()
+            .into_iter()
+            .find(|(m, p, _)| m == "POST" && p == path)
+    };
+    assert_eq!(
+        posted("/api/jobs/r2/move").unwrap().2,
+        Some(json!({"to": 0}))
+    );
+    // Only renders, and both arguments or none.
+    for bad in [
+        json!({"job": "p1", "action": "cancel"}),
+        json!({"job": "r2"}),
+        json!({"job": "r2", "action": "move"}),
+    ] {
+        assert_eq!(
+            s.call(&core, "export_queue", args(bad)).await.is_error,
+            Some(true)
+        );
+    }
+    assert!(posted("/api/jobs/p1/cancel").is_none());
 }
 
 #[tokio::test]

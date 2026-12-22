@@ -210,6 +210,9 @@ pub struct RenderOpts {
     /// The file's name gets the part's times (`ovs_render::part_file`), for a name whose giver did not choose it as
     /// one of a part.
     pub name_part: bool,
+    /// What it is saved as, and whether the background stays transparent (stage 6 of the pro editor).
+    pub format: ovs_render::Format,
+    pub alpha: bool,
 }
 
 /// Frames `[in, out)` of a sequence, as the API and the render journal write a part of a video.
@@ -1085,14 +1088,15 @@ impl ProjectService {
             state.project.width.max(1) as u32,
             state.project.height.max(1) as u32,
         );
-        let sized = ovs_render::sized(base, opts.size, pw, ph, opts.quality);
+        let saved = ovs_render::saved_as(base, opts.format, opts.alpha);
+        let sized = ovs_render::sized(&saved, opts.size, pw, ph, opts.quality);
         let preset = &sized;
         let Some(seq) = state.sequences.get(sequence_id) else {
             return Err(ApiError::not_found(format!(
                 "sequence {sequence_id} not found"
             )));
         };
-        let mut out = resolve(&dir, out_file);
+        let mut out = opts.format.named(&resolve(&dir, out_file));
         // The part to render, when it is one: a range that covers the video is the video.
         let total = ovs_render::sequence_length(&state, sequence_id);
         let part = match opts.range {
@@ -1115,9 +1119,13 @@ impl ProjectService {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let label = format!(
-            "Render {} ({}{}) → {}",
+            "Render {} ({}{}{}) → {}",
             seq.name,
             preset.id,
+            match opts.format {
+                ovs_render::Format::H264 => String::new(),
+                f => format!(", {}", f.id()),
+            },
             part.map(|p| format!(", {}", ovs_render::part_times(p, fps)))
                 .unwrap_or_default(),
             out.file_name()
@@ -1142,6 +1150,8 @@ impl ProjectService {
                 r#in: p.start,
                 out: p.end,
             }),
+            format: (opts.format != ovs_render::Format::H264).then(|| opts.format.id().into()),
+            alpha: opts.alpha,
         };
         let job_dir = jdir.clone();
         let job = self.jobs.add(
@@ -1178,8 +1188,15 @@ impl ProjectService {
                 .await;
                 let _ = drain.await;
                 let (d, i) = (job_dir.clone(), ctx.id().to_string());
-                let _ =
-                    tokio::task::spawn_blocking(move || crate::render_journal::ended(&d, &i)).await;
+                let cut = matches!(r, Err(ovs_render::RenderError::Cancelled));
+                let _ = tokio::task::spawn_blocking(move || {
+                    if cut {
+                        crate::render_journal::cut_off(&d, &i);
+                    } else {
+                        crate::render_journal::ended(&d, &i);
+                    }
+                })
+                .await;
                 match r {
                     Ok(o) => Ok(json!({
                         "outFile": o.out_file.to_string_lossy(),
@@ -1240,12 +1257,52 @@ impl ProjectService {
             range: e.range,
             // (The file is named already.)
             name_part: false,
+            format: e
+                .format
+                .as_deref()
+                .and_then(ovs_render::Format::parse)
+                .unwrap_or_default(),
+            alpha: e.alpha,
         };
         let job = self.render(&e.sequence, &e.preset, &e.out_file, opts)?;
         if let Some(dir) = self.dir() {
             crate::render_journal::remove(&dir, job_id);
         }
         Ok(job)
+    }
+
+    /// Puts a queued render at place `to` among the queued ones, here and in the queue on disk.
+    pub fn move_render(&self, job_id: &str, to: usize) -> ApiResult<Job> {
+        let job = self
+            .jobs
+            .get(job_id)
+            .ok_or_else(|| ApiError::not_found(format!("job {job_id} not found")))?;
+        let ids = (job.kind == "render")
+            .then(|| self.jobs.move_queued(job_id, to))
+            .flatten()
+            .ok_or_else(|| {
+                ApiError::new(
+                    axum::http::StatusCode::CONFLICT,
+                    "NotQueued",
+                    "Only an export that is still waiting can be moved.",
+                )
+            })?;
+        if let Some(dir) = self.dir() {
+            crate::render_journal::order(&dir, &ids);
+        }
+        Ok(self.jobs.get(job_id).unwrap_or(job))
+    }
+
+    /// The user cancelled a job: a render that was still waiting has nothing that takes it out of the queue on disk
+    /// (one that runs does so itself).
+    pub fn cancelled(&self, job_id: &str) {
+        let waited = self
+            .jobs
+            .get(job_id)
+            .is_some_and(|j| j.kind == "render" && j.state == crate::jobs::JobState::Cancelled);
+        if let (true, Some(dir)) = (waited, self.dir()) {
+            crate::render_journal::ended(&dir, job_id);
+        }
     }
 
     /// Forgets an interrupted render.
@@ -1349,10 +1406,12 @@ impl ProjectService {
     pub async fn close(&self) -> ApiResult<()> {
         // The frame previews' browser ends with the core, not 30 s later.
         self.frame_rig.shut();
-        for j in self.jobs.list() {
-            if j.state.is_live() {
-                self.jobs.cancel(&j.id);
-            }
+        let live = self.jobs.list().into_iter().filter(|j| j.state.is_live());
+        let live: Vec<String> = live.map(|j| j.id).collect();
+        // Exports cut off by this are offered again when the project opens.
+        crate::render_journal::closing(&live);
+        for id in &live {
+            self.jobs.cancel(id);
         }
         self.flush().await
     }

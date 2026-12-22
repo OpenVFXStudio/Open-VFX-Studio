@@ -2,6 +2,9 @@
 //! renderer skips the chunks it already finished). An entry is written when a render is queued, its progress is kept
 //! in 10% steps, and it is removed when the render ends (done, failed or cancelled). Entries whose job is not alive
 //! in this core are the interrupted ones.
+//!
+//! It is also the export queue on disk: entries are in the queue's order ([`order`]), and what closing OVS cuts off
+//! or never lets start stays in it ([`closing`]), to be offered when the project opens again.
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -25,6 +28,11 @@ pub struct PendingRender {
     /// The part of the video it renders (absent: all of it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<crate::service::RenderRange>,
+    /// What it is saved as (absent: H.264), and whether its background is transparent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alpha: bool,
 }
 
 pub fn journal_file(project_dir: &Path) -> PathBuf {
@@ -35,12 +43,15 @@ pub fn journal_file(project_dir: &Path) -> PathBuf {
 /// written is never journaled afterwards.
 struct Journal {
     ended: HashSet<String>,
+    /// Jobs that were live when OVS closed.
+    closing: HashSet<String>,
 }
 fn journal() -> &'static Mutex<Journal> {
     static J: OnceLock<Mutex<Journal>> = OnceLock::new();
     J.get_or_init(|| {
         Mutex::new(Journal {
             ended: HashSet::new(),
+            closing: HashSet::new(),
         })
     })
 }
@@ -106,6 +117,39 @@ pub fn ended(project_dir: &Path, job_id: &str) {
     let mut g = journal().lock().unwrap_or_else(|e| e.into_inner());
     g.ended.insert(job_id.to_string());
     remove_locked(project_dir, job_id);
+}
+
+/// OVS is closing: these renders are cancelled by that, not by the user.
+pub fn closing(jobs: &[String]) {
+    let mut g = journal().lock().unwrap_or_else(|e| e.into_inner());
+    g.closing.extend(jobs.iter().cloned());
+}
+
+/// The render was cancelled: its entry goes, unless it was OVS closing that did it. Blocking.
+pub fn cut_off(project_dir: &Path, job_id: &str) {
+    let closing = {
+        let g = journal().lock().unwrap_or_else(|e| e.into_inner());
+        g.closing.contains(job_id)
+    };
+    if !closing {
+        ended(project_dir, job_id);
+    }
+}
+
+/// Puts the entries of `ids` in that order, among themselves. Blocking.
+pub fn order(project_dir: &Path, ids: &[String]) {
+    let _g = journal().lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = read(project_dir);
+    let place = |e: &PendingRender| ids.iter().position(|i| *i == e.job_id);
+    let slots: Vec<usize> = (0..list.len())
+        .filter(|&k| place(&list[k]).is_some())
+        .collect();
+    let mut moved: Vec<PendingRender> = slots.iter().map(|&k| list[k].clone()).collect();
+    moved.sort_by_key(place);
+    for (k, e) in slots.into_iter().zip(moved) {
+        list[k] = e;
+    }
+    write(project_dir, &list);
 }
 
 /// Drops an entry (resumed or dismissed). True when there was one. Blocking.
