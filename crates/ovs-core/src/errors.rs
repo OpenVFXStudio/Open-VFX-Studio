@@ -130,6 +130,9 @@ impl From<ovs_media::MediaError> for ApiError {
     fn from(e: ovs_media::MediaError) -> Self {
         match e {
             ovs_media::MediaError::MissingTool { .. } => ApiError::missing_tool(e.to_string()),
+            ovs_media::MediaError::NoHevcEncoder => {
+                ApiError::new(StatusCode::CONFLICT, "NoH265", e.to_string())
+            }
             other => ApiError::internal(other.to_string()),
         }
     }

@@ -150,7 +150,7 @@ pub enum Cmd {
         /// output file (relative to the project) [default: out.mp4, or out-part-<from>-<to>.mp4 for a part]
         #[arg(short = 'o', long = "out")]
         out: Option<String>,
-        /// h264 (.mp4), h265 (.mp4), prores (.mov), gif, wav or m4a (sound only); the file gets its ending
+        /// h264 (.mp4), h265 (.mp4, needs a graphics card that can make it), prores (.mov), gif, wav or m4a (sound only); the file gets its ending
         #[arg(long)]
         format: Option<String>,
         /// the short side in pixels, in the project's shape [default: the preset's size]

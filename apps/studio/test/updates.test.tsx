@@ -102,17 +102,14 @@ describe('the update strip', () => {
     expect(u.install).toHaveBeenCalledWith(null)
   })
 
-  it('asks first while a render runs, and reopens the project after the update', async () => {
+  it('leaves asking to the shell while a render runs (closing.ts), and names the project to open again', () => {
     const u = bridge({ state: { kind: 'ready', version: '0.2.0' } })
     useStudio.setState({ jobs: [{ id: 'j', kind: 'render', label: 'Render', state: 'running', progress: 0.3, etaSec: null, error: null, result: null, log: [] }] })
     render(<Layout />)
     useStudio.setState({ dir: 'C:/work/내 프로젝트' })
     fireEvent.click(screen.getByRole('button', { name: 'Restart to update' }))
-    const ask = await screen.findByRole('dialog')
-    expect(ask.textContent).toContain('Work is still running')
-    expect(u.install).not.toHaveBeenCalled()
-    fireEvent.click(within(ask).getByRole('button', { name: 'Update now' }))
-    await waitFor(() => expect(u.install).toHaveBeenCalledWith('C:/work/내 프로젝트'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(u.install).toHaveBeenCalledWith('C:/work/내 프로젝트')
   })
 })
 

@@ -10,7 +10,7 @@ use ovs_project::AssetKind;
 use super::resolve::{Layer, LayerSource};
 
 /// Marks a picture that is BT.709 already as such (all four tags; no pixel changes).
-pub const TAG: &str = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709";
+pub const TAG: &str = ovs_media::TAG_709;
 
 /// Converts whatever comes to the picture the output is made of. Named, or ffmpeg makes YUV out of RGB in BT.601.
 pub const TO_YUV: &str = "format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv";
@@ -26,7 +26,10 @@ pub fn to_yuv(clear: bool) -> &'static str {
 /// Turns a YUV source without a colour tag into RGB as BT.709 (ffmpeg takes every untagged one for BT.601). The scaler
 /// itself, straight before the `format=rgba` it serves: a `setparams` here marks nothing, as ffmpeg puts its own
 /// conversion ahead of the whole chain when the input is read from a start time.
-pub const READ_AS_709: &str = "scale=in_color_matrix=bt709";
+pub const READ_AS_709: &str = ovs_media::READ_AS_709;
+
+/// Goes before every `format` that may turn YUV into RGB: a layer's picture, the picture so far, a still.
+pub const READ: &str = ovs_media::READ;
 
 /// The clips' own files among `layers` whose picture is HD YUV without a colour tag
 /// ([`ovs_media::Probe::untagged_hd`]). A file is probed once while it does not change; one that cannot be probed

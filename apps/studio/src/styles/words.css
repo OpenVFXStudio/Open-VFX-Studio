@@ -468,6 +468,14 @@
   transform-origin: 0 0;
   pointer-events: none;
 }
+.words-tile-pages {
+  position: absolute;
+  inset: 0;
+}
+/* The one at rest is under the one that plays, and out of sight once that has drawn. */
+.words-tile-pages[data-over] > iframe:first-child {
+  visibility: hidden;
+}
 .words-tile-name {
   overflow: hidden;
   padding: 0 2px;

@@ -248,6 +248,7 @@ async fn asset(
         return Err(ApiError::not_found(format!("asset {id} not found")));
     };
     let rel = if variant == "proxy" {
+        crate::proxy_colour::played(&app.svc, &dir, a);
         a.proxy.clone()
     } else {
         Some(a.path.clone())

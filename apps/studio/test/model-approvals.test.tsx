@@ -47,13 +47,14 @@ describe('ModelApprovals', () => {
     expect(r.classList.contains('ask')).toBe(true)
   })
 
-  it('an npm package for scenes: who asks, which package, and where its code runs', async () => {
-    const pkg = { id: 'p1', kind: 'scenePackage' as const, repo: 'pixi.js', name: 'pixi.js@latest', sizeGb: 0, remoteCode: false, client: 'claude', at: 0 }
+  it('an npm package for scenes: who asks, which version, who published it, what comes along and where its code runs', async () => {
+    const pkg = { id: 'p1', kind: 'scenePackage' as const, repo: 'pixi.js', name: 'pixi.js 8.24.0', sizeGb: 0, remoteCode: false, client: 'claude', at: 0, package: { publisher: 'goodboy', along: 11 } }
     useStudio.setState({ modelApprovals: [pkg] })
     render(<ModelApprovals />)
     openAll()
     const r = screen.getByRole('region', { name: 'Model install requests' })
-    expect(r.textContent).toContain("Claude wants to install the npm package pixi.js@latest for this project's scenes.")
+    expect(r.textContent).toContain("Claude wants to install the npm package pixi.js 8.24.0 for this project's scenes.")
+    expect(r.textContent).toContain('Published by goodboy. 11 more packages come with it.')
     expect(r.textContent).toContain('Its code runs only inside your scenes.')
     expect(r.textContent).not.toContain('GB')
     fireEvent.click(screen.getByRole('button', { name: 'Install' }))

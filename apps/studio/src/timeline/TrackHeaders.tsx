@@ -111,7 +111,8 @@ export const TrackHeaders = memo(function TrackHeaders(p: Props) {
 
   const remove = async (t: Track) => {
     if (t.items.length && !(await askConfirm(m.timeline.deleteTrackAsk(t.name, t.items.length), m.timeline.deleteTrackYes, undefined, true))) return
-    apply([{ op: 'removeTrack', sequence, track: t.id }])
+    // The clips it had when asked about: one that came or changed meanwhile keeps the track.
+    apply([{ op: 'removeTrack', sequence, track: t.id, items: Object.fromEntries(t.items.map((i) => [i.id, i.version])) }])
   }
 
   const trackItems = (i: number): MenuItem[] => {

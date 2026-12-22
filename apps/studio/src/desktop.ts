@@ -1,6 +1,6 @@
 // The desktop app's system file pickers (apps/desktop preload). In a plain browser there are none: callers then ask
 // for a typed path instead.
-export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
+export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
 
 type Bridge = {
   shell: string
@@ -14,6 +14,35 @@ type Bridge = {
   windowButtons?: WindowButtons | null
   /** Recording (the shell's recorder window captures); absent outside the desktop app. */
   recorder?: RecorderBridge
+  /** Closing while work runs, and notifications (the shell does both); absent outside the desktop app. */
+  closing?: ClosingBridge
+  notify?: NotifyBridge
+}
+
+/** apps/desktop/src/closing.ts: what closing does to a piece of work, and what to show. */
+export type CloseFate = 'goesOn' | 'lost' | 'filesKept' | 'startsOver' | 'byItself' | 'agentStops' | 'agentOutside' | 'restNotMade'
+export type ClosePiece = { id: string; kind: string; name: string | null; label: string; waiting: boolean; progress: number; etaSec: number | null; fate: CloseFate }
+export type CloseView =
+  | { kind: 'idle' }
+  | { kind: 'asking'; why: 'close' | 'update'; pieces: ClosePiece[]; waiting: boolean }
+  | { kind: 'waiting'; why: 'close' | 'update' }
+  | { kind: 'stayed'; why: 'close' | 'update'; failed: { id: string; kind: string; name: string | null; label: string }[] }
+export type CloseAnswer = 'seen' | 'keep' | 'whenDone' | 'now' | 'open'
+export type ClosingBridge = { get(): CloseView; onState(cb: (v: CloseView) => void): () => void; answer(a: CloseAnswer): void }
+
+/** apps/desktop/src/notify.ts: the settings as the shell keeps them. */
+export type NotifySettings = { on: boolean; sound: boolean; renders: boolean; made: boolean; installs: boolean; agent: boolean; mute: { from: number; until: number | null } | null }
+export type NotifyState = { settings: NotifySettings; muted: boolean; windows: 'on' | 'off' | 'dev' }
+export type MuteFor = 'hour' | 'morning' | 'always' | 'off'
+export type NoteOpen = { to: 'jobs' | 'media' | 'library' | 'agent'; name?: string }
+export type NotifyBridge = {
+  get(): NotifyState
+  onState(cb: (s: NotifyState) => void): () => void
+  set(change: Partial<NotifySettings>): void
+  mute(how: MuteFor): void
+  test(): void
+  openWindowsSettings(): void
+  onOpen(cb: (to: NoteOpen) => void): () => void
 }
 
 /** A screen or window the Record dialog offers, with a 320 px thumbnail (a data URL). */
@@ -51,6 +80,9 @@ export const windowButtons = (): WindowButtons | null => bridge()?.windowButtons
 
 /** The shell's recorder bridge, or null outside the desktop app. */
 export const studioRecorder = (): RecorderBridge | null => bridge()?.recorder ?? null
+
+export const closingBridge = (): ClosingBridge | null => bridge()?.closing ?? null
+export const notifyBridge = (): NotifyBridge | null => bridge()?.notify ?? null
 
 /** What the shell's updater is doing (apps/desktop/src/updates.ts). `off`: no updater (dev, a browser, macOS for now). */
 export type UpdateState =

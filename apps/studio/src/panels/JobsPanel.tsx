@@ -6,6 +6,7 @@ import { t as words, useT, type Messages } from '../i18n'
 import { useStudio, type Job } from '../store'
 import { Refusal } from './AccountSettings'
 import { EmptyState } from './EmptyState'
+import { JobFailure } from './JobFailure'
 
 /** The video a finished render wrote. */
 export const renderedFile = (j: Job): string | null => {
@@ -104,7 +105,7 @@ export function JobsPanel() {
               })}
             </ol>
           )}
-          {j.error && (j.errorCode ? <Refusal code={j.errorCode} message={j.error} url={j.errorUrl} name={j.subject} /> : <span className="note error">{j.error}</span>)}
+          {(j.error || j.state === 'failed') && (j.error && j.errorCode ? <Refusal code={j.errorCode} message={j.error} url={j.errorUrl} name={j.subject} /> : <JobFailure job={j} />)}
         </li>
       ))}
       {ready > 0 && (

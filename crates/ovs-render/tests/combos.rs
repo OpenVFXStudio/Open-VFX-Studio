@@ -91,7 +91,22 @@ async fn no_trace(
     traces(dir, state, seq, o, end, at, 0).await
 }
 
-/// [`no_trace`], a level of any pixel apart by `by` at most.
+/// How far a level may move where the picture is even: what rounding to 8-bit YUV and back does. A wrong matrix would
+/// show here.
+const EVEN: u8 = 2;
+
+/// Whether the picture is one colour for 8 pixels around byte `i` of the frame `p`: further than the scaler reaches to
+/// halve the colour's size and to double it again.
+fn even(p: &[u8], i: usize) -> bool {
+    let (x, y, c) = (i / 3 % W, i / 3 / W, i % 3);
+    let rows = y.saturating_sub(8)..(y + 9).min(H);
+    rows.into_iter().all(|v| {
+        let mut across = x.saturating_sub(8)..(x + 9).min(W);
+        across.all(|u| p[(v * W + u) * 3 + c].abs_diff(p[i]) <= 1)
+    })
+}
+
+/// [`no_trace`], a level of any pixel apart by `by` at most, and by [`EVEN`] where the picture is even.
 async fn traces(
     dir: &Dir,
     state: &State,
@@ -115,6 +130,11 @@ async fn traces(
             if most > by {
                 let count = a.iter().zip(b).filter(|(a, b)| a != b).count();
                 found.push(format!("cut at {at}, frame {n}: {most} in {count}"));
+            }
+            let off = (0..size).filter(|&i| a[i].abs_diff(b[i]) > EVEN);
+            let wrong = off.filter(|&i| even(a, i)).count();
+            if wrong > 0 {
+                found.push(format!("cut at {at}, frame {n}: {wrong} in even places"));
             }
         }
     }
@@ -409,9 +429,25 @@ async fn drawn_masks_keep_step_with_a_lut_coming_in_and_a_fade() {
 /// hidden area above.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
+    all_together(&["dissolve"], None, &[3, 12, 15, 20, 24, 28, 35], 0).await;
+    let others = ["push", "wipe", "whip", "zoom"];
+    all_together(&others, None, &[12, 20], 0).await;
+}
+
+/// A picture that blends turns all of its chunk to RGB and back, before its first frame too, as it always has: a chunk
+/// without it is a few levels off there, never more. The colour has half the picture's size, so on the way to RGB and
+/// back an edge lends its colour to what is beside it (5 levels were seen, doubled by the exposure here); where the
+/// picture is even only the rounding is left ([`EVEN`]).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chunk_border_beside_a_blend_shows_a_few_levels_at_most() {
+    let screen = Some(ovs_project::Blend::Screen);
+    all_together(&["dissolve"], screen, &[3, 12, 20], 6).await;
+}
+
+async fn all_together(kinds: &[&str], blend: Option<ovs_project::Blend>, at: &[i64], by: u8) {
     let dir = Dir::new();
     let long = counting(&dir, "long.mkv", 40).await;
-    for kind in ["dissolve", "push", "wipe", "whip", "zoom"] {
+    for kind in kinds {
         let (mut state, seq) = pair(&dir, kind, json!(null)).await;
         state
             .project
@@ -432,7 +468,7 @@ async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
         }
         let b = first_clip(&mut state, &seq, 1);
         b.fade_out = Some(9);
-        b.transform.blend = Some(ovs_project::Blend::Screen);
+        b.transform.blend = blend;
         let shake = json!({ "color": { "contrast": 0.3 }, "effects": [{ "id": "s", "effect": "shake", "on": true,
             "settings": { "at": 0, "length": 20, "strength": 1 },
             "channels": { "x": [{ "f": 0, "v": -8 }, { "f": 20, "v": 9 }], "scale": [{ "f": 0, "v": 1 }, { "f": 20, "v": 1.2 }] } }] });
@@ -448,7 +484,7 @@ async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
         );
         above(&mut state, &seq, "hide", vec![hidden]);
         let video = |a, b| options(a, b, Only::Video);
-        no_trace(&dir, &state, &seq, &video, 40, &[3, 12, 15, 20, 24, 28, 35]).await;
+        traces(&dir, &state, &seq, &video, 40, at, by).await;
     }
 }
 

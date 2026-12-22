@@ -9,6 +9,8 @@ from pathlib import Path
 
 from ovs_engine.util import ffmpeg
 
+# ffmpeg's quick arithmetic between YUV and RGB rounds down, one to three levels each way.
+_EXACT = "flags=bicubic+accurate_rnd+full_chroma_int"
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 
@@ -29,17 +31,50 @@ def pattern(folder: Path) -> str:
     return str(folder).replace("%", "%%") + os.sep + "%05d.png"
 
 
-def fps_of(path: str) -> float:
-    """The video's frame rate (ffprobe next to OVS's ffmpeg)."""
+def to_709(codec: list[str]) -> list[str]:
+    """The arguments that write RGB frames as BT.709 with every tag set (crates/ovs-media/src/colour.rs): without them
+    ffmpeg writes BT.601 values and says nothing, which every player of an HD file reads as BT.709."""
+    tags = "range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
+    args = ["-vf", f"scale=out_color_matrix=bt709:out_range=tv:{_EXACT},format=yuv420p,setparams={tags}"]
+    if codec[1] == "libopenh264" or codec[1].startswith("h264_"):
+        # Not every H.264 encoder writes what its frames say.
+        h264 = "video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"
+        args += ["-bsf:v", f"h264_metadata={h264}"]
+    return args
+
+
+def _ffprobe(path: str, entries: str) -> dict:
+    """The first video stream's `entries` (ffprobe next to OVS's ffmpeg); empty when it cannot be read."""
     probe = str(Path(ffmpeg()).with_name("ffprobe" + Path(ffmpeg()).suffix))
     out = subprocess.run(
-        [probe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "json", path],
+        [probe, "-v", "error", "-select_streams", "v:0", "-show_entries", f"stream={entries}", "-of", "json", path],
         capture_output=True,
         check=False,
         creationflags=_NO_WINDOW,
     )
     try:
-        num, den = json.loads(out.stdout)["streams"][0]["r_frame_rate"].split("/")
+        return json.loads(out.stdout)["streams"][0]
+    except Exception:  # noqa: BLE001 - unreadable: whatever reads it next says what is wrong
+        return {}
+
+
+def reader(path: str) -> str:
+    """The filter that turns a video's frames into RGB as players and the render do: exactly, and HD video without a
+    colour tag as BT.709, where ffmpeg takes every picture without a tag for BT.601 (the same rule: `is_untagged_hd`,
+    crates/ovs-media/src/probe.rs)."""
+    s = _ffprobe(path, "width,height,pix_fmt,color_space:stream_tags=alpha_mode")
+    alpha = s.get("pix_fmt", "").startswith("yuva") or any(k.lower() == "alpha_mode" and v == "1" for k, v in s.get("tags", {}).items())
+    yuv = s.get("pix_fmt", "").startswith(("yuv", "nv", "p0"))
+    untagged = s.get("color_space", "unknown") in ("unknown", "unspecified", "reserved")
+    hd = s.get("width", 0) >= 1280 or s.get("height", 0) >= 720
+    matrix = "in_color_matrix=bt709:" if hd and yuv and untagged and not alpha else ""
+    return f"scale={matrix}{_EXACT}"
+
+
+def fps_of(path: str) -> float:
+    """The video's frame rate (ffprobe next to OVS's ffmpeg)."""
+    try:
+        num, den = _ffprobe(path, "r_frame_rate")["r_frame_rate"].split("/")
         return float(num) / float(den or 1)
     except Exception:  # noqa: BLE001 - unreadable rate: a common default
         return 30.0
@@ -48,7 +83,7 @@ def fps_of(path: str) -> float:
 def decode(path: str, folder: Path) -> tuple[list[Path], float]:
     """Every frame of a video as PNG files in `folder`, and its frame rate."""
     folder.mkdir(parents=True, exist_ok=True)
-    _run(["-i", path, "-vsync", "0", pattern(folder)])
+    _run(["-i", path, "-vf", reader(path), "-vsync", "0", pattern(folder)])
     return sorted(folder.glob("*.png")), fps_of(path)
 
 
@@ -59,7 +94,7 @@ def decode_range(path: str, from_sec: float, to_sec: float, fps: float, folder: 
     if is_image(path):
         _run(["-i", path, "-frames:v", "1", str(folder / "00001.png")])
     else:
-        _run(["-ss", f"{max(0.0, from_sec):.6f}", "-t", f"{max(0.0, to_sec - from_sec):.6f}", "-i", path, "-vf", f"fps={fps}", pattern(folder)])
+        _run(["-ss", f"{max(0.0, from_sec):.6f}", "-t", f"{max(0.0, to_sec - from_sec):.6f}", "-i", path, "-vf", f"fps={fps},{reader(path)}", pattern(folder)])
     return sorted(folder.glob("*.png"))
 
 
@@ -68,5 +103,5 @@ def frame_at(path: str, sec: float, dest: Path) -> Path:
     if is_image(path):
         _run(["-i", path, "-frames:v", "1", str(dest)])
     else:
-        _run(["-ss", f"{max(0.0, sec):.3f}", "-i", path, "-frames:v", "1", str(dest)])
+        _run(["-ss", f"{max(0.0, sec):.3f}", "-i", path, "-vf", reader(path), "-frames:v", "1", str(dest)])
     return dest

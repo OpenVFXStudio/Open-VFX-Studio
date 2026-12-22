@@ -216,7 +216,7 @@ fn source_of(dir: &Path, asset_path: &str) -> PathBuf {
 /// Project-relative path of the reversed proxy of `src`'s frames `[from, to)` at `height`.
 fn proxy_rel(asset: &str, src: &Path, (from, to): (i64, i64), fps: f64, height: u32) -> String {
     let key = key_of(&[
-        "speed-reversed-proxy-2",
+        "speed-reversed-proxy-3",
         asset,
         &stamp(src),
         &format!("{from}-{to}"),
@@ -326,6 +326,7 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
             opts.height = Some(height);
             opts.encoder = Some(encoder);
             opts.quality_args = quality;
+            opts.to_play = true;
             opts.cancel = Some(ctx.cancel_token());
             let c = ctx.clone();
             opts.on_progress = Some(Box::new(move |f| c.progress(f)));

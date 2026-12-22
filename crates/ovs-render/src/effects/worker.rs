@@ -506,12 +506,10 @@ impl EffectWorker {
         Ok(worker)
     }
 
-    /// The project files the pages loaded themselves (besides their own page), as real paths.
-    pub fn loads(&self) -> Vec<PathBuf> {
-        self.loads
-            .lock()
-            .map(|l| l.iter().cloned().collect())
-            .unwrap_or_default()
+    /// The project files the pages loaded themselves (besides their own page), as real paths with their stamps from
+    /// right before they were read (`None`: not there).
+    pub fn loads(&self) -> Vec<(PathBuf, Option<String>)> {
+        self.loads.all()
     }
 
     /// Draws one frame: `rgba` is the clip's picture at the frame size (`W·H·4`, rows top-down); `out` gets the

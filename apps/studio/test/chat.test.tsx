@@ -117,7 +117,7 @@ describe('ChatPanel', () => {
     render(<ChatPanel />)
     const card = screen.getByTestId('chat-sign-in')
     expect(card.textContent).toContain('Sign in to Claude Code')
-    expect(card.textContent).toContain("you don't need an API key")
+    expect(card.textContent).toContain('Your plan covers it')
     fireEvent.click(within(card).getByRole('button', { name: 'Sign in with Claude' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/chat/sign-in')?.body).toEqual({ methodId: 'claude-ai-login' }))
     await waitFor(() => expect(card.textContent).toContain('Finish signing in with your browser'))

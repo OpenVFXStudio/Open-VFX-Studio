@@ -14,6 +14,8 @@ import { PathPrompt } from './PathPrompt'
 import { ModelApprovals } from './ModelApprovals'
 import { RecoveryNotice } from './RecoveryNotice'
 import { RecordingAsk } from './RecordingAsk'
+import { ClosingAsk, ClosingNotice, ClosingStrip } from './ClosingAsk'
+import { watchNotifications } from '../notify'
 import { elapsedAt, formatElapsed } from '../recording'
 import { UpdateNotice } from './UpdateNotice'
 import { UsageMeters } from './UsageMeters'
@@ -185,6 +187,7 @@ export function Toast() {
 function Notices() {
   return (
     <div className="notices">
+      <ClosingNotice />
       <RecoveryNotice />
       <UpdateNotice />
       <ModelApprovals />
@@ -195,14 +198,17 @@ function Notices() {
 
 export function Layout() {
   const open = useStudio((s) => s.project !== null)
+  useEffect(() => watchNotifications(), [])
   if (!open)
     return (
       <div className="studio">
         <GlassLens />
         <ProjectBar />
+        <ClosingStrip />
         <Notices />
         <Welcome />
         <AgentDock />
+        <ClosingAsk />
         <ConfirmDialog />
         <LicenceCheckDialog />
         <Toast />
@@ -212,12 +218,14 @@ export function Layout() {
     <div className="studio editor">
       <GlassLens />
       <ProjectBar />
+      <ClosingStrip />
       <Notices />
       <Work />
       <AgentDock />
       <SaveLookDialog />
       <SaveTechniqueDialog />
       <SaveStyleDialog />
+      <ClosingAsk />
         <ConfirmDialog />
         <LicenceCheckDialog />
       <MakeAgainDialog />

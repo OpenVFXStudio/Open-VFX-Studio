@@ -332,27 +332,11 @@ pub fn refresh_this_pc() -> Vec<String> {
     done
 }
 
-/// The `claude` CLI: on PATH, else where its installers put it.
+/// The person's own `claude` CLI, when it is Anthropic's ([`crate::agent_link::program`]). Without one the config file is
+/// written instead.
 pub fn find_cli(home: &Path) -> Option<PathBuf> {
-    if let Ok(p) = crate::process::resolve_program(std::ffi::OsStr::new("claude"), None, None) {
-        return Some(p);
-    }
-    let mut cands = vec![
-        home.join(".local").join("bin").join(if cfg!(windows) {
-            "claude.exe"
-        } else {
-            "claude"
-        }),
-        home.join(".claude").join("local").join(if cfg!(windows) {
-            "claude.exe"
-        } else {
-            "claude"
-        }),
-    ];
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        cands.push(PathBuf::from(appdata).join("npm").join("claude.cmd"));
-    }
-    cands.into_iter().find(|p| p.is_file())
+    use crate::agent_link::program::{Maker, own_installation};
+    own_installation(Maker::Claude, home)
 }
 
 /// Runs the CLI quietly (no window); its exit code.

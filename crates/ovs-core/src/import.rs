@@ -9,7 +9,8 @@ use ovs_render::js::js_round;
 use serde_json::{Map, Value, json};
 
 use crate::errors::{ApiError, ApiResult};
-use crate::jobs::{JobError, JobSpec};
+use crate::jobs::{Job, JobError, JobSpec};
+use crate::proxy_colour;
 use crate::service::ProjectService;
 use crate::vfx::unless_cancelled;
 
@@ -207,20 +208,24 @@ fn wanted(svc: &Weak<ProjectService>, dir: &Path, id: &str) -> Option<(f64, u32,
     let a = state.project.assets.get(id).filter(|_| open == dir)?;
     let (fps, height) = (state.project.fps, state.project.height);
     let height = proxy_height(height, a.height);
-    Some((fps, height, a.proxy.is_some() && made_at(a, fps, height)))
+    Some((
+        fps,
+        height,
+        a.proxy.is_some() && made_at(a, fps, height) && proxy_colour::is_now(a),
+    ))
 }
 
-/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy, its height and its
-/// frame rate. The project's size or rate may change while it waits or works: it makes what the project wants then, and
+/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy, its height, its
+/// frame rate and its colours ([`crate::proxy_colour`]). The project's size or rate may change while it waits or works: it makes what the project wants then, and
 /// a job `again` that finds it made already has nothing to do.
-fn queue_proxy_job(
+pub(crate) fn queue_proxy_job(
     svc: &Arc<ProjectService>,
     project_dir: &Path,
     fps: f64,
     project_height: i64,
     asset: &Asset,
     again: bool,
-) {
+) -> Job {
     let name = asset_name(asset);
     // A transparent source keeps its alpha in the proxy (VP9 alpha WebM).
     let ext = if asset.alpha == Some(true) {
@@ -264,6 +269,7 @@ fn queue_proxy_job(
                             let mut meta = a.meta.clone();
                             meta.insert("proxyHeight".into(), json!(height));
                             meta.insert("proxyFps".into(), json!(fps));
+                            meta.insert(proxy_colour::FIELD.into(), json!(proxy_colour::NOW));
                             json!({ "proxy": proxy, "meta": meta })
                         });
                     }
@@ -275,7 +281,7 @@ fn queue_proxy_job(
             },
         )
         .about(name),
-    );
+    )
 }
 
 /// Proxy (GPU lane, video only), thumbnails (video) and waveform (anything with audio). Results land in cache/.

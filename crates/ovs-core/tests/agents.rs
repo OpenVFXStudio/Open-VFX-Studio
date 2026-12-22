@@ -10,7 +10,7 @@ use common::*;
 use ovs_core::agents::split_command;
 use ovs_core::events::AgentInfo;
 use ovs_core::process::{Ended, SpawnSpec, Spawner, Stream, real_spawner, run_to_end, spawn_with};
-use ovs_core::settings::{AgentChoice, Settings, Talk, load_settings, save_settings};
+use ovs_core::settings::{AgentChoice, ClaudeAuth, Settings, Talk, load_settings, save_settings};
 use ovs_core::{JobSpec, JobState, Jobs};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -67,6 +67,72 @@ fn settings_defaults_to_claude_round_trips_through_ovs_home() {
     };
     save_settings(home.path(), &custom).unwrap();
     assert_eq!(load_settings(home.path()), custom);
+}
+
+#[test]
+fn agent_settings_default_round_trip_and_an_old_external_choice() {
+    let tmp = Tmp::new("ovs-settings-");
+    let home = tmp.path();
+    let d = load_settings(home);
+    assert_eq!(d.agent, AgentChoice::Claude);
+    assert!(d.auto_approve_ovs_tools);
+    assert_eq!(
+        d.claude_auth,
+        ClaudeAuth::Plan,
+        "Claude Code uses your Claude plan by default"
+    );
+
+    let s = Settings {
+        agent: AgentChoice::Custom,
+        talk: Talk::OwnApp,
+        custom_command: Some("x".into()),
+        auto_approve_ovs_tools: false,
+        claude_auth: ClaudeAuth::ApiKey,
+        developer_mode: true,
+        ..Settings::default()
+    };
+    save_settings(home, &s).unwrap();
+    assert_eq!(load_settings(home), s);
+    let file = std::fs::read_to_string(home.join("settings.json")).unwrap();
+    assert!(file.contains(r#""claudeAuth": "apiKey""#), "{file}");
+
+    std::fs::write(
+        home.join("settings.json"),
+        r#"{"agent":"external","autoApproveOvsTools":"yes","claudeAuth":"bogus"}"#,
+    )
+    .unwrap();
+    let parsed = load_settings(home);
+    // One choice held both once; "external" meant an agent in its own app. The chat has Claude Code then, as at first.
+    assert_eq!(parsed.agent, AgentChoice::Claude);
+    assert_eq!(parsed.talk, Talk::OwnApp);
+    assert!(
+        parsed.auto_approve_ovs_tools,
+        "a malformed value falls back to the default"
+    );
+    assert_eq!(parsed.claude_auth, ClaudeAuth::Plan);
+
+    // Anything else that is saved today opens on the chat, with its agent and how it pays.
+    for (file, agent, auth) in [
+        (
+            r#"{"agent":"claude","claudeAuth":"apiKey"}"#,
+            AgentChoice::Claude,
+            ClaudeAuth::ApiKey,
+        ),
+        (r#"{"agent":"codex"}"#, AgentChoice::Codex, ClaudeAuth::Plan),
+        (
+            r#"{"agent":"custom","customCommand":"gemini --acp"}"#,
+            AgentChoice::Custom,
+            ClaudeAuth::Plan,
+        ),
+    ] {
+        std::fs::write(home.join("settings.json"), file).unwrap();
+        let s = load_settings(home);
+        assert_eq!(
+            (s.agent, s.talk, s.claude_auth),
+            (agent, Talk::Here, auth),
+            "{file}"
+        );
+    }
 }
 
 #[test]

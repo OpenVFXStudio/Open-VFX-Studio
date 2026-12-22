@@ -7,7 +7,7 @@ export const PICK_CHANNEL = 'ovs:pick'
 /** Shows a file in Explorer / Finder (a finished render). */
 export const REVEAL_CHANNEL = 'ovs:reveal'
 
-export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
+export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
 
 /** Video, audio and image types ffmpeg reads; "All files" stays available. */
 export const MEDIA_EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mxf', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'tif', 'tiff', 'bmp']
@@ -37,6 +37,17 @@ export function dialogPlan(req: unknown): DialogPlan | null {
           filters: [{ name: s.mediaFilter, extensions: MEDIA_EXTENSIONS }, { name: s.allFiles, extensions: ['*'] }],
         },
       }
+    case 'findMedia': {
+      const name = (r as { name?: unknown }).name
+      return {
+        type: 'open',
+        options: {
+          title: typeof name === 'string' && name ? `${s.findMedia}: ${name}` : s.findMedia,
+          properties: ['openFile'],
+          filters: [{ name: s.mediaFilter, extensions: MEDIA_EXTENSIONS }, { name: s.allFiles, extensions: ['*'] }],
+        },
+      }
+    }
     case 'addonFile':
       return {
         type: 'open',

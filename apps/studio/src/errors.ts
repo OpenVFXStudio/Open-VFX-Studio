@@ -10,14 +10,30 @@ export type Refused = { code: string; message: string }
 /** An error whose message is already a sentence for the person. */
 export class Said extends Error {}
 
+/** The numbers are Windows': 112 is full, 5 and 32 not allowed or in use. */
+const DISK_FULL = /os error (112|39|28)\b|No space left|ENOSPC/i
+const NO_ACCESS = /os error (5|13|32|33)\b|EACCES|EPERM|EBUSY/
+
 const fileName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
+
+/** The sentence for what a program's output says went wrong (a job's error), or null when it names nothing known. */
+export function knownCause(text: string, m: Messages): string | null {
+  const w = m.errors
+  if (DISK_FULL.test(text)) return w.diskFull
+  if (/out of memory|OutOfMemory/i.test(text)) return w.gpuMemory
+  // ffmpeg names the file after what is wrong with it.
+  const file = /Error opening input file ([^\n]+?)\.?\s*(?:\n|Error opening|$)/.exec(text)?.[1]
+  if (file) return /No such file/i.test(text) ? w.fileGone(fileName(file)) : /Invalid data found/i.test(text) ? w.fileUnreadable(fileName(file)) : null
+  if (NO_ACCESS.test(text) || /Permission denied/i.test(text)) return w.noAccess
+  return null
+}
 
 /** The sentence for a refusal, or null when only the general one fits. */
 function known({ code, message }: Refused, m: Messages): string | null {
   const w = m.errors
-  // What the disk said, whatever the code: the numbers are Windows' (112 full, 5 and 32 not allowed or in use).
-  if (/os error (112|39|28)\b|No space left|ENOSPC/i.test(message)) return w.diskFull
-  if (/os error (5|13|32|33)\b|EACCES|EPERM|EBUSY/.test(message)) return w.noAccess
+  // What the disk said, whatever the code.
+  if (DISK_FULL.test(message)) return w.diskFull
+  if (NO_ACCESS.test(message)) return w.noAccess
   if (code === 'Locked') {
     const track = /track (.+) \([^()]*\) is locked/.exec(message)
     if (track) return m.timeline.trackLocked(track[1]!)

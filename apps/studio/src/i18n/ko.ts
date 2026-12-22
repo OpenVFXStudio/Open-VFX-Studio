@@ -3,6 +3,7 @@ import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
 import { cutsKo } from './cuts'
 import { projectKo } from './project'
+import { alertsKo } from './alerts'
 
 /** An agent as the subject, with no particle after its name (any name, any last sound): "에이전트(Claude)가"; the
  *  agent with no name of its own is just "에이전트가". */
@@ -903,6 +904,8 @@ export const ko: Messages = {
     allow: '허락',
     dontAllow: '허락 안 함',
     scenePackage: (client: string, name: string) => `${client}의 설치 요청: npm 패키지 ${name} (이 프로젝트의 씬에 쓸 패키지)`,
+    packageBy: (publisher: string) => `올린 사람: ${publisher}.`,
+    packagesAlong: (n: number) => (n === 0 ? '함께 설치되는 패키지는 없어요.' : `함께 설치되는 패키지: ${n}개.`),
     packageCode: '패키지 코드는 씬 안에서만 실행돼요.',
   },
 
@@ -1138,6 +1141,11 @@ export const ko: Messages = {
     notUsed: '클립이나 장면에서 쓰지 않아요.',
     someMissing: (n: number) => `파일 ${n}개를 찾을 수 없어요.`,
     showThem: '보기',
+    asTiles: '타일로 보기',
+    asList: '목록으로 보기',
+    path: '폴더',
+    allFolders: '모든 미디어',
+    folderEmpty: '폴더가 비어 있어요. 파일을 폴더로 끌어 넣어 보세요.',
     noneFits: '찾은 파일이 없어요.',
     allUsed: '모든 파일을 쓰고 있어요.',
     noneMissing: '없는 파일이 없어요.',
@@ -1650,6 +1658,7 @@ export const ko: Messages = {
       apply_ops: '편집 적용',
       render: '영상 내보내기',
       get_job: '작업 확인',
+      cancel_job: '자기가 시작한 작업 취소',
       export_queue: '내보내기 대기열 관리',
       export_otio: '다른 편집기용 내보내기',
       list_models: '모델 살펴보기',
@@ -1928,6 +1937,13 @@ export const ko: Messages = {
     cancel: '취소',
     showInFolder: '폴더에서 보기',
     showInFolderFailed: '폴더를 열 수 없어요. 파일이 옮겨졌거나 지워졌을 수 있어요.',
+    exportFailed: '내보내지 못했어요.',
+    failed: '작업을 끝내지 못했어요.',
+    failedNext: '다시 해 보세요. 또 안 되면 자세히에서 무슨 일이 있었는지 볼 수 있어요.',
+    failedAgain: '다시 해 보세요.',
+    tryAgain: '다시 내보내기…',
+    copy: '복사',
+    copied: '복사됨',
     prepared: (n: number) => `재생 준비 완료: 파일 ${n}개`,
   },
 
@@ -2027,6 +2043,7 @@ export const ko: Messages = {
 
   cuts: cutsKo,
   projectSettings: projectKo,
+  ...alertsKo,
   timeline: {
     tracks: '트랙',
     resize: '타임라인 크기 조절',
@@ -2178,8 +2195,6 @@ export const ko: Messages = {
     readyToast: (v: string) => `새 버전(${v})이 준비됐어요. 다시 시작하면 업데이트돼요.`,
     restart: '지금 업데이트',
     later: '나중에',
-    busyAsk: '아직 진행 중인 작업이 있어요 (내보내기, 설치 또는 에이전트). 지금 업데이트하고 멈출까요?',
-    updateNow: '지금 업데이트',
     check: '업데이트 확인…',
     upToDate: '최신 버전이에요.',
     downloading: (v: string) => `OVS ${v} 받는 중이에요. 준비되면 다시 시작할지 물어볼게요.`,
@@ -2268,6 +2283,7 @@ export const ko: Messages = {
     lutBroken: (file: string) => `3D LUT로 읽을 수 없는 파일이에요: ${file}. 손상됐을 수 있어요.`,
     needsModel: (model: string, gb: string) => `아직 설치하지 않은 모델이 필요해요: ${model} (내려받기 ${gb} GB).`,
     diskFull: '디스크가 가득 찼어요. 공간을 비운 다음 다시 해 보세요.',
+    gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫고 다시 해 보세요.',
     noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',
     code: {
       StaleVersion: '그사이에 바뀌었어요. 지금 보이는 것이 최신이니 다시 해 보세요.',
@@ -2290,6 +2306,7 @@ export const ko: Messages = {
       OutsideClip: '클립의 화면 밖을 골랐어요. 클립 위의 한 점을 골라 주세요.',
       UnknownAsset: '그 파일은 이제 이 프로젝트에 없어요.',
       InUse: '영상에서 쓰고 있어서 아무것도 빼지 않았어요. 먼저 타임라인에서 지우세요.',
+      NoH265: '이 PC에는 H.265를 만들 수 있는 그래픽 카드가 없어요. MP4로 내보내세요.',
       OtherKind: '종류가 다른 파일이에요. 영상은 영상으로, 소리는 소리로 바꿔야 해요.',
       Unauthorized: '이 창과 OVS의 연결이 끊겼어요. OVS를 닫았다가 다시 여세요.',
     },

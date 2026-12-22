@@ -24,7 +24,7 @@ export function UpdateNotice() {
             text={m.updates.ready(update.version)}
             actions={
               <>
-                <button type="button" className="primary" onClick={() => void installUpdate()}>
+                <button type="button" className="primary" onClick={installUpdate}>
                   {m.updates.restart}
                 </button>
                 <button type="button" onClick={() => useStudio.setState({ updateLater: true })}>

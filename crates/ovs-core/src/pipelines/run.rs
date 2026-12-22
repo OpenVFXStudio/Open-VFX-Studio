@@ -511,10 +511,24 @@ pub fn start(m: Arc<Models>, svc: Arc<ProjectService>, req: Request) -> Job {
         Some(_) => format!("Technique: {subject}"),
         None => format!("Pipeline: {subject}"),
     };
+    let work = match (svc.require(), &req.card.pipeline) {
+        (Ok((_, s)), Some(p)) => Some(crate::models::work::of_pipeline(
+            &p.sha256,
+            &p.models,
+            &p.addons.iter().map(|a| a.id.clone()).collect::<Vec<_>>(),
+            &req.card.inputs,
+            &s.project,
+        )),
+        _ => None,
+    };
     let svc2 = svc.clone();
-    svc.jobs().add(
-        JobSpec::new("pipeline", label, true, move |ctx| run(m, svc2, req, ctx)).about(subject),
-    )
+    let spec = JobSpec::new("pipeline", label, true, move |ctx| run(m, svc2, req, ctx))
+        .about(subject)
+        .bar_of_a_step();
+    svc.jobs().add(match work {
+        Some(w) => spec.work(w),
+        None => spec,
+    })
 }
 
 /// The job body: the engine runs the code (one-shot models run here when it asks), then the files it saved are

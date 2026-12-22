@@ -7,6 +7,20 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { PICK_CHANNEL, REVEAL_CHANNEL } from './pickers.js' // bundled in by build.mjs
 import { drawsOwnButtons, materialFor, THEME_CHANNEL, THEME_PREF_CHANNEL, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL } from './chrome.js'
 import { LANGUAGE_CHANNEL, LANGUAGE_PREF_CHANNEL } from './language.js'
+import { CLOSE_ANSWER_CHANNEL, CLOSE_GET_CHANNEL, CLOSE_STATE_CHANNEL, type CloseAnswer, type CloseView } from './closing.js'
+import {
+  NOTIFY_GET_CHANNEL,
+  NOTIFY_MUTE_CHANNEL,
+  NOTIFY_OPEN_CHANNEL,
+  NOTIFY_SET_CHANNEL,
+  NOTIFY_STATE_CHANNEL,
+  NOTIFY_TEST_CHANNEL,
+  NOTIFY_WINDOWS_CHANNEL,
+  type MuteFor,
+  type NoteOpen,
+  type NotifySettings,
+  type NotifyState,
+} from './notify.js'
 import { STAGE_CHANNEL, type StagePicture, type StageRect } from './stagePicture.js'
 import { UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL } from './uiPrefs.js'
 import { STUDIO_REC_ANSWER, STUDIO_REC_SOURCES, STUDIO_REC_START, unwrap, type StudioCaptureSource } from './recorderIpc.js'
@@ -47,6 +61,13 @@ try {
   /* the studio falls back to its own storage */
 }
 
+/** Calls `cb` with what main sends on `channel`; returns a function that stops. */
+function listen<T>(channel: string, cb: (v: T) => void): () => void {
+  const on = (_e: unknown, v: T) => cb(v)
+  ipcRenderer.on(channel, on)
+  return () => void ipcRenderer.removeListener(channel, on)
+}
+
 contextBridge.exposeInMainWorld('ovsDesktop', {
   shell: 'electron',
   /** What the window is made of (Acrylic, vibrancy): the page lets it through. */
@@ -81,6 +102,22 @@ contextBridge.exposeInMainWorld('ovsDesktop', {
     install: (reopenDir: string | null): void => ipcRenderer.send(UPDATE_INSTALL_CHANNEL, reopenDir),
     setPrefs: (p: Partial<UpdatePrefs>): void => ipcRenderer.send(UPDATE_PREFS_CHANNEL, p),
     seenWhatsNew: (): void => ipcRenderer.send(UPDATE_SEEN_CHANNEL),
+  },
+  /** Closing while work runs (closing.ts): what to ask or say, and the user's answer. */
+  closing: {
+    get: (): CloseView => ipcRenderer.sendSync(CLOSE_GET_CHANNEL) as CloseView,
+    onState: (cb: (v: CloseView) => void): (() => void) => listen(CLOSE_STATE_CHANNEL, cb),
+    answer: (a: CloseAnswer): void => ipcRenderer.send(CLOSE_ANSWER_CHANNEL, a),
+  },
+  /** Notifications (notify.ts): their settings, the mute, a test, and where a clicked one leads. */
+  notify: {
+    get: (): NotifyState => ipcRenderer.sendSync(NOTIFY_GET_CHANNEL) as NotifyState,
+    onState: (cb: (s: NotifyState) => void): (() => void) => listen(NOTIFY_STATE_CHANNEL, cb),
+    set: (change: Partial<NotifySettings>): void => ipcRenderer.send(NOTIFY_SET_CHANNEL, change),
+    mute: (how: MuteFor): void => ipcRenderer.send(NOTIFY_MUTE_CHANNEL, how),
+    test: (): void => ipcRenderer.send(NOTIFY_TEST_CHANNEL),
+    openWindowsSettings: (): void => ipcRenderer.send(NOTIFY_WINDOWS_CHANNEL),
+    onOpen: (cb: (to: NoteOpen) => void): (() => void) => listen(NOTIFY_OPEN_CHANNEL, cb),
   },
   /** Recording (the recorder window does the capture): the screens and windows to pick from (320 px thumbnails as data
    * URLs), and the studio's Record (POST /api/recordings) and its answer to an agent's ask (POST

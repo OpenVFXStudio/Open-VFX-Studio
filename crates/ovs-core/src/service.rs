@@ -249,6 +249,7 @@ pub struct ProjectService {
     scene_runtime: PathBuf,
     /// The effect rig frame previews share: one browser for a project's frames, closed when idle.
     frame_rig: Arc<ovs_render::effects::FrameRig>,
+    old_colours: crate::proxy_colour::OldColours,
     me: Weak<ProjectService>,
 }
 
@@ -381,6 +382,7 @@ impl ProjectService {
             save_delay: opts.save_delay,
             scene_runtime: opts.scene_runtime,
             frame_rig: ovs_render::effects::FrameRig::shared(),
+            old_colours: Default::default(),
             me: me.clone(),
         })
     }
@@ -1129,6 +1131,11 @@ impl ProjectService {
         );
     }
 
+    /// The proxies with old colours that the preview asked for ([`crate::proxy_colour`]).
+    pub(crate) fn old_colours(&self) -> &crate::proxy_colour::OldColours {
+        &self.old_colours
+    }
+
     /// Lets the frame previews' shared browser go now (`FrameRig::shut`): a core dropped without `close`.
     pub fn shut_frame_rig(&self) {
         self.frame_rig.shut();
@@ -1228,6 +1235,8 @@ impl ProjectService {
             _ => None,
         };
         let fps = state.project.fps;
+        // How long the made video is, for "it is done".
+        let seconds = part.map_or(total, |p| p.end - p.start) as f64 / fps.max(1.0);
         if let (Some(p), true) = (part, opts.name_part) {
             out = ovs_render::part_file(&out, p, fps);
         }
@@ -1249,6 +1258,8 @@ impl ProjectService {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         );
+        let frames = part.map_or(total, |p| p.end - p.start).max(1);
+        let pixels = frames as f64 * f64::from(preset.width) * f64::from(preset.height);
         let (seq_id, preset, runtime_js) =
             (sequence_id.to_string(), *preset, self.scene_runtime.clone());
         // Kept in <project>/cache/renders.json until it ends, so a crash leaves something to resume (render_journal).
@@ -1319,11 +1330,13 @@ impl ProjectService {
                         "outFile": o.out_file.to_string_lossy(),
                         "chunks": o.chunks,
                         "resumed": o.resumed,
+                        "seconds": seconds,
                     })),
                     Err(ovs_render::RenderError::Cancelled) => Err(JobError::Cancelled),
                     Err(e) => Err(JobError::failed(e)),
                 }
             })
+            .with_size(pixels)
             .about(subject),
         );
         let job_id = job.id.clone();

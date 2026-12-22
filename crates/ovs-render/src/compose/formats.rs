@@ -107,8 +107,6 @@ impl Format {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoCode {
     pub args: Vec<String>,
-    /// A filter the composed picture goes through first.
-    pub filter: Option<String>,
     /// How many times longer a frame takes than an H.264 one on the graphics card, for the progress.
     pub slower: u64,
 }
@@ -124,34 +122,12 @@ fn h265_quality(q: Quality) -> &'static str {
 
 fn h265(p: &Preset, enc: &str) -> Result<VideoCode, PresetError> {
     let q = h265_quality(p.quality);
-    let mut filter = None;
-    let mut slower = 1;
     let args: Vec<String> = match enc {
         "hevc_nvenc" => {
             format!("-preset p5 -rc vbr -cq {q} -b:v 0 -pix_fmt yuv420p")
         }
         "hevc_qsv" => format!("-global_quality {q} -pix_fmt nv12"),
         "hevc_amf" => format!("-quality quality -rc cqp -qp_i {q} -qp_p {q} -pix_fmt yuv420p"),
-        "libkvazaar" => {
-            slower = 20;
-            // It takes only sides that are a multiple of 8: the picture is padded to one, and the stream says to show
-            // the picture without the padding.
-            let (w, h) = (p.width.next_multiple_of(8), p.height.next_multiple_of(8));
-            let crop = if (w, h) == (p.width, p.height) {
-                String::new()
-            } else {
-                filter = Some(format!("pad=w={w}:h={h}:x=0:y=0"));
-                format!(
-                    " -bsf:v hevc_metadata=crop_right={}:crop_bottom={}",
-                    w - p.width,
-                    h - p.height
-                )
-            };
-            format!(
-                "-kvazaar-params {},qp={q} -pix_fmt yuv420p{crop}",
-                ovs_media::KVAZAAR_PARAMS
-            )
-        }
         _ => return Err(PresetError::EncoderNotAllowed(enc.to_string())),
     }
     .split(' ')
@@ -163,8 +139,7 @@ fn h265(p: &Preset, enc: &str) -> Result<VideoCode, PresetError> {
     all.extend(["-tag:v".to_string(), "hvc1".to_string()]);
     Ok(VideoCode {
         args: all,
-        filter,
-        slower,
+        slower: 1,
     })
 }
 
@@ -172,7 +147,6 @@ fn h265(p: &Preset, enc: &str) -> Result<VideoCode, PresetError> {
 pub fn video_code(p: &Preset, enc: &str) -> Result<VideoCode, PresetError> {
     let plain = |s: String, slower| VideoCode {
         args: s.split(' ').map(String::from).collect(),
-        filter: None,
         slower,
     };
     Ok(match p.format {
@@ -196,7 +170,6 @@ pub fn video_code(p: &Preset, enc: &str) -> Result<VideoCode, PresetError> {
         }
         Format::H264 | Format::Wav | Format::M4a => VideoCode {
             args: p.video_args(enc)?,
-            filter: None,
             slower: 1,
         },
     })
@@ -248,8 +221,9 @@ pub fn gif_filters(p: &Preset, fps: f64) -> (String, String) {
     } else {
         (":reserve_transparent=0", "")
     };
+    let read = format!("{},format=bgra", super::matrix::READ);
     (
-        format!("fps={rate},palettegen=stats_mode=full{keep}"),
-        format!("[0:v]fps={rate}[x];[x][1:v]paletteuse=dither={dither}{cut}"),
+        format!("fps={rate},{read},palettegen=stats_mode=full{keep}"),
+        format!("[0:v]fps={rate},{read}[x];[x][1:v]paletteuse=dither={dither}{cut}"),
     )
 }

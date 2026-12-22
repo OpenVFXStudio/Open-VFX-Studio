@@ -1,0 +1,161 @@
+use std::path::{Path, PathBuf};
+
+use ovs_signature::{Refusal, check};
+
+/// A fresh folder whose name has Korean and spaces, removed at the end.
+struct Tmp(PathBuf);
+
+impl Tmp {
+    fn new(name: &str) -> Tmp {
+        let d = std::env::temp_dir().join(format!("ovs 서명 검사 {name} {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Tmp(d)
+    }
+    fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let p = self.0.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        p
+    }
+}
+
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A Windows program with its signature inside it (many Windows files are signed in a separate catalogue instead).
+#[cfg(windows)]
+fn windows_program() -> PathBuf {
+    let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    [
+        "smss.exe",
+        "csrss.exe",
+        "services.exe",
+        "wininit.exe",
+        "ntdll.dll",
+    ]
+    .iter()
+    .map(|n| root.join(n))
+    .find(|p| check(p).is_ok())
+    .expect("a Windows program with a signature of its own")
+}
+
+#[test]
+fn a_missing_file_is_refused() {
+    let t = Tmp::new("missing");
+    assert!(matches!(
+        check(&t.0.join("no such program.exe")),
+        Err(Refusal::Unreadable(_))
+    ));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_program_signed_by_somebody_else_names_them() {
+    let c = check(&windows_program()).unwrap();
+    assert_eq!(c.publisher, "Microsoft Corporation");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_signed_copy_in_a_folder_with_korean_and_spaces_is_verified() {
+    let t = Tmp::new("copy");
+    let p = t.file(
+        "클로드 코드.exe",
+        &std::fs::read(windows_program()).unwrap(),
+    );
+    let c = check(&p).unwrap();
+    assert_eq!(c.publisher, "Microsoft Corporation");
+    assert_eq!(c.path, std::fs::canonicalize(&p).unwrap());
+}
+
+#[cfg(windows)]
+#[test]
+fn one_changed_byte_is_refused() {
+    let t = Tmp::new("changed");
+    let mut bytes = std::fs::read(windows_program()).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 1;
+    let p = t.file("changed.exe", &bytes);
+    // TRUST_E_BAD_DIGEST
+    assert_eq!(check(&p).unwrap_err(), Refusal::NotValid(0x8009_6010));
+}
+
+#[cfg(windows)]
+#[test]
+fn unsigned_files_are_refused() {
+    let t = Tmp::new("unsigned");
+    // This test program: a real executable nobody signed.
+    let own = std::env::current_exe().unwrap();
+    assert_eq!(check(&own).unwrap_err(), Refusal::Unsigned);
+    for (name, bytes) in [("text.exe", &b"not a program"[..]), ("empty.exe", b"")] {
+        assert!(check(&t.file(name, bytes)).is_err(), "{name}");
+    }
+    assert!(check(Path::new(&t.0)).is_err(), "a folder");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_file_is_held_until_the_answer_is_dropped() {
+    let t = Tmp::new("held");
+    let dir = t.0.join("bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("held.exe");
+    std::fs::copy(windows_program(), &p).unwrap();
+    let c = check(&p).unwrap();
+    assert!(std::fs::write(&p, b"other").is_err(), "written");
+    assert!(std::fs::remove_file(&p).is_err(), "deleted");
+    assert!(std::fs::rename(&p, dir.join("x.exe")).is_err(), "renamed");
+    assert!(
+        std::fs::rename(&dir, t.0.join("bin2")).is_err(),
+        "folder renamed"
+    );
+    // Reading it, and so starting it, still works.
+    assert!(std::fs::read(&p).is_ok());
+    drop(c);
+    std::fs::remove_file(&p).unwrap();
+}
+
+/// The held file can be started from the path the check gives back.
+#[cfg(windows)]
+#[test]
+fn a_held_program_starts() {
+    let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    let exe = [
+        "taskkill.exe",
+        "where.exe",
+        "whoami.exe",
+        "curl.exe",
+        "tar.exe",
+    ]
+    .iter()
+    .find_map(|n| check(&root.join(n)).ok());
+    let Some(c) = exe else {
+        // These are signed in a catalogue on this Windows: hold one the same way instead.
+        use std::os::windows::fs::OpenOptionsExt;
+        let p = root.join("whoami.exe");
+        let _held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&p)
+            .unwrap();
+        assert!(
+            std::process::Command::new(&p)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        return;
+    };
+    std::process::Command::new(&c.path).output().unwrap();
+}
+
+#[cfg(not(windows))]
+#[test]
+fn elsewhere_nothing_is_verified() {
+    let own = std::env::current_exe().unwrap();
+    assert_eq!(check(&own).unwrap_err(), Refusal::Unsupported);
+}

@@ -2,7 +2,7 @@
 // a quality and where to save, then Render; with an in / out range on the timeline, also the whole video or that range.
 // The last size and quality are kept on this computer. Since stage 6 of the pro editor also where the video goes (a place
 // with its own shape), its format, and the export queue under it.
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useFocusBack } from '../ui/Leave'
 import { api } from '../api'
 import { plainError } from '../errors'
@@ -87,6 +87,18 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   const fps = project?.fps ?? 30
   const [place, setPlace] = useState<Place>('project')
   const [format, setFormat] = useState<Format>('h264')
+  // H.265 only once the core says that this PC's graphics card can make it.
+  const [formats, setFormats] = useState<Format[]>(() => FORMATS.filter((f) => f !== 'h265'))
+  useEffect(() => {
+    let open = true
+    api
+      .get<{ formats?: string[] }>('/api/render/formats')
+      .then((r) => open && r.formats && setFormats(FORMATS.filter((f) => r.formats!.includes(f))))
+      .catch(() => {})
+    return () => {
+      open = false
+    }
+  }, [])
   const [alphaOn, setAlpha] = useState(false)
   const alpha = alphaOn && takesAlpha(format)
   const suggested = withExt(suggestedRenderPath(dir, project?.name) ?? '', format)
@@ -187,7 +199,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
             )}
             <span id="render-format" className="np-label">{r.format}</span>
             <div role="radiogroup" aria-labelledby="render-format" aria-describedby="render-format-note" className="gen-pills np-pills">
-              {FORMATS.map((f) => (
+              {formats.map((f) => (
                 <label key={f} className={format === f ? 'gen-pill on' : 'gen-pill'}>
                   <input type="radio" name="render-format" value={f} checked={format === f} onChange={() => changeFormat(f)} />
                   {r.formats[f]}

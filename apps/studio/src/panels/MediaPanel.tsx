@@ -1,24 +1,37 @@
-// The library's Media: the project's files as tiles, with a search and kinds (workspace/MediaFinder.tsx). The + puts one
-// after what is on the timeline, a double click at the playhead, and dragging one where it is dropped.
+// The library's Media: the project's files (MediaList.tsx) with a search and kinds (workspace/MediaFinder.tsx). The +
+// puts one after what is on the timeline, a double click at the playhead, and dragging one where it is dropped.
 import { useEffect, useRef, useState } from 'react'
 import type { Asset } from '@ovs/project'
 import { assetUrl, getMediaToken, mediaUrl } from '../api'
 import { startAction } from '../actions'
-import { addToTimelineOps, clock, describeAsset, displayName } from '../media'
+import { dropOps } from '../dropFiles'
+import { addToTimelineOps } from '../media'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
 import { isBusy, openRecord, useCanRecord } from '../recording'
 import { EmptyState } from './EmptyState'
-import { AssetMenu } from './AssetMenu'
+import { MediaList } from './MediaList'
 import { RecipeCardView } from './RecipeCard'
-import { isMenuKey, menuAtElement, type MenuAt } from '../ui/ContextMenu'
-import { Leave } from '../ui/Leave'
 import { findMedia, showAllMedia, useMediaFind } from '../workspace/find'
 import { MediaFinder } from '../workspace/MediaFinder'
 import '../styles/media.css'
 
 /** dataTransfer type a dragged asset carries (its id). */
 export const ASSET_DRAG_TYPE = 'application/x-ovs-asset'
+/** Beside it when several are dragged: the ids of all of them (JSON). */
+export const ASSETS_DRAG_TYPE = 'application/x-ovs-assets'
+
+/** The files a drag from the library carries. */
+export function draggedIds(dt: Pick<DataTransfer, 'getData'>): string[] {
+  try {
+    const ids: unknown = JSON.parse(dt.getData(ASSETS_DRAG_TYPE))
+    if (Array.isArray(ids) && ids.length && ids.every((x) => typeof x === 'string')) return ids as string[]
+  } catch {
+    /* one file */
+  }
+  const one = dt.getData(ASSET_DRAG_TYPE)
+  return one ? [one] : []
+}
 
 /** Adds `asset` to the current sequence (at `at` on `track` when given). */
 export function addAsset(asset: Asset, opts: { at?: number; track?: string } = {}): void {
@@ -26,6 +39,19 @@ export function addAsset(asset: Asset, opts: { at?: number; track?: string } = {
   const seq = st.currentSequence ? st.sequences.get(st.currentSequence) : undefined
   if (!seq || !st.project) return
   const ops = addToTimelineOps(seq, asset, st.project.fps, opts)
+  if (ops.length) void st.applyLocal(ops)
+}
+
+/** Adds `assets` one after another: from `place`, else after the last clip of the first one's track. */
+export function addAssets(assets: Asset[], place?: { at: number; track?: string }): void {
+  const there = assets.filter((a) => !a.missing)
+  if (there.length < 2) return there.forEach((a) => addAsset(a, place))
+  const st = useStudio.getState()
+  const seq = st.currentSequence ? st.sequences.get(st.currentSequence) : undefined
+  if (!seq || !st.project) return
+  const add = addToTimelineOps(seq, there[0]!, st.project.fps).find((op) => op.op === 'addItem')
+  const end = add?.op === 'addItem' ? { at: add.item.start, track: add.track } : { at: 0 }
+  const ops = dropOps(seq, there, st.project.fps, place ?? end)
   if (ops.length) void st.applyLocal(ops)
 }
 
@@ -178,7 +204,7 @@ export function MediaPanel() {
   // Show recipe swaps the list for the card in place: it fades in as tab content does (DESIGN.md §9).
   if (shown)
     return (
-      <div className="swap-in">
+      <div className="swap-in media-card">
         <RecipeCardView asset={shown} />
       </div>
     )
@@ -202,7 +228,7 @@ export function MediaPanel() {
     )
 
   return (
-    <div className="swap-in">
+    <div className="swap-in media-lib">
       {/* One quiet row on top: the ways in (Import, Record) side by side, the count across from them (DESIGN.md §5). */}
       <div className="media-head">
         <button type="button" onClick={() => void startAction('import')}>
@@ -213,7 +239,7 @@ export function MediaPanel() {
       </div>
       <MediaFinder />
       {found.length > 0 ? (
-        <MediaList assets={found} fps={fps} />
+        <MediaList assets={found} fps={fps} narrowed={text.trim() !== '' || kind !== 'all'} />
       ) : (
         <div className="media-none">
           <p className="muted">{m.media.noneFound}</p>
@@ -229,7 +255,7 @@ export function MediaPanel() {
 /** How long the pointer rests on a tile before its video plays: passing over a row of them starts nothing. */
 const HOVER_MS = 180
 /** The video playing in its tile, silent, from its small preview copy; it shows once it has a picture. */
-function HoverVideo({ asset }: { asset: Asset }) {
+export function HoverVideo({ asset }: { asset: Asset }) {
   const [src, setSrc] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const el = useRef<HTMLVideoElement>(null)
@@ -250,62 +276,4 @@ function HoverVideo({ asset }: { asset: Asset }) {
     if (src && el.current) void Promise.resolve(el.current.play()).catch(() => undefined)
   }, [src])
   return src ? <video ref={el} src={src} muted loop playsInline className={ready ? 'ready' : undefined} onPlaying={() => setReady(true)} /> : null
-}
-
-function MediaList({ assets, fps }: { assets: Asset[]; fps: number }) {
-  const m = useT()
-  // The context menu (recipe card actions), at the pointer or, from the keyboard, at the item.
-  const [menu, setMenu] = useState<{ asset: Asset; at: MenuAt } | null>(null)
-  const [over, setOver] = useState<string | null>(null)
-  return (
-    <>
-      <ul className="media-tiles">
-        {assets.map((a) => (
-          <li
-            key={a.id}
-            data-testid="media-item"
-            data-asset={a.id}
-            className={a.missing ? 'media-tile missing' : 'media-tile'}
-            tabIndex={0}
-            draggable={!a.missing}
-            onPointerEnter={() => setOver(a.id)}
-            onPointerLeave={() => setOver((o) => (o === a.id ? null : o))}
-            onDragStart={(e) => {
-              setOver(null)
-              e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id)
-              e.dataTransfer.effectAllowed = 'copy'
-            }}
-            onDoubleClick={(e) => {
-              if (!(e.target as Element).closest('button')) addAsset(a, { at: useStudio.getState().playhead })
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              setMenu({ asset: a, at: { x: e.clientX, y: e.clientY, back: e.currentTarget } })
-            }}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget || !isMenuKey(e)) return
-              e.preventDefault()
-              setMenu({ asset: a, at: menuAtElement(e.currentTarget) })
-            }}
-            title={`${a.path}\n${describeAsset(a, fps)}${a.missing ? '' : `\n${m.media.howToAdd}`}`}
-          >
-            <span className="media-picture">
-              <Thumb asset={a} fill />
-              {over === a.id && a.kind === 'video' && !a.missing && <HoverVideo asset={a} />}
-              {a.kind !== 'image' && a.durationFrames > 0 && <span className="media-length">{clock(a.durationFrames, fps)}</span>}
-              <button type="button" className="icon media-add" aria-label={m.media.add} title={m.media.addAtEnd} disabled={a.missing === true} onClick={() => addAsset(a)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-              </button>
-            </span>
-            {/* A generated picture by its prompt; the tooltip has the file and the rest. */}
-            <span className="media-name">{displayName(a)}</span>
-            {a.missing && <span className="media-meta">{m.media.missing}</span>}
-          </li>
-        ))}
-      </ul>
-      <Leave>{menu && <AssetMenu asset={menu.asset} at={menu.at} onClose={() => setMenu(null)} />}</Leave>
-    </>
-  )
 }

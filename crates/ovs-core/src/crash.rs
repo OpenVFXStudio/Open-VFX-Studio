@@ -8,6 +8,9 @@
 //!   ends, so the next core to start finds a marker nobody holds and reports an unclean exit. A clean shutdown removes
 //!   its marker.
 //!
+//! Beside its marker a core notes what it starts (`.started`, [`ovs_media::started`]); the next one ends what a dead
+//! core left running.
+//!
 //! The marker also carries what the core was doing (open project, running jobs: [`Session::note`]), which goes into
 //! either kind of report. The desktop shell writes window crashes into the same folder with the same shape.
 use std::fs::File;
@@ -214,6 +217,8 @@ pub fn begin_session(home: &Path) -> std::io::Result<Session> {
         let _ = f.unlock();
         drop(f);
         let _ = std::fs::remove_file(&p);
+        // What it had started and could not end any more (Chrome, ffmpeg, the engine).
+        ovs_media::started::end_left(&p.with_extension("started"));
         let Some(m) = marker else { continue };
         if panicked.contains(&m.pid) {
             continue; // its panic hook already wrote the report
@@ -277,6 +282,11 @@ impl Session {
         &self.home
     }
 
+    /// Where this core notes what it starts, beside its marker.
+    pub fn started_file(&self) -> PathBuf {
+        self.path.with_extension("started")
+    }
+
     /// Records what the core is doing (`project`, `jobs`, ...); `Value::Null` removes the key. Blocking (tiny write).
     pub fn note(&self, key: &str, value: Value) {
         {
@@ -321,6 +331,7 @@ impl Session {
             let _ = f.unlock();
             drop(f);
             let _ = std::fs::remove_file(&self.path);
+            let _ = std::fs::remove_file(self.started_file());
         }
     }
 }

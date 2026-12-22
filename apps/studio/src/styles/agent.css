@@ -3,6 +3,11 @@
 
 /* Its size is set inline (AgentDock: 380 × min(560, height - 140) at first, then the user's, kept). */
 .agent-window {
+  --raised: var(--float-raised, var(--g3));
+  --raised-hi: var(--float-raised-hi, var(--g4));
+  --btn-bg: var(--float-btn, var(--g3));
+  --btn-bg-hi: var(--float-btn-hi, var(--g4));
+  --line: var(--float-line, var(--g4));
   position: relative;
   display: flex;
   flex-direction: column;
@@ -62,7 +67,7 @@
   flex: none;
   display: flex;
   padding-inline: var(--sp-2);
-  border-bottom: 1px solid var(--line, var(--g4));
+  border-bottom: 1px solid var(--line);
 }
 .talk-tabs button {
   position: relative;
@@ -165,7 +170,7 @@ svg.agent-logo {
   flex-direction: column;
   min-height: 36px;
   max-height: 70%;
-  border-bottom: 1px solid var(--line, var(--g4));
+  border-bottom: 1px solid var(--line);
 }
 .agent-line {
   flex: none;
@@ -183,7 +188,7 @@ svg.agent-logo {
   font-weight: 400;
 }
 .agent-line:hover:not(:disabled) {
-  background: var(--raised, var(--g3));
+  background: var(--raised);
 }
 .agent-line:focus-visible {
   outline-offset: -2px;
@@ -231,18 +236,34 @@ svg.agent-logo {
   padding: 2px var(--sp-2) var(--sp-2);
   border: none;
 }
-.agent-option {
-  border-radius: var(--r-card);
+/* A row each, the chosen one filled; the radio button itself stays for the keys and screen readers. */
+.agent-choice-list input[type='radio'] {
+  appearance: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
 }
-.agent-option[data-chosen] {
-  background: var(--raised, var(--g3));
+.agent-option-head:hover {
+  background: var(--raised);
+}
+.agent-option[data-chosen] > .agent-option-head {
+  background: var(--tally-wash);
+  box-shadow: inset 0 0 0 1px var(--tally-line);
+}
+.agent-choice-list label:has(> input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
 }
 .agent-option-head {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  position: relative;
   min-height: 34px;
   padding: 0 var(--sp-2);
+  border-radius: var(--r-card);
   cursor: pointer;
 }
 .agent-option-wrong {
@@ -253,7 +274,7 @@ svg.agent-logo {
 .agent-option-more {
   display: flex;
   gap: 6px;
-  padding: 0 var(--sp-2) 10px 30px;
+  padding: var(--sp-2) var(--sp-2) 10px 34px;
 }
 div.agent-option-more {
   flex-direction: column;
@@ -266,17 +287,31 @@ div.agent-option-more {
   width: 100%;
   min-width: 0;
 }
+/* Two joined segments. */
 .pay-with {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1) var(--sp-4);
+  display: inline-flex;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: var(--r-card);
 }
 .pay-with label {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 24px;
+  min-height: 26px;
+  padding: 0 12px;
+  background: var(--btn-bg);
+  color: var(--ink-2);
   cursor: pointer;
+}
+.pay-with label:hover {
+  background: var(--btn-bg-hi);
+  color: var(--ink);
+}
+.pay-with label[data-chosen] {
+  background: var(--tally-wash);
+  box-shadow: inset 0 0 0 1px var(--tally-line);
+  color: var(--ink);
 }
 
 /* The conversation. */
@@ -320,7 +355,7 @@ div.agent-option-more {
   content: '';
   flex: 1;
   height: 1px;
-  background: var(--line, var(--g4));
+  background: var(--line);
 }
 .chat-log .chat-fold {
   align-self: center;
@@ -346,7 +381,7 @@ div.agent-option-more {
   max-width: 88%;
   padding: 7px 10px;
   border-radius: var(--r-card);
-  background: var(--raised, var(--g3));
+  background: var(--raised);
 }
 /* Agent replies (Markdown.tsx): plain paragraphs and lists, not pre-wrapped text. */
 .msg-agent {
@@ -368,7 +403,7 @@ div.agent-option-more {
   font-size: var(--fs-small);
   padding: 0 4px;
   border-radius: var(--r-small);
-  background: var(--raised, var(--g3));
+  background: var(--raised);
 }
 .msg-agent strong,
 .msg-agent .md-h {
@@ -441,7 +476,7 @@ div.agent-option-more {
   gap: 10px;
   padding: 12px;
   border-radius: var(--r-card);
-  background: var(--raised, var(--g3));
+  background: var(--raised);
 }
 .sign-in h2 {
   margin: 0;
@@ -464,7 +499,7 @@ div.agent-option-more {
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px 12px;
-  border-top: 1px solid var(--line, var(--g4));
+  border-top: 1px solid var(--line);
 }
 .composer-box {
   position: relative;
@@ -502,7 +537,7 @@ div.agent-option-more {
   color: var(--pri-ink);
 }
 .composer-send:disabled {
-  background: var(--raised, var(--g3));
+  background: var(--raised);
   color: var(--ink-3);
   cursor: default;
 }
@@ -588,7 +623,7 @@ div.agent-option-more {
   align-items: flex-start;
   gap: 10px;
   padding: 10px 0;
-  border-top: 1px solid var(--line, var(--g4));
+  border-top: 1px solid var(--line);
 }
 .app-row > button {
   flex: none;
@@ -639,7 +674,7 @@ div.agent-option-more {
   margin-block: var(--sp-1);
   padding: 6px 6px 6px 10px;
   border-radius: var(--r-card);
-  background: var(--raised, var(--g3));
+  background: var(--raised);
 }
 .copy-text {
   flex: 1;

@@ -51,8 +51,9 @@ pub struct Ask {
 
 /// The proxy's project-relative path.
 pub fn path_of(a: &Ask) -> String {
+    // "709": files made before were BT.601 (see `ovs_media::picture_to_709`); they are made again when next shown.
     let h = Sha256::digest(format!(
-        "{}|{}|{}|{}|{}",
+        "709|{}|{}|{}|{}|{}",
         a.asset, a.mask, a.invert, a.feather, a.grow
     ));
     let key: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
@@ -157,8 +158,14 @@ async fn make(
         args.extend(["-loop", "1", "-framerate", &fps.to_string(), "-t", "1"].map(Into::into));
     }
     args.extend(["-i".into(), mask.as_os_str().to_owned()]);
+    let read = if !image && ovs_media::probe(source).await.is_ok_and(|p| p.untagged_hd) {
+        ovs_media::READ_AS_709
+    } else {
+        ovs_media::READ
+    };
+    let to = ovs_media::picture_to_709("yuva420p");
     let graph = format!(
-        "[0:v]fps={fps},scale=-2:{HEIGHT},format=rgba[s];[1:v]{filters},fps={fps}[m];[m][s]scale2ref[mr][sr];[mr]format=gray[mg];[sr][mg]alphamerge,format=yuva420p[v]"
+        "[0:v]fps={fps},{read}:w=-2:h={HEIGHT},format=rgba[s];[1:v]{filters},fps={fps}[m];[m][s]scale2ref[mr][sr];[mr]format=gray[mg];[sr][mg]alphamerge,{to}[v]"
     );
     args.extend([
         "-filter_complex".into(),

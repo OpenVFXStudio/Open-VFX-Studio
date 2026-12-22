@@ -26,7 +26,7 @@ pub struct ConnectDeps<'a> {
     /// Overrides the user's home (tests); default `std::env::home_dir` (USERPROFILE / HOME).
     pub home: Option<PathBuf>,
     /// Where the `claude` CLI is, given the home; default [`ovs_core::claude_connect::find_cli`] (PATH, then where
-    /// its installers put it). `None`: not installed (OVS then registers itself in `~/.claude.json`).
+    /// its installers put it; only one signed by Anthropic). `None`: OVS registers itself in `~/.claude.json`.
     pub find_claude: FindFn<'a>,
 }
 
@@ -146,7 +146,7 @@ pub fn run_connect(agent: &str, yes: bool, d: &mut ConnectDeps) -> Result<(), St
                     (d.print)(&format!("  run: {}", cmd.join(" ")));
                 }
                 None => (d.print)(&format!(
-                    "  add the ovs MCP server to {} (no claude CLI found)",
+                    "  add the ovs MCP server to {} (no claude CLI found that OVS can check)",
                     home.join(".claude.json").display()
                 )),
             }

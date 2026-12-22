@@ -262,16 +262,17 @@ async fn renders_a_tsx_scene_to_alpha_prores_caches_and_invalidates_on_props() {
         Some(1280)
     );
 
-    let t0 = Instant::now();
+    // Again: from the cache, without a frame drawn.
     let mut r = o();
     r.out_file = Some(proj.join("a.mov"));
+    let drawn = Arc::new(AtomicUsize::new(0));
+    let d = drawn.clone();
+    r.on_progress = Some(Box::new(move |_| {
+        d.fetch_add(1, Ordering::Relaxed);
+    }));
     let b = render_scene(r).await.unwrap();
     assert!(b.cached);
-    assert!(
-        t0.elapsed() < Duration::from_millis(500),
-        "{:?}",
-        t0.elapsed()
-    );
+    assert_eq!(drawn.load(Ordering::Relaxed), 0);
 
     let mut r = o();
     r.props = json!({ "label": "x" });

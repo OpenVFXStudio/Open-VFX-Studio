@@ -1,0 +1,237 @@
+//! The exact versions and SHA-256 hashes of OVS's own Python packages: PyTorch, what the engine needs and the packages of
+//! every shipped recipe and family, one list per system (`locks/*.json`, written by `scripts/lock-python.mjs`). `uv` gets
+//! a requirement file made from it and refuses a file with another hash. What an agent adds is not in it.
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+
+use super::agent_family::{pep503, pypi_parts};
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Locked {
+    pub version: String,
+    /// Of the wheels this system takes (never a source package's).
+    pub sha256: Vec<String>,
+    /// The packages it needs, by name; each is in the lock too.
+    pub needs: Vec<String>,
+    /// It comes from [`Lock::torch_index`], not PyPI.
+    #[serde(default)]
+    pub torch_index: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lock {
+    /// The Python it was made for.
+    pub python: String,
+    pub torch_index: String,
+    /// By PEP 503 name.
+    pub packages: BTreeMap<String, Locked>,
+}
+
+const FILES: [(&str, &str); 7] = [
+    (
+        "windows-x86_64-cuda",
+        include_str!("locks/windows-x86_64-cuda.json"),
+    ),
+    (
+        "windows-x86_64-cpu",
+        include_str!("locks/windows-x86_64-cpu.json"),
+    ),
+    (
+        "linux-x86_64-cuda",
+        include_str!("locks/linux-x86_64-cuda.json"),
+    ),
+    (
+        "linux-x86_64-cpu",
+        include_str!("locks/linux-x86_64-cpu.json"),
+    ),
+    (
+        "linux-aarch64-cuda",
+        include_str!("locks/linux-aarch64-cuda.json"),
+    ),
+    (
+        "linux-aarch64-cpu",
+        include_str!("locks/linux-aarch64-cpu.json"),
+    ),
+    (
+        "macos-aarch64-mps",
+        include_str!("locks/macos-aarch64-mps.json"),
+    ),
+];
+
+/// Every lock, by `<os>-<arch>-<backend>`.
+pub fn all() -> &'static BTreeMap<&'static str, Lock> {
+    static ALL: OnceLock<BTreeMap<&'static str, Lock>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        FILES
+            .iter()
+            .map(|(name, text)| (*name, serde_json::from_str(text).expect("a shipped lock")))
+            .collect()
+    })
+}
+
+/// This PC's lock for `backend` (`cuda`, `mps` or `cpu`); `None` where PyTorch has no build (Windows on ARM, Intel Macs).
+pub fn here(backend: &str) -> Option<&'static Lock> {
+    let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+    all().get(format!("{os}-{arch}-{backend}").as_str())
+}
+
+impl Lock {
+    /// `req` (`diffusers>=0.43`) as the lock has it: its name, when the locked version is one it asks for. One with
+    /// extras is not: the lock does not know what those bring.
+    pub fn name_of(&self, req: &str) -> Option<String> {
+        if req.contains('[') {
+            return None;
+        }
+        let name = pep503(&pypi_parts(req)?.0);
+        let at = self.packages.get(&name)?;
+        meets(&at.version, req).then_some(name)
+    }
+
+    /// `names` with everything they need.
+    pub fn with_needs(&self, names: impl IntoIterator<Item = String>) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let mut todo: Vec<String> = names.into_iter().collect();
+        while let Some(n) = todo.pop() {
+            if let Some(p) = self.packages.get(&n)
+                && out.insert(n)
+            {
+                todo.extend(p.needs.iter().cloned());
+            }
+        }
+        out
+    }
+
+    /// A requirement file of exactly `names`: the version and the hashes of each.
+    pub fn requirements<'a>(&self, names: impl IntoIterator<Item = &'a String>) -> String {
+        let mut out = String::new();
+        for n in names {
+            let p = &self.packages[n];
+            out += &format!("{n}=={}", p.version);
+            for h in &p.sha256 {
+                out += &format!(" --hash=sha256:{h}");
+            }
+            out.push('\n');
+        }
+        out
+    }
+}
+
+/// The leading number of each dot-separated part of a version, without its local part (`2.11.0+cu128` → 2, 11, 0) and
+/// without trailing zeros (`1.0` is `1`).
+fn numbers(v: &str) -> Vec<u64> {
+    let v = v.trim().split('+').next().unwrap_or_default();
+    let mut n: Vec<u64> = v
+        .split('.')
+        .map(|p| {
+            let digits: String = p.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().unwrap_or(0)
+        })
+        .collect();
+    while n.last() == Some(&0) {
+        n.pop();
+    }
+    n
+}
+
+/// Whether `version` is one `req` asks for. Only what OVS's own lists use is understood (`>=`, `<=`, `<`, `>`, `==`, `!=`
+/// with plain numbers): anything else is "no", and `uv` decides.
+pub fn meets(version: &str, req: &str) -> bool {
+    let Some((_, spec)) = pypi_parts(req) else {
+        return false;
+    };
+    let plain = |v: &str| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.');
+    let have = numbers(version);
+    spec.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .all(|s| {
+            let at = s.find(|c: char| !"<>=!~".contains(c)).unwrap_or(s.len());
+            let (op, want) = (&s[..at], s[at..].trim());
+            if !plain(want) {
+                return false;
+            }
+            let want = numbers(want);
+            match op {
+                ">=" => have >= want,
+                "<=" => have <= want,
+                ">" => have > want,
+                "<" => have < want,
+                "==" => have == want,
+                "!=" => have != want,
+                _ => false,
+            }
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_compared_by_number() {
+        for (v, r) in [
+            ("5.26.0", "transformers>=5"),
+            ("0.43.0", "diffusers >= 0.43"),
+            ("1.10", "a>=1.9,<2"),
+            ("2.11.0+cu128", "torch==2.11"),
+            ("3.0", "a"),
+            ("3.0", "a!=2"),
+        ] {
+            assert!(meets(v, r), "{v} {r}");
+        }
+        for (v, r) in [
+            ("4.9", "transformers>=5"),
+            ("1.10", "a<1.9"),
+            ("1.0", "a==1.0.1"),
+            ("1.0", "a~=1.0"),
+            ("1.0", "a>=1.0rc1"),
+            ("1.0", "a @ https://example.com/a.whl"),
+        ] {
+            assert!(!meets(v, r), "{v} {r}");
+        }
+    }
+
+    /// Every lock is whole: each package has a hash, and what it needs is in it.
+    #[test]
+    fn every_lock_is_whole() {
+        for (name, lock) in all() {
+            assert_eq!(lock.python, super::super::install::PYTHON_VERSION, "{name}");
+            for (p, at) in &lock.packages {
+                assert_eq!(&pep503(p), p, "{name}");
+                assert!(!at.sha256.is_empty(), "{name}: {p}");
+                assert!(at.sha256.iter().all(|h| h.len() == 64), "{name}: {p}");
+                for n in &at.needs {
+                    assert!(lock.packages.contains_key(n), "{name}: {p} needs {n}");
+                }
+            }
+            for p in ["torch", "torchvision"] {
+                assert_eq!(
+                    lock.packages[p].torch_index,
+                    !name.starts_with("macos"),
+                    "{name}: {p}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_package_comes_with_what_it_needs() {
+        let lock = &all()["windows-x86_64-cuda"];
+        let with = lock.with_needs(["torchvision".to_string()]);
+        for n in ["torchvision", "torch", "sympy", "mpmath", "pillow"] {
+            assert!(with.contains(n), "{n}: {with:?}");
+        }
+        assert!(!with.contains("transformers"));
+        let text = lock.requirements(&with);
+        assert_eq!(text.lines().count(), with.len());
+        assert!(
+            text.lines()
+                .all(|l| l.contains("==") && l.contains(" --hash=sha256:")),
+            "{text}"
+        );
+    }
+}

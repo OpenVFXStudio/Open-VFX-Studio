@@ -5,6 +5,7 @@
 import { wordsEn } from './words'
 import { cutsEn } from './cuts'
 import { projectEn } from './project'
+import { alertsEn } from './alerts'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
@@ -954,6 +955,8 @@ export const en = {
     allow: 'Allow',
     dontAllow: "Don't allow",
     scenePackage: (client: string, name: string) => `${client} wants to install the npm package ${name} for this project's scenes.`,
+    packageBy: (publisher: string) => `Published by ${publisher}.`,
+    packagesAlong: (n: number) => (n === 0 ? 'No other package comes with it.' : n === 1 ? '1 more package comes with it.' : `${n} more packages come with it.`),
     packageCode: 'Its code runs only inside your scenes.',
   },
 
@@ -1198,6 +1201,11 @@ export const en = {
     notUsed: 'No clip or scene uses these.',
     someMissing: (n: number) => (n === 1 ? '1 file is missing.' : `${n} files are missing.`),
     showThem: 'Show',
+    asTiles: 'Show as tiles',
+    asList: 'Show as a list',
+    path: 'Folder',
+    allFolders: 'All media',
+    folderEmpty: 'Nothing in this folder yet. Drag files onto it.',
     noneFits: 'Nothing found.',
     allUsed: 'Every file is used.',
     noneMissing: 'No file is missing.',
@@ -1749,6 +1757,7 @@ export const en = {
       apply_ops: 'Apply edits',
       render: 'Export the video',
       get_job: 'Check a job',
+      cancel_job: 'Cancel its own job',
       export_queue: 'Look after the export queue',
       export_otio: 'Export for another editor',
       list_models: 'Look at the models',
@@ -2039,6 +2048,14 @@ export const en = {
     showInFolder: 'Show in folder',
     showInFolderFailed: "Could not open the folder. The file may have been moved or deleted.",
     /** Finished playback preparation (proxies, thumbnails, waveforms), folded into one row. */
+    /** A failed job (panels/JobFailure.tsx): what failed, then the cause when it is known, else what to do. */
+    exportFailed: 'The export failed.',
+    failed: 'This job failed.',
+    failedNext: 'Try again. If it fails again, Details shows what happened.',
+    failedAgain: 'Try again.',
+    tryAgain: 'Try again…',
+    copy: 'Copy',
+    copied: 'Copied',
     prepared: (n: number) => (n === 1 ? 'Prepared 1 file for playback' : `Prepared ${n} files for playback`),
   },
 
@@ -2152,6 +2169,7 @@ export const en = {
 
   cuts: cutsEn,
   projectSettings: projectEn,
+  ...alertsEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',
@@ -2325,8 +2343,6 @@ export const en = {
     readyToast: (v: string) => `OVS ${v} is ready: restart to update.`,
     restart: 'Restart to update',
     later: 'Later',
-    busyAsk: 'Work is still running (an export, an install or the agent). Update now and stop it?',
-    updateNow: 'Update now',
     check: 'Check for updates…',
     upToDate: "You're up to date.",
     downloading: (v: string) => `OVS ${v} is downloading. You'll be asked to restart when it's ready.`,
@@ -2419,6 +2435,7 @@ export const en = {
     lutBroken: (file: string) => `${file} is not a 3D LUT that OVS can read. It may be damaged.`,
     needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} GB download).`,
     diskFull: 'The disk is full. Free some space, then try again.',
+    gpuMemory: 'The graphics card ran out of memory. Close other apps that use it, then try again.',
     noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',
     /** By the core's code. */
     code: {
@@ -2442,6 +2459,7 @@ export const en = {
       OutsideClip: 'That point is not on the clip’s picture. Pick a point on the clip.',
       UnknownAsset: 'That file is not in this project any more.',
       InUse: 'The video still uses it, so nothing was removed. Take it off the timeline first.',
+      NoH265: 'This PC has no graphics card that can make H.265. Export as MP4 instead.',
       OtherKind: 'That file is of another kind. Choose a video for a video, a sound for a sound.',
       Unauthorized: 'This window lost its connection to OVS. Close OVS and open it again.',
     },

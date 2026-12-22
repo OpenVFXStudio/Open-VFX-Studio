@@ -163,9 +163,9 @@ By hand:
 2. 📂 **Open OVS.** On first start it downloads its own FFmpeg. Models download when you first use them, into your
    `.ovs` folder; video models are several GB.
 3. 🤝 **Open the agent window** (the round button at the bottom right, or Ctrl+J) and choose where you talk:
-   - **Chat here**: OVS runs the Claude Code or Codex on your computer. Sign in once with your Claude or ChatGPT account
-     (your plan covers it), or pay by API key. **Another agent…** takes the start command of any agent that speaks ACP (for example
-     `gemini --experimental-acp`).
+   - **Chat here**: OVS runs the Claude Code or Codex you have installed, or the one inside its desktop app. Sign in once
+     with your Claude or ChatGPT account (your plan covers it), or pay by API key. **Another agent…** takes the start
+     command of any agent that speaks ACP (for example `gemini --experimental-acp`).
    - **In your own app**: keep talking to Claude Code (desktop app or terminal), Codex or another agent where you
      always do. Press **Connect** beside it, start a new session there, and what it changes shows in OVS at once.
 4. 💬 **Ask for something**, for example: "Add a 3-second title 'Launch day' at the start." The edit appears live on

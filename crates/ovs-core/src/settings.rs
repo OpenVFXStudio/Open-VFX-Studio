@@ -10,11 +10,11 @@ use crate::models::variants::Quality;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentChoice {
-    /// The bundled Claude ACP adapter, run in the in-app chat.
+    /// The person's own Claude Code, run in the in-app chat.
     Claude,
-    /// The bundled Codex ACP adapter, run in the in-app chat.
+    /// The person's own Codex, run in the in-app chat.
     Codex,
-    /// `custom_command`: any ACP agent command (e.g. `gemini --experimental-acp`), run in the in-app chat.
+    /// `custom_command`: the command of any agent that speaks the Agent Client Protocol (e.g. `gemini --experimental-acp`), run in the in-app chat.
     Custom,
 }
 

@@ -5,6 +5,7 @@ mod atomic;
 mod beats;
 mod bin;
 mod channels;
+mod colour;
 mod encoders;
 mod encoders_hevc;
 pub mod fft;
@@ -19,6 +20,7 @@ mod remux;
 mod reverse;
 mod sound_profile;
 mod stall;
+pub mod started;
 mod thumbs;
 mod waveform;
 
@@ -29,8 +31,9 @@ pub use bin::{
     rebuilt_filters, resolve_tool, run,
 };
 pub use channels::channels;
+pub use colour::{READ, READ_AS_709, TAG_709, picture_to_709, rgb_to_709};
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
-pub use encoders_hevc::{HEVC_CANDIDATES, KVAZAAR_PARAMS, detect_hevc};
+pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
 pub use grid::{GridRead, grid_lead, grid_read};
 pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
@@ -77,6 +80,10 @@ pub enum MediaError {
     Cancelled,
     #[error("no usable H.264 encoder (tried h264_nvenc, h264_qsv, h264_amf, libopenh264)")]
     NoEncoder,
+    #[error(
+        "H.265 needs a graphics card that can make it, and this PC has none in use; export as h264 instead"
+    )]
+    NoHevcEncoder,
     #[error("encoder {0} is not an allowed H.264 encoder")]
     EncoderNotAllowed(String),
     #[error("{0}")]

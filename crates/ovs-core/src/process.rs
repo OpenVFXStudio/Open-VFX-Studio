@@ -30,7 +30,7 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 /// What to run. `program` is a name looked up on PATH (or `path_env`), or a path (relative paths resolve against
-/// `cwd`). Its `Debug` hides the value of a token in `env` (a name ending in `TOKEN`, such as `HF_TOKEN`).
+/// `cwd`). Its `Debug` hides the value of a token or key in `env` (a name ending in `TOKEN` or `KEY`).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SpawnSpec {
     pub program: OsString,
@@ -45,6 +45,9 @@ pub struct SpawnSpec {
     pub path_env: Option<OsString>,
     /// Give the child a stdin pipe ([`Spawned::stdin`]) instead of a closed stdin (the default).
     pub stdin_piped: bool,
+    /// The core's own work, which must not outlive it: noted, so that the next core ends it should this one be ended by
+    /// force ([`ovs_media::started`]). Never an agent, an installer or anything meant to go on.
+    pub noted: bool,
 }
 
 impl std::fmt::Debug for SpawnSpec {
@@ -53,7 +56,8 @@ impl std::fmt::Debug for SpawnSpec {
             .env
             .iter()
             .map(|(k, v)| {
-                let secret = k.to_string_lossy().to_ascii_uppercase().ends_with("TOKEN");
+                let name = k.to_string_lossy().to_ascii_uppercase();
+                let secret = name.ends_with("TOKEN") || name.ends_with("KEY");
                 (
                     k.as_os_str(),
                     if secret {
@@ -72,6 +76,7 @@ impl std::fmt::Debug for SpawnSpec {
             .field("env_remove", &self.env_remove)
             .field("path_env", &self.path_env)
             .field("stdin_piped", &self.stdin_piped)
+            .field("noted", &self.noted)
             .finish()
     }
 }
@@ -111,6 +116,11 @@ impl SpawnSpec {
 
     pub fn path_env(mut self, path: impl Into<OsString>) -> Self {
         self.path_env = Some(path.into());
+        self
+    }
+
+    pub fn noted(mut self) -> Self {
+        self.noted = true;
         self
     }
 
@@ -330,7 +340,11 @@ impl Spawner for RealSpawner {
     }
 
     fn spawn(&self, spec: &SpawnSpec) -> io::Result<Spawned> {
-        let mut child = command(spec)?.spawn()?;
+        let mut c = command(spec)?;
+        let mut child = c.spawn()?;
+        if spec.noted {
+            ovs_media::started::note(Path::new(c.as_std().get_program()), child.id());
+        }
         let stdin = child.stdin.take().map(|s| Box::new(s) as BoxWrite);
         let stdout = child.stdout.take().map(|s| Box::new(s) as BoxRead);
         let stderr = child.stderr.take().map(|s| Box::new(s) as BoxRead);

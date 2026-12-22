@@ -12,11 +12,11 @@ import { drifts, selectIds } from './edits'
 import { contentEnd, frameAt, hitTest, RULER_H, rowY, trackAtY, xOf } from './hitTest'
 import { droppedPaths, hasFiles, importDropped } from '../dropFiles'
 import { assetName } from '../media'
-import { addAsset, ASSET_DRAG_TYPE } from '../panels/MediaPanel'
 import { markedBeats, useBeats, useMarkedBeats } from '../sound/beats'
 import { useDucking } from '../sound/ducking'
 import { CUT_DRAG_TYPE, takeCutDrag } from '../panels/cutDrag'
 import { addText, TEXT_DRAG_TYPE } from '../words/templates'
+import { addAsset, addAssets, ASSET_DRAG_TYPE, draggedIds } from '../panels/MediaPanel'
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
@@ -222,7 +222,9 @@ export function Timeline() {
     if (text) return void addText(text, place)
     const asset = st.project?.assets[id]
     if (!asset) return
-    if (Number.isFinite(x) && Number.isFinite(y)) addAsset(asset, place)
+    const several = draggedIds(e.dataTransfer).flatMap((a) => st.project?.assets[a] ?? [])
+    if (several.length > 1) addAssets(several, place)
+    else if (Number.isFinite(x) && Number.isFinite(y)) addAsset(asset, place)
     else addAsset(asset)
   }
 

@@ -1,6 +1,6 @@
 // The text library: a tile for each text template, showing its own scene, still until the pointer (or the focus) is on it.
 // A tile is dragged to the timeline, or added at the playhead with a double click, Enter or its plus. Takes no props.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
@@ -67,42 +67,62 @@ function Tile({ t, mt, W, H, fps }: { t: Template; mt: string | null; W: number;
   )
 }
 
-/** The template's page at the project's size, scaled to the tile: at rest where all of it is in, else played round. */
+/** The template at the project's size, scaled to the tile: at rest where all of it is in. While it plays, a page of its
+ *  own lies over that one, a fresh one for each round, for a scene's page goes only forward. */
 function ScenePicture({ t, mt, W, H, fps, lang, play }: { t: Template; mt: string; W: number; H: number; fps: number; lang: string; play: boolean }) {
-  const frame = useRef<HTMLIFrameElement>(null)
+  const box = useRef<HTMLSpanElement>(null)
   const [width, setWidth] = useState(0)
-  const [ready, setReady] = useState(false)
+  const [round, setRound] = useState(0)
+  const [over, setOver] = useState(false)
   const length = Math.max(1, Math.round((t.durationSec ?? 4) * fps))
-  const props = startProps(t, lang)
-  const src = `/media/__ovs__/${encodeURIComponent(mt)}/__examples__/${encodeURIComponent(t.name)}?scene=1&duration=${length}&props=${encodeURIComponent(JSON.stringify(props))}`
+  const src = `/media/__ovs__/${encodeURIComponent(mt)}/__examples__/${encodeURIComponent(t.name)}?scene=1&duration=${length}&props=${encodeURIComponent(JSON.stringify(startProps(t, lang)))}`
   useEffect(() => {
-    const box = frame.current?.parentElement
-    if (!box || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => setWidth(box.clientWidth))
-    ro.observe(box)
+    if (!box.current || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width))
+    ro.observe(box.current)
     return () => ro.disconnect()
   }, [])
-  const [page] = useState(() => oneAtATime((f) => frame.current?.contentWindow?.postMessage({ type: 'ovs:seek', id: t.name, frame: f }, '*')))
+  useEffect(() => {
+    if (!play) setOver(false)
+  }, [play])
+  const page = { name: t.name, title: t.title, src, length, fps, style: { width: W, height: H, transform: `scale(${width / W || 0})` } }
+  return (
+    <span ref={box} className="words-tile-pages" data-over={(play && over) || undefined}>
+      <Page {...page} />
+      {play && <Page key={round} {...page} onDrawn={() => setOver(true)} onEnd={() => setRound((r) => r + 1)} />}
+    </span>
+  )
+}
+
+/** One page of a template: at its resting frame, or with `onEnd` played once from the start. */
+function Page({ name, title, src, length, fps, style, onDrawn, onEnd }: { name: string; title: string; src: string; length: number; fps: number; style: CSSProperties; onDrawn?(): void; onEnd?(): void }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [ready, setReady] = useState(false)
+  const [page] = useState(() => oneAtATime((f) => frame.current?.contentWindow?.postMessage({ type: 'ovs:seek', id: name, frame: f }, '*')))
+  const told = useRef({ onDrawn, onEnd })
+  told.current = { onDrawn, onEnd }
+  const plays = onEnd !== undefined
   useEffect(() => {
     const drawn = (e: MessageEvent) => {
-      if (e.source === frame.current?.contentWindow && (e.data as { type?: string } | null)?.type === 'ovs:seeked') page.done()
+      if (e.source !== frame.current?.contentWindow || (e.data as { type?: string } | null)?.type !== 'ovs:seeked') return
+      told.current.onDrawn?.()
+      page.done()
     }
     window.addEventListener('message', drawn)
     return () => window.removeEventListener('message', drawn)
   }, [page])
   useEffect(() => {
     if (!ready) return
-    page.want(restFrame(length))
-    if (!play) return
+    if (!plays) return page.want(restFrame(length))
     let from: number | null = null
-    let last = -1
     let next = requestAnimationFrame(function tick(now) {
       from ??= now
-      const f = Math.floor(((now - from) / 1000) * fps) % length
-      if (f !== last) page.want((last = f))
+      const f = Math.floor(((now - from) / 1000) * fps)
+      if (f >= length) return told.current.onEnd?.()
+      page.want(f)
       next = requestAnimationFrame(tick)
     })
     return () => cancelAnimationFrame(next)
-  }, [ready, play, length, fps, page])
-  return <iframe ref={frame} title={t.title} src={src} tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" onLoad={() => setReady(true)} style={{ width: W, height: H, transform: `scale(${width / W || 0})` }} />
+  }, [ready, plays, length, fps, page])
+  return <iframe ref={frame} title={title} src={src} tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" onLoad={() => setReady(true)} style={style} />
 }

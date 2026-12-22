@@ -14,14 +14,22 @@ pub struct SelfClient {
     router: Arc<OnceLock<Router>>,
     port: u16,
     token: String,
+    /// The agent it acts for (the chain's): the jobs it starts are that agent's.
+    agent: Option<String>,
 }
 
 impl SelfClient {
-    pub fn new(router: Arc<OnceLock<Router>>, port: u16, token: String) -> SelfClient {
+    pub fn new(
+        router: Arc<OnceLock<Router>>,
+        port: u16,
+        token: String,
+        agent: Option<String>,
+    ) -> SelfClient {
         SelfClient {
             router,
             port,
             token,
+            agent,
         }
     }
 
@@ -41,6 +49,9 @@ impl SelfClient {
             .uri(path)
             .header(header::HOST, format!("127.0.0.1:{}", self.port))
             .header(header::AUTHORIZATION, format!("Bearer {}", self.token));
+        if let Some(a) = &self.agent {
+            req = req.header(crate::jobs::AGENT_HEADER, a);
+        }
         let body = match body {
             Some(v) => {
                 req = req.header(header::CONTENT_TYPE, "application/json");

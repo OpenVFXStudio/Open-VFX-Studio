@@ -2,6 +2,7 @@
 //!
 //! - `GET /api/chat` → `{status, entries}`; `POST /api/chat/prompt {text}`, `/cancel`, `/stop`,
 //!   `/permission {requestId, optionId|null}`, `/sign-in {methodId}`.
+//! - `GET /api/chat/programs` → `{claude, codex}`: what is installed, whether it is signed in, who pays.
 //! - `GET /api/settings` → `{agent, talk, customCommand, autoApproveOvsTools, keys: {anthropic, openai}}`;
 //!   `PUT /api/settings` with any of the first four (changing the agent ends the running session; changing where the
 //!   user talks, `talk: here|ownApp`, ends nothing).
@@ -32,6 +33,7 @@ pub const MAX_KEY_LEN: usize = 512;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/chat", get(chat))
+        .route("/api/chat/programs", get(programs))
         .route("/api/chat/prompt", post(prompt))
         .route("/api/chat/cancel", post(cancel))
         .route("/api/chat/stop", post(stop))
@@ -59,6 +61,14 @@ async fn chat(State(app): State<AppState>) -> J {
     Ok(Json(
         json!({ "status": app.chat.status(), "entries": app.chat.transcript() }),
     ))
+}
+
+/// The Claude Code and Codex on this computer ([`crate::agent_link::status`]).
+async fn programs(State(app): State<AppState>) -> J {
+    let home = app.home.clone();
+    let settings = blocking(move || load_settings(&home)).await?;
+    let states = crate::agent_link::status::programs(app.chat.deps(), &settings).await;
+    Ok(Json(json!(states)))
 }
 
 async fn prompt(State(app): State<AppState>, Body(b): Body) -> J {

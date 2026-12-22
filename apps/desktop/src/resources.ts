@@ -5,7 +5,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 
 export type ResourceContext = {
-  /** app.isPackaged */
+  /** isPackaged() (packaged.ts) */
   packaged: boolean
   /** process.resourcesPath (packaged builds) */
   resourcesPath: string

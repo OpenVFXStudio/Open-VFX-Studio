@@ -619,12 +619,17 @@ fn start_generate(app: &AppState, req: generate::Request) -> crate::jobs::Job {
     let (m, svc) = (app.models.clone(), app.svc.clone());
     let label = format!("{}: {}", req.recipe.name, summary(&req.inputs));
     let subject = summary(&req.inputs);
-    app.svc.jobs().add(
-        JobSpec::new("generate", label, true, move |ctx| {
-            generate::run(m, svc, req, ctx)
-        })
-        .about(subject),
-    )
+    let work = svc.require().ok().map(|(_, s)| {
+        super::work::of_generation(&req.recipe, req.addons.len(), &req.card.inputs, &s.project)
+    });
+    let spec = JobSpec::new("generate", label, true, move |ctx| {
+        generate::run(m, svc, req, ctx)
+    })
+    .about(subject);
+    app.svc.jobs().add(match work {
+        Some(w) => spec.work(w),
+        None => spec,
+    })
 }
 
 /// Make again (Decision 4): `{asset, mode: "exact" | "more" | "change", count?: 1..4 (more), inputs?: {..} (change),

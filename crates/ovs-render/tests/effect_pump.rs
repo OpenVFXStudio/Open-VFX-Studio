@@ -1163,6 +1163,56 @@ async fn a_rerender_after_a_load_changed_never_serves_the_old_span() {
     close(rig).await;
 }
 
+/// A page's file that was not there when a span was drawn, or changed while it was drawn, is a new span: neither the
+/// span made without it nor the worker that made it is used again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_came_or_changed_while_a_span_was_drawn_makes_a_new_span() {
+    prerequisites();
+    let _permit = RIGS.acquire().await.unwrap();
+    let mut p = Proj::new();
+    let page = format!(
+        "{}\n<!doctype html><html><head></head><body><script>\n{DATA_PAGE}\n</script></body></html>\n",
+        header("Data", json!([]), false)
+    );
+    std::fs::write(p.dir.join("effects/data.html"), page).unwrap();
+    let data = p.dir.join("effects/data.json");
+    let src = coded_source(&p.dir, "원본 coded.mkv").await;
+    p.add_asset(asset("src", &src, AssetKind::Video, 64, (320.0, 180.0)));
+    let state = p.state(&[with_page(
+        clip("c", 0, "src", (0, 20)),
+        "effects/data.html",
+        json!({}),
+    )]);
+    let rig = new_rig();
+    // No file: drawn without it, and a hit while there is none.
+    let first = pump_all(&rig, &p, &state, "c").await;
+    assert_eq!(pump_all(&rig, &p, &state, "c").await, first);
+
+    // It comes, and changes again while the span is drawn (its pages have read it by then).
+    std::fs::write(&data, r#"{"fail": false}"#).unwrap();
+    let draw = |progress: Option<ovs_render::effects::SpanProgress>| {
+        let none = CancellationToken::new();
+        pump(&rig, &p, &state, "c", None, 2, none, progress)
+    };
+    let once = std::sync::atomic::AtomicBool::new(false);
+    let changed = data.clone();
+    let drawn = draw(Some(Box::new(move |f| {
+        if f > 0.0 && f < 1.0 && !once.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            std::fs::write(&changed, r#"{"fail": true}"#).unwrap();
+        }
+    })))
+    .await;
+    assert!(drawn.is_ok(), "{drawn:?}");
+    assert_eq!(std::fs::read(&data).unwrap(), br#"{"fail": true}"#);
+    match draw(None).await {
+        Err(RenderError::Effect { message, .. }) => {
+            assert!(message.contains("told to fail"), "{message}");
+        }
+        other => panic!("a span drawn from the old file was served: {other:?}"),
+    }
+    close(rig).await;
+}
+
 /// Clips with the same effect and different settings share its workers; a span of another effect within a budget of two
 /// pages closes the idle ones first, and the rig never holds more than two pages.
 #[tokio::test(flavor = "multi_thread")]
