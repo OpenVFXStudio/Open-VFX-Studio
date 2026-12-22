@@ -339,7 +339,8 @@ fn lay(joined: &str, one: &Side, f: &Frame, parts: &mut Vec<String>, vi: &mut us
     };
     match blend {
         None => parts.push(format!(
-            "[v{s}][{joined}]overlay=x=0:y=0:eof_action=pass:{enable}[v{}]",
+            "[v{s}][{joined}]overlay=x=0:y=0:eof_action=pass{}:{enable}[v{}]",
+            matrix::overlay_threads(f.clear),
             s + 1
         )),
         // As a clip that blends (graph.rs): on a canvas that changes nothing, in full-range RGB.

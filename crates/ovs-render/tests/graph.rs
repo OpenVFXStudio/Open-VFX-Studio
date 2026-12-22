@@ -2,7 +2,9 @@
 use std::collections::HashMap;
 
 use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Transform};
-use ovs_render::compose::graph::{GraphOptions, Only, build_graph, escape_filter_text};
+use ovs_render::compose::graph::{
+    GraphOptions, Only, build_graph, build_graph_on, escape_filter_text,
+};
 use ovs_render::compose::presets::{
     LoudnessMeasured, PRESETS, loudness_args, loudness_args_at, preset,
 };
@@ -471,6 +473,29 @@ fn a_blur_layer_blurs_a_crop_of_the_picture_so_far_and_puts_it_back() {
     assert!(g.filter.contains("[v2]format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[vout]"));
     // No input file for a blur.
     assert_eq!(g.inputs.len(), 1);
+}
+
+/// On a transparent ground an overlay that works in bands mixes up the colours where they meet (matrix.rs).
+#[test]
+fn overlays_on_a_transparent_ground_take_one_thread() {
+    let mut under = layer(LayerKind::Video, vsrc("under.mp4", None));
+    under.end = 90;
+    let mut moving = keyed_x(vec![key(0, 0.0, None), key(30, 10.5, None)]);
+    moving.z = 1;
+    let mut b = blur(101.0, 51.0, 400.0, 80.0, BlurKind::Blur, 20.0);
+    b.z = 2;
+    let layers = [under, moving, b];
+    // What goes onto the picture so far; the canvas of a moving clip has whole colours (`format=rgb`).
+    let onto = |clear| -> Vec<bool> {
+        let f = build_graph_on(&layers, &opts(), clear).unwrap().filter;
+        let parts = split_unescaped(&f, ';').into_iter();
+        parts
+            .filter(|p| p.contains("]overlay") && !p.contains("format=rgb"))
+            .map(|p| p.contains(":threads=1"))
+            .collect()
+    };
+    assert_eq!(onto(true), [true; 3]);
+    assert_eq!(onto(false), [false; 3]);
 }
 
 #[test]
