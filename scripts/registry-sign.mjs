@@ -20,11 +20,12 @@ import { userInfo } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-/** The files of a recipe folder that OVS fetches: the recipe, its adapters and its package locks. */
+/** The files of a recipe folder that OVS fetches: the recipe, its adapters, its package locks, and the licence and notice
+ *  of the makers whose code an adapter follows (texts, which nothing runs or reads as code). */
 export const entryFiles = (dir) => [
   'recipe.json',
   ...readdirSync(dir)
-    .filter((f) => /^(adapter[a-z0-9-]*\.py|lock[a-z0-9-]*\.txt)$/.test(f))
+    .filter((f) => /^(adapter[a-z0-9-]*\.py|lock[a-z0-9-]*\.txt|LICENSE|NOTICE)$/.test(f))
     .sort(),
 ]
 

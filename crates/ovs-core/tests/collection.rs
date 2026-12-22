@@ -554,7 +554,14 @@ async fn an_entry_for_a_newer_ovs_is_left_out_and_not_even_fetched() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_list_names_plain_files_only() {
     let (s, site) = start().await;
-    for bad in ["../recipe.json", "run.exe", "adapter.py/..", "C:adapter.py"] {
+    for bad in [
+        "../recipe.json",
+        "run.exe",
+        "adapter.py/..",
+        "C:adapter.py",
+        "LICENSE.exe",
+        "NOTICE/..",
+    ] {
         let mut e = entry("cleaner", json!({}));
         e.push((bad, "x".into()));
         site.publish("20", &[e], json!({}));
@@ -562,6 +569,18 @@ async fn a_list_names_plain_files_only() {
         assert!(err.contains("bad file"), "{bad}: {err}");
     }
     assert!(!s.models.paths.registry_recipes().exists());
+    // The makers' own texts are kept beside the adapter.
+    let mut e = entry("cleaner", json!({}));
+    e.push(("LICENSE", "MIT License".into()));
+    e.push(("NOTICE", "Theirs".into()));
+    site.publish("21", &[e], json!({}));
+    refresh(&s).await.unwrap();
+    let kept = s.models.paths.registry_recipes().join("cleaner");
+    assert_eq!(
+        std::fs::read_to_string(kept.join("LICENSE")).unwrap(),
+        "MIT License"
+    );
+    assert!(kept.join("NOTICE").is_file());
 }
 
 #[tokio::test(flavor = "multi_thread")]
