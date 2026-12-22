@@ -635,6 +635,9 @@ describe('Save as technique…', () => {
       const kept = within(dialog).getByRole('textbox', { name: 'Description (optional)' }) as HTMLTextAreaElement
       expect(kept.value).toBe('Adds film grain to a picture.')
       if (typed !== null) fireEvent.change(kept, { target: { value: typed } })
+      saveReplies = [{ status: 500, body: { error: { code: 'Io', message: 'No space left on device (os error 112)' } } }]
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save version 2' }))
+      expect((await within(dialog).findByRole('alert')).textContent).toContain('The disk is full')
       const n = posts('/api/techniques').length
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save version 2' }))
       await waitFor(() => expect(posts('/api/techniques')[n]?.body).toEqual({ from: { asset: 'pipe2' }, name: 'film grain', description: sent, overwrite: true, actor: HUMAN }))

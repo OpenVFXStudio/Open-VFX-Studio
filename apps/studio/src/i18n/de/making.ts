@@ -177,7 +177,6 @@ export const making: Making = {
     done: 'Zu „Medien“ hinzugefügt.',
     doneCaptions: (x) => `${n(x, 'Untertitel', 'Untertitel')} zur Timeline hinzugefügt.`,
     keptInProject: (name) => `Erstellt für „${name}“. Das Projekt ist nicht offen; beim nächsten Öffnen liegt es dort unter „Medien“.`,
-    failed: 'Das hat nicht funktioniert:',
     empty: 'Keine Modelle gefunden.',
     noneInstalled: 'Noch keine Modelle.',
     why: {
@@ -268,7 +267,6 @@ export const making: Making = {
     loadFailed: 'Die Map konnte nicht gelesen werden.',
     busy: 'Diese Map wird gerade geändert. Versuchen Sie es danach erneut.',
     saving: 'Neue Map wird gezeichnet…',
-    failed: 'Das hat nicht funktioniert:',
     changed: 'Diese Map wurde inzwischen geändert.',
     loadNew: 'Laden',
     discard: 'Ihre Änderungen an der Pose verwerfen?',
@@ -399,7 +397,7 @@ export const making: Making = {
     refreshed: (x) => `Die geprüfte Liste ist aktuell (${n(x, 'Modell', 'Modelle')}).`,
     hfMissing: (x) => `${n(x, 'Ergebnis', 'Ergebnisse')} von Hugging Face ${x === 1 ? 'war' : 'waren'} nicht lesbar.`,
     searching: 'Hugging Face wird durchsucht…',
-    smokeFailed: (why) => `Der erste Versuch auf diesem PC ist fehlgeschlagen: ${why}`,
+    firstTryFailed: 'Der erste Versuch auf diesem PC ist fehlgeschlagen.',
     decoderHalf: 'Verursacht Rauschen: Der Decoder läuft mit halber Genauigkeit. Lassen Sie Ihren Agenten auf float32 umstellen.',
     olderRules: 'Nach älteren Modellregeln erstellt. Es fehlt:',
     updateWithAgent: 'Aktualisieren',
@@ -481,7 +479,6 @@ export const making: Making = {
       platform: (p: WhyParams) => `Auf der GPU dieses PCs führt OVS es noch nicht aus (${p.platform}).`,
       notStandard: () => 'Es ist kein übliches diffusers-Repository.',
     },
-    trialFailed: (why) => `Der erste Versuch auf diesem PC ist fehlgeschlagen: ${why}`,
     refused: {
       UnsupportedHere: 'OVS kann dieses Modell auf diesem PC nicht ausführen.',
       AlreadyInstalled: 'Es ist bereits installiert und bereit.',

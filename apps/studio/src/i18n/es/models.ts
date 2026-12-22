@@ -140,7 +140,7 @@ export const modelsEs = {
     refreshed: (n) => `La lista verificada está al día (${q(n, 'modelo', 'modelos')}).`,
     hfMissing: (n) => `No se ${f.count(n, { one: 'pudo', other: 'pudieron' })} leer ${q(n, 'resultado', 'resultados')} de Hugging Face.`,
     searching: 'Buscando en Hugging Face…',
-    smokeFailed: (why) => `Su primera prueba en este equipo falló: ${why}`,
+    firstTryFailed: 'Su primera prueba en este equipo falló.',
     decoderHalf: 'Añade ruido: su decodificador funciona en media precisión. Pide float32 a tu agente.',
     olderRules: 'Hecho con reglas de modelos anteriores. Falta:',
     updateWithAgent: 'Actualizar',
@@ -222,7 +222,6 @@ export const modelsEs = {
       platform: (p) => `OVS aún no lo ejecuta en la GPU de este equipo (${p.platform}).`,
       notStandard: () => 'No es un repositorio estándar de diffusers.',
     },
-    trialFailed: (why) => `Su primera prueba en este equipo falló: ${why}`,
     refused: {
       UnsupportedHere: 'OVS no puede usar este modelo en este equipo.',
       AlreadyInstalled: 'Ya está instalado y listo.',

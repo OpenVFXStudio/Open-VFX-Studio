@@ -532,7 +532,6 @@ export const ptBR: Messages = {
     done: 'Adicionado a Mídia.',
     doneCaptions: (x) => `${n(x, 'legenda adicionada', 'legendas adicionadas')} à linha do tempo.`,
     keptInProject: (name) => `Criado para o projeto ${name}, que não está aberto. Entra em Mídia quando você abrir esse projeto.`,
-    failed: 'Não funcionou:',
     empty: 'Nenhum modelo encontrado.',
     noneInstalled: 'Ainda não há modelos.',
     why: {
@@ -623,7 +622,6 @@ export const ptBR: Messages = {
     loadFailed: 'Não foi possível ler o mapa.',
     busy: 'Este mapa está sendo alterado. Tente de novo quando terminar.',
     saving: 'Desenhando o novo mapa…',
-    failed: 'Não funcionou:',
     changed: 'Este mapa foi alterado nesse meio-tempo.',
     loadNew: 'Carregar',
     discard: 'Descartar suas alterações na pose?',
@@ -1021,7 +1019,7 @@ export const ptBR: Messages = {
     refreshed: (x) => `A lista verificada está atualizada (${n(x, 'modelo', 'modelos')}).`,
     hfMissing: (x) => `Não foi possível ler ${n(x, 'resultado', 'resultados')} do Hugging Face.`,
     searching: 'Buscando no Hugging Face…',
-    smokeFailed: (why) => `O primeiro teste neste PC falhou: ${why}`,
+    firstTryFailed: 'O primeiro teste neste PC falhou.',
     decoderHalf: 'Gera ruído: o decodificador roda em meia precisão. Peça float32 ao seu agente.',
     olderRules: 'Feito com regras de modelo antigas. Falta:',
     updateWithAgent: 'Atualizar',
@@ -1104,7 +1102,6 @@ export const ptBR: Messages = {
       platform: (p: WhyParams) => `O OVS ainda não roda este modelo na GPU deste PC (${p.platform}).`,
       notStandard: () => 'Não é um repositório diffusers padrão.',
     },
-    trialFailed: (why) => `O primeiro teste neste PC falhou: ${why}`,
     refused: {
       UnsupportedHere: 'O OVS não pode rodar este modelo neste PC.',
       AlreadyInstalled: 'Já está instalado e pronto.',

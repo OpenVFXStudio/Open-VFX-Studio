@@ -541,7 +541,6 @@ export const fr: Messages = {
     done: 'Ajouté dans Médias.',
     doneCaptions: (n: number) => `${s(n, 'sous-titre ajouté', 'sous-titres ajoutés')} à la timeline.`,
     keptInProject: (name: string) => `Créé pour le projet ${name}, qui n’est pas ouvert. Vous le trouverez dans ses médias à la prochaine ouverture.`,
-    failed: 'Cela n’a pas fonctionné :',
     empty: 'Aucun modèle trouvé.',
     noneInstalled: 'Pas encore de modèles.',
     why: {
@@ -632,7 +631,6 @@ export const fr: Messages = {
     loadFailed: 'Impossible de lire la carte.',
     busy: 'Cette carte est en cours de modification. Réessayez quand ce sera terminé.',
     saving: 'Dessin de la nouvelle carte…',
-    failed: 'Cela n’a pas fonctionné :',
     changed: 'Cette carte a été modifiée entre-temps.',
     loadNew: 'Charger',
     discard: 'Abandonner vos changements de pose ?',
@@ -1032,7 +1030,7 @@ export const fr: Messages = {
     refreshed: (n: number) => `La liste vérifiée est à jour (${s(n, 'modèle', 'modèles')}).`,
     hfMissing: (n: number) => `${s(n, 'résultat illisible', 'résultats illisibles')} sur Hugging Face.`,
     searching: 'Recherche sur Hugging Face…',
-    smokeFailed: (why: string) => `Son premier essai sur ce PC a échoué : ${why}`,
+    firstTryFailed: 'Son premier essai sur ce PC a échoué.',
     decoderHalf: 'Ajoute du bruit : son décodeur tourne en demi-précision. Demandez float32 à votre agent.',
     olderRules: 'Créé avec d’anciennes règles de modèle. Il manque :',
     updateWithAgent: 'Mettre à jour',
@@ -1114,7 +1112,6 @@ export const fr: Messages = {
       platform: (p: WhyParams) => `OVS ne le fait pas encore tourner sur le GPU de ce PC (${p.platform}).`,
       notStandard: () => 'Ce n’est pas un dépôt diffusers standard.',
     },
-    trialFailed: (why: string) => `Son premier essai sur ce PC a échoué : ${why}`,
     refused: {
       UnsupportedHere: 'OVS ne peut pas exécuter ce modèle sur ce PC.',
       AlreadyInstalled: 'Il est déjà installé et prêt.',

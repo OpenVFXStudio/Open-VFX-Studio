@@ -29,7 +29,6 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     done: '已加入媒體。',
     doneCaptions: (n) => `已在時間軸加入 ${n} 行字幕。`,
     keptInProject: (name) => `這是為「${name}」生成的，但專案沒有開啟。開啟「${name}」時會加入它的媒體。`,
-    failed: '沒有成功：',
     empty: '找不到模型。',
     noneInstalled: '還沒有模型。',
     why: {
@@ -120,7 +119,6 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     loadFailed: '無法讀取控制圖。',
     busy: '這張控制圖正在變更中。請等它完成後再試。',
     saving: '正在繪製新的控制圖…',
-    failed: '沒有成功：',
     changed: '這張控制圖剛才在別處變更過。',
     loadNew: '載入',
     discard: '要捨棄姿勢的變更嗎？',

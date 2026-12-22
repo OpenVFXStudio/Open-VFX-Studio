@@ -125,7 +125,12 @@ describe('Generate tab', () => {
     render(<GeneratePanel />)
     const bar = (await screen.findByRole('progressbar')) as HTMLProgressElement
     expect(bar.value).toBe(0.4)
-    expect(screen.getByText('Drawing 1344×768…')).toBeTruthy()
+    expect(document.querySelector('.gen-job')!.textContent).toBe('40%')
+    // Why it failed, in plain words; the program's own behind Details.
+    act(() => useStudio.setState((s) => ({ generateRan: { job: 'g1', form: s.generateForm, guides: s.guides['z-image-turbo'] }, jobs: [{ ...job, state: 'failed', error: 'Traceback (most recent call last): CUDA out of memory' }] })))
+    expect(document.querySelector('.gen-job')!.textContent).toBe('The graphics card ran out of memory. Close other apps that use it. Details')
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    expect(document.querySelector('.gen-job')!.textContent).toContain('Traceback')
   })
 })
 

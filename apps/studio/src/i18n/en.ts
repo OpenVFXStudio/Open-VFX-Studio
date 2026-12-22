@@ -548,7 +548,6 @@ export const en = {
     done: 'Added to Media.',
     doneCaptions: (n: number) => `${s(n, 'caption', 'captions')} added to the timeline.`,
     keptInProject: (name: string) => `Made for ${name}, which isn't open: it's added to ${name}'s media when you open it.`,
-    failed: 'It did not work:',
     empty: 'No models found.',
     noneInstalled: 'No models yet.',
     /** Next to a Generate button that is shut: why. */
@@ -650,7 +649,6 @@ export const en = {
     loadFailed: 'Could not read the map.',
     busy: 'This map is being changed. Try again when that is done.',
     saving: 'Drawing the new map…',
-    failed: 'It did not work:',
     /** The open map was changed from outside while the person had edits of their own. */
     changed: 'This map was changed meanwhile.',
     loadNew: 'Load',
@@ -1073,7 +1071,7 @@ export const en = {
     refreshed: (n: number) => `The verified list is up to date (${s(n, 'model', 'models')}).`,
     hfMissing: (n: number) => `${s(n, 'result', 'results')} from Hugging Face could not be read.`,
     searching: 'Searching Hugging Face…',
-    smokeFailed: (why: string) => `Its first try on this PC failed: ${why}`,
+    firstTryFailed: 'Its first try on this PC failed.',
     decoderHalf: 'Adds noise: its decoder runs in half precision. Ask your agent for float32.',
     olderRules: 'Made with older model rules. Missing:',
     updateWithAgent: 'Update',
@@ -1158,7 +1156,6 @@ export const en = {
       platform: (p: WhyParams) => `OVS does not run it on this PC's GPU yet (${p.platform}).`,
       notStandard: () => 'It is not a standard diffusers repository.',
     },
-    trialFailed: (why: string) => `Its first try on this PC failed: ${why}`,
     // What the core refuses an install or a removal with, said in the user's language (the core's own words are English).
     refused: {
       UnsupportedHere: "OVS can't run this model on this PC.",

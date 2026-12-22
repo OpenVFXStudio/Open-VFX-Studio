@@ -530,7 +530,6 @@ export const ko: Messages = {
     done: '미디어에 추가했어요.',
     doneCaptions: (n: number) => `자막 ${n}개를 타임라인에 넣었어요.`,
     keptInProject: (name: string) => `${name} 프로젝트용으로 만들었어요. 그 프로젝트를 열면 미디어에 추가돼요.`,
-    failed: '실패했어요:',
     empty: '모델이 없어요.',
     noneInstalled: '아직 모델이 없어요.',
     why: {
@@ -621,7 +620,6 @@ export const ko: Messages = {
     loadFailed: '맵을 읽지 못했어요.',
     busy: '이 맵을 바꾸는 중이에요. 끝나면 다시 해 주세요.',
     saving: '새 맵을 그리는 중…',
-    failed: '실패했어요:',
     changed: '그사이 이 맵이 바뀌었어요.',
     loadNew: '불러오기',
     discard: '포즈에서 바꾼 것을 버릴까요?',
@@ -1021,7 +1019,7 @@ export const ko: Messages = {
     refreshed: (n: number) => `검증 목록을 업데이트했어요 (${n}개).`,
     hfMissing: (n: number) => `Hugging Face 결과 ${n}개를 읽지 못했어요.`,
     searching: 'Hugging Face에서 찾는 중…',
-    smokeFailed: (why: string) => `이 PC에서 첫 실행에 실패했어요: ${why}`,
+    firstTryFailed: '이 PC에서 첫 실행에 실패했어요.',
     decoderHalf: '디코더가 반정밀도라 잡음이 생겨요. 에이전트에게 float32로 바꿔 달라고 하세요.',
     olderRules: '예전 모델 규칙으로 만들었어요. 빠진 것:',
     updateWithAgent: '업데이트',
@@ -1103,7 +1101,6 @@ export const ko: Messages = {
       platform: (p: WhyParams) => `OVS가 아직 이 PC의 GPU에서 돌리지 못해요(${p.platform}).`,
       notStandard: () => '표준 diffusers 저장소가 아니에요.',
     },
-    trialFailed: (why: string) => `이 PC에서 첫 실행에 실패했어요: ${why}`,
     refused: {
       UnsupportedHere: '이 PC에서는 이 모델을 실행할 수 없어요.',
       AlreadyInstalled: '이미 설치돼 있어서 바로 쓸 수 있어요.',

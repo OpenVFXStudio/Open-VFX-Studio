@@ -288,6 +288,9 @@ describe('Model library', () => {
     expect(music.textContent).not.toContain('OVS verified')
     const voice = cards.find((c) => c.textContent?.includes('Voice model'))!
     expect(voice.textContent).toContain('Not working yet')
+    expect(voice.textContent).toContain('Last try: This job failed.')
+    expect(voice.textContent).not.toContain('boom')
+    fireEvent.click(within(voice).getAllByRole('button', { name: 'Details' })[0]!)
     expect(voice.textContent).toContain('boom: no module named scipy')
     expect(within(voice).queryByRole('button', { name: 'Install' })).toBeNull()
     fireEvent.click(within(voice).getByRole('button', { name: 'Remove' }))
@@ -663,7 +666,8 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     reply = () => ({ system: SYSTEM, cards: [card({ id: 'hf--acme--flux', name: 'flux', source: 'huggingface', repo: 'acme/flux', trialError: 'CUDA out of memory', verdict: verdict('ready') })] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('flux')
-    expect(c.textContent).toContain('Its first try on this PC failed: CUDA out of memory')
+    expect(c.textContent).toContain('Its first try on this PC failed. The graphics card ran out of memory.')
+    expect(c.textContent).not.toContain('CUDA')
   })
 
   it('the_hugging_face_section_explains_first', async () => {

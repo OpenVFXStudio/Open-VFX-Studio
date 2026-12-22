@@ -8,7 +8,7 @@
 // the best version for this PC and the other versions, each with its verdict.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
-import { plainError, storeRefusal } from '../errors'
+import { knownCause, plainError, storeRefusal } from '../errors'
 import { inOwnApp, lacks } from '../agents'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
@@ -27,6 +27,7 @@ import { EntryDetails, EntryLines, ListDate, ListNote, unproven, untried, Untrie
 import { openSettings } from './SettingsDialog'
 import { EmptyState } from './EmptyState'
 import { Backdrop } from '../ui/Backdrop'
+import { Reason } from '../ui/Reason'
 import { askConfirm } from '../ui/ConfirmDialog'
 
 export type Status = 'ready' | 'installable' | 'slow' | 'needsAccount' | 'notEnoughDisk' | 'tooBig' | 'unsupportedHere' | 'unsupportedModel'
@@ -385,10 +386,20 @@ type CardProps = {
   onUpdateRules: (c: StoreCard) => void
 }
 
+/** Why a model did not run here: the cause where it is known, and what the program said behind Details. */
+function TryError({ text, say }: { text: string; say: (why: string | null) => string }) {
+  return (
+    <p className="store-error">
+      <Reason said={say(knownCause(text, useT()))} technical={text} />
+    </p>
+  )
+}
+
 function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onUpdate, onAskAgent, onUpdateRules }: CardProps) {
   const m = useT()
   const lang = useStudio((s) => s.lang)
   const summary = modelSummary(c, lang)
+  const firstTry = (why: string | null) => formats().sentences([m.modelStore.firstTryFailed, why])
   const [details, setDetails] = useState(false)
   const jobs = useStudio((s) => s.jobs)
   const job = installJob(jobs, c)
@@ -483,10 +494,10 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           </button>
         </p>
       )}
-      {c.agentError && <p className="store-error">{m.modelStore.lastTry(c.agentError)}</p>}
+      {c.agentError && <TryError text={c.agentError} say={(why) => m.modelStore.lastTry(why ?? m.jobs.failed)} />}
       <LicenceBadge label={label} />
-      {c.smokeError && <p className="store-error">{m.modelStore.smokeFailed(c.smokeError)}</p>}
-      {c.trialError && <p className="store-error">{m.modelStore.trialFailed(c.trialError)}</p>}
+      {c.smokeError && <TryError text={c.smokeError} say={firstTry} />}
+      {c.trialError && <TryError text={c.trialError} say={firstTry} />}
       {c.note && <p className="store-error">{m.modelStore.decoderHalf}</p>}
       {!!c.rulesBehind?.length && (
         <div className="store-rules">
