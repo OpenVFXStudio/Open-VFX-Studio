@@ -1,6 +1,7 @@
 //! Render core: timeline resolve, FFmpeg filter-graph builder, export presets and preflight checks
 //! (ports of `packages/project/src/resolve.ts`, `packages/render/src/{compose,preflight}`).
 pub mod beats;
+pub mod captions;
 pub mod compose;
 pub mod duck;
 pub mod effects;
@@ -13,6 +14,7 @@ pub mod speed_media;
 pub mod speed_sound;
 pub mod tone;
 
+pub use captions::{CaptionFile, CaptionSizes, caption_key, draw_captions};
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 
 pub use compose::formats::{Format, GIF_SHORT};
@@ -30,6 +32,7 @@ pub use js::{js_num, js_round};
 pub use preflight::{
     PreflightError, PreflightResult, PreflightWarning, preflight, preflight_part, sequence_length,
 };
+pub use render_timeline::mix_sound;
 pub use render_timeline::{
     Progress, RenderOutput, RenderStage, TimelineRenderReq, chunk_ranges, parse_loudness,
     part_file, part_of, part_times, render_timeline, speed_media_in_use, unique_out_file,

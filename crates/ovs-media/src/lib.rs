@@ -32,7 +32,7 @@ pub use channels::channels;
 pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
 pub use encoders_hevc::{HEVC_CANDIDATES, KVAZAAR_PARAMS, detect_hevc};
 pub use grid::{GridRead, grid_lead, grid_read};
-pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
+pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
@@ -57,7 +57,7 @@ use std::io;
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
     /// The core maps this to `{error:{code:'MissingTool',message}}`.
-    #[error("{tool} not found. Open VFX Studio downloads its own copy when it starts (see the Jobs tab); or set OVS_{} to one you have.", .tool.to_uppercase())]
+    #[error("{tool} not found. Open VFX Studio downloads its own copy when it starts (see Jobs); or set OVS_{} to one you have.", .tool.to_uppercase())]
     MissingTool { tool: String },
     #[error("{bin} exited with code {code}: {stderr_tail}")]
     Failed {

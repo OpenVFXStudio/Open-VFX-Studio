@@ -1,5 +1,5 @@
 // Before a render: the licences of the assets the video uses (GET /api/render/licences). Nothing to say → no dialog;
-// otherwise a list with Copy credits, Render anyway and Cancel (plan 2c, Decisions 1 and 16).
+// otherwise a list with Copy credits, Export anyway and Cancel (plan 2c, Decisions 1 and 16).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { startAction } from '../src/actions'
@@ -40,7 +40,7 @@ afterEach(() => {
 })
 
 describe('the licence check before a render', () => {
-  it('shows nothing when the video is clear, and goes on to the Render video dialog', async () => {
+  it('shows nothing when the video is clear, and goes on to the Export video dialog', async () => {
     render(<LicenceCheckDialog />)
     await startAction('render')
     expect(urls).toEqual(['/api/render/licences?sequence=seq%201'])
@@ -64,7 +64,7 @@ describe('the licence check before a render', () => {
     reply = { status: 200, body: BUSY }
     render(<LicenceCheckDialog />)
     void startAction('render')
-    const dialog = await screen.findByRole('dialog', { name: 'Before you render' })
+    const dialog = await screen.findByRole('dialog', { name: 'Before you export' })
     expect(useStudio.getState().renderOpen).toBe(false)
     const rows = within(dialog).getAllByRole('listitem')
     expect(rows).toHaveLength(3)
@@ -99,11 +99,11 @@ describe('the licence check before a render', () => {
     expect(within(dialog).getByRole('button', { name: 'Copy credits' })).toBeTruthy()
   })
 
-  it('Render anyway continues to the Render video dialog', async () => {
+  it('Export anyway continues to the Export video dialog', async () => {
     reply = { status: 200, body: BUSY }
     render(<LicenceCheckDialog />)
     const done = startAction('render')
-    fireEvent.click(await screen.findByRole('button', { name: 'Render anyway' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export anyway' }))
     await done
     expect(useStudio.getState().renderOpen).toBe(true)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -168,9 +168,9 @@ describe('the licence check before a render', () => {
     reply = { status: 200, body: BUSY }
     render(<LicenceCheckDialog />)
     void startAction('render')
-    const dialog = await screen.findByRole('dialog', { name: '렌더하기 전에' })
+    const dialog = await screen.findByRole('dialog', { name: '내보내기 전에' })
     expect(within(dialog).getByRole('button', { name: '크레딧 복사' })).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: '그래도 렌더' })).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: '그래도 내보내기' })).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: '취소' })).toBeTruthy()
     expect(within(dialog).getByText('Black Forest Labs의 상업용 라이선스가 필요해요')).toBeTruthy()
     expect(within(dialog).getAllByText('비상업적 사용만').length).toBeGreaterThan(0)

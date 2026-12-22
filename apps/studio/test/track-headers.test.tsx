@@ -256,7 +256,7 @@ describe('track headers', () => {
   it('the menu adds, colours and groups tracks; a new group stays open', async () => {
     await setTracks([T('v1', 'video'), T('v2', 'video')])
     render(<Timeline />)
-    fireEvent.click(within(menuOf('Track V1: v1')).getByRole('menuitem', { name: 'Color…' }))
+    fireEvent.click(within(menuOf('Track V1: v1')).getByRole('menuitem', { name: 'Colour…' }))
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Teal' }))
     expect(await sent(1)).toEqual([{ op: 'setTrack', sequence: seqId, track: 'v1', patch: { color: TRACK_COLORS[1].hex } }])
     fireEvent.click(within(menuOf('Track V1: v1')).getByRole('menuitem', { name: 'Group with the one above' }))

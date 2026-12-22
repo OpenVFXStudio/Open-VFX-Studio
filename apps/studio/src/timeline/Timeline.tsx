@@ -5,7 +5,8 @@ import type { Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { useCommandKeys } from './commands'
-import { chosenCuts, cutName, heldOf, jointAt, putCut, type Joint } from './cuts'
+import { cutName } from './cutPages'
+import { chosenCuts, heldOf, jointAt, putCut, type Joint } from './cuts'
 import { DARK_PALETTE, draw, paletteFrom, speedTag } from './draw'
 import { drifts, selectIds } from './edits'
 import { contentEnd, frameAt, hitTest, RULER_H, rowY, trackAtY, xOf } from './hitTest'
@@ -15,6 +16,7 @@ import { addAsset, ASSET_DRAG_TYPE } from '../panels/MediaPanel'
 import { markedBeats, useBeats, useMarkedBeats } from '../sound/beats'
 import { useDucking } from '../sound/ducking'
 import { CUT_DRAG_TYPE, takeCutDrag } from '../panels/cutDrag'
+import { addText, TEXT_DRAG_TYPE } from '../words/templates'
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
@@ -209,13 +211,15 @@ export function Timeline() {
     const files = hasFiles(e.dataTransfer)
     if (files) e.preventDefault()
     const id = files ? '' : e.dataTransfer.getData(ASSET_DRAG_TYPE)
+    const text = files ? '' : e.dataTransfer.getData(TEXT_DRAG_TYPE)
     const st = useStudio.getState()
-    if ((!files && !id) || agentBusy(st)) return
+    if ((!files && !id && !text) || agentBusy(st)) return
     e.preventDefault()
     const { x, y } = local(e)
     const i = Number.isFinite(y) ? trackAtY(view, rows, y) : null
     const place = { at: Number.isFinite(x) ? Math.max(0, Math.round(frameAt(view, x))) : 0, ...(i !== null ? { track: tracks[i]!.id } : {}) }
     if (files) return void importDropped(droppedPaths(e.dataTransfer), place)
+    if (text) return void addText(text, place)
     const asset = st.project?.assets[id]
     if (!asset) return
     if (Number.isFinite(x) && Number.isFinite(y)) addAsset(asset, place)
@@ -258,7 +262,7 @@ export function Timeline() {
             e.dataTransfer.dropEffect = joint ? 'copy' : 'none'
             return holdOver(joint?.from.id ?? null)
           }
-          if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) && !hasFiles(e.dataTransfer)) return
+          if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) && !e.dataTransfer.types.includes(TEXT_DRAG_TYPE) && !hasFiles(e.dataTransfer)) return
           e.preventDefault()
           e.dataTransfer.dropEffect = 'copy'
           setDropping(true)

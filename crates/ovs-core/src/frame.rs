@@ -45,7 +45,7 @@ pub async fn render_frame_rgb(o: FrameReq) -> ApiResult<Vec<[u8; 3]>> {
         &["-c:v", "rawvideo", "-pix_fmt", "rgb24", "-f", "rawvideo"],
     )
     .await?;
-    Ok(raw.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect())
+    Ok(raw.as_chunks::<3>().0.to_vec())
 }
 
 /// The frame as ffmpeg writes it with these output options.
@@ -122,6 +122,20 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
         use ovs_render::compose::grade::{lut_files, luts_of};
         lut_files(luts_of(&layers), &o.project_dir).await?
     };
+    let caption_files = ovs_render::draw_captions(
+        &layers,
+        &o.project_dir,
+        ovs_render::CaptionSizes {
+            width: project.width as u32,
+            height: project.height as u32,
+            out_width: width as u32,
+            out_height: height as u32,
+        },
+        &o.scene_runtime,
+        &cancel,
+    )
+    .await?;
+
     let g = build_graph(
         &layers,
         &GraphOptions {
@@ -143,6 +157,7 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
             untagged_hd: ovs_render::compose::matrix::untagged_hd(&layers).await,
             ducking: Default::default(),
             lut_files,
+            caption_files,
         },
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;
@@ -161,6 +176,13 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
         tokio::fs::write(&script, g.filter.as_bytes())
             .await
             .map_err(|e| ApiError::internal(e.to_string()))?;
+        // The pictures of the drawn masks, gone again once the frame is made.
+        let masks = g.masks.clone();
+        let _masks =
+            tokio::task::spawn_blocking(move || ovs_render::compose::shapes::write_all(&masks))
+                .await
+                .map_err(|e| ApiError::internal(e.to_string()))?
+                .map_err(|e| ApiError::internal(e.to_string()))?;
         let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error"]
             .into_iter()
             .map(OsString::from)

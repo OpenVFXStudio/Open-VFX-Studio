@@ -178,9 +178,17 @@ pub struct LoudnessMeasured {
 
 /// Single-pass loudnorm, or two-pass (linear) when measurements from a first pass are given.
 pub fn loudness_args(measured: Option<&LoudnessMeasured>) -> String {
-    let base = "loudnorm=I=-14:TP=-1:LRA=11";
+    loudness_args_at(ovs_project::sound::LOUDNESS_FIRST, measured)
+}
+
+/// [`loudness_args`] for a loudness of `lufs` (within what loudnorm takes).
+pub fn loudness_args_at(lufs: f64, measured: Option<&LoudnessMeasured>) -> String {
+    let base = format!(
+        "loudnorm=I={}:TP=-1:LRA=11",
+        js_num(lufs.clamp(-70.0, -5.0))
+    );
     match measured {
-        None => base.to_string(),
+        None => base,
         Some(m) => format!(
             "{base}:measured_I={}:measured_TP={}:measured_LRA={}:measured_thresh={}:offset={}:linear=true",
             js_num(m.i),

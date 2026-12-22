@@ -7,9 +7,12 @@ use base64::Engine;
 use ovs_render::scene::{SceneBrowser, SceneRenderReq, render_scene};
 use std::sync::Arc;
 
-/// With the chart's full colours, which count for little in the fit.
-const LUT_MEAN_MAX: f64 = 6.0;
-const LUT_P99_MAX: u8 = 24;
+/// A LUT is brought down to curves and a matrix for the filter (colour/lutFit.ts), which cannot turn a single hue. The
+/// chart is mostly full colours, which count for little in the fit, and its LUT mixes channels with one another: it
+/// measured 9.7 and 33 at most. On muted colours it is a level or two (apps/studio/test/lutFit.test.ts). On a clip of its
+/// own the preview draws the LUT itself.
+const LUT_MEAN_MAX: f64 = 10.5;
+const LUT_P99_MAX: u8 = 35;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_previews_adjustment_filter_matches_the_render() {

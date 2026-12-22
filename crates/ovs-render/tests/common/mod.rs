@@ -18,6 +18,8 @@ pub fn clip(id: &str, start: i64, len: i64, asset: &str) -> Item {
         color: None,
         effects: None,
         mask: None,
+        chroma: None,
+        shapes: None,
         audio: None,
         linked_to: None,
         link: None,
@@ -82,6 +84,7 @@ pub fn track(id: &str, kind: TrackKind, name: &str, muted: bool, items: Vec<Item
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items,
     }
 }

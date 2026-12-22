@@ -202,7 +202,7 @@ async fn a_render_cut_off_by_closing_is_kept() {
     ovs_core::render_journal::upsert(&dir, serde_json::from_value(json!({
         "jobId": id, "sequence": "s", "preset": "youtube", "outFile": "a.mp4", "startedAt": "", "progress": 0.4
     })).unwrap());
-    ovs_core::render_journal::closing(&[id.clone()]);
+    ovs_core::render_journal::closing(std::slice::from_ref(&id));
     ovs_core::render_journal::cut_off(&dir, &id);
     assert_eq!(journal(&dir).len(), 1);
     // Cancelled by the user while OVS is open: gone.

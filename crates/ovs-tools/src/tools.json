@@ -421,13 +421,19 @@
   },
   {
     "name": "add_scene",
-    "description": "Adds a scene (a TSX file under scenes/, see write_scene) to a video track. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Adds a scene to a video track: src, a scene of the project (see write_scene), or example, one of OVS's own (get_scene_example), which is copied into the project first. For plain titles and texts use a text template (text-*.html: text, headline, name and role, chapter, hook, place and time, quote) with example and props; the user then edits its fields in the studio. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
         "src": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "A scene file of the project, e.g. scenes/intro.html"
+        },
+        "example": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Instead of src: an example's name, e.g. text-headline.html; props go over its own"
         },
         "track": {
           "type": "string",
@@ -462,7 +468,6 @@
         }
       },
       "required": [
-        "src",
         "track",
         "startSec",
         "durationSec"
@@ -501,7 +506,7 @@
   },
   {
     "name": "get_scene_example",
-    "description": "OVS's example scenes, each tested to render: titles, lower thirds, end cards, kinetic text, captions, counters, charts (d3), logo draw-on, 3D (three.js), Lottie, transitions, a folder scene and React scenes. Without name: the list (name, kind html|react|folder, title, what it shows, durationSec, props). With name: its source (files). Start from the closest one: write_scene its files (a folder's files under scenes/<name>/), change it, add_scene, then get_frame.",
+    "description": "OVS's example scenes, each tested to render: text templates (text-*.html, whose fields say each prop: use them as they are with add_scene's example), titles, lower thirds, end cards, kinetic text, captions, counters, charts (d3), logo draw-on, 3D (three.js), Lottie, transitions, a folder scene and React scenes. Without name: the list (name, kind html|react|folder, title, what it shows, durationSec, props). With name: its source (files). Start from the closest one: write_scene its files (a folder's files under scenes/<name>/), change it, add_scene, then get_frame.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -576,6 +581,246 @@
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_captions",
+    "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A caption line there is (get_timeline)"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "startSec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "endSec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "look": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "font": {
+                        "type": "string",
+                        "description": "A font family of this computer (default Malgun Gothic)"
+                      },
+                      "size": {
+                        "type": "integer",
+                        "minimum": 8,
+                        "maximum": 400,
+                        "description": "Project pixels (default: 5.2 % of the shorter side)"
+                      },
+                      "weight": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 900
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "outline": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 40,
+                        "description": "Pixels; 0 = none"
+                      },
+                      "outlineColor": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      "background": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$",
+                        "description": "A box behind the words"
+                      },
+                      "backgroundOpacity": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "Percent; 0 = no box"
+                      },
+                      "shadow": {
+                        "type": "boolean"
+                      },
+                      "place": {
+                        "type": "string",
+                        "enum": [
+                          "top",
+                          "middle",
+                          "bottom"
+                        ]
+                      },
+                      "dx": {
+                        "type": "integer",
+                        "minimum": -8000,
+                        "maximum": 8000,
+                        "description": "Pixels to the right of its place"
+                      },
+                      "dy": {
+                        "type": "integer",
+                        "minimum": -8000,
+                        "maximum": 8000,
+                        "description": "Pixels down from its place"
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 100,
+                        "description": "Percent of the picture a line may take before it wraps"
+                      },
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "This line only"
+              },
+              "delete": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "look": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "font": {
+                  "type": "string",
+                  "description": "A font family of this computer (default Malgun Gothic)"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 8,
+                  "maximum": 400,
+                  "description": "Project pixels (default: 5.2 % of the shorter side)"
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 900
+                },
+                "color": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                "outline": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 40,
+                  "description": "Pixels; 0 = none"
+                },
+                "outlineColor": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                "background": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$",
+                  "description": "A box behind the words"
+                },
+                "backgroundOpacity": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Percent; 0 = no box"
+                },
+                "shadow": {
+                  "type": "boolean"
+                },
+                "place": {
+                  "type": "string",
+                  "enum": [
+                    "top",
+                    "middle",
+                    "bottom"
+                  ]
+                },
+                "dx": {
+                  "type": "integer",
+                  "minimum": -8000,
+                  "maximum": 8000,
+                  "description": "Pixels to the right of its place"
+                },
+                "dy": {
+                  "type": "integer",
+                  "minimum": -8000,
+                  "maximum": 8000,
+                  "description": "Pixels down from its place"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100,
+                  "description": "Percent of the picture a line may take before it wraps"
+                },
+                "align": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "center",
+                    "right"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Every line of the track"
+        },
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Caption track tag (C1), name or id: where new lines and look go"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "additionalProperties": false
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -1029,6 +1274,173 @@
     }
   },
   {
+    "name": "set_transition",
+    "description": "Puts a transition on the cut after each of these clips or scenes, or changes the one there; what you leave out stays as it is. Both must touch on one track. It plays footage hidden past the cut and moves nothing; without spare footage a picture stands still, and stillSec says for how long. The sound crossfades with it. Answers {transitions: [{item, to, track, kind, cutSec, startSec, endSec, stillSec?}], note?, stopped?}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "The clips or scenes before the cuts."
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "description": "dissolve (default), dip (through a colour), push, wipe, zoom, whip (a fast blurred pan), or a transition page: effects/<name>.html or kept:<id> (get_guide \"effects\")."
+        },
+        "lengthSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Default 1; push 0.7, zoom 0.6, whip 0.5."
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "description": "It starts at the cut, lies on its middle (default) or ends at it."
+        },
+        "sound": {
+          "type": "boolean",
+          "description": "false: the sound cuts hard."
+        },
+        "settings": {
+          "type": "object",
+          "description": "dip: color #rrggbb. push, whip: direction left, right, up or down (the way the pictures move); whip: blur 0-100. wipe: direction (also up-left, up-right, down-left, down-right), softness 0-100. zoom: amount 10-300 %. A page: its own (give kind with them).",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also do it to the clips linked to these (detached sound). Default true."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "remove_transition",
+    "description": "Takes the transition after each of these clips or scenes away: a hard cut again. Answers {removed}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "The clips or scenes before the cuts."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also do it to the clips linked to these (detached sound). Default true."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_fade",
+    "description": "Fades clips or scenes in from nothing and out to nothing, picture and sound together. Between two clips use set_transition. Answers {fades: [{item, inSec?, outSec?}], note?, stopped?}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Clip or scene ids"
+        },
+        "inSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Length of the fade in; 0 takes it away."
+        },
+        "outSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Length of the fade out; 0 takes it away."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also do it to the clips linked to these (detached sound). Default true."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_volume",
     "description": "Sets a clip volume in dB (0 = unchanged). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
@@ -1302,6 +1714,63 @@
     }
   },
   {
+    "name": "measure_loudness",
+    "description": "Measures how loud the whole video is, as the export would mix it: lufs (integrated loudness; null when nothing is heard), truePeak (dB) and target (the loudness the export makes it, null: left as mixed). Waits for it up to waitSec; if it answers state: making, call it again.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "waitSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "description": "Seconds to wait for it (default 120)"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_loudness",
+    "description": "Sets how loud the export is made: lufs (-14 for YouTube, the default; -16 podcasts; -23 European TV), or asMixed: true to leave the mix as loud as it is. Peaks stay under -1 dB.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "lufs": {
+          "type": "number",
+          "minimum": -36,
+          "maximum": -9,
+          "description": "Integrated loudness in LUFS"
+        },
+        "asMixed": {
+          "type": "boolean",
+          "description": "true: no change to the loudness of the mix"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_transform",
     "description": "Sets position (x, y), scale, rotation (degrees), opacity (0..1) and more of an item's transform, all optional: scaleX and scaleY (extra multipliers of scale, default 1; they stretch the picture along the frame's own axes), anchorX and anchorY (project pixels from the picture's centre that rotate and scale turn around; moving the anchor alone moves nothing), cropLeft, cropRight, cropTop and cropBottom (0..1 of the picture as shown, after flip), flipX and flipY, and blend (normal, add, screen or multiply: how the picture mixes with what is below it). A number given here replaces any keys that field had; to change a field over time use set_keys. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
@@ -1397,7 +1866,7 @@
   },
   {
     "name": "set_keys",
-    "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both; smooth, snappy and overshoot are stronger curves, and bezier is your own, drawn with handles), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), color.liftR, liftG, liftB, gammaR … gainB (each -1..1, 0 is neutral; set_grade sets a whole wheel at once) and color.lutStrength (0..1), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both; smooth, snappy and overshoot are stronger curves, and bezier is your own, drawn with handles), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), color.liftR, liftG, liftB, gammaR … gainB (each -1..1, 0 is neutral; set_grade sets a whole wheel at once) and color.lutStrength (0..1) (all of color. on clips and adjustment clips), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1556,6 +2025,676 @@
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_chroma_key",
+    "description": "Takes one colour out of a clip's picture (a chroma key, for a green or blue screen), so what lies beneath shows there. color is the screen's colour as it is in the picture: look at a frame with get_frame and give the middle of the screen, not a pure green. range is how far from it a colour may be and still go, edge how softly the edge goes over, spill how much of the screen's cast is taken off what stays (green and blue screens only); each 0-1. A new key starts at range 0.4, edge 0.2, spill 0.5; on a clip that has one only what you give changes. Too much left of the screen: raise range. Holes in the subject: lower it. A hard or flickering edge: raise edge. A green rim or green skin: raise spill. Then check with get_frame against what is beneath. The key comes before the clip's effects and colour. remove takes it off. To cut out a subject with no screen behind it use make_mask. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "The colour taken out, #rrggbb. Needed for a new key."
+        },
+        "range": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "edge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "spill": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "remove": {
+          "type": "boolean"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_shape_masks",
+    "description": "Draws masks on a clip, a scene or an adjustment clip: a rectangle, an ellipse or a pen shape of your own points. Only what lies in a shape stays (with several, what lies in any of them); a shape with invert is a hole instead. On an adjustment clip the shapes keep its change to a part of the picture (a darker sky, a brighter face); it then changes colour and flash there and moves nothing. x and y are the middle of the shape in project pixels from the middle of the frame (right and down are more), w and h its whole size, as the item lies before its own transform: the shapes move, turn and scale with it. feather makes the edge soft (project pixels). x, y, w, h, rotation and feather each take a number or keys {atSec, value, ease?} as set_keys does, so a mask can follow something. shapes is the whole list and replaces what was there; an empty list takes the masks off. Check with get_frame, at several times when it moves. For the outline of a person or a thing use make_mask. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip, scene or adjustment clip (item id)."
+        },
+        "shapes": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Keep the id a shape has in get_timeline when you change it (default m1, m2, ...)."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "rect",
+                  "ellipse",
+                  "pen"
+                ]
+              },
+              "x": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "atSec": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "ease": {
+                          "type": "string",
+                          "enum": [
+                            "linear",
+                            "hold",
+                            "in",
+                            "out",
+                            "inOut",
+                            "smooth",
+                            "snappy",
+                            "overshoot",
+                            "bezier"
+                          ]
+                        },
+                        "out": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        },
+                        "in": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        }
+                      },
+                      "required": [
+                        "atSec",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                ],
+                "description": "Middle, right of the middle of the frame."
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "atSec": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "ease": {
+                          "type": "string",
+                          "enum": [
+                            "linear",
+                            "hold",
+                            "in",
+                            "out",
+                            "inOut",
+                            "smooth",
+                            "snappy",
+                            "overshoot",
+                            "bezier"
+                          ]
+                        },
+                        "out": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        },
+                        "in": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        }
+                      },
+                      "required": [
+                        "atSec",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                ],
+                "description": "Middle, below the middle of the frame."
+              },
+              "w": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "atSec": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "value": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "ease": {
+                          "type": "string",
+                          "enum": [
+                            "linear",
+                            "hold",
+                            "in",
+                            "out",
+                            "inOut",
+                            "smooth",
+                            "snappy",
+                            "overshoot",
+                            "bezier"
+                          ]
+                        },
+                        "out": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        },
+                        "in": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        }
+                      },
+                      "required": [
+                        "atSec",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                ],
+                "description": "Width."
+              },
+              "h": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "atSec": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "value": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "ease": {
+                          "type": "string",
+                          "enum": [
+                            "linear",
+                            "hold",
+                            "in",
+                            "out",
+                            "inOut",
+                            "smooth",
+                            "snappy",
+                            "overshoot",
+                            "bezier"
+                          ]
+                        },
+                        "out": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        },
+                        "in": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        }
+                      },
+                      "required": [
+                        "atSec",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                ],
+                "description": "Height."
+              },
+              "rotation": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "atSec": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "ease": {
+                          "type": "string",
+                          "enum": [
+                            "linear",
+                            "hold",
+                            "in",
+                            "out",
+                            "inOut",
+                            "smooth",
+                            "snappy",
+                            "overshoot",
+                            "bezier"
+                          ]
+                        },
+                        "out": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        },
+                        "in": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        }
+                      },
+                      "required": [
+                        "atSec",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                ],
+                "description": "Degrees, clockwise."
+              },
+              "feather": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "atSec": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "value": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "ease": {
+                          "type": "string",
+                          "enum": [
+                            "linear",
+                            "hold",
+                            "in",
+                            "out",
+                            "inOut",
+                            "smooth",
+                            "snappy",
+                            "overshoot",
+                            "bezier"
+                          ]
+                        },
+                        "out": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        },
+                        "in": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "value"
+                          ],
+                          "additionalProperties": false,
+                          "description": "As in set_keys."
+                        }
+                      },
+                      "required": [
+                        "atSec",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                ],
+                "description": "How soft the edge is, in project pixels."
+              },
+              "invert": {
+                "type": "boolean",
+                "description": "Takes away what is inside."
+              },
+              "points": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "in": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Curve handle towards the point before, as an offset from this point."
+                    },
+                    "out": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Curve handle towards the next point, as an offset from this point."
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "A pen shape only: its points in order, as shares of its box from the middle (-0.5, -0.5 is the top left corner, 0.5, 0.5 the bottom right). It closes by itself."
+              }
+            },
+            "required": [
+              "kind",
+              "x",
+              "y",
+              "w",
+              "h"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "shapes"
+      ],
+      "additionalProperties": false
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -2126,7 +3265,7 @@
   },
   {
     "name": "add_effect",
-    "description": "Adds an effect to a clip of a video or an image (not a scene, caption, blur or sound). effect is a built-in look: shake (the picture jolts about), zoomPunch (a quick zoom in that settles back), pushIn (a slow zoom in) or flash (a colour fade over the picture, white by default), whose settings are atSec, lengthSec, strength, speed, seed and color; or an effect page, an HTML page that redraws the clip's picture on every frame: builtin:<name> (OVS's own: glitch, chromatic-aberration, vignette, film-grain), kept:<id> (kept with keep_effect for every project) or the project path of one in this project (effects/<name>.html, as write_effect answered). A built-in or kept page is copied into the project's effects/ first. A page's settings are the ones its header names (list_effects shows them with their ranges); the ones you leave out take its defaults. Each effect is its own entry in the clip's effects list (pages run in list order on the clip's picture), so it never overwrites the keys you set with set_keys, and several can be stacked. Answers the edit and then {effect: id} ({effect: id, path} for a page); use that id with set_effect, set_keys (effects.<id>.<setting>, a page's number settings) and remove_effect. get_timeline shows the clip's effects. Check the result with get_frame inside the effect's time. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Adds an effect to a clip of a video or an image, or a built-in look to an adjustment clip (not to a scene, caption, blur or sound). effect is a built-in look: shake (the picture jolts about), zoomPunch (a quick zoom in that settles back), pushIn (a slow zoom in) or flash (a colour fade over the picture, white by default), whose settings are atSec, lengthSec, strength, speed, seed and color; or an effect page, an HTML page that redraws the clip's picture on every frame: builtin:<name> (OVS's own: glitch, chromatic-aberration, vignette, film-grain), kept:<id> (kept with keep_effect for every project) or the project path of one in this project (effects/<name>.html, as write_effect answered). A built-in or kept page is copied into the project's effects/ first. A page's settings are the ones its header names (list_effects shows them with their ranges); the ones you leave out take its defaults. Each effect is its own entry in the clip's effects list (pages run in list order on the clip's picture), so it never overwrites the keys you set with set_keys, and several can be stacked. Answers the edit and then {effect: id} ({effect: id, path} for a page); use that id with set_effect, set_keys (effects.<id>.<setting>, a page's number settings) and remove_effect. get_timeline shows the clip's effects. Check the result with get_frame inside the effect's time. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3075,7 +4214,7 @@
   },
   {
     "name": "apply_ops",
-    "description": "Applies raw ops (frames, not seconds) atomically. Internal inverse ops are rejected. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Applies raw ops (frames, not seconds) atomically. Internal inverse ops are rejected. {op: setProject, patch: {width, height}} gives the project another size (pixels, 16 to 8192) at any time: clips that fill the frame go on filling it, others keep their size and place beside it, nothing is stretched, and it is one undo step; {fps} works only while the timeline is empty. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {

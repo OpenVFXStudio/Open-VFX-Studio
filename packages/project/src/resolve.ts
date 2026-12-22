@@ -1,14 +1,15 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
-import { isPageEffect, trackHeard, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Transform } from './schema.js'
-import { footage, footageFrame, pictureParts, pictureRamps, sequenceEdges, soundPart, type Cut, type LayerCut, type Ramp } from './cuts.js'
+import { isPageEffect, lookOf, trackHeard, type BlurRegion, type CaptionLook, type Chroma, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Shape, type Transform } from './schema.js'
+import { cutPage, footage, footageFrame, isCutKind, pictureParts, pictureRamps, sequenceEdges, soundPart, type Cut, type LayerCut, type Ramp } from './cuts.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 import { mixStep, toneOf, type DuckRef, type MixStep, type Tone } from './sound.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
   | { scene: string; props: Record<string, unknown>; inSec: number; /** The scene's length in frames (its useScene().durationInFrames): the item's in point plus its duration. */ durationFrames?: number }
-  | { text: string; style: string }
+  /** `look`: the line's own over its track's, absent when neither has one (drawn as captions always were). */
+  | { text: string; style: string; look?: CaptionLook }
   /** A blur item: what is beneath `region` (project pixels) is blurred or pixelated by `strength` pixels. */
   | { region: BlurRegion; effect: 'blur' | 'pixelate'; strength: number }
   /** An adjustment clip: its picture is everything beneath it, whole. */
@@ -59,6 +60,10 @@ export type Layer = {
   tone?: Tone
   /** The ducked tracks it passes on its way out (sound layers only; absent when none is). */
   ducks?: DuckRef[]
+  /** A clip's chroma key (video layers only). */
+  chroma?: Chroma
+  /** Drawn masks (video and adjustment layers): what of the layer is kept, before its transform. */
+  shapes?: Shape[]
 }
 
 export type LayerMask = { file: string; assetId: string; fromSec: number; toSec: number; invert: boolean; feather: number; grow: number }
@@ -120,11 +125,12 @@ function hasKeyedNumber(o: object): boolean {
 
 /** True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect that is on. */
 export function itemUsesKeys(item: Item): boolean {
-  if (item.type === 'clip') return hasKeyedNumber(item.transform) || isKeyed(item.volumeDb) || item.color !== undefined || (item.effects ?? []).some((e) => e.on)
-  if (item.type === 'scene') return hasKeyedNumber(item.transform)
+  if (item.type === 'clip') return hasKeyedNumber(item.transform) || isKeyed(item.volumeDb) || item.color !== undefined || (item.effects ?? []).some((e) => e.on) || shapesKeyed(item.shapes)
+  if (item.type === 'scene') return hasKeyedNumber(item.transform) || shapesKeyed(item.shapes)
   if (item.type === 'adjustment') return item.color !== undefined || (item.effects ?? []).some((e) => e.on)
   return false
 }
+const shapesKeyed = (ss: readonly Shape[] | undefined): boolean => (ss ?? []).some(({ points: _, ...s }) => hasKeyedNumber(s))
 
 /** A transition's side as its layer carries it. Its `id` tells the pairs of one frame apart: where the sequence is
  *  nested, and the item before the cut (a Subject on top copy is a side by itself). */
@@ -226,11 +232,12 @@ export function resolveTimeline(
             const tone = toneOf(item.sound)
             const heardAs = { ...mix, ...(own.length > 0 ? { mix: [...own, ...steps] } : {}), ...(tone ? { tone } : {}) }
             // A clip with speed carries its map instead of keyFrom: its keys are read through the map.
-            const keyed = speed ? { speed } : itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
+            const keyed = speed ? { speed } : itemUsesKeys(item) || (extra.cut && !isCutKind(extra.cut.kind)) ? { keyFrom: itemKeyFrame(item, cut) } : {}
             const effects = (item.effects ?? []).filter((e) => e.on)
             const presets = effects.filter((e): e is PresetEffect => !isPageEffect(e))
-            const pages = effects.filter(isPageEffect)
-            const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}) }
+            const drawn = extra.cut ? cutPage(extra.cut) : null
+            const pages = [...effects.filter(isPageEffect), ...(drawn ? [drawn] : [])]
+            const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}), ...(item.chroma ? { chroma: item.chroma } : {}), ...(item.shapes ? { shapes: item.shapes } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
               if (sound && span?.only !== 'picture') out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...extra, ...heardAs }, key })
             } else {
@@ -244,13 +251,15 @@ export function resolveTimeline(
           case 'scene':
             out.push({
               // From its in point; the scene is that much longer than the item (its durationInFrames).
-              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0, ...(itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}), ...extra },
+              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0, ...(itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}), ...(item.shapes ? { shapes: item.shapes } : {}), ...extra },
               key,
             })
             break
-          case 'caption':
-            out.push({ layer: { ...base, kind: 'caption', source: { text: item.text, style: item.style }, transform: IDENTITY, volumeDb: 0 }, key })
+          case 'caption': {
+            const look = lookOf(track, item)
+            out.push({ layer: { ...base, kind: 'caption', source: { text: item.text, style: item.style, ...(look ? { look } : {}) }, transform: IDENTITY, volumeDb: 0 }, key })
             break
+          }
           case 'blur':
             out.push({ layer: { ...base, kind: 'blur', source: { region: item.region, effect: item.kind, strength: item.strength }, transform: IDENTITY, volumeDb: 0 }, key })
             break
@@ -258,7 +267,7 @@ export function resolveTimeline(
             // One that changes nothing is no layer at all.
             const effects = (item.effects ?? []).filter((e) => e.on)
             if (!itemUsesKeys(item)) break
-            out.push({ layer: { ...base, kind: 'adjustment', source: { beneath: true }, transform: IDENTITY, volumeDb: 0, keyFrom: itemKeyFrame(item, cut), ...(item.color ? { color: item.color } : {}), ...(effects.length > 0 ? { effects } : {}) }, key })
+            out.push({ layer: { ...base, kind: 'adjustment', source: { beneath: true }, transform: IDENTITY, volumeDb: 0, keyFrom: itemKeyFrame(item, cut), ...(item.color ? { color: item.color } : {}), ...(effects.length > 0 ? { effects } : {}), ...(item.shapes ? { shapes: item.shapes } : {}) }, key })
             break
           }
           case 'sequence':
@@ -274,6 +283,8 @@ export function resolveTimeline(
         for (const p of pictureParts(item, e)) {
           const cut = p.cut && p.side ? layerCut(p.cut, p.side, shift, prefix, item.id) : undefined
           const ramps = fades.filter((r) => r.start < p.end + shift && r.end > p.start + shift)
+          // A scene has no effect pages: over a clip that a transition page draws it comes in as a dissolve.
+          if (cut && cut.side === 'to' && item.type === 'scene' && !isCutKind(cut.kind)) ramps.push({ start: cut.start, end: cut.end, dir: 'in' })
           emit(item, ii, { start: p.start, end: p.end, only: 'picture', ...(cut ? { cut } : {}), ramps })
         }
         if (item.type === 'clip') {

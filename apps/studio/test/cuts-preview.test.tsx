@@ -129,6 +129,28 @@ describe('cutGroups', () => {
   })
 })
 
+describe('a transition page', () => {
+  const page = { kind: 'effects/ink.html', settings: { tint: '#ff0000' } }
+  it('runs on each picture while it plays, told its side and how far it is', () => {
+    const src = world([clip('a', 0, 0, 40, to('b', 20, page)), clip('b', 40, 30, 80)])
+    expect(video(layersAt(20, src)[0]).pages).toBeUndefined()
+    const [a, b] = layersAt(35, src).map(video)
+    expect(a!.pages!.map((p) => p.effect)).toEqual(['effects/ink.html'])
+    expect(a!.pageProps).toEqual([{ tint: '#ff0000', progress: 0.275, side: 'from' }])
+    expect(b!.pageProps).toEqual([{ tint: '#ff0000', progress: 0.275, side: 'to' }])
+    // Frames count from each clip's first frame, which the second picture has not reached yet.
+    expect([a!.clipFrame, b!.clipFrame]).toEqual([35, -5])
+    expect(cutGroups(layersAt(35, src), 35).groups[0]!.look).toEqual({ how: 'over' })
+    expect(sideStyle({ how: 'over' }, 'to')).toEqual({ mixBlendMode: 'normal' })
+    expect(sideStyle({ how: 'over' }, 'from')).toEqual({})
+  })
+  it('is made ready for both clips before it starts, the one on screen too', () => {
+    const src = world([clip('a', 0, 0, 40, to('b', 20, page)), clip('b', 40, 30, 80)])
+    expect(effectStandby(20, src).map((l) => l.itemId).sort()).toEqual(['a', 'b'])
+    expect(effectStandby(35, src)).toEqual([])
+  })
+})
+
 describe('the stage', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(String(url) === '/api/session' ? { mediaToken: 'tok' } : { jobs: [], comments: [], history: { entries: [], runs: [] }, agents: [] }), { status: 200 }))
@@ -139,6 +161,16 @@ describe('the stage', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+  })
+
+  it('the second picture of a transition page dissolves in until its page has drawn it', async () => {
+    const src = world([clip('a', 0, 0, 40, to('b', 20, { kind: 'effects/ink.html' })), clip('b', 40, 30, 80)])
+    useStudio.setState({ ...src, playhead: 34, comments: [], selection: [] })
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('.cut-side video')).toHaveLength(2))
+    const box = (side: string) => container.querySelector<HTMLElement>(`.cut-side[data-side="${side}"] [style*="opacity"]`)!
+    expect(Number(box('to').style.opacity)).toBeCloseTo(0.225)
+    expect(Number(box('from').style.opacity)).toBe(1)
   })
 
   it('moves a layer into the transition and out again in the same element', async () => {

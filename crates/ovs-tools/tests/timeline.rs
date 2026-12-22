@@ -1,4 +1,6 @@
 //! The track and timeline tools against a core that holds a real sequence: the project engine applies what they send.
+mod cuts;
+
 use std::sync::{Arc, Mutex};
 
 use ovs_project::{Actor, ApplyOpts, Project, Sequence, State, apply_json, parse_json};
@@ -62,6 +64,10 @@ impl World {
         serde_json::to_value(&self.state.lock().unwrap().sequences["s1"]).unwrap()
     }
 
+    pub(crate) fn settings(&self) -> Value {
+        json!(self.state.lock().unwrap().project.settings)
+    }
+
     /// `track: item@start+len …` of every track, in the file's order.
     fn picture(&self) -> Vec<String> {
         let st = self.state.lock().unwrap();
@@ -110,15 +116,26 @@ impl Core for World {
                 let item = tracks.flat_map(|t| &t.items).find(|i| i.id() == id);
                 item.map(|i| json!({"item": i})).ok_or_else(not_found)
             }
-            ("GET", p) if p.starts_with("/api/audio/beats?") => Ok(if p.ends_with("item=s") {
+            ("GET", "/api/audio/beats") => Ok(if path.ends_with("item=s") {
                 json!({"bpm": 120, "frames": [15, 30]})
             } else {
                 json!({"bpm": 0, "frames": []})
             }),
+            ("POST", "/api/audio/mix") => {
+                Ok(json!({"state": "making", "job": "j1", "target": -14}))
+            }
+            ("GET", "/api/audio/mix") => {
+                Ok(json!({"state": "ready", "lufs": -20.5, "truePeak": -3, "target": -14}))
+            }
             ("POST", "/api/audio/loudness") => {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }
             ("POST", "/api/control/claim") => Ok(json!({})),
+            // Two kept pages: a transition (`kept:ink`) and an effect.
+            ("GET", "/api/effects/source") => {
+                Ok(json!({"source": if path.contains("ink") { cuts::INK } else { cuts::GLOW }}))
+            }
+            ("POST", "/api/effects/use") => Ok(json!({"path": "effects/ink.html"})),
             ("POST", "/api/ops") => {
                 if let Some(f) = self.race.lock().unwrap().take() {
                     f(&mut st);
@@ -532,6 +549,53 @@ async fn delete_track_asks_before_it_takes_items_along() {
         json!({"track": "Music", "withItems": true}),
     )
     .await;
+}
+
+/// What the user puts on the track, or changes on it, after the agent looked does not go with it.
+#[tokio::test]
+async fn delete_track_leaves_what_the_agent_has_not_seen() {
+    let gone = json!({"track": "Picture", "withItems": true});
+    let clip = |id: &str| json!([{"op": "addItem", "sequence": "s1", "track": "tp", "item": clip(id, 500, 530, json!({}))}]);
+    // Between this call's look and its edit.
+    let (w, s) = (cut(), agent());
+    let ops = clip("new");
+    *w.race.lock().unwrap() = Some(Box::new(move |st| user(st, ops)));
+    assert_eq!(
+        refused(&s, &w, "delete_track", gone.clone()).await,
+        STALE_TEXT
+    );
+    // An empty one too.
+    let made = ok(
+        &s,
+        &w,
+        "add_track",
+        json!({"kind": "video", "name": "Spare"}),
+    )
+    .await;
+    let mut ops = clip("spare");
+    ops[0]["track"] = made["id"].clone();
+    *w.race.lock().unwrap() = Some(Box::new(move |st| user(st, ops)));
+    assert_eq!(
+        refused(&s, &w, "delete_track", json!({"track": "Spare"})).await,
+        STALE_TEXT
+    );
+
+    // Between the agent's last look at the timeline and this call: added, or moved.
+    let (w, s) = (cut(), agent());
+    ok(&s, &w, "get_timeline", json!({})).await;
+    w.user(clip("new"));
+    assert_eq!(
+        refused(&s, &w, "delete_track", gone.clone()).await,
+        STALE_TEXT
+    );
+    ok(&s, &w, "get_timeline", json!({})).await;
+    w.user(json!([{"op": "moveItem", "sequence": "s1", "item": "new", "start": 600}]));
+    assert_eq!(
+        refused(&s, &w, "delete_track", gone.clone()).await,
+        STALE_TEXT
+    );
+    ok(&s, &w, "get_timeline", json!({})).await;
+    ok(&s, &w, "delete_track", gone).await;
 }
 
 #[tokio::test]
@@ -1588,5 +1652,121 @@ async fn cut_range_says_why_it_cut_nothing() {
             .await
             .contains("'end'")
     );
+    assert_eq!(w.edits().len(), 0);
+}
+
+// Captions ---------------------------------------------------------------------------------------------------------
+
+/// Three lines on one caption track (0-1 s, 1-2 s, 2-3 s) and an empty one.
+fn lines() -> World {
+    let k = |id: &str, start: i64| json!({"id": id, "type": "caption", "start": start, "version": 1, "duration": 30, "text": id, "style": "default"});
+    World::new(json!([
+        {"id": "tc", "kind": "caption", "name": "Captions", "muted": false, "items": [k("a", 0), k("b", 30), k("c", 60)]},
+        {"id": "te", "kind": "caption", "name": "Extra", "muted": false, "items": []},
+    ]))
+}
+
+#[tokio::test]
+async fn set_captions_changes_adds_and_deletes_lines_in_one_edit() {
+    let (w, s) = (lines(), agent());
+    // Every line a second later: each new place is where another line is now.
+    let r = ok(
+        &s,
+        &w,
+        "set_captions",
+        json!({"lines": [
+            {"item": "a", "startSec": 1, "endSec": 2.5, "text": "안녕하세요"},
+            {"item": "b", "startSec": 2.5, "endSec": 3},
+            {"item": "c", "delete": true},
+            {"text": "new", "startSec": 0, "endSec": 1},
+        ]}),
+    )
+    .await;
+    let new = r["created"][0].as_str().unwrap().to_string();
+    assert_eq!(
+        w.picture()[0],
+        format!("Captions: {new}@0+30 a@30+45 b@75+15")
+    );
+    assert_eq!(
+        (&r["changed"], &r["deleted"]),
+        (&json!(["a", "b"]), &json!(["c"]))
+    );
+    assert_eq!(w.seq()["tracks"][0]["items"][1]["text"], "안녕하세요");
+    assert!(
+        w.seq()["tracks"][0].get("look").is_none(),
+        "old lines keep how they look"
+    );
+    assert_eq!(w.edits().len(), 1, "one edit, one undo");
+}
+
+#[tokio::test]
+async fn set_captions_looks_go_on_the_track_or_on_a_line() {
+    let (w, s) = (lines(), agent());
+    let a = json!({"track": "Captions", "look": {"size": 72, "place": "top"}, "lines": [{"item": "b", "look": {"color": "#ffcc00"}}]});
+    ok(&s, &w, "set_captions", a).await;
+    // What is given is changed, the rest stays; null takes a look off.
+    let a = json!({"track": "Captions", "look": {"size": 60}, "lines": [{"item": "b", "look": {"shadow": true}}]});
+    ok(&s, &w, "set_captions", a).await;
+    let t = &w.seq()["tracks"][0];
+    assert_eq!(t["look"], json!({"size": 60, "place": "top"}));
+    assert_eq!(
+        t["items"][1]["look"],
+        json!({"color": "#ffcc00", "shadow": true})
+    );
+    let a = json!({"track": "Captions", "look": null, "lines": [{"item": "b", "look": null}]});
+    ok(&s, &w, "set_captions", a).await;
+    let t = &w.seq()["tracks"][0];
+    assert!(t.get("look").is_none() && t["items"][1].get("look").is_none());
+}
+
+#[tokio::test]
+async fn set_captions_starts_an_empty_track_and_a_new_one_with_a_look() {
+    let (w, s) = (lines(), agent());
+    let line = json!([{"text": "hi", "startSec": 0, "endSec": 1}]);
+    ok(
+        &s,
+        &w,
+        "set_captions",
+        json!({"track": "Extra", "lines": line}),
+    )
+    .await;
+    assert_eq!(w.seq()["tracks"][1]["look"], json!({}));
+
+    let (w, s) = (World::new(json!([])), agent());
+    let r = ok(
+        &s,
+        &w,
+        "set_captions",
+        json!({"lines": line, "look": {"size": 80}}),
+    )
+    .await;
+    assert_eq!(w.seq()["tracks"][0]["look"], json!({"size": 80}));
+    assert_eq!(r["track"], w.seq()["tracks"][0]["id"]);
+}
+
+#[tokio::test]
+async fn set_captions_says_why_it_did_nothing() {
+    let (w, s) = (lines(), agent());
+    for (args, why) in [
+        (json!({}), "lines or look"),
+        (json!({"lines": [{"startSec": 0, "endSec": 1}]}), "text"),
+        (
+            json!({"lines": [{"text": "x", "startSec": 1, "endSec": 1}]}),
+            "endSec",
+        ),
+        (
+            json!({"lines": [{"text": "x", "startSec": 0.5, "endSec": 0.8}]}),
+            "Overlap",
+        ),
+        (json!({"lines": [{"item": "a", "endSec": 1.5}]}), "Overlap"),
+        (json!({"lines": [{"item": "zz", "text": "x"}]}), "NotFound"),
+        (json!({"lines": [{"item": "a", "txt": "x"}]}), "'txt'"),
+        (json!({"look": {"size": 2}}), "size"),
+        (json!({"look": {"colour": "#ffffff"}}), "'colour'"),
+        (json!({"look": "big"}), "look"),
+    ] {
+        let said = refused(&s, &w, "set_captions", args.clone()).await;
+        assert!(said.contains(why), "{args}: {said}");
+    }
     assert_eq!(w.edits().len(), 0);
 }

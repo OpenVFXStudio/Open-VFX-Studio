@@ -228,7 +228,10 @@ pub fn inject_scene_page(
 ) -> String {
     // A failed first mount (e.g. props the scene did not expect) must not block later setProps/seek calls.
     let bridge = concat!(
-        "window.addEventListener('message',function(e){var d=e.data;if(e.source!==window.parent||!d||d.type!=='ovs:seek')return;",
+        "window.addEventListener('message',function(e){var d=e.data;if(e.source!==window.parent||!d)return;",
+        // Where the page's own texts are (the elements that name a prop in data-text), for editing them on the picture.
+        "if(d.type==='ovs:texts'){window.parent.postMessage({type:'ovs:texts',id:d.id,texts:Array.prototype.map.call(document.querySelectorAll('[data-text]'),function(el){var r=el.getBoundingClientRect();return{name:el.dataset.text,x:r.x,y:r.y,w:r.width,h:r.height}})},'*');return}",
+        "if(d.type!=='ovs:seek')return;",
         "var done=function(err){window.parent.postMessage({type:'ovs:seeked',id:d.id,frame:d.frame,error:err?String(err):null,forwardOnly:!!(window.__ovs&&window.__ovs.forwardOnly)},'*')};",
         "Promise.resolve(window.__ovs&&window.__ovs.ready).catch(function(){}).then(function(){return d.props?window.__ovs.setProps(d.props):0}).then(function(){return window.__ovs.seek(d.frame)}).then(function(){done()},done)});",
     );
@@ -243,6 +246,9 @@ pub fn inject_scene_page(
     // First in the head (never before the doctype, which would switch the page to quirks mode).
     ovs_render::scene::at_head_start(html, &inject)
 }
+
+/// The path the example scenes are played at, in place of a project path.
+const EXAMPLES: &str = "__examples__/";
 
 /// `/media/__ovs__/<mt>/<path>`: with `?scene=1` the scene page of `<path>` (a folder without its trailing slash is
 /// sent to the one with it, so relative URLs resolve inside it); with `?effect=1` the effect page of `<path>`
@@ -266,6 +272,23 @@ async fn scene_at_path(
         return super::media::media_file(&app, &rest, &headers).await;
     }
     let (dir, _) = app.svc.require()?;
+    // An example scene played from where OVS keeps it (the text library's tiles).
+    if let Some(name) = rest.strip_prefix(EXAMPLES) {
+        let books = crate::scene_examples::playbooks_dir();
+        let known = crate::scene_examples::list(&books.join("scenes"));
+        if !known.iter().any(|c| c["name"] == name) {
+            return Err(ApiError::not_found(format!("no example scene {name}")));
+        }
+        return scene_page_for(
+            &app,
+            &headers,
+            &uri,
+            &books,
+            format!("scenes/{name}"),
+            Some(mt),
+        )
+        .await;
+    }
     let abs = inside_project(&dir, &rest)?;
     if tokio::fs::metadata(&abs).await.is_ok_and(|m| m.is_dir()) && !uri.path().ends_with('/') {
         let to = format!(
@@ -280,7 +303,7 @@ async fn scene_at_path(
             .into_response());
     }
     let src = rest.trim_end_matches('/').to_string();
-    scene_page_for(&app, &headers, &uri, src, Some(mt)).await
+    scene_page_for(&app, &headers, &uri, &dir, src, Some(mt)).await
 }
 
 /// Scene page for the UI preview (R20/R26): bundled scene with asset() resolving to an absolute /media/ URL carrying
@@ -295,13 +318,15 @@ async fn scene_page(
         .opt_str("src")?
         .ok_or_else(|| ApiError::invalid("src: Required"))?;
     let mt = q.get("mt")?;
-    scene_page_for(&app, &headers, &uri, src, mt).await
+    let (dir, _) = app.svc.require()?;
+    scene_page_for(&app, &headers, &uri, &dir, src, mt).await
 }
 
 async fn scene_page_for(
     app: &AppState,
     headers: &HeaderMap,
     uri: &Uri,
+    dir: &std::path::Path,
     src: String,
     mt: Option<String>,
 ) -> ApiResult<Response> {
@@ -315,8 +340,8 @@ async fn scene_page_for(
             "props: String must contain at most 65536 character(s)",
         ));
     }
-    let (dir, state) = app.svc.require()?;
-    inside_project(&dir, &src)?;
+    let (_, state) = app.svc.require()?;
+    inside_project(dir, &src)?;
     let props: Map<String, Value> = match props_raw {
         None => Map::new(),
         Some(p) => match serde_json::from_str::<Value>(&p) {
@@ -333,7 +358,7 @@ async fn scene_page_for(
         "durationInFrames": duration.unwrap_or(1),
         "props": props,
     });
-    let bundle = ovs_render::scene::bundle_scene(&dir, &src, app.svc.scene_runtime())
+    let bundle = ovs_render::scene::bundle_scene(dir, &src, app.svc.scene_runtime())
         .await
         .map_err(|e| match e {
             ovs_render::scene::SceneError::MissingTool { .. } => {

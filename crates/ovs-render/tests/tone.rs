@@ -205,11 +205,7 @@ async fn evened_out_words_are_closer_and_as_loud_as_before_together() {
         let apart = db(loud) - db(quiet);
         assert!(apart < most && apart < last, "{even}: {apart:.1} dB apart");
         last = apart;
-        let all = db(rms(&x))
-            - db(rms(&vec![
-                0.25f32 * (0.4f32 * 1.04).sqrt() / 2f32.sqrt();
-                9
-            ]));
+        let all = db(rms(&x)) - db(rms(&[0.25f32 * (0.4f32 * 1.04).sqrt() / 2f32.sqrt(); 9]));
         assert!(all.abs() < 3.0, "{even}: {all:.1} dB louder in all");
     }
 }
@@ -258,6 +254,9 @@ async fn a_render_mixes_the_very_file_the_preview_plays() {
             (clip.r#in, clip.out) = if s < 0.0 { (91, 191) } else { (40, 190) };
         }
         let clip = clip.clone();
+        // Named as the core and the render name it: the path is part of the file's key.
+        let name = src.file_name().unwrap().to_string_lossy();
+        let src: PathBuf = ovs_render::join_path(&project_dir.to_string_lossy(), &name).into();
         let audio = seq
             .tracks
             .iter_mut()

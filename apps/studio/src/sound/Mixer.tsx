@@ -7,12 +7,14 @@ import type { Messages } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { apply, Switch, SWITCH_ICON } from '../timeline/TrackHeaders'
 import { lightInkOn } from '../timeline/draw'
-import { soundOff, trackTag } from '../timeline/rows'
+import { nameIsTag, soundOff, trackTag } from '../timeline/rows'
 import { switchDuck } from './ducking'
 import { DbField, Fader, PanSlider } from './Fader'
 import { dbText, heardTracks, masterOps, trackFaderOps } from './faders'
 import { LevelBars } from './LevelBars'
+import { Loudness } from './Loudness'
 import { dragFader, useLive, type Faders } from './live'
+import { useOrbBeside } from '../workspace/orbRoom'
 
 export const MIXER_ICON = 'M6 4v6M6 14v6M12 4v10M12 18v2M18 4v3M18 11v9M4 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M10 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0'
 
@@ -44,10 +46,10 @@ function Strip({ sequence, track, tag, silent, held }: { sequence: string; track
   return (
     <div className={`snd-strip ${track.kind}${silent ? ' off' : ''}`} role="group" aria-label={tl.trackLabel(tag, track.name)} data-track={track.id}>
       <div className="snd-name" title={track.name}>
-        <span className="snd-tag" aria-hidden="true" style={track.color ? { background: track.color, color: lightInkOn(track.color) ? 'var(--tl-ink)' : 'var(--tl-ink-dark)' } : undefined}>
+        <span className={`snd-tag ${track.kind}`} aria-hidden="true" style={track.color ? { background: track.color, color: lightInkOn(track.color) ? 'var(--tl-ink)' : 'var(--tl-ink-dark)' } : undefined}>
           {tag}
         </span>
-        {track.name !== tag && <span>{track.name}</span>}
+        <span>{nameIsTag(track) ? tl.kind[track.kind] : track.name}</span>
       </div>
       <PanSlider label={m.sound.pan} value={track.pan ?? 0} held={locked} text={(v) => panText(v, m)} onDrag={drag('pan')} onDone={(v) => set({ pan: v })} />
       <span className="snd-pan-text">{panText(pan, m)}</span>
@@ -92,11 +94,12 @@ export function Mixer() {
   const seq = useStudio((s) => s.sequences.get(s.currentSequence ?? ''))
   const held = useStudio(agentBusy)
   const live = useLive((s) => (s.live && s.live.sequence === seq?.id ? s.live.master : undefined))
+  const box = useOrbBeside<HTMLDivElement>()
   if (!project || !seq) return null
   const strips = heardTracks(seq, project.assets)
   const set = (v: number) => apply(masterOps(seq.id, v))
   return (
-    <div className="snd-mixer" role="group" aria-label={m.sound.mixer} data-testid="mixer">
+    <div ref={box} className="snd-mixer" role="group" aria-label={m.sound.mixer} data-testid="mixer">
       <div className="snd-strips">
         {strips.map(({ track, index }) => (
           <Strip key={track.id} sequence={seq.id} track={track} tag={trackTag(seq.tracks, index)} silent={soundOff(seq.tracks, track)} held={held} />
@@ -112,6 +115,7 @@ export function Mixer() {
         </div>
         <DbField label={m.sound.volumeIn} value={live ?? seq.masterDb ?? 0} held={held} onDone={set} />
       </div>
+      <Loudness project={project} sequence={seq.id} />
     </div>
   )
 }

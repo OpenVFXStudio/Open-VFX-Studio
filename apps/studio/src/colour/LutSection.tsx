@@ -1,5 +1,5 @@
 // A clip's LUT (pro editor, stage 4): a .cube file of the project's `luts/` folder, and how much of it shows.
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { baseName, hasPickers, pick } from '../desktop'
 import { plainError } from '../errors'
@@ -36,6 +36,8 @@ export function ColourLut() {
     )
   useEffect(() => void read(), [dir, path])
   useEffect(() => setFailed(null), [id, path])
+  const broken = lut?.state === 'failed' ? lut.error : null
+  const unread = useMemo(() => (broken === null ? null : m.colour.lutUnread(plainError(broken, m))), [broken, m])
   if (!c) return null
   const color = c.item.color
   const choose = (to: string) => c.send(to ? { lut: to } : { lut: null, ...(color?.lutStrength !== undefined ? { lutStrength: null } : {}) })
@@ -60,7 +62,7 @@ export function ColourLut() {
   // An adjustment clip is previewed with an SVG filter, which has no LUT (lutFit.ts).
   const onAdjustment = c.item.type === 'adjustment'
   const usable = cards.filter((k) => !k.error || k.path === path)
-  const bad = failed ?? (lut?.state === 'failed' ? m.colour.lutUnread(lut.why) : null)
+  const bad = failed ?? unread
   return (
     <div className="colour-lut">
       <div className="colour-lut-row">

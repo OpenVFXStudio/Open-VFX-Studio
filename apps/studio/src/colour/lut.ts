@@ -4,11 +4,9 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { lutPixels, type LutPixels } from '@ovs/scene/grade-gl'
 import { api } from '../api'
-import { plainError } from '../errors'
-import { t } from '../i18n'
 import { useStudio } from '../store'
 
-export type LutState = { state: 'loading' } | { state: 'ready'; pixels: LutPixels; title?: string } | { state: 'failed'; why: string }
+export type LutState = { state: 'loading' } | { state: 'ready'; pixels: LutPixels; title?: string } | { state: 'failed'; error: unknown }
 /** `GET /api/luts/points`: `values` are 16-bit levels, red, green, blue, red fastest. */
 type Points = { path: string; title?: string; size: number; values: number[] }
 
@@ -32,10 +30,10 @@ function load(path: string): void {
   api.get<Points>(`/api/luts/points?path=${encodeURIComponent(path)}`).then(
     (p) => {
       const values = Uint16Array.from(p.values ?? [])
-      if (!(p.size >= 2) || values.length !== p.size ** 3 * 3) return done({ state: 'failed', why: t().errors.general })
+      if (!(p.size >= 2) || values.length !== p.size ** 3 * 3) return done({ state: 'failed', error: new Error(`${path}: ${values.length} values for ${p.size} points a side`) })
       done({ state: 'ready', pixels: lutPixels(p.size, values), ...(p.title ? { title: p.title } : {}) })
     },
-    (e: unknown) => done({ state: 'failed', why: plainError(e, t()) }),
+    (error: unknown) => done({ state: 'failed', error }),
   )
 }
 

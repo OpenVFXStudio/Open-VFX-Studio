@@ -5,6 +5,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+use crate::caption_look::CaptionLook;
 use crate::cuts::Transition;
 use crate::keys::Keyed;
 use crate::schema::{
@@ -98,7 +99,7 @@ fn some_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 /// `setItem` patch. Allowed keys: clip `volumeDb`/`transform`/`color`/`effects` and the speed fields, scene
-/// `transform`/`props`, caption `text`/`style`, blur `region`/`kind`/`strength`.
+/// `transform`/`props`, caption `text`/`style`/`look`, blur `region`/`kind`/`strength`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemPatch {
@@ -123,6 +124,13 @@ pub struct ItemPatch {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// Replaces a caption's or a caption track's look; `Some(None)` (JSON null) removes it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub look: Option<Option<CaptionLook>>,
     /// A blur item's rectangle, kind and strength.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<BlurRegion>,
@@ -235,6 +243,13 @@ pub struct TrackPatch {
         deserialize_with = "some_or_null"
     )]
     pub duck: Option<Option<crate::sound::Duck>>,
+    /// Replaces a caption's or a caption track's look; `Some(None)` (JSON null) removes it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub look: Option<Option<CaptionLook>>,
 }
 
 /// `setMarker` patch: at least one field; a null colour (`Some(None)`) removes it.
@@ -399,6 +414,10 @@ pub enum Op {
         sequence: String,
         volume_db: Option<f64>,
     },
+    /// The loudness of the export in LUFS; null leaves the mix as loud as it is.
+    SetLoudness {
+        lufs: Option<f64>,
+    },
     /// Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end).
     MoveTrack {
         sequence: String,
@@ -409,10 +428,13 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before: Option<String>,
     },
-    /// Removes a track and the items on it.
+    /// Removes a track and the items on it; with `items` (id → version) only when each item on it is one of those, at
+    /// that version.
     RemoveTrack {
         sequence: String,
         track: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        items: Option<std::collections::BTreeMap<String, i64>>,
     },
     MoveItem {
         sequence: String,
@@ -513,6 +535,20 @@ pub enum Op {
     RemoveStylePin,
     /// Makes, renames and removes the media library's folders and moves files between them (`crate::bins`).
     EditBins(crate::bins::BinEdit),
+    /// Changes the project's size (what is placed goes on filling the frame as it did, `crate::refit`) or, while
+    /// nothing stands at a frame, its frame rate.
+    SetProject {
+        patch: ProjectPatch,
+        /// The size a video is shown at where its asset has another; the core fills it in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pictures: Option<crate::refit::PictureSizes>,
+        /// Written by inverses: the size only, since the items go back by themselves.
+        #[serde(rename = "asIs", default, skip_serializing_if = "std::ops::Not::not")]
+        as_is: bool,
+        /// Written by inverses: the length in frames each file had at the rate.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        durations: Option<IndexMap<String, i64>>,
+    },
     AddSequence {
         sequence: Sequence,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -533,6 +569,21 @@ pub enum Op {
     RemoveSequence {
         sequence: String,
     },
+}
+
+/// `setProject` patch: at least one field.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProjectPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::schema::num::ser_opt"
+    )]
+    pub fps: Option<f64>,
 }
 
 /// Op names only History undo may apply (R15).

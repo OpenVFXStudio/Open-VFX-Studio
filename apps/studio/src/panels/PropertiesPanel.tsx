@@ -185,12 +185,12 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
         </section>
       )}
       {speed && item.type === 'clip' && on('speed') && (
-        <Section title={m.properties.speedSection} {...fold('speed')}>
+        <Section title={m.properties.speedSection} bare={tab !== undefined} {...fold('speed')}>
           <SpeedRows sequence={seq.id} item={item} playhead={playhead} onItem={onItem} held={held} />
         </Section>
       )}
       {looks && on('colour') && (
-        <Section title={m.properties.colour} {...fold('colour')}>
+        <Section title={tab ? m.properties.basic : m.properties.colour} {...fold('colour')}>
           {cRow('exposure', { min: -3, max: 3, step: 0.05 })}
           {cRow('contrast', GRADE)}
           {cRow('saturation', GRADE)}
@@ -225,7 +225,7 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
         </>
       )}
       {sound && item.type === 'clip' && on('sound') && (
-        <Section title={m.properties.sound} {...fold('sound')}>
+        <Section title={m.properties.sound} bare={tab !== undefined} {...fold('sound')}>
           {row('volumeDb', m.properties.volume, item.volumeDb, { min: -60, max: 12, step: 0.5, unit: 'db' }, (next) => send({ volumeDb: next }))}
           <PanSection />
         </Section>
@@ -252,7 +252,14 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
 
 /** A section whose heading folds it: folded, only the heading shows (its rows are not made at all). Folding changes
  *  only what shows, so it stays open to the user while an agent works. */
-export function Section({ id, title, folded, onFold, children }: { id: string; title: string; folded: boolean; onFold: () => void; children: ReactNode }) {
+/** `bare`: without its heading, always open: the one the tab is named after. */
+export function Section({ id, title, bare = false, folded, onFold, children }: { id: string; title: string; bare?: boolean; folded: boolean; onFold: () => void; children: ReactNode }) {
+  if (bare)
+    return (
+      <section data-section={id} aria-label={title}>
+        {children}
+      </section>
+    )
   return (
     <section data-section={id} aria-label={title} className={folded ? 'props-folded' : undefined}>
       <h3>

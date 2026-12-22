@@ -26,13 +26,16 @@
 // gone, and would put a new frame of that site in it meanwhile).
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { isPageEffect, type PageEffect } from '@ovs/project'
+import { isPageEffect, type Item, type PageEffect } from '@ovs/project'
+import { cutPage, trackCuts } from '@ovs/project/cuts'
 import type { HostFrame, HostInit, HostToStudio } from '@ovs/scene/effect-protocol'
 import { useT } from '../i18n'
 import { CARDS_RETRY_MS, resetEffectCatalog, useEffectCatalog, type EffectCard, type ProjectCards } from '../effectCatalog'
 import { useStudio } from '../store'
 import gradeFrag from './grade.frag?raw'
 import { gradeKey, gradeUniforms } from './GradedMedia'
+import { cutOut } from '../cut/keyer'
+import { useShapeMask } from './shapes'
 import { useGraded, useLiveValues } from '../colour/live'
 import { useLut } from '../colour/lut'
 import type { LutPixels } from '@ovs/scene/grade-gl'
@@ -166,12 +169,20 @@ export function resetEffectCards(): void {
   siteGens.clear()
 }
 
-/** The clips of the open project and the page effects they run (on, in order), from the store. */
-function liveClips(): Map<string, PageEffect[]> {
-  const out = new Map<string, PageEffect[]>()
+/** The clips of the open project and the chains of page effects they run (on, in order), from the store: a clip's own,
+ *  and in a transition that a page draws, its own and that one. */
+function liveClips(): Map<string, PageEffect[][]> {
+  const own = (i: Item): PageEffect[] => (i.type === 'clip' ? (i.effects ?? []).filter((e): e is PageEffect => e.on && isPageEffect(e)) : [])
+  const out = new Map<string, PageEffect[][]>()
   for (const seq of useStudio.getState().sequences.values())
     for (const t of seq.tracks)
-      for (const i of t.items) if (i.type === 'clip') out.set(i.id, (i.effects ?? []).filter((e): e is PageEffect => e.on && isPageEffect(e)))
+{
+      for (const i of t.items) if (i.type === 'clip') out.set(i.id, [own(i)])
+      for (const c of trackCuts(t).values()) {
+        const drawn = cutPage(c.transition)
+        if (drawn) for (const i of [c.from, c.to]) out.get(i.id)?.push([...own(i), drawn])
+      }
+    }
   return out
 }
 
@@ -184,14 +195,14 @@ function prune(): void {
   const st = useStudio.getState()
   const clips = liveClips()
   let changed = false
-  const running = new Set([...clips.values()].filter((pages) => pages.length > 0).map((pages) => pageSet(pages, st.effectVersions)))
+  const running = new Set([...clips.values()].flat().filter((pages) => pages.length > 0).map((pages) => pageSet(pages, st.effectVersions)))
   for (const set of [...blamed]) {
     if (!running.has(set)) {
       blamed.delete(set)
       changed = true
     }
   }
-  const paths = new Set<string>([...clips.values()].flatMap((pages) => pages.map((p) => p.effect)))
+  const paths = new Set<string>([...clips.values()].flat(2).map((p) => p.effect))
   for (const k of [...forms.keys()]) if (!paths.has(k)) forms.delete(k)
   for (const k of [...retried.keys()]) if (!clips.has(k)) retried.delete(k)
   if (changed) tell()
@@ -702,7 +713,7 @@ function HostFrame({
     wait()
     if (!fresh) return post({}, true)
     p.sent = p.gen
-    createImageBitmap(el!, { premultiplyAlpha: 'none' }).then(
+    createImageBitmap((l.chroma && cutOut(el!, l.chroma)) || el!, { premultiplyAlpha: 'none' }).then(
       (bitmap) => {
         if (!alive.current || ref.current?.contentWindow !== win) return bitmap.close()
         post({ bitmap }, true, [bitmap])
@@ -747,6 +758,13 @@ function HostFrame({
       if (v && cb && typeof v.cancelVideoFrameCallback === 'function') v.cancelVideoFrameCallback(cb)
     }
   }, [mediaEl, init.config.input])
+
+  // Another key: the same picture, cut out again.
+  const cutKey = JSON.stringify(layer.chroma ?? null)
+  useLayoutEffect(() => {
+    pic.current.gen++
+    pump.current()
+  }, [cutKey])
 
   // The host's answers: only from its own window (a page inside it, or anyone else, is not the host).
   useLayoutEffect(() => {
@@ -857,8 +875,9 @@ function HostFrame({
   const source = picture ?? shownPicture(layer.picture, null)
   const crops: [number, number, number, number] = [v.cropLeft, v.cropRight, v.cropTop, v.cropBottom]
   const [cl, cr, ct, cb] = source ? effectCrop(crops, source, W, H) : crops
+  const shapes = useShapeMask(layer, { w: W, h: H })
   const { box, inner } = placeStyle({ ...v, cropLeft: cl, cropRight: cr, cropTop: ct, cropBottom: cb }, layer, { w: W, h: H }, W, H)
-  const style: CSSProperties = { ...box, zIndex: layer.z, pointerEvents: 'none', ...(shown ? {} : { visibility: 'hidden' as const }) }
+  const style: CSSProperties = { ...box, ...shapes.style, zIndex: layer.z, pointerEvents: 'none', ...(shown ? {} : { visibility: 'hidden' as const }) }
   const k = stageW / W
   let badge: { text: string; title?: string; busy?: boolean } | null = null
   if (!hidden && !retiring) {
@@ -868,6 +887,7 @@ function HostFrame({
   return (
     <>
       <div style={style} data-testid={`effect-${layer.itemId}`} {...(hidden ? { 'data-standby': 'true' } : {})}>
+        {shapes.svg}
         <div style={inner}>
           <iframe
             ref={ref}

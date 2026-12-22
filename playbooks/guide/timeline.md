@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (cut_range, ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
+<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (cut_range, ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, transitions and fades (set_transition, set_fade), and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
 # Cutting and tracks
 
 ## Taking time out, making room
@@ -43,6 +43,31 @@
 - `duplicate_items(items)` puts copies right after the last of them. They go to another track when something is there: the
   answer says where each one went. To open room for them first, `insert_gap`.
 
+## Transitions and fades
+
+A cut is the normal way from one shot to the next: most cuts stay hard. A transition says something (time has passed, another
+place, a new part), so one kind used for one meaning reads better than a different one on every cut. The project's style
+or the user's words come first.
+
+- `set_transition(items, kind?, lengthSec?, align?, sound?, settings?)`: `items` are the clips or scenes **before** the
+  cuts. Kinds: `dissolve` (time passes, soft), `dip` through a `color` (a chapter ends; white for a flash), `push` and
+  `wipe` (the next point of a list; `direction`), `zoom` (into a detail) and `whip` (energy; short). The same call with an item
+  that has one changes only what you give. `remove_transition(items)` makes the cut hard again. When none of the six says it,
+  write one: `kind` also takes a transition page (`effects/<name>.html`, `kept:<id>`; `get_guide("effects")`, A transition page).
+- **It moves nothing.** The two clips keep their places and lengths, and the transition shows footage that is hidden past the
+  cut. So look at what lies there: a clip trimmed right after a word or a blink shows it again in the overlap. `align: "start"` keeps
+  the first clip whole up to the cut, `align: "end"` the second from it.
+- **Footage that runs out stands still.** `stillSec` says for how long (`item`: the first picture, `to`: the second). Under
+  about 0.2 s in a quick push nobody sees it; in a long dissolve it shows. Trim that clip back from the cut and
+  `close_gap`, or shorten the transition. A generated clip used from its first to its last frame always has this.
+- **Sound** crossfades with the picture, also where it is detached to a track of its own (`linked: false`: only the clips named).
+  `sound: false` cuts it hard. On a sound track every transition is a crossfade: a short one (0.1 s) hides a click.
+- It plays while the two touch. When one is moved off or deleted the transition waits on the first clip and plays again when they
+  meet again; put another clip there and the cut is hard until you set one.
+- `set_fade(items, inSec?, outSec?)` is for the beginning and the end of the film, or a clip that stands alone or over others (a
+  title, a logo): up from nothing and down to nothing, with the sound. `0` takes it away. Between two clips that touch use `dip`.
+- Check with `get_frame` at `cutSec` and once near each end of it.
+
 ## Tracks
 
 - **Tags.** `V1` is the backmost picture, higher numbers lie in front of it; `A1` is the first sound track, `C1` the first
@@ -74,3 +99,9 @@
 
 `add_marker(atSec, label, kind?, color?)` marks a beat or a chapter, `set_marker` changes the fields you give, `delete_marker`
 takes it away. They follow a ripple by themselves: do not move them after one.
+
+## The media library
+
+- `move_to_folder(assets[], folder?)`: folders of the media library, inside the project (nothing moves on the disk); a new name makes the folder, no `folder` takes the files out. `edit_folder(folder, name? | remove?)` renames or removes one. Put what you import or make for one part of a long video in a folder of its own.
+- `remove_media(assets[])`: takes files out of the project, never off the disk; refused when the video uses one. Only when the user asks.
+- `relink_media(asset, path, apply?, others?)`: a missing file's new place. Call it without `apply` first: it says how the file differs and which other missing ones it found with it. Tell the user when the length differs.

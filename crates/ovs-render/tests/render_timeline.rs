@@ -101,6 +101,8 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
         color: None,
         effects: None,
         mask: None,
+        chroma: None,
+        shapes: None,
         audio: None,
         linked_to: None,
         link: None,
@@ -222,6 +224,7 @@ fn build(o: BuildOpts) -> Built {
         duration: 60,
         text: "안녕 (1)".into(),
         style: "default".into(),
+        look: None,
     }));
     let seq_id = sequence.id.clone();
     Built {
@@ -726,6 +729,7 @@ async fn renders_in_a_project_dir_with_spaces_and_korean_and_never_overwrites_th
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items: vec![Item::Scene(SceneItem {
             id: "s1".into(),
             start: 0,
@@ -738,6 +742,7 @@ async fn renders_in_a_project_dir_with_spaces_and_korean_and_never_overwrites_th
             transition: None,
             fade_in: None,
             fade_out: None,
+            shapes: None,
         })],
     });
     let out_file = b.root().join("out.mp4");
@@ -780,6 +785,7 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
                 transition: None,
                 fade_in: None,
                 fade_out: None,
+                shapes: None,
             })
         })
         .collect();
@@ -797,6 +803,7 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items,
     });
     scene
@@ -898,6 +905,7 @@ async fn a_source_whose_colour_tag_changes_part_way_keeps_every_layer_in_time() 
         transition: None,
         fade_in: None,
         fade_out: None,
+        shapes: None,
     });
     b.seq_mut().tracks = vec![
         video_track("v1", vec![clip("under", 0, "joined", 120)]),
@@ -1231,6 +1239,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             duration: 45,
             text: text.into(),
             style: "default".into(),
+            look: None,
         }));
     }
     let seq_id = sequence.id.clone();
@@ -1259,6 +1268,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -1514,6 +1524,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             volume_db: None,
             pan: None,
             duck: None,
+            look: None,
             items: vec![top],
         },
     );
@@ -1543,6 +1554,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -1653,6 +1665,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             volume_db: None,
             pan: None,
             duck: None,
+            look: None,
             items: vec![Item::Blur(ovs_project::BlurItem {
                 id: "b".into(),
                 start: 15,
@@ -1695,6 +1708,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -1821,6 +1835,7 @@ fn video_track(id: &str, items: Vec<Item>) -> Track {
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items,
     }
 }
@@ -1854,11 +1869,13 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
     let script = tmp.0.join("filter.txt");
     std::fs::write(&script, &g.filter).unwrap();
+    let _masks = ovs_render::compose::shapes::write_all(&g.masks).unwrap();
     let out = tmp.0.join("full chain 전체.mkv");
     let mut args: Vec<OsString> = vec!["-y".into(), "-hide_banner".into()];
     args.extend(g.inputs.iter().flatten().map(OsString::from));
@@ -2469,6 +2486,7 @@ pub(crate) fn audio_track(id: &str, items: Vec<Item>) -> Track {
         volume_db: None,
         pan: None,
         duck: None,
+        look: None,
         items,
     }
 }
@@ -2532,6 +2550,7 @@ async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -
             untagged_hd: Default::default(),
             ducking: Default::default(),
             lut_files: Default::default(),
+            caption_files: Default::default(),
         },
     )
     .unwrap();
@@ -4291,6 +4310,7 @@ async fn a_utvideo_span_is_placed_on_the_frame_grid_by_the_graph() {
             let g = build_graph(
                 &layers,
                 &GraphOptions {
+                    caption_files: Default::default(),
                     fps: f64::from(fps),
                     width: 320.0,
                     height: 180.0,
@@ -4423,6 +4443,7 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
         transition: None,
         fade_in: None,
         fade_out: None,
+        shapes: None,
     });
     let caption = |id: &str, start: i64, duration: i64| {
         Item::Caption(CaptionItem {
@@ -4432,6 +4453,7 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
             duration,
             text: "가".into(),
             style: "default".into(),
+            look: None,
         })
     };
     let mut captions = video_track("cap", vec![caption("k1", 30, 60), caption("k2", 100, 20)]);
@@ -4642,4 +4664,186 @@ fn the_name_of_a_part_says_which_part() {
     assert_eq!(name("내 영상", 0, 108_300), "내 영상-part-0s-1h00m10s");
     // A name that says it already stays.
     assert_eq!(name("a-part-0s-1.5s.mp4", 0, 45), "a-part-0s-1.5s.mp4");
+}
+
+// --- Adjustment clips, chroma key and drawn masks (pro editor, stage 5): the real render ------------------------
+
+fn item(v: serde_json::Value) -> Item {
+    serde_json::from_value(v).unwrap()
+}
+
+/// Grey pictures under an adjustment clip whose exposure steps down half way, and a grey square over it: its frames
+/// only, a value per frame, and nothing of what lies above. Then one that shrinks everything beneath it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adjustment_changes_what_is_beneath_it_in_its_time() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let grey = png(&tmp, "grey.png", "color=c=0x808080:s=320x180").await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("g".into(), image_asset("g", &grey));
+    sequence.tracks[0]
+        .items
+        .push(image_clip("base", 0, "g", 60, |_| {}));
+    let adjustments = vec![
+        item(
+            serde_json::json!({"type": "adjustment", "id": "j", "start": 10, "version": 1, "duration": 20,
+            "color": {"exposure": {"keys": [{"f": 0, "v": -1, "ease": "hold"}, {"f": 10, "v": -2}]}}}),
+        ),
+        item(
+            serde_json::json!({"type": "adjustment", "id": "k", "start": 40, "version": 1, "duration": 10,
+            "effects": [{"id": "p", "effect": "pushIn", "on": true, "settings": {"at": 0, "length": 10, "strength": 1},
+                "channels": {"scale": [{"f": 0, "v": 0.5}]}}]}),
+        ),
+    ];
+    sequence.tracks.insert(1, video_track("tv2", adjustments));
+    let above = image_clip("above", 0, "g", 60, |c| {
+        c.transform.scale = Keyed::Num(0.25);
+        c.transform.x = Keyed::Num(-120.0);
+        c.transform.y = Keyed::Num(-60.0);
+    });
+    sequence.tracks.insert(2, video_track("tv3", vec![above]));
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 60).await;
+    // A seek shows the first frame at or after its time.
+    let at = |f: f64| (f - 0.4) / 30.0;
+    for (f, want) in [
+        (9.0, 128),
+        (10.0, 64),
+        (19.0, 64),
+        (20.0, 32),
+        (29.0, 32),
+        (30.0, 128),
+    ] {
+        let c = pixel_at(&out, at(f), 160, 90).await;
+        assert!(close(c, [want; 3], 4), "frame {f}: {c:?}, want {want}");
+        let c = pixel_at(&out, at(f), 40, 30).await;
+        assert!(close(c, [128; 3], 4), "above it, frame {f}: {c:?}");
+    }
+    let (mid, edge) = (
+        pixel_at(&out, at(45.0), 160, 90).await,
+        pixel_at(&out, at(45.0), 300, 160).await,
+    );
+    assert!(close(mid, [128; 3], 4), "{mid:?}");
+    assert!(close(edge, [0; 3], 4), "shrunk: {edge:?}");
+}
+
+/// A red square on green over blue: the green goes, the red and what is beneath stay, and a mask cuts the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chroma_key_shows_what_is_beneath() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let screen = png(
+        &tmp,
+        "screen.png",
+        "color=c=0x1ec832:s=320x180,drawbox=x=110:y=40:w=100:h=100:color=red:t=fill",
+    )
+    .await;
+    let blue = png(&tmp, "blue.png", "color=c=blue:s=320x180").await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("s".into(), image_asset("s", &screen));
+    project.assets.insert("b".into(), image_asset("b", &blue));
+    sequence.tracks[0]
+        .items
+        .push(image_clip("base", 0, "b", 20, |_| {}));
+    let chroma = serde_json::json!({"color": "#1ec832", "range": 0.4, "edge": 0.2, "spill": 0.5});
+    let keyed = |id: &str, start: i64, shapes: Option<serde_json::Value>| {
+        image_clip(id, start, "s", 10, |c| {
+            c.chroma = Some(serde_json::from_value(chroma.clone()).unwrap());
+            c.shapes = shapes.map(|s| serde_json::from_value(s).unwrap());
+        })
+    };
+    let half =
+        serde_json::json!([{"id": "a", "kind": "rect", "x": -80, "y": 0, "w": 160, "h": 180}]);
+    sequence.tracks.insert(
+        1,
+        video_track("tv2", vec![keyed("k", 0, None), keyed("m", 10, Some(half))]),
+    );
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 20).await;
+    for (t, x, want) in [
+        (0.17, 40, [0, 0, 255]),
+        (0.17, 130, [255, 0, 0]),
+        (0.17, 190, [255, 0, 0]),
+        (0.5, 40, [0, 0, 255]),
+        (0.5, 130, [255, 0, 0]),
+        (0.5, 190, [0, 0, 255]),
+    ] {
+        let c = pixel_at(&out, t, x, 90).await;
+        assert!(close(c, want, 12), "{t} s at {x}: {c:?}, want {want:?}");
+    }
+}
+
+/// White pictures over blue with masks: one that moves, one that is a hole and goes with the clip's own size, and one
+/// that keeps an adjustment to a part of the picture.
+#[tokio::test(flavor = "multi_thread")]
+async fn drawn_masks_keep_what_is_in_them() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let white = png(&tmp, "white.png", "color=c=white:s=320x180").await;
+    let blue = png(&tmp, "blue.png", "color=c=blue:s=320x180").await;
+    let (mut project, mut sequence) = project_320();
+    project.assets.insert("w".into(), image_asset("w", &white));
+    project.assets.insert("b".into(), image_asset("b", &blue));
+    sequence.tracks[0]
+        .items
+        .push(image_clip("base", 0, "b", 40, |_| {}));
+    let shapes = |v: serde_json::Value| Some(serde_json::from_value(v).unwrap());
+    sequence.tracks.insert(
+        1,
+        video_track(
+            "tv2",
+            vec![
+                image_clip("moves", 0, "w", 20, |c| {
+                    c.shapes = shapes(
+                        serde_json::json!([{"id": "a", "kind": "rect", "y": 0, "w": 100, "h": 100,
+                        "x": {"keys": [{"f": 0, "v": 0}, {"f": 10, "v": 100}]}}]),
+                    );
+                }),
+                image_clip("hole", 20, "w", 10, |c| {
+                    c.transform.scale = Keyed::Num(0.5);
+                    c.transform.x = Keyed::Num(40.0);
+                    c.shapes = shapes(
+                        serde_json::json!([{"id": "a", "kind": "ellipse", "invert": true,
+                        "x": 0, "y": 0, "w": 100, "h": 100}]),
+                    );
+                }),
+                image_clip("whole", 30, "w", 10, |_| {}),
+            ],
+        ),
+    );
+    sequence.tracks.insert(
+        2,
+        video_track(
+            "tv3",
+            vec![item(serde_json::json!({"type": "adjustment", "id": "j", "start": 30, "version": 1, "duration": 10,
+                "color": {"exposure": -1}, "shapes": [{"id": "a", "kind": "rect", "x": -80, "y": 0, "w": 160, "h": 180}]}))],
+        ),
+    );
+    let seq_id = sequence.id.clone();
+    let state = State::new(project, vec![sequence]);
+    let out = render_project_size(&tmp, &state, &seq_id, 40).await;
+    let (w, b) = ([255u8; 3], [0u8, 0, 255]);
+    for (f, x, want) in [
+        // 100 wide about 160, then about 210, then 260.
+        (0, 120, w),
+        (0, 225, b),
+        (5, 150, b),
+        (5, 170, w),
+        (5, 250, w),
+        (12, 205, b),
+        (12, 300, w),
+        // The clip at half size about 200: 160 wide, its hole 50 across.
+        (25, 100, b),
+        (25, 130, w),
+        (25, 200, b),
+        (25, 180, b),
+        (25, 170, w),
+        (35, 80, [128; 3]),
+        (35, 240, w),
+    ] {
+        let c = pixel_at(&out, (f as f64 + 0.4) / 30.0, x, 90).await;
+        assert!(close(c, want, 8), "frame {f} at {x}: {c:?}, want {want:?}");
+    }
 }

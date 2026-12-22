@@ -3465,6 +3465,134 @@ async fn add_adjustment_goes_where_a_blur_goes_and_carries_its_colour() {
     );
 }
 
+/// A timeline whose item c1 is this.
+fn item_core(item: Value) -> FakeCore {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(item);
+    core
+}
+
+#[tokio::test]
+async fn set_chroma_key_fills_in_a_new_key_and_changes_only_what_it_is_given() {
+    let core = item_core(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(&core, "set_chroma_key", args(json!({"item": "c1"})))
+        .await;
+    assert_eq!(r.is_error, Some(true), "a new key needs its colour");
+    s.call(
+        &core,
+        "set_chroma_key",
+        args(json!({"item": "c1", "color": "#1ec832", "spill": 1})),
+    )
+    .await;
+    assert_eq!(
+        patch_of(&core),
+        json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4,
+            "patch": {"chroma": {"color": "#1ec832", "range": 0.4, "edge": 0.2, "spill": 1}}})
+    );
+    let mut keyed = clip_json(0, 0);
+    keyed["chroma"] = json!({"color": "#1ec832", "range": 0.25, "edge": 0.5, "spill": 0.75});
+    let core = item_core(keyed);
+    let s = ToolSession::new("external");
+    s.call(
+        &core,
+        "set_chroma_key",
+        args(json!({"item": "c1", "edge": 0.125})),
+    )
+    .await;
+    assert_eq!(
+        patch_of(&core)["patch"],
+        json!({"chroma": {"color": "#1ec832", "range": 0.25, "edge": 0.125, "spill": 0.75}})
+    );
+    s.call(
+        &core,
+        "set_chroma_key",
+        args(json!({"item": "c1", "remove": true})),
+    )
+    .await;
+    assert_eq!(patch_of(&core)["patch"], json!({"chroma": null}));
+    let core = item_core(scene_json(0, 0));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_chroma_key",
+            args(json!({"item": "c1", "color": "#1ec832"})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true), "a scene has no key");
+}
+
+#[tokio::test]
+async fn set_shape_masks_names_the_shapes_and_keeps_keys_on_the_footage() {
+    let core = item_core(clip_json(30, 100));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_shape_masks",
+            args(json!({"item": "c1", "shapes": [
+                {"kind": "ellipse", "x": [{"atSec": 1, "value": 0}, {"atSec": 2, "value": 50, "ease": "inOut"}],
+                 "y": 0, "w": 100, "h": 80, "feather": 10, "invert": false},
+                {"id": "sky", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "invert": true}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"],
+        json!({"shapes": [
+            {"id": "m1", "kind": "ellipse", "x": {"keys": [{"f": 100, "v": 0.0}, {"f": 130, "v": 50.0, "ease": "inOut"}]},
+             "y": 0, "w": 100, "h": 80, "feather": 10},
+            {"id": "sky", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "invert": true}]})
+    );
+    s.call(
+        &core,
+        "set_shape_masks",
+        args(json!({"item": "c1", "shapes": []})),
+    )
+    .await;
+    assert_eq!(patch_of(&core)["patch"], json!({"shapes": null}));
+}
+
+#[tokio::test]
+async fn an_adjustment_clip_takes_colour_keys_and_built_in_looks_only() {
+    let adjustment =
+        json!({"type": "adjustment", "id": "c1", "start": 30, "version": 4, "duration": 90});
+    let core = item_core(adjustment);
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "color.exposure", "keys": [{"atSec": 1, "value": 0}, {"atSec": 2, "value": 1}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"],
+        json!({"color": {"exposure": {"keys": [{"f": 0, "v": 0.0}, {"f": 30, "v": 1.0}]}}})
+    );
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "transform.x", "keys": 5})),
+        )
+        .await;
+    assert_eq!(r.is_error, Some(true));
+    let r = s
+        .call(
+            &core,
+            "add_effect",
+            args(json!({"item": "c1", "effect": "shake"})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let effects = &patch_of(&core)["patch"]["effects"];
+    assert_eq!(effects[0]["effect"], "shake", "{effects}");
+}
+
 #[tokio::test]
 async fn set_blur_sends_only_what_it_changes_with_the_seen_version() {
     let core = FakeCore::default();

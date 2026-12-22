@@ -17,7 +17,7 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 120] = [
+const NAMES: [&str; 128] = [
     "get_project",
     "get_timeline",
     "get_frame",
@@ -39,6 +39,7 @@ const NAMES: [&str; 120] = [
     "get_scene_example",
     "get_guide",
     "add_caption",
+    "set_captions",
     "move_item",
     "trim_item",
     "split_item",
@@ -50,14 +51,21 @@ const NAMES: [&str; 120] = [
     "insert_gap",
     "duplicate_items",
     "detach_audio",
+    "set_transition",
+    "remove_transition",
+    "set_fade",
     "set_volume",
     "level_audio",
     "set_master",
     "set_sound",
     "set_ducking",
     "mark_beats",
+    "measure_loudness",
+    "set_loudness",
     "set_transform",
     "set_keys",
+    "set_chroma_key",
+    "set_shape_masks",
     "set_speed",
     "set_grade",
     "copy_grade",
@@ -286,6 +294,41 @@ async fn add_scene_starts_partway_into_the_scene_with_in_sec() {
     s.close().await;
 }
 
+/// An example goes on the timeline in one call: copied into the project, its own props under the ones given.
+#[tokio::test(flavor = "multi_thread")]
+async fn add_scene_takes_an_example_by_name() {
+    let s = setup("claude-test").await;
+    let args = |more: Value| {
+        let mut a = json!({"track": s.v1, "startSec": 0, "durationSec": 2});
+        a.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        a
+    };
+    let a = s
+        .tool(
+            "add_scene",
+            args(json!({"example": "text-headline.html", "props": {"title": "안녕"}})),
+        )
+        .await;
+    assert!(!a.is_error, "{}", a.text);
+    let items = s.items(&s.v1).await;
+    assert_eq!(items[0]["src"], "scenes/text-headline.html");
+    assert_eq!(items[0]["props"]["title"], "안녕");
+    assert_eq!(items[0]["props"]["accent"], "#ff6a3d");
+    let a = s
+        .tool("add_scene", args(json!({"example": "nope.html"})))
+        .await;
+    assert!(
+        a.is_error && a.text.contains("get_scene_example"),
+        "{}",
+        a.text
+    );
+    let a = s.tool("add_scene", args(json!({}))).await;
+    assert!(a.is_error && a.text.contains("example"), "{}", a.text);
+    s.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn begin_run_add_clip_end_run_makes_one_run_with_the_clip_undo_run_removes_it() {
     let s = setup("claude-test").await;
@@ -461,6 +504,7 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "add_clip",
         "add_scene",
         "add_caption",
+        "set_captions",
         "add_track",
         "add_marker",
         "set_marker",
@@ -474,6 +518,9 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "insert_gap",
         "duplicate_items",
         "detach_audio",
+        "set_transition",
+        "remove_transition",
+        "set_fade",
         "move_item",
         "trim_item",
         "split_item",
@@ -481,6 +528,8 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "set_volume",
         "set_transform",
         "set_keys",
+        "set_chroma_key",
+        "set_shape_masks",
         "set_speed",
         "set_grade",
         "copy_grade",

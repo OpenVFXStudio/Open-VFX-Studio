@@ -5,12 +5,14 @@
 mod common;
 
 mod adjust_parity;
+mod captions;
 mod color_parity;
 mod combos;
 mod conformance_graph;
 mod conformance_picture;
 mod conformance_resolve;
 mod conformance_values;
+mod cut_parity;
 mod cuts;
 mod effect_builtins;
 mod effect_probe;

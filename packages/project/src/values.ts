@@ -2,11 +2,11 @@
 // its page effects get (stage 3).
 // Pure. The Rust `values_at` (ovs-render compose/values.rs) repeats this operation for operation and both are
 // pinned by conformance/keys/values.json. Spec: stage 1 in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design).
-import { cutScale, rampOpacity } from './cuts.js'
+import { cutPageProps, cutScale, isCutKind, rampOpacity } from './cuts.js'
 import { gradeAt, type GradeValues } from './grade.js'
 import { valueAt, type Keyed } from './keys.js'
 import { itemKeyFrame, type Layer } from './resolve.js'
-import { isPageEffect, type ClipItem, type PageEffect, type PresetEffect } from './schema.js'
+import { isPageEffect, type ClipItem, type PageEffect, type PresetEffect, type Shape } from './schema.js'
 import { clipSpeedMap, keyTime } from './timemap.js'
 
 export type Wash = { color: string; amount: number }
@@ -117,6 +117,31 @@ export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' |
   return out
 }
 
+/** A drawn mask at one frame. */
+export type ShapeAt = { id: string; kind: Shape['kind']; x: number; y: number; w: number; h: number; rotation: number; feather: number; invert: boolean; points?: Shape['points'] }
+
+/** The layer's drawn masks at timeline `frame`, their keys read as `layerValuesAt` reads the others. The Rust
+ *  `shapes_at`. */
+export function layerShapesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'shapes'>, frame: number): ShapeAt[] {
+  return layer.shapes ? shapesAt(layer.shapes, layerKeyTime(layer, frame)) : []
+}
+
+/** Drawn masks at key time `k`. */
+export function shapesAt(shapes: readonly Shape[], k: number): ShapeAt[] {
+  return shapes.map((s) => ({
+    id: s.id,
+    kind: s.kind,
+    x: valueAt(s.x, k),
+    y: valueAt(s.y, k),
+    w: Math.max(0, valueAt(s.w, k)),
+    h: Math.max(0, valueAt(s.h, k)),
+    rotation: valueAt(s.rotation ?? 0, k),
+    feather: Math.max(0, valueAt(s.feather ?? 0, k)),
+    invert: s.invert === true,
+    ...(s.points ? { points: s.points } : {}),
+  }))
+}
+
 /** A clip's values at `frame` of the sequence it is in, as its layer carries them: keys read at its own key time
  *  (`itemKeyFrame`, or through its time map when it has speed), the effects that are on. The Rust `clip_values_at`;
  *  the preview's picking places a clip with it. */
@@ -146,9 +171,12 @@ export function pagePropsAt(e: PageEffect, keyTime: number): PageProps {
 
 /** The props of each of the layer's page effects at timeline `frame`, in order (empty when it has none), read at the
  *  key time `layerValuesAt` reads its keys at. The Rust `page_props_at_layer`. */
-export function layerPagePropsAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'pages'>, frame: number): PageProps[] {
+export function layerPagePropsAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'pages' | 'cut'>, frame: number): PageProps[] {
   const pages = layer.pages ?? []
   if (pages.length === 0) return []
   const k = layerKeyTime(layer, frame)
-  return pages.map((e) => pagePropsAt(e, k))
+  const props = pages.map((e) => pagePropsAt(e, k))
+  // The last page is the transition's own.
+  if (layer.cut && !isCutKind(layer.cut.kind)) Object.assign(props[props.length - 1]!, cutPageProps(layer.cut, frame))
+  return props
 }

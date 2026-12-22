@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use crate::keys::{Ease, Keyed, ease_at};
 use crate::ops::State;
 use crate::schema::{
-    AssetKind, ClipItem, Issues, Item, Project, Schema, Sequence, SettingValue, Track, TrackKind,
-    is_effect_path, is_hex_color, join, num, present, setting_name_issue,
+    AssetKind, ClipItem, Issues, Item, PageEffect, Project, Schema, Sequence, SettingValue, Track,
+    TrackKind, is_effect_path, is_hex_color, join, num, present, setting_name_issue,
 };
 use crate::timemap::SpeedMap;
 
@@ -823,6 +823,8 @@ pub struct CutWash {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "how", rename_all = "lowercase")]
 pub enum CutLook {
+    /// The second picture laid over the first: a transition page drew both, and their transparency says what shows.
+    Over,
     /// The second picture over the first with weight `mix`, each scaled about the middle of the frame, then `wash` over
     /// both.
     Mix {
@@ -916,12 +918,14 @@ pub fn cut_look(kind: &str, settings: Option<&CutSettings>, p: f64) -> CutLook {
                     * (1.0 - shift),
             }
         }
-        _ => CutLook::Mix {
+        "dissolve" => CutLook::Mix {
             mix: p,
             from: 1.0,
             to: 1.0,
             wash: None,
         },
+        // A page's path: it has drawn its two pictures itself ([`LayerCut::page`]).
+        _ => CutLook::Over,
     }
 }
 
@@ -932,6 +936,37 @@ impl LayerCut {
             self.settings.as_ref(),
             cut_progress(self.start, self.end, frame),
         )
+    }
+
+    /// Whether a transition page draws the two pictures.
+    pub fn is_page(&self) -> bool {
+        !is_cut_kind(&self.kind)
+    }
+
+    /// The transition page as the last effect page of each clip's chain while the transition plays: an ordinary effect
+    /// page that has a number setting `progress` and a choice `side`, which OVS sets ([`Self::page_props`]). TS
+    /// `cutPage`.
+    pub fn page(&self) -> Option<PageEffect> {
+        self.is_page().then(|| PageEffect {
+            id: "transition".into(),
+            effect: self.kind.clone(),
+            on: true,
+            settings: self.settings.clone().unwrap_or_default(),
+        })
+    }
+
+    /// What a transition page is told on `frame`: how far the transition has come, and which of the two pictures it has.
+    /// TS `cutPageProps`.
+    pub fn page_props(&self, frame: f64) -> [(&'static str, serde_json::Value); 2] {
+        let progress = cut_progress(self.start, self.end, frame);
+        let side = match self.side {
+            CutSide::From => "from",
+            CutSide::To => "to",
+        };
+        [
+            ("progress", crate::effect_page::js_value(progress)),
+            ("side", side.into()),
+        ]
     }
 
     /// How much larger a side's picture is drawn at `frame` (a zoom). TS `cutScale`.

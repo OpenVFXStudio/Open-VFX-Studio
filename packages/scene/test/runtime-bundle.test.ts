@@ -96,3 +96,17 @@ describe('the checked scene libraries', () => {
     for (const pkg of ['three@', 'lottie-web@', 'd3-selection@', 'animejs@', 'motion@']) expect(lic).toContain(pkg)
   }, 60000)
 })
+
+describe('the caption page bundle', () => {
+  it('is built next to the scene runtimes and draws one caption after another into the page', async () => {
+    execFileSync(process.execPath, [path.join(root, 'build-runtime.mjs')], { cwd: root, stdio: 'pipe' })
+    const { JSDOM } = await import('jsdom')
+    const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' })
+    const w = dom.window as any
+    w.eval(readFileSync(path.join(root, 'dist', 'caption-runtime.js'), 'utf8'))
+    w.__ovsCaption('하나', {}, 1920, 1080, 1)
+    w.__ovsCaption('둘', {}, 1920, 1080, 1)
+    expect(w.document.body.textContent).toBe('둘')
+    expect(w.__ovsCaption('  ', {}, 1920, 1080, 1)).toBeNull()
+  }, 60000)
+})

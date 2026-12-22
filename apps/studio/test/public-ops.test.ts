@@ -16,9 +16,13 @@ import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
 import { deleteOps, splitOps } from '../src/timeline/interactions'
 import { changeCutOps, fadeOps, jointsOf, putCutOps } from '../src/timeline/cuts'
 import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
+import { loudnessOps } from '../src/sound/reading'
 import { toneOnTrackOps } from '../src/sound/SoundSections'
 import { HUMAN } from '../src/store'
 import { addLinePlan } from '../src/words/addLine'
+import { lookPlan } from '../src/words/look'
+import { addTextOps } from '../src/words/templates'
+import { inShape, SHAPES } from '../src/workspace/projectSize'
 import { joinLine, linesOf, replaceIn, retime, setText, splitLine } from '../src/words/lines'
 import { INTERNAL_OPS, PLACE_FIELDS, refused } from './publicOps'
 
@@ -59,6 +63,7 @@ const withCut: Sequence = { ...seq, tracks: seq.tracks.map((t) => (t === v1 ? { 
 const BUILT: Record<string, () => Op[]> = {
   'add a video track beside one': () => addTrackOps('s', seq.tracks, 'video', 0),
   'add a video track at the end': () => addTrackOps('s', seq.tracks, 'video', 2),
+  'the loudness of the export': () => [...loudnessOps(-23), ...loudnessOps(null)],
   'add a sound track': () => addTrackOps('s', seq.tracks, 'audio', 0),
   'add a caption track': () => addTrackOps('s', seq.tracks, 'caption', 0),
   'move a track': () => moveTrackOps('s', seq.tracks, 0, -1),
@@ -96,6 +101,7 @@ const BUILT: Record<string, () => Op[]> = {
   unlink: () => P.unlinkItems(seq, ['p']).ops,
   'a track fader': () => trackFaderOps('s', 'A1', { volumeDb: -6 }),
   'the master': () => masterOps('s', -3),
+  'another size': () => [{ op: 'setProject', patch: inShape(SHAPES[1], { width: 1920, height: 1080 }) }],
   'a caption line': () => (addLinePlan(seq, null, 200, 30) as { ops: Op[] }).ops,
   'a caption line on a new track': () => (addLinePlan({ ...seq, tracks: [v1, v2, a1] }, null, 200, 30) as { ops: Op[] }).ops,
   'caption words': () => setText(two, line(), 'Hello').ops,
@@ -103,6 +109,9 @@ const BUILT: Record<string, () => Op[]> = {
   'split a caption': () => splitLine(two, line(), 2, 'half')!.ops,
   'join captions': () => joinLine(two, line()).ops,
   'cut from the video': () => P.cutRanges({ project: { ...P.createProject('T').project, assets: { a: asset } }, sequences: new Map([['s', two]]) }, 's', [{ start: 20, end: 60 }]).ops,
+  'the look of a caption track': () => lookPlan(two, [line()], 'track', (l) => ({ ...l, size: 60 })).ops,
+  'the look of a caption': () => lookPlan(two, [line()], 'lines', (l) => ({ ...l, size: 60 })).ops,
+  'a title on a new track': () => addTextOps(seq, { src: 'scenes/text-plain.html', props: { text: 'Hi' }, start: 0, duration: 90 }, 'V3').ops,
   'replace in captions': () => replaceIn(two, linesOf(two.tracks, null), { text: 'h', exact: false }, 'J').ops,
   'a transition': () => putCutOps(seq, jointsOf(v1), { kind: 'push', settings: { direction: 'up' } }, 30, true),
   'a changed transition': () => changeCutOps(withCut, ['p'], { kind: 'wipe', length: 20, align: 'center', sound: true, settings: {} }, true),
@@ -128,5 +137,7 @@ describe('what the studio sends', () => {
     const list = (text: string, at: RegExp) => [...at.exec(text)![1]!.matchAll(/"(\w+)"/g)].map((m) => m[1])
     expect(list(rust('ovs-project/src/ops/types.rs'), /INTERNAL_OPS[^=]*= \[([^\]]*)\]/)).toEqual(INTERNAL_OPS)
     expect(list(rust('ovs-core/src/service.rs'), /let internal = \[([^\]]*)\]/)).toEqual(PLACE_FIELDS)
+    expect(list(rust('ovs-core/src/service.rs'), /let only = \[([^\]]*)\]/)).toEqual(['asIs', 'durations'])
+    expect(refused([{ op: 'setProject', patch: { width: 1080 }, asIs: true }])).toContain('asIs')
   })
 })

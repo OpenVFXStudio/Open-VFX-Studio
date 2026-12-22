@@ -503,6 +503,73 @@
   font-variant-numeric: tabular-nums;
   user-select: text;
 }
+.project-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.ps-size,
+.ps-rate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.ps-label {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.project-settings p {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+/* A shape drawn over its name, five to a row at 280 px; the one the project has is amber, as the chosen one of any set. */
+.ps-shapes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--sp-1);
+}
+.ps-shapes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1);
+  height: 44px;
+  padding: 6px 0 5px;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.ps-shapes i {
+  flex: none;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  margin-block: auto;
+}
+.ps-shapes button[aria-pressed='true'] {
+  background: var(--tally-wash);
+  box-shadow: inset 0 0 0 1px var(--tally-line);
+  color: var(--ink);
+}
+.ps-numbers {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ps-numbers input {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 88px;
+  font-family: var(--tc);
+  text-align: right;
+}
+.ps-numbers button {
+  margin-inline-start: auto;
+}
+.ps-rate select {
+  align-self: flex-start;
+  min-width: 104px;
+}
 .project-info > button {
   align-self: flex-start;
 }
@@ -552,4 +619,9 @@
 .under-body > * {
   flex: 1;
   min-height: 0;
+}
+.under-body > .under-close {
+  position: absolute;
+  top: 3px;
+  right: 10px;
 }

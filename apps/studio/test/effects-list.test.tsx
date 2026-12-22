@@ -561,9 +561,10 @@ describe('Page effects in the list', () => {
     render(<PropertiesPanel />)
     await openAdd()
     // The next project's list is slow to come.
-    let release: () => void = () => undefined
+    const held: (() => void)[] = []
+    const release = () => held.forEach((r) => r())
     vi.stubGlobal('fetch', async (url: string) => {
-      await new Promise<void>((r) => (release = r))
+      await new Promise<void>((r) => held.push(r))
       return new Response(JSON.stringify({ ...CATALOG, project: [] }), { status: url === '/api/effects' ? 200 : 404 })
     })
     act(() => void useStudio.setState({ dir: 'C:/b' }))

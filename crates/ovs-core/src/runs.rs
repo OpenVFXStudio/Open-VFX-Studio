@@ -61,5 +61,8 @@ async fn undo(State(app): State<AppState>, Body(b): Body) -> J {
             ));
         }
     };
-    Ok(Json(json!(app.svc.undo(&target, force, &actor)?)))
+    let was = crate::project_settings::shape(&app.svc);
+    let undone = app.svc.undo(&target, force, &actor)?;
+    crate::project_settings::follow(&app.svc, was);
+    Ok(Json(json!(undone)))
 }

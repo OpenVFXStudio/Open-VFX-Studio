@@ -23,12 +23,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use crate::captions::{CaptionFile, caption_key};
 use crate::compose::formats::{Format, VideoCode, audio_code, gif_filters, video_code};
 use crate::compose::graph::{
     GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph_on, effect_use, input_args,
 };
-use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
+use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args_at};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
+#[path = "mix_sound.rs"]
+pub mod mix_sound;
 use crate::duck::{ducking, ducking_in};
 use crate::effects::{
     EffectFile, EffectRig, EffectSpanReq, EffectUse, SpanHold, covering, default_effect_pages,
@@ -564,7 +567,16 @@ fn plan(
     let spans: Vec<(i64, i64)> = all
         .iter()
         .filter(|l| l.kind != LayerKind::Audio)
-        .map(|l| (l.start - part.start, l.end - part.start))
+        .flat_map(|l| {
+            // An adjustment clip counts as three: each one splits the picture so far, and every split ffmpeg has to run
+            // doubles its work of asking for frames (1080p, 3 s: 8 in a chunk took 2 s, 16 took 4, 22 took 64).
+            let n = if l.kind == LayerKind::Adjustment {
+                3
+            } else {
+                1
+            };
+            std::iter::repeat_n((l.start - part.start, l.end - part.start), n)
+        })
         .collect();
     // Never shorter than a second: each chunk is one more ffmpeg start and one more file to join.
     let min_frames = (js_round(fps) as i64).max(1);
@@ -1406,6 +1418,20 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         }
         result?;
     }
+    // 1a. The captions with a look, each drawn once (cached by draw_captions).
+    let caption_files = crate::captions::draw_captions(
+        plan.chunks.iter().flat_map(|c| &c.video),
+        &project_dir,
+        crate::captions::CaptionSizes {
+            width: project_w as u32,
+            height: project_h as u32,
+            out_width: preset.width,
+            out_height: preset.height,
+        },
+        &runtime_js,
+        &cancel,
+    )
+    .await?;
     prog.emit(1.0, RenderStage::Scenes);
 
     // 1b. Speed media (before the chunks, which read it).
@@ -1499,6 +1525,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 untagged_hd: untagged_hd.clone(),
                 ducking: ducking.clone(),
                 lut_files: lut_files.clone(),
+                caption_files: caption_files.clone(),
             },
             preset.alpha,
         )
@@ -1582,6 +1609,23 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         if !effect_used.is_empty() {
             parts.push(&effect_s);
         }
+        // Likewise the captions drawn for it: the file's name says how each was drawn.
+        let captions_used: Vec<&CaptionFile> = c
+            .video
+            .iter()
+            .filter_map(|l| match &l.source {
+                LayerSource::Text {
+                    text,
+                    look: Some(look),
+                    ..
+                } => caption_files.get(&caption_key(text, look)),
+                _ => None,
+            })
+            .collect();
+        let captions_s = serde_json::to_string(&captions_used).unwrap_or_default();
+        if !captions_used.is_empty() {
+            parts.push(&captions_s);
+        }
         let h = hash(&parts);
         let file = dir.join(chunk_name(i));
         let frames = c.range.end - c.range.start;
@@ -1630,6 +1674,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             None => (g.filter, g.video_out),
         };
         tokio::fs::write(&script, &filter).await?;
+        // The pictures of the drawn masks it reads; they go when the chunk is made.
+        let masks = g.masks.clone();
+        let _masks = tokio::task::spawn_blocking(move || crate::compose::shapes::write_all(&masks))
+            .await
+            .map_err(|e| RenderError::Io(std::io::Error::other(e)))??;
         let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
         args.extend(input_args(&g.inputs));
         args.extend([os("-/filter_complex"), script.into_os_string()]);
@@ -1741,12 +1790,16 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         prog.emit((i + 1) as f64 / n * 0.5, RenderStage::Audio);
     }
     manifest.audio_slices = Some(slices);
+    // The project's loudness, or the mix as it is.
+    let lufs = state.project.settings.export_loudness();
+    let norm = |m: Option<&LoudnessMeasured>| lufs.map(|l| loudness_args_at(l, m));
+    let first_pass = norm(None).unwrap_or_else(|| "as-mixed".into());
     let audio_hash = match preset.format {
-        Format::H264 | Format::H265 => hash(&[&slice_hashes.join(","), &loudness_args(None), &sr]),
+        Format::H264 | Format::H265 => hash(&[&slice_hashes.join(","), &first_pass, &sr]),
         // (Its encoder arguments: a sound-only file has a quality of its own.)
         _ => hash(&[
             &slice_hashes.join(","),
-            &loudness_args(None),
+            &first_pass,
             &sr,
             &audio_args.join(" "),
         ]),
@@ -1789,33 +1842,36 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         ffmpeg_to(&ffmpeg, &joined, args, opts).await?;
 
         let duration_sec = plan.total as f64 / fps;
-        let p = prog.clone();
-        let pass1 = run(
-            &ffmpeg,
-            &[
-                os("-hide_banner"),
-                os("-i"),
-                joined.clone().into_os_string(),
-                os("-af"),
-                os(format!("{}:print_format=json", loudness_args(None))),
-                os("-f"),
-                os("null"),
-                os("-"),
-            ],
-            RunOpts {
-                on_progress: Some(Box::new(move |f: f64| {
-                    p.emit(0.5 + f * 0.25, RenderStage::Audio)
-                })),
-                duration_sec: Some(duration_sec),
-                cancel: Some(cancel.clone()),
-                ..Default::default()
-            },
-        )
-        .await?;
-        let measured = parse_loudness(&pass1.stderr);
-        let af = match &measured {
-            Some(m) => format!("{},aresample={sr}", loudness_args(Some(m))),
-            None => format!("aresample={sr}"),
+        let mut measured = None;
+        if lufs.is_some() {
+            let p = prog.clone();
+            let pass1 = run(
+                &ffmpeg,
+                &[
+                    os("-hide_banner"),
+                    os("-i"),
+                    joined.clone().into_os_string(),
+                    os("-af"),
+                    os(format!("{first_pass}:print_format=json")),
+                    os("-f"),
+                    os("null"),
+                    os("-"),
+                ],
+                RunOpts {
+                    on_progress: Some(Box::new(move |f: f64| {
+                        p.emit(0.5 + f * 0.25, RenderStage::Audio)
+                    })),
+                    duration_sec: Some(duration_sec),
+                    cancel: Some(cancel.clone()),
+                    ..Default::default()
+                },
+            )
+            .await?;
+            measured = parse_loudness(&pass1.stderr);
+        }
+        let af = match (&measured, norm(measured.as_ref())) {
+            (Some(_), Some(args)) => format!("{args},aresample={sr}"),
+            _ => format!("aresample={sr}"),
         };
         let mut args = vec![
             os("-y"),

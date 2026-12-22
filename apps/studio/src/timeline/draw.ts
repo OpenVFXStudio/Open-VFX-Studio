@@ -175,6 +175,7 @@ const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed 
 export function itemKeyTimes(item: Item): number[] {
   const values: Keyed[] = []
   if (item.type === 'clip' || item.type === 'scene') values.push(...keyedIn(item.transform))
+  if (item.type === 'clip' || item.type === 'scene' || item.type === 'adjustment') for (const { points: _, ...s } of item.shapes ?? []) values.push(...keyedIn(s))
   if (item.type === 'adjustment') values.push(...keyedIn(item.color ?? {}))
   if (item.type === 'clip') {
     if (isKeyed(item.volumeDb)) values.push(item.volumeDb)
@@ -785,14 +786,13 @@ export function keyMarks(view: View, item: Item, bottom: number, times: readonly
   })
 }
 
-/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
+/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). A light
+ *  line on a dark one round each, so they show on any picture, a green one too. */
 function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, pal: Palette, times?: readonly number[]): void {
   const marks = keyMarks(view, item, bottom, times)
   if (marks.length === 0) return
   const r = KEY_R
   ctx.fillStyle = pal.key
-  ctx.strokeStyle = pal.keyEdge
-  ctx.lineWidth = 1
   for (const { x, y: cy } of marks) {
     ctx.beginPath()
     ctx.moveTo(x, cy - r)
@@ -800,7 +800,12 @@ function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom:
     ctx.lineTo(x, cy + r)
     ctx.lineTo(x - r, cy)
     ctx.closePath()
+    ctx.strokeStyle = pal.keyEdge
+    ctx.lineWidth = 3
+    ctx.stroke()
     ctx.fill()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+    ctx.lineWidth = 1
     ctx.stroke()
   }
 }

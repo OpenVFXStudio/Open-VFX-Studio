@@ -129,18 +129,29 @@ impl Shown {
     }
 }
 
+/// A line where it is said on the timeline (frames), and the part of the timeline its clip plays, where it is shown.
+struct Said {
+    start: i64,
+    end: i64,
+    text: String,
+    from: i64,
+    until: i64,
+}
+
 /// What a clip plays of a line: its words, and from when to when (timeline frames).
 struct Piece<'a> {
     clip: &'a Shown,
+    /// Where the first of its clips starts.
+    from: i64,
     words: Range<usize>,
     start: i64,
     end: i64,
 }
 
-/// Where `clips` play each line: start and end (timeline frames) and text. A line is cut between its words where a clip
+/// Where `clips` play each line. A line is cut between its words where a clip
 /// cuts it (a word goes to the clip that plays its middle), or stays whole when its words' times are not known. Pieces
 /// of one line at the same time (the file twice, one over the other), and at a cut nobody sees, are one.
-fn on_clips(lines: &[Line], clips: &[Shown], fps: f64) -> Vec<(i64, i64, String)> {
+fn on_clips(lines: &[Line], clips: &[Shown], fps: f64) -> Vec<Said> {
     let mut clips: Vec<&Shown> = clips.iter().collect();
     clips.sort_by_key(|c| (c.start, c.end()));
     let frame = |sec: f64| (sec * fps).round() as i64;
@@ -163,6 +174,7 @@ fn on_clips(lines: &[Line], clips: &[Shown], fps: f64) -> Vec<(i64, i64, String)
             let last = line.words.iter().rposition(plays).unwrap_or(first);
             let piece = Piece {
                 clip,
+                from: clip.start,
                 words: first..last + 1,
                 start: clip.at(frame(line.words[first].start)),
                 end: clip.at(frame(line.words[last].end)),
@@ -182,44 +194,55 @@ fn on_clips(lines: &[Line], clips: &[Shown], fps: f64) -> Vec<(i64, i64, String)
                 _ => pieces.push(piece),
             }
         }
-        said.extend(
-            pieces
-                .into_iter()
-                .map(|p| (p.start, p.end, text_of(&line.words[p.words]))),
-        );
+        said.extend(pieces.into_iter().map(|p| Said {
+            start: p.start,
+            end: p.end,
+            text: text_of(&line.words[p.words]),
+            from: p.from,
+            until: p.clip.end(),
+        }));
     }
     said
 }
 
-/// The caption items to add for lines on the timeline (start and end in frames, and text): start, duration and text, in
-/// order, none over another. The lines may come out of order, start together or have no length (whisper hears long
-/// audio in windows): every line is kept, and a line another cuts short stays long enough to read, the next one
-/// starting that much later.
-fn caption_lines(mut said: Vec<(i64, i64, String)>, fps: f64) -> Vec<(i64, i64, String)> {
-    said.sort_by_key(|(start, end, _)| (*start, *end));
-    let mut placed: Vec<(i64, i64, String)> = Vec::new();
-    // How long the last placed line has to stay.
-    let mut stay = 0;
-    for (mut start, end, text) in said {
-        if let Some(last) = placed.last_mut()
-            && start < last.1
+/// The caption items to add for lines on the timeline: start, duration and text, in order, none over another. The lines
+/// may come out of order, start together or have no length (whisper hears long audio in windows): every line is kept,
+/// and a line another cuts short stays long enough to read, the next one starting that much later. None runs past its
+/// clip's end (it would lengthen the video, or stand over the next clip): it starts earlier instead, and the lines
+/// before it make room.
+fn caption_lines(mut said: Vec<Said>, fps: f64) -> Vec<(i64, i64, String)> {
+    said.sort_by_key(|l| (l.start, l.end));
+    // Each line, and how long it has to stay.
+    let mut placed: Vec<(Said, i64)> = Vec::new();
+    for mut line in said {
+        let own = line.end - line.start;
+        if let Some((last, stay)) = placed.last_mut()
+            && line.start < last.end
         {
-            start = start.max(last.0 + stay);
-            last.1 = start;
+            line.start = line.start.max(last.start + *stay);
+            last.end = line.start;
         }
         // Twenty letters a second, at least half a second; but most of a shorter line's own time is enough.
-        let read = ((text.chars().count() as f64 / 20.0).clamp(0.5, 2.0) * fps).round() as i64;
-        stay = match end - start {
-            own if own > 0 => read.min(own * 3 / 4),
-            _ => read,
-        }
-        .max(1);
-        placed.push((start, end.max(start + stay), text));
+        let read = ((line.text.chars().count() as f64 / 20.0).clamp(0.5, 2.0) * fps).round() as i64;
+        let stay = if own > 0 { read.min(own * 3 / 4) } else { read }.max(1);
+        line.end = line.end.max(line.start + stay).min(line.until);
+        line.start = line.start.min(line.end - stay).max(line.from);
+        placed.push((line, stay));
     }
-    placed
-        .into_iter()
-        .map(|(start, end, text)| (start, end - start, text))
-        .collect()
+    // From the last back: each before the line after it, still within its clip.
+    let mut out: Vec<(i64, i64, String)> = Vec::new();
+    for (line, stay) in placed.into_iter().rev() {
+        let next = out.last().map_or(i64::MAX, |l| l.0);
+        let end = line.end.min(next);
+        let start = line.start.min(end - stay).max(line.from);
+        match out.last_mut() {
+            // Its clip has no frame left for it: it shares the next line's.
+            Some(l) if start >= end => l.2 = format!("{} {}", line.text, l.2),
+            _ => out.push((start, end - start, line.text)),
+        }
+    }
+    out.reverse();
+    out
 }
 
 /// The clips of `asset` in `seq` that captions follow: those whose sound is heard, or all when none is.
@@ -598,6 +621,51 @@ mod tests {
         );
         assert_eq!(l[0].0, 300);
         assert_eq!(l[2].0 + l[2].1, 420, "the last ends when it was said");
+    }
+
+    /// A caption never runs past the clip it is said in: it would lengthen the video, or stand over the next clip.
+    #[test]
+    fn a_line_at_a_clips_end_starts_earlier_instead_of_running_on() {
+        let end = |s: Value| {
+            let got = placed(&s, &[clip(0, 0, 300)]);
+            assert_eq!(got.last().map(|l| l.0 + l.1), Some(300), "{got:?}");
+            got
+        };
+        // No length, at the very end.
+        let l = end(
+            json!([{"start": 1, "end": 3, "text": "Hello."}, {"start": 9.95, "end": 9.95, "text": "Thank you for watching."}]),
+        );
+        assert!(l[1].1 >= 34, "long enough to read: {l:?}");
+        // Its first word starts on the clip's last frame.
+        let l = end(json!([{"start": 9.99, "end": 10.4, "text": "고맙습니다."}]));
+        assert!(l[0].1 >= 15, "{l:?}");
+        // The lines before make room, each staying long enough to read itself.
+        let l = end(json!([
+            {"start": 9.5, "end": 9.9, "text": "One of them."}, {"start": 9.5, "end": 9.9, "text": "Two."},
+            {"start": 9.9, "end": 9.9, "text": "Thank you."}]));
+        assert_eq!(texts(&l), ["One of them.", "Two.", "Thank you."]);
+        assert!(l.iter().all(|(_, d, _)| *d >= 9), "{l:?}");
+        // Another clip follows: its own line stays where it is.
+        let two = [clip(0, 0, 150), clip(150, 600, 900)];
+        let s = json!([{"start": 4.99, "end": 4.99, "text": "Bye."}, {"start": 20.1, "end": 21, "text": "Next."}]);
+        assert_eq!(
+            placed(&s, &two),
+            want(&[(135, 15, "Bye."), (153, 27, "Next.")])
+        );
+    }
+
+    /// More lines than a clip has frames for: they share captions, none is lost.
+    #[test]
+    fn lines_a_clip_has_no_room_for_are_shown_together() {
+        let many: Vec<Value> = (0..5)
+            .map(|i| json!({"start": 0.1, "end": 0.1, "text": format!("w{i}")}))
+            .collect();
+        let got = placed(&json!(many), &[clip(10, 0, 4)]);
+        assert!(
+            got[0].0 >= 10 && got.last().is_some_and(|l| l.0 + l.1 == 14),
+            "{got:?}"
+        );
+        assert_eq!(texts(&got).join(" "), "w0 w1 w2 w3 w4");
     }
 
     #[test]

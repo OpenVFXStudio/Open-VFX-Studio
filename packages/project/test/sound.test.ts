@@ -119,6 +119,16 @@ describe('track and master levels', () => {
     expect(TrackSchema.safeParse({ id: 'a', kind: 'audio', name: 'A', muted: false, items: [], volumeDb: null }).success).toBe(false)
   })
 
+  it('setLoudness sets how loud the export is; null leaves the mix as it is', () => {
+    const r = done(state(), [{ op: 'setLoudness', lufs: -23 }])
+    expect(r.state.project.settings).toEqual({ loudnessLufs: -23 })
+    expect(r.inverse).toEqual([{ op: 'setLoudness', lufs: -14 }])
+    const as = done(r.state, [{ op: 'setLoudness', lufs: null }])
+    expect(as.state.project.settings).toEqual({ loudnessLufs: -14, asMixed: true })
+    expect(as.inverse).toEqual([{ op: 'setLoudness', lufs: -23 }])
+    expect(done(as.state, as.inverse).state.project.settings).toEqual({ loudnessLufs: -23 })
+    expect(applyOps(state(), [{ op: 'setLoudness', lufs: -5 }], josh, new Map()).ok).toBe(false)
+  })
   it('setMaster sets the sequence master, and its inverse puts back what was there', () => {
     const r = done(state(), [{ op: 'setMaster', sequence: 'q', volumeDb: -3 }])
     expect(r.state.sequences.get('q')!.masterDb).toBe(-3)

@@ -72,11 +72,11 @@
     "expect": {"looks":[{"how":"strip","direction":"left","shift":0.25600000000000006,"blur":0.06094848000000001}]}
   },
   {
-    "name": "a page dissolves without its page",
+    "name": "a page draws both of its pictures",
     "kind": "effects/swirl.html",
     "settings": {"turns":2},
     "at": [0.2],
-    "expect": {"looks":[{"how":"mix","mix":0.2,"from":1,"to":1}]}
+    "expect": {"looks":[{"how":"over"}]}
   },
   {
     "name": "a fade in and out",

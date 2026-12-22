@@ -1,16 +1,19 @@
 // The inspector's part for transitions and fades: the chosen transition (its kind, length, place, sound and the kind's own
 // settings), and a clip's two fades. Both take no props and read the store. A change goes to every chosen transition;
 // the kind's settings only to those of that kind.
-import { TRANSITION_KINDS, itemEnd, type Item, type SettingValue } from '@ovs/project'
-import { canCut, type CutItem, type CutSetting } from '@ovs/project/cuts'
+import { TRANSITION_KINDS, itemEnd, type Item } from '@ovs/project'
+import { canCut, isCutKind, type CutItem, type CutSetting } from '@ovs/project/cuts'
+import type { SettingSpec } from '@ovs/scene/effect-protocol'
 import { useT } from '../i18n'
 import { assetName } from '../media'
 import { agentBusy, useStudio, type StudioState } from '../store'
 import { sequenceShown } from '../timeline/act'
-import { changeCut, chosenCuts, cutName, edgesOn, heldOf, putCut, jointsOf, removeCut, setFade, settingsOf } from '../timeline/cuts'
+import { changeCut, chosenCuts, edgesOn, heldOf, putCut, jointsOf, removeCut, setFade, settingsOf } from '../timeline/cuts'
+import { cutCardSettings, useCutPages } from '../timeline/cutPages'
 import { itemLabel } from '../timeline/draw'
 import { ColourField } from './ColourField'
 import { KeyedRow } from './KeyedRow'
+import { autoStep } from './PageEffectSettings'
 import '../styles/cuts.css'
 
 /** The clip or scene the inspector shows (after the merge: `useInspected()`). */
@@ -35,6 +38,7 @@ const secs = (frames: number, fps: number): string => String(Math.round((frames 
 export function CutInspector() {
   const m = useT()
   const s = useStudio()
+  const { pages, page, title } = useCutPages()
   const cuts = chosenCuts(s)
   const held = agentBusy(s) || cuts.every((c) => c.track.locked)
   const cut = cuts[0]
@@ -47,13 +51,22 @@ export function CutInspector() {
   const shown = cut.end - cut.start
   const most = Math.max(1, Math.min(itemEnd(cut.from) - cut.from.start, itemEnd(cut.to) - cut.to.start) * (tr.align === undefined ? 2 : 1))
   const same = cuts.filter((c) => c.transition.kind === tr.kind).map((c) => c.from.id)
-  const setting = (name: string, value: SettingValue) => changeCut({ settings: { ...tr.settings, [name]: value as string | number | boolean } }, same)
-  const known = (TRANSITION_KINDS as readonly string[]).includes(tr.kind)
+  const setting = (name: string, value: string | number | boolean) => changeCut({ settings: { ...tr.settings, [name]: value } }, same)
+  const card = isCutKind(tr.kind) ? undefined : page(tr.kind)
+  const known = isCutKind(tr.kind) || pages.some((p) => p.use === tr.kind)
+  const specs: (CutSetting | SettingSpec)[] = card ? cutCardSettings(card) : settingsOf(tr.kind)
 
-  const settingRow = (c: CutSetting) => {
-    const label = m.cuts.settings[c.name] ?? c.name
+  const settingRow = (c: CutSetting | SettingSpec) => {
+    const label = card ? (s.lang === 'ko' && card.ko?.labels?.[c.name]) || ('label' in c && c.label) || c.name : (m.cuts.settings[c.name] ?? c.name)
     const v = tr.settings?.[c.name] ?? c.default
-    if (c.kind === 'number') return <KeyedRow key={c.name} {...NO_KEYS} id={`cut-${c.name}`} label={label} keyed={Number(v)} min={c.min} max={c.max} step={c.step ?? 1} unit={m.properties.unit.percent} held={held} onChange={(n) => typeof n === 'number' && setting(c.name, n)} />
+    if (c.kind === 'number') return <KeyedRow key={c.name} {...NO_KEYS} id={`cut-${c.name}`} label={label} keyed={Number(v)} min={c.min} max={c.max} step={c.step ?? (card ? autoStep(c.min, c.max) : 1)} {...(card ? {} : { unit: m.properties.unit.percent })} held={held} onChange={(n) => typeof n === 'number' && setting(c.name, n)} />
+    if (c.kind === 'toggle')
+      return (
+        <label key={c.name} className="cut-check">
+          <input type="checkbox" checked={v === true} disabled={held} onChange={(e) => setting(c.name, e.target.checked)} />
+          {label}
+        </label>
+      )
     return (
       <div key={c.name} className="prop-row">
         <span className="prop-label" title={label}>{label}</span>
@@ -62,7 +75,7 @@ export function CutInspector() {
         ) : (
           <select className="prop-select" aria-label={label} value={String(v)} disabled={held} onChange={(e) => setting(c.name, e.target.value)}>
             {c.options.map((o) => (
-              <option key={o} value={o}>{m.cuts.directions[o] ?? o}</option>
+              <option key={o} value={o}>{(!card && m.cuts.directions[o]) || o}</option>
             ))}
           </select>
         )}
@@ -89,7 +102,10 @@ export function CutInspector() {
             {TRANSITION_KINDS.map((k) => (
               <option key={k} value={k}>{m.cuts.kinds[k]}</option>
             ))}
-            {!known && <option value={tr.kind}>{cutName(tr.kind)}</option>}
+            {pages.map((p) => (
+              <option key={p.use} value={p.use}>{title(p.use)}</option>
+            ))}
+            {!known && <option value={tr.kind}>{title(tr.kind)}</option>}
           </select>
         </div>
       )}
@@ -102,7 +118,7 @@ export function CutInspector() {
           ))}
         </select>
       </div>
-      {settingsOf(tr.kind).map(settingRow)}
+      {specs.map(settingRow)}
       {!sound && (
         <label className="cut-check">
           <input type="checkbox" checked={tr.sound !== false} disabled={held} onChange={(e) => changeCut({ sound: e.target.checked })} />

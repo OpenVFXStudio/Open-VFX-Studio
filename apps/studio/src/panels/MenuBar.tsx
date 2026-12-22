@@ -4,7 +4,7 @@ import { useEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKey
 import { api } from '../api'
 import { closeProject, perform, startAction } from '../actions'
 import { canReveal, reveal } from '../desktop'
-import { command, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
+import { command, COMMANDS, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
 import { useStudio, type StudioState } from '../store'
 import { checkForUpdates } from '../updates'
 import { t, useT, type Messages } from '../i18n'
@@ -29,7 +29,7 @@ type Menu = { name: string; entries: Entry[] }
 
 /** Edit and Clip, as the table of commands has them. */
 const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'separator', 'marker', 'rangeIn', 'rangeOut', 'clearRange', 'loop', 'separator', 'snapping', 'linking', 'closeGaps']
-const CLIP: readonly (CommandId | 'separator')[] = ['split', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+const CLIP: readonly (CommandId | 'separator')[] = ['split', 'transition', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
 /** View: the panels, then the timeline's zoom. The timeline's own panels are put between (buildMenus). */
 const PANELS: readonly CommandId[] = ['library', 'inspector']
 const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'safeAreas', 'before', 'fitViewer', 'fullScreen', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
@@ -78,7 +78,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
       name: m.menu.view,
       entries: [
         ...entriesOf(PANELS, st, m),
-        ...shownIn(TIMELINE_PANELS, st).filter((p) => p.place === 'under').map((p): Entry => ({ label: p.name(m), enabled: open, on: useWorkspace.getState().under === p.id, run: () => toggleTimelinePanel(p.id) })),
+        ...shownIn(TIMELINE_PANELS, st).filter((p) => p.place === 'under').map((p): Entry => ({ label: p.name(m), enabled: open, on: useWorkspace.getState().under === p.id, run: () => toggleTimelinePanel(p.id), ...(COMMANDS.some((c) => c.id === p.id) ? { shortcut: shortcutOf(p.id as CommandId) } : {}) })),
         'separator',
         ...entriesOf(VIEW, st, m),
       ],

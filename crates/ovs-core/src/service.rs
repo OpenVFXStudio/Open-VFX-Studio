@@ -72,6 +72,12 @@ pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
         let internal = ["index", "after", "before"]
             .into_iter()
             .find(|k| o.contains_key(*k) && if *k == "index" { !moves } else { track_op });
+        let internal = internal.or_else(|| {
+            let only = ["asIs", "durations"]
+                .into_iter()
+                .find(|k| o.contains_key(*k));
+            only.filter(|_| name.and_then(Value::as_str) == Some("setProject"))
+        });
         if let Some(field) = internal {
             let shown = match name {
                 Some(Value::String(s)) => s.clone(),

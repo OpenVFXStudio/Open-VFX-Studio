@@ -3,9 +3,9 @@
 // The preview may differ from the final render (spec): proxies, CSS compositing, no captions styling.
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
-import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
+import { layerPagePropsAt, layerShapesAt, layerValuesAt, type FrameValues, type PageProps, type ShapeAt } from '@ovs/project/values'
 import { pictureReach, rampGain, sequenceEdges, soundReach, type Edges, type LayerCut } from '@ovs/project/cuts'
-import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
+import { itemEnd, type Blend, type CaptionLook, type Chroma, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { CURVE_KEYS, WHEEL_KEYS } from '@ovs/project/grade'
 import { isKeyed } from '@ovs/project/keys'
 import { ducksDb, mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
@@ -35,9 +35,13 @@ type Common = Look & {
   /** One side of a transition (CutStage.tsx): its blend goes on the two sides together, not on the layer, and so do the
    *  moves of an adjustment clip above (`moved`: shares of the frame). */
   cut?: LayerCut & { blend?: Blend; moved?: { x: number; y: number; scale: number } }
+  /** Its drawn masks at the frame asked for. */
+  shapes?: ShapeAt[]
+  /** A clip's chroma key. */
+  chroma?: Chroma
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
-type Masked = { mask?: LayerMask; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
+type Masked = { mask?: LayerMask; chroma?: Chroma; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
 /** The clip has a colour block that changes the picture or a flash that is on: the preview draws it through the grade
  *  shader (GradedMedia). */
 type Graded = { graded?: boolean }
@@ -99,7 +103,7 @@ export type PlayerLayer =
    *  heard without it ('own': from this layer's file, 'video': from its <video>). */
   | (Common & AssetRef & Rated & Mixed & { type: 'audio'; path: string; mediaSec: number; volume: number; speedSound?: SpeedSound; meanwhile?: 'own' | 'video' })
   | (Common & { type: 'scene'; src: string; props: Record<string, unknown>; sceneFrame: number; /** Item length in frames (the scene's durationInFrames). */ duration: number })
-  | (Common & { type: 'caption'; text: string; style: string })
+  | (Common & { type: 'caption'; text: string; style: string; look?: CaptionLook })
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
   | (Common & { type: 'blur'; bounds: Bounds; effect: 'blur' | 'pixelate'; /** Project pixels. */ strength: number })
   /** An adjustment clip: `values` change everything beneath it (adjust.ts). */
@@ -405,7 +409,8 @@ export const speedKey = (request: string, version = ''): string => `${request}\n
  *  reversed masked clip goes by bitmaps: its masked proxy runs forward (the core makes it from the source as it is),
  *  so the studio's own element, seeked frame by frame, has the picture. */
 function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, proxy: string | null): EffectSource {
-  if (l.type === 'image') return { kind: 'bitmap' }
+  // A keyed clip: its picture is cut out here, on its way to the host.
+  if (l.type === 'image' || l.chroma) return { kind: 'bitmap' }
   let path: string | null | undefined
   if (l.mask) path = l.speed?.reverse ? null : maskedReady.get(maskRequest(l))
   else if (l.speed?.reverse) path = speedReady.get(speedKey(speedRequest(l)!, l.speed.version))
@@ -511,7 +516,7 @@ function boundsOf(v: FrameValues, aw: number, ah: number, W: number, H: number):
 }
 
 /** What every placed layer carries at `frame`: its values there, and its flip and blend. */
-function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values' | 'cut'> & Look {
+function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' | 'end' | 'values' | 'cut' | 'shapes'> & Look {
   const t = l.transform
   const blend = t.blend && t.blend !== 'normal' ? { blend: t.blend } : {}
   return {
@@ -520,6 +525,7 @@ function placed(l: Layer, frame: number): Pick<Common, 'itemId' | 'z' | 'start' 
     start: l.start,
     end: l.end,
     values: layerValuesAt(l, frame),
+    ...(l.shapes ? { shapes: layerShapesAt(l, frame) } : {}),
     ...(t.flipX ? { flipX: true } : {}),
     ...(t.flipY ? { flipY: true } : {}),
     ...(l.cut ? { cut: { ...l.cut, ...blend } } : blend),
@@ -601,8 +607,9 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const { fps, width: W, height: H } = project
   const base = placed(l, frame)
   const path = s.proxy ?? s.file
-  const made = s.proxy ? project.assets[s.assetId]?.meta?.proxyHeight : undefined
-  const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
+  const meta = s.proxy ? project.assets[s.assetId]?.meta : undefined
+  const made = meta?.proxyHeight == null ? '' : `${meta.proxyHeight}${meta.proxyFps == null ? '' : `@${meta.proxyFps}`}`
+  const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made }
   // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
   const map = l.speed
   const sound = soundOf(all, l, frame)
@@ -636,7 +643,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
     rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
     rated.rate = rate(map.speed, map.cut + t)
-    rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
+    rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version: reverse ? `${version}${made}` : version }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
   const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame)
@@ -664,6 +671,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
   const original = linkedTo(sequences.get(currentSequence), l.itemId)
   if (original) extra.linkedTo = original
+  if (l.chroma) extra.chroma = l.chroma
   if (tone && toned) rated.made = true
   if (s.hasAudio && (!sound || rated.held)) extra.silent = true
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
@@ -701,7 +709,8 @@ export function effectStandby(frame: number, src: LayerSource = useStudio.getSta
     return []
   }
   const out: { l: PlayerLayer; gap: number }[] = []
-  const shown = onScreen(all, frame)
+  // One on screen with its pages has its host; one without them yet gets a transition's page made ready.
+  const shown = new Set(all.filter((l) => l.start <= frame && frame < l.end && l.pages).map((l) => l.itemId))
   for (const l of all) {
     const s = l.source
     if (!('file' in s) || l.kind !== 'video' || !l.pages || (l.start <= frame && frame < l.end) || shown.has(l.itemId)) continue
@@ -764,7 +773,7 @@ export function layersAt(frame: number, src: LayerSource = useStudio.getState())
     } else if ('beneath' in s) {
       out.push({ ...base, type: 'adjustment', picture: null, bounds: null })
     } else {
-      out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style })
+      out.push({ ...base, type: 'caption', picture: null, bounds: null, text: s.text, style: s.style, ...(s.look ? { look: s.look } : {}) })
     }
   }
   return withAdjustments(out, W, H)
