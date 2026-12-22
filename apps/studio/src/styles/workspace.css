@@ -620,6 +620,24 @@
   flex: 1;
   min-height: 0;
 }
+/* A failed job (panels/JobFailure.tsx). */
+.job-failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.job-failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.job-failure .technical {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0;
+}
 .under-body > .under-close {
   position: absolute;
   top: 3px;

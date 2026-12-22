@@ -1848,6 +1848,13 @@ export const ko: Messages = {
     cancel: '취소',
     showInFolder: '폴더에서 보기',
     showInFolderFailed: '폴더를 열 수 없어요. 파일이 옮겨졌거나 지워졌을 수 있어요.',
+    exportFailed: '내보내지 못했어요.',
+    failed: '작업을 끝내지 못했어요.',
+    failedNext: '다시 해 보세요. 또 안 되면 자세히에서 무슨 일이 있었는지 볼 수 있어요.',
+    failedAgain: '다시 해 보세요.',
+    tryAgain: '다시 내보내기…',
+    copy: '복사',
+    copied: '복사됨',
     prepared: (n: number) => `재생 준비 완료: 파일 ${n}개`,
   },
 
@@ -2186,6 +2193,7 @@ export const ko: Messages = {
     fileUnreadable: (file: string) => `열 수 없는 파일이에요: ${file}. 손상됐거나 OVS가 읽지 못하는 종류일 수 있어요.`,
     needsModel: (model: string, gb: string) => `아직 설치하지 않은 모델이 필요해요: ${model} (내려받기 ${gb} GB).`,
     diskFull: '디스크가 가득 찼어요. 공간을 비운 다음 다시 해 보세요.',
+    gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫고 다시 해 보세요.',
     noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',
     code: {
       StaleVersion: '그사이에 바뀌었어요. 지금 보이는 것이 최신이니 다시 해 보세요.',
