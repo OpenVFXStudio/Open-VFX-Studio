@@ -1,12 +1,13 @@
 // Closing while work runs and notifications, wired to Electron (the rules are in closing.ts, notifier.ts and
 // notify.ts). The shell does both itself: the studio's page may hang, reload or be out of sight.
-import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { execFile, execFileSync } from 'node:child_process'
+import { existsSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
 import { CLOSE_ANSWER_CHANNEL, CLOSE_GET_CHANNEL, CLOSE_STATE_CHANNEL, closeAnswer, Closing, type CloseWhy, type Work } from './closing.js'
 import { closeQuestion } from './closeWords.js'
 import { CoreFeed } from './coreFeed.js'
+import { identityOf, leftBehind } from './identity.js'
 import type { Lang } from './language.js'
 import { Notifier } from './notifier.js'
 import {
@@ -33,22 +34,31 @@ import {
   type NotifySettings,
   type NotifyState,
 } from './notify.js'
+import { isPackaged } from './packaged.js'
 import type { LinkSession, LinkSocket } from './recorderLink.js'
 
-/** Windows knows an app by its AppUserModelID: the installed app's is the one its Start menu shortcut carries
- *  (electron-builder.yml, appId). The activator is the COM class Windows calls for a click; it must never change. */
-const INSTALLED = { id: 'studio.openvfx.app', activator: '{6B0B8D0C-6C0F-4C0B-9A55-0D8E7C1B52A1}' }
-/** A run from the source tree is another app to Windows, so it touches nothing of the installed one. Even so Electron
- *  writes a Start menu shortcut ("Electron") for it at its first notification: only when asked for. */
-const FROM_SOURCE = { id: 'studio.openvfx.app.dev', activator: '{6B0B8D0C-6C0F-4C0B-9A55-0D8E7C1B52DE}' }
-const canNotify = (): boolean => app.isPackaged || process.env.OVS_DEV_NOTIFICATIONS === '1'
+/** Who this copy of OVS is to Windows (identity.ts). */
+export const who = identityOf({ packaged: isPackaged(), exe: process.execPath, exists: existsSync, asked: process.env.OVS_DEV_NOTIFICATIONS === '1' })
+const canNotify = (): boolean => process.platform !== 'win32' || who.notifies
 
 /** Before anything shows a window or a notification. */
 export function setIdentity(): void {
   if (process.platform !== 'win32') return
-  const me = app.isPackaged ? INSTALLED : FROM_SOURCE
-  app.setAppUserModelId(me.id)
-  if (canNotify()) app.setToastActivatorCLSID(me.activator)
+  app.setAppUserModelId(who.id)
+  if (canNotify()) app.setToastActivatorCLSID(who.activator)
+}
+
+/** A dev run takes back what its notifications left in Windows. */
+function cleanUp(): void {
+  if (process.platform !== 'win32' || !who.dev || !who.notifies) return
+  const left = leftBehind(app.getPath('appData'))
+  rmSync(left.shortcut, { force: true })
+  for (const key of left.keys)
+    try {
+      execFileSync(REG, ['delete', key, '/f'], { windowsHide: true, timeout: 5000, stdio: 'ignore' })
+    } catch {
+      /* it was not there */
+    }
 }
 
 const ASK_MS = 1000
@@ -111,7 +121,7 @@ export function startAlerts(d: AlertsDeps): Alerts {
     if (process.platform !== 'win32' || !canNotify()) return
     void Promise.all([
       reg('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications', 'ToastEnabled'),
-      reg(`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\${(app.isPackaged ? INSTALLED : FROM_SOURCE).id}`, 'Enabled'),
+      reg(`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\${who.id}`, 'Enabled'),
     ]).then(([all, one]) => {
       windows = windowsOff(all, one) ? 'off' : 'on'
       tell()
@@ -236,10 +246,12 @@ export function startAlerts(d: AlertsDeps): Alerts {
     stop: () => {
       clearInterval(looking)
       feed.close()
+      cleanUp()
     },
   }
 }
 
+const REG = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe')
 /** `reg query` of one value; empty when it is not there. */
 const reg = (key: string, value: string): Promise<string> =>
-  new Promise((resolve) => execFile(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), ['query', key, '/v', value], { windowsHide: true, timeout: 5000 }, (e, out) => resolve(e ? '' : out)))
+  new Promise((resolve) => execFile(REG, ['query', key, '/v', value], { windowsHide: true, timeout: 5000 }, (e, out) => resolve(e ? '' : out)))

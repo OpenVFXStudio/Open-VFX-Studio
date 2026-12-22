@@ -9,8 +9,8 @@ const script = readFileSync(fileURLToPath(new URL('../smoke-recorder.mjs', impor
 
 describe('the smokes', () => {
   it('run only from the source tree, never in a packaged app', () => {
-    expect(main).toContain("const desktopSmoke = !app.isPackaged && process.env.OVS_DESKTOP_SMOKE === '1'")
-    expect(main).toContain("const recorderSmoke = !app.isPackaged && process.env.OVS_RECORDER_SMOKE === '1'")
+    expect(main).toContain("const desktopSmoke = !isPackaged() && process.env.OVS_DESKTOP_SMOKE === '1'")
+    expect(main).toContain("const recorderSmoke = !isPackaged() && process.env.OVS_RECORDER_SMOKE === '1'")
   })
 
   it('fail the recording smoke when there is no core or recorder', () => {
@@ -26,8 +26,8 @@ describe('the smokes', () => {
 
 describe('a source-tree run', () => {
   it('sets its own userData before the lock is taken, and leaves app.json to the installed app', () => {
-    expect(main).toMatch(/if \(!app\.isPackaged\) \{\s*const dev = devUserDataDir\(process\.argv, app\.getPath\('appData'\)\)\s*if \(dev\) app\.setPath\('userData', dev\)/)
+    expect(main).toMatch(/if \(!isPackaged\(\)\) \{\s*const dev = devUserDataDir\(process\.argv, app\.getPath\('appData'\)\)\s*if \(dev\) app\.setPath\('userData', dev\)/)
     expect(main.indexOf("app.setPath('userData', dev)")).toBeLessThan(main.indexOf('app.requestSingleInstanceLock()'))
-    expect(main).toContain('if (!smoke && (app.isPackaged || process.env.OVS_HOME))')
+    expect(main).toContain('if (!smoke && (isPackaged() || process.env.OVS_HOME))')
   })
 })

@@ -11,7 +11,9 @@ import { STAGE_CHANNEL, STAGE_WIDTH, stageRect, toRgba, type StagePicture } from
 import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL, revealTarget } from './pickers.js'
 import { materialFor, parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
 import { prepareCore, startUpdates, type Updates } from './updater.js'
-import { setIdentity, startAlerts, type Alerts } from './alerts.js'
+import { setIdentity, startAlerts, who, type Alerts } from './alerts.js'
+import { iconFile } from './identity.js'
+import { isPackaged } from './packaged.js'
 import { startRecorder, type Recorder } from './recorder.js'
 import { isLive, needsStop } from './recorderIpc.js'
 import { runRecorderSmoke } from './recorderSmoke.js'
@@ -26,12 +28,14 @@ import { ChildStartError, coreHealth, startCoreChild, type CoreChild } from './s
 
 // A run from the source tree has the installed app's name, so it would share its settings folder and its
 // single-instance lock (and hand its launch to the installed OVS): it gets its own folder before anything reads either.
-if (!app.isPackaged) {
+if (!isPackaged()) {
   const dev = devUserDataDir(process.argv, app.getPath('appData'))
   if (dev) app.setPath('userData', dev)
 }
 
 setIdentity()
+/** A dev run's windows have the marked icon on the taskbar and in Alt+Tab. */
+const devIcon = (assets: string) => (who.dev && process.platform === 'win32' ? { icon: path.join(assets, iconFile(process.platform, true)) } : {})
 
 /** The core this shell started (stopped on quit); null when a running core is reused (left running on quit). */
 let core: CoreChild | null = null
@@ -57,9 +61,9 @@ let alerts: Alerts | null = null
 let updates: Updates | null = null
 
 // The smokes are for the source tree only: an installed OVS never runs them, whatever its environment says.
-const desktopSmoke = !app.isPackaged && process.env.OVS_DESKTOP_SMOKE === '1'
+const desktopSmoke = !isPackaged() && process.env.OVS_DESKTOP_SMOKE === '1'
 /** The fake-device recording smoke (smoke-recorder.mjs, recorderSmoke.ts). */
-const recorderSmoke = !app.isPackaged && process.env.OVS_RECORDER_SMOKE === '1'
+const recorderSmoke = !isPackaged() && process.env.OVS_RECORDER_SMOKE === '1'
 const smoke = desktopSmoke || recorderSmoke
 const smokeTag = recorderSmoke ? 'OVS_RECORDER_SMOKE' : 'OVS_DESKTOP_SMOKE'
 
@@ -279,13 +283,13 @@ function guard(wc: Electron.WebContents): void {
 function openSplash(): void {
   const assets = path.join(__dirname, '..', 'assets')
   try {
-    splash = new BrowserWindow(splashOptions(assets))
+    splash = new BrowserWindow({ ...splashOptions(assets), ...devIcon(assets) })
     splash.setMenuBarVisibility(false)
     splashShownAt = Date.now()
     splash.on('closed', () => (splash = null))
     // A file page (not a data: URL) so it may play the loop from the app's files; removed when the window closes.
     const page = path.join(app.getPath('temp'), `ovs-splash-${process.pid}.html`)
-    writeFileSync(page, splashPage(splashMedia(assets, app.isPackaged)))
+    writeFileSync(page, splashPage(splashMedia(assets, isPackaged())))
     splash.on('closed', () => rmSync(page, { force: true }))
     void splash.loadFile(page)
   } catch {
@@ -353,6 +357,7 @@ function openWindow(url: string): void {
     show: false,
     // Our own title bar: the studio's project bar (see chrome.ts). dist/ → ../assets.
     ...windowChrome(process.platform, path.join(__dirname, '..', 'assets'), savedTheme()),
+    ...devIcon(path.join(__dirname, '..', 'assets')),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -555,7 +560,7 @@ async function restartCore(): Promise<void> {
 /** Starts `ovs core` as a child; a core that does not come up is reported with the end of its stderr. */
 async function startChild(): Promise<CoreChild> {
   const res = resolveResources({
-    packaged: app.isPackaged,
+    packaged: isPackaged(),
     resourcesPath: process.resourcesPath,
     repoRoot: path.resolve(__dirname, '../../..'), // dev: apps/desktop/dist → workspace root
     platform: process.platform,
@@ -581,9 +586,9 @@ async function boot(): Promise<void> {
   // How an agent opens this window when OVS is closed (it no longer starts a hidden core).
   // Only the installed app, or a dev run with its own OVS_HOME: with the default home it would repoint the installed
   // app's app.json at the source tree.
-  if (!smoke && (app.isPackaged || process.env.OVS_HOME)) {
+  if (!smoke && (isPackaged() || process.env.OVS_HOME)) {
     try {
-      writeAppFile(ovsHome(), appLaunch({ packaged: app.isPackaged, execPath: process.execPath, appPath: app.getAppPath() }))
+      writeAppFile(ovsHome(), appLaunch({ packaged: isPackaged(), execPath: process.execPath, appPath: app.getAppPath() }))
     } catch {
       /* agents then start a headless core, as before */
     }
@@ -602,7 +607,7 @@ async function boot(): Promise<void> {
     watchCore(core)
   }
   origin = `http://127.0.0.1:${session.port}`
-  const projectDir = projectArg(process.argv, app.isPackaged)
+  const projectDir = projectArg(process.argv, isPackaged())
   if (projectDir && !smoke) await api('/api/project/open', { dir: path.resolve(projectDir) })
   blockLocalWeb(sessions.defaultSession, () => origin)
   buildMenu()
@@ -678,7 +683,7 @@ app.on('will-quit', () => {
 const first = smoke || app.requestSingleInstanceLock()
 if (!first) app.quit()
 app.on('second-instance', (_e, argv) =>
-  onSecondInstance(win, argv, app.isPackaged, (dir) => {
+  onSecondInstance(win, argv, isPackaged(), (dir) => {
     if (origin) void api('/api/project/open', { dir }).catch(() => undefined)
   }),
 )

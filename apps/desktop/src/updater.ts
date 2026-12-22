@@ -6,6 +6,7 @@ import electronUpdater from 'electron-updater'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { ShellText } from './language.js'
+import { isPackaged } from './packaged.js'
 import { setAppFileAside } from './recovery.js'
 import {
   cleanupOldCore,
@@ -52,7 +53,7 @@ let coreRestored = false
  * retired one goes back (the user is told in startUpdates). Then retired cores nothing uses any more are removed.
  */
 export function prepareCore(): void {
-  if (!app.isPackaged) return
+  if (!isPackaged()) return
   coreRestored = restoreCore(process.resourcesPath, retiredDir(), realFs)
   cleanupOldCore(process.resourcesPath, retiredDir(), realFs)
 }
@@ -81,7 +82,7 @@ export type Updates = { install: () => void; beforeQuit: () => void }
  *  `askClose` closes for the update, asking first while work runs. */
 export function startUpdates(window: () => BrowserWindow | null, words: () => ShellText, home: () => string, askClose: () => void): Updates {
   const feed = process.env.OVS_UPDATE_FEED
-  const enabled = (app.isPackaged && process.platform === 'win32') || !!feed
+  const enabled = (isPackaged() && process.platform === 'win32') || !!feed
   const resources = process.resourcesPath
 
   let kept = load()
@@ -115,7 +116,7 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = null
     // Install into the folder this app runs from (not only where the registry says OVS was last installed).
-    if (app.isPackaged) (autoUpdater as unknown as { installDirectory?: string }).installDirectory = path.dirname(process.execPath)
+    if (isPackaged()) (autoUpdater as unknown as { installDirectory?: string }).installDirectory = path.dirname(process.execPath)
     if (feed) {
       autoUpdater.forceDevUpdateConfig = true
       autoUpdater.setFeedURL({ provider: 'generic', url: feed })
@@ -143,7 +144,7 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
     if (!downloaded || installing) return
     installing = true
     save({ ...load(), notes: downloaded, reopen: reopenDir })
-    if (app.isPackaged) {
+    if (isPackaged()) {
       retireRunningCore(resources, retiredDir(), realFs, retireStamp(new Date()))
       setAppFileAside(home())
     }

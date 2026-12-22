@@ -140,6 +140,10 @@
     ReadEnvStr $R9 OVS_HOME
     StrCmp $R9 "" 0 +2
       StrCpy $R9 "$PROFILE\.ovs"
+    ; The class Windows starts for a click on a notification (src/identity.ts), when it is this install's.
+    ReadRegStr $R8 HKCU "Software\Classes\CLSID\{6B0B8D0C-6C0F-4C0B-9A55-0D8E7C1B52A1}\LocalServer32" ""
+    StrCmp $R8 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 +2
+      DeleteRegKey HKCU "Software\Classes\CLSID\{6B0B8D0C-6C0F-4C0B-9A55-0D8E7C1B52A1}"
     RMDir /r "$R9\runtime"
     RMDir /r "$R9\engine"
     RMDir /r "$R9\agents"

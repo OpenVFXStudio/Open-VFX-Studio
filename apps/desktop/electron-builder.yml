@@ -16,6 +16,7 @@ files:
   - dist/**
   - assets/**
   - "!assets/icon-master.png"
+  - "!assets/icon-dev.ico"
   - package.json
 asar: true
 # The loading loop streams as video, so it stays a real file beside the archive (src/splash.ts).

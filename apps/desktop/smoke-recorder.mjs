@@ -10,7 +10,7 @@
 // OVS_FFMPEG/OVS_FFPROBE are set. Only the Electron this script started is ever stopped.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { devElectron } from './devElectron.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,7 +22,7 @@ if (!existsSync(ovs)) {
   process.stderr.write(`OVS_RECORDER_SMOKE FAILED ${ovs} not found (run \`cargo build --release -p ovs\`)\n`)
   process.exit(1)
 }
-const electron = createRequire(import.meta.url)('electron')
+const electron = devElectron()
 const FAKE = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
 
 /** One run of the app; resolves with its verdict line (or '') and whether it passed. */
