@@ -91,7 +91,22 @@ async fn no_trace(
     traces(dir, state, seq, o, end, at, 0).await
 }
 
-/// [`no_trace`], a level of any pixel apart by `by` at most.
+/// How far a level may move where the picture is even: what rounding to 8-bit YUV and back does. A wrong matrix would
+/// show here.
+const EVEN: u8 = 2;
+
+/// Whether the picture is one colour for 8 pixels around byte `i` of the frame `p`: further than the scaler reaches to
+/// halve the colour's size and to double it again.
+fn even(p: &[u8], i: usize) -> bool {
+    let (x, y, c) = (i / 3 % W, i / 3 / W, i % 3);
+    let rows = y.saturating_sub(8)..(y + 9).min(H);
+    rows.into_iter().all(|v| {
+        let mut across = x.saturating_sub(8)..(x + 9).min(W);
+        across.all(|u| p[(v * W + u) * 3 + c].abs_diff(p[i]) <= 1)
+    })
+}
+
+/// [`no_trace`], a level of any pixel apart by `by` at most, and by [`EVEN`] where the picture is even.
 async fn traces(
     dir: &Dir,
     state: &State,
@@ -115,6 +130,11 @@ async fn traces(
             if most > by {
                 let count = a.iter().zip(b).filter(|(a, b)| a != b).count();
                 found.push(format!("cut at {at}, frame {n}: {most} in {count}"));
+            }
+            let off = (0..size).filter(|&i| a[i].abs_diff(b[i]) > EVEN);
+            let wrong = off.filter(|&i| even(a, i)).count();
+            if wrong > 0 {
+                found.push(format!("cut at {at}, frame {n}: {wrong} in even places"));
             }
         }
     }
@@ -415,7 +435,9 @@ async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
 }
 
 /// A picture that blends turns all of its chunk to RGB and back, before its first frame too, as it always has: a chunk
-/// without it is a few levels off there, never more.
+/// without it is a few levels off there, never more. The colour has half the picture's size, so on the way to RGB and
+/// back an edge lends its colour to what is beside it (5 levels were seen, doubled by the exposure here); where the
+/// picture is even only the rounding is left ([`EVEN`]).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chunk_border_beside_a_blend_shows_a_few_levels_at_most() {
     let screen = Some(ovs_project::Blend::Screen);
