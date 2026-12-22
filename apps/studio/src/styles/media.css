@@ -211,7 +211,7 @@
 .media-lib {
   display: flex;
   flex-direction: column;
-  padding-right: 10px;
+  padding: 12px 10px 0 0;
   height: 100%;
   min-height: 0;
 }
