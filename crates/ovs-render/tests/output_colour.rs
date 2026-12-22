@@ -3,6 +3,9 @@
 //! ones, an SD clip's chunk was tagged BT.601, and a blend made a chunk BT.601 again.
 //!
 //! Prerequisites as in `render_timeline.rs`; pixels are read as a player of HD video reads them (BT.709, limited).
+#[path = "../../ovs-media/tests/common/hdr_patches.rs"]
+mod hdr_patches;
+
 use ovs_project::{
     Asset, AssetKind, Blend, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, Keyed,
     SceneItem, State, Track, TrackKind, create_project,
@@ -343,4 +346,90 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
     );
     assert_eq!(file, ["tv", "bt709", "bt709", "bt709"]);
     assert_eq!(frames.len(), 1, "{frames:?}");
+}
+
+/// HLG and PQ recordings come out as natural BT.709, played forwards and backwards, and an HDR one that does not say so
+/// comes out as it is, all in one file.
+#[tokio::test(flavor = "multi_thread")]
+async fn hdr_clips_come_out_as_natural_bt709() {
+    let tmp = TempDir::new();
+    let d = &tmp.0;
+    let (mut project, mut seq) = create_project(
+        "t",
+        CreateProjectOpts {
+            fps: Some(30.0),
+            width: Some(160),
+            height: Some(90),
+        },
+    );
+    let mut items = vec![];
+    for (i, (id, transfer, speed)) in [
+        ("hlg", "arib-std-b67", 1.0),
+        ("pq", "smpte2084", 1.0),
+        ("hlgback", "arib-std-b67", -1.0),
+        ("pqback", "smpte2084", -1.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let file = hdr_patches::recording(d, id, transfer, true).await;
+        let mut a = asset(id, file.to_str().unwrap(), AssetKind::Video);
+        (a.width, a.height, a.duration_frames) = (Some(160.0), Some(90.0), 15);
+        project.assets.insert(id.into(), a);
+        let mut c = serde_json::json!({
+            "type": "clip", "id": id, "start": i * 15, "version": 1, "asset": id, "in": 0, "out": 15,
+            "volumeDb": 0, "transform": serde_json::to_value(DEFAULT_TRANSFORM).unwrap(),
+        });
+        if speed < 0.0 {
+            (c["speed"], c["speedFrom"]) = (speed.into(), 15.into());
+        }
+        items.push(Item::Clip(serde_json::from_value(c).unwrap()));
+    }
+    seq.tracks = vec![track("v1", items)];
+    let seq_id = seq.id.clone();
+    let out = d.join("out.mp4");
+    let (tx, rx) = mpsc::channel(4096);
+    drop(rx);
+    render_timeline(TimelineRenderReq {
+        project_dir: d.clone(),
+        state: Arc::new(State::new(project, vec![seq])),
+        seq_id,
+        preset: Preset {
+            width: 160,
+            height: 90,
+            ..*preset("preview").unwrap()
+        },
+        out_file: out.clone(),
+        chunk_sec: Some(1.0),
+        cancel: CancellationToken::new(),
+        progress: tx,
+        runtime_js: ovs_render::scene::scene_runtime_path(),
+        range: None,
+    })
+    .await
+    .unwrap();
+    assert_eq!(tags(&out), ["tv", "bt709", "bt709", "bt709"]);
+    for (i, what) in ["HLG", "PQ", "HLG backwards", "PQ backwards"]
+        .iter()
+        .enumerate()
+    {
+        let raw = d.join("frame.rgb");
+        let n = i * 15 + 7;
+        let vf = format!("select=eq(n\\,{n}),{},format=rgb24", ovs_media::READ_AS_709);
+        ffmpeg(
+            &[
+                "-i",
+                out.to_str().unwrap(),
+                "-vf",
+                &vf,
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+            ],
+            &raw,
+        )
+        .await;
+        hdr_patches::right(what, &std::fs::read(&raw).unwrap(), 6);
+    }
 }

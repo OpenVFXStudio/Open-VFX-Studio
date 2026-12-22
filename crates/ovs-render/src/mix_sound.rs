@@ -126,7 +126,7 @@ pub async fn measure_mix(
                 caption_files: Default::default(),
                 ducking: req.ducking.clone(),
                 lut_files: Default::default(),
-                untagged_hd: Default::default(),
+                readings: Default::default(),
             },
         )?;
         let script = work.path().join(format!("filter-{i}.txt"));

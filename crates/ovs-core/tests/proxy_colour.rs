@@ -2,6 +2,9 @@
 //! opens, one at a time, after the user's own work. Needs ffmpeg (`OVS_FFMPEG`).
 use crate::common;
 
+#[path = "../../ovs-media/tests/common/hdr_patches.rs"]
+mod hdr_patches;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -71,7 +74,7 @@ async fn colours(core: &Core, id: &str) -> Value {
 
 async fn until_colours(core: &Core, id: &str) {
     for _ in 0..600 {
-        if colours(core, id).await == "bt709" {
+        if colours(core, id).await == ovs_core::proxy_colour::NOW {
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -197,5 +200,113 @@ async fn a_still_shows_the_clips_own_colours() {
         .stdout;
     for (got, want) in rgb.iter().zip([208, 40, 40]) {
         assert!(got.abs_diff(want) <= 2, "{rgb:?}");
+    }
+}
+
+/// The first picture of `file` as RGB, read through `filter`.
+fn rgb(file: &Path, filter: &str) -> Vec<u8> {
+    std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(file)
+        .args([
+            "-vf",
+            &format!("{filter},format=rgb24"),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .output()
+        .unwrap()
+        .stdout
+}
+
+/// An HDR recording imported before OVS converted those: its still is right already while its old proxy, in the HDR
+/// signal, is all there is; played, the proxy and the thumbnails are made again, also a proxy that says it is BT.709.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_proxies_of_an_hdr_clip_are_made_again() {
+    let core = Core::boot().await;
+    let dir = core.tmp.path().join("폰 영상");
+    let r = core
+        .post(
+            "/api/project/create",
+            json!({ "dir": dir, "name": "폰", "width": 160, "height": 90 }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    std::fs::create_dir_all(dir.join("media")).unwrap();
+    std::fs::create_dir_all(dir.join("cache/proxies")).unwrap();
+    let mut ops = vec![];
+    for (id, transfer, says) in [("hlg", "arib-std-b67", ""), ("pq", "smpte2084", "bt709")] {
+        let src = hdr_patches::recording(&dir.join("media"), id, transfer, true).await;
+        let tag = if says.is_empty() {
+            "null".to_string()
+        } else {
+            ovs_media::TAG_709.to_string()
+        };
+        let ok = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+            .args(["-y", "-v", "error", "-i"])
+            .arg(&src)
+            .args(["-vf", &format!("format=yuv420p,{tag}"), "-c:v", "ffv1"])
+            .arg(dir.join(format!("cache/proxies/{id}.mkv")))
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let mut meta = json!({ "proxyHeight": 90 });
+        if !says.is_empty() {
+            meta["proxyColour"] = says.into();
+        }
+        ops.push(json!({ "op": "addAsset", "asset": {
+            "id": id, "path": format!("media/{id}.mkv"), "kind": "video", "durationFrames": 15, "srcFps": 30,
+            "width": 160, "height": 90, "hasAudio": false, "vfr": false,
+            "proxy": format!("cache/proxies/{id}.mkv"), "meta": meta
+        }}));
+    }
+    let r = core
+        .post("/api/ops", json!({ "actor": human(), "ops": ops }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+
+    let seq = core.get("/api/project").await.json()["project"]["mainSequence"].clone();
+    let s = core
+        .get(&format!("/api/sequence/{}", seq.as_str().unwrap()))
+        .await
+        .json();
+    let track = s["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "video")
+        .unwrap()["id"]
+        .clone();
+    let ops = json!([{ "op": "addItem", "sequence": seq, "track": track, "item": {
+        "id": "clip", "type": "clip", "start": 0, "asset": "hlg", "in": 0, "out": 15, "volumeDb": 0,
+        "transform": { "x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1 }
+    }}]);
+    let r = core
+        .post("/api/ops", json!({ "actor": human(), "ops": ops }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let f = core.get("/api/frame?at=5&width=160").await;
+    assert_eq!(f.status, 200, "{}", f.text());
+    let png = dir.join("still.png");
+    std::fs::write(&png, &f.body).unwrap();
+    // Eight bits of an HDR signal are all the old proxy has.
+    hdr_patches::right("still", &rgb(&png, "null"), 8);
+
+    for id in ["hlg", "pq"] {
+        play(&core, id).await;
+        until_colours(&core, id).await;
+        let proxy = dir.join(format!("cache/proxies/{id}.mp4"));
+        hdr_patches::right(id, &rgb(&proxy, ovs_media::READ_AS_709), 8);
+        let thumbs = dir.join(format!("cache/thumbs/{id}.jpg"));
+        for _ in 0..100 {
+            if thumbs.is_file() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(thumbs.is_file(), "{id}: no thumbnails");
     }
 }

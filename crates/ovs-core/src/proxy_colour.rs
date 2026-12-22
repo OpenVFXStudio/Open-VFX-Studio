@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use ovs_project::{Asset, AssetKind};
 
-use crate::import::{queue_proxy_job, resolve};
+use crate::import::{queue_proxy_job, queue_thumbs_job, resolve};
 use crate::service::ProjectService;
 
-/// The asset's `meta` field that says its proxy's colours, and what a proxy made now has there.
+/// The asset's `meta` field that says its proxy's colours.
 pub const FIELD: &str = "proxyColour";
-pub const NOW: &str = "bt709";
+/// What a proxy made now has there. Those with "bt709" alone were made before HDR clips were converted.
+pub const NOW: &str = "bt709-2";
 
 /// Whether the proxy of `a` has the colours one made now has.
 pub(crate) fn is_now(a: &Asset) -> bool {
@@ -102,11 +103,14 @@ async fn make_again(svc: &Weak<ProjectService>, dir: &Path, id: &str) {
     let Some(proxy) = asset.proxy.as_deref().filter(|p| !p.is_empty()) else {
         return;
     };
-    // One of a source that says BT.709 itself is right already; without its source the old one is all there is.
-    let file = resolve(dir, proxy);
-    if !matches!(ovs_media::probe(&file).await, Ok(p) if !p.says_709)
-        || !resolve(dir, &asset.path).is_file()
-    {
+    // Without its source the old one is all there is; one that says BT.709 is right already, unless its source is HDR.
+    let (Ok(made), Ok(source)) = (
+        ovs_media::probe(&resolve(dir, proxy)).await,
+        ovs_media::probe(&resolve(dir, &asset.path)).await,
+    ) else {
+        return;
+    };
+    if made.says_709 && source.hdr.is_none() {
         return;
     }
     let Some((state, asset)) = old(&svc) else {
@@ -114,6 +118,10 @@ async fn make_again(svc: &Weak<ProjectService>, dir: &Path, id: &str) {
     };
     let p = &state.project;
     let job = queue_proxy_job(&svc, dir, p.fps, p.height, &asset, true);
+    if source.hdr.is_some() {
+        // Its pictures in the media list and on the clip are as old.
+        queue_thumbs_job(&svc, dir, &asset);
+    }
     let jobs = svc.jobs().clone();
     drop(svc);
     jobs.ended(&[job.id], MOST).await;

@@ -79,7 +79,7 @@ fn opts(w: f64, h: f64, files: HashMap<String, CaptionFile>) -> GraphOptions {
         speed_sounds: Default::default(),
         effect_files: Default::default(),
         caption_files: files,
-        untagged_hd: Default::default(),
+        readings: Default::default(),
         ducking: Default::default(),
         lut_files: Default::default(),
     }

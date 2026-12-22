@@ -27,7 +27,7 @@ fn opts() -> GraphOptions {
         speed_files: Default::default(),
         speed_sounds: Default::default(),
         effect_files: Default::default(),
-        untagged_hd: Default::default(),
+        readings: Default::default(),
         ducking: Default::default(),
         lut_files: Default::default(),
         caption_files: Default::default(),

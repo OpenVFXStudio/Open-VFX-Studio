@@ -1180,6 +1180,15 @@ pub(crate) fn engine_spec_with(m: &Models, python: &Path, cmd: &str) -> SpawnSpe
     if let Ok(f) = ovs_media::ffmpeg_path() {
         s = s.env("OVS_FFMPEG", f.to_string_lossy().to_string());
     }
+    // How its frames are read from an HDR video, so that a model sees what the render shows (`frames.reader`).
+    for (name, hdr) in [
+        ("OVS_READ_HLG", ovs_media::Hdr::Hlg),
+        ("OVS_READ_PQ", ovs_media::Hdr::Pq),
+    ] {
+        if let Ok(read) = ovs_media::Colours::Hdr(hdr).read(None) {
+            s = s.env(name, read);
+        }
+    }
     s
 }
 

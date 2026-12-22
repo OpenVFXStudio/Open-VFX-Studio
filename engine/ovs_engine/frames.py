@@ -59,10 +59,15 @@ def _ffprobe(path: str, entries: str) -> dict:
 
 
 def reader(path: str) -> str:
-    """The filter that turns a video's frames into RGB as players and the render do: exactly, and HD video without a
-    colour tag as BT.709, where ffmpeg takes every picture without a tag for BT.601 (the same rule: `is_untagged_hd`,
-    crates/ovs-media/src/probe.rs)."""
-    s = _ffprobe(path, "width,height,pix_fmt,color_space:stream_tags=alpha_mode")
+    """The filter that turns a video's frames into RGB as players and the render do: exactly, HD video without a colour
+    tag as BT.709, where ffmpeg takes every picture without a tag for BT.601, and an HDR recording as the natural BT.709
+    the render makes of it, with the very filter of the render (OVS_READ_HLG, OVS_READ_PQ from the core). The same rules:
+    `is_untagged_hd` and `hdr_of`, crates/ovs-media/src/probe.rs."""
+    s = _ffprobe(path, "width,height,pix_fmt,color_space,color_transfer,color_primaries:stream_tags=alpha_mode")
+    hdr = {"arib-std-b67": "OVS_READ_HLG", "smpte2084": "OVS_READ_PQ"}.get(s.get("color_transfer", ""))
+    wide = s.get("color_space", "").startswith("bt2020") and s.get("color_primaries", "unknown") in ("bt2020", "unknown")
+    if hdr and wide and os.environ.get(hdr):
+        return os.environ[hdr]
     alpha = s.get("pix_fmt", "").startswith("yuva") or any(k.lower() == "alpha_mode" and v == "1" for k, v in s.get("tags", {}).items())
     yuv = s.get("pix_fmt", "").startswith(("yuv", "nv", "p0"))
     untagged = s.get("color_space", "unknown") in ("unknown", "unspecified", "reserved")
