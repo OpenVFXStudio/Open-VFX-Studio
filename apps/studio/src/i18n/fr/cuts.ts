@@ -32,16 +32,16 @@ export const cutsFr: typeof cutsEn = {
   fadeOut: 'Fondu de sortie',
   fadeTag: (dir, time) => `${dir === 'in' ? 'Fondu d’entrée' : 'Fondu de sortie'} ${time}`,
   remove: 'Supprimer la transition',
-  several: (count) => `${n(count, 'transition sélectionnée', 'transitions sélectionnées')} : un changement s’applique à toutes`,
+  several: (count) => `${n(count, 'transition sélectionnée', 'transitions sélectionnées')} : un changement s’applique à toutes`,
   between: (from, to) => `${from} → ${to}`,
   shortened: (time) => `Les clips ne laissent de la place que pour ${time}.`,
-  heldBoth: (a, b) => `Plus d’images au-delà de la coupe : les clips restent figés ${a} s et ${b} s.`,
-  heldFrom: (a) => `Plus d’images après le premier clip : il reste figé ${a} s.`,
-  heldTo: (b) => `Plus d’images avant le deuxième clip : il reste figé ${b} s.`,
+  heldBoth: (a, b) => `Plus d’images au-delà de la coupe : les clips restent figés ${a} s et ${b} s.`,
+  heldFrom: (a) => `Plus d’images après le premier clip : il reste figé ${a} s.`,
+  heldTo: (b) => `Plus d’images avant le deuxième clip : il reste figé ${b} s.`,
   holds: (still, of) =>
     of === 1
-      ? 'Un clip n’a plus d’images au-delà de la coupe : l’image du bord reste figée. Raccourcissez-le pour lui en laisser.'
-      : `À ${n(still, 'coupe', 'coupes')} sur ${f.num(of)}, un clip n’a plus d’images : celle du bord reste figée.`,
+      ? 'Un clip n’a plus d’images au-delà de la coupe : l’image du bord reste figée. Raccourcissez-le pour lui en laisser.'
+      : `À ${n(still, 'coupe', 'coupes')} sur ${f.num(of)}, un clip n’a plus d’images : celle du bord reste figée.`,
   noCut: 'Pas de coupe ici. Une transition demande deux clips qui se touchent.',
   locked: 'Cette piste est verrouillée. Déverrouillez-la pour changer ses transitions.',
   menu: 'Actions pour cette coupe',
@@ -50,9 +50,9 @@ export const cutsFr: typeof cutsEn = {
   openSettings: 'Réglages',
   hint: 'Faites-en glisser une sur une coupe de la timeline',
   addTo: (count) => (count === 1 ? 'Ajouter à la coupe' : `Ajouter aux ${f.num(count)} coupes sélectionnées`),
-  add: (name) => `Ajouter : ${name}`,
+  add: (name) => `Ajouter : ${name}`,
   pages: 'Créées pour vous',
   describe: 'Nouvelle transition',
-  describeDraft: 'Crée une nouvelle page de transition et place-la sur la coupe à la tête de lecture : ',
+  describeDraft: 'Créer une nouvelle page de transition et la placer sur la coupe à la tête de lecture : ',
   edit: { transition: 'Transition', transitionOff: 'Supprimer la transition', fade: 'Fondu' },
 }

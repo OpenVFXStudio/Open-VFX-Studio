@@ -5,7 +5,7 @@ export const ownFr: typeof ownEn = {
   effects: {
     'chromatic-aberration': {
       title: 'Aberration chromatique',
-      about: 'Écarte le rouge et le bleu selon un angle (0 degré : à droite, 90 : en bas), comme un objectif bon marché qui ne met pas toutes les couleurs au point au même endroit.',
+      about: 'Écarte le rouge et le bleu selon un angle (0 degré : à droite, 90 : en bas), comme un objectif bon marché qui ne met pas toutes les couleurs au point au même endroit.',
       labels: { amount: 'Quantité (pixels)', angle: 'Angle (degrés, 0 = à droite, 90 = en bas)' },
     },
     'film-grain': {
@@ -39,7 +39,7 @@ export const ownFr: typeof ownEn = {
     'text-hook': {
       title: 'Accroche',
       fields: { text: 'Lignes', accent: 'Fond de la dernière ligne' },
-      props: { text: 'Personne ne vous dit\nça sur\nle montage vidéo' },
+      props: { text: 'Ce qu’on ne\nvous dit pas sur\nle montage vidéo' },
     },
     'text-lower-third': {
       title: 'Nom et fonction',
@@ -59,7 +59,7 @@ export const ownFr: typeof ownEn = {
     'text-tag': {
       title: 'Lieu et heure',
       fields: { where: 'Lieu', when: 'Heure', pin: 'Repère' },
-      props: { where: 'Lyon, France', when: '7 h 40' },
+      props: { where: 'Lyon, France', when: '7 h 40' },
     },
   },
 }

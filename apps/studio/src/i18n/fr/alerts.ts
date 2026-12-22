@@ -7,7 +7,7 @@ const f = formatsOf('fr')
 
 export const alertsFr: typeof alertsEn = {
   closing: {
-    ask: { close: 'Travail en cours. Fermer quand même ?', update: 'Travail en cours. Mettre à jour quand même ?' },
+    ask: { close: 'Travail en cours. Fermer quand même ?', update: 'Travail en cours. Mettre à jour quand même ?' },
     done: 'Le travail est terminé.',
     keep: 'Continuer',
     whenDone: { close: 'Fermer à la fin', update: 'Mettre à jour à la fin' },
@@ -20,8 +20,8 @@ export const alertsFr: typeof alertsEn = {
     region: 'Fermeture à la fin du travail',
     strip: { close: 'OVS se fermera à la fin du travail', update: 'OVS se mettra à jour à la fin du travail' },
     keepOpen: 'Laisser ouvert',
-    stayed: (names) => `OVS est resté ouvert. Travail non terminé : ${names}`,
-    stayedCore: 'OVS est resté ouvert : son noyau s’est arrêté, le travail n’a pas pu finir.',
+    stayed: (names) => `OVS est resté ouvert. Travail non terminé : ${names}`,
+    stayedCore: 'OVS est resté ouvert : son noyau s’est arrêté, le travail n’a pas pu finir.',
     dismiss: 'Fermer',
   },
   notify: {
@@ -29,7 +29,7 @@ export const alertsFr: typeof alertsEn = {
     on: 'Afficher les notifications',
     onHint: 'Quand un travail de 10 secondes ou plus se termine pendant que vous êtes dans une autre fenêtre.',
     which: 'Me prévenir pour',
-    kinds: { renders: 'Exports', made: 'Créations par IA', installs: 'Installations', agent: 'L’agent : il a fini, ou il attend une réponse' },
+    kinds: { renders: 'Exports', made: 'Créations par IA', installs: 'Installations', agent: 'L’agent : il a fini, ou il attend une réponse' },
     sound: 'Son',
     mute: 'Silence',
     muteFor: { off: 'Désactivé', hour: '1 heure', morning: 'Jusqu’au matin', always: 'Jusqu’à réactivation' },

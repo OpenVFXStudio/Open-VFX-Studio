@@ -7,7 +7,7 @@ const f = formatsOf('fr')
 
 export const fr: ShellWords = {
   dialogs: {
-    newProject: 'Nouveau projet : choisissez un dossier vide',
+    newProject: 'Nouveau projet : choisissez un dossier vide',
     openProject: 'Ouvrir un projet',
     importMedia: 'Importer des médias',
     findMedia: 'Où se trouve le fichier maintenant',
@@ -27,7 +27,7 @@ export const fr: ShellWords = {
     showCrashReports: 'Rapports d’erreur',
     quit: 'Quitter',
     coreFailed: 'OVS n’a pas pu démarrer son noyau',
-    recordingRunning: 'Une capture est en cours. L’arrêter et l’enregistrer ?',
+    recordingRunning: 'Une capture est en cours. L’arrêter et l’enregistrer ?',
     stopAndSave: 'Arrêter et enregistrer',
     keepRecording: 'Continuer',
     updateUnfinished: 'La mise à jour n’a pas abouti',
@@ -36,7 +36,7 @@ export const fr: ShellWords = {
     later: 'Plus tard',
   },
   closing: {
-    ask: { close: 'Travail en cours. Fermer quand même ?', update: 'Travail en cours. Mettre à jour quand même ?' },
+    ask: { close: 'Travail en cours. Fermer quand même ?', update: 'Travail en cours. Mettre à jour quand même ?' },
     keep: 'Continuer',
     whenDone: { close: 'Fermer à la fin', update: 'Mettre à jour à la fin' },
     now: { close: 'Fermer maintenant', update: 'Mettre à jour maintenant' },
@@ -48,9 +48,9 @@ export const fr: ShellWords = {
   notes: {
     took: (ms) => {
       const s = Math.round(ms / 1000)
-      if (s < 90) return `${s} s`
+      if (s < 90) return `${s} s`
       const min = Math.round(s / 60)
-      return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
+      return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
     },
     renderDone: 'Export terminé',
     renderDoneBody: (length, took) => (length ? `Durée ${length} · fait en ${took}` : `Fait en ${took}`),
@@ -73,6 +73,6 @@ export const fr: ShellWords = {
     showInFolder: 'Ouvrir le dossier',
   },
   installer: {
-    deleteModels: 'Supprimer aussi les modèles d’IA téléchargés par Open VFX Studio ?',
+    deleteModels: 'Supprimer aussi les modèles d’IA téléchargés par Open VFX Studio ?',
   },
 }

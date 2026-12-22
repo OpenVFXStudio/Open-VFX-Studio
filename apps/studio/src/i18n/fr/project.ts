@@ -10,6 +10,6 @@ export const projectFr: typeof projectEn = {
   apply: 'Appliquer',
   range: 'Des nombres entiers de 16 à 8192.',
   frameRate: 'Cadence',
-  fps: (n) => `${n} fps`,
+  fps: (n) => `${n} fps`,
   rateFixed: 'Seulement quand la timeline est vide.',
 }
