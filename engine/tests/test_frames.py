@@ -1,0 +1,62 @@
+"""Video in and out keeps its colours (frames.py), with OVS's own ffmpeg."""
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from ovs_engine import frames
+from ovs_engine.util import ffmpeg
+
+COLOUR = (208, 40, 40)
+UNKNOWN = "range=unknown:colorspace=unknown:color_primaries=unknown:color_trc=unknown"
+SMPTE = "range=tv:colorspace=smpte170m:color_primaries=smpte170m:color_trc=smpte170m"
+
+
+@unittest.skipUnless(os.environ.get("OVS_FFMPEG"), "needs OVS's ffmpeg (OVS_FFMPEG)")
+class Colours(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="ovs 색 ")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def video(self, size: str, matrix: str, tags: str) -> str:
+        out = self.tmp / f"{size}-{matrix}.mp4"
+        graph = f"color=c=0xd02828:s={size}:r=10,format=rgb24,scale=out_color_matrix={matrix}:out_range=tv,format=yuv420p,setparams={tags}"
+        args = [ffmpeg(), "-y", "-v", "error", "-f", "lavfi", "-i", graph, "-frames:v", "10", "-c:v", "mpeg4", "-q:v", "2", str(out)]
+        subprocess.run(args, check=True)
+        return str(out)
+
+    def near(self, picture: Path, what: str) -> None:
+        from PIL import Image
+
+        got = Image.open(picture).convert("RGB").getpixel((20, 20))
+        self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(got, COLOUR)), f"{what}: {got}")
+
+    def test_frames_are_read_in_the_colours_players_show(self) -> None:
+        for size, matrix, tags in [("1280x720", "bt709", UNKNOWN), ("640x360", "bt601", UNKNOWN), ("1280x720", "bt601", SMPTE)]:
+            src = self.video(size, matrix, tags)
+            what = f"{size} {matrix}"
+            made, fps = frames.decode(src, self.tmp / what / "all")
+            self.assertEqual((len(made), fps), (10, 10.0))
+            self.near(made[0], what)
+            self.near(frames.decode_range(src, 0.2, 0.6, 10, self.tmp / what / "part")[0], what)
+            self.near(frames.frame_at(src, 0.5, self.tmp / what / "one.png"), what)
+
+    def test_a_video_of_a_models_frames_says_its_colours(self) -> None:
+        from PIL import Image
+
+        from ovs_engine.generic import _encode
+
+        dest = self.tmp / "clip.mp4"
+        _encode([Image.new("RGB", (1280, 720), COLOUR)] * 5, 10, self.tmp, dest)
+        probe = Path(ffmpeg()).with_name("ffprobe" + Path(ffmpeg()).suffix)
+        entries = "stream=color_range,color_space,color_transfer,color_primaries"
+        out = subprocess.run([str(probe), "-v", "error", "-show_entries", entries, "-of", "json", str(dest)], capture_output=True, check=True)
+        self.assertEqual(
+            json.loads(out.stdout)["streams"][0],
+            {"color_range": "tv", "color_space": "bt709", "color_transfer": "bt709", "color_primaries": "bt709"},
+        )
+        self.near(frames.frame_at(str(dest), 0.1, self.tmp / "back.png"), "back")

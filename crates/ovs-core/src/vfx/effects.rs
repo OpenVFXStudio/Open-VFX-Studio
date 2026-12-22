@@ -456,21 +456,14 @@ async fn encode_clean(
             "1:a?".into(),
         ];
         args.extend(codec.iter().map(Into::into));
+        args.extend(
+            ovs_media::rgb_to_709(codec[1], "yuv420p")
+                .into_iter()
+                .map(Into::into),
+        );
         // No -shortest: the picture keeps every frame even when the sound (cut to the same range) is a little
         // shorter, as generated videos' often is; else a clip using the whole source no longer fits the cleaned file.
-        args.extend(
-            [
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-movflags",
-                "+faststart",
-            ]
-            .map(Into::into),
-        );
+        args.extend(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"].map(Into::into));
         // A hung encoder (seen once with NVENC) is stopped and the next one tried.
         let limit = std::time::Duration::from_secs_f64(60.0 + (to - from) * 10.0);
         match ffmpeg_within(&args, dest, limit).await {

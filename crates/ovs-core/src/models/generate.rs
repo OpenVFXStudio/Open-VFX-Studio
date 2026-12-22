@@ -1052,8 +1052,6 @@ async fn encode(
         vec![
             "-c:v",
             "libvpx-vp9",
-            "-pix_fmt",
-            "yuva420p",
             "-b:v",
             "0",
             "-crf",
@@ -1073,8 +1071,14 @@ async fn encode(
         ovs_media::frame_pattern(out, frames),
     ];
     args.extend(codec.iter().map(Into::into));
+    let format = if alpha { "yuva420p" } else { "yuv420p" };
+    args.extend(
+        ovs_media::rgb_to_709(codec[1], format)
+            .into_iter()
+            .map(Into::into),
+    );
     if !alpha {
-        args.extend(["-pix_fmt", "yuv420p", "-movflags", "+faststart"].map(Into::into));
+        args.extend(["-movflags", "+faststart"].map(Into::into));
     }
     crate::vfx::ffmpeg(&args, dest).await.map_err(|e| {
         JobError::failed(format!(

@@ -954,6 +954,10 @@ async fn remove_object_swaps_to_cleaned_range() {
         (Some(150), Some(true)),
         "{a}"
     );
+    // The model's frames, in a file that says what it holds.
+    let dir = s.core.tmp.path().join("내 100% 프로젝트");
+    let file = ovs_core::import::resolve(&dir, a["path"].as_str().unwrap());
+    assert!(ovs_media::probe(&file).await.unwrap().says_709);
 }
 
 /// Live check (2026-12-12): sound a little shorter than the picture (common in generated videos) cut the cleaned video
@@ -1175,6 +1179,7 @@ async fn masked_preview_is_made_once_and_served() {
     let file = s.core.tmp.path().join("내 100% 프로젝트").join(&path);
     let p = ovs_media::probe(&file).await.unwrap();
     assert!(p.alpha, "a VP9 proxy with alpha");
+    assert!(p.says_709, "in the colours the render has");
     let served = s.api("GET", &format!("/media/{path}"), None).await;
     assert_eq!(served.status, 200);
     // Other settings are another proxy.
