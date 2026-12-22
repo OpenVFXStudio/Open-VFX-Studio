@@ -2,8 +2,13 @@
 name = "ovs-disk"
 version.workspace = true
 edition.workspace = true
+autotests = false
 license.workspace = true
 publish.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
