@@ -556,10 +556,10 @@ pub fn put_back(m: &Models) {
                 .filter(|(n, id)| plain(n) && id.starts_with('-'));
             let Some((of, _)) = of else { continue };
             let to = dir.join(of);
+            // Not flushed: it was on the disk already.
             if std::fs::symlink_metadata(&to).is_ok() {
                 let _ = std::fs::remove_dir_all(e.path());
             } else if let Err(e) = std::fs::rename(e.path(), &to) {
-                // Not flushed (the rename above): it was on the disk already.
                 eprintln!("warning: {} was not put back: {e}", to.display());
             }
         }

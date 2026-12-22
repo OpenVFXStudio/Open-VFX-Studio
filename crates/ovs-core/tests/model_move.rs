@@ -353,7 +353,7 @@ fn a_copy_that_is_not_the_same_is_never_used() {
     let p = to.join("hf/hub/models--org--name/snapshots/abc/model.safetensors");
     let mut b = std::fs::read(&p).unwrap();
     b[10] ^= 1;
-    std::fs::write(&p, b).unwrap();
+    std::fs::write(&p, &b).unwrap();
     assert_eq!(
         run(h.path(), Some(&to), None).unwrap_err().code(),
         "differs"

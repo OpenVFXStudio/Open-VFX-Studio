@@ -25,7 +25,7 @@ use ovs_core::models::folder_move::{self, Left, Move, NotDeleted, Step};
 use ovs_core::models::folder_remove::delete_all;
 use ovs_core::models::gpu::Gpu;
 use ovs_core::models::{Models, kept, registry};
-use serde_json::{Value, json};
+use serde_json::json;
 
 type Files = BTreeMap<String, Vec<u8>>;
 
