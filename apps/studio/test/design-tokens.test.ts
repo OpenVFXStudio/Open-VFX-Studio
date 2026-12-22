@@ -166,4 +166,12 @@ describe('design tokens', () => {
     })
     expect(dead).toEqual([])
   })
+
+  it('what a toast says can be read while a dialog is open: it lies over dialogs, under menus', () => {
+    const layer = (selector: string) => Number(rules.filter((r) => r.selector === selector && !r.context).flatMap((r) => r.decls).find((d) => d.prop === 'z-index')?.value ?? 0)
+    const [dialog, backdrop, toast, menu] = ['.dialog', '.dialog-backdrop', '.toast', '.menu'].map(layer) as [number, number, number, number]
+    expect(Math.min(dialog, backdrop)).toBeGreaterThan(0)
+    expect(toast).toBeGreaterThan(Math.max(dialog, backdrop))
+    expect(toast).toBeLessThan(menu)
+  })
 })

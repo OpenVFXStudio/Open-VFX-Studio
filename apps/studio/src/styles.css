@@ -1102,8 +1102,10 @@ textarea {
 .track-edge.dragging {
   box-shadow: inset 0 -2px 0 var(--brand);
 }
+/* Over dialogs: what the core refuses from one is said here while it stays open. Under menus. */
 .toast {
   position: fixed;
+  z-index: 2500;
   bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
