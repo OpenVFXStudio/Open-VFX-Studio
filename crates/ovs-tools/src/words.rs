@@ -7,7 +7,7 @@ use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
 use super::{ASK_FIRST, View, find_track, ids_of, say, sec, str_at};
-use crate::session::{ToolSession, arg_num, fail, frames, json_result};
+use crate::session::{ToolSession, arg_num, frames, json_result};
 use crate::{ClientError, Core};
 
 /// `ranges` in frames, in order, touching ones as one.
