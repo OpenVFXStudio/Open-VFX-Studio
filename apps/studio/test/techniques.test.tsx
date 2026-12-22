@@ -261,7 +261,7 @@ describe('the Model | Technique switch', () => {
     const form = await screen.findByRole('region', { name: 'Film grain' })
     expect(form.textContent).toContain('Adds film grain to a picture.')
     expect(form.textContent).toContain('Version 1')
-    expect(form.textContent).toContain('This project hasn’t run it yet: its first run uses version 1 and keeps it.')
+    expect(form.textContent).toContain('This project will keep version 1 from its first run.')
     // Uses: its models by name.
     expect(within(form).getByRole('list', { name: 'Uses' }).textContent).toContain('Z-Image Turbo')
     const run = within(form).getByRole('button', { name: 'Run' }) as HTMLButtonElement
@@ -297,7 +297,7 @@ describe('the Model | Technique switch', () => {
     await choose(/Depth relight/)
     const form = await screen.findByRole('region', { name: 'Depth relight' })
     expect(form.textContent).toContain('Update available: version 2. This project uses version 1.')
-    expect(form.textContent).toContain('A model it uses changed since this project started using this technique.')
+    expect(form.textContent).toContain('A model it uses has changed since.')
     expect(form.textContent).toContain('Version 1')
     // Version 1's form: Steps, not Light.
     expect(within(form).getByRole('spinbutton', { name: 'Steps' })).toBeTruthy()
@@ -379,7 +379,7 @@ describe('the Model | Technique switch', () => {
     render(<GeneratePanel />)
     await toTechniques()
     const form = await screen.findByRole('region', { name: 'Film grain' })
-    expect(form.textContent).toContain('This project used version 1, which is no longer kept: its next run uses version 3.')
+    expect(form.textContent).toContain('Version 1 is gone: the next run uses version 3.')
     expect(form.textContent).not.toContain('This project uses version 1')
   })
 

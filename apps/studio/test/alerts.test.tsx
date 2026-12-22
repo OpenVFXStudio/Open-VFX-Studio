@@ -143,7 +143,7 @@ describe('Settings › Notifications', () => {
   it('has a switch for each kind, and sends only what changed', () => {
     const { notify } = bridge()
     render(<NotificationSettings />)
-    const kinds = ['Exports', 'Things made with AI', 'Installs', 'The agent']
+    const kinds = ['Exports', 'Things made with AI', 'Installs', 'The agent: finished, or waiting for an answer']
     for (const k of kinds) expect((screen.getByRole('checkbox', { name: k }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Installs' }))
     expect(notify.set).toHaveBeenLastCalledWith({ installs: false })
@@ -161,11 +161,11 @@ describe('Settings › Notifications', () => {
   it('mutes, and says until when', () => {
     const { notify } = bridge()
     render(<NotificationSettings />)
-    fireEvent.click(screen.getByRole('radio', { name: 'Until tomorrow morning' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Until morning' }))
     expect(notify.mute).toHaveBeenLastCalledWith('morning')
     notifyState({ ...NOTIFY, muted: true, settings: { ...NOTIFY.settings, mute: { from: 0, until: new Date(2026, 11, 23, 8).getTime() } } })
     expect(screen.getByRole('status').textContent).toMatch(/Muted until .*8:00/)
-    fireEvent.click(screen.getByRole('radio', { name: 'Not muted' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
     expect(notify.mute).toHaveBeenLastCalledWith('off')
   })
   it('says the day in each language as it is written there', () => {
@@ -197,7 +197,7 @@ describe('the bell in Jobs', () => {
     const { notify } = bridge()
     render(<NotifyBell />)
     fireEvent.click(screen.getByRole('button', { name: 'Mute notifications' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'For an hour' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '1 hour' }))
     expect(notify.mute).toHaveBeenLastCalledWith('hour')
     notifyState({ ...NOTIFY, muted: true, settings: { ...NOTIFY.settings, mute: { from: 0, until: new Date(2026, 11, 22, 15, 30).getTime() } } })
     const on = screen.getByRole('button', { name: /^Muted until .*3:30.*\. Turn on again$/ })

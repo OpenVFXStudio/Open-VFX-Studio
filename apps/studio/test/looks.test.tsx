@@ -191,7 +191,7 @@ describe('the look picker', () => {
     render(<GeneratePanel />)
     await chooseNeon()
     expect(screen.getByText('Update available: version 3. This project uses version 2.')).toBeTruthy()
-    expect(screen.getByText('The model changed since this project started using this look.')).toBeTruthy()
+    expect(screen.getByText('The model has changed since.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Update' }))
     await waitFor(() => expect(posts('/api/looks/neon/update')[0]?.body).toEqual({ actor: HUMAN }))
     await waitFor(() => expect(useStudio.getState().toast).toBe('This project now uses version 3 of Neon noir. Pictures made before keep their recipes.'))
@@ -222,7 +222,7 @@ describe('the look picker', () => {
     render(<GeneratePanel />)
     await chooseNeon()
     fireEvent.click(screen.getByRole('button', { name: 'Change' }))
-    expect(useStudio.getState().toast).toBe('The look’s pose picture isn’t in this project yet, so it’s left out. Generate once with the look to bring it in.')
+    expect(useStudio.getState().toast).toBe('Left out until you generate with this look once: pose.')
     expect(useStudio.getState().guides['z-image-turbo'] ?? []).toEqual([])
   })
 

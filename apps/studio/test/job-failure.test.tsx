@@ -22,7 +22,7 @@ it('says what failed and what to do; the log is behind Details, to scroll and to
   useStudio.setState({ jobs: [job('render', LOG)] })
   render(<JobsPanel />)
   const row = screen.getByTestId('job-row')
-  expect(row.textContent).toContain('The export failed. Try again. If it fails again, Details shows what happened.')
+  expect(row.textContent).toContain('The export failed. Try again.')
   expect(row.textContent).not.toContain('scale2ref')
   expect(screen.getByRole('button', { name: 'Try again…' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Details' }))

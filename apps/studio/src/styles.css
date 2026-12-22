@@ -4213,7 +4213,7 @@ details[open]::details-content {
 .subagent {
   animation: ovs-rise var(--dur-base) var(--ease-out);
 }
-/* Progress bars: thin and neutral (the Generate tab's stay amber). They move smoothly between the core's updates; a job
+/* Progress bars: thin and emerald. They move smoothly between the core's updates; a job
  * that has not reported yet shows a slow sweep. */
 progress {
   appearance: none;
@@ -4232,12 +4232,9 @@ progress::-webkit-progress-value {
   transition: width 400ms var(--ease-out);
   background: var(--brand);
 }
-.gen-job progress::-webkit-progress-value {
-  background: var(--tally);
-}
 .job-bar progress[value='0']::-webkit-progress-bar,
 .gen-job progress[value='0']::-webkit-progress-bar {
-  background: linear-gradient(90deg, var(--g3) 0%, var(--tally-line) 50%, var(--g3) 100%);
+  background: linear-gradient(90deg, var(--g3) 0%, var(--ink-3) 50%, var(--g3) 100%);
   background-size: 200% 100%;
   animation: ovs-sweep 1.8s linear infinite;
 }

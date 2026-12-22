@@ -197,7 +197,7 @@ describe('the keyframe graph', () => {
     expect(useWorkspace.getState().under).toBeNull()
     act(() => useStudio.setState({ selection: ['cap1'] }))
     render(<GraphPanel />)
-    expect(screen.getByText('Select a clip or scene to see its keyframes.')).toBeTruthy()
+    expect(screen.getByText('Select a clip to see its keyframes.')).toBeTruthy()
     act(() => useStudio.setState({ selection: ['clipB'], agentWork: { editing: ['a'], stopped: null } as never }))
     drag([160, 16], [170, 80])
     release([170, 80])

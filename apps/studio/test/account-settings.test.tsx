@@ -142,7 +142,7 @@ describe('Settings › Accounts', () => {
   it('warns_when_the_token_cannot_read_gated_models', async () => {
     account = { ...ON, gatedRead: false }
     await openAccounts()
-    expect(await screen.findByText("This token cannot download gated models. Create one with 'Read access to public gated repositories'.")).toBeTruthy()
+    expect(await screen.findByText("This token cannot download gated models. It needs 'Read access to public gated repositories'.")).toBeTruthy()
   })
 
   it('disconnects', async () => {
@@ -171,11 +171,10 @@ describe('Settings › Accounts', () => {
 })
 
 describe('the Hugging Face card', () => {
-  it('the section says what accounts are for and where the sign-in is kept', async () => {
+  it('says what the account is for and where the sign-in is kept', async () => {
     await openAccounts()
     expect(await screen.findByRole('heading', { name: 'Accounts' })).toBeTruthy()
-    expect(screen.getByText('Connect services OVS downloads models from. Your sign-in stays in Windows Credential Manager.')).toBeTruthy()
-    expect(screen.getByText('Needed for models you must accept terms for, like FLUX.')).toBeTruthy()
+    expect(screen.getByText('For models with terms to accept, like FLUX. Your sign-in is kept in Windows Credential Manager.')).toBeTruthy()
   })
 
   it('sign-in tells the core the studio language, for the page the browser shows', async () => {
@@ -235,7 +234,7 @@ describe('the Hugging Face card', () => {
     await openAccounts()
     checkReply = { status: 200, body: { ...ON, gatedRead: false } }
     fireEvent.click(await screen.findByRole('button', { name: 'Check' }))
-    expect(await screen.findByText("This token cannot download gated models. Create one with 'Read access to public gated repositories'.")).toBeTruthy()
+    expect(await screen.findByText("This token cannot download gated models. It needs 'Read access to public gated repositories'.")).toBeTruthy()
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/accounts/huggingface/check')).toBe(true)
     checkReply = { status: 502, body: { error: { code: 'HubUnreachable', message: 'core words' } } }
     fireEvent.click(screen.getByRole('button', { name: 'Check' }))

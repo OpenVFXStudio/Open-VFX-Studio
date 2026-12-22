@@ -211,7 +211,7 @@ describe('the Record dialog', () => {
     const notes = await within(d).findByRole('radio', { name: /Notes/ })
     expect((within(d).getByRole('radio', { name: /Display 1/ }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(notes)
-    expect(within(d).getByText('Records everything you hear on this computer.')).toBeTruthy()
+    expect(within(d).getByText('Everything you hear on this computer.')).toBeTruthy()
     fireEvent.click(within(d).getByRole('checkbox', { name: 'Computer sound' }))
     // Chromium's `communications` entry is not offered; `default` says which device it is.
     const mic = within(d).getByRole('combobox', { name: 'Mic' }) as HTMLSelectElement
@@ -413,7 +413,7 @@ describe('Settings › Recording', () => {
     const box = (await within(dialog).findByRole('checkbox', { name: 'Let agents record without asking' })) as HTMLInputElement
     await waitFor(() => expect(calls.some((c) => c.url === '/api/settings' && c.method === 'GET')).toBe(true))
     expect(box.checked).toBe(false)
-    expect(within(dialog).getByText('When off, OVS asks you each time an agent wants to record. The recording bar always shows a recording.')).toBeTruthy()
+    expect(within(dialog).getByText('The recording bar always shows a recording.')).toBeTruthy()
     fireEvent.click(box)
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ recordWithoutAsking: true }))
     expect(box.checked).toBe(true)
@@ -456,10 +456,10 @@ describe('words', () => {
     expect(ko.media.record).toBe('녹화…')
     expect(ko.record.start).toBe('녹화 시작')
     expect(ko.record.onTimeline).toBe('타임라인에 넣기')
-    expect(ko.record.computerSoundHint).toBe('이 컴퓨터에서 들리는 모든 소리를 녹음해요.')
+    expect(ko.record.computerSoundHint).toBe('이 컴퓨터에서 들리는 모든 소리예요.')
     expect(ko.record.titleBar('03:12')).toBe('녹화 중 03:12')
     expect(ko.recovery.recordingStopped('오후 2:30')).toBe('오후 2:30에 시작한 녹화가 끝나지 않았어요.')
     expect(ko.settings.recordWithoutAsking).toBe('에이전트가 묻지 않고 녹화하기')
-    expect(ko.settings.recordWithoutAskingHint).toBe('끄면 에이전트가 녹화하려 할 때마다 물어봐요. 녹화 중에는 항상 녹화 바가 보여요.')
+    expect(ko.settings.recordWithoutAskingHint).toBe('녹화 중에는 항상 녹화 바가 보여요.')
   })
 })

@@ -89,11 +89,11 @@ describe('Properties section', () => {
   it('asks for a selection when nothing it can show is selected', () => {
     useStudio.setState({ selection: [] })
     render(<PropertiesPanel />)
-    expect(screen.getByText('Select a clip or scene to see its properties.')).toBeTruthy()
+    expect(screen.getByText('Select a clip to see its properties.')).toBeTruthy()
     cleanup()
     useStudio.setState({ selection: ['cap1'] })
     render(<PropertiesPanel />)
-    expect(screen.getByText('Select a clip or scene to see its properties.')).toBeTruthy()
+    expect(screen.getByText('Select a clip to see its properties.')).toBeTruthy()
   })
 
   it("shows the selected clip's values at the playhead", () => {

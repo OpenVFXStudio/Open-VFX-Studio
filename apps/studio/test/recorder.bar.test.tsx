@@ -145,7 +145,7 @@ describe('RecorderBar', () => {
 
   it('failed after a core restart, and nothing recorded', () => {
     render(<RecorderBar client={client({ mode: 'failed', error: { code: 'CoreRestarted', message: 'x' } })} now={now} />)
-    expect(bar().textContent).toContain('OVS restarted during the recording. What was recorded is kept; OVS offers it when the project opens.')
+    expect(bar().textContent).toContain('OVS restarted. What was recorded is kept.')
     cleanup()
     render(<RecorderBar client={client({ mode: 'failed', error: { code: 'NothingRecorded', message: 'x' } })} now={now} />)
     expect(bar().textContent).toContain('Nothing was recorded.')

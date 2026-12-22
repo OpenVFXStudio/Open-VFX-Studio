@@ -507,7 +507,7 @@ describe('Guides in the Generate tab', () => {
     fireEvent.click(guide('Pose').getByRole('button', { name: 'Make map' }))
     await waitFor(() => expect(useStudio.getState().jobs.some((j) => j.id === 'cj1')).toBe(true))
     const foot = () => within(document.querySelector('.gen-foot') as HTMLElement)
-    expect(foot().getByText('Commercial OK')).toBeTruthy()
+    expect(document.querySelector('.gen-foot .licence-badge')).toBeNull()
     mapMade('map1', 'pose', { use: 'nonCommercial', credit: false }, 'dwpose')
     await waitFor(() => expect(foot().getByText('Non-commercial')).toBeTruthy())
   })

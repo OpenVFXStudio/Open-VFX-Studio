@@ -338,7 +338,7 @@ describe('dragging', () => {
     await show({}, base().map((t) => (t.id === 'V2' ? { ...t, locked: true as const } : t)))
     drag([470, Y.v2], [600, Y.v2])
     expect(edits()).toEqual([])
-    expect(useStudio.getState().toast).toBe('Track V2 is locked. Unlock it to change what is on it.')
+    expect(useStudio.getState().toast).toBe('Track V2 is locked.')
   })
   it('an edge trims; with the ripple tool from anywhere on the clip, and what follows comes along', async () => {
     await show()
