@@ -1079,8 +1079,12 @@ async fn encode(
     Ok(())
 }
 
-/// Caption items for the segments, on the first caption track (a new one when there is none), lined up with the
-/// first clip of the source asset on the main sequence (else from 0).
+/// Caption items for the segments, on the first caption track that is free there (not a locked or a hidden one), lined
+/// up with the first clip of the source asset on the main sequence.
+///
+/// A person who asks gets captions whatever is there: from 0 when the asset is not on the sequence, on a new track when
+/// none is free. An agent asks mostly to hear what a file says (every voice take it makes), so then nothing goes on the
+/// timeline and the lines are the answer; otherwise each take adds a caption track at 0 (projects had 91 of them).
 fn place_captions(
     svc: &Arc<ProjectService>,
     req: &Request,
@@ -1097,7 +1101,7 @@ fn place_captions(
         .values()
         .find_map(|v| v.get("asset").and_then(Value::as_str).map(str::to_string));
     let tracks = seq["tracks"].as_array().cloned().unwrap_or_default();
-    let offset_sec = source
+    let placed_sec = source
         .as_deref()
         .and_then(|aid| {
             tracks
@@ -1105,8 +1109,34 @@ fn place_captions(
                 .flat_map(|t| t["items"].as_array().cloned().unwrap_or_default())
                 .find(|i| i["asset"] == aid)
         })
-        .map(|i| (i["start"].as_f64().unwrap_or(0.0) - i["in"].as_f64().unwrap_or(0.0)) / fps)
-        .unwrap_or(0.0);
+        .map(|i| (i["start"].as_f64().unwrap_or(0.0) - i["in"].as_f64().unwrap_or(0.0)) / fps);
+    let offset_sec = placed_sec.unwrap_or(0.0);
+    let only_lines = |why: &str| {
+        let ms = |s: f64| (s * 1000.0).round() / 1000.0;
+        let lines: Vec<Value> = segments
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| {
+                let (start, end) = (s["start"].as_f64()?, s["end"].as_f64()?);
+                let text = s["text"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())?;
+                Some(json!({ "startSec": ms(start), "endSec": ms(end), "text": text }))
+            })
+            .collect();
+        let note = format!(
+            "Nothing went on the timeline: {why} lines is what the file says, in seconds from its start."
+        );
+        Ok(json!({ "captions": 0, "lines": lines, "note": note }))
+    };
+    let by_agent = req.actor.kind == ovs_project::ActorKind::Agent;
+    if by_agent && placed_sec.is_none() {
+        return only_lines(
+            "the file is not on the main sequence. To caption it, put its clip there first and generate again.",
+        );
+    }
     // The caption items to add, in frames.
     let mut wanted: Vec<(i64, i64, String)> = Vec::new();
     for s in segments.as_array().into_iter().flatten() {
@@ -1129,7 +1159,7 @@ fn place_captions(
             *d0 = (next - *s0).max(1);
         }
     }
-    // The first unlocked caption track where every line fits between what is already there, else a new one.
+    // The first caption track in use where every line fits between what is already there, else a new one.
     let free = |t: &Value| {
         let items = t["items"].as_array().cloned().unwrap_or_default();
         wanted.iter().all(|(s, d, _)| {
@@ -1143,12 +1173,15 @@ fn place_captions(
             })
         })
     };
+    let usable = |t: &&Value| t["kind"] == "caption" && t["locked"] != true && t["muted"] != true;
+    let found = tracks.iter().filter(usable).find(|t| free(t));
+    if by_agent && found.is_none() && tracks.iter().any(|t| usable(&t)) {
+        return only_lines(
+            "there are captions at that time already. Change those, or delete them and generate again.",
+        );
+    }
     let mut ops = Vec::new();
-    let track = match tracks
-        .iter()
-        .find(|t| t["kind"] == "caption" && t["locked"] != true && free(t))
-        .and_then(|t| t["id"].as_str())
-    {
+    let track = match found.and_then(|t| t["id"].as_str()) {
         Some(t) => t.to_string(),
         None => {
             let id = ovs_project::new_id("t");

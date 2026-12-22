@@ -213,12 +213,12 @@ per-frame sum `P(a) = 0`, `P(i + 1) = P(i) + r(i)`; `D(m) = (m - a) * r(a)` for 
 ```
 
 `scripts/gen-plan-cases.ts` writes the file from `packages/project/src/plan.ts` and
-`packages/project/test/plan-cases.test.ts` replays it. The ops themselves are not part of the contract, only the state they
-lead to, item versions and markers included: a plan names each item it moves in one `moveItem`, each clip it silences in one
+`packages/project/test/plan-cases.test.ts` and `crates/ovs-project/tests/conformance_plan.rs` replay it. The ops themselves are not part of the contract, only the state they
+lead to, item versions, markers and comments included: a plan names each item it moves in one `moveItem`, each clip it silences in one
 `setItem`. Calls:
 
 - `rippleDelete { items }`, `detachAudio { items }`, `duplicateItems { items }`; ids that are not there are passed over
-- `insertGap { at, length, tracks? }` (`tracks` absent: every unlocked track, and the markers)
+- `insertGap { at, length, tracks? }` (`tracks` absent: every unlocked track, and the markers and comments)
 - `moveItems { items, delta, trackDelta, kind?, keepTracks? }` (`trackDelta` counts tracks of the item's kind in the
   file's order; `kind` absent: items of every kind change tracks)
 
