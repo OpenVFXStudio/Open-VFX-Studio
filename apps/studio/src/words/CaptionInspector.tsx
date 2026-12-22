@@ -156,12 +156,14 @@ function Words({ id, text, held }: { id: string; text: string; held: boolean }) 
 function Preset({ id, name, held, onPick }: { id: PresetId; name: string; held: boolean; onPick(): void }) {
   const band = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    // As on a small picture of its own, in its middle.
-    if (band.current) drawCaption(band.current, name, { ...presetLook(id, { width: 420, height: 420 }), place: 'middle', width: 100 }, { width: 96, height: 44 })
+    // As in a picture where words are 18 px, in the middle of the tile.
+    if (band.current) drawCaption(band.current, name, { size: 18, ...presetLook(id, { width: 346, height: 346 }), place: 'middle', width: 100 }, { width: 96, height: 44 })
   }, [id, name])
   return (
     <button type="button" className="words-preset" aria-label={name} title={name} disabled={held} onClick={onPick}>
-      <span ref={band} />
+      <span className="words-preset-name">
+        <span ref={band} />
+      </span>
     </button>
   )
 }
