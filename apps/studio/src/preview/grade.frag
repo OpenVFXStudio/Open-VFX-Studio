@@ -1,7 +1,7 @@
 // The preview's colour grade and flash wash, in one fragment shader: the render's filters, in the render's order, with
 // the same maths (ovs-render compose/color.rs and compose/chain.rs; spec stage 1 in Open-VFX-Studio-dev,
 // docs/superpowers/specs/2026-12-17-effects-keyframes-speed-design.md). levels -> colortemperature -> huesaturation
-// -> vibrance -> wheels and curves (one table) -> LUT -> each wash. crates/ovs-render/tests/color_parity.rs renders a chart through this file and through
+// -> vibrance -> wheels and curves (one table) -> LUT -> all of these near one colour only -> each wash. crates/ovs-render/tests/color_parity.rs renders a chart through this file and through
 // ffmpeg and compares them.
 //
 // Each step ports the per-pixel arithmetic of an ffmpeg 8.1 filter (LGPL-2.1-or-later), named beside it. The render
@@ -32,6 +32,13 @@ uniform sampler2D uTable;
 uniform float uLutSize;
 uniform float uLutStrength;
 uniform sampler2D uLut;
+// The one colour all of the above is kept to (packages/project/src/pick.ts): how far each colour is from it as a table
+// laid out as the LUT, uPickSize points a side (0: no such colour), and what of it counts.
+uniform float uPickSize;
+uniform sampler2D uPick;
+uniform float uPickRange;
+uniform float uPickEdge;
+uniform float uPickInvert;
 
 // How a filter stores a level: av_clip_uint8 of a float truncates, then clips (a hair over, so a level the maths
 // lands on exactly is not lost to float rounding).
@@ -156,21 +163,21 @@ vec3 table(vec3 c) {
   return floor(vec3(texture2D(uTable, vec2(at.r, 0.5)).r, texture2D(uTable, vec2(at.g, 0.5)).g, texture2D(uTable, vec2(at.b, 0.5)).b) * 255.0 + 0.5);
 }
 
-// One point of the LUT, 0..1.
-vec3 lutPoint(vec3 p) {
-  vec2 size = vec2(uLutSize * 8.0, uLutSize * ceil(uLutSize / 8.0) * 2.0);
-  vec2 at = vec2(mod(p.b, 8.0) * uLutSize + p.r + 0.5, floor(p.b / 8.0) * uLutSize + p.g + 0.5);
-  vec3 hi = floor(texture2D(uLut, at / size).rgb * 255.0 + 0.5);
-  vec3 lo = floor(texture2D(uLut, (at + vec2(0.0, size.y * 0.5)) / size).rgb * 255.0 + 0.5);
+// One point of a table of n points a side, 0..1.
+vec3 lutPoint(sampler2D tex, float n, vec3 p) {
+  vec2 size = vec2(n * 8.0, n * ceil(n / 8.0) * 2.0);
+  vec2 at = vec2(mod(p.b, 8.0) * n + p.r + 0.5, floor(p.b / 8.0) * n + p.g + 0.5);
+  vec3 hi = floor(texture2D(tex, at / size).rgb * 255.0 + 0.5);
+  vec3 lo = floor(texture2D(tex, (at + vec2(0.0, size.y * 0.5)) / size).rgb * 255.0 + 0.5);
   return (hi * 256.0 + lo) / 65535.0;
 }
 
 // libavfilter/vf_lut3d.c `interp_tetrahedral`: the four corners of the cell around the colour, the channel that is
-// furthest in stepped first. Below full strength the picture and the LUT's are each scaled to whole levels and added.
-vec3 lut(vec3 c) {
-  vec3 at = c * ((uLutSize - 1.0) / 255.0);
-  vec3 p = min(floor(at + 1e-5), uLutSize - 1.0);
-  vec3 n = min(p + 1.0, uLutSize - 1.0);
+// furthest in stepped first.
+vec3 through(sampler2D tex, float size, vec3 c) {
+  vec3 at = c * ((size - 1.0) / 255.0);
+  vec3 p = min(floor(at + 1e-5), size - 1.0);
+  vec3 n = min(p + 1.0, size - 1.0);
   vec3 d = max(at - p, 0.0);
   vec3 a;
   vec3 b;
@@ -194,16 +201,33 @@ vec3 lut(vec3 c) {
       a = vec3(p.r, n.g, p.b); b = vec3(n.r, n.g, p.b); hi = d.g; mid = d.r; lo = d.b;
     }
   }
-  vec3 v = (1.0 - hi) * lutPoint(p) + (hi - mid) * lutPoint(a) + (mid - lo) * lutPoint(b) + lo * lutPoint(n);
-  vec3 o = clamp(floor(v * 255.0 + 0.5 + 1e-4), 0.0, 255.0);
+  vec3 v = (1.0 - hi) * lutPoint(tex, size, p) + (hi - mid) * lutPoint(tex, size, a) + (mid - lo) * lutPoint(tex, size, b) + lo * lutPoint(tex, size, n);
+  return clamp(floor(v * 255.0 + 0.5 + 1e-4), 0.0, 255.0);
+}
+
+// The LUT. Below full strength the picture and the LUT's are each scaled to whole levels and added.
+vec3 lut(vec3 c) {
+  vec3 o = through(uLut, uLutSize, c);
   float s = six(clamp(uLutStrength, 0.0, 1.0));
   if (s >= 1.0) return o;
   return min(floor(c * six(1.0 - s) + 0.5 + 1e-4) + floor(o * s + 0.5 + 1e-4), 255.0);
 }
 
+// One colour only: the graded colour over the picture's own by how near that is to the picked one: the table by
+// `lut3d`, its share by `lutrgb` (pick.ts `pickLevel`, compose/pick.rs), then libavfilter/vf_maskedmerge.c in 8 bits.
+vec3 picked(vec3 own, vec3 c) {
+  float d = through(uPick, uPickSize, own).r;
+  float far = (uPickRange + uPickEdge) * 255.0;
+  float on = d <= far + 1e-3 ? 255.0 : 0.0;
+  if (uPickEdge > 0.0) on = floor(clamp((far - d) / (uPickEdge * 255.0), 0.0, 1.0) * 255.0 + 0.5 + 1e-3);
+  if (uPickInvert > 0.5) on = 255.0 - on;
+  return own + floor((on * (c - own) + 128.0) / 256.0);
+}
+
 void main() {
   vec4 px = texture2D(uImage, vUv);
-  vec3 c = floor(px.rgb * 255.0 + 0.5);
+  vec3 own = floor(px.rgb * 255.0 + 0.5);
+  vec3 c = own;
   // A filter the render leaves out (its value neutral) is skipped here too.
   if (uExposure != 0.0 || uContrast != 0.0) c = levels(c);
   if (uTemperature != 0.0) c = temperature(c);
@@ -211,6 +235,7 @@ void main() {
   if (uVibrance != 0.0) c = vibrance(c);
   if (uTableOn > 0.5) c = table(c);
   if (uLutSize > 1.5 && uLutStrength > 0.0) c = lut(c);
+  if (uPickSize > 1.5) c = picked(own, c);
   for (int i = 0; i < 4; i++) {
     if (i >= uWashes) break;
     c = wash(c, uWashColor[i], uWashAmount[i]);

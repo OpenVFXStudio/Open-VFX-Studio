@@ -5,6 +5,7 @@ pub mod grade;
 pub mod graph;
 pub mod key;
 pub mod matrix;
+pub mod pick;
 pub mod presets;
 pub mod resolve;
 pub mod shapes;

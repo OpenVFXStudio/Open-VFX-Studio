@@ -9,9 +9,9 @@ import type { Found } from '../graph/state'
 import { useT } from '../i18n'
 import { penPath } from '../preview/shapes'
 import { agentBusy, useStudio } from '../store'
-import { sampleAt } from './sample'
+import { clipsBeneath, sampleAt } from './sample'
 import { changed, fromBox, intoBox, newPen, newShape, onFrame, onPicture, placeOf, resized, shapeName, shapesNow, type Corner, type Pt, type ShapeNumber } from './shapes'
-import { chooseShape, cutItem, setChroma, setShapes, setTool, useCut } from './state'
+import { chooseShape, cutItem, setChroma, setPick, setShapes, setTool, useCut } from './state'
 import '../styles/cut.css'
 
 const CORNERS: Corner[] = ['nw', 'ne', 'se', 'sw']
@@ -45,7 +45,7 @@ export function CutTools() {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [tool])
   if (!f || busy || playhead < f.item.start || playhead >= itemEnd(f.item)) return null
-  if (tool?.item === f.item.id) return tool.kind === 'pick' ? <PickColour found={f} /> : tool.shape === 'pen' ? <DrawPen found={f} /> : <DrawBox found={f} shape={tool.shape} />
+  if (tool?.item === f.item.id) return tool.kind === 'pick' ? <PickColour found={f} grade={tool.for === 'grade'} /> : tool.shape === 'pen' ? <DrawPen found={f} /> : <DrawBox found={f} shape={tool.shape} />
   const shape = chosen?.item === f.item.id ? f.item.shapes?.find((s) => s.id === chosen.shape) : undefined
   return shape ? <Handles key={shape.id} found={f} shape={shape} /> : null
 }
@@ -77,16 +77,22 @@ const Hint = ({ text }: { text: string }) => (
   </p>
 )
 
-function PickColour({ found }: { found: Found }) {
+function PickColour({ found, grade }: { found: Found; grade: boolean }) {
   const m = useT()
   const { ref, W, H, at, css } = useFrame()
   const playhead = useStudio((s) => s.playhead)
   const [over, setOver] = useState<{ p: Pt; colour: string | null } | null>(null)
   const read = (e: { clientX: number; clientY: number }): { p: Pt; colour: string | null } => {
     const p = at(e)
-    const q = onPicture(placeOf(found.item, playhead), p)
     const stage = ref.current?.parentElement
-    return { p, colour: q && stage ? sampleAt(stage, found.item, q, W, H) : null }
+    if (!stage) return { p, colour: null }
+    // An adjustment clip has the picture beneath it.
+    for (const item of found.item.type === 'adjustment' ? clipsBeneath(found, playhead) : [found.item]) {
+      const q = onPicture(placeOf(item, playhead), p)
+      const colour = q && sampleAt(stage, item, q, W, H)
+      if (colour) return { p, colour }
+    }
+    return { p, colour: null }
   }
   return (
     <div
@@ -99,7 +105,8 @@ function PickColour({ found }: { found: Found }) {
       onClick={(e) => {
         const { colour } = read(e)
         if (!colour) return
-        setChroma(found, { color: colour })
+        if (grade) setPick(found, colour)
+        else setChroma(found, { color: colour })
         setTool(null)
       }}
     >
@@ -108,7 +115,7 @@ function PickColour({ found }: { found: Found }) {
           <b>{over.colour}</b>
         </span>
       )}
-      <Hint text={over && !over.colour ? m.vfx.offClip : m.cut.pickHint} />
+      <Hint text={over && !over.colour ? m.vfx.offClip : grade ? m.filters.oneColour.pickHint : m.cut.pickHint} />
     </div>
   )
 }

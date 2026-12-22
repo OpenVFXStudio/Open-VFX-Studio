@@ -2,8 +2,9 @@
 //! `list_luts` and `read_scopes`. Every change is a `setItem` with a `color` patch, as in the studio's Colour tab;
 //! keys over time go through `set_keys color.<value>`.
 use ovs_project::grade::WHEEL_KEYS;
+use ovs_project::pick::PICK_KEYS;
 use ovs_project::{ClipItem, Item, Keyed};
-use rmcp::model::CallToolResult;
+use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{Map, Value, json};
 
 use crate::session::{ToolSession, arg, arg_num, arg_str, enc, fail, frames, json_result};
@@ -36,6 +37,7 @@ fn fields() -> impl Iterator<Item = &'static str> {
         .chain(WHEEL_KEYS)
         .chain(CURVES)
         .chain(["lut", "lutStrength"])
+        .chain(PICK_KEYS)
 }
 
 /// The `color` patch of `set_grade`'s arguments: a wheel is one number for its three channels or `[red, green, blue]`;
@@ -81,8 +83,18 @@ fn grade_patch(a: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     if a.get("lut").is_some_and(Value::is_null) {
         out.insert("lutStrength".into(), Value::Null);
     }
+    for k in PICK_KEYS {
+        if let Some(v) = a.get(k) {
+            let off = v.as_bool() == Some(false);
+            out.insert(k.into(), if off { Value::Null } else { v.clone() });
+        }
+    }
+    // Without its colour the rest of a pick means nothing.
+    if a.get("pick").is_some_and(Value::is_null) {
+        out.extend(PICK_KEYS.map(|k| (k.to_string(), Value::Null)));
+    }
     if out.is_empty() {
-        return Err("give what to set: exposure, contrast, saturation, temperature, vibrance, lift, gamma, gain, a curve, a lut or reset.".into());
+        return Err("give what to set: exposure, contrast, saturation, temperature, vibrance, lift, gamma, gain, a curve, a lut, a pick or reset.".into());
     }
     Ok(out)
 }
@@ -103,10 +115,31 @@ fn copied(c: &ClipItem, k: f64) -> Map<String, Value> {
                 Some(v) => v.clone(),
                 None => Value::Null,
             };
-            let gone = v.as_f64() == Some(0.0) && name != "lutStrength";
+            let zero_counts = name == "lutStrength" || PICK_KEYS.contains(&name);
+            let gone = v.as_f64() == Some(0.0) && !zero_counts;
             (name.to_string(), if gone { Value::Null } else { v })
         })
         .collect()
+}
+
+/// `get_frame`'s `picked`: the frame with what clip `item`'s one colour picks shown.
+pub(crate) async fn picked_frame<C: Core>(
+    c: &C,
+    seq: &str,
+    item: &str,
+    at: i64,
+) -> Result<CallToolResult, ClientError> {
+    let path = format!(
+        "/api/colour/picked?sequence={}&item={}&at={at}",
+        enc(seq),
+        enc(item)
+    );
+    let r = c.request("GET", &path, None).await?;
+    let png = r["png"].as_str().unwrap_or_default().to_string();
+    Ok(CallToolResult::success(vec![ContentBlock::image(
+        png,
+        "image/png",
+    )]))
 }
 
 impl ToolSession {
@@ -238,11 +271,23 @@ mod tests {
     fn reset_takes_away_what_is_not_given_and_no_lut_no_strength() {
         let p = patch(json!({"reset": true, "saturation": 0.2})).unwrap();
         assert_eq!(p["saturation"], 0.2);
-        assert_eq!(p.as_object().unwrap().len(), 5 + 9 + 4 + 2);
+        assert_eq!(p.as_object().unwrap().len(), 5 + 9 + 4 + 2 + 4);
         assert!(p["curveG"].is_null() && p["gammaB"].is_null());
         assert_eq!(
             patch(json!({"lut": null})).unwrap(),
             json!({"lut": null, "lutStrength": null})
+        );
+    }
+
+    #[test]
+    fn a_pick_goes_whole_and_not_inverted_is_no_field() {
+        assert_eq!(
+            patch(json!({"pick": "#c81e1e", "pickRange": 0, "pickInvert": false})).unwrap(),
+            json!({"pick": "#c81e1e", "pickRange": 0, "pickInvert": null})
+        );
+        assert_eq!(
+            patch(json!({"pick": null, "pickEdge": 0.2})).unwrap(),
+            json!({"pick": null, "pickRange": null, "pickEdge": null, "pickInvert": null})
         );
     }
 }

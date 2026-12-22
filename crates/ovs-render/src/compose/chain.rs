@@ -16,8 +16,9 @@ use std::collections::HashSet;
 use std::f64::consts::PI;
 
 use super::color::{ColorUse, color_filters, color_options};
-use super::grade::{GradeUse, grade_filters, grade_options};
+use super::grade::{GradeUse, grade_filters, grade_options, is_behind};
 use super::graph::{escape_filter_text, sec};
+use super::pick::{pick_filters, pick_options};
 use super::resolve::Layer;
 use super::values::{FrameValues, Wash};
 use crate::js::{js_num, js_round};
@@ -151,8 +152,8 @@ pub(crate) struct ChunkUse {
 }
 
 impl ChunkUse {
-    /// `lut` is the layer's prepared LUT ([`super::grade::lut_files`]).
-    pub(crate) fn of<'a, I>(frames: I, lut: Option<&str>) -> ChunkUse
+    /// `lut` is the layer's prepared LUT ([`super::grade::lut_files`]), `pick` the table of the one colour it is kept to.
+    pub(crate) fn of<'a, I>(frames: I, lut: Option<&str>, pick: Option<&str>) -> ChunkUse
     where
         I: IntoIterator<Item = &'a FrameValues> + Clone,
     {
@@ -184,6 +185,9 @@ impl ChunkUse {
             }
         }
         u.ss = ss.clamp(1.0, 3.0);
+        if u.color.any() || u.grade.any() {
+            u.grade.pick = pick.map(str::to_owned);
+        }
         u
     }
 }
@@ -294,6 +298,9 @@ fn targets(
     }
     t.extend(color_options(v, idx, used));
     t.extend(grade_options(v.grade.as_ref(), idx, graded));
+    if graded.pick.is_some() {
+        t.extend(pick_options(v.pick.as_ref(), idx));
+    }
     for (n, w) in v.washes.iter().enumerate() {
         t.push((format!("drawbox@w{idx}_{n}"), "c", wash_color(w)));
     }
@@ -477,11 +484,32 @@ pub(crate) fn layer_filters(
         ));
     }
     if !scene {
-        f.extend(color_filters(v, idx, u.color));
-        f.extend(grade_filters(v.grade.as_ref(), idx, &u.grade, &|keep| {
+        let send = |keep: &dyn Fn(&str) -> bool| {
             let t = anim.text_for(|t| keep(t) && !after_masks(l, t, idx));
             (!t.is_empty()).then(|| format!("sendcmd=c={}", escape_filter_text(&t)))
-        }));
+        };
+        let mut colour = color_filters(v, idx, u.color);
+        match &u.grade.pick {
+            None => {
+                colour.extend(grade_filters(v.grade.as_ref(), idx, &u.grade, &send));
+                f.extend(colour);
+            }
+            // What stands behind the grade stands behind the merge here.
+            Some(table) => {
+                colour.extend(grade_filters(v.grade.as_ref(), idx, &u.grade, &|keep| {
+                    send(&|t| keep(t) && !is_behind(t, idx))
+                }));
+                let mixed = u.grade.mixed;
+                f.push(pick_filters(
+                    v.pick.as_ref(),
+                    idx,
+                    table,
+                    &colour,
+                    mixed,
+                    &send,
+                ));
+            }
+        }
         for (n, w) in v.washes.iter().enumerate() {
             if u.washes.get(n) == Some(&true) {
                 f.push(wash_filter(idx, n, w));

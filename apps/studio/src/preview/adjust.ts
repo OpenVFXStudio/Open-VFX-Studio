@@ -4,6 +4,7 @@
 // crates/ovs-render/tests/adjust_parity.rs draws a chart both ways and compares them.
 import { gradeTable, isTableNeutral } from '@ovs/project/grade'
 import type { FrameValues } from '@ovs/project/values'
+import { pickedOnly } from '../colour/pickFilter'
 import type { LutPixels } from '@ovs/scene/grade-gl'
 import { fitLut, lutFilter } from '../colour/lutFit'
 import type { PlayerLayer } from './player'
@@ -109,6 +110,11 @@ export function adjustFilter(v: FrameValues, lut?: LutPixels): Primitive[] {
   if (lut && v.grade?.lut !== undefined && v.grade.lutStrength > 0) {
     out.push(...lutFilter(fitLut(lut), v.grade.lutStrength, from))
     from = 'lut'
+  }
+  // All of that near one colour only.
+  if (v.pick && from !== 'SourceGraphic') {
+    out.push(...pickedOnly(v.pick, from))
+    from = 'picked'
   }
   const washes = v.washes.filter((w) => w.amount > 0)
   if (washes.length > 0) {

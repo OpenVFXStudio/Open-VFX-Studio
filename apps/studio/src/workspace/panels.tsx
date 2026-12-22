@@ -25,6 +25,7 @@ import { ColourCurves } from '../colour/Curves'
 import { colourClip } from '../colour/clip'
 import { GradeBar } from '../colour/GradeBar'
 import { ColourLut } from '../colour/LutSection'
+import { OneColour } from '../colour/OneColour'
 import { Scopes } from '../colour/Scopes'
 import { ColourWheels } from '../colour/Wheels'
 import type { StudioState } from '../store'
@@ -66,6 +67,7 @@ export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'wheels', tab: 'colour', name: (m) => m.colour.wheels, component: ColourWheels, shows: graded },
   { id: 'curves', tab: 'colour', name: (m) => m.colour.curves, component: ColourCurves, shows: graded },
   { id: 'lut', tab: 'colour', name: (m) => m.colour.lut, component: ColourLut, shows: graded },
+  { id: 'oneColour', tab: 'colour', name: (m) => m.filters.oneColour.title, component: OneColour, shows: graded },
   // The same two: of a clip that is only heard they stand with its sound.
   { id: 'fades', tab: 'video', name: (m) => m.cuts.fades, component: FadeRows, shows: (s) => canFade(s) && inspectedOf(s)!.picture },
   { id: 'fadesSound', tab: 'sound', name: (m) => m.cuts.fades, component: FadeRows, shows: (s) => canFade(s) && !inspectedOf(s)!.picture },

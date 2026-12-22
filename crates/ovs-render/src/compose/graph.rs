@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::chain::{self, ChunkUse};
 use super::key::key_filters;
 use super::matrix;
+use super::pick;
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
 use super::shapes::{MaskFile, shapes_at};
 use super::transition;
@@ -31,6 +32,7 @@ fn without_look(v: &mut FrameValues) {
     v.vibrance = 0.0;
     v.washes.clear();
     v.grade = None;
+    v.pick = None;
 }
 
 /// Build only the video or only the audio side (the other output label is then absent from the filter).
@@ -1022,6 +1024,17 @@ pub fn build_graph_on(
                 }
                 _ => None,
             };
+            let pick = match l.color.as_ref().and_then(|c| c.pick.as_deref()) {
+                Some(color) if !scene => {
+                    let name = pick::table_name(color);
+                    let table = o.lut_files.get(&name);
+                    Some(table.ok_or_else(|| GraphError::MissingLut {
+                        item: l.item_id.clone(),
+                        lut: name,
+                    })?)
+                }
+                _ => None,
+            };
             // The full chain's values on each frame the layer shows in this chunk, what it needs over them, and the
             // per-frame commands for the values that change (none: the static chain).
             let full = (!chain::is_legacy(l)).then(|| {
@@ -1047,13 +1060,13 @@ pub fn build_graph_on(
                         (n, v)
                     })
                     .collect();
-                let lut = lut.map(String::as_str);
-                let mut u = ChunkUse::of(per_frame.iter().map(|(_, v)| v), lut);
+                let (lut, pick) = (lut.map(String::as_str), pick.map(String::as_str));
+                let mut u = ChunkUse::of(per_frame.iter().map(|(_, v)| v), lut, pick);
                 if let Some(c) = &l.cut {
                     // A zoom's largest size over all of it, so the chunks it lies in draw it alike.
                     let whole: Vec<FrameValues> =
                         (c.start..c.end).map(|n| values_at(l, n as f64)).collect();
-                    u.ss = ChunkUse::of(&whole, lut).ss;
+                    u.ss = ChunkUse::of(&whole, None, None).ss;
                 }
                 if adjusts {
                     // Its picture has the output's size: drawn larger first it gains nothing, and the largest size of

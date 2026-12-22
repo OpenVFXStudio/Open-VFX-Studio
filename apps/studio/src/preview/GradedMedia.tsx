@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import type { Chroma } from '@ovs/project'
 import type { FrameValues } from '@ovs/project/values'
 import { gradeTable, isTableNeutral, type GradeValues } from '@ovs/project/grade'
+import { pickTable } from '@ovs/project/pick'
 import { gradeTables, type LutPixels } from '@ovs/scene/grade-gl'
 import { useLiveValues } from '../colour/live'
 import { useLut } from '../colour/lut'
@@ -39,6 +40,11 @@ export type GradeUniforms = {
   /** The LUT's project path and how much of it shows. */
   uLut?: string
   uLutStrength?: number
+  /** The one colour all of it is kept to (pick.ts `pickTable`), its range, soft edge and whether the rest changes. */
+  uPick?: Uint8Array
+  uPickRange?: number
+  uPickEdge?: number
+  uPickInvert?: boolean
 }
 
 /** `#rrggbb` as three 0..1 numbers; white when it is not a colour (as the render reads it). */
@@ -63,9 +69,22 @@ function tableOf(g: GradeValues): Uint8Array {
   return made.table
 }
 
+/** The same for picked colours: a new one is a table of its own, which dragging a colour makes at every step. */
+const picks = new Map<string, Uint8Array>()
+function pickOf(color: string): Uint8Array {
+  const key = color.toLowerCase()
+  const had = picks.get(key)
+  if (had) return had
+  const made = pickTable(key)
+  if (picks.size >= 16) picks.delete(picks.keys().next().value!)
+  picks.set(key, made)
+  tableIds.set(made, ++tablesMade)
+  return made
+}
+
 /** What tells one frame's uniforms from another's. */
 export function gradeKey(u: GradeUniforms): string {
-  return JSON.stringify([u.uExposure, u.uContrast, u.uSaturation, u.uTemperature, u.uVibrance, [...u.uWashColor], [...u.uWashAmount], u.uWashes, u.uTable && tableIds.get(u.uTable), u.uLut, u.uLutStrength])
+  return JSON.stringify([u.uExposure, u.uContrast, u.uSaturation, u.uTemperature, u.uVibrance, [...u.uWashColor], [...u.uWashAmount], u.uWashes, u.uTable && tableIds.get(u.uTable), u.uLut, u.uLutStrength, u.uPick && [tableIds.get(u.uPick), u.uPickRange, u.uPickEdge, u.uPickInvert]])
 }
 
 /** The shader's uniforms for a frame's values: the colour block as it is, up to four washes. */
@@ -91,6 +110,7 @@ export function gradeUniforms(v: FrameValues): GradeUniforms {
     uWashes: washes.length,
     ...(g && !isTableNeutral(g) ? { uTable: tableOf(g) } : {}),
     ...(g?.lut !== undefined && g.lutStrength > 0 ? { uLut: g.lut, uLutStrength: g.lutStrength } : {}),
+    ...(v.pick ? { uPick: pickOf(v.pick.color), uPickRange: v.pick.range, uPickEdge: v.pick.edge, uPickInvert: v.pick.invert } : {}),
   }
 }
 

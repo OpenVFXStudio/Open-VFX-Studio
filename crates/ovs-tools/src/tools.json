@@ -46,6 +46,11 @@
           "type": "number",
           "minimum": 0
         },
+        "picked": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A clip whose colour has a pick (set_grade): shows the picked part as it is and the rest of that clip dark and grey."
+        },
         "sequence": {
           "type": "string",
           "description": "Sequence id (default: the main sequence)"
@@ -1907,6 +1912,8 @@
                 "color.gainG",
                 "color.gainB",
                 "color.lutStrength",
+                "color.pickRange",
+                "color.pickEdge",
                 "volumeDb",
                 "speed"
               ]
@@ -2822,7 +2829,7 @@
   },
   {
     "name": "set_grade",
-    "description": "Sets a clip's colour as plain values (video, image and adjustment clips), all optional; only what you give changes, null takes a value away. In the order they work: exposure (-3..3 stops), contrast, saturation, temperature and vibrance (-1..1); the wheels lift (the dark end), gamma (the middle, the ends stay) and gain (the bright end), each -1..1 as one number for all channels or [red, green, blue]; then the curves, each channel's own (curveR, curveG, curveB) before the one for all (curve), as points [in, out] from 0 to 1 with rising in, smooth between them; last lut, a .cube file in the project's luts/ folder (add_lut puts it there), mixed in by lutStrength (0..1, 1 without it). A wheel of 0.05 to 0.15 is already plain to see. reset: true first takes away all colour the clip has. A number given here replaces any keys that value had; to change one over time use set_keys with color.<value>. Read get_guide(\"colour\") before grading, and check with read_scopes and get_frame. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Sets a clip's colour as plain values (video, image and adjustment clips), all optional; only what you give changes, null takes a value away. In the order they work: exposure (-3..3 stops), contrast, saturation, temperature and vibrance (-1..1); the wheels lift (the dark end), gamma (the middle, the ends stay) and gain (the bright end), each -1..1 as one number for all channels or [red, green, blue]; then the curves, each channel's own (curveR, curveG, curveB) before the one for all (curve), as points [in, out] from 0 to 1 with rising in, smooth between them; last lut, a .cube file in the project's luts/ folder (add_lut puts it there), mixed in by lutStrength (0..1, 1 without it). pick keeps all of that to the parts of the picture near one colour (a red coat, the sky), with pickRange, pickEdge and pickInvert; look at what it picks with get_frame's picked. A wheel of 0.05 to 0.15 is already plain to see. reset: true first takes away all colour the clip has. A number given here replaces any keys that value had; to change one over time use set_keys with color.<value>. Read get_guide(\"colour\") before grading, and check with read_scopes and get_frame. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3080,6 +3087,48 @@
             }
           ],
           "description": "How much of the LUT shows."
+        },
+        "pick": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The one colour (#rrggbb, as the clip's own picture has it) near which all of the clip's colour works; null: the whole picture again."
+        },
+        "pickRange": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far from the picked colour still counts whole (0.2 when not given)."
+        },
+        "pickEdge": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How softly it ends past that (0.1 when not given)."
+        },
+        "pickInvert": {
+          "type": "boolean",
+          "description": "Change everything but the picked colour."
         },
         "reset": {
           "type": "boolean",

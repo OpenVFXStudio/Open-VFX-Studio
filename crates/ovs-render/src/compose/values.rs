@@ -8,6 +8,7 @@
 use ovs_project::cuts::ramp_opacity;
 use ovs_project::effect_page::page_props_at;
 use ovs_project::grade::{GradeValues, grade_at};
+use ovs_project::pick::{PickValues, pick_at};
 use ovs_project::{
     ClipEffect, ClipItem, Color, Key, Keyed, PresetEffect, PresetKind, Transform, clip_key_frame,
     keys_at,
@@ -70,6 +71,9 @@ pub struct FrameValues {
     /// The wheels, curves and LUT of its colour block; absent when it uses none of them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grade: Option<GradeValues>,
+    /// The one colour its colour block is kept to; absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pick: Option<PickValues>,
 }
 
 /// What a layer with none of this resolves to at every frame.
@@ -95,6 +99,7 @@ pub const NEUTRAL: FrameValues = FrameValues {
     volume_db: 0.0,
     washes: Vec::new(),
     grade: None,
+    pick: None,
 };
 
 /// The layer's values at timeline `frame` (may be fractional, for audio): keys are read at
@@ -201,6 +206,7 @@ fn values_of<'a>(
         volume_db: volume_db.at(k),
         washes: Vec::new(),
         grade: grade_at(c, k),
+        pick: pick_at(c, k),
     };
     for e in effects {
         let ch = &e.channels;

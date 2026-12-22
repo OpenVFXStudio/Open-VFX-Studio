@@ -10,6 +10,7 @@
     "./keys": "./src/keys.ts",
     "./grade": "./src/grade.ts",
     "./chroma": "./src/chroma.ts",
+    "./pick": "./src/pick.ts",
     "./values": "./src/values.ts",
     "./timemap": "./src/timemap.ts",
     "./sound": "./src/sound.ts",

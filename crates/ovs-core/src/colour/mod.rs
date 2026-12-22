@@ -10,8 +10,11 @@
 //!   clip `item` closest to clip `to` ([`matching`]). `color` is a `setItem` patch (null: at 0); nothing is changed.
 //!   `at` and `toAt` are timeline frames (the middle of each clip without them).
 //! - `GET /api/colour/scopes?sequence=&at=` → what the scopes show of a composited frame, in numbers ([`scopes`]).
+//! - `GET /api/colour/picked?item=&sequence=&at=` → `{png}`: the frame with what the clip's one colour picks shown
+//!   ([`picked`]).
 pub mod luts;
 pub mod matching;
+pub mod picked;
 pub mod scopes;
 
 use std::path::PathBuf;
@@ -36,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/luts/points", get(points))
         .route("/api/colour/match", post(match_clip))
         .route("/api/colour/scopes", get(read_scopes))
+        .route("/api/colour/picked", get(picked::read))
 }
 
 type J = ApiResult<Json<Value>>;
@@ -172,6 +176,12 @@ async fn match_clip(State(app): State<AppState>, Body(b): Body) -> J {
         ))),
         None => Ok(c.len() / 2),
     };
+    // Its wheels would reach only a part of the picture that is measured whole.
+    if c.color.as_ref().is_some_and(|c| c.pick.is_some()) {
+        return Err(ApiError::invalid(format!(
+            "the colour of {item} is kept to one colour: match it first, then pick"
+        )));
+    }
     let at = |k: &str| -> ApiResult<Option<i64>> { Ok(f.opt_num(k, Some(0))?.map(|v| v as i64)) };
     let (ct, rt) = (local(&c, at("at")?)?, local(&r, at("toAt")?)?);
     // What the wheels work on: the picture after its five basic values; its curves and LUT come after them.

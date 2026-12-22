@@ -1,4 +1,6 @@
 // The colour of a clip's own picture (before its key, effects and grade) under a place of the frame.
+import { itemEnd, type ClipItem } from '@ovs/project'
+import type { Found } from '../graph/state'
 import type { KeyedItem } from '../graph/values'
 import { fitted } from '../preview/shapes'
 import type { Pt } from './shapes'
@@ -24,6 +26,12 @@ export function sampleAt(stage: Element, item: KeyedItem, q: Pt, W: number, H: n
   const from = (at: number, size: number) => Math.min(Math.max(0, size - ACROSS), Math.max(0, Math.floor(at * size) - (ACROSS >> 1)))
   g.drawImage(el, from(u, w), from(v, h), ACROSS, ACROSS, 0, 0, ACROSS, ACROSS)
   return mean(g.getImageData(0, 0, ACROSS, ACROSS).data)
+}
+
+/** The clips under an adjustment clip at a frame, the topmost first. */
+export function clipsBeneath({ seq, item }: Pick<Found, 'seq' | 'item'>, frame: number): ClipItem[] {
+  const at = seq.tracks.findIndex((t) => t.items.some((i) => i.id === item.id))
+  return seq.tracks.slice(0, at).reverse().flatMap((t) => (t.kind === 'video' ? t.items : []).filter((i): i is ClipItem => i.type === 'clip' && i.start <= frame && frame < itemEnd(i)))
 }
 
 /** The mean colour of RGBA pixels as `#rrggbb`; null when nothing is there. */

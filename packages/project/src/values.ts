@@ -5,6 +5,7 @@
 import { cutPageProps, cutScale, isCutKind, rampOpacity } from './cuts.js'
 import { gradeAt, type GradeValues } from './grade.js'
 import { valueAt, type Keyed } from './keys.js'
+import { pickAt, type PickValues } from './pick.js'
 import { itemKeyFrame, type Layer } from './resolve.js'
 import { isPageEffect, type ClipItem, type PageEffect, type PresetEffect, type Shape } from './schema.js'
 import { clipSpeedMap, keyTime } from './timemap.js'
@@ -34,6 +35,8 @@ export type FrameValues = {
   washes: Wash[]
   /** The wheels, curves and LUT of its colour block (grade.ts); absent when it uses none of them. */
   grade?: GradeValues
+  /** The one colour its colour block is kept to (pick.ts); absent without one. */
+  pick?: PickValues
 }
 
 export const NEUTRAL: FrameValues = {
@@ -96,6 +99,8 @@ export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' |
   }
   const grade = gradeAt(c, k)
   if (grade) out.grade = grade
+  const pick = pickAt(c, k)
+  if (pick) out.pick = pick
   for (const e of layer.effects ?? []) {
     const ch = e.channels
     // An empty key list contributes nothing (it is skipped, not read as 0).

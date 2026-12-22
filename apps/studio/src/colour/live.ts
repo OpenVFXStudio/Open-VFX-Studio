@@ -9,12 +9,17 @@ export type Draft = Partial<Record<WheelKey, number>> & Partial<Record<CurveKey,
 export type Live = {
   /** The clip shown without its colour block, or null. */
   before: string | null
+  /** The clip shown with what its one colour picks as it is and the rest dark and grey, or null. */
+  picked: string | null
   draft: { item: string; values: Draft } | null
 }
 
-export const useColourLive = create<Live>(() => ({ before: null, draft: null }))
+export const useColourLive = create<Live>(() => ({ before: null, picked: null, draft: null }))
 export const showBefore = (item: string | null): void => {
   if (useColourLive.getState().before !== item) useColourLive.setState({ before: item })
+}
+export const showPicked = (item: string | null): void => {
+  if (useColourLive.getState().picked !== item) useColourLive.setState({ picked: item })
 }
 export const showDraft = (item: string, values: Draft): void => useColourLive.setState({ draft: { item, values } })
 export const endDraft = (): void => {
@@ -35,18 +40,24 @@ export function withDraft(v: FrameValues, draft: Draft): FrameValues {
 }
 
 /** A frame's values without the colour block: washes stay, they are an effect. */
-export function withoutColour({ grade: _, ...v }: FrameValues): FrameValues {
+export function withoutColour({ grade: _, pick: __, ...v }: FrameValues): FrameValues {
   return { ...v, exposure: 0, contrast: 0, saturation: 0, temperature: 0, vibrance: 0 }
+}
+
+/** What a clip's one colour picks, shown by a grade: everything else dark and grey. */
+export function withPicked(v: FrameValues): FrameValues {
+  return v.pick ? { ...withoutColour(v), saturation: -1, exposure: -2, pick: { ...v.pick, invert: !v.pick.invert } } : v
 }
 
 /** The values the preview shows of clip `item` now. */
 export function useLiveValues(item: string | undefined, v: FrameValues): FrameValues {
   const before = useColourLive((s) => item !== undefined && s.before === item)
   const draft = useColourLive((s) => (item !== undefined && s.draft?.item === item ? s.draft.values : null))
-  return before ? withoutColour(v) : draft ? withDraft(v, draft) : v
+  const picked = useColourLive((s) => item !== undefined && s.picked === item)
+  return before ? withoutColour(v) : picked && v.pick ? withPicked(v) : draft ? withDraft(v, draft) : v
 }
 
 /** Whether a clip is drawn through the grade shader: its own colour or flash, or one being dragged. */
 export function useGraded(layer: { itemId: string; graded?: boolean }): boolean {
-  return useColourLive((s) => s.draft?.item === layer.itemId) || !!layer.graded
+  return useColourLive((s) => s.draft?.item === layer.itemId || s.picked === layer.itemId) || !!layer.graded
 }

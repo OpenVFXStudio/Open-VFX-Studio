@@ -81,7 +81,7 @@ export function GradeBar() {
         <button type="button" disabled={!copied || c.held} title={m.colour.pasteHelp(selected)} onClick={paste}>
           {m.colour.paste}
         </button>
-        <button type="button" aria-haspopup="menu" aria-expanded={menu !== null} disabled={c.held || matching || c.item.type !== 'clip'} title={m.colour.matchHelp} onClick={(e) => setMenu(menuAtAnchor(e.currentTarget))}>
+        <button type="button" aria-haspopup="menu" aria-expanded={menu !== null} disabled={c.held || matching || c.item.type !== 'clip' || c.item.color?.pick !== undefined} title={m.colour.matchHelp} onClick={(e) => setMenu(menuAtAnchor(e.currentTarget))}>
           {matching ? m.colour.matching : m.colour.match}
         </button>
         <button type="button" disabled={plain || c.held} title={m.colour.resetAllHelp} onClick={() => c.send(clearPatch(color, COLOUR_KEYS))}>

@@ -287,6 +287,13 @@ describe('mcp: colour', () => {
     await ok('set_keys', { item: b, property: 'color.gammaG', keys: [{ atSec: 610, value: 0 }, { atSec: 611, value: 0.2 }] })
     expect((await humanItem(b)).color.gammaG).toEqual({ keys: [{ f: 0, v: 0 }, { f: 30, v: 0.2 }] })
     await ok('set_grade', { item: b, reset: true })
+    await ok('set_grade', { item: b, saturation: -1, pick: '#c81e1e', pickEdge: 0.3, pickInvert: true })
+    await ok('set_keys', { item: b, property: 'color.pickRange', keys: [{ atSec: 610, value: 0 }, { atSec: 611, value: 0.2 }] })
+    expect((await humanItem(b)).color).toEqual({ saturation: -1, pick: '#c81e1e', pickEdge: 0.3, pickInvert: true, pickRange: { keys: [{ f: 0, v: 0 }, { f: 30, v: 0.2 }] } })
+    // The core draws it (its own tests look at the picture; this asset has no file), and says so when there is nothing to show.
+    expect((await call('get_frame', { atSec: 610.5, picked: b })).text).toContain('av.mp4')
+    expect((await call('get_frame', { atSec: 600.5, picked: a })).text).toContain('give it a pick first')
+    await ok('set_grade', { item: b, reset: true })
     expect((await humanItem(b)).color).toBeUndefined()
     expect((await call('set_grade', { item: a, lut: '../a.cube' })).r.isError).toBe(true)
     expect((await call('set_grade', { item: a, lift: 3 })).r.isError).toBe(true)

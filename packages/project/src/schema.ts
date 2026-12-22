@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { BAND_DB, DUCK_BY, DUCK_FADE, FADER_DB } from './sound.js'
 import { CURVE_POINTS_MAX, hasGrade, isLutPath } from './grade.js'
+import { PICK_KEYS } from './pick.js'
 import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
@@ -69,7 +70,8 @@ export const CurveSchema = z
   .refine((p) => p.every((q, i) => i === 0 || q[0] > p[i - 1]![0]), { message: 'curve points go from left to right' })
 
 /** A clip's colour grade: exposure in stops, the others -1..1 with 0 neutral; then the wheels (lift, gamma, gain per
- *  channel, -1..1), the curves and a LUT with its strength (0..1, all of it when absent): grade.ts. */
+ *  channel, -1..1), the curves and a LUT with its strength (0..1, all of it when absent): grade.ts. With a `pick` all of
+ *  it reaches only the picture's parts near that colour: pick.ts. */
 export const ColorSchema = z.object({
   exposure: keyedSchema(-3, 3).optional(),
   contrast: keyedSchema(-1, 1).optional(),
@@ -91,6 +93,10 @@ export const ColorSchema = z.object({
   curveB: CurveSchema.optional(),
   lut: z.string().refine(isLutPath, { message: 'a LUT is a .cube file in luts/' }).optional(),
   lutStrength: keyedSchema(0, 1).optional(),
+  pick: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb').optional(),
+  pickRange: keyedSchema(0, 1).optional(),
+  pickEdge: keyedSchema(0, 1).optional(),
+  pickInvert: z.boolean().optional(),
 })
 export type Color = z.infer<typeof ColorSchema>
 
@@ -611,7 +617,7 @@ function usesSound(s: Sequence): boolean {
 function proItem(it: Item): boolean {
   if (it.type === 'adjustment') return true
   if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
-  if (it.type === 'clip' && it.color && hasGrade(it.color)) return true
+  if (it.type === 'clip' && it.color && (hasGrade(it.color) || PICK_KEYS.some((k) => it.color![k] !== undefined))) return true
   if (it.type === 'clip' && it.chroma !== undefined) return true
   if ((it.type === 'clip' || it.type === 'scene') && it.shapes !== undefined) return true
   if (it.type === 'caption' && it.look !== undefined) return true

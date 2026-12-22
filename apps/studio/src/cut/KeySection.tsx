@@ -16,7 +16,7 @@ export function KeySection() {
   useStudio((s) => s.sequences)
   useStudio((s) => s.selection)
   const held = useStudio(agentBusy)
-  const picking = useCut((s) => s.tool?.kind === 'pick')
+  const picking = useCut((s) => s.tool?.kind === 'pick' && !s.tool.for)
   const f = cutItem(useStudio.getState())
   if (!f || f.item.type !== 'clip') return null
   const { item } = f

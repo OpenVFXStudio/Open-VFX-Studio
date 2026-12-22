@@ -23,6 +23,7 @@ mod grade;
 mod graph;
 mod js_num;
 mod output_colour;
+mod pick;
 mod preflight;
 mod render_scene;
 mod render_timeline;

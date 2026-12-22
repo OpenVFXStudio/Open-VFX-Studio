@@ -2,6 +2,7 @@
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
 import { cutsKo } from './cuts'
+import { filtersKo } from './filters'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { ownKo } from './own'
@@ -2033,6 +2034,7 @@ export const ko: Messages = {
   },
 
   cuts: cutsKo,
+  filters: filtersKo,
   projectSettings: projectKo,
   ...alertsKo,
   timeline: {
