@@ -1758,7 +1758,9 @@ export const en = {
     zoom: 'Zoom',
     /** The place of a track that a drop would make. */
     newTrack: 'New track',
-    /** Beside the pointer, when a trim or slip has no more of the clip's source. */
+    /** Beside the pointer: a clip of another track keeps what follows from closing up. */
+    inTheWay: (name: string) => `${name} is in the way`,
+    /** The same, when a trim or slip has no more of the clip's source. */
     footageEnds: { start: "Start of the clip's footage", end: "End of the clip's footage" },
     clipMenu: (name: string) => `Actions for ${name}`,
     placeMenu: 'Actions for this place',

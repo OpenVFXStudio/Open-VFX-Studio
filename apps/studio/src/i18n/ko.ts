@@ -1652,6 +1652,7 @@ export const ko: Messages = {
     },
     zoom: '확대·축소',
     newTrack: '새 트랙',
+    inTheWay: (name: string) => `걸린 트랙: ${name}`,
     footageEnds: { start: '원본이 여기서 시작돼요', end: '원본이 여기서 끝나요' },
     clipMenu: (name: string) => `클립 메뉴: ${name}`,
     placeMenu: '빈 곳 메뉴',

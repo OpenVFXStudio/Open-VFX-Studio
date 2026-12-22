@@ -1,7 +1,8 @@
 // What a drag on the timeline would do now: its ops, where each clip would land (the ghosts) and where an edge caught.
 // Pure. It is worked out on every pointer move (1-3 ms on 900 items); the ops are applied only at the drop.
-import { itemEnd, moveItems, reorderItem, slipItems, snap, trimItems, type Item, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
+import { endTrimUpper, isReverse, itemEnd, moveItems, newId, reorderItem, slipItems, snap, startTrimLower, trimItems, withCopies, type Item, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
 import { acrossPlan } from './edits'
+import { newTrackName, newTrackOps } from './trackEdits'
 import { canDropOn } from './interactions'
 import type { Row } from './rows'
 
@@ -24,6 +25,8 @@ export interface DragTo {
   pointer: number
   /** The track under the pointer (an index). */
   track: number
+  /** The pointer is past the last track of the clip's kind: a new one is made there. */
+  beyond?: boolean
   /** Where edges catch, and from how many frames away (0: they do not). */
   points: readonly number[]
   within: number
@@ -45,11 +48,14 @@ export interface DragResult {
   caught: number | null
   /** How far the held clip (its edge, or what it shows) really goes, in frames. */
   by: number
+  /** The source has no more frames for it: at which edge of the clips (`ids`), and which end of the source that is. */
+  limit?: { edge: 'start' | 'end'; footage: 'start' | 'end'; ids: readonly string[] }
   /** Items as they would be with a slip: they stay where they are and show other frames. */
   shown?: ReadonlyMap<string, Item>
 }
 
-const speedOf = (item: Item): number => (item.type === 'clip' && typeof item.speed === 'number' ? item.speed : 1)
+/** Source frames for each frame of the timeline; a ramp counts as 1, backwards when it runs so. */
+const speedOf = (item: Item): number => (item.type !== 'clip' || item.speed === undefined ? 1 : typeof item.speed === 'number' ? item.speed : isReverse(item.speed) ? -1 : 1)
 
 /** Whether another clip of the track begins or ends where this one does: it is part of a run, not on its own. */
 export const joined = (track: Track, item: Item): boolean => track.items.some((i) => i.id !== item.id && (itemEnd(i) === item.start || i.start === itemEnd(item)))
@@ -62,7 +68,29 @@ export function planDragTo(seq: Sequence, d: DragOf, to: DragTo): DragResult {
   // The line shows only where something really landed on it (a trim that stopped short did not).
   const caught = plan.at !== undefined && ghosts.some((g) => g.held && (g.start === plan.at || g.end === plan.at || (d.mode === 'trim' && to.ripple))) ? plan.at : null
   const by = d.mode === 'slip' ? slippedBy(plan.ops, item) : d.mode === 'trim' ? trimmedBy(plan.ops, item, d.edge!) : mine ? mine.start - item.start : 0
-  return { ops: plan.ops, ...(plan.stopped ? { stopped: plan.stopped } : {}), ghosts, caught, by, ...(d.mode === 'slip' ? { shown: slippedItems(seq, plan.ops) } : {}) }
+  const limit = plan.stopped?.why === 'noRoom' ? sourceEnd(seq, d, to, by) : undefined
+  return { ops: plan.ops, ...(plan.stopped ? { stopped: plan.stopped } : {}), ...(limit ? { limit } : {}), ghosts, caught, by, ...(d.mode === 'slip' ? { shown: slippedItems(seq, plan.ops) } : {}) }
+}
+
+/** Far enough from frame 0 that only the source holds a start. */
+const FAR = 2 ** 30
+/** The end of the source a trim or a slip that went `by` frames stopped at, or undefined: it was something else. */
+function sourceEnd(seq: Sequence, d: DragOf, to: DragTo, by: number): DragResult['limit'] {
+  const other = { start: 'end', end: 'start' } as const
+  const reversed = d.item.type === 'clip' && d.item.speed !== undefined && isReverse(d.item.speed)
+  if (d.mode === 'move') return undefined
+  const edge = d.mode === 'slip' ? (to.frames > 0 ? 'start' : 'end') : (d.edge ?? 'end')
+  if (d.mode === 'slip') return { edge, footage: reversed ? other[edge] : edge, ids: d.ids }
+  if (edge === 'start' ? to.frames > 0 : to.frames < 0) return undefined
+  const ids = new Set(d.ids)
+  const out = seq.tracks.some((t) =>
+    t.items.some((i) => {
+      if (!ids.has(i.id)) return false
+      const frames = i.type === 'clip' ? to.sourceFrames(i.asset) : undefined
+      return edge === 'start' ? FAR - startTrimLower({ ...i, start: FAR }, frames) <= -by : endTrimUpper(i, frames) - itemEnd(i) <= by
+    }),
+  )
+  return out ? { edge, footage: reversed ? other[edge] : edge, ids: d.ids } : undefined
 }
 
 type Snapped = Plan & { at?: number }
@@ -80,7 +108,7 @@ function movePlan(seq: Sequence, d: DragOf, to: DragTo): Snapped {
   const want = new Set(d.ids)
   let [first, last] = [item.start, itemEnd(item)]
   for (const t of seq.tracks) for (const i of t.items) if (want.has(i.id)) [first, last] = [Math.min(first, i.start), Math.max(last, itemEnd(i))]
-  if (to.magnet && d.alone && target === from && from.kind === 'video' && joined(from, item)) return reorderItem(seq, item.id, to.pointer, { linked: to.linking })
+  if (to.magnet && !to.beyond && d.alone && target === from && from.kind === 'video' && joined(from, item)) return reorderItem(seq, item.id, to.pointer, { linked: to.linking })
   const s = snapped(to, [item.start, itemEnd(item), first, last], Math.round(to.frames))
   const at = s.at !== undefined ? { at: s.at } : {}
   if (target.kind !== from.kind) {
@@ -89,7 +117,33 @@ function movePlan(seq: Sequence, d: DragOf, to: DragTo): Snapped {
     return { ...moveItems(seq, d.ids, { delta: s.delta, trackDelta: 0 }), ...at }
   }
   const order = seq.tracks.flatMap((t, i) => (t.kind === from.kind ? [i] : []))
+  if (to.beyond) {
+    const fresh = beyondPlan(seq, d, s.delta, order)
+    if (fresh) return { ...fresh, ...at }
+  }
   return { ...moveItems(seq, d.ids, { delta: s.delta, trackDelta: order.indexOf(to.track) - order.indexOf(d.track), kind: from.kind }), ...at }
+}
+
+/** The drag onto new tracks past the last one (`order`: the tracks of the held clip's kind): the held clip on the first of
+ *  them, the others as far from it as they are now. Null when nothing would change by it: the clips have the last track
+ *  to themselves. */
+function beyondPlan(seq: Sequence, d: DragOf, delta: number, order: readonly number[]): Plan | null {
+  const kind = seq.tracks[d.track]!.kind
+  const moved = new Set(withCopies(seq, d.ids))
+  const mine = order.filter((i) => !seq.tracks[i]!.locked && seq.tracks[i]!.items.some((x) => moved.has(x.id)))
+  const last = order.at(-1)!
+  if (d.track === last && seq.tracks[last]!.items.every((x) => moved.has(x.id))) return null
+  const from = order.indexOf(d.track)
+  const more = 1 + Math.max(0, order.indexOf(mine.at(-1) ?? d.track) - from)
+  const tracks = [...seq.tracks]
+  const ops: Op[] = []
+  for (let n = 1; n <= more; n++) {
+    const made = { kind, name: newTrackName(tracks, kind), id: newId('t') }
+    ops.push(...newTrackOps(seq.id, tracks, made, last + n))
+    tracks.splice(last + n, 0, { ...made, muted: false, items: [] })
+  }
+  const plan = moveItems({ ...seq, tracks }, d.ids, { delta, trackDelta: order.length - from, kind })
+  return { ...plan, ops: [...ops, ...plan.ops] }
 }
 
 function trimPlan(seq: Sequence, d: DragOf, to: DragTo): Snapped {
@@ -172,6 +226,17 @@ function slippedBy(ops: readonly Op[], item: Item): number {
     if (item.type === 'clip') return patch.speedFrom !== undefined && item.speedFrom !== undefined ? patch.speedFrom - item.speedFrom : (patch.in ?? item.in) - item.in
   }
   return 0
+}
+
+/** How far past the last track (pixels) a clip is meant for a new one, and not a hand that went a little too far. */
+const PAST_PX = 18
+/** Whether a drag from track `from` is past the last track of its kind at `y` (from the rows' top): over the topmost
+ *  picture, under the lowest sound. Captions have no order that shows. */
+export function pastEnds(rows: readonly Row[], tracks: readonly Track[], from: number, y: number): boolean {
+  const kind = tracks[from]!.kind
+  const of = rows.filter((r) => (r.kind === 'track' ? tracks[r.track]!.kind === kind : r.kind === 'group' && r.section === kind))
+  if (!of.length || kind === 'caption') return false
+  return kind === 'video' ? y < of[0]!.top - PAST_PX : y > of.at(-1)!.top + of.at(-1)!.height + PAST_PX
 }
 
 /** The track a drag from track `from` is over at `y` (from the rows' top): the one whose row it is on when the item may

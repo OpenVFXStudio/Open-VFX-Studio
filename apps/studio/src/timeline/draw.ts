@@ -68,6 +68,8 @@ export interface DragShown {
   shown?: ReadonlyMap<string, Item>
   /** The frame an edge caught at: a line through every track. */
   caught: number | null
+  /** The source has no more frames at this edge of these clips. */
+  limit?: { edge: 'start' | 'end'; ids: readonly string[] }
   /** How far, in words, beside the pointer (canvas pixels). */
   tag: { text: string; x: number; y: number }
   /** What the place of a track that would be made reads. */
@@ -467,12 +469,30 @@ function drawDrag(f: Frame, rows: readonly Row[], drag: DragShown): void {
       const box = row ? lane(f, row) : g.fresh ? { ...freshBand(f, rows, g.fresh, fresh.indexOf(g.track)), strip: false } : null
       if (box) drawItem(f, g.item, track, box.y, box.h, box.strip, row?.height ?? FRESH_H, false, g)
     }
+  if (drag.limit) drawLimit(f, rows, drag.limit)
   if (drag.caught !== null) {
     const x = f.snap(xOf(view, drag.caught))
     ctx.fillStyle = pal.key
     ctx.fillRect(x - hair, RULER_H, 2 * hair, opts.height - RULER_H)
   }
   drawTag(f, drag.tag)
+}
+
+/** An amber bar inside the edge of a clip whose source ends there. */
+function drawLimit(f: Frame, rows: readonly Row[], limit: NonNullable<DragShown['limit']>): void {
+  const { ctx, pal, tracks, snap, view } = f
+  ctx.fillStyle = pal.locked
+  for (const [i, t] of tracks.entries())
+    for (const item of t.items) {
+      if (!limit.ids.includes(item.id)) continue
+      const row = rowOfTrack(rows, i)
+      if (!row) continue
+      const box = lane(f, row)
+      const at = f.moved.get(item.id)
+      const [x0, x1] = [snap(xOf(view, at?.start ?? item.start)), snap(xOf(view, at?.end ?? itemEnd(item)))]
+      const w = Math.min(4, x1 - x0)
+      ctx.fillRect(limit.edge === 'start' ? x0 : x1 - w, box.y, w, box.h)
+    }
 }
 
 /** Where a track that would be made shows: over the topmost of its kind, sound under the last. */

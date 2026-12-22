@@ -1,10 +1,11 @@
 // Drags on the timeline (timeline/dragPlan.ts): what the ops do, where the ghosts show and where an edge catches agree.
 import { describe, expect, it } from 'vitest'
 import { applyOps, createProject, itemEnd, snapPoints, type ClipItem, type Sequence, type Track } from '@ovs/project'
-import { planDragTo, trackUnder, type DragOf, type DragTo } from '../src/timeline/dragPlan'
+import { pastEnds, planDragTo, trackUnder, type DragOf, type DragTo } from '../src/timeline/dragPlan'
 import { editIds } from '../src/timeline/edits'
 import { buildRows } from '../src/timeline/rows'
 import { HUMAN } from '../src/store'
+import { refused } from './publicOps'
 
 const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
 const clip = (id: string, start: number, len = 100, o: Partial<ClipItem> = {}): ClipItem => ({ id, type: 'clip', start, version: 1, asset: 'a', in: 50, out: 50 + len, volumeDb: 0, transform: T, ...o })
@@ -20,6 +21,7 @@ const hold = (seq: Sequence, id: string, o: Partial<DragOf> = {}): DragOf => {
 /** The plan through applyOps, and its ghosts, which must be where the items then are. */
 function drop(seq: Sequence, d: DragOf, o: Partial<DragTo>) {
   const r = planDragTo(seq, d, to(seq, d, o))
+  expect(refused(r.ops)).toBeNull()
   const p = createProject('T').project
   const asset = { id: 'a', path: 'a.mp4', kind: 'video' as const, durationFrames: 900, srcFps: 30, width: 16, height: 9, hasAudio: true, vfr: false, proxy: null, meta: {} }
   const done = applyOps({ project: { ...p, assets: { a: asset }, sequenceIds: ['s'], mainSequence: 's' }, sequences: new Map([['s', seq]]) }, r.ops, HUMAN, new Map())
@@ -106,6 +108,70 @@ describe('slipping', () => {
   it('stops at the source’s beginning', () => {
     const s = S()
     expect(drop(s, hold(s, 'q', { mode: 'slip' }), { frames: 400 })).toMatchObject({ by: -50, stopped: { why: 'noRoom' } })
+  })
+})
+
+describe('the source’s ends', () => {
+  it('says when a trim has no more of the source, at which edge, and nothing when something else stops it', () => {
+    const s = S()
+    const end = hold(s, 'r', { mode: 'trim', edge: 'end' })
+    // r shows 50-150 of 900 frames.
+    expect(drop(s, end, { frames: 2000 })).toMatchObject({ by: 750, limit: { edge: 'end', footage: 'end' } })
+    expect(drop(s, end, { frames: 700 }).limit).toBeUndefined()
+    // With nothing left at all there is no edit, and it is still said.
+    expect(drop(s, end, { frames: 5, sourceFrames: () => 150 })).toMatchObject({ ops: [], by: 0, limit: { edge: 'end' } })
+    // One frame is the least a clip may be; a neighbour; the timeline's beginning.
+    expect(drop(s, end, { frames: -500 }).limit).toBeUndefined()
+    expect(drop(s, hold(s, 'q', { mode: 'trim', edge: 'end' }), { frames: 50 }).limit).toBeUndefined()
+    const early = seqOf([track('v1', 'video', [clip('e', 20)])])
+    expect(drop(early, hold(early, 'e', { mode: 'trim', edge: 'start' }), { frames: -60 })).toMatchObject({ by: -20 })
+    expect(drop(early, hold(early, 'e', { mode: 'trim', edge: 'start' }), { frames: -60 }).limit).toBeUndefined()
+    expect(drop(early, hold(early, 'e', { mode: 'trim', edge: 'start' }), { frames: -60, ripple: true })).toMatchObject({ limit: { edge: 'start', footage: 'start' } })
+  })
+  it('a slip too, at the edge the picture ran out at; a reversed clip has its source the other way round', () => {
+    const s = S()
+    const d = hold(s, 'q', { mode: 'slip' })
+    expect(drop(s, d, { frames: 400 }).limit).toEqual({ edge: 'start', footage: 'start', ids: ['q'] })
+    expect(drop(s, d, { frames: -2000 }).limit).toMatchObject({ edge: 'end', footage: 'end' })
+    expect(drop(s, d, { frames: 10 }).limit).toBeUndefined()
+    const back = seqOf([track('v1', 'video', [clip('b', 0, 100, { speed: -1, speedFrom: 150 })])])
+    expect(planDragTo(back, hold(back, 'b', { mode: 'trim', edge: 'end' }), to(back, hold(back, 'b'), { frames: 500 })).limit).toMatchObject({ edge: 'end', footage: 'start' })
+  })
+})
+
+describe('past the last track', () => {
+  const names = (s: Sequence) => s.tracks.map((t) => `${t.name}:${t.items.map((i) => i.id).join('')}`)
+  it('makes a new one there: over the pictures, under the captions; the partner stays on its own', () => {
+    const s = seqOf([...S().tracks.slice(0, 2), track('c1', 'caption', []), S().tracks[2]!])
+    const r = drop(s, hold(s, 'p'), { frames: 10, track: 1, beyond: true })
+    expect(names(r.after)).toEqual(['v1:qr', 'v2:o', 'V3:p', 'c1:', 'a1:s'])
+    expect(r.where('p').slice(1)).toEqual([10, 110])
+    expect(r.where('s')).toEqual(['a1', 10, 110])
+    expect(r.ghosts.find((g) => g.item.id === 'p')!.fresh).toBe('video')
+  })
+  it('a sound goes under the last sound track; several keep their order', () => {
+    const s = S()
+    const two = seqOf([...s.tracks, track('a2', 'audio', [clip('t', 500), clip('u', 700)])])
+    expect(names(drop(two, hold(two, 't'), { track: 3, beyond: true }).after).slice(2)).toEqual(['a1:s', 'a2:u', 'A3:t'])
+    // q (V1) and o (V2), held by q: q on the first new track, o on one over it.
+    const r = drop(s, hold(s, 'q', { ids: ['q', 'o'], alone: false }), { track: 1, beyond: true })
+    expect(names(r.after)).toEqual(['v1:pr', 'v2:', 'V3:q', 'V4:o', 'a1:s'])
+  })
+  it('a clip that has the last track to itself is there already', () => {
+    const s = S()
+    expect(drop(s, hold(s, 'o'), { frames: 40, track: 1, beyond: true }).after.tracks).toHaveLength(3)
+  })
+  it('takes a clear overshoot, not a few pixels', () => {
+    const s = seqOf([...S().tracks, track('c1', 'caption', []), track('c2', 'caption', [])])
+    const rows = buildRows(s.tracks, { open: new Set(), size: 'm' })
+    const rowOf = (id: string) => rows.find((r) => r.kind === 'track' && s.tracks[r.track]!.id === id)!
+    const [top, a1] = [rowOf('v2').top, rowOf('a1')]
+    expect([top + 5, top - 10, top - 20, -40].map((y) => pastEnds(rows, s.tracks, 0, y))).toEqual([false, false, true, true])
+    const end = a1.top + a1.height
+    expect([end - 5, end + 10, end + 20].map((y) => pastEnds(rows, s.tracks, 2, y))).toEqual([false, false, true])
+    // A picture held under the sounds, a sound over the pictures: no.
+    expect(pastEnds(rows, s.tracks, 0, end + 50)).toBe(false)
+    expect(pastEnds(rows, s.tracks, 2, -40)).toBe(false)
   })
 })
 
