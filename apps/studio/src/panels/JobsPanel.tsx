@@ -3,7 +3,6 @@ import { api } from '../api'
 import { plainError } from '../errors'
 import { canReveal, reveal } from '../desktop'
 import { t as words, useT, type Messages } from '../i18n'
-import { formats } from '../i18n/format'
 import { useStudio, type Job } from '../store'
 import { Refusal } from './AccountSettings'
 import { EmptyState } from './EmptyState'
@@ -81,7 +80,7 @@ export function JobsPanel() {
             <span className="job-bar">
               <progress value={j.progress} max={1} />
               <span className="muted">
-                {formats().percent(j.progress * 100)}{timeLeft(j, m)}
+                {Math.round(j.progress * 100)}%{timeLeft(j, m)}
               </span>
               <button onClick={() => void cancel(j.id)}>{m.jobs.cancel}</button>
             </span>
@@ -100,7 +99,7 @@ export function JobsPanel() {
                 const sub = st.state === 'running' && st.jobId ? jobs.find((x) => x.id === st.jobId) : undefined
                 return (
                   <li key={k} data-testid="chain-step" className={`chain-step step-${st.state}`}>
-                    {[toolWord(st.tool, m), stepWord(st.state, m), ...(sub ? [formats().percent(sub.progress * 100)] : [])].join(' · ')}
+                    {[toolWord(st.tool, m), stepWord(st.state, m), ...(sub ? [`${Math.round(sub.progress * 100)}%`] : [])].join(' · ')}
                   </li>
                 )
               })}
