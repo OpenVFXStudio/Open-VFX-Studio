@@ -1463,6 +1463,12 @@ function trackFields() {
   ops(F, 'a split whose copy is on a locked track is Locked', copy, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }], { want: 'Locked' })
   ops(F, 'an edit that does not reach the copy is not refused', copy, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3 } }])
 
+  // The copy's id grows with each cut (`<right id>-<copy id>`) until it would pass 64 characters.
+  const top = build(two, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Top', id: 'top' }, { op: 'addItem', sequence: SEQ, track: 'top', item: { ...clip('i_copy00', 0, 0, 30), linkedTo: 'c1', audio: false } }])
+  const cuts = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ op: 'splitItem', sequence: SEQ, item: n === 1 ? 'c1' : `i_right${n - 1}`, at: 3 * n, rightId: `i_right${n}` }) as Op)
+  ops('split', 'a clip with a Subject on top copy is cut eight times, left to right', top, cuts)
+  ops('split', 'a right half with the longest id there is keeps its copy', top, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r'.repeat(64) }])
+
   // Links.
   const pair = build(two, [
     { op: 'addItem', sequence: SEQ, track: A1, item: { ...clip('s1', 0, 0, 30), link: 'L' } },
