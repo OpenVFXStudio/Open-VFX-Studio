@@ -1440,6 +1440,8 @@ export const en = {
       set_sound: 'Change how clips sound',
       set_ducking: 'Make music quieter under speech',
       mark_beats: 'Mark the beats of the music',
+      measure_loudness: 'Measure the loudness',
+      set_loudness: 'Set the export loudness',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
       set_speed: 'Change speed',

@@ -1358,6 +1358,8 @@ export const ko: Messages = {
       set_sound: '클립 소리 변경',
       set_ducking: '말할 때 음악 줄이기',
       mark_beats: '음악 박자 표시',
+      measure_loudness: '전체 소리 크기 재기',
+      set_loudness: '내보낼 소리 크기 설정',
       set_transform: '위치·크기 변경',
       set_keys: '키프레임 설정',
       set_speed: '속도 변경',
