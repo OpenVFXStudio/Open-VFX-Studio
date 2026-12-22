@@ -17,7 +17,7 @@ export const GUIDE_KINDS: GuideKind[] = ['pose', 'depth', 'edges', 'softedge', '
 export const POSE_DETECTORS = ['vitpose', 'dwpose'] as const
 export const NON_COMMERCIAL_DETECTORS = new Set(['dwpose'])
 /** The models that make maps, not media: the Generate tab leaves them out (they show in the model library). */
-export const DETECTOR_OUTPUTS = new Set(['pose', 'depth'])
+export const DETECTOR_OUTPUTS = new Set(['pose', 'depth', 'points'])
 
 /** The add-on kind a guide needs. */
 export const addonKindOf = (k: GuideKind): 'controlnet' | 'ipadapter' => (k === 'reference' ? 'ipadapter' : 'controlnet')

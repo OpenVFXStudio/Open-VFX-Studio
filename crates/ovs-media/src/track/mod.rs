@@ -4,6 +4,7 @@
 //! Open-VFX-Studio-dev plans/2026-12-23-pro-track.
 mod fit;
 mod flow;
+mod follow;
 mod frames;
 mod motion;
 mod moves;
@@ -12,6 +13,7 @@ mod warp;
 
 pub use fit::{Fit, Pair, fit_points};
 pub use flow::Grey;
+pub use follow::{FollowReq, Followed, Seen, Step, follow_area, follow_points};
 pub use frames::{SMALL_SIDE, small_size};
 pub use motion::Motion;
 pub use moves::{

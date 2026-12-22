@@ -1,14 +1,17 @@
-//! `/api/track/*`: steadying a clip, for the studio's Video tab and the agent's `set_steady`.
+//! `/api/track/*`: steadying a clip and following something in it, for the studio's Video tab and the agent's
+//! `set_steady` and `track_object`.
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ovs_project::{Mask, Steady};
 use serde_json::{Value, json};
 
+use super::follow::{At, Method};
 use crate::errors::{ApiError, ApiResult};
 use crate::routes::{Body, Fields, Query};
 use crate::server::AppState;
 use crate::service::default_actor;
+use crate::vfx::Region;
 
 type J = ApiResult<Json<Value>>;
 
@@ -16,6 +19,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/track/steady", post(steady))
         .route("/api/track/steadied", get(steadied))
+        .route("/api/track/follow", post(follow))
 }
 
 /// `{item, sequence?, amount: 0..1 | null, actor?, runId?}` → the edit, or `{job}` that measures the clip first.
@@ -46,6 +50,56 @@ async fn steady(State(app): State<AppState>, Body(b): Body) -> J {
         )
         .await?,
     ))
+}
+
+/// `{item, sequence?, shape?, clip?, box? | point?, method?: "object" | "area", atSec?, size?, turn?, actor?, runId?}` →
+/// the job that follows it and writes the keys ([`super::follow::start`]).
+async fn follow(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    app.svc.may_edit(&actor, None, None)?;
+    let text = |k: &str| b.get(k).and_then(Value::as_str).map(str::to_string);
+    let on = |k: &str| b.get(k).and_then(Value::as_bool).unwrap_or(false);
+    let in_frame = |v: f64| (0.0..=1.0).contains(&v);
+    let target = match (b.get("box"), b.get("point")) {
+        (Some(v), _) if !v.is_null() => serde_json::from_value::<Region>(v.clone())
+            .ok()
+            .filter(|r| {
+                in_frame(r.x) && in_frame(r.y) && r.w > 0.0 && r.h > 0.0 && r.w <= 1.0 && r.h <= 1.0
+            })
+            .map(At::Box)
+            .ok_or_else(|| ApiError::invalid("box: {x, y, w, h}, each 0..1 of the frame"))
+            .map(Some)?,
+        (_, Some(v)) if !v.is_null() => match (v["x"].as_f64(), v["y"].as_f64()) {
+            (Some(x), Some(y)) if in_frame(x) && in_frame(y) => Some(At::Point(x, y)),
+            _ => return Err(ApiError::invalid("point: {x, y}, each 0..1 of the frame")),
+        },
+        _ => None,
+    };
+    let method = match text("method").as_deref() {
+        None | Some("object") => Method::Object,
+        Some("area") => Method::Area,
+        Some(o) => {
+            return Err(ApiError::invalid(format!(
+                "method: \"object\" or \"area\", not {o:?}"
+            )));
+        }
+    };
+    let ask = super::follow::Ask {
+        item: f.str("item")?,
+        sequence: text("sequence"),
+        shape: text("shape"),
+        clip: text("clip"),
+        target,
+        method,
+        at_sec: b.get("atSec").and_then(Value::as_f64),
+        size: on("size"),
+        turn: on("turn"),
+        actor,
+        run_id: text("runId"),
+    };
+    let job = super::follow::start(app.models.clone(), app.svc.clone(), ask)?;
+    Ok(Json(json!(job)))
 }
 
 /// `?asset&from&to&amount&zoom[&mask&invert&feather&grow]` → the steadied file: ready, or being made.

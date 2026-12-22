@@ -187,15 +187,15 @@ fn a_promoted_model_is_listed_with_source_agent_and_next_is_not() {
 /// (program, args, stdin) of one spawn.
 type Call = (String, Vec<String>, String);
 /// What the engine answers to `generate`/`smoke`: its JSON lines and exit code, from the job it got.
-type Reply = Arc<dyn Fn(&str, &Value) -> (Vec<Value>, i32) + Send + Sync>;
+pub(crate) type Reply = Arc<dyn Fn(&str, &Value) -> (Vec<Value>, i32) + Send + Sync>;
 
-struct ScriptedEngine {
+pub(crate) struct ScriptedEngine {
     calls: Arc<Mutex<Vec<Call>>>,
-    reply: Mutex<Reply>,
+    pub(crate) reply: Mutex<Reply>,
 }
 
 impl ScriptedEngine {
-    fn new() -> Arc<ScriptedEngine> {
+    pub(crate) fn new() -> Arc<ScriptedEngine> {
         Arc::new(ScriptedEngine {
             calls: Arc::default(),
             reply: Mutex::new(Arc::new(|_, _| (vec![json!({"result": {"ok": true}})], 0))),
@@ -292,7 +292,7 @@ impl Spawner for ScriptedEngine {
 }
 
 /// A core whose models use the scripted engine (and `fetch` for Hugging Face), with uv "already downloaded".
-async fn core_with(
+pub(crate) async fn core_with(
     engine: Arc<ScriptedEngine>,
     fetch: Arc<dyn ovs_core::agent_install::Fetch>,
 ) -> (Core, Arc<Models>) {
@@ -330,7 +330,7 @@ async fn core_with_account(
     (core, models, secrets)
 }
 
-async fn job_done(core: &Core, id: &str) -> Value {
+pub(crate) async fn job_done(core: &Core, id: &str) -> Value {
     for _ in 0..1500 {
         let j = core
             .api("GET", &format!("/api/jobs/{id}"), None)
@@ -655,7 +655,7 @@ async fn an_audio_result_is_imported_as_audio_assets() {
 
 /// Hugging Face for these tests: musicgen-small (non-commercial licence, a 2 GB model and a 10 GB extra) and a gated
 /// repository.
-struct Hub;
+pub(crate) struct Hub;
 /// The commit musicgen-small is at (tests move it on to play a repository that changed upstream).
 static HUB_SHA: Mutex<Option<String>> = Mutex::new(None);
 impl ovs_core::agent_install::Fetch for Hub {
@@ -694,7 +694,7 @@ impl ovs_core::agent_install::Fetch for Hub {
     }
 }
 
-fn agent_actor() -> Value {
+pub(crate) fn agent_actor() -> Value {
     json!({ "kind": "agent", "name": "claude-test" })
 }
 
@@ -715,7 +715,7 @@ fn makes_a_tone(engine: &ScriptedEngine) {
     });
 }
 
-async fn approve_first(core: &Core) -> Value {
+pub(crate) async fn approve_first(core: &Core) -> Value {
     let list = core.get("/api/models/approvals").await.json();
     let id = list["approvals"][0]["id"]
         .as_str()

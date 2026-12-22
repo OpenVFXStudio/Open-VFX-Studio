@@ -25,6 +25,7 @@ pub mod inspect;
 pub mod install;
 pub mod locks;
 pub mod notes;
+pub mod points;
 pub mod recipe;
 pub mod recipe_card;
 pub mod registry;

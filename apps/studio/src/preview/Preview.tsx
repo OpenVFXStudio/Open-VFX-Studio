@@ -19,6 +19,7 @@ import { TextOnPicture } from '../words/TextOnPicture'
 import { BlurEditor } from './BlurEditor'
 import { fitted, useShapeMask } from './shapes'
 import { CutTools } from '../cut/CutTools'
+import { FollowPoint } from '../track/FollowPoint'
 import { useCut } from '../cut/state'
 import { GradedMedia } from './GradedMedia'
 import { cutProgress, isCutKind } from '@ovs/project/cuts'
@@ -864,6 +865,7 @@ export function Preview() {
           {!editing && <BlurEditor />}
           <TextOnPicture onOpen={() => setRate(0)} />
           <CutTools />
+          <FollowPoint />
           <SubjectPicker />
           <ControlEditor />
         </div>

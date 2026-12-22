@@ -34,6 +34,7 @@ mod effects;
 mod engine;
 mod export_otio;
 mod exports;
+mod follow;
 mod fresh_engine;
 mod generate_addons;
 mod generated_family;

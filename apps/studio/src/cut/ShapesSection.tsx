@@ -7,6 +7,7 @@ import { useT } from '../i18n'
 import { KeyedRow } from '../panels/KeyedRow'
 import { agentBusy, useStudio } from '../store'
 import { chooseShape, cutItem, setShapes, setTool, useCut } from './state'
+import { FollowTools } from '../track/FollowTools'
 import { hasKeyAt, numberOf, shapeName, toggleLie, type ShapeKind, type ShapeNumber } from './shapes'
 import '../styles/cut.css'
 
@@ -121,6 +122,7 @@ export function ShapesSection() {
               {m.cut.keyLie}
             </button>
           </div>
+          <FollowTools target={{ item: item.id, shape: s.id }} />
         </>
       )}
     </div>
