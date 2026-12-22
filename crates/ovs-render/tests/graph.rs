@@ -572,7 +572,7 @@ fn an_adjustment_puts_the_picture_so_far_through_its_colour_and_back() {
         f.contains("[b1000001]scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,"),
         "{f}"
     );
-    assert!(f.contains("[v2][l1000001]overlay="), "{f}");
+    assert!(f.contains("[v2][l1000001]overlay@v1000001="), "{f}");
     assert!(f.contains("enable='between(n,15,44)'[v3]"), "{f}");
     assert!(!f.contains("drawbox"), "{f}");
     // What lies above it takes the adjusted picture.
@@ -721,6 +721,7 @@ fn crop_flip_and_colour_go_before_the_fit() {
         [
             "fps",
             "setpts",
+            "scale",
             "format",
             "hflip",
             "drawbox",
@@ -918,7 +919,10 @@ fn blend_screen_uses_a_black_canvas_and_gbrp() {
         f.contains(":eof_action=pass:format=gbrp:enable='between(n,30,59)',format=gbrp[kb1]"),
         "{f}"
     );
-    assert!(f.contains("[v1]format=gbrp[vb1]"), "{f}");
+    assert!(
+        f.contains("[v1]scale=flags=bicubic+accurate_rnd+full_chroma_int,format=gbrp[vb1]"),
+        "{f}"
+    );
     assert!(f.contains(",format=gbrp[kb1]"), "{f}");
     assert!(
         f.contains("[vb1][kb1]blend=all_mode=screen:enable='between(n,30,59)',format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv[v2]"),
@@ -965,7 +969,7 @@ fn a_scene_layer_takes_the_chain_without_colour_or_washes() {
     assert_eq!(
         names,
         [
-            "setpts", "format", "vflip", "scale", "pad", "setsar", "scale@s0"
+            "setpts", "scale", "format", "vflip", "scale", "pad", "setsar", "scale@s0"
         ],
         "{f}"
     );
@@ -1353,6 +1357,7 @@ fn keyed_order_is_opacity_rotate_scale_overlay() {
         [
             "fps",
             "setpts",
+            "scale",
             "sendcmd",
             "format",
             "scale",
@@ -1964,6 +1969,7 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
             "fps",
             "trim",
             "setpts",
+            "scale",
             "format",
             "colorlevels@c0",
             "scale",
