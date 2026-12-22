@@ -1742,11 +1742,13 @@ button.danger:hover:not(:disabled) {
 }
 .welcome-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 24px 0 12px;
 }
 .welcome-actions button {
   font-size: var(--fs-title);
+  white-space: nowrap;
 }
 .welcome-start .prompt input {
   width: 100%;
