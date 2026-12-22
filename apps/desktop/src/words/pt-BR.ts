@@ -12,6 +12,7 @@ export const ptBR: ShellWords = {
     addonFile: 'Adicionar um arquivo LoRA',
     addonFilter: 'Arquivos LoRA (.safetensors)',
     lutFile: 'Adicionar um LUT',
+    modelsFolder: 'Pasta dos modelos',
     lutFilter: 'Arquivos LUT (.cube)',
     mediaFilter: 'Vídeo, áudio e imagens',
     allFiles: 'Todos os arquivos',
@@ -73,5 +74,6 @@ export const ptBR: ShellWords = {
   },
   installer: {
     deleteModels: 'Excluir também os modelos de IA que o Open VFX Studio baixou?',
+    modelsStayed: 'Isto não foi excluído:',
   },
 }
