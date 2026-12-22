@@ -64,7 +64,9 @@ fn visit<'a>(state: &'a State, id: &str, u: &mut Used<'a>) {
     let Some(seq) = state.sequences.get(id) else {
         return;
     };
-    for t in seq.tracks.iter().filter(|t| !t.muted) {
+    // A sound track that another track's solo silences is not rendered, so what it uses is not needed.
+    let used = |t: &&ovs_project::Track| !t.muted && (t.kind != TrackKind::Audio || seq.heard(t));
+    for t in seq.tracks.iter().filter(used) {
         for it in &t.items {
             match it {
                 Item::Clip(c) => {

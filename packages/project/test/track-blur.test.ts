@@ -140,6 +140,6 @@ describe('blur items', () => {
       { op: 'addItem', sequence: s.seq, track: 'tb', item: blur('b1', 10, 30) },
     ])
     const otio = JSON.stringify(toOtio(s.state.project, s.state.sequences, s.seq, { projectDir: '', sceneFiles: {} }))
-    expect(otio).not.toContain('b1')
+    expect(otio).not.toContain('"b1"')
   })
 })

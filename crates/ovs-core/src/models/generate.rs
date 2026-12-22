@@ -1129,7 +1129,7 @@ fn place_captions(
             *d0 = (next - *s0).max(1);
         }
     }
-    // The first caption track where every line fits between what is already there, else a new one.
+    // The first unlocked caption track where every line fits between what is already there, else a new one.
     let free = |t: &Value| {
         let items = t["items"].as_array().cloned().unwrap_or_default();
         wanted.iter().all(|(s, d, _)| {
@@ -1146,7 +1146,7 @@ fn place_captions(
     let mut ops = Vec::new();
     let track = match tracks
         .iter()
-        .find(|t| t["kind"] == "caption" && free(t))
+        .find(|t| t["kind"] == "caption" && t["locked"] != true && free(t))
         .and_then(|t| t["id"].as_str())
     {
         Some(t) => t.to_string(),

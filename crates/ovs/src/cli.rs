@@ -362,12 +362,16 @@ fn coalesce<'a>(vals: &[&'a Value]) -> Option<&'a Value> {
 pub fn format_timeline(seq: &Value) -> String {
     let mut lines = vec![format!("{} ({})", js_str(&seq["name"]), js_str(&seq["id"]))];
     for t in seq["tracks"].as_array().into_iter().flatten() {
+        let flags: String = ["muted", "locked", "solo"]
+            .into_iter()
+            .filter(|k| truthy(&t[*k]))
+            .map(|k| format!(" ({k})"))
+            .collect();
         lines.push(format!(
-            "{} [{}] {}{}",
+            "{} [{}] {}{flags}",
             js_str(&t["name"]),
             js_str(&t["kind"]),
             js_str(&t["id"]),
-            if truthy(&t["muted"]) { " (muted)" } else { "" }
         ));
         for it in t["items"].as_array().into_iter().flatten() {
             let len = match coalesce(&[&it["duration"]]) {
@@ -864,5 +868,22 @@ pub async fn main_with(args: Vec<OsString>) -> i32 {
             let _ = err.flush();
             code
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timeline_line_says_when_a_track_is_off_locked_or_solo() {
+        let seq = json!({ "id": "q", "name": "Main", "tracks": [
+            { "id": "t1", "kind": "video", "name": "V1", "muted": false, "items": [] },
+            { "id": "t2", "kind": "audio", "name": "A1", "muted": true, "locked": true, "solo": true, "items": [] },
+        ] });
+        assert_eq!(
+            format_timeline(&seq),
+            "Main (q)\nV1 [video] t1\nA1 [audio] t2 (muted) (locked) (solo)"
+        );
     }
 }

@@ -509,6 +509,58 @@ async fn the_users_generation_lands_while_an_agent_works() {
     assert_eq!(done["result"]["captions"], 2, "{done}");
 }
 
+/// The work of a generation is not lost to a locked caption track: its captions get a track of their own.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_go_past_a_locked_caption_track() {
+    let s = setup().await;
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    job_done(&s.core, job["id"].as_str().unwrap()).await;
+    let ops = json!([
+        {"op": "addTrack", "sequence": s.seq, "kind": "caption", "name": "Mine", "id": "tLocked"},
+        {"op": "setTrack", "sequence": s.seq, "track": "tLocked", "patch": {"locked": true}},
+    ]);
+    let path = format!("/api/sequence/{}", s.seq);
+    let before = s.core.api("GET", &path, None).await.json();
+    let mut lock: Vec<Value> = ops.as_array().unwrap().clone();
+    for t in before["tracks"].as_array().unwrap() {
+        if t["kind"] == "caption" {
+            lock.push(json!({"op": "setTrack", "sequence": s.seq, "track": t["id"], "patch": {"locked": true}}));
+        }
+    }
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/ops",
+            Some(json!({"actor": human(), "ops": lock})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/generate",
+            Some(json!({"model": "whisper-test", "inputs": {"audio": "av"}, "actor": agent()})),
+        )
+        .await;
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let seq = s.core.api("GET", &path, None).await.json();
+    let on = seq["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == done["result"]["track"])
+        .unwrap();
+    assert!(on.get("locked").is_none());
+    assert_eq!(on["items"].as_array().unwrap().len(), 2);
+}
+
 /// Captions an agent generates inside a run are part of that run: undoing it takes them back.
 #[tokio::test(flavor = "multi_thread")]
 async fn generate_lands_in_the_run() {

@@ -105,6 +105,21 @@ describe('toOtio', () => {
     checkShape(t)
   })
 
+  it("a track's and a marker's own fields and a clip's link ride in metadata.ovs, only when set", () => {
+    const { project, sequence, sequences, v1, a1 } = setup()
+    v1.items.push({ ...clip('c1', 0, 0, 30), link: 'L' } as Item, clip('c2', 30, 0, 30))
+    Object.assign(v1, { locked: true, solo: true, height: 60, color: '#112233', group: 'Talk' })
+    sequence.markers.push({ id: 'm', at: 5, label: 'x', kind: 'marker', color: '#00ff00' }, { id: 'n', at: 6, label: 'y', kind: 'marker' })
+    const t: any = toOtio(project, sequences, sequence.id, { sceneFiles: {} })
+    const [v, a] = t.tracks.children
+    expect(v.metadata.ovs).toEqual({ track: v1.id, locked: true, solo: true, height: 60, color: '#112233', group: 'Talk' })
+    expect(a.metadata.ovs).toStrictEqual({ track: a1.id })
+    expect(v.children[0].metadata.ovs.link).toBe('L')
+    expect(v.children[1].metadata.ovs).not.toHaveProperty('link')
+    expect(t.tracks.markers.map((m: any) => m.metadata.ovs)).toStrictEqual([{ kind: 'marker', color: '#00ff00' }, { kind: 'marker' }])
+    checkShape(t)
+  })
+
   it('throws for a scene without a rendered file and for a self-containing sequence', () => {
     const { project, sequence, sequences, v1 } = setup()
     v1.items.push({ id: 's1', type: 'scene', start: 0, version: 1, src: 'scenes/t.tsx', duration: 10, props: {}, transform: DEFAULT_TRANSFORM })

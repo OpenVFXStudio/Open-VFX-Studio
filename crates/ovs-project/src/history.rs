@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::error::OpError;
 use crate::ids::new_id;
 use crate::ops::{Actor, ActorKind, ApplyOpts, ApplyResult, State, Touched, apply_json};
+use crate::schema::Track;
 
 /// What an undo is about: a whole run or one entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -512,8 +513,8 @@ impl History {
         // Any other entry that wrote the item after the target first touched it is someone else's edit, even if
         // versions happen to line up again (an id deleted and re-added restarts at version 1). Except a cancelled
         // pair: an edit E that is undone together with the entry U that undid it (Ctrl+Z twice on one clip), when E
-        // found the item where we expect it and U put it back at the version E left. Pairs nest (E2, E3, U3, U2); the
-        // version we expect moves on to the version U left. See `history.ts`.
+        // found the item where we expect it and U put it back at the version E left (or, when E deleted it, brought it
+        // back). Pairs nest (E2, E3, U3, U2); the version we expect moves on to the version U left. See `history.ts`.
         let in_chain: HashSet<usize> = chain.iter().copied().collect();
         // Per item: the version expected now, and the undoers of the open pairs (innermost last).
         let mut pairs: IndexMap<String, (Option<i64>, Vec<usize>)> = IndexMap::new();
@@ -537,7 +538,8 @@ impl History {
                         .entry(id.to_string())
                         .or_insert_with(|| (t.last, Vec::new()));
                     let left = e.touched.get(id).copied();
-                    let ok = cur.is_some() && found_version(e, id) == *cur && left.is_some();
+                    let ok = found_version(e, id) == *cur;
+                    t.max_version = t.max_version.max(left.unwrap_or(0));
                     let undoer = if e.undone { self.undoer_of(e, i) } else { None };
                     if ok && let Some(u) = undoer.filter(|&u| !self.list[u].undone) {
                         open.push(u);
@@ -654,66 +656,53 @@ impl History {
             .filter(|&i| !self.list[i].undone)
             .min()
             .unwrap_or(self.list.len());
-        let mut foreign_comments: HashSet<&str> = HashSet::new();
-        let mut foreign_seqs: HashSet<&str> = HashSet::new();
-        let mut foreign_tracks: HashSet<&str> = HashSet::new();
-        for (i, e) in self.list.iter().enumerate().skip(from + 1) {
-            if in_chain.contains(&i) {
-                continue;
-            }
-            for op in &e.ops {
+        // What those entries wrote: `<kind>:<id>`, and `<kind>:<id>:<field>` for the fields of tracks and markers.
+        let mut foreign: HashSet<String> = HashSet::new();
+        for i in self.foreign_entries(from, in_chain) {
+            for op in &self.list[i].ops {
                 match op_name(op) {
-                    "setComment" | "removeComment" => {
-                        if let Some(c) = op.get("comment").and_then(Value::as_str) {
-                            foreign_comments.insert(c);
-                        }
+                    "setComment" | "removeComment" | "addComment" => {
+                        foreign.insert(label(op));
                     }
-                    "addComment" => {
-                        if let Some(c) = op
-                            .get("comment")
-                            .and_then(|c| c.get("id"))
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                        {
-                            foreign_comments.insert(c);
-                        }
+                    "moveTrack" => {
+                        foreign.insert(format!("{}:index", label(op)));
                     }
-                    "setTrack" => {
-                        if let Some(t) = op.get("track").and_then(Value::as_str) {
-                            foreign_tracks.insert(t);
+                    "setTrack" | "setMarker" => {
+                        let id = label(op);
+                        for k in patch_keys(op) {
+                            foreign.insert(format!("{id}:{k}"));
+                            if k != "height" {
+                                foreign.insert(id.clone());
+                            }
                         }
                     }
                     _ => {}
                 }
                 if op_name(op) == "restoreItems" {
                     for r in restore_entries(op) {
-                        foreign_seqs.insert(str_at(r, "sequence"));
+                        foreign.insert(format!("sequence:{}", str_at(r, "sequence")));
                     }
                 } else if let Some(s) = op.get("sequence").and_then(Value::as_str) {
-                    foreign_seqs.insert(s);
+                    foreign.insert(format!("sequence:{s}"));
                 }
             }
         }
         let changed_since = |op: &Value| -> bool {
             match op_name(op) {
-                "setComment" | "removeComment" => op
-                    .get("comment")
-                    .and_then(Value::as_str)
-                    .is_some_and(|c| foreign_comments.contains(c)),
-                "removeSequence" => op
-                    .get("sequence")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| foreign_seqs.contains(s)),
-                "setTrack" => op
-                    .get("track")
-                    .and_then(Value::as_str)
-                    .is_some_and(|t| foreign_tracks.contains(t)),
+                "setComment" | "removeComment" | "removeSequence" | "removeTrack"
+                | "removeMarker" => foreign.contains(&label(op)),
+                "setTrack" | "setMarker" => {
+                    let id = label(op);
+                    patch_keys(op).any(|k| foreign.contains(&format!("{id}:{k}")))
+                }
+                "moveTrack" => foreign.contains(&format!("{}:index", label(op))),
                 _ => false,
             }
         };
 
         // Nothing to simulate without non-item ops: skip cloning the state.
         if before.is_empty() && after.is_empty() {
+            let restore = on_tracks_there(restore, state, &mut conflicts);
             return UndoPlan {
                 ops: restore.into_iter().collect(),
                 conflicts,
@@ -733,6 +722,10 @@ impl History {
             list.into_iter()
                 .filter(|op| {
                     let mut ok = !changed_since(op);
+                    // An added track that has items now: they are someone's, and removing it would delete them.
+                    if ok && simulate && op_name(op) == "removeTrack" {
+                        ok = track_at(cur, op).is_none_or(|t| t.items.is_empty());
+                    }
                     if ok && simulate {
                         ok = apply_json(cur, &sim, std::slice::from_ref(op), ApplyOpts::default())
                             .is_ok();
@@ -745,6 +738,7 @@ impl History {
                 .collect()
         };
         let b = keep(before, &mut cur, simulate, &mut conflicts);
+        let restore = on_tracks_there(restore, &cur, &mut conflicts);
         if let Some(r) = &restore {
             // If the items cannot be restored the real apply reports that; the after-phase cannot be judged then.
             if apply_json(
@@ -888,6 +882,35 @@ impl History {
         })
     }
 
+    /// The entries after index `from`, outside the target's chain, whose edits are in effect: an edit undone since and
+    /// the undo that took it back cancel out (Ctrl+Z twice on one track is not someone else's edit), unless that undo
+    /// was itself undone. TS `foreignEntries`.
+    fn foreign_entries(&self, from: usize, in_chain: &HashSet<usize>) -> Vec<usize> {
+        let in_effect = |mut i: usize| -> bool {
+            // An undone entry is in effect when its undo is not: flip along the chain of undos.
+            let mut effect = true;
+            while self.list[i].undone {
+                let Some(u) = self.undoer_of(&self.list[i], i) else {
+                    break;
+                };
+                effect = !effect;
+                i = u;
+            }
+            effect
+        };
+        let later = |i: &usize| *i > from && !in_chain.contains(i);
+        (from + 1..self.list.len())
+            .filter(later)
+            .filter(|&i| {
+                let undid_later = self.list[i]
+                    .undo_of
+                    .as_ref()
+                    .is_some_and(|u| self.target_entries(u).is_ok_and(|t| t.iter().all(later)));
+                in_effect(i) && !undid_later
+            })
+            .collect()
+    }
+
     fn undoes_any(&self, undo_of: &UndoTarget, ids: &HashSet<&str>) -> bool {
         match undo_of {
             UndoTarget::Entry { entry_id } => ids.contains(entry_id.as_str()),
@@ -899,6 +922,43 @@ impl History {
     }
 }
 
+/// The fields a setTrack or setMarker sets.
+fn patch_keys(op: &Value) -> impl Iterator<Item = &str> {
+    op.get("patch")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|p| p.keys().map(String::as_str))
+}
+
+/// The track a track op names, in `state`.
+fn track_at<'s>(state: &'s State, op: &Value) -> Option<&'s Track> {
+    let tracks = &state.sequences.get(str_at(op, "sequence"))?.tracks;
+    tracks.iter().find(|t| t.id == str_at(op, "track"))
+}
+
+/// The restore without the items whose track is gone from `state`: each is a conflict (its id).
+fn on_tracks_there(
+    restore: Option<Value>,
+    state: &State,
+    conflicts: &mut Vec<String>,
+) -> Option<Value> {
+    let mut restore = restore?;
+    let items = restore.get_mut("items").and_then(Value::as_array_mut)?;
+    items.retain(|r| {
+        let there = put_of(r).is_none_or(|put| {
+            state
+                .sequences
+                .get(str_at(r, "sequence"))
+                .is_some_and(|s| s.tracks.iter().any(|t| t.id == str_at(put, "track")))
+        });
+        if !there {
+            conflicts.push(str_at(r, "id").to_string());
+        }
+        there
+    });
+    (!items.is_empty()).then_some(restore)
+}
+
 /// R35 conflict label of a non-item op: `<kind>:<id>`, or the op name.
 fn label(op: &Value) -> String {
     let s = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or("?").to_string();
@@ -907,9 +967,9 @@ fn label(op: &Value) -> String {
         "setComment" | "removeComment" => format!("comment:{}", s(op.get("comment"))),
         "addComment" => format!("comment:{}", s(op.get("comment").and_then(|c| c.get("id")))),
         "addTrack" => format!("track:{}", s(op.get("id"))),
-        "removeTrack" | "setTrack" => format!("track:{}", s(op.get("track"))),
+        "removeTrack" | "setTrack" | "moveTrack" => format!("track:{}", s(op.get("track"))),
         "addMarker" => format!("marker:{}", s(op.get("marker").and_then(|m| m.get("id")))),
-        "removeMarker" => format!("marker:{}", s(op.get("marker"))),
+        "removeMarker" | "setMarker" => format!("marker:{}", s(op.get("marker"))),
         "addSequence" => format!(
             "sequence:{}",
             s(op.get("sequence").and_then(|q| q.get("id")))

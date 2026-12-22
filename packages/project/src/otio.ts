@@ -47,7 +47,11 @@ function speedOf(c: ClipItem): { effects: Json[]; ovs: Json } {
 }
 
 function sequenceMarkers(seq: Sequence, rate: number): Json[] {
-  const out: Json[] = seq.markers.map((m) => marker(m.label, m.at, 0, rate, m.kind === 'chapter' ? 'GREEN' : 'RED', m.kind))
+  const out: Json[] = seq.markers.map((m) => {
+    const v = marker(m.label, m.at, 0, rate, m.kind === 'chapter' ? 'GREEN' : 'RED', m.kind)
+    // OTIO's marker colours are names, so the exact one rides in the metadata.
+    return m.color === undefined ? v : { ...v, metadata: { ovs: { kind: m.kind, color: m.color } } }
+  })
   for (const t of seq.tracks) {
     if (t.muted) continue
     for (const it of t.items) if (it.type === 'caption') out.push(marker(it.text, it.start, it.duration, rate, 'CYAN', 'caption'))
@@ -76,7 +80,7 @@ function itemOf(project: Project, sequences: Map<string, Sequence>, item: Item, 
       if (asset.durationFrames > 0 && item.out > asset.durationFrames) throw new Error(`clip ${item.id} out (${item.out}) exceeds asset ${item.asset} length (${asset.durationFrames})`)
       const avail = asset.durationFrames > 0 ? tr(0, asset.durationFrames, rate) : null
       const speed = speedOf(item)
-      return { OTIO_SCHEMA: 'Clip.1', name: slashes(asset.path).split('/').pop() ?? item.id, source_range: tr(item.in, clipLength(item), rate), media_reference: reference(p, avail), ...base, effects: speed.effects, metadata: { ovs: { item: item.id, volumeDb: plainValue(item.volumeDb), ...speed.ovs } } }
+      return { OTIO_SCHEMA: 'Clip.1', name: slashes(asset.path).split('/').pop() ?? item.id, source_range: tr(item.in, clipLength(item), rate), media_reference: reference(p, avail), ...base, effects: speed.effects, metadata: { ovs: { item: item.id, volumeDb: plainValue(item.volumeDb), ...speed.ovs, ...(item.link === undefined ? {} : { link: item.link }) } } }
     }
     case 'scene': {
       const file = opts.sceneFiles[item.id] ?? opts.sceneFiles[item.src]
@@ -104,7 +108,10 @@ function trackOf(project: Project, sequences: Map<string, Sequence>, track: Trac
     children.push(c)
     cursor = itemEnd(it)
   }
-  return { OTIO_SCHEMA: 'Track.1', name: track.name, source_range: null, effects: [], markers: [], enabled: !track.muted, kind: track.kind === 'audio' ? 'Audio' : 'Video', children, metadata: { ovs: { track: track.id } } }
+  // The fields OTIO has no place for (absent when not set).
+  const { locked, solo, height, color, group } = track
+  const fields = Object.fromEntries(Object.entries({ locked, solo, height, color, group }).filter(([, v]) => v !== undefined))
+  return { OTIO_SCHEMA: 'Track.1', name: track.name, source_range: null, effects: [], markers: [], enabled: !track.muted, kind: track.kind === 'audio' ? 'Audio' : 'Video', children, metadata: { ovs: { track: track.id, ...fields } } }
 }
 
 /** Builds the OTIO JSON object for one sequence. Throws if a scene has no rendered file in `opts.sceneFiles`. */

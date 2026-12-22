@@ -269,6 +269,44 @@ fn captions_and_markers_become_markers_scenes_use_the_rendered_file_nested_seque
 }
 
 #[test]
+fn a_track_s_and_a_marker_s_own_fields_and_a_link_ride_in_metadata_ovs_only_when_set() {
+    let mut s = setup();
+    let mut c = clip("c1", 0, 0, 30);
+    c["link"] = json!("L");
+    s.push(s.v1, vec![c, clip("c2", 30, 0, 30)]);
+    let seq = s.state.sequences.get_mut(&s.seq).unwrap();
+    let t = &mut seq.tracks[0];
+    (t.locked, t.solo, t.height) = (true, true, Some(60));
+    (t.color, t.group) = (Some("#112233".into()), Some("Talk".into()));
+    seq.markers.push(
+        parse_json(
+            json!({ "id": "m", "at": 5, "label": "x", "kind": "marker", "color": "#00ff00" }),
+        )
+        .unwrap(),
+    );
+    seq.markers
+        .push(parse_json(json!({ "id": "n", "at": 6, "label": "y", "kind": "marker" })).unwrap());
+    let (v1, a1) = (seq.tracks[0].id.clone(), seq.tracks[1].id.clone());
+    let t = s.otio(&[], None).unwrap();
+    let tracks = &t["tracks"]["children"];
+    assert_eq!(
+        tracks[0]["metadata"]["ovs"],
+        json!({ "track": v1, "locked": true, "solo": true, "height": 60, "color": "#112233", "group": "Talk" })
+    );
+    assert_eq!(tracks[1]["metadata"]["ovs"], json!({ "track": a1 }));
+    let kids = &tracks[0]["children"];
+    assert_eq!(kids[0]["metadata"]["ovs"]["link"], "L");
+    assert_eq!(kids[1]["metadata"]["ovs"].get("link"), None);
+    let markers = &t["tracks"]["markers"];
+    assert_eq!(
+        markers[0]["metadata"]["ovs"],
+        json!({ "kind": "marker", "color": "#00ff00" })
+    );
+    assert_eq!(markers[1]["metadata"]["ovs"], json!({ "kind": "marker" }));
+    check_shape(&t, "root");
+}
+
+#[test]
 fn throws_for_a_scene_without_a_rendered_file_and_for_a_self_containing_sequence() {
     let mut s = setup();
     s.push(

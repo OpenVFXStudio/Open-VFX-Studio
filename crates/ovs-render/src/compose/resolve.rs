@@ -248,6 +248,17 @@ struct Raw {
     key: Vec<usize>,
 }
 
+/// Where a (nested) sequence sits in the ones above it.
+struct At<'a> {
+    depth: usize,
+    /// The sequences above it.
+    stack: &'a [String],
+    /// Its place in the stacking order.
+    prefix: &'a [usize],
+    /// The tracks above it are heard: a sequence item on a silent track is silent as a whole.
+    heard: bool,
+}
+
 struct Walker<'a> {
     state: &'a State,
     fps: f64,
@@ -261,10 +272,14 @@ impl Walker<'_> {
         seq_id: &str,
         shift: i64,
         win: (i64, i64),
-        depth: usize,
-        stack: &[String],
-        prefix: &[usize],
+        at: At,
     ) -> Result<(), ResolveError> {
+        let At {
+            depth,
+            stack,
+            prefix,
+            heard,
+        } = at;
         if stack.iter().any(|s| s == seq_id) {
             let mut chain = stack.to_vec();
             chain.push(seq_id.to_string());
@@ -285,6 +300,8 @@ impl Walker<'_> {
             if track.muted {
                 continue;
             }
+            // Solo is about sound only: pictures stay.
+            let heard = heard && seq.heard(track);
             for (ii, item) in track.items.iter().enumerate() {
                 let len = match item {
                     Item::Clip(c) => c.len(),
@@ -383,7 +400,7 @@ impl Walker<'_> {
                                 })
                             }
                         };
-                        let sound = c.audio != Some(false);
+                        let sound = heard && c.audio != Some(false);
                         if track.kind == TrackKind::Audio || asset.kind == AssetKind::Audio {
                             if sound {
                                 self.out.push(Raw {
@@ -472,9 +489,12 @@ impl Walker<'_> {
                             &n.sequence,
                             shift + n.start - n.r#in,
                             (lo, hi),
-                            depth + 1,
-                            &next,
-                            &key,
+                            At {
+                                depth: depth + 1,
+                                stack: &next,
+                                prefix: &key,
+                                heard,
+                            },
                         )?;
                     }
                 }
@@ -498,7 +518,13 @@ pub fn resolve_timeline(
         project_dir,
         out: vec![],
     };
-    w.walk(sequence_id, 0, (range.start, range.end), 0, &[], &[])?;
+    let root = At {
+        depth: 0,
+        stack: &[],
+        prefix: &[],
+        heard: true,
+    };
+    w.walk(sequence_id, 0, (range.start, range.end), root)?;
     // Stable, like JS Array.prototype.sort: a clip's video and audio layers share a key and keep their order.
     w.out.sort_by(|a, b| a.key.cmp(&b.key));
     Ok(w.out

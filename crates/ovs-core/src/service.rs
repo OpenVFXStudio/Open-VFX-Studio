@@ -12,8 +12,9 @@ use std::time::Duration;
 use indexmap::{IndexMap, IndexSet};
 use ovs_project::EntrySummary;
 use ovs_project::{
-    Actor, ActorKind, ApplyOpts, CreateProjectOpts, History, HistoryError, HistoryRecord, Item,
-    NewEntry, Run, State, Store, StoreError, Touched, TrackKind, UndoTarget, apply_json, summarize,
+    Actor, ActorKind, ApplyOpts, CreateProjectOpts, History, HistoryError, HistoryRecord,
+    INTERNAL_OPS, Item, NewEntry, Run, State, Store, StoreError, Touched, TrackKind, UndoTarget,
+    apply_json, summarize,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -45,17 +46,8 @@ pub fn default_actor() -> Actor {
     }
 }
 
-/// R15/R19: inverse-only ops and the `index` field are internal; only History undo may apply them.
-const INTERNAL_OPS: [&str; 6] = [
-    "restoreItems",
-    "removeTrack",
-    "removeMarker",
-    "removeComment",
-    "removeAsset",
-    "removeSequence",
-];
-
-/// 400 Invalid when a client-supplied batch contains internal ops or fields.
+/// 400 Invalid when a client-supplied batch contains inverse-only ops (R15) or fields only inverses write (R19): History
+/// undo alone may apply them. The place `moveTrack` takes in `index` is public.
 pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
     let Some(list) = ops.as_array() else {
         return Err(ApiError::invalid("ops must be an array"));
@@ -72,14 +64,19 @@ pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
                 "op {i} ({n}) is internal and cannot be applied directly"
             )));
         }
-        if o.contains_key("index") {
+        let track_op = matches!(name.and_then(Value::as_str), Some("addTrack" | "moveTrack"));
+        let moves = name.and_then(Value::as_str) == Some("moveTrack");
+        let internal = ["index", "after", "before"]
+            .into_iter()
+            .find(|k| o.contains_key(*k) && if *k == "index" { !moves } else { track_op });
+        if let Some(field) = internal {
             let shown = match name {
                 Some(Value::String(s)) => s.clone(),
                 None => "undefined".into(),
                 Some(v) => v.to_string(),
             };
             return Err(ApiError::invalid(format!(
-                "op {i} ({shown}): the index field is internal"
+                "op {i} ({shown}): the {field} field is internal"
             )));
         }
     }
@@ -978,18 +975,8 @@ impl ProjectService {
                 comments: seq.comments.clone(),
             };
             for t in &seq.tracks {
-                s.tracks.push(ovs_project::Track {
-                    id: t.id.clone(),
-                    kind: t.kind,
-                    name: t.name.clone(),
-                    muted: t.muted,
-                    items: t
-                        .items
-                        .iter()
-                        .filter(|it| it.start() < hi && it.end() > lo)
-                        .cloned()
-                        .collect(),
-                });
+                let shown = t.items.iter().filter(|it| it.start() < hi && it.end() > lo);
+                s.tracks.push(t.with_items(shown.cloned().collect()));
             }
             serde_json::to_value(&s)
         }

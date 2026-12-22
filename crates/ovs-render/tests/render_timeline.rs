@@ -103,6 +103,7 @@ fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
         mask: None,
         audio: None,
         linked_to: None,
+        link: None,
         speed: None,
         speed_from: None,
         speed_cut: None,
@@ -569,6 +570,11 @@ async fn renders_in_a_project_dir_with_spaces_and_korean_and_never_overwrites_th
         kind: TrackKind::Video,
         name: "V2".into(),
         muted: false,
+        locked: false,
+        solo: false,
+        height: None,
+        color: None,
+        group: None,
         items: vec![Item::Scene(SceneItem {
             id: "s1".into(),
             start: 0,
@@ -625,6 +631,11 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
         kind: TrackKind::Video,
         name: "V2".into(),
         muted: false,
+        locked: false,
+        solo: false,
+        height: None,
+        color: None,
+        group: None,
         items,
     });
     scene
@@ -1111,6 +1122,11 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             kind: TrackKind::Video,
             name: "V2".into(),
             muted: false,
+            locked: false,
+            solo: false,
+            height: None,
+            color: None,
+            group: None,
             items: vec![top],
         },
     );
@@ -1238,6 +1254,11 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             kind: TrackKind::Video,
             name: "Blur".into(),
             muted: false,
+            locked: false,
+            solo: false,
+            height: None,
+            color: None,
+            group: None,
             items: vec![Item::Blur(ovs_project::BlurItem {
                 id: "b".into(),
                 start: 15,
@@ -1394,6 +1415,11 @@ fn video_track(id: &str, items: Vec<Item>) -> Track {
         kind: TrackKind::Video,
         name: id.into(),
         muted: false,
+        locked: false,
+        solo: false,
+        height: None,
+        color: None,
+        group: None,
         items,
     }
 }
@@ -2032,6 +2058,11 @@ fn audio_track(id: &str, items: Vec<Item>) -> Track {
         kind: TrackKind::Audio,
         name: id.into(),
         muted: false,
+        locked: false,
+        solo: false,
+        height: None,
+        color: None,
+        group: None,
         items,
     }
 }

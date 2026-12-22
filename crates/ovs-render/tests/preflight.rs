@@ -74,6 +74,30 @@ fn lists_missing_asset_ids() {
 }
 
 #[test]
+fn a_sound_track_silenced_by_solo_needs_no_media_a_picture_track_still_does() {
+    let (dir, mut st, q) = setup();
+    push(&mut st, &q, vec![clip("c1", 0, 30, "ok")]);
+    let s = st.sequences.get_mut(&q).unwrap();
+    s.tracks[1].items.push(clip("a1", 0, 60, "gone"));
+    assert_eq!(preflight(&st, &q, "").errors.len(), 1);
+    st.sequences.get_mut(&q).unwrap().tracks[0].solo = true;
+    let r = preflight(&st, &q, "");
+    assert_eq!(r.errors, vec![]);
+    // The length does not change with solo: the picture still ends before the silenced sound does.
+    assert_eq!(
+        r.warnings,
+        vec![PreflightWarning::Gap { at: 30, frames: 30 }]
+    );
+    push(&mut st, &q, vec![clip("c2", 30, 30, "gone")]);
+    let s = st.sequences.get_mut(&q).unwrap();
+    s.tracks[0].solo = false;
+    s.tracks[1].solo = true;
+    s.tracks[1].items.clear();
+    assert_eq!(preflight(&st, &q, "").errors.len(), 1);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn reports_an_empty_timeline() {
     let (dir, st, q) = setup();
     assert_eq!(
