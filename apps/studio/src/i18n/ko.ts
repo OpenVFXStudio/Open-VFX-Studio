@@ -1486,6 +1486,7 @@ export const ko: Messages = {
     start: '녹화 시작',
     cancel: '취소',
     needsProject: '녹화를 담을 프로젝트를 만들거나 열어 주세요.',
+    finding: '화면과 창을 찾는 중…',
     noSources: '화면과 창 목록을 가져오지 못했어요.',
     titleBar: (time: string) => `녹화 중 ${time}`,
     keptInProject: (name: string) => `녹화를 원래 프로젝트에 보관했어요: ${name}. 그 프로젝트를 열면 녹화가 추가돼요.`,

@@ -1579,6 +1579,7 @@ export const en = {
     start: 'Start recording',
     cancel: 'Cancel',
     needsProject: 'Make or open a project to record into.',
+    finding: 'Finding screens and windows…',
     noSources: 'OVS could not list the screens and windows.',
     titleBar: (time: string) => `Recording ${time}`,
     /** A recording saved while its project was not open: kept there, added when it opens. */

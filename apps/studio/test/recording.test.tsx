@@ -201,6 +201,16 @@ describe('File › Record…', () => {
 })
 
 describe('the Record dialog', () => {
+  it('keeps the room of the screens and windows while the shell lists them', async () => {
+    withProject()
+    bridge.sources.mockImplementationOnce(() => new Promise(() => undefined))
+    render(<ProjectBar />)
+    recordKeys()
+    const d = await screen.findByRole('dialog', { name: 'Record' })
+    await waitFor(() => expect(d.querySelectorAll('.record-sources .skel').length).toBeGreaterThan(0))
+    expect(within(d).queryByRole('radiogroup')).toBeNull()
+  })
+
   it('starts with Put on the timeline on, and sends the chosen sources and the open sequence through the bridge', async () => {
     const fx = withProject()
     render(<ProjectBar />)
