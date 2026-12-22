@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { HERE, configureFlags, features, recipe, recipeKey, sha256 } from './lib.mjs'
+import { HERE, NOT_FOR_RELEASE, configureFlags, features, recipe, recipeKey, sha256 } from './lib.mjs'
 import { getSources, licenceText, unpack } from './sources.mjs'
 
 const args = process.argv.slice(2)
@@ -89,10 +89,12 @@ async function main() {
     },
   })
   if (r.status !== 0) throw new Error(`build.sh ended with ${r.status ?? r.signal ?? r.error}`)
-  if (!flag('only')) pack(parts, sources, src, path.join(out, 'ffmpeg'))
+  const notFor = [flag('keep') && 'it went on from a stopped build (--keep)', needsClang && !clang && 'scale_cuda is missing (no clang)'].filter(Boolean)
+  if (!flag('only')) pack(parts, sources, src, path.join(out, 'ffmpeg'), notFor)
 }
 
-function pack(parts, sources, src, made) {
+/** `notFor`: why this build must not go out. Its manifest then names another build than apps/desktop/ffmpeg.json, so packing refuses it. */
+function pack(parts, sources, src, made, notFor) {
   const to = path.join(root, '.cache', 'ffmpeg', platform)
   rmSync(to, { recursive: true, force: true })
   mkdirSync(path.join(to, 'bin'), { recursive: true })
@@ -120,7 +122,7 @@ function pack(parts, sources, src, made) {
 
   const files = {}
   for (const f of ['LICENSE.txt', 'NOTICES.txt', ...readdirSync(path.join(to, 'bin')).map((x) => `bin/${x}`)]) files[f] = sha256(path.join(to, f))
-  writeFileSync(path.join(to, 'manifest.json'), `${JSON.stringify({ build: recipe.build, recipe: recipeKey(), platform, files }, null, 2)}\n`)
+  writeFileSync(path.join(to, 'manifest.json'), `${JSON.stringify({ build: notFor.length ? NOT_FOR_RELEASE : recipe.build, recipe: recipeKey(), platform, files }, null, 2)}\n`)
 
   // One archive with every source of this build, as fetched, with the signatures and this folder.
   const name = `ffmpeg-${recipe.build}-source`
@@ -138,6 +140,7 @@ function pack(parts, sources, src, made) {
   if (r.status !== 0) throw new Error('could not write the source archive')
   rmSync(path.join(stage, name), { recursive: true, force: true })
   console.log(`\n${to}\n${path.join(stage, `${name}.tar`)}`)
+  if (notFor.length) console.log(`NOT FOR RELEASE: ${notFor.join('; ')}. The installer refuses this build.`)
 }
 
 main().catch((e) => {

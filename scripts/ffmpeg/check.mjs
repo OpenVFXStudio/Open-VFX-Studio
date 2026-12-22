@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { HERE, missingFeatures, parseListing, recipe, recipeKey, sha256 } from './lib.mjs'
+import { HERE, NOT_FOR_RELEASE, missingFeatures, parseListing, recipe, recipeKey, sha256 } from './lib.mjs'
 
 const args = process.argv.slice(2)
 const all = (name) => args.flatMap((a, i) => (a === `--${name}` ? [args[i + 1]] : []))
@@ -66,7 +66,9 @@ function identity() {
   const file = path.join(dir, 'manifest.json')
   if (!existsSync(file)) return check('manifest.json', false, 'missing')
   const m = JSON.parse(readFileSync(file, 'utf8'))
-  check('manifest: build, recipe, system', m.build === recipe.build && m.recipe === recipeKey() && m.platform === platform)
+  // One marked as not for release passes only where something may be missing, never in the workflow.
+  const name = m.build === recipe.build || (all('allow-missing').length > 0 && m.build === NOT_FOR_RELEASE)
+  check('manifest: build, recipe, system', name && m.recipe === recipeKey() && m.platform === platform, m.build)
   const wrong = Object.entries(m.files).filter(([f, h]) => !existsSync(path.join(dir, f)) || sha256(path.join(dir, f)) !== h)
   const extra = readdirSync(path.join(dir, 'bin')).filter((f) => !m.files[`bin/${f}`])
   check('manifest: every file and its hash', wrong.length === 0 && extra.length === 0, [...wrong.map((w) => w[0]), ...extra].join(' '))
@@ -229,6 +231,32 @@ function against(other) {
     const [n, o] = [time(ff), time(old)]
     console.log(`${name.padEnd(42)} ${n.toFixed(2)} / ${o.toFixed(2)}   ${(n / o).toFixed(2)}x`)
   }
+  eachFilter(ff, old)
+}
+
+/** Every picture filter OVS uses, on 60 frames of 1080p: compilers differ most in filters without assembler. */
+function eachFilter(ff, old) {
+  for (const f of ['yuv420p', 'gbrp', 'rgba', 'yuva420p']) old(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=0.5,noise=alls=12:allf=t:all_seed=1', '-pix_fmt', f, '-f', 'rawvideo', `${f}.raw`])
+  const input = (f) => ['-stream_loop', '3', '-f', 'rawvideo', '-s', '1920x1080', '-r', '30', '-pix_fmt', f, '-i', `${f}.raw`]
+  const yuv = ['crop=960:540', 'pad=2000:1200:10:10', 'hflip', 'vflip', 'negate', 'noise=alls=12:allf=t', 'vignette', 'rotate=0.1', 'huesaturation=hue=20', 'hue=h=20:s=1.2', 'gblur=sigma=2', 'gblur=sigma=20', 'erosion', 'dilation', 'drawbox=w=400:h=400:t=fill', 'fade=d=2', 'lut=y=negval', 'pixelize=w=16:h=16', 'tile=2x2', 'chromakey=green', 'colorspace=all=bt709:iall=bt601-6-625']
+  const rgb = ['colorchannelmixer=rr=0.9:rg=0.1', 'colorlevels=rimin=0.05', 'colortemperature=temperature=5000', 'curves=all=0/0 0.5/0.6 1/1', 'exposure=exposure=0.3', 'vibrance=intensity=0.4', 'lutrgb=r=negval', 'huesaturation=hue=20', 'despill', 'shuffleplanes=1:0:2', 'format=yuv420p', 'format=rgba', 'scale=960:540', 'gblur=sigma=8']
+  const alpha = ['premultiply=inplace=1', 'unpremultiply=inplace=1', 'alphaextract']
+  const list = [
+    ...yuv.map((f) => ['yuv420p', f]), ...rgb.map((f) => ['gbrp', f]), ...alpha.map((f) => ['yuva420p', f]),
+    ['rgba', 'colorchannelmixer=aa=0.5'], ['rgba', 'despill'], ['rgba', 'chromakey=green'], ['rgba', 'format=yuva420p'],
+    ['yuv420p', '[0]split[a][b];[a][b]blend=all_mode=screen'], ['gbrp', '[0]split[a][b];[a][b]blend=all_mode=softlight'],
+    ['yuva420p', '[0]split[a][b];[a][b]overlay'], ['yuva420p', '[0]split[a][b];[b]alphaextract[c];[a][c]alphamerge'], ['gbrp', '[0]split=3[a][b][c];[a][b][c]maskedmerge'],
+  ]
+  const slow = []
+  for (const [fmt, graph] of list) {
+    const time = (run) => Math.min(...[0, 1].map(() => {
+      const r = run(['-v', 'info', '-benchmark', ...input(fmt), '-lavfi', graph, '-f', 'null', '-'])
+      return r.ok ? Number(/rtime=([\d.]+)s/.exec(r.err)?.[1] ?? NaN) : NaN
+    }))
+    const [n, o] = [time(ff), time(old)]
+    if (!(n / o <= 1.3) && !(n - o < 0.03)) slow.push(`${`${fmt} ${graph}`.padEnd(70)} ${n.toFixed(2)} / ${o.toFixed(2)}   ${(n / o).toFixed(2)}x`)
+  }
+  console.log(`\n${list.length} picture filters on their own, 60 frames of 1080p; more than 1.3 times as long (new / other):\n${slow.join('\n') || 'none'}`)
 }
 
 try {

@@ -135,9 +135,10 @@ build_configure() {
   # A relative prefix, for the same reason.
   common=(--prefix=ovs-out --pkg-config=./ovs-pkg-config.sh)
   if [ -n "$win" ]; then
+    cp "$RECIPE/msvc-math.h" "$OUT/include/ovs-msvc-math.h"
     # The C runtime: Microsoft's own part (vcruntime) goes in, Windows' part (ucrt) is used from Windows, one for all DLLs.
     # dxguid.lib: numbers of Direct3D 11 that scale_d3d11 names and ffmpeg does not ask the Windows SDK for.
-    common+=(--toolchain=msvc --enable-shared --disable-static "--extra-cflags=-MT -Brepro"
+    common+=(--toolchain=msvc --enable-shared --disable-static "--extra-cflags=-MT -Brepro -FIovs-msvc-math.h"
       "--extra-ldflags=-Brepro -nodefaultlib:libucrt.lib -defaultlib:ucrt.lib -defaultlib:dxguid.lib")
   else
     common+=(--enable-pic --disable-shared --enable-static)

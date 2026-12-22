@@ -38,6 +38,9 @@ export function recipeKey(dir = HERE) {
   return hash.digest('hex')
 }
 
+/** The build's name in the manifest of one that must not go out. */
+export const NOT_FOR_RELEASE = `${recipe.build}-not-for-release`
+
 export const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
 
 /** Throws unless the file is exactly the pinned one. */
