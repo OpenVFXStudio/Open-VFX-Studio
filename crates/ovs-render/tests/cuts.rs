@@ -141,7 +141,6 @@ fn into(to: &str, kind: &str, length: i64, settings: &Value) -> Transition {
         length,
         align: None,
         sound: None,
-        beats: None,
         settings: set_of(settings),
     }
 }
