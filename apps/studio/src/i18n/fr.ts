@@ -2052,7 +2052,7 @@ export const fr: Messages = {
     master: 'Master',
     volume: 'Volume',
     volumeIn: 'Volume en dB',
-    pan: 'Gauche / droite',
+    pan: 'Balance',
     middle: 'Centre',
     toLeft: (n: number) => `Gauche ${n}`,
     toRight: (n: number) => `Droite ${n}`,

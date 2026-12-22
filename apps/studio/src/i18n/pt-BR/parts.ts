@@ -274,9 +274,9 @@ export const noiseJobsPtBR: Partly<typeof noiseJobsEn> = { 'clean-sound': (s) =>
 export const spokenPtBR: Partly<typeof spokenEn> = {
   title: 'Palavra falada',
   shows: 'Destaque',
-  ways: { none: 'Nenhum', color: 'Cor', box: 'Caixa', size: 'Tamanho' },
+  ways: { none: 'Não', color: 'Cor', box: 'Caixa', size: 'Tamanho' },
   color: 'Cor',
-  reveal: 'Palavra a palavra',
+  reveal: 'Uma a uma',
   presets: { lit: 'Acesa', wordBox: 'Marca-texto', pop: 'Pulsante' },
   missing: (lines) => `${n(lines, 'linha não tem', 'linhas não têm')} o tempo das palavras.`,
   even: 'Distribuir por igual',

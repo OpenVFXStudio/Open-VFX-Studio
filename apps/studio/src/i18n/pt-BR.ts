@@ -2038,7 +2038,7 @@ export const ptBR: Messages = {
     master: 'Master',
     volume: 'Volume',
     volumeIn: 'Volume em dB',
-    pan: 'Esquerda / direita',
+    pan: 'Balanço',
     middle: 'Centro',
     toLeft: (x) => `Esquerda ${int(x)}`,
     toRight: (x) => `Direita ${int(x)}`,

@@ -7,8 +7,8 @@ const f = formatsOf('fr')
 
 export const spokenFr: Partly<typeof spokenEn> = {
   title: 'Mot prononcé',
-  shows: 'Mise en valeur',
-  ways: { none: 'Aucune', color: 'Couleur', box: 'Fond', size: 'Taille' },
+  shows: 'Effet',
+  ways: { none: 'Aucun', color: 'Couleur', box: 'Fond', size: 'Taille' },
   color: 'Couleur',
   reveal: 'Mot par mot',
   presets: { lit: 'Mot coloré', wordBox: 'Mot sur fond', pop: 'Mot agrandi' },

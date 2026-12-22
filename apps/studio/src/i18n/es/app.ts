@@ -495,7 +495,7 @@ export const appEs = {
     master: 'Máster',
     volume: 'Volumen',
     volumeIn: 'Volumen en dB',
-    pan: 'Izquierda / derecha',
+    pan: 'Balance',
     middle: 'Centro',
     toLeft: (n) => `Izquierda ${n}`,
     toRight: (n) => `Derecha ${n}`,

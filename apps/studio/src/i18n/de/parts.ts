@@ -116,7 +116,7 @@ export const wordsDe: Partly<typeof wordsEn> = {
 export const spokenDe: Partly<typeof spokenEn> = {
   title: 'Gesprochenes Wort',
   shows: 'Hervorheben',
-  ways: { none: 'Gar nicht', color: 'Farbe', box: 'Kasten', size: 'Größe' },
+  ways: { none: 'Aus', color: 'Farbe', box: 'Kasten', size: 'Größe' },
   color: 'Farbe',
   reveal: 'Wort für Wort',
   presets: { lit: 'Farbig', wordBox: 'Wortkasten', pop: 'Pop' },

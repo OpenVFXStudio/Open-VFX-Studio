@@ -107,7 +107,7 @@ export const spokenJa: Partly<typeof spokenEn> = {
   ways: { none: 'なし', color: '色', box: 'ボックス', size: 'サイズ' },
   color: '強調の色',
   reveal: '1語ずつ表示',
-  presets: { lit: '色で強調', wordBox: 'ボックスで強調', pop: 'サイズで強調' },
+  presets: { lit: '色で強調', wordBox: '背景で強調', pop: '拡大で強調' },
   missing: (lines) => `単語のタイミングがない字幕が${lines}行あります。`,
   even: '均等に配分',
   evenHint: '単語の長さに応じて時間を割り振ります',
