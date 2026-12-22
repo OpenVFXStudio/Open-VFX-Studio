@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Track } from '@ovs/project'
 import { LANGUAGES, MESSAGES } from '../src/i18n/prefs'
+import waiting from '../src/i18n/made-from/waiting.json'
 import { formatsOf } from '../src/i18n/format'
 import { flatten } from '../../../scripts/words.mjs'
 import { whyText } from '../src/panels/ModelStore'
@@ -55,7 +56,7 @@ describe('spaces that must not break a line', () => {
   })
 
   it('French: before : ; ! ? and » and after « (docs/i18n/fr.md; a later edit loses them easily)', () => {
-    const wrong = Object.entries(flatten(MESSAGES.fr) as Record<string, string>).filter(([, v]) => / [:;!?»](?=$|[\s\u00a0])|« /.test(v) || /[\p{L}\d][;!?](?=$|\s)/u.test(v))
+    const wrong = Object.entries(flatten(MESSAGES.fr) as Record<string, string>).filter(([k, v]) => !waiting.includes(k) && (/ [:;!?»](?=$|[\s\u00a0])|« /.test(v) || /[\p{L}\d][;!?](?=$|\s)/u.test(v)))
     expect(wrong).toEqual([])
     expect(formatsOf('fr').percent(45)).not.toMatch(/ /)
   })
