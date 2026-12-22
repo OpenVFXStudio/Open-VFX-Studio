@@ -1,7 +1,7 @@
 // Render options (Open-VFX-Studio-dev specs/2026-12-12-render-dialog-design.md): size, quality and where, then Render.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { RenderDialog } from '../src/panels/RenderDialog'
+import { partFile, RenderDialog } from '../src/panels/RenderDialog'
 import { useStudio } from '../src/store'
 
 type Call = { method: string; url: string; body: unknown }
@@ -70,6 +70,58 @@ describe('RenderDialog', () => {
     expect(screen.getByText('Solo is on: only the sound of A1 Voice, A2 Music will be in the video.')).toBeTruthy()
     act(() => main(track('a', 'Voice', { solo: true, muted: true }), track('b', 'Music')))
     expect(screen.getByText('Solo is on, and that track is muted: the video will have no sound.')).toBeTruthy()
+  })
+
+  it('offers the selected range when one is on the timeline; the suggested name then says it is a part', async () => {
+    const items = [{ id: 'c', type: 'clip', start: 0, in: 0, out: 300 }]
+    const at = (range: object | null, over: object = {}) =>
+      useStudio.setState({
+        project: { name: 'My Intro', width: 1920, height: 1080, fps: 30, mainSequence: 's1' } as never,
+        sequences: new Map([['s1', { id: 's1', tracks: [{ id: 'v', name: 'V1', kind: 'video', muted: false, items }] }]]) as never,
+        currentSequence: 's1',
+        range,
+        ...over,
+      } as never)
+    const pills = () => screen.queryAllByRole('radio').map((r) => r.closest('label')!.textContent).slice(0, 2)
+    const path = () => (screen.getByLabelText('Save to') as HTMLInputElement).value
+    const sent = () => calls.filter((c) => c.url === '/api/render').at(-1)?.body
+
+    at(null)
+    render(<RenderDialog onClose={() => {}} />)
+    expect(screen.queryByText('Whole video')).toBeNull()
+    // One that covers the video, lies after it, or is on another sequence is no choice.
+    act(() => at({ in: 0, out: 400 }))
+    expect(screen.queryByText('Whole video')).toBeNull()
+    act(() => at({ in: 300, out: 400 }))
+    expect(screen.queryByText('Whole video')).toBeNull()
+    act(() => at({ in: 45, out: 400 }, { currentSequence: 's2' }))
+    expect(screen.queryByText('Whole video')).toBeNull()
+
+    act(() => at({ in: 45, out: 400 }))
+    expect(pills()).toEqual(['Whole video', 'Selected range · 00:01.50–00:10.00'])
+    expect((screen.getByRole('radio', { name: 'Whole video' }) as HTMLInputElement).checked).toBe(true)
+    expect(path()).toBe('C:/Videos/My Intro/My Intro.mp4')
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }))
+    await waitFor(() => expect(sent()).toEqual({ outFile: 'C:/Videos/My Intro/My Intro.mp4', quality: 'standard' }))
+
+    cleanup()
+    render(<RenderDialog onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Selected range/ }))
+    expect(path()).toBe('C:/Videos/My Intro/My Intro-part-1.5s-10s.mp4')
+    fireEvent.click(screen.getByRole('radio', { name: 'Whole video' }))
+    expect(path()).toBe('C:/Videos/My Intro/My Intro.mp4')
+    fireEvent.click(screen.getByRole('radio', { name: /Selected range/ }))
+    // A name the user gave stays.
+    fireEvent.change(screen.getByLabelText('Save to'), { target: { value: 'C:/out/teaser.mp4' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }))
+    await waitFor(() => expect(sent()).toEqual({ outFile: 'C:/out/teaser.mp4', quality: 'standard', range: { in: 45, out: 300 } }))
+    at(null)
+  })
+
+  it('names a part as the core does', () => {
+    expect(partFile('C:/v/a.b.mp4', 0, 45, 30)).toBe('C:/v/a.b-part-0s-1.5s.mp4')
+    expect(partFile('final.mp4', 1801, 2400, 30)).toBe('final-part-1m00.03s-1m20s.mp4')
+    expect(partFile('C:\\v.1\\내 영상', 0, 108_300, 30)).toBe('C:\\v.1\\내 영상-part-0s-1h00m10s')
   })
 
   it('without a path there is nothing to render; Cancel and Esc close it', () => {
