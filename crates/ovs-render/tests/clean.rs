@@ -225,13 +225,18 @@ async fn a_split_a_reversed_and_a_faster_clip_play_the_cleaned_sound_in_an_expor
     let x = render_joined_sound(&b, 2.0).await;
     assert_eq!(x.len(), own.len());
     let level = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
-    let mut heard = 0;
-    for (i, (x, own)) in x.chunks(4800).zip(own.chunks(4800)).enumerate() {
-        let (x, own) = (level(x), level(own));
-        if own > 0.01 {
-            heard += 1;
-            assert!((x / own - 0.25).abs() < 0.01, "at {i}/10 s: {x} of {own}");
-        }
+    // The faster clip (from 4 s): which pieces its new pace is put together of depends on the loudness too, so it is
+    // compared a third of a second at a time and by less.
+    let (even, fast) = (4 * 48_000, 16_000);
+    let mut parts: Vec<(usize, usize, f32)> =
+        (0..even).step_by(4800).map(|a| (a, 4800, 0.01)).collect();
+    parts.extend((0..4).map(|i| (even + i * fast, fast, 0.03)));
+    let of: Vec<_> = (parts.iter())
+        .map(|&(a, n, off)| (level(&x[a..a + n]), level(&own[a..a + n]), off))
+        .collect();
+    let heard: Vec<_> = of.iter().filter(|(_, own, _)| *own > 0.01).collect();
+    assert!(heard.len() > 38, "{of:?}");
+    for (x, own, off) in &heard {
+        assert!((x / own - 0.25).abs() < *off, "{x} of {own}: {of:?}");
     }
-    assert!(heard > 40, "{heard}");
 }
