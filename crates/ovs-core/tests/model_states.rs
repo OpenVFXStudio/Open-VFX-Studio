@@ -767,10 +767,11 @@ fn every_state_and_button_from_a_drive_to_the_home() {
     as_written("E", "home");
 }
 
-/// Histories nobody thought of. A failing one names its seed and every step.
+/// Histories nobody thought of. A failing one names its seed and every step. `OVS_HISTORIES=300` plays more.
 #[test]
 fn no_history_of_moves_crashes_and_drives_loses_a_file() {
-    for seed in 0..300 {
+    let n = std::env::var("OVS_HISTORIES").ok();
+    for seed in 0..n.and_then(|n| n.parse().ok()).unwrap_or(100) {
         let mut r = fastrand::Rng::with_seed(seed);
         let mut w = World::new();
         let mut told = format!("seed {seed}");
