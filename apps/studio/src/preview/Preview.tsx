@@ -185,6 +185,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     stop: () => {
       const el = ref.current
       if (!el) return
+      started.current = false
       el.pause?.()
       setSound(el, true)
     },
@@ -573,7 +574,7 @@ export function Preview() {
     let raf = 0
     let last = performance.now()
     /** Calls off the early start of what waits at the loop's start. */
-    let early: (() => void) | null = null
+    let early: ((back: boolean) => void) | null = null
     const tick = (now: number) => {
       // A frame's timestamp is when it began, which can be just before `last`: never run the clock backwards.
       const by = (Math.max(0, now - last) / 1000) * fps * rate
@@ -588,12 +589,16 @@ export function Preview() {
       }
       // In the same render as the playhead's move, what waited at the loop's start takes over.
       if (to.wrapped && rate > 0) {
-        early?.()
+        early?.(false)
         early = null
         swapTwins(waiting.current, rate)
       }
       // It is started a little before, so its sound comes in as the old one stops.
       const left = loop ? loopIn(pos.current, rate, playSpan(range, end), end, fps) : Infinity
+      if (early && left > 2 * LEAD_SEC) {
+        early(true)
+        early = null
+      }
       if (!early && left < 2 * LEAD_SEC) early = startWaiting(() => waiting.current, rate, left - LEAD_SEC)
       // Before the playhead moves: the media of the frame it moves to is kept to this.
       transportClock.pos = pos.current
@@ -603,7 +608,7 @@ export function Preview() {
     raf = requestAnimationFrame(tick)
     return () => {
       cancelAnimationFrame(raf)
-      early?.()
+      early?.(true)
     }
   }, [rate, fps, end])
 

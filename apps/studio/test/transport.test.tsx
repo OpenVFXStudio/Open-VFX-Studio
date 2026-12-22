@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
-import { advance, nearLoop, playFrom, useTwins } from '../src/preview/transport'
+import { advance, hands, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from '../src/preview/transport'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
@@ -52,6 +52,35 @@ describe('where playback goes', () => {
     expect(playFrom(80, part)).toBe(80)
     expect(playFrom(399, all)).toBe(0)
     expect(playFrom(10, { from: 0, to: 0 })).toBe(10)
+  })
+
+  it('what waits is started a little ahead, once, and is put back when the loop does not come', () => {
+    vi.useFakeTimers()
+    const said: string[] = []
+    const hand = (item: string, parked: boolean): Hand => ({ item, parked, start: (r) => void said.push(`${item} ${parked ? 'waiting' : 'shown'} start ${r}`), stop: () => void said.push(`${item} ${parked ? 'waiting' : 'shown'} stop`) })
+    const all = [hand('a', false), hand('a', true), hand('b', false)]
+    all.forEach((h) => hands.add(h))
+    try {
+      const early = startWaiting(() => ['a'], 2, 0.02)
+      vi.advanceTimersByTime(19)
+      expect(said).toEqual([])
+      vi.advanceTimersByTime(2)
+      expect(said).toEqual(['a waiting start 2'])
+      early(false)
+      expect(said).toHaveLength(1)
+      early(true)
+      expect(said.splice(0)).toEqual(['a waiting start 2', 'a waiting stop'])
+      startWaiting(() => ['a'], 1, 0.02)(true)
+      vi.advanceTimersByTime(100)
+      expect(said.splice(0)).toEqual(['a waiting stop'])
+      // The loop starts again: the new sound before the old one goes. An item that does not wait is left alone.
+      swapTwins(['a'], 1)
+      expect(said).toEqual(['a waiting start 1', 'a shown stop'])
+    } finally {
+      all.forEach((h) => hands.delete(h))
+      useTwins.setState({ second: {} })
+      vi.useRealTimers()
+    }
   })
 
   it('the loop start is made ready in the last seconds before it, sooner when playing faster', () => {
