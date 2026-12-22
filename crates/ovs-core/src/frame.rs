@@ -178,10 +178,11 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     let out = dir.join(format!("{id}.png"));
     let result = async {
         let filter = format!(
-            "{};{}{},format=rgb24[still]",
+            "{};{}{},format=rgb24,{}[still]",
             g.filter,
             g.video_out,
-            ovs_render::compose::matrix::READ
+            ovs_render::compose::matrix::READ,
+            ovs_media::UNLABELLED
         );
         // Not flushed: scratch of one frame.
         tokio::fs::write(&script, filter.as_bytes())

@@ -19,6 +19,11 @@ def is_image(path: str) -> bool:
     return Path(path).suffix.lower() in IMAGE_EXT
 
 
+# Takes the word on its colours off a PNG (UNLABELLED, crates/ovs-media/src/colour.rs): a browser shows one that says
+# "BT.709's curve", as ffmpeg writes it, darker than the video.
+_UNLABELLED = "setparams=color_primaries=unknown:color_trc=unknown"
+
+
 def _run(args: list[str]) -> subprocess.CompletedProcess:
     out = subprocess.run([ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "error", *args], capture_output=True, check=False, creationflags=_NO_WINDOW)
     if out.returncode != 0:
@@ -88,7 +93,7 @@ def fps_of(path: str) -> float:
 def decode(path: str, folder: Path) -> tuple[list[Path], float]:
     """Every frame of a video as PNG files in `folder`, and its frame rate."""
     folder.mkdir(parents=True, exist_ok=True)
-    _run(["-i", path, "-vf", reader(path), "-vsync", "0", pattern(folder)])
+    _run(["-i", path, "-vf", f"{reader(path)},{_UNLABELLED}", "-vsync", "0", pattern(folder)])
     return sorted(folder.glob("*.png")), fps_of(path)
 
 
@@ -99,7 +104,7 @@ def decode_range(path: str, from_sec: float, to_sec: float, fps: float, folder: 
     if is_image(path):
         _run(["-i", path, "-frames:v", "1", str(folder / "00001.png")])
     else:
-        _run(["-ss", f"{max(0.0, from_sec):.6f}", "-t", f"{max(0.0, to_sec - from_sec):.6f}", "-i", path, "-vf", f"fps={fps},{reader(path)}", pattern(folder)])
+        _run(["-ss", f"{max(0.0, from_sec):.6f}", "-t", f"{max(0.0, to_sec - from_sec):.6f}", "-i", path, "-vf", f"fps={fps},{reader(path)},{_UNLABELLED}", pattern(folder)])
     return sorted(folder.glob("*.png"))
 
 
@@ -108,5 +113,5 @@ def frame_at(path: str, sec: float, dest: Path) -> Path:
     if is_image(path):
         _run(["-i", path, "-frames:v", "1", str(dest)])
     else:
-        _run(["-ss", f"{max(0.0, sec):.3f}", "-i", path, "-vf", reader(path), "-frames:v", "1", str(dest)])
+        _run(["-ss", f"{max(0.0, sec):.3f}", "-i", path, "-vf", f"{reader(path)},{_UNLABELLED}", "-frames:v", "1", str(dest)])
     return dest

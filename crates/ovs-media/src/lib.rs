@@ -35,7 +35,7 @@ pub use bin::{
 };
 pub use channels::{SoundShape, channels, sound_shape};
 pub use colour::{
-    Colours, READ, READ_AS_709, TAG_709, escape_filter_text, picture_to_709, rgb_to_709,
+    Colours, READ, READ_AS_709, TAG_709, UNLABELLED, escape_filter_text, picture_to_709, rgb_to_709,
 };
 pub use encoders::{
     Encoders, H264_CANDIDATES, detect_encoders, h264_encoder, pick_h264, proxy_encoder_args,

@@ -6,6 +6,7 @@ use crate::common;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::proxy_colour::png;
 use common::*;
 use ovs_core::models::Models;
 use ovs_core::process::{BoxFuture, ChildProc, SpawnSpec, Spawned, Spawner};
@@ -384,6 +385,8 @@ async fn reference_is_the_clips_source_frame_at_the_playhead() {
         (Some(64.0), Some(36.0))
     );
     let file = ovs_core::import::resolve(&s.dir, a["path"].as_str().unwrap());
+    // It looks like the clip in the preview too.
+    assert_eq!(png::colour_words(&std::fs::read(&file).unwrap()), [""; 0]);
     let grey = grey_at_origin(&file) as i32;
     // Luma 60 in video range reads as (60 - 16) × 255 / 219 = 51 in full-range grey (source 2 s would read 28).
     assert!((grey - 51).abs() <= 6, "grey {grey} at source 3 s");
