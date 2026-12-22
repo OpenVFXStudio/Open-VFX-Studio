@@ -25,7 +25,7 @@
   <a href="https://www.patreon.com/c/openvfxstudio"><img src=".github/readme/btn-support.png" alt="Support on Patreon" height="64"></a>
 </p>
 
-<p align="center">🪟 Windows 10/11 · 🟢 NVIDIA for every local model · 💻 no GPU: light models on the CPU · 💸 free, forever</p>
+<p align="center">🪟 Windows 10/11 · 🟢 NVIDIA for image and video models · 💻 no GPU: light models on the CPU · 💸 free, forever</p>
 
 <br>
 
@@ -45,7 +45,7 @@ right model, installs it, runs it and edits the project with you on the same tim
 
 <table>
   <tr>
-    <td width="33%" valign="top"><b>🧠 Open-source AI models</b><br>Image, video, music, voice, masks and depth, on your GPU. Z-Image, Wan, Whisper, SAM 2 and more, or any model from Hugging Face.</td>
+    <td width="33%" valign="top"><b>🧠 Open-source AI models</b><br>Image, video, music, voice, masks and depth, on your GPU. Z-Image, Wan, Whisper, SAM 2 and more, and others from Hugging Face that your PC can run.</td>
     <td width="33%" valign="top"><b>💸 No price per render</b><br>Generate as many pictures, clips and takes as you want. Your PC does the work; nothing is billed per second.</td>
     <td width="33%" valign="top"><b>🤖 Your own agent</b><br>OVS has no AI of its own. The agent you already use, on your subscription or API key, does the editing.</td>
   </tr>
@@ -87,7 +87,20 @@ time, and undo everything it did in one click. No buttons to learn.
 
 ### ✂️ A real video editor
 
-Import footage, cut, move, add captions from the speech, blur names and chat in game clips, and render on your PC.
+Import footage, cut, and export on your PC. Do it by hand or ask the agent: both work on the same timeline.
+
+- ✂️ **Timeline**: snapping, ripple trims, linked picture and sound, markers, transitions, speed, keyframes and
+  adjustment clips.
+- 💬 **Captions and titles**: captions from the speech, with the spoken word highlighted; cut the video by deleting a
+  line; ready-made titles.
+- 🎨 **Colour**: wheels, curves, LUTs, scopes, matching clips, and grading one colour only.
+- 🔊 **Sound**: a mixer, music that gets quieter under speech, voices levelled to the same loudness, and a loudness target.
+- 🎯 **Steady and follow**: take the shake out of a shot, pin a title to something that moves, and blur names and chat in
+  game clips.
+- 📤 **Export**: MP4, ProRes, GIF or sound only, in the shapes YouTube, Shorts, Reels, TikTok and Instagram use.
+
+Captions from speech need a speech model from the library; the rest of this list works without a model.
+
 When something looks wrong, draw on the frame: your comment goes to the agent.
 
 <p align="center"><img src=".github/readme/comment.jpg" alt="A comment drawn on the frame" width="640"><br>✏️ Draw on the frame, the agent fixes it</p>
@@ -113,15 +126,16 @@ footage. You change them by asking.
 ### 🧠 Local AI models
 
 A model library that tells you which models run on this PC **before** you download anything. Install with one click:
-no terminal, no Python. Images, video, music, voices, masks, depth and more. Any other Hugging Face model, your agent
-can bring in.
+no terminal, no Python. Images, video, music, voices, masks, depth and more. For most other Hugging Face models, your
+agent can write the connection, if your PC can run them. Settings shows what each model takes on your disk and can move
+them to another drive.
 
 <p align="center"><img src=".github/readme/models.jpg" alt="The model library" width="640"></p>
 
 ### 🪄 Visual effects
 
 Click a person and a mask follows them through the clip. Replace the background, remove an object, or put the subject
-in front of your titles.
+in front of your titles. These use models from the library; green screen and masks you draw need none.
 
 <table>
   <tr>
@@ -139,14 +153,16 @@ in front of your titles.
 - 🧩 **More control without node graphs**: LoRAs and ControlNets, a recipe kept with every picture, saved looks,
   techniques and styles you can reuse in any project.
 - 🎙️ **Recording**: screen, the computer's sound, webcam and microphone, straight into your project.
-- 🔊 **Even sound**: ask the agent to level voices to the same loudness.
+- 🔔 **Long jobs**: a queue you can reorder, a notification when work is done, and a question before you close OVS while
+  something runs.
+- 🌍 **Nine languages**: English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português (Brasil), Français and Deutsch.
 
 ## 💻 Platforms
 
 |  | ✅ Today | 🔜 Coming soon |
 | --- | --- | --- |
 | **Operating system** | 🪟 Windows 10 / 11 | 🍎 macOS · 🐧 Linux |
-| **Graphics (local models)** | 🟢 NVIDIA: every model<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA | Apple silicon · AMD Radeon · Intel Arc |
+| **Graphics (local models)** | 🟢 NVIDIA: image, video and all other models, as far as the card's memory goes<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA | Apple silicon · AMD Radeon · Intel Arc |
 | **Agents** | **Chat in OVS**: Claude Code · Codex · any ACP agent (Gemini, …)<br>**In your own app**: Claude Code (desktop app and terminal) · Codex · Antigravity · any MCP client | |
 | **Cloud models** | | ☁️ Paid image, video and voice models with your own API keys, price shown before anything runs |
 
@@ -160,8 +176,8 @@ By hand:
    your user only; no administrator needed. The installer is not signed yet (see
    [Code signing policy](#-code-signing-policy)), so Windows may say "Windows protected your PC": choose
    **More info**, then **Run anyway**.
-2. 📂 **Open OVS.** Models download when you first use them, into your `.ovs` folder; video models are
-   several GB.
+2. 📂 **Open OVS.** It comes without models: you or your agent install the ones you want, into your `.ovs` folder or
+   another drive you choose in Settings. Image and video models take many GB.
 3. 🤝 **Open the agent window** (the round button at the bottom right, or Ctrl+J) and choose where you talk:
    - **Chat here**: OVS runs the Claude Code or Codex you have installed, or the one inside its desktop app. Sign in once
      with your Claude or ChatGPT account (your plan covers it), or pay by API key. **Another agent…** takes the start
@@ -269,9 +285,10 @@ unsigned.
 
 Only installers built by this repository's release workflow from a tagged commit are signed.
 
-🔒 **Privacy.** OVS sends no usage data. It connects to the internet only to check this repository for app updates and
-to download what it needs: the models and add-ons you pick, and its own Python runtime. Your agent may
-connect to its own service as you set it up.
+🔒 **Privacy.** OVS sends no usage data. It connects to the internet to check this repository for app updates, to search
+Hugging Face and sign in there if you want to, and to download what it needs: the models and add-ons you pick, its own
+Python runtime, and Node and the packages a scene asks for. A scene or effect written as a web page may load files from the
+internet too. Your agent may connect to its own service as you set it up.
 
 ## 📜 License
 
