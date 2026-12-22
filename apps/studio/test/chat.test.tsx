@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { applyChat, EMPTY_CHAT, type ChatEntry, type ChatStatus } from '../src/chat'
 import { ChatPanel } from '../src/panels/ChatPanel'
+import { readDraftsAgain } from '../src/panels/agent/drafts'
 
 import { useStudio, type StudioComment } from '../src/store'
 
@@ -29,6 +30,7 @@ const entry = (o: Partial<ChatEntry>): ChatEntry => ({ id: 'e1', role: 'agent', 
 
 afterEach(() => {
   cleanup()
+  readDraftsAgain(true)
   vi.unstubAllGlobals()
 })
 
@@ -428,12 +430,12 @@ describe('a request handed to the agent (Ask the agent in the model library)', (
     render(<ChatPanel />)
     const box = screen.getByTestId('chat-input') as HTMLTextAreaElement
     await waitFor(() => expect(box.value).toBe('Bring in acme/odd for this PC'))
-    // Taken: the store's draft is cleared, so the box is not filled again on the next open.
+    // Taken: the store's draft is cleared, so the box is not filled again on the next open; what is typed stays.
     expect(useStudio.getState().agentDraft).toBeNull()
     fireEvent.change(box, { target: { value: 'something else' } })
     cleanup()
     render(<ChatPanel />)
-    expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('')
+    expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('something else')
   })
 
   it('keeps what the user typed and adds the request under it', async () => {

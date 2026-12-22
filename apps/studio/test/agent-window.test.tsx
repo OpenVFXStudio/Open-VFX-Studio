@@ -7,6 +7,7 @@ import { EMPTY_CHAT, type ChatStatus } from '../src/chat'
 import { en } from '../src/i18n/en'
 import { ko } from '../src/i18n/ko'
 import { ChatPanel } from '../src/panels/ChatPanel'
+import { readDraftsAgain } from '../src/panels/agent/drafts'
 import { useStudio } from '../src/store'
 
 type Call = { method: string; url: string; body: any }
@@ -64,6 +65,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  readDraftsAgain(true)
   vi.unstubAllGlobals()
 })
 
