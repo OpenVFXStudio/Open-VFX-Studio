@@ -73,7 +73,7 @@ pub fn lanes_status(jobs: &Jobs) -> (Value, Option<f64>) {
         if name == LANE_GPU {
             free_in = free;
         }
-        lanes.insert(name, v);
+        lanes.insert(name, grouped(v, concurrency));
     }
     (Value::Object(lanes), free_in)
 }
@@ -109,6 +109,44 @@ pub fn left_of(j: &Job, takes: Option<f64>, now: i64) -> (Option<f64>, bool) {
     }
     let elapsed = j.started_at.map_or(0.0, |s| (now - s) as f64 / 1000.0);
     (takes.map(|t| t - elapsed).filter(|l| *l > 0.0), true)
+}
+
+/// How many small jobs of one kind wait before they are told as one.
+const GROUP: usize = 3;
+
+/// A lane with the small jobs that wait ([`crate::work::fate`] says none asked for them) told by kind, at the place of
+/// the first: `{kind, count, label: "75 proxy jobs", startsInSec, etaSec, guess, noEstimate?}`, `etaSec` for all of them.
+/// Hundreds of proxies and thumbnails would hide the few jobs somebody waits for.
+fn grouped(mut lane: Value, concurrency: usize) -> Value {
+    let Some(all) = lane["queued"].as_array_mut().map(std::mem::take) else {
+        return lane;
+    };
+    let small = |j: &Value| crate::work::fate(j["kind"].as_str().unwrap_or_default()).is_none();
+    let mut told: Vec<&Value> = Vec::new();
+    let mut out = Vec::new();
+    for j in &all {
+        let same: Vec<&Value> = all.iter().filter(|o| o["kind"] == j["kind"]).collect();
+        let count = same.len();
+        if !small(j) || count < GROUP {
+            out.push(j.clone());
+            continue;
+        }
+        if told.contains(&&j["kind"]) {
+            continue;
+        }
+        told.push(&j["kind"]);
+        let sec: Option<f64> = same.iter().map(|j| j["etaSec"].as_f64()).sum();
+        let sec = sec.map(|s| (s / concurrency.max(1) as f64).ceil());
+        let mut v = json!({ "kind": j["kind"], "count": count,
+            "label": format!("{count} {} jobs", j["kind"].as_str().unwrap_or_default()),
+            "startsInSec": j["startsInSec"], "etaSec": sec, "guess": sec.is_some() });
+        if let Some(why) = j.get("noEstimate") {
+            v["noEstimate"] = why.clone();
+        }
+        out.push(v);
+    }
+    lane["queued"] = Value::Array(out);
+    lane
 }
 
 /// One lane: `running[{id,kind,label,progress,etaSec,guess,noEstimate?}]`,
@@ -235,6 +273,30 @@ mod tests {
         assert_eq!(v["queued"][0]["guess"], true);
         assert_eq!(end, Some(30.0));
         assert!(v["queued"][0].get("noEstimate").is_none(), "{v}");
+    }
+
+    /// Seventy-five proxies behind a pipeline are one line, and do not wait for it.
+    #[test]
+    fn small_jobs_that_wait_are_told_together() {
+        let mut jobs = vec![
+            job("p", "pipeline", JobState::Running, Some(2400.0), 1_000),
+            job("m", "vfx-mask", JobState::Queued, None, 0),
+        ];
+        jobs.extend((0..75).map(|i| job(&format!("x{i}"), "proxy", JobState::Queued, None, 0)));
+        jobs.extend(["t1", "t2"].map(|i| job(i, "thumbs", JobState::Queued, None, 0)));
+        jobs.push(job("r", "render", JobState::Queued, None, 0));
+        let takes = |j: &Job| (j.kind != "thumbs").then_some(0.5);
+        let (v, _) = lane_status(1, &jobs, takes, 1_000_000);
+        let v = grouped(v, 1);
+        let q = v["queued"].as_array().unwrap();
+        assert_eq!(q.len(), 5, "{v}");
+        assert_eq!(q[0]["id"], "m");
+        assert_eq!(
+            q[1],
+            json!({ "kind": "proxy", "count": 75, "label": "75 proxy jobs", "startsInSec": 0.0, "etaSec": 38.0,
+                "guess": true })
+        );
+        assert_eq!((&q[2]["id"], &q[4]["id"]), (&json!("t1"), &json!("r")));
     }
 
     #[test]
