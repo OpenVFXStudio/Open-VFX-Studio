@@ -12,7 +12,7 @@ import { commandFor } from './commands'
 import { planDragTo, trackUnder, type DragOf, type DragResult } from './dragPlan'
 import type { DrawOptions } from './draw'
 import { editIds, selectIds } from './edits'
-import { frameAt, hitTest, RULER_H, rowY, visibleRange, xOf, type Hit } from './hitTest'
+import { contentEnd, frameAt, hitTest, RULER_H, rowY, visibleRange, xOf, type Hit } from './hitTest'
 import { DragSession } from './interactions'
 import { trackCalled, visibleRows, type Row } from './rows'
 import { signedTime, shortTime } from './time'
@@ -63,6 +63,15 @@ const same = (a: readonly string[], b: readonly string[]): boolean => a.length =
 const sourceFrames = (id: string): number | undefined => {
   const a = useStudio.getState().project?.assets[id]
   return a && a.kind !== 'image' ? a.durationFrames : undefined
+}
+
+/** Marks the sides the pointer is not beside: one it goes back to scrolls. */
+function awayFrom(p: At & { sides: Press['sides'] }, { w, h }: { w: number; h: number }): void {
+  const s = p.sides
+  if (p.x >= SCROLL_PX) s.left = true
+  if (p.x <= w - SCROLL_PX) s.right = true
+  if (p.y >= RULER_H + SCROLL_PX) s.top = true
+  if (p.y <= h - SCROLL_PX) s.bottom = true
 }
 
 export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | undefined; tracks: readonly Track[]; rows: readonly Row[]; fps: number; schedule(): void }): TimelinePointer {
@@ -238,19 +247,18 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
   const scroll = () => {
     const p = press.current
     if (!p?.active || p.kind === 'pan') return
-    const { tv, rows } = latest.current
+    const { tv, rows, tracks } = latest.current
     const { w, h } = tv.size
     const s = p.sides
+    awayFrom(p, tv.size)
     const down = p.kind === 'box' || (p.kind === 'edit' && p.mode === 'move')
-    if (p.x >= SCROLL_PX) s.left = true
-    if (p.x <= w - SCROLL_PX) s.right = true
-    if (p.y >= RULER_H + SCROLL_PX) s.top = true
-    if (p.y <= h - SCROLL_PX) s.bottom = true
     const past = (by: number) => Math.min(60, Math.max(0, by)) * 0.4
     const dx = (s.right || p.x > w ? past(p.x - w + SCROLL_PX) : 0) - (s.left || p.x < 0 ? past(SCROLL_PX - p.x) : 0)
     const dy = down && rows.length ? (s.bottom || p.y > h ? past(p.y - h + SCROLL_PX) : 0) - (s.top || p.y < RULER_H ? past(RULER_H + SCROLL_PX - p.y) : 0) : 0
     if (dx || dy) {
-      tv.setView((v) => ({ ...v, startFrame: v.startFrame + dx * v.framesPerPx, scrollY: v.scrollY + dy }))
+      // Clips may go on past the end; the playhead and a box find nothing there.
+      const last = p.kind === 'edit' ? Infinity : contentEnd(tracks) - (w / 2) * tv.view.framesPerPx
+      tv.setView((v) => ({ ...v, startFrame: dx > 0 ? Math.max(v.startFrame, Math.min(last, v.startFrame + dx * v.framesPerPx)) : v.startFrame + dx * v.framesPerPx, scrollY: v.scrollY + dy }))
       if (p.kind !== 'edit') follow(p)
     }
     requestAnimationFrame(scroll)
@@ -270,6 +278,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const { view } = tv
     const p = local(e)
     const base = { ...p, x0: p.x, y0: p.y, pointer: e.pointerId, active: false, alt: e.altKey, sides: { left: false, right: false, top: false, bottom: false } }
+    awayFrom(base, tv.size)
     const begin = (next: Press) => {
       press.current = next
       try {
