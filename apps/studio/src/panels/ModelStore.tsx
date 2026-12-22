@@ -22,6 +22,7 @@ import { Refusal } from './AccountSettings'
 import { AddonStore, type AddonKind } from './AddonStore'
 import { openSettings } from './SettingsDialog'
 import { EmptyState } from './EmptyState'
+import { Backdrop } from '../ui/Backdrop'
 
 export type Status = 'ready' | 'installable' | 'slow' | 'needsAccount' | 'notEnoughDisk' | 'tooBig' | 'unsupportedHere' | 'unsupportedModel'
 type Reasons = {
@@ -771,7 +772,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   const showHint = section.source === 'hf' && !q.trim()
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div
         ref={ref}
         role="dialog"
@@ -917,6 +918,6 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
           )}
         </Leave>
       </div>
-    </div>
+    </Backdrop>
   )
 }

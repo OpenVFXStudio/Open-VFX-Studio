@@ -12,6 +12,7 @@ import { editNamed } from '../timeline/editNames'
 import { EmptyState } from './EmptyState'
 import { Leave, useFocusBack } from '../ui/Leave'
 import { Skeleton } from '../ui/Skeleton'
+import { Backdrop } from '../ui/Backdrop'
 
 type Target = { runId: string } | { entryId: string }
 type UndoResult = { undone: number; conflicts: string[] }
@@ -190,7 +191,7 @@ function ConflictsDialog({ conflicts, onUndoRest, onCancel }: { conflicts: strin
   const cancelRef = useRef<HTMLButtonElement>(null)
   useFocusBack(box, () => cancelRef.current)
   return (
-    <div className="dialog-backdrop" onClick={onCancel}>
+    <Backdrop onClose={onCancel}>
       <div
         ref={box}
         role="dialog"
@@ -220,6 +221,6 @@ function ConflictsDialog({ conflicts, onUndoRest, onCancel }: { conflicts: strin
           </button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   )
 }

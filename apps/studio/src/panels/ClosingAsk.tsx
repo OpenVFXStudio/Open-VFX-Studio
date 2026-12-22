@@ -7,6 +7,7 @@ import { useT, type Messages } from '../i18n'
 import { Leave, useFocusBack } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
 import { jobLine } from './JobsPanel'
+import { Backdrop } from '../ui/Backdrop'
 import '../styles/alerts.css'
 
 const IDLE: CloseView = { kind: 'idle' }
@@ -46,7 +47,7 @@ function Ask({ why, pieces }: { why: 'close' | 'update'; pieces: ClosePiece[] })
   const title = done ? c.done : c.ask[why]
   const shown = [...pieces].sort((a, b) => Number(loses(b)) - Number(loses(a))).slice(0, MOST)
   return (
-    <div className="dialog-backdrop" onClick={() => answer('keep')}>
+    <Backdrop onClose={() => answer('keep')}>
       <div
         ref={box}
         role="dialog"
@@ -89,7 +90,7 @@ function Ask({ why, pieces }: { why: 'close' | 'update'; pieces: ClosePiece[] })
           </button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   )
 }
 

@@ -157,6 +157,7 @@ describe('the licence check before a render', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     const b = startAction('render')
     const dialog = await screen.findByRole('dialog')
+    fireEvent.pointerDown(dialog.parentElement!)
     fireEvent.click(dialog.parentElement!)
     await b
     expect(useStudio.getState().renderOpen).toBe(false)

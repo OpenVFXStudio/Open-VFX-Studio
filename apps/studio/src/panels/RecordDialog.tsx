@@ -14,6 +14,7 @@ import { deviceList, type MediaDevice } from '../recorder/client'
 import { useStudio } from '../store'
 import { Reason } from '../ui/Reason'
 import { Skeleton } from '../ui/Skeleton'
+import { Backdrop } from '../ui/Backdrop'
 
 type Device = { id: string; name: string }
 
@@ -158,7 +159,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div
         ref={ref}
         role="dialog"
@@ -277,6 +278,6 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
           </>
         )}
       </div>
-    </div>
+    </Backdrop>
   )
 }

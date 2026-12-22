@@ -9,6 +9,7 @@ import { saveTechnique } from '../techniques'
 import { useStudio } from '../store'
 import { Leave } from '../ui/Leave'
 import { Reason } from '../ui/Reason'
+import { Backdrop } from '../ui/Backdrop'
 
 export function SaveTechniqueDialog() {
   const ask = useStudio((s) => s.saveTechnique)
@@ -68,7 +69,7 @@ export function SaveTechniqueDialog() {
   }
   return (
     <Leave>
-      <div className="dialog-backdrop" onClick={close}>
+      <Backdrop onClose={close}>
         <div
           role="dialog"
           aria-modal="true"
@@ -120,7 +121,7 @@ export function SaveTechniqueDialog() {
             </form>
           )}
         </div>
-      </div>
+      </Backdrop>
     </Leave>
   )
 }

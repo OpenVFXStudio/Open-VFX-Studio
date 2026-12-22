@@ -7,6 +7,7 @@ import { applyRelink, lookAt, useLibrary, type Difference, type Found, type Reli
 import { clock } from '../media'
 import { useStudio } from '../store'
 import { Leave } from '../ui/Leave'
+import { Backdrop } from '../ui/Backdrop'
 
 export function RelinkDialog() {
   const relink = useLibrary((s) => s.relink)
@@ -60,7 +61,7 @@ function Ask({ relink }: { relink: Relink }) {
   }
   const title = relink.missing ? w.findTitle : w.replaceTitle
   return (
-    <div className="dialog-backdrop" onClick={close}>
+    <Backdrop onClose={close}>
       <form
         role="dialog"
         aria-modal="true"
@@ -121,6 +122,6 @@ function Ask({ relink }: { relink: Relink }) {
           </button>
         </div>
       </form>
-    </div>
+    </Backdrop>
   )
 }

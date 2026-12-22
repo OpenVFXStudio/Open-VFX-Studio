@@ -16,6 +16,7 @@ import { trackCalled } from '../timeline/rows'
 import { openLibrary } from '../workspace/state'
 import { barsIn, FORMATS, hasPicture, hasQuality, PLACE_SHAPE, PLACE_SIZE, PLACES, roughBytes, sizeOf, takesAlpha, withExt, type Format, type Place, type Quality } from './exportFormats'
 import { useJobs } from './jobParts'
+import { Backdrop } from '../ui/Backdrop'
 import '../styles/media.css'
 
 /** A size is the output's short side; 0 is the project's own size. */
@@ -155,7 +156,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div
         ref={ref}
         role="dialog"
@@ -288,7 +289,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       </div>
-    </div>
+    </Backdrop>
   )
 }
 

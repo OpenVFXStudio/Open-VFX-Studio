@@ -6,6 +6,7 @@ import { useStudio } from '../store'
 import { closeWhatsNew, installUpdate, watchUpdates } from '../updates'
 import { Leave, useFocusBack } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
+import { Backdrop } from '../ui/Backdrop'
 
 export function UpdateNotice() {
   const m = useT()
@@ -47,7 +48,7 @@ function WhatsNew({ version, notes }: { version: string; notes: string }) {
   useFocusBack(box, () => ref.current)
   const title = m.updates.whatsNew(version)
   return (
-    <div className="dialog-backdrop" onClick={closeWhatsNew}>
+    <Backdrop onClose={closeWhatsNew}>
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} className="dialog whats-new" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && closeWhatsNew()}>
         <h2>{title}</h2>
         <div className="whats-new-notes scroll-area">{notes || m.updates.noNotes}</div>
@@ -57,6 +58,6 @@ function WhatsNew({ version, notes }: { version: string; notes: string }) {
           </button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   )
 }

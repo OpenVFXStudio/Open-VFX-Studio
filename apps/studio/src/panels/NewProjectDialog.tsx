@@ -6,6 +6,7 @@ import { baseName, hasPickers, pick } from '../desktop'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { useStylesList } from '../styles'
+import { Backdrop } from '../ui/Backdrop'
 
 type Format = 'landscape' | 'vertical' | 'square' | 'uhd' | 'custom'
 
@@ -64,7 +65,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div
         ref={ref}
         role="dialog"
@@ -153,6 +154,6 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       </div>
-    </div>
+    </Backdrop>
   )
 }

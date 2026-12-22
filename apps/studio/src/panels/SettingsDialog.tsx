@@ -18,6 +18,7 @@ import { Sweep } from '../ui/Skeleton'
 import { useFocusBack } from '../ui/Leave'
 import { EmptyState } from './EmptyState'
 import { Reason } from '../ui/Reason'
+import { Backdrop } from '../ui/Backdrop'
 
 /** After Restart core: how long the core gets to go down, how often it is asked again, and when the studio stops asking. */
 const RESTART_GRACE_MS = 600
@@ -169,7 +170,7 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
   ]
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div
         ref={ref}
         role="dialog"
@@ -240,7 +241,7 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
           </button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   )
 }
 
