@@ -13,8 +13,8 @@ import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
 import { resumeAudio, setGain } from './gain'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
-import { effectStandby, followLinked, framesPast, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
-import { advance, nearLoop, playFrom, swapTwins, useTwins } from './transport'
+import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
+import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
 import { playSpan, toggleLoop } from '../timeline/marks'
 
 const MAX_RATE = 8
@@ -157,9 +157,48 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
       if (videoClocks.get(layer.itemId)?.el === el) videoClocks.delete(layer.itemId)
     }
   }, [layer.itemId, layer.type, clock.base, clock.sign, parked])
+  // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp or a
+  // reversed clip plays muted too: its sound is its speed WAV.
+  const quiet = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
+  // The clip's own volume (above 1 for a gain over 0 dB, as in the render), times how loud the user wants the preview (the
+  // transport's volume control). Muted is also a gain of 0, for a sound routed through Web Audio.
+  const setSound = (el: HTMLMediaElement, off: boolean) => {
+    el.muted = off
+    setGain(el, off ? 0 : layer.volume * previewVolume)
+  }
+  // When a loop starts again, the waiting element plays at once, before the render that shows it (transport.ts).
+  const started = useRef(false)
+  const hand = useRef<Hand>({ item: '', parked: false, start: () => undefined, stop: () => undefined })
+  Object.assign(hand.current, {
+    item: layer.itemId,
+    parked,
+    start: (r: number) => {
+      const el = ref.current
+      if (!el || started.current || stepped || r * layer.rate > MEDIA_RATE_MAX) return
+      started.current = true
+      setSound(el, quiet)
+      el.preservesPitch = true
+      el.playbackRate = Math.max(MEDIA_RATE_MIN, r * layer.rate)
+      resumeAudio()
+      void Promise.resolve(el.play?.()).catch(() => undefined)
+    },
+    stop: () => {
+      const el = ref.current
+      if (!el) return
+      el.pause?.()
+      setSound(el, true)
+    },
+  })
+  useEffect(() => {
+    const h = hand.current
+    hands.add(h)
+    return () => void hands.delete(h)
+  }, [])
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    if (parked && started.current) return
+    started.current = false
     // The player model's clock: seek, rate (nudged to keep up), play or pause (`mediaStep`, shared with the effect
     // frame), kept to where the transport's clock is.
     const step = mediaStep(
@@ -168,12 +207,8 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     )
     nudge.current = step.nudge
     const playing = rate > 0 && !stepped && !step.scrub
-    // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp
-    // or a reversed clip plays muted too: its sound is its speed WAV. Above 16x the picture steps without sound.
-    el.muted = previewMuted || parked || step.scrub || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
-    // The clip's own volume (above 1 for a gain over 0 dB, as in the render), times how loud the user wants the
-    // preview (the transport's volume control). Muted is also a gain of 0, for a sound routed through Web Audio.
-    setGain(el, el.muted ? 0 : layer.volume * previewVolume)
+    // Above 16x the picture steps without sound.
+    setSound(el, quiet || parked || step.scrub)
     if (step.seekTo !== null) el.currentTime = step.seekTo
     // A linked copy (Subject on top) keeps to the picture shown of its original while playing, within half a frame:
     // both show the same source time (a copy has its original's time map), each through its own clock.
@@ -537,6 +572,8 @@ export function Preview() {
     if (rate === 0) return
     let raf = 0
     let last = performance.now()
+    /** Calls off the early start of what waits at the loop's start. */
+    let early: (() => void) | null = null
     const tick = (now: number) => {
       // A frame's timestamp is when it began, which can be just before `last`: never run the clock backwards.
       const by = (Math.max(0, now - last) / 1000) * fps * rate
@@ -550,14 +587,24 @@ export function Preview() {
         return
       }
       // In the same render as the playhead's move, what waited at the loop's start takes over.
-      if (to.wrapped && rate > 0) swapTwins(waiting.current)
+      if (to.wrapped && rate > 0) {
+        early?.()
+        early = null
+        swapTwins(waiting.current, rate)
+      }
+      // It is started a little before, so its sound comes in as the old one stops.
+      const left = loop ? loopIn(pos.current, rate, playSpan(range, end), end, fps) : Infinity
+      if (!early && left < 2 * LEAD_SEC) early = startWaiting(() => waiting.current, rate, left - LEAD_SEC)
       // Before the playhead moves: the media of the frame it moves to is kept to this.
       transportClock.pos = pos.current
       useStudio.getState().setPlayhead(Math.floor(pos.current))
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      cancelAnimationFrame(raf)
+      early?.()
+    }
   }, [rate, fps, end])
 
   // The control editor shows one still picture: opening it pauses, and while it is open playback is locked (the

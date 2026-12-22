@@ -37,18 +37,38 @@ export function advance(pos: number, by: number, span: Span, end: number, loop: 
 /** Where Play starts from `at`: the span's start when the playhead is outside it, or on its last frame. */
 export const playFrom = (at: number, span: Span): number => (span.to > 0 && (at < span.from || at >= span.to - 1) ? span.from : at)
 
-/** Whether a loop playing forward is near enough to its end for its start to be made ready. */
-export function nearLoop(at: number, rate: number, span: Span, end: number, fps: number): boolean {
-  if (rate <= 0 || end <= 0) return false
-  return (at < span.to ? span.to : end) - at <= READY_SEC * fps * rate
-}
+/** Real seconds until a loop playing forward starts again. */
+export const loopIn = (at: number, rate: number, span: Span, end: number, fps: number): number =>
+  rate > 0 && end > 0 ? ((at < span.to ? span.to : end) - at) / (fps * rate) : Infinity
+/** Whether it is near enough to its end for its start to be made ready. */
+export const nearLoop = (at: number, rate: number, span: Span, end: number, fps: number): boolean => loopIn(at, rate, span, end, fps) <= READY_SEC
 
 /** The items whose second element is the one that plays. In a store, not in the preview's own state: it changes in the
  *  same render as the playhead. */
 export const useTwins = create<{ second: Readonly<Record<string, true>> }>(() => ({ second: {} }))
-/** The items' waiting elements play now, and the ones that played wait. */
-export function swapTwins(ids: readonly string[]): void {
+/** A media element on the stage, for the moment the loop starts again: it is told there and then, since the render that
+ *  follows (new pictures, scenes) takes a frame or two, which is heard as a gap. `start` more than once is once. */
+export type Hand = { item: string; parked: boolean; start(rate: number): void; stop(): void }
+export const hands = new Set<Hand>()
+
+/** What Chromium takes from `play()` to the first sound of a loaded element (15 to 35 ms, measured in the app): the
+ *  waiting ones are started this much before the loop starts again. */
+export const LEAD_SEC = 0.025
+/** Starts the items' waiting elements in `sec` real seconds; returns the way to call it off. */
+export function startWaiting(ids: () => readonly string[], rate: number, sec: number): () => void {
+  const t = setTimeout(() => {
+    const now = ids()
+    for (const h of hands) if (h.parked && now.includes(h.item)) h.start(rate)
+  }, Math.max(0, sec * 1000))
+  return () => clearTimeout(t)
+}
+
+/** The items' waiting elements play now (at the transport's `rate`), and the ones that played wait. */
+export function swapTwins(ids: readonly string[], rate: number): void {
   if (!ids.length) return
+  const now = [...hands].filter((h) => ids.includes(h.item))
+  for (const h of now) if (h.parked) h.start(rate)
+  for (const h of now) if (!h.parked) h.stop()
   const second = { ...useTwins.getState().second }
   for (const id of ids) {
     if (second[id]) delete second[id]

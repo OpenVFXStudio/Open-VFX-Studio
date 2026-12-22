@@ -109,8 +109,8 @@ export const followLinked = (copy: number, original: number, fps: number): numbe
 
 /** The playback rates a media element takes (Chromium refuses others): a clip's speed times the transport's rate is
  *  kept inside them. Above the top one the element does not play: its picture steps (`scrub`). */
-const MEDIA_RATE_MIN = 0.0625
-const MEDIA_RATE_MAX = 16
+export const MEDIA_RATE_MIN = 0.0625
+export const MEDIA_RATE_MAX = 16
 const mediaRate = (r: number): number => Math.min(MEDIA_RATE_MAX, Math.max(MEDIA_RATE_MIN, r))
 /** A seek goes this far into its frame: Chromium keeps a seek in whole microseconds, cut down, and a frame's time
  *  rounded, so a seek to a frame's exact start (16 / 60 s) can land just before it and show the frame before. */
