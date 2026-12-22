@@ -52,6 +52,12 @@ describe('player.layersAt', () => {
     expect(b).toMatchObject({ type: 'video', variant: 'original', version: '' })
   })
 
+  it('and its colours: one made again at the same height loads under a new URL too', () => {
+    const project = structuredClone(fx.project)
+    project.assets.a!.meta = { ...project.assets.a!.meta, proxyHeight: 1080, proxyColour: 'bt709' }
+    expect(layersAt(150, { ...src, project })[0]).toMatchObject({ variant: 'proxy', version: '1080-bt709' })
+  })
+
   it('a keyed volume follows the playhead', () => {
     // clipB (in 30, from frame 100) fades from -30 dB at source frame 30 to 0 dB at source frame 90 (timeline 100..160).
     const sequences = structuredClone(fx.sequences)

@@ -241,6 +241,7 @@ pub struct ProjectService {
     scene_runtime: PathBuf,
     /// The effect rig frame previews share: one browser for a project's frames, closed when idle.
     frame_rig: Arc<ovs_render::effects::FrameRig>,
+    old_colours: crate::proxy_colour::OldColours,
     me: Weak<ProjectService>,
 }
 
@@ -372,6 +373,7 @@ impl ProjectService {
             save_delay: opts.save_delay,
             scene_runtime: opts.scene_runtime,
             frame_rig: ovs_render::effects::FrameRig::shared(),
+            old_colours: Default::default(),
             me: me.clone(),
         })
     }
@@ -1071,6 +1073,11 @@ impl ProjectService {
             Some(&format!("Media ready: {name}")),
             None,
         );
+    }
+
+    /// The proxies with old colours that the preview asked for ([`crate::proxy_colour`]).
+    pub(crate) fn old_colours(&self) -> &crate::proxy_colour::OldColours {
+        &self.old_colours
     }
 
     /// Lets the frame previews' shared browser go now (`FrameRig::shut`): a core dropped without `close`.

@@ -51,6 +51,7 @@ mod on_disk;
 mod pipelines;
 mod presets_route;
 mod project_close;
+mod proxy_colour;
 mod recent;
 mod recipe_card;
 mod recording;

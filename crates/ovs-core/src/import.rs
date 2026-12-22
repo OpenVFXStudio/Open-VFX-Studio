@@ -9,7 +9,8 @@ use ovs_render::js::js_round;
 use serde_json::{Map, Value, json};
 
 use crate::errors::{ApiError, ApiResult};
-use crate::jobs::{JobError, JobSpec};
+use crate::jobs::{Job, JobError, JobSpec};
+use crate::proxy_colour;
 use crate::service::ProjectService;
 use crate::vfx::unless_cancelled;
 
@@ -195,14 +196,15 @@ fn asset_name(asset: &Asset) -> String {
         .unwrap_or_default()
 }
 
-/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy and its height.
-fn queue_proxy_job(
+/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy, its height and its
+/// colours ([`crate::proxy_colour`]).
+pub(crate) fn queue_proxy_job(
     svc: &Arc<ProjectService>,
     project_dir: &Path,
     fps: f64,
     project_height: i64,
     asset: &Asset,
-) {
+) -> Job {
     let name = asset_name(asset);
     // A transparent source keeps its alpha in the proxy (VP9 alpha WebM).
     let ext = if asset.alpha == Some(true) {
@@ -238,6 +240,7 @@ fn queue_proxy_job(
                     s.update_asset(&dir, &id, |a| {
                         let mut meta = a.meta.clone();
                         meta.insert("proxyHeight".into(), json!(height));
+                        meta.insert(proxy_colour::FIELD.into(), json!(proxy_colour::NOW));
                         json!({ "proxy": proxy, "meta": meta })
                     });
                 }
@@ -245,7 +248,7 @@ fn queue_proxy_job(
             },
         )
         .about(name),
-    );
+    )
 }
 
 /// Proxy (GPU lane, video only), thumbnails (video) and waveform (anything with audio). Results land in cache/.
