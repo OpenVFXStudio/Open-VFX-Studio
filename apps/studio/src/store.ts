@@ -434,6 +434,7 @@ export interface StudioState {
    *  `sendHeld`. `make` gives all of it, on the sequences as they are without it; the next call with the same `id` makes
    *  it anew (`going`), unless it was sent meanwhile. An edit with another id, any other edit and undo send it first. */
   holdLocal(id: string, make: (sequences: ReadonlyMap<string, Sequence>, going: boolean) => Op[]): void
+  /** Done once the core has answered every edit made until now: undo then takes back the last one. */
   sendHeld(): Promise<void>
   handleEvent(e: CoreEvent): void
   /** Re-fetches jobs, comments, history and agents (used after local comment / undo / send actions). */
@@ -708,8 +709,15 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       idle = Promise.all([idle, syncing.catch(() => undefined)]).then(() => undefined)
       return syncing
     }
+    /** Edits on their way to the core. */
+    const sending = new Set<Promise<void>>()
     /** Sends a batch that is in `pending` and shown. */
-    const send = async (batch: Pending, name?: string): Promise<void> => {
+    const send = (batch: Pending, name?: string): Promise<void> => {
+      const p = post(batch, name).finally(() => sending.delete(p))
+      sending.add(p)
+      return p
+    }
+    const post = async (batch: Pending, name?: string): Promise<void> => {
       set({ saving: true })
       try {
         const res = await api.post<{ rev?: number }>('/api/ops', { actor: HUMAN, clientBatchId: batch.id, ops: batch.ops, ...(name ? { description: name } : {}) })
@@ -915,11 +923,14 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       async sendHeld() {
         const batch = held?.batch
         held = null
-        if (!batch || !pending.includes(batch)) return
-        if (!agentBusy(get())) return send(batch)
-        pending = pending.filter((p) => p !== batch)
-        rebase()
-        set(agentRefused())
+        if (batch && pending.includes(batch)) {
+          if (agentBusy(get())) {
+            pending = pending.filter((p) => p !== batch)
+            rebase()
+            set(agentRefused())
+          } else void send(batch)
+        }
+        await Promise.all(sending)
       },
 
       handleEvent(e) {

@@ -5,6 +5,7 @@ import './styles.css'
 import { useStudio } from './store'
 import { keepKeysInDialog } from './ui/dialogKeys'
 import { watchRanges } from './ui/rangeFill'
+import { keepTyped } from './ui/typed'
 import { startTheme } from './theme'
 import { startLanguage } from './i18n'
 import { recorderBridge } from './recorder/bridge'
@@ -24,6 +25,7 @@ if (new URLSearchParams(location.search).get('view') === 'recorder') {
   // Before the first paint, so the page never flashes the other theme or language.
   watchRanges(document.body)
   keepKeysInDialog()
+  keepTyped()
   startTheme(useStudio)
   startLanguage(useStudio)
 

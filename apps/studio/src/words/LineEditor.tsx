@@ -140,10 +140,10 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
         {tag && <span className="words-tag">{tag}</span>}
         <span className="words-spring" />
         {/* The text cursor stays where it is while these are pressed. */}
-        <button type="button" className="words-icon small" disabled={held} title={`${w.split} (Ctrl+Enter)`} aria-label={w.split} onMouseDown={(e) => e.preventDefault()} onClick={split}>
+        <button type="button" className="words-icon small" disabled={held} title={`${w.split} (Ctrl+Enter)`} aria-label={w.split} data-keeps-cursor="" onMouseDown={(e) => e.preventDefault()} onClick={split}>
           <Icon name="split" />
         </button>
-        <button type="button" className="words-icon small" disabled={held || nextLine(line) === null} title={w.join} aria-label={w.join} onMouseDown={(e) => e.preventDefault()} onClick={() => act(joinLine, 'joinLine')}>
+        <button type="button" className="words-icon small" disabled={held || nextLine(line) === null} title={w.join} aria-label={w.join} data-keeps-cursor="" onMouseDown={(e) => e.preventDefault()} onClick={() => act(joinLine, 'joinLine')}>
           <Icon name="join" />
         </button>
         <button type="button" className="words-icon small" disabled={held} title={w.remove} aria-label={w.remove} aria-haspopup="menu" onClick={(e) => onRemove(e.currentTarget)}>

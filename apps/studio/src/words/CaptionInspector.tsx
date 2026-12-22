@@ -41,10 +41,10 @@ export function CaptionInspector() {
   const own = chosen.some((c) => c.item.look)
 
   const change = (next: (now: CaptionLook) => CaptionLook | null, where = scope) =>
-    edit((s) => lookPlan(s, chosenCaptions(s, useStudio.getState().selection), where, next), 'captionLook')
+    edit((s) => lookPlan(s, chosenCaptions(s, selection), where, next), 'captionLook')
   const set = (patch: CaptionLook) => void change((now) => ({ ...now, ...patch }))
   const number = (key: Num, min: number, max: number, unit?: string) => (
-    <NumberRow key={key} label={l[key]} value={shown[key]} min={min} max={max} unit={unit} held={held} fit={(v) => CaptionLookSchema.shape[key].safeParse(v).success} onChange={(v) => set({ [key]: v })} />
+    <NumberRow key={`${one.item.id} ${key}`} label={l[key]} value={shown[key]} min={min} max={max} unit={unit} held={held} fit={(v) => CaptionLookSchema.shape[key].safeParse(v).success} onChange={(v) => set({ [key]: v })} />
   )
   const choice = <K extends 'place' | 'align'>(key: K, options: readonly ShownLook[K][]) => (
     <Row label={l[key]}>

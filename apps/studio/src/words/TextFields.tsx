@@ -43,7 +43,7 @@ export function TextFields() {
       case 'text':
         return <TextRow key={`${item.id} ${f.name}`} label={label} value={text} lines={f.lines ?? 1} held={held} onLive={(t) => live(f, t)} onChange={(t) => set(f, t)} onLeave={() => setDraft(null)} />
       case 'number':
-        return <NumberRow key={f.name} label={label} value={typeof v === 'number' ? v : f.min} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit === 's' ? m.seconds : f.unit} held={held} onLive={(n) => live(f, n)} onChange={(n) => set(f, n)} />
+        return <NumberRow key={`${item.id} ${f.name}`} label={label} value={typeof v === 'number' ? v : f.min} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit === 's' ? m.seconds : f.unit} held={held} onLive={(n) => live(f, n)} onChange={(n) => set(f, n)} />
       case 'font':
         return <FontRow key={f.name} label={label} value={text} held={held} onChange={(t) => set(f, t)} />
       case 'color':

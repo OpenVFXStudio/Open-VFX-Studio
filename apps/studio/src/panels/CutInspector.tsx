@@ -59,7 +59,7 @@ export function CutInspector() {
   const settingRow = (c: CutSetting | SettingSpec) => {
     const label = card ? (s.lang === 'ko' && card.ko?.labels?.[c.name]) || ('label' in c && c.label) || c.name : (m.cuts.settings[c.name] ?? c.name)
     const v = tr.settings?.[c.name] ?? c.default
-    if (c.kind === 'number') return <KeyedRow key={c.name} {...NO_KEYS} id={`cut-${c.name}`} label={label} keyed={Number(v)} min={c.min} max={c.max} step={c.step ?? (card ? autoStep(c.min, c.max) : 1)} {...(card ? {} : { unit: m.properties.unit.percent })} held={held} onChange={(n) => typeof n === 'number' && setting(c.name, n)} />
+    if (c.kind === 'number') return <KeyedRow key={`${cut.from.id} ${c.name}`} {...NO_KEYS} id={`cut-${c.name}`} label={label} keyed={Number(v)} min={c.min} max={c.max} step={c.step ?? (card ? autoStep(c.min, c.max) : 1)} {...(card ? {} : { unit: m.properties.unit.percent })} held={held} onChange={(n) => typeof n === 'number' && setting(c.name, n)} />
     if (c.kind === 'toggle')
       return (
         <label key={c.name} className="cut-check">
@@ -109,7 +109,7 @@ export function CutInspector() {
           </select>
         </div>
       )}
-      <KeyedRow {...NO_KEYS} id="cut-length" label={m.cuts.length} keyed={tr.length} factor={1 / fps} min={1 / fps} max={Math.min(3, most / fps)} hi={most / fps} step={0.01} unit={m.cuts.seconds} held={held} onChange={(n) => typeof n === 'number' && changeCut({ length: Math.min(most, Math.max(1, Math.round(n))) })} />
+      <KeyedRow key={cut.from.id} {...NO_KEYS} id="cut-length" label={m.cuts.length} keyed={tr.length} factor={1 / fps} min={1 / fps} max={Math.min(3, most / fps)} hi={most / fps} step={0.01} unit={m.cuts.seconds} held={held} onChange={(n) => typeof n === 'number' && changeCut({ length: Math.min(most, Math.max(1, Math.round(n))) })} />
       <div className="prop-row">
         <span className="prop-label">{m.cuts.place}</span>
         <select className="prop-select" aria-label={m.cuts.place} value={tr.align ?? 'center'} disabled={held} onChange={(e) => changeCut({ align: e.target.value as 'start' | 'center' | 'end' })}>
@@ -150,6 +150,7 @@ export function FadeRows() {
     const taken = edge === 'start' ? e?.into : e?.out
     return (
       <KeyedRow
+        key={`${id} ${edge}`}
         {...NO_KEYS}
         id={edge === 'start' ? 'fade-in' : 'fade-out'}
         label={edge === 'start' ? m.cuts.fadeIn : m.cuts.fadeOut}
