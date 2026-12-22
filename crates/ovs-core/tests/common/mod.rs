@@ -251,6 +251,11 @@ pub struct Boot {
     pub playbooks: Option<PathBuf>,
 }
 
+/// The home whose agent settings (`.claude.json`, `.codex`) this core writes.
+pub fn agents_home(core: &Core) -> PathBuf {
+    core.home.path().join("agents-home")
+}
+
 impl Core {
     pub async fn boot() -> Core {
         Self::boot_with(Boot {
@@ -273,6 +278,8 @@ impl Core {
             ovs_home: Some(home.path().to_path_buf()),
             spawner: b.spawner,
             agent_runtime: b.agent_runtime,
+            // Never the user's own agents' settings.
+            agents_home: Some(home.path().join("agents-home")),
             secrets: Some(b.secrets.unwrap_or_else(|| {
                 std::sync::Arc::new(ovs_core::secrets::MemorySecrets::default())
             })),

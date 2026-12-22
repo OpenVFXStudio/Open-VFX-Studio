@@ -198,9 +198,10 @@ async fn export_style_is_a_step_and_list_styles_is_not() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lost_claim_fails_the_step() {
+async fn a_chain_goes_on_whoever_begins_meanwhile() {
     let core = Core::boot().await;
     core.with_project().await;
+    // The chain is an outside agent's; the one in OVS has the project by the time it runs.
     let c = core
         .post(
             "/api/control/claim",
@@ -214,8 +215,7 @@ async fn a_lost_claim_fails_the_step() {
     )
     .await;
     let j = ended(&core, r.json()["job"]["id"].as_str().unwrap()).await;
-    assert_eq!(j["state"], "failed", "{j}");
-    assert_eq!(j["result"]["steps"][0]["state"], "failed");
+    assert_eq!(j["state"], "done", "{j}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

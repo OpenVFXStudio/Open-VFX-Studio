@@ -432,22 +432,20 @@ async fn a_node_from_ovs_node_is_used_as_is() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn custom_and_external_agents_install_nothing() {
+async fn a_custom_agent_installs_nothing() {
     let e = env();
     let fetch = Arc::new(MapFetch::default());
     let sp = Scripted::new(|_| (String::new(), String::new(), 0));
-    for agent in [AgentChoice::Custom, AgentChoice::External] {
-        let got = ensure_agent(
-            agent,
-            &e.rt,
-            &e.home,
-            &deps(sp.clone(), fetch.clone(), host_dist()),
-            &|_| {},
-        )
-        .await
-        .unwrap();
-        assert_eq!(got, e.rt);
-    }
+    let got = ensure_agent(
+        AgentChoice::Custom,
+        &e.rt,
+        &e.home,
+        &deps(sp.clone(), fetch.clone(), host_dist()),
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(got, e.rt);
     assert!(sp.specs().is_empty());
     assert!(fetch.asked.lock().unwrap().is_empty());
 }

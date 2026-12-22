@@ -1133,9 +1133,9 @@ async fn an_item_edit_on_a_5000_item_sequence_is_one_lookup_and_under_100_ms() {
     s.close().await;
 }
 
-// --- one editor at a time: Claude in OVS or an agent connected from outside (the desktop app) -----------------------
+// --- who has the project: an agent in its own app, or the one in OVS while it works -------------------------------
 
-/// The first edit takes control for this client (nobody had it); reading never needs control.
+/// The first edit takes the project for this side; reading takes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_outside_agent_takes_control_with_its_first_edit() {
     let s = setup("claude-test").await;
@@ -1146,21 +1146,39 @@ async fn an_outside_agent_takes_control_with_its_first_edit() {
     assert!(!r.is_error, "{}", r.text);
     let (_, c) = s.api("GET", "/api/control", None).await;
     assert_eq!(c["owner"], "external");
+    let (_, w) = s.api("GET", "/api/agent-work", None).await;
+    assert_eq!(w["editing"][0]["side"], "external");
     s.close().await;
 }
 
-/// While Claude in OVS edits, an outside agent's edits are refused with how to hand over, and OVS shows its request.
+fn node() -> std::path::PathBuf {
+    ovs_core::process::resolve_program("node".as_ref(), std::env::var_os("PATH").as_deref(), None)
+        .expect("node on the PATH")
+}
+
+/// While the agent in OVS works, an outside agent's edits are refused with what the user can do, and OVS shows its
+/// question. Let on, the same edit goes through.
 #[tokio::test(flavor = "multi_thread")]
-async fn while_claude_in_ovs_edits_outside_edits_are_refused_with_how_to_hand_over() {
+async fn while_the_agent_in_ovs_works_outside_edits_are_refused_with_what_to_do() {
     let s = setup("claude-test").await;
+    // An agent that never answers: the message stays at work.
+    let command = format!("\"{}\" -e \"setInterval(()=>{{}},1000)\"", node().display());
     let (st, _) = s
-        .api("POST", "/api/control", Some(json!({ "owner": "inApp" })))
+        .api(
+            "PUT",
+            "/api/settings",
+            Some(json!({ "agent": "custom", "customCommand": command })),
+        )
         .await;
     assert_eq!(st, 200);
+    let (st, v) = s
+        .api("POST", "/api/chat/prompt", Some(json!({ "text": "hi" })))
+        .await;
+    assert_eq!(st, 200, "{v}");
     let r = s.tool("begin_run", json!({ "description": "trim" })).await;
     assert!(r.is_error);
     assert!(
-        r.text.contains("Hand over to the desktop app"),
+        r.text.contains("Stop it and let this one edit"),
         "{}",
         r.text
     );
@@ -1172,7 +1190,6 @@ async fn while_claude_in_ovs_edits_outside_edits_are_refused_with_how_to_hand_ov
     assert_eq!(c["owner"], "inApp");
     assert_eq!(c["request"]["client"], "claude-test");
 
-    // Handed over: the same edit goes through.
     s.api("POST", "/api/control", Some(json!({ "owner": "external" })))
         .await;
     assert!(
@@ -1183,9 +1200,10 @@ async fn while_claude_in_ovs_edits_outside_edits_are_refused_with_how_to_hand_ov
     s.close().await;
 }
 
-/// The MCP server OVS starts for Claude in OVS edits as Claude in OVS, and is refused while the desktop app edits.
+/// The MCP server OVS starts for the chat edits as the agent in OVS, says so in the list and on its runs, and is
+/// refused once the project went to an outside agent.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_mcp_server_of_claude_in_ovs_edits_as_claude_in_ovs() {
+async fn the_mcp_server_of_the_chat_edits_as_the_agent_in_ovs() {
     let s = setup("claude-test").await;
     let inapp = Mcp::connect(
         "claude-in-ovs",
@@ -1203,6 +1221,19 @@ async fn the_mcp_server_of_claude_in_ovs_edits_as_claude_in_ovs() {
     );
     let (_, c) = s.api("GET", "/api/control", None).await;
     assert_eq!(c["owner"], "inApp");
+    let (_, w) = s.api("GET", "/api/agent-work", None).await;
+    assert_eq!(w["editing"][0]["side"], "inApp");
+    let (_, a) = s.api("GET", "/api/agents", None).await;
+    let of = |name: &str| {
+        a["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["client"] == name)
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(of("claude-in-ovs")["inApp"], true, "{a}");
     s.api("POST", "/api/control", Some(json!({ "owner": "external" })))
         .await;
     assert!(inapp.tool("end_run", json!({})).await.is_error);

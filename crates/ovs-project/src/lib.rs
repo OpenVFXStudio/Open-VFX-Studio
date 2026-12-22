@@ -23,7 +23,7 @@ pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
 pub use cuts::{CutAlign, CutSettings, Transition};
 pub use error::{OpError, SchemaError, codes};
 pub use history::{
-    Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run,
+    Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run, RunSide,
     UndoOutcome, UndoPlan, UndoTarget, current_versions, summarize,
 };
 pub use ids::{ID_PATTERN, new_id, validate_id};

@@ -62,12 +62,12 @@ pub fn adapter_entry(agents_dir: &Path, package: &str) -> PathBuf {
     p.join("dist").join("index.js")
 }
 
-/// The adapter package for a built-in agent choice (`None` for custom and external).
+/// The adapter package for a built-in agent choice (`None` for custom).
 pub fn adapter_package(agent: AgentChoice) -> Option<&'static str> {
     match agent {
         AgentChoice::Claude => Some(CLAUDE_ADAPTER),
         AgentChoice::Codex => Some(CODEX_ADAPTER),
-        AgentChoice::Custom | AgentChoice::External => None,
+        AgentChoice::Custom => None,
     }
 }
 
@@ -149,8 +149,5 @@ pub fn acp_launch(
                 label,
             })
         }
-        AgentChoice::External => Err(ApiError::invalid(
-            "the agent is external (your own connected session); there is nothing to start",
-        )),
     }
 }

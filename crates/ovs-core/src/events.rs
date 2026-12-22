@@ -15,6 +15,9 @@ pub struct AgentInfo {
     pub id: String,
     pub client: String,
     pub connected_at: String,
+    /// The tools of the chat in OVS (its own `ovs mcp`), not an agent in its own app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_app: bool,
 }
 
 /// How a `styles` event's style changed.

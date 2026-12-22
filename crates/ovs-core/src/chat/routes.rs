@@ -2,8 +2,9 @@
 //!
 //! - `GET /api/chat` → `{status, entries}`; `POST /api/chat/prompt {text}`, `/cancel`, `/stop`,
 //!   `/permission {requestId, optionId|null}`, `/sign-in {methodId}`.
-//! - `GET /api/settings` → `{agent, customCommand, autoApproveOvsTools, keys: {anthropic, openai}}`;
-//!   `PUT /api/settings` with any of the first three (changing the agent ends the running session).
+//! - `GET /api/settings` → `{agent, talk, customCommand, autoApproveOvsTools, keys: {anthropic, openai}}`;
+//!   `PUT /api/settings` with any of the first four (changing the agent ends the running session; changing where the
+//!   user talks, `talk: here|ownApp`, ends nothing).
 //!   Also `modelQuality` (`best|balanced|fastest`), `engineIdleMinutes` (`5|15|60|0`) and `engineRamShare`
 //!   (`0.25|0.5|0.75`): how models are picked and how long the engine keeps its memory. And `recordWithoutAsking`
 //!   (an agent's recording skips the user's Allow); a request changing it with an agent `actor` is 403.
@@ -21,7 +22,7 @@ use crate::routes::{Body, Fields, type_name};
 use crate::secrets::{PROVIDERS, Secrets};
 use crate::server::AppState;
 use crate::settings::{
-    AgentChoice, ClaudeAuth, IDLE_CHOICES, RAM_SHARE_CHOICES, Settings, load_settings,
+    AgentChoice, ClaudeAuth, IDLE_CHOICES, RAM_SHARE_CHOICES, Settings, Talk, load_settings,
     save_settings,
 };
 
@@ -156,8 +157,8 @@ async fn get_control(State(app): State<AppState>) -> J {
     Ok(Json(json!(app.chat.control())))
 }
 
-/// `{owner: "inApp" | "external"}`: the user hands control to a side. To Claude in OVS while the picker says
-/// "desktop app": the picker goes back to Claude Code on the Claude plan.
+/// `{owner: "inApp" | "external"}`: the user's answer to an outside agent that wants to edit while the agent in OVS
+/// works. `external`: the work here stops and that one goes on; `inApp`: finish here first.
 async fn set_control(State(app): State<AppState>, Body(b): Body) -> J {
     let owner = match Fields::of(&b)?.str("owner")?.as_str() {
         "inApp" => Owner::InApp,
@@ -168,20 +169,11 @@ async fn set_control(State(app): State<AppState>, Body(b): Body) -> J {
             )));
         }
     };
-    if owner == Owner::InApp {
-        let home = app.home.clone();
-        blocking(move || -> std::io::Result<()> {
-            let mut s = load_settings(&home);
-            if s.agent == AgentChoice::External {
-                s.agent = AgentChoice::Claude;
-                save_settings(&home, &s)?;
-            }
-            Ok(())
-        })
-        .await?
-        .map_err(|e| ApiError::internal(format!("could not save settings: {e}")))?;
-    }
     app.chat.set_owner(owner).await;
+    if owner == Owner::External {
+        // "Stop it" is all of its work: a chain it started stops at its next step, its run being over.
+        app.svc.end_runs_on(ovs_project::RunSide::InApp);
+    }
     Ok(Json(json!(app.chat.control())))
 }
 
@@ -234,10 +226,9 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
             "claude" => AgentChoice::Claude,
             "codex" => AgentChoice::Codex,
             "custom" => AgentChoice::Custom,
-            "external" => AgentChoice::External,
             _ => {
                 return Err(ApiError::invalid(format!(
-                    "agent: Invalid enum value. Expected 'claude' | 'codex' | 'custom' | 'external', received '{s}'"
+                    "agent: Invalid enum value. Expected 'claude' | 'codex' | 'custom', received '{s}'"
                 )));
             }
         }),
@@ -245,6 +236,16 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
             return Err(ApiError::invalid(format!(
                 "agent: Expected string, received {}",
                 type_name(other)
+            )));
+        }
+    };
+    let talk = match f.raw("talk") {
+        None => None,
+        Some(Value::String(s)) if s == "here" => Some(Talk::Here),
+        Some(Value::String(s)) if s == "ownApp" => Some(Talk::OwnApp),
+        Some(other) => {
+            return Err(ApiError::invalid(format!(
+                "talk: Expected 'here' | 'ownApp', received {other}"
             )));
         }
     };
@@ -338,6 +339,9 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         if let Some(a) = agent {
             s.agent = a;
         }
+        if let Some(t) = talk {
+            s.talk = t;
+        }
         if let Some(c) = custom {
             s.custom_command = c;
         }
@@ -375,12 +379,6 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         || before.claude_auth != after.claude_auth
     {
         app.chat.stop().await;
-    }
-    // The picker also says who edits: the desktop app, or (choosing an agent in OVS) Claude in OVS.
-    if after.agent == AgentChoice::External && before.agent != AgentChoice::External {
-        app.chat.set_owner(Owner::External).await;
-    } else if before.agent == AgentChoice::External && after.agent != AgentChoice::External {
-        app.chat.set_owner(Owner::InApp).await;
     }
     Ok(Json(settings_json(&after, secrets.as_ref())))
 }

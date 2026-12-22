@@ -158,6 +158,7 @@ impl OvsMcp {
                     .await;
             });
         }));
+        c.identify(self.s.tools.side(), self.s.tools.id());
         c.open_events(
             &name,
             Arc::new(move |count| {

@@ -63,6 +63,9 @@ pub struct CoreOpts {
     pub fetch: Option<Arc<dyn crate::agent_install::Fetch>>,
     /// OVS's playbooks (built-in effects, example scenes); `None` = [`crate::scene_examples::playbooks_dir`].
     pub playbooks: Option<PathBuf>,
+    /// The home whose agent settings (`.claude.json`, `.claude`, `.codex`) connecting writes; `None` = env
+    /// `OVS_AGENT_HOME`, else the user's.
+    pub agents_home: Option<PathBuf>,
 }
 
 impl Default for CoreOpts {
@@ -81,6 +84,7 @@ impl Default for CoreOpts {
             models: None,
             fetch: None,
             playbooks: None,
+            agents_home: None,
         }
     }
 }
@@ -130,6 +134,8 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     /// OVS's playbooks folder (built-in effects).
     pub playbooks: PathBuf,
+    /// Another home for what connecting writes ([`CoreOpts::agents_home`]); `None`: the user's.
+    pub agents_home: Option<PathBuf>,
     /// The app's own router, once built: chains call tools through it, in process.
     pub router: Arc<std::sync::OnceLock<Router>>,
 }
@@ -318,6 +324,19 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         install: InstallDeps::real(spawner.clone()),
         mcp: McpLaunchOpts::default(),
     });
+    // An agent's session that ends without a word: its open runs end (their steps stay, as one undo step), so the
+    // person's own edits are not held, and nobody outside has the project any more once the last one is gone.
+    {
+        let (svc, chat) = (Arc::downgrade(&service), Arc::downgrade(&chat));
+        agents.on_gone(Arc::new(move |session, others| {
+            if let (Some(svc), Some(s)) = (svc.upgrade(), session) {
+                svc.end_runs_of(s);
+            }
+            if !others && let Some(chat) = chat.upgrade() {
+                chat.outside_gone();
+            }
+        }));
+    }
     // No ffmpeg anywhere: get OVS's own into <home>/runtime (a "Download ffmpeg" job in the studio's Jobs tab).
     if opts.install_ffmpeg
         && !tokio::task::spawn_blocking(crate::ffmpeg_install::ffmpeg_ready)
@@ -367,6 +386,10 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         recording: recording.clone(),
         shutdown: stop.clone(),
         playbooks,
+        agents_home: opts
+            .agents_home
+            .clone()
+            .or_else(crate::claude_connect::agents_home_from_env),
         router: Arc::new(std::sync::OnceLock::new()),
     };
     let own = state.router.clone();
