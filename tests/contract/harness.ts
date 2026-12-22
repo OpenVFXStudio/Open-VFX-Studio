@@ -1,6 +1,6 @@
 // Black-box harness: every test talks to a core binary over HTTP / WS / MCP-stdio / CLI only (no imports from @ovs/*).
 // `OVS_BIN` picks the binary under test: unset = the Rust release build `target/release/ovs[.exe]`, which
-// `global-setup.ts` builds before the run. The TypeScript core is gone, so there is no shim to detect or skip for.
+// has to be built before the run (`global-setup.ts` checks it). The TypeScript core is gone, so there is no shim to detect or skip for.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { mkdtemp, readFile } from 'node:fs/promises'

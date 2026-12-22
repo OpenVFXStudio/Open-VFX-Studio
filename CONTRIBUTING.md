@@ -164,7 +164,7 @@ The core reads:
 
 ```sh
 pnpm test            # vitest: project, scene, studio, desktop, conformance, scripts, and contract + e2e against
-                     # target/release/ovs (built first by tests/contract/global-setup.ts; OVS_BIN overrides it)
+                     # target/release/ovs (build it first: cargo build --release -p ovs; OVS_BIN overrides it)
 pnpm test:rust       # cargo test --workspace
 pnpm test:parity     # contract + e2e in strict media mode, also under a `내 영상 프로젝트` temp dir
 pnpm lint:rust       # cargo fmt --check + clippy -D warnings
