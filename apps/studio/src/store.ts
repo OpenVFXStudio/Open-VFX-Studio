@@ -177,8 +177,9 @@ export type ModelApproval = {
   /** `agentModel`: a model the user's agent made (`agent`); `agentFamily`: a family it wrote, whose code runs in the
    *  OVS engine (`agent`); `scenePackage`: an npm package for the project's scenes (`name` is `package 1.2.3`, the exact
    *  version);
-   *  `addon`: a LoRA, ControlNet or IP-Adapter (`addon`); otherwise a Hugging Face install. */
-  kind?: 'hf' | 'agentModel' | 'agentFamily' | 'scenePackage' | 'addon'
+   *  `addon`: a LoRA, ControlNet or IP-Adapter (`addon`); `untried`: an entry of the model collection nobody tried on
+   *  this kind of PC; otherwise a Hugging Face install. */
+  kind?: 'untried' | 'hf' | 'agentModel' | 'agentFamily' | 'scenePackage' | 'addon'
   /** `hf` of a repository OVS makes a family of: the version the agent asked for (none: the one this PC takes). */
   version?: string
   agent?: AgentModelRequest

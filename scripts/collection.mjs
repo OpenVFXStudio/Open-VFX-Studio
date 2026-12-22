@@ -1,0 +1,337 @@
+// The public model collection (its own repository, `ovs-models`; spec: Open-VFX-Studio-dev
+// specs/2026-12-23-model-connections-design.md): one folder a model, `models/<id>/`.
+//
+//   node scripts/collection.mjs check <folder>          every entry is complete and honest
+//   node scripts/collection.mjs pages <folder>          writes the front pages and each model's page from the entries
+//   node scripts/collection.mjs tried <folder> <id> <build> <record.json>
+//       writes a run into the entry and its page. The record: {"date", "system", "card", "driver", "work", "seconds"},
+//       and what the run showed of the build: "limits", "vramGb", "note". One that does not run: {"why": "..."}.
+//   node scripts/collection.mjs release <folder> --key <file>
+//       all of it for a release, on the maintainer's PC: checks, writes the pages, signs the list, checks its own result
+//       with the app's public key, and says what to commit.
+//   node scripts/collection.mjs verify <folder>         what the collection's workflow runs: entries, pages, list, signature
+import { execFileSync } from 'node:child_process'
+import { createPublicKey, verify } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pages } from './collection-pages.mjs'
+import { buildIndex, entryFiles, inRepository, publicHex, signBytes } from './registry-sign.mjs'
+
+export const CARDS = ['nvidia', 'amd', 'intel', 'mac', 'cpu']
+const SYSTEMS = ['windows', 'linux', 'macos']
+/** The jobs of OVS a model can do and the version of each contract: the same table as JOBS in models/builds.rs. */
+export const JOBS = { 'clean-sound': 1, 'track-points': 1 }
+
+const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds']
+const REQUIRED = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'commercial', 'vramGb', 'diskGb', 'python', 'files', 'inputs', 'output', 'needsOvs', 'builds']
+const BUILD = ['state', 'tried', 'why', 'limits', 'files', 'python', 'adapter', 'vramGb', 'diskGb', 'settings']
+const TRIED = ['date', 'system', 'card', 'driver', 'work', 'seconds', 'note']
+const FILES = ['repo', 'revision', 'allow', 'gated', 'sha256']
+const PYTHON = ['torch', 'packages', 'lock']
+const PICKLES = /\.(bin|pt|pth|ckpt|pkl|pickle|joblib)$/i
+/** Files with code in them that a runner of OVS's engine reads by its own rules: TorchScript, pinned by its hash. */
+const RUNNER_READS = { inpaint: ['lama.pt'] }
+/** Python that unpickles, or that would hide it. */
+const UNPICKLES = /\b(pickle|cPickle|joblib|dill|cloudpickle)\b|allow_pickle\s*=\s*True|torch\.jit\.load|\b(eval|exec|__import__)\s*\(/
+
+const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
+const text = (v) => typeof v === 'string' && v.trim() !== ''
+const plain = (name) => name.toLowerCase().replace(/[-_.]+/g, '-')
+
+/** Every `torch.load(` of Python source with what is between its brackets. */
+function torchLoads(source) {
+  const found = []
+  for (const m of source.matchAll(/\btorch\.load\s*\(/g)) {
+    let depth = 1
+    let at = m.index + m[0].length
+    const from = at
+    for (; at < source.length && depth; at++) depth += source[at] === '(' ? 1 : source[at] === ')' ? -1 : 0
+    found.push(source.slice(from, at))
+  }
+  return found
+}
+
+/** What is wrong with the entry in `dir`, one sentence each. */
+export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
+  const wrong = []
+  const say = (what) => wrong.push(what)
+  const unknown = (what, o, known) => {
+    for (const k of Object.keys(o ?? {})) if (!known.includes(k)) say(`${what} has a field nobody reads: ${k}`)
+  }
+  let r
+  try {
+    r = json(path.join(dir, 'recipe.json'))
+  } catch (e) {
+    return [`recipe.json does not read: ${e.message}`]
+  }
+  const names = readdirSync(dir)
+  const allowed = [...entryFiles(dir), 'README.md']
+  for (const f of names) if (!allowed.includes(f)) say(`${f} does not belong in an entry (weights stay with their makers)`)
+  for (const f of entryFiles(dir)) if (readFileSync(path.join(dir, f)).includes(13)) say(`${f} has Windows line ends: its hash would differ online`)
+
+  unknown('recipe.json', r, RECIPE)
+  if (r.id !== path.basename(path.resolve(dir))) say('its id is not the name of its folder')
+  if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(r.id ?? '')) say('an id is small letters, digits and dashes')
+  for (const k of REQUIRED) if (r[k] === undefined || r[k] === '') say(`${k} is missing`)
+  if (!/^\d+\.\d+\.\d+$/.test(r.needsOvs ?? '')) say('needsOvs is the oldest version of OVS that runs it, like 0.2.0')
+  if (r.job) {
+    if (JOBS[r.job.id] !== r.job.contract) say(`OVS has no job ${r.job.id} by contract ${r.job.contract}`)
+    if (!r.capabilities?.includes(r.job.id)) say(`capabilities does not name its job, ${r.job.id}`)
+  }
+  if (r.remoteCode && !/^[0-9a-f]{40}$/.test(r.revision ?? '')) say('a model with code of its own is pinned to a commit (revision)')
+  const own = !r.runner && !r.family
+
+  const files = (what, list) => {
+    for (const f of list ?? []) {
+      unknown(`${what} of ${f.repo}`, f, FILES)
+      if (!/^[0-9a-f]{40}$/.test(f.revision ?? '')) say(`${what}: ${f.repo} is not pinned to a commit`)
+      // The files of a family are pinned where the program keeps it.
+      if (r.family) continue
+      if (!f.allow?.length) say(`${what}: ${f.repo} does not say which files it needs`)
+      for (const name of f.allow ?? []) {
+        if (/[*?[\]]/.test(name)) say(`${what}: ${name} is a pattern; name each file`)
+        else if (!/^[0-9a-f]{64}$/.test(f.sha256?.[name] ?? '')) say(`${what}: ${name} has no SHA-256`)
+      }
+      for (const name of Object.keys(f.sha256 ?? {})) if (!f.allow?.includes(name)) say(`${what}: a SHA-256 for ${name}, which it does not fetch`)
+    }
+  }
+  const adapter = (what, name, list) => {
+    if (!own) return
+    const file = path.join(dir, name)
+    if (!entryFiles(dir).includes(name)) return say(`${what}: ${name} is missing`)
+    const source = readFileSync(file, 'utf8').replace(/^\s*#.*$/gm, '')
+    const loads = torchLoads(source)
+    if (loads.some((l) => !/weights_only\s*=\s*True/.test(l))) say(`${what}: ${name} has a torch.load without weights_only=True`)
+    if (UNPICKLES.test(source)) say(`${what}: ${name} uses ${source.match(UNPICKLES)[0].trim()}, which can run code out of a file`)
+    const pickles = (list ?? []).flatMap((f) => f.allow ?? []).filter((n) => PICKLES.test(n))
+    if (pickles.length && !loads.length) say(`${what}: ${pickles[0]} can hold code; ${name} must open it with torch.load(..., weights_only=True)`)
+  }
+  const python = (what, p) => {
+    unknown(`${what} python`, p, PYTHON)
+    if (!own) return
+    if (!p?.lock) return p?.packages?.length ? say(`${what}: python.lock is missing (each package with its hash)`) : undefined
+    if (!entryFiles(dir).includes(p.lock)) return say(`${what}: ${p.lock} is missing`)
+    const lines = readFileSync(path.join(dir, p.lock), 'utf8').replace(/\\\n/g, ' ').split('\n')
+    const has = []
+    for (const line of lines.map((l) => l.replace(/(^| )#.*/, '').trim()).filter(Boolean)) {
+      const m = line.match(/^([A-Za-z0-9._-]+)==[A-Za-z0-9.+!_]+( ?;[^-]*(?:-(?!-)[^-]*)*)?( +--hash=sha256:[0-9a-f]{64})+$/)
+      if (!m) say(`${p.lock}: this line is not name==version with its hashes: ${line.slice(0, 60)}`)
+      else has.push(plain(m[1]))
+    }
+    for (const want of p.packages ?? []) {
+      const name = plain(want.match(/^[A-Za-z0-9._-]+/)?.[0] ?? '')
+      if (!has.includes(name)) say(`${p.lock} does not have ${want}`)
+    }
+    if (p.torch && has.some((n) => n === 'torch' || n === 'torchvision')) say(`${p.lock} names torch, which comes from OVS`)
+  }
+
+  const builds = r.builds ?? {}
+  for (const card of CARDS)
+    if (!Object.keys(builds).some((k) => k === card || k.endsWith(`-${card}`))) say(`it says nothing of ${card}`)
+  for (const [key, b] of Object.entries(builds)) {
+    const [system, card] = key.includes('-') ? key.split('-') : [undefined, key]
+    if (!CARDS.includes(card) || (system && !SYSTEMS.includes(system))) say(`builds: ${key} is no kind of PC`)
+    unknown(`the ${key} build`, b, BUILD)
+    if (b.state === 'does-not-run') {
+      if (!text(b.why)) say(`the ${key} build does not say why it does not run`)
+      continue
+    }
+    if (b.state === 'tried' && !b.tried?.length) say(`the ${key} build says tried and has no record of it`)
+    if (b.state !== 'tried' && b.tried?.length) say(`the ${key} build has a record and does not say tried`)
+    if (!['tried', 'not-tried'].includes(b.state)) say(`the ${key} build has no state (tried, not-tried or does-not-run)`)
+    for (const t of b.tried ?? []) {
+      unknown(`a record of ${key}`, t, TRIED)
+      if (!/^\d{4}-\d\d-\d\d$/.test(t.date ?? '') || Number.isNaN(Date.parse(t.date)) || t.date > today) say(`a record of ${key} has no real date`)
+      if (!SYSTEMS.includes(t.system) || (system && t.system !== system)) say(`a record of ${key} is not from ${system ?? SYSTEMS.join(', ')}`)
+      for (const k of ['card', 'work']) if (!text(t[k])) say(`a record of ${key} does not say its ${k}`)
+      if (!text(t.note) && (!text(t.driver) || !(t.seconds > 0))) say(`a record of ${key} has no driver or seconds, and no note why`)
+    }
+    if (b.files) files(`the ${key} build`, b.files)
+    if (b.python) python(`the ${key} build`, b.python)
+    adapter(`the ${key} build`, b.adapter ?? 'adapter.py', b.files ?? r.files)
+  }
+  files('files', r.files)
+  python('files', r.python)
+  if (!own && (r.files ?? []).some((f) => f.allow?.some((n) => PICKLES.test(n) && !RUNNER_READS[r.runner]?.includes(n))))
+    say('it fetches a file that can hold code, which its runner does not read by weights only')
+  return [...new Set(wrong)]
+}
+
+export const ids = (root) =>
+  readdirSync(path.join(root, 'models'), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort()
+
+/** Entries taken back: `[{id, why, date}]`, all of them ever. */
+export function withdrawn(root) {
+  const file = path.join(root, 'withdrawn.json')
+  return existsSync(file) ? json(file) : []
+}
+
+/** What is wrong in the whole collection: `{<id or file>: [sentences]}`. */
+export function checkAll(root, today) {
+  const wrong = {}
+  for (const id of ids(root)) {
+    const w = checkEntry(path.join(root, 'models', id), today)
+    if (w.length) wrong[id] = w
+  }
+  const gone = withdrawn(root).flatMap((w) => [
+    ...(text(w.id) && text(w.why) && /^\d{4}-\d\d-\d\d$/.test(w.date ?? '') ? [] : [`${w.id}: it needs id, why and date`]),
+    ...(existsSync(path.join(root, 'models', String(w.id))) ? [`${w.id} is withdrawn and still in models/`] : []),
+  ])
+  if (gone.length) wrong['withdrawn.json'] = gone
+  return wrong
+}
+
+const lf = (s) => s.replace(/\r\n/g, '\n')
+
+/** Writes the pages; returns the paths that changed. With `look`, only says which would. */
+export function writePages(root, look = false) {
+  const all = ids(root).map((id) => json(path.join(root, 'models', id, 'recipe.json')))
+  const changed = []
+  for (const [name, body] of Object.entries(pages(all, withdrawn(root)))) {
+    const file = path.join(root, name)
+    if (existsSync(file) && lf(readFileSync(file, 'utf8')) === body) continue
+    changed.push(name)
+    if (!look) writeFileSync(file, body)
+  }
+  return changed
+}
+
+/** Writes the record of a run into build `key` of entry `id`, and its pages. Returns what is wrong with it, if anything
+ * (then nothing is written). */
+export function addRecord(root, id, key, record) {
+  const file = path.join(root, 'models', id, 'recipe.json')
+  if (!existsSync(file)) return [`there is no entry ${id}`]
+  const before = readFileSync(file)
+  const r = json(file)
+  const b = r.builds?.[key]
+  if (!b) return [`${id} has no build ${key} (it has ${Object.keys(r.builds ?? {}).join(', ')})`]
+  const { limits, vramGb, why, ...run } = record
+  if (why) {
+    b.state = 'does-not-run'
+    b.why = why
+    delete b.tried
+  } else {
+    b.state = 'tried'
+    b.tried = [...(b.tried ?? []), run]
+    delete b.why
+  }
+  if (limits !== undefined) b.limits = limits
+  if (vramGb !== undefined) b.vramGb = vramGb
+  writeFileSync(file, JSON.stringify(r, null, 2) + '\n')
+  const wrong = checkEntry(path.dirname(file))
+  if (wrong.length) writeFileSync(file, before)
+  else writePages(root)
+  return wrong
+}
+
+/** The app's public key (hex), read from its source. */
+export function appKey() {
+  const rs = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../crates/ovs-core/src/models/registry.rs'), 'utf8')
+  const body = rs.match(/REGISTRY_PUBLIC_KEY: \[u8; 32\] = \[([^\]]+)\]/)[1]
+  return [...body.matchAll(/0x([0-9a-f]{2})/g)].map((m) => m[1]).join('')
+}
+
+const fits = (bytes, sig, hex) =>
+  /^[0-9a-f]{128}$/.test(sig) &&
+  verify(null, bytes, createPublicKey({ key: Buffer.from(`302a300506032b6570032100${hex}`, 'hex'), format: 'der', type: 'spki' }), Buffer.from(sig, 'hex'))
+
+const listed = (root, generated) => ({ ...buildIndex(path.join(root, 'models'), generated), version: 2, withdrawn: withdrawn(root) })
+
+/** Why the signed list in `root` is not the one of its entries (or not signed for `hex`); empty when it is. */
+export function verifyList(root, hex = appKey()) {
+  const [file, sigFile] = ['index.json', 'index.json.sig'].map((f) => path.join(root, 'models', f))
+  if (!existsSync(file) || !existsSync(sigFile)) return ['the list is not signed yet']
+  const bytes = readFileSync(file)
+  if (!fits(bytes, readFileSync(sigFile, 'utf8').trim(), hex)) return ["the list's signature does not fit the app's public key"]
+  const has = JSON.parse(bytes)
+  return JSON.stringify(has) === JSON.stringify(listed(root, has.generated)) ? [] : ['an entry changed since the list was signed']
+}
+
+/** Checks, writes and signs everything. Returns `{changed, generated}` or throws one plain sentence. */
+export function release(root, keyFile, { hex = appKey(), now = new Date() } = {}) {
+  if (!keyFile) throw new Error('Say where your key is: --key <file>.')
+  // Never named in what is said here: this output may be pasted somewhere.
+  if (!existsSync(keyFile) || !statSync(keyFile).isFile()) throw new Error('There is no key file at the place you gave. Nothing was changed.')
+  if (inRepository(keyFile)) throw new Error('The key file is inside a git repository, where it could be published. Move it out first. Nothing was changed.')
+  const pem = readFileSync(keyFile, 'utf8')
+  let mine
+  try {
+    mine = publicHex(pem)
+  } catch {
+    throw new Error('The file you gave is not a key. Nothing was changed.')
+  }
+  if (mine !== hex) throw new Error('This key is not the one the app trusts, so OVS would refuse the list. Nothing was changed.')
+  const wrong = checkAll(root)
+  if (Object.keys(wrong).length) throw new Error(`The entries are not ready. Nothing was changed.\n${told(wrong)}`)
+  const changed = writePages(root)
+  const file = path.join(root, 'models', 'index.json')
+  if (verifyList(root, hex).length) {
+    const last = existsSync(file) ? json(file).generated : ''
+    const generated = now.toISOString()
+    if (generated <= last) throw new Error(`The list here is from ${last}, later than this PC's clock. Set the clock, or OVS would refuse the new list as an old one.`)
+    const bytes = Buffer.from(JSON.stringify(listed(root, generated), null, 2) + '\n')
+    writeFileSync(file, bytes)
+    writeFileSync(`${file}.sig`, signBytes(bytes, pem) + '\n')
+    changed.push('models/index.json', 'models/index.json.sig')
+  }
+  const after = [...verifyList(root, hex), ...writePages(root, true).map((p) => `${p} is stale`)]
+  if (after.length) throw new Error(`The result does not check out, so do not publish it: ${after.join('; ')}.`)
+  return { changed, generated: json(file).generated }
+}
+
+const told = (wrong) =>
+  Object.entries(wrong)
+    .map(([id, w]) => `${id}\n${w.map((s) => `  - ${s}`).join('\n')}`)
+    .join('\n')
+
+function main([what, root, ...rest]) {
+  const known = ['check', 'pages', 'tried', 'release', 'verify']
+  if (!known.includes(what) || !root || !existsSync(path.join(root, 'models'))) throw new Error(`usage: node scripts/collection.mjs ${known.join('|')} <the collection's folder>`)
+  if (what === 'pages') {
+    const changed = writePages(root)
+    return console.log(changed.length ? `Written: ${changed.join(', ')}` : 'The pages are up to date.')
+  }
+  if (what === 'tried') {
+    const [id, key, record] = rest
+    if (!record) throw new Error('usage: tried <folder> <id> <build> <record.json>')
+    const wrong = addRecord(root, id, key, json(record))
+    if (wrong.length) throw new Error(`Nothing was written.\n${told({ [id]: wrong })}`)
+    return console.log(`Written into ${id}, and the pages. It reaches people with the next release.`)
+  }
+  if (what === 'release') {
+    const at = rest.indexOf('--key')
+    const { changed, generated } = release(root, at < 0 ? undefined : rest[at + 1])
+    let status = ''
+    try {
+      status = execFileSync('git', ['-C', root, 'status', '--short'], { encoding: 'utf8', windowsHide: true })
+    } catch {
+      // Not a git repository yet: the list above is all there is to say.
+    }
+    console.log(changed.length ? `Written: ${changed.join(', ')}` : 'Nothing changed since the last release.')
+    console.log(`Checked with the app's public key: it fits. The list is from ${generated}.`)
+    if (status) console.log(`To publish, look at these files, commit them together and push:\n${status}`)
+    return
+  }
+  const wrong = checkAll(root)
+  if (what === 'verify') {
+    const pagesStale = writePages(root, true)
+    if (pagesStale.length) wrong.pages = pagesStale.map((p) => `${p} is not what the entries say`)
+    const list = verifyList(root)
+    if (list.length) wrong.list = list
+  }
+  if (Object.keys(wrong).length) throw new Error(told(wrong))
+  console.log(`${ids(root).length} entries, all in order.`)
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  try {
+    main(process.argv.slice(2))
+  } catch (e) {
+    console.error(e.message)
+    process.exitCode = 1
+  }
+}

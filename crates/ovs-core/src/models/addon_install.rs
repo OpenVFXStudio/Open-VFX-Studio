@@ -732,6 +732,7 @@ async fn install_into(
             .collect(),
         revision: Some(plan.found.revision.clone()),
         gated: plan.found.gated,
+        sha256: Default::default(),
     };
     let python = install::python_for(m, &plan.recipe);
     install::fetch_into(m, ctx, &python, &files, &partial.join(FILES), (0.1, 0.9)).await?;

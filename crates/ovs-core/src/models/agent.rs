@@ -258,10 +258,11 @@ pub(crate) fn check_package(what: &str, p: &str) -> Result<(), String> {
     super::agent_family::from_pypi(what, p)
 }
 
-/// An agent-made model with its own Python environment (an adapter); an agent-made family runs in the shared engine
+/// A model with its own Python environment: an agent-made one with an adapter, or an entry of the collection with one
+/// ([`super::builds::own_env`]). An agent-made family runs in the shared engine
 /// environment instead.
 pub fn own_env(r: &Recipe) -> bool {
-    r.source.as_deref() == Some("agent") && r.family.is_none()
+    r.source.as_deref() == Some("agent") && r.family.is_none() || super::builds::own_env(r)
 }
 
 fn folder(paths: &Paths, id: &str) -> PathBuf {
@@ -688,7 +689,7 @@ pub async fn submit(
     let taken: Vec<String> = m
         .recipes()
         .into_iter()
-        .filter(|r| !(r.id == id && own_env(r)))
+        .filter(|r| !(r.id == id && r.source.as_deref() == Some("agent") && own_env(r)))
         .map(|r| r.id)
         .collect();
     let mut r = check(&s, &taken).map_err(ApiError::invalid)?;

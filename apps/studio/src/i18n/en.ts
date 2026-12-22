@@ -8,6 +8,7 @@ import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
+import { collectionEn } from './collection'
 import { ownEn } from './own'
 import { formatsOf } from './intl'
 
@@ -2215,6 +2216,7 @@ export const en = {
   filters: filtersEn,
   projectSettings: projectEn,
   ...alertsEn,
+  ...collectionEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',

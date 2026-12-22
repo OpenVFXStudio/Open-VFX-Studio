@@ -1,0 +1,16 @@
+/* The public model collection in the library (panels/Collection.tsx). */
+.collection-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.collection-note {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+.collection-date {
+  margin: 0 10px;
+  font-size: var(--fs-tiny);
+}

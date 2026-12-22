@@ -1,0 +1,131 @@
+// The public model collection in the library: an entry nobody tried on this kind of PC asks first, one that was taken
+// back or has a newer version says so, and the list says when it needs a newer OVS.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { ModelApprovals } from '../src/panels/ModelApprovals'
+import { ModelStore } from '../src/panels/ModelStore'
+import { useStudio } from '../src/store'
+import { ConfirmDialog } from '../src/ui/ConfirmDialog'
+
+const reasons = {
+  gpu: { needGb: 4, haveGb: 32, name: 'RTX', fit: 'fits' }, ramGb: 64, disk: { needGb: 1, freeGb: 300, enough: true }, platform: 'windows-nvidia',
+  platformStatus: 'untested', runner: null, gated: false, license: 'MIT', commercial: true, verified: true, remoteCode: false,
+}
+const run = { date: '2026-12-20', system: 'windows', card: 'RTX 5090', work: '10 s of speech', seconds: 2 }
+const card = (id: string, status: string, collection: unknown) => ({
+  id, name: id, summary: 'Does it.', kind: 'audio', capabilities: ['clean-sound'], runner: null, repo: null, sizeGb: 1, vramGb: 4, license: 'MIT', commercial: true,
+  downloads: null, remoteCode: false, source: 'verified', verdict: { status, reasons }, collection,
+})
+let list: Record<string, unknown> | undefined
+let cards: unknown[]
+let calls: { method: string; url: string; body: unknown }[]
+beforeEach(() => {
+  calls = []
+  list = { generated: '2026-12-20T00:00:00.000Z', at: 1, coming: false, leftOut: [] }
+  cards = [
+    card('Tried', 'installable', { build: { state: 'tried', tried: run, limits: 'Best with one voice.' }, page: 'https://example.org/p' }),
+    card('Untried', 'installable', { build: { state: 'not-tried' } }),
+    card('Old', 'ready', { build: { state: 'tried', tried: run }, newer: true }),
+    card('Gone', 'ready', { withdrawn: { id: 'gone', why: 'It cuts words.' } }),
+  ]
+  vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+    calls.push({ method: init?.method ?? 'GET', url: String(url), body: init?.body ? JSON.parse(init.body) : undefined })
+    const body = String(url).startsWith('/api/models/store') ? { cards, list } : { id: 'j1', kind: 'install-model', label: 'x', state: 'queued', progress: 0, log: [] }
+    return new Response(JSON.stringify(body), { status: 200 })
+  })
+  useStudio.setState({ lang: 'en', jobs: [], modelApprovals: [] })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+const open = async (name: string) => {
+  render(
+    <>
+      <ModelStore onClose={() => {}} />
+      <ConfirmDialog />
+    </>,
+  )
+  return (await screen.findByText(name)).closest('[data-testid=store-card]') as HTMLElement
+}
+const installs = () => calls.filter((c) => c.method === 'POST').map((c) => [c.url, c.body])
+
+it('installs a tried entry at once and shows the record of its try under Details', async () => {
+  const c = await open('Tried')
+  expect(within(c).getByText('Verified')).toBeTruthy()
+  fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
+  expect(within(c).getByText('Tried: 10 s of speech, 2 s (RTX 5090, Dec 20, 2026)')).toBeTruthy()
+  expect(within(c).getByText('Best with one voice.')).toBeTruthy()
+  expect((within(c).getByRole('link', { name: 'Its page' }) as HTMLAnchorElement).href).toBe('https://example.org/p')
+  fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
+  await waitFor(() => expect(installs()).toEqual([['/api/models/Tried/install', {}]]))
+})
+
+it('asks before it installs one nobody tried here', async () => {
+  const c = await open('Untried')
+  expect(within(c).queryByText('Verified')).toBeNull()
+  expect(within(c).getByText('Not tried on this kind of PC yet.')).toBeTruthy()
+  fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
+  expect(within(c).queryByText('Checked by OVS')).toBeNull()
+  fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Install one nobody has tried here?' })
+  expect(installs()).toEqual([])
+  fireEvent.click(within(ask).getByRole('button', { name: 'Install' }))
+  await waitFor(() => expect(installs()).toEqual([['/api/models/Untried/install', { untried: true }]]))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+})
+
+it('offers an update and says that one was taken back', async () => {
+  const c = await open('Old')
+  expect(within(c).getByText('A newer version is out.')).toBeTruthy()
+  fireEvent.click(within(c).getByRole('button', { name: 'Update' }))
+  await waitFor(() => expect(installs()).toEqual([['/api/models/Old/install', { update: true }]]))
+  const gone = screen.getByText('Gone').closest('[data-testid=store-card]') as HTMLElement
+  expect(within(gone).getByText('Taken back by OVS: It cuts words.')).toBeTruthy()
+  expect(within(gone).queryByRole('button', { name: 'Update' })).toBeNull()
+  expect(within(gone).queryByText('Verified')).toBeNull()
+  // Removing one asks first, as for every model.
+  fireEvent.click(within(gone).getByRole('button', { name: 'Remove' }))
+  const ask = await screen.findByRole('dialog', { name: 'Remove Gone from this computer?' })
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  fireEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/models/Gone')).toBe(true))
+})
+
+it('says the age of the list, what a newer OVS would add, and looks again while a list is coming', async () => {
+  list = { ...list, leftOut: [{ id: 'x' }, { id: 'y' }] }
+  await open('Tried')
+  expect(screen.getByText('List from Dec 20, 2026')).toBeTruthy()
+  expect(screen.getByText('2 more models need a newer Open VFX Studio.')).toBeTruthy()
+  cleanup()
+  list = { ...list, needsNewer: true, coming: true }
+  calls = []
+  await open('Tried')
+  expect(screen.getByText('New models need a newer Open VFX Studio. The ones here go on working.')).toBeTruthy()
+  list = { ...list, coming: false }
+  await waitFor(() => expect(calls.length).toBe(2), { timeout: 4000 })
+})
+
+it('offers Refresh only where there is a list, and says in plain words when it cannot be reached', async () => {
+  list = undefined
+  await open('Tried')
+  expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
+  cleanup()
+  list = { generated: null, at: 1, coming: false, leftOut: [] }
+  await open('Tried')
+  const answer = globalThis.fetch
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url.endsWith('/registry/refresh') ? Promise.resolve(new Response(JSON.stringify({ error: { code: 'RegistryUnavailable', message: 'x' } }), { status: 502 })) : answer(url, init),
+  )
+  calls = []
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await waitFor(() => expect(useStudio.getState().toast).toBe('The list could not be updated. The one here stays.'))
+  // What it learned (a newer OVS is needed) shows.
+  await waitFor(() => expect(calls.some((c) => c.url.startsWith('/api/models/store'))).toBe(true))
+})
+
+it("an agent's request for an untried one says so", () => {
+  useStudio.setState({ modelApprovals: [{ id: 'a', kind: 'untried', repo: 'ovs.x', name: 'X', sizeGb: 1, remoteCode: false, client: 'Agent', at: 1 }] })
+  render(<ModelApprovals />)
+  expect(screen.getByText(/wants to install X \(1.0\sGB\)\. Nobody has tried it on this kind of PC yet\./)).toBeTruthy()
+})

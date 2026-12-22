@@ -120,6 +120,45 @@ impl Lock {
     }
 }
 
+/// The lock file of a collection entry (`uv pip compile --generate-hashes` writes one) as `uv` gets it: one package a
+/// line, each `name==version` with its SHA-256 hashes. Anything else in it (an option, an address, a package without a
+/// version or a hash) refuses the whole file.
+pub fn plain_lock(text: &str) -> Result<String, String> {
+    let mut out = String::new();
+    for line in text.replace("\r\n", "\n").replace("\\\n", " ").lines() {
+        let line = line.split(" #").next().unwrap_or_default().trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut words = line.split_whitespace().collect::<Vec<_>>();
+        let hashes = words
+            .iter()
+            .position(|w| w.starts_with("--"))
+            .unwrap_or(words.len());
+        let hashed = words.split_off(hashes);
+        let what = words.join(" ");
+        let named = what.split(';').next().unwrap_or_default().trim();
+        let good = named.split_once("==").is_some_and(|(n, v)| {
+            pypi_parts(n).is_some_and(|(_, rest)| rest.is_empty())
+                && !v.is_empty()
+                && v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".+!_".contains(c))
+        });
+        let sums = !hashed.is_empty()
+            && hashed.iter().all(|h| {
+                h.strip_prefix("--hash=sha256:")
+                    .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+            });
+        if !good || !sums {
+            return Err(format!(
+                "The package list has a line OVS does not take: {what:?}"
+            ));
+        }
+        out += &format!("{what} {}\n", hashed.join(" "));
+    }
+    Ok(out)
+}
+
 /// The leading number of each dot-separated part of a version, without its local part (`2.11.0+cu128` → 2, 11, 0) and
 /// without trailing zeros (`1.0` is `1`).
 fn numbers(v: &str) -> Vec<u64> {
@@ -192,6 +231,30 @@ mod tests {
             ("1.0", "a @ https://example.com/a.whl"),
         ] {
             assert!(!meets(v, r), "{v} {r}");
+        }
+    }
+
+    #[test]
+    fn a_collection_lock_is_names_versions_and_hashes_only() {
+        let h = "a".repeat(64);
+        let text = format!(
+            "# made by uv\nnumpy==2.4.0 \\\n    --hash=sha256:{h} \\\n    --hash=sha256:{h}\n    # via x\ncolorama==0.4.6 ; sys_platform == 'win32' --hash=sha256:{h}\n"
+        );
+        assert_eq!(
+            plain_lock(&text).unwrap(),
+            format!(
+                "numpy==2.4.0 --hash=sha256:{h} --hash=sha256:{h}\ncolorama==0.4.6 ; sys_platform == 'win32' --hash=sha256:{h}\n"
+            )
+        );
+        for bad in [
+            "numpy==2.4.0".to_string(),
+            format!("numpy --hash=sha256:{h}"),
+            format!("--index-url https://evil.example\nnumpy==2.4.0 --hash=sha256:{h}"),
+            format!("numpy @ https://evil.example/n.whl --hash=sha256:{h}"),
+            format!("numpy==2.4.0 --hash=sha256:{h} --index-url=https://evil.example"),
+            "numpy==2.4.0 --hash=sha256:abc".to_string(),
+        ] {
+            assert!(plain_lock(&bad).is_err(), "{bad}");
         }
     }
 

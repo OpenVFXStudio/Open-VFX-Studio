@@ -137,7 +137,8 @@ export type EventStream = { messages: any[]; ws: WebSocket; waitFor(pred: (m: an
  * key replaces every inherited key that differs only in case (e.g. `PATH` replaces `Path`) — never two of them.
  */
 export function childEnv(home: string, extra: Record<string, string | undefined> = {}): Record<string, string> {
-  const over: Record<string, string | undefined> = { OVS_HOME: home, ...extra }
+  // No test reads the online model collection.
+  const over: Record<string, string | undefined> = { OVS_HOME: home, OVS_REGISTRY_URL: '', ...extra }
   const same = (a: string, b: string) => (process.platform === 'win32' ? a.toUpperCase() === b.toUpperCase() : a === b)
   const base = Object.entries(process.env).filter(([k]) => !Object.keys(over).some((o) => same(o, k)))
   return Object.fromEntries([...base, ...Object.entries(over)].filter((e): e is [string, string] => e[1] !== undefined))

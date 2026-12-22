@@ -24,6 +24,7 @@ mod chat_api;
 mod chat_conversations;
 mod claude_connect;
 mod codex_connect;
+mod collection;
 mod colour;
 mod controls;
 mod controls_guides;

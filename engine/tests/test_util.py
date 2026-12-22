@@ -35,5 +35,13 @@ class DeviceTest(unittest.TestCase):
         self.check(False, False, "cpu", torch.float32)
 
 
+class BuildSettingsTest(unittest.TestCase):
+    def test_a_build_hands_its_settings_to_the_adapter(self):
+        with mock.patch.dict("os.environ", {"OVS_BUILD_SETTINGS": '{"tile": 256}'}):
+            self.assertEqual(util.build_settings(), {"tile": 256})
+        with mock.patch.dict("os.environ", {"OVS_BUILD_SETTINGS": "null"}):
+            self.assertEqual(util.build_settings(), {})
+
+
 if __name__ == "__main__":
     unittest.main()

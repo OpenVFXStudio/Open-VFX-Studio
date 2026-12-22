@@ -103,5 +103,6 @@ export function storeRefusal(e: unknown, m: Messages, versionAsked = false): str
   const code = e instanceof ApiError ? e.error.code : ''
   if (code === 'Invalid' && versionAsked) return m.modelStore.refused.version
   if (code === 'UnsupportedHere' || code === 'AlreadyInstalled' || code === 'Busy' || code === 'RepoMoved') return m.modelStore.refused[code]
+  if (Object.hasOwn(m.collection.refused, code)) return m.collection.refused[code]!
   return null
 }

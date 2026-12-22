@@ -6,6 +6,7 @@ import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
+import { collectionKo } from './collection'
 import { ownKo } from './own'
 import { formatsOf } from './intl'
 
@@ -2079,6 +2080,7 @@ export const ko: Messages = {
   filters: filtersKo,
   projectSettings: projectKo,
   ...alertsKo,
+  ...collectionKo,
   timeline: {
     tracks: '트랙',
     resize: '타임라인 크기 조절',

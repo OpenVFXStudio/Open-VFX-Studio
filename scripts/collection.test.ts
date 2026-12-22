@@ -1,0 +1,193 @@
+import { generateKeyPairSync } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+// @ts-expect-error plain .mjs script
+import { addRecord, checkAll, checkEntry, JOBS, release, verifyList, writePages } from './collection.mjs'
+// @ts-expect-error plain .mjs script
+import { inRepository, newKey, publicHex } from './registry-sign.mjs'
+
+const dirs: string[] = []
+const tmp = () => {
+  const d = mkdtempSync(path.join(tmpdir(), 'ovs-coll-'))
+  dirs.push(d)
+  return d
+}
+afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
+
+const LOCK = `numpy==2.4.0 \\\n    --hash=sha256:${'d'.repeat(64)}\ncolorama==0.4.6 ; sys_platform == 'win32' --hash=sha256:${'e'.repeat(64)}\n`
+const ADAPTER = 'import torch\n\n\ndef generate(inputs, out, report):\n    torch.load(str(out / "x"), map_location="cpu", weights_only=True)\n'
+const ran = { date: '2026-12-20', system: 'windows', card: 'RTX 5090', driver: '621.24', work: '10 s of speech', seconds: 2.5 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const recipe = (over: Record<string, any> = {}): any => ({
+  id: 'cleaner', name: 'Cleaner', kind: 'audio', capabilities: ['clean-sound'], summary: 'Takes noise out. Leaves the voice.', summaryKo: '잡음을 지워요. 목소리는 남겨요.',
+  guide: 'Give it a clip. Source: https://example.org', license: 'MIT', commercial: true, vramGb: 4, diskGb: 1,
+  python: { torch: true, packages: ['numpy'], lock: 'lock.txt' },
+  files: [{ repo: 'acme/cleaner', revision: 'a'.repeat(40), allow: ['model.pth'], sha256: { 'model.pth': 'b'.repeat(64) } }],
+  inputs: [], output: 'audio', needsOvs: '0.2.0', job: { id: 'clean-sound', contract: 1 },
+  builds: {
+    nvidia: { state: 'tried', tried: [ran] }, cpu: { state: 'not-tried' }, mac: { state: 'not-tried' },
+    amd: { state: 'does-not-run', why: 'Runs on the processor.' }, intel: { state: 'does-not-run', why: 'Runs on the processor.' },
+  },
+  ...over,
+})
+
+function collection(r = recipe(), files: Record<string, string> = {}) {
+  const root = tmp()
+  const dir = path.join(root, 'models', 'cleaner')
+  mkdirSync(dir, { recursive: true })
+  for (const [name, body] of Object.entries({ 'recipe.json': JSON.stringify(r, null, 2) + '\n', 'adapter.py': ADAPTER, 'lock.txt': LOCK, ...files }))
+    writeFileSync(path.join(dir, name), body)
+  return { root, dir }
+}
+
+const wrongWith = (over: Record<string, unknown>, files?: Record<string, string>) => checkEntry(collection(recipe(over), files).dir).join('\n')
+const nvidia = (build: Record<string, unknown>) => ({ builds: { ...recipe().builds, nvidia: build } })
+
+describe('checking an entry', () => {
+  it('takes a whole one', () => expect(checkEntry(collection().dir)).toEqual([]))
+
+  it.each([
+    ['a card it says nothing of', { builds: { nvidia: { state: 'not-tried' } } }, 'it says nothing of mac'],
+    ['tried without its record', nvidia({ state: 'tried' }), 'says tried and has no record'],
+    ['a record without a driver', nvidia({ state: 'tried', tried: [{ ...ran, driver: undefined }] }), 'no driver or seconds'],
+    ['a run of tomorrow', nvidia({ state: 'tried', tried: [{ ...ran, date: '2999-01-01' }] }), 'no real date'],
+    ['a build that does not run and does not say why', nvidia({ state: 'does-not-run' }), 'does not say why'],
+    ['a job OVS does not have', { job: { id: 'clean-sound', contract: 9 } }, 'no job clean-sound by contract 9'],
+    ['a file without its hash', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['m.safetensors'] }] }, 'm.safetensors has no SHA-256'],
+    ['a pattern for files', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['*.json'] }] }, 'name each file'],
+    ['a branch for a commit', { files: [{ repo: 'a/b', revision: 'main', allow: [] }] }, 'not pinned to a commit'],
+    ['a field nobody reads', { vram: 4 }, 'nobody reads: vram'],
+    ['a package outside the lock', { python: { packages: ['scipy'], lock: 'lock.txt' } }, 'does not have scipy'],
+  ])('refuses %s', (_name, over, why) => expect(wrongWith(over)).toContain(why))
+
+  it.each([
+    ['a pickle opened without weights_only', { 'adapter.py': 'torch.load(open(p, "rb"))' }, 'without weights_only=True'],
+    ['one of two opened without it', { 'adapter.py': `${ADAPTER}torch.load(f(x), weights_only=False)` }, 'without weights_only=True'],
+    ['a pickle nobody opens in sight', { 'adapter.py': 'load_model()' }, 'can hold code'],
+    ['pickle itself', { 'adapter.py': `import pickle\n${ADAPTER}` }, 'uses pickle'],
+    ['weights in the entry', { 'model.safetensors': 'x' }, 'does not belong'],
+    ['a lock with an address in it', { 'lock.txt': `${LOCK}--index-url https://evil.example\n` }, 'not name==version'],
+    ['Windows line ends', { 'adapter.py': ADAPTER.replace(/\n/g, '\r\n') }, 'line ends'],
+  ])('refuses %s', (_name, files, why) => expect(wrongWith({}, files as Record<string, string>)).toContain(why))
+
+  it('knows the same jobs as the app', () => {
+    const rs = readFileSync('crates/ovs-core/src/models/builds.rs', 'utf8')
+    const table = rs.match(/pub const JOBS[^=]*= \[([^;]+)\];/)![1]!
+    expect(Object.fromEntries([...table.matchAll(/\("([a-z-]+)", (\d+)\)/g)].map((m) => [m[1], Number(m[2])]))).toEqual(JOBS)
+  })
+
+  it('refuses an entry that is withdrawn and still there', () => {
+    const { root } = collection()
+    writeFileSync(path.join(root, 'withdrawn.json'), JSON.stringify([{ id: 'cleaner', why: 'Broken.', date: '2026-12-21' }]))
+    expect(checkAll(root)['withdrawn.json']).toEqual(['cleaner is withdrawn and still in models/'])
+  })
+})
+
+describe('the pages', () => {
+  it('say what the entry says', () => {
+    const { root, dir } = collection()
+    expect(writePages(root)).toHaveLength(3)
+    expect(writePages(root)).toEqual([])
+    const front = readFileSync(path.join(root, 'README.md'), 'utf8')
+    expect(front).toContain('| Clean up sound | [Cleaner](models/cleaner/README.md)<br><sub>Takes noise out.</sub> | ✓ | CPU | CPU | ○ | ○ | MIT |')
+    expect(readFileSync(path.join(root, 'README.ko.md'), 'utf8')).toContain('<sub>잡음을 지워요.</sub>')
+    const page = readFileSync(path.join(dir, 'README.md'), 'utf8')
+    expect(page).toContain('`ovs.cleaner`')
+    expect(page).toContain('10 s of speech, 2.5 s (2026-12-20, RTX 5090, Windows, driver 621.24)')
+  })
+
+  it('lists the cards in the same order, however the entry has them', () => {
+    const { root, dir } = collection()
+    const file = path.join(dir, 'recipe.json')
+    const r = JSON.parse(readFileSync(file, 'utf8'))
+    writeFileSync(file, JSON.stringify({ ...r, builds: Object.fromEntries(Object.entries(r.builds).reverse()) }))
+    writePages(root)
+    const rows = readFileSync(path.join(dir, 'README.md'), 'utf8').matchAll(/^\| (NVIDIA|AMD|Intel|Mac|No card)\b/gm)
+    expect([...rows].map((m) => m[1])).toEqual(['NVIDIA', 'AMD', 'Intel', 'Mac', 'No card'])
+  })
+
+  it('one command writes a run into the entry, and takes no half of one', () => {
+    const { root, dir } = collection()
+    expect(addRecord(root, 'cleaner', 'cpu', { ...ran, seconds: undefined })).toEqual(['a record of cpu has no driver or seconds, and no note why'])
+    expect(JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8'))).toEqual(recipe())
+    expect(addRecord(root, 'cleaner', 'cpu', { ...ran, card: 'Some CPU', limits: 'Slow.', vramGb: 3 })).toEqual([])
+    const cpu = JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8')).builds.cpu
+    expect(cpu).toEqual({ state: 'tried', tried: [{ ...ran, card: 'Some CPU' }], limits: 'Slow.', vramGb: 3 })
+    expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toContain('| ✓ | CPU | CPU | ○ | ✓ |')
+    expect(addRecord(root, 'cleaner', 'mac', { why: 'It needs CUDA.' })).toEqual([])
+    expect(JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8')).builds.mac).toEqual({ state: 'does-not-run', why: 'It needs CUDA.' })
+  })
+})
+
+describe('a release', () => {
+  const pem = () => generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
+  const at = (iso: string) => new Date(iso)
+  const keyIn = (dir: string, body: string) => {
+    writeFileSync(path.join(dir, 'k.pem'), body)
+    return path.join(dir, 'k.pem')
+  }
+
+  it('checks, writes and signs, and its own result fits', () => {
+    const { root, dir } = collection()
+    const mine = pem()
+    const [key, hex] = [keyIn(tmp(), mine), publicHex(mine)]
+    const first = release(root, key, { hex, now: at('2026-12-23T00:00:00Z') })
+    expect(first.changed).toContain('models/index.json.sig')
+    expect(verifyList(root, hex)).toEqual([])
+    const index = JSON.parse(readFileSync(path.join(root, 'models', 'index.json'), 'utf8'))
+    expect([index.version, index.withdrawn, index.recipes[0].needsOvs]).toEqual([2, [], '0.2.0'])
+    expect(index.recipes[0].files.map((f: { path: string }) => f.path)).toEqual(['recipe.json', 'adapter.py', 'lock.txt'])
+    // Again with nothing new: the same list.
+    expect(release(root, key, { hex, now: at('2026-12-24T00:00:00Z') })).toEqual({ changed: [], generated: first.generated })
+    // Any change of an entry shows; a clock that went back does not make an older list.
+    writeFileSync(path.join(dir, 'adapter.py'), `${ADAPTER}\n`)
+    expect(verifyList(root, hex)).toEqual(['an entry changed since the list was signed'])
+    expect(() => release(root, key, { hex, now: at('2026-12-22T00:00:00Z') })).toThrow(/clock/)
+    // Another key's signature does not pass.
+    expect(verifyList(root, publicHex(pem()))[0]).toContain('does not fit')
+  })
+
+  it('stops with a plain sentence, writes nothing, and never names the key', () => {
+    const { root } = collection()
+    const mine = pem()
+    const hex = publicHex(mine)
+    const repo = tmp()
+    mkdirSync(path.join(repo, '.git'))
+    mkdirSync(path.join(repo, 'deep'))
+    const cases: [string, RegExp, string?][] = [
+      [path.join(tmp(), 'gone.pem'), /no key file/],
+      [keyIn(tmp(), 'hello'), /not a key/],
+      [keyIn(tmp(), pem()), /not the one the app trusts/],
+      [keyIn(path.join(repo, 'deep'), mine), /inside a git repository/],
+    ]
+    for (const [key, why] of cases) {
+      let said = ''
+      try {
+        release(root, key, { hex })
+      } catch (e) {
+        said = (e as Error).message
+      }
+      expect(said).toMatch(why)
+      expect(said).not.toContain(path.dirname(key))
+    }
+    expect(() => release(root, undefined, { hex })).toThrow(/--key/)
+    writeFileSync(path.join(root, 'models', 'cleaner', 'weights.bin'), 'x')
+    expect(() => release(root, keyIn(tmp(), mine), { hex })).toThrow(/weights\.bin does not belong/)
+    expect(existsSync(path.join(root, 'README.md'))).toBe(false)
+    expect(existsSync(path.join(root, 'models', 'index.json'))).toBe(false)
+  })
+
+  it('makes a key outside a repository only, and replaces none', () => {
+    const dir = path.join(tmp(), 'keys')
+    const hex = newKey(dir)
+    expect(publicHex(readFileSync(path.join(dir, 'private.pem'), 'utf8'))).toBe(hex)
+    expect(() => newKey(dir)).toThrow(/already/)
+    const repo = tmp()
+    mkdirSync(path.join(repo, '.git'))
+    expect(inRepository(path.join(repo, 'not', 'there', 'yet'))).toBe(true)
+    expect(() => newKey(path.join(repo, 'keys'))).toThrow(/git repository/)
+  })
+})

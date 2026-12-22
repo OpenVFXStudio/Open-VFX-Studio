@@ -1,15 +1,12 @@
 //! `/api/models` (list with status, install, remove), `/api/generate` and `/api/recipes/again`.
-use std::sync::Arc;
-
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::{again, generate, install, status_json};
-use crate::agent_install::InstallDeps;
 use crate::errors::{ApiError, ApiResult};
-use crate::jobs::{JobSpec, LANE_INSTALL};
+use crate::jobs::JobSpec;
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
 use crate::service::default_actor;
@@ -88,7 +85,14 @@ async fn store_list(State(app): State<AppState>, uri: axum::http::Uri) -> J {
             .min(50),
         sort: super::hub::Sort::parse(text("sort")?.as_deref()),
     };
-    Ok(Json(super::store::store(&app.models, &query).await))
+    // The collection's list comes when the library is looked at and it is a day old: a person sees what is here at once
+    // and is told more is coming; an agent (`wait`) gets it with the answer.
+    let coming = super::registry::refresh_when_due(&app.models, on("wait")?).await;
+    let mut out = super::store::store(&app.models, &query).await;
+    if let Some(list) = super::collection::about_list(&app.models, coming) {
+        out["list"] = list;
+    }
+    Ok(Json(out))
 }
 
 /// The installed add-ons and the verified ones not installed: `[{...record, label, installed, verified, blocked?}]`.
@@ -477,37 +481,22 @@ async fn runs_here(State(app): State<AppState>, Path(id): Path<String>) -> J {
 /// Starts the install job (or returns the one already running for this model).
 /// `{actor?}`: the install follows the model's verdict here; agents install only what OVS verified.
 async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
-    let actor = Fields::of(&b)?
-        .opt_actor("actor")?
-        .unwrap_or_else(default_actor);
+    let f = Fields::of(&b)?;
+    let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    let (update, untried) = (f.opt_bool("update")?, f.opt_bool("untried")?);
     let m = app.models.clone();
+    if update == Some(true) {
+        let job = super::collection::take_update(m, &app.svc, &id, &actor).await?;
+        return Ok(Json(json!(job)));
+    }
+    // An entry of the collection is this PC's build of it: the card must be known.
+    let _ = m.gpu().await;
     let r = m
         .recipe(&id)
         .ok_or_else(|| crate::errors::ApiError::not_found(format!("model {id} not found")))?;
     super::store::check_install(&m, &app.svc, &r, &actor).await?;
-    let label = format!("Install {} ({:.0} GB)", r.name, r.disk_gb);
-    let subject = r.name.clone();
-    if let Some(j) = app
-        .svc
-        .jobs()
-        .list()
-        .into_iter()
-        .find(|j| j.kind == "install-model" && j.state.is_live() && j.label == label)
-    {
-        return Ok(Json(json!(j)));
-    }
-    let deps = Arc::new(InstallDeps {
-        spawner: m.spawner.clone(),
-        fetch: m.fetch.clone(),
-        node_dist: None,
-    });
-    let job = app.svc.jobs().add(
-        JobSpec::new("install-model", label, false, move |ctx| {
-            install::install(m, deps, None, r, ctx)
-        })
-        .about(subject)
-        .in_lane(LANE_INSTALL),
-    );
+    super::collection::check_install(&m, &app.svc, &r, &actor, untried == Some(true))?;
+    let job = super::collection::start_install(m, &app.svc, r);
     Ok(Json(json!(job)))
 }
 

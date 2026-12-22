@@ -3,12 +3,17 @@
 What OVS shows as **OVS verified** in its model store, published online so new models appear without an app update
 (spec: `Open-VFX-Studio-dev specs/2026-12-07-model-store-design.md`).
 
+- The model collection (`OpenVFXStudio/ovs-models`, its own repository) is such a list. It is checked, given its pages and
+  signed in place by `scripts/collection.mjs`; the rest of this page is how the list itself works. An entry's `builds` make
+  the index `version` 2, each with its `needsOvs`; `withdrawn` (`[{id, why}]`) names the entries taken back.
 - Source: the recipe folders in `recipes/` (one per model: `recipe.json`, `adapter.py`), reviewed by the maintainers.
 - Publish: `node scripts/registry-sign.mjs recipes <out-dir> --key <private.pem>` writes `index.json` (each file with
   its SHA-256), `index.json.sig` (Ed25519 over the exact index bytes, hex) and the recipe files. Upload `<out-dir>`
-  to the address the app reads from (`OVS_REGISTRY_URL`, e.g. a GitHub repository's raw files).
+  to the address the app reads from (`OVS_REGISTRY_URL`, else `COLLECTION` in `registry.rs`, e.g. a GitHub repository's raw files).
 - Trust: the app accepts a list only when the signature matches `REGISTRY_PUBLIC_KEY`
-  (`crates/ovs-core/src/models/registry.rs`) and every file matches its hash; otherwise it keeps the last good list.
+  (`crates/ovs-core/src/models/registry.rs`) and every file matches its hash; otherwise it keeps the last good list. A list older than the
+  last one, or than `REGISTRY_FLOOR`, is refused; one signed by a key this OVS does not know only says that a newer OVS is
+  needed.
 - The private key never goes in this repository. A new key: `node scripts/registry-sign.mjs --new-key <folder>`, then
   put the printed public key into `REGISTRY_PUBLIC_KEY`.
 

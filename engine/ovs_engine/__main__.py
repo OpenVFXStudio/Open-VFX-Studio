@@ -154,7 +154,7 @@ def fetch(job: dict) -> dict:
         t.start()
         try:
             extra = {"local_dir": target} if target else {}
-            snapshot_download(
+            got = snapshot_download(
                 f["repo"],
                 revision=f.get("revision"),
                 allow_patterns=f.get("allow") or None,
@@ -170,10 +170,31 @@ def fetch(job: dict) -> dict:
         finally:
             stop.set()
             t.join()
+        _check_hashes(f["repo"], got, f.get("sha256") or {})
         done_before += size
         if total:
             say(progress=round(done_before / total, 4))
     return {"bytes": total}
+
+
+def _check_hashes(repo: str, folder, sha256: dict) -> None:
+    """Each file `sha256` names is in `folder` with that hash. One that is not is deleted (its bytes too, where the
+    cache keeps them beside the snapshot), so that it is never loaded and the next install fetches it again."""
+    import hashlib
+
+    for name, want in sha256.items():
+        path = Path(folder) / name
+        if not path.is_file():
+            raise RuntimeError(f"{repo} did not send {name}.")
+        h = hashlib.sha256()
+        with path.open("rb") as f:
+            while chunk := f.read(1 << 22):
+                h.update(chunk)
+        if h.hexdigest() != want.lower():
+            real = path.resolve()
+            path.unlink(missing_ok=True)
+            real.unlink(missing_ok=True)
+            raise RuntimeError(f"{name} of {repo} is not the file its entry names (another SHA-256), so it was deleted.")
 
 
 def _model(job: dict) -> dict:
@@ -213,10 +234,14 @@ def _adapter(job: dict):
         # Before anything imports huggingface_hub: it reads this once.
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["OVS_MODEL_FILES"] = json.dumps(job.get("modelFiles") or {})
+    # A collection entry: this PC's build of it may have its own adapter file and settings (util.build_settings).
+    os.environ["OVS_BUILD_SETTINGS"] = json.dumps(job.get("settings") or {})
     recipe_dir = Path(job["recipe"])
-    spec = importlib.util.spec_from_file_location(f"ovs_recipe_{job['model'].replace('-', '_')}", recipe_dir / "adapter.py")
+    name = job.get("adapter") or "adapter.py"
+    module = "ovs_recipe_" + job["model"].replace("-", "_").replace(".", "_")
+    spec = importlib.util.spec_from_file_location(module, recipe_dir / name)
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"no adapter.py in {recipe_dir}")
+        raise RuntimeError(f"no {name} in {recipe_dir}")
     adapter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(adapter)
     return adapter

@@ -71,6 +71,9 @@ pub struct Recipe {
     /// for OVS's own (verified) recipes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// What an entry of the model collection says on top: its job, and its builds per kind of PC ([`super::builds`]).
+    #[serde(flatten)]
+    pub entry: super::builds::Entry,
     /// The folder the recipe was read from (not in the file).
     #[serde(skip)]
     pub dir: PathBuf,
@@ -94,6 +97,9 @@ pub struct PythonNeeds {
     /// An agent-made model that needs this PyTorch (built for this GPU); otherwise OVS's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torch_version: Option<String>,
+    /// A collection entry with its own environment: the file beside it with every package and its SHA-256.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock: Option<String>,
 }
 
 /// Files from one Hugging Face repository (`allow`: glob patterns; empty = all).
@@ -109,6 +115,9 @@ pub struct ModelFiles {
     /// accepted on the model's page). The gate itself is read from Hugging Face when the model is installed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gated: bool,
+    /// File path → SHA-256: checked once downloaded (a collection entry has one for each file).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sha256: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
