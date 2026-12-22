@@ -755,6 +755,10 @@ textarea {
   background: var(--tl-header);
   --tl-headers: 188px;
 }
+/* The browser keeps this on after any key: the line below is for Tab only (useKeyboardFocus.ts). */
+.timeline-wrap:focus-visible {
+  outline: none;
+}
 .timeline-wrap[data-keyboard]:focus::after {
   content: '';
   position: absolute;
