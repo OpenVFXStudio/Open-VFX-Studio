@@ -24,6 +24,7 @@ pub fn clip(id: &str, start: i64, len: i64, asset: &str) -> Item {
         speed: None,
         speed_from: None,
         sound: None,
+        beats: None,
         speed_cut: None,
         duration: None,
     })

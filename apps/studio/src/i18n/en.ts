@@ -1439,6 +1439,7 @@ export const en = {
       set_master: 'Change the master level',
       set_sound: 'Change how clips sound',
       set_ducking: 'Make music quieter under speech',
+      mark_beats: 'Mark the beats of the music',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
       set_speed: 'Change speed',
@@ -1755,6 +1756,13 @@ export const en = {
     notMade: 'This sound could not be made. You hear the clip without these settings.',
     sameOnTrack: 'Use for the whole track',
     sameOnTrackHint: 'Gives every clip on this track the same tone and voice settings',
+    /** The beats of a music clip. */
+    beats: 'Beat',
+    beatsOn: 'Mark the beats',
+    beatsHint: 'For music: marks each beat on the clip, so cuts and other clips snap to it.',
+    findingBeats: 'Finding the beats…',
+    beatsFound: (bpm: number, n: number) => `${bpm} beats a minute, ${n} on this clip.`,
+    noBeats: 'No steady beat was found in this sound.',
     /** Ducking: a track gets quieter while another one speaks. */
     duck: 'Under speech',
     duckOn: 'Quieter under speech',

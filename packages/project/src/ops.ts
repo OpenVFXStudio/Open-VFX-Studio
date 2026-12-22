@@ -59,6 +59,8 @@ export type ItemPatch = Partial<{
   audio: boolean
   /** Merged into a clip's sound settings: a 0 or null takes one off, null for the block all of them. */
   sound: { [K in keyof ClipSound]: number | null } | null
+  /** Marks the beats of a clip's music; false or null takes the marks off. */
+  beats: boolean | null
   /** null removes the link. */
   linkedTo: string | null
   /** The id a clip shares with those that belong to it; null removes it. */
@@ -895,7 +897,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', ...SPEED_GROUP],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...SPEED_GROUP],
         scene: ['transform', 'props', 'in'],
         caption: ['text', 'style'],
         sequence: [],
@@ -922,7 +924,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           const sound = v === null ? undefined : withSound((item as ClipItem).sound, v as Record<string, unknown>)
           if (sound === undefined) delete next.sound
           else next.sound = sound
-        } else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        } else if (k === 'beats' && (v === null || v === false)) delete next.beats
+        else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v

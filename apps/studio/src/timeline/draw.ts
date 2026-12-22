@@ -52,6 +52,8 @@ export interface DrawOptions {
   speedRamp?: string
   /** The frames each linked clip is away from its partner, those in step left out. */
   drift?: ReadonlyMap<string, number>
+  /** The timeline frames of a clip's marked beats. */
+  beats?(clip: ClipItem): readonly number[]
   /** Where the ducked tracks of the sequence step back under speech, by track. */
   ducking?: Readonly<Record<string, DuckPoints>>
   /** The drag going on: what it does to the clips is drawn as if it were done. */
@@ -656,6 +658,7 @@ function drawInside(f: Frame, item: ClipItem, track: Track, paint: Paint, box: {
   const duck = points?.length ? (t: number) => duckDb(points, item.start + t) : undefined
   if (track.kind === 'audio') {
     if (imgs.peaks) drawWave(f, src, box.at, box.l, box.r, box.y + 2, box.h - 4, imgs.peaks, paint.wave, duck)
+    drawBeats(f, item, box.at, box.l, box.r, box.bottom, box.h, paint.ink)
     if (duck) drawDuck(f, duck, points!, item.start, box.at, box.l, box.r, box.y + 1.5, box.h - 3, paint.ink)
     return
   }
@@ -671,6 +674,7 @@ function drawInside(f: Frame, item: ClipItem, track: Track, paint: Paint, box: {
   }
   if (sound && imgs.peaks) {
     const alpha = ctx.globalAlpha
+    drawBeats(f, item, box.at, box.l, box.r, box.bottom, sound, paint.ink)
     if (silenced) ctx.globalAlpha = alpha * OFF_ALPHA
     drawWave(f, src, box.at, box.l, box.r, box.y + picture + 1, sound - 2, imgs.peaks, paint.wave, duck)
     if (duck) drawDuck(f, duck, points!, item.start, box.at, box.l, box.r, box.y + picture + 1.5, sound - 3, paint.ink)
@@ -845,6 +849,24 @@ function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r
   ctx.lineTo(x0, mid + reach[0]!)
   ctx.closePath()
   ctx.fill()
+}
+
+/** The clip's marked beats: short strokes up from its lower edge. Where they would stand closer than BEAT_GAP, every
+ *  second, fourth… one. */
+const BEAT_GAP = 5
+function drawBeats(f: Frame, item: ClipItem, at: number, l: number, r: number, bottom: number, h: number, colour: string): void {
+  const beats = item.beats ? (f.opts.beats?.(item) ?? []) : []
+  if (beats.length < 2 || h < 8) return
+  const { ctx, view, hair, snap } = f
+  const gap = (beats.at(-1)! - beats[0]!) / (beats.length - 1) / view.framesPerPx
+  let every = 1
+  while (gap * every < BEAT_GAP) every *= 2
+  const tall = Math.min(10, Math.round(h / 3))
+  ctx.fillStyle = colour
+  for (let k = 0; k < beats.length; k += every) {
+    const x = snap(at + (beats[k]! - item.start) / view.framesPerPx)
+    if (x >= Math.max(l, 0) && x < Math.min(r, f.opts.width)) ctx.fillRect(x, bottom - tall, hair, tall)
+  }
 }
 
 /** How far a line of -30 dB or less stands from the top of the clip's sound: all of it. */

@@ -7,6 +7,7 @@ import { itemEnd, snap, snapPoints, type Item, type Sequence, type Track } from 
 import { api } from '../api'
 import { t } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
+import { useBeats, withBeats } from '../sound/beats'
 import { applyPlan, cutAt, note } from './act'
 import { commandFor } from './commands'
 import { pastEnds, planDragTo, trackUnder, type DragOf, type DragResult } from './dragPlan'
@@ -104,7 +105,10 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     // A drag takes everything chosen along; an edge and what a clip shows are the held clip's (and its partner's) alone.
     const alone = d.mode !== 'move' || st.selection.every((id) => own.includes(id))
     const ids = editIds(seq, alone ? [me.item.id] : st.selection, st.linking)
-    if (d.points?.seq !== seq) d.points = { seq, at: snapPoints(seq, { exclude: new Set(ids), playhead: st.playhead, range: st.range }) }
+    if (d.points?.seq !== seq) {
+      const exclude = new Set(ids)
+      d.points = { seq, at: withBeats(seq, snapPoints(seq, { exclude, playhead: st.playhead, range: st.range }), exclude) }
+    }
     const { view } = tv
     const pointer = frameAt(view, d.x)
     const y = d.y - RULER_H + view.scrollY
@@ -134,8 +138,8 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const at = Math.max(0, Math.round(frameAt(tv.view, p.x)))
     const near = within(alt)
     if (!seq || !near) return { frame: at, hit }
-    const key = [seq, hit?.item.id, st.playhead, st.range]
-    if (!points.current || points.current.key.some((k, i) => k !== key[i])) points.current = { key, at: snapPoints(seq, { exclude: new Set(hit ? [hit.item.id] : []), playhead: st.playhead, range: st.range }) }
+    const key = [seq, hit?.item.id, st.playhead, st.range, useBeats.getState().found]
+    if (!points.current || points.current.key.some((k, i) => k !== key[i])) points.current = { key, at: withBeats(seq, snapPoints(seq, { exclude: new Set(hit ? [hit.item.id] : []), playhead: st.playhead, range: st.range })) }
     return { frame: Math.round(snap(points.current.at, [at], near)?.at ?? at), hit }
   }
 

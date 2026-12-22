@@ -114,6 +114,22 @@ async fn set_ducking_lets_a_track_step_back_under_others() {
 }
 
 #[tokio::test]
+async fn mark_beats_marks_them_and_tells_where_they_are() {
+    let (w, s) = (cut(), agent());
+    let marked = |w: &World| w.seq()["tracks"][1]["items"][0].get("beats").cloned();
+    let r = ok(&s, &w, "mark_beats", json!({"item": "s"})).await;
+    assert_eq!((&r["bpm"], &r["beats"]), (&json!(120), &json!([15, 30])));
+    assert_eq!(marked(&w), Some(json!(true)));
+    ok(&s, &w, "mark_beats", json!({"item": "s", "off": true})).await;
+    assert_eq!(marked(&w), None);
+    // A sound without a beat is not marked.
+    let t = refused(&s, &w, "mark_beats", json!({"item": "a"})).await;
+    assert!(t.contains("no steady beat"), "{t}");
+    assert_eq!(w.seq()["tracks"][0]["items"][0].get("beats"), None);
+    refused(&s, &w, "mark_beats", json!({})).await;
+}
+
+#[tokio::test]
 async fn set_master_sets_the_level_of_everything() {
     let (w, s) = (cut(), agent());
     ok(&s, &w, "set_master", json!({"volumeDb": -4.5})).await;

@@ -10,6 +10,7 @@ import { agentBusy, useStudio } from '../store'
 import '../styles/sound.css'
 import { lightInkOn } from '../timeline/draw'
 import { nameIsTag, trackTag } from '../timeline/rows'
+import { beatsOf, markedBeats, useBeats } from './beats'
 import { duckedBy, duckOps, switchDuck } from './ducking'
 import { useSoundClip, type SoundClip } from './inspected'
 
@@ -138,6 +139,35 @@ export function DuckSection() {
           ))}
         </fieldset>
       )}
+    </div>
+  )
+}
+
+/** The beats of a music clip, marked on it to catch on. */
+export function BeatSection() {
+  const m = useT()
+  const clip = useSoundClip()
+  const held = useStudio(agentBusy) || !!clip?.track.locked
+  useBeats((s) => s.found)
+  if (!clip) return null
+  const { item, sequence } = clip
+  const found = item.beats ? beatsOf(item.asset) : undefined
+  const text = !item.beats ? m.sound.beatsHint : found === undefined || found === 'finding' ? m.sound.findingBeats : found?.beats.length ? m.sound.beatsFound(Math.round(found.bpm), markedBeats(item).length) : m.sound.noBeats
+  return (
+    <div className="snd-tools" key={item.id}>
+      <label className="snd-check">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={!!item.beats}
+          disabled={held}
+          onChange={() => void useStudio.getState().applyLocal([{ op: 'setItem', sequence: sequence.id, item: item.id, patch: { beats: !item.beats }, expect: item.version } as Op])}
+        />
+        {m.sound.beatsOn}
+      </label>
+      <p className="snd-note" role={item.beats ? 'status' : undefined}>
+        {text}
+      </p>
     </div>
   )
 }

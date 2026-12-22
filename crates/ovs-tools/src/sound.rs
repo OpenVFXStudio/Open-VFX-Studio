@@ -2,7 +2,7 @@
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
-use crate::session::{ToolSession, arg, fail};
+use crate::session::{ToolSession, arg, enc, fail};
 use crate::{ClientError, Core};
 
 /// The settings `set_sound` takes: those of `Clip.sound`.
@@ -18,6 +18,38 @@ impl ToolSession {
         let seq = self.sequence_arg(c, a).await?;
         let op = json!({"op": "setMaster", "sequence": seq, "volumeDb": arg(a, "volumeDb")});
         self.apply(c, a, vec![op]).await
+    }
+
+    /// `mark_beats`: the beats of a clip's music, marked on it and told as timeline frames.
+    pub(crate) async fn mark_beats<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let seq = self.sequence_arg(c, a).await?;
+        let id = arg(a, "item").as_str().unwrap_or_default().to_string();
+        let on = a.get("off") != Some(&json!(true));
+        let mut found = Map::new();
+        if on {
+            let path = format!("/api/audio/beats?sequence={}&item={}", enc(&seq), enc(&id));
+            let b = match c.request("GET", &path, None).await {
+                Ok(b) => b,
+                Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
+                    return Ok(fail(e.message));
+                }
+                Err(e) => return Err(e),
+            };
+            if b["frames"].as_array().is_none_or(|f| f.is_empty()) {
+                return Ok(fail(format!(
+                    "There is no steady beat in the sound of {id} (speech, ambience, or too short a piece of music)."
+                )));
+            }
+            found.insert("bpm".into(), b["bpm"].clone());
+            found.insert("beats".into(), b["frames"].clone());
+        }
+        let version = self.expected_version(c, &seq, &id).await?;
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"beats": on}, "expect": version});
+        self.apply_with(c, a, vec![op], found).await
     }
 
     /// `set_ducking`: a track gets quieter while others speak. What is not given stays as it is, or as it starts.

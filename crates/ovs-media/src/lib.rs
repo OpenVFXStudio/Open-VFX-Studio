@@ -5,6 +5,7 @@ mod atomic;
 mod bin;
 mod channels;
 mod encoders;
+mod beats;
 pub mod fft;
 pub mod grid;
 mod hwdecode;
@@ -33,6 +34,7 @@ pub use probe::{MediaKind, Probe, frame_count, probe};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
+pub use beats::{Beats, find_beats};
 pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
 
