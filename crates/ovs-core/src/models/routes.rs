@@ -646,7 +646,7 @@ fn start_generate(app: &AppState, req: generate::Request) -> crate::jobs::Job {
 /// `count`). Refusals (409, each with `whyCode`): `NoRecipe`, `ModelNotInstalled`, `AddonMissing`, `GuideMissing`,
 /// `InputMissing`, `VariantMissing {part, variant, missing}`; a generation's own (`AddonRefused`, `Invalid`) too.
 /// A pipeline card (stage 3c) starts `pipeline` jobs, its `notExact` per model (`{model: {part: variant}}`) and its
-/// `VariantMissing` naming the `model` too; a pipeline's own refusals apply, and 409 `CardInvalid {asset}` when the
+/// `VariantMissing` naming the `model` too; a pipeline's own refusals apply, `PipelineImports` too, and 409 `CardInvalid {asset}` when the
 /// card's `sha256` is not its code's. A technique's card answers `technique {id, version, note?}` too (`note:
 /// "versionGone"` when that version is no longer kept and the card's own code runs).
 async fn make_again(State(app): State<AppState>, Body(b): Body) -> J {
@@ -685,6 +685,10 @@ async fn make_again(State(app): State<AppState>, Body(b): Body) -> J {
     };
     app.svc.check_stopped(&ask.actor)?;
     let plan = again::plan(&app.models, &app.svc, &ask)?;
+    // One card is one code, however many runs of it are asked for.
+    if let Some(req) = plan.pipelines.first() {
+        crate::pipelines::imports::check(&app.models, req).await?;
+    }
     let mut jobs: Vec<_> = plan
         .requests
         .into_iter()

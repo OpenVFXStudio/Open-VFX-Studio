@@ -885,6 +885,34 @@ async fn make_again_of_a_technique_card_runs_that_version_s_code() {
     assert_eq!(error(&r)["code"], "CardInvalid");
 }
 
+/// A technique's code, and a card's, came from elsewhere: what it imports may not be here. Said before a job waits.
+#[tokio::test]
+async fn an_import_that_is_not_there_is_refused_for_a_technique_and_make_again_too() {
+    let b = bench().await;
+    let lacks = format!("{CODE}\n#lacks: soundfile\n");
+    b.saved("Lacking", &lacks, false).await;
+    b.saved("Anime", CODE, false).await;
+    let job = b.ran("anime", inputs()).await;
+    let mut card = b.made(&job).await.remove(0)["meta"]["recipe"].clone();
+    card["pipeline"]["code"] = json!(lacks);
+    card["pipeline"]["sha256"] = json!(sha(&lacks));
+    b.put_card("moved", card).await;
+    let before = b.core.handle().service().jobs().list().len();
+    let run = json!({"inputs": inputs(), "actor": human()});
+    let mut answers = vec![b.use_technique("lacking", run).await];
+    for mode in ["exact", "more"] {
+        let ask = json!({"asset": "moved", "mode": mode, "actor": human()});
+        answers.push(b.again(ask).await);
+    }
+    for r in answers {
+        assert_eq!(r.status, 400, "{}", r.text());
+        assert_eq!(error(&r)["code"], "PipelineImports");
+        assert_eq!(error(&r)["missing"], json!(["soundfile"]));
+    }
+    let jobs = b.core.handle().service().jobs().list();
+    assert_eq!(jobs.len(), before, "no job was queued");
+}
+
 #[tokio::test]
 #[allow(non_snake_case)]
 async fn list_carries_pinned_and_updateAvailable() {

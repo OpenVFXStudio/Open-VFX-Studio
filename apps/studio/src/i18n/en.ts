@@ -2499,6 +2499,7 @@ export const en = {
     /** An npm package for a scene, asked for from Git or a web address (crates/ovs-core/src/scene_packages.cjs). */
     notFromNpm: (name: string) => `“${name}” was left out and nothing was installed: it comes from Git or a web address, not from npm, and such a package can run programs on this PC while it is installed.`,
     needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} download).`,
+    noPackage: (list: string) => `The code needs a Python package that OVS does not have: ${list}. Ask your agent to write it without.`,
     diskFull: 'The disk is full. Free some space, then try again.',
     gpuMemory: 'The graphics card ran out of memory. Close other apps that use it, then try again.',
     noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',

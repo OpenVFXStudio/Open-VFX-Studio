@@ -2346,6 +2346,7 @@ export const fr: Messages = {
     lutBroken: (file: string) => `${file} n’est pas une LUT 3D lisible par OVS. Le fichier est peut-être endommagé.`,
     notFromNpm: (name: string) => `« ${name} » a été laissé de côté et rien n’a été installé : ce paquet vient de Git ou d’une adresse web, pas de npm, et un tel paquet peut exécuter des programmes sur ce PC pendant son installation.`,
     needsModel: (model: string, size: string) => `Il faut pour cela un modèle qui n’est pas encore installé : ${model} (${size} à télécharger).`,
+    noPackage: (list: string) => `Le code a besoin d’un paquet Python qu’OVS n’a pas : ${list}. Demandez à votre agent de l’écrire sans.`,
     diskFull: 'Le disque est plein. Libérez de l’espace, puis réessayez.',
     gpuMemory: 'La carte graphique n’a plus assez de mémoire. Fermez les autres applications qui l’utilisent, puis réessayez.',
     noAccess: 'Windows n’a pas laissé OVS utiliser un fichier ou un dossier. S’il est ouvert dans une autre application, fermez-le là-bas et réessayez.',

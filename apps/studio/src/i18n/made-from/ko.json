@@ -2773,6 +2773,7 @@
  "errors.lutBroken": "0603499f",
  "errors.notFromNpm": "a398523a",
  "errors.needsModel": "bd01948c",
+ "errors.noPackage": "0147aa53",
  "errors.diskFull": "3eb12c48",
  "errors.gpuMemory": "35c13425",
  "errors.noAccess": "73231ac3",

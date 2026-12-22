@@ -793,6 +793,7 @@ export const appEs = {
     lutBroken: (file) => `${file} no es un LUT 3D que OVS pueda leer. Puede que esté dañado.`,
     notFromNpm: (name) => `No se instaló nada: “${name}” viene de Git o de una dirección web, no de npm, y un paquete así puede ejecutar programas en este equipo mientras se instala.`,
     needsModel: (model, gb) => `Para esto hace falta un modelo que aún no está instalado: ${model} (descarga de ${gb}).`,
+    noPackage: (list) => `El código necesita un paquete de Python que OVS no tiene: ${list}. Pide a tu agente que lo escriba sin él.`,
     diskFull: 'El disco está lleno. Libera espacio e inténtalo de nuevo.',
     gpuMemory: 'La tarjeta gráfica se quedó sin memoria. Cierra otras apps que la usen e inténtalo de nuevo.',
     noAccess: 'Windows no dejó que OVS usara un archivo o una carpeta. Puede que otra app lo tenga abierto: ciérralo allí e inténtalo de nuevo.',

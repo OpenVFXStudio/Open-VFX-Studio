@@ -2331,6 +2331,7 @@ export const ptBR: Messages = {
     lutBroken: (file) => `${file} não é um LUT 3D que o OVS consiga ler. Pode estar danificado.`,
     notFromNpm: (name) => `O pacote “${name}” ficou de fora e nada foi instalado: ele vem do Git ou de um endereço da web, não do npm, e um pacote assim pode executar programas neste PC durante a instalação.`,
     needsModel: (model, size) => `Isto precisa de um modelo que ainda não está instalado: ${model} (download de ${size}).`,
+    noPackage: (list) => `O código precisa de um pacote Python que o OVS não tem: ${list}. Peça ao seu agente para escrevê-lo sem ele.`,
     diskFull: 'O disco está cheio. Libere espaço e tente de novo.',
     gpuMemory: 'A placa de vídeo ficou sem memória. Feche outros aplicativos que a usam e tente de novo.',
     noAccess: 'O Windows não deixou o OVS usar um arquivo ou pasta. Outro aplicativo pode estar com ele aberto: feche-o lá e tente de novo.',
