@@ -814,6 +814,34 @@ async fn an_edit_of_a_map_that_changed_meanwhile_is_not_applied() {
     assert_eq!(s.asset(&id).await, changed, "nothing applied");
 }
 
+/// The clip's frame was already grabbed when the map is cancelled: neither it nor the job's folder stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_map_leaves_no_files() {
+    let s = setup().await;
+    s.engine
+        .hold
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let r = s
+        .post(
+            "/api/controls/make",
+            json!({"from": {"item": "c1"}, "kind": "pose"}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let out = s.dir.join("generated").join(&id);
+    for _ in 0..1500 {
+        if out.join("reference.png").is_file() && !s.jobs().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(out.join("reference.png").is_file());
+    s.post(&format!("/api/jobs/{id}/cancel"), json!({})).await;
+    assert_eq!(s.end(&id).await["state"], "cancelled");
+    assert!(!out.exists(), "{}", out.display());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_map_whose_file_is_outside_the_project_is_not_edited() {
     let s = setup().await;

@@ -641,6 +641,15 @@ async fn installs_in_one_job_then_generates_captions_lined_up_on_the_timeline() 
     let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(done["result"]["captions"], 2);
+    // Captions are no files: the job leaves no empty folder.
+    let out = s
+        .core
+        .tmp
+        .path()
+        .join("proj")
+        .join("generated")
+        .join(done["id"].as_str().unwrap());
+    assert!(!out.exists(), "{}", out.display());
     let generated = s
         .engine
         .calls

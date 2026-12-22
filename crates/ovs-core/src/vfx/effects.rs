@@ -299,6 +299,7 @@ pub fn remove_object(
     Ok(svc.clone().jobs().add(JobSpec::new("vfx-remove", label, true, move |ctx| async move {
         let rel = format!("generated/{}", ctx.id());
         let out = f.dir.join(&rel);
+        let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
         let mut hint = hint;
         let src = json!({ "path": f.src_path.to_string_lossy() });
         if let (Some(what), Some(finder)) = (hint.what.clone(), finder) {
@@ -334,8 +335,11 @@ pub fn remove_object(
             unless_cancelled(&ctx, encode_clean(&ovs_media::frame_pattern(&out.join("clean"), frames), r["fps"].as_f64().unwrap_or(f.fps), &f.src_path, from, to, &out.join("clean.mp4"))).await?;
             "clean.mp4"
         };
-        let _ = std::fs::remove_dir_all(out.join("clean"));
-        let _ = std::fs::remove_dir_all(out.join("find"));
+        work.keep();
+        // Only the cleaned file is the result: the frames and the mask that found the object go.
+        for step in ["clean", "find", "track"] {
+            ovs_media::remove_dir_soon(&out.join(step));
+        }
         let assets = crate::import::import_media(&svc, &[format!("{rel}/{file}")], &actor, run_id.as_deref())
             .await
             .map_err(|e| JobError::failed(e.message))?;

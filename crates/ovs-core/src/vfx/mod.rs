@@ -574,6 +574,7 @@ pub fn start_mask(
     Ok(svc.clone().jobs().add(JobSpec::new("vfx-mask", label, true, move |ctx| async move {
         let rel = format!("generated/{}", ctx.id());
         let out = f.dir.join(&rel);
+        let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
         let mut hint = hint;
         if let (Some(what), Some(finder)) = (hint.what.clone(), finder) {
             ctx.log(format!("Looking for \"{what}\"…"));
@@ -600,11 +601,24 @@ pub fn start_mask(
         ctx.log(format!("Making the mask with {}…", recipe.name));
         let r = engine(&m, &ctx, &recipe, &out, inputs, (0.1, 0.9)).await?;
         let asset = unless_cancelled(&ctx, encode_mask(&f, &out, &rel, &r)).await?;
+        work.keep();
+        let _ = std::fs::remove_dir_all(out.join("find"));
         Ok(match after {
             After::PutOnClip => apply_result(&vfx, &svc, &f, asset, &actor, run_id.as_deref()),
             other => effects::finish(&vfx, &svc, &f, asset, other, &actor, run_id.as_deref()),
         })
     }).with_size(size).about(subject)))
+}
+
+/// Removes the frames `frames` (a pattern in the job's folder `out`) once they are encoded.
+pub(crate) fn clear_frames(out: &Path, frames: &str) {
+    let Some(dir) = Path::new(frames).parent().map(|d| out.join(d)) else {
+        return;
+    };
+    let own = |p: &Path| p.canonicalize().ok();
+    if own(&dir) != own(out) && crate::models::inside(out, &dir) {
+        ovs_media::remove_dir_soon(&dir);
+    }
 }
 
 /// Mask frames → the mask asset's file (FFV1 grayscale, or one PNG for a picture) and its asset JSON.
@@ -646,7 +660,7 @@ pub(crate) async fn encode_mask(
         )
         .await?;
     }
-    let _ = std::fs::remove_dir_all(&frames_dir);
+    clear_frames(out, frames);
     Ok(json!({
         "id": ovs_project::new_id("a"),
         "path": format!("{rel}/{name}"),
@@ -881,6 +895,27 @@ pub fn base64(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Only a folder inside the job's own goes: a model may name frames beside its result, or anywhere at all.
+    #[test]
+    fn encoded_frames_go_but_never_the_result_or_a_folder_elsewhere() {
+        let root = std::env::temp_dir().join(format!("ovs-frames-{}", std::process::id()));
+        let (out, other) = (root.join("job"), root.join("other"));
+        for d in [out.join("frames"), out.clone(), other.clone()] {
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("00001.png"), "").unwrap();
+        }
+        let elsewhere = other.join("%05d.png").to_string_lossy().into_owned();
+        for frames in ["%05d.png", "../other/%05d.png", &elsewhere] {
+            super::clear_frames(&out, frames);
+            assert!(out.join("frames").join("00001.png").is_file(), "{frames}");
+            assert!(other.join("00001.png").is_file(), "{frames}");
+        }
+        super::clear_frames(&out, "frames/%05d.png");
+        assert!(!out.join("frames").exists());
+        assert!(out.join("00001.png").is_file());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn base64_matches_the_standard() {
         assert_eq!(super::base64(b"Man"), "TWFu");

@@ -454,7 +454,8 @@ async fn setup_with(family: bool) -> Setup {
 }
 
 async fn job_done(s: &Setup, id: &str) -> Value {
-    for _ in 0..1000 {
+    // A minute: these jobs encode with ffmpeg while every other test does.
+    for _ in 0..6000 {
         let j = s.api("GET", &format!("/api/jobs/{id}"), None).await.json();
         if ["done", "failed", "cancelled"].contains(&j["state"].as_str().unwrap_or("")) {
             return j;

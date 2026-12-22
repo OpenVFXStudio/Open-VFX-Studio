@@ -17,7 +17,7 @@ mod stall;
 mod thumbs;
 mod waveform;
 
-pub use atomic::{TempDir, with_temp_output};
+pub use atomic::{TempDir, remove_dir_soon, with_temp_output};
 pub use bin::{
     ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool, resolve_tool, run,
 };

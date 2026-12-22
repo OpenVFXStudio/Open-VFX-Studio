@@ -632,7 +632,8 @@ pub fn engine_job(
     job
 }
 
-/// The job body.
+/// The job body. The job's folder (`generated/<job>`) stays only with files the model finished: after a cancel, a
+/// failed run or a failed encode nothing of it is left, and captions leave no folder.
 pub async fn run(
     m: Arc<Models>,
     svc: Arc<ProjectService>,
@@ -642,7 +643,7 @@ pub async fn run(
     let (dir, _) = svc.require().map_err(|e| JobError::failed(e.message))?;
     let rel = format!("generated/{}", ctx.id());
     let out = dir.join(&rel);
-    std::fs::create_dir_all(&out).map_err(JobError::failed)?;
+    let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
     ctx.log(format!("Starting {}…", req.recipe.name));
     let result = if req.recipe.family.is_some() {
         // A LoRA needs peft in the family's environment. A LoRA installed from Hugging Face brought it, but one added
@@ -691,10 +692,12 @@ pub async fn run(
     match result["kind"].as_str() {
         // Finished files: pictures, sound (music, voice), or a video an adapter encoded itself.
         Some("image" | "audio") => {
+            work.keep();
             let files = names_in(&out, list(&result["files"]));
             import(&svc, &dir, &out, &rel, &files, &req).await
         }
         Some("video") if result["files"].is_array() => {
+            work.keep();
             let files = names_in(&out, list(&result["files"]));
             import(&svc, &dir, &out, &rel, &files, &req).await
         }
@@ -709,9 +712,8 @@ pub async fn run(
             ctx.log("Encoding the video…".to_string());
             crate::vfx::unless_cancelled(&ctx, encode(&out, frames, fps, &out.join(name), alpha))
                 .await?;
-            let _ = std::fs::remove_dir_all(
-                out.join(Path::new(frames).parent().unwrap_or(Path::new("frames"))),
-            );
+            work.keep();
+            crate::vfx::clear_frames(&out, frames);
             import(&svc, &dir, &out, &rel, &[name.to_string()], &req).await
         }
         Some("captions") => {
@@ -854,7 +856,7 @@ async fn import(
     req: &Request,
 ) -> Result<Value, JobError> {
     // A look's pin lands with the assets: one undo takes both (stage 3b, Review Focus 4).
-    import_files(
+    let landed = import_files(
         svc,
         Made {
             project,
@@ -868,7 +870,12 @@ async fn import(
         },
         || pin_ops(svc, req),
     )
-    .await
+    .await;
+    if landed.is_err() {
+        // Files that did not land stay (they took a model run to make); a folder with none goes.
+        let _ = std::fs::remove_dir(out);
+    }
+    landed
 }
 
 /// What [`import_files`] imports: the files (names inside `out`, `rel` its path in `project`, the project the job

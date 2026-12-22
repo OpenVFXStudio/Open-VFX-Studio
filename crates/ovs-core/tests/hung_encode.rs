@@ -33,7 +33,7 @@ fn main() {
             return;
         }
         let mut failed = false;
-        for case in ["generate", "mask", "waveform", "stdin"] {
+        for case in ["generate", "mask", "waveform", "failed", "stdin"] {
             let r = run_case(case);
             println!(
                 "hung_encode {case} ... {}",
@@ -72,14 +72,18 @@ fn main() {
                 json!({"paths": [wav], "actor": human()}),
             ))
         }
+        "failed" => rt.block_on(a_failed_encode_leaves_nothing()),
         "stdin" => rt.block_on(an_encode_does_not_wait_on_the_cores_stdin()),
         other => panic!("no case {other}"),
     }
 }
 
-/// An encoder that began its file and then does nothing, for ever.
+/// An encoder that began its file and then does nothing, for ever (the case `failed`: ends with an error).
 fn stand_in_encoder(args: &[String]) -> ! {
     std::fs::write(args.last().unwrap(), b"partial").unwrap();
+    if std::env::var(CASE).as_deref() == Ok("failed") {
+        std::process::exit(1);
+    }
     std::fs::write(
         std::env::var_os(PID_FILE).unwrap(),
         std::process::id().to_string(),
@@ -204,6 +208,37 @@ async fn cancel_ends_a_hung_encoder(path: &str, body: Value) {
     })
     .await;
     within(few, "the partial file is gone", || made_in(&dir).is_empty()).await;
+    within(few, "nothing is left of the job", || job_folders(&dir) == 0).await;
+}
+
+/// A failed encode: the job says why, and its frames and folder go.
+async fn a_failed_encode_leaves_nothing() {
+    let (core, dir) = setup().await;
+    let jobs = core.handle().service().jobs().clone();
+    let r = core
+        .post(
+            "/api/generate",
+            json!({"model": "birefnet", "inputs": {"source": "a1"}, "actor": human()}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    within(Duration::from_secs(60), "the job ends", || {
+        !jobs.get(&id).unwrap().state.is_live()
+    })
+    .await;
+    let j = jobs.get(&id).unwrap();
+    assert_eq!(j.state, JobState::Failed, "{j:?}");
+    assert!(j.error.unwrap().contains("encoding failed"));
+    within(Duration::from_secs(5), "nothing is left of the job", || {
+        job_folders(&dir) == 0
+    })
+    .await;
+}
+
+/// How many `generated/<job>` folders the project has.
+fn job_folders(dir: &Path) -> usize {
+    std::fs::read_dir(dir.join("generated")).map_or(0, |d| d.count())
 }
 
 /// The core reads its own stdin all its life (`--exit-on-stdin-eof`). On Windows, ffmpeg given that same pipe blocks in
@@ -227,6 +262,8 @@ async fn an_encode_does_not_wait_on_the_cores_stdin() {
     let j = jobs.get(&id).unwrap();
     assert_eq!(j.state, JobState::Done, "{j:?}");
     assert_eq!(made_in(&dir.join("generated")).len(), 1);
+    let out = dir.join("generated").join(&id);
+    assert_eq!(std::fs::read_dir(out).unwrap().count(), 1, "no frames left");
 }
 
 /// Every file under `dir` of a kind the cases' ffmpeg writes.

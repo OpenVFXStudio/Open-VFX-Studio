@@ -39,10 +39,18 @@ fn remove_soon(path: PathBuf, remove: fn(&Path) -> std::io::Result<()>) {
     });
 }
 
+/// Removes a folder and everything in it, retrying off-thread while a just-ended program still holds a file in it.
+pub fn remove_dir_soon(path: &Path) {
+    remove_soon(path.to_path_buf(), |p| std::fs::remove_dir_all(p));
+}
+
 /// A work folder removed with everything in it when dropped (done, failed, or the future dropped or cancelled
-/// mid-run), retrying while a killed ffmpeg still holds a file in it.
+/// mid-run), retrying while a killed ffmpeg still holds a file in it. Not once it is kept ([`TempDir::keep`]).
 #[derive(Debug)]
-pub struct TempDir(PathBuf);
+pub struct TempDir {
+    path: PathBuf,
+    kept: bool,
+}
 
 impl TempDir {
     /// Makes a fresh folder `<parent>/.<prefix>-<pid>-<random>` (and `parent` if needed).
@@ -53,17 +61,31 @@ impl TempDir {
             fastrand::u32(..)
         ));
         tokio::fs::create_dir_all(&p).await?;
-        Ok(TempDir(p))
+        TempDir::at(p)
+    }
+
+    /// The folder `path` itself (made if needed): a job's folder in a project, whose files count only once the job
+    /// has them all.
+    pub fn at(path: PathBuf) -> std::io::Result<TempDir> {
+        std::fs::create_dir_all(&path)?;
+        Ok(TempDir { path, kept: false })
     }
 
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
+    }
+
+    /// What is in the folder is a result now: it stays.
+    pub fn keep(&mut self) {
+        self.kept = true;
     }
 }
 
 impl Drop for TempDir {
     fn drop(&mut self) {
-        remove_soon(self.0.clone(), |p| std::fs::remove_dir_all(p));
+        if !self.kept {
+            remove_dir_soon(&self.path);
+        }
     }
 }
 
