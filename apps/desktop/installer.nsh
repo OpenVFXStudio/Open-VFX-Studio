@@ -174,17 +174,30 @@
     RMDir /r "$R9\engine"
     RMDir /r "$R9\agents"
     RMDir /r "$R9\tmp"
-    ; 0: there are models, in the folders the file names. The core cannot run (not a number): nothing is deleted.
+    ; 0: there are models, in the folders the file names. 4: they are on a drive that is not connected.
+    ; The core cannot run (not a number): nothing is deleted.
     InitPluginsDir
     nsExec::Exec '"$INSTDIR\resources\ovs.exe" models-folder --text "$PLUGINSDIR\models.txt"'
     Pop $R7
+    StrCmp $R7 "4" ovs_models_stayed
     StrCmp $R7 "0" 0 ovs_no_models
       !insertmacro ovsReadLines $R6
       !insertmacro ovsAskDeleteModels $R8
-      MessageBox MB_YESNO|MB_ICONQUESTION "$R8$\r$\n$\r$\n$R6" /SD IDNO IDNO ovs_no_models
+      MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$R8$\r$\n$\r$\n$R6" /SD IDNO IDNO ovs_no_models
       nsExec::Exec '"$INSTDIR\resources\ovs.exe" models-folder --text "$PLUGINSDIR\models.txt" --delete'
       Pop $R7
+      StrCmp $R7 "0" 0 ovs_models_stayed
+      ; What an agent made cannot be downloaded again: a question of its own, which names it.
+      nsExec::Exec '"$INSTDIR\resources\ovs.exe" models-folder --text "$PLUGINSDIR\models.txt" --made'
+      Pop $R7
+      StrCmp $R7 "0" 0 ovs_no_models
+      !insertmacro ovsReadLines $R6
+      !insertmacro ovsAskDeleteMade $R8
+      MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$R8$\r$\n$\r$\n$R6" /SD IDNO IDNO ovs_no_models
+      nsExec::Exec '"$INSTDIR\resources\ovs.exe" models-folder --text "$PLUGINSDIR\models.txt" --made --delete'
+      Pop $R7
       StrCmp $R7 "0" ovs_no_models
+      ovs_models_stayed:
         !insertmacro ovsReadLines $R6
         !insertmacro ovsSayModelsStayed $R8
         MessageBox MB_OK|MB_ICONINFORMATION "$R8$\r$\n$\r$\n$R6" /SD IDOK

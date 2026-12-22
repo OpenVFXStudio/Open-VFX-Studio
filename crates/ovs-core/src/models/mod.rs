@@ -161,6 +161,11 @@ impl Paths {
     pub fn marker(&self, id: &str) -> PathBuf {
         self.downloads().installed.join(format!("{id}.json"))
     }
+    /// Whether model `id` may have files here: its marker is there, or cannot be asked for. For deleting what no model
+    /// uses; whether it can run is [`Models::installed`].
+    pub(crate) fn marked(&self, id: &str) -> bool {
+        !matches!(std::fs::symlink_metadata(self.marker(id)), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    }
     /// The environment every `uv` and engine process gets: their files stay where OVS keeps them.
     pub fn env_vars(&self) -> Vec<(String, String)> {
         let s = |p: PathBuf| p.to_string_lossy().to_string();

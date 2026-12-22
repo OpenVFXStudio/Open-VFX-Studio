@@ -55,8 +55,10 @@ const NO_MODEL: &[&str] = &[
 ];
 
 fn person_only(f: &Fields) -> ApiResult<()> {
-    if f.opt_actor("actor")?
-        .is_some_and(|a| a.kind == ovs_project::ActorKind::Agent)
+    let actor = f.opt_actor("actor")?;
+    // An agent's own request says so in its header even when its body does not.
+    if crate::jobs::starter().is_some()
+        || actor.is_some_and(|a| a.kind == ovs_project::ActorKind::Agent)
     {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -85,7 +87,7 @@ impl From<Refusal> for ApiError {
     }
 }
 
-/// `{folder, usual, there, moving, left?: {state: old|copy, folder, bytes, why?, file?}}`. Blocking.
+/// `{folder, usual, there, moving, left?: {state: old|copy, folder, there, bytes, why?, file?}}`. Blocking.
 pub fn status_of(home: &Path) -> Value {
     let place = folder::place(home);
     let usual = || home.join("models").to_string_lossy().into_owned();
@@ -99,7 +101,9 @@ pub fn status_of(home: &Path) -> Value {
         "there": place.there(),
         "moving": folder::moving(home),
     });
-    let left = match folder_move::left(home) {
+    let left = folder_move::left(home);
+    let left_there = left.there();
+    let left = match left {
         Left::Nothing => None,
         Left::Old(j) => Some(("old", j.from.clone(), j)),
         Left::Copy(j) => Some(("copy", j.to.clone(), j)),
@@ -109,6 +113,7 @@ pub fn status_of(home: &Path) -> Value {
             "state": state,
             "folder": at.map_or_else(usual, |f| f.to_string_lossy().into_owned()),
             "usual": at_usual(state, &j),
+            "there": left_there,
             "bytes": j.bytes(),
             "why": j.why,
             "file": j.file,
@@ -450,7 +455,7 @@ async fn delete_copy(State(app): State<AppState>, Body(b): Body) -> J {
     .await?
 }
 
-/// The old folder stays as it is and OVS asks no more.
+/// What the last move left stays as it is and OVS asks no more.
 async fn keep_old(State(app): State<AppState>, Body(b): Body) -> J {
     person_only(&Fields::of(&b)?)?;
     changed(&app, |home| folder_move::keep_left(home).map_err(internal)).await

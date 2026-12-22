@@ -77,6 +77,9 @@ pub enum Cmd {
         /// delete them
         #[arg(long)]
         delete: bool,
+        /// what an agent made for models, in place of what was downloaded
+        #[arg(long)]
+        made: bool,
     },
     /// run the core server in the foreground until Ctrl+C
     Core {
@@ -604,9 +607,9 @@ async fn read_ops_input(file: &Path) -> R<String> {
 /// Runs one command.
 pub async fn run(cli: Cli) -> R<()> {
     match cli.cmd {
-        Cmd::ModelsFolder { text, delete } => {
+        Cmd::ModelsFolder { text, delete, made } => {
             let code =
-                tokio::task::spawn_blocking(move || crate::models_folder::run(&text, delete))
+                tokio::task::spawn_blocking(move || crate::models_folder::run(&text, delete, made))
                     .await
                     .map_err(|e| CliError::Usage(e.to_string()))?;
             std::process::exit(code)

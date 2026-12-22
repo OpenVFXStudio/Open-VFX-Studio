@@ -226,7 +226,16 @@ fn ended_at_any_step_ovs_goes_on_with_the_old_folder_and_the_move_can_go_on() {
         match folder_move::left(h.path()) {
             Left::Copy(j) => assert!(!switched && j.why.is_none(), "{name}"),
             Left::Old(_) => assert!(switched, "{name}"),
-            Left::Nothing => panic!("{name}: the half copy is forgotten"),
+            // Whole, only the note was not written: the folder is offered as it is.
+            Left::Nothing => {
+                assert_eq!(name, "Marked", "the half copy is forgotten");
+                let l = look(h.path(), Some(&to), &pc(&drive(1 << 40))).unwrap();
+                assert!(l.holds.is_some());
+                folder_move::adopt(h.path(), &to, &alone(h.path())).unwrap();
+                whole(h.path(), &was);
+                assert!(matches!(folder_move::left(h.path()), Left::Old(_)));
+                continue;
+            }
         }
         if switched {
             continue;
@@ -280,6 +289,8 @@ fn a_full_or_failing_drive_at_any_step_leaves_the_old_folder_in_use() {
                 panic!("{at}");
             };
             assert_eq!(j.why.as_deref(), Some(code));
+            run(h.path(), Some(&to), None).unwrap();
+            whole(h.path(), &was);
         }
     }
 }
@@ -615,16 +626,222 @@ fn links_inside_the_cache_come_along() {
     assert!(!repo.exists());
 }
 
+/// Another OVS took the folder after it was looked at: its mark is not written over.
 #[test]
-fn a_model_removed_between_two_tries_does_not_come_back() {
+fn a_new_move_goes_into_no_folder_that_has_a_mark() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let to = t.path().join("ovs-models");
+    let mark = to.join("ovs-models.json");
+    let theirs = br#"{"id":"theirs","home":"C:\\other","whole":true}"#;
+    put(&mark, theirs);
+    let was = files(h.path());
+    let e = run(h.path(), Some(&to), None).unwrap_err();
+    assert_eq!(e.code(), "notEmpty");
+    assert_eq!(std::fs::read(&mark).unwrap(), theirs);
+    assert_eq!(folder::place(h.path()), Place::Usual);
+    whole(h.path(), &was);
+}
+
+/// Removed from the old folder since: the copy is the only one left, so going on does not delete it. It is a whole
+/// add-on, listed and removed there like any other.
+#[test]
+fn going_on_deletes_no_copy_whose_file_is_gone() {
     let h = home();
     let t = Tmp::new("ovs-new-");
     let to = t.path().join("ovs-models");
     run(h.path(), Some(&to), Some(&at_the_end)).unwrap_err();
-    assert!(to.join("addons/lora/addon.json").exists());
+    let copied = files(&to.join("addons"));
+    assert_eq!(copied.len(), 2);
     std::fs::remove_dir_all(h.path().join("addons/lora")).unwrap();
+    // Also when it stops once more.
+    run(h.path(), Some(&to), Some(&at_the_end)).unwrap_err();
+    let r = run(h.path(), Some(&to), None).unwrap();
+    assert_eq!(files(&to.join("addons")), copied);
+    assert_eq!(r.others.len(), 2, "and says so: {:?}", r.others);
+}
+
+/// Half an add-on or model must not look like an installed one: what says so is copied last.
+#[test]
+fn what_says_that_a_model_is_installed_is_copied_last() {
+    let named: Vec<String> = steps()
+        .into_iter()
+        .filter_map(|s| Some(s.strip_prefix("Named(\"")?.strip_suffix("\")")?.to_string()))
+        .collect();
+    assert_eq!(
+        named[named.len() - 2..],
+        ["addons/lora/addon.json", "installed/name.json"]
+    );
+}
+
+/// The way that lost everything: done, never answered, the drive away, back to the usual folder, the drive back.
+#[test]
+fn a_finished_move_is_never_taken_for_a_stopped_copy() {
+    for half in [false, true] {
+        let h = home();
+        let t = Tmp::new("ovs-new-");
+        let to = t.path().join("ovs-models");
+        run(h.path(), Some(&to), None).unwrap();
+        if half {
+            // The power went during Delete old.
+            std::fs::remove_dir_all(h.path().join(REPO)).unwrap();
+        }
+        let away = t.path().join("away");
+        std::fs::rename(&to, &away).unwrap();
+        folder_move::go_usual(h.path(), &alone(h.path())).unwrap();
+        assert_eq!(folder_move::left(h.path()), Left::Nothing);
+        std::fs::rename(&away, &to).unwrap();
+        assert_eq!(folder_move::left(h.path()), Left::Nothing);
+        let was = files(&to);
+        let (held, _) = folder::use_in(h.path()).unwrap();
+        assert_eq!(
+            folder_move::delete_copy(h.path(), &held),
+            Err(NotDeleted::Nothing)
+        );
+        drop(held);
+        assert_eq!(
+            run(h.path(), Some(&to), None).unwrap_err().code(),
+            "notEmpty"
+        );
+        assert!(files(&to) == was);
+        // Chosen again, it is used as it is.
+        let l = look(h.path(), Some(t.path()), &pc(&drive(1 << 40))).unwrap();
+        assert!(l.holds.is_some() && !l.resumes);
+
+        // The same with the note lost some other way: the folder itself says that it is whole.
+        let h = home();
+        let to = t.path().join("two");
+        run(h.path(), Some(&to), None).unwrap();
+        std::fs::remove_file(h.path().join("models-folder.json")).unwrap();
+        assert_eq!(folder_move::left(h.path()), Left::Nothing);
+    }
+}
+
+/// Another disk with somebody's models that has the letter now.
+fn other_disk(at: &Path, names: &[&str]) -> BTreeMap<String, Vec<u8>> {
+    let mark = json!({"id": "theirs", "home": at.join("their home"), "whole": true});
+    put(&at.join("ovs-models.json"), mark.to_string().as_bytes());
+    for n in names {
+        put(&at.join(n), b"theirs");
+    }
+    files(at)
+}
+
+#[test]
+fn a_stopped_move_goes_on_only_into_its_own_folder() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let to = t.path().join("ovs-models");
+    let was = files(h.path());
+    run(h.path(), Some(&to), Some(&at_the_end)).unwrap_err();
+    let away = t.path().join("away");
+    std::fs::rename(&to, &away).unwrap();
+    // A file of a name in the list that is no longer wanted: it would have been cleaned up.
+    let theirs = other_disk(&to, &["hf/hub/models--org--name/refs/main"]);
+    std::fs::remove_file(h.path().join(REPO).join("refs/main")).unwrap();
+    assert_eq!(run(h.path(), Some(&to), None).unwrap_err().code(), "gone");
+    assert_eq!(files(&to), theirs);
+    let (held, _) = folder::use_in(h.path()).unwrap();
+    let d = folder_move::delete_copy(h.path(), &held).unwrap();
+    assert!(d.away && d.files == 0, "{d:?}");
+    assert_eq!(files(&to), theirs);
+    drop(held);
+    // It is remembered, and goes on once its own drive is back.
+    std::fs::remove_dir_all(&to).unwrap();
+    assert!(matches!(folder_move::left(h.path()), Left::Copy(_)));
+    std::fs::rename(&away, &to).unwrap();
+    put(&h.path().join(REPO).join("refs/main"), b"abc");
     run(h.path(), Some(&to), None).unwrap();
-    assert!(!to.join("addons/lora/addon.json").exists());
+    whole(h.path(), &was);
+}
+
+#[test]
+fn an_old_folder_that_is_away_is_remembered_and_another_disk_is_not_touched() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let (one, two) = (t.path().join("one"), t.path().join("two"));
+    run(h.path(), Some(&one), None).unwrap();
+    folder_move::keep_left(h.path()).unwrap();
+    run(h.path(), Some(&two), None).unwrap();
+    let away = t.path().join("away");
+    std::fs::rename(&one, &away).unwrap();
+    let (held, _) = folder::use_in(h.path()).unwrap();
+    let gone = |d: folder_move::Deleted| {
+        assert!(d.away && d.files == 0 && d.kept.is_empty(), "{d:?}");
+        assert!(matches!(folder_move::left(h.path()), Left::Old(_)));
+    };
+    gone(folder_move::delete_old(h.path(), &held).unwrap());
+    let theirs = other_disk(&one, &["installed/theirs.json"]);
+    gone(folder_move::delete_old(h.path(), &held).unwrap());
+    assert_eq!(files(&one), theirs);
+    std::fs::remove_dir_all(&one).unwrap();
+    std::fs::rename(&away, &one).unwrap();
+    let d = folder_move::delete_old(h.path(), &held).unwrap();
+    assert_eq!((d.files, d.away, d.kept.len()), (7, false, 0));
+    assert!(!one.exists());
+    assert_eq!(folder_move::left(h.path()), Left::Nothing);
+}
+
+#[test]
+fn a_copy_goes_only_while_its_file_is_there_and_the_same() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let to = t.path().join("ovs-models");
+    run(h.path(), Some(&to), Some(&at_the_end)).unwrap_err();
+    // One is gone from the folder in use, one has other bytes, one only another time.
+    let lora = h.path().join("addons").join("lora");
+    std::fs::remove_file(lora.join("lora.safetensors")).unwrap();
+    std::fs::write(h.path().join(REPO).join("refs/main"), b"abd").unwrap();
+    std::fs::write(h.path().join(REPO).join("snapshots/abc/config.json"), b"{}").unwrap();
+    let (held, _) = folder::use_in(h.path()).unwrap();
+    let d = folder_move::delete_copy(h.path(), &held).unwrap();
+    let left: Vec<String> = files(&to).into_keys().collect();
+    let kept = [
+        "addons/lora/lora.safetensors",
+        "hf/hub/models--org--name/refs/main",
+    ];
+    assert_eq!(left, kept);
+    assert_eq!((d.files, d.kept.len()), (5, 2), "{d:?}");
+}
+
+#[test]
+fn an_old_file_goes_only_while_its_copy_has_the_same_bytes() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let to = t.path().join("ovs-models");
+    run(h.path(), Some(&to), None).unwrap();
+    // The copy was written again: with the same size but other bytes, and with the same bytes.
+    let of = |n: &str| to.join("hf/hub/models--org--name").join(n);
+    std::fs::write(of("refs/main"), b"xyz").unwrap();
+    std::fs::write(of("snapshots/abc/config.json"), b"{}").unwrap();
+    let (held, _) = folder::use_in(h.path()).unwrap();
+    let d = folder_move::delete_old(h.path(), &held).unwrap();
+    let main = REPO
+        .split('/')
+        .chain(["refs", "main"])
+        .fold(h.path().to_path_buf(), |p, s| p.join(s));
+    assert_eq!(d.kept, std::slice::from_ref(&main));
+    assert_eq!(std::fs::read(main).unwrap(), b"abc");
+}
+
+#[test]
+fn a_new_drive_letter_keeps_the_old_folder_to_answer_about() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let (one, two) = (t.path().join("one"), t.path().join("two"));
+    run(h.path(), Some(&one), None).unwrap();
+    std::fs::rename(&one, &two).unwrap();
+    folder_move::adopt(h.path(), &two, &alone(h.path())).unwrap();
+    let (held, _) = folder::use_in(h.path()).unwrap();
+    assert!(matches!(folder_move::left(h.path()), Left::Old(_)));
+    assert_eq!(folder_move::delete_old(h.path(), &held).unwrap().files, 7);
+    drop(held);
+    // And a move away from it that stopped goes on from the new letter.
+    run(h.path(), None, Some(&at_the_end)).unwrap_err();
+    std::fs::rename(&two, &one).unwrap();
+    folder_move::adopt(h.path(), &one, &alone(h.path())).unwrap();
+    assert!(matches!(folder_move::left(h.path()), Left::Copy(_)));
+    run(h.path(), None, None).unwrap();
 }
 
 #[test]
@@ -642,7 +859,7 @@ fn going_back_half_way_and_then_giving_up_the_drive_does_not_offer_to_delete_it(
     assert_eq!(folder_move::left(h.path()), Left::Nothing);
 }
 
-fn pc(drives: &[Drive]) -> Pc<'_> {
+pub fn pc(drives: &[Drive]) -> Pc<'_> {
     Pc {
         drives,
         app: None,
@@ -650,7 +867,7 @@ fn pc(drives: &[Drive]) -> Pc<'_> {
     }
 }
 
-fn drive(free: u64) -> Vec<Drive> {
+pub fn drive(free: u64) -> Vec<Drive> {
     let at = std::env::temp_dir();
     let mount: PathBuf = at.ancestors().last().unwrap().into();
     vec![Drive {
@@ -741,6 +958,18 @@ fn a_folder_that_holds_ovs_models_is_used_without_copying() {
     let new = Tmp::new("ovs-home-");
     let e = look(new.path(), Some(&to), &pc(&little)).unwrap_err();
     assert_eq!(e.code(), "FolderTaken", "the first home still uses it");
+    // It is the same folder also when that home knows it by another letter, or cannot be asked: another account's.
+    let note = h.path().join("models-folder.json");
+    let mark: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(to.join("ovs-models.json")).unwrap()).unwrap();
+    for said in [
+        json!({"folder": "X:/ovs-models", "id": mark["id"]}).to_string(),
+        "not readable".into(),
+    ] {
+        std::fs::write(&note, said).unwrap();
+        let e = look(new.path(), Some(&to), &pc(&little)).unwrap_err();
+        assert_eq!(e.code(), "FolderTaken");
+    }
     std::fs::remove_dir_all(h.path()).unwrap();
     let l = look(new.path(), Some(&to), &pc(&little)).unwrap();
     assert!(l.holds.unwrap() > 9_000_000);

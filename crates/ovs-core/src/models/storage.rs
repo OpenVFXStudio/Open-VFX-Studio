@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
+use super::addons::AddonSource;
 use super::recipe::Recipe;
 use super::{Models, agent, agent_family, folder, folder_look, install};
 use crate::errors::{ApiError, ApiResult};
@@ -49,6 +50,19 @@ pub struct Row {
     pub by: Vec<String>,
     /// The person can remove it.
     pub remove: bool,
+    /// It cannot be downloaded again, for this is where it came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Origin>,
+}
+
+/// Where something came from that no download brings back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    /// The person's agent wrote it; its code goes with it ([`install::remove`]).
+    Agent,
+    /// An add-on the person brought in from a file.
+    File,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -174,16 +188,43 @@ struct Uses {
     /// repository → (id, name) of each installed model that uses it.
     installed: BTreeMap<String, Vec<(String, String)>>,
     others: BTreeMap<String, BTreeSet<String>>,
+    /// A model is installed whose recipe OVS cannot read: which files it uses is not known.
+    unknown: bool,
+}
+
+impl Uses {
+    /// The folder `dir` of the cache belongs to no installed model. By the folder's name: two repositories can share
+    /// one (`a/b` and `a--b`; on Windows also names that differ in case).
+    fn left(&self, dir: &str) -> bool {
+        let same = |a: &str| {
+            if cfg!(windows) {
+                a.to_lowercase() == dir.to_lowercase()
+            } else {
+                a == dir
+            }
+        };
+        !self.unknown && !self.installed.keys().any(|r| same(&dir_of(r)))
+    }
 }
 
 fn uses(m: &Models) -> (Vec<Recipe>, Uses) {
+    let recipes = m.recipes();
+    let marked = std::fs::read_dir(m.paths.downloads().installed);
+    let known = |id: &str| recipes.iter().any(|r| r.id == id);
     let mut u = Uses {
         installed: BTreeMap::new(),
         others: BTreeMap::new(),
+        unknown: match marked {
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+            Ok(mut rd) => rd.any(|e| {
+                let name = e.map(|e| e.file_name().to_string_lossy().into_owned());
+                name.is_ok_and(|n| n.strip_suffix(".json").is_some_and(|id| !known(id)))
+            }),
+        },
     };
     let mut here = Vec::new();
-    for r in m.recipes() {
-        let is = m.paths.marker(&r.id).is_file();
+    for r in recipes {
+        let is = m.paths.marked(&r.id);
         for repo in install::repos_of(m, &r) {
             if is {
                 let of = u.installed.entry(repo).or_default();
@@ -207,6 +248,11 @@ fn uses(m: &Models) -> (Vec<Recipe>, Uses) {
 
 const REPO: &str = "models--";
 
+/// The folder of a repository in the cache.
+fn dir_of(repo: &str) -> String {
+    format!("{REPO}{}", repo.replace('/', "--"))
+}
+
 /// Measures everything. Blocking (seconds: the environments).
 pub fn measure(m: &Models) -> Sizes {
     let l = m.paths.downloads();
@@ -221,6 +267,7 @@ pub fn measure(m: &Models) -> Sizes {
         python: 0,
         by: Vec::new(),
         remove: matches!(kind, Kind::Model | Kind::Addon | Kind::LeftFiles),
+        from: None,
     };
     let hub = l.hf.join("hub");
     let mut other = 0;
@@ -238,6 +285,7 @@ pub fn measure(m: &Models) -> Sizes {
             }),
             _ if bytes > 0 => rows.push(Row {
                 by: u.others.get(&repo).into_iter().flatten().cloned().collect(),
+                remove: u.left(&dir),
                 ..row(Kind::LeftFiles, &repo, &repo, bytes)
             }),
             _ => {}
@@ -261,14 +309,19 @@ pub fn measure(m: &Models) -> Sizes {
             }
         }
         let files = of_model.get(&r.id).copied().unwrap_or(0);
+        let made = agent::own_env(r) || agent_family::made_by_agent(r);
         rows.push(Row {
             python,
+            from: made.then_some(Origin::Agent),
             ..row(Kind::Model, &r.id, &r.name, files + python)
         });
     }
     for a in m.installed_addons() {
         let bytes = size_of(&l.addons.join(&a.id));
-        rows.push(row(Kind::Addon, &a.id, &a.name, bytes));
+        rows.push(Row {
+            from: (a.source == AddonSource::File).then_some(Origin::File),
+            ..row(Kind::Addon, &a.id, &a.name, bytes)
+        });
     }
     let mut python = common;
     for (id, bytes) in own {
@@ -389,7 +442,7 @@ pub fn free(m: &Models) -> (u64, Option<u64>) {
 /// Whether environment `id` belongs to no model: none installed, kept or being made has it by its id.
 fn python_is_left(m: &Models, id: &str) -> bool {
     let of = id.strip_suffix(".next").unwrap_or(id);
-    !m.paths.marker(of).is_file()
+    !m.paths.marked(of)
         && agent::state(&m.paths, of) == agent::AgentState::None
         && !agent_family::unfinished(&m.paths, of)
 }
@@ -468,13 +521,11 @@ pub fn clear_left(m: &Models, id: &str, python: bool) -> ApiResult<()> {
         }
         (m.paths.envs(), id.to_string())
     } else {
-        if uses(m).1.installed.contains_key(id) {
+        let dir = dir_of(id);
+        if !uses(m).1.left(&dir) {
             return Err(not_left());
         }
-        (
-            m.paths.hf().join("hub"),
-            format!("{REPO}{}", id.replacen('/', "--", 1)),
-        )
+        (m.paths.hf().join("hub"), dir)
     };
     // One of the folders that are there, by its name: never a path.
     if !folders(&root).contains(&name) {

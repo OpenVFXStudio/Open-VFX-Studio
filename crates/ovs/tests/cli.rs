@@ -1017,6 +1017,10 @@ async fn models_folder_answers_the_uninstaller() {
     std::fs::write(&weights, vec![1; 1000]).unwrap();
     let mine = home.path().join("settings.json");
     std::fs::write(&mine, "{}").unwrap();
+    // What an agent made is a question of its own.
+    let made = home.path().join("models/agent/my-model/recipe.json");
+    std::fs::create_dir_all(made.parent().unwrap()).unwrap();
+    std::fs::write(&made, "{}").unwrap();
     let r = ovs(
         home.path(),
         &["models-folder", "--text", &at],
@@ -1031,6 +1035,39 @@ async fn models_folder_answers_the_uninstaller() {
     let args = ["models-folder", "--text", &at, "--delete"];
     let r = ovs(home.path(), &args, Opt::default()).await;
     assert_eq!((r.code, read()), (Some(0), String::new()), "{}", r.err);
+    assert!(!weights.exists() && made.exists());
+    let args = ["models-folder", "--text", &at, "--made"];
+    let r = ovs(home.path(), &args, Opt::default()).await;
+    assert_eq!(
+        (r.code, read().as_str()),
+        (Some(0), "my-model"),
+        "{}",
+        r.err
+    );
+    assert!(made.exists(), "asking deletes nothing");
+    let args = ["models-folder", "--text", &at, "--made", "--delete"];
+    let r = ovs(home.path(), &args, Opt::default()).await;
+    assert_eq!((r.code, read()), (Some(0), String::new()), "{}", r.err);
     assert!(!models.exists());
     assert!(mine.exists());
+    let args = ["models-folder", "--text", &at, "--made"];
+    let r = ovs(home.path(), &args, Opt::default()).await;
+    assert_eq!(r.code, Some(3), "{}", r.err);
+
+    // On a drive that is not connected: named, nothing asked.
+    let gone = home.path().join("E").join("ovs-models");
+    let note = serde_json::json!({"folder": gone, "id": "a1"}).to_string();
+    std::fs::write(home.path().join("models-folder.json"), note).unwrap();
+    let r = ovs(
+        home.path(),
+        &["models-folder", "--text", &at],
+        Opt::default(),
+    )
+    .await;
+    assert_eq!(
+        (r.code, read()),
+        (Some(4), gone.display().to_string()),
+        "{}",
+        r.err
+    );
 }
