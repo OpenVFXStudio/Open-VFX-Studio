@@ -1948,6 +1948,7 @@ export const ko: Messages = {
   preview: {
     noProject: '프로젝트를 열면 미리보기가 보여요.',
     preparingMask: '마스크 준비 중…',
+    maskFailed: '마스크를 보여 줄 수 없어요',
     preparingReverse: '역재생 준비 중…',
     loadingEffect: '효과 불러오는 중…',
     effectFailed: (title: string) => `효과를 그리지 못했어요: ${title}`,

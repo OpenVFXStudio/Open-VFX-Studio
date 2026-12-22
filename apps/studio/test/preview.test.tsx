@@ -438,6 +438,29 @@ describe('Preview', () => {
     expect(screen.queryByText('Preparing mask…')).toBeNull()
   })
 
+  it('a masked preview that cannot be made is not begun again every second: it says so', async () => {
+    const fx = buildFixture()
+    const project = structuredClone(fx.project)
+    project.assets.ka = { ...project.assets.a!, id: 'ka', path: 'generated/j/mask.mkv', proxy: null, hasAudio: false, role: 'mask', of: 'a', maskFromSec: 4, maskToSec: 8 }
+    const seqs = structuredClone(fx.sequences)
+    const c = seqs.get(fx.seqId)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'clipA') as any
+    c.mask = { asset: 'ka', invert: false, feather: 4, grow: 0 }
+    useStudio.setState({ project, sequences: seqs, currentSequence: fx.seqId })
+    let asks = 0
+    // Each job fails at once, so the core begins another at the next question.
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = String(url)
+      return new Response(JSON.stringify(u === '/api/session' ? { mediaToken: 't' } : u.startsWith('/api/vfx/preview?') ? { state: 'making', job: `j${asks++}`, key: 'q', path: 'cache/masked/q.webm' } : {}), { status: 200 })
+    })
+    render(<Preview />)
+    expect(await screen.findByText('Mask not shown', {}, { timeout: 4000 })).toBeTruthy()
+    const then = asks
+    expect(then).toBe(3)
+    expect(screen.queryByText('Preparing mask…')).toBeNull()
+    await new Promise((r) => setTimeout(r, 1300))
+    expect(asks).toBe(then)
+  })
+
   it('asks again for the masked preview when the core did not answer', async () => {
     const fx = buildFixture()
     const project = structuredClone(fx.project)

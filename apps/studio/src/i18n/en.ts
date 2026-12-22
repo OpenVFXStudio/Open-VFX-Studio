@@ -2069,6 +2069,7 @@ export const en = {
   preview: {
     noProject: 'Open a project to see the preview.',
     preparingMask: 'Preparing mask…',
+    maskFailed: 'Mask not shown',
     /** A reversed clip while its reversed preview is made (until then it shows the frame under the playhead). */
     preparingReverse: 'Preparing reverse…',
     /** A clip with page effects while its effect host and pages load (the clip's own picture shows meanwhile). */
