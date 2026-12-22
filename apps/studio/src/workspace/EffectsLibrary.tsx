@@ -45,8 +45,8 @@ export function EffectsLibrary() {
   return (
     <div className="lib-list">
       <div className="media-head">
-        <button type="button" onClick={describe}>
-          {m.describe}
+        <button type="button" title={m.describeHint} onClick={describe}>
+          {m.describeNew}
         </button>
       </div>
       <input type="search" aria-label={m.search} placeholder={m.search} value={text} onChange={(e) => setText(e.target.value)} />

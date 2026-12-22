@@ -48,7 +48,7 @@ describe('agent at work', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/agent-work/stop')).toBe(true))
     useStudio.getState().handleEvent({ type: 'agent_work', editing: [], stopped: { by: 'user', at: 1, runs: ['r1'] } })
     expect(await screen.findByText('Stopped · agents wait for you')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Let agents edit again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow again' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/agent-work/resume')).toBe(true))
   })
 

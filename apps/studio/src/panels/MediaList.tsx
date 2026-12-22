@@ -367,7 +367,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
           { id: 'add', label: w.add, disabled: held || (one && a.missing === true), run: () => addAll(ids) },
           { id: 'move', label: w.moveTo, disabled: held, run: () => setMenu({ what: 'move', assets: ids, at: menu.at }) },
           ...(one ? [{ id: 'find', label: a.missing ? w.findFile : w.replace, disabled: held, run: () => void startRelink(a) }] : []),
-          ...(one && !a.missing && canReveal() ? [{ id: 'reveal', label: m.jobs.showInFolder, run: () => void showFile(a) }] : []),
+          ...(one && !a.missing && canReveal() ? [{ id: 'reveal', label: w.showInFolder, run: () => void showFile(a) }] : []),
           { id: 'remove', label: w.remove(ids.length), disabled: held, run: () => void removeMedia(ids, rows) },
         ]
         if (one) return <AssetMenu asset={a} first={mine} at={menu.at} onClose={close} />
@@ -426,7 +426,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         <p className="media-note">
           <span>{w.notUsed}</span>
           <button type="button" disabled={held} onClick={() => void removeMedia(removable, rows)}>
-            {w.remove(removable.length)}
+            {w.removeAll}
           </button>
         </p>
       )}

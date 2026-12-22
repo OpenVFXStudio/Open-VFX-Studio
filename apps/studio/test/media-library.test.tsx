@@ -66,7 +66,7 @@ describe('order and what shows', () => {
     render(<MediaPanel />)
     pickIn(/^Show:/, 'Unused')
     await waitFor(() => expect(names()).toEqual(['b10.mp4', 'a.wav', 'z.mp4']))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove 3 from project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all' }))
     await waitFor(() => expect(sent('/api/media/remove')).toEqual([{ assets: ['c', 's', 'g'], actor: HUMAN }]))
     await waitFor(() => expect(useStudio.getState().toast).toBe('3 files removed from the project. They stay on the disk.'))
   })
@@ -176,7 +176,7 @@ describe('a missing file', () => {
   it('is asked for; what differs and what else was found is said before anything changes', async () => {
     relink = { found: { asset: 'g', name: 'z.mp4', path: 'E:/new/z.mp4', differs: [{ code: 'length', was: 300, now: 90 }, { code: 'short', clips: 2 }] }, others: [{ asset: 'h', name: 'y.mp4', path: 'E:/new/y.mp4', differs: [] }] }
     render(<MediaPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Find…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }))
     const ask = await screen.findByRole('dialog', { name: 'Find a missing file' })
     fireEvent.change(within(ask).getByRole('textbox'), { target: { value: '"E:/new/z.mp4"' } })
     fireEvent.click(within(ask).getByRole('button', { name: 'Next' }))
@@ -194,7 +194,7 @@ describe('a missing file', () => {
     relink = { found: { asset: 'g', name: 'z.mp4', path: 'E:/z.mp4', differs: [] }, others: [] }
     vi.stubGlobal('ovsDesktop', { pick: async () => ['E:/z.mp4'] })
     render(<MediaPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Find…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }))
     await waitFor(() => expect(useStudio.getState().toast).toBe('File in place.'))
     expect(sent('/api/media/relink')).toHaveLength(2)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -247,7 +247,7 @@ describe('tiles', () => {
     fireEvent.keyDown(itemOf('b10.mp4'), { key: 'ArrowDown' })
     expect(chosen()).toEqual(['z.mp4'])
     expect(itemOf('z.mp4').textContent).toContain('File missing')
-    fireEvent.click(within(itemOf('z.mp4')).getByRole('button', { name: 'Find…' }))
+    fireEvent.click(within(itemOf('z.mp4')).getByRole('button', { name: 'Find' }))
     expect(useLibrary.getState().relink).toMatchObject({ asset: 'g' })
   })
 

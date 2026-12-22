@@ -48,13 +48,13 @@ afterEach(() => {
 })
 
 describe('the update strip', () => {
-  it('says it plainly in Korean: a new version is ready, Update now', () => {
+  it('says it plainly in Korean: a new version is ready, and Update restarts', () => {
     useStudio.setState({ lang: 'ko' })
     bridge()
     render(<Layout />)
     emit({ kind: 'ready', version: '0.2.0' })
-    expect(screen.getByText('새 버전(0.2.0)이 준비됐어요.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '지금 업데이트' })).toBeTruthy()
+    expect(screen.getByText('새 버전(0.2.0)이 준비됐어요. 업데이트하면 OVS가 다시 시작돼요.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '업데이트' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '나중에' })).toBeTruthy()
   })
 
@@ -90,15 +90,15 @@ describe('the update strip', () => {
     render(<Layout />)
     expect(screen.queryByText(/is ready/)).toBeNull()
     emit({ kind: 'ready', version: '0.2.0' })
-    expect(screen.getByText('OVS 0.2.0 is ready.')).toBeTruthy()
+    expect(screen.getByText('OVS 0.2.0 is ready. Updating restarts OVS.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Later' }))
-    expect(screen.queryByText('OVS 0.2.0 is ready.')).toBeNull()
+    expect(screen.queryByText('OVS 0.2.0 is ready. Updating restarts OVS.')).toBeNull()
   })
 
   it('Restart to update installs at once when nothing is running', () => {
     const u = bridge({ state: { kind: 'ready', version: '0.2.0' } })
     render(<Layout />)
-    fireEvent.click(screen.getByRole('button', { name: 'Restart to update' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }))
     expect(u.install).toHaveBeenCalledWith(null)
   })
 
@@ -107,7 +107,7 @@ describe('the update strip', () => {
     useStudio.setState({ jobs: [{ id: 'j', kind: 'render', label: 'Render', state: 'running', progress: 0.3, etaSec: null, error: null, result: null, log: [] }] })
     render(<Layout />)
     useStudio.setState({ dir: 'C:/work/내 프로젝트' })
-    fireEvent.click(screen.getByRole('button', { name: 'Restart to update' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(u.install).toHaveBeenCalledWith('C:/work/내 프로젝트')
   })

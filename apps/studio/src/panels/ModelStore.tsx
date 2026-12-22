@@ -834,7 +834,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   {g.caps.map((cap) => tab({ id: `cap:${cap}`, capability: cap }, m.modelStore.cap[cap]))}
                 </div>
               ))}
-              <button type="button" className="link store-refresh" onClick={() => void refreshList()}>
+              <button type="button" className="link store-refresh" title={m.modelStore.refreshHint} onClick={() => void refreshList()}>
                 {m.modelStore.refresh}
               </button>
             </div>

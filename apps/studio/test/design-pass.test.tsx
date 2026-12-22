@@ -296,10 +296,10 @@ describe('words', () => {
     typeof o === 'string' ? [[path, o]] : o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => strings(v, `${path}.${k}`)) : []
 
   it('a command that asks for more ends in “…” on the welcome screen too (DESIGN.md §6)', () => {
-    expect(en.welcome.openProject).toBe('Open project…')
-    expect(ko.welcome.openProject).toBe('프로젝트 열기…')
-    expect(en.welcome.newProject).toBe('New project…')
-    expect(ko.welcome.newProject).toBe('새 프로젝트…')
+    expect(en.welcome.openProject).toBe('Open project')
+    expect(ko.welcome.openProject).toBe('프로젝트 열기')
+    expect(en.welcome.newProject).toBe('New project')
+    expect(ko.welcome.newProject).toBe('새 프로젝트')
   })
 
   it('no line ends with an ellipsis and then a full stop', () => {

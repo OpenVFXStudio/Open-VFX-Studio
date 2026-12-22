@@ -76,12 +76,12 @@ describe('Select subject on the preview', () => {
 
   it('Track through the clip starts the mask job with the picked points', async () => {
     const el = stage()
-    expect((screen.getByRole('button', { name: 'Track through the clip' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Track' }) as HTMLButtonElement).disabled).toBe(true)
     click(el, 500, 250)
     await waitFor(() => expect(posts('/api/vfx/pick/point')).toHaveLength(1))
     // The playhead moved meanwhile: tracking still starts from the frame that was picked on (5 s).
     useStudio.setState({ playhead: 240 })
-    fireEvent.click(screen.getByRole('button', { name: 'Track through the clip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
     await waitFor(() => expect(posts('/api/vfx/mask')).toHaveLength(1))
     expect(posts('/api/vfx/mask')[0]).toMatchObject({ item: 'clipA', method: 'select', atSec: 5, target: { points: [{ x: 0.5, y: 0.5, keep: true }] }, actor: { kind: 'human', name: 'user' } })
     await waitFor(() => expect(useStudio.getState().vfxPick).toBeNull())

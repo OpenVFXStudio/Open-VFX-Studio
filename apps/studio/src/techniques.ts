@@ -295,7 +295,7 @@ export async function runTechnique(x: Technique, inputs: Record<string, unknown>
       // Only add-ons gone: the core can run without them.
       if (missing.length && missing.every((y) => y.kind === 'addon')) {
         const list = missing.map((y) => y.name).join(', ')
-        if (await askConfirm(m.techniques.addonMissingAsk(x.name, list), m.techniques.runWithout(list))) return runTechnique(x, inputs, { ...opts, withoutMissing: true })
+        if (await askConfirm(m.techniques.addonMissingAsk(x.name, list), m.techniques.runWithout)) return runTechnique(x, inputs, { ...opts, withoutMissing: true })
         return
       }
     }
