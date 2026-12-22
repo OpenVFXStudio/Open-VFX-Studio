@@ -1,0 +1,401 @@
+// Every planner with random arguments on random sequences, its ops through the real applyOps. A failure names its seed:
+// run that one with PLAN_SEED=<n>; PLAN_RUNS=<n> tries more.
+import { describe, expect, it } from 'vitest'
+import {
+  applyOps,
+  closeGap,
+  copyItems,
+  detachAudio,
+  drift,
+  duplicateItems,
+  insertGap,
+  itemEnd,
+  linkItems,
+  moveItems,
+  pasteItems,
+  reorderItem,
+  rippleDelete,
+  slipItems,
+  trimItems,
+  unlinkItems,
+  withCopies,
+  withLinked,
+  withSpeed,
+  type ClipItem,
+  type Item,
+  type Keyed,
+  type Op,
+  type Plan,
+  type Sequence,
+  type Track,
+} from '../src/index.js'
+import { ASSETS, cap, clip, hasSound, human, idMaker, scene, sequence, sourceFrames, stateOf, track } from './plan-kit.js'
+
+const RUNS = Number(process.env.PLAN_RUNS ?? 250)
+const ONLY = process.env.PLAN_SEED === undefined ? undefined : Number(process.env.PLAN_SEED)
+
+class Rand {
+  constructor(private s: number) {}
+  /** mulberry32 */
+  next(): number {
+    this.s = (this.s + 0x6d2b79f5) | 0
+    let t = Math.imul(this.s ^ (this.s >>> 15), 1 | this.s)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  int(lo: number, hi: number): number {
+    return lo + Math.floor(this.next() * (hi - lo + 1))
+  }
+  chance(p: number): boolean {
+    return this.next() < p
+  }
+  pick<T>(list: readonly T[]): T {
+    return list[this.int(0, list.length - 1)]!
+  }
+  some<T>(list: readonly T[], p: number): T[] {
+    return list.filter(() => this.chance(p))
+  }
+}
+
+const SPEEDS = (r: Rand): Keyed =>
+  r.pick<Keyed>([2, 0.5, 1.7, -1, -2.3, -0.4, { keys: [{ f: 0, v: 1 }, { f: 7, v: 3.3, ease: 'inOut' }] }, { keys: [{ f: -4, v: -2 }, { f: 9, v: -0.5 }] }, { keys: [{ f: 3, v: 0.3 }] }])
+
+/** A clip from `start`, at a random place of the source, now and then at its very start or end, with or without speed. */
+function randomClip(r: Rand, id: string, start: number, len: number): Item {
+  const from = r.chance(0.2) ? 0 : r.chance(0.2) ? 1000 - len : r.int(0, 1000 - len)
+  const c = clip(id, start, start + len, { in: from, ...(r.chance(0.2) ? { volumeDb: -3 } : {}) }) as ClipItem
+  if (!r.chance(0.4)) return c
+  const s = withSpeed(c, SPEEDS(r), null)
+  return s.duration! <= 60 ? s : c
+}
+
+function randomSequence(r: Rand): Sequence {
+  let n = 0
+  const id = () => `x${++n}`
+  const kinds: Track['kind'][] = [
+    ...Array.from({ length: r.int(1, 4) }, () => 'video' as const),
+    ...Array.from({ length: r.int(1, 3) }, () => 'audio' as const),
+    ...Array.from({ length: r.int(0, 6) }, () => 'caption' as const),
+  ]
+  if (r.chance(0.3)) kinds.sort(() => r.next() - 0.5)
+  const tracks = kinds.map((kind, i) => track(`t${i}`, kind, [], { ...(r.chance(0.12) ? { locked: true } : {}), ...(r.chance(0.1) ? { muted: true } : {}) }))
+  for (const t of tracks) {
+    let at = r.chance(0.6) ? 0 : r.int(1, 20)
+    for (let k = r.int(0, 7); k > 0; k--) {
+      const len = r.int(1, 25)
+      const it =
+        t.kind === 'caption'
+          ? cap(id(), at, at + len)
+          : t.kind === 'video' && r.chance(0.2)
+            ? scene(id(), at, at + len, r.int(0, 12))
+            : t.kind === 'video' && r.chance(0.08)
+              ? ({ id: id(), type: 'blur', version: 1, start: at, duration: len, region: { x: 0, y: 0, w: 10, h: 10 }, kind: 'blur', strength: 5 } as Item)
+              : t.kind === 'video' && r.chance(0.08)
+                ? clip(id(), at, at + len, { asset: 'still', in: 0 })
+                : randomClip(r, id(), at, len)
+      it.version = r.int(1, 9)
+      t.items.push(it)
+      at = itemEnd(it) + (r.chance(0.6) ? 0 : r.int(1, 12))
+    }
+  }
+  const put = (t: Track, it: Item): boolean => {
+    if (it.start < 0 || t.items.some((x) => x.start < itemEnd(it) && it.start < itemEnd(x))) return false
+    t.items.push(it)
+    t.items.sort((a, b) => a.start - b.start)
+    return true
+  }
+  // Pairs: the sound of a clip on a sound track, some of them drifted. Copies: the cut-out over its original.
+  for (const t of tracks.filter((x) => x.kind === 'video'))
+    for (const it of [...t.items]) {
+      if (it.type !== 'clip' || it.asset === 'still' || it.linkedTo !== undefined) continue
+      if (r.chance(0.5)) {
+        const sound = { ...it, id: id(), start: it.start + (r.chance(0.7) ? 0 : r.int(-4, 4)), link: `l${n}` }
+        if (put(r.pick(tracks.filter((x) => x.kind === 'audio')), sound)) Object.assign(it, { audio: false, link: sound.link })
+      }
+      if (r.chance(0.25)) {
+        const { link: _link, ...plain } = it
+        put(r.pick(tracks.filter((x) => x.kind === 'video')), { ...plain, id: id(), audio: false, linkedTo: it.id })
+      }
+    }
+  let seq = sequence(...tracks)
+  // A few cuts, so that some clips with speed start inside their map.
+  for (const t of seq.tracks.filter((x) => !x.locked))
+    for (const it of t.items)
+      if (it.type === 'clip' && it.linkedTo === undefined && itemEnd(it) - it.start > 2 && r.chance(0.2)) {
+        const got = applyOps(stateOf(seq), [{ op: 'splitItem', sequence: 'q1', item: it.id, at: r.int(it.start + 1, itemEnd(it) - 1), rightId: id() }], human, new Map())
+        if (got.ok) seq = got.state.sequences.get('q1')!
+      }
+  return seq
+}
+
+const freeze = <T>(o: T): T => {
+  if (typeof o === 'object' && o !== null && !Object.isFrozen(o)) {
+    Object.freeze(o)
+    Object.values(o).forEach(freeze)
+  }
+  return o
+}
+
+type Place = { item: Item; track: Track; row: number }
+const places = (seq: Sequence): Map<string, Place> => {
+  const m = new Map<string, Place>()
+  const rows = { video: 0, audio: 0, caption: 0 }
+  for (const t of seq.tracks) {
+    const row = rows[t.kind]++
+    for (const item of t.items) m.set(item.id, { item, track: t, row })
+  }
+  return m
+}
+const bare = (seq: Sequence) => ({ ...seq, tracks: seq.tracks.map((t) => ({ ...t, items: t.items.map(({ version: _v, ...i }) => i) })) })
+const len = (i: Item) => itemEnd(i) - i.start
+
+type Run = { r: Rand; seq: Sequence; was: Map<string, Place>; ids: string[]; open: Set<string>; go: (p: Plan, gone?: Iterable<string>) => Map<string, Place> }
+
+/** What every plan must keep: accepted, no overlap, nothing lost, locked tracks untouched, and the inverse undoes it. */
+function check(seq: Sequence, plan: Plan, gone: Iterable<string>): Map<string, Place> {
+  const state = stateOf(seq)
+  const res = applyOps(state, plan.ops, human, new Map())
+  if (!res.ok) throw new Error(`refused: ${res.error.code} ${res.error.message}\n${JSON.stringify(plan.ops)}`)
+  const after = res.state.sequences.get('q1')!
+  for (const t of after.tracks) t.items.forEach((it, i) => expect(it.start, `overlap at ${it.id}`).toBeGreaterThanOrEqual(i ? itemEnd(t.items[i - 1]!) : 0))
+  const was = places(seq)
+  const now = places(after)
+  const lost = [...was.keys()].filter((id) => !now.has(id)).sort()
+  expect(lost).toEqual([...gone].sort())
+  for (const t of seq.tracks) if (t.locked) expect(after.tracks.find((x) => x.id === t.id)).toEqual(t)
+  if (plan.ops.length) {
+    const back = applyOps(res.state, res.inverse, human, new Map())
+    if (!back.ok) throw new Error(`undo refused: ${back.error.message}`)
+    expect(bare(back.state.sequences.get('q1')!)).toEqual(bare(seq))
+  }
+  return now
+}
+
+/** How far each item that is still there went, by its start: a ripple must take all from one frame along alike, and never
+ *  a later one less far. */
+function ripple(was: Map<string, Place>, now: Map<string, Place>, skip: ReadonlySet<string>): number[] {
+  const by = new Map<number, number>()
+  for (const [id, p] of was) {
+    const q = now.get(id)
+    if (!q || p.track.locked || skip.has(id)) continue
+    expect(q.track.id).toBe(p.track.id)
+    const d = q.item.start - p.item.start
+    const same = by.get(p.item.start)
+    if (same !== undefined) expect(d, `items from frame ${p.item.start} went different ways`).toBe(same)
+    by.set(p.item.start, d)
+  }
+  return [...by].sort((a, b) => a[0] - b[0]).map(([, d]) => d)
+}
+/** 0 up to some frame, then one amount. */
+const oneAmount = (moves: number[]): number => {
+  const d = moves.find((x) => x !== 0) ?? 0
+  const i = moves.findIndex((x) => x !== 0)
+  if (i >= 0) for (const x of moves.slice(i)) expect(x).toBe(d)
+  return d
+}
+
+const planners: Record<string, (x: Run) => void> = {
+  moveItems({ r, seq, was, ids, open, go }) {
+    const kind = r.chance(0.3) ? r.pick(['video', 'audio', 'caption'] as const) : undefined
+    const o = { delta: r.int(-30, 30), trackDelta: r.pick([0, 0, 0, 1, -1, 2, -3]), ...(kind ? { kind } : {}), newId: idMaker() }
+    const plan = moveItems(seq, ids, o)
+    const now = go(plan)
+    const all = new Set(withCopies(seq, ids).filter((i) => open.has(i)))
+    const moved = [...all].map((i) => [was.get(i)!, now.get(i)!] as const)
+    const d = moved.length ? moved[0]![1].item.start - moved[0]![0].item.start : 0
+    for (const [p, q] of moved) expect(q.item.start - p.item.start).toBe(d)
+    if (moved.length && !plan.stopped) expect(d).toBe(o.delta)
+    // The selection keeps its shape over the tracks of each kind.
+    for (const k of ['video', 'audio', 'caption'] as const) expect(new Set(moved.filter(([p]) => p.track.kind === k).map(([p, q]) => q.row - p.row)).size).toBeLessThanOrEqual(1)
+    for (const [i, p] of was) if (!all.has(i)) expect(now.get(i)!.item).toEqual(p.item)
+  },
+  nudge({ r, seq, was, ids, open, go }) {
+    const delta = r.int(-12, 12)
+    const plan = moveItems(seq, ids, { delta, trackDelta: 0, keepTracks: true })
+    const now = go(plan)
+    const all = withCopies(seq, ids).filter((i) => open.has(i))
+    const ds = new Set(all.map((i) => now.get(i)!.item.start - was.get(i)!.item.start))
+    expect(ds.size).toBeLessThanOrEqual(1)
+    for (const i of all) expect(now.get(i)!.track.id).toBe(was.get(i)!.track.id)
+    if (all.length && !plan.stopped) expect([...ds]).toEqual([delta])
+  },
+  trimItems({ r, seq, was, ids, open, go }) {
+    const [edge, rip, delta] = [r.pick(['start', 'end'] as const), r.chance(0.6), r.int(-20, 20)]
+    const plan = trimItems(seq, ids, edge, delta, { ripple: rip, sourceFrames })
+    const now = go(plan)
+    const named = ids.filter((i) => open.has(i))
+    const grew = new Set(named.map((i) => len(now.get(i)!.item) - len(was.get(i)!.item)))
+    expect(grew.size).toBeLessThanOrEqual(1)
+    const by = [...grew][0] ?? 0
+    expect(Math.abs(by)).toBeLessThanOrEqual(Math.abs(delta))
+    if (named.length && !plan.stopped) expect(by).toBe((edge === 'end' ? delta : -delta) + 0)
+    const trimmed = new Set([...was.keys()].filter((i) => len(was.get(i)!.item) !== len(now.get(i)!.item)))
+    for (const i of trimmed) expect(withCopies(seq, ids)).toContain(i)
+    if (!rip) {
+      for (const i of was.keys()) if (!trimmed.has(i)) expect(now.get(i)!.item).toEqual(was.get(i)!.item)
+      return
+    }
+    // Everything but the trimmed items themselves went alike, by whole gaps when nothing stood in the way.
+    const moves = ripple(was, now, trimmed)
+    moves.forEach((m, k) => expect(Math.abs(m)).toBeGreaterThanOrEqual(Math.abs(moves[k - 1] ?? 0)))
+    if (by !== 0 && !plan.stopped) for (const m of moves) expect(Math.abs(m % by)).toBe(0)
+    if (named.length === 1 && trimmed.size === 1) oneAmount(moves)
+  },
+  slipItems({ r, seq, was, ids, go }) {
+    const delta = r.int(-60, 60)
+    const plan = slipItems(seq, ids, delta, { sourceFrames })
+    const now = go(plan)
+    const by = new Set<number>()
+    for (const [i, p] of was) {
+      const q = now.get(i)!
+      expect([q.item.start, len(q.item), q.track.id]).toEqual([p.item.start, len(p.item), p.track.id])
+      const from = (x: Item) => ('in' in x ? (x.in ?? 0) : 0)
+      if (from(q.item) !== from(p.item)) by.add(from(q.item) - from(p.item))
+    }
+    expect(by.size).toBeLessThanOrEqual(1)
+    if (by.size && !plan.stopped) expect([...by]).toEqual([delta])
+  },
+  rippleDelete({ seq, was, ids, open, go }) {
+    const gone = withCopies(seq, ids).filter((i) => open.has(i))
+    const plan = rippleDelete(seq, ids)
+    const now = go(plan, gone)
+    const moves = ripple(was, now, new Set())
+    moves.forEach((m, k) => expect(m).toBeLessThanOrEqual(moves[k - 1] ?? 0))
+    if (gone.length === 1) {
+      const d = oneAmount(moves)
+      if (d !== 0 && !plan.stopped) expect(d).toBe(-len(was.get(gone[0]!)!.item))
+    }
+  },
+  rippleDeleteLinked(x) {
+    planners.rippleDelete!({ ...x, ids: withLinked(x.seq, x.ids) })
+  },
+  closeGap({ r, seq, was, go }) {
+    const t = r.pick(seq.tracks)
+    const next = t.items.find((it, i) => it.start > (i ? itemEnd(t.items[i - 1]!) : 0))
+    const plan = closeGap(seq, t.id, next ? next.start - 1 : r.int(0, 80))
+    oneAmount(ripple(was, go(plan), new Set()))
+  },
+  insertGap({ r, seq, was, go }) {
+    const [at, n] = [r.int(0, 80), r.int(1, 30)]
+    const tracks = r.chance(0.3) ? r.some(seq.tracks, 0.5).map((t) => t.id) : undefined
+    const now = go(insertGap(seq, at, n, tracks ? { tracks } : {}))
+    for (const [i, p] of was) expect(now.get(i)!.item.start - p.item.start).toBe(!p.track.locked && p.item.start >= at && (!tracks || tracks.includes(p.track.id)) ? n : 0)
+  },
+  pasteItems({ r, seq, was, ids, go }) {
+    const from = r.chance(0.2) ? randomSequence(r) : seq
+    const clipboard = freeze(copyItems(from, from === seq ? ids : [...places(from).keys()]))
+    const at = r.int(0, 90)
+    const plan = r.chance(0.3) && from === seq ? duplicateItems(seq, ids, { newId: idMaker() }) : pasteItems(seq, clipboard, at, { newId: idMaker() })
+    const now = go(plan)
+    expect(plan.stopped).toBeUndefined()
+    expect(plan.created).toHaveLength(clipboard.items.length)
+    for (const [i, p] of was) expect(now.get(i)!.item).toEqual(p.item)
+    const shape = new Map<string, Set<number>>()
+    const starts = new Set<number>()
+    clipboard.items.forEach((c, k) => {
+      const q = now.get(plan.created[k]!)!
+      expect(q.track.kind).toBe(c.kind)
+      starts.add(q.item.start - c.at)
+      shape.set(c.kind, (shape.get(c.kind) ?? new Set()).add(q.row - c.row))
+      expect(len(q.item)).toBe(itemEnd({ ...c.item, id: 'x', version: 1, start: 0 } as Item))
+      if (q.item.type === 'clip') {
+        const mates = q.item.link === undefined ? [] : [...now.values()].filter((x) => x.item.type === 'clip' && x.item.link === (q.item as ClipItem).link)
+        if (q.item.link !== undefined) expect(mates.length).toBeGreaterThan(1)
+        for (const m of mates) expect(plan.created).toContain(m.item.id)
+        if (q.item.linkedTo !== undefined) expect(plan.created).toContain(q.item.linkedTo)
+      }
+    })
+    expect(starts.size).toBeLessThanOrEqual(1)
+    for (const s of shape.values()) expect(s.size).toBe(1)
+  },
+  reorderItem({ r, seq, was, go }) {
+    const id = r.pick([...was.keys(), 'none'])
+    const linked = r.chance(0.7)
+    const plan = reorderItem(seq, id, r.int(0, 100), { linked, newId: idMaker() })
+    const now = go(plan)
+    if (!plan.ops.length) return
+    const home = was.get(id)!.track
+    const moved = new Set<string>()
+    for (const it of home.items) {
+      expect(now.get(it.id)!.track.id).toBe(home.id)
+      if (now.get(it.id)!.item.start !== it.start) moved.add(it.id)
+    }
+    expect(moved.has(id)).toBe(true)
+    for (const m of moved) if (m !== id) expect(Math.abs(now.get(m)!.item.start - was.get(m)!.item.start)).toBe(len(was.get(id)!.item))
+    // Partners keep their distance to what they belong to; everything else stays.
+    const mates = new Set<string>()
+    for (const m of moved)
+      for (const p of (linked ? withLinked : withCopies)(seq, [m])) {
+        if (was.get(p)!.track === home) continue
+        mates.add(p)
+      }
+    for (const [i, p] of was) if (!moved.has(i) && !mates.has(i)) expect(now.get(i)!.item).toEqual(p.item)
+    if (linked && !plan.stopped) for (const m of moved) expect(drift(seqOf(now), m)).toBe(drift(seq, m))
+  },
+  detachAudio({ seq, was, ids, open, go }) {
+    const plan = detachAudio(seq, ids, hasSound, { newId: idMaker() })
+    const now = go(plan)
+    const could = ids.filter((i) => {
+      const p = was.get(i)!
+      return open.has(i) && p.track.kind === 'video' && p.item.type === 'clip' && p.item.audio !== false && hasSound(p.item.asset)
+    })
+    expect(plan.created).toHaveLength(could.length)
+    for (const i of could) {
+      const c = now.get(i)!.item as ClipItem
+      expect(c.audio).toBe(false)
+      expect(drift(seqOf(now), i)).toBe(0)
+      const [sound] = plan.created.map((x) => now.get(x)!).filter((x) => (x.item as ClipItem).link === c.link)
+      expect(sound!.track.kind).toBe('audio')
+      for (const k of ['start', 'in', 'out', 'speed', 'speedFrom', 'speedCut', 'duration', 'volumeDb'] as const) expect((sound!.item as ClipItem)[k]).toEqual(c[k])
+    }
+  },
+  links({ r, seq, ids, go }) {
+    go(r.chance(0.5) ? linkItems(seq, ids, { newId: idMaker() }) : unlinkItems(seq, ids))
+  },
+}
+
+/** A sequence to ask `drift` about, from where things are. */
+const seqOf = (now: Map<string, Place>): Sequence => sequence(...new Set([...now.values()].map((p) => p.track)))
+
+describe('random plans', () => {
+  it('the generator makes what the plans must stand', () => {
+    const seen = new Set<string>()
+    for (let s = 0; s < 60; s++)
+      for (const t of randomSequence(new Rand(s)).tracks) {
+        if (t.locked) seen.add('locked')
+        for (const i of t.items) {
+          seen.add(i.type === 'scene' && i.in ? 'scene in' : i.type)
+          if (i.type !== 'clip') continue
+          if (i.link) seen.add('link')
+          if (i.linkedTo) seen.add('copy')
+          if (i.speed !== undefined) seen.add(typeof i.speed !== 'number' ? 'ramp' : i.speed < 0 ? 'reverse' : 'speed')
+          if (i.speedCut) seen.add('cut')
+          if (i.asset === 'still') seen.add('still')
+        }
+      }
+    expect([...seen].sort()).toEqual(['blur', 'caption', 'clip', 'copy', 'cut', 'link', 'locked', 'ramp', 'reverse', 'scene', 'scene in', 'speed', 'still'])
+    expect(Object.keys(ASSETS)).toContain('still')
+  })
+  for (const [name, run] of Object.entries(planners))
+    it(name, () => {
+      let did = 0
+      for (let s = ONLY ?? 0; s < (ONLY === undefined ? RUNS : ONLY + 1); s++) {
+        const r = new Rand(s * 7919 + name.length)
+        const seq = freeze(randomSequence(r))
+        const was = places(seq)
+        const all = [...was.keys()]
+        const ids = r.chance(0.35) && all.length ? [r.pick(all)] : r.some(all, r.pick([0.1, 0.3, 0.8]))
+        const open = new Set([...was].filter(([, p]) => !p.track.locked).map(([i]) => i))
+        let ops: Op[] = []
+        try {
+          run({ r, seq, was, ids, open, go: (plan, gone = []) => ((ops = plan.ops), check(seq, plan, gone)) })
+        } catch (e) {
+          ;(e as Error).message = `seed ${s}: ${(e as Error).message}\nids ${JSON.stringify(ids)}\nops ${JSON.stringify(ops)}`
+          throw e
+        }
+        if (ops.length) did++
+      }
+      // Enough runs must have something to do, or the test checks nothing.
+      if (ONLY === undefined) expect(did).toBeGreaterThan(RUNS / 20)
+    }, 5000 + RUNS * 20)
+})

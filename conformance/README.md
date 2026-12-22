@@ -14,6 +14,7 @@ conformance/
   keys/values.json a layer per frame -> layerValuesAt, layerPagePropsAt (keyframes stage 1, effect pages stage 3;
                                                          TS values.ts, Rust compose/values.rs)
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
+  plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, … then applyOps (TS plan.ts, Rust plan.rs)
   effects/headers.json an effect page -> parseEffectHeader / parse_effect_header (effect pages stage 3;
                                                          TS packages/scene/src/effect-header.ts, Rust effect_page.rs)
   effects/picture.json where a clip's picture lies in its effect frame -> pictureRect / picture_rect (ovs_picture;
@@ -194,6 +195,39 @@ per-frame sum `P(a) = 0`, `P(i + 1) = P(i) + r(i)`; `D(m) = (m - a) * r(a)` for 
 `P(b) + (m - b) * r(b)` for `m >= b`; a fractional `m` is `D(floor m) + (m - floor m) * r(floor m)`.
 `dist(m) = D(m) - D(0)`. Values compare as exact f64: no `pow`, `sin` or `exp` anywhere (see
 `packages/project/src/timemap.ts`).
+
+## `plan/plan-cases.json`: planned timeline edits
+
+```jsonc
+{
+  "name": "…",
+  "state": { "project": {…}, "sequences": [ … ] },   // state before
+  "sequence": "q1",                                  // the sequence to plan in
+  "call": { "fn": "rippleDelete", "items": ["b"] },  // the planner and its arguments, see below
+  "expect": {
+    "state": { "project": {…}, "sequences": [ … ] }, // after the plan's ops, applied as one batch (human, no locks)
+    "stopped": null | { "why": "locked" | "noRoom" | "collision", "track": "V2" },
+    "created": ["i-1"]                               // detachAudio and duplicateItems only
+  }
+}
+```
+
+`scripts/gen-plan-cases.ts` writes the file from `packages/project/src/plan.ts` and
+`packages/project/test/plan-cases.test.ts` replays it. The ops themselves are not part of the contract, only the state they
+lead to, item versions included: a plan names each item it moves in one `moveItem`, each clip it silences in one
+`setItem`. Calls:
+
+- `rippleDelete { items }`, `detachAudio { items }`, `duplicateItems { items }`; ids that are not there are passed over
+- `insertGap { at, length, tracks? }` (`tracks` absent: every unlocked track)
+- `moveItems { items, delta, trackDelta, kind?, keepTracks? }` (`trackDelta` counts tracks of the item's kind in the
+  file's order; `kind` absent: items of every kind change tracks)
+
+`detachAudio` may take the sound of assets with `kind` "video" and `hasAudio`. New ids come from one counter per call,
+`<prefix>-<n>` from 1, with the prefixes `i` (item), `l` (link) and `t` (track), made in this order: `detachAudio`, for each
+clip in the sequence's order, link, item, then the track when it needs one; `duplicateItems` all items in the sequence's
+order, then the links in the order they are first met, then tracks; `moveItems` tracks only. Tracks are made for video,
+then sound, then captions. A new track is named `V<n>`, `A<n>`, `Captions` or `Captions <n>` (`n`: how many of its kind
+there are then); a video track goes right after the last video track (first without one), the others to the end.
 
 ## `effects/headers.json`: effect header cases
 

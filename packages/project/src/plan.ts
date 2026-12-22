@@ -1,8 +1,518 @@
-// Planning timeline edits: snapping, ripple, moving many items, paste, reorder, detached sound and links. Pure and
-// browser-safe. A plan is a list of ops that `applyOps` takes as one batch; it never throws.
+// Planning timeline edits: snapping, ripple, moving many items, trims, paste, reorder, detached sound and links. Pure and
+// browser-safe. A plan is a list of ops that `applyOps` takes as one batch, in an order in which no op meets an overlap
+// on the way; it never throws, and `stopped` says why it does less than was asked.
+//
+// What holds for every plan:
+// - Items on a locked track are left out (`stopped` locked, with the track) and the rest is done.
+// - A Subject-on-top copy (`linkedTo`) comes along with its original; clips that share a `link` come along only when the
+//   caller passes them (`withLinked`), so the UI's linking switch is the caller's.
+// - Nothing is overwritten and nothing is deleted but what was named.
+// - The first op on an item carries `expect`, the version the plan was made for.
+// The Rust plans (ovs-project plan.rs) follow the same rules; conformance/plan/plan-cases.json pins both.
 // Runtime imports: schema.ts and timemap.ts only.
-import { itemEnd, type Item } from './schema.js'
-import { clipSpeedMap, isReverse, keyTime, shownFrame } from './timemap.js'
+import type { NewItem, Op } from './ops.js'
+import { DEFAULT_TRANSFORM, itemEnd, newId as randomId, type ClipItem, type Item, type Sequence, type Track } from './schema.js'
+import { DURATION_MAX, FRAME_LIMIT, clipSpeedMap, isReverse, keyTime, shownFrame, withShownRange } from './timemap.js'
+import { isKeyed } from './keys.js'
+
+/** `locked`: items on a locked track were left out. `noRoom`: the source, frame 0, one frame or the last track was
+ *  reached. `collision`: another item is in the way. `track` is where. */
+export type Stop = { why: 'locked' | 'noRoom' | 'collision'; track?: string }
+export type Plan = { ops: Op[]; stopped?: Stop }
+type Kind = Track['kind']
+/** Makes the ids of new items ('i'), tracks ('t') and links ('l'); random when left out. */
+export type IdMaker = (prefix: string) => string
+type Ids = { newId?: IdMaker }
+
+const whole = (n: number): number => (Number.isFinite(n) ? Math.round(n) + 0 : 0)
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n))
+
+// The board: a sequence as the plan's ops leave it -----------------------------------------------------------------
+
+type Cell = {
+  item: Item
+  row: Row
+  start: number
+  len: number
+  /** Where a ripple is taking it; `place` makes it so. */
+  to: number
+  /** An op names it already, so the next one carries no `expect`. */
+  named: boolean
+}
+type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; cells: Cell[] }
+
+/** The first cell of the row that starts at or after `frame`. */
+function firstFrom(row: Row, frame: number): number {
+  let lo = 0
+  let hi = row.cells.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (row.cells[mid]!.start < frame) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/** The first cell overlapping [start, start + len) that `skip` does not pass over. */
+function inTheWay(row: Row, start: number, len: number, skip: (c: Cell) => boolean): Cell | undefined {
+  const i = firstFrom(row, start)
+  const before = row.cells[i - 1]
+  if (before && before.start + before.len > start && !skip(before)) return before
+  for (let j = i; j < row.cells.length && row.cells[j]!.start < start + len; j++) if (!skip(row.cells[j]!)) return row.cells[j]
+  return undefined
+}
+
+class Board {
+  readonly rows: Row[]
+  readonly cells = new Map<string, Cell>()
+  readonly ops: Op[] = []
+  private stopped: Stop | undefined
+
+  constructor(
+    readonly seq: Sequence,
+    private readonly newId: IdMaker = randomId,
+  ) {
+    this.rows = seq.tracks.map((t) => {
+      const row: Row = { id: t.id, kind: t.kind, locked: t.locked === true, muted: t.muted, cells: [] }
+      row.cells = t.items.map((item) => ({ item, row, start: item.start, len: itemEnd(item) - item.start, to: item.start, named: false }))
+      for (const c of row.cells) this.cells.set(c.item.id, c)
+      return row
+    })
+  }
+
+  /** The first reason stays. */
+  stop(why: Stop['why'], row?: Row) {
+    this.stopped ??= { why, ...(row ? { track: row.id } : {}) }
+  }
+
+  plan(): Plan {
+    return { ops: this.ops, ...(this.stopped ? { stopped: this.stopped } : {}) }
+  }
+
+  id(prefix: string): string {
+    return this.newId(prefix)
+  }
+
+  /** The cells of these ids that may be edited, in the sequence's order; locked ones stop the plan. */
+  pick(ids: Iterable<string>): Cell[] {
+    const want = new Set(ids)
+    const out: Cell[] = []
+    for (const row of this.rows)
+      for (const c of row.cells) {
+        if (!want.has(c.item.id)) continue
+        if (row.locked) this.stop('locked', row)
+        else out.push(c)
+      }
+    return out
+  }
+
+  ofKind(kind: Kind): Row[] {
+    return this.rows.filter((r) => r.kind === kind)
+  }
+
+  /** The op fields that name an item: `expect` on the first op only (each op raises the version). */
+  name(c: Cell): { sequence: string; item: string; expect?: number } {
+    const first = !c.named
+    c.named = true
+    return { sequence: this.seq.id, item: c.item.id, ...(first ? { expect: c.item.version } : {}) }
+  }
+
+  /** A new track, in front of the last one of its kind. A video track goes right after the last video track in the file,
+   *  so it does not cover the captions; the others go to the end. */
+  addRow(kind: Kind): Row {
+    const n = this.ofKind(kind).length + 1
+    const row: Row = { id: this.newId('t'), kind, locked: false, muted: false, cells: [] }
+    const name = kind === 'video' ? `V${n}` : kind === 'audio' ? `A${n}` : n === 1 ? 'Captions' : `Captions ${n}`
+    this.ops.push({ op: 'addTrack', sequence: this.seq.id, kind, name, id: row.id })
+    let at = this.rows.length
+    if (kind === 'video') {
+      while (at > 0 && this.rows[at - 1]!.kind !== 'video') at--
+      if (at < this.rows.length) this.ops.push({ op: 'moveTrack', sequence: this.seq.id, track: row.id, index: at })
+    }
+    this.rows.splice(at, 0, row)
+    return row
+  }
+
+  /** The row of `kind` with this index among its kind, made when it is not there. */
+  rowAt(kind: Kind, index: number): Row {
+    let rows = this.ofKind(kind)
+    while (rows.length <= index) {
+      this.addRow(kind)
+      rows = this.ofKind(kind)
+    }
+    return rows[index]!
+  }
+
+  remove(c: Cell) {
+    this.ops.push({ op: 'deleteItem', ...this.name(c) })
+    c.row.cells.splice(c.row.cells.indexOf(c), 1)
+    this.cells.delete(c.item.id)
+  }
+
+  trim(c: Cell, edge: 'start' | 'end', to: number) {
+    this.ops.push({ op: 'trimItem', ...this.name(c), edge, to })
+    const end = c.start + c.len
+    if (edge === 'start') c.start = to
+    c.len = (edge === 'start' ? end : to) - c.start
+    c.to = c.start
+  }
+
+  add(row: Row, item: NewItem & { id: string }) {
+    this.ops.push({ op: 'addItem', sequence: this.seq.id, track: row.id, item })
+    const made = { ...item, version: 1 } as Item
+    const c: Cell = { item: made, row, start: item.start, len: itemEnd(made) - item.start, to: item.start, named: true }
+    row.cells.splice(firstFrom(row, c.start), 0, c)
+    this.cells.set(item.id, c)
+  }
+
+  private move(c: Cell, row: Row, to: number) {
+    this.ops.push({ op: 'moveItem', ...this.name(c), start: to, ...(row === c.row ? {} : { track: row.id }) })
+    c.row.cells.splice(c.row.cells.indexOf(c), 1)
+    c.row = row
+    c.start = c.to = to
+    row.cells.splice(firstFrom(row, to), 0, c)
+  }
+
+  /** Moves cells to where they are to go. The places must be free once all have moved; the order is such that each is free
+   *  when its op comes: to the left from the first, to the right from the last, and what is still in a place goes
+   *  first. In a ring (each waits for the next) one steps aside past the end and comes back. */
+  place(targets: ReadonlyMap<Cell, { row: Row; to: number }>) {
+    const left = new Map([...targets].filter(([c, t]) => t.row !== c.row || t.to !== c.start))
+    let aside = 0
+    for (const row of this.rows) for (const c of row.cells) aside = Math.max(aside, c.start + c.len)
+    for (const [c, t] of left) aside = Math.max(aside, t.to + c.len)
+    const waiting = new Set<Cell>()
+    const go = (c: Cell) => {
+      const t = left.get(c)!
+      waiting.add(c)
+      for (;;) {
+        const other = inTheWay(t.row, t.to, c.len, (x) => x === c)
+        if (!other || !left.has(other)) break
+        if (waiting.has(other)) {
+          const past = aside
+          aside += other.len
+          this.move(other, other.row, past)
+        } else go(other)
+      }
+      waiting.delete(c)
+      left.delete(c)
+      if (t.row !== c.row || t.to !== c.start) this.move(c, t.row, t.to)
+    }
+    const back = [...left].filter(([c, t]) => t.to <= c.start).map(([c]) => c)
+    const on = [...left].filter(([c, t]) => t.to > c.start).map(([c]) => c)
+    back.sort((a, b) => a.start - b.start)
+    on.sort((a, b) => b.start - a.start)
+    for (const c of [...back, ...on]) if (left.has(c)) go(c)
+  }
+
+  /** Makes the ripple so far (`to`) real. */
+  settle() {
+    const targets = new Map<Cell, { row: Row; to: number }>()
+    for (const row of this.rows) for (const c of row.cells) if (c.to !== c.start) targets.set(c, { row, to: c.to })
+    this.place(targets)
+  }
+
+  /** Takes everything that starts at or after `from` on the unlocked rows along by `by` frames. */
+  shift(from: number, by: number, rows: readonly Row[] = this.rows) {
+    for (const row of rows) if (!row.locked) for (let i = firstFrom(row, from); i < row.cells.length; i++) row.cells[i]!.to += by
+  }
+
+  /** Closes one gap. `ends` are the frames it may end at (one, unless what leaves the gap ends on different frames), `want`
+   *  how much there is to close before each. Everything from the end on moves left by one amount, at most as far as every
+   *  unlocked row has room; of several ends the one that closes most is taken, the earliest on a tie (what follows either half of a drifted
+   *  pair then moves together). */
+  close(ends: readonly number[], want: (end: number) => number) {
+    let best: { end: number; by: number; want: number; row?: Row } | undefined
+    for (const end of new Set([...ends].sort((a, b) => a - b))) {
+      const w = want(end)
+      let by = w
+      let at: Row | undefined
+      for (const row of this.rows) {
+        if (row.locked) continue
+        const i = firstFrom(row, end)
+        const c = row.cells[i]
+        if (!c) continue
+        const before = row.cells[i - 1]
+        const room = c.to - (before ? before.to + before.len : 0)
+        if (room < by) {
+          by = room
+          at = row
+        }
+      }
+      if (!best || by > best.by) best = { end, by, want: w, ...(at ? { row: at } : {}) }
+    }
+    if (!best) return
+    if (best.by < best.want) this.stop('collision', best.row)
+    if (best.by > 0) this.shift(best.end, -best.by)
+  }
+}
+
+/** The smallest number of tracks to go on (towards the front, or down) so that nothing is hit: every entry at `index` +
+ *  that number is free, on an unlocked track or on one that is not there yet. The entries keep their shape. */
+function freeShift(rows: readonly Row[], entries: readonly { index: number; start: number; len: number }[], skip: (c: Cell) => boolean = () => false): number {
+  for (let up = 0; ; up++) {
+    const free = entries.every(({ index, start, len }) => {
+      const row = rows[index + up]
+      return !row || (!row.locked && !inTheWay(row, start, len, skip))
+    })
+    if (free) return up
+  }
+}
+
+const KINDS: readonly Kind[] = ['video', 'audio', 'caption']
+
+// Links ------------------------------------------------------------------------------------------------------------
+
+/** `ids` (those in the sequence, once each) followed by what belongs to them. */
+function together(seq: Sequence, ids: readonly string[], link: boolean): string[] {
+  const items = new Map<string, Item>()
+  const byLink = new Map<string, string[]>()
+  const copies = new Map<string, string[]>()
+  const put = (m: Map<string, string[]>, k: string, id: string) => {
+    const list = m.get(k)
+    if (list) list.push(id)
+    else m.set(k, [id])
+  }
+  for (const t of seq.tracks)
+    for (const it of t.items) {
+      items.set(it.id, it)
+      if (it.type !== 'clip') continue
+      if (it.link !== undefined) put(byLink, it.link, it.id)
+      if (it.linkedTo !== undefined) put(copies, it.linkedTo, it.id)
+    }
+  // A Set grows while it is walked: what is added brings its own along.
+  const out = new Set(ids.filter((id) => items.has(id)))
+  for (const id of out) {
+    const it = items.get(id)!
+    if (it.type !== 'clip') continue
+    if (link && it.link !== undefined) for (const x of byLink.get(it.link)!) out.add(x)
+    for (const x of copies.get(id) ?? []) out.add(x)
+  }
+  return [...out]
+}
+
+/** `ids` with the clips linked to them (`link`) and the Subject-on-top copies of all of these. A copy does not bring its
+ *  original. The given ids come first; ids that are not in the sequence are dropped. */
+export function withLinked(seq: Sequence, ids: readonly string[]): string[] {
+  return together(seq, ids, true)
+}
+
+/** `ids` with their Subject-on-top copies only: what every plan takes along by itself. */
+export function withCopies(seq: Sequence, ids: readonly string[]): string[] {
+  return together(seq, ids, false)
+}
+
+/** Links clips under one new id, whatever they were linked to before. Items that are no clips are passed over; fewer than
+ *  two clips, or clips that share one link already, make no ops. */
+export function linkItems(seq: Sequence, ids: readonly string[], o: Ids = {}): Plan {
+  const b = new Board(seq, o.newId)
+  const clips = b.pick(ids).filter((c) => c.item.type === 'clip')
+  const links = new Set(clips.map((c) => (c.item as ClipItem).link))
+  if (clips.length < 2 || (links.size === 1 && !links.has(undefined))) return b.plan()
+  const link = b.id('l')
+  for (const c of clips) b.ops.push({ op: 'setItem', ...b.name(c), patch: { link } })
+  return b.plan()
+}
+
+/** Takes these clips out of their links. A clip that would be left alone in one loses it too. */
+export function unlinkItems(seq: Sequence, ids: readonly string[]): Plan {
+  const b = new Board(seq)
+  const off = new Set(b.pick(ids).filter((c) => c.item.type === 'clip' && c.item.link !== undefined))
+  const linkOf = (c: Cell) => (c.item.type === 'clip' ? c.item.link : undefined)
+  const rest = new Map<string, Cell[]>()
+  const touched = new Set([...off].map(linkOf))
+  for (const c of b.cells.values()) {
+    const link = linkOf(c)
+    if (link !== undefined && touched.has(link) && !off.has(c)) rest.set(link, [...(rest.get(link) ?? []), c])
+  }
+  for (const cells of rest.values()) if (cells.length === 1 && !cells[0]!.row.locked) off.add(cells[0]!)
+  for (const c of off) b.ops.push({ op: 'setItem', ...b.name(c), patch: { link: null } })
+  return b.plan()
+}
+
+/** How many frames later clip `a` is than clip `b` of the same source would have it (negative: earlier). */
+function laterBy(a: ClipItem, b: ClipItem): number {
+  const [ma, mb] = [clipSpeedMap(a), clipSpeedMap(b)]
+  const speed = JSON.stringify(ma?.speed ?? 1)
+  if (ma && mb && ma.from === mb.from && speed === JSON.stringify(mb.speed)) return a.start - ma.cut - (b.start - mb.cut)
+  // The source frames the two show at one moment, counted in frames of the timeline when both run at one speed.
+  const t = Math.max(a.start, b.start)
+  const at = (c: ClipItem, m: typeof ma) => (m ? keyTime(m, t - c.start) : c.in + t - c.start)
+  const rate = speed === JSON.stringify(mb?.speed ?? 1) && !(ma && isKeyed(ma.speed)) ? ((ma?.speed as number | undefined) ?? 1) : ma && isReverse(ma.speed) ? -1 : 1
+  return Math.round((at(b, mb) - at(a, ma)) / rate)
+}
+
+/** Frames a linked clip is out of step with its partner: positive when it is the later one, 0 in sync, without a partner
+ *  or when the two show different sources (nothing says where they belong). A trim is no drift. Of several partners the
+ *  one furthest off counts. `moveItems(seq, [id], { delta: -drift, trackDelta: 0 })` puts it back. */
+export function drift(seq: Sequence, id: string): number {
+  const clips = seq.tracks.flatMap((t) => t.items).filter((i): i is ClipItem => i.type === 'clip' && i.link !== undefined)
+  const me = clips.find((c) => c.id === id)
+  let most = 0
+  if (me)
+    for (const c of clips) {
+      if (c === me || c.link !== me.link || c.asset !== me.asset) continue
+      const n = laterBy(me, c)
+      if (Math.abs(n) > Math.abs(most)) most = n
+    }
+  return most + 0
+}
+
+// Snapping ---------------------------------------------------------------------------------------------------------
+
+/** Where an edge may catch: frame 0, every cut (of all tracks, but for the items in `exclude`), the markers, the playhead
+ *  and the ends of the range. Sorted, once each. */
+export function snapPoints(seq: Sequence, o: { exclude: ReadonlySet<string>; playhead?: number; range?: { in: number; out: number } | null }): number[] {
+  const at = new Set([0])
+  for (const t of seq.tracks)
+    for (const it of t.items)
+      if (!o.exclude.has(it.id)) {
+        at.add(it.start)
+        at.add(itemEnd(it))
+      }
+  for (const m of seq.markers) at.add(m.at)
+  if (o.playhead !== undefined) at.add(o.playhead)
+  if (o.range) at.add(o.range.in).add(o.range.out)
+  return [...at].sort((a, b) => a - b)
+}
+
+/** The nearest catch for any of `edges` (where the dragged edges are now) at most `within` frames away: `delta` is what to
+ *  add to them, `at` the point caught. On a tie the first edge wins, then the earlier point. */
+export function snap(points: readonly number[], edges: readonly number[], within: number): { delta: number; at: number } | null {
+  let best: { delta: number; at: number } | null = null
+  for (const e of edges) {
+    let lo = 0
+    let hi = points.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (points[mid]! < e) lo = mid + 1
+      else hi = mid
+    }
+    for (const at of [points[lo - 1], points[lo]]) {
+      if (at === undefined) continue
+      const d = Math.abs(at - e)
+      if (d <= within && (!best || d < Math.abs(best.delta))) best = { delta: at - e, at }
+    }
+  }
+  return best
+}
+
+// Moving -----------------------------------------------------------------------------------------------------------
+
+/**
+ * Moves items by `delta` frames and `trackDelta` tracks. `trackDelta` counts the tracks of an item's own kind in the file's
+ * order: positive is towards the front for video, down for sound and captions. With `kind` only items on tracks of that
+ * kind change tracks (a picture dragged up leaves its sound where it is).
+ *
+ * All move by one amount and stop together at frame 0 and at the last track. Where one would land on an item that stays,
+ * the moved items of its kind go on together to the next tracks where all of them are free (locked ones are not), and to
+ * new tracks when there are none, so what lies over what stays the same. With `keepTracks` they stay on their tracks and
+ * go as far as their neighbours let them (a nudge).
+ */
+export function moveItems(seq: Sequence, ids: readonly string[], o: { delta: number; trackDelta: number; kind?: Kind; keepTracks?: boolean } & Ids): Plan {
+  const b = new Board(seq, o.newId)
+  const cells = b.pick(withCopies(seq, ids))
+  if (cells.length === 0) return b.plan()
+  const moved = new Set(cells)
+  const first = cells.reduce((m, c) => (c.start < m.start ? c : m))
+  const asked = whole(o.delta)
+  let delta = Math.max(asked, -first.start)
+  if (delta !== asked) b.stop('noRoom', first.row)
+  const targets = new Map<Cell, { row: Row; to: number }>()
+  if (o.keepTracks) {
+    let at: Row | undefined
+    const limit = (room: number, row: Row) => {
+      if (room < Math.abs(delta)) {
+        delta = Math.sign(delta) * room
+        at = row
+      }
+    }
+    for (const row of b.rows) {
+      let stays: number | undefined
+      const list = delta > 0 ? [...row.cells].reverse() : row.cells
+      for (const c of list) {
+        if (!moved.has(c)) stays = delta > 0 ? c.start : c.start + c.len
+        else if (stays !== undefined) limit(delta > 0 ? stays - c.start - c.len : c.start - stays, row)
+      }
+    }
+    if (at) b.stop('collision', at)
+    for (const c of cells) targets.set(c, { row: c.row, to: c.start + delta })
+    b.place(targets)
+    return b.plan()
+  }
+  for (const kind of KINDS) {
+    const rows = b.ofKind(kind)
+    const mine = cells.filter((c) => c.row.kind === kind).map((c) => ({ c, index: rows.indexOf(c.row), start: c.start + delta, len: c.len }))
+    if (mine.length === 0) continue
+    const low = mine.reduce((m, e) => (e.index < m.index ? e : m))
+    const high = mine.reduce((m, e) => (e.index > m.index ? e : m))
+    const want = o.kind === undefined || o.kind === kind ? whole(o.trackDelta) : 0
+    const by = clamp(want, -low.index, rows.length - 1 - high.index)
+    if (by !== want) b.stop('noRoom', (want < 0 ? low : high).c.row)
+    for (const e of mine) e.index += by
+    const up = freeShift(rows, mine, (c) => moved.has(c))
+    for (const e of mine) targets.set(e.c, { row: b.rowAt(kind, e.index + up), to: e.start })
+  }
+  b.place(targets)
+  return b.plan()
+}
+
+/**
+ * Magnetic order: takes the item out and puts it in at the cut of its track nearest to `at` (a frame of the sequence as it
+ * is now, so the pointer's). The items between move by its length; gaps keep their length. Whatever moves takes its
+ * linked partners and copies on other tracks along by the same frames (`linked: false`: only the copies), on their own
+ * track when they are free there, else on the next free one, else on a new one. Everything else stays. The item's own
+ * cuts are the nearest: no ops.
+ */
+export function reorderItem(seq: Sequence, id: string, at: number, o: { linked?: boolean } & Ids = {}): Plan {
+  const b = new Board(seq, o.newId)
+  const [me] = b.pick([id])
+  if (!me) return b.plan()
+  const end = me.start + me.len
+  const frame = whole(at)
+  let cut = Math.abs(end - frame) < Math.abs(me.start - frame) ? end : me.start
+  for (const c of me.row.cells) for (const x of [c.start, c.start + c.len]) if (Math.abs(x - frame) < Math.abs(cut - frame)) cut = x
+  if (cut === me.start || cut === end) return b.plan()
+
+  const by = new Map<Cell, number>([[me, cut > end ? cut - me.len - me.start : cut - me.start]])
+  for (const c of me.row.cells) {
+    if (c === me) continue
+    if (cut > end ? c.start >= end && c.start < cut : c.start >= cut && c.start < me.start) by.set(c, cut > end ? -me.len : me.len)
+  }
+  const targets = new Map<Cell, { row: Row; to: number }>()
+  for (const [c, d] of by) {
+    c.to = c.start + d
+    targets.set(c, { row: c.row, to: c.to })
+  }
+  const partners: Cell[] = []
+  for (const [c, d] of [...by].sort((x, y) => x[0].start - y[0].start))
+    for (const pid of together(seq, [c.item.id], o.linked !== false)) {
+      const p = b.cells.get(pid)!
+      if (p.row === me.row || by.has(p)) continue
+      if (p.row.locked) {
+        b.stop('locked', p.row)
+        continue
+      }
+      by.set(p, d)
+      p.to = Math.max(0, p.start + d)
+      if (p.to !== p.start + d) b.stop('noRoom', p.row)
+      partners.push(p)
+    }
+  const order = new Map(b.rows.map((r, i) => [r, i]))
+  partners.sort((x, y) => order.get(x.row)! - order.get(y.row)! || x.to - y.to)
+  const taken = new Map<Row, Cell[]>([[me.row, [...targets.keys()]]])
+  for (const p of partners) {
+    const rows = b.ofKind(p.row.kind)
+    const free = (r: Row) => !r.locked && !inTheWay(r, p.to, p.len, (c) => by.has(c)) && !(taken.get(r) ?? []).some((c) => c.to < p.to + p.len && p.to < c.to + c.len)
+    const row = rows.slice(rows.indexOf(p.row)).find(free) ?? b.addRow(p.row.kind)
+    taken.set(row, [...(taken.get(row) ?? []), p])
+    targets.set(p, { row, to: p.to })
+  }
+  b.place(targets)
+  return b.plan()
+}
+
+// Trims and slips --------------------------------------------------------------------------------------------------
 
 /** The earliest frame a clip's start may be trimmed back out to: where the source begins. A clip with speed goes through
  *  its map: the start moves back `k` frames as its `speedCut` does, and is held at the last `k` whose first shown
@@ -67,4 +577,323 @@ export function endTrimUpper(item: Item, sourceFrames?: number): number {
     else hi = mid
   }
   return item.start + lo
+}
+
+type Source = { sourceFrames: (asset: string) => number | undefined }
+
+/** Far enough from frame 0 that a start trimmed back is held by its source alone (a ripple makes the room). */
+const FAR = 2 ** 31
+
+const framesOf = (item: Item, o: Source): number | undefined => (item.type === 'clip' ? o.sourceFrames(item.asset) : undefined)
+
+/** The gaps a ripple trim makes or closes: the items one gap serves, in time order, the first of each being where it is
+ *  (`at` its trimmed edge). A gap serves an item when it is at its edge or less than the item's length before it, and
+ *  after the start of the item before it on the track: so a pair that has drifted has one gap, and items that come one
+ *  after the other have one each. */
+function gapsOf(cells: readonly Cell[], edge: 'start' | 'end'): { at: number; cells: Cell[] }[] {
+  const reach = (c: Cell) => {
+    const at = edge === 'start' ? c.start : c.start + c.len
+    const before = edge === 'start' ? c.row.cells[c.row.cells.indexOf(c) - 1] : undefined
+    return { c, at, after: Math.max(at - c.len, before ? before.start : -1) }
+  }
+  const out: { at: number; cells: Cell[] }[] = []
+  for (const { c, at, after } of cells.map(reach).sort((a, b) => a.at - b.at)) {
+    const last = out[out.length - 1]
+    if (last && last.at > after) last.cells.push(c)
+    else out.push({ at, cells: [c] })
+  }
+  return out
+}
+
+/**
+ * Moves one edge of items by `delta` frames, all by the smallest amount any of them allows: the ends of the source
+ * (`sourceFrames`: a clip's source length, undefined for a still), a neighbour (without ripple) and one frame are the
+ * limits. A Subject-on-top copy whose edge is where its original's is comes along.
+ *
+ * With `ripple` everything after follows on every unlocked track: an end moved in pulls it up, one moved out pushes it on;
+ * a start keeps the clip where it began and changes what it shows first. Items trimmed at the same time (a pair, also one
+ * that has drifted) make one gap. An item spanning the gap stays; when the rest would run into it, that closes up as far as
+ * it can (`collision`).
+ */
+export function trimItems(seq: Sequence, ids: readonly string[], edge: 'start' | 'end', delta: number, o: { ripple: boolean } & Source): Plan {
+  const b = new Board(seq)
+  const given = new Set(ids)
+  const at = (c: Cell) => (edge === 'start' ? c.start : c.start + c.len)
+  const all = withCopies(seq, ids).filter((id) => {
+    const c = b.cells.get(id)!
+    if (given.has(id)) return true
+    const original = b.cells.get((c.item as ClipItem).linkedTo!)
+    return original !== undefined && at(original) === at(c)
+  })
+  const cells = b.pick(all)
+  const asked = whole(delta)
+  if (cells.length === 0 || asked === 0) return b.plan()
+  let by = asked
+  let held: { why: Stop['why']; row: Row } | undefined
+  const limit = (room: number, why: Stop['why'], row: Row) => {
+    if (Math.max(0, room) < Math.abs(by)) {
+      by = Math.sign(asked) * Math.max(0, room)
+      held = { why, row }
+    }
+  }
+  for (const c of cells) {
+    const { row, len } = c
+    const shorter = edge === 'start' ? asked > 0 : asked < 0
+    if (shorter) {
+      limit(len - 1, 'noRoom', row)
+      continue
+    }
+    const frames = framesOf(c.item, o)
+    if (c.item.type === 'clip' && c.item.speed !== undefined) limit(DURATION_MAX - len, 'noRoom', row)
+    if (edge === 'end') limit(endTrimUpper(c.item, frames) - at(c), 'noRoom', row)
+    else if (o.ripple) limit(FAR - startTrimLower({ ...c.item, start: FAR }, frames), 'noRoom', row)
+    else limit(c.start - startTrimLower(c.item, frames), 'noRoom', row)
+    if (o.ripple) continue
+    const i = row.cells.indexOf(c)
+    const next = row.cells[i + 1]
+    const before = row.cells[i - 1]
+    if (edge === 'end' && next) limit(next.start - at(c), 'collision', row)
+    if (edge === 'start' && before) limit(c.start - before.start - before.len, 'collision', row)
+  }
+  if (held) b.stop(held.why, held.row)
+  if (by === 0) return b.plan()
+  const n = Math.abs(by)
+  if (!o.ripple) {
+    for (const c of cells) b.trim(c, edge, at(c) + by)
+    return b.plan()
+  }
+  const gaps = gapsOf(cells, edge)
+  if (edge === 'start' ? by > 0 : by < 0) {
+    const ends = gaps.map((g) => g.cells.map((c) => (edge === 'start' ? c.start + n : c.start + c.len)))
+    for (const c of cells) b.trim(c, edge, at(c) + by)
+    for (const g of ends.reverse()) b.close(g, () => n)
+    b.settle()
+    return b.plan()
+  }
+  // The room first, then the trims into it.
+  for (const g of gaps) b.shift(g.at, n)
+  b.settle()
+  for (const c of cells) b.trim(c, edge, at(c) + by)
+  return b.plan()
+}
+
+/** A clip slipped by `d` source frames, or null when its map cannot start there. */
+function slipped(c: ClipItem, d: number): ClipItem | null {
+  if (c.speed === undefined || c.speedFrom === undefined) return { ...c, in: c.in + d, out: c.out + d }
+  const from = c.speedFrom + d
+  if (from >= 0 && from <= FRAME_LIMIT) return withShownRange({ ...c, speedFrom: from })
+  // The map of a clip cut off the front starts before its first frame, here before the source: start it at the clip's
+  // first frame instead (its keys keep their frames of the timeline).
+  if (from > FRAME_LIMIT || isReverse(c.speed) || c.in + d < 0) return null
+  const cut = c.speedCut ?? 0
+  const { speedCut: _cut, ...rest } = c
+  const speed = isKeyed(c.speed) ? { keys: c.speed.keys.map((k) => ({ ...k, f: k.f - cut })) } : c.speed
+  return withShownRange({ ...rest, speed, speedFrom: c.in + d })
+}
+
+/**
+ * Changes what items show without moving them: `delta` source frames later (positive) or earlier, all by the smallest
+ * amount any of them allows. For clips with a source length (`sourceFrames`) and scenes (their `in`); stills, captions,
+ * blurs and nested sequences have nothing to slip and are passed over. Keys are on source frames, so they go with the
+ * footage.
+ */
+export function slipItems(seq: Sequence, ids: readonly string[], delta: number, o: Source): Plan {
+  const b = new Board(seq)
+  const cells = b.pick(withCopies(seq, ids)).filter(({ item }) => item.type === 'scene' || framesOf(item, o) !== undefined)
+  const asked = whole(delta)
+  let by = asked
+  let held: Row | undefined
+  const limit = (room: number, row: Row) => {
+    if (Math.max(0, room) < Math.abs(by)) {
+      by = Math.sign(asked) * Math.max(0, room)
+      held = row
+    }
+  }
+  for (const { item, row } of cells) {
+    if (item.type === 'scene') {
+      if (asked < 0) limit(item.in ?? 0, row)
+    } else if (item.type === 'clip') {
+      limit(asked < 0 ? item.in : framesOf(item, o)! - item.out, row)
+      if (item.speedFrom !== undefined && by !== 0 && slipped(item, by) === null) limit(asked < 0 ? item.speedFrom : FRAME_LIMIT - item.speedFrom, row)
+    }
+  }
+  if (held) b.stop('noRoom', held)
+  if (by === 0) return b.plan()
+  for (const c of cells) {
+    if (c.item.type === 'scene') b.ops.push({ op: 'setItem', ...b.name(c), patch: { in: (c.item.in ?? 0) + by } })
+    if (c.item.type !== 'clip') continue
+    const next = slipped(c.item, by)
+    if (!next) continue
+    const patch = { asset: next.asset, in: next.in, out: next.out }
+    if (next.speedFrom === undefined) b.ops.push({ op: 'setItem', ...b.name(c), patch })
+    else {
+      const map = next.speedCut === c.item.speedCut ? {} : { speed: next.speed, speedCut: null }
+      b.ops.push({ op: 'setItem', ...b.name(c), patch: { ...patch, speedFrom: next.speedFrom, ...map } })
+    }
+  }
+  return b.plan()
+}
+
+// Ripple -----------------------------------------------------------------------------------------------------------
+
+/**
+ * Deletes items (with their copies) and closes the gaps: everything at or after a gap's end moves left on every unlocked
+ * track by one amount. Deleted items that overlap or touch in time leave one gap, others one each. An item spanning a gap
+ * stays, and when the rest would run into it, that closes up as far as it can (`collision`). Items that end on different
+ * frames (a drifted pair) leave a gap that can be taken to end at any of them; the end that closes most is taken, the
+ * earliest on a tie.
+ */
+export function rippleDelete(seq: Sequence, ids: readonly string[]): Plan {
+  const b = new Board(seq)
+  const cells = b.pick(withCopies(seq, ids))
+  const gaps: { start: number; end: number; ends: number[] }[] = []
+  for (const c of [...cells].sort((x, y) => x.start - y.start)) {
+    const end = c.start + c.len
+    const last = gaps[gaps.length - 1]
+    if (last && c.start <= last.end) {
+      last.end = Math.max(last.end, end)
+      last.ends.push(end)
+    } else gaps.push({ start: c.start, end, ends: [end] })
+  }
+  for (const c of cells) b.remove(c)
+  for (const g of gaps.reverse()) b.close(g.ends, (end) => end - g.start)
+  b.settle()
+  return b.plan()
+}
+
+/** Closes the empty place at frame `at` of a track, as a ripple over every unlocked track. No ops when an item is there or
+ *  none follows. */
+export function closeGap(seq: Sequence, track: string, at: number): Plan {
+  const b = new Board(seq)
+  const row = b.rows.find((r) => r.id === track)
+  if (!row) return b.plan()
+  if (row.locked) {
+    b.stop('locked', row)
+    return b.plan()
+  }
+  const i = firstFrom(row, whole(at) + 1)
+  const next = row.cells[i]
+  const before = row.cells[i - 1]
+  const start = before ? before.start + before.len : 0
+  if (!next || start > whole(at)) return b.plan()
+  b.close([next.start], (end) => end - start)
+  b.settle()
+  return b.plan()
+}
+
+/** Opens `length` empty frames at `at`: everything that starts there or later moves right on every unlocked track, or on
+ *  `tracks` only. An item spanning `at` stays whole where it is. */
+export function insertGap(seq: Sequence, at: number, length: number, o: { tracks?: readonly string[] } = {}): Plan {
+  const b = new Board(seq)
+  const n = whole(length)
+  if (n <= 0) return b.plan()
+  const rows = o.tracks ? b.rows.filter((r) => o.tracks!.includes(r.id)) : b.rows
+  if (o.tracks) for (const r of rows) if (r.locked) b.stop('locked', r)
+  b.shift(whole(at), n, rows)
+  b.settle()
+  return b.plan()
+}
+
+// Copies ----------------------------------------------------------------------------------------------------------
+
+type Bare = Item extends infer T ? (T extends unknown ? Omit<T, 'id' | 'version' | 'start'> : never) : never
+
+/** Copied items as plain data (JSON): `at` counts from the first one's start, `row` is the track's index among those of
+ *  its kind, `id` the item it was copied from. */
+export type Clipboard = { length: number; items: { id: string; kind: Kind; row: number; at: number; item: Bare }[] }
+
+/** Copies items with their Subject-on-top copies, in the sequence's order. Items on locked tracks can be copied. */
+export function copyItems(seq: Sequence, ids: readonly string[]): Clipboard {
+  const want = new Set(withCopies(seq, ids))
+  const items: Clipboard['items'] = []
+  let end = 0
+  const rows: Record<Kind, number> = { video: 0, audio: 0, caption: 0 }
+  for (const t of seq.tracks) {
+    const row = rows[t.kind]++
+    for (const it of t.items) {
+      if (!want.has(it.id)) continue
+      const { id, version: _version, start, ...item } = structuredClone(it)
+      items.push({ id, kind: t.kind, row, at: start, item })
+      end = Math.max(end, itemEnd(it))
+    }
+  }
+  const first = items.reduce((m, i) => Math.min(m, i.at), Infinity)
+  for (const i of items) i.at -= first
+  return { length: items.length ? end - first : 0, items }
+}
+
+/**
+ * Puts a clipboard's items in with the first one at `at`, on the tracks they were copied from. Where they would land on
+ * others, those of a kind go on together to the next tracks where all are free, or to new ones. Links and `linkedTo`
+ * among the copied items are tied anew between the new ones; one whose other end was not copied is dropped. `created`
+ * holds the new ids in the clipboard's order. The ids are made in this order: items, links, tracks.
+ */
+export function pasteItems(seq: Sequence, clip: Clipboard, at: number, o: Ids = {}): Plan & { created: string[] } {
+  const b = new Board(seq, o.newId)
+  const start = Math.max(0, whole(at))
+  const ids = new Map(clip.items.map((i) => [i.id, b.id('i')]))
+  const linkOf = (i: Clipboard['items'][number]) => (i.item.type === 'clip' ? i.item.link : undefined)
+  const members = new Map<string, number>()
+  for (const i of clip.items) if (linkOf(i) !== undefined) members.set(linkOf(i)!, (members.get(linkOf(i)!) ?? 0) + 1)
+  const links = new Map<string, string>()
+  for (const [link, n] of members) if (n > 1) links.set(link, b.id('l'))
+  const rows = new Map<Clipboard['items'][number], Row>()
+  for (const kind of KINDS) {
+    const mine = clip.items.filter((i) => i.kind === kind)
+    if (mine.length === 0) continue
+    const there = b.ofKind(kind)
+    const low = Math.min(...mine.map((i) => i.row))
+    const high = Math.max(...mine.map((i) => i.row))
+    // A sequence with fewer tracks: down onto those there are, as far as the shape allows.
+    const by = clamp(there.length - 1 - high, -low, 0)
+    const entries = mine.map((i) => ({ index: i.row + by, start: start + i.at, len: itemEnd({ ...i.item, id: i.id, version: 1, start: 0 } as Item) }))
+    const up = freeShift(there, entries)
+    mine.forEach((i, n) => rows.set(i, b.rowAt(kind, entries[n]!.index + up)))
+  }
+  for (const i of clip.items) {
+    const item = { ...structuredClone(i.item), id: ids.get(i.id)!, start: start + i.at } as NewItem & { id: string }
+    if (item.type === 'clip') {
+      const link = links.get(item.link ?? '')
+      const original = ids.get(item.linkedTo ?? '')
+      if (link !== undefined) item.link = link
+      else delete item.link
+      if (original !== undefined) item.linkedTo = original
+      else delete item.linkedTo
+    }
+    b.add(rows.get(i)!, item)
+  }
+  return { ...b.plan(), created: [...ids.values()] }
+}
+
+/** Copies items to right after the last of them ends, as a paste there: nothing makes way. */
+export function duplicateItems(seq: Sequence, ids: readonly string[], o: Ids = {}): Plan & { created: string[] } {
+  const clip = copyItems(seq, ids)
+  const first = clip.items[0]
+  if (!first) return { ops: [], created: [] }
+  const from = seq.tracks.flatMap((t) => t.items).find((i) => i.id === first.id)!.start - first.at
+  return pasteItems(seq, clip, from + clip.length, o)
+}
+
+/**
+ * Takes the sound of clips on video tracks out onto sound tracks: the clip gets `audio: false`, and a clip of its own
+ * with the same source range, speed and volume goes on the first sound track that is free there (not a locked or a muted
+ * one, where it would fall silent), else on a new one. Both get one new `link`. `hasAudio` says whether an asset is a
+ * video with sound; clips without, and those whose sound is out already, are passed over. `created` holds the new clips in
+ * the sequence's order. The ids are made in this order, clip by clip: link, item, track.
+ */
+export function detachAudio(seq: Sequence, ids: readonly string[], hasAudio: (asset: string) => boolean, o: Ids = {}): Plan & { created: string[] } {
+  const b = new Board(seq, o.newId)
+  const created: string[] = []
+  for (const c of b.pick(ids)) {
+    const it = c.item
+    if (it.type !== 'clip' || c.row.kind !== 'video' || it.audio === false || !hasAudio(it.asset)) continue
+    const link = b.id('l')
+    const id = b.id('i')
+    b.ops.push({ op: 'setItem', ...b.name(c), patch: { audio: false, link } })
+    const row = b.ofKind('audio').find((r) => !r.locked && !r.muted && !inTheWay(r, c.start, c.len, () => false)) ?? b.addRow('audio')
+    const speed = it.speed === undefined ? {} : { speed: it.speed, speedFrom: it.speedFrom, ...(it.speedCut === undefined ? {} : { speedCut: it.speedCut }), duration: it.duration }
+    b.add(row, { id, type: 'clip', start: it.start, asset: it.asset, in: it.in, out: it.out, ...speed, volumeDb: it.volumeDb, transform: { ...DEFAULT_TRANSFORM }, link })
+    created.push(id)
+  }
+  return { ...b.plan(), created }
 }
