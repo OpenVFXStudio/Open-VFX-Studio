@@ -1,6 +1,7 @@
 // Imported media → timeline: which track a file goes on, where, and how it is described in the Media tab.
 import { t } from './i18n'
 import { DEFAULT_TRANSFORM, itemEnd, newId, type Asset, type Op, type Sequence, type Track } from '@ovs/project'
+import { newTrackName, newTrackOps } from './timeline/trackEdits'
 
 /** How long a still image lasts when added. */
 export const IMAGE_SECONDS = 5
@@ -31,7 +32,7 @@ export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts:
   }
   if (!track) {
     const id = newId('t')
-    ops.push({ op: 'addTrack', sequence: seq.id, kind, name: `${kind === 'audio' ? 'A' : 'V'}${seq.tracks.filter((t) => t.kind === kind).length + 1}`, id })
+    ops.push(...newTrackOps(seq.id, seq.tracks, { kind, name: newTrackName(seq.tracks, kind), id }))
     track = { id, kind, name: '', muted: false, items: [] }
   }
   ops.push({

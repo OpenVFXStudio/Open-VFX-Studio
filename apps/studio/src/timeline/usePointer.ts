@@ -9,7 +9,7 @@ import { t } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
 import { applyPlan, cutAt, note } from './act'
 import { commandFor } from './commands'
-import { planDragTo, trackUnder, type DragOf, type DragResult } from './dragPlan'
+import { pastEnds, planDragTo, trackUnder, type DragOf, type DragResult } from './dragPlan'
 import type { DrawOptions } from './draw'
 import { editIds, selectIds } from './edits'
 import { contentEnd, frameAt, hitTest, RULER_H, rowY, visibleRange, xOf, type Hit } from './hitTest'
@@ -104,13 +104,15 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     if (d.points?.seq !== seq) d.points = { seq, at: snapPoints(seq, { exclude: new Set(ids), playhead: st.playhead, range: st.range }) }
     const { view } = tv
     const pointer = frameAt(view, d.x)
+    const y = d.y - RULER_H + view.scrollY
     return planDragTo(
       seq,
       { mode: d.mode, item: me.item, track: me.track, ...(d.edge ? { edge: d.edge } : {}), ids, alone },
       {
         frames: pointer - d.frame,
         pointer,
-        track: trackUnder(rows, tracks, me.item, me.track, d.y - RULER_H + view.scrollY),
+        track: trackUnder(rows, tracks, me.item, me.track, y),
+        beyond: pastEnds(rows, tracks, me.track, y),
         points: d.points.at,
         within: within(d.alt),
         ripple: st.tool === 'ripple' || st.closeGaps,
@@ -385,8 +387,17 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const d = plan(p)
     if (!d) return {}
     const mine = d.ghosts.find((g) => g.item.id === p.hit.item.id)
-    const text = p.mode === 'trim' ? `${signedTime(d.by, fps)} · ${shortTime((mine?.end ?? itemEnd(p.hit.item)) - (mine?.start ?? p.hit.item.start), fps)}` : signedTime(d.by, fps)
-    return { drag: { mode: p.mode, ghosts: d.ghosts, ...(d.shown ? { shown: d.shown } : {}), caught: d.caught, tag: { text, x: p.x, y: p.y }, newTrack: t().timeline.newTrack } }
+    const words = () => {
+      const m = t().timeline
+      const by = signedTime(d.by, fps)
+      if (d.limit) return m.footageEnds[d.limit.footage]
+      if (p.mode !== 'trim') return by
+      // What follows a ripple cannot close up: the gap that stays has its reason beside it.
+      const held = (st.tool === 'ripple' || st.closeGaps) && d.stopped?.why === 'collision' ? latest.current.tracks.findIndex((x) => x.id === d.stopped!.track) : -1
+      if (held >= 0) return `${by} · ${m.inTheWay(trackCalled(latest.current.tracks, held))}`
+      return `${by} · ${shortTime((mine?.end ?? itemEnd(p.hit.item)) - (mine?.start ?? p.hit.item.start), fps)}`
+    }
+    return { drag: { mode: p.mode, ghosts: d.ghosts, ...(d.shown ? { shown: d.shown } : {}), caught: d.caught, ...(d.limit ? { limit: d.limit } : {}), tag: { text: words(), x: p.x, y: p.y }, newTrack: t().timeline.newTrack } }
   }
 
   // While something is dragged the keys are the drag's: Escape gives it up, Alt frees it from what it catches, the

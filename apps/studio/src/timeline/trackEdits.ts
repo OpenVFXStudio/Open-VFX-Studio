@@ -88,10 +88,20 @@ export function newTrackName(tracks: readonly Track[], kind: Track['kind']): str
   return make()
 }
 
+/** Where a new track goes when nothing says otherwise: a picture in front of the others and behind the captions, sound and
+ *  captions last. */
+const newPlace = (tracks: readonly Track[], kind: Track['kind']): number => (kind === 'video' ? tracks.reduce((n, t, i) => (t.kind === 'video' ? i + 1 : n), 0) : tracks.length)
+
+/** The ops that make a track at `index`. The core gives a new track the last place and takes no place with it, so it is
+ *  moved from there. */
+export function newTrackOps(sequence: string, tracks: readonly Track[], track: { kind: Track['kind']; name: string; id: string; patch?: TrackPatch }, index = newPlace(tracks, track.kind)): Op[] {
+  return [{ op: 'addTrack', sequence, ...track }, ...(index < tracks.length ? [{ op: 'moveTrack', sequence, track: track.id, index } as const] : [])]
+}
+
 /** A new empty track: next to `near` when it is of that kind (video in front of it, sound and captions after it, in
  *  its group), else at the end of its kind. */
 export function addTrackOps(sequence: string, tracks: readonly Track[], kind: Track['kind'], near?: number): Op[] {
-  const beside = near !== undefined && tracks[near]?.kind === kind ? near : tracks.reduce((last, t, i) => (t.kind === kind ? i : last), -1)
-  const group = near === beside && near !== undefined ? groupOf(tracks[near]!) : null
-  return [{ op: 'addTrack', sequence, kind, name: newTrackName(tracks, kind), id: newId('t'), ...(beside >= 0 ? { index: beside + 1 } : {}), ...(group !== null ? { patch: { group } } : {}) }]
+  const beside = near !== undefined && tracks[near]?.kind === kind ? near : null
+  const group = beside === null ? null : groupOf(tracks[beside]!)
+  return newTrackOps(sequence, tracks, { kind, name: newTrackName(tracks, kind), id: newId('t'), ...(group !== null ? { patch: { group } } : {}) }, beside === null ? undefined : beside + 1)
 }

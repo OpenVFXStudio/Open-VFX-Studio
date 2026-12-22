@@ -390,6 +390,25 @@ describe('draw', () => {
     expect(look([{ ...a1, locked: true }, a2])).toEqual({ faded: false, hatched: true })
   })
 
+  it('a clip whose source ran out has an amber bar at that edge, where the trim leaves it', () => {
+    const { ctx, log } = recCtx()
+    const c = clip('c1', 10, 90)
+    const ghost = { item: c, track: 't1', start: 10, end: 160, base: 10, held: true }
+    drawT(ctx, view(), [track('t1', [c])], { width: 400, height: 200, fps: 30, dpr: 1, drag: { mode: 'trim', ghosts: [ghost], limit: { edge: 'end', ids: ['c1'] }, caught: null, tag: { text: '', x: 0, y: 0 }, newTrack: '' } })
+    expect(log.some((l) => l.k === 'fillRect' && l.a[0] === 156 && l.a[2] === 4)).toBe(true)
+  })
+
+  it('the tag beside the pointer writes words in the text font, times in the time font', () => {
+    const font = (text: string) => {
+      const { ctx } = spyCtx()
+      let at = ''
+      Object.defineProperty(ctx, 'fillText', { value: (s: string) => void (s === text && (at = String(ctx.font))) })
+      drawT(ctx, view(), [], { width: 400, height: 200, fps: 30, dpr: 1, drag: { mode: 'trim', ghosts: [], caught: null, tag: { text, x: 0, y: 0 }, newTrack: '' } })
+      return /Mono/.test(at)
+    }
+    expect(['+1:07 · 4:17', '−0:03', 'End of the clip’s footage', '+1:07 · 걸린 트랙: A1'].map(font)).toEqual([true, true, false, false])
+  })
+
   it('draws only the visible window of 5,000 items, fast', () => {
     const items = Array.from({ length: 5000 }, (_, i) => clip(`c${i}`, i * 40, 30))
     const tracks = [track('t1', items)]

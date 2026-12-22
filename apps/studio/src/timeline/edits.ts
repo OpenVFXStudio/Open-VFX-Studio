@@ -1,8 +1,9 @@
 // What the timeline's own commands plan, beside the package's plans (@ovs/project plan.ts): which items an edit takes,
 // splits with their stops, cuts to jump to, clips that drifted from their partners, and a clip taken from a picture track
 // to a sound track. Pure: no state, no DOM.
-import { drift, itemEnd, newId, withCopies, withLinked, type ClipItem, type Item, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
+import { drift, itemEnd, newId, withCopies, withLinked, type Clipboard, type ClipItem, type Item, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
 import { canDropOn, splitOps } from './interactions'
+import { newTrackName, newTrackOps } from './trackEdits'
 
 export const itemsOf = (seq: Sequence): Item[] => seq.tracks.flatMap((t) => t.items)
 
@@ -88,6 +89,16 @@ export function drifts(seq: Sequence): Map<string, number> {
   return out
 }
 
+/** A clipboard to be pasted on `track`: the lowest of its items of that kind go there, the others of that kind as far from
+ *  them as they were. As it is when it holds nothing of that kind. */
+export function clipOnto(seq: Sequence, clip: Clipboard, track: string): Clipboard {
+  const to = seq.tracks.find((t) => t.id === track)
+  const mine = clip.items.filter((i) => i.kind === to?.kind)
+  if (!to || !mine.length) return clip
+  const by = seq.tracks.filter((t) => t.kind === to.kind).indexOf(to) - Math.min(...mine.map((i) => i.row))
+  return { ...clip, items: clip.items.map((i) => (i.kind === to.kind ? { ...i, row: i.row + by } : i)) }
+}
+
 /** Moves a clip to a track of another kind (its picture's sound track, or back): to track `to`, or the next one of that
  *  kind where the place is free, or a new one. */
 export function acrossPlan(seq: Sequence, item: Item, start: number, to: number, newTrackId: () => string = () => newId('t')): Plan {
@@ -99,11 +110,9 @@ export function acrossPlan(seq: Sequence, item: Item, start: number, to: number,
   const there = seq.tracks.find(free)
   if (there) return { ops: [{ op: 'moveItem', sequence: seq.id, item: item.id, start: at, track: there.id, expect: item.version }] }
   const id = newTrackId()
-  const n = seq.tracks.filter((t) => t.kind === kind).length + 1
-  const last = seq.tracks.reduce((m, t, i) => (t.kind === kind ? i : m), -1)
   return {
     ops: [
-      { op: 'addTrack', sequence: seq.id, kind, name: `${kind === 'video' ? 'V' : 'A'}${n}`, id, index: last + 1 },
+      ...newTrackOps(seq.id, seq.tracks, { kind, name: newTrackName(seq.tracks, kind), id }),
       { op: 'moveItem', sequence: seq.id, item: item.id, start: at, track: id, expect: item.version },
     ],
   }

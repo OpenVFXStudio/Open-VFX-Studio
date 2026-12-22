@@ -3,7 +3,7 @@
 import { closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, moveItems, newId, pasteItems, rippleDelete, unlinkItems, type Plan, type Sequence, type Stop } from '@ovs/project'
 import { agentBusy, useStudio, type HistoryEntry, type StudioState } from '../store'
 import { t } from '../i18n'
-import { allIds, deletePlan, drifts, editIds, nextCut, placed, splitPlan } from './edits'
+import { allIds, clipOnto, deletePlan, drifts, editIds, nextCut, placed, splitPlan } from './edits'
 import { EDIT_NAMES, type EditName } from './editNames'
 import { nextStep } from './interactions'
 import { trackCalled } from './rows'
@@ -88,10 +88,11 @@ export function copy(): boolean {
 export function cut(): void {
   if (now() && copy()) remove()
 }
-export function paste(at = useStudio.getState().playhead): void {
+/** At `at`; onto `track` when one was pointed at. */
+export function paste(at = useStudio.getState().playhead, track: string | null = null): void {
   const n = now()
   if (!n?.s.clipboard) return
-  const plan = pasteItems(n.seq, n.s.clipboard, at)
+  const plan = pasteItems(n.seq, track === null ? n.s.clipboard : clipOnto(n.seq, n.s.clipboard, track), at)
   if (applyPlan(n.seq, plan, 'gap', 'paste')) n.s.setSelection(plan.created)
 }
 export function duplicate(): void {

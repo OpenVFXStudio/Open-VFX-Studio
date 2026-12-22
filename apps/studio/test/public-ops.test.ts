@@ -1,0 +1,101 @@
+// Every list of ops the studio builds must be one the core takes: "Add video track" once showed the track, was refused,
+// and the track went away again.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import * as P from '@ovs/project'
+import type { Asset, CaptionItem, ClipItem, Op, Sequence, Track } from '@ovs/project'
+import { addBlurOps } from '../src/blur'
+import { dropOps } from '../src/dropFiles'
+import { addToTimelineOps } from '../src/media'
+import { speedOps } from '../src/panels/SpeedSection'
+import { planDragTo } from '../src/timeline/dragPlan'
+import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
+import { deleteOps, splitOps } from '../src/timeline/interactions'
+import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
+import { HUMAN } from '../src/store'
+import { INTERNAL_OPS, PLACE_FIELDS, refused } from './publicOps'
+
+const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+const clip = (id: string, start: number, o: Partial<ClipItem> = {}): ClipItem => ({ id, type: 'clip', start, version: 1, asset: 'a', in: 100, out: 200, volumeDb: 0, transform: T, ...o })
+const track = (id: string, kind: Track['kind'], items: Track['items'], o: Partial<Track> = {}): Track => ({ id, kind, name: id, muted: false, items, ...o })
+const asset = { id: 'a', path: 'a.mp4', kind: 'video', durationFrames: 900, srcFps: 30, width: 16, height: 9, hasAudio: true, vfr: false, proxy: null, meta: {} } as Asset
+const sound = { ...asset, id: 'm', path: 'm.wav', kind: 'audio' } as Asset
+const cc = { id: 'c', type: 'caption', start: 0, version: 1, duration: 100, text: 'Hi' } as CaptionItem
+/** Pictures, sound and captions with something on each, and the captions in the middle and at the end of the file. */
+const seq: Sequence = {
+  ...P.createProject('T').sequence,
+  id: 's',
+  tracks: [
+    track('V1', 'video', [clip('p', 0, { link: 'l' }), clip('q', 100), clip('r', 300)]),
+    track('V2', 'video', [clip('o', 0)]),
+    track('A1', 'audio', [clip('x', 0, { link: 'l' }), clip('y', 150)]),
+    track('CC', 'caption', [cc]),
+  ],
+}
+const [v1, v2, a1] = seq.tracks as [Track, Track, Track]
+const q = v1.items[1] as ClipItem
+const src = { sourceFrames: () => 900 }
+const drag = (mode: 'move' | 'trim' | 'slip', id: string, o: object) => {
+  const i = seq.tracks.findIndex((t) => t.items.some((x) => x.id === id))
+  return planDragTo(
+    seq,
+    { mode, item: seq.tracks[i]!.items.find((x) => x.id === id)!, track: i, edge: 'end', ids: [id], alone: true },
+    { frames: 20, pointer: 20, track: i, points: [], within: 0, ripple: true, magnet: false, linking: true, ...src, ...o },
+  ).ops
+}
+
+const BUILT: Record<string, () => Op[]> = {
+  'add a video track beside one': () => addTrackOps('s', seq.tracks, 'video', 0),
+  'add a video track at the end': () => addTrackOps('s', seq.tracks, 'video', 2),
+  'add a sound track': () => addTrackOps('s', seq.tracks, 'audio', 0),
+  'add a caption track': () => addTrackOps('s', seq.tracks, 'caption', 0),
+  'move a track': () => moveTrackOps('s', seq.tracks, 0, -1),
+  'group tracks': () => groupWithOps('s', seq.tracks, 0, -1, 'G'),
+  'set tracks': () => setTracks('s', ['V1'], { muted: true }),
+  'a clip across to a new sound track': () => acrossPlan({ ...seq, tracks: [v1, a1, seq.tracks[3]!] }, q, 120, 1).ops,
+  'a clip across to a new video track': () => acrossPlan(seq, a1.items[1]!, 0, 1).ops,
+  'media to a new video track': () => addToTimelineOps(seq, asset, 30, { at: 0 }),
+  'media to a new sound track': () => addToTimelineOps(seq, sound, 30, { at: 0 }),
+  'files dropped': () => dropOps(seq, [asset, sound, asset], 30, { at: 0 }),
+  'a blur on a new track': () => addBlurOps('s', [{ ...v1 }, { ...v2, items: [clip('o', 0)] }, a1, seq.tracks[3]!], { start: 0, duration: 50 }, { x: 0, y: 0, w: 5, h: 5 }, 'blur', 'Blur').ops,
+  'a speed': () => speedOps(seq, q, 0.5),
+  'a drag that needs a new track': () => drag('move', 'p', { frames: 90, track: 1 }),
+  'a drag past the top track': () => drag('move', 'p', { beyond: true }),
+  'a drag past the last sound track': () => drag('move', 'x', { beyond: true }),
+  'a trim': () => drag('trim', 'q', {}),
+  'a slip': () => drag('slip', 'q', {}),
+  split: () => splitOps('s', seq.tracks, ['q'], 150),
+  'split plan': () => splitPlan(seq, ['p'], 50).ops,
+  delete: () => deleteOps('s', seq.tracks, ['q']),
+  'delete plan': () => deletePlan(seq, ['q']).ops,
+  'move items': () => P.moveItems(seq, ['p', 'q'], { delta: 10, trackDelta: 1 }).ops,
+  'reorder an item': () => P.reorderItem(seq, 'q', 0).ops,
+  'close a gap': () => P.closeGap(seq, 'V1', 250).ops,
+  'insert a gap': () => P.insertGap(seq, 100, 30).ops,
+  paste: () => P.pasteItems(seq, P.copyItems(seq, ['p', 'q', 'x']), 0).ops,
+  duplicate: () => P.duplicateItems(seq, ['p', 'q']).ops,
+  'detach sound': () => P.detachAudio(seq, ['q'], () => true).ops,
+  link: () => P.linkItems(seq, ['q', 'y']).ops,
+  unlink: () => P.unlinkItems(seq, ['p']).ops,
+}
+
+describe('what the studio sends', () => {
+  it.each(Object.entries(BUILT))('%s: ops the core takes, that apply, with the captions still in front', (_, build) => {
+    const ops = build()
+    expect(ops.length).toBeGreaterThan(0)
+    expect(refused(ops)).toBeNull()
+    const { project } = P.createProject('T')
+    const state = { project: { ...project, assets: { a: asset, m: sound }, sequenceIds: ['s'], mainSequence: 's' }, sequences: new Map([['s', { ...seq, tracks: build === BUILT['a clip across to a new sound track'] ? [v1, a1, seq.tracks[3]!] : seq.tracks }]]) }
+    const done = P.applyOps(state, ops, HUMAN, new Map())
+    if (!done.ok) throw new Error(done.error.message)
+    const kinds = done.state.sequences.get('s')!.tracks.map((t) => t.kind)
+    expect(kinds.lastIndexOf('video')).toBeLessThan(kinds.indexOf('caption'))
+  })
+  it('the rules here are the core’s own', () => {
+    const rust = (p: string) => readFileSync(resolve(__dirname, '../../../crates', p), 'utf8')
+    const list = (text: string, at: RegExp) => [...at.exec(text)![1]!.matchAll(/"(\w+)"/g)].map((m) => m[1])
+    expect(list(rust('ovs-project/src/ops/types.rs'), /INTERNAL_OPS[^=]*= \[([^\]]*)\]/)).toEqual(INTERNAL_OPS)
+    expect(list(rust('ovs-core/src/service.rs'), /let internal = \[([^\]]*)\]/)).toEqual(PLACE_FIELDS)
+  })
+})

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { createProject, itemEnd, type ClipItem, type Op, type Sequence, type Track } from '@ovs/project'
 import { ProjectBar } from '../src/panels/Layout'
 import { Timeline } from '../src/timeline/Timeline'
+import { refused } from './publicOps'
 import { COMMANDS, commandFor, keySpec, shortcutList, tooltip, type Command } from '../src/timeline/commands'
 import { useStudio } from '../src/store'
 import { MESSAGES } from '../src/i18n/prefs'
@@ -30,6 +31,8 @@ async function open(tracks: Track[], extra: Partial<ReturnType<typeof useStudio.
     if (init?.method === 'POST') {
       const body = JSON.parse(init.body ?? '{}')
       posts.push({ url: u, body })
+      const why = u === '/api/ops' ? refused(body.ops) : null
+      if (why) return new Response(JSON.stringify({ error: { code: 'Invalid', message: why } }), { status: 400 })
       // The core's echo, so nothing waits into the next test.
       if (u === '/api/ops') useStudio.getState().handleEvent({ type: 'ops', actor: body.actor, ops: body.ops, touched: {}, clientBatchId: body.clientBatchId, rev: ++rev } as never)
       return ok({ rev, touched: {}, undone: 1, conflicts: [] })
@@ -153,6 +156,36 @@ describe('dragging', () => {
     useStudio.setState({ selection: ['r', 'o'] })
     drag([302, Y.v1], [322, Y.v1], { altKey: true })
     expect([at('r'), at('o')]).toEqual([['V1', 320, 420], ['V2', 470, 520]])
+  })
+  /** Shows the timeline and collects the words it draws. */
+  const spoken = async () => {
+    const words: string[] = []
+    HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (o: any, k) => (k in o ? o[k] : (...a: unknown[]) => (k === 'fillText' && words.push(String(a[0])), k === 'measureText' ? { width: 10 } : undefined)), set: (o: any, k, v) => ((o[k] = v), true) })) as never
+    await show({}, [track('V1', 'video', [clip('p', 0), clip('q', 100)]), track('V2', 'video', []), track('A1', 'audio', [clip('x', 0), clip('y', 100)])])
+    return { words, frame: () => act(() => new Promise<void>((r) => setTimeout(r, 40))) }
+  }
+  it('the tag says that the source ran out; nothing more is said at the drop', async () => {
+    const { words, frame } = await spoken()
+    down(198, Y.v1)
+    move(190, Y.v1)
+    // 900 frames, and the clip shows from 100 on: its end can go to 900.
+    move(1600, Y.v1, { altKey: true })
+    await frame()
+    expect(words).toContain("End of the clip's footage")
+    up(1600, Y.v1, { altKey: true })
+    expect(at('q')).toEqual(['V1', 100, 900])
+    expect(useStudio.getState().toast).toBeNull()
+  })
+  it('the tag says which track keeps a ripple from closing up', async () => {
+    const { words, frame } = await spoken()
+    useStudio.setState({ tool: 'ripple' })
+    down(3, Y.v1)
+    move(20, Y.v1)
+    move(40, Y.v1, { altKey: true })
+    await frame()
+    expect(words.some((w) => w.endsWith('· A1 is in the way'))).toBe(true)
+    key('Escape')
+    up(40, Y.v1)
   })
   it('Alt frees it from the cuts; so does the switch', async () => {
     await show()
@@ -360,6 +393,19 @@ describe('the toolbar and the menus', () => {
     expect(now().markers.map((k) => k.at)).toEqual([250])
     fireEvent.click(menu().getByRole('menuitem', { name: 'Close this gap' }))
     expect([at('r'), at('o')]).toEqual([['V1', 200, 300], ['V2', 350, 400]])
+  })
+  it('Paste here goes onto the track that was clicked, though its own is free there; a sound keeps to the sound tracks', async () => {
+    await show({ selection: ['q'] })
+    const pasteAt = (y: number) => {
+      fireEvent.contextMenu(canvas(), { clientX: 600, clientY: y })
+      fireEvent.click(within(screen.getAllByRole('menu').at(-1)!).getByRole('menuitem', { name: 'Paste here' }))
+      return useStudio.getState().selection.map((id) => at(id))
+    }
+    key('c', { ctrlKey: true })
+    expect(pasteAt(Y.v2)).toEqual([['V2', 600, 700]])
+    useStudio.setState({ selection: ['s'] })
+    key('c', { ctrlKey: true })
+    expect(pasteAt(Y.v1).map((x) => x?.[0])).toEqual(['V1', 'A1'])
   })
   it('a clip: put a pair back in sync only while it is out of it', async () => {
     const late = base().map((t) => (t.id === 'A1' ? { ...t, items: [clip('s', 3, 100, { link: 'l' })] } : t))
