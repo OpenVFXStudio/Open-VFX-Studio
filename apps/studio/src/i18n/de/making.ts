@@ -531,7 +531,7 @@ export const making: Making = {
       change: 'Prompt ändern',
       more: 'Ähnliche',
       title: 'Rezept',
-      back: 'Zurück zu Medien',
+      back: 'Zurück',
       model: 'Modell',
       parts: 'Versionen',
       addons: 'Add-ons',

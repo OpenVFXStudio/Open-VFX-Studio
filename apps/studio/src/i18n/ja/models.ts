@@ -395,7 +395,7 @@ export const modelsJa: Pick<Messages, Part> = {
     replaceTitle: 'ファイルを置き換え',
     whereIs: (name) => `${lead(name)}の現在の場所 (フルパス)`,
     next: '次へ',
-    use: 'このファイルを使う',
+    use: 'ファイルを使う',
     notTheSame: '元のファイルと違います:',
     differs: {
       length: (was, now) => `長さが ${was} ではなく ${now} です。`,
@@ -461,7 +461,7 @@ export const modelsJa: Pick<Messages, Part> = {
       change: '編集',
       more: '似たもの',
       title: 'レシピ',
-      back: 'メディアに戻る',
+      back: '戻る',
       model: 'モデル',
       parts: 'バージョン',
       addons: 'アドオン',

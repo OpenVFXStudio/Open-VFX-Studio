@@ -631,7 +631,7 @@ export const screens: Pick<Messages, Screens> = {
     replaceTitle: '替换文件',
     whereIs: (name) => `“${name}”现在在哪里？请输入完整路径`,
     next: '下一步',
-    use: '使用此文件',
+    use: '使用文件',
     notTheSame: '此文件与原来的不同：',
     differs: {
       length: (was, now) => `时长是 ${now}，原来是 ${was}。`,
@@ -1074,7 +1074,7 @@ export const screens: Pick<Messages, Screens> = {
     lutBroken: (file) => `“${file}”不是 OVS 能读取的 3D LUT。它可能已损坏。`,
     notFromNpm: (name) => `没有安装任何内容。“${name}”来自 Git 或网址，而不是 npm，这类包在安装过程中可以在这台电脑上运行程序，因此 OVS 不会安装它。`,
     needsModel: (model, gb) => `需要一个尚未安装的模型：${model}（需下载 ${gb}）。`,
-    noPackage: (list) => `代码需要 OVS 没有的 Python 包：${list}。请让智能体改写成不用它的版本。`,
+    noPackage: (list) => `代码需要 OVS 没有的 Python 包：${list}。请让你的智能体改写代码，不使用这个包。`,
     diskFull: '磁盘已满。请清理一些空间后重试。',
     gpuMemory: '显存不足。请关闭其他占用显卡的应用后重试。',
     noAccess: 'Windows 不允许 OVS 使用某个文件或文件夹。它可能正被其他应用打开，请在那里关闭后重试。',

@@ -575,7 +575,7 @@ export const models: Pick<Messages, Models> = {
       change: '编辑提示词',
       more: '更多类似',
       title: '配方',
-      back: '返回媒体',
+      back: '返回',
       model: '模型',
       parts: '版本',
       addons: '附加组件',

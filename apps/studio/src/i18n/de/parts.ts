@@ -149,7 +149,7 @@ export const cutsDe: typeof cutsEn = {
   length: 'Länge',
   seconds: 's',
   place: 'Lage',
-  align: { end: 'Vor dem Schnitt', center: 'Auf dem Schnitt', start: 'Nach dem Schnitt' },
+  align: { end: 'Davor', center: 'Mitte', start: 'Danach' },
   sound: 'Ton auch überblenden',
   fadeIn: 'Einblenden',
   fadeOut: 'Ausblenden',

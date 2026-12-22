@@ -27,7 +27,7 @@ export const cutsFr: typeof cutsEn = {
   length: 'Durée',
   seconds: 's',
   place: 'Position',
-  align: { end: 'Avant la coupe', center: 'Sur la coupe', start: 'Après la coupe' },
+  align: { end: 'Avant', center: 'Centre', start: 'Après' },
   sound: 'Fondu enchaîné du son',
   fadeIn: 'Entrée',
   fadeOut: 'Sortie',

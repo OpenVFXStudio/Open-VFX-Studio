@@ -226,7 +226,7 @@ export const cuts: typeof cutsEn = {
   length: '長度',
   seconds: '秒',
   place: '位置',
-  align: { end: '剪接點之前', center: '剪接點中央', start: '剪接點之後' },
+  align: { end: '之前', center: '置中', start: '之後' },
   sound: '聲音也交叉淡化',
   fadeIn: '淡入',
   fadeOut: '淡出',

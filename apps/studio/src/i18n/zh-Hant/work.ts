@@ -836,7 +836,7 @@ export const work: Pick<
     lutBroken: (file) => `${file} 不是 OVS 能讀取的 3D LUT。它可能損壞了。`,
     notFromNpm: (name) => `已略過「${name}」，沒有安裝任何東西。它來自 Git 或網址，而不是 npm；這種套件在安裝時可能會在這台電腦上執行程式。`,
     needsModel: (model, size) => `這需要一個尚未安裝的模型：${model}（需下載 ${size}）。`,
-    noPackage: (list) => `程式碼需要 OVS 沒有的 Python 套件：${list}。請讓代理改寫成不用它的版本。`,
+    noPackage: (list) => `程式碼需要 OVS 沒有的 Python 套件：${list}。請讓你的 AI 代理改寫程式碼，不使用這個套件。`,
     diskFull: '磁碟已滿。請騰出一些空間，再試一次。',
     gpuMemory: '顯示卡的記憶體不足。請關閉其他使用顯示卡的應用程式，再試一次。',
     noAccess: 'Windows 不讓 OVS 使用某個檔案或資料夾。可能有其他應用程式開著它：請先在那裡關閉，再試一次。',

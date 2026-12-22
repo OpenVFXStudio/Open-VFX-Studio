@@ -125,7 +125,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     refreshed: (n) => `驗證清單已是最新（${n} 個模型）。`,
     hfMissing: (n) => `有 ${n} 項 Hugging Face 的結果無法讀取。`,
     searching: '正在搜尋 Hugging Face…',
-    firstTryFailed: '在這台電腦上第一次嘗試失敗。',
+    firstTryFailed: '在這台電腦上第一次試執行失敗。',
     decoderHalf: '會產生雜訊：它的解碼器以半精度執行。請 AI 代理改用 float32。',
     olderRules: '依照較舊的模型規則製作。缺少：',
     updateWithAgent: '更新',
@@ -272,7 +272,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     replaceTitle: '更換檔案',
     whereIs: (name) => `「${name}」現在在哪裡？請輸入完整路徑`,
     next: '下一步',
-    use: '使用這個檔案',
+    use: '使用檔案',
     notTheSame: '這個檔案和原本的不一樣：',
     differs: {
       length: (was, now) => `長度是 ${now}，原本是 ${was}。`,

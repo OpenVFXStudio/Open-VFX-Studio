@@ -126,7 +126,7 @@ export const cuts: Messages['cuts'] = {
   length: '时长',
   seconds: '秒',
   place: '位置',
-  align: { end: '剪辑点之前', center: '剪辑点居中', start: '剪辑点之后' },
+  align: { end: '之前', center: '居中', start: '之后' },
   sound: '音频同时交叉淡化',
   fadeIn: '淡入',
   fadeOut: '淡出',

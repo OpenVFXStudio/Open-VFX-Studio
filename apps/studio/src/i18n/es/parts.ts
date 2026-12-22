@@ -124,7 +124,7 @@ export const cutsEs: Messages['cuts'] = {
   length: 'Duración',
   seconds: 's',
   place: 'Lugar',
-  align: { end: 'Antes del corte', center: 'En el corte', start: 'Después del corte' },
+  align: { end: 'Antes', center: 'Centro', start: 'Después' },
   sound: 'Fundir también el sonido',
   fadeIn: 'Entrada',
   fadeOut: 'Salida',
