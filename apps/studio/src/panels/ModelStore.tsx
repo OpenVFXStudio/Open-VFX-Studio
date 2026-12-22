@@ -23,6 +23,7 @@ import { AddonStore, type AddonKind } from './AddonStore'
 import { openSettings } from './SettingsDialog'
 import { EmptyState } from './EmptyState'
 import { Backdrop } from '../ui/Backdrop'
+import { askConfirm } from '../ui/ConfirmDialog'
 
 export type Status = 'ready' | 'installable' | 'slow' | 'needsAccount' | 'notEnoughDisk' | 'tooBig' | 'unsupportedHere' | 'unsupportedModel'
 type Reasons = {
@@ -758,11 +759,13 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     useStudio.getState().setAgentOpen(true)
     onClose()
   }
-  const remove = (c: StoreCard) =>
-    void api
+  const remove = async (c: StoreCard) => {
+    if (!(await askConfirm(m.modelStore.removeAsk(c.name, c.source === 'agent'), m.modelStore.remove, undefined, true))) return
+    await api
       .delete(`/api/models/${encodeURIComponent(c.id)}`)
       .then(() => setTick((n) => n + 1))
       .catch((e) => refusedToast(e))
+  }
 
   const tab = (s: Section, label: string) => (
     <button key={s.id} type="button" role="tab" aria-selected={section.id === s.id} onClick={() => setSection(s)}>
