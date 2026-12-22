@@ -85,6 +85,13 @@ describe('formats', () => {
     expect(f.ko.count(1, { other: '개' })).toBe('개')
   })
 
+  it('puts sentences one after another as the language does, and ends one that has no end', () => {
+    expect(formatsOf('en').sentences(['One', 'Two.', 'Kept:', 'a, b'])).toBe('One. Two. Kept: a, b')
+    expect(formatsOf('de').sentences(['Eins.', null, 'Zwei.'])).toBe('Eins. Zwei.')
+    expect(formatsOf('ja').sentences(['一つ', '二つ。', '残り：', 'a'])).toBe('一つ。二つ。残り：a')
+    expect(formatsOf('zh-Hans').sentences(['一（12 GB）', '二。', ''])).toBe('一（12 GB）。二。')
+  })
+
   it('quotes a word as the language does', () => {
     expect(['en', 'ko', 'es', 'zh-Hans', 'zh-Hant', 'ja', 'de', 'fr'].map((l) => formatsOf(l).quote('a'))).toEqual(['“a”', '“a”', '“a”', '“a”', '「a」', '「a」', '„a“', '«\u00a0a\u00a0»'])
   })

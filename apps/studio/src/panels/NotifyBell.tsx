@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { notifyBridge } from '../desktop'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { mutedLine, useNotify } from '../notify'
 import { useStudio } from '../store'
 import { ContextMenu, menuAtAnchor, type MenuAt } from '../ui/ContextMenu'
@@ -17,7 +18,7 @@ export function NotifyBell() {
   const [menu, setMenu] = useState<MenuAt | null>(null)
   if (!s || !s.settings.on) return null
   const line = s.muted ? mutedLine(s, t, lang) : ''
-  const label = s.muted ? `${line}. ${m.turnOn}` : m.bell
+  const label = s.muted ? formats().sentences([line, m.turnOn]) : m.bell
   return (
     <>
       {s.muted && <span className="notify-muted">{line}</span>}

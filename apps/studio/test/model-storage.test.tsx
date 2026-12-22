@@ -73,14 +73,14 @@ describe('what takes space', () => {
       'oldUnused Python3 GBRemove',
       'InkAdd-on512 MBRemove',
     ])
-    expect(screen.getByText('47 GB used, 120 GB free')).toBeTruthy()
+    expect(screen.getByText('47\u00a0GB used, 120\u00a0GB free')).toBeTruthy()
   })
 
   it('says what stops working before a model goes, and only then removes it', async () => {
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Remove Paint' }))
     let ask = screen.getByRole('dialog')
-    expect(ask.textContent).toContain('This frees 30 GB')
+    expect(ask.textContent).toContain('This frees 30\u00a0GB')
     expect(ask.textContent).toContain('These stop working: Looks: Noir. Techniques: Zoom, Pan.')
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
     expect(sent('DELETE')).toEqual([])
@@ -106,7 +106,7 @@ describe('moving the models', () => {
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Move' }))
     const group = await screen.findByRole('group', { name: 'Move' })
-    for (const s of ['Move to E:\\ovs-models', '40 GB to copy, 900 GB free there.', en.storage.slow.usb, en.storage.detachable, '2 files there are not from OVS.', en.storage.stays]) expect(group.textContent).toContain(s)
+    for (const s of ['Move to E:\\ovs-models', '40\u00a0GB to copy, 900\u00a0GB free there.', en.storage.slow.usb, en.storage.detachable, '2 files there are not from OVS.', en.storage.stays]) expect(group.textContent).toContain(s)
     expect(sent('POST').map((c) => c.url)).toEqual(['/api/models/folder/look'])
     answers['POST /api/models/folder/move'] = { body: { id: 'j1', kind: 'move-models', label: 'x', subject: look.folder, state: 'running', progress: 0.254, log: [] } }
     fireEvent.click(within(group).getByRole('button', { name: 'Move' }))
@@ -152,7 +152,7 @@ describe('moving the models', () => {
     expect(ask.textContent).toContain('C:\\old')
     expect(sent('POST')).toEqual([])
     fireEvent.click(within(ask).getByRole('button', { name: 'Delete old' }))
-    await waitFor(() => expect(useStudio.getState().toast).toBe('39 GB freed. 1 file was not deleted: mine.txt'))
+    await waitFor(() => expect(useStudio.getState().toast).toBe('39\u00a0GB freed. 1 file was not deleted: mine.txt'))
   })
 
   it('a stopped move says why and goes on to the same folder', async () => {
@@ -216,7 +216,7 @@ describe('the notice at the top', () => {
 
 it('an install that does not fit says what is short and where to go', () => {
   const said = (more: object) => plainError(new ApiError(409, { code: 'NotEnoughDisk', message: 'x', name: 'Paint', needGb: 31.4, freeGb: 4.25, ...more }), en)
-  expect(said({ python: false })).toBe('Paint needs 31 GB, and 4.3 GB is free. Move the models to another drive in Settings › Models.')
+  expect(said({ python: false })).toBe('Paint needs 31\u00a0GB, and 4.3\u00a0GB is free. Move the models to another drive in Settings › Models.')
   expect(said({ python: true })).toContain('Python')
   expect(plainError(new ApiError(409, { code: 'ModelsAway', message: 'x' }), en)).toBe(en.storage.refused.ModelsAway)
   expect(plainError(new ApiError(409, { code: 'ModelsMove.gone', message: 'x' }), en)).toBe(`${en.storage.stopped} ${en.storage.why.gone}`)

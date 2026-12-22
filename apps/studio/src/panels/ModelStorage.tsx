@@ -33,11 +33,11 @@ function about(r: Row, m: Messages['storage']): string | null {
 }
 
 /** What stops working without it, for the question. */
-function stops(by: UsedBy | undefined, m: Messages['storage']): string {
-  if (!by) return ''
+function stops(by: UsedBy | undefined, m: Messages['storage']): string[] {
+  if (!by) return []
   const l = formats().list
   const parts = [by.looks.length ? m.looks(l(by.looks)) : '', by.techniques.length ? m.techniques(l(by.techniques)) : '', by.styles.length ? m.styles(l(by.styles)) : ''].filter(Boolean)
-  return parts.length ? ` ${m.stops} ${parts.join(' ')}` : ''
+  return parts.length ? [m.stops, ...parts] : []
 }
 
 export function ModelStorage() {
@@ -72,7 +72,7 @@ export function ModelStorage() {
   const remove = async (r: Row) => {
     const own = r.kind === 'model' || r.kind === 'addon'
     const name = nameOf(r, m)
-    const ask = own ? m.removeAsk(name, sizeOf(r.bytes)) + stops(r.usedBy, m) : m.clearAsk(name, sizeOf(r.bytes))
+    const ask = own ? formats().sentences([m.removeAsk(name, sizeOf(r.bytes)), ...stops(r.usedBy, m)]) : m.clearAsk(name, sizeOf(r.bytes))
     if (!(await askConfirm(ask, m.remove, undefined, true))) return
     setNote(null)
     setWorking(true)
@@ -107,8 +107,7 @@ export function ModelStorage() {
       )}
       {v?.sizes && !away && (
         <p className="settings-hint">
-          {m.used(sizeOf(v.sizes.total), sizeOf(v.free))}
-          {v.homeFree !== undefined && v.sizes.python > 0 && `. ${m.python(sizeOf(v.sizes.python), sizeOf(v.homeFree))}`}
+          {formats().sentences([m.used(sizeOf(v.sizes.total), sizeOf(v.free)), v.homeFree !== undefined && v.sizes.python > 0 && m.python(sizeOf(v.sizes.python), sizeOf(v.homeFree))])}
         </p>
       )}
       {moving ? <Moving job={job} /> : away ? <Away folder={place.folder} /> : place?.left ? <Left left={place.left} /> : place ? <MoveTo usual={place.usual} /> : null}

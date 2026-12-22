@@ -7,6 +7,7 @@ import { openModelIn } from '../recipes'
 import { openLibrary } from '../workspace/state'
 import { openAddonStore } from './ModelStore'
 import { useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import type { Job } from '../store'
 import { outcome } from '../track/follow'
 
@@ -19,10 +20,10 @@ export function jobFailure(j: Pick<Job, 'kind' | 'error' | 'errorCode' | 'state'
   if (j.kind === 'follow') return { say: outcome({ ...j, state: 'failed' })!, log: j.error }
   const text = j.error?.trim() ?? ''
   const cause = knownCause(text, m, retry)
-  if (cause) return { say: j.kind === 'render' ? `${m.jobs.exportFailed} ${cause}` : cause, log: text }
+  if (cause) return { say: formats().sentences([j.kind === 'render' && m.jobs.exportFailed, cause]), log: text }
   if (text && !isLog(text)) return { say: text, log: null }
   const failed = j.kind === 'render' ? m.jobs.exportFailed : m.jobs.failed
-  return { say: retry ? failed : `${failed} ${m.jobs.failedAgain}`, log: text || null }
+  return { say: formats().sentences([failed, !retry && m.jobs.failedAgain]), log: text || null }
 }
 
 /** Where a failed job is started again: its form as it was left (an export's keeps the size and quality chosen last), or
