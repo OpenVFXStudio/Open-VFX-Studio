@@ -17,6 +17,7 @@ import { canCopyKeys, canPasteKeys, copyKeysNow, pasteKeysNow } from '../graph/s
 import * as act from './act'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
+import { putDefaultCut } from './cuts'
 import type { EditSwitch, Tool } from './tools'
 import { timelineView } from './viewHandle'
 
@@ -53,6 +54,7 @@ const undo = () => void undoLast(api, toast).catch((e) => toast(plainError(e, t(
 const redo = () => void redoLast(api, toast).catch((e) => toast(plainError(e, t())))
 const open = (s: StudioState) => s.project !== null
 const chosen = (s: StudioState) => act.canEdit(s) && s.selection.length > 0
+const chosenOrCut = (s: StudioState) => chosen(s) || (act.canEdit(s) && s.cuts.length > 0)
 const shows = (s: StudioState) => s.project !== null && s.currentSequence !== null
 
 let sending = false
@@ -108,11 +110,12 @@ export const COMMANDS = [
   { id: 'copy', group: 'edit', timeline: true, title: (m) => m.commands.copy, keys: ['mod+c'], enabled: (s) => shows(s) && s.selection.length > 0, run: () => void act.copy() },
   { id: 'paste', group: 'edit', timeline: true, title: (m) => m.commands.paste, keys: ['mod+v'], enabled: (s) => act.canEdit(s) && s.clipboard !== null, run: () => act.paste() },
   { id: 'duplicate', group: 'edit', timeline: true, title: (m) => m.commands.duplicate, keys: ['mod+d'], enabled: chosen, run: act.duplicate },
-  { id: 'delete', group: 'edit', timeline: true, title: (m) => m.commands.delete, keys: ['delete', 'backspace'], enabled: chosen, run: () => act.remove() },
-  { id: 'deleteClose', group: 'edit', timeline: true, title: (m) => m.commands.deleteClose, keys: ['shift+delete', 'shift+backspace'], enabled: chosen, run: () => act.remove(true) },
+  { id: 'delete', group: 'edit', timeline: true, title: (m) => m.commands.delete, keys: ['delete', 'backspace'], enabled: chosenOrCut, run: () => act.remove() },
+  { id: 'deleteClose', group: 'edit', timeline: true, title: (m) => m.commands.deleteClose, keys: ['shift+delete', 'shift+backspace'], enabled: chosenOrCut, run: () => act.remove(true) },
   { id: 'selectAll', group: 'edit', timeline: true, title: (m) => m.commands.selectAll, keys: ['mod+a'], enabled: shows, run: act.selectAll },
 
   { id: 'split', group: 'clip', timeline: true, title: (m) => m.commands.split, keys: ['s', 'mod+b'], enabled: act.canEdit, idle: (s) => !act.canSplit(s), run: act.split },
+  { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
   { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },
   { id: 'link', group: 'clip', timeline: true, title: (m) => m.commands.link, keys: ['mod+l'], enabled: act.canLink, run: act.link },
   { id: 'unlink', group: 'clip', timeline: true, title: (m) => m.commands.unlink, keys: ['mod+shift+l'], enabled: act.canUnlink, run: act.unlink },

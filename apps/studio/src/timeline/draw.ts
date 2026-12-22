@@ -13,6 +13,7 @@ import { fitText, textWidth } from './text'
 import type { Covered } from './marks'
 import { rulerLabel } from './time'
 import { loudest } from './wave'
+import { drawCuts, type CutsShown } from './drawCuts'
 
 export interface ThumbMeta {
   count: number
@@ -62,6 +63,8 @@ export interface DrawOptions {
   keys?: { item: string; times: readonly number[]; tag: { text: string; x: number; y: number } }
   /** The box the user selects with, in canvas pixels. */
   box?: { x0: number; y0: number; x1: number; y1: number }
+  /** Transitions and fades (drawCuts.ts). */
+  cuts?: CutsShown
   /** Where the blade would cut: on one track, or on all of them (null). */
   blade?: { frame: number; track: number | null }
 }
@@ -235,6 +238,11 @@ export interface Palette {
   /** A key diamond on the selected item: the accent, as in the Properties section. */
   key: string
   keyEdge: string
+  /** A transition's box and a fade's dark corner, the lines and words on them, and a fade's handle. */
+  cutGround: string
+  cutLine: string
+  cutInk: string
+  cutHandle: string
 }
 export const DARK_PALETTE: Palette = {
   bg: '#111213',
@@ -270,6 +278,10 @@ export const DARK_PALETTE: Palette = {
   ownWave: '#dfe5e3',
   key: '#35e0a1', // emerald: a key
   keyEdge: 'rgba(0, 0, 0, 0.6)',
+  cutGround: 'rgba(0, 0, 0, 0.6)',
+  cutLine: '#dfe5e3',
+  cutInk: '#ffffff',
+  cutHandle: '#ffffff',
 }
 /** Which CSS token (styles.css) each palette color reads. */
 const TOKENS: Record<keyof Palette, string> = {
@@ -306,6 +318,10 @@ const TOKENS: Record<keyof Palette, string> = {
   ownWave: '--tl-own-wave',
   key: '--brand',
   keyEdge: '--tl-key-edge',
+  cutGround: '--tl-cut-ground',
+  cutLine: '--tl-cut-line',
+  cutInk: '--tl-cut-ink',
+  cutHandle: '--tl-cut-handle',
 }
 /** The palette from the page's tokens (`get` = a computed-style lookup); a missing token keeps the dark default. */
 export function paletteFrom(get: (token: string) => string): Palette {
@@ -445,6 +461,7 @@ function drawRow(f: Frame, row: Row): void {
       drawItem(f, opts.drag?.shown?.get(item.id) ?? item, track, y, h, strip, row.height, silenced)
       ctx.globalAlpha = alpha
     }
+    if (row.kind === 'track' && track.kind !== 'caption') drawCuts({ ...f, width: opts.width, ...(opts.drag?.shown ? { shown: opts.drag.shown } : {}), opts: opts.cuts ?? {} }, track, tracks, { y, h }, strip, STRIP_H)
     ctx.globalAlpha = 1
     if (track.locked && row.kind === 'track') drawHatch(f, top, bottom - hair)
   }

@@ -180,8 +180,10 @@ fn parse_stem(stem: &str) -> Option<(&str, i64, i64)> {
     if !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    let (a, b) = rest.strip_prefix('-')?.split_once('-')?;
-    let (a, b) = (a.parse().ok()?, b.parse().ok()?);
+    // The first frame can lie before the clip's own (a transition): the name then has a minus of its own.
+    let rest = rest.strip_prefix('-')?;
+    let at = rest.get(1..)?.find('-')? + 1;
+    let (a, b) = (rest[..at].parse().ok()?, rest[at + 1..].parse().ok()?);
     (a < b).then_some((key, a, b))
 }
 
@@ -476,6 +478,10 @@ mod tests {
         assert_eq!(
             parse_stem(&span_stem(&key, (10, 70))),
             Some((key.as_str(), 10, 70))
+        );
+        assert_eq!(
+            parse_stem(&span_stem(&key, (-12, 0))),
+            Some((key.as_str(), -12, 0))
         );
         assert_eq!(parse_stem(&format!("{key}-5-5")), None);
         assert_eq!(parse_stem("short-1-2"), None);

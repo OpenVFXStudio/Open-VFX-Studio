@@ -1,4 +1,5 @@
-// The inspector, on the right: what is selected on the timeline, in tabs. With nothing selected it shows the project. A
+// The inspector, on the right: what is selected on the timeline, in tabs. With no item selected it shows what else is
+// chosen (a transition), else the project. A
 // tab that does not fit the item stays where it is, greyed, so the tabs never move; the one the user chose comes back
 // with the next item it fits. What the tabs hold: PropertiesPanel's sections, the masks and compositing (VfxPanel), and
 // the parts of panels.tsx.
@@ -70,17 +71,19 @@ export function Inspector() {
     ...INSPECTOR_TABS.filter((t) => own.includes(t.id)).map((t) => ({ id: t.id, name: t.name(m), on: true })),
     ...BASE.map((t) => ({ id: t as string, name: m.workspace.tabs[t], on: is !== null && (fits(t, is) || extras.some((x) => x.tab === t)) })),
   ]
+  /** Something is chosen that is no item. */
+  const alone = is === null ? tabs.find((t) => own.includes(t.id)) : undefined
   const tab = tabs.find((t) => t.id === chosen && t.on) ?? tabs.find((t) => t.on)
   return (
     <section id={INSPECTOR_ID} data-testid="properties-panel" className="panel inspector" aria-label={m.workspace.inspector}>
       {is === null ? (
         <>
           <header className="panel-head">
-            <h2>{m.workspace.project}</h2>
+            <h2>{alone?.name ?? m.workspace.project}</h2>
           </header>
           <div ref={body} className="props-body scroll-area">
-            <ProjectInfo />
-            <Extras of="project" extras={extras} />
+            {!alone && <ProjectInfo />}
+            <Extras of={alone?.id ?? 'project'} extras={extras} />
           </div>
         </>
       ) : (

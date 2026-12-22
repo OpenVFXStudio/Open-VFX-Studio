@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use ovs_media::{ProgressFn, RunOpts, SoundProfile, ffmpeg_path, run, with_temp_output};
 use ovs_project::SpeedMap;
+use ovs_project::cuts::{SoundReach, sound_reach};
+use ovs_project::ops::State;
 use ovs_project::sound::Tone;
 
 use crate::js::js_num;
@@ -38,18 +40,22 @@ pub struct ClipSoundReq {
 }
 
 impl ClipSoundReq {
-    /// What clip `c` of a project at `fps` needs made of the sound in `src`; None when it is played as it is.
-    pub fn of(c: &ovs_project::ClipItem, src: PathBuf, fps: f64) -> Option<ClipSoundReq> {
-        let map = c.speed_map();
+    /// What clip `c` of the project needs made of the sound in `src`, with what its transitions play past its edges; None
+    /// when it is played as it is.
+    pub fn of(state: &State, c: &ovs_project::ClipItem, src: PathBuf) -> Option<ClipSoundReq> {
         let tone = c.sound.and_then(|s| s.tone.set());
-        (map.is_some() || tone.is_some()).then(|| ClipSoundReq {
+        if c.speed.is_none() && tone.is_none() {
+            return None;
+        }
+        let SoundReach { map, len, range } = sound_reach(state, c);
+        Some(ClipSoundReq {
             src,
             map,
             tone,
-            len: c.len(),
-            fps,
+            len,
+            fps: state.project.fps,
             sample_rate: crate::compose::graph::SAMPLE_RATE,
-            range: (c.r#in, c.out),
+            range,
         })
     }
 

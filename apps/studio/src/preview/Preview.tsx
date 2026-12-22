@@ -17,6 +17,7 @@ import { useFollowDucking } from '../sound/ducking'
 import { useLiveSound } from '../sound/live'
 import { useChannels } from './channels'
 import { dropSound, IDENTITY, playSound, silence } from './soundGraph'
+import { cutGroups, CutStage, Placed } from './CutStage'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
 import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
@@ -503,6 +504,7 @@ export function Preview() {
   // `made` is read through the maps layersAt looks in.
   const ducking = useFollowDucking()
   const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence, ducking }), [playhead, project, sequences, currentSequence, made, ducking])
+  const cuts = useMemo(() => cutGroups(layers, playhead), [layers, playhead])
   // Effect frames (clips with page effects) on screen and on standby, within the context budget, in one list in a
   // fixed order as scenes are: a frame keeps its iframe when it comes on screen.
   const onScreenFx = useMemo(() => layers.filter((l): l is EffectLayer => (l.type === 'video' || l.type === 'image') && !!l.pages), [layers])
@@ -695,39 +697,47 @@ export function Preview() {
     <div className="preview-root" data-testid="preview" tabIndex={0} onKeyDown={onKey}>
       <div className="preview-area">
         <div ref={stage} data-testid="preview-stage" className="stage" style={{ aspectRatio: `${W} / ${H}`, width: `min(100cqw, calc(100cqh * ${W / H}))` }}>
+          {/* Every layer in an element of its own (Placed), so one can go into a transition and back. */}
+          <CutStage groups={cuts.groups} stageW={stageW} stageH={(stageW * H) / W}>
           {mt &&
             played.map(({ l, parked, key }) => {
               const at = parked ? { frame: span.from, rate: 0, parked } : { frame: playhead, rate }
-              switch (l.type) {
+              const layer = () => { switch (l.type) {
                 case 'video':
-                  return <VideoLayer key={key} layer={l} mt={mt} W={W} H={H} fps={fps} {...at} effect={parked ? undefined : slotOf(l.itemId)} />
+                  return <VideoLayer layer={l} mt={mt} W={W} H={H} fps={fps} {...at} effect={parked ? undefined : slotOf(l.itemId)} />
                 case 'audio':
                   // Its own key: a ramp's or a reversed clip's WAV plays beside its video, under the same item id.
-                  return <AudioLayer key={key} layer={l} mt={mt} fps={fps} {...at} />
+                  return <AudioLayer layer={l} mt={mt} fps={fps} {...at} />
                 case 'image':
-                  return <ImageLayer key={key} layer={l} mt={mt} W={W} H={H} effect={slotOf(l.itemId)} />
+                  return <ImageLayer layer={l} mt={mt} W={W} H={H} effect={slotOf(l.itemId)} />
                 case 'scene':
                   return null // below, with the scenes on standby
                 case 'caption':
                   return (
-                    <div key={key} className="caption-layer" data-style={l.style} style={{ zIndex: l.z, ...captionMove(l.values, W, H) }}>
+                    <div className="caption-layer" data-style={l.style} style={{ zIndex: l.z, ...captionMove(l.values, W, H) }}>
                       {l.text}
                     </div>
                   )
                 case 'blur':
-                  return <BlurLayer key={key} layer={l} W={W} stageW={stageW} />
+                  return <BlurLayer layer={l} W={W} stageW={stageW} />
                 case 'adjustment':
-                  return <AdjustmentLayer key={key} layer={l} />
-              }
+                  return <AdjustmentLayer layer={l} />
+              } }
+              return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(l)}>{layer()}</Placed>
             })}
           {mt &&
             scenes.map(({ l, hidden, key }) => (
-              <SceneFrame key={key} layer={l} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
+              <Placed key={key} at={cuts.sideOf.get(l)}>
+                <SceneFrame layer={l} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
+              </Placed>
             ))}
           {mt &&
             effects.map(({ l, hidden }) => (
-              <EffectFrame key={l.itemId} layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
+              <Placed key={l.itemId} at={cuts.sideOf.get(l)}>
+                <EffectFrame layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
+              </Placed>
             ))}
+          </CutStage>
           {/* The effect frames' badges, one list so several clips' badges never cover each other. */}
           <div ref={setBadges} className="effect-badges" />
           {overBudget.map((l) => (

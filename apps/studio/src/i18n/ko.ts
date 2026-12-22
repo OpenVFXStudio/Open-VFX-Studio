@@ -1,6 +1,7 @@
 // 한국어. Style and terms: DESIGN.md (Open-VFX-Studio-dev) §7 (해요체 for messages, short nouns for buttons and menus).
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
+import { cutsKo } from './cuts'
 
 /** An agent as the subject, with no particle after its name (any name, any last sound): "에이전트(Claude)가"; the
  *  agent with no name of its own is just "에이전트가". */
@@ -94,6 +95,7 @@ export const ko: Messages = {
     deleteClose: '지우고 당기기',
     selectAll: '모두 선택',
     split: '재생 헤드에서 자르기',
+    transition: '기본 전환 넣기',
     detach: '소리 떼어내기',
     link: '연결',
     unlink: '연결 풀기',
@@ -1424,6 +1426,9 @@ export const ko: Messages = {
       insert_gap: '타임라인에 빈자리 만들기',
       duplicate_items: '클립 복제',
       detach_audio: '소리 떼어내기',
+      set_transition: '컷에 전환 넣기',
+      remove_transition: '전환 삭제',
+      set_fade: '페이드 넣기',
       set_volume: '볼륨 변경',
       level_audio: '소리 크기 맞추기',
       set_master: '전체 음량 변경',
@@ -1741,6 +1746,7 @@ export const ko: Messages = {
     unduckTrack: (name: string) => `말할 때 작아지기 끄기: ${name}`,
   },
 
+  cuts: cutsKo,
   timeline: {
     tracks: '트랙',
     resize: '타임라인 크기 조절',

@@ -56,7 +56,7 @@ function Row({ clip, field, label, held }: { clip: SoundClip; field: Field; labe
 /** What the sound being made is at: the clip is heard without these settings until it is there. */
 function Making({ clip }: { clip: SoundClip }) {
   const m = useT()
-  const ask = clipSoundRequest(clip.project, clip.sequence.id, clip.item)
+  const ask = clipSoundRequest(clip.project, clip.sequence, clip.item)
   const { state } = useSpeedMedia(ask?.request ?? null, ask?.version)
   if (state !== 'making' && state !== 'unavailable') return null
   return (

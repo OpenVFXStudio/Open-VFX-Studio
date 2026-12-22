@@ -5,11 +5,13 @@ use std::ffi::OsString;
 
 use ovs_project::AssetKind;
 use ovs_project::sound::duck_db;
+use ovs_project::cuts::ramp_gain;
 use serde::{Deserialize, Serialize};
 
 use super::chain::{self, ChunkUse};
 use super::matrix;
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
+use super::transition;
 use super::values::{FrameValues, values_at};
 use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
@@ -242,7 +244,9 @@ impl Mapped {
 /// lags; see the overlay below) and the layer does not blend: then it is yuv420p and positions are drawn on even
 /// pixels.
 fn goes_direct(vi: usize, l: &Layer) -> bool {
-    vi == 0 && matches!(l.transform.blend, None | Some(ovs_project::Blend::Normal))
+    vi == 0
+        && l.cut.is_none()
+        && matches!(l.transform.blend, None | Some(ovs_project::Blend::Normal))
 }
 
 /// A layer's transform as plain numbers (the first key of a keyed one).
@@ -383,7 +387,7 @@ fn volume_filters(
             .map(|(p, shift)| duck_db(p, frame - *shift as f64))
             .sum()
     };
-    if !l.volume_db.is_keyed() && ducks.is_empty() {
+    if !l.volume_db.is_keyed() && ducks.is_empty() && l.ramps.is_empty() {
         return plain(l.volume_db.value());
     }
     let n = js_round(sr / 100.0).max(1.0);
@@ -391,7 +395,9 @@ fn volume_filters(
     let gains: Vec<String> = (0..blocks)
         .map(|b| {
             let frame = first as f64 + b as f64 * n / sr * fps;
-            sec(10f64.powf((values_at(l, frame).volume_db + stepped_back(frame)) / 20.0))
+            let db = values_at(l, frame).volume_db + stepped_back(frame);
+            // A fade's or a crossfade's gain on top (1 without one).
+            sec(10f64.powf(db / 20.0) * ramp_gain(&l.ramps, frame))
         })
         .collect();
     let commands: Vec<String> = (1..blocks)
@@ -403,7 +409,11 @@ fn volume_filters(
         })
         .collect();
     if commands.is_empty() {
-        return plain(values_at(l, first as f64).volume_db + stepped_back(first as f64));
+        return if l.ramps.is_empty() {
+            plain(values_at(l, first as f64).volume_db + stepped_back(first as f64))
+        } else {
+            vec![format!("volume={}", gains[0])]
+        };
     }
     vec![
         format!("asetnsamples=n={}:p=0", js_num(n)),
@@ -488,9 +498,16 @@ pub(crate) fn source_part(
         (LayerSource::File { .. }, Some(tm)) if !image => Some(
             (t0..t0 + end - start)
                 .map(|t| tm.shown_frame(t as f64))
+                .map(|n| l.hold.map_or(n, |h| n.clamp(h.from, h.to - 1)))
                 .collect(),
         ),
-        _ => None,
+        // Past the end of its footage (a transition) its last picture stands still, before its beginning its first.
+        _ => l.hold.filter(|_| !image).map(|h| {
+            let first = js_round(in_sec * fps) as i64;
+            (first..first + end - start)
+                .map(|n| n.clamp(h.from, h.to - 1))
+                .collect()
+        }),
     };
     let reverse = l.time_map().is_some_and(|tm| tm.reverse());
     let files = if reverse && shown.as_ref().is_some_and(|s| s.len() > 1) {
@@ -774,6 +791,15 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
     let mut audio: Vec<String> = vec![];
     // Blur layers in a row, waiting to go in together (`flush_blurs`).
     let mut blurs: Vec<BlurPart> = vec![];
+    // The side of a transition that waits for the other (`transition::flush`).
+    let mut sides: Vec<transition::Side> = vec![];
+    let frame = transition::Frame {
+        w,
+        h,
+        fps,
+        first: range.start,
+        seconds: len_sec,
+    };
 
     for Clipped { l, start, end, cut } in clipped {
         let start_f = start as f64;
@@ -781,6 +807,13 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
         // The window is in output frames (`n` counts the frames of the black base, which starts at 0 with the range):
         // seconds rounded to six places can land just after a frame's time (2381/30 → 79.366667) and drop it.
         let enable = format!("enable='between(n,{start},{})'", end - 1);
+        // What lies above a transition waits for it.
+        if l.kind != LayerKind::Audio
+            && !sides.is_empty()
+            && !transition::completes(&sides, l.cut.as_ref())
+        {
+            transition::flush(&mut sides, &frame, &mut parts, &mut vi);
+        }
         // A caption or clip draws on the picture: the blurs below it go in first.
         if want_v && l.kind != LayerKind::Audio && l.kind != LayerKind::Blur {
             flush_blurs(&mut blurs, &mut parts, &mut vi);
@@ -920,7 +953,13 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                         (n, v)
                     })
                     .collect();
-                let u = ChunkUse::of(per_frame.iter().map(|(_, v)| v));
+                let mut u = ChunkUse::of(per_frame.iter().map(|(_, v)| v));
+                if let Some(c) = &l.cut {
+                    // A zoom's largest size over all of it, so the chunks it lies in draw it alike.
+                    let whole: Vec<FrameValues> =
+                        (c.start..c.end).map(|n| values_at(l, n as f64)).collect();
+                    u.ss = ChunkUse::of(&whole).ss;
+                }
                 let fit = chain::fit_box((w, h), u.ss);
                 let direct = goes_direct(vi, l);
                 let anim = chain::animate(
@@ -1007,6 +1046,25 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 } else {
                     (sec(p.x), sec(p.y), "")
                 };
+                // One side of a transition: alone on a picture of its own, for the frames it shows.
+                if let Some(cut) = &l.cut {
+                    let canvas = transition::canvas(&frame, start, end);
+                    parts.push(format!("{canvas}{on_main}[c{idx}]"));
+                    parts.push(format!(
+                        "[c{idx}][l{idx}]overlay@v{idx}=x={px}:y={py}{eval}:format=rgb:eof_action=pass[p{idx}]"
+                    ));
+                    sides.push(transition::Side {
+                        idx,
+                        cut,
+                        start,
+                        end,
+                        blend: l.transform.blend,
+                    });
+                    if sides.len() == 2 {
+                        transition::flush(&mut sides, &frame, &mut parts, &mut vi);
+                    }
+                    continue;
+                }
                 let canvas_size =
                     format!("s={}x{}:r={fps_s}:d={}", js_num(w), js_num(h), sec(len_sec));
                 let blend = match l.transform.blend {
@@ -1168,6 +1226,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
     }
 
     if want_v {
+        transition::flush(&mut sides, &frame, &mut parts, &mut vi);
         flush_blurs(&mut blurs, &mut parts, &mut vi);
         parts.push(format!(
             "[v{vi}]{},{}[vout]",

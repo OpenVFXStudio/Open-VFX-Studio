@@ -499,6 +499,8 @@ fn scene_jobs(layers: &[Layer], fps: f64) -> Vec<SceneJob> {
             continue;
         }
         let frames = js_round(in_sec * fps) as i64 + (l.end - l.start);
+        // A scene that stands still past its end (a transition) has no more frames than it has.
+        let frames = l.hold.map_or(frames, |h| frames.clamp(1, h.to));
         match scenes.iter_mut().find(|s| s.item_id == l.item_id) {
             Some(prev) if prev.frames >= frames => {}
             Some(prev) => {
@@ -621,23 +623,23 @@ pub(crate) struct ReverseJob {
 }
 
 /// The reversed intermediates of reversed clip `c` read from `src` (its alpha kept when `alpha`): its shown range
-/// `in..out`, and the part of that range its mask (`file`, covering source frames `window`) covers, as mask frames.
+/// `in..out` (more of it with a transition: [`ovs_project::cuts::picture_reach`]), and the part of that range its mask (`file`, covering source frames `window`) covers, as mask frames.
 /// The render makes them ([`speed_jobs`]); pruning ([`speed_media_in_use`]) and effect spans (`effects::uses`) name
 /// them by the same paths.
 pub(crate) fn clip_reverses(
-    c: &ovs_project::ClipItem,
+    (from, to): (i64, i64),
     src: &str,
     alpha: bool,
     mask: Option<(&str, crate::compose::resolve::MaskWindow)>,
 ) -> (ReverseJob, Option<ReverseJob>) {
     let clip = ReverseJob {
         src: src.to_string(),
-        range: (c.r#in, c.out),
-        end: c.out,
+        range: (from, to),
+        end: to,
         alpha,
     };
     let mask = mask.and_then(|(file, w)| {
-        w.within((c.r#in, c.out)).map(|(a, b)| ReverseJob {
+        w.within((from, to)).map(|(a, b)| ReverseJob {
             src: file.to_string(),
             range: (a - w.from, b - w.from),
             end: b,
@@ -699,7 +701,7 @@ fn speed_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SpeedJob>, Rend
                 .get(asset_id)
                 .is_some_and(|a| a.alpha == Some(true));
             let (clip, mask) = clip_reverses(
-                c,
+                ovs_project::cuts::picture_reach(state, c),
                 file,
                 alpha,
                 l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
@@ -794,7 +796,7 @@ fn sound_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SoundJob>, Rend
             continue;
         }
         let Some(req) = find_clip(state, &l.item_id)
-            .and_then(|c| ClipSoundReq::of(c, PathBuf::from(file), state.project.fps))
+            .and_then(|c| ClipSoundReq::of(state, c, PathBuf::from(file)))
         else {
             return Err(RenderError::BadRequest(format!(
                 "the clip {} with {what} is not in the project",
@@ -1775,7 +1777,7 @@ pub async fn speed_media_in_use(
         };
         let src = crate::compose::resolve::join_path(&dir_str, &a.path);
         if a.has_audio
-            && let Some(req) = ClipSoundReq::of(c, PathBuf::from(&src), fps)
+            && let Some(req) = ClipSoundReq::of(state, c, PathBuf::from(&src))
         {
             used.extend(clip_sound_files(&req, project_dir).unwrap_or_default());
         }
@@ -1803,7 +1805,7 @@ pub async fn speed_media_in_use(
                 )
             });
         let (clip, mask) = clip_reverses(
-            c,
+            ovs_project::cuts::picture_reach(state, c),
             &src,
             a.alpha == Some(true),
             mask.as_ref().map(|(f, w)| (f.as_str(), *w)),

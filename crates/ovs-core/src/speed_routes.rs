@@ -132,7 +132,7 @@ pub async fn prune_caches(svc: &ProjectService) {
             used.insert(dir.join(proxy_rel(
                 &c.asset,
                 &src,
-                (c.r#in, c.out),
+                ovs_project::cuts::picture_reach(&state, c),
                 state.project.fps,
                 height,
             )));
@@ -445,7 +445,7 @@ fn ask_sound(
         return Err(ApiError::invalid(format!("item: {item} has no sound.")));
     }
     let src = source_of(&dir, &a.path);
-    let req = match ClipSoundReq::of(&c, src.clone(), state.project.fps) {
+    let req = match ClipSoundReq::of(&state, &c, src.clone()) {
         Some(r) if want.matches(&r) => r,
         None if !want.ahead() => {
             return Err(ApiError::invalid(format!(

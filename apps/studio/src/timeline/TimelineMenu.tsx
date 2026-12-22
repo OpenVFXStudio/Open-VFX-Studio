@@ -9,10 +9,11 @@ import { ContextMenu, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { applyPlan, canEdit, gapPlan, markerAt, paste, sequenceShown } from './act'
 import { command, shortcutOf, type CommandId } from './commands'
 import { addAdjustment } from '../adjustment'
+import { CutMenu } from './CutMenu'
 import { itemLabel } from './draw'
 
 /** What a menu was opened on: a clip, or an empty place of a track (null: beside the tracks) at a frame. */
-export type MenuOn = { at: MenuAt } & ({ item: string } | { track: string | null; frame: number })
+export type MenuOn = { at: MenuAt } & ({ item: string } | { cut: string } | { track: string | null; frame: number })
 
 const entry = (id: CommandId, s: StudioState, m: Messages, more: Partial<MenuItem> = {}): MenuItem => {
   const c = command(id)
@@ -26,6 +27,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
   const s = useStudio()
   const seq = sequenceShown(s)
   if (!seq) return null
+  if ('cut' in on) return <CutMenu from={on.cut} at={on.at} onClose={onClose} />
   if ('item' in on) {
     const track = seq.tracks.find((t) => t.items.some((i) => i.id === on.item))
     const item = track?.items.find((i) => i.id === on.item)

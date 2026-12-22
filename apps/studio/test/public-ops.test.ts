@@ -13,6 +13,7 @@ import { masterOps, trackFaderOps } from '../src/sound/faders'
 import { planDragTo } from '../src/timeline/dragPlan'
 import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
 import { deleteOps, splitOps } from '../src/timeline/interactions'
+import { changeCutOps, fadeOps, jointsOf, putCutOps } from '../src/timeline/cuts'
 import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
 import { toneOnTrackOps } from '../src/sound/SoundSections'
 import { HUMAN } from '../src/store'
@@ -52,6 +53,7 @@ const drag = (mode: 'move' | 'trim' | 'slip', id: string, o: object) => {
 /** The same, with a second caption line after the first. */
 const two: Sequence = { ...seq, tracks: [v1, v2, a1, track('CC', 'caption', [{ ...cc, text: 'Hi there' }, { ...cc, id: 'c2', start: 120, duration: 30 }])] }
 const line = () => linesOf(two.tracks, null)[0]!
+const withCut: Sequence = { ...seq, tracks: seq.tracks.map((t) => (t === v1 ? { ...t, items: t.items.map((i) => (i.id === 'p' ? { ...(i as ClipItem), transition: { to: 'q', kind: 'dip', length: 30, align: 'end', sound: false } } : i)) } : t)) }
 
 const BUILT: Record<string, () => Op[]> = {
   'add a video track beside one': () => addTrackOps('s', seq.tracks, 'video', 0),
@@ -100,6 +102,11 @@ const BUILT: Record<string, () => Op[]> = {
   'join captions': () => joinLine(two, line()).ops,
   'cut from the video': () => P.cutRanges({ project: { ...P.createProject('T').project, assets: { a: asset } }, sequences: new Map([['s', two]]) }, 's', [{ start: 20, end: 60 }]).ops,
   'replace in captions': () => replaceIn(two, linesOf(two.tracks, null), { text: 'h', exact: false }, 'J').ops,
+  'a transition': () => putCutOps(seq, jointsOf(v1), { kind: 'push', settings: { direction: 'up' } }, 30, true),
+  'a changed transition': () => changeCutOps(withCut, ['p'], { kind: 'wipe', length: 20, align: 'center', sound: true, settings: {} }, true),
+  'no transition': () => changeCutOps(withCut, ['p'], null, true),
+  'a fade, picture and sound': () => fadeOps(seq, 'p', 'start', 25, true),
+  'no fade': () => fadeOps({ ...seq, tracks: [{ ...v1, items: [{ ...(v1.items[0] as ClipItem), fadeIn: 9 }] }] }, 'p', 'start', 0, true),
 }
 
 describe('what the studio sends', () => {

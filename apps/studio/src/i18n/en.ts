@@ -3,6 +3,7 @@
 // Strings that take numbers or names are functions, so each language can order and pluralize them its own way.
 
 import { wordsEn } from './words'
+import { cutsEn } from './cuts'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
@@ -99,6 +100,7 @@ export const en = {
     deleteClose: 'Delete and close the gap',
     selectAll: 'Select all',
     split: 'Split at playhead',
+    transition: 'Add the default transition',
     detach: 'Detach sound',
     link: 'Link',
     unlink: 'Unlink',
@@ -1512,6 +1514,9 @@ export const en = {
       insert_gap: 'Make room on the timeline',
       duplicate_items: 'Duplicate clips',
       detach_audio: 'Detach sound',
+      set_transition: 'Put a transition on a cut',
+      remove_transition: 'Remove a transition',
+      set_fade: 'Fade in or out',
       set_volume: 'Change volume',
       level_audio: 'Even out the sound',
       set_master: 'Change the master level',
@@ -1847,6 +1852,7 @@ export const en = {
     unduckTrack: (name: string) => `Keep track ${name} at its level under speech`,
   },
 
+  cuts: cutsEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',

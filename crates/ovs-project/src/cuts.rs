@@ -14,10 +14,12 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::keys::{Ease, Keyed, ease_at};
+use crate::ops::State;
 use crate::schema::{
     AssetKind, ClipItem, Issues, Item, Project, Schema, Sequence, SettingValue, Track, TrackKind,
     is_effect_path, is_hex_color, join, num, present, setting_name_issue,
 };
+use crate::timemap::SpeedMap;
 
 /// The transitions OVS draws itself; any other kind is a transition page's path.
 pub const TRANSITION_KINDS: [&str; 6] = ["dissolve", "dip", "push", "wipe", "zoom", "whip"];
@@ -565,6 +567,89 @@ pub fn held_frames(project: &Project, cut: &Cut) -> (i64, i64) {
         after - spare(project, cut.from, false, after, Part::Picture),
         before - spare(project, cut.to, true, before, Part::Picture),
     )
+}
+
+/// What a clip plays of its source in all, its transitions included: the frames its picture shows (`in..out` and those
+/// past its edges), for the media made ahead of it (a reversed file). TS `pictureReach`.
+pub fn picture_reach(state: &State, clip: &ClipItem) -> (i64, i64) {
+    let own = (clip.r#in, clip.out);
+    edges_in(state, clip, |item, e| {
+        let parts = picture_parts(item, e);
+        let (Some(a), Some(z)) = (parts.first(), parts.last()) else {
+            return own;
+        };
+        reach(&state.project, item, a.start, z.end, Part::Picture)
+    })
+    .unwrap_or(own)
+}
+
+/// A clip as its sound is made (through its time map, with its tone): its map, length and source frames, with what
+/// transitions play past its edges. TS `soundReach`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundReach {
+    pub map: Option<SpeedMap>,
+    pub len: i64,
+    pub range: (i64, i64),
+}
+
+pub fn sound_reach(state: &State, clip: &ClipItem) -> SoundReach {
+    let own = SoundReach {
+        map: clip.speed_map(),
+        len: clip.len(),
+        range: (clip.r#in, clip.out),
+    };
+    let reached = edges_in(state, clip, |item, e| {
+        let (start, end, _) = sound_part(&state.project, item, e);
+        let (len, before) = (end - start, item.start() - start);
+        match &own.map {
+            Some(m) => SoundReach {
+                map: Some(SpeedMap {
+                    cut: m.cut - before,
+                    ..m.clone()
+                }),
+                len,
+                range: reach(&state.project, item, start, end, Part::Sound),
+            },
+            None => SoundReach {
+                map: None,
+                len,
+                range: (clip.r#in - before, clip.r#in - before + len),
+            },
+        }
+    });
+    reached.unwrap_or(own)
+}
+
+/// The source frames `item` shows on frames `start..end` of its sequence, its own among them.
+fn reach(project: &Project, item: &Item, start: i64, end: i64, what: Part) -> (i64, i64) {
+    let own = match item {
+        Item::Clip(c) => (c.r#in, c.out),
+        _ => (0, 0),
+    };
+    let Some(range) = footage(project, item, what) else {
+        return own;
+    };
+    let at = |frame: i64| footage_frame(item, frame - item.start());
+    let (first, mut last) = (at(start), at(end - 1));
+    if what == Part::Sound {
+        // Sound plays on to where the next frame starts.
+        let next = at(end);
+        last = if next > last { next - 1 } else { next + 1 };
+    }
+    [first, last].iter().fold(own, |(lo, hi), f| {
+        let f = (*f).clamp(range.from, range.to - 1);
+        (lo.min(f), hi.max(f + 1))
+    })
+}
+
+/// `f` of a clip of the project and what it does at its ends; `None` when it does nothing there.
+fn edges_in<T>(state: &State, clip: &ClipItem, f: impl FnOnce(&Item, &Edges) -> T) -> Option<T> {
+    let mut found = state
+        .sequences
+        .values()
+        .flat_map(|q| q.tracks.iter().flat_map(|t| &t.items).map(move |i| (q, i)));
+    let (seq, item) = found.find(|(_, i)| i.id() == clip.id)?;
+    sequence_edges(seq).get(item.id()).map(|e| f(item, e))
 }
 
 // --- what a layer carries (ovs-render resolve.rs) --------------------------------------------------------

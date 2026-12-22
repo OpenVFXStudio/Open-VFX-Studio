@@ -8,7 +8,7 @@
 // their footage has no more frames the nearest one stands still.
 import { easeAt } from './keys.js'
 import { TRANSITION_KINDS, itemEnd, type ClipItem, type Item, type Project, type SceneItem, type Sequence, type Track, type Transition, type TransitionKind } from './schema.js'
-import { clipLength, clipSpeedMap, isReverse, keyTime, shownFrame } from './timemap.js'
+import { clipLength, clipSpeedMap, isReverse, keyTime, shownFrame, type SpeedMap } from './timemap.js'
 
 export type CutItem = ClipItem | SceneItem
 
@@ -230,11 +230,45 @@ export function heldFrames(project: Pick<Project, 'assets' | 'fps'>, cut: Cut): 
   return { from: after - spare(project, cut.from, 'end', after), to: before - spare(project, cut.to, 'start', before) }
 }
 
+/** The source frames `[from, to)` a clip shows in all, those a transition shows past its edges among them: what the media
+ *  made ahead of it (a reversed file) must hold. */
+export function pictureReach(project: Pick<Project, 'assets' | 'fps'>, item: ClipItem, e: Edges | undefined): { from: number; to: number } {
+  const parts = e ? pictureParts(item, e) : []
+  if (parts.length === 0) return { from: item.in, to: item.out }
+  return reach(project, item, parts[0]!.start, parts[parts.length - 1]!.end, 'picture')
+}
+
+/** A clip as its sound is made (through its time map, with its tone): its map (null without speed), length and source
+ *  frames, with what transitions play past its edges. */
+export function soundReach(project: Pick<Project, 'assets' | 'fps'>, item: ClipItem, e: Edges | undefined): { map: SpeedMap | null; length: number; from: number; to: number } {
+  const map = clipSpeedMap(item) ?? null
+  if (!e) return { map, length: clipLength(item), from: item.in, to: item.out }
+  const { start, end } = soundPart(project, item, e)
+  const [length, before] = [end - start, item.start - start]
+  if (!map) return { map, length, from: item.in - before, to: item.in - before + length }
+  return { map: { ...map, cut: map.cut - before }, length, ...reach(project, item, start, end, 'sound') }
+}
+
+function reach(project: Pick<Project, 'assets' | 'fps'>, item: ClipItem, start: number, end: number, what: 'picture' | 'sound'): { from: number; to: number } {
+  const range = footage(project, item, what)
+  let { in: from, out: to } = item
+  const at = (frame: number): number => footageFrame(item, frame - item.start)
+  let last = at(end - 1)
+  // Sound plays on to where the next frame starts.
+  if (what === 'sound') last = at(end) > last ? at(end) - 1 : at(end) + 1
+  for (const asked of range ? [at(start), last] : []) {
+    const f = Math.min(range!.to - 1, Math.max(range!.from, asked))
+    from = Math.min(from, f)
+    to = Math.max(to, f + 1)
+  }
+  return { from, to }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // what a layer carries (resolve.ts)
 
 /** A layer that is one side of a transition: drawn alone on a picture the size of the frame, and mixed with the other side
- *  (the same \`id\`) as `cutLook` says. The window is in frames of the root timeline. */
+ *  (the same `id`) as `cutLook` says. The window is in frames of the root timeline. */
 export type LayerCut = { id: string; side: 'from' | 'to'; kind: string; start: number; end: number; settings?: CutSettings }
 
 /** A layer's picture or sound coming in or going out over `[start, end)` (frames of the root timeline). `cross`: the
