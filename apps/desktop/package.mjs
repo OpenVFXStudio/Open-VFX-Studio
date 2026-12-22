@@ -6,6 +6,8 @@ import { copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fetchChromeHeadlessShell } from '../../scripts/fetch-chrome-headless-shell.mjs'
+import { packFfmpeg } from './ffmpeg.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..', '..')
@@ -20,13 +22,15 @@ if (!win) {
   process.exit(1)
 }
 
+// 0. ffmpeg, first: without the pinned files there is no installer.
+packFfmpeg({ root, desktop: here, platform: `win32-${process.arch}`, args: process.argv.slice(2) })
 // 1. The core.
-run('cargo', ['build', '--release', '-p', 'ovs'])
+run('cargo', ['build', '--release', '--locked', '-p', 'ovs'])
 // 2. The studio and the scene runtime.
 run('pnpm', ['--filter', 'studio', 'run', 'build'])
 run('pnpm', ['--filter', '@ovs/scene', 'run', 'build'])
-// 3. Chrome headless shell for scene renders (fetched once into .cache).
-if (!existsSync(path.join(root, '.cache', 'chrome-headless-shell'))) run('node', ['scripts/fetch-chrome-headless-shell.mjs'])
+// 3. Chrome headless shell for scene renders: the pinned version (fetched and checked when another or none is there).
+await fetchChromeHeadlessShell()
 // 4. esbuild for scene files: the binary @ovs/scene's esbuild uses.
 const sceneRequire = createRequire(path.join(root, 'packages', 'scene', 'package.json'))
 const esbuildPkg = path.dirname(realpathSync(sceneRequire.resolve('esbuild/package.json')))

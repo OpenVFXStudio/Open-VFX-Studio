@@ -1335,30 +1335,6 @@ textarea {
   height: 100%;
   min-height: 0;
 }
-.chat-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-}
-.picker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.picker label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.picker-label {
-  flex: none;
-  white-space: nowrap;
-  color: var(--ink-2);
-}
 .state {
   display: inline-flex;
   align-items: center;
@@ -1391,129 +1367,6 @@ textarea {
 .state-error::before {
   background: var(--cue);
 }
-/* A web address in a reply: the brand colour, underlined, opening in the system browser. */
-.chat-log a {
-  color: var(--brand);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  overflow-wrap: anywhere;
-}
-.chat-log {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  --scroll-pad: 14px;
-  padding-inline: 12px;
-}
-/* The log's end marker takes back the gap before it, so the end keeps only the 14 px (DESIGN.md §4). */
-.chat-end {
-  flex: none;
-  margin-top: -10px;
-}
-/* Agent tab, desktop app picked: what OVS can do here (connect once) and where the chat happens, padded like the log. */
-.chat-external {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  --scroll-pad: 14px;
-  padding-inline: 12px;
-  overflow: auto;
-}
-/* The one-time "connect OVS to Claude Code" question (spec 2026-12-08): the same box as the control banner above it,
- * not a red cue (nothing is wrong); Connect is the primary button. */
-.connect-desktop {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  color: var(--ink-2);
-  line-height: 1.5;
-}
-.connect-desktop strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-.connect-desktop .actions {
-  display: flex;
-  gap: 8px;
-}
-.connect-desktop code {
-  font-family: var(--tc);
-  user-select: all;
-}
-/* The hint fills the agent window's width: a cap in ch (a Latin digit) cut Korean lines at about half the window. */
-.chat-empty {
-  color: var(--ink-2);
-  text-wrap: pretty;
-}
-.msg {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-}
-.msg-you {
-  align-self: flex-end;
-  max-width: 88%;
-  padding: 7px 10px;
-}
-.msg-agent {
-  padding-left: 10px;
-  border-left: 2px solid var(--tally);
-}
-.msg-thought {
-  color: var(--ink-3);
-  font-size: var(--fs-small);
-  white-space: pre-wrap;
-  padding-left: 12px;
-}
-.msg-thought summary {
-  cursor: pointer;
-}
-.msg-notice {
-  color: var(--ink-3);
-  font-size: var(--fs-small);
-  align-self: flex-end;
-}
-.tool-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-small);
-  padding: 2px 0 2px 12px;
-  color: var(--ink-2);
-}
-.tool-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-}
-.tool-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  border: 1.5px solid var(--tally);
-  flex: none;
-}
-.tool-row.is-in_progress .tool-dot {
-  background: var(--tally);
-}
-.tool-row.is-completed .tool-dot {
-  background: var(--ok);
-  border-color: var(--ok);
-}
-.tool-row.is-failed .tool-dot {
-  background: var(--cue);
-  border-color: var(--cue);
-}
-.tool-row.is-failed .tool-status {
-  color: var(--cue-ink);
-}
 .ask {
   display: flex;
   flex-direction: column;
@@ -1532,26 +1385,6 @@ textarea {
   color: var(--ink-2);
   font-size: var(--fs-small);
 }
-.sign-in {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-}
-.sign-in h2 {
-  margin: 0;
-  font-size: var(--fs-head);
-  font-weight: 600;
-}
-.sign-in > p {
-  color: var(--ink-2);
-}
-.sign-in .sign-in-wait {
-  color: var(--tally);
-}
-.sign-in .link {
-  align-self: flex-start;
-}
 .key-form {
   display: flex;
   flex-wrap: wrap;
@@ -1568,138 +1401,6 @@ textarea {
 }
 .key-form .hint {
   flex-basis: 100%;
-}
-.stopped {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-left: 10px;
-  border-left: 2px solid var(--cue);
-}
-.composer {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--line);
-}
-.composer textarea {
-  resize: none;
-  min-height: 64px;
-}
-/* The message box: the text, with a round send button in its bottom-right corner (an up arrow; a square stops). */
-.composer-box {
-  position: relative;
-}
-.composer-box textarea {
-  display: block;
-  width: 100%;
-  padding-right: 44px;
-}
-.composer-send {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-small);
-}
-.composer-send:disabled {
-  background: var(--g3);
-  color: var(--ink-3);
-  cursor: default;
-}
-.composer-foot:empty,
-.composer-foot:has(> .composer-info:empty) {
-  display: none;
-}
-.composer-foot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.composer-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-}
-/* Agent replies (Markdown.tsx): plain paragraphs and lists, not pre-wrapped text. */
-.msg-agent {
-  white-space: normal;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.msg-agent ul,
-.msg-agent ol {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.msg-agent code {
-  font-family: var(--tc);
-  font-size: var(--fs-small);
-  padding: 0 4px;
-}
-.msg-agent strong,
-.msg-agent .md-h {
-  font-weight: 600;
-}
-/* Who pays for the chosen agent, under the picker. */
-.billing {
-  flex-basis: 100%;
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-}
-/* The status sits at the end of the picker row; the billing line wraps under the picker only. */
-.chat-head {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-}
-.chat-head .picker {
-  flex: 1;
-  min-width: 0;
-}
-/* The agent menu takes the room left beside the status, never more (a long agent name used to run under it). */
-.chat-head .picker label {
-  flex: 1;
-  min-width: 0;
-}
-.chat-head .picker select {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  text-overflow: ellipsis;
-}
-.chat-head .state {
-  flex: none;
-  margin-top: 7px;
-  margin-left: 4px;
-}
-/* One editor at a time: who edits, and the switch. */
-.control-banner {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 10px 12px 0;
-  padding: 10px 12px;
-  color: var(--ink-2);
-}
-.control-banner.is-request {
-  background: var(--tally-wash);
-  color: var(--ink);
-}
-.composer textarea:disabled {
-  opacity: 0.6;
 }
 
 /* A destructive answer (Delete, Discard: DESIGN.md §5) is a plain button with red words, never the main one. */
@@ -1885,23 +1586,6 @@ button.danger:hover:not(:disabled) {
 /* Timeline as a drop target for media. */
 .timeline-wrap.dropping {
   box-shadow: inset 0 0 0 2px var(--ink-2);
-}
-
-/* A finished render: where the video is. */
-.job-file {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  width: 100%;
-}
-.job-file .muted {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-small);
 }
 
 /* Title bar: brand, menus, project name ------------------------------------------------------------------------- */
@@ -3693,36 +3377,6 @@ button.danger:hover:not(:disabled) {
   color: var(--tally-ink);
 }
 
-/* Jobs: a row is the name and state on one line, then progress, time left and Cancel. */
-.row.job-row {
-  flex-direction: column;
-  align-items: stretch;
-  flex-wrap: nowrap;
-}
-.job-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.job-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The state: quiet, done in the "done" green (DESIGN.md §2), failed in the error colour. */
-.job-state {
-  font-size: var(--fs-small);
-  color: var(--ink-2);
-}
-.job-state.state-done {
-  color: var(--ok);
-}
-.job-state.state-failed {
-  color: var(--cue-ink);
-}
 /* A history row says at most two lines (an import names two files, then how many more); the whole on hover. */
 .history-panel .row-text {
   display: -webkit-box;
@@ -3731,20 +3385,6 @@ button.danger:hover:not(:disabled) {
   line-clamp: 2;
   overflow: hidden;
 }
-.job-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.job-bar progress {
-  flex: 1;
-  min-width: 60px;
-}
-.job-bar .muted {
-  white-space: nowrap;
-}
-
 /* Model library: what models do, in groups; the licence on every card. */
 .store-nav-group {
   display: flex;
@@ -3893,30 +3533,6 @@ button.danger:hover:not(:disabled) {
 .store-agent-state.is-on::before {
   background: var(--brand);
 }
-/* A request handed to an agent outside OVS, to copy into it (the agent window). */
-.handed-request {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  margin-bottom: 8px;
-  border: 1px solid var(--tally-line);
-  border-radius: var(--r-card);
-  background: var(--tally-wash);
-}
-.handed-request p {
-  margin: 0;
-}
-.handed-text {
-  font-weight: 600;
-  user-select: text;
-  overflow-wrap: anywhere;
-}
-.handed-request .actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .store-how {
   margin: 0;
   font-size: var(--fs-small);
@@ -4013,8 +3629,7 @@ button,
   animation: ovs-toast var(--dur-base) var(--ease-out);
 }
 .recovery,
-.control-banner,
-.connect-desktop,
+
 .agent-bar,
 .prompt {
   animation: ovs-drop var(--dur-base) var(--ease-out);
@@ -4237,10 +3852,6 @@ details[open]::details-content {
 .scroll-area > :last-child {
   margin-block-end: 0;
 }
-.msg,
-.msg-notice,
-.msg-thought,
-.tool-row,
 .subagent {
   animation: ovs-rise var(--dur-base) var(--ease-out);
 }
@@ -4263,7 +3874,6 @@ progress::-webkit-progress-value {
   transition: width 400ms var(--ease-out);
   background: var(--brand);
 }
-.job-bar progress[value='0']::-webkit-progress-bar,
 .gen-job progress[value='0']::-webkit-progress-bar {
   background: linear-gradient(90deg, var(--g3) 0%, var(--ink-3) 50%, var(--g3) 100%);
   background-size: 200% 100%;
@@ -4885,31 +4495,6 @@ input[type='range']:disabled {
   margin-block: auto;
 }
 
-/* The agent window until its own sheet is in (branch pro-agent: styles/agent.css). Take this block out then. */
-.agent-window {
-  --raised: var(--float-raised);
-  --raised-hi: var(--float-raised-hi);
-  --btn-bg: var(--float-btn);
-  --btn-bg-hi: var(--float-btn-hi);
-  --line: var(--float-line);
-  border: 1px solid var(--float-line);
-  border-radius: var(--r-dialog);
-  background: var(--float);
-  box-shadow: var(--float-shadow);
-}
-.msg-you,
-.sign-in,
-.control-banner,
-.connect-desktop,
-.msg-agent code {
-  border-radius: var(--r-card);
-  background: var(--raised);
-}
-.composer-send:not(:disabled) {
-  background: var(--pri-bg);
-  color: var(--pri-ink);
-}
-
 /* The floating agent (AgentDock.tsx, spec 2026-12-08): an orb at the bottom right, and the chat window it opens
  * above it. The orb is the logo; while the agent works it plays the logo loop in a tally ring; a dot marks a reply
  * that came while it was closed. */
@@ -4986,51 +4571,6 @@ input[type='range']:disabled {
   box-shadow:
     0 0 0 2px var(--orb-bg), 0 0 10px var(--brand-glow);
   z-index: 1;
-}
-/* Its size is set inline (AgentDock: 380 × min(560, height - 140) at first, then the user's, kept). */
-.agent-window {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  outline: none;
-  transform-origin: bottom right;
-  animation: ovs-grow var(--dur-base) var(--ease-out);
-}
-.agent-window-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 10px 8px 14px;
-  border-bottom: 1px solid var(--line);
-  font-weight: 600;
-  cursor: grab;
-  user-select: none;
-}
-.agent-window-head:active {
-  cursor: grabbing;
-}
-.agent-window-head > span {
-  flex: 1;
-}
-.agent-window-mark {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--r-small);
-}
-.agent-window-head button.icon {
-  width: 28px;
-  height: 28px;
-}
-.agent-window-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.agent-window-body > * {
-  flex: 1;
-  min-height: 0;
 }
 /* Resize grips on the top and left edges and the top-left corner: invisible strips with the resize cursor. */
 .agent-resize {
@@ -5123,8 +4663,7 @@ input[type='range']:disabled {
 }
 
 /* Dragging the agent: the pointer stays ours (no touch scrolling, no picking up the logo picture). */
-.agent-orb,
-.agent-window-head {
+.agent-orb {
   touch-action: none;
 }
 .agent-dock img,
@@ -5431,31 +4970,6 @@ input[type='range']:disabled {
 .conversation-row:focus-within .conversation-open {
   padding-right: 40px;
 }
-.chat-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 12px 0 6px;
-  color: var(--brand);
-  font-size: var(--fs-small);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.chat-divider::before,
-.chat-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--brand-line), transparent);
-}
-.chat-log .chat-fold {
-  align-self: center;
-  min-height: 0;
-  padding: 5px 12px;
-  border-radius: var(--r-small);
-  font-size: var(--fs-small);
-  color: var(--ink-2);
-}
 
 /* What's new after an update: the version's release notes as plain text, in a calm dialog. */
 .dialog.whats-new {
@@ -5624,9 +5138,6 @@ option:disabled {
 .agent-dock.dragging .agent-orb {
   transform: scale(1.06);
   box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.6);
-}
-.agent-dock.dragging .agent-window {
-  box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.6);
 }
 
 /* Settings › Accounts (DESIGN.md §5): the section's title and one line, then one card per service: its logo in

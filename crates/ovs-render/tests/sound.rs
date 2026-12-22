@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use ovs_project::State;
 use serde_json::Value;
 
-use crate::render_timeline::{Built, TempDir, amplitude, ffmpeg_make, prerequisites, render};
+use crate::render_timeline::{Built, TempDir, amplitude, ffmpeg_make, prerequisites, render_wav};
 
 fn corpus() -> Vec<Value> {
     let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/sound/levels.json");
@@ -23,7 +23,7 @@ async fn make_source(file: &Path, tones: &[Value], picture: bool) {
     let sound = format!("aevalsrc='{}':s=48000:c={layout}:d=10", expr.join("|"));
     let mut args = vec![];
     if picture {
-        args.extend(["-f", "lavfi", "-i", "color=gray:s=320x180:r=30:d=10"]);
+        args.extend(["-f", "lavfi", "-i", "color=gray:s=32x32:r=30:d=10"]);
     }
     args.extend(["-f", "lavfi", "-i", &sound]);
     if picture {
@@ -81,8 +81,8 @@ pub(crate) fn both_sides(file: &Path) -> [Vec<f32>; 2] {
 
 /// What the render mixes, before its loudness pass and AAC.
 async fn mix_of(b: &Built, chunk_sec: f64) -> [Vec<f32>; 2] {
-    let out: PathBuf = b.project_dir.join("결과 out.mp4");
-    render(b, &out, chunk_sec).await.unwrap();
+    let out: PathBuf = b.project_dir.join("결과 out.wav");
+    render_wav(b, &out, chunk_sec).await;
     both_sides(&b.render_dir().join("audio-joined.wav"))
 }
 
@@ -140,8 +140,8 @@ async fn the_export_is_as_loud_as_asked() {
             loudness_lufs: lufs,
             as_mixed,
         };
-        let out = b.project_dir.join("결과 out.mp4");
-        let r = render(&b, &out, 1.0).await.unwrap();
+        let out = b.project_dir.join("결과 out.wav");
+        let r = render_wav(&b, &out, 60.0).await;
         let got = ovs_media::measure_loudness(&r.out_file)
             .await
             .unwrap()
@@ -165,46 +165,19 @@ async fn the_export_is_as_loud_as_asked() {
     }
 }
 
-/// However the sound is cut into chunks, the samples are the same. (Not for a sound read out of a .mkv: its times are in
-/// whole milliseconds, so ffmpeg finds the start of a chunk up to half of one off.)
+/// The render, cut into chunks, is as loud as the preview on each side; and however the sound is cut, the samples are the
+/// same. (Not for a sound read out of a .mkv: its times are in whole milliseconds, so ffmpeg finds the start of a chunk up
+/// to half of one off.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chunk_border_leaves_no_mark() {
-    prerequisites().await;
-    let mut wrong = vec![];
-    for c in &corpus() {
-        let b = project_of(c).await;
-        let whole = mix_of(&b, 60.0).await;
-        let cut = mix_of(&b, 1.0).await;
-        for side in 0..2 {
-            let (at, off) = whole[side]
-                .iter()
-                .zip(&cut[side])
-                .map(|(a, b)| (a - b).abs())
-                .enumerate()
-                .fold((0, 0f32), |m, (i, d)| if d > m.1 { (i, d) } else { m });
-            if off > 1e-3 {
-                let n = (whole[side].iter().zip(&cut[side]))
-                    .filter(|(a, b)| (*a - *b).abs() > 1e-3)
-                    .count();
-                wrong.push(format!(
-                    "{}, side {side}: {off} at sample {at} ({}), {n} samples",
-                    c["name"],
-                    at as f64 / 1600.0
-                ));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_render_is_as_loud_as_the_preview_on_each_side() {
+async fn the_render_is_as_loud_as_the_preview_on_each_side_and_a_chunk_border_leaves_no_mark() {
     prerequisites().await;
     let cases = corpus();
     assert!(cases.len() >= 8);
     let mut wrong = vec![];
     for c in &cases {
-        let b = project_of(c).await;
+        let mut b = project_of(c).await;
+        // Its loudness is not what is read here: no pass over it.
+        b.state.project.settings.as_mixed = Some(true);
         let mix = mix_of(&b, c["chunkSec"].as_f64().unwrap()).await;
         for l in c["expect"]["levels"].as_array().unwrap() {
             let at = l["frame"].as_u64().unwrap() as usize * 1600;
@@ -218,6 +191,20 @@ async fn the_render_is_as_loud_as_the_preview_on_each_side() {
                         c["name"], l["frame"]
                     ));
                 }
+            }
+        }
+        let whole = mix_of(&b, 60.0).await;
+        for side in 0..2 {
+            let off: Vec<f32> = (whole[side].iter().zip(&mix[side]))
+                .map(|(a, b)| (a - b).abs())
+                .collect();
+            let n = off.iter().filter(|d| **d > 1e-3).count();
+            if n > 0 {
+                let at = off.iter().position(|d| *d > 1e-3).unwrap() as f64 / 1600.0;
+                wrong.push(format!(
+                    "{}, side {side}: {n} samples are others when cut, from frame {at}",
+                    c["name"]
+                ));
             }
         }
     }

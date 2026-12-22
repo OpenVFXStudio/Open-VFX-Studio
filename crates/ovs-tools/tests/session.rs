@@ -479,6 +479,40 @@ async fn edits_claim_control_reads_do_not() {
     assert_eq!(claim.2.unwrap()["side"], "external");
 }
 
+/// A chain asked when it was handed over; a message to the agent in OVS meanwhile must not fail its later steps.
+#[tokio::test]
+async fn the_steps_of_a_chain_do_not_ask_again() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external").with_run("r1".into());
+    s.call(&core, "add_marker", args(json!({"atSec": 1, "label": "x"})))
+        .await;
+    assert_eq!(core.ops_bodies().len(), 1);
+    assert!(
+        !core
+            .sent()
+            .iter()
+            .any(|(_, p, _)| p == "/api/control/claim")
+    );
+}
+
+/// A run names its side and this connection's session, so the core can end it when the session goes away.
+#[tokio::test]
+async fn a_run_names_its_side_and_session() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("inApp");
+    s.call(&core, "begin_run", args(json!({"description": "x"})))
+        .await;
+    let body = core
+        .sent()
+        .into_iter()
+        .find(|(_, p, _)| p == "/api/runs")
+        .and_then(|(_, _, b)| b)
+        .unwrap();
+    assert_eq!(body["side"], "inApp");
+    assert_eq!(body["session"], s.id());
+    assert_ne!(s.id(), ToolSession::new("inApp").id());
+}
+
 #[tokio::test]
 async fn a_chain_session_starts_from_the_agents_seen_versions() {
     let core = FakeCore::default();
@@ -1055,7 +1089,8 @@ async fn render_tool_renders_a_part() {
         .filter(|(m, p, _)| m == "POST" && p == "/api/render")
         .map(|(_, _, b)| b.unwrap())
         .collect();
-    let plain = json!({"preset": "youtube", "outFile": "C:/out/a.mp4"});
+    // The job says who asked for it.
+    let plain = json!({"preset": "youtube", "outFile": "C:/out/a.mp4", "actor": s.actor()});
     let with = |range: Value| {
         let mut v = plain.clone();
         v["range"] = range;
@@ -1076,8 +1111,9 @@ async fn render_tool_renders_a_part() {
 async fn render_passes_on_the_format_and_export_queue_reads_and_changes_the_queue() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");
-    let a = json!({"preset": "youtube", "outFile": "a.mov", "format": "prores", "alpha": true});
+    let mut a = json!({"preset": "youtube", "outFile": "a.mov", "format": "prores", "alpha": true});
     s.call(&core, "render", args(a.clone())).await;
+    a["actor"] = s.actor();
     let sent = core.sent();
     let body = sent.iter().find(|(_, p, _)| p == "/api/render").unwrap();
     assert_eq!(body.2, Some(a));
@@ -1869,6 +1905,34 @@ async fn make_again_refusals_say_what_to_do_next() {
             assert!(!t.contains("Only a picture"), "{code}: {t}");
         }
     }
+}
+
+/// cancel_job asks the core to cancel a job this agent started, and says what came of it.
+#[tokio::test]
+async fn cancel_job_cancels_by_id_and_says_what_came_of_it() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    for (state, says) in [
+        ("cancelled", "Nothing it was making is left"),
+        ("done", "finished already"),
+        ("running", "being stopped"),
+    ] {
+        *core.job.lock().unwrap() =
+            Some(json!({"id": "g 1", "kind": "pipeline", "state": state, "log": []}));
+        let r = s
+            .call(&core, "cancel_job", args(json!({"id": "g 1"})))
+            .await;
+        assert_ne!(r.is_error, Some(true), "{r:?}");
+        assert!(format!("{r:?}").contains(says), "{state}: {r:?}");
+        let (method, path, _) = core.sent().pop().unwrap();
+        assert_eq!(
+            (method.as_str(), path.as_str()),
+            ("POST", "/api/jobs/g%201/cancel-own")
+        );
+    }
+    assert!(ovs_tools::check_args("cancel_job", &args(json!({"id": "a", "all": true}))).is_some());
+    assert!(ovs_tools::NOT_IN_A_CHAIN.contains(&"cancel_job"));
+    assert!(ovs_tools::READ_TOOLS.contains(&"cancel_job"));
 }
 
 /// 3a: strict schemas, and the tools' places in the lists: get_recipe reads, make_again is a chain step.

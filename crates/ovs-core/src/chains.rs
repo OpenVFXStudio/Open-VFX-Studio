@@ -112,9 +112,9 @@ async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Val
     let f = Fields::of(&b)?;
     let label = f.str("label")?;
     let actor = f.actor("actor")?;
-    let side: &'static str = match f.opt_str("side")?.as_deref() {
-        Some("inApp") => "inApp",
-        _ => "external",
+    let (side, run_side): (&'static str, _) = match f.opt_str("side")?.as_deref() {
+        Some("inApp") => ("inApp", ovs_project::RunSide::InApp),
+        _ => ("external", ovs_project::RunSide::External),
     };
     let steps = parse(f.array("steps")?)?;
     let seen: HashMap<String, Value> = b
@@ -123,7 +123,10 @@ async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Val
         .map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
     // Begun now, so the agent gets its id at once (the job may wait in its lane).
-    let run = app.svc.begin_run(&actor, &format!("Chain: {label}"))?;
+    // It names no session: a chain goes on when the agent that began it leaves.
+    let run = app
+        .svc
+        .begin_run_of(&actor, &format!("Chain: {label}"), Some(run_side), None)?;
     let run_id = run.id.clone();
     let n = steps.len();
     let a = app.clone();
@@ -257,7 +260,7 @@ impl Progress<'_> {
                         // Its job waits in its lane: the wait, then the job.
                         match (
                             crate::status::starts_in(self.jobs, &j.id),
-                            self.jobs.guess_sec(&j.kind, j.size),
+                            self.jobs.guess(j),
                         ) {
                             (Some(w), Some(g)) => {
                                 guessed = true;
@@ -266,19 +269,13 @@ impl Progress<'_> {
                             _ => return (None, true),
                         }
                     } else if let Some(j) = running {
-                        match j.eta_sec {
-                            Some(e) => total += e,
-                            None => match self.jobs.guess_sec(&j.kind, j.size) {
-                                Some(g) => {
-                                    guessed = true;
-                                    let el = j
-                                        .started_at
-                                        .map(|s| (crate::jobs::now_ms() - s) as f64 / 1000.0)
-                                        .unwrap_or(0.0);
-                                    total += (g - el).max(0.0);
-                                }
-                                None => return (None, true),
-                            },
+                        let takes = self.jobs.guess(j);
+                        match crate::status::left_of(j, takes, crate::jobs::now_ms()) {
+                            (Some(left), by_guess) => {
+                                guessed |= by_guess;
+                                total += left;
+                            }
+                            (None, _) => return (None, true),
                         }
                     }
                 }
@@ -329,7 +326,8 @@ async fn run_chain(
         .with_run(run_id.clone())
         .with_seen(seen);
     session.set_actor(serde_json::to_value(&actor).unwrap_or(Value::Null));
-    let client = SelfClient::new(app.router.clone(), app.port, app.tokens.api.clone());
+    let agent = jobs.starter_of(ctx.id());
+    let client = SelfClient::new(app.router.clone(), app.port, app.tokens.api.clone(), agent);
     let mut p = Progress {
         ctx: &ctx,
         jobs: &jobs,

@@ -1035,8 +1035,8 @@ pub async fn land_waiting(svc: &Arc<ProjectService>, project: &Path) {
     }
 }
 
-/// Numbered PNG frames → MP4 with OVS's ffmpeg: the H.264 encoder the renderer uses (NVENC, QSV, AMF or
-/// OpenH264), else MPEG-4, which every build has.
+/// Numbered PNG frames → MP4 with OVS's ffmpeg: the H.264 encoder the renderer uses (the card's or
+/// Windows' own), else MPEG-4, which every build has.
 async fn encode(
     out: &Path,
     frames: &str,

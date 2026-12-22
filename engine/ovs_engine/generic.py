@@ -70,6 +70,7 @@ CODECS: tuple[tuple[str, ...], ...] = (
     ("-c:v", "h264_nvenc", "-b:v", "12M"),
     ("-c:v", "h264_qsv", "-b:v", "12M"),
     ("-c:v", "h264_amf", "-b:v", "12M"),
+    ("-c:v", "h264_mf", "-b:v", "12M"),
     ("-c:v", "libopenh264", "-b:v", "12M"),
     ("-c:v", "mpeg4", "-q:v", "2"),
 )

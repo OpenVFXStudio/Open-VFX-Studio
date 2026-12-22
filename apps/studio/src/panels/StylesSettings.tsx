@@ -334,12 +334,12 @@ function StyleRow({ x, pin, open, onToggle, projectOpen }: { x: StyleEntry; pin:
               <span className="style-status-line">{m.versionOf(x.version)}</span>
             )}
             {used?.updateAvailable && (
-              <button type="button" className="small" onClick={own(() => void useStyle(x.id, x.version))}>
-                {m.updateTo(x.version)}
+              <button type="button" className="small" title={m.updateTo(x.version)} onClick={own(() => void useStyle(x.id, x.version))}>
+                {m.updateShort}
               </button>
             )}
             {!used && projectOpen && (
-              <button type="button" className="small" onClick={own(() => void useStyle(x.id))}>
+              <button type="button" className="small" title={m.useHereHint} onClick={own(() => void useStyle(x.id))}>
                 {m.useHere}
               </button>
             )}
@@ -425,7 +425,7 @@ export function StylesSettings() {
   return (
     <fieldset className="settings-field styles-settings" aria-labelledby="settings-section-title">
       <div className="styles-top">
-        <button type="button" disabled={!projectOpen} onClick={openSaveStyle}>
+        <button type="button" title={m.saveProjectHint} disabled={!projectOpen} onClick={openSaveStyle}>
           {m.saveProject}
         </button>
         <button type="button" onClick={() => void startImport()}>

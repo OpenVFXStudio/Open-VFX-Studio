@@ -79,7 +79,7 @@ fn opts(w: f64, h: f64, files: HashMap<String, CaptionFile>) -> GraphOptions {
         speed_sounds: Default::default(),
         effect_files: Default::default(),
         caption_files: files,
-        untagged_hd: Default::default(),
+        readings: Default::default(),
         ducking: Default::default(),
         lut_files: Default::default(),
     }
@@ -207,7 +207,8 @@ async fn a_drawn_caption_keeps_its_transparency_on_a_transparent_ground() {
         background: Some("#ffcc00".into()),
         background_opacity: Some(50),
         color: Some("#2040c0".into()),
-        size: Some(120),
+        size: Some(330),
+        weight: Some(900),
         ..Default::default()
     };
     let layers = [caption("a", 0, 60, "OVS", Some(look.clone()))];
@@ -245,18 +246,19 @@ async fn a_drawn_caption_keeps_its_transparency_on_a_transparent_ground() {
                 seen[3].abs_diff(want[3]) <= 2,
                 "at {x},{y}: {seen:?}, drawn {want:?}"
             );
-            // Colours are kept for two pixels by two, so an edge has its neighbours' in it: compared where all is one.
-            let inside = (2..cw - 2).contains(&cx) && (2..ch - 2).contains(&cy);
+            // The colour has half the picture's size, and halving and doubling it mixes in what is up to 3 pixels away:
+            // near an edge it is off by many levels. Compared well inside one colour: only the rounding is left there.
+            let inside = (8..cw - 8).contains(&cx) && (8..ch - 8).contains(&cy);
             if want[3] < 100
                 || !inside
-                || (0..25).any(|n| of(&drawn, (cy + n / 5 - 2) * cw + cx + n % 5 - 2) != want)
+                || (0..289).any(|n| of(&drawn, (cy + n / 17 - 8) * cw + cx + n % 17 - 8) != want)
             {
                 continue;
             }
             flat += 1;
             solid += usize::from(want[3] == 255);
             assert!(
-                (0..3).all(|c| seen[c].abs_diff(want[c]) <= 6),
+                (0..3).all(|c| seen[c].abs_diff(want[c]) <= 2),
                 "at {x},{y}: {seen:?}, drawn {want:?}"
             );
         }

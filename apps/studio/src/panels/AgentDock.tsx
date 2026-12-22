@@ -89,8 +89,12 @@ export function AgentDock() {
   // The click that ends a drag of the orb must not also open or close the window.
   const dragged = useRef(false)
   const win = useRef<HTMLElement>(null)
+  const orb = useRef<HTMLButtonElement>(null)
   // The window shows the conversation, or the list of conversations.
   const [pane, setPane] = useState<'chat' | 'list'>('chat')
+
+  // Which tab the window opens on, read before it opens, so the other one never flashes first.
+  useEffect(() => void useStudio.getState().loadAgentSettings().catch(() => undefined), [])
 
   // Ctrl+J from anywhere.
   useEffect(() => {
@@ -243,6 +247,7 @@ export function AgentDock() {
             role="dialog"
             aria-label={m.agentDock.title}
             className="agent-window"
+            data-short={winSize.h < 440 || undefined}
             style={{ width: winSize.w, height: winSize.h }}
             tabIndex={-1}
             onKeyDown={(e) => {
@@ -250,7 +255,10 @@ export function AgentDock() {
                 e.stopPropagation()
                 // From the list, Escape goes back to the conversation (wherever the focus is); from there it closes.
                 if (pane === 'list') setPane('chat')
-                else close()
+                else {
+                  close()
+                  orb.current?.focus({ preventScroll: true })
+                }
               }
             }}
           >
@@ -298,6 +306,7 @@ export function AgentDock() {
       </Leave>
       <button
         type="button"
+        ref={orb}
         className={`agent-orb${working ? ' working' : ''}`}
         aria-label={m.agentDock.orb}
         aria-expanded={open}

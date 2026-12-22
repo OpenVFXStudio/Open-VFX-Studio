@@ -11,7 +11,7 @@ use crate::routes::media::inside_dir;
 use crate::routes::{Body, Fields, Query, type_name};
 use crate::server::AppState;
 use crate::service::{ProjectService, default_actor, system_actor};
-use crate::settings::{AgentChoice, load_settings};
+use crate::settings::{Talk, load_settings};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
@@ -111,7 +111,7 @@ pub async fn send_to_agent(
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
 
-    if mode == SendMode::Auto && settings.agent != AgentChoice::External {
+    if mode == SendMode::Auto && settings.talk == Talk::Here {
         let chat = deps
             .chat
             .clone()
@@ -132,8 +132,9 @@ pub async fn send_to_agent(
         });
     }
 
+    // The chat's own tools are connected too, but nobody is talked to there now.
     let agents = deps.registry.list();
-    let Some(first) = agents.first() else {
+    let Some(first) = agents.iter().find(|a| !a.in_app) else {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "NoAgent",

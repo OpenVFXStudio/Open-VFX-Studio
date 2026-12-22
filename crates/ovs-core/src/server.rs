@@ -14,8 +14,6 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::acp_launch::AcpRuntime;
-use crate::agent_install::InstallDeps;
 use crate::agents::AgentRegistry;
 use crate::auth::{authorize, deny, guard, media_headers};
 use crate::chat::{ChatDeps, ChatHub};
@@ -48,12 +46,12 @@ pub struct CoreOpts {
     pub ovs_home: Option<PathBuf>,
     /// Starts agent processes (the in-app chat, its installer); `None` = [`real_spawner`]. Tests pass a fake.
     pub spawner: Option<Arc<dyn Spawner>>,
-    /// Where the in-app agent's Node and adapters are; `None` = [`AcpRuntime::from_env`] (`<home>/agents`).
-    pub agent_runtime: Option<AcpRuntime>,
+    /// Finds Claude Code and Codex; `None`: the ones installed on this computer.
+    pub programs: Option<Arc<dyn crate::agent_link::program::Programs>>,
+    /// The Node the scene packages use; `None`: `OVS_NODE`, else OVS's own.
+    pub node: Option<PathBuf>,
     /// The agents' API keys; `None` = the OS keychain.
     pub secrets: Option<Arc<dyn Secrets>>,
-    /// Download OVS's own ffmpeg at start when none is found (the app does; tests and embedders do not).
-    pub install_ffmpeg: bool,
     /// Write a crash report for a panic (the panic hook; the `ovs core` command does, tests do not). Unclean exits
     /// of earlier cores are reported either way.
     pub crash_reports: bool,
@@ -63,6 +61,9 @@ pub struct CoreOpts {
     pub fetch: Option<Arc<dyn crate::agent_install::Fetch>>,
     /// OVS's playbooks (built-in effects, example scenes); `None` = [`crate::scene_examples::playbooks_dir`].
     pub playbooks: Option<PathBuf>,
+    /// The home whose agent settings (`.claude.json`, `.claude`, `.codex`) connecting writes; `None` = env
+    /// `OVS_AGENT_HOME`, else the user's.
+    pub agents_home: Option<PathBuf>,
 }
 
 impl Default for CoreOpts {
@@ -74,13 +75,14 @@ impl Default for CoreOpts {
             scene_runtime: resolve_scene_runtime(),
             ovs_home: None,
             spawner: None,
-            agent_runtime: None,
+            programs: None,
+            node: None,
             secrets: None,
-            install_ffmpeg: false,
             crash_reports: false,
             models: None,
             fetch: None,
             playbooks: None,
+            agents_home: None,
         }
     }
 }
@@ -130,6 +132,8 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     /// OVS's playbooks folder (built-in effects).
     pub playbooks: PathBuf,
+    /// Another home for what connecting writes ([`CoreOpts::agents_home`]); `None`: the user's.
+    pub agents_home: Option<PathBuf>,
     /// The app's own router, once built: chains call tools through it, in process.
     pub router: Arc<std::sync::OnceLock<Router>>,
 }
@@ -139,6 +143,7 @@ pub struct AppState {
 pub fn app(state: AppState) -> Router {
     // Route layers, innermost first: body parsing (Fastify's 400/413/415), then the token check, then /media headers.
     let routed = crate::routes::router()
+        .route_layer(from_fn(crate::routes::agent_of))
         .route_layer(from_fn(crate::routes::body_parser))
         .route_layer(from_fn_with_state(state.clone(), authorize))
         .route_layer(from_fn(media_headers))
@@ -263,6 +268,8 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
     );
     if opts.crash_reports {
         crate::crash::install_panic_hook(crash.clone());
+        let file = crash.started_file();
+        let _ = tokio::task::spawn_blocking(move || ovs_media::started::note_in(&file)).await;
     }
     let bus = EventBus::new();
     let agents = AgentRegistry::new(Some(bus.clone()));
@@ -311,24 +318,29 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         home: home.clone(),
         spawner: spawner.clone(),
         secrets: secrets.clone(),
-        runtime: opts
-            .agent_runtime
+        programs: opts
+            .programs
             .clone()
-            .unwrap_or_else(|| AcpRuntime::from_env(&home)),
-        install: InstallDeps::real(spawner.clone()),
+            .unwrap_or_else(|| Arc::new(crate::agent_link::program::Installed)),
+        node: opts.node.clone().or_else(|| {
+            std::env::var_os("OVS_NODE")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        }),
         mcp: McpLaunchOpts::default(),
     });
-    // No ffmpeg anywhere: get OVS's own into <home>/runtime (a "Download ffmpeg" job in the studio's Jobs tab).
-    if opts.install_ffmpeg
-        && !tokio::task::spawn_blocking(crate::ffmpeg_install::ffmpeg_ready)
-            .await
-            .unwrap_or(true)
+    // An agent's session that ends without a word: its open runs end (their steps stay, as one undo step), so the
+    // person's own edits are not held, and nobody outside has the project any more once the last one is gone.
     {
-        crate::ffmpeg_install::start_install_job(
-            &service,
-            home.clone(),
-            InstallDeps::real(spawner.clone()),
-        );
+        let (svc, chat) = (Arc::downgrade(&service), Arc::downgrade(&chat));
+        agents.on_gone(Arc::new(move |session, others| {
+            if let (Some(svc), Some(s)) = (svc.upgrade(), session) {
+                svc.end_runs_of(s);
+            }
+            if !others && let Some(chat) = chat.upgrade() {
+                chat.outside_gone();
+            }
+        }));
     }
     // The verified model list, once a day when one is set up (failures keep the last good list).
     if let Some(url) = crate::models::registry::registry_url()
@@ -367,6 +379,10 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         recording: recording.clone(),
         shutdown: stop.clone(),
         playbooks,
+        agents_home: opts
+            .agents_home
+            .clone()
+            .or_else(crate::claude_connect::agents_home_from_env),
         router: Arc::new(std::sync::OnceLock::new()),
     };
     let own = state.router.clone();

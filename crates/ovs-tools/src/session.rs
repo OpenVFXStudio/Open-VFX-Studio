@@ -18,7 +18,7 @@ use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, ne
 use crate::{ClientError, Core, CoreError};
 
 /// What an agent is told when the user has pressed Stop in OVS.
-pub const STOPPED_TEXT: &str = "The user pressed Stop in OVS. Stop editing, say what you had done, and wait for the \nuser. They resume agents with 'Let agents edit again' in OVS.";
+pub const STOPPED_TEXT: &str = "The user pressed Stop in OVS. Stop editing, say what you had done, and wait for the \nuser. They resume agents with 'Allow again' in OVS.";
 
 pub const STALE_TEXT: &str =
     "The user changed or is holding this item; call get_timeline and try again.";
@@ -1475,7 +1475,7 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 38] = [
+pub const READ_TOOLS: [&str; 39] = [
     "measure_loudness",
     "list_luts",
     "read_scopes",
@@ -1508,6 +1508,7 @@ pub const READ_TOOLS: [&str; 38] = [
     "list_assets",
     "get_pending_edits",
     "get_job",
+    "cancel_job",
     "get_recipe",
     "export_otio",
     "render",
@@ -1525,7 +1526,8 @@ struct FpsInfo {
 /// Tools a chain step may not be: runs belong to the chain, and chains do not nest.
 /// Switching the project mid-chain would leave the chain's run behind in the other project. Pipelines and techniques
 /// run agent code: one at a time, each looked at before the next (plan 3c, Decision 8).
-pub const NOT_IN_A_CHAIN: [&str; 13] = [
+pub const NOT_IN_A_CHAIN: [&str; 14] = [
+    "cancel_job",
     "export_queue",
     "write_model",
     "write_family",
@@ -1546,6 +1548,8 @@ pub const NOT_IN_A_CHAIN: [&str; 13] = [
 pub struct ToolSession {
     /// `inApp` or `external`: the side whose control an edit claims.
     side: &'static str,
+    /// This connection's own name for itself, the same while it lives: the core ends its open runs when it goes away.
+    id: String,
     actor: Mutex<Value>,
     /// Open runs, oldest first. Several when subagents of one agent work in parallel (they share this connection):
     /// each edit then names its run (`runId`).
@@ -1586,7 +1590,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         }
         "list_styles" | "use_style" | "rename_style" | "export_style" | "import_style"
         | "get_style_sources" => strict_keys(schema, args, &[]),
-        "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
+        "write_effect" | "list_effects" | "keep_effect" | "cancel_job" => {
+            strict_keys(schema, args, &[])
+        }
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
         | "delete_marker" | "export_queue" | "move_to_folder" | "edit_folder" | "remove_media"
@@ -1646,6 +1652,7 @@ impl ToolSession {
     pub fn new(side: &'static str) -> ToolSession {
         ToolSession {
             side,
+            id: ovs_project::new_id("s"),
             actor: Mutex::new(json!({"kind": "agent", "name": "agent"})),
             runs: Mutex::new(Vec::new()),
             pinned: None,
@@ -1682,6 +1689,10 @@ impl ToolSession {
 
     pub fn side(&self) -> &'static str {
         self.side
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// Stop ended this session's runs in the core: forget them, so later edits do not name an ended run.
@@ -1937,8 +1948,12 @@ impl ToolSession {
             return fail(format!("Invalid: {name} cannot be a step of a chain."));
         }
         let side = self.side;
-        // Ask only when this side is not known to be in control (a `control` event clears that at once).
-        if !READ_TOOLS.contains(&name) && c.control_owner().as_deref() != Some(side) {
+        // Ask only when this side is not known to be in control (a `control` event clears that at once). A chain asked
+        // when it was handed over: its steps go on whoever begins meanwhile, each kept safe by versions and its run.
+        if !READ_TOOLS.contains(&name)
+            && self.pinned.is_none()
+            && c.control_owner().as_deref() != Some(side)
+        {
             let client = self.actor()["name"].as_str().unwrap_or("agent").to_string();
             let body = json!({ "side": side, "client": client });
             match c.request("POST", "/api/control/claim", Some(&body)).await {
@@ -2817,7 +2832,8 @@ impl ToolSession {
             }
             "begin_run" => {
                 // Other open runs stay open: subagents of one agent work in parallel on this connection.
-                let body = json!({"actor": self.actor(), "description": arg(a, "description")});
+                let body = json!({"actor": self.actor(), "description": arg(a, "description"),
+                    "side": self.side, "session": self.id});
                 let run = c.request("POST", "/api/runs", Some(&body)).await?;
                 if let Some(id) = run["id"].as_str() {
                     self.runs.lock().unwrap().push(id.to_string());
@@ -3598,7 +3614,11 @@ impl ToolSession {
             }
             "install_scene_package" => {
                 let body = json!({ "name": arg(a, "name"), "version": arg(a, "version"), "actor": self.actor() });
-                install_answer(c.request("POST", "/api/scene-packages", Some(&body)).await)
+                match c.request("POST", "/api/scene-packages", Some(&body)).await {
+                    // A library of OVS's own: no job, only how to use it.
+                    Ok(v) if v["shipped"] == true => Ok(json_result(&v)),
+                    r => install_answer(r),
+                }
             }
             "generate" => {
                 let run = match self.pick_run(a) {
@@ -4256,7 +4276,7 @@ impl ToolSession {
                 r
             }
             "render" => {
-                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile")});
+                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile"), "actor": self.actor()});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
                 for k in ["size", "quality", "format", "alpha"] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
@@ -4336,8 +4356,19 @@ impl ToolSession {
                     None => jobs.remove(0),
                 }))
             }
+            "cancel_job" => {
+                let path = format!("/api/jobs/{}/cancel-own", enc(&arg_str(a, "id").unwrap_or_default()));
+                let mut j = short_job(c.request("POST", &path, Some(&json!({}))).await?);
+                j["note"] = json!(match j["state"].as_str() {
+                    Some("cancelled") => "Cancelled. Nothing it was making is left in the project.",
+                    Some("done") => "It had finished already: its result is in the project.",
+                    Some("failed") => "It had failed already.",
+                    _ => "It is being stopped, which can take a moment: get_job says when it has ended.",
+                });
+                Ok(json_result(&j))
+            }
             "export_otio" => {
-                let mut body = json!({"path": arg(a, "path")});
+                let mut body = json!({"path": arg(a, "path"), "actor": self.actor()});
                 if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
                     body["sequence"] = Value::String(s);
                 }

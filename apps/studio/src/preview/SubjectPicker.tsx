@@ -124,7 +124,7 @@ export function SubjectPicker() {
         <span className={loading ? 'sweep' : undefined} role="status">
           {hint}
         </span>
-        <button type="button" className="primary" disabled={!target || loading} onClick={() => target && void trackPick(target)}>
+        <button type="button" className="primary" title={m.vfx.trackHint} disabled={!target || loading} onClick={() => target && void trackPick(target)}>
           {m.vfx.track}
         </button>
         <button type="button" onClick={() => void cancelPick()}>

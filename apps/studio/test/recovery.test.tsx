@@ -47,7 +47,7 @@ describe('RecoveryNotice', () => {
   it('starts open when work stopped, so what to pick up shows at once; with nothing to pick up it is one line', async () => {
     recovery = { crashes: [crash], renders: [renderEntry], runs: [] }
     const v = render(<RecoveryNotice />)
-    expect(await screen.findByRole('button', { name: 'Resume export' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true')
     v.unmount()
     recovery = { crashes: [crash], renders: [], runs: [] }
@@ -101,7 +101,7 @@ describe('RecoveryNotice', () => {
     recovery = { crashes: [], renders: [renderEntry], runs: [] }
     render(<RecoveryNotice />)
     await opened()
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume export' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }))
     await waitFor(() => expect(posts()).toContain('/api/recovery/renders/old1/resume'))
     await waitFor(() => expect(useStudio.getState().tab).toBe('jobs'))
   })
@@ -111,9 +111,9 @@ describe('RecoveryNotice', () => {
     render(<RecoveryNotice />)
     const n = await opened()
     const rows = within(n).getAllByRole('listitem')
-    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Keep its changes' }))
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Keep' }))
     await waitFor(() => expect(posts()).toContain('/api/runs/r1/end'))
-    fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Undo its changes' }))
+    fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/undo')?.body).toMatchObject({ runId: 'r2' }))
   })
 
@@ -123,8 +123,8 @@ describe('RecoveryNotice', () => {
     const n = await opened()
     expect(n.textContent).toContain('“Tighten the intro” was interrupted before it changed anything')
     expect(n.textContent).not.toContain('0 steps')
-    expect(within(n).queryByRole('button', { name: 'Keep its changes' })).toBeNull()
-    expect(within(n).queryByRole('button', { name: 'Undo its changes' })).toBeNull()
+    expect(within(n).queryByRole('button', { name: 'Keep' })).toBeNull()
+    expect(within(n).queryByRole('button', { name: 'Undo' })).toBeNull()
     fireEvent.click(within(within(n).getByRole('listitem')).getByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(posts()).toContain('/api/runs/r1/end'))
   })
@@ -138,10 +138,10 @@ describe('RecoveryNotice', () => {
     })
     render(<RecoveryNotice />)
     await opened()
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo its changes' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(useStudio.getState().toast).toContain('History'))
     expect(posts()).not.toContain('/api/runs/r1/end')
-    expect(screen.getByRole('button', { name: 'Undo its changes' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
     useStudio.getState().dismissToast()
   })
 
@@ -150,7 +150,7 @@ describe('RecoveryNotice', () => {
     ;(window as any).ovsDesktop = { shell: 'electron', pick: async () => [], reveal }
     recovery = { crashes: [crash], renders: [], runs: [] }
     render(<RecoveryNotice />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Show crash report' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Crash report' }))
     expect(reveal).toHaveBeenCalledWith('C:\\home\\crashes\\c1.json')
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(posts()).toContain('/api/crashes/c1/seen'))
@@ -174,7 +174,7 @@ describe('RecoveryNotice: interrupted recordings', () => {
     recovery = { crashes: [], renders: [], runs: [], recordings: [rec] }
     render(<RecoveryNotice />)
     await opened()
-    fireEvent.click(await screen.findByRole('button', { name: 'Put it on the timeline' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }))
     await waitFor(() => expect(posts()).toContain('/api/recovery/recordings/2026-12-09_14-30-00/place'))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Recovery' })).toBeNull())
   })
@@ -186,7 +186,7 @@ describe('RecoveryNotice: interrupted recordings', () => {
     try {
       render(<RecoveryNotice />)
       await opened()
-      fireEvent.click(await screen.findByRole('button', { name: 'Put it on the timeline' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Add' }))
       await waitFor(() => expect(calls.find((c) => c.url.endsWith('/place'))?.body).toEqual({ sequence: 'seq 2' }))
     } finally {
       useStudio.setState({ currentSequence: before })
@@ -202,15 +202,15 @@ describe('RecoveryNotice: interrupted recordings', () => {
       </>,
     )
     await opened()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete it' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     const ask = await screen.findByRole('dialog')
     expect(ask.textContent).toContain('Delete this recording? This cannot be undone.')
     expect(document.activeElement?.textContent).toBe('Cancel')
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(posts()).not.toContain('/api/recovery/recordings/2026-12-09_14-30-00/delete')
-    fireEvent.click(screen.getByRole('button', { name: 'Delete it' }))
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete it' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(posts()).toContain('/api/recovery/recordings/2026-12-09_14-30-00/delete'))
   })
 

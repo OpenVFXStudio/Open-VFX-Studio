@@ -7,7 +7,7 @@ use ovs_core::{Job, JobSpec, JobState, Jobs};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use crate::common::until;
+use crate::common::{Tmp, until};
 
 async fn tick(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
@@ -206,12 +206,14 @@ async fn emits_snapshot_copies_tracks_progress_and_eta() {
         ctx.progress(0.01);
         tokio::time::sleep(Duration::from_millis(10)).await;
         ctx.progress(0.5);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        ctx.progress(0.6);
         g2.wait().await;
         Ok(Value::Null)
     }));
-    tick(60).await;
+    tick(90).await;
     let live = q.get(&j.id).unwrap();
-    assert_eq!(live.progress, 0.5);
+    assert_eq!(live.progress, 0.6);
     assert!(live.eta_sec.is_some());
     g.open();
     tick(30).await;
@@ -358,6 +360,114 @@ async fn guess_scales_by_size() {
     let plain = jobs.guess_sec("vfx-mask", None).unwrap();
     assert!((plain - one).abs() < 1e-9, "{plain} {one}");
     assert_eq!(jobs.guess_sec("render", None), None);
+}
+
+/// The time left comes from the pace of the work, not from what came before it: a model that loads for long and then
+/// draws fast is not said to need its loading time again for every step.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_time_left_leaves_out_what_came_before_the_bar_moved() {
+    let jobs = Jobs::new(None);
+    let g = Gate::new();
+    let g2 = g.clone();
+    let j = jobs.add(JobSpec::new("generate", "x", true, move |ctx| async move {
+        ctx.progress(0.02);
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        ctx.progress(0.1);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        ctx.progress(0.2);
+        g2.wait().await;
+        Ok(Value::Null)
+    }));
+    until_progress(&jobs, &j.id, 0.2).await;
+    // 50 ms for a tenth: 0.4 s left. Counting the loading it would be 2.6 s.
+    let eta = jobs.get(&j.id).unwrap().eta_sec.unwrap();
+    assert!((0.3..1.6).contains(&eta), "{eta}");
+    g.open();
+}
+
+/// A pipeline's bar starts again with each model it runs, so the job shows no time from it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bar_of_one_step_gives_no_time_for_the_job() {
+    let jobs = Jobs::new(None);
+    let g = Gate::new();
+    let g2 = g.clone();
+    let spec = JobSpec::new("pipeline", "x", true, move |ctx| async move {
+        for p in [0.1, 0.5, 0.9, 0.1, 0.2] {
+            ctx.progress(p);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        ctx.progress(0.3);
+        g2.wait().await;
+        Ok(Value::Null)
+    });
+    let j = jobs.add(spec.bar_of_a_step());
+    until_progress(&jobs, &j.id, 0.3).await;
+    assert_eq!(jobs.get(&j.id).unwrap().eta_sec, None);
+    g.open();
+}
+
+async fn until_progress(jobs: &Jobs, id: &str, p: f64) {
+    for _ in 0..500 {
+        if jobs.get(id).unwrap().progress == p {
+            return;
+        }
+        tick(10).await;
+    }
+    panic!("{:?}", jobs.get(id));
+}
+
+/// A generation or a pipeline is timed by jobs that did the same work, of about its size, and by nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_is_timed_only_by_the_same_work() {
+    let work = |like: &str, size: f64| ovs_core::models::work::Work {
+        like: like.into(),
+        size,
+    };
+    let jobs = Jobs::new(None);
+    let ran = |ms: u64, w| sleepy("pipeline", ms, 0.0).work(w);
+    let j = jobs.add(ran(200, work("a", 10.0)));
+    done(&jobs, &j.id).await;
+    let g = Gate::new();
+    let front = jobs.add(gated("pipeline", "front", true, &g));
+    let guess = |w| jobs.guess(&jobs.add(ran(1, w)));
+    let one = guess(work("a", 10.0)).unwrap();
+    assert!((0.15..1.5).contains(&one), "{one}");
+    let two = guess(work("a", 20.0)).unwrap();
+    assert!((two - 2.0 * one).abs() < 1e-9, "{one} {two}");
+    // Four times the work, or another pipeline: nothing was measured.
+    assert_eq!(guess(work("a", 40.0)), None);
+    assert_eq!(guess(work("b", 10.0)), None);
+    // Not by its kind either: "the last pipeline" says nothing.
+    assert_eq!(jobs.guess_sec("pipeline", None), None);
+    assert_eq!(jobs.guess(&front), None);
+    g.open();
+}
+
+/// The middle one of the last runs, so one that had to load its model first does not decide alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guess_is_the_middle_one_of_the_last_runs() {
+    let jobs = Jobs::new(None);
+    for ms in [700, 20, 20] {
+        let j = jobs.add(sleepy("vfx-mask", ms, 10.0));
+        done(&jobs, &j.id).await;
+    }
+    let g = jobs.guess_sec("vfx-mask", Some(10.0)).unwrap();
+    assert!(g < 0.5, "{g}");
+}
+
+/// What an older OVS wrote is read; its one time for every generation and every pipeline is not.
+#[test]
+fn an_older_ovs_times_are_read_but_not_for_generations() {
+    let dir = Tmp::new("ovs-times-");
+    let file = dir.path().join("job-times.json");
+    let old = json!({"render": {"sec": 12.0, "size": null}, "pipeline": {"sec": 337.7, "size": null},
+        "generate": {"sec": 666.6, "size": null}});
+    std::fs::write(&file, old.to_string()).unwrap();
+    let jobs = Jobs::new(None);
+    jobs.set_times_file(file);
+    assert_eq!(jobs.guess_sec("render", None), Some(12.0));
+    assert_eq!(jobs.guess_sec("pipeline", None), None);
+    assert_eq!(jobs.guess_sec("generate", None), None);
 }
 
 /// Guesses are kept in a file, so they survive a restart.

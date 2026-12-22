@@ -1,6 +1,7 @@
 use crate::bin::{ffmpeg_path, os, run};
+use crate::colour::hdr_to_jpeg;
 use crate::hwdecode::{Decode, nvidia_decode, with_cpu_fallback};
-use crate::probe::{MediaKind, probe};
+use crate::probe::{MediaKind, Probe, probe};
 use crate::{Result, RunOpts, js_num, with_temp_output};
 use serde::{Serialize, Serializer};
 use std::ffi::OsString;
@@ -91,14 +92,23 @@ fn sheet_filter(
     cols: u32,
     rows: u32,
     decode: Decode,
-) -> String {
+    info: &Probe,
+) -> Result<String> {
     let every = js_num(every);
-    match decode {
-        Decode::Cpu => format!("fps=1/{every},scale={width}:{tile_height},tile={cols}x{rows}"),
-        Decode::Cuda => format!(
+    let hdr = hdr_to_jpeg(info, width, tile_height)?;
+    Ok(match (decode, hdr) {
+        (Decode::Cpu, None) => {
+            format!("fps=1/{every},scale={width}:{tile_height},tile={cols}x{rows}")
+        }
+        (Decode::Cpu, Some(hdr)) => format!("fps=1/{every},{hdr},tile={cols}x{rows}"),
+        // HDR keeps its ten bits on the way to memory.
+        (Decode::Cuda, Some(hdr)) => format!(
+            "fps=1/{every},scale_cuda={width}:{tile_height}:format=p010le,hwdownload,format=p010le,{hdr},tile={cols}x{rows}"
+        ),
+        (Decode::Cuda, None) => format!(
             "fps=1/{every},scale_cuda={width}:{tile_height}:format=nv12,hwdownload,format=nv12,tile={cols}x{rows}"
         ),
-    }
+    })
 }
 
 /// JPEG sprite sheets of tiles every `every_sec`. Sheet 0 is `dest`, later ones `<name>-<n>.jpg`; `<name>.json` describes them.
@@ -148,13 +158,14 @@ pub async fn make_thumbs(src: &Path, dest: &Path, opts: ThumbOpts) -> Result<()>
         let file = &files[s.index as usize];
         let attempt = |d: Decode| {
             let vf = if picture {
-                format!("scale={width}:{tile_height}")
+                Ok(format!("scale={width}:{tile_height}"))
             } else {
-                sheet_filter(every, width, tile_height, plan.cols, s.rows, d)
+                sheet_filter(every, width, tile_height, plan.cols, s.rows, d, &info)
             };
             let src_os = src.as_os_str().to_owned();
             let (ss, t) = (ss.clone(), t.clone());
             with_temp_output(file, move |tmp| async move {
+                let vf = vf?;
                 let mut args: Vec<OsString> = ["-y", "-hide_banner"].map(os).into();
                 args.extend(d.input_args().iter().copied().map(os));
                 if !picture {
@@ -215,16 +226,32 @@ pub async fn make_thumbs(src: &Path, dest: &Path, opts: ThumbOpts) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::probe::parse_probe;
+
+    fn video(says: &str) -> Probe {
+        parse_probe(&format!(r#"{{"streams":[{{"codec_type":"video","codec_name":"hevc","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":3840,"height":2160{says}}}],"format":{{"duration":"1"}}}}"#)).unwrap()
+    }
 
     #[test]
     fn a_sheet_samples_and_scales_on_the_gpu_then_tiles_in_memory() {
+        let sheet = |every, rows, d, says: &str| {
+            sheet_filter(every, 160, 90, 10, rows, d, &video(says)).unwrap()
+        };
         assert_eq!(
-            sheet_filter(1.0, 160, 90, 10, 37, Decode::Cuda),
+            sheet(1.0, 37, Decode::Cuda, ""),
             "fps=1/1,scale_cuda=160:90:format=nv12,hwdownload,format=nv12,tile=10x37"
         );
         assert_eq!(
-            sheet_filter(2.0, 160, 90, 10, 3, Decode::Cpu),
+            sheet(2.0, 3, Decode::Cpu, ""),
             "fps=1/2,scale=160:90,tile=10x3"
         );
+        // HDR comes to memory small, in its ten bits, and is converted there.
+        let hdr = r#","color_space":"bt2020nc","color_primaries":"bt2020","color_transfer":"arib-std-b67""#;
+        let s = sheet(1.0, 37, Decode::Cuda, hdr);
+        assert!(
+            s.starts_with("fps=1/1,scale_cuda=160:90:format=p010le,hwdownload,format=p010le,scale=160:90:in_color_matrix=bt2020:"),
+            "{s}"
+        );
+        assert!(s.contains("lut3d=file="), "{s}");
     }
 }

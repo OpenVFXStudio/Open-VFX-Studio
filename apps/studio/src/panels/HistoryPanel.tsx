@@ -2,6 +2,7 @@
 // opens a dialog; "Undo the rest" re-sends with force:true (applies only the non-conflicting part).
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { agentName } from '../agents'
 import { api } from '../api'
 import { plainError } from '../errors'
 import type { Actor } from '@ovs/project'
@@ -44,7 +45,7 @@ export function activeRows(entries: readonly Undoable[]): Map<string, boolean> {
 
 /** The person at the keyboard is "You"; agents keep their names. */
 export const actorName = (a: Actor, m: Messages): string =>
-  a.kind === 'human' && a.name === 'user' ? m.history.you : a.kind === 'agent' && a.name === 'agent' ? m.chat.agent : a.name
+  a.kind === 'human' && a.name === 'user' ? m.history.you : a.kind === 'agent' ? agentName(a.name, m) : a.name
 
 /** The core's own labels (`crates/ovs-core`: looks, control maps), by kind: the text after a prefix is a name or a map
  *  kind, kept (a kind in words). */

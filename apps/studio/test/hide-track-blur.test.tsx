@@ -105,7 +105,7 @@ describe('hide tracks and blur areas in the studio', () => {
     await useStudio.getState().load()
     useStudio.getState().setSelection(['c1'])
     render(<VfxPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Blur an area' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Blur area' }))
     await waitFor(() => expect(ops()).toHaveLength(1))
     const [addTrack, move, addItem] = ops()[0]! as [Extract<Op, { op: 'addTrack' }>, Op, Extract<Op, { op: 'addItem' }>]
     expect(addTrack).toMatchObject({ op: 'addTrack', sequence: seqId, kind: 'video', name: 'Blur' })
@@ -120,7 +120,7 @@ describe('hide tracks and blur areas in the studio', () => {
     await useStudio.getState().load()
     useStudio.getState().setSelection(['c1'])
     render(<VfxPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Pixelate an area' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pixelate area' }))
     await waitFor(() => expect(ops()).toHaveLength(1))
     // The Blur track has b1 over 10..40: busy over the clip's 0..100, so a new track goes on top.
     expect(ops()[0]!.map((o) => o.op)).toEqual(['addTrack', 'addItem'])

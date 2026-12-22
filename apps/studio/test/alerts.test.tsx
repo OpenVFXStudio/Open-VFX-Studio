@@ -149,7 +149,7 @@ describe('Settings › Notifications', () => {
     expect(notify.set).toHaveBeenLastCalledWith({ installs: false })
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sound' }))
     expect(notify.set).toHaveBeenLastCalledWith({ sound: false })
-    fireEvent.click(screen.getByRole('button', { name: 'Send a test' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send test' }))
     expect(notify.test).toHaveBeenCalled()
   })
   it('the kinds wait while all are off', () => {
@@ -178,7 +178,7 @@ describe('Settings › Notifications', () => {
     const { notify } = bridge({ notify: { windows: 'off' } })
     render(<NotificationSettings />)
     expect(screen.getByText(alertsEn.notify.windowsOff)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Windows settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
     expect(notify.openWindowsSettings).toHaveBeenCalled()
   })
   it('a run from the source and a browser say that they send none', () => {
@@ -200,7 +200,7 @@ describe('the bell in Jobs', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '1 hour' }))
     expect(notify.mute).toHaveBeenLastCalledWith('hour')
     notifyState({ ...NOTIFY, muted: true, settings: { ...NOTIFY.settings, mute: { from: 0, until: new Date(2026, 11, 22, 15, 30).getTime() } } })
-    const on = screen.getByRole('button', { name: /^Muted until .*3:30.*\. Turn on again$/ })
+    const on = screen.getByRole('button', { name: /^Muted until .*3:30.*\. Turn on$/ })
     expect(on.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(on)
     expect(notify.mute).toHaveBeenLastCalledWith('off')

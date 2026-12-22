@@ -3,6 +3,9 @@
 //! ones, an SD clip's chunk was tagged BT.601, and a blend made a chunk BT.601 again.
 //!
 //! Prerequisites as in `render_timeline.rs`; pixels are read as a player of HD video reads them (BT.709, limited).
+#[path = "../../ovs-media/tests/common/hdr_patches.rs"]
+mod hdr_patches;
+
 use ovs_project::{
     Asset, AssetKind, Blend, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, Keyed,
     SceneItem, State, Track, TrackKind, create_project,
@@ -18,7 +21,7 @@ use tokio::sync::mpsc;
 /// The one colour every source of these tests shows.
 const COLOUR: [u8; 3] = [208, 40, 40];
 const SCENE: &str = r#"<!doctype html><html><body style="margin:0;background:#d02828"><script>
-window.__ovs = { ready: Promise.resolve(), durationInFrames: 30, seek: async () => {}, setProps: async () => {} }
+window.__ovs = { ready: Promise.resolve(), durationInFrames: 4, seek: async () => {}, setProps: async () => {} }
 </script></body></html>"#;
 
 struct TempDir(PathBuf);
@@ -48,7 +51,10 @@ async fn ffmpeg(args: &[&str], out: &Path) {
         .unwrap();
 }
 
-/// A second of [`COLOUR`] at `size`, stored in `matrix`'s values and tagged so, or not tagged at all.
+/// The frames of each kind of chunk.
+const LEN: i64 = 4;
+
+/// [`LEN`] frames of [`COLOUR`] at `size`, stored in `matrix`'s values and tagged so, or not tagged at all.
 async fn video(dir: &Path, name: &str, size: &str, matrix: &str, tagged: bool) -> String {
     let out = dir.join(name);
     let tag = match (matrix, tagged) {
@@ -72,7 +78,7 @@ async fn video(dir: &Path, name: &str, size: &str, matrix: &str, tagged: bool) -
             "-i",
             &graph,
             "-frames:v",
-            "30",
+            "4",
             "-c:v",
             "mpeg4",
             "-q:v",
@@ -87,7 +93,7 @@ async fn video(dir: &Path, name: &str, size: &str, matrix: &str, tagged: bool) -
 fn asset(id: &str, path: &str, kind: AssetKind) -> Asset {
     let mut v = serde_json::json!({
         "id": id, "path": path, "kind": if kind == AssetKind::Image { "image" } else { "video" },
-        "durationFrames": 30, "srcFps": 30, "width": 640, "height": 360, "hasAudio": false, "vfr": false, "proxy": null, "meta": {},
+        "durationFrames": LEN, "srcFps": 30, "width": 640, "height": 360, "hasAudio": false, "vfr": false, "proxy": null, "meta": {},
     });
     if kind == AssetKind::Image {
         v["srcFps"] = Value::Null;
@@ -97,7 +103,7 @@ fn asset(id: &str, path: &str, kind: AssetKind) -> Asset {
 
 fn clip(start: i64, asset: &str) -> Item {
     let c: ClipItem = serde_json::from_value(serde_json::json!({
-        "type": "clip", "id": format!("{asset}{start}"), "start": start, "version": 1, "asset": asset, "in": 0, "out": 30,
+        "type": "clip", "id": format!("{asset}{start}"), "start": start, "version": 1, "asset": asset, "in": 0, "out": LEN,
         "volumeDb": 0, "transform": serde_json::to_value(DEFAULT_TRANSFORM).unwrap(),
     }))
     .unwrap();
@@ -118,7 +124,7 @@ fn scene(start: i64, scale: f64, blend: Option<Blend>) -> Item {
         version: 1,
         src: "scenes/red.html".into(),
         r#in: 0,
-        duration: 30,
+        duration: LEN,
         props: Map::new(),
         transform: t,
         shapes: None,
@@ -148,28 +154,19 @@ fn track(id: &str, items: Vec<Item>) -> Track {
     }
 }
 
-/// The middle of frame `n` of `file` as three values: YUV as stored, whatever the file's tag says.
-fn stored(file: &Path, n: i64) -> [u8; 3] {
+/// The middle of every frame of `file` as three values: YUV as stored, whatever the file's tag says.
+fn stored(file: &Path) -> Vec<[u8; 3]> {
     let out = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
         .args(["-v", "error"])
-        // A tag that changes part-way would start the filters, and `n` with them, over.
+        // A tag that changes part-way would start the filters over.
         .args(ovs_media::KEEP_FILTERS)
         .arg("-i")
         .arg(file)
-        .args([
-            "-vf",
-            &format!("select=eq(n\\,{n}),format=yuv420p,crop=2:2"),
-        ])
-        .args(["-frames:v", "1", "-f", "rawvideo", "-"])
+        .args(["-vf", "format=yuv420p,crop=2:2", "-f", "rawvideo", "-"])
         .output()
         .unwrap();
-    assert_eq!(
-        out.stdout.len(),
-        6,
-        "frame {n}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    [out.stdout[0], out.stdout[4], out.stdout[5]]
+    let frames = out.stdout.as_chunks::<6>().0;
+    frames.iter().map(|f| [f[0], f[4], f[5]]).collect()
 }
 
 /// What a player shows for `yuv` in an HD video: BT.709, limited range.
@@ -217,7 +214,7 @@ fn frame_tags(file: &Path) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// One second of each kind of chunk, a chunk a second: every one the same colour, one tag from first frame to last.
+/// A few frames of each kind of chunk, a chunk each: every one the same colour, one tag from first frame to last.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
     let tmp = TempDir::new();
@@ -274,25 +271,25 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
         track(
             "v1",
             vec![
-                clip(30, "hd"),
-                clip(60, "sd"),
-                clip(90, "hdp"),
-                clip(120, "sdp"),
-                clip(150, "still"),
-                clip(180, "hd"),
-                clip(210, "sd"),
-                clip(240, "hd"),
-                clip(270, "hdp"),
+                clip(LEN, "hd"),
+                clip(2 * LEN, "sd"),
+                clip(3 * LEN, "hdp"),
+                clip(4 * LEN, "sdp"),
+                clip(5 * LEN, "still"),
+                clip(6 * LEN, "hd"),
+                clip(7 * LEN, "sd"),
+                clip(8 * LEN, "hd"),
+                clip(9 * LEN, "hdp"),
             ],
         ),
         track(
             "v2",
             vec![
                 scene(0, 1.0, None),
-                scene(180, 0.5, None),
-                scene(210, 0.5, None),
-                scene(240, 0.2, Some(Blend::Screen)),
-                scene(270, 0.5, None),
+                scene(6 * LEN, 0.5, None),
+                scene(7 * LEN, 0.5, None),
+                scene(8 * LEN, 0.2, Some(Blend::Screen)),
+                scene(9 * LEN, 0.5, None),
             ],
         ),
     ];
@@ -311,7 +308,7 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
         seq_id,
         preset: p,
         out_file: out.clone(),
-        chunk_sec: Some(1.0),
+        chunk_sec: Some(LEN as f64 / 30.0),
         cancel: CancellationToken::new(),
         progress: tx,
         runtime_js: ovs_render::scene::scene_runtime_path(),
@@ -320,17 +317,23 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
     .await
     .unwrap();
 
+    // What 8 bits of 4:2:0 cost: 2. Windows' own encoder gives a flat colour back one level of chroma nearer to grey, at
+    // any bit rate (libopenh264 does not): one more.
+    let mf = ovs_media::detect_encoders().await.unwrap().h264 == "h264_mf";
+    let most = if mf { 3 } else { 2 };
+    let stored = stored(&out);
+    assert_eq!(stored.len(), what.len() * LEN as usize);
     let mut wrong = vec![];
     for (i, w) in what.iter().enumerate() {
-        // The first and last frames of the second: the two sides of each border.
-        for n in [i as i64 * 30, i as i64 * 30 + 29] {
-            let (yuv, rgb) = (stored(&out, n), shown(stored(&out, n)));
+        // Its first and last frames: the two sides of each border.
+        for n in [i * LEN as usize, (i + 1) * LEN as usize - 1] {
+            let (yuv, rgb) = (stored[n], shown(stored[n]));
             let off = (0..3)
                 .map(|c| (rgb[c] - i32::from(COLOUR[c])).abs())
                 .max()
                 .unwrap();
-            // What 8 bits of 4:2:0 cost. More is arithmetic: a clip, a still and a scene would not match.
-            if off > 2 {
+            // More is arithmetic: a clip, a still and a scene would not match.
+            if off > most {
                 wrong.push(format!("{w} (frame {n}): shown {rgb:?}, stored {yuv:?}"));
             }
         }
@@ -343,4 +346,90 @@ async fn one_colour_stays_the_same_across_every_kind_of_chunk() {
     );
     assert_eq!(file, ["tv", "bt709", "bt709", "bt709"]);
     assert_eq!(frames.len(), 1, "{frames:?}");
+}
+
+/// HLG and PQ recordings come out as natural BT.709, played forwards and backwards, and an HDR one that does not say so
+/// comes out as it is, all in one file.
+#[tokio::test(flavor = "multi_thread")]
+async fn hdr_clips_come_out_as_natural_bt709() {
+    let tmp = TempDir::new();
+    let d = &tmp.0;
+    let (mut project, mut seq) = create_project(
+        "t",
+        CreateProjectOpts {
+            fps: Some(30.0),
+            width: Some(160),
+            height: Some(90),
+        },
+    );
+    let mut items = vec![];
+    for (i, (id, transfer, speed)) in [
+        ("hlg", "arib-std-b67", 1.0),
+        ("pq", "smpte2084", 1.0),
+        ("hlgback", "arib-std-b67", -1.0),
+        ("pqback", "smpte2084", -1.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let file = hdr_patches::recording(d, id, transfer, true).await;
+        let mut a = asset(id, file.to_str().unwrap(), AssetKind::Video);
+        (a.width, a.height, a.duration_frames) = (Some(160.0), Some(90.0), 15);
+        project.assets.insert(id.into(), a);
+        let mut c = serde_json::json!({
+            "type": "clip", "id": id, "start": i * 15, "version": 1, "asset": id, "in": 0, "out": 15,
+            "volumeDb": 0, "transform": serde_json::to_value(DEFAULT_TRANSFORM).unwrap(),
+        });
+        if speed < 0.0 {
+            (c["speed"], c["speedFrom"]) = (speed.into(), 15.into());
+        }
+        items.push(Item::Clip(serde_json::from_value(c).unwrap()));
+    }
+    seq.tracks = vec![track("v1", items)];
+    let seq_id = seq.id.clone();
+    let out = d.join("out.mp4");
+    let (tx, rx) = mpsc::channel(4096);
+    drop(rx);
+    render_timeline(TimelineRenderReq {
+        project_dir: d.clone(),
+        state: Arc::new(State::new(project, vec![seq])),
+        seq_id,
+        preset: Preset {
+            width: 160,
+            height: 90,
+            ..*preset("preview").unwrap()
+        },
+        out_file: out.clone(),
+        chunk_sec: Some(1.0),
+        cancel: CancellationToken::new(),
+        progress: tx,
+        runtime_js: ovs_render::scene::scene_runtime_path(),
+        range: None,
+    })
+    .await
+    .unwrap();
+    assert_eq!(tags(&out), ["tv", "bt709", "bt709", "bt709"]);
+    for (i, what) in ["HLG", "PQ", "HLG backwards", "PQ backwards"]
+        .iter()
+        .enumerate()
+    {
+        let raw = d.join("frame.rgb");
+        let n = i * 15 + 7;
+        let vf = format!("select=eq(n\\,{n}),{},format=rgb24", ovs_media::READ_AS_709);
+        ffmpeg(
+            &[
+                "-i",
+                out.to_str().unwrap(),
+                "-vf",
+                &vf,
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+            ],
+            &raw,
+        )
+        .await;
+        hdr_patches::right(what, &std::fs::read(&raw).unwrap(), 6);
+    }
 }

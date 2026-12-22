@@ -22,7 +22,7 @@ export function KeySection() {
   const { item } = f
   const c = item.chroma
   const pick = (
-    <button type="button" className={picking ? 'prop-toggle on' : 'prop-toggle'} aria-pressed={picking} disabled={held} onClick={() => setTool(picking ? null : { kind: 'pick', item: item.id })}>
+    <button type="button" className={picking ? 'prop-toggle on' : 'prop-toggle'} aria-pressed={picking} title={m.cut.pickWhy} disabled={held} onClick={() => setTool(picking ? null : { kind: 'pick', item: item.id })}>
       {m.cut.pick}
     </button>
   )

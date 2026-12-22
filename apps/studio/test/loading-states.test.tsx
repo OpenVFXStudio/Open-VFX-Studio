@@ -113,7 +113,7 @@ describe('scroll areas', () => {
   })
 
   it('the scrollers use it and set no block padding of their own', () => {
-    const scrollers = ['.tab-body', '.chat-log', '.chat-external', '.settings-panel', '.store-main', '.conversation-list', '.whats-new-notes', '.code-view', '.record-sources', '.control-side', '.welcome-recent-list', '.dialog-body']
+    const scrollers = ['.tab-body', '.chat-log', '.settings-panel', '.store-main', '.conversation-list', '.whats-new-notes', '.code-view', '.record-sources', '.control-side', '.welcome-recent-list', '.dialog-body']
     for (const s of scrollers) {
       const r = rules(s)
       expect(r, s).not.toMatch(/(^|[;\s])padding:\s/)

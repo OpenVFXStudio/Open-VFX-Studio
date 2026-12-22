@@ -1,14 +1,12 @@
 //! The chat, settings and key routes, and Send to agent through the in-app chat (the agent is [`FakeAgent`]).
 use crate::common;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use common::fake_acp::{FakeAcpSpawner, FakeAgent, Step};
+use common::fake_agent::{FakeAgent, FakeAgentSpawner, FakePrograms, Step};
 use common::*;
 use ovs_core::AGENT_PROMPT;
-use ovs_core::acp_launch::{AcpRuntime, CLAUDE_ADAPTER, CODEX_ADAPTER, adapter_entry};
 use ovs_core::secrets::{MemorySecrets, Secrets};
 use serde_json::{Value, json};
 
@@ -17,24 +15,14 @@ struct Env {
     agent: Arc<FakeAgent>,
     secrets: Arc<MemorySecrets>,
     seq: String,
-    _agents: Tmp,
 }
 
 async fn env() -> Env {
     let agent = FakeAgent::new();
-    let agents = Tmp::new("ovs-agents-");
-    for pkg in [CLAUDE_ADAPTER, CODEX_ADAPTER] {
-        let entry = adapter_entry(agents.path(), pkg);
-        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
-        std::fs::write(&entry, "// adapter").unwrap();
-    }
     let secrets = Arc::new(MemorySecrets::default());
     let core = Core::boot_with(Boot {
-        spawner: Some(Arc::new(FakeAcpSpawner(agent.clone()))),
-        agent_runtime: Some(AcpRuntime {
-            node: Some(PathBuf::from("node")),
-            agents_dir: agents.path().to_path_buf(),
-        }),
+        spawner: Some(Arc::new(FakeAgentSpawner(agent.clone()))),
+        programs: Some(FakePrograms::both()),
         secrets: Some(secrets.clone()),
         ..Default::default()
     })
@@ -45,7 +33,6 @@ async fn env() -> Env {
         agent,
         secrets,
         seq,
-        _agents: agents,
     }
 }
 
@@ -165,12 +152,12 @@ async fn stopping_the_chat_hands_the_comments_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn external_without_a_connected_agent_is_no_agent() {
+async fn own_app_without_a_connected_agent_is_no_agent() {
     let e = env().await;
     let ids = add_comments(&e.core, &e.seq, 1).await;
     let s = e
         .core
-        .api("PUT", "/api/settings", Some(json!({ "agent": "external" })))
+        .api("PUT", "/api/settings", Some(json!({ "talk": "ownApp" })))
         .await;
     assert_eq!(s.status, 200, "{}", s.text());
     let r = e
@@ -205,7 +192,7 @@ async fn settings_round_trip_and_changing_the_agent_stops_the_session() {
     assert_eq!(d.status, 200);
     assert_eq!(
         d.json(),
-        json!({ "agent": "claude", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "developerMode": false,
+        json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "developerMode": false,
                 "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5,
                 "recordWithoutAsking": false, "showAdultAddons": false, "keys": { "anthropic": false, "openai": false } })
     );
@@ -383,11 +370,7 @@ async fn chat_routes_validate_and_answer() {
     assert_eq!(r.status, 409);
     assert_eq!(e.core.post("/api/chat/cancel", json!({})).await.status, 200);
 
-    e.agent.turn(vec![Step::Permission {
-        tool_id: "t1",
-        title: "Bash: ls",
-        meta: json!({}),
-    }]);
+    e.agent.turn(vec![Step::AskCommand("ls")]);
     e.core
         .post("/api/chat/prompt", json!({ "text": "list" }))
         .await;
@@ -403,15 +386,12 @@ async fn chat_routes_validate_and_answer() {
         .core
         .post(
             "/api/chat/permission",
-            json!({ "requestId": rid, "optionId": "allow" }),
+            json!({ "requestId": rid, "optionId": "allow_once" }),
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
     until_chat(&e.core, "ready").await;
-    assert_eq!(
-        e.agent.outcomes.lock().unwrap()[0],
-        json!({ "outcome": "selected", "optionId": "allow" })
-    );
+    assert_eq!(e.agent.answers(), vec!["once"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -420,7 +400,7 @@ async fn chat_routes_validate_and_answer() {
 async fn prompting_without_a_project_is_taken() {
     let agent = FakeAgent::new();
     let core = Core::boot_with(Boot {
-        spawner: Some(Arc::new(FakeAcpSpawner(agent.clone()))),
+        spawner: Some(Arc::new(FakeAgentSpawner(agent.clone()))),
         ..Default::default()
     })
     .await;
@@ -428,7 +408,7 @@ async fn prompting_without_a_project_is_taken() {
     assert_ne!(r.json()["error"]["code"], "NoProject", "{}", r.text());
 }
 
-// --- who is editing: Claude in OVS or the Claude Code desktop app (one at a time) ---------------------------------
+// --- who has the project: the agent in OVS or one in its own app --------------------------------------------------
 
 async fn control(core: &Core) -> Value {
     core.get("/api/control").await.json()
@@ -442,37 +422,50 @@ async fn claim(core: &Core, side: &str) -> Resp {
     .await
 }
 
-/// Nobody is in control at first; the first side to edit takes it, and keeps it until the user switches.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_first_side_to_edit_takes_control() {
-    let e = env().await;
-    assert_eq!(
-        control(&e.core).await,
-        json!({ "owner": "none", "request": null })
-    );
-    let r = claim(&e.core, "external").await;
-    assert_eq!(r.status, 200, "{}", r.text());
-    assert_eq!(control(&e.core).await["owner"], "external");
-    // Claude in OVS is off while the desktop app edits: a message to it is refused, nothing starts.
-    let p = e
-        .core
-        .post("/api/chat/prompt", json!({ "text": "hi" }))
-        .await;
-    assert_eq!(p.status, 409);
-    assert_eq!(p.json()["error"]["code"], "ExternalInControl");
-    assert!(e.agent.spawns.lock().unwrap().is_empty());
+async fn say(e: &Env, text: &str) -> Resp {
+    e.core
+        .post("/api/chat/prompt", json!({ "text": text }))
+        .await
 }
 
-/// While Claude in OVS edits, the desktop app's edits are refused and OVS shows its request to take over.
+const FREE: fn() -> Value = || json!({ "owner": "none", "request": null });
+
+/// An agent in its own app gets the project without a question while the agent in OVS does nothing: before anybody
+/// began, and after the agent in OVS has answered.
 #[tokio::test(flavor = "multi_thread")]
-async fn while_claude_in_ovs_edits_the_desktop_app_must_ask() {
+async fn an_outside_agent_needs_no_question_while_the_agent_in_ovs_is_idle() {
     let e = env().await;
+    assert_eq!(control(&e.core).await, FREE());
+    assert_eq!(claim(&e.core, "external").await.status, 200);
+    assert_eq!(control(&e.core).await["owner"], "external");
+
     e.agent.turn(vec![Step::Chunk("hi")]);
-    e.core
-        .post("/api/chat/prompt", json!({ "text": "hello" }))
-        .await;
+    assert_eq!(
+        say(&e, "hello").await.status,
+        200,
+        "the chat is open to the user all the same"
+    );
     until_chat(&e.core, "ready").await;
+    // It has finished: it holds nothing, and its session goes on.
+    assert_eq!(control(&e.core).await, FREE());
+    assert_eq!(claim(&e.core, "external").await.status, 200);
+    assert_eq!(chat_state(&e.core).await, "ready");
+    assert_eq!(e.agent.kills.load(Ordering::SeqCst), 0);
+}
+
+/// While the agent in OVS works, one in its own app is refused and OVS asks the user; "let it" stops the work here.
+#[tokio::test(flavor = "multi_thread")]
+async fn while_the_agent_in_ovs_works_an_outside_agent_must_ask() {
+    let e = env().await;
+    e.agent.turn(vec![Step::Chunk("on it"), Step::Hold]);
+    say(&e, "hello").await;
+    until_chat(&e.core, "working").await;
     assert_eq!(control(&e.core).await["owner"], "inApp");
+
+    // What it has open: a run of its own, as its chains have.
+    let run = |side: &str| json!({ "actor": { "kind": "agent", "name": "claude-code" }, "description": side, "side": side });
+    let here = e.core.post("/api/runs", run("inApp")).await.json();
+    let there = e.core.post("/api/runs", run("external")).await.json();
 
     let mut ws = e.core.events().await;
     let r = claim(&e.core, "external").await;
@@ -482,7 +475,7 @@ async fn while_claude_in_ovs_edits_the_desktop_app_must_ask() {
         r.json()["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("Hand over to the desktop app")
+            .contains("\"Hand over\"")
     );
     let c = control(&e.core).await;
     assert_eq!(c["owner"], "inApp");
@@ -490,7 +483,6 @@ async fn while_claude_in_ovs_edits_the_desktop_app_must_ask() {
     ws.wait_for(|m| m["type"] == "control" && m["request"]["client"] == "claude-code")
         .await;
 
-    // The user hands over: Claude in OVS stops, the desktop app may edit, the request is gone.
     let h = e
         .core
         .post("/api/control", json!({ "owner": "external" }))
@@ -500,34 +492,228 @@ async fn while_claude_in_ovs_edits_the_desktop_app_must_ask() {
         control(&e.core).await,
         json!({ "owner": "external", "request": null })
     );
-    until("the in-OVS agent stopped", || {
+    until("the agent in OVS stopped", || {
         e.agent.kills.load(Ordering::SeqCst) == 1
     })
     .await;
     assert_eq!(claim(&e.core, "external").await.status, 200);
+    // A tool call left over from the stopped session does not take the project back, and its open run takes no more.
     assert_eq!(claim(&e.core, "inApp").await.status, 409);
+    let work = e.core.get("/api/agent-work").await.json();
+    assert_eq!(work["editing"].as_array().unwrap().len(), 1, "{work}");
+    assert_eq!(work["editing"][0]["runId"], there["id"]);
+    let late = e
+        .core
+        .post(
+            "/api/ops",
+            json!({ "actor": { "kind": "agent", "name": "claude-code" }, "runId": here["id"], "ops": [
+                { "op": "addTrack", "sequence": e.seq, "kind": "video", "name": "late" }] }),
+        )
+        .await;
+    assert_ne!(late.status, 200, "{}", late.text());
+    assert_eq!(control(&e.core).await["owner"], "external");
+}
 
-    // And back: Claude in OVS takes over again and the desktop app is refused.
+/// "Finish here first" is one answer for the whole piece of work: the agent may try again, the user is not asked again.
+/// The end of the work lets it in by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn finish_here_first_is_asked_once_and_ends_with_the_work() {
+    let e = env().await;
+    e.agent.turn(vec![Step::Hold]);
+    say(&e, "hello").await;
+    until_chat(&e.core, "working").await;
+    claim(&e.core, "external").await;
     e.core
         .post("/api/control", json!({ "owner": "inApp" }))
         .await;
-    assert_eq!(control(&e.core).await["owner"], "inApp");
+    assert_eq!(control(&e.core).await["request"], Value::Null);
     assert_eq!(claim(&e.core, "external").await.status, 409);
+    assert_eq!(
+        control(&e.core).await["request"],
+        Value::Null,
+        "not asked again"
+    );
+    assert_eq!(chat_state(&e.core).await, "working");
+
+    e.agent.release();
+    until_chat(&e.core, "ready").await;
+    assert_eq!(control(&e.core).await, FREE());
+    assert_eq!(claim(&e.core, "external").await.status, 200);
+
+    // The next piece of work asks anew.
+    e.agent.turn(vec![Step::Hold]);
+    say(&e, "more").await;
+    until_chat(&e.core, "working").await;
+    claim(&e.core, "external").await;
+    assert_eq!(control(&e.core).await["request"]["client"], "claude-code");
+    // Unanswered, the question goes with the work it was about.
+    e.agent.release();
+    until_chat(&e.core, "ready").await;
+    assert_eq!(control(&e.core).await, FREE());
 }
 
-/// Choosing the desktop app in the picker hands it control; choosing Claude in OVS again takes it back.
+/// The user writes to the agent in OVS while an outside agent's run is open: it starts at once and has the project; the
+/// outside agent's next edit asks, its run stays open, and both runs stay their own undo step.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_picker_choice_sets_who_is_in_control() {
+async fn the_agent_in_ovs_may_start_while_an_outside_run_is_open() {
     let e = env().await;
+    assert_eq!(claim(&e.core, "external").await.status, 200);
+    let run = |name: &'static str, side: &'static str| json!({ "actor": { "kind": "agent", "name": name }, "description": side, "side": side });
+    let track = |name: &str, run: &Value, label: &str| {
+        json!({ "actor": { "kind": "agent", "name": name }, "runId": run["id"], "ops": [
+            { "op": "addTrack", "sequence": e.seq, "kind": "video", "name": label }] })
+    };
+    let outside = e
+        .core
+        .post("/api/runs", run("codex", "external"))
+        .await
+        .json();
     e.core
-        .api("PUT", "/api/settings", Some(json!({ "agent": "external" })))
+        .post("/api/ops", track("codex", &outside, "from outside"))
         .await;
-    assert_eq!(control(&e.core).await["owner"], "external");
-    assert_eq!(claim(&e.core, "inApp").await.status, 409);
-    e.core
-        .api("PUT", "/api/settings", Some(json!({ "agent": "claude" })))
-        .await;
+
+    e.agent.turn(vec![Step::Hold]);
+    assert_eq!(say(&e, "hello").await.status, 200);
+    until_chat(&e.core, "working").await;
     assert_eq!(control(&e.core).await["owner"], "inApp");
+    assert_eq!(claim(&e.core, "inApp").await.status, 200);
+    let here = e
+        .core
+        .post("/api/runs", run("claude-code", "inApp"))
+        .await
+        .json();
+    e.core
+        .post("/api/ops", track("claude-code", &here, "from the chat"))
+        .await;
+    assert_eq!(claim(&e.core, "external").await.status, 409);
+    assert_eq!(
+        e.core.get("/api/agent-work").await.json()["editing"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    e.agent.release();
+    until_chat(&e.core, "ready").await;
+    // Free again: the outside agent goes on in its own run.
+    assert_eq!(claim(&e.core, "external").await.status, 200);
+    let r = e
+        .core
+        .post("/api/ops", track("codex", &outside, "from outside, later"))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    for id in [&outside["id"], &here["id"]] {
+        e.core
+            .post(
+                &format!("/api/runs/{}/end", id.as_str().unwrap()),
+                json!({}),
+            )
+            .await;
+    }
+    let undone = e
+        .core
+        .post("/api/undo", json!({ "runId": outside["id"] }))
+        .await
+        .json();
+    assert_eq!(undone["undone"], 2, "{undone}");
+    let (_, st) = e.core.handle().service().require().unwrap();
+    let names: Vec<String> = st.sequences[&e.seq]
+        .tracks
+        .iter()
+        .map(|t| t.name.clone())
+        .collect();
+    assert!(names.contains(&"from the chat".to_string()), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n.starts_with("from outside")),
+        "{names:?}"
+    );
+}
+
+/// Both begin at the same moment, many times over: one side always has the project, never both, and the message is
+/// never lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn both_starting_at_once_leaves_one_side_with_the_project() {
+    let e = env().await;
+    for i in 0..12 {
+        e.agent.turn(vec![Step::Hold]);
+        let (p, c) = tokio::join!(say(&e, "go"), claim(&e.core, "external"));
+        assert_eq!(p.status, 200);
+        assert!([200, 409].contains(&c.status), "{}", c.text());
+        until_chat(&e.core, "working").await;
+        // Whoever was first, the agent in OVS works now: it has the project, and the other asks.
+        assert_eq!(claim(&e.core, "inApp").await.status, 200);
+        assert_eq!(control(&e.core).await["owner"], "inApp");
+        assert_eq!(claim(&e.core, "external").await.status, 409);
+        e.agent.release();
+        until_chat(&e.core, "ready").await;
+        assert_eq!(control(&e.core).await, FREE());
+        assert_eq!(e.agent.prompts().len(), i + 1);
+    }
+}
+
+/// A message that waits for a sign-in is not work: an outside agent is not held up by it. Signed in, the work takes over.
+#[tokio::test(flavor = "multi_thread")]
+async fn waiting_for_a_sign_in_does_not_hold_the_project() {
+    let e = env().await;
+    e.agent.needs_auth.store(true, Ordering::SeqCst);
+    e.agent.turn(vec![Step::Hold]);
+    say(&e, "hello").await;
+    until_chat(&e.core, "needsSignIn").await;
+    assert_eq!(control(&e.core).await, FREE());
+    assert_eq!(claim(&e.core, "external").await.status, 200);
+    let r = e
+        .core
+        .post(
+            "/api/chat/sign-in",
+            json!({ "methodId": "claude-ai-login" }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    until_chat(&e.core, "working").await;
+    assert_eq!(control(&e.core).await["owner"], "inApp");
+    e.agent.release();
+}
+
+/// The agent in OVS stopped by the user, or gone with an error, lets go of the project.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_or_failing_lets_go_of_the_project() {
+    let e = env().await;
+    e.agent.turn(vec![Step::Hold]);
+    say(&e, "hello").await;
+    until_chat(&e.core, "working").await;
+    e.core.post("/api/chat/stop", json!({})).await;
+    assert_eq!(control(&e.core).await, FREE());
+    e.agent.turn(vec![Step::Die { stderr: "fatal" }]);
+    say(&e, "again").await;
+    until_chat(&e.core, "error").await;
+    assert_eq!(control(&e.core).await, FREE());
+}
+
+/// The tab is where the user talks, not a lock: changing it hands nothing over and stops nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn where_the_user_talks_changes_nothing_about_who_has_the_project() {
+    let e = env().await;
+    e.agent.turn(vec![Step::Hold]);
+    say(&e, "hello").await;
+    until_chat(&e.core, "working").await;
+    for talk in ["ownApp", "here", "ownApp"] {
+        let r = e
+            .core
+            .api("PUT", "/api/settings", Some(json!({ "talk": talk })))
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        assert_eq!(r.json()["talk"], talk);
+        assert_eq!(r.json()["agent"], "claude");
+        assert_eq!(control(&e.core).await["owner"], "inApp");
+        assert_eq!(chat_state(&e.core).await, "working");
+    }
+    assert_eq!(e.agent.kills.load(Ordering::SeqCst), 0);
+    e.agent.release();
+    for bad in [json!({ "talk": "phone" }), json!({ "agent": "external" })] {
+        let r = e.core.api("PUT", "/api/settings", Some(bad.clone())).await;
+        assert_eq!(r.status, 400, "{bad}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -154,7 +154,9 @@ one that worked as a technique the user can run again (`save_technique`, `list_t
    above); write them now, while you have them open. The recipe lists everything it downloads:
    - `files`: each repository with `allow` patterns made of file names and `*` only (`"*.json"`,
      `"text_encoder/*"`; no `?`, `[ ]` or a trailing `/`), so the user sees exactly what downloads;
-   - `python.packages`: package names with versions (no pip options, no torch or torchvision);
+   - `python.packages`: packages from PyPI by name, with versions (no web address, git source, path or file, no pip
+     options, no torch or torchvision). Code that is only in a repository goes into `adapter.py` itself: the part the
+     model needs, if its licence allows it;
    - `python.torch` (true or false) and, only if the model needs a specific one, `python.torchVersion`: OVS
      installs PyTorch built for this GPU.
 

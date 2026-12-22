@@ -364,6 +364,7 @@ impl Spawner for Fake {
             .iter()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
+        let args = with_requirements(args);
         let (mut out_w, out_r) = tokio::io::duplex(1 << 16);
         let (in_w, mut in_r) = tokio::io::duplex(1 << 16);
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -405,7 +406,7 @@ impl Spawner for Fake {
             } else if pip("freeze") {
                 let _ = out_w.write_all(FREEZE.as_bytes()).await;
                 0
-            } else if pip("install") {
+            } else if pip("install") || pip("check") {
                 0
             } else if fetch {
                 // As huggingface_hub's snapshot_download(local_dir=...) does: the files asked for, and its own
@@ -1119,14 +1120,12 @@ async fn peft_added_once_for_lora() {
     }
     let p = s.engine.peft_installs();
     assert_eq!(p.len(), 1, "{p:?}");
-    assert!(p[0].contains(&"peft>=0.17".to_string()), "{p:?}");
-    // With the engine environment's packages held.
-    assert!(p[0].contains(&"--constraint".to_string()), "{p:?}");
-    let held = s.engine.constraints.lock().unwrap().clone();
-    assert!(
-        held.iter().any(|c| c.contains("torch==2.7.0+cu128")),
-        "{held:?}"
-    );
+    // The version OVS fixed, and nothing the environment has already.
+    assert!(p[0].contains(&"--require-hashes".to_string()), "{p:?}");
+    assert!(p[0].iter().any(|a| a.starts_with("peft==")), "{p:?}");
+    for there in ["torch", "transformers", "diffusers", "huggingface-hub"] {
+        assert!(!p[0].contains(&there.to_string()), "{there}: {p:?}");
+    }
     // Recorded with the model's install, so the next LoRA does not ask again.
     let marker: Value =
         serde_json::from_slice(&std::fs::read(s.models.paths.marker(FAMILY)).unwrap()).unwrap();

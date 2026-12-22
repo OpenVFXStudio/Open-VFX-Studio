@@ -1,7 +1,7 @@
 // Render options (Open-VFX-Studio-dev specs/2026-12-12-render-dialog-design.md): the output's size in the project's shape,
 // a quality and where to save, then Render; with an in / out range on the timeline, also the whole video or that range.
 // The last size and quality are kept on this computer. Since stage 6 of the pro editor also where the video goes (a place
-// with its own shape), its format, and the export queue under it.
+// with its own shape), its format, and how many exports are on their way (the Jobs panel has them).
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useFocusBack } from '../ui/Leave'
 import { api } from '../api'
@@ -15,7 +15,7 @@ import { playSpan } from '../timeline/marks'
 import { trackCalled } from '../timeline/rows'
 import { openLibrary } from '../workspace/state'
 import { barsIn, FORMATS, hasPicture, hasQuality, PLACE_SHAPE, PLACE_SIZE, PLACES, roughBytes, sizeOf, takesAlpha, withExt, type Format, type Place, type Quality } from './exportFormats'
-import { ExportQueue } from './ExportQueue'
+import { useJobs } from './jobParts'
 import '../styles/media.css'
 
 /** A size is the output's short side; 0 is the project's own size. */
@@ -273,7 +273,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
             </div>
             {about && <p className="export-note">{about.most ? r.sizeMost(roughBytes(about.bytes)) : r.sizeAbout(roughBytes(about.bytes))}</p>}
             {solo && format !== 'gif' && <p className="render-solo">{r.solo(solo)}</p>}
-            <ExportQueue />
+            <ExportsLine onOpen={onClose} />
           </div>
           <div className="np-actions">
             <button type="button" onClick={onClose}>
@@ -289,5 +289,29 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
         </form>
       </div>
     </div>
+  )
+}
+
+/** One line about the exports that run and wait; it opens Jobs, where they are. Nothing without any. */
+function ExportsLine({ onOpen }: { onOpen: () => void }) {
+  const m = useT()
+  const exports = useJobs().filter((j) => j.kind === 'render')
+  const count = (state: string) => exports.filter((j) => j.state === state).length
+  const line = m.jobs.exports(count('running'), count('queued'))
+  if (!line) return null
+  return (
+    <button
+      type="button"
+      className="exports-line"
+      onClick={() => {
+        openLibrary('jobs')
+        onOpen()
+      }}
+    >
+      {line}
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
   )
 }

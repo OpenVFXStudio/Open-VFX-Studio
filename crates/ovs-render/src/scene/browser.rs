@@ -316,6 +316,7 @@ impl SceneBrowser {
                 });
             }
         };
+        ovs_media::started::note(chrome, child.id());
         let stderr = Arc::new(Mutex::new(String::new()));
         let pipe = child.stderr.take().expect("piped stderr");
         let found = tokio::time::timeout(LAUNCH_TIMEOUT, devtools_url(pipe, stderr.clone())).await;

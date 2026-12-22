@@ -10,6 +10,8 @@ import { formats } from './i18n/format'
 import { readKept, writeKept } from './kept'
 import { assetName, displayName } from './media'
 import { HUMAN, useStudio } from './store'
+import { showAllMedia } from './workspace/find'
+import { openLibrary } from './workspace/state'
 
 export const SORTS = ['added', 'name', 'kind', 'length'] as const
 export type Sort = (typeof SORTS)[number]
@@ -178,6 +180,16 @@ export const folderOps = {
   make: (id: string, name: string, assets: readonly string[]): Op[] => [{ op: 'editBins', bins: [{ id, name }], ...(assets.length ? { put: assets.map((asset) => ({ asset, bin: id })) } : {}) }],
   rename: (id: string, name: string): Op[] => [{ op: 'editBins', bins: [{ id, name }] }],
   remove: (id: string): Op[] => [{ op: 'editBins', removed: [id] }],
+}
+/** Shows files in Media, chosen, in the folder they are in: a search, or what is open there, gives way. */
+export function showInMedia(assets: readonly string[]): void {
+  const first = assets[0]
+  if (!first) return
+  const bin = inBin(useStudio.getState().project?.bins, first)
+  showAllMedia()
+  useStudio.setState({ recipeView: null })
+  useLibrary.setState((s) => ({ show: 'all', inside: bin, shut: s.shut.filter((x) => x !== bin), chosen: [...assets], cursor: first, anchor: first }))
+  openLibrary('media')
 }
 const edit = (ops: Op[]): void => void useStudio.getState().applyLocal(ops)
 

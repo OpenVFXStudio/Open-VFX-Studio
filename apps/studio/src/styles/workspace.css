@@ -83,19 +83,39 @@
 .rail {
   grid-area: rail;
   container: rail / size;
-  overflow: hidden auto;
-  scrollbar-width: none;
-}
-.rail::-webkit-scrollbar {
-  display: none;
+  overflow: hidden;
 }
 .rail [role='tablist'] {
   display: flex;
   flex-direction: column;
+  height: 100%;
+  padding: 0 2px;
+}
+.rail-sections {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   gap: 2px;
-  padding: 4px 2px;
+  padding: 4px 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+/* At the lower end, over a line: always in sight. */
+.rail [role='tablist'] > button {
+  flex: none;
+  position: relative;
+  margin: 5px 0 4px;
+}
+.rail [role='tablist'] > button::before {
+  content: '';
+  position: absolute;
+  inset: -5px 6px auto;
+  height: 1px;
+  background: var(--line);
 }
 .rail button {
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -138,9 +158,9 @@
   line-height: 13px;
 }
 /* A low window: the icons alone (their names are the tooltips), so every section keeps its button in sight. */
-@container rail (max-height: 420px) {
+@container rail (max-height: 482px) {
   .rail button {
-    height: 36px;
+    height: 34px;
   }
   .rail button span {
     display: none;

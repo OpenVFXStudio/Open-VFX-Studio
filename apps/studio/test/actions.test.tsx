@@ -32,7 +32,7 @@ describe('opening a project while the welcome agent works', () => {
     const done = perform('open', ['C:/work/내 프로젝트'])
     expect((await screen.findByRole('dialog')).textContent).toContain('The agent is working. Stop it and open the project?')
     expect(posts).toEqual([])
-    fireEvent.click(screen.getByRole('button', { name: 'Stop and open' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
     await done
     expect(posts.slice(0, 2)).toEqual(['/api/chat/stop', '/api/project/open'])
   })

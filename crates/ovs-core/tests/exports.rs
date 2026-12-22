@@ -272,3 +272,130 @@ async fn closing_lets_a_running_job_put_its_things_away() {
     assert!(away.load(std::sync::atomic::Ordering::SeqCst));
     assert!(t.elapsed() < std::time::Duration::from_secs(6));
 }
+
+/// What waits for the graphics card has one order, whatever it is: an export goes before a picture that waits, and
+/// the other way round. What the player needs (preview copies) keeps its turn.
+#[tokio::test]
+async fn graphics_card_work_changes_places_whatever_it_is() {
+    let core = Core::boot().await;
+    let (dir, _, _) = core.with_project().await;
+    let _held = hold(&core);
+    let add = |kind: &str| {
+        let spec = ovs_core::jobs::JobSpec::new(kind, kind, true, |_| async { Ok(Value::Null) });
+        core.handle().service().jobs().add(spec.about(kind)).id
+    };
+    let export = |f: &'static str| {
+        let core = &core;
+        async move {
+            let j = render(core, json!({ "outFile": f })).await;
+            j["id"].as_str().unwrap().to_string()
+        }
+    };
+    let a = export("a.mp4").await;
+    let copy = add("proxy");
+    let picture = add("generate");
+    let b = export("b.mp4").await;
+    let mv = |id: String, body: Value| {
+        let core = &core;
+        async move { core.post(&format!("/api/jobs/{id}/move"), body).await }
+    };
+    let order = || async {
+        let jobs = core.get("/api/jobs").await.json();
+        let list = jobs["jobs"].as_array().unwrap().clone();
+        let waits = list.into_iter().filter(|j| j["state"] == "queued");
+        waits
+            .map(|j| j["subject"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let r = mv(picture.clone(), json!({ "before": a })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["place"], 0);
+    assert_eq!(r.json()["lane"], "gpu");
+    assert_eq!(order().await, ["generate", "proxy", "a.mp4", "b.mp4"]);
+    // The last one of all: before nothing.
+    let r = mv(a.clone(), json!({ "before": null })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(order().await, ["generate", "proxy", "b.mp4", "a.mp4"]);
+    assert_eq!(files(&journal(&dir)), ["b.mp4", "a.mp4"], "and it is kept");
+    // An export's place among the exports, as the agent's tool says it.
+    let r = mv(a.clone(), json!({ "to": 0 })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(order().await, ["generate", "proxy", "a.mp4", "b.mp4"]);
+    // Each that can be moved says its place in the whole line.
+    let jobs = core.get("/api/jobs").await.json();
+    let place = |id: &str| {
+        let list = jobs["jobs"].as_array().unwrap();
+        list.iter().find(|j| j["id"] == id).unwrap()["place"].clone()
+    };
+    assert_eq!(
+        [place(&picture), place(&a), place(&b), place(&copy)],
+        [json!(0), json!(1), json!(2), Value::Null]
+    );
+    // Not a preview copy, nor before one, nor before what has ended; and one of the two is said.
+    assert_eq!(mv(copy.clone(), json!({ "before": a })).await.status, 409);
+    assert_eq!(mv(b.clone(), json!({ "before": copy })).await.status, 409);
+    core.post(&format!("/api/jobs/{picture}/cancel"), json!({}))
+        .await;
+    assert_eq!(
+        mv(b.clone(), json!({ "before": picture })).await.status,
+        409
+    );
+    assert_eq!(mv(b, json!({})).await.status, 400);
+}
+
+/// A job says which agent asked for it, and nothing when the person did.
+#[tokio::test]
+async fn a_job_says_which_agent_asked_for_it() {
+    let core = Core::boot().await;
+    core.with_project().await;
+    let _held = hold(&core);
+    let agent = json!({ "kind": "agent", "name": "claude-code" });
+    let j = render(&core, json!({ "outFile": "a.mp4", "actor": agent })).await;
+    assert_eq!(j["by"], "claude-code", "{j}");
+    for body in [
+        json!({ "outFile": "b.mp4", "actor": human() }),
+        json!({ "outFile": "c.mp4" }),
+    ] {
+        let j = render(&core, body).await;
+        assert!(j.get("by").is_none(), "{j}");
+    }
+}
+
+/// What was moved also starts in that order, one after the other: a generation put before an export, and one put
+/// before it and back again.
+#[tokio::test]
+async fn moved_work_starts_in_its_new_order() {
+    let core = Core::boot().await;
+    core.with_project().await;
+    let held = hold(&core);
+    let started = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let add = |kind: &str, name: &'static str| {
+        let started = started.clone();
+        let spec = ovs_core::jobs::JobSpec::new(kind, name, true, move |_| async move {
+            started.lock().unwrap().push(name.to_string());
+            Ok(Value::Null)
+        });
+        core.handle().service().jobs().add(spec).id
+    };
+    let export = add("render", "export");
+    let one = add("generate", "generation");
+    let other = add("generate", "other generation");
+    let mv = |id: &str, before: Value| {
+        let (core, url) = (&core, format!("/api/jobs/{id}/move"));
+        async move {
+            let r = core.post(&url, json!({ "before": before })).await;
+            assert_eq!(r.status, 200, "{}", r.text());
+        }
+    };
+    mv(&one, json!(export)).await;
+    mv(&other, json!(one)).await;
+    mv(&other, Value::Null).await;
+    let jobs = core.handle().service().jobs();
+    jobs.cancel(&held.id);
+    jobs.ended(&[export, one, other], std::time::Duration::from_secs(5))
+        .await;
+    assert_eq!(
+        *started.lock().unwrap(),
+        ["generation", "export", "other generation"]
+    );
+}

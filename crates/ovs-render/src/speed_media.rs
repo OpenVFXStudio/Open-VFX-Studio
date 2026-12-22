@@ -73,15 +73,24 @@ async fn reversed_dest(
     } else {
         ("utvideo", &[])
     };
-    let hash = sha(&[
+    let hdr = matches!(
+        crate::compose::matrix::colours(src).await,
+        ovs_media::Colours::Hdr(_)
+    );
+    let mut parts: Vec<Vec<u8>> = vec![
         // 3: a source that changes part-way loses no frame (2 kept only those after the change).
-        b"speed-reversed-3",
-        stamp(src)?.as_bytes(),
-        format!("{}-{}", range.0, range.1).as_bytes(),
-        js_num(fps).as_bytes(),
-        if alpha { b"alpha" } else { b"opaque" },
-        encoder.as_bytes(),
-    ]);
+        b"speed-reversed-3".into(),
+        stamp(src)?.into(),
+        format!("{}-{}", range.0, range.1).into(),
+        js_num(fps).into(),
+        if alpha { "alpha" } else { "opaque" }.into(),
+        encoder.into(),
+    ];
+    if hdr || alpha {
+        // Those made before kept the HDR signal, in eight bits; one with transparency was not read exactly.
+        parts.push(b"709".into());
+    }
+    let hash = sha(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let dest = project_dir
         .join("cache")
         .join("speed")

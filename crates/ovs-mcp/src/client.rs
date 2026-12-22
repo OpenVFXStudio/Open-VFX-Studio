@@ -47,6 +47,8 @@ type OnStopped = Arc<dyn Fn() + Send + Sync>;
 
 struct Inner {
     home: PathBuf,
+    /// This connection's id: the core marks the jobs it starts with it ([`ovs_core::jobs::AGENT_HEADER`]).
+    agent: String,
     http: reqwest::Client,
     target: Mutex<Target>,
     events_open: AtomicBool,
@@ -57,6 +59,8 @@ struct Inner {
     /// Who edits the project (`inApp` / `external`), as last heard: a granted claim, or a `control` event. Lets an
     /// edit skip asking again while this side is still in control.
     control_owner: Mutex<Option<String>>,
+    /// What the hello says of this connection beside its name (its side and its session).
+    who: Mutex<Option<(&'static str, String)>>,
     on_stopped: Mutex<Option<OnStopped>>,
     /// The last Stop heard (its time), so each Stop is told once.
     stopped_at: Mutex<Option<i64>>,
@@ -114,6 +118,7 @@ impl CoreClient {
         Ok(CoreClient {
             inner: Arc::new(Inner {
                 home,
+                agent: ovs_core::jobs::random_uuid(),
                 http,
                 target: Mutex::new(Target {
                     port: s.port,
@@ -124,6 +129,7 @@ impl CoreClient {
                 closed: CancellationToken::new(),
                 log: Mutex::new(Vec::new()),
                 control_owner: Mutex::new(None),
+                who: Mutex::new(None),
                 on_stopped: Mutex::new(None),
                 stopped_at: Mutex::new(None),
             }),
@@ -229,7 +235,8 @@ impl CoreClient {
             .inner
             .http
             .request(m, format!("http://127.0.0.1:{}{path}", t.port))
-            .header("authorization", format!("Bearer {}", t.token));
+            .header("authorization", format!("Bearer {}", t.token))
+            .header(ovs_core::jobs::AGENT_HEADER, &self.inner.agent);
         if let Some(b) = body {
             req = req
                 .header("content-type", "application/json")
@@ -366,6 +373,13 @@ impl CoreClient {
             .unwrap_or_else(|p| p.into_inner()) = owner;
     }
 
+    /// Says where this connection's agent is (`inApp` / `external`) and which session it is (before
+    /// [`Self::open_events`]).
+    pub fn identify(&self, side: &'static str, session: &str) {
+        *self.inner.who.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some((side, session.to_string()));
+    }
+
     /// Registers this connection as an agent (`hello` with `role:'agent'`) and reports `pending_edits` broadcasts;
     /// reconnects with backoff. One task owns the socket, so there is never more than one (I9).
     pub fn open_events(&self, client_name: &str, on_pending: OnPending) {
@@ -398,8 +412,18 @@ impl CoreClient {
             };
             if let Ok((mut ws, _)) = connected {
                 retry = 0;
-                let hello = json!({"type": "hello", "client": name, "role": "agent"}).to_string();
-                if ws.send(Message::text(hello)).await.is_ok() {
+                let mut hello = json!({"type": "hello", "client": name, "role": "agent"});
+                if let Some((side, session)) = self
+                    .inner
+                    .who
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .clone()
+                {
+                    hello["side"] = json!(side);
+                    hello["session"] = json!(session);
+                }
+                if ws.send(Message::text(hello.to_string())).await.is_ok() {
                     loop {
                         let msg = tokio::select! {
                             _ = closed.cancelled() => { let _ = ws.close(None).await; return }
@@ -428,6 +452,8 @@ impl CoreClient {
                             }
                             Some(Some(Ok(_))) => {}
                             Some(_) => {
+                                // Who has the project may change unheard from here on.
+                                self.set_control_owner(None);
                                 // Lost: back off, then pick up a moved core before reconnecting.
                                 if !self.backoff(&mut retry, &closed).await {
                                     return;

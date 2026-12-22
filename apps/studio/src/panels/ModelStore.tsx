@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { plainError, storeRefusal } from '../errors'
-import type { AgentSettings } from '../chat'
+import { inOwnApp, lacks } from '../agents'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
 import { forgetKept, readKept, writeKept } from '../kept'
@@ -118,37 +118,16 @@ const gb = (n: number) => Number(n.toFixed(n >= 10 ? 0 : 1))
 /** The explainer at the top of the Hugging Face section was put away (`dismissed`). */
 const EXPLAINER_KEY = 'ovs.hfExplainer'
 
-/** An agent can take a request: one connected from outside (the Claude desktop app, Codex), or OVS's own agent while
- *  it is the one picked, can start (Claude Code on its plan, Codex; on an API key only with a key saved; "another
- *  agent" only with its command) and does not wait for a sign-in or stand stopped (it starts with the first message).
- *  Until the settings are read, only an outside one counts. */
+/** An agent can take a request where the user talks to one: in its own app, one that is connected; in the chat here, an
+ *  agent that can start (a key saved when it runs on one, a command for another agent) and does not wait for a sign-in or
+ *  stand stopped (it starts with the first message). Until the settings are read, only a connected one counts. */
 function useAgentConnected(): boolean {
-  const [inApp, setInApp] = useState<boolean | null>(null)
-  useEffect(() => {
-    let live = true
-    api
-      .get<Partial<AgentSettings>>('/api/settings')
-      .then((s) => live && setInApp(canStart(s)))
-      .catch(() => live && setInApp(false))
-    return () => {
-      live = false
-    }
-  }, [])
-  return useStudio((s) => s.agents.length > 0 || (inApp === true && s.control.owner !== 'external' && s.chat.status.state !== 'needsSignIn' && s.chat.status.state !== 'error'))
-}
-
-/** OVS's own agent, as Settings has it, can be started. */
-function canStart(s: Partial<AgentSettings> | null | undefined): boolean {
-  switch (s?.agent) {
-    case 'claude':
-      return s.claudeAuth === 'apiKey' ? !!s.keys?.anthropic : true
-    case 'codex':
-      return true
-    case 'custom':
-      return !!s.customCommand?.trim()
-    default:
-      return false
-  }
+  useEffect(() => void useStudio.getState().loadAgentSettings().catch(() => undefined), [])
+  return useStudio((s) => {
+    const set = s.agentSettings
+    if (!set || set.talk === 'ownApp') return s.agents.some(inOwnApp)
+    return lacks(set) === null && s.chat.status.state !== 'needsSignIn' && s.chat.status.state !== 'error'
+  })
 }
 
 /** Inspects the repositories of cards in view, at most `INSPECT_AT_ONCE` at a time, each once (the core caches what
@@ -835,7 +814,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   {g.caps.map((cap) => tab({ id: `cap:${cap}`, capability: cap }, m.modelStore.cap[cap]))}
                 </div>
               ))}
-              <button type="button" className="link store-refresh" onClick={() => void refreshList()}>
+              <button type="button" className="link store-refresh" title={m.modelStore.refreshHint} onClick={() => void refreshList()}>
                 {m.modelStore.refresh}
               </button>
             </div>

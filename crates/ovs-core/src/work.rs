@@ -42,11 +42,21 @@ pub enum Fate {
     RestNotMade,
 }
 
+/// Work nobody asked for by itself: files made ready for playback, and the player's own preview copies.
+pub fn readies(kind: &str) -> bool {
+    matches!(
+        kind,
+        "proxy" | "thumbs" | "thumbnail" | "waveform" | "speed-preview" | "vfx-preview"
+    )
+}
+
 /// `None`: small work of the previews', done again when it is needed. It never holds OVS open and is never asked about.
 pub fn fate(kind: &str) -> Option<Fate> {
+    if readies(kind) {
+        return None;
+    }
     Some(match kind {
-        "proxy" | "thumbs" | "thumbnail" | "waveform" | "speed-preview" | "vfx-preview"
-        | "vfx-find" => return None,
+        "vfx-find" => return None,
         "render" => Fate::GoesOn,
         "install-model" => Fate::FilesKept,
         "install-addon" | "install-scene-package" | "agent-model" => Fate::StartsOver,
@@ -149,7 +159,10 @@ pub fn agent_pieces(
         .into_iter()
         .collect();
     if owner != Owner::InApp {
-        for e in editing.iter().filter(|e| connected.contains(&e.actor)) {
+        for e in editing
+            .iter()
+            .filter(|e| e.side != Some(ovs_project::RunSide::InApp) && connected.contains(&e.actor))
+        {
             let p = piece(&e.actor, Fate::AgentOutside);
             // Its subagents have runs of their own under its name.
             if !out.iter().any(|o| o.id == p.id) {

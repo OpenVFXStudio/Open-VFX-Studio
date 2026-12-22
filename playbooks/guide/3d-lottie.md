@@ -13,7 +13,7 @@ Both are HTML scenes (see `get_guide("scenes-html")`). Examples: `product-spin-3
 - Add-ons (`OrbitControls`, loaders such as `GLTFLoader`) are not in OVS's build: load them from a CDN over https
   by their plain file URL (`https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/loaders/GLTFLoader.js`; not `+esm`, which
   would bring a second copy of three: the plain file imports `three`, which OVS maps to its own), or in a React scene install
-  three with `install_scene_package("three")` and import `three/addons/...`. Load a model file from the project with
+  three with `install_scene_package("three", "0.187.0")` (the user is asked) and import `three/addons/...`. Load a model file from the project with
   `ovs.asset("media/product.glb")` inside a hold (`ovs.hold`) that you release once it has loaded.
 
 **Lottie.** `import lottie from 'lottie-web'`, nothing to install. Load the animation with `autoplay: false` and show

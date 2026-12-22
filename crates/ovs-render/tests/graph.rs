@@ -2,7 +2,9 @@
 use std::collections::HashMap;
 
 use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Transform};
-use ovs_render::compose::graph::{GraphOptions, Only, build_graph, escape_filter_text};
+use ovs_render::compose::graph::{
+    GraphOptions, Only, build_graph, build_graph_on, escape_filter_text,
+};
 use ovs_render::compose::presets::{
     LoudnessMeasured, PRESETS, loudness_args, loudness_args_at, preset,
 };
@@ -25,7 +27,7 @@ fn opts() -> GraphOptions {
         speed_files: Default::default(),
         speed_sounds: Default::default(),
         effect_files: Default::default(),
-        untagged_hd: Default::default(),
+        readings: Default::default(),
         ducking: Default::default(),
         lut_files: Default::default(),
         caption_files: Default::default(),
@@ -256,13 +258,17 @@ fn a_preset_takes_a_size_in_the_projects_shape_and_a_quality() {
         .unwrap()
         .join(" ");
     assert!(qsv.contains("-global_quality 25"), "{qsv}");
-    let oh = |q| {
-        sized(y, None, 1920, 1080, q)
-            .video_args("libopenh264")
+    // Windows' own encoder: a bit rate, as much for each pixel of a bigger picture.
+    let mf = |short, q| {
+        sized(y, short, 1920, 1080, q)
+            .video_args("h264_mf")
             .unwrap()
             .join(" ")
     };
-    assert!(oh(Quality::High).contains("-b:v 24M") && oh(Quality::Small).contains("-b:v 8M"));
+    assert!(mf(None, Quality::High).contains("-b:v 24000k"));
+    assert!(mf(None, Quality::Small).contains("-b:v 8000k"));
+    assert!(mf(Some(720), Quality::Small).contains("-b:v 8000k"));
+    assert!(mf(Some(2160), Quality::Standard).contains("-b:v 64000k"));
     assert_eq!(Quality::parse("high"), Some(Quality::High));
     assert_eq!(Quality::parse("best"), None);
 }
@@ -296,8 +302,8 @@ fn has_the_documented_presets() {
         "-c:v h264_amf -quality quality -rc cqp -qp_i 19 -qp_p 19 -pix_fmt yuv420p"
     );
     assert_eq!(
-        y.video_args("libopenh264").unwrap().join(" "),
-        "-c:v libopenh264 -b:v 16M -pix_fmt yuv420p"
+        y.video_args("h264_mf").unwrap().join(" "),
+        "-c:v h264_mf -b:v 16000k -g 60 -pix_fmt yuv420p"
     );
     assert!(preset("vimeo").is_none());
 }
@@ -471,6 +477,29 @@ fn a_blur_layer_blurs_a_crop_of_the_picture_so_far_and_puts_it_back() {
     assert!(g.filter.contains("[v2]format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[vout]"));
     // No input file for a blur.
     assert_eq!(g.inputs.len(), 1);
+}
+
+/// On a transparent ground an overlay that works in bands mixes up the colours where they meet (matrix.rs).
+#[test]
+fn overlays_on_a_transparent_ground_take_one_thread() {
+    let mut under = layer(LayerKind::Video, vsrc("under.mp4", None));
+    under.end = 90;
+    let mut moving = keyed_x(vec![key(0, 0.0, None), key(30, 10.5, None)]);
+    moving.z = 1;
+    let mut b = blur(101.0, 51.0, 400.0, 80.0, BlurKind::Blur, 20.0);
+    b.z = 2;
+    let layers = [under, moving, b];
+    // What goes onto the picture so far; the canvas of a moving clip has whole colours (`format=rgb`).
+    let onto = |clear| -> Vec<bool> {
+        let f = build_graph_on(&layers, &opts(), clear).unwrap().filter;
+        let parts = split_unescaped(&f, ';').into_iter();
+        parts
+            .filter(|p| p.contains("]overlay") && !p.contains("format=rgb"))
+            .map(|p| p.contains(":threads=1"))
+            .collect()
+    };
+    assert_eq!(onto(true), [true; 3]);
+    assert_eq!(onto(false), [false; 3]);
 }
 
 #[test]
@@ -776,6 +805,7 @@ fn crop_flip_and_colour_go_before_the_fit() {
         [
             "fps",
             "setpts",
+            "scale",
             "format",
             "hflip",
             "drawbox",
@@ -973,7 +1003,10 @@ fn blend_screen_uses_a_black_canvas_and_gbrp() {
         f.contains(":eof_action=pass:format=gbrp:enable='between(n,30,59)',format=gbrp[kb1]"),
         "{f}"
     );
-    assert!(f.contains("[v1]format=gbrp[vb1]"), "{f}");
+    assert!(
+        f.contains("[v1]scale=flags=bicubic+accurate_rnd+full_chroma_int,format=gbrp[vb1]"),
+        "{f}"
+    );
     assert!(f.contains(",format=gbrp[kb1]"), "{f}");
     assert!(
         f.contains("[vb1][kb1]blend=all_mode=screen:enable='between(n,30,59)',format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv[v2]"),
@@ -1020,7 +1053,7 @@ fn a_scene_layer_takes_the_chain_without_colour_or_washes() {
     assert_eq!(
         names,
         [
-            "setpts", "format", "vflip", "scale", "pad", "setsar", "scale@s0"
+            "setpts", "scale", "format", "vflip", "scale", "pad", "setsar", "scale@s0"
         ],
         "{f}"
     );
@@ -1408,6 +1441,7 @@ fn keyed_order_is_opacity_rotate_scale_overlay() {
         [
             "fps",
             "setpts",
+            "scale",
             "sendcmd",
             "format",
             "scale",
@@ -2019,6 +2053,7 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
             "fps",
             "trim",
             "setpts",
+            "scale",
             "format",
             "colorlevels@c0",
             "scale",

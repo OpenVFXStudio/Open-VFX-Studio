@@ -3,7 +3,7 @@
 use axum::extract::{Path as UrlPath, State};
 use axum::routing::post;
 use axum::{Json, Router};
-use ovs_project::UndoTarget;
+use ovs_project::{RunSide, UndoTarget};
 use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
@@ -20,11 +20,23 @@ pub fn router() -> Router<AppState> {
 
 type J = ApiResult<Json<Value>>;
 
+/// `{actor, description, side?: "inApp" | "external", session?}`: `side` and `session` are what the agent's OVS tools
+/// say of themselves; a run of a session that goes away ends (`agents.rs`).
 async fn begin(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let actor = f.actor("actor")?;
     let description = f.any_str("description")?;
-    Ok(Json(json!(app.svc.begin_run(&actor, &description)?)))
+    let side = f
+        .opt_str("side")?
+        .and_then(|s| RunSide::parse(&s))
+        .filter(|_| actor.kind == ovs_project::ActorKind::Agent);
+    let session = f.opt_str("session")?;
+    Ok(Json(json!(app.svc.begin_run_of(
+        &actor,
+        &description,
+        side,
+        session.as_deref()
+    )?)))
 }
 
 async fn end(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {

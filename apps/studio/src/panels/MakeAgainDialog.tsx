@@ -71,7 +71,7 @@ export function MakeAgainDialog() {
                 else openModelIn(name)
               }}
             >
-              {ask.install ? m.install(ask.install.variant) : m.openLibrary}
+              {ask.install ? m.install : m.openLibrary}
             </button>
           </div>
         </div>

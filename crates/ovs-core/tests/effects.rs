@@ -860,7 +860,7 @@ async fn the_effect_cache_is_pruned_on_open_and_after_a_render() {
         .core
         .post(
             "/api/render",
-            json!({ "sequence": seq, "outFile": dir.join("out 출력.mp4") }),
+            json!({ "sequence": seq, "outFile": dir.join("out 출력.mp4"), "size": 360 }),
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());

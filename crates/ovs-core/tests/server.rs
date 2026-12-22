@@ -1554,7 +1554,10 @@ async fn a_scene_edited_on_disk_tells_the_studio() {
     )
     .unwrap();
     std::fs::write(dir.join("scenes").join("news").join("main.js"), "1").unwrap();
-    let added = ws.wait_for(|e| e["type"] == "scene").await;
+    // The page may be told once more first: a look between emptying the file and filling it saw a version of its own.
+    let added = ws
+        .wait_for(|e| e["type"] == "scene" && e["src"] != "scenes/news/index.html")
+        .await;
     assert_eq!(added["src"], "scenes/news/main.js");
 }
 

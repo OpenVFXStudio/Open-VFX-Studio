@@ -18,9 +18,10 @@ use tokio::sync::broadcast::error::RecvError;
 use super::{Body, Fields, Query};
 use crate::errors::{ApiError, ApiResult};
 use crate::import::{import_media, is_inside_rel, relative, resolve};
+use crate::jobs::CancelOwn;
 use crate::project_settings;
 use crate::server::AppState;
-use crate::service::{check_public_ops, default_actor};
+use crate::service::{MoveTo, check_public_ops, default_actor};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -44,6 +45,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/jobs", get(jobs_list))
         .route("/api/jobs/{id}", get(jobs_get))
         .route("/api/jobs/{id}/cancel", post(jobs_cancel))
+        .route("/api/jobs/{id}/cancel-own", post(jobs_cancel_own))
         .route("/api/jobs/{id}/move", post(jobs_move))
         .route("/api/render", post(render))
         .route("/api/render/formats", get(render_formats))
@@ -454,14 +456,57 @@ async fn jobs_cancel(State(app): State<AppState>, UrlPath(id): UrlPath<String>) 
     Ok(Json(json!(app.svc.jobs().get(&id))))
 }
 
-/// `{to}`: a queued export goes to that place (0: next) among the exports waiting. 409 `NotQueued` for one that runs
-/// or has ended, and for other jobs.
+/// How long [`jobs_cancel_own`] waits for a running job to end before it answers.
+const CANCEL_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// An agent's cancel (`cancel_job`): only a job it started itself, told by its [`crate::jobs::AGENT_HEADER`]. The job as
+/// it is once it ended (a running one may take a moment: `state` is still `running` then). 403 `NotYours` for a job of
+/// the user's or of another agent's.
+async fn jobs_cancel_own(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {
+    let jobs = app.svc.jobs();
+    let label = jobs.get(&id).ok_or_else(|| job_404(&id))?.label;
+    let agent = crate::jobs::starter().unwrap_or_default();
+    let whose = match jobs.cancel_own(&id, &agent) {
+        CancelOwn::Yes => None,
+        CancelOwn::NotAnAgents => Some("the user or OVS itself started it"),
+        CancelOwn::AnotherAgents => {
+            Some("another agent started it (or you did, before you connected to OVS again)")
+        }
+        CancelOwn::Missing => return Err(job_404(&id)),
+    };
+    if let Some(whose) = whose {
+        return Err(ApiError::new(
+            axum::http::StatusCode::FORBIDDEN,
+            "NotYours",
+            format!(
+                "\"{label}\" is not your job, so it was not cancelled: {whose}. You can cancel only what you started. \
+                 If it is in the way, ask the user: they can cancel it in the Jobs tab."
+            ),
+        ));
+    }
+    jobs.ended(std::slice::from_ref(&id), CANCEL_WAIT).await;
+    let (svc, i) = (app.svc.clone(), id.clone());
+    let _ = tokio::task::spawn_blocking(move || svc.cancelled(&i)).await;
+    Ok(Json(json!(jobs.get(&id))))
+}
+
+/// `{before}`: a queued job of the graphics card's lane goes right before that one, or last (`null`); `{to}`: to that
+/// place (0: next) among the waiting ones of its kind. 409 `NotQueued` when either of the two runs or has ended, and
+/// for other lanes' jobs.
 async fn jobs_move(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Body(b): Body) -> J {
-    let to = Fields::of(&b)?.opt_num("to", Some(0))?.ok_or_else(|| {
-        ApiError::invalid("to: the place among the exports waiting, 0 for the next")
-    })?;
+    let f = Fields::of(&b)?;
+    let to = match (f.opt_num("to", Some(0))?, f.raw("before")) {
+        (Some(n), None) => MoveTo::Place(n as usize),
+        (None, Some(Value::Null)) => MoveTo::Before(None),
+        (None, Some(_)) => MoveTo::Before(f.opt_str("before")?),
+        _ => {
+            return Err(ApiError::invalid(
+                "before: the job it goes before (null: last); or to: its place among those of its kind, 0 for the next",
+            ));
+        }
+    };
     let svc = app.svc.clone();
-    let job = tokio::task::spawn_blocking(move || svc.move_render(&id, to as usize))
+    let job = tokio::task::spawn_blocking(move || svc.move_job(&id, to))
         .await
         .map_err(|e| ApiError::internal(e.to_string()))??;
     Ok(Json(json!(job)))
@@ -507,6 +552,12 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     if format == ovs_render::Format::H265 {
         // Said now, not when its turn in the queue comes.
         ovs_media::detect_hevc().await?;
+    }
+    if format == ovs_render::Format::H264
+        // Any other trouble with ffmpeg is the job's to tell.
+        && let Err(e @ ovs_media::MediaError::NoEncoder) = ovs_media::h264_encoder().await
+    {
+        return Err(e.into());
     }
     let seq = main_sequence(&app, seq)?;
     Ok(Json(json!(app.svc.render(

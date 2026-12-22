@@ -23,6 +23,9 @@ made into one video. Check the result with `get_frame` (or by looking at the ass
 - It answers a job, as `generate` does: wait with `get_job({id, waitSec: 60})`. Its result names the new assets, one
   per file the code saved, added in one undoable step. Each has a recipe card with the code (`get_recipe`), and
   `make_again` works on it.
+- `get_status` guesses the time of a waiting run from earlier runs of the same code with inputs of the same shape. New
+  code has no estimate (`noEstimate`) until it has run once, so put what changes from run to run (prompts, sizes, seeds)
+  in `inputs`, not in the code. Tell the user there is no estimate rather than guess one.
 - No one approves it. It runs at once, offline (no model files download), inside OVS's engine on the user's PC: it
   is not sandboxed. Its code is on every result's card for anyone to read. Write only what the task needs: no network, no
   files outside the kit, no installs.

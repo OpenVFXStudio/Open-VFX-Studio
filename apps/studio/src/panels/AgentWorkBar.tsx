@@ -2,6 +2,7 @@
 // edit again (spec: Open-VFX-Studio-dev specs/2026-12-07-agent-chains-design.md). Not a dialog: playback, comments and
 // the side panels keep working.
 import { useEffect, useState } from 'react'
+import { agentName } from '../agents'
 import { api } from '../api'
 import { plainError } from '../errors'
 import { t as words, useT } from '../i18n'
@@ -13,7 +14,8 @@ const LONG_SEC = 10 * 60
 
 export function AgentWorkBar() {
   const work = useStudio((s) => s.agentWork)
-  const m = useT().agentWork
+  const all = useT()
+  const m = all.agentWork
   // A clock for "open for N min" (the core sends how long when the run began; this keeps counting).
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -45,8 +47,8 @@ export function AgentWorkBar() {
   return (
     <Leave>
       <div className="agent-bar" role="status">
-        <span className="agent-bar-text" title={m.editing(first.actor, first.description) + long}>
-          {m.editing(first.actor, first.description)}
+        <span className="agent-bar-text" title={m.editing(agentName(first.actor, all), first.description) + long}>
+          {m.editing(agentName(first.actor, all), first.description)}
           {long}
         </span>
         <button onClick={() => void post('/api/agent-work/stop')}>

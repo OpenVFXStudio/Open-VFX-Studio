@@ -1,5 +1,5 @@
-//! First use of an in-app agent: the core gets its own pinned Node (downloaded from nodejs.org, SHA-256 checked) and
-//! installs the agent's ACP adapter into `<OVS home>/agents` with that Node's npm. Nothing is shipped with the app.
+//! OVS's own pinned Node for the packages of motion scenes: downloaded from nodejs.org, checked against its SHA-256, and
+//! used as it is afterwards.
 use crate::common;
 
 use std::collections::HashMap;
@@ -8,12 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use common::Tmp;
-use ovs_core::acp_launch::{AcpRuntime, CLAUDE_ADAPTER, CODEX_ADAPTER, adapter_entry};
-use ovs_core::agent_install::{
-    ADAPTER_VERSIONS, Fetch, InstallDeps, NODE_VERSION, NodeDist, ensure_agent, node_dist,
-};
-use ovs_core::process::{BoxFuture, ChildProc, SpawnSpec, Spawned, Spawner};
-use ovs_core::settings::AgentChoice;
+use ovs_core::agent_install::{Fetch, InstallDeps, NODE_VERSION, NodeDist, ensure_node, node_dist};
 use sha2::{Digest, Sha256};
 
 // --- fakes -------------------------------------------------------------------------------------------------------
@@ -31,53 +26,6 @@ impl Fetch for MapFetch {
             .get(url)
             .cloned()
             .ok_or_else(|| std::io::Error::other(format!("404 {url}")))
-    }
-}
-
-struct Exit(Option<i32>);
-impl ChildProc for Exit {
-    fn wait(&mut self) -> BoxFuture<'_, std::io::Result<Option<i32>>> {
-        let code = self.0;
-        Box::pin(async move { Ok(code) })
-    }
-    fn start_kill(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-/// `(stdout, stderr, exit code)` for a spawn.
-type Reply = Box<dyn Fn(&SpawnSpec) -> (String, String, i32) + Send + Sync>;
-
-/// Answers each spawn with `reply(spec)` and records the specs.
-struct Scripted {
-    reply: Reply,
-    specs: Mutex<Vec<SpawnSpec>>,
-}
-
-impl Scripted {
-    fn new(
-        reply: impl Fn(&SpawnSpec) -> (String, String, i32) + Send + Sync + 'static,
-    ) -> Arc<Self> {
-        Arc::new(Scripted {
-            reply: Box::new(reply),
-            specs: Mutex::new(Vec::new()),
-        })
-    }
-    fn specs(&self) -> Vec<SpawnSpec> {
-        self.specs.lock().unwrap().clone()
-    }
-}
-
-impl Spawner for Scripted {
-    fn spawn(&self, spec: &SpawnSpec) -> std::io::Result<Spawned> {
-        self.specs.lock().unwrap().push(spec.clone());
-        let (out, err, code) = (self.reply)(spec);
-        Ok(Spawned {
-            stdin: None,
-            stdout: Some(Box::new(std::io::Cursor::new(out.into_bytes()))),
-            stderr: Some(Box::new(std::io::Cursor::new(err.into_bytes()))),
-            child: Box::new(Exit(Some(code))),
-        })
     }
 }
 
@@ -162,7 +110,6 @@ fn npm_cli(root: &Path, dist: &NodeDist) -> PathBuf {
 struct Env {
     _tmp: Tmp,
     home: PathBuf,
-    rt: AcpRuntime,
 }
 
 /// An OVS home whose path has a space and Korean; the agents folder inside it.
@@ -170,35 +117,15 @@ fn env() -> Env {
     let tmp = Tmp::new("ovs-install-");
     let home = tmp.path().join("ovs home 홈");
     std::fs::create_dir_all(&home).unwrap();
-    let rt = AcpRuntime::resolve(&home, None, None);
-    Env {
-        _tmp: tmp,
-        home,
-        rt,
-    }
+    Env { _tmp: tmp, home }
 }
 
-fn install_adapter(agents: &Path, pkg: &str) {
-    let f = adapter_entry(agents, pkg);
-    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-    std::fs::write(f, "// adapter").unwrap();
-}
-
-fn deps(spawner: Arc<Scripted>, fetch: Arc<MapFetch>, dist: NodeDist) -> InstallDeps {
+fn deps(fetch: Arc<MapFetch>, dist: NodeDist) -> InstallDeps {
     InstallDeps {
-        spawner,
+        spawner: ovs_core::real_spawner(),
         fetch,
         node_dist: Some(dist),
-        ffmpeg_dist: None,
     }
-}
-
-fn version_of(pkg: &str) -> &'static str {
-    ADAPTER_VERSIONS
-        .iter()
-        .find(|(p, _)| *p == pkg)
-        .map(|(_, v)| *v)
-        .unwrap()
 }
 
 // --- tests -------------------------------------------------------------------------------------------------------
@@ -231,39 +158,23 @@ fn node_dist_names_the_official_archives() {
     }
 }
 
-#[test]
-fn the_adapter_versions_are_pinned() {
-    assert_eq!(version_of(CLAUDE_ADAPTER), "0.115.0");
-    assert_eq!(version_of(CODEX_ADAPTER), "2.13.0");
-}
-
 #[tokio::test(flavor = "multi_thread")]
-async fn an_installed_agent_needs_nothing() {
+async fn a_node_already_there_is_used_as_it_is() {
     let e = env();
     let dist = host_dist();
-    let root = e.home.join("runtime");
-    let node = node_exe(&root, &dist);
+    let node = node_exe(&e.home.join("runtime"), &dist);
     std::fs::create_dir_all(node.parent().unwrap()).unwrap();
     std::fs::write(&node, "node").unwrap();
-    install_adapter(&e.rt.agents_dir, CLAUDE_ADAPTER);
-    let sp = Scripted::new(|_| (String::new(), String::new(), 0));
     let fetch = Arc::new(MapFetch::default());
-    let got = ensure_agent(
-        AgentChoice::Claude,
-        &e.rt,
-        &e.home,
-        &deps(sp.clone(), fetch.clone(), dist),
-        &|_| {},
-    )
-    .await
-    .unwrap();
-    assert_eq!(got.node, Some(node));
-    assert!(sp.specs().is_empty());
+    let got = ensure_node(&e.home, &deps(fetch.clone(), dist), &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(got, node);
     assert!(fetch.asked.lock().unwrap().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn first_use_downloads_a_checked_node_then_npm_installs_the_adapter() {
+async fn first_use_downloads_a_checked_node() {
     let e = env();
     let base = host_dist();
     let archive = fake_node_archive(&base);
@@ -275,53 +186,18 @@ async fn first_use_downloads_a_checked_node_then_npm_installs_the_adapter() {
         files: HashMap::from([(url(&dist), archive)]),
         ..Default::default()
     });
-    let agents = e.rt.agents_dir.clone();
-    let sp = Scripted::new(move |_| {
-        install_adapter(&agents, CODEX_ADAPTER); // what npm install leaves behind
-        (String::new(), String::new(), 0)
-    });
     let lines = Mutex::new(Vec::<String>::new());
-    let got = ensure_agent(
-        AgentChoice::Codex,
-        &e.rt,
-        &e.home,
-        &deps(sp.clone(), fetch.clone(), dist.clone()),
-        &|l| lines.lock().unwrap().push(l),
-    )
+    let got = ensure_node(&e.home, &deps(fetch.clone(), dist.clone()), &|l| {
+        lines.lock().unwrap().push(l)
+    })
     .await
     .unwrap();
-
     let root = e.home.join("runtime");
-    let node = node_exe(&root, &dist);
-    assert_eq!(got.node.as_deref(), Some(node.as_path()));
-    assert_eq!(got.agents_dir, e.rt.agents_dir);
+    assert_eq!(got, node_exe(&root, &dist));
     assert!(npm_cli(&root, &dist).is_file());
     assert_eq!(*fetch.asked.lock().unwrap(), vec![url(&dist)]);
-
-    let specs = sp.specs();
-    assert_eq!(specs.len(), 1);
-    assert_eq!(specs[0].program, node.into_os_string());
-    let args: Vec<String> = specs[0]
-        .args
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(
-        args,
-        vec![
-            npm_cli(&root, &dist).to_string_lossy().into_owned(),
-            "install".into(),
-            "--prefix".into(),
-            e.rt.agents_dir.to_string_lossy().into_owned(),
-            "--no-audit".into(),
-            "--no-fund".into(),
-            "--omit=dev".into(),
-            format!("{CODEX_ADAPTER}@2.13.0"),
-        ]
-    );
     let log = lines.lock().unwrap().join("\n");
     assert!(log.contains("Node.js"), "{log}");
-    assert!(log.contains("Codex"), "{log}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -332,122 +208,24 @@ async fn a_wrong_checksum_is_refused_and_nothing_is_extracted() {
         files: HashMap::from([(url(&dist), fake_node_archive(&dist))]),
         ..Default::default()
     });
-    let sp = Scripted::new(|_| (String::new(), String::new(), 0));
-    let err = ensure_agent(
-        AgentChoice::Claude,
-        &e.rt,
-        &e.home,
-        &deps(sp.clone(), fetch, dist.clone()),
-        &|_| {},
-    )
-    .await
-    .unwrap_err();
+    let err = ensure_node(&e.home, &deps(fetch, dist.clone()), &|_| {})
+        .await
+        .unwrap_err();
     assert_eq!(err.status.as_u16(), 502);
     assert_eq!(err.code, "DownloadFailed");
     assert!(!e.home.join("runtime").join(&dist.dir).exists());
-    assert!(sp.specs().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_download_is_download_failed() {
     let e = env();
-    let sp = Scripted::new(|_| (String::new(), String::new(), 0));
-    let err = ensure_agent(
-        AgentChoice::Claude,
-        &e.rt,
+    let err = ensure_node(
         &e.home,
-        &deps(sp, Arc::new(MapFetch::default()), host_dist()),
+        &deps(Arc::new(MapFetch::default()), host_dist()),
         &|_| {},
     )
     .await
     .unwrap_err();
     assert_eq!(err.code, "DownloadFailed");
     assert!(err.message.contains("nodejs.org"), "{}", err.message);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_failed_npm_install_reports_its_last_stderr_line() {
-    let e = env();
-    let base = host_dist();
-    let archive = fake_node_archive(&base);
-    let dist = NodeDist {
-        sha256: sha(&archive),
-        ..base
-    };
-    let fetch = Arc::new(MapFetch {
-        files: HashMap::from([(url(&dist), archive)]),
-        ..Default::default()
-    });
-    let sp = Scripted::new(|_| {
-        (
-            String::new(),
-            "npm warn something\nnpm error network timeout\n\n".into(),
-            1,
-        )
-    });
-    let err = ensure_agent(
-        AgentChoice::Claude,
-        &e.rt,
-        &e.home,
-        &deps(sp, fetch, dist),
-        &|_| {},
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(err.status.as_u16(), 502);
-    assert_eq!(err.code, "InstallFailed");
-    assert!(
-        err.message.contains("npm error network timeout"),
-        "{}",
-        err.message
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_node_from_ovs_node_is_used_as_is() {
-    let e = env();
-    let dist = host_dist();
-    let own = e.home.join("my node");
-    let node = node_exe(&own, &dist);
-    std::fs::create_dir_all(node.parent().unwrap()).unwrap();
-    std::fs::write(&node, "node").unwrap();
-    let rt = AcpRuntime {
-        node: Some(node.clone()),
-        ..e.rt.clone()
-    };
-    install_adapter(&rt.agents_dir, CLAUDE_ADAPTER);
-    let fetch = Arc::new(MapFetch::default());
-    let sp = Scripted::new(|_| (String::new(), String::new(), 0));
-    let got = ensure_agent(
-        AgentChoice::Claude,
-        &rt,
-        &e.home,
-        &deps(sp, fetch.clone(), dist),
-        &|_| {},
-    )
-    .await
-    .unwrap();
-    assert_eq!(got.node, Some(node));
-    assert!(fetch.asked.lock().unwrap().is_empty());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn custom_and_external_agents_install_nothing() {
-    let e = env();
-    let fetch = Arc::new(MapFetch::default());
-    let sp = Scripted::new(|_| (String::new(), String::new(), 0));
-    for agent in [AgentChoice::Custom, AgentChoice::External] {
-        let got = ensure_agent(
-            agent,
-            &e.rt,
-            &e.home,
-            &deps(sp.clone(), fetch.clone(), host_dist()),
-            &|_| {},
-        )
-        .await
-        .unwrap();
-        assert_eq!(got, e.rt);
-    }
-    assert!(sp.specs().is_empty());
-    assert!(fetch.asked.lock().unwrap().is_empty());
 }

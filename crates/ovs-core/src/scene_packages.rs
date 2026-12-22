@@ -1,11 +1,13 @@
 //! `install_scene_package` (motion graphics 2, goal 4): npm packages for a project's scenes, installed into the project
 //! with the Node OVS manages (the in-app agent's Node, else the one it downloads into `<home>/runtime`).
-//! - OVS's checked libraries (three, lottie-web, d3, animejs, motion) install at once; an agent's request for any
-//!   other package waits for the user's yes in the studio (the model approvals strip), as models with code do.
-//! - Only registry packages by name and a plain version or range: no git, URL, file or alias specs.
-//! - npm runs with `--ignore-scripts` (nothing a package ships runs on the PC; its code runs only inside the sandboxed
-//!   scene page) and `--prefix <project>`; a project without a package.json gets a private one first, so npm never
-//!   installs into a folder above it.
+//! - The five libraries OVS ships ([`SHIPPED`]) come from OVS: nothing is installed for them, unless a version is named.
+//! - An agent's request for any package from npm waits for the user's yes in the studio (the model approvals strip), as
+//!   models with code do. OVS looks it up first, so the question names the exact version, who published it and how
+//!   many packages come along; the yes installs that version.
+//! - Only registry packages by name and a plain version or range: no git, URL, file or alias specs, nor a package that
+//!   brings one along.
+//! - npm is used through its library ([`SCRIPT`]), which reads no `.npmrc` and runs nothing a package ships (its code runs
+//!   only inside the sandboxed scene page). A project without a package.json gets a private one first.
 use std::path::{Path, PathBuf};
 
 use axum::extract::State;
@@ -14,6 +16,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use ovs_media::CancellationToken;
 use ovs_project::{Actor, ActorKind};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::agent_install::{InstallDeps, ensure_node, npm_cli_for};
@@ -25,8 +28,33 @@ use crate::routes::{Body, Fields};
 use crate::server::AppState;
 use crate::service::default_actor;
 
-/// The packages an agent may install without asking.
-pub use ovs_render::scene::SCENE_LIBS as CHECKED;
+/// The libraries OVS ships for scenes, at the version of its own build (`packages/scene`).
+pub const SHIPPED: [(&str, &str); 5] = [
+    ("three", "0.187.0"),
+    ("lottie-web", "5.13.0"),
+    ("d3", "7.9.2"),
+    ("animejs", "5.0.0"),
+    ("motion", "15.0.1"),
+];
+
+/// What OVS's Node runs for npm.
+const SCRIPT: &str = include_str!("scene_packages.cjs");
+const REGISTRY: &str = "https://registry.npmjs.org/";
+
+/// Who published a package, and how many others come along with it: part of the question to the user.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageAsk {
+    /// npm's account name; `None` when npm does not say.
+    pub publisher: Option<String>,
+    pub along: u64,
+}
+
+/// What a spec means on npm now.
+struct Found {
+    version: String,
+    ask: PackageAsk,
+}
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/scene-packages", post(install_route))
@@ -72,8 +100,8 @@ pub fn check_spec(name: &str, version: Option<&str>) -> Result<String, String> {
     Ok(format!("{name}@{v}"))
 }
 
-/// `{name, version?, actor?}` → the install job; 409 `NeedsApproval` when an agent asks for a package outside the
-/// checked set (the user is asked in the studio).
+/// `{name, version?, actor?}` → the install job; `{shipped: true, …}` for a library of OVS's own asked for without a
+/// version; 409 `NeedsApproval` when an agent asks for any other (the user is asked in the studio).
 async fn install_route(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
     let f = Fields::of(&b)?;
     let name = f.str("name")?;
@@ -82,15 +110,29 @@ async fn install_route(State(app): State<AppState>, Body(b): Body) -> ApiResult<
     let spec = check_spec(&name, version.as_deref()).map_err(ApiError::invalid)?;
     app.svc.check_stopped(&actor)?;
     let (dir, _) = app.svc.require()?;
-    if actor.kind == ActorKind::Agent && !CHECKED.contains(&name.as_str()) {
-        return Err(ask_user(&app, dir, &name, &spec, &actor));
+    if version.is_none()
+        && let Some((_, v)) = SHIPPED.iter().find(|(n, _)| *n == name)
+    {
+        return Ok(Json(json!({
+            "shipped": true, "name": name, "version": v,
+            "note": format!("{name} {v} is part of OVS: import it by name, nothing to install. Only for a file of the package that is not its main module (three/addons/...) or for another version, call this again with a version (\"{v}\"): the user is asked, and the project gets its own copy from npm."),
+        })));
     }
-    Ok(Json(json!(start_install(&app, dir, spec))))
+    if actor.kind == ActorKind::Agent {
+        let found = Npm::of(&app)
+            .look(&spec, &CancellationToken::new(), &|_| {})
+            .await
+            .map_err(|e| ApiError::invalid(format!("OVS did not find {spec} on npm: {e}")))?;
+        return Err(ask_user(&app, dir, &name, found, &actor));
+    }
+    Ok(Json(json!(start_install(&app, dir, &name, &spec, false))))
 }
 
 /// Records (once per package and project) an agent's request and answers it that the user was asked.
-fn ask_user(app: &AppState, dir: PathBuf, name: &str, spec: &str, actor: &Actor) -> ApiError {
+fn ask_user(app: &AppState, dir: PathBuf, name: &str, found: Found, actor: &Actor) -> ApiError {
     let m = &app.models;
+    let spec = format!("{name}@{}", found.version);
+    let waiting = needs_approval(&spec, &found.ask);
     {
         let mut list = m.approvals.lock().unwrap();
         let mine = |a: &Approval| {
@@ -100,8 +142,7 @@ fn ask_user(app: &AppState, dir: PathBuf, name: &str, spec: &str, actor: &Actor)
         };
         // The same request again: the user is already being asked.
         if list.iter().any(|a| mine(a) && a.revision == spec) {
-            drop(list);
-            return needs_approval(spec);
+            return waiting;
         }
         list.retain(|a| !mine(a));
         list.push(Approval {
@@ -109,28 +150,31 @@ fn ask_user(app: &AppState, dir: PathBuf, name: &str, spec: &str, actor: &Actor)
             kind: "scenePackage".into(),
             agent: None,
             repo: name.to_string(),
-            name: spec.to_string(),
+            name: format!("{name} {}", found.version),
             size_gb: 0.0,
             remote_code: false,
-            revision: spec.to_string(),
+            revision: spec,
             version: None,
             client: actor.name.clone(),
             at: crate::jobs::now_ms(),
             project: Some(dir),
             addon: None,
+            package: Some(found.ask),
         });
     }
     announce_approvals(m, &app.svc);
-    needs_approval(spec)
+    waiting
 }
 
-fn needs_approval(spec: &str) -> ApiError {
+fn needs_approval(spec: &str, ask: &PackageAsk) -> ApiError {
+    let by = ask.publisher.as_deref().unwrap_or("an unnamed account");
     ApiError::new(
         StatusCode::CONFLICT,
         "NeedsApproval",
         format!(
-            "OVS asked the user to allow installing the npm package {spec} into this project for its scenes. Tell the user, then wait: once they say yes, OVS installs it (a job in get_status). Until then, use OVS's checked libraries ({}) or load the package from a CDN over https.",
-            CHECKED.join(", ")
+            "OVS asked the user to allow installing the npm package {spec} (published by {by}, {} more packages come along) into this project for its scenes. Tell the user, then wait: once they say yes, OVS installs it (a job in get_status). Until then, use the libraries OVS has ({}) or load the package from a CDN over https.",
+            ask.along,
+            SHIPPED.map(|x| x.0).join(", ")
         ),
     )
 }
@@ -147,18 +191,14 @@ pub fn approved(app: &AppState, a: &Approval) -> ApiResult<Job> {
             dir.display()
         )));
     }
-    Ok(start_install(app, dir, a.revision.clone()))
+    Ok(start_install(app, dir, &a.repo, &a.revision, true))
 }
 
-fn start_install(app: &AppState, dir: PathBuf, spec: String) -> Job {
-    let deps = InstallDeps {
-        spawner: app.spawner.clone(),
-        fetch: app.models.fetch.clone(),
-        node_dist: None,
-        ffmpeg_dist: None,
-    };
-    let node = app.chat.node();
-    let home = app.home.clone();
+/// The job that installs `spec` of package `name`: the version it names (`exact`: the user was asked about that one),
+/// else the one npm says it means now.
+fn start_install(app: &AppState, dir: PathBuf, name: &str, spec: &str, exact: bool) -> Job {
+    let npm = Npm::of(app);
+    let (name, spec) = (name.to_string(), spec.to_string());
     let label = format!("Install {spec}");
     let about = spec.clone();
     app.svc.jobs().add(
@@ -168,16 +208,23 @@ fn start_install(app: &AppState, dir: PathBuf, spec: String) -> Job {
             false,
             move |ctx| async move {
                 let log = |l: String| ctx.log(l);
-                let node = match node {
-                    Some(n) => n,
-                    None => ensure_node(&home, &deps, &log)
+                let cancel = ctx.cancel_token();
+                let spec = if exact {
+                    spec
+                } else {
+                    let found = npm
+                        .look(&spec, &cancel, &log)
                         .await
-                        .map_err(|e| JobError::failed(e.message))?,
+                        .map_err(JobError::failed)?;
+                    format!("{name}@{}", found.version)
                 };
                 ensure_package_json(&dir).map_err(|e| {
                     JobError::failed(format!("could not write the project's package.json: {e}"))
                 })?;
-                npm_install(&deps, &node, &dir, &spec, &ctx.cancel_token(), &log).await?;
+                log(format!("npm install {spec}"));
+                npm.run("install", &spec, &dir, &cancel, &log)
+                    .await
+                    .map_err(|e| JobError::failed(format!("npm could not install {spec}: {e}")))?;
                 Ok(json!({ "installed": spec }))
             },
         )
@@ -194,54 +241,107 @@ fn ensure_package_json(dir: &Path) -> std::io::Result<()> {
     ovs_disk::write_whole(&p, "{\n  \"private\": true\n}\n")
 }
 
-async fn npm_install(
-    deps: &InstallDeps,
-    node: &Path,
-    dir: &Path,
-    spec: &str,
-    cancel: &CancellationToken,
-    log: &(dyn Fn(String) + Sync),
-) -> Result<(), JobError> {
-    log(format!("npm install {spec}"));
-    let s = SpawnSpec::new(node.as_os_str())
-        .args([
-            npm_cli_for(node).into_os_string(),
-            "install".into(),
-            spec.into(),
-            "--ignore-scripts".into(),
-            "--no-audit".into(),
-            "--no-fund".into(),
-            "--save".into(),
-            "--prefix".into(),
-            dir.as_os_str().to_os_string(),
-        ])
-        .cwd(dir);
-    let sp = spawn_with(deps.spawner.clone(), s)
+/// npm's library, run by OVS's Node.
+struct Npm {
+    deps: InstallDeps,
+    node: Option<PathBuf>,
+    home: PathBuf,
+}
+
+impl Npm {
+    fn of(app: &AppState) -> Npm {
+        Npm {
+            deps: InstallDeps {
+                spawner: app.spawner.clone(),
+                fetch: app.models.fetch.clone(),
+                node_dist: None,
+            },
+            node: app.chat.node(),
+            home: app.home.clone(),
+        }
+    }
+
+    /// What `spec` means on npm now (metadata only: no package is downloaded). Looked up in an empty folder, so neither
+    /// the project nor its packages have a say.
+    async fn look(
+        &self,
+        spec: &str,
+        cancel: &CancellationToken,
+        log: &(dyn Fn(String) + Sync),
+    ) -> Result<Found, String> {
+        let dir = std::env::temp_dir().join(format!("ovs-npm-{}", crate::jobs::random_uuid()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let said = self.run("look", spec, &dir, cancel, log).await;
+        let _ = std::fs::remove_dir_all(&dir);
+        let said: Value = serde_json::from_str(&said?).map_err(|e| e.to_string())?;
+        Ok(Found {
+            version: said["version"]
+                .as_str()
+                .ok_or("npm named no version")?
+                .to_string(),
+            ask: PackageAsk {
+                publisher: said["publisher"].as_str().map(str::to_string),
+                along: said["along"].as_u64().unwrap_or(0),
+            },
+        })
+    }
+
+    /// Runs [`SCRIPT`]; its last line of output, or what it said went wrong.
+    async fn run(
+        &self,
+        mode: &str,
+        spec: &str,
+        dir: &Path,
+        cancel: &CancellationToken,
+        log: &(dyn Fn(String) + Sync),
+    ) -> Result<String, String> {
+        let node = match &self.node {
+            Some(n) => n.clone(),
+            None => ensure_node(&self.home, &self.deps, &log)
+                .await
+                .map_err(|e| e.message)?,
+        };
+        let cli = npm_cli_for(&node);
+        // <npm>/bin/npm-cli.js
+        let npm = cli.parent().and_then(Path::parent).unwrap_or(&cli);
+        let s = SpawnSpec::new(node.as_os_str())
+            .args([
+                "-e".into(),
+                SCRIPT.into(),
+                npm.as_os_str().to_os_string(),
+                mode.into(),
+                spec.into(),
+                dir.as_os_str().to_os_string(),
+                self.home.join("runtime").join("npm-cache").into_os_string(),
+                REGISTRY.into(),
+            ])
+            .cwd(dir);
+        let sp = spawn_with(self.deps.spawner.clone(), s)
+            .await
+            .map_err(|e| format!("could not start Node: {e}"))?;
+        let (mut out, mut err) = (String::new(), String::new());
+        let ended = run_to_end(sp, cancel, |kind, line| {
+            let line = line.trim();
+            if line.is_empty() {
+                return;
+            }
+            if kind == Stream::Stderr {
+                err = line.to_string();
+                log(line.to_string());
+            } else {
+                out = line.to_string();
+            }
+        })
         .await
-        .map_err(|e| JobError::failed(format!("could not start npm: {e}")))?;
-    let mut last_err = String::new();
-    let ended = run_to_end(sp, cancel, |kind, line| {
-        let line = line.trim().to_string();
-        if line.is_empty() {
-            return;
-        }
-        if kind == Stream::Stderr {
-            last_err = line.clone();
-        }
-        log(line);
-    })
-    .await
-    .map_err(|e| JobError::failed(e.to_string()))?;
-    match ended {
-        Ended::Exited(Some(0)) => Ok(()),
-        Ended::Exited(code) => Err(JobError::failed(if last_err.is_empty() {
-            format!(
-                "npm exited with code {}",
+        .map_err(|e| e.to_string())?;
+        match ended {
+            Ended::Exited(Some(0)) => Ok(out),
+            Ended::Cancelled => Err("cancelled".into()),
+            Ended::Exited(_) if !err.is_empty() => Err(err),
+            Ended::Exited(code) => Err(format!(
+                "Node exited with code {}",
                 code.map_or("none".into(), |c| c.to_string())
-            )
-        } else {
-            format!("npm could not install {spec}: {last_err}")
-        })),
-        Ended::Cancelled => Err(JobError::failed("cancelled")),
+            )),
+        }
     }
 }

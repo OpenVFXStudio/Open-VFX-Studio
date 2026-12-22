@@ -17,9 +17,10 @@ const NO_ACCESS = /os error (5|13|32|33)\b|EACCES|EPERM|EBUSY/
 
 const fileName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
 
-/** The sentence for what a program's output says went wrong (a job's error), or null when it names nothing known. */
-export function knownCause(text: string, m: Messages): string | null {
-  const w = m.errors
+/** The sentence for what a program's output says went wrong (a job's error), or null when it names nothing known.
+ *  `retry`: a Retry button stands beside it, so it does not say "try again" too. */
+export function knownCause(text: string, m: Messages, retry = false): string | null {
+  const w = retry ? { ...m.errors, ...m.errors.byRetry } : m.errors
   if (DISK_FULL.test(text)) return w.diskFull
   if (/out of memory|OutOfMemory/i.test(text)) return w.gpuMemory
   // ffmpeg names the file after what is wrong with it.
@@ -30,7 +31,7 @@ export function knownCause(text: string, m: Messages): string | null {
 }
 
 /** The sentence for a refusal, or null when only the general one fits. */
-function known({ code, message }: Refused, m: Messages): string | null {
+export function known({ code, message }: Refused, m: Messages): string | null {
   const w = m.errors
   // What the disk said, whatever the code.
   if (DISK_FULL.test(message)) return w.diskFull

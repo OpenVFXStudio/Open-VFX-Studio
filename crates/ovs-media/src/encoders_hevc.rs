@@ -6,31 +6,13 @@ use std::future::Future;
 use tokio::sync::Mutex;
 
 use crate::bin::{ffmpeg_path, os, run};
-use crate::encoders::listed_encoders;
+use crate::encoders::{listed_encoders, software_only, to_try};
 use crate::{MediaError, Result, RunOpts};
 
 /// In preference order.
 pub const HEVC_CANDIDATES: [&str; 3] = ["hevc_nvenc", "hevc_qsv", "hevc_amf"];
 
 static CACHE: Mutex<Option<String>> = Mutex::const_new(None);
-
-/// `OVS_ENCODERS=software`: leave the graphics card alone (a driver that fails, tests).
-pub(crate) fn software_only() -> bool {
-    std::env::var("OVS_ENCODERS").is_ok_and(|v| v.eq_ignore_ascii_case("software"))
-}
-
-/// The candidates to try, in order: those ffmpeg lists, and only software ones (`lib…`) when asked.
-pub(crate) fn to_try<'a>(
-    candidates: &[&'a str],
-    listed: impl Fn(&str) -> bool,
-    software: bool,
-) -> Vec<&'a str> {
-    candidates
-        .iter()
-        .copied()
-        .filter(|c| listed(c) && (!software || c.starts_with("lib")))
-        .collect()
-}
 
 /// The first of `names` that `works` on this PC: one that is listed may still have no card or driver. The rest are
 /// not tried.

@@ -69,7 +69,7 @@ describe('Generate tab', () => {
     expect(await screen.findByText('NVIDIA GeForce RTX 5090 · 31.8 GB')).toBeTruthy()
     const list = screen.getByRole('radiogroup', { name: 'Models' })
     expect(within(list).getAllByRole('radio').map((r) => r.closest('label')!.querySelector('.gen-model-name')!.textContent)).toEqual(['Z-Image Turbo', 'Whisper large-v3 turbo'])
-    fireEvent.click(screen.getByRole('button', { name: 'Browse models…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }))
     expect(opened).toHaveBeenCalled()
     window.removeEventListener('ovs:show-model-store', opened)
   })
@@ -79,7 +79,7 @@ describe('Generate tab', () => {
     try {
       render(<GeneratePanel />)
       expect(await screen.findByText(/No models yet/)).toBeTruthy()
-      expect(screen.getByRole('button', { name: 'Browse models…' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Browse' })).toBeTruthy()
     } finally {
       MODELS.models[0]!.installed = true
       MODELS.models[2]!.installed = true
@@ -309,7 +309,7 @@ describe('Generate tab, add-ons', () => {
     expect(screen.queryByText(/No longer available/)).toBeNull()
     expect(generateBtn().disabled).toBe(false)
     addonsFail = false
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(screen.queryByText(/Could not read the installed add-ons/)).toBeNull())
   })
 

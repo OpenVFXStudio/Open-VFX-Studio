@@ -348,7 +348,7 @@ export async function generateWithLook(
     const f = e instanceof ApiError ? (e.error as { code: string; whyCode?: string; addon?: string; installed?: boolean; model?: string; modelName?: string }) : null
     if (f?.code === 'LookAddonMissing' && f.addon) {
       const name = opts.addonName?.(f.addon) ?? f.addon
-      if (await askConfirm(m.looks.addonMissingAsk(name, look.name, !!f.installed), m.looks.runWithout(name))) return generateWithLook(look, inputs, ran, { ...opts, withoutMissing: true })
+      if (await askConfirm(m.looks.addonMissingAsk(name, look.name, !!f.installed), m.looks.runWithout)) return generateWithLook(look, inputs, ran, { ...opts, withoutMissing: true })
       return
     }
     if (f?.code === 'ModelNotInstalled' && f.whyCode === 'modelNotInstalled') {

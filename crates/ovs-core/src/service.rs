@@ -13,8 +13,8 @@ use indexmap::{IndexMap, IndexSet};
 use ovs_project::EntrySummary;
 use ovs_project::{
     Actor, ActorKind, ApplyOpts, CreateProjectOpts, History, HistoryError, HistoryRecord,
-    INTERNAL_OPS, Item, NewEntry, Run, State, Store, StoreError, Touched, TrackKind, UndoTarget,
-    apply_json, summarize,
+    INTERNAL_OPS, Item, NewEntry, Run, RunSide, State, Store, StoreError, Touched, TrackKind,
+    UndoTarget, apply_json, summarize,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -205,6 +205,8 @@ struct Inner {
     runs_here: std::collections::HashSet<String>,
     /// When each run of this core began (ms), for how long an agent has been at it.
     run_began: HashMap<String, i64>,
+    /// The agent session each run of this core belongs to, when it said.
+    run_session: HashMap<String, String>,
     /// The user pressed Stop: agents may not edit until they let them again.
     stopped: Option<Stopped>,
     /// Damaged files put back as the project was opened, until the user has read it.
@@ -224,6 +226,12 @@ pub struct RenderOpts {
     /// What it is saved as, and whether the background stays transparent (stage 6 of the pro editor).
     pub format: ovs_render::Format,
     pub alpha: bool,
+}
+
+/// Where a waiting job goes: among those of its kind, or right before another in its lane (`None`: last).
+pub enum MoveTo {
+    Place(usize),
+    Before(Option<String>),
 }
 
 /// Frames `[in, out)` of a sequence, as the API and the render journal write a part of a video.
@@ -290,6 +298,7 @@ fn editing_of(g: &Inner, now: i64) -> Vec<Editing> {
                 .get(&r.id)
                 .map(|t| ((now - t) as f64 / 1000.0).max(0.0))
                 .unwrap_or(0.0),
+            side: r.side,
         })
         .collect()
 }
@@ -472,6 +481,7 @@ impl ProjectService {
         g.history = loaded.history;
         // Runs of this core belong to the project they were begun in: one left there was cut short, not in progress.
         g.runs_here.clear();
+        g.run_session.clear();
         g.run_began.clear();
         self.agent_work_changed(&g);
         g.locks.clear();
@@ -523,6 +533,7 @@ impl ProjectService {
             g.rev += 1;
             g.history = History::default();
             g.runs_here.clear();
+            g.run_session.clear();
             g.run_began.clear();
             g.locks.clear();
             g.index.clear();
@@ -699,16 +710,58 @@ impl ProjectService {
     }
 
     pub fn begin_run(&self, actor: &Actor, description: &str) -> ApiResult<Run> {
-        self.begin_run_checked(actor, description, true)
+        self.begin_run_checked(actor, description, true, None, None)
+    }
+
+    /// [`Self::begin_run`] of an agent that says where it is (`side`) and which of its sessions this is.
+    pub fn begin_run_of(
+        &self,
+        actor: &Actor,
+        description: &str,
+        side: Option<RunSide>,
+        session: Option<&str>,
+    ) -> ApiResult<Run> {
+        self.begin_run_checked(actor, description, true, side, session)
+    }
+
+    /// An agent's session has gone: its open runs end. What they did stays, each run one undo step.
+    pub fn end_runs_of(&self, session: &str) {
+        self.end_open_runs(|g, e| g.run_session.get(&e.run_id).is_some_and(|s| s == session));
+    }
+
+    /// The user stopped the agents on one side: their open runs end, kept as in [`Self::end_runs_of`].
+    pub fn end_runs_on(&self, side: RunSide) {
+        self.end_open_runs(|_, e| e.side == Some(side));
+    }
+
+    fn end_open_runs(&self, which: impl Fn(&Inner, &Editing) -> bool) {
+        let open: Vec<String> = {
+            let g = self.lock();
+            editing_of(&g, (self.now)())
+                .into_iter()
+                .filter(|e| which(&g, e))
+                .map(|e| e.run_id)
+                .collect()
+        };
+        for id in open {
+            let _ = self.end_run(&id);
+        }
     }
 
     /// A run for the result of work the user started (a recording being saved): like [`Self::begin_run`] without the
     /// holds on direct edits (a person's while an agent works, an agent's after Stop). The caller picks the actor.
     pub fn begin_job_run(&self, actor: &Actor, description: &str) -> ApiResult<Run> {
-        self.begin_run_checked(actor, description, false)
+        self.begin_run_checked(actor, description, false, None, None)
     }
 
-    fn begin_run_checked(&self, actor: &Actor, description: &str, held: bool) -> ApiResult<Run> {
+    fn begin_run_checked(
+        &self,
+        actor: &Actor,
+        description: &str,
+        held: bool,
+        side: Option<RunSide>,
+        session: Option<&str>,
+    ) -> ApiResult<Run> {
         let mut g = self.lock();
         if g.state.is_none() {
             return Err(ApiError::no_project());
@@ -716,8 +769,11 @@ impl ProjectService {
         if held {
             check_agent_work(&g, actor, None, (self.now)())?;
         }
-        let run = g.history.begin_run(actor, description);
+        let run = g.history.begin_run_of(actor, description, side);
         g.runs_here.insert(run.id.clone());
+        if let Some(s) = session {
+            g.run_session.insert(run.id.clone(), s.to_string());
+        }
         let now = (self.now)();
         g.run_began.insert(run.id.clone(), now);
         self.history_changed(&mut g, vec![], vec![run.clone()]);
@@ -1208,6 +1264,8 @@ impl ProjectService {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         );
+        let frames = part.map_or(total, |p| p.end - p.start).max(1);
+        let pixels = frames as f64 * f64::from(preset.width) * f64::from(preset.height);
         let (seq_id, preset, runtime_js) =
             (sequence_id.to_string(), *preset, self.scene_runtime.clone());
         // Kept in <project>/cache/renders.json until it ends, so a crash leaves something to resume (render_journal).
@@ -1281,9 +1339,11 @@ impl ProjectService {
                         "seconds": seconds,
                     })),
                     Err(ovs_render::RenderError::Cancelled) => Err(JobError::Cancelled),
+                    Err(ovs_render::RenderError::Media(e)) => Err(e.into()),
                     Err(e) => Err(JobError::failed(e)),
                 }
             })
+            .with_size(pixels)
             .about(subject),
         );
         let job_id = job.id.clone();
@@ -1348,20 +1408,23 @@ impl ProjectService {
         Ok(job)
     }
 
-    /// Puts a queued render at place `to` among the queued ones, here and in the queue on disk.
-    pub fn move_render(&self, job_id: &str, to: usize) -> ApiResult<Job> {
+    /// Changes when a queued job of the graphics card's lane starts, here and (its exports) in the queue on disk.
+    pub fn move_job(&self, job_id: &str, to: MoveTo) -> ApiResult<Job> {
         let job = self
             .jobs
             .get(job_id)
             .ok_or_else(|| ApiError::not_found(format!("job {job_id} not found")))?;
-        let ids = (job.kind == "render")
-            .then(|| self.jobs.move_queued(job_id, to))
+        let ids = (job.lane == crate::jobs::LANE_GPU)
+            .then(|| match &to {
+                MoveTo::Place(n) => self.jobs.move_queued(job_id, *n),
+                MoveTo::Before(b) => self.jobs.move_before(job_id, b.as_deref()),
+            })
             .flatten()
             .ok_or_else(|| {
                 ApiError::new(
                     axum::http::StatusCode::CONFLICT,
                     "NotQueued",
-                    "Only an export that is still waiting can be moved.",
+                    "Only a job that is still waiting can be moved, and only among those that wait.",
                 )
             })?;
         if let Some(dir) = self.dir() {

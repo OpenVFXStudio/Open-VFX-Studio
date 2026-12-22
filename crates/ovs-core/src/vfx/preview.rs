@@ -51,9 +51,10 @@ pub struct Ask {
 
 /// The proxy's project-relative path.
 pub fn path_of(a: &Ask) -> String {
-    // "709": files made before were BT.601 (see `ovs_media::picture_to_709`); they are made again when next shown.
+    // "709-2": files made before were BT.601, or kept an HDR clip's signal (see `ovs_media::Colours`); they are made
+    // again when next shown.
     let h = Sha256::digest(format!(
-        "709|{}|{}|{}|{}|{}",
+        "709-2|{}|{}|{}|{}|{}",
         a.asset, a.mask, a.invert, a.feather, a.grow
     ));
     let key: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
@@ -158,14 +159,16 @@ async fn make(
         args.extend(["-loop", "1", "-framerate", &fps.to_string(), "-t", "1"].map(Into::into));
     }
     args.extend(["-i".into(), mask.as_os_str().to_owned()]);
-    let read = if !image && ovs_media::probe(source).await.is_ok_and(|p| p.untagged_hd) {
-        ovs_media::READ_AS_709
-    } else {
-        ovs_media::READ
+    let colours = match ovs_media::probe(source).await {
+        Ok(p) if !image => p.colours(),
+        _ => ovs_media::Colours::Said,
     };
+    let read = colours
+        .read(Some(&format!("w=-2:h={HEIGHT}")))
+        .map_err(JobError::failed)?;
     let to = ovs_media::picture_to_709("yuva420p");
     let graph = format!(
-        "[0:v]fps={fps},{read}:w=-2:h={HEIGHT},format=rgba[s];[1:v]{filters},fps={fps}[m];[m][s]scale2ref[mr][sr];[mr]format=gray[mg];[sr][mg]alphamerge,{to}[v]"
+        "[0:v]fps={fps},{read},format=rgba[s];[1:v]{filters},fps={fps}[m];[m][s]scale2ref[mr][sr];[mr]format=gray[mg];[sr][mg]alphamerge,{to}[v]"
     );
     args.extend([
         "-filter_complex".into(),
@@ -197,7 +200,8 @@ async fn make(
         .map(Into::into),
     );
     if sound && !image {
-        args.extend(["-map", "0:a?", "-c:a", "libopus", "-b:a", "128k"].map(Into::into));
+        args.extend(["-map", "0:a?"].map(Into::into));
+        args.extend(ovs_media::OPUS_ARGS.map(Into::into));
     }
     args.extend(["-shortest", "-f", "webm"].map(Into::into));
     ffmpeg(&args, dest).await?;

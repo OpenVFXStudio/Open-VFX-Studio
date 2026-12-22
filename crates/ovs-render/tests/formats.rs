@@ -35,7 +35,13 @@ fn args(f: Format, enc: &str, q: Quality) -> String {
 fn h264_is_what_it_was() {
     for p in &PRESETS {
         assert_eq!((p.format, p.alpha), (Format::H264, false));
-        for enc in ["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"] {
+        for enc in [
+            "h264_nvenc",
+            "h264_qsv",
+            "h264_amf",
+            "h264_mf",
+            "libopenh264",
+        ] {
             let c = video_code(p, enc).unwrap();
             assert_eq!(c.args, p.video_args(enc).unwrap());
         }
@@ -433,7 +439,7 @@ fn the_ground_is_black_unless_asked() {
         speed_sounds: Default::default(),
         effect_files: Default::default(),
         caption_files: Default::default(),
-        untagged_hd: Default::default(),
+        readings: Default::default(),
         ducking: Default::default(),
         lut_files: Default::default(),
     };

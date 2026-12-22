@@ -23,7 +23,8 @@ import { loadThemePref, saveThemePref, type Theme, type ThemePref } from './them
 import { en } from './i18n/en'
 import { loadLangPref, MESSAGES, saveLangPref, type Lang, type LangPref } from './i18n/prefs'
 import { viewOf, type RecordingView } from './recorder/bridge'
-import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
+import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type AgentSettings, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
+import { agentName, type ConnectedAgent } from './agents'
 
 /** The conflict toast in English (tests); the store shows it in the current language. */
 export const TOAST_CONFLICT = en.store.editFailed(en.errors.code.StaleVersion)
@@ -56,8 +57,8 @@ export const accountUsable = (a: { connected?: boolean; invalid?: boolean; expir
   !!a?.connected && !a.invalid && !a.expired
 export const HUMAN: Actor = { kind: 'human', name: 'user' }
 
-export type Job = { id: string; kind: string; label: string; /** What it works on, for a line in the user's language. */ subject?: string; state: string; progress: number; etaSec: number | null; error: string | null; /** A download Hugging Face refused: `NeedsAccount`, `AcceptTerms` or `NoGatedAccess`; the page to open and the settings section, each only when there is one. */ errorCode?: string; errorUrl?: string; errorSettings?: string; /** A waiting export's place among the exports, once their order was changed. */ place?: number; result: unknown; log: string[] }
-export type AgentInfo = { id: string; client: string; connectedAt: string }
+export type Job = { id: string; kind: string; label: string; /** What it works on, for a line in the user's language. */ subject?: string; state: string; progress: number; etaSec: number | null; error: string | null; /** A download Hugging Face refused: `NeedsAccount`, `AcceptTerms` or `NoGatedAccess`; the page to open and the settings section, each only when there is one. */ errorCode?: string; errorUrl?: string; errorSettings?: string; /** A waiting job's place in its queue, once that was changed. */ place?: number; /** The queue it goes through (`gpu`: one at a time). */ lane?: string; /** The agent that asked for it; absent when the person did. */ by?: string; endedAt?: number | null; result: unknown; log: string[] }
+export type AgentInfo = ConnectedAgent
 /** A box on the frame, 0..1 of the output picture. */
 export type FrameBox = { x: number; y: number; w: number; h: number }
 /** What a VFX action points at (0..1 of the frame): clicks (keep or leave out) or a box. */
@@ -174,13 +175,16 @@ export type ModelApproval = {
   client: string
   at: number
   /** `agentModel`: a model the user's agent made (`agent`); `agentFamily`: a family it wrote, whose code runs in the
-   *  OVS engine (`agent`); `scenePackage`: an npm package for the project's scenes (`name` is `package@version`);
+   *  OVS engine (`agent`); `scenePackage`: an npm package for the project's scenes (`name` is `package 1.2.3`, the exact
+   *  version);
    *  `addon`: a LoRA, ControlNet or IP-Adapter (`addon`); otherwise a Hugging Face install. */
   kind?: 'hf' | 'agentModel' | 'agentFamily' | 'scenePackage' | 'addon'
   /** `hf` of a repository OVS makes a family of: the version the agent asked for (none: the one this PC takes). */
   version?: string
   agent?: AgentModelRequest
   addon?: AddonAsk
+  /** `scenePackage`: who published that version on npm, and how many packages come along. */
+  package?: { publisher: string | null; along: number }
 }
 /** An agent's request to install an add-on, as the user is asked about it. `preview` is a core route (fetch it with
  *  the API token). */
@@ -204,7 +208,8 @@ export type AddonAsk = {
 }
 /** Agents at work (spec: agent chains): while `editing` is not empty the user's project edits wait; `stopped` after Stop. */
 export type AgentWork = {
-  editing: { actor: string; runId: string; description: string; sinceSec: number }[]
+  /** `side`: the chat here or an agent in its own app; absent when the agent did not say. */
+  editing: { actor: string; runId: string; description: string; sinceSec: number; side?: 'inApp' | 'external' }[]
   stopped: { by: string; at: number; runs: string[] } | null
   /** When the studio heard it (ms), so how long a run has been open keeps counting. */
   heardAt?: number
@@ -213,7 +218,7 @@ export const NO_AGENT_WORK: AgentWork = { editing: [], stopped: null }
 /** An agent is editing: project edits wait (comments, playback and the side panels do not). */
 export const agentBusy = (s: { agentWork: AgentWork }): boolean => s.agentWork.editing.length > 0
 export type HistoryEntry = { id: string; actor: Actor; runId: string | null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } | { runId: string }; /** The file names of the assets it added (an import's files). */ files?: string[] }
-export type HistoryRun = { id: string; actor: Actor; description: string; startedAt: string; endedAt: string | null }
+export type HistoryRun = { id: string; actor: Actor; description: string; startedAt: string; endedAt: string | null; side?: 'inApp' | 'external' }
 export type History = { entries: HistoryEntry[]; runs: HistoryRun[] }
 export type StudioComment = Comment & { sequence: string }
 export type OpsEvent = { type: 'ops'; actor: Actor; ops: Op[]; touched: Record<string, number>; clientBatchId?: string; rev: number }
@@ -371,6 +376,10 @@ export interface StudioState {
   agentOpen: boolean
   /** A request for the agent its message box starts with (e.g. the model library's Ask the agent); taken once. */
   agentDraft: string | null
+  /** A request to paste into the agent's own app, until the user is done with it. */
+  handedRequest: string | null
+  /** The agent's settings as the core has them; null until read. */
+  agentSettings: AgentSettings | null
   /** A reply came (live, not a transcript loaded whole) while the agent window was closed: the orb shows a dot. */
   chatUnread: boolean
   /** The agent's conversations of the open project (or the welcome screen), and the open one. */
@@ -445,6 +454,9 @@ export interface StudioState {
   toggleAgent(): void
   /** Opens the agent window with `text` in its message box, for the user to send or change. */
   askAgent(text: string): void
+  loadAgentSettings(): Promise<void>
+  /** Saves some of them; false when the core refused (said in a toast). */
+  saveAgentSettings(patch: Partial<AgentSettings>): Promise<boolean>
   setPathPrompt(p: PathAction | null): void
   setNewProjectOpen(open: boolean): void
   setRenderOpen(open: boolean): void
@@ -823,6 +835,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       saving: false,
       agentOpen: false,
       agentDraft: null,
+      handedRequest: null,
+      agentSettings: null,
       chatUnread: false,
       conversations: NO_CONVERSATIONS,
       confirm: null,
@@ -1047,7 +1061,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
                 if (!actor) return
                 const news = styleNews(e.style, e.what, styles)
                 const m = MESSAGES[get().lang]
-                const who = actor.name === 'agent' ? m.chat.agent : actor.name
+                const who = agentName(actor.name, m)
                 get().showToast(styleToast(who, news, m), { style: { id: 'id' in news ? news.id : null } })
               }),
             )
@@ -1080,6 +1094,16 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       askAgent: (agentDraft) => {
         set({ agentDraft })
         get().setAgentOpen(true)
+      },
+      loadAgentSettings: () => api.get<AgentSettings>('/api/settings').then((agentSettings) => set({ agentSettings })),
+      saveAgentSettings: async (patch) => {
+        try {
+          set({ agentSettings: await api.put<AgentSettings>('/api/settings', patch) })
+          return true
+        } catch (e) {
+          get().showToast(plainError(e, MESSAGES[get().lang]))
+          return false
+        }
       },
       setPathPrompt: (pathPrompt) => set({ pathPrompt }),
       setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),

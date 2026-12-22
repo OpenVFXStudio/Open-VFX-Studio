@@ -222,7 +222,7 @@ async fn a_cancelled_reverse_leaves_nothing_behind() {
         "-f",
         "lavfi",
         "-i",
-        "testsrc2=size=1280x720:rate=30:duration=8",
+        "testsrc2=size=640x360:rate=30:duration=8",
         "-c:v",
         "ffv1",
     ]);

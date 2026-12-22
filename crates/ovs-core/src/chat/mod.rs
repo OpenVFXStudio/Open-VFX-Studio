@@ -1,10 +1,9 @@
-//! The in-app agent chat (spec §5.4): the core runs the user's own agent over ACP in the open project and keeps the
+//! The in-app agent chat (spec §5.4): the core runs the user's own agent in the open project and keeps the
 //! conversation — its state, a transcript, a prompt queue and the open permission requests — for the studio, which
 //! sees every change as a `chat` event. One session at a time; opening another project ends it.
 //!
-//! [`ChatHub`] owns the state; [`acp`] runs one agent process and its ACP session and reports into the hub. Every
+//! [`ChatHub`] owns the state; [`crate::agent_link::session`] runs the agent and reports into the hub. Every
 //! report carries the session's generation, so a late message from an ended session changes nothing.
-pub mod acp;
 pub mod conversations;
 pub mod routes;
 
@@ -16,12 +15,11 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::acp_launch::AcpRuntime;
-use crate::agent_install::InstallDeps;
+use crate::agent_link::program::{Maker, Programs, Reason};
+use crate::agent_link::{Event, ToolStep, session};
 use crate::errors::{ApiError, ApiResult};
 use crate::events::CoreEvent;
 use crate::mcp_launch::McpLaunchOpts;
@@ -52,7 +50,7 @@ pub enum ChatState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AuthKind {
-    /// ACP `authenticate`: the agent does it (e.g. opens the browser).
+    /// The agent does it (e.g. opens the browser).
     Agent,
     /// The agent's own login command (`_meta["terminal-auth"]`), which the core runs.
     Terminal { command: String, args: Vec<String> },
@@ -77,8 +75,23 @@ pub struct ChatStatus {
     pub agent: Option<String>,
     pub auth_methods: Vec<AuthMethodInfo>,
     pub error: Option<String>,
+    /// With an error the person can mend: the agent's program is missing, refused or too old.
+    pub problem: Option<AgentProblem>,
     /// Prompts waiting for the agent.
     pub queued: usize,
+}
+
+/// What is wrong with the agent's program, for the window to offer the way out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentProblem {
+    /// `missing`, `refused` or `tooOld`.
+    pub kind: &'static str,
+    /// Why it was refused.
+    pub reason: Option<Reason>,
+    pub agent: Maker,
+    /// The maker's own page on installing it.
+    pub install_url: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,7 +111,7 @@ pub enum EntryRole {
 #[serde(rename_all = "camelCase")]
 pub struct ToolInfo {
     pub title: String,
-    /// The tool's own name when the agent says it (Claude Code: `_meta.claudeCode.toolName`). `Agent` / `Task` is
+    /// The tool's own name when the agent says it. `Agent` / `Task` is
     /// a subagent: the studio shows it as a card holding its steps.
     pub name: Option<String>,
     pub kind: Option<String>,
@@ -132,7 +145,7 @@ pub struct ChatEntry {
     pub text: String,
     pub tool: Option<ToolInfo>,
     pub permission: Option<PermissionInfo>,
-    /// For a step a subagent took: the entry of that subagent's tool call (its `parentToolUseId`).
+    /// For a step a subagent took: the entry of that subagent's tool call.
     pub parent: Option<String>,
     pub at: String,
 }
@@ -158,8 +171,10 @@ pub struct ChatDeps {
     pub home: PathBuf,
     pub spawner: Arc<dyn Spawner>,
     pub secrets: Arc<dyn Secrets>,
-    pub runtime: AcpRuntime,
-    pub install: InstallDeps,
+    /// Finds Claude Code and Codex.
+    pub programs: Arc<dyn Programs>,
+    /// The Node the scene packages use when one is set (`OVS_NODE`, or a test's); else OVS manages its own.
+    pub node: Option<PathBuf>,
     /// Which `ovs` the agent's MCP server runs (default: this binary).
     pub mcp: McpLaunchOpts,
 }
@@ -195,10 +210,8 @@ struct Inner {
     /// The open welcome-screen conversation got a message in this run: only such a one is handed to a project that
     /// opens (one the welcome screen merely reopened stays on its list).
     live: bool,
-    /// The agent's session of that chat, resumed (`session/load`) when the agent can.
+    /// The agent's session of that chat, resumed when the agent can.
     resume: Option<String>,
-    /// While a session loads, the agent replays the old conversation: those updates are already shown.
-    replaying: bool,
     status: ChatStatus,
     entries: Vec<ChatEntry>,
     queue: VecDeque<Queued>,
@@ -221,13 +234,15 @@ struct Inner {
     save_failures: u32,
     generation: u64,
     next_id: u64,
-    /// Who is editing: Claude in OVS or the desktop app (one at a time), and a waiting request to take over.
+    /// Which side has the project ([`ChatHub::claim`]), and an outside agent's waiting question to go on.
     owner: Owner,
     request: Option<HandoverRequest>,
+    /// The user answered that question with "finish here first": not asked again while the agent in OVS works.
+    kept: bool,
 }
 
-/// Who is editing the project. One at a time: Claude in OVS (the in-app chat) or the Claude Code desktop app (any agent
-/// connected over MCP from outside). `None` until one of them edits first.
+/// Which side has the project: the agent in OVS (the in-app chat) or an agent in its own app (any agent connected over
+/// MCP from outside). `None` when neither has begun, and after the agent in OVS has finished.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Owner {
@@ -243,7 +258,7 @@ pub enum Side {
     External,
 }
 
-/// The desktop app asked to edit while Claude in OVS is in control; the studio offers to hand over.
+/// An agent in its own app asked to edit while the agent in OVS works; the studio asks the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HandoverRequest {
@@ -258,13 +273,13 @@ pub struct Control {
     pub request: Option<HandoverRequest>,
 }
 
-/// What an agent connected from outside is told when Claude in OVS is editing.
 /// The folder under the OVS home where the agent works while no project is open.
 pub const AGENT_DESK: &str = "agent-desk";
 
-pub const NOT_IN_CONTROL: &str = "Claude in OVS is editing this project right now, so changes from here are paused. \
-Ask the user to click \"Hand over to the desktop app\" in the Agent tab of Open VFX Studio, then try again. \
-Reading the project (timeline, frames, comments) still works.";
+/// What an agent in its own app is told while the agent in OVS works.
+pub const NOT_IN_CONTROL: &str = "The agent inside OVS is working on this project right now, so changes from here wait. \
+OVS asks the user in its agent window: \"Hand over\" lets you go on at once. Otherwise try again when \
+it has finished. Reading the project (timeline, frames, comments) still works.";
 
 /// During a turn, text streamed into an entry is written at most this often (new entries and the end of the turn are
 /// written at once), so a crash mid-turn loses at most this much of it.
@@ -289,19 +304,13 @@ fn now() -> String {
 }
 
 impl ChatHub {
-    /// The Node the in-app agent runs on when one is set (`OVS_NODE`, or a test's); else OVS manages its own.
-    pub fn node(&self) -> Option<std::path::PathBuf> {
-        self.deps.runtime.node.clone()
+    /// The Node the scene packages use when one is set ([`ChatDeps::node`]).
+    pub fn node(&self) -> Option<PathBuf> {
+        self.deps.node.clone()
     }
 
     /// The hub, and a watcher that ends the session when another project is opened.
     pub fn new(deps: ChatDeps) -> Arc<ChatHub> {
-        // "Claude Code desktop app" chosen in the picker: it is in control from the start.
-        let owner = if load_settings(&deps.home).agent == AgentChoice::External {
-            Owner::External
-        } else {
-            Owner::None
-        };
         let hub = Arc::new_cyclic(|me| ChatHub {
             me: me.clone(),
             deps,
@@ -311,6 +320,7 @@ impl ChatHub {
                     agent: None,
                     auth_methods: Vec::new(),
                     error: None,
+                    problem: None,
                     queued: 0,
                 },
                 entries: Vec::new(),
@@ -322,7 +332,6 @@ impl ChatHub {
                 carry: false,
                 live: false,
                 resume: None,
-                replaying: false,
                 queue: VecDeque::new(),
                 session: None,
                 turn: None,
@@ -335,8 +344,9 @@ impl ChatHub {
                 save_failures: 0,
                 generation: 0,
                 next_id: 0,
-                owner,
+                owner: Owner::None,
                 request: None,
+                kept: false,
             }),
             wake: Notify::new(),
             saves: AtomicU64::new(0),
@@ -766,11 +776,23 @@ impl ChatHub {
         g.status.queued = g.queue.len();
         if state != ChatState::Error {
             g.status.error = None;
+            g.status.problem = None;
         }
         if state != ChatState::NeedsSignIn {
             g.status.auth_methods.clear();
         }
         self.emit_status(g);
+        self.let_go(g);
+    }
+
+    /// The agent in OVS begins (or is about to): it has the project from here, also while an outside run is open (that
+    /// agent's next edit asks).
+    fn take_up(&self, g: &mut Inner) {
+        if g.owner != Owner::InApp && Self::at_work(g) {
+            g.owner = Owner::InApp;
+            g.request = None;
+            self.emit_control(g);
+        }
     }
 
     fn push_entry(&self, g: &mut Inner, role: EntryRole, text: String) -> String {
@@ -825,19 +847,14 @@ impl ChatHub {
         .await
     }
 
-    /// The settings the next session will use, checked: 409 `ExternalAgent` for `external` (its agent is the user's
-    /// own session), 400 for `custom` without a command. Blocking file read off the async threads.
+    /// The settings the next session will use, checked: 400 for `custom` without a command. Blocking file read off the
+    /// async threads.
     pub async fn usable_settings(&self) -> ApiResult<Settings> {
         let home = self.deps.home.clone();
         let settings = tokio::task::spawn_blocking(move || load_settings(&home))
             .await
             .map_err(|e| ApiError::internal(e.to_string()))?;
         match settings.agent {
-            AgentChoice::External => Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "ExternalAgent",
-                "The agent is set to your own connected session; send to it instead.",
-            )),
             AgentChoice::Custom
                 if crate::agents::split_command(
                     settings.custom_command.as_deref().unwrap_or(""),
@@ -876,13 +893,6 @@ impl ChatHub {
             None => self.desk()?,
         };
         self.usable_settings().await?;
-        self.claim(Side::InApp, "Claude in OVS").map_err(|_| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "ExternalInControl",
-                "The Claude Code desktop app is editing this project. Switch to Claude in OVS first.",
-            )
-        })?;
         {
             let mut g = self.lock();
             // A message on the welcome screen makes its conversation one that goes on into the project that opens.
@@ -890,6 +900,8 @@ impl ChatHub {
                 g.live = true;
             }
             g.queue.push_back(q);
+            // Under the lock that queues it, so an outside claim comes before both or after both.
+            self.take_up(&mut g);
         }
         self.ensure_session(dir);
         Ok(())
@@ -924,7 +936,7 @@ impl ChatHub {
         };
         match start {
             Some((generation, rx, kill)) => {
-                tokio::spawn(acp::run(self.clone(), generation, dir, rx, kill));
+                tokio::spawn(session::run(self.clone(), generation, dir, rx, kill));
             }
             None => self.wake.notify_one(),
         }
@@ -980,7 +992,7 @@ impl ChatHub {
         }
     }
 
-    /// Stops the running turn: open permission requests are answered `cancelled`, the agent gets `session/cancel`.
+    /// Stops the running turn: open permission requests are answered with a no, the agent is told to stop.
     pub async fn cancel(&self) {
         let mut g = self.lock();
         self.cancel_perms(&mut g);
@@ -1059,7 +1071,7 @@ impl ChatHub {
         Ok(())
     }
 
-    /// Who is editing, and a waiting request from the desktop app to take over.
+    /// Which side has the project, and an outside agent's waiting question.
     pub fn control(&self) -> Control {
         let g = self.lock();
         Control {
@@ -1075,23 +1087,34 @@ impl ChatHub {
         });
     }
 
-    /// A side is about to edit. It may when it is in control or nobody is (it takes control then). Otherwise it is
-    /// refused (409 `NotInControl`); a refused desktop app leaves a request the studio offers to accept.
+    /// The agent in OVS works now or is about to: a turn runs, or a message waits that a session will take. One that
+    /// waits for a sign-in or after an error does not count.
+    fn at_work(g: &Inner) -> bool {
+        !matches!(g.status.state, ChatState::NeedsSignIn | ChatState::Error)
+            && (g.turn.is_some() || !g.queue.is_empty())
+    }
+
+    /// A side is about to edit. Where the user talks to an agent decides nothing here. An agent in its own app gets the
+    /// project unless the agent in OVS works at this moment: then it is refused (409 `NotInControl`) and OVS asks the
+    /// user, once per piece of work. The agent in OVS gets it while it works, and otherwise only when nobody has it (a
+    /// tool call left over from a session that was handed over or stopped does not take it back).
     pub fn claim(&self, side: Side, client: &str) -> ApiResult<()> {
         let mut g = self.lock();
-        let mine = match side {
-            Side::InApp => Owner::InApp,
-            Side::External => Owner::External,
+        let working = Self::at_work(&g);
+        let (mine, may) = match side {
+            Side::InApp => (Owner::InApp, working || g.owner == Owner::None),
+            Side::External => (Owner::External, !working),
         };
         if g.owner == mine {
             return Ok(());
         }
-        if g.owner == Owner::None {
+        if may {
             g.owner = mine;
+            g.request = None;
             self.emit_control(&g);
             return Ok(());
         }
-        if side == Side::External {
+        if side == Side::External && !g.kept {
             g.request = Some(HandoverRequest {
                 client: client.to_string(),
                 at: now(),
@@ -1104,20 +1127,49 @@ impl ChatHub {
             match side {
                 Side::External => NOT_IN_CONTROL,
                 Side::InApp => {
-                    "The Claude Code desktop app is editing this project; Claude in OVS is off until the user switches back."
+                    "An agent in its own app is editing this project now; the user stopped the work here."
                 }
             },
         ))
     }
 
-    /// The user hands control to a side. To the desktop app: Claude in OVS stops. Either way the request is settled.
+    /// The user answers an outside agent's question. `External`: the agent in OVS stops and the other goes on.
+    /// `InApp`: the agent in OVS finishes first, and the question is not put again until it has.
     pub async fn set_owner(&self, owner: Owner) {
         let mut g = self.lock();
         if owner == Owner::External && g.session.is_some() {
             self.end_session(&mut g);
             self.set_state(&mut g, ChatState::Idle);
         }
-        g.owner = owner;
+        g.owner = match owner {
+            // With no work running there is nothing to finish: the project is free.
+            Owner::InApp if !Self::at_work(&g) => Owner::None,
+            o => o,
+        };
+        g.kept = g.owner == Owner::InApp;
+        g.request = None;
+        self.emit_control(&g);
+    }
+
+    /// The agent in OVS has finished (or stopped, or failed): it lets go of the project, and an outside agent's question
+    /// has answered itself.
+    fn let_go(&self, g: &mut Inner) {
+        if g.owner == Owner::InApp && !Self::at_work(g) {
+            g.owner = Owner::None;
+            g.request = None;
+            g.kept = false;
+            self.emit_control(g);
+        }
+    }
+
+    /// The last agent in its own app has gone: nobody outside has the project or waits for it any more.
+    pub fn outside_gone(&self) {
+        let mut g = self.lock();
+        if g.owner == Owner::External {
+            g.owner = Owner::None;
+        } else if g.request.is_none() {
+            return;
+        }
         g.request = None;
         self.emit_control(&g);
     }
@@ -1295,14 +1347,6 @@ impl ChatHub {
         }
     }
 
-    /// While on, updates are the replay of a loading session (already in the transcript): ignored.
-    pub(crate) fn set_replaying(&self, generation: u64, on: bool) {
-        let mut g = self.lock();
-        if let Some(g) = self.current(&mut g, generation) {
-            g.replaying = on;
-        }
-    }
-
     // --- reports from the session (ignored when `generation` is not the current session's) ---------------------------
 
     fn current<'a>(&self, g: &'a mut Inner, generation: u64) -> Option<&'a mut Inner> {
@@ -1342,14 +1386,19 @@ impl ChatHub {
             g.status.state = ChatState::NeedsSignIn;
             g.status.auth_methods = methods;
             g.status.error = error;
+            g.status.problem = None;
             g.status.queued = g.queue.len();
             self.emit_status(g);
+            self.let_go(g);
         }
     }
 
+    /// The agent takes messages. With one waiting the chat goes straight to work: it is not said to be ready in between.
     pub(crate) fn ready(&self, generation: u64) {
         let mut g = self.lock();
-        if let Some(g) = self.current(&mut g, generation) {
+        if let Some(g) = self.current(&mut g, generation)
+            && g.queue.is_empty()
+        {
             self.set_state(g, ChatState::Ready);
         }
     }
@@ -1358,11 +1407,18 @@ impl ChatHub {
     pub(crate) fn take_prompt(&self, generation: u64) -> Option<Queued> {
         let mut g = self.lock();
         let g = self.current(&mut g, generation)?;
-        let q = g.queue.pop_front()?;
+        let Some(q) = g.queue.pop_front() else {
+            // The waiting message was taken back meanwhile.
+            if matches!(g.status.state, ChatState::Starting | ChatState::NeedsSignIn) {
+                self.set_state(g, ChatState::Ready);
+            }
+            return None;
+        };
         self.push_entry(g, EntryRole::User, q.shown.clone());
         g.turn = Some(q.clone());
         g.open_text = None;
         self.set_state(g, ChatState::Working);
+        self.take_up(g);
         Some(q)
     }
 
@@ -1463,7 +1519,13 @@ impl ChatHub {
     }
 
     /// The session ended on its own (the agent exited, or failed to start or sign in).
-    pub(crate) fn session_failed(&self, generation: u64, error: String) {
+    /// `problem`: what is wrong with its program, when that is why.
+    pub(crate) fn session_failed(
+        &self,
+        generation: u64,
+        error: String,
+        problem: Option<AgentProblem>,
+    ) {
         let mut g = self.lock();
         if let Some(g) = self.current(&mut g, generation) {
             g.session = None;
@@ -1476,115 +1538,106 @@ impl ChatHub {
             g.open_text = None;
             g.status.state = ChatState::Error;
             g.status.error = Some(error);
+            g.status.problem = problem;
             g.status.auth_methods.clear();
             self.emit_status(g);
+            self.let_go(g);
         }
     }
 
-    /// One `session/update` from the agent (its JSON `update` object).
-    pub(crate) fn on_update(&self, generation: u64, u: &Value) {
+    /// Text, a thought or a step from the agent; other events are not for the transcript.
+    pub(crate) fn on_event(&self, generation: u64, event: Event) {
         let mut g = self.lock();
         let Some(g) = self.current(&mut g, generation) else {
             return;
         };
-        if g.replaying {
-            return;
+        let (role, text) = match event {
+            Event::Text(t) => (EntryRole::Agent, t),
+            Event::Thought(t) => (EntryRole::Thought, t),
+            Event::Tool(step) => return self.on_step(g, generation, step),
+            _ => return,
+        };
+        match g.open_text.clone() {
+            Some((r, id)) if r == role => {
+                self.update_entry(g, &id, |e| e.text.push_str(&text));
+                self.touch(g);
+            }
+            _ => {
+                let text = text.trim_start_matches('\n').to_string();
+                let id = self.push_entry(g, role, text);
+                g.open_text = Some((role, id));
+            }
         }
-        let text_of = |u: &Value| u["content"]["text"].as_str().map(str::to_string);
-        match u["sessionUpdate"].as_str().unwrap_or("") {
-            kind @ ("agent_message_chunk" | "agent_thought_chunk") => {
-                let Some(t) = text_of(u) else { return };
-                let role = if kind == "agent_message_chunk" {
-                    EntryRole::Agent
-                } else {
-                    EntryRole::Thought
-                };
-                match g.open_text.clone() {
-                    Some((r, id)) if r == role => {
-                        self.update_entry(g, &id, |e| e.text.push_str(&t));
-                        self.touch(g);
+    }
+
+    fn on_step(&self, g: &mut Inner, generation: u64, step: ToolStep) {
+        g.open_text = None;
+        let id = format!("g{generation}-tool-{}", step.id);
+        let ToolStep {
+            title,
+            name,
+            kind,
+            status,
+            ..
+        } = step;
+        let parent = step.parent.map(|p| format!("g{generation}-tool-{p}"));
+        if let Some(was) = g.entries.iter().find(|e| e.id == id) {
+            // A step that starts, finishes or fails is written at once; other changes as streamed text.
+            let moved = status.is_some() && was.tool.as_ref().map(|t| &t.status) != status.as_ref();
+            self.update_entry(g, &id, |e| {
+                if let Some(tool) = &mut e.tool {
+                    if let Some(t) = title {
+                        tool.title = t;
                     }
-                    _ => {
-                        let id = self.push_entry(g, role, t);
-                        g.open_text = Some((role, id));
+                    if let Some(s) = status {
+                        tool.status = s;
+                    }
+                    if kind.is_some() {
+                        tool.kind = kind;
+                    }
+                    if name.is_some() {
+                        tool.name = name;
                     }
                 }
-            }
-            "tool_call" | "tool_call_update" => {
-                let Some(call) = u["toolCallId"].as_str() else {
-                    return;
-                };
-                g.open_text = None;
-                let id = format!("g{generation}-tool-{call}");
-                let title = u["title"].as_str().map(str::to_string);
-                let status = u["status"].as_str().map(str::to_string);
-                let kind = u["kind"].as_str().map(str::to_string);
-                let claude = &u["_meta"]["claudeCode"];
-                let name = claude["toolName"].as_str().map(str::to_string);
-                let parent = claude["parentToolUseId"]
-                    .as_str()
-                    .map(|p| format!("g{generation}-tool-{p}"));
-                if let Some(was) = g.entries.iter().find(|e| e.id == id) {
-                    // A step that starts, finishes or fails is written at once; other changes as streamed text.
-                    let moved =
-                        status.is_some() && was.tool.as_ref().map(|t| &t.status) != status.as_ref();
-                    self.update_entry(g, &id, |e| {
-                        if let Some(tool) = &mut e.tool {
-                            if let Some(t) = title {
-                                tool.title = t;
-                            }
-                            if let Some(s) = status {
-                                tool.status = s;
-                            }
-                            if kind.is_some() {
-                                tool.kind = kind;
-                            }
-                            if name.is_some() {
-                                tool.name = name;
-                            }
-                        }
-                        // A later update can lose the parent; one it names is kept.
-                        if parent.is_some() {
-                            e.parent = parent;
-                        }
-                    });
-                    if moved {
-                        self.autosave(g);
-                    } else {
-                        self.touch(g);
-                    }
-                } else {
-                    let e = ChatEntry {
-                        id,
-                        role: EntryRole::Tool,
-                        text: String::new(),
-                        tool: Some(ToolInfo {
-                            title: title.unwrap_or_else(|| "Tool".into()),
-                            name,
-                            kind,
-                            status: status.unwrap_or_else(|| "pending".into()),
-                        }),
-                        permission: None,
-                        parent,
-                        at: now(),
-                    };
-                    self.emit_entry(&e);
-                    g.entries.push(e);
-                    self.autosave(g);
+                // A later update can lose the parent; one it names is kept.
+                if parent.is_some() {
+                    e.parent = parent;
                 }
+            });
+            if moved {
+                self.autosave(g);
+            } else {
+                self.touch(g);
             }
-            _ => {}
+        } else {
+            let e = ChatEntry {
+                id,
+                role: EntryRole::Tool,
+                text: String::new(),
+                tool: Some(ToolInfo {
+                    title: title.unwrap_or_else(|| "Tool".into()),
+                    name,
+                    kind,
+                    status: status.unwrap_or_else(|| "pending".into()),
+                }),
+                permission: None,
+                parent,
+                at: now(),
+            };
+            self.emit_entry(&e);
+            g.entries.push(e);
+            self.autosave(g);
         }
     }
 
     /// A permission request the user must answer: adds its entry; the answer (or `None` = cancelled) arrives on the
-    /// returned receiver. `None` when `generation` is not the current session.
+    /// returned receiver, with the request's id. `None` when `generation` is not the current session.
     pub(crate) fn ask_permission(
         &self,
         generation: u64,
         title: String,
         options: Vec<PermOption>,
-    ) -> Option<oneshot::Receiver<Option<String>>> {
+    ) -> Option<(String, oneshot::Receiver<Option<String>>)> {
         let mut g = self.lock();
         let g = self.current(&mut g, generation)?;
         g.next_id += 1;
@@ -1599,7 +1652,7 @@ impl ChatHub {
             text: String::new(),
             tool: None,
             permission: Some(PermissionInfo {
-                request_id,
+                request_id: request_id.clone(),
                 title,
                 options,
                 outcome: None,
@@ -1610,7 +1663,18 @@ impl ChatHub {
         self.emit_entry(&e);
         g.entries.push(e);
         self.autosave(g);
-        Some(rx)
+        Some((request_id, rx))
+    }
+
+    /// The agent no longer waits for an answer: the request closes unanswered.
+    pub(crate) fn withdraw_permission(&self, generation: u64, request_id: &str) {
+        let mut g = self.lock();
+        if let Some(g) = self.current(&mut g, generation)
+            && g.perms.remove(request_id).is_some()
+        {
+            self.set_perm_outcome(g, request_id, "cancelled");
+            self.touch(g);
+        }
     }
 
     pub(crate) fn wake(&self) -> &Notify {

@@ -1,0 +1,747 @@
+/* The agent window: all of it but the orb (DESIGN.md §0 "One look everywhere", §5 "The agent window"). Flat graphite, thin lines,
+ * the app's own tokens. */
+
+/* Its size is set inline (AgentDock: 380 × min(560, height - 140) at first, then the user's, kept). */
+.agent-window {
+  --raised: var(--float-raised);
+  --raised-hi: var(--float-raised-hi);
+  --btn-bg: var(--float-btn);
+  --btn-bg-hi: var(--float-btn-hi);
+  --line: var(--float-line);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--float-line);
+  border-radius: var(--r-dialog);
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+  outline: none;
+  transform-origin: bottom right;
+  animation: ovs-grow var(--dur-base) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-window {
+    animation: none;
+  }
+}
+.agent-window-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 6px 12px;
+  font-weight: 600;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.agent-window-head:active {
+  cursor: grabbing;
+}
+.agent-window-head > span {
+  flex: 1;
+}
+.agent-window-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-small);
+}
+.agent-window-head button.icon {
+  width: 28px;
+  height: 28px;
+}
+.agent-window-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.agent-window-body > * {
+  flex: 1;
+  min-height: 0;
+}
+
+
+/* Tabs: where one talks. An emerald line under the chosen one, a dot for who is on the project. */
+.talk-tabs {
+  flex: none;
+  display: flex;
+  padding-inline: var(--sp-2);
+  border-bottom: 1px solid var(--line);
+}
+.talk-tabs button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 var(--sp-2);
+  border: none;
+  border-radius: var(--r-small);
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.talk-tabs button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.talk-tabs button:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+.talk-tabs button[aria-selected='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.talk-tabs button[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline: var(--sp-2);
+  bottom: -1px;
+  height: 2px;
+  background: var(--brand);
+}
+.talk-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.talk-dot.is-ready {
+  background: var(--ok);
+}
+.talk-dot.is-working {
+  background: var(--tally);
+}
+.talk-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The question an agent in its own app raises while the one here works. */
+.edit-question {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 10px var(--sp-3) 0;
+  padding: 10px var(--sp-3);
+  border: 1px solid var(--tally-line);
+  border-radius: var(--r-card);
+  background: var(--tally-wash);
+}
+.edit-question .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* Chat here: the agent, its state and who pays, in one line; a click opens the choice under it. */
+.agent-logo {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+/* OpenAI's file keeps its clear space inside itself: drawn larger, so the mark is as big as the others. */
+.agent-logo.is-wide {
+  width: 30px;
+  height: 30px;
+  margin: -6px;
+}
+svg.agent-logo {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.agent-choice {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 36px;
+  max-height: 70%;
+  border-bottom: 1px solid var(--line);
+}
+.agent-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: start;
+  font-weight: 400;
+}
+.agent-line:hover:not(:disabled) {
+  background: var(--raised);
+}
+.agent-line:focus-visible {
+  outline-offset: -2px;
+}
+.agent-line-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.agent-line-pays {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.agent-line-more {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.agent-line[aria-expanded='true'] .agent-line-more {
+  transform: rotate(180deg);
+}
+.agent-choice-grow {
+  min-height: 0;
+  overflow: auto;
+}
+.agent-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px var(--sp-2) var(--sp-2);
+  border: none;
+}
+/* A row each, the chosen one filled; the radio button itself stays for the keys and screen readers. */
+.agent-choice-list input[type='radio'] {
+  appearance: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+.agent-option-head:hover {
+  background: var(--raised);
+}
+.agent-option[data-chosen] > .agent-option-head {
+  background: var(--chosen);
+  color: var(--chosen-ink);
+}
+.agent-choice-list label:has(> input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.agent-option-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  position: relative;
+  min-height: 34px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-card);
+  cursor: pointer;
+}
+.agent-option-wrong {
+  margin-inline-start: auto;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.agent-option-more {
+  display: flex;
+  gap: 6px;
+  padding: var(--sp-2) var(--sp-2) 10px 34px;
+}
+div.agent-option-more {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.agent-option-more .key-form {
+  align-self: stretch;
+}
+.agent-option-more input:not([type='radio']) {
+  width: 100%;
+  min-width: 0;
+}
+/* Two joined segments. */
+.pay-with {
+  display: inline-flex;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: var(--r-card);
+}
+.pay-with label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 12px;
+  background: var(--btn-bg);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.pay-with label:hover {
+  background: var(--btn-bg-hi);
+  color: var(--ink);
+}
+.pay-with label[data-chosen] {
+  background: var(--chosen);
+  color: var(--chosen-ink);
+}
+
+/* The conversation. */
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  --scroll-pad: 14px;
+  padding-inline: 12px;
+}
+/* The log's end marker takes back the gap before it, so the end keeps only the 14 px (DESIGN.md §4). */
+.chat-end {
+  flex: none;
+  margin-top: -10px;
+}
+.chat-empty {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+/* A web address in a reply: the brand colour, underlined, opening in the system browser. */
+.chat-log a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.chat-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 6px;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.chat-divider::before,
+.chat-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.chat-log .chat-fold {
+  align-self: center;
+  min-height: 0;
+  padding: 5px 12px;
+  border-radius: var(--r-card);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.msg {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.msg,
+.msg-notice,
+.msg-thought,
+.tool-row {
+  animation: ovs-rise var(--dur-base) var(--ease-out);
+}
+.msg-you {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 7px 10px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+}
+/* Agent replies (Markdown.tsx): plain paragraphs and lists, not pre-wrapped text. */
+.msg-agent {
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.msg-agent ul,
+.msg-agent ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.msg-agent code {
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  padding: 0 4px;
+  border-radius: var(--r-small);
+  background: var(--raised);
+}
+.msg-agent strong,
+.msg-agent .md-h {
+  font-weight: 600;
+}
+.msg-thought {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  white-space: pre-wrap;
+}
+.msg-thought summary {
+  cursor: pointer;
+}
+.msg-notice {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.tool-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.tool-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--tally);
+  border-radius: 50%;
+}
+.tool-row.is-in_progress .tool-dot {
+  background: var(--tally);
+}
+.tool-row.is-completed .tool-dot {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+.tool-row.is-failed .tool-dot {
+  background: var(--cue);
+  border-color: var(--cue);
+}
+.tool-row.is-stopped .tool-dot {
+  border-color: var(--ink-3);
+}
+.tool-row.is-failed .tool-status {
+  color: var(--cue-ink);
+}
+.stopped {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--cue);
+}
+
+/* A sign-in, or a program OVS could not start: what is needed and the one button for it. */
+.sign-in {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+}
+.sign-in h2 {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+.sign-in > p {
+  color: var(--ink-2);
+}
+.sign-in .sign-in-wait {
+  color: var(--tally);
+}
+.sign-in .link {
+  align-self: flex-start;
+}
+
+/* The message box: the text, with the send button in its bottom-right corner (an up arrow; a square stops). */
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+.composer-box {
+  position: relative;
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  padding-right: 44px;
+  border-radius: var(--r-card);
+  resize: none;
+}
+.composer textarea:focus {
+  border-color: var(--brand);
+  box-shadow: none;
+  outline: none;
+}
+.composer textarea:disabled {
+  opacity: 0.6;
+}
+.composer-send,
+.composer-send:hover:not(:disabled) {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-card);
+  background: var(--pri-bg);
+  box-shadow: none;
+  color: var(--pri-ink);
+}
+.composer-send:disabled {
+  background: var(--raised);
+  color: var(--ink-3);
+  cursor: default;
+}
+.composer-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composer-foot:empty,
+.composer-foot:has(> .composer-info:empty) {
+  display: none;
+}
+.composer-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+/* A request handed over from elsewhere in OVS, to copy into the agent's own app. */
+.handed-request {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--tally-line);
+  border-radius: var(--r-card);
+  background: var(--tally-wash);
+}
+.handed-text {
+  font-weight: 600;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.handed-request .actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A short window keeps its message box whole, also under a question or an open choice. */
+.agent-window[data-short] .composer textarea {
+  height: 44px;
+  min-height: 44px;
+}
+.agent-window[data-short] .chat-log {
+  --scroll-pad: 6px;
+}
+.agent-window[data-short] .edit-question {
+  margin-top: 6px;
+  padding-block: 8px;
+}
+
+/* In your own app: what agents there are doing here, then one row for each app. */
+.own-app {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  --scroll-pad: 14px;
+  padding-inline: var(--sp-3);
+}
+.own-app-intro {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.own-app h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.own-app-rows {
+  display: flex;
+  flex-direction: column;
+}
+.app-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.app-row > button {
+  flex: none;
+  align-self: center;
+}
+.app-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.app-row-name {
+  font-weight: 600;
+}
+.app-row-where {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+.app-row-line {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  text-wrap: pretty;
+}
+.app-row-next {
+  display: block;
+}
+.app-row-line .state-ready {
+  color: var(--ink);
+}
+.app-row-line .state {
+  margin-inline-end: 2px;
+}
+.app-row code,
+.by-hand code {
+  font-family: var(--tc);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.copy-line {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-block: var(--sp-1);
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+}
+.copy-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+button.copy {
+  flex: none;
+}
+.app-row-text > .grow {
+  align-self: stretch;
+}
+.by-hand {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.by-hand dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px var(--sp-3);
+  align-items: center;
+  margin: 0;
+}
+.by-hand dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: 0;
+  color: var(--ink);
+}
+.doing ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doing-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-block: 5px;
+}
+.doing-text {
+  flex: 1;
+  min-width: 0;
+}
+.doing-what {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.doing-who {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.doing-stopped {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: 6px;
+}

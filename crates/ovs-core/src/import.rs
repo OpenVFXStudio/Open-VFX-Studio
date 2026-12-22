@@ -227,13 +227,7 @@ pub(crate) fn queue_proxy_job(
     again: bool,
 ) -> Job {
     let name = asset_name(asset);
-    // A transparent source keeps its alpha in the proxy (VP9 alpha WebM).
-    let ext = if asset.alpha == Some(true) {
-        "webm"
-    } else {
-        "mp4"
-    };
-    let proxy = format!("cache/proxies/{}.{ext}", asset.id);
+    let alpha = asset.alpha == Some(true);
     let height = proxy_height(project_height, asset.height);
     let (svc2, src, dir, id) = (
         Arc::downgrade(svc),
@@ -247,6 +241,7 @@ pub(crate) fn queue_proxy_job(
             format!("Proxy: {name}"),
             true,
             move |ctx| async move {
+                let proxy = format!("cache/proxies/{id}.{}", ovs_media::proxy_ext(alpha).await);
                 let (mut fps, mut height) = (fps, height);
                 match wanted(&svc2, &dir, &id) {
                     Some((_, _, true)) if again => return Ok(json!(proxy)),
@@ -261,8 +256,7 @@ pub(crate) fn queue_proxy_job(
                     opts.on_progress = Some(Box::new(move |f| c.progress(f)));
                     match ovs_media::make_proxy(&src, &dir.join(&proxy), opts).await {
                         Ok(()) => {}
-                        Err(MediaError::Cancelled) => return Err(JobError::Cancelled),
-                        Err(e) => return Err(JobError::failed(e)),
+                        Err(e) => return Err(e.into()),
                     }
                     if let Some(s) = svc2.upgrade() {
                         s.update_asset(&dir, &id, |a| {
@@ -282,6 +276,41 @@ pub(crate) fn queue_proxy_job(
         )
         .about(name),
     )
+}
+
+/// The job that makes the thumbnails of a video or picture (`meta.thumbs`).
+pub(crate) fn queue_thumbs_job(svc: &Arc<ProjectService>, project_dir: &Path, asset: &Asset) {
+    // A picture gets a one-tile sheet, so the media list never reads the full-size file; PNG keeps a cut-out's alpha.
+    let ext = if asset.kind == AssetKind::Image && asset.alpha == Some(true) {
+        "png"
+    } else {
+        "jpg"
+    };
+    let thumbs = format!("cache/thumbs/{}.{ext}", asset.id);
+    let name = asset_name(asset);
+    let (svc2, src, dir, id) = (
+        Arc::downgrade(svc),
+        resolve(project_dir, &asset.path),
+        project_dir.to_path_buf(),
+        asset.id.clone(),
+    );
+    svc.jobs().add(
+        JobSpec::new(
+            "thumbs",
+            format!("Thumbnails: {name}"),
+            false,
+            move |ctx| async move {
+                let thumbs_file = dir.join(&thumbs);
+                let made = ovs_media::make_thumbs(&src, &thumbs_file, ThumbOpts::default());
+                unless_cancelled(&ctx, async { made.await.map_err(JobError::failed) }).await?;
+                if let Some(s) = svc2.upgrade() {
+                    s.update_asset(&dir, &id, |a| meta_with(a, "thumbs", &thumbs));
+                }
+                Ok(json!(thumbs))
+            },
+        )
+        .about(name),
+    );
 }
 
 /// Proxy (GPU lane, video only), thumbnails (video) and waveform (anything with audio). Results land in cache/.
@@ -305,37 +334,7 @@ fn queue_media_jobs_at(
         queue_proxy_job(svc, project_dir, fps, project_height, asset, false);
     }
     if matches!(asset.kind, AssetKind::Video | AssetKind::Image) {
-        // A picture gets a one-tile sheet, so the media list never reads the full-size file; PNG keeps a cut-out's
-        // alpha.
-        let ext = if asset.kind == AssetKind::Image && asset.alpha == Some(true) {
-            "png"
-        } else {
-            "jpg"
-        };
-        let thumbs = rel("thumbs", ext);
-        let (svc2, src, dir, id) = (
-            Arc::downgrade(svc),
-            src_all.clone(),
-            dir_all.clone(),
-            asset.id.clone(),
-        );
-        svc.jobs().add(
-            JobSpec::new(
-                "thumbs",
-                format!("Thumbnails: {name}"),
-                false,
-                move |ctx| async move {
-                    let thumbs_file = dir.join(&thumbs);
-                    let made = ovs_media::make_thumbs(&src, &thumbs_file, ThumbOpts::default());
-                    unless_cancelled(&ctx, async { made.await.map_err(JobError::failed) }).await?;
-                    if let Some(s) = svc2.upgrade() {
-                        s.update_asset(&dir, &id, |a| meta_with(a, "thumbs", &thumbs));
-                    }
-                    Ok(json!(thumbs))
-                },
-            )
-            .about(name.clone()),
-        );
+        queue_thumbs_job(svc, project_dir, asset);
     }
     if asset.has_audio {
         let waveform = rel("waveforms", "json");

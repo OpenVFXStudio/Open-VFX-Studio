@@ -71,7 +71,7 @@ describe('Model library', () => {
         <GeneratePanel />
       </>,
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'Browse models…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse' }))
     expect(await screen.findByRole('dialog', { name: 'Model library' })).toBeTruthy()
   })
 
@@ -230,7 +230,7 @@ describe('Model library', () => {
     render(<ModelStore onClose={() => {}} />)
     await screen.findByText('Z-Image Turbo')
     const before = storeUrls().length
-    fireEvent.click(screen.getByRole('button', { name: 'Update the verified list' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/models/registry/refresh')).toBe(true))
     await waitFor(() => expect(storeUrls().length).toBeGreaterThan(before))
   })
@@ -317,7 +317,7 @@ describe('Model library', () => {
     expect(old.textContent).toContain('Made with older model rules')
     expect(old.textContent).toContain(line)
     expect(fresh.textContent).not.toContain('older model rules')
-    fireEvent.click(within(old).getByRole('button', { name: 'Update with the agent' }))
+    fireEvent.click(within(old).getByRole('button', { name: 'Update' }))
     expect(useStudio.getState().agentDraft).toContain('Old video model')
     expect(useStudio.getState().agentOpen).toBe(true)
     cleanup()
@@ -375,7 +375,7 @@ describe('gated models', () => {
     })
     render(<ModelStore onClose={() => undefined} />)
     const flux = (await screen.findAllByTestId('store-card')).find((c) => c.textContent?.includes('FLUX.1-dev'))!
-    expect(within(flux).getByRole('button', { name: 'Open Settings › Accounts' })).toBeTruthy()
+    expect(within(flux).getByRole('button', { name: 'Open Accounts' })).toBeTruthy()
   })
 })
 
@@ -398,11 +398,11 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     card({ id: `hf--${repo.replace('/', '--')}`, name: repo.split('/')[1], source: 'huggingface', repo, runner: null, downloads: 10, verdict: verdict('unsupportedModel'), ...o })
   let inspections: Record<string, unknown>
   let installAnswer: (() => Response) | null
-  /** The agent picked in Settings (as `/api/settings` answers): by default the desktop app, which counts only while
-   *  attached. */
+  /** Where the user talks to an agent (as `/api/settings` answers): by default in its own app, where one counts only
+   *  while it is connected. */
   let settings: Record<string, unknown>
   const SETTINGS = (o: Record<string, unknown> = {}) => ({
-    agent: 'external', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false }, ...o,
+    agent: 'claude', talk: 'ownApp', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false }, ...o,
   })
   const inspectUrls = () => calls.filter((c) => c.url.startsWith('/api/models/hf/inspect')).map((c) => c.url)
   const installs = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/models/hf/install')
@@ -411,7 +411,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     installAnswer = null
     settings = SETTINGS()
     localStorage.clear()
-    useStudio.setState({ agents: [], agentOpen: false, agentDraft: null, chat: { status: { state: 'idle', agent: null, authMethods: [], error: null, queued: 0 }, entries: [] } })
+    useStudio.setState({ agents: [], agentSettings: null, agentOpen: false, agentDraft: null, chat: { status: { state: 'idle', agent: null, authMethods: [], error: null, queued: 0 }, entries: [] } })
     const base = globalThis.fetch
     vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
       const u = String(url)
@@ -473,7 +473,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     expect(await within(c).findByText('Needs the agent')).toBeTruthy()
     fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
     expect(within(c).getByText(/OddPipeline/)).toBeTruthy()
-    fireEvent.click(within(c).getByRole('button', { name: 'Ask the agent' }))
+    fireEvent.click(within(c).getByRole('button', { name: 'Ask agent' }))
     expect(useStudio.getState().agentDraft).toBe('Bring in acme/odd for this PC')
     expect(useStudio.getState().agentOpen).toBe(true)
     // The agent window shows over the library: the library closes.
@@ -483,30 +483,30 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
 
   it('a_needs_the_agent_card_counts_claude_in_ovs_unless_it_waits_for_a_sign_in', async () => {
     // Claude in OVS is the agent picked: off until the first message starts it, so it takes the request.
-    settings = SETTINGS({ agent: 'claude', claudeAuth: 'plan' })
+    settings = SETTINGS({ talk: 'here' })
     reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('odd')
-    expect(await within(c).findByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+    expect(await within(c).findByRole('button', { name: 'Ask agent' })).toBeTruthy()
     act(() => useStudio.setState({ chat: { status: { state: 'needsSignIn', agent: 'Claude Code', authMethods: [], error: null, queued: 0 }, entries: [] } }))
-    expect(within(c).getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+    expect(within(c).getByRole('button', { name: 'Connect agent' })).toBeTruthy()
   })
 
   it('an_agent_that_cannot_start_does_not_count', async () => {
     // Claude Code on an API key with no key saved, or "another agent" with no command: neither can take the request.
-    for (const s of [SETTINGS({ agent: 'claude', claudeAuth: 'apiKey' }), SETTINGS({ agent: 'custom', customCommand: null })]) {
+    for (const s of [SETTINGS({ talk: 'here', claudeAuth: 'apiKey' }), SETTINGS({ talk: 'here', agent: 'custom', customCommand: null })]) {
       settings = s
       reply = () => ({ system: SYSTEM, cards: [hfCard('acme/odd')] })
       render(<ModelStore onClose={() => {}} />)
       const c = await cardOf('odd')
       await within(c).findByText('Needs the agent')
       await new Promise((r) => setTimeout(r, 20))
-      expect(within(c).getByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+      expect(within(c).getByRole('button', { name: 'Connect agent' })).toBeTruthy()
       cleanup()
     }
-    settings = SETTINGS({ agent: 'claude', claudeAuth: 'apiKey', keys: { anthropic: true, openai: false } })
+    settings = SETTINGS({ talk: 'here', claudeAuth: 'apiKey', keys: { anthropic: true, openai: false } })
     render(<ModelStore onClose={() => {}} />)
-    expect(await within(await cardOf('odd')).findByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+    expect(await within(await cardOf('odd')).findByRole('button', { name: 'Ask agent' })).toBeTruthy()
   })
 
   it('says_why_in_korean', async () => {
@@ -612,8 +612,8 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     render(<ModelStore onClose={() => {}} />)
     const c = await cardOf('odd')
     expect(await within(c).findByText('Needs the agent')).toBeTruthy()
-    expect(within(c).queryByRole('button', { name: 'Ask the agent' })).toBeNull()
-    fireEvent.click(within(c).getByRole('button', { name: 'Connect an agent' }))
+    expect(within(c).queryByRole('button', { name: 'Ask agent' })).toBeNull()
+    fireEvent.click(within(c).getByRole('button', { name: 'Connect agent' }))
     expect(useStudio.getState().agentOpen).toBe(true)
     expect(installs()).toEqual([])
   })
@@ -629,7 +629,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     await waitFor(() => expect(inspectUrls().length).toBe(2))
     fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
     expect(await within(c).findByText('Needs the agent')).toBeTruthy()
-    expect(within(c).getByRole('button', { name: 'Ask the agent' })).toBeTruthy()
+    expect(within(c).getByRole('button', { name: 'Ask agent' })).toBeTruthy()
   })
 
   it('a_cant_run_card_says_why', async () => {
@@ -658,11 +658,11 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     for (const label of ['Runs on this PC', 'Needs the agent']) expect(within(ex).getByText(label)).toBeTruthy()
     expect(ex.textContent).toContain('asks before it downloads')
     expect(await within(ex).findByText('No agent is connected now.')).toBeTruthy()
-    fireEvent.click(within(ex).getByRole('button', { name: 'Connect an agent' }))
+    fireEvent.click(within(ex).getByRole('button', { name: 'Connect agent' }))
     expect(useStudio.getState().agentOpen).toBe(true)
     act(() => useStudio.setState({ agents: [{ id: 'a1', client: 'claude-desktop', connectedAt: '' }] }))
     expect(within(ex).getByText('An agent is connected.')).toBeTruthy()
-    expect(within(ex).queryByRole('button', { name: 'Connect an agent' })).toBeNull()
+    expect(within(ex).queryByRole('button', { name: 'Connect agent' })).toBeNull()
     fireEvent.click(within(ex).getByRole('button', { name: 'Got it' }))
     expect(screen.queryByRole('region', { name: 'Models from Hugging Face' })).toBeNull()
     expect(localStorage.getItem('ovs.hfExplainer')).toBe('dismissed')
@@ -670,7 +670,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     render(<ModelStore onClose={() => {}} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
     expect(screen.queryByRole('region', { name: 'Models from Hugging Face' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'How does this work?' }))
+    fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
     expect(screen.getByRole('region', { name: 'Models from Hugging Face' })).toBeTruthy()
   })
 

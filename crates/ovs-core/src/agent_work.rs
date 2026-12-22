@@ -32,6 +32,9 @@ pub struct Editing {
     pub run_id: String,
     pub description: String,
     pub since_sec: f64,
+    /// Where the agent is: the chat in OVS, or its own app. Absent when it did not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<ovs_project::RunSide>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

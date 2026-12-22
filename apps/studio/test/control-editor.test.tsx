@@ -513,7 +513,7 @@ describe('the editor knows its map', () => {
     moveMap('generated/aj2/control.png', POSE())
     expect(await bar().findByText('This map was changed meanwhile.')).toBeTruthy()
     expect(reads()).toBe(2)
-    fireEvent.click(bar().getByRole('button', { name: 'Load the new map' }))
+    fireEvent.click(bar().getByRole('button', { name: 'Load' }))
     await waitFor(() => expect(reads()).toBe(3))
     await waitFor(() => expect(joint('Neck')).toBeTruthy())
     expect(bar().queryByText(/This map was changed meanwhile/)).toBeNull()

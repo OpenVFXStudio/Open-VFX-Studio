@@ -203,8 +203,8 @@ pub fn check(s: &FamilySubmitted, taken: &[String]) -> Result<(Family, Recipe), 
         }
     }
     for p in &f.packages {
-        agent::check_package("family.packages", &p.name)?;
         engine_pin("family.packages", &p.name)?;
+        agent::check_package("family.packages", &p.name)?;
         if p.licence.trim().is_empty() {
             return Err(format!(
                 "family.packages {:?}: give its licence (permissive licences only)",
@@ -272,17 +272,14 @@ const ARCHIVES: [&str; 12] = [
     ".whl", ".zip", ".tar", ".gz", ".bz2", ".xz", ".zst", ".tgz", ".tbz", ".txz", ".tlz", ".egg",
 ];
 
-/// A family's package is a PyPI name, optional `[extras]`, then only a version specifier (no URL, git source, path,
-/// file, marker or comment), and it may ask for one of the engine's own packages only by name or with a lower bound
-/// (`diffusers>=0.43`): pinning, capping or replacing it would change the engine every family runs in.
-fn engine_pin(what: &str, p: &str) -> Result<(), String> {
+/// A package as PyPI names it: its name as written and its version specifier; `None` for anything else (a URL, git
+/// source, path, file, pip option, marker or comment).
+pub(super) fn pypi_parts(p: &str) -> Option<(String, &str)> {
     let p = p.trim();
     let raw: String = p
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
         .collect();
-    let name = pep503(&raw);
-    let engine = ENGINE_PACKAGES.contains(&name.as_str());
     let name_ok = raw.starts_with(|c: char| c.is_ascii_alphanumeric())
         && raw.ends_with(|c: char| c.is_ascii_alphanumeric())
         && !ARCHIVES.iter().any(|x| raw.to_lowercase().ends_with(x));
@@ -304,23 +301,43 @@ fn engine_pin(what: &str, p: &str) -> Result<(), String> {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || ".*+!<>=~, ".contains(c))
         && (rest.is_empty() || rest.starts_with(['<', '>', '=', '!', '~']));
+    (name_ok && extras_ok && spec_ok).then_some((raw, rest))
+}
+
+/// An agent's package comes from PyPI by name (`what`: where it is listed): what the user is shown is what installs.
+/// An address, git source or file is code nobody has looked at.
+pub(crate) fn from_pypi(what: &str, p: &str) -> Result<(), String> {
+    match pypi_parts(p) {
+        Some(_) => Ok(()),
+        None => Err(format!(
+            "{what} {:?}: name a package from PyPI by name: its name, optional [extras] and a version specifier only (no URL, git source, path, file, marker or comment). Code that is not on PyPI goes into adapter.py itself, only the part the model needs and only if its licence allows it",
+            p.trim()
+        )),
+    }
+}
+
+/// A family's package is one from PyPI ([`from_pypi`]), and it may ask for one of the engine's own packages only by name
+/// or with a lower bound (`diffusers>=0.43`): pinning, capping or replacing it would change the engine every family runs
+/// in.
+fn engine_pin(what: &str, p: &str) -> Result<(), String> {
+    let p = p.trim();
+    let name: String = p
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
+        .collect();
+    let name = pep503(&name);
+    let engine = ENGINE_PACKAGES.contains(&name.as_str());
     let engine_error = || {
         format!(
             "{what} {p:?}: the family must use the engine's versions of {name}; name it alone or with a lower bound only (\"{name}>=<version>\")"
         )
     };
-    if !(name_ok && extras_ok && spec_ok) {
-        return Err(if engine {
-            engine_error()
-        } else {
-            format!(
-                "{what} {p:?}: name a package from PyPI by name: its name, optional [extras] and a version specifier only (no URL, git source, path, file, marker or comment)"
-            )
-        });
-    }
     if !engine {
-        return Ok(());
+        return from_pypi(what, p);
     }
+    let Some((_, rest)) = pypi_parts(p) else {
+        return Err(engine_error());
+    };
     let lower_bound = rest
         .strip_prefix(">=")
         .map(str::trim)
@@ -744,7 +761,6 @@ fn start(
         spawner: m.spawner.clone(),
         fetch: m.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     });
     let (label, name, model_id) = (
         format!("Make {} work", r.name),

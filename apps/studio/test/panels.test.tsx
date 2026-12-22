@@ -74,8 +74,8 @@ describe('HistoryPanel', () => {
     render(<HistoryPanel />)
     const rows = screen.getAllByTestId('history-row')
     expect(rows.map((r) => r.querySelector('.row-text')!.textContent)).toEqual([
-      'Agent run #2 (claude-code): Add captions',
-      'Agent run #1 (claude-code): Tighten intro',
+      'Agent run #2 (Claude Code): Add captions',
+      'Agent run #1 (Claude Code): Tighten intro',
       'You: Move clip',
     ])
     expect(within(rows[0]!).getByRole('button', { name: 'Undo' })).toBeTruthy()
@@ -87,7 +87,7 @@ describe('HistoryPanel', () => {
     useStudio.setState({ history: { ...h, runs: [...h.runs, { id: 'r0', actor: { kind: 'agent', name: 'claude-code' }, description: 'Look around', startedAt: '2026-01-01T13:00:00Z', endedAt: null }] } })
     render(<HistoryPanel />)
     const row = screen.getAllByTestId('history-row')[0]!
-    expect(row.querySelector('.row-text')!.textContent).toBe('Agent run #3 (claude-code): Look around')
+    expect(row.querySelector('.row-text')!.textContent).toBe('Agent run #3 (Claude Code): Look around')
     expect(row.textContent).toContain('0 edits')
     expect(within(row).queryByRole('button', { name: 'Undo' })).toBeNull()
   })
@@ -109,7 +109,7 @@ describe('HistoryPanel', () => {
     expect(posts[0]!.body.force).toBeUndefined()
     expect(dlg.textContent).toContain('clipA')
     expect(within(dlg).getByRole('button', { name: 'Cancel' })).toBeTruthy()
-    fireEvent.click(within(dlg).getByRole('button', { name: 'Undo the rest' }))
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Undo rest' }))
     await waitFor(() => expect(posts).toHaveLength(2))
     expect(posts[1]!.body).toMatchObject({ runId: 'r2', force: true })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -185,7 +185,7 @@ describe('EditsPanel', () => {
     const hint = screen.getByTestId('edits-hint')
     expect(hint.textContent).toContain('1 open comment')
     expect(hint.textContent).toContain('your next message')
-    fireEvent.click(within(hint).getByRole('button', { name: 'Open the agent' }))
+    fireEvent.click(within(hint).getByRole('button', { name: 'Open agent' }))
     expect(useStudio.getState().agentOpen).toBe(true)
   })
 
@@ -212,12 +212,12 @@ describe('JobsPanel', () => {
     })
     render(<JobsPanel />)
     const rows = screen.getAllByTestId('job-row')
-    expect(rows).toHaveLength(2)
+    // The copy made for playback is not one of them.
+    expect(rows).toHaveLength(1)
     expect(rows[0]!.textContent).toContain('Render youtube')
     expect(rows[0]!.textContent).toContain('50%')
     expect(rows[0]!.textContent).toContain('42s left')
-    expect(within(rows[1]!).queryByRole('button', { name: 'Cancel' })).toBeNull()
-    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Cancel: Render youtube' }))
     await waitFor(() => expect(posts[0]!.url).toBe('/api/jobs/j1/cancel'))
   })
 
@@ -256,12 +256,13 @@ describe('JobsPanel', () => {
     render(<JobsPanel />)
     const names = screen.getAllByTestId('job-row').map((r) => r.querySelector('.job-name')!.textContent)
     expect([...names].sort()).toEqual(
-      ['Render Main (youtube) → out.mp4', '설치: LaMa', '재생 준비: a.mp4', '패키지 설치: three@latest', '다운로드: ffmpeg', '작업 묶음: Title behind me', 'OTIO 내보내기: cut.otio', '찾기: logo', '마스크 미리보기: clip.mp4', '애드온 설치: moody', '애드온 설치: hf--o--plain'].sort(),
+      ['Render Main (youtube) → out.mp4', '설치: LaMa', '패키지 설치: three@latest', '다운로드: ffmpeg', '작업 묶음: Title behind me', 'OTIO 내보내기: cut.otio', '찾기: logo', '애드온 설치: moody', '애드온 설치: hf--o--plain'].sort(),
     )
+    expect(document.querySelector('.jobs-readying')!.textContent).toBe('재생 준비 중: 파일 2개')
     useStudio.setState({ lang: 'en' })
   })
 
-  it('puts a long name on its own line (cut, full name on hover) and the progress, time and Cancel below it', () => {
+  it('puts a long name on one line with Cancel (cut, full name on hover) and the progress and time below it', () => {
     stubApi(() => ({}))
     const label = 'Make MiniMax Music 3 work with a very long model name that would not fit'
     useStudio.setState({
@@ -273,12 +274,10 @@ describe('JobsPanel', () => {
     const name = head.querySelector('.job-name')!
     expect(name.textContent).toBe(label)
     expect(name.getAttribute('title')).toBe(label)
-    expect(head.textContent).toContain('running')
-    const bar = row.querySelector('.job-bar')!
-    expect(bar.querySelector('progress')).toBeTruthy()
-    expect(bar.textContent).toContain('56%')
-    expect(within(bar as HTMLElement).getByRole('button', { name: 'Cancel' })).toBeTruthy()
+    expect(within(head as HTMLElement).getByRole('button', { name: `Cancel: ${label}` })).toBeTruthy()
     expect(head.querySelector('progress')).toBeNull()
+    expect(row.querySelector('progress')).toBeTruthy()
+    expect(row.querySelector('.job-notes')!.textContent).toBe('56% · 2m left')
   })
 
   it('a finished render says where the video is and, in the desktop app, shows it in its folder', () => {
@@ -290,8 +289,8 @@ describe('JobsPanel', () => {
     })
     render(<JobsPanel />)
     const row = screen.getByTestId('job-row')
-    expect(row.textContent).toContain('C:\\out\\My video.mp4')
-    fireEvent.click(within(row).getByRole('button', { name: 'Show in folder' }))
+    expect(row.querySelector('.job-name')!.getAttribute('title')).toBe('C:\\out\\My video.mp4')
+    fireEvent.click(within(row).getByRole('button', { name: 'Open folder: Render Main' }))
     expect(reveal).toHaveBeenCalledWith('C:\\out\\My video.mp4')
     delete (window as any).ovsDesktop
   })

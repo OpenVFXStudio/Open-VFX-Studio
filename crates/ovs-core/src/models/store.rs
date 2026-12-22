@@ -104,7 +104,7 @@ pub struct Approval {
     pub id: String,
     /// `hf` (a Hugging Face model OVS has a runner for or makes a family of), `agentModel` (one the user's agent made:
     /// `agent`), `agentFamily` (a family the user's agent wrote, whose code runs in the OVS engine: `agent`),
-    /// `scenePackage` (an npm package for the project's scenes: `repo` is its name, `revision` the npm spec) or `addon`
+    /// `scenePackage` (an npm package for the project's scenes: `repo` is its name, `revision` the exact npm spec) or `addon`
     /// (a LoRA, ControlNet or IP-Adapter: `addon`).
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -131,6 +131,9 @@ pub struct Approval {
     /// `revision` are its repository and the commit the yes installs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub addon: Option<super::addon_install::AddonAsk>,
+    /// `scenePackage`: who published it and how many packages come along (`name` has the exact version).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package: Option<crate::scene_packages::PackageAsk>,
 }
 
 pub fn approvals(m: &Models) -> Vec<Approval> {
@@ -211,6 +214,7 @@ fn ask_user(
                 at: crate::jobs::now_ms(),
                 project: None,
                 addon: None,
+                package: None,
             });
             true
         }
@@ -262,6 +266,7 @@ pub(crate) fn request_agent_approval(
             at: crate::jobs::now_ms(),
             project: None,
             addon: None,
+            package: None,
             agent: Some(req),
         });
     }
@@ -310,6 +315,7 @@ pub(crate) fn request_addon_approval(
                 at: crate::jobs::now_ms(),
                 project: None,
                 addon: Some(ask),
+                package: None,
             });
             true
         }
@@ -1302,7 +1308,6 @@ pub async fn hf_install(
         spawner: m.spawner.clone(),
         fetch: m.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     });
     Ok(svc.jobs().add(
         JobSpec::new("install-model", label, false, move |ctx| async move {
@@ -1463,7 +1468,6 @@ async fn family_install(
         spawner: m.spawner.clone(),
         fetch: m.fetch.clone(),
         node_dist: None,
-        ffmpeg_dist: None,
     });
     let force = (main, chosen);
     Ok(svc.jobs().add(

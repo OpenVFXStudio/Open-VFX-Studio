@@ -147,19 +147,25 @@ impl Picks {
         let dir = f.dir.join("cache").join("pick");
         std::fs::create_dir_all(&dir).map_err(|e| ApiError::internal(e.to_string()))?;
         let frame = dir.join(format!("{id}-frame.png"));
-        ffmpeg(
-            &[
-                "-ss".into(),
-                format!("{src_at:.6}").into(),
-                "-i".into(),
-                f.src_path.clone().into_os_string(),
-                "-frames:v".into(),
-                "1".into(),
-            ],
-            &frame,
-        )
-        .await
-        .map_err(|e| failed(format!("{e:?}")))?;
+        let mut args: Vec<std::ffi::OsString> = vec![
+            "-ss".into(),
+            format!("{src_at:.6}").into(),
+            "-i".into(),
+            f.src_path.clone().into_os_string(),
+            "-frames:v".into(),
+            "1".into(),
+        ];
+        // Its colours as they are shown: an HDR recording's own signal is pale, and the objects in it harder to tell apart.
+        if let Ok(p) = ovs_media::probe(&f.src_path).await {
+            let read = p.colours().read(None);
+            args.extend([
+                "-vf".into(),
+                read.map_err(|e| failed(e.to_string()))?.into(),
+            ]);
+        }
+        ffmpeg(&args, &frame)
+            .await
+            .map_err(|e| failed(format!("{e:?}")))?;
         // Clicks land on this frame as decoded (a phone video's turn applied), whatever size the asset says.
         if let Some(size) = png_size(&frame) {
             f.src_size = size;

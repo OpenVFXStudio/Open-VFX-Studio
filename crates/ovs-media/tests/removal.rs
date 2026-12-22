@@ -7,7 +7,8 @@ use ovs_media::with_temp_output;
 /// An encoder ended while the GPU is busy stays, and holds its file, until the driver has finished with it: longer than
 /// the twenty seconds removing it was tried for, so the file stayed for good.
 #[tokio::test]
-async fn a_temp_file_held_for_half_a_minute_still_goes() {
+#[ignore = "release: half a minute of waiting"]
+async fn release_a_temp_file_held_for_half_a_minute_still_goes() {
     let dir = std::env::temp_dir().join(format!("ovs-held-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut held = None;

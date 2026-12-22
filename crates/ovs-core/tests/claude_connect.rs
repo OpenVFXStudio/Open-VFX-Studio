@@ -270,21 +270,47 @@ fn connecting_installs_the_shipped_skills_with_ovs_styles() {
     assert_eq!(st.skill, "ok");
 }
 
-/// The studio asks the core; an agent may not connect itself.
+/// The studio asks the core and connects through it; an agent may not connect itself. Both apps' settings are the
+/// test's own folder.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_route_reports_the_state_and_refuses_agents() {
+async fn the_routes_report_the_state_connect_and_refuse_agents() {
     let core = Core::boot().await;
+    let home = agents_home(&core);
     let st = core.get("/api/connect/claude").await.json();
-    for k in ["mcp", "skill", "skills", "cli"] {
-        assert!(st.get(k).is_some(), "{st}");
-    }
+    assert_eq!(st["mcp"], "missing", "{st}");
+    assert_eq!(st["found"], false, "{st}");
     for name in ["ovs-editor", "ovs-models", "ovs-styles"] {
-        assert!(st["skills"][name].is_string(), "{name}: {st}");
+        assert_eq!(st["skills"][name], "missing", "{name}: {st}");
     }
-    let r = core
-        .post("/api/connect/claude", json!({ "actor": agent() }))
-        .await;
-    assert_eq!(r.status, 403, "{}", r.text());
+    for app in ["claude", "codex"] {
+        let path = format!("/api/connect/{app}");
+        let r = core.post(&path, json!({ "actor": agent() })).await;
+        assert_eq!(r.status, 403, "{}", r.text());
+        assert!(!home.exists(), "an agent wrote something");
+    }
+    for app in ["claude", "codex"] {
+        let path = format!("/api/connect/{app}");
+        let r = core.post(&path, json!({})).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        assert_eq!(r.json()["state"]["mcp"], "ok", "{}", r.text());
+        let st = core.get(&path).await.json();
+        assert_eq!(
+            (&st["mcp"], &st["skill"], &st["found"]),
+            (&json!("ok"), &json!("ok"), &json!(true))
+        );
+    }
+    assert!(home.join(".claude.json").is_file());
+    let toml = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+    assert!(toml.contains("[mcp_servers.ovs]"), "{toml}");
+    assert!(home.join(".codex/ovs-AGENTS.md").is_file());
+
+    // What any other app's settings need.
+    let other = core.get("/api/connect/other").await.json();
+    assert_eq!(other["args"], json!(["mcp"]));
+    assert!(
+        Path::new(other["command"].as_str().unwrap()).is_absolute(),
+        "{other}"
+    );
 }
 
 /// An OVS update brings new skill text, but the installed copy stayed old until the user pressed Connect again: an

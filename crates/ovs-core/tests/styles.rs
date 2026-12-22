@@ -1007,12 +1007,23 @@ async fn a_small_ref_keeps_alpha_reads_webp_and_refuses_a_huge_picture() {
         "color=c=red@0.5:s=300x600,format=rgba",
         &[],
     );
-    let webp = lavfi_picture(
+    // OVS's ffmpeg reads WebP and does not write it: a VP8 keyframe in the file's frame is one.
+    let vp8 = lavfi_picture(
         &core,
-        "웹 그림.webp",
+        "frame.vp8",
         "color=c=blue:s=400x200",
-        &["-c:v", "libwebp"],
+        &["-c:v", "libvpx", "-f", "rawvideo"],
     );
+    let vp8 = std::fs::read(vp8).unwrap();
+    let (size, pad) = (vp8.len() as u32, vp8.len() % 2);
+    let mut file = b"RIFF".to_vec();
+    file.extend((12 + size + pad as u32).to_le_bytes());
+    file.extend(b"WEBPVP8 ");
+    file.extend(size.to_le_bytes());
+    file.extend(&vp8);
+    file.extend(&[0][..pad]);
+    let webp = tall.with_file_name("웹 그림.webp");
+    std::fs::write(&webp, file).unwrap();
     let huge = lavfi_picture(
         &core,
         "아주 큰 그림.png",

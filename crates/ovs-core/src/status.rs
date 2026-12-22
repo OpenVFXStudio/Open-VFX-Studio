@@ -1,6 +1,6 @@
 //! What OVS is doing and for how long (`GET /api/status`, the `get_status` tool; spec: agent chains). A running
-//! job's time comes from its progress; a queued one's is a guess from the last finished job of its kind on this PC
-//! (marked `guess: true`), or unknown (`null`).
+//! job's time comes from its progress; a queued one's is a guess from earlier jobs on this PC that did the same work
+//! (marked `guess: true`), or unknown: `null`, with `noEstimate` saying why. Nothing is made up.
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -59,7 +59,7 @@ pub fn lanes_status(jobs: &Jobs) -> (Value, Option<f64>) {
             .filter(|j| jobs.lane_of(&j.id).as_deref() == Some(name.as_str()))
             .cloned()
             .collect();
-        let (v, free) = lane_status(concurrency, &mine, |j| jobs.guess_sec(&j.kind, j.size), now);
+        let (v, free) = lane_status(concurrency, &mine, |j| jobs.guess(j), now);
         if name == LANE_GPU {
             free_in = free;
         }
@@ -83,12 +83,26 @@ pub fn starts_in(jobs: &Jobs, id: &str) -> Option<f64> {
     {
         return Some(0.0);
     }
-    let (v, _) = lane_status(conc, &mine, |j| jobs.guess_sec(&j.kind, j.size), now_ms());
+    let (v, _) = lane_status(conc, &mine, |j| jobs.guess(j), now_ms());
     v["queued"].as_array()?.iter().find(|q| q["id"] == id)?["startsInSec"].as_f64()
 }
 
-/// One lane: `running[{id,kind,label,progress,etaSec}]`, `queued[{id,kind,label,startsInSec,etaSec,guess}]`, and
-/// when its last job is expected to end (`None` when any part is unknown). Queued jobs take the first slot to free
+const NOT_MEASURED: &str = "no estimate: OVS has not finished a job like this one on this PC yet";
+const OVERDUE: &str = "no estimate: it has run longer than the jobs like it before";
+const BEHIND: &str = "no estimate: a job in front of it has none";
+
+/// Seconds a running job has left: from its progress, else (`true`) from `takes`, what such a job took before. `None`
+/// when nothing says, also once it has run longer than that.
+pub fn left_of(j: &Job, takes: Option<f64>, now: i64) -> (Option<f64>, bool) {
+    if j.eta_sec.is_some() {
+        return (j.eta_sec, false);
+    }
+    let elapsed = j.started_at.map_or(0.0, |s| (now - s) as f64 / 1000.0);
+    (takes.map(|t| t - elapsed).filter(|l| *l > 0.0), true)
+}
+
+/// One lane: `running[{id,kind,label,progress,etaSec,guess,noEstimate?}]`,
+/// `queued[{id,kind,label,startsInSec,etaSec,guess,noEstimate?}]`, and when its last job is expected to end (`None` when any part is unknown). Queued jobs take the first slot to free
 /// up, in queue order.
 pub fn lane_status(
     concurrency: usize,
@@ -99,19 +113,19 @@ pub fn lane_status(
     let mut slots: Vec<Option<f64>> = Vec::new();
     let mut running = Vec::new();
     for j in jobs.iter().filter(|j| j.state == JobState::Running) {
-        let elapsed = j
-            .started_at
-            .map(|s| (now - s) as f64 / 1000.0)
-            .unwrap_or(0.0);
-        let (left, guessed) = match j.eta_sec {
-            Some(e) => (Some(e), false),
-            None => (guess(j).map(|g| (g - elapsed).max(0.0)), true),
-        };
+        let takes = guess(j);
+        let (left, guessed) = left_of(j, takes, now);
         slots.push(left);
-        running.push(
-            json!({ "id": j.id, "kind": j.kind, "label": j.label, "progress": j.progress,
-            "etaSec": left, "guess": guessed && left.is_some() }),
-        );
+        let mut v = json!({ "id": j.id, "kind": j.kind, "label": j.label, "progress": j.progress,
+            "etaSec": left, "guess": guessed && left.is_some() });
+        if left.is_none() {
+            v["noEstimate"] = json!(if takes.is_some() {
+                OVERDUE
+            } else {
+                NOT_MEASURED
+            });
+        }
+        running.push(v);
     }
     while slots.len() < concurrency.max(1) {
         slots.push(Some(0.0));
@@ -125,10 +139,16 @@ pub fn lane_status(
             (Some(s), Some(t)) => Some(s + t),
             _ => None,
         };
-        queued.push(
-            json!({ "id": j.id, "kind": j.kind, "label": j.label, "startsInSec": starts,
-            "etaSec": takes, "guess": takes.is_some() }),
-        );
+        let mut v = json!({ "id": j.id, "kind": j.kind, "label": j.label, "startsInSec": starts,
+            "etaSec": takes, "guess": takes.is_some() });
+        if let Some(why) = match (takes, starts) {
+            (None, _) => Some(NOT_MEASURED),
+            (_, None) => Some(BEHIND),
+            _ => None,
+        } {
+            v["noEstimate"] = json!(why);
+        }
+        queued.push(v);
     }
     let end = slots.iter().try_fold(0.0_f64, |m, s| s.map(|s| m.max(s)));
     (json!({ "running": running, "queued": queued }), end)
@@ -171,7 +191,10 @@ mod tests {
             ended_at: None,
             log: vec![],
             size: None,
+            like: None,
             place: None,
+            lane: crate::jobs::LANE_GPU.into(),
+            by: None,
         }
     }
 
@@ -189,6 +212,7 @@ mod tests {
         assert_eq!(v["queued"][0]["etaSec"], 20.0);
         assert_eq!(v["queued"][0]["guess"], true);
         assert_eq!(end, Some(30.0));
+        assert!(v["queued"][0].get("noEstimate").is_none(), "{v}");
     }
 
     #[test]
@@ -203,6 +227,9 @@ mod tests {
         assert!(v["queued"][0]["startsInSec"].is_null());
         assert_eq!(v["queued"][0]["etaSec"], 20.0);
         assert_eq!(end, None);
+        // Said in words, so nobody makes a number up.
+        assert_eq!(v["running"][0]["noEstimate"], NOT_MEASURED);
+        assert_eq!(v["queued"][0]["noEstimate"], BEHIND);
     }
 
     #[test]
@@ -224,5 +251,10 @@ mod tests {
         let (v, _) = lane_status(1, &jobs, |_| Some(20.0), 1_000_000);
         assert_eq!(v["running"][0]["etaSec"], 15.0);
         assert_eq!(v["running"][0]["guess"], true);
+        // Past its guess it is not "about to end".
+        let (v, end) = lane_status(1, &jobs, |_| Some(4.0), 1_000_000);
+        assert!(v["running"][0]["etaSec"].is_null());
+        assert_eq!(v["running"][0]["noEstimate"], OVERDUE);
+        assert_eq!(end, None);
     }
 }

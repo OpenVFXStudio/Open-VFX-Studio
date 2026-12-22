@@ -351,7 +351,7 @@ describe('the Model | Technique switch', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Run' }))
     const ask = await screen.findByRole('dialog')
     expect(ask.textContent).toContain('Slow zoom uses Ink Wash, which isn’t installed. Run without it?')
-    fireEvent.click(within(ask).getByRole('button', { name: 'Run without Ink Wash' }))
+    fireEvent.click(within(ask).getByRole('button', { name: 'Run anyway' }))
     await waitFor(() => expect(posts('/api/techniques/slow-zoom/run')).toHaveLength(2))
     expect(posts('/api/techniques/slow-zoom/run')[1]!.body).toEqual({ inputs: { prompt: 'a fox' }, withoutMissing: true, actor: HUMAN })
   })
@@ -451,8 +451,8 @@ describe('a pipeline result’s recipe card', () => {
     expect(code.querySelector('pre')!.textContent).toBe(CODE(1))
     expect(code.textContent).toContain('not in a sandbox')
     // A pipeline's result is saved as a technique, not a look.
-    expect(within(card).queryByRole('button', { name: 'Save as look…' })).toBeNull()
-    expect(within(card).getByRole('button', { name: 'Save as technique…' })).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: 'Save look' })).toBeNull()
+    expect(within(card).getByRole('button', { name: 'Save technique' })).toBeTruthy()
     fireEvent.click(within(card).getByRole('button', { name: 'Make again' }))
     await waitFor(() => expect(posts('/api/recipes/again')[0]?.body).toEqual({ asset: 'pipe1', mode: 'exact', actor: HUMAN }))
   })
@@ -610,7 +610,7 @@ describe('Save as technique…', () => {
     fireEvent.click(save)
     await waitFor(() => expect(posts('/api/techniques')[0]?.body).toEqual({ from: { asset: 'pipe2' }, name: 'Film grain', description: 'Grain on a still.', actor: HUMAN }))
     expect(await within(dialog).findByText('There is already a technique named Film grain. Save this as its version 2? Version 1 is kept.')).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save as version 2' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save version 2' }))
     await waitFor(() => expect(posts('/api/techniques')[1]?.body).toEqual({ from: { asset: 'pipe2' }, name: 'Film grain', description: 'Grain on a still.', overwrite: true, actor: HUMAN }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(useStudio.getState().toast).toBe('Saved the technique Film grain. Run it from Generate › Technique.')
@@ -633,7 +633,7 @@ describe('Save as technique…', () => {
       expect(kept.value).toBe('Adds film grain to a picture.')
       if (typed !== null) fireEvent.change(kept, { target: { value: typed } })
       const n = posts('/api/techniques').length
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Save as version 2' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save version 2' }))
       await waitFor(() => expect(posts('/api/techniques')[n]?.body).toEqual({ from: { asset: 'pipe2' }, name: 'film grain', description: sent, overwrite: true, actor: HUMAN }))
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     }

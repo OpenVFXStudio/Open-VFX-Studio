@@ -1,5 +1,6 @@
 // The words of the project's size and frame rate (workspace/ProjectSettings.tsx).
 export const projectEn = {
+  openFolder: 'Open folder',
   size: 'Size',
   shapes: { '16:9': 'Landscape', '9:16': 'Vertical (Shorts, Reels)', '1:1': 'Square', '4:5': 'Portrait (Instagram)', '21:9': 'Wide, like a film' },
   width: 'Width in pixels',
@@ -12,6 +13,7 @@ export const projectEn = {
 }
 
 export const projectKo: typeof projectEn = {
+  openFolder: '폴더 열기',
   size: '화면 크기',
   shapes: { '16:9': '가로', '9:16': '세로 (쇼츠, 릴스)', '1:1': '정사각형', '4:5': '세로 (인스타그램)', '21:9': '영화처럼 넓게' },
   width: '너비(픽셀)',

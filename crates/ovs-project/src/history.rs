@@ -99,6 +99,27 @@ pub struct Run {
     pub started_at: String,
     #[serde(default)]
     pub ended_at: Option<String>,
+    /// Where the agent was; absent for people, and for runs from before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<RunSide>,
+}
+
+/// Where the agent of a run was: in the chat in OVS, or in its own app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunSide {
+    InApp,
+    External,
+}
+
+impl RunSide {
+    pub fn parse(s: &str) -> Option<RunSide> {
+        match s {
+            "inApp" => Some(RunSide::InApp),
+            "external" => Some(RunSide::External),
+            _ => None,
+        }
+    }
 }
 
 /// One line of history/history.jsonl: a new entry, a run's current state (the latest line for a run id wins),
@@ -363,12 +384,17 @@ impl History {
     }
 
     pub fn begin_run(&mut self, actor: &Actor, description: &str) -> Run {
+        self.begin_run_of(actor, description, None)
+    }
+
+    pub fn begin_run_of(&mut self, actor: &Actor, description: &str, side: Option<RunSide>) -> Run {
         let run = Run {
             id: new_id("r"),
             actor: actor.clone(),
             description: description.to_string(),
             started_at: now_iso(),
             ended_at: None,
+            side,
         };
         self.run_list.push(run.clone());
         self.log.push(HistoryRecord::Run { run: run.clone() });

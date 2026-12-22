@@ -249,6 +249,7 @@ impl Spawner for FakeGpu {
             .iter()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
+        let args = with_requirements(args);
         let (mut out_w, out_r) = tokio::io::duplex(1 << 16);
         let (err_w, err_r) = tokio::io::duplex(1 << 16);
         let (in_w, mut in_r) = tokio::io::duplex(1 << 16);
@@ -297,7 +298,9 @@ impl Spawner for FakeGpu {
                 };
                 std::fs::create_dir_all(py.parent().unwrap()).unwrap();
                 std::fs::write(&py, "").unwrap();
-            } else if args.first().map(String::as_str) == Some("pip") {
+            } else if args[0] == "pip" && args[1] != "install" {
+                // What the environment has (nothing), and whether it goes together (it does).
+            } else if args[0] == "pip" {
                 events
                     .lock()
                     .unwrap()

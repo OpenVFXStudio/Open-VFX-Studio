@@ -32,13 +32,15 @@ pub struct ClaudeSetup {
 
 /// Where it stands: `mcp` is `ok`, `missing` or `stale` (it points at another ovs); `skills` each skill's `ok`,
 /// `missing` or `outdated`; `skill` all of them at once (`ok` when every one is, `missing` when none is installed,
-/// else `outdated`); `cli` whether the `claude` CLI was found.
+/// else `outdated`); `cli` whether the `claude` CLI was found; `found` whether the agent seems to be on this computer at
+/// all (its settings are there, or its CLI).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ConnectState {
     pub mcp: &'static str,
     pub skill: &'static str,
     pub skills: BTreeMap<String, &'static str>,
     pub cli: bool,
+    pub found: bool,
 }
 
 impl ConnectState {
@@ -86,7 +88,7 @@ pub fn read_skills(playbooks: &Path) -> Result<Vec<(String, String)>, String> {
 }
 
 /// The same path, as Windows compares paths (slashes and case).
-fn same_path(a: &str, b: &str) -> bool {
+pub(crate) fn same_path(a: &str, b: &str) -> bool {
     let n = |s: &str| {
         let s = s.replace('\\', "/");
         if cfg!(windows) { s.to_lowercase() } else { s }
@@ -147,6 +149,7 @@ pub fn state(s: &ClaudeSetup, cli: Option<&Path>) -> ConnectState {
         skill,
         skills,
         cli: cli.is_some(),
+        found: cli.is_some() || config_path(&s.home).is_file() || s.home.join(".claude").is_dir(),
     }
 }
 
@@ -315,11 +318,12 @@ pub fn refresh_codex_guide(home: &Path, guide: &str) -> bool {
 
 /// [`refresh_skills`] and [`refresh_codex_guide`] for this OVS (its home, binary and playbooks): what it wrote.
 pub fn refresh_this_pc() -> Vec<String> {
-    let mut done = match this_setup() {
+    let given = agents_home_from_env();
+    let mut done = match this_setup(given.as_deref()) {
         Ok(s) => refresh_skills(&s),
         Err(_) => Vec::new(),
     };
-    if let Some(home) = std::env::home_dir()
+    if let Some(home) = given.or_else(std::env::home_dir)
         && let Ok(guide) = read_playbook(&this_playbooks(), Path::new("AGENTS.md"))
         && refresh_codex_guide(&home, &guide)
     {
@@ -328,27 +332,11 @@ pub fn refresh_this_pc() -> Vec<String> {
     done
 }
 
-/// The `claude` CLI: on PATH, else where its installers put it.
+/// The person's own `claude` CLI, when it is Anthropic's ([`crate::agent_link::program`]). Without one the config file is
+/// written instead.
 pub fn find_cli(home: &Path) -> Option<PathBuf> {
-    if let Ok(p) = crate::process::resolve_program(std::ffi::OsStr::new("claude"), None, None) {
-        return Some(p);
-    }
-    let mut cands = vec![
-        home.join(".local").join("bin").join(if cfg!(windows) {
-            "claude.exe"
-        } else {
-            "claude"
-        }),
-        home.join(".claude").join("local").join(if cfg!(windows) {
-            "claude.exe"
-        } else {
-            "claude"
-        }),
-    ];
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        cands.push(PathBuf::from(appdata).join("npm").join("claude.cmd"));
-    }
-    cands.into_iter().find(|p| p.is_file())
+    use crate::agent_link::program::{Maker, own_installation};
+    own_installation(Maker::Claude, home)
 }
 
 /// Runs the CLI quietly (no window); its exit code.
@@ -366,7 +354,14 @@ fn real_exec(cli: &Path, args: &[String]) -> io::Result<i32> {
     Ok(cmd.status()?.code().unwrap_or(1))
 }
 
-/// This OVS's setup: the user's home, `ovs mcp` with this binary, and the shipped skills.
+/// Env `OVS_AGENT_HOME`: another folder in place of the user's home for what OVS writes into the agents' settings
+/// (`.claude.json`, `.claude`, `.codex`), so a check of OVS never touches the user's own. `None`: the user's home.
+pub fn agents_home_from_env() -> Option<PathBuf> {
+    std::env::var_os("OVS_AGENT_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 /// This OVS's playbooks folder: shipped next to the binary, else the repository's.
 fn this_playbooks() -> PathBuf {
     let exe_dir = std::env::current_exe()
@@ -382,9 +377,17 @@ fn this_playbooks() -> PathBuf {
     )
 }
 
-fn this_setup() -> Result<ClaudeSetup, ApiError> {
-    let home =
-        std::env::home_dir().ok_or_else(|| ApiError::internal("cannot find the home directory"))?;
+/// The home whose agent settings OVS reads and writes: `given` (a check's own), else the user's.
+fn home_of(given: Option<&Path>) -> Result<PathBuf, ApiError> {
+    given
+        .map(Path::to_path_buf)
+        .or_else(std::env::home_dir)
+        .ok_or_else(|| ApiError::internal("cannot find the home directory"))
+}
+
+/// This OVS's setup: the home, `ovs mcp` with this binary, and the shipped skills.
+fn this_setup(given: Option<&Path>) -> Result<ClaudeSetup, ApiError> {
+    let home = home_of(given)?;
     let launch = crate::mcp_launch_command().map_err(|e| ApiError::internal(e.to_string()))?;
     let skills = read_skills(&this_playbooks()).map_err(ApiError::internal)?;
     Ok(ClaudeSetup {
@@ -394,38 +397,98 @@ fn this_setup() -> Result<ClaudeSetup, ApiError> {
     })
 }
 
-pub fn router() -> Router<AppState> {
-    Router::new().route("/api/connect/claude", get(get_state).post(post_connect))
+fn this_codex(given: Option<&Path>) -> Result<crate::codex_connect::CodexSetup, ApiError> {
+    Ok(crate::codex_connect::CodexSetup {
+        home: home_of(given)?,
+        launch: crate::mcp_launch_command().map_err(|e| ApiError::internal(e.to_string()))?,
+        guide: read_playbook(&this_playbooks(), Path::new("AGENTS.md"))
+            .map_err(ApiError::internal)?,
+    })
 }
 
-async fn get_state(State(_app): State<AppState>) -> ApiResult<Json<Value>> {
-    let st = tokio::task::spawn_blocking(|| {
-        let s = this_setup()?;
-        let cli = find_cli(&s.home);
-        Ok::<_, ApiError>(state(&s, cli.as_deref()))
+/// The CLI writes to the user's own settings, so with another home it is not used.
+fn cli_of(given: Option<&Path>, home: &Path) -> Option<PathBuf> {
+    match given {
+        Some(_) => None,
+        None => find_cli(home),
+    }
+}
+
+/// - `GET`/`POST /api/connect/claude`, `GET`/`POST /api/connect/codex`: [`ConnectState`], and connecting.
+/// - `GET /api/connect/other`: `{command, args}`, what any other app's settings need to start OVS's tools.
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/connect/claude", get(get_state).post(post_connect))
+        .route("/api/connect/codex", get(get_codex).post(post_codex))
+        .route("/api/connect/other", get(get_other))
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> ApiResult<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?
+}
+
+async fn get_state(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let given = app.agents_home.clone();
+    let st = blocking(move || {
+        let s = this_setup(given.as_deref())?;
+        let cli = cli_of(given.as_deref(), &s.home);
+        Ok(state(&s, cli.as_deref()))
     })
-    .await
-    .map_err(|e| ApiError::internal(e.to_string()))??;
+    .await?;
     Ok(Json(json!(st)))
 }
 
-/// `{actor?}`: only the user connects (an agent may not register itself).
-async fn post_connect(State(_app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
-    let actor = Fields::of(&b)?.opt_actor("actor")?;
+async fn get_codex(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let given = app.agents_home.clone();
+    let st = blocking(move || Ok(crate::codex_connect::state(&this_codex(given.as_deref())?)));
+    Ok(Json(json!(st.await?)))
+}
+
+async fn get_other() -> ApiResult<Json<Value>> {
+    let l = crate::mcp_launch_command().map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(Json(json!(l)))
+}
+
+/// Only the user connects: an agent may not register itself.
+fn only_the_user(b: &Value) -> ApiResult<()> {
+    let actor = Fields::of(b)?.opt_actor("actor")?;
     if actor.is_some_and(|a| a.kind == ovs_project::ActorKind::Agent) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Forbidden",
-            "Only the user connects OVS to Claude Code (in the Agent tab).",
+            "Only the user connects an app to OVS (in the agent window).",
         ));
     }
-    let (how, st) = tokio::task::spawn_blocking(|| {
-        let s = this_setup()?;
-        let cli = find_cli(&s.home);
-        let how = connect(&s, cli.as_deref(), &mut real_exec).map_err(ApiError::invalid)?;
-        Ok::<_, ApiError>((how, state(&s, cli.as_deref())))
+    Ok(())
+}
+
+async fn post_codex(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
+    only_the_user(&b)?;
+    let given = app.agents_home.clone();
+    let (wrote, st) = blocking(move || {
+        let s = this_codex(given.as_deref())?;
+        let wrote = crate::codex_connect::connect(&s).map_err(ApiError::invalid)?;
+        Ok((wrote, crate::codex_connect::state(&s)))
     })
-    .await
-    .map_err(|e| ApiError::internal(e.to_string()))??;
+    .await?;
+    let how: Vec<String> = wrote.iter().map(|p| p.display().to_string()).collect();
+    Ok(Json(json!({ "how": how.join("; "), "state": st })))
+}
+
+/// `{actor?}` → `{how, state}`.
+async fn post_connect(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
+    only_the_user(&b)?;
+    let given = app.agents_home.clone();
+    let (how, st) = blocking(move || {
+        let s = this_setup(given.as_deref())?;
+        let cli = cli_of(given.as_deref(), &s.home);
+        let how = connect(&s, cli.as_deref(), &mut real_exec).map_err(ApiError::invalid)?;
+        Ok((how, state(&s, cli.as_deref())))
+    })
+    .await?;
     Ok(Json(json!({ "how": how, "state": st })))
 }

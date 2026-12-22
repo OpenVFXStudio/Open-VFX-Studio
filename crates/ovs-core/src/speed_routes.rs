@@ -216,7 +216,7 @@ fn source_of(dir: &Path, asset_path: &str) -> PathBuf {
 /// Project-relative path of the reversed proxy of `src`'s frames `[from, to)` at `height`.
 fn proxy_rel(asset: &str, src: &Path, (from, to): (i64, i64), fps: f64, height: u32) -> String {
     let key = key_of(&[
-        "speed-reversed-proxy-3",
+        "speed-reversed-proxy-4",
         asset,
         &stamp(src),
         &format!("{from}-{to}"),
@@ -311,12 +311,15 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
         };
         return Ok(json!({ "state": "unavailable", "message": why }));
     }
-    let quality: Vec<String> = without_codec(proxy_encoder_args(&encoder).map_err(|e| {
-        ApiError::internal(format!("OVS has no preview settings for {encoder}: {e}"))
-    })?)
-    .into_iter()
-    .chain(["-g".to_string(), "15".to_string()])
-    .collect();
+    let shape = a.width.unwrap_or(16.0) / a.height.unwrap_or(9.0).max(1.0);
+    let width = (f64::from(height) * shape).round() as u32;
+    let quality: Vec<String> =
+        without_codec(proxy_encoder_args(&encoder, width, height).map_err(|e| {
+            ApiError::internal(format!("OVS has no preview settings for {encoder}: {e}"))
+        })?)
+        .into_iter()
+        .chain(["-g".to_string(), "15".to_string()])
+        .collect();
     let label = format!("Reversed preview {}", file_name(&dest));
     let weak = Arc::downgrade(svc);
     let subject = file_name(&src);
@@ -578,7 +581,7 @@ mod tests {
             ["-preset", "p4", "-cq", "28"].map(String::from)
         );
         // Not by position.
-        let b = ["-preset", "x", "-c:v", "libopenh264"].map(String::from);
+        let b = ["-preset", "x", "-c:v", "h264_mf"].map(String::from);
         assert_eq!(
             without_codec(b.to_vec()),
             ["-preset", "x"].map(String::from)
