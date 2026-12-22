@@ -1,12 +1,12 @@
 // Settings › Models › Storage: what every model, add-on and Python takes, largest first, removing one, and moving the
 // models to another drive (DESIGN.md §5). The core does the work and keeps the old folder until every copy is checked.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { hasPickers, pick } from '../desktop'
 import { plainError } from '../errors'
 import { t as words, useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
-import { adoptFolder, backToUsual, deleteLeft, goOn, keepOld, lookAgain, MOVE, movingJob, sizeOf, startMove, useModelsFolder, whyStopped, type FolderLeft, type FolderLook } from '../modelsFolder'
+import { adoptFolder, backToUsual, changed, deleteLeft, goOn, keepOld, lookAgain, MOVE, movingJob, sizeOf, startMove, toStorage, useFolderChanges, useModelsFolder, whyStopped, type FolderLeft, type FolderLook } from '../modelsFolder'
 import { useStudio, type Job } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { Reason } from '../ui/Reason'
@@ -46,6 +46,8 @@ export function ModelStorage() {
   const place = useModelsFolder()
   const job = useStudio((s) => movingJob(s.jobs))
   const ended = useStudio((s) => s.jobs.filter((j) => CHANGES.includes(j.kind) && j.state !== 'queued' && j.state !== 'running').length)
+  const changes = useFolderChanges()
+  const ref = useRef<HTMLFieldSetElement>(null)
   const [v, setV] = useState<Sizes | null>(null)
   const [more, setMore] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -59,7 +61,7 @@ export function ModelStorage() {
     }
   }, [])
   // Measured anew each time it opens, and when something that changes it ended; the last sizes show meanwhile.
-  useEffect(() => void read(true), [read, ended])
+  useEffect(() => void read(true), [read, ended, changes])
   const measuring = v?.measuring === true
   useEffect(() => {
     if (!measuring) return
@@ -83,14 +85,20 @@ export function ModelStorage() {
       setNote(plainError(e, words()))
     }
     setWorking(false)
-    void read(true)
+    changed()
   }
 
   const rows = v?.sizes?.rows ?? []
   const moving = job !== undefined || place?.moving === true
   const away = place?.there === false && !moving
+  // Below the fold: who comes for this, or has to choose here, sees it at once.
+  const shown = place !== null
+  useEffect(() => {
+    if (shown && (away || toStorage.wanted)) ref.current?.scrollIntoView?.({ block: 'start' })
+    if (shown) toStorage.wanted = false
+  }, [shown, away])
   return (
-    <fieldset className="settings-field storage">
+    <fieldset ref={ref} className="settings-field storage">
       <legend>{m.title}</legend>
       {place?.folder && (
         <p className="storage-folder" title={place.folder}>
@@ -225,6 +233,8 @@ function MoveTo({ usual }: { usual: boolean }) {
   /** The typed path, where there is no folder picker (a browser). */
   const [typing, setTyping] = useState<string | null>(null)
   const [why, setWhy] = useState<string | null>(null)
+  /** Move pressed: the folder is looked at once more, and what has the models loaded is stopped, before it starts. */
+  const [going, setGoing] = useState(false)
 
   /** No folder: the usual one. */
   const see = async (folder?: string) => {
@@ -244,7 +254,9 @@ function MoveTo({ usual }: { usual: boolean }) {
     if (folder) await see(folder)
   }
   const go = async (l: FolderLook) => {
+    setGoing(true)
     if (l.holds !== undefined ? await adoptFolder(l.folder) : await startMove(l.usual ? undefined : l.folder)) setLook(null)
+    setGoing(false)
   }
   if (look)
     return (
@@ -260,10 +272,10 @@ function MoveTo({ usual }: { usual: boolean }) {
           {look.holds === undefined && <li>{m.safe}</li>}
         </ul>
         <div className="settings-dev-actions">
-          <button type="button" className="primary" onClick={() => void go(look)}>
+          <button type="button" className="primary" disabled={going} onClick={() => void go(look)}>
             {look.holds !== undefined ? m.use : m.move}
           </button>
-          <button type="button" onClick={() => setLook(null)}>
+          <button type="button" disabled={going} onClick={() => setLook(null)}>
             {m.cancel}
           </button>
         </div>

@@ -16,7 +16,20 @@ export type FolderLook = { folder: string; usual: boolean; bytes: number; free: 
 export const MOVE = 'move-models'
 /** Said when the folder changed: Settings and the notice both show it. */
 const CHANGED = 'ovs:models-folder'
-const changed = () => window.dispatchEvent(new Event(CHANGED))
+export const changed = () => window.dispatchEvent(new Event(CHANGED))
+/** How often that was since this showed: what lists the installed models reads them again then. */
+export function useFolderChanges(): number {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    const on = () => setN((x) => x + 1)
+    window.addEventListener(CHANGED, on)
+    return () => window.removeEventListener(CHANGED, on)
+  }, [])
+  return n
+}
+
+/** Settings opens at Storage, further down, for who comes to move the models. */
+export const toStorage = { wanted: false }
 
 /** Bytes in the units Windows shows, one decimal under 10. */
 export const sizeOf = (bytes: number): string => {

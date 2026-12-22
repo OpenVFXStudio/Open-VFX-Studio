@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
+import { useFolderChanges } from '../modelsFolder'
 import { HUMAN, useStudio, type GenerateForm, type Job } from '../store'
 import { openModelStore } from './ModelStore'
 import { EmptyState } from './EmptyState'
@@ -62,7 +63,7 @@ export function gpuLine(gpu: Gpu, m: Messages): string {
 /** The models and this GPU, read again whenever a model job ends (an install changes them). */
 export function useModels(): { gpu: Gpu | null; models: ModelInfo[] | null; dir: string; reload: () => void } {
   const [data, setData] = useState<{ gpu: Gpu; models: ModelInfo[]; modelsDir?: string } | null>(null)
-  const ended = useStudio((s) => s.jobs.filter((j) => j.kind === 'install-model' && (j.state === 'done' || j.state === 'failed')).length)
+  const ended = useStudio((s) => s.jobs.filter((j) => j.kind === 'install-model' && (j.state === 'done' || j.state === 'failed')).length) + useFolderChanges()
   const [tick, setTick] = useState(0)
   useEffect(() => {
     let live = true

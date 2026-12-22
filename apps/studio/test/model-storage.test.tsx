@@ -190,6 +190,22 @@ describe('the notice at the top', () => {
     await waitFor(() => expect(sent('POST').at(-1)?.url).toBe('/api/models/folder/usual'))
   })
 
+  it('measures again, and says so to the lists of models, once the drive is back', async () => {
+    folder = { folder: 'E:\\ovs-models', usual: false, there: false, moving: false }
+    const heard = vi.fn()
+    window.addEventListener('ovs:models-folder', heard)
+    show()
+    const look = await screen.findByRole('button', { name: en.storage.lookAgain })
+    const measured = () => calls.filter((c) => c.url === '/api/models/storage?again=1').length
+    const before = measured()
+    folder = { ...folder, there: true }
+    answers['POST /api/models/folder/again'] = { body: folder }
+    fireEvent.click(look)
+    await waitFor(() => expect(measured()).toBe(before + 1))
+    expect(heard).toHaveBeenCalledTimes(1)
+    window.removeEventListener('ovs:models-folder', heard)
+  })
+
   it('goes for now with Later', async () => {
     folder.left = { state: 'old', folder: 'C:\\old', usual: true, bytes: GB, why: null, file: null }
     render(<ModelsNotice />)

@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useT } from '../i18n'
+import { useFolderChanges } from '../modelsFolder'
 import { useStudio, type Job } from '../store'
 import { LicenceBadge, type Label, type LicenceUse } from '../ui/LicenceBadge'
 import { fitsFamily, type AddonKind, type InstalledAddon, type Support } from './AddonStore'
@@ -52,7 +53,7 @@ export function useInstalledAddons(on: boolean): { list: InstalledAddon[]; faile
   const [list, setList] = useState<InstalledAddon[]>([])
   const [failed, setFailed] = useState(false)
   const [tick, setTick] = useState(0)
-  const ended = useStudio((s) => s.jobs.filter((j: Job) => j.kind === 'install-addon' && (j.state === 'done' || j.state === 'failed')).length)
+  const ended = useStudio((s) => s.jobs.filter((j: Job) => j.kind === 'install-addon' && (j.state === 'done' || j.state === 'failed')).length) + useFolderChanges()
   useEffect(() => {
     if (!on) return
     let live = true

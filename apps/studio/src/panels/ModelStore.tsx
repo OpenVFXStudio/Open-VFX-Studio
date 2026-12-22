@@ -13,6 +13,7 @@ import { inOwnApp, lacks } from '../agents'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
 import { forgetKept, readKept, writeKept } from '../kept'
+import { toStorage, useFolderChanges } from '../modelsFolder'
 import { ACCOUNT_EVENT, ACCOUNT_REFUSALS, accountUsable, HUMAN, useStudio, type Job } from '../store'
 import { Grow } from '../ui/Grow'
 import { Leave, useFocusBack } from '../ui/Leave'
@@ -456,7 +457,13 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
       )}
       {st === 'notEnoughDisk' && !job && (
         <p className="store-refusal">
-          <button type="button" onClick={() => openSettings('models')}>
+          <button
+            type="button"
+            onClick={() => {
+              toStorage.wanted = true
+              openSettings('models')
+            }}
+          >
             {m.storage.moveModels}
           </button>
         </p>
@@ -614,7 +621,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   const [page, setPage] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const lastQs = useRef('')
-  const ended = useStudio((s) => s.jobs.filter((j) => j.kind === 'install-model' && (j.state === 'done' || j.state === 'failed')).length)
+  const ended = useStudio((s) => s.jobs.filter((j) => j.kind === 'install-model' && (j.state === 'done' || j.state === 'failed')).length) + useFolderChanges()
   const ref = useRef<HTMLDivElement>(null)
   // Another section is another list: its skeleton shows, not the last section's cards.
   const shownSection = useRef(section.id)
