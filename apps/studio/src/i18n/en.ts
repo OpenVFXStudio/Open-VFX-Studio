@@ -438,6 +438,14 @@ export const en = {
     showFewer: 'Show fewer',
   },
 
+  /** One question before another project is opened or made, or this one closed: all that it would cost. */
+  leaving: {
+    pose: 'Your pose changes will be lost.',
+    agent: 'The agent will stop.',
+    jobs: (names: string, more: number) => `Not finished, so lost: ${names}${more ? ` and ${more} more` : ''}.`,
+    go: { open: 'Open', create: 'Create', close: 'Close' },
+  },
+
   newProject: {
     title: 'New project',
     name: 'Name',
@@ -2330,8 +2338,6 @@ export const en = {
     cancel: 'Cancel',
     workingAsk: 'The agent is working. Stop it and switch conversations?',
     stopAndSwitch: 'Switch',
-    openWhileWorking: 'The agent is working. Stop it and open the project?',
-    stopAndOpen: 'Open',
     when: { now: 'Just now', minutes: (n: number) => `${n} min ago`, hours: (n: number) => `${n} h ago`, yesterday: 'Yesterday' },
   },
   updates: {

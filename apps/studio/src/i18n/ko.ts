@@ -423,6 +423,13 @@ export const ko: Messages = {
     showFewer: '접기',
   },
 
+  leaving: {
+    pose: '포즈에서 바꾼 것이 사라져요.',
+    agent: '에이전트가 작업을 멈춰요.',
+    jobs: (names: string, more: number) => `끝나지 않아서 사라져요: ${names}${more ? ` 외 ${more}개` : ''}.`,
+    go: { open: '열기', create: '만들기', close: '닫기' },
+  },
+
   newProject: {
     title: '새 프로젝트',
     name: '이름',
@@ -2175,8 +2182,6 @@ export const ko: Messages = {
     cancel: '취소',
     workingAsk: '에이전트가 작업 중이에요. 작업을 멈추고 대화를 바꿀까요?',
     stopAndSwitch: '바꾸기',
-    openWhileWorking: '에이전트가 작업 중이에요. 작업을 멈추고 프로젝트를 열까요?',
-    stopAndOpen: '열기',
     when: { now: '방금', minutes: (n: number) => `${n}분 전`, hours: (n: number) => `${n}시간 전`, yesterday: '어제' },
   },
   updates: {
