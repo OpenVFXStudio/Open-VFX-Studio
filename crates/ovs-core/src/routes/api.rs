@@ -1,6 +1,7 @@
 //! JSON API under /api (port of the `/api` routes of `routes.ts` and `server.ts`), and the `/api/events` WebSocket.
 //! Task 13 adds comments, agents, runs, undo and export-otio as their own module.
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Json;
@@ -13,7 +14,7 @@ use axum::routing::{get, post};
 use futures::{SinkExt, StreamExt};
 use ovs_project::CreateProjectOpts;
 use serde_json::{Map, Value, json};
-use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 use super::{Body, Fields, Query};
 use crate::errors::{ApiError, ApiResult};
@@ -608,14 +609,15 @@ fn export_format(f: &Fields) -> ApiResult<(ovs_render::Format, bool)> {
 static CONN_SEQ: AtomicU64 = AtomicU64::new(1);
 
 async fn events(State(app): State<AppState>, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| client(socket, app))
+    // Before the answer: a client that is connected misses nothing.
+    let rx = app.svc.bus().subscribe();
+    ws.on_upgrade(move |socket| client(socket, app, rx))
 }
 
 /// One WS client: every core event, as JSON text. Incoming text goes to the registered listeners (Task 13: the
 /// MCP `hello` that registers a connected agent).
-async fn client(socket: WebSocket, app: AppState) {
+async fn client(socket: WebSocket, app: AppState, mut rx: Receiver<Arc<str>>) {
     let conn = CONN_SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut rx = app.svc.bus().subscribe();
     let (mut tx, mut incoming) = socket.split();
     loop {
         tokio::select! {

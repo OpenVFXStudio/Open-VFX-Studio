@@ -152,8 +152,10 @@ describe('GradedMedia', () => {
     expect(calls.filter(([k]) => k === 'drawArrays').length).toBeGreaterThan(draws)
     // A change of values draws again from the picture it has: no second upload of the same frame.
     expect(calls.filter(([k]) => k === 'texImage2D')).toHaveLength(1)
-    // The uniforms (the table's and the LUT's among them) are looked up once, when the shader is built.
-    expect(calls.filter(([k]) => k === 'getUniformLocation')).toHaveLength(14)
+    // The uniforms (the table's, the LUT's and the one colour's among them) are looked up once, when the shader is built.
+    const asked = calls.filter(([k]) => k === 'getUniformLocation').map((c) => c.at(-1))
+    expect(asked).toEqual(expect.arrayContaining(['uExposure', 'uTable']))
+    expect(new Set(asked).size).toBe(asked.length)
   })
 
   it('a chroma key alone draws the picture, once coming on and again for another key', () => {

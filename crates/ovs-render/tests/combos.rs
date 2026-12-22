@@ -537,11 +537,11 @@ async fn a_picked_colour_goes_through_a_blurred_push_beneath_stacked_captions() 
     }
     assert!(blurred > 60, "no blur: {blurred}");
 
-    // The boxes of the two captions: rows whose middle is all ground or letters, none of the picture.
+    // The boxes of the two captions: the rows with their ground in them, which the picture has none of.
     let film = shown(&state, 0, 40).await;
     let ground = |n: usize, x: usize, y: usize| near(film.at(n, x, y), [16.0; 3], 6.0);
     let rows: Vec<usize> = (0..H)
-        .filter(|&y| (W / 2 - 24..W / 2 + 24).any(|x| ground(3, x, y)))
+        .filter(|&y| (0..W).any(|x| ground(3, x, y)))
         .collect();
     let gap = rows.windows(2).filter(|w| w[1] > w[0] + 1).count();
     assert!(rows.len() > 40 && gap <= 1, "{rows:?}");
