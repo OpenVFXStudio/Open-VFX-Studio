@@ -25,7 +25,7 @@ describe('dialogPlan', () => {
   it('saves renders as .mp4 with the suggested path', () => {
     expect(dialogPlan({ kind: 'renderTo', defaultPath: 'C:/p/My video.mp4' })).toEqual({
       type: 'save',
-      options: { title: 'Render video', defaultPath: 'C:/p/My video.mp4', filters: [{ name: 'MP4 video', extensions: ['mp4'] }] },
+      options: { title: 'Export video', defaultPath: 'C:/p/My video.mp4', filters: [{ name: 'MP4 video', extensions: ['mp4'] }] },
     })
   })
 

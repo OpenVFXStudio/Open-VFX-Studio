@@ -37,7 +37,7 @@ describe('RenderDialog', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: /1440p/ }))
     fireEvent.click(screen.getByRole('radio', { name: /High/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Render' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/render')?.body).toEqual({ outFile: 'C:/Videos/My Intro/My Intro.mp4', size: 1440, quality: 'high' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(useStudio.getState().tab).toBe('jobs')
@@ -62,7 +62,7 @@ describe('RenderDialog', () => {
     render(<RenderDialog onClose={() => {}} />)
     const sizes = screen.getAllByRole('radio', { name: /×/ }).map((r) => r.closest('label')!.textContent)
     expect(sizes).toEqual(['720p · 720×1280', 'Project · 1080×1920', '1440p · 1440×2560', '4K · 2160×3840'])
-    fireEvent.click(screen.getByRole('button', { name: 'Render' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/render')?.body).toEqual({ outFile: 'C:/Videos/My Intro/Short.mp4', size: 1080, quality: 'standard' }))
   })
 
@@ -109,7 +109,7 @@ describe('RenderDialog', () => {
     expect(pills()).toEqual(['Whole video', 'Selected range · 00:01.50–00:10.00'])
     expect((screen.getByRole('radio', { name: 'Whole video' }) as HTMLInputElement).checked).toBe(true)
     expect(path()).toBe('C:/Videos/My Intro/My Intro.mp4')
-    fireEvent.click(screen.getByRole('button', { name: 'Render' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
     await waitFor(() => expect(sent()).toEqual({ outFile: 'C:/Videos/My Intro/My Intro.mp4', size: 1080, quality: 'standard' }))
 
     cleanup()
@@ -121,7 +121,7 @@ describe('RenderDialog', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Selected range/ }))
     // A name the user gave stays.
     fireEvent.change(screen.getByLabelText('Save to'), { target: { value: 'C:/out/teaser.mp4' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Render' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
     await waitFor(() => expect(sent()).toEqual({ outFile: 'C:/out/teaser.mp4', size: 1080, quality: 'standard', range: { in: 45, out: 300 } }))
     at(null)
   })
@@ -134,7 +134,7 @@ describe('RenderDialog', () => {
         currentSequence: 's1',
         range,
       } as never)
-    const go = () => screen.getByRole('button', { name: 'Render' }) as HTMLButtonElement
+    const go = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement
     at(300, { in: 200, out: 260 })
     render(<RenderDialog onClose={() => {}} />)
     fireEvent.click(screen.getByRole('radio', { name: /Selected range/ }))
@@ -171,7 +171,7 @@ describe('RenderDialog', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Selected range/ }))
     act(() => at(150))
     expect(screen.queryByRole('alert')).toBeNull()
-    expect((screen.getByRole('button', { name: 'Render' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('names a part as the core does', () => {
@@ -184,7 +184,7 @@ describe('RenderDialog', () => {
     const onClose = vi.fn()
     render(<RenderDialog onClose={onClose} />)
     fireEvent.change(screen.getByLabelText('Save to'), { target: { value: '  ' } })
-    expect((screen.getByRole('button', { name: 'Render' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(2)

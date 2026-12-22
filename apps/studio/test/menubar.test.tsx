@@ -130,7 +130,7 @@ describe('title bar', () => {
     render(<ProjectBar />)
     fireEvent.keyDown(window, { key: 'i', ctrlKey: true })
     await waitFor(() => expect((window as any).ovsDesktop.pick).toHaveBeenCalledWith({ kind: 'importMedia', lang: 'en' }))
-    // Ctrl+E opens the Render video dialog (size, quality, where), which picks the file itself.
+    // Ctrl+E opens the Export video dialog (size, quality, where), which picks the file itself.
     fireEvent.keyDown(window, { key: 'e', ctrlKey: true })
     await waitFor(() => expect(useStudio.getState().renderOpen).toBe(true))
     useStudio.setState({ renderOpen: false })
@@ -229,7 +229,7 @@ describe('File › Close project', () => {
     render(<ProjectBar />)
     openMenu('File')
     fireEvent.click(item(/Close project/))
-    await waitFor(() => expect(useStudio.getState().toast).toContain('Render Fx.mp4'))
+    await waitFor(() => expect(useStudio.getState().toast).toContain('Export Fx.mp4'))
     expect(useStudio.getState().toast).not.toContain('FLUX.2')
     expect(useStudio.getState().project).not.toBeNull()
   })

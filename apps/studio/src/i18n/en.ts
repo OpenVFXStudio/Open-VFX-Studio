@@ -4,6 +4,7 @@
 
 import { wordsEn } from './words'
 import { cutsEn } from './cuts'
+import { projectEn } from './project'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
@@ -354,7 +355,7 @@ export const en = {
     nonCommercial: 'Non-commercial',
     check: 'Check licence',
     credit: 'Credit required',
-    title: 'Before you render',
+    title: 'Before you export',
     why: {
       bfl: 'Needs a commercial licence from Black Forest Labs',
       nc: 'Not for commercial use',
@@ -365,7 +366,7 @@ export const en = {
     copy: 'Copy credits',
     copied: 'Copied.',
     copyFailed: 'Could not copy. Select the lines and copy them by hand.',
-    renderAnyway: 'Render anyway',
+    renderAnyway: 'Export anyway',
     /** A licence the core could not read (its id "unknown" or none). */
     notStated: 'Licence not stated',
     other: 'Other licence',
@@ -401,15 +402,13 @@ export const en = {
     resizeUnder: 'Resize the panel under the tracks',
     saved: 'Saved',
     saving: 'Saving…',
+    closePanel: (name: string) => `Close ${name}`,
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
     kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
     nothingToSet: 'There is nothing to change here for this item.',
     project: 'Project',
     projectName: 'Name',
-    frameSize: 'Size',
-    frameRate: 'Frame rate',
-    fps: (n: number) => `${n} fps`,
     length: 'Length',
     contents: 'Timeline',
     contentsOf: (tracks: number, items: number) => `${tracks} ${tracks === 1 ? 'track' : 'tracks'}, ${items} ${items === 1 ? 'clip' : 'clips'}`,
@@ -424,7 +423,7 @@ export const en = {
   tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
   actions: {
-    label: { new: 'New project', open: 'Open project', import: 'Import media', render: 'Render video' },
+    label: { new: 'New project', open: 'Open project', import: 'Import media', render: 'Export video' },
     hint: {
       new: 'Folder for the new project',
       open: 'Project folder',
@@ -471,7 +470,7 @@ export const en = {
   },
 
   renderDialog: {
-    title: 'Render video',
+    title: 'Export video',
     range: 'Range',
     whole: 'Whole video',
     selected: 'Selected range',
@@ -484,7 +483,7 @@ export const en = {
     saveTo: 'Save to',
     choose: 'Choose…',
     solo: (tracks: string[]) => (tracks.length ? `Solo is on: only the sound of ${tracks.join(', ')} will be in the video.` : 'Solo is on, and that track is muted: the video will have no sound.'),
-    render: 'Render',
+    render: 'Export',
     cancel: 'Cancel',
     format: 'Format',
     formats: { h264: 'MP4', h265: 'MP4 (H.265)', prores: 'MOV (ProRes)', gif: 'GIF', wav: 'WAV sound', m4a: 'M4A sound' },
@@ -715,6 +714,8 @@ export const en = {
     blend: 'Blend',
     blendMode: { normal: 'Normal', add: 'Add', screen: 'Screen', multiply: 'Multiply' },
     colour: 'Colour',
+    /** Its rows' heading in the Colour tab, over Wheels and Curves. */
+    basic: 'Basic',
     exposure: 'Exposure',
     contrast: 'Contrast',
     saturation: 'Saturation',
@@ -760,8 +761,8 @@ export const en = {
     lutHint: 'Add a .cube file to give the clip a ready-made look.',
     lutHintBrowser: 'Put .cube files in the project’s luts folder and they are listed here.',
     lutFailed: (why: string) => `The LUT was not added: ${why}`,
-    lutNear: 'On an adjustment clip the preview shows this LUT closely, not exactly. The rendered video is exact.',
-    lutFar: 'The preview cannot show this LUT well on an adjustment clip: some colours look different from the rendered video.',
+    lutNear: 'On an adjustment clip the preview shows this LUT closely, not exactly. The exported video is exact.',
+    lutFar: 'The preview cannot show this LUT well on an adjustment clip: some colours look different in the exported video.',
     lutUnread: (why: string) => `This LUT cannot be read, so the preview shows the clip without it: ${why}`,
     before: 'Before',
     beforeHelp: 'Show the clip without its colour, in the preview only',
@@ -1604,11 +1605,11 @@ export const en = {
     showDamaged: 'Show the damaged file',
     showReport: 'Show crash report',
     dismiss: 'Dismiss',
-    renderStopped: (file: string, percent: number) => `Render to ${file} stopped at ${percent}%. Resuming reuses the finished parts.`,
-    renderNotStarted: (file: string) => `Render to ${file} had not started.`,
-    queueLeft: (n: number) => `${n} renders were not finished.`,
+    renderStopped: (file: string, percent: number) => `Export of ${file} stopped at ${percent}%. Resuming reuses the finished parts.`,
+    renderNotStarted: (file: string) => `Export of ${file} had not started.`,
+    queueLeft: (n: number) => `${n} exports were not finished.`,
     resumeAll: 'Resume all',
-    resume: 'Resume render',
+    resume: 'Resume export',
     forget: 'Forget it',
     runInterrupted: (description: string, steps: number) => `The agent's run “${description}” was interrupted after ${s(steps, 'step', 'steps')}.`,
     runNothingDone: (description: string) => `The agent's run “${description}” was interrupted before it changed anything.`,
@@ -1725,9 +1726,9 @@ export const en = {
       move_track: 'Move a track',
       delete_track: 'Delete a track',
       apply_ops: 'Apply edits',
-      render: 'Render the video',
+      render: 'Export the video',
       get_job: 'Check a job',
-      export_queue: 'Look after the render queue',
+      export_queue: 'Look after the export queue',
       export_otio: 'Export for another editor',
       list_models: 'Look at the models',
       find_models: 'Look for models',
@@ -1893,6 +1894,7 @@ export const en = {
       setStylePin: 'Use style',
       removeStylePin: 'Stop using style',
       editBins: 'Change media folders',
+      setProject: 'Change project settings',
       splitItem: 'Split',
       trimItem: 'Trim',
     },
@@ -1927,7 +1929,7 @@ export const en = {
       'install-scene-package': (s: string) => `Install package ${s}`,
       'install-addon': (s: string) => `Install add-on ${s}`,
       'agent-model': (s: string) => `Make ${s} work`,
-      render: (s: string) => `Render ${s}`,
+      render: (s: string) => `Export ${s}`,
       generate: (s: string) => `Generate: ${s}`,
       pipeline: (s: string) => `Pipeline: ${s}`,
       /** A pipeline job that runs a technique (its label starts "Technique: "). */
@@ -2033,9 +2035,9 @@ export const en = {
     beatsFound: (bpm: number, n: number) => `${bpm} beats a minute, ${n} on this clip.`,
     noBeats: 'No steady beat was found in this sound.',
     /** Ducking: a track gets quieter while another one speaks. */
-    duck: 'Under speech',
-    duckOn: 'Quieter under speech',
-    duckHint: 'For music: this track gets quieter by itself while someone speaks on another track, and comes back after.',
+    duck: 'Quieter under speech',
+    duckOn: 'Make this track quieter while someone speaks',
+    duckHint: 'For music: it goes down by itself while there is speech on another track, and comes back after.',
     duckAlone: 'There is no other track with sound yet.',
     duckBy: 'How much',
     duckFade: 'How long',
@@ -2061,6 +2063,7 @@ export const en = {
   },
 
   cuts: cutsEn,
+  projectSettings: projectEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',
@@ -2138,8 +2141,8 @@ export const en = {
     markLabel: (kind: 'marker' | 'chapter', name: string, time: string) => `${kind === 'chapter' ? 'Chapter' : 'Marker'}${name ? ` ${name}` : ''} · ${time}`,
     markEdit: (kind: 'marker' | 'chapter') => (kind === 'chapter' ? 'Edit chapter' : 'Edit marker'),
     markName: 'Name',
-    markColor: 'Color',
-    markColorNone: 'Usual color',
+    markColor: 'Colour',
+    markColorNone: 'Usual colour',
     markRemove: 'Delete',
     markDone: 'Done',
     rangeIn: 'In point',
@@ -2147,7 +2150,7 @@ export const en = {
     rangeSaid: (from: string, to: string) => `Range ${from} to ${to}`,
     /** The headers' menu. */
     rename: 'Rename',
-    color: 'Color…',
+    color: 'Colour…',
     colorNone: 'By kind',
     colors: { blue: 'Blue', teal: 'Teal', green: 'Green', olive: 'Olive', orange: 'Orange', red: 'Red', pink: 'Pink', violet: 'Violet', grey: 'Gray' } as Record<'blue' | 'teal' | 'green' | 'olive' | 'orange' | 'red' | 'pink' | 'violet' | 'grey', string>,
     soloOn: 'Hear only this track',
@@ -2234,7 +2237,7 @@ export const en = {
     readyToast: (v: string) => `OVS ${v} is ready: restart to update.`,
     restart: 'Restart to update',
     later: 'Later',
-    busyAsk: 'Work is still running (a render, an install or the agent). Update now and stop it?',
+    busyAsk: 'Work is still running (an export, an install or the agent). Update now and stop it?',
     updateNow: 'Update now',
     check: 'Check for updates…',
     upToDate: "You're up to date.",
@@ -2342,7 +2345,7 @@ export const en = {
       RecordingBusy: 'A recording is already running.',
       NothingRecorded: 'Nothing was recorded.',
       Exists: 'There is already one with this name. Choose another name.',
-      MissingTool: 'A part OVS needs is not ready yet: OVS downloads it when it starts. The Jobs tab shows how far it is.',
+      MissingTool: 'A part OVS needs is not ready yet: OVS downloads it when it starts. Jobs shows how far it is.',
       NeedsModel: 'This needs a model that is not installed. Install it in the model library.',
       ModelNotInstalled: 'This needs a model that is not installed. Install it in the model library.',
       HubUnreachable: 'Could not reach Hugging Face. Check the internet connection and try again.',

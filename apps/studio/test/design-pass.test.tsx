@@ -140,7 +140,7 @@ describe('side panel', () => {
     render(<JobsPanel />)
     const rows = screen.getAllByTestId('job-row')
     const names = rows.map((r) => r.querySelector('.job-name')!.textContent)
-    expect(names).toEqual(['Render Main', 'Preparing c.mp4 for playback', 'Prepared 2 files for playback'])
+    expect(names).toEqual(['Export Main', 'Preparing c.mp4 for playback', 'Prepared 2 files for playback'])
     const done = rows[0]!.querySelector('.job-state')!
     expect(done.className).toContain('state-done')
     expect(rules('.job-state.state-done')).toMatch(/color:\s*var\(--ok\)/)
@@ -198,7 +198,7 @@ describe('dialogs', () => {
   it('the typed-path prompt for a render replaces the bar’s Render video, so there is one', () => {
     useStudio.setState({ project: { name: 'P' } as never, pathPrompt: 'render' })
     render(<ProjectBar />)
-    expect(screen.getAllByRole('button', { name: 'Render video' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Export video' })).toHaveLength(1)
     expect(screen.queryByTestId('btn-render')).toBeNull()
     useStudio.setState({ project: null, pathPrompt: null })
   })

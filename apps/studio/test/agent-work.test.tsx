@@ -117,6 +117,6 @@ describe('chains in Jobs', () => {
     const row = screen.getAllByTestId('job-row').find((r) => r.textContent?.includes('Chain: title behind'))!
     expect(row.textContent).toContain('about 6 min')
     const steps = screen.getAllByTestId('chain-step')
-    expect(steps.map((s) => s.textContent)).toEqual(['Make a mask · Done', 'Put the subject on top · Running · 50%', 'Render the video · Waiting'])
+    expect(steps.map((s) => s.textContent)).toEqual(['Make a mask · Done', 'Put the subject on top · Running · 50%', 'Export the video · Waiting'])
   })
 })

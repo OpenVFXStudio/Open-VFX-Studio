@@ -187,17 +187,17 @@ describe('project bar in the desktop app', () => {
     await waitFor(() => expect(useStudio.getState().tab).toBe('media'))
   })
 
-  it('Render video opens its options; Choose… picks the file (suggesting <project name>.mp4); Render shows Jobs', async () => {
+  it('Export opens its options; Choose… picks the file (suggesting <project name>.mp4); Export shows Jobs', async () => {
     await withProject()
     const pick = vi.fn(async () => ['C:/out/Fx.mp4'])
     ;(window as any).ovsDesktop = { shell: 'electron', pick }
     render(<Layout />)
     fireEvent.click(screen.getByTestId('btn-render'))
-    const dialog = await screen.findByRole('dialog', { name: 'Render video' })
+    const dialog = await screen.findByRole('dialog', { name: 'Export video' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Choose…' }))
     await waitFor(() => expect((within(dialog).getByLabelText('Save to') as HTMLInputElement).value).toBe('C:/out/Fx.mp4'))
     expect(pick).toHaveBeenCalledWith({ kind: 'renderTo', defaultPath: 'C:/work/Fx/Fx.mp4', lang: 'en' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Render' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }))
     await waitFor(() => expect(posts('/api/render')[0]?.body).toEqual({ outFile: 'C:/out/Fx.mp4', size: 1080, quality: 'standard' }))
     await waitFor(() => expect(useStudio.getState().tab).toBe('jobs'))
   })
