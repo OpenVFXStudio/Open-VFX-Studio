@@ -218,7 +218,8 @@ describe('Media tab', () => {
     fireEvent.click(screen.getByTestId('tab-media'))
     const rows = screen.getAllByTestId('media-item')
     expect(rows.map((r) => r.querySelector('.media-name')?.textContent)).toEqual(['a.mp4', '한 글.mp4'])
-    expect(rows[0]!.textContent).toContain('Video · 0:30 · 1920×1080')
+    expect(rows[0]!.querySelector('.media-length')!.textContent).toBe('0:30')
+    expect(rows[0]!.title).toContain('Video · 0:30 · 1920×1080')
     fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Add to timeline' }))
     await waitFor(() => expect(posts('/api/ops')).toHaveLength(1))
     const op = posts('/api/ops')[0]!.body.ops[0]

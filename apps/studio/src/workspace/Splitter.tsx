@@ -46,6 +46,11 @@ export function Splitter({ label, controls, testId, panel, size, range, step, pe
       aria-valuemax={shown(range.max)}
       aria-valuenow={shown(size)}
       tabIndex={0}
+      // Else the browser looks for something to drag where the press was, once the line has moved away: a media tile.
+      onMouseDown={(e) => {
+        e.preventDefault()
+        e.currentTarget.focus()
+      }}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         drag.current = { at: pos(e), from: size, to: size }

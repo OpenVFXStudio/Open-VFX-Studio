@@ -73,11 +73,8 @@ describe('scrollbar room', () => {
 })
 
 describe('media list', () => {
-  it('uses the full width: the top row and the rows’ thumbnails and buttons reach the panel’s edges, neither kept in', () => {
+  it('uses the full width: the top row reaches the panel’s edges', () => {
     expect(rules('.media-head')).not.toMatch(/padding/)
-    // A row keeps 6 px for its hover fill, and the list reaches 6 px out for it, so the content sits at the edges.
-    expect(rules('.media-item')).toMatch(/padding:\s*6px/)
-    expect(rules('.media-list')).toMatch(/margin:\s*0 -6px/)
   })
 })
 

@@ -8,6 +8,7 @@ import { plainError } from './errors'
 import { t } from './i18n'
 import { addToTimelineOps } from './media'
 import { HUMAN, useStudio } from './store'
+import { showAllMedia } from './workspace/find'
 import { openLibrary } from './workspace/state'
 
 type PathBridge = { pathOf?: (file: File) => string }
@@ -74,7 +75,10 @@ export async function importDropped(paths: string[], place?: { at: number; track
     if (place && seq && now.project) {
       const ops = dropOps(seq, assets, now.project.fps, place)
       if (ops.length) await now.applyLocal(ops)
-    } else openLibrary('media')
+    } else {
+      showAllMedia()
+      openLibrary('media')
+    }
   } catch (err) {
     useStudio.getState().showToast(plainError(err, t()))
   }

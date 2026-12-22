@@ -72,7 +72,7 @@ export function Inspector() {
   ]
   const tab = tabs.find((t) => t.id === chosen && t.on) ?? tabs.find((t) => t.on)
   return (
-    <section id={INSPECTOR_ID} data-testid="properties-panel" className="panel inspector" aria-label={m.workspace.inspector}>
+    <section id={INSPECTOR_ID} data-testid="properties-panel" data-panel="inspector" className="panel inspector" aria-label={m.workspace.inspector}>
       {is === null ? (
         <>
           <header className="panel-head">

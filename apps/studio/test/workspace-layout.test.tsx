@@ -1,11 +1,13 @@
 // The editor's screen (DESIGN.md of Open-VFX-Studio-dev, §4): rail and library, viewer, inspector, the timeline full width
 // below; sizes dragged and kept; the library over the viewer in a narrow window.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'
 import { showProperties } from '../src/panels/showProperties'
 import { useStudio } from '../src/store'
-import { openLibrary, rereadWorkspace, useWorkspace } from '../src/workspace/state'
+import { useViewer } from '../src/preview/viewer'
+import { TIMELINE_PANELS } from '../src/workspace/panels'
+import { openLibrary, rereadWorkspace, toggleTimelinePanel, useWorkspace } from '../src/workspace/state'
 import { buildFixture } from './fixtures'
 
 const wide = (w: number) => act(() => {
@@ -177,5 +179,99 @@ describe('the screen', () => {
     expect(useWorkspace.getState().libraryW).toBe(316)
     choose(/^History/)
     expect(screen.getByTestId('tab-panel-history')).toBeTruthy()
+  })
+})
+
+describe('keys and panels', () => {
+  const applyLocal = useStudio.getState().applyLocal
+  afterEach(() => useStudio.setState({ applyLocal }))
+
+  it('Delete, S and the nudge keys in the inspector, the library or on the rail leave the selected clip alone', () => {
+    const edit = vi.fn(async () => undefined)
+    useStudio.setState({ applyLocal: edit } as never)
+    render(<Layout />)
+    act(() => useStudio.setState({ selection: ['clipB'] }))
+    const slider = inspector()!.querySelector<HTMLElement>('input[type=range]')!
+    for (const el of [slider, within(inspector()!).getByRole('tab', { name: 'Video' }), library()!.querySelector<HTMLElement>('button')!, screen.getByTestId('tab-media')])
+      for (const key of ['Delete', 's', ',', '.']) {
+        el.focus()
+        fireEvent.keyDown(el, { key })
+      }
+    expect(edit).not.toHaveBeenCalled()
+    // The same key where the timeline's keys work.
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect(edit).toHaveBeenCalledTimes(1)
+  })
+
+  it('every panel but the timeline and the viewer has the mark the keys go by', () => {
+    render(<Layout />)
+    for (const id of ['rail', 'side-panel', 'properties-panel']) expect(screen.getByTestId(id).hasAttribute('data-panel'), id).toBe(true)
+    for (const id of ['timeline-panel', 'preview-panel']) expect(screen.getByTestId(id).closest('[data-panel]'), id).toBeNull()
+  })
+
+  it('a panel under the tracks and a column beside them have it, their buttons in the timeline’s bar do not', () => {
+    const list = TIMELINE_PANELS as unknown[]
+    const part = (id: string, place: string) => ({ id, name: () => id, icon: 'M0 0', place, component: () => <button type="button">{`in ${id}`}</button> })
+    list.push(part('graph', 'under'), part('mixer', 'end'))
+    try {
+      act(() => toggleTimelinePanel('graph'))
+      render(<Layout />)
+      expect(screen.getByText('in graph').closest('[data-panel]')?.getAttribute('data-panel')).toBe('graph')
+      expect(screen.getByText('in mixer').closest('[data-panel]')?.getAttribute('data-panel')).toBe('mixer')
+      expect(screen.getByRole('button', { name: 'graph' }).closest('[data-panel]')).toBeNull()
+    } finally {
+      cleanup()
+      list.splice(-2)
+    }
+  })
+
+  it('before and after, full screen and the panels’ own keys work from the inspector too', () => {
+    render(<Layout />)
+    act(() => useStudio.setState({ selection: ['clipB'] }))
+    const slider = inspector()!.querySelector<HTMLElement>('input[type=range]')!
+    fireEvent.keyDown(slider, { key: '\\' })
+    expect(useViewer.getState().before).toBe(true)
+    fireEvent.keyDown(slider, { key: '\\' })
+    expect(useViewer.getState().before).toBe(false)
+    fireEvent.keyDown(slider, { key: '1', ctrlKey: true })
+    expect(library()).toBeNull()
+    // Not behind a dialog.
+    const dialog = document.createElement('div')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.append(dialog)
+    fireEvent.keyDown(slider, { key: '2', ctrlKey: true })
+    expect(inspector()).toBeTruthy()
+    dialog.remove()
+    fireEvent.keyDown(slider, { key: '2', ctrlKey: true })
+    expect(inspector()).toBeNull()
+  })
+})
+
+describe('found in the real app', () => {
+  it('pressing a line between panels starts nothing of the browser’s own: a tile that comes under the pointer is not dragged', () => {
+    render(<Layout />)
+    // Not cancelled: the browser goes on to look for something to drag where the press was, once the line has moved.
+    expect(fireEvent.mouseDown(screen.getByTestId('library-split'), { button: 0 })).toBe(false)
+    expect(document.activeElement).toBe(screen.getByTestId('library-split'))
+  })
+
+  it('Escape shuts the library over the viewer wherever the focus is, but first what is open over it', () => {
+    window.innerWidth = 1100
+    render(<Layout />)
+    fireEvent.click(screen.getByTestId('tab-media'))
+    expect(screen.getByTestId('side-panel')).toBeTruthy()
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    document.body.append(menu)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByTestId('side-panel')).toBeTruthy()
+    menu.remove()
+    const seq = [...useStudio.getState().sequences.values()][0]!
+    const chosen = [seq.tracks.flatMap((t) => t.items)[0]!.id]
+    act(() => useStudio.setState({ selection: chosen }))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByTestId('side-panel')).toBeNull()
+    expect(useStudio.getState().selection).toEqual(chosen)
+    window.innerWidth = 1600
   })
 })

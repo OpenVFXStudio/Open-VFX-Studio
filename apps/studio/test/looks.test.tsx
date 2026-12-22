@@ -390,7 +390,7 @@ describe('the look picker', () => {
 })
 
 describe('Save as look…', () => {
-  const itemOf = (name: string) => screen.getAllByTestId('media-item').find((li) => li.textContent?.includes(name))!
+  const itemOf = (name: string) => screen.getAllByTestId('media-item').find((li) => `${li.textContent}${li.title}`.includes(name))!
 
   it('from the context menu: a name, then the card is saved as a look; a taken name asks to save its next version', async () => {
     saveReplies = [{ status: 409, body: { error: { code: 'LookExists', message: 'taken', look: 'neon', name: 'Neon noir', version: 3, whyCode: 'lookExists' } } }]
