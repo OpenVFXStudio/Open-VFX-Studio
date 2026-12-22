@@ -76,8 +76,8 @@ pub struct EffectRig {
     drawn: AtomicU64,
 }
 
-/// An idle worker: its chain key, when it went idle, and the files its pages loaded with their stamps then (a page
-/// reads them as it loads: once one changes, the worker is closed rather than used).
+/// An idle worker: its chain key, when it went idle, and the files its pages loaded with their stamps when they were
+/// read (once one changes, the worker is closed rather than used).
 struct Idle {
     key: String,
     worker: EffectWorker,
@@ -377,17 +377,11 @@ impl EffectRig {
         let workers = std::mem::take(&mut lease.workers);
         let workers: Vec<Idle> = workers
             .into_iter()
-            .map(|w| {
-                let loads = w.loads().into_iter().map(|p| {
-                    let s = file_stamp(&p);
-                    (p, s)
-                });
-                Idle {
-                    key: key.to_string(),
-                    loads: loads.collect(),
-                    worker: w,
-                    at: 0,
-                }
+            .map(|w| Idle {
+                key: key.to_string(),
+                loads: w.loads(),
+                worker: w,
+                at: 0,
             })
             .collect();
         {
@@ -1030,8 +1024,10 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
             .filter(|f| Path::new(&f.file) == dest);
         return other.ok_or(e);
     }
-    // The pages' own loads, as project paths with their stamps, so a changed file they read is a new span.
-    let loaded: Vec<PathBuf> = lease.workers.iter().flat_map(EffectWorker::loads).collect();
+    // The pages' own loads, as project paths with their stamps from when they were read, so a file changed since (also
+    // while this span was drawn) is a new span.
+    let loaded: Vec<(PathBuf, Option<String>)> =
+        lease.workers.iter().flat_map(EffectWorker::loads).collect();
     let project_dir = req.project_dir.clone();
     let mut loads = tokio::task::spawn_blocking(move || {
         let project = std::fs::canonicalize(&project_dir)
@@ -1039,13 +1035,12 @@ pub async fn effect_span(req: EffectSpanReq) -> Result<EffectFile, RenderError> 
             .unwrap_or(project_dir);
         loaded
             .into_iter()
-            .map(|p| {
+            .map(|(p, stamp)| {
                 let rel = p.strip_prefix(&project).map_or_else(
                     |_| p.to_string_lossy().into_owned(),
                     |r| r.to_string_lossy().replace('\\', "/"),
                 );
-                let st = file_stamp(&p);
-                (rel, st)
+                (rel, stamp)
             })
             .collect::<Vec<(String, Option<String>)>>()
     })

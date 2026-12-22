@@ -39,7 +39,7 @@ use chromiumoxide::cdp::js_protocol::runtime::{
 use futures::{FutureExt, StreamExt};
 use ovs_media::{CancellationToken, ProgressFn, ffmpeg_path, with_temp_output};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -393,7 +393,7 @@ pub async fn render_prepared(p: PreparedScene) -> Result<SceneRenderOutput, Rend
         if !req.alpha {
             meta["alpha"] = json!(false);
         }
-        let files = std::mem::take(&mut *loads.lock().expect("scene loads"));
+        let files = loads.all();
         let (project, cached) = (req.project_dir.clone(), cached_file.clone());
         (meta["loads"], meta["whole"]) = tokio::task::spawn_blocking(move || {
             (stamp_loads(&project, &files), json!(file_stamp(&cached)))
@@ -433,20 +433,21 @@ pub fn file_stamp(p: &Path) -> Option<String> {
     Some(format!("{}:{t}", m.len()))
 }
 
-/// `[[path, stamp]]` of the project files a render loaded, paths relative to the project. Blocking.
-fn stamp_loads(project: &Path, files: &BTreeSet<PathBuf>) -> Value {
+/// `[[path, stamp]]` of the project files a render loaded (stamp null: it was not there), paths relative to the project.
+/// Blocking.
+fn stamp_loads(project: &Path, files: &[(PathBuf, Option<String>)]) -> Value {
     let root = std::fs::canonicalize(project)
         .map(ovs_media::platform::strip_verbatim)
         .unwrap_or_else(|_| project.to_path_buf());
     let list: Vec<Value> = files
         .iter()
-        .filter_map(|f| {
+        .filter_map(|(f, stamp)| {
             let rel = f
                 .strip_prefix(&root)
                 .ok()?
                 .to_string_lossy()
                 .replace('\\', "/");
-            Some(json!([rel, file_stamp(f)?]))
+            Some(json!([rel, stamp]))
         })
         .collect();
     Value::Array(list)
@@ -470,9 +471,9 @@ async fn cache_holds(project: &Path, cached_file: &Path, count: u32) -> bool {
         let Some(loads) = meta.as_ref().and_then(|m| m["loads"].as_array()) else {
             return (true, counted);
         };
-        let same = loads.iter().all(|l| match (l[0].as_str(), l[1].as_str()) {
-            (Some(rel), Some(stamp)) => file_stamp(&project.join(rel)).as_deref() == Some(stamp),
-            _ => false,
+        let same = loads.iter().all(|l| match l[0].as_str() {
+            Some(rel) => file_stamp(&project.join(rel)).as_deref() == l[1].as_str(),
+            None => false,
         });
         (same, counted)
     })
