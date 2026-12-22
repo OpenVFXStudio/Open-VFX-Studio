@@ -180,4 +180,19 @@ describe('releases (in-app updates)', () => {
     expect(pack).toMatch(/run\('cargo', \['build', '--release', '--locked', '-p', 'ovs'\]\)/)
     expect(pack).toMatch(/^await fetchChromeHeadlessShell\(/m)
   })
+
+  it("packs the ffmpeg this run built from the makers' sources, and puts those sources into the release", () => {
+    expect(job('ffmpeg')).toMatch(/^ {4}uses: \.\/\.github\/workflows\/ffmpeg\.yml\n {4}permissions:\n {6}contents: read\n/)
+    const at = (text: string, s: RegExp) => {
+      const i = text.search(s)
+      expect(i, String(s)).toBeGreaterThan(-1)
+      return i
+    }
+    // Where package.mjs looks for it, before the installer is made.
+    expect(build).toMatch(/needs: ffmpeg\n/)
+    expect(at(build, /name: ffmpeg-win32-x64\n\s+path: \.cache\/ffmpeg\/win32-x64\n/)).toBeLessThan(at(build, /run dist/))
+    // Beside the installer, before the files are checked: a release without the sources stops.
+    expect(publish).toMatch(/needs: \[build, ffmpeg\]\n/)
+    expect(at(publish, /name: ffmpeg-source\n\s+path: out\n/)).toBeLessThan(at(publish, /release-files\.mjs out "\$version" --with-source/))
+  })
 })

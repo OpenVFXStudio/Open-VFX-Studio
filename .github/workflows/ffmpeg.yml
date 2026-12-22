@@ -1,0 +1,53 @@
+# Builds OVS's own ffmpeg from the makers' sources (scripts/ffmpeg; design: Open-VFX-Studio-dev
+# specs/2026-12-22-own-ffmpeg-design.md). release.yml calls it and packs the result into the installer; by hand it
+# only builds and checks, and publishes nothing. No other people's packages run here: Node's own parts, Git's gpg,
+# Visual Studio with its clang, and the pinned parts of scripts/ffmpeg/sources.json, each checked before it is unpacked.
+#
+# Built anew each time and not cached: a cache can be written by other runs, and this goes into the installer.
+#
+# Artifacts of the run:
+#   ffmpeg-win32-x64   what belongs in .cache/ffmpeg/win32-x64/ before the installer is packed
+#   ffmpeg-source      the sources as fetched and the scripts, one .tar for the release (the LGPL asks for it)
+name: ffmpeg
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025-vs2026 # the compiler the recipe was tried with
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: node scripts/ffmpeg/build.mjs --download
+
+      - name: Check
+        run: node scripts/ffmpeg/check.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-win32-x64
+          path: .cache/ffmpeg/win32-x64/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-source
+          path: .cache/ffmpeg-source/*.tar
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
