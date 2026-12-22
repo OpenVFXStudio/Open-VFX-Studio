@@ -1,5 +1,5 @@
 // The Spanish of the editor: menus, commands, settings, export, Generate, the inspector, VFX. The rest is in models.ts and app.ts.
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { cutsEs, ownEs, projectEs, wordsEs } from './parts'
 import { bytes, El, el, f, joint, q } from './say'
 

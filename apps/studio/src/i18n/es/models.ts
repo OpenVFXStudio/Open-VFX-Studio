@@ -1,5 +1,5 @@
 // The Spanish of installs, the model library, media, recipes, looks, techniques, styles and the Record dialog.
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { El, el, f, q } from './say'
 
 const commercialUse = (yes: boolean | null): string => (yes === true ? 'permite el uso comercial' : yes === false ? 'no apto para uso comercial' : 'uso comercial sin aclarar')

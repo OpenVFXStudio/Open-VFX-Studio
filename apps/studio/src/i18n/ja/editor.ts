@@ -1,6 +1,6 @@
 // What stands around the picture and the timeline: the graph, cutting out, properties, colour, effects, VFX, the preview, the marks
 // on it, sound and the timeline itself.
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { f, lead } from './say'
 
 type Part = 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'store'

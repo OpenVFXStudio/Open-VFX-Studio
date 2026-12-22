@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { hash, flatten, madeFrom, page, stale, texts } from '../../../scripts/words.mjs'
 import { LANGS, shellWords } from '../../desktop/src/shellWords'
 import { LANGUAGES, MESSAGES } from '../src/i18n/prefs'
+import waiting from '../src/i18n/made-from/waiting.json'
 
 const others = LANGUAGES.map((l) => l.id).filter((id) => id !== 'en')
 const all = (id: (typeof LANGUAGES)[number]['id']) => texts({ studio: MESSAGES[id], shell: shellWords(id), page: page(id) })
@@ -14,7 +15,8 @@ describe('the words of every language', () => {
   })
 
   it.each(others)('%s: none is made from an English text that has changed since (translate it, then `node scripts/words.mjs <language> <text>`)', (id) => {
-    expect(stale(all('en'), madeFrom(id))).toEqual([])
+    // Korean comes with the English; the others may wait (src/i18n/waiting.ts).
+    expect(stale(all('en'), madeFrom(id)).sort()).toEqual(id === 'ko' ? [] : waiting)
   })
 
   it.each(others)('%s: its list holds no text that is gone', (id) => {

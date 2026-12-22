@@ -1,11 +1,12 @@
 // French: transitions and fades (cuts.ts).
+import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { cutsEn } from '../cuts'
 
 const f = formatsOf('fr')
 const n = (v: number, one: string, many: string): string => `${f.num(v)} ${f.count(v, { one, other: many })}`
 
-export const cutsFr: typeof cutsEn = {
+export const cutsFr: Partly<typeof cutsEn> = {
   describeHint: 'Décrivez-la à l’agent',
   title: 'Transitions',
   rail: 'Transitions',

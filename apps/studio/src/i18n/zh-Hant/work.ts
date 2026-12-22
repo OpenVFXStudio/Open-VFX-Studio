@@ -1,5 +1,5 @@
 // 繁體中文（台灣）: recording, recovery, the agent, comments, history, jobs, the preview, sound, the timeline, updates, errors.
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { alerts, cuts, F, project } from './parts'
 
 export const work: Pick<

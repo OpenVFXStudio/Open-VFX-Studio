@@ -8,6 +8,7 @@ import { ja } from './ja'
 import { ko } from './ko'
 import { ptBR } from './pt-BR'
 import { firstOf, KNOWN, type KnownLang } from './tags'
+import { filled } from './waiting'
 import { zhHans } from './zh-Hans'
 import { zhHant } from './zh-Hant'
 
@@ -15,13 +16,13 @@ import { zhHant } from './zh-Hant'
 const DICTIONARIES = {
   en,
   ko,
-  ja,
-  'zh-Hans': zhHans,
-  'zh-Hant': zhHant,
-  es,
-  'pt-BR': ptBR,
-  fr,
-  de,
+  ja: filled(ja),
+  'zh-Hans': filled(zhHans),
+  'zh-Hant': filled(zhHant),
+  es: filled(es),
+  'pt-BR': filled(ptBR),
+  fr: filled(fr),
+  de: filled(de),
 } satisfies Partial<Record<KnownLang, Messages>>
 
 export type Lang = keyof typeof DICTIONARIES

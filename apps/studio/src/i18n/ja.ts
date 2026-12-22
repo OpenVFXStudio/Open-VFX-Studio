@@ -1,6 +1,6 @@
 // 日本語. Style and terms: docs/i18n/ja.md of Open-VFX-Studio-dev (です・ます in sentences, nouns or plain verbs on buttons and in
 // menus). The texts are in ja/, by the part of the app they stand in.
-import type { Messages } from './en'
+import type { Messages } from './waiting'
 import { alertsJa } from './ja/alerts'
 import { appJa } from './ja/app'
 import { cutsJa } from './ja/cuts'

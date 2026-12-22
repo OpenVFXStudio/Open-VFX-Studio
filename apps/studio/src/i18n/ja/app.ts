@@ -1,5 +1,5 @@
 // Menus, commands, settings, accounts, add-ons, licences, the welcome screen and the dialogs for a project and an export.
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { f, lead, mid, some } from './say'
 
 type Part = 'loading' | 'menu' | 'shortcuts' | 'commands' | 'settings' | 'accounts' | 'modelSettings' | 'addons' | 'licence' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'newProject' | 'renderDialog'

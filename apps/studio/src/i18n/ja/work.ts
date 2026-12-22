@@ -1,5 +1,5 @@
 // Recording, what an agent says and does, history, jobs, updates and what went wrong.
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { f, lead, mid, some } from './say'
 
 type Part = 'record' | 'notices' | 'recovery' | 'chat' | 'agentWindow' | 'comments' | 'history' | 'agentWork' | 'jobs' | 'agentDock' | 'conversations' | 'updates' | 'windowButtons' | 'recording' | 'errors'

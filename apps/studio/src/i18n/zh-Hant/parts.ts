@@ -1,5 +1,6 @@
 // 繁體中文（台灣）: the parts of the dictionary (words.ts, cuts.ts, project.ts, alerts.ts, own.ts). Style and terms:
 // docs/i18n/zh-Hant.md (Open-VFX-Studio-dev).
+import type { Partly } from '../waiting'
 import type { alertsEn } from '../alerts'
 import type { cutsEn } from '../cuts'
 import { formatsOf } from '../intl'
@@ -11,7 +12,7 @@ export const F = formatsOf('zh-Hant')
 /** A size the core sends as a plain number, up to two digits after the point. */
 export const gb = (n: number): string => F.gb(n, 2)
 
-export const words: typeof wordsEn = {
+export const words: Partly<typeof wordsEn> = {
   captions: '字幕',
   list: '字幕行',
   allTracks: '所有字幕軌道',
@@ -109,7 +110,7 @@ export const words: typeof wordsEn = {
   edits: { splitLine: '分割字幕', joinLine: '合併字幕', replaceText: '取代字幕文字', shiftLines: '平移字幕時間', cutWords: '從影片中剪掉', captionLook: '字幕外觀', textFields: '文字設定', addText: '加入標題' },
 }
 
-export const cuts: typeof cutsEn = {
+export const cuts: Partly<typeof cutsEn> = {
   describeHint: '告訴 AI 代理你想要的轉場',
   title: '轉場',
   rail: '轉場',
@@ -159,7 +160,7 @@ export const cuts: typeof cutsEn = {
   edit: { transition: '轉場', transitionOff: '移除轉場', fade: '淡入淡出' },
 }
 
-export const project: typeof projectEn = {
+export const project: Partly<typeof projectEn> = {
   openFolder: '開啟資料夾',
   size: '畫面大小',
   shapes: { '16:9': '橫向', '9:16': '直向（Shorts、Reels）', '1:1': '正方形', '4:5': '直向（Instagram）', '21:9': '電影寬螢幕' },
@@ -172,7 +173,7 @@ export const project: typeof projectEn = {
   rateFixed: '只有時間軸是空的時候才能變更。',
 }
 
-export const alerts: typeof alertsEn = {
+export const alerts: Partly<typeof alertsEn> = {
   closing: {
     ask: { close: '還有工作在進行，要關閉嗎？', update: '還有工作在進行，要更新嗎？' },
     done: '工作已完成。',
@@ -212,7 +213,7 @@ export const alerts: typeof alertsEn = {
   },
 }
 
-export const own: typeof ownEn = {
+export const own: Partly<typeof ownEn> = {
   effects: {
     'chromatic-aberration': {
       title: '色差',

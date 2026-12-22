@@ -1,11 +1,12 @@
 // French: the Captions panel, cutting by the words, caption looks and text templates (words.ts).
+import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { wordsEn } from '../words'
 
 const f = formatsOf('fr')
 const n = (x: number, one: string, many: string) => `${f.num(x)} ${f.count(x, { one, other: many })}`
 
-export const wordsFr: typeof wordsEn = {
+export const wordsFr: Partly<typeof wordsEn> = {
   captions: 'Sous-titres',
   list: 'Lignes de sous-titres',
   allTracks: 'Toutes les pistes',

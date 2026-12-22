@@ -1,6 +1,6 @@
 // Português (Brasil). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev (você, short sentences, the infinitive on
 // buttons). The parts that stand in files of their own in English are in pt-BR/parts.ts.
-import type { Messages, WhyParams } from './en'
+import type { Messages, WhyParams } from './waiting'
 import { formatsOf } from './intl'
 import { alertsPtBR, cutsPtBR, ownPtBR, projectPtBR, wordsPtBR } from './pt-BR/parts'
 

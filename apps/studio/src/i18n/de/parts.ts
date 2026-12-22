@@ -1,4 +1,5 @@
 // The German of the parts that have files of their own in English: words.ts, cuts.ts, project.ts, alerts.ts, own.ts.
+import type { Partly } from '../waiting'
 import type { alertsEn } from '../alerts'
 import type { cutsEn } from '../cuts'
 import type { ownEn } from '../own'
@@ -6,7 +7,7 @@ import type { projectEn } from '../project'
 import type { wordsEn } from '../words'
 import { f, n } from './say'
 
-export const wordsDe: typeof wordsEn = {
+export const wordsDe: Partly<typeof wordsEn> = {
   captions: 'Untertitel',
   list: 'Untertitelzeilen',
   allTracks: 'Alle Untertitelspuren',
@@ -105,7 +106,7 @@ export const wordsDe: typeof wordsEn = {
   edits: { splitLine: 'Untertitel teilen', joinLine: 'Untertitel verbinden', replaceText: 'In Untertiteln ersetzen', shiftLines: 'Untertitel verschieben', cutWords: 'Aus dem Video herausschneiden', captionLook: 'Aussehen der Untertitel', textFields: 'Texteinstellungen', addText: 'Titel hinzufügen' },
 }
 
-export const cutsDe: typeof cutsEn = {
+export const cutsDe: Partly<typeof cutsEn> = {
   describeHint: 'Sagen Sie dem Agenten, was der Übergang tun soll',
   title: 'Übergänge',
   rail: 'Übergänge',
@@ -156,7 +157,7 @@ export const cutsDe: typeof cutsEn = {
   edit: { transition: 'Übergang', transitionOff: 'Übergang entfernen', fade: 'Ein-/Ausblenden' },
 }
 
-export const projectDe: typeof projectEn = {
+export const projectDe: Partly<typeof projectEn> = {
   openFolder: 'Ordner öffnen',
   size: 'Bildgröße',
   shapes: { '16:9': 'Querformat', '9:16': 'Hochformat (Shorts, Reels)', '1:1': 'Quadratisch', '4:5': 'Hochformat (Instagram)', '21:9': 'Breit wie im Kino' },
@@ -169,7 +170,7 @@ export const projectDe: typeof projectEn = {
   rateFixed: 'Nur änderbar, solange die Timeline leer ist.',
 }
 
-export const alertsDe: typeof alertsEn = {
+export const alertsDe: Partly<typeof alertsEn> = {
   closing: {
     ask: { close: 'OVS arbeitet noch. Trotzdem schließen?', update: 'OVS arbeitet noch. Trotzdem aktualisieren?' },
     done: 'Die Arbeit ist fertig.',
@@ -209,7 +210,7 @@ export const alertsDe: typeof alertsEn = {
   },
 }
 
-export const ownDe: typeof ownEn = {
+export const ownDe: Partly<typeof ownEn> = {
   effects: {
     'chromatic-aberration': {
       title: 'Farbfehler',

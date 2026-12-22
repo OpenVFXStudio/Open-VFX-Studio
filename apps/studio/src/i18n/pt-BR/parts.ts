@@ -2,7 +2,7 @@
 // alerts.ts, own.ts). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev.
 import type { alertsEn } from '../alerts'
 import type { cutsEn } from '../cuts'
-import type { Messages } from '../en'
+import type { Messages, Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { projectEn } from '../project'
 import type { wordsEn } from '../words'
@@ -11,7 +11,7 @@ const f = formatsOf('pt-BR')
 /** "1 legenda", "3 legendas". */
 const n = (x: number, one: string, other: string): string => `${f.num(x, 0)} ${f.count(x, { one, other })}`
 
-export const wordsPtBR: typeof wordsEn = {
+export const wordsPtBR: Partly<typeof wordsEn> = {
   captions: 'Legendas',
   list: 'Linhas de legenda',
   allTracks: 'Todas as trilhas',
@@ -109,7 +109,7 @@ export const wordsPtBR: typeof wordsEn = {
   edits: { splitLine: 'Dividir legenda', joinLine: 'Juntar legendas', replaceText: 'Substituir nas legendas', shiftLines: 'Deslocar legendas', cutWords: 'Cortar do vídeo', captionLook: 'Aparência das legendas', textFields: 'Ajustes do texto', addText: 'Adicionar título' },
 }
 
-export const cutsPtBR: typeof cutsEn = {
+export const cutsPtBR: Partly<typeof cutsEn> = {
   describeHint: 'Diga ao agente o que ela deve fazer',
   title: 'Transições',
   rail: 'Transições',
@@ -162,7 +162,7 @@ export const cutsPtBR: typeof cutsEn = {
   edit: { transition: 'Transição', transitionOff: 'Remover transição', fade: 'Fade' },
 }
 
-export const projectPtBR: typeof projectEn = {
+export const projectPtBR: Partly<typeof projectEn> = {
   openFolder: 'Abrir pasta',
   size: 'Tamanho',
   shapes: { '16:9': 'Paisagem', '9:16': 'Vertical (Shorts, Reels)', '1:1': 'Quadrado', '4:5': 'Retrato (Instagram)', '21:9': 'Largo, como no cinema' },
@@ -175,7 +175,7 @@ export const projectPtBR: typeof projectEn = {
   rateFixed: 'Só enquanto a linha do tempo está vazia.',
 }
 
-export const alertsPtBR: typeof alertsEn = {
+export const alertsPtBR: Partly<typeof alertsEn> = {
   closing: {
     ask: { close: 'Ainda há trabalho em andamento. Fechar mesmo assim?', update: 'Ainda há trabalho em andamento. Atualizar mesmo assim?' },
     done: 'O trabalho terminou.',

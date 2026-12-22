@@ -68,7 +68,7 @@ describe('failures in plain words', () => {
     expect(rs('ovs-core/src/import.rs')).toContain('"no such file: {}"')
     expect(rs('ovs-core/src/import.rs')).toContain('"cannot read media {}: {first}"')
     expect(rs('ovs-core/src/service.rs')).toContain('"no project at {}"')
-    expect(rs('ovs-core/src/service.rs')).toContain('"the folder {} cannot be made: {e}"')
+    expect(rs('ovs-core/src/service.rs')).toContain('"the folder {name} cannot be made: {e}"')
     expect(rs('ovs-core/src/service.rs')).toContain('"item {item} is locked by {} {}"')
     expect(rs('ovs-project/src/ops/engine.rs')).toContain('"track {} ({}) is locked: ')
     expect(rs('ovs-core/src/vfx/mod.rs')).toContain('"This needs {} ({:.1} GB download)')

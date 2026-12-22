@@ -1,5 +1,5 @@
 // The German of working with the agent: the chat and its window, conversations, comments, the history, jobs, recording, recovery.
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { den, Der, f, n, von } from './say'
 
 type Agent = Pick<Messages, 'record' | 'notices' | 'recovery' | 'chat' | 'agentWindow' | 'comments' | 'history' | 'agentWork' | 'jobs' | 'agentDock' | 'conversations' | 'recording'>

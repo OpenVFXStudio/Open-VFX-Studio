@@ -1,5 +1,5 @@
 // 简体中文: the parts that stand in files of their own in English too (words.ts, cuts.ts, project.ts, alerts.ts, own.ts).
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { z } from './space'
 
 export const words: Messages['words'] = {

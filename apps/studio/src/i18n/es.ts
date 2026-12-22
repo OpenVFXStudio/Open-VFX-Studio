@@ -1,6 +1,6 @@
 // Español: one for Latin America and Spain, tú in messages, infinitives on buttons and in menus. Terms and style: docs/i18n/es.md
 // (Open-VFX-Studio-dev). The texts are in es/, by the part of the screen.
-import type { Messages } from './en'
+import type { Messages } from './waiting'
 import { appEs } from './es/app'
 import { editorEs } from './es/editor'
 import { modelsEs } from './es/models'

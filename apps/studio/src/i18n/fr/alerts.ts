@@ -1,11 +1,12 @@
 // French: closing while work runs, and notifications (alerts.ts). The question's own words are also in the shell
 // (apps/desktop/src/words/fr.ts): change both.
+import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { alertsEn } from '../alerts'
 
 const f = formatsOf('fr')
 
-export const alertsFr: typeof alertsEn = {
+export const alertsFr: Partly<typeof alertsEn> = {
   closing: {
     ask: { close: 'Travail en cours. Fermer quand même ?', update: 'Travail en cours. Mettre à jour quand même ?' },
     done: 'Le travail est terminé.',

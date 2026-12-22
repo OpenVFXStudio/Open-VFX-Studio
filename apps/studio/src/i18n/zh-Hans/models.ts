@@ -1,5 +1,5 @@
 // 简体中文: accounts, models, add-ons, Generate, and what is kept of a result (recipes, looks, techniques, styles).
-import type { Messages } from '../en'
+import type { Messages } from '../waiting'
 import { formatsOf } from '../intl'
 import { z } from './space'
 
