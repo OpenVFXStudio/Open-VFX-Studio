@@ -114,7 +114,7 @@ export type Op =
   | { op: 'setMarker'; sequence: string; marker: string; patch: MarkerPatch }
   | { op: 'removeMarker'; sequence: string; marker: string }
   | ({ op: 'addComment'; sequence: string; comment: Omit<Comment, 'id'> & { id?: string } } & At)
-  | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'status' | 'resolution'>> }
+  | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'at' | 'status' | 'resolution'>> }
   | { op: 'addAsset'; asset: Asset }
   | { op: 'setAsset'; asset: string; patch: Partial<Omit<Asset, 'id'>> }
   /** Pins (or re-pins) a look's version, family version and variants in this project. */
@@ -1004,7 +1004,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const old = s.comments[i]!
       const back: Record<string, unknown> = {}
       for (const k of Object.keys(op.patch)) {
-        need(k === 'status' || k === 'resolution', `${k} cannot be set on a comment`)
+        need(k === 'at' || k === 'status' || k === 'resolution', `${k} cannot be set on a comment`)
         back[k] = old[k]
       }
       const r = CommentSchema.safeParse({ ...old, ...op.patch })

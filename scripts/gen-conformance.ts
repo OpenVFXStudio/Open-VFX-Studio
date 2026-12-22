@@ -612,7 +612,11 @@ function context() {
   ops(F, 'setComment changes status and resolution', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'done' } }])
   ops(F, 'setComment status only leaves the resolution alone', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'sent' } }])
   ops(F, 'setComment with an unknown status is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'bogus' } } as unknown as Op], { want: 'Invalid' })
-  ops(F, 'setComment of a field other than status/resolution is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { text: 'rewrite' } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'setComment moves a comment and leaves the rest alone', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 90 } }])
+  ops(F, 'setComment sets at, status and resolution together', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 0, status: 'resolved', resolution: 'done' } }])
+  ops(F, 'setComment to a frame before 0 is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: -1 } }], { want: 'Invalid' })
+  ops(F, 'setComment to part of a frame is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 1.5 } }], { want: 'Invalid' })
+  ops(F, 'setComment of a field other than at/status/resolution is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { text: 'rewrite' } } as unknown as Op], { want: 'Invalid' })
   ops(F, 'removeComment removes the comment', r, [{ op: 'removeComment', sequence: SEQ, comment: 'm1' }])
 
   const G = 'assets-sequences'
@@ -664,6 +668,7 @@ const inverseTable = (): Array<[string, WireState, Op[]]> => {
     ['addComment', b, [{ op: 'addComment', sequence: SEQ, comment: comment('m2') }]],
     ['removeComment', b, [{ op: 'removeComment', sequence: SEQ, comment: 'm1' }]],
     ['setComment', b, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'done' } }]],
+    ['setComment at', b, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 90 } }]],
     ['addAsset', b, [{ op: 'addAsset', asset: asset('a2', 90) }]],
     ['removeAsset', b, [{ op: 'removeAsset', asset: 'a9' }]],
     ['setAsset', b, [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }]],
@@ -1164,6 +1169,19 @@ function history() {
     hist(G, 'R35 a resolved comment with no later edits is reverted by the undo', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
     w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { resolution: 'fixed differently' } }], human, 'edit resolution', null)
     hist(G, 'R35 a resolved comment edited afterwards is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['comment:m1']) })
+  }
+  {
+    // A ripple moves a comment, then the user resolves it: each undo takes back its own field.
+    const w = new World()
+    w.apply([{ op: 'addComment', sequence: SEQ, comment: comment('m1') }], human, 'add comment', null)
+    w.beginRun('r1', agent, 'ripple')
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 90 } }], agent, 'move m1', 'r1')
+    w.beginRun('r2', human, 'resolve')
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'fixed' } }], human, 'resolve m1', 'r2')
+    hist(G, 'R35 undoing a comment move keeps a later status', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 120 } }], agent, 'move m1 again', null)
+    hist(G, 'R35 undoing a comment status keeps a later move', w, { runId: 'r2' }, { check: (e) => assertEq(e.conflicts, []) })
+    hist(G, 'R35 a comment moved again afterwards is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['comment:m1']) })
   }
   {
     const w = new World()

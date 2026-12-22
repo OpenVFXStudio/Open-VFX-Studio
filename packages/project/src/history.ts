@@ -286,10 +286,9 @@ export class History {
   /**
    * R35: a non-item inverse whose target changed since the target's entries is a conflict, listed as
    * `<kind>:<id>` and left out of the plan (so `force` skips it instead of failing the whole undo):
-   *  - a comment that an entry outside the target wrote afterwards (status/resolution changed since, e.g. the
-   *    agent resolved it or Send to agent marked it sent);
-   *  - a field of a track or marker, or a track's place, that such an entry set afterwards; and removing a track or
-   *    marker of which it set anything (a track's height and place aside);
+   *  - a field of a comment, track or marker, or a track's place, that an entry outside the target set afterwards (the
+   *    agent resolved the comment, Send to agent marked it sent); and removing one of which it set anything (a track's
+   *    height and place aside);
    *  - a sequence in which an entry outside the target edited anything afterwards;
    *  - a track the target added that still has items: removing it would delete them;
    *  - any inverse that no longer applies to the current state once the items are restored (an asset still used by an
@@ -299,15 +298,15 @@ export class History {
   private guardNonItem(own: Entry[], inChain: Set<Entry>, before: Op[], restore: Op | null, after: Op[], conflicts: string[], state: OpState): UndoPlan {
     const live = own.filter((e) => !e.undone)
     const from = live.length ? Math.min(...live.map((e) => this.list.indexOf(e))) : this.list.length
-    // What those entries wrote: `<kind>:<id>`, and `<kind>:<id>:<field>` for the fields of tracks and markers.
+    // What those entries wrote: `<kind>:<id>`, and `<kind>:<id>:<field>` for the fields of tracks, markers and comments.
     const foreign = new Set<string>()
     for (const e of this.foreignEntries(from, inChain)) {
       for (const op of e.ops) {
-        if (op.op === 'setComment' || op.op === 'removeComment') foreign.add(`comment:${op.comment}`)
+        if (op.op === 'removeComment') foreign.add(`comment:${op.comment}`)
         else if (op.op === 'addComment' && op.comment.id) foreign.add(`comment:${op.comment.id}`)
         else if (op.op === 'moveTrack') foreign.add(`track:${op.track}:index`)
-        else if (op.op === 'setTrack' || op.op === 'setMarker') {
-          const id = op.op === 'setTrack' ? `track:${op.track}` : `marker:${op.marker}`
+        else if (op.op === 'setTrack' || op.op === 'setMarker' || op.op === 'setComment') {
+          const id = op.op === 'setTrack' ? `track:${op.track}` : op.op === 'setMarker' ? `marker:${op.marker}` : `comment:${op.comment}`
           for (const k of Object.keys(op.patch)) {
             foreign.add(`${id}:${k}`)
             if (k !== 'height') foreign.add(id)
@@ -358,7 +357,6 @@ export class History {
     }
     const changedSince = (op: Op): boolean => {
       switch (op.op) {
-        case 'setComment':
         case 'removeComment':
         case 'removeSequence':
         case 'removeTrack':
@@ -366,6 +364,7 @@ export class History {
           return foreign.has(label(op))
         case 'setTrack':
         case 'setMarker':
+        case 'setComment':
           return Object.keys(op.patch).some((k) => foreign.has(`${label(op)}:${k}`))
         case 'moveTrack':
           return foreign.has(`${label(op)}:index`)

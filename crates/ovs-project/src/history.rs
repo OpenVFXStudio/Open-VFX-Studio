@@ -656,18 +656,19 @@ impl History {
             .filter(|&i| !self.list[i].undone)
             .min()
             .unwrap_or(self.list.len());
-        // What those entries wrote: `<kind>:<id>`, and `<kind>:<id>:<field>` for the fields of tracks and markers.
+        // What those entries wrote: `<kind>:<id>`, and `<kind>:<id>:<field>` for the fields of tracks, markers and
+        // comments.
         let mut foreign: HashSet<String> = HashSet::new();
         for i in self.foreign_entries(from, in_chain) {
             for op in &self.list[i].ops {
                 match op_name(op) {
-                    "setComment" | "removeComment" | "addComment" => {
+                    "removeComment" | "addComment" => {
                         foreign.insert(label(op));
                     }
                     "moveTrack" => {
                         foreign.insert(format!("{}:index", label(op)));
                     }
-                    "setTrack" | "setMarker" => {
+                    "setTrack" | "setMarker" | "setComment" => {
                         let id = label(op);
                         for k in patch_keys(op) {
                             foreign.insert(format!("{id}:{k}"));
@@ -689,9 +690,10 @@ impl History {
         }
         let changed_since = |op: &Value| -> bool {
             match op_name(op) {
-                "setComment" | "removeComment" | "removeSequence" | "removeTrack"
-                | "removeMarker" => foreign.contains(&label(op)),
-                "setTrack" | "setMarker" => {
+                "removeComment" | "removeSequence" | "removeTrack" | "removeMarker" => {
+                    foreign.contains(&label(op))
+                }
+                "setTrack" | "setMarker" | "setComment" => {
                     let id = label(op);
                     patch_keys(op).any(|k| foreign.contains(&format!("{id}:{k}")))
                 }
@@ -922,7 +924,7 @@ impl History {
     }
 }
 
-/// The fields a setTrack or setMarker sets.
+/// The fields a setTrack, setMarker or setComment sets.
 fn patch_keys(op: &Value) -> impl Iterator<Item = &str> {
     op.get("patch")
         .and_then(Value::as_object)

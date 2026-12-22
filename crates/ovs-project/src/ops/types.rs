@@ -274,9 +274,11 @@ fn some_option<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     Option::<T>::deserialize(d).map(Some)
 }
 
-/// `setComment` patch: `resolution: Some(None)` sets it to null.
+/// `setComment` patch: `at` moves it (a comment follows a ripple), `resolution: Some(None)` sets it to null.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<CommentStatus>,
     #[serde(

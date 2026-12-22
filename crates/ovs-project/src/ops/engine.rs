@@ -1925,6 +1925,7 @@ impl Ctx<'_> {
         let mut back = CommentPatch::default();
         for k in patch.keys() {
             match k.as_str() {
+                "at" => back.at = Some(old.at),
                 "status" => back.status = Some(old.status),
                 "resolution" => back.resolution = Some(old.resolution.clone()),
                 _ => return Err(invalid(format!("{k} cannot be set on a comment"), None)),
