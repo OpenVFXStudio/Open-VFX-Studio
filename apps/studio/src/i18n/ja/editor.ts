@@ -273,6 +273,7 @@ export const editorJa: Pick<Messages, Part> = {
   preview: {
     noProject: 'プロジェクトを開くとプレビューが表示されます。',
     preparingMask: 'マスクを準備中…',
+    maskFailed: 'マスクを表示できません',
     preparingReverse: '逆再生を準備中…',
     loadingEffect: 'エフェクトを読み込み中…',
     effectFailed: (title) => `エフェクトのエラー: ${title}`,
@@ -325,7 +326,7 @@ export const editorJa: Pick<Messages, Part> = {
     nothing: '音声のあるトラックがまだありません。',
     tone: '音質',
     voice: '声',
-    field: { low: '低音', mid: '中音', high: '高音', even: '音量の均一化', clarity: '明瞭さ', denoise: 'ノイズ除去' },
+    field: { low: '低音', mid: '中音', high: '高音', even: '音量の均一化', clarity: '明瞭さ', denoise: 'ハムとヒス' },
     reset: 'リセット',
     making: '音声を処理しています。終わるまでは、この設定なしの音声が再生されます。',
     notMade: '音声を処理できませんでした。この設定なしの音声が再生されます。',

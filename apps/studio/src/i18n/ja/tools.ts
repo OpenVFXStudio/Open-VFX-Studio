@@ -1,0 +1,171 @@
+// The newer tools, one part each as in English (collection.ts, filters.ts, needs.ts, noise.ts, spoken.ts, track.ts), with the lines
+// of theirs that stand in `errors.code` and `jobs.kinds` (work.ts takes them).
+import type { collectionEn } from '../collection'
+import type { filtersEn } from '../filters'
+import type { needsEn } from '../needs'
+import type { noiseEn, noiseJobsEn } from '../noise'
+import type { spokenEn } from '../spoken'
+import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
+import type { Partly } from '../waiting'
+import { lead, mid } from './say'
+
+export const collectionJa: Partly<typeof collectionEn> = {
+  collection: {
+    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点の追跡' },
+    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点を追跡する' },
+    untried: 'この種類の PC では、まだ動作確認されていません。',
+    tried: (work, card, date) => `動作確認: ${work} (${card}、${date})`,
+    triedTook: (work, seconds, card, date) => `動作確認: ${work}、${seconds}秒 (${card}、${date})`,
+    elsewhere: '別の種類の PC でのみ確認されています。',
+    withdrawn: (why) => `OVS が提供を取りやめました: ${why}`,
+    newer: '新しいバージョンがあります。',
+    update: '更新',
+    page: 'モデルのページ',
+    askTitle: '動作未確認のモデルをインストールしますか？',
+    askBody: (name) => `${lead(name)}はこの種類の PC 向けに作られていますが、実際に動かした人はまだいません。動かない場合は削除してください。ほかには影響しません。`,
+    install: 'インストール',
+    cancel: 'キャンセル',
+    agentAsks: (client, name, gb) => `${lead(client)}が${mid(name)}のインストールを求めています (${gb})。この種類の PC では、まだ動作確認されていません。`,
+    list: (date) => `${lead(date)}のリスト`,
+    leftOut: (n) => `ほか${n}個のモデルは、Open VFX Studio を更新すると使えます。`,
+    needsNewer: '新しいモデルを使うには、Open VFX Studio を更新してください。今あるモデルは引き続き使えます。',
+    refused: {
+      Withdrawn: 'OVS が提供を取りやめたモデルのため、インストールできません。',
+      NotTried: 'このモデルは、この種類の PC ではまだ動作確認されていません。',
+      NoUpdate: '最新の状態です。',
+      RegistryUnavailable: 'リストを更新できませんでした。今のリストはそのまま使えます。',
+    },
+  },
+}
+
+export const filtersJa: Partly<typeof filtersEn> = {
+  oneColour: {
+    title: '特定の色だけ',
+    hint: '選んだ色に近い部分だけに、カラー補正がかかります。',
+    pickWhy: '映像の上で、補正したい色をクリックします',
+    pickHint: '補正したい色をクリックします。Esc で終了します。',
+    colour: '選んだ色',
+    invertWhy: 'この色以外の部分を補正します',
+    show: '対象を表示',
+    showWhy: '補正の対象になる部分を、プレビューだけに表示します',
+    next: '続けてカラーを補正してください。',
+  },
+  motionBlur: 'モーションブラー',
+}
+
+export const needsJa: Partly<typeof needsEn> = {
+  mark: 'モデルが必要',
+  markOf: (tool) => `${tool}: モデルが必要`,
+  title: (tool) => `「${tool}」にはモデルが必要です`,
+  kind: {
+    segment: '指定した物体の輪郭を捉え、動きに合わせて追跡するモデルです。',
+    matte: '動画から人物を切り抜くモデルです。',
+    detect: '言葉で指定した物体を探すモデルです。',
+    inpaint: '物体を消して、跡を自然に埋めるモデルです。',
+    'speech-to-text': '話し声を文字に起こすモデルです。',
+    depth: '深度マップを作るモデルです。',
+    pose: '体の関節を検出するモデルです。',
+    'pose-whole-body': '体、手、顔の点を検出するモデルです。',
+    'track-points': '動画の中の点を追跡するモデルです。',
+    'clean-sound': '話し声からノイズを除去するモデルです。',
+  },
+  kindOther: 'この処理をするモデルです。',
+  ask: 'エージェントに頼む',
+  connect: 'エージェントを接続',
+  library: 'モデルライブラリ',
+  close: '閉じる',
+  reading: 'モデルライブラリを確認中…',
+  request: (name, id, job, tool, project) =>
+    `プロジェクト「${project}」で「${tool}」を使うために、「${job}」の処理ができるモデルが必要です。モデルライブラリに${mid(name)}(${id}) があるので、それをインストールしてください。OVS のモデルコレクションに、この PC でもっと快適に動くモデルがあれば、そちらでもかまいません。インストールする前に、サイズとライセンスを教えてください。`,
+  requestFind: (kind, job, tool, project, pc) =>
+    `プロジェクト「${project}」で「${tool}」を使いたいです。必要なもの: ${kind}処理の名前は「${job}」です。まず、OVS のモデルコレクションで探してください (find_models)。この PC (${pc}) で動くものがなければ、ほかで探して、どんなモデルか、サイズとライセンスを教えてください。そのうえで、write_model で使えるようにしてください。モデルが受け取るものと返すものは、get_guide("models") の "A model for one of OVS's tools" に書かれています。`,
+  noGpu: 'OVS で使える GPU なし',
+}
+
+export const noiseJa: Partly<typeof noiseEn> = {
+  title: 'ノイズ',
+  remove: 'ノイズ除去',
+  removeHint: '声だけを残し、車の音、風、タイピング、人混みなどの音を取り除きます。',
+  notCleaned: 'このクリップにはまだノイズを除去していない部分があるため、元の音声で再生されます。',
+  exportNotCleaned: 'まだノイズを除去していない部分のあるクリップがあります。「サウンド」タブで「ノイズ除去」を押すか、ノイズの設定をリセットしてください。',
+  keep: '残す声',
+  everyVoice: 'すべての声',
+  mainVoice: 'メインの声',
+  redo: '再実行',
+  redoHint: (model) => `別のモデルで除去した音声です。${lead(model)}でもう一度除去します`,
+  onTrackHint: 'このトラックのすべてのクリップで、同じようにノイズを除去します',
+  humHint: '「ブーン」「サー」と鳴り続けるノイズを抑えます。',
+  unsteady: 'このクリップのノイズは一定ではありません。「ノイズ除去」を使ってください。',
+  before: '除去前',
+  beforeHint: 'もう一度押すまで、ノイズの設定なしで再生します',
+}
+export const noiseJobsJa: Partly<typeof noiseJobsEn> = { 'clean-sound': (s) => `ノイズ除去: ${s}` }
+
+export const spokenJa: Partly<typeof spokenEn> = {
+  title: '話している単語',
+  shows: '強調',
+  ways: { none: 'なし', color: '色', box: 'ボックス', size: 'サイズ' },
+  color: '強調の色',
+  reveal: '1語ずつ表示',
+  presets: { lit: '色で強調', wordBox: '単語ボックス', pop: 'ポップ' },
+  missing: (lines) => `${lines}行に、単語のタイミングがありません。`,
+  even: '均等に配分',
+  evenHint: '単語の長さに応じて時間を割り振ります',
+  sound: '音声から取得',
+  soundHint: (model) => `${lead(model)}が音声を聞き取り、単語ごとのタイミングを調べます`,
+  edit: '単語のタイミング',
+}
+
+export const trackJa: Partly<typeof trackEn> = {
+  steady: {
+    title: '手ブレ補正',
+    hint: '手持ちで撮影した映像の揺れを抑えます。',
+    go: '補正',
+    amount: '強さ',
+    remove: '解除',
+    measuring: (percent) => `揺れを測定中 · ${percent}`,
+    cancel: 'キャンセル',
+    zoom: (percent) => `端が見えないように、${percent}拡大しています。`,
+    preparing: '手ブレを補正中…',
+    shownUnsteady: '補正前を表示中',
+    shownUnsteadyWhy: 'プレビューを作成できませんでした。書き出しでは補正されます。',
+  },
+  follow: {
+    title: 'トラッキング',
+    hint: '下の動画の中で動くものに追従させます。',
+    object: '物体に追従',
+    area: '範囲に追従',
+    also: '連動',
+    size: 'サイズ',
+    turn: '回転',
+    why: {
+      object: 'モデルが物体を見つけて追いかけ、隠れた後もまた見つけます',
+      area: 'モデルを使わずに、選んだ場所の模様を追いかけます',
+      size: '対象に合わせて拡大・縮小します',
+      turn: '対象に合わせて回転します',
+    },
+    point: '対象をドラッグで囲むか、クリックしてください。',
+    following: (percent) => `トラッキング中 · ${percent}`,
+    done: '追従するようになりました。',
+    keptUpTo: (time) => `${lead(time)}で見失いました。その前までは残しています。`,
+    keptFrom: (time) => `${lead(time)}より前では見つかりませんでした。それ以降は残しています。`,
+    keptBetween: (from, to) => `見つかったのは${mid(`${from}〜${to}`)}だけです。その部分は残しています。`,
+    objectFinds: '「物体に追従」なら、見失ってもまた見つけます。',
+    notDone: '追従できませんでした。別の場所か、別の時点を選んでください。',
+    failed: {
+      NothingToHold: 'その場所には模様が少なすぎます。輪郭のある場所を選ぶか、「物体に追従」を使ってください。',
+      ObjectNotFollowed: 'モデルが対象を見つけられませんでした。対象がよく見える時点を選んでください。',
+      LostAtOnce: '次のフレームで見失いました。もっと広く囲んでください。',
+      NotThere: 'その間にクリップが変更されました。もう一度追従させてください。',
+    },
+  },
+}
+export const trackErrorsJa: Partly<typeof trackErrorsEn> = {
+  NotThere: 'この時点では、下に動画がありません。両方が表示される位置に再生ヘッドを移動してください。',
+  TooLongToFollow: '一度にトラッキングするには長すぎます。先にクリップを2分以下に短くしてください。',
+}
+export const trackJobsJa: Partly<typeof trackJobsEn> = {
+  steady: (s) => `手ブレ補正: ${s}`,
+  follow: (s) => `トラッキング: ${s}`,
+  'steady-preview': (s) => `再生の準備: ${s}`,
+}

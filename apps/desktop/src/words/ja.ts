@@ -15,6 +15,7 @@ export const ja: ShellWords = {
     lutFilter: 'LUT ファイル (.cube)',
     mediaFilter: '動画、オーディオ、画像',
     allFiles: 'すべてのファイル',
+    modelsFolder: 'モデルのフォルダー',
     renderVideo: '動画を書き出す',
     mp4Filter: 'MP4 動画',
     importStyle: 'スタイルを読み込む',
@@ -72,5 +73,6 @@ export const ja: ShellWords = {
   },
   installer: {
     deleteModels: 'Open VFX Studio がダウンロードした AI モデルも削除しますか？',
+    modelsStayed: '次のものは削除されていません:',
   },
 }

@@ -236,6 +236,7 @@ export const modelsJa: Pick<Messages, Part> = {
     },
     install: 'インストール',
     remove: '削除',
+    removeAsk: (name, agentMade) => `${lead(name)}をこのコンピューターから削除しますか？${agentMade ? 'エージェントが作ったモデルのため、もう一度ダウンロードすることはできません。' : ''}`,
     installing: (percent) => `インストール中 · ${f.percent(percent)}`,
     verifiedBadge: '検証済み',
     downloads: (n) => `${f.num(n)}回ダウンロード`,

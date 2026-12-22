@@ -2,7 +2,7 @@
 import type { Messages } from '../waiting'
 import { f, lead, mid, some } from './say'
 
-type Part = 'loading' | 'menu' | 'shortcuts' | 'commands' | 'settings' | 'accounts' | 'modelSettings' | 'addons' | 'licence' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'newProject' | 'renderDialog'
+type Part = 'loading' | 'menu' | 'shortcuts' | 'commands' | 'settings' | 'accounts' | 'modelSettings' | 'addons' | 'licence' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'newProject' | 'renderDialog'
 
 export const appJa: Pick<Messages, Part> = {
   loading: {
@@ -406,6 +406,13 @@ export const appJa: Pick<Messages, Part> = {
     format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: 'すべて表示',
     showFewer: '表示を減らす',
+  },
+
+  leaving: {
+    pose: 'ポーズの変更が失われます。',
+    agent: 'エージェントが停止します。',
+    jobs: (names, more) => `完了していないため失われます: ${names}${more ? ` ほか${more}件` : ''}。`,
+    go: { open: '開く', create: '作成', close: '閉じる' },
   },
 
   newProject: {

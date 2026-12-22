@@ -1,6 +1,7 @@
 // Recording, what an agent says and does, history, jobs, updates and what went wrong.
 import type { Messages } from '../waiting'
 import { f, lead, mid, some } from './say'
+import { noiseJobsJa, trackErrorsJa, trackJobsJa } from './tools'
 
 type Part = 'record' | 'notices' | 'recovery' | 'chat' | 'agentWindow' | 'comments' | 'history' | 'agentWork' | 'jobs' | 'agentDock' | 'conversations' | 'updates' | 'windowButtons' | 'recording' | 'errors'
 
@@ -19,6 +20,7 @@ export const workJa: Pick<Messages, Part> = {
     needsProject: '録画の保存先になるプロジェクトを作成するか、開いてください。',
     finding: '画面とウィンドウを探しています…',
     noSources: '画面とウィンドウの一覧を取得できませんでした。',
+    notConnected: '接続されていません。これなしで録画します。',
     titleBar: (time) => `録画中 ${time}`,
     keptInProject: (name) => `録画はプロジェクト「${name}」に保存しました。次に開いたときに追加されます。`,
     openItsProject: '開く',
@@ -120,11 +122,14 @@ export const workJa: Pick<Messages, Part> = {
       level_audio: '音量をそろえる',
       set_master: 'マスターの音量を変更',
       set_sound: 'クリップの音質を変更',
+      remove_noise: 'ノイズを除去',
       set_ducking: '声に合わせて音楽の音量を下げる',
       mark_beats: '音楽のビートに印を付ける',
       measure_loudness: 'ラウドネスを測定',
       set_loudness: '書き出しのラウドネスを設定',
       set_transform: '位置やサイズを変更',
+      set_steady: 'クリップの手ブレを補正',
+      track_object: '物体に追従させる',
       set_keys: 'キーフレームを設定',
       set_speed: '速度を変更',
       set_grade: 'カラーを変更',
@@ -442,6 +447,8 @@ export const workJa: Pick<Messages, Part> = {
       install: (s) => `ダウンロード: ${s}`,
       chain: (s) => `連続処理: ${s}`,
       'export-otio': (s) => `OTIO を書き出し: ${s}`,
+      ...trackJobsJa,
+      ...noiseJobsJa,
     },
     minutesLeft: (n) => `残り${n}分`,
     secondsLeft: (n) => `残り${n}秒`,
@@ -576,15 +583,18 @@ export const workJa: Pick<Messages, Part> = {
     heldElsewhere: '今、別のウィンドウでここを変更しています。少し待ってからもう一度お試しください。',
     gone: 'もう存在しません。その間に削除または移動されました。',
     noProjectThere: (folder) => `このフォルダーには OVS のプロジェクトがありません: ${folder}`,
+    noFolder: (folder) => `このフォルダーは使えません: ${folder}。別のフォルダーを選んでください。`,
     fileGone: (file) => `ファイルが見つかりません: ${file}。移動、名前の変更、または削除された可能性があります。`,
     fileUnreadable: (file) => `このファイルを開けません: ${file}。破損しているか、OVS が対応していない形式の可能性があります。`,
     lut1d: (file) => `${lead(file)}は 1D LUT です。OVS で使えるのは 3D LUT です。1D LUT と同じ補正はカーブでできます。`,
     lutBroken: (file) => `${lead(file)}は、OVS で読める 3D LUT ではありません。破損している可能性があります。`,
+    notFromNpm: (name) => `「${name}」は npm ではなく Git またはウェブアドレスから配布されているため、除外しました。何もインストールしていません。このようなパッケージは、インストール中にこの PC でプログラムを実行できます。`,
     needsModel: (model, gb) => `この操作に必要なモデルがインストールされていません: ${model} (ダウンロード ${gb})。`,
     diskFull: 'ディスクの空きがありません。空き容量を増やしてから、もう一度お試しください。',
     gpuMemory: 'グラフィックカードのメモリが足りません。使用中のほかのアプリを閉じてから、もう一度お試しください。',
     noAccess: 'Windows がファイルまたはフォルダーの使用を許可しませんでした。別のアプリで開いている場合は閉じてから、もう一度お試しください。',
     code: {
+      ...trackErrorsJa,
       StaleVersion: 'その間に変更されていました。今は最新の状態が表示されています。もう一度お試しください。',
       Overlap: 'その場所にはすでに別のものがあります。空いている場所を選んでください。',
       NoProject: 'プロジェクトが開かれていません。先に開いてください。',
