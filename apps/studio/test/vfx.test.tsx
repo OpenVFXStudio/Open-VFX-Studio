@@ -423,7 +423,7 @@ describe('VFX tab', () => {
   it('Remove object waits for something picked or found', () => {
     render(<VfxPanel />)
     expect((screen.getByRole('button', { name: 'Remove object' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/Pick it with Select subject or find it by words first/)).toBeTruthy()
+    expect(screen.getByText('Select the object first.')).toBeTruthy()
   })
 
   it('Remove object paints out the picked subject and closes the Select tool', async () => {

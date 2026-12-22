@@ -78,7 +78,7 @@ describe('Generate tab', () => {
     MODELS.models.forEach((m) => ((m as { installed: boolean }).installed = false))
     try {
       render(<GeneratePanel />)
-      expect(await screen.findByText(/No models installed yet/)).toBeTruthy()
+      expect(await screen.findByText(/No models yet/)).toBeTruthy()
       expect(screen.getByRole('button', { name: 'Browse models…' })).toBeTruthy()
     } finally {
       MODELS.models[0]!.installed = true

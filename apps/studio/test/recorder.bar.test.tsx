@@ -156,7 +156,7 @@ describe('RecorderBar', () => {
       ['NoScreen', 'The screen or window could not be recorded'],
       ['NothingToRecord', 'Nothing was chosen to record'],
       ['ENOSPC', 'The disk is full'],
-      ['EPERM', 'could not write the recording'],
+      ['EPERM', 'could not write to the project folder'],
     ] as const) {
       render(<RecorderBar client={client({ mode: 'failed', error: { code, message: 'x' } })} now={now} />)
       expect(bar().textContent).toContain(words)

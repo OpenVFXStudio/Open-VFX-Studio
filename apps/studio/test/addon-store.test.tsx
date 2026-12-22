@@ -86,7 +86,7 @@ describe('the section switch', () => {
   it('no installed family: an empty state that points to Models', async () => {
     models = [{ ...SDXL, installed: false }, { id: 'sam', name: 'SAM', installed: true, kind: 'mask' }]
     await open()
-    expect(await screen.findByText(/Install an image or video model first/)).toBeTruthy()
+    expect(await screen.findByText(/Add-ons need an image or video model/)).toBeTruthy()
     expect(hfUrls()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Open Models' }))
     expect(await screen.findByRole('tablist', { name: 'Model library sections' })).toBeTruthy()
