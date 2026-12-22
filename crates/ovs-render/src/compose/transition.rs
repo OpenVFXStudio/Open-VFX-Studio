@@ -355,7 +355,7 @@ fn lay(joined: &str, one: &Side, f: &Frame, parts: &mut Vec<String>, vi: &mut us
             parts.push(format!(
                 "[k{i}][{joined}]overlay=x=0:y=0:eof_action=pass:format=gbrp:{enable},format={rgb}[kb{i}]"
             ));
-            parts.push(format!("[v{s}]format={rgb}[vb{i}]"));
+            parts.push(format!("[v{s}]{},format={rgb}[vb{i}]", matrix::READ));
             parts.push(format!(
                 "[vb{i}][kb{i}]blend={mode}:{enable},{}[v{}]",
                 matrix::to_yuv(f.clear),

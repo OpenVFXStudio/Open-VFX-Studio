@@ -253,19 +253,24 @@ async fn grab_reference(
 ) -> Result<Asset, JobError> {
     std::fs::create_dir_all(out).map_err(JobError::failed)?;
     let file = out.join("reference.png");
-    crate::vfx::ffmpeg(
-        &[
-            "-ss".into(),
-            format!("{src_sec:.6}").into(),
-            "-i".into(),
-            f.src_path.clone().into_os_string(),
-            "-frames:v".into(),
-            "1".into(),
-        ],
-        &file,
-    )
-    .await
-    .map_err(|e| {
+    let mut args: Vec<std::ffi::OsString> = vec![
+        "-ss".into(),
+        format!("{src_sec:.6}").into(),
+        "-i".into(),
+        f.src_path.clone().into_os_string(),
+        "-frames:v".into(),
+        "1".into(),
+    ];
+    let plain = ovs_media::probe(&f.src_path)
+        .await
+        .is_ok_and(|p| p.untagged_hd);
+    let read = if plain {
+        ovs_media::READ_AS_709
+    } else {
+        ovs_media::READ
+    };
+    args.extend(["-vf", read].map(Into::into));
+    crate::vfx::ffmpeg(&args, &file).await.map_err(|e| {
         JobError::failed(format!(
             "no frame at {src_sec:.2} s of the clip's source ({})",
             e.message().unwrap_or_default()

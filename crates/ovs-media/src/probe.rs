@@ -35,6 +35,12 @@ pub struct Probe {
     /// ([`is_untagged_hd`]).
     #[serde(skip)]
     pub untagged_hd: bool,
+    /// The file says that its picture is BT.709 in limited range, whole (matrix, primaries and transfer).
+    #[serde(skip)]
+    pub says_709: bool,
+    /// Its YUV values are BT.709 in limited range, as it says or by its size ([`Self::untagged_hd`]).
+    #[serde(skip)]
+    pub holds_709: bool,
 }
 
 const IMAGE_CODECS: [&str; 8] = [
@@ -151,6 +157,8 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             rotated: false,
             turned: false,
             untagged_hd: false,
+            says_709: false,
+            holds_709: false,
         });
     };
     let format_name = fmt["format_name"].as_str().unwrap_or("");
@@ -163,6 +171,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
     let avg = rate(v["avg_frame_rate"].as_str());
     let vfr = !is_image && matches!((r, avg), (Some(r), Some(a)) if (r - a).abs() / r > 0.005);
     let dim = |k: &str| v[k].as_u64().map(|n| n as u32);
+    let untagged_hd = !is_image && is_untagged_hd(v);
     Ok(Probe {
         kind: if is_image {
             MediaKind::Image
@@ -185,8 +194,20 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         alpha: has_alpha(v),
         rotated: rotations(v).any(|deg| deg.rem_euclid(360.0) != 0.0),
         turned: rotations(v).any(|deg| (deg.rem_euclid(180.0) - 90.0).abs() < 1.0),
-        untagged_hd: !is_image && is_untagged_hd(v),
+        untagged_hd,
+        says_709: says_709(v),
+        holds_709: !is_full_range(v) && (untagged_hd || v["color_space"] == "bt709"),
     })
+}
+
+/// A picture that names BT.709 for everything and is not in full range: what a browser shows as the render does.
+fn says_709(v: &Value) -> bool {
+    let is = |k: &str| v[k].as_str() == Some("bt709");
+    is("color_space") && is("color_primaries") && is("color_transfer") && !is_full_range(v)
+}
+
+fn is_full_range(v: &Value) -> bool {
+    v["color_range"] == "pc" || v["pix_fmt"].as_str().is_some_and(|f| f.starts_with("yuvj"))
 }
 
 /// A YUV picture 1280 wide or 720 high and up that names no colour matrix. Players and browsers take one for BT.709

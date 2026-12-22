@@ -334,7 +334,13 @@ impl Found {
         }
         if !self.differs.is_empty() {
             let mut meta: Map<String, Value> = self.old.meta.clone();
-            for k in ["thumbs", "waveform", "proxyHeight", "proxyFps"] {
+            for k in [
+                "thumbs",
+                "waveform",
+                "proxyHeight",
+                "proxyFps",
+                crate::proxy_colour::FIELD,
+            ] {
                 meta.remove(k);
             }
             p["proxy"] = Value::Null;

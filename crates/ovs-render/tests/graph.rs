@@ -572,7 +572,10 @@ fn an_adjustment_puts_the_picture_so_far_through_its_colour_and_back() {
     let f = &g.filter;
     // The picture so far goes on by itself and, changed, over itself in the clip's frames only.
     assert!(f.contains("[v1]split[v2][b1000001];"), "{f}");
-    assert!(f.contains("[b1000001]format=rgba,"), "{f}");
+    assert!(
+        f.contains("[b1000001]scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,"),
+        "{f}"
+    );
     assert!(f.contains("[v2][l1000001]overlay@v1000001="), "{f}");
     assert!(f.contains("enable='between(n,15,44)'[v3]"), "{f}");
     assert!(!f.contains("drawbox"), "{f}");
@@ -712,7 +715,7 @@ fn a_legacy_layer_builds_todays_text() {
     assert_eq!(
         g.filter,
         "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[v0];\
-[0:v]fps=30:start_time=0,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];\
+[0:v]fps=30:start_time=0,setpts=PTS-STARTPTS+0/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];\
 [v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];\
 [v1]format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[vout];anullsrc=r=48000:cl=stereo:d=3[aout]"
     );
@@ -2028,7 +2031,7 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
     );
     assert!(
         g.filter.contains(
-            "[0:v]fps=30:start_time=0,trim=start_pts=5,setpts=PTS-STARTPTS+30/(30*TB),format=rgba,"
+            "[0:v]fps=30:start_time=0,trim=start_pts=5,setpts=PTS-STARTPTS+30/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,"
         ),
         "{}",
         g.filter
@@ -2049,7 +2052,7 @@ fn a_page_layer_cut_by_the_range_reads_further_into_its_span() {
     assert_eq!(arg_after(&g.inputs[0], "-ss"), "0.4");
     assert!(
         g.filter
-            .contains("[0:v]setpts=PTS+round(0.4/TB),settb=1/30000,fps=30:start_time=0.4,trim=start_pts=20,setpts=PTS-STARTPTS+0/(30*TB),format=rgba,"),
+            .contains("[0:v]setpts=PTS+round(0.4/TB),settb=1/30000,fps=30:start_time=0.4,trim=start_pts=20,setpts=PTS-STARTPTS+0/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,"),
         "{}",
         g.filter
     );

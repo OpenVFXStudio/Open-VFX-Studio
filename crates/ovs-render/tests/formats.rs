@@ -146,6 +146,10 @@ fn sound_and_gif_settings() {
         draw.contains("bayer") && draw.ends_with("alpha_threshold=128"),
         "{draw}"
     );
+    // Both see the picture's own colours, not ones rounded down.
+    for f in [&choose, &draw] {
+        assert!(f.contains(ovs_render::compose::matrix::READ), "{f}");
+    }
 }
 
 #[test]

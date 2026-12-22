@@ -348,7 +348,7 @@ def _children(module: Any) -> list[Any]:
 
 def _encode(frames: list, fps: int, out: Path, dest: Path) -> None:
     """The frames as PNGs, encoded with OVS's ffmpeg into `dest` with the first codec of CODECS that works here."""
-    from ovs_engine.frames import pattern
+    from ovs_engine.frames import pattern, to_709
     from ovs_engine.util import ffmpeg
 
     folder = out / "frames"
@@ -359,7 +359,7 @@ def _encode(frames: list, fps: int, out: Path, dest: Path) -> None:
         error = ""
         for codec in CODECS:
             args = [ffmpeg(), "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-framerate", str(fps)]
-            args += ["-i", pattern(folder), *codec, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dest)]
+            args += ["-i", pattern(folder), *codec, *to_709(codec), "-movflags", "+faststart", str(dest)]
             done = subprocess.run(args, capture_output=True, check=False, creationflags=_NO_WINDOW)
             if done.returncode == 0:
                 return

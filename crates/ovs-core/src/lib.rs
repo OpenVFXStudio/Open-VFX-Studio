@@ -42,6 +42,7 @@ pub mod pipelines;
 pub mod presets_route;
 pub mod process;
 pub mod project_settings;
+pub mod proxy_colour;
 pub mod recent;
 pub mod recording;
 pub mod recovery;

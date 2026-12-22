@@ -16,7 +16,7 @@ import { withAdjustments } from './adjust'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
 /** Which file of an asset a layer plays: the proxy when there is one, else the original (I2: served by asset id). */
-/** version: the proxy's height when it was made, so a proxy made again (the project's height) loads under a new URL. */
+/** version: the proxy's height and colours when it was made, so a proxy made again loads under a new URL. */
 type AssetRef = { assetId: string; variant: 'original' | 'proxy'; version: string }
 /** A layer's picture size in its own pixels (an asset's width × height, a scene's the project's), null when unknown. */
 export type Picture = { w: number; h: number }
@@ -608,7 +608,8 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const base = placed(l, frame)
   const path = s.proxy ?? s.file
   const meta = s.proxy ? project.assets[s.assetId]?.meta : undefined
-  const made = meta?.proxyHeight == null ? '' : `${meta.proxyHeight}${meta.proxyFps == null ? '' : `@${meta.proxyFps}`}`
+  const at = meta?.proxyHeight == null || meta.proxyFps == null ? meta?.proxyHeight : `${meta.proxyHeight}@${meta.proxyFps}`
+  const made = [at, meta?.proxyColour].filter((v) => v != null).join('-')
   const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made }
   // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
   const map = l.speed
