@@ -36,7 +36,7 @@ impl Drop for Dir {
     }
 }
 
-async fn ffmpeg(args: Vec<OsString>, about: &str) {
+pub(crate) async fn ffmpeg(args: Vec<OsString>, about: &str) {
     let r = ovs_media::run(
         &ovs_media::ffmpeg_path().expect("ffmpeg not found: set OVS_FFMPEG"),
         &args,
@@ -132,7 +132,7 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, (from, to): (i64, i64)) ->
     }
 }
 
-fn set_of(settings: &Value) -> Option<CutSettings> {
+pub(crate) fn set_of(settings: &Value) -> Option<CutSettings> {
     serde_json::from_value(settings.clone()).unwrap()
 }
 
@@ -192,7 +192,13 @@ pub(crate) fn options(start: i64, end: i64, only: Only) -> GraphOptions {
 }
 
 /// Runs the graph of `o`'s part and gives back the raw file it wrote.
-async fn raw(dir: &Dir, state: &State, seq: &str, o: &GraphOptions, how: &[&str]) -> Vec<u8> {
+pub(crate) async fn raw(
+    dir: &Dir,
+    state: &State,
+    seq: &str,
+    o: &GraphOptions,
+    how: &[&str],
+) -> Vec<u8> {
     let layers = resolve_timeline(state, seq, o.range, "").unwrap();
     raw_of(dir, &layers, o, how).await
 }
@@ -283,7 +289,12 @@ pub(crate) const RED: [f64; 3] = [200.0, 40.0, 40.0];
 pub(crate) const BLUE: [f64; 3] = [40.0, 60.0, 200.0];
 
 /// What `look` makes of a picture all `from` and one all `to` at pixel (x, y).
-fn drawn(look: &CutLook, (from, to): ([f64; 3], [f64; 3]), x: usize, y: usize) -> [f64; 3] {
+pub(crate) fn drawn(
+    look: &CutLook,
+    (from, to): ([f64; 3], [f64; 3]),
+    x: usize,
+    y: usize,
+) -> [f64; 3] {
     let across = (x as f64 + 0.5) / W as f64;
     let down = (y as f64 + 0.5) / H as f64;
     let along = |direction: &str| match direction {
