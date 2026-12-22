@@ -7,6 +7,7 @@ import { plainRefusal } from '../errors'
 import { t } from '../i18n'
 import { agentBusy, useStudio, type StudioState } from '../store'
 import { EDIT_NAMES } from '../timeline/editNames'
+import { holdStep } from '../timeline/held'
 import { copyKeys, pasteKeys, pickedCount, present, setCurve, type KeyClip, type Picked, type Planned } from './plan'
 import { changeOps, linesOf, partsOf, type EffectWords, type KeyedItem, type Line } from './values'
 
@@ -39,8 +40,9 @@ export function linesNow(f: Found, words?: EffectWords): Line[] {
   return parts ? linesOf(f.item, parts, t(), words) : []
 }
 
-/** Applies a plan as one edit (one undo step) and picks what it leaves picked. False: nothing changed. */
-export function applyKeys(f: Found, plan: Planned): boolean {
+/** Applies a plan as one edit (one undo step) and picks what it leaves picked. `held`: a step of a key that is held
+ *  down. False: nothing changed. */
+export function applyKeys(f: Found, plan: Planned, held = false): boolean {
   const s = useStudio.getState()
   if (!plan.changes.size || s.refusedNow()) return false
   if (f.locked) {
@@ -56,7 +58,8 @@ export function applyKeys(f: Found, plan: Planned): boolean {
     return false
   }
   if (!ops.length) return false
-  void s.applyLocal(ops, EDIT_NAMES.keys)
+  if (held) holdStep('graph', ops, EDIT_NAMES.keys)
+  else void s.applyLocal(ops, EDIT_NAMES.keys)
   pickKeys(f.item.id, plan.picked)
   return true
 }

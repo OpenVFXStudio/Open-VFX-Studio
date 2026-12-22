@@ -21,7 +21,9 @@ class PointerShim extends MouseEvent {
 ;(globalThis as { PointerEvent?: unknown }).PointerEvent ??= PointerShim
 
 let applied: Op[][] = []
-const realApply = useStudio.getState().applyLocal
+const { applyLocal: realApply, holdLocal: realHold } = useStudio.getState()
+/** Each step of a held key as it is asked for (held-keys.test.tsx has them as the one edit they become). */
+const hold = (_: string, make: (all: unknown, going: boolean) => Op[]) => void applied.push(make(useStudio.getState().sequences, false))
 const X = { keys: [{ f: 50, v: 0 }, { f: 90, v: 100 }] }
 
 function put(id: string, patch: Record<string, unknown>) {
@@ -36,13 +38,13 @@ beforeEach(() => {
   applied = []
   const fx = buildFixture()
   // clipB: start 100, in 30, so its key time 50 is frame 120.
-  useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId, playhead: 140, selection: ['clipB'], lang: 'en', snapping: true, agentWork: { editing: [], stopped: null }, applyLocal: async (ops: Op[]) => void applied.push(ops) })
+  useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId, playhead: 140, selection: ['clipB'], lang: 'en', snapping: true, agentWork: { editing: [], stopped: null }, applyLocal: async (ops: Op[]) => void applied.push(ops), holdLocal: hold as never })
   useGraph.setState({ item: null, picked: {}, clipboard: null })
   put('clipB', { transform: { ...T, x: X, opacity: { keys: [{ f: 60, v: 0.5 }] } } })
 })
 afterEach(() => {
   cleanup()
-  useStudio.setState({ applyLocal: realApply })
+  useStudio.setState({ applyLocal: realApply, holdLocal: realHold })
 })
 
 const plot = () => screen.getByTestId('graph-plot')

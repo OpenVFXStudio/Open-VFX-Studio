@@ -435,7 +435,7 @@ export interface StudioState {
   /** An edit still being made, as while a key that moves a clip is held down: shown like any other, sent as one by
    *  `sendHeld`. `make` gives all of it, on the sequences as they are without it; the next call with the same `id` makes
    *  it anew (`going`), unless it was sent meanwhile. An edit with another id, any other edit and undo send it first. */
-  holdLocal(id: string, make: (sequences: ReadonlyMap<string, Sequence>, going: boolean) => Op[]): void
+  holdLocal(id: string, make: (sequences: ReadonlyMap<string, Sequence>, going: boolean) => Op[], name?: string): void
   /** Done once the core has answered every edit made until now: undo then takes back the last one. */
   sendHeld(): Promise<void>
   handleEvent(e: CoreEvent): void
@@ -569,7 +569,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
   let confirmedRev = 0
   let pending: Pending[] = []
   /** The batch in `pending` that is still being made, and which edit it is. */
-  let held: { of: string; batch: Pending } | null = null
+  let held: { of: string; batch: Pending; name: string | undefined } | null = null
   let idle: Promise<void> = Promise.resolve()
   let syncing: Promise<void> | null = null
   let syncAgain = false
@@ -915,7 +915,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         return busy
       },
 
-      holdLocal(id, make) {
+      holdLocal(id, make, name) {
         if (held && held.of !== id) void get().sendHeld()
         if (!confirmed) return
         if (agentBusy(get())) return void get().sendHeld()
@@ -923,20 +923,20 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         pending = pending.filter((p) => p !== was)
         const ops = make(replay(confirmed, pending).state.sequences, was !== undefined)
         const batch: Pending = { id: was?.id ?? newBatchId(), ops: withIds(ops), rev: null, maybeIn: false }
-        held = { of: id, batch }
+        held = { of: id, batch, name }
         if (ops.length) pending.push(batch)
         rebase()
       },
 
       async sendHeld() {
-        const batch = held?.batch
+        const { batch, name } = held ?? {}
         held = null
         if (batch && pending.includes(batch)) {
           if (agentBusy(get())) {
             pending = pending.filter((p) => p !== batch)
             rebase()
             set(agentRefused())
-          } else void send(batch)
+          } else void send(batch, name)
         }
         await Promise.all(sending)
       },

@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { createProject, type CaptionItem, type ClipItem, type Item, type Op, type Track } from '@ovs/project'
 import { Toast } from '../src/panels/Layout'
 import { CutInspector, FadeRows } from '../src/panels/CutInspector'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
@@ -18,12 +17,8 @@ import { keepTyped } from '../src/ui/typed'
 import { CaptionInspector } from '../src/words/CaptionInspector'
 import { CaptionsPanel } from '../src/words/CaptionsPanel'
 import { api } from '../src/api'
-import { refused } from './publicOps'
+import { clean, click, clip, core, edits, item, line, openProject, posts, press, release, track, type } from './pressed'
 
-const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
-const clip = (id: string, start: number, o: Partial<ClipItem> = {}): ClipItem => ({ id, type: 'clip', start, version: 1, asset: 'a', in: 100, out: 200, volumeDb: 0, transform: T, ...o })
-const line = (id: string, start: number): CaptionItem => ({ id, type: 'caption', start, version: 1, duration: 100, text: `words ${id}`, style: 'default' })
-const track = (id: string, kind: Track['kind'], items: Item[]): Track => ({ id, kind, name: id, muted: false, items })
 const chroma = { color: '#00ff00', range: 0.3, edge: 0.1, spill: 0.5 }
 const base = () => [
   track('V1', 'video', [clip('p', 0, { chroma, transition: { to: 'q', kind: 'dissolve', length: 10 } }), clip('q', 100, { chroma, transition: { to: 'r', kind: 'dissolve', length: 10 } }), clip('r', 200)]),
@@ -32,80 +27,11 @@ const base = () => [
 // Rows from the top at the small size: captions, then V1.
 const Y = { k: 26 + 14, v1: 26 + 28 + 14, none: 26 + 56 + 60 }
 
-const posts: { url: string; body: { ops: Op[]; description?: string } }[] = []
-const edits = () => posts.filter((p) => p.url === '/api/ops')
-let answer: ((u: string) => Promise<void>) | null = null
-let kept = false
 let stop = () => {}
-let rev = 0
-
-async function open(...chosen: string[]) {
-  rev = 0
-  const p = createProject('T')
-  const seq = { ...p.sequence, id: 's', tracks: base() }
-  const a = { id: 'a', path: 'a.mp4', kind: 'video' as const, durationFrames: 900, srcFps: 30, width: 16, height: 9, hasAudio: true, vfr: false, proxy: null, meta: {} }
-  const project = { ...p.project, assets: { a }, sequenceIds: ['s'], mainSequence: 's' }
-  vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string; keepalive?: boolean }) => {
-    const u = String(url)
-    const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
-    if (init?.method === 'POST') {
-      const body = JSON.parse(init.body ?? '{}')
-      kept = init.keepalive === true
-      await answer?.(u)
-      posts.push({ url: u, body })
-      if (u === '/api/ops') {
-        const why = refused(body.ops)
-        if (why) return new Response(JSON.stringify({ error: { code: 'Invalid', message: why } }), { status: 400 })
-        useStudio.getState().handleEvent({ type: 'ops', actor: body.actor, ops: body.ops, touched: {}, clientBatchId: body.clientBatchId, rev: ++rev } as never)
-      }
-      return ok({ rev, touched: {}, undone: 1, conflicts: [] })
-    }
-    if (u === '/api/project') return ok({ dir: '/p', project, rev: 0 })
-    if (u.startsWith('/api/sequence/')) return ok({ ...seq, rev: 0 })
-    if (u.startsWith('/api/history')) return ok({ entries: edits().map((e, i) => ({ id: `h${i}`, actor: { kind: 'human', name: 'user' }, runId: null, description: '', at: '', undone: false })), runs: [] })
-    return ok({ jobs: [], comments: [], agents: [], entries: [], runs: [] })
-  })
-  await useStudio.getState().load()
-  useStudio.setState({ lang: 'en', selection: chosen, cuts: [], playhead: 0, tool: 'select', snapping: false, linking: true, closeGaps: false, toast: null, range: null })
-}
-const item = (id: string) => useStudio.getState().sequences.get('s')!.tracks.flatMap((t) => t.items).find((i) => i.id === id) as ClipItem & CaptionItem
-
-/** A press as the browser makes it: the focus moves to what takes it, after pointerdown and mousedown, else to nothing. */
-function press(el: Element, x = 0, y = 0, o: object = {}) {
-  const at = { clientX: x, clientY: y, pointerId: 1, button: 0, ...o }
-  fireEvent.pointerDown(el, at)
-  if (!fireEvent.mouseDown(el, at)) return
-  const takes = el.closest<HTMLElement>('button, input, textarea, select, [tabindex]')
-  if (takes) takes.focus()
-  else (document.activeElement as HTMLElement | null)?.blur()
-}
-const release = (el: Element, x = 0, y = 0) => fireEvent.pointerUp(el, { clientX: x, clientY: y, pointerId: 1 })
-const click = (el: Element, x = 0, y = 0) => {
-  press(el, x, y)
-  release(el, x, y)
-  fireEvent.click(el)
-}
+const open = (...chosen: string[]) => openProject(base(), chosen)
 const canvas = () => screen.getByTestId('timeline-canvas')
-/** The focus goes into the field and `text` is typed over what is there. */
-function type(field: HTMLElement, text: string) {
-  field.focus()
-  fireEvent.change(field, { target: { value: text } })
-}
-
 beforeEach(() => {
-  posts.length = 0
-  answer = null
-  localStorage.clear()
-  localStorage.setItem('ovs.timeline.rowSize', 's')
-  if (!('PointerEvent' in globalThis))
-    (globalThis as any).PointerEvent = class extends MouseEvent {
-      pointerId: number
-      constructor(type: string, o: any) {
-        super(type, o)
-        this.pointerId = o?.pointerId ?? 1
-      }
-    }
-  HTMLCanvasElement.prototype.getContext = (() => null) as never
+  clean()
   stop = keepTyped()
 })
 afterEach(() => {
@@ -226,7 +152,7 @@ describe('what is typed is kept for its own item', () => {
     await show(<CaptionInspector />, 'c')
     // The core is slow to take the words.
     let go = () => {}
-    answer = (u) => (u === '/api/ops' ? new Promise((r) => (go = r)) : Promise.resolve())
+    core.wait = (u) => (u === '/api/ops' ? new Promise((r) => (go = r)) : Promise.resolve())
     type(words(), 'new words')
     click(screen.getByText('Elsewhere'))
     const undone = undoLast(api, () => {})
@@ -251,7 +177,7 @@ describe('what is typed is kept for its own item', () => {
     expect(item('c').text).toBe('new words')
     await vi.waitFor(() => expect(edits()).toHaveLength(1))
     // The request goes on after the page is gone.
-    expect(kept).toBe(true)
+    expect(edits()[0]!.kept).toBe(true)
   })
 })
 

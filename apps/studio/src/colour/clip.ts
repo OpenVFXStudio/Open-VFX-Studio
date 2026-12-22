@@ -2,6 +2,7 @@
 import { itemEnd, type AdjustmentItem, type Asset, type ClipItem, type Op, type Sequence } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { agentBusy, useStudio, type StudioState } from '../store'
+import { holdStep } from '../timeline/held'
 import { inspectedOf } from '../workspace/inspected'
 import type { ColorPatch } from './edit'
 
@@ -31,7 +32,8 @@ export type ColourTools = ColourClip & {
   playhead: number
   /** Edits wait: an agent works, or the track is locked. */
   held: boolean
-  send(color: ColorPatch): void
+  /** `key`: a step of a held key. */
+  send(color: ColorPatch, key?: string): void
   jump(f: number): void
   timelineOf(f: number): number | null
 }
@@ -54,8 +56,11 @@ export function useColourClip(): ColourTools | null {
     range: { from: Math.min(...ends), to: Math.max(...ends) },
     onItem: playhead >= item.start && playhead < itemEnd(item),
     held: busy || locked,
-    send: (color) => {
-      if (Object.keys(color).length) void useStudio.getState().applyLocal([{ op: 'setItem', sequence: sequence.id, item: item.id, patch: { color }, expect: item.version } as Op])
+    send: (color, key) => {
+      if (!Object.keys(color).length) return
+      const ops = [{ op: 'setItem', sequence: sequence.id, item: item.id, patch: { color }, expect: item.version } as Op]
+      if (key === undefined) void useStudio.getState().applyLocal(ops)
+      else holdStep(key, ops)
     },
     jump: (f) => {
       const t = timelineOf(f)

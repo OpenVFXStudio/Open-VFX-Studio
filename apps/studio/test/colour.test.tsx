@@ -44,7 +44,9 @@ const ColourMore = () => (
 )
 
 let applied: Op[][] = []
-const realApply = useStudio.getState().applyLocal
+const { applyLocal: realApply, holdLocal: realHold } = useStudio.getState()
+/** Each step of a held key as it is asked for (held-keys.test.tsx has them as the one edit they become). */
+const hold = (_: string, make: (all: unknown, going: boolean) => Op[]) => void applied.push(make(useStudio.getState().sequences, false))
 /** What the core answers, by the start of the path. */
 let answers: Record<string, unknown> = {}
 let asked: { path: string; body: unknown }[] = []
@@ -66,6 +68,7 @@ beforeEach(() => {
     applyLocal: async (ops: Op[]) => {
       applied.push(ops)
     },
+    holdLocal: hold as never,
   })
   vi.stubGlobal('fetch', async (path: string, init?: { body?: string }) => {
     asked.push({ path, body: init?.body ? JSON.parse(init.body) : undefined })
@@ -80,7 +83,7 @@ afterEach(() => {
     showBefore(null)
     useCopiedGrade.setState({ color: null })
   })
-  useStudio.setState({ applyLocal: realApply })
+  useStudio.setState({ applyLocal: realApply, holdLocal: realHold })
   vi.unstubAllGlobals()
   delete (globalThis as { ovsDesktop?: unknown }).ovsDesktop
 })

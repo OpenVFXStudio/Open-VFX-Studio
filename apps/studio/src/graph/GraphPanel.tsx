@@ -157,6 +157,7 @@ function Graph({ found, fps }: { found: Found; fps: number }) {
 
   const root = useRef<HTMLDivElement>(null)
   const edit = (p: Planned) => void applyKeys(found, p)
+  const nudge = (p: Planned) => void applyKeys(found, p, true)
   const [menu, setMenu] = useState<{ at: MenuAt; items: MenuItem[]; label: string } | null>(null)
 
   /** ‹ and ›: the playhead to the nearest key before or after it, that key picked. */
@@ -233,10 +234,10 @@ function Graph({ found, fps }: { found: Found; fps: number }) {
           escape: () => pickKeys(item.id, {}),
           ...(some && !held
             ? {
-                arrowleft: () => edit(moveKeys(lines, picked, e.shiftKey ? -10 : -1)),
-                arrowright: () => edit(moveKeys(lines, picked, e.shiftKey ? 10 : 1)),
-                arrowup: () => edit(moveKeys(lines, picked, 0, (l) => ((e.shiftKey ? 10 : 1) * l.step) / l.factor)),
-                arrowdown: () => edit(moveKeys(lines, picked, 0, (l) => (-(e.shiftKey ? 10 : 1) * l.step) / l.factor)),
+                arrowleft: () => nudge(moveKeys(lines, picked, e.shiftKey ? -10 : -1)),
+                arrowright: () => nudge(moveKeys(lines, picked, e.shiftKey ? 10 : 1)),
+                arrowup: () => nudge(moveKeys(lines, picked, 0, (l) => ((e.shiftKey ? 10 : 1) * l.step) / l.factor)),
+                arrowdown: () => nudge(moveKeys(lines, picked, 0, (l) => (-(e.shiftKey ? 10 : 1) * l.step) / l.factor)),
               }
             : {}),
         }

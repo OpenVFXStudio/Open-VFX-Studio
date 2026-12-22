@@ -13,6 +13,8 @@ import '../styles/colour.css'
 /** The graph in its own units. */
 const W = 170
 const H = 100
+/** Longer than the system's double click, from its first press. */
+const DOUBLE_MS = 700
 const KEYS = ['curve', 'curveR', 'curveG', 'curveB'] as const satisfies readonly CurveKey[]
 const channelOf = (k: CurveKey): 'All' | (typeof CHANNELS)[number] => (k === 'curve' ? 'All' : (k.slice(-1) as (typeof CHANNELS)[number]))
 
@@ -31,6 +33,8 @@ export function ColourCurves() {
   const drawn = useRef<CurvePoint[] | null>(null)
   const held = useRef<number | null>(null)
   const svg = useRef<SVGSVGElement>(null)
+  /** When a press last made a point. */
+  const madeAt = useRef(-Infinity)
   const id = c?.item.id
   const drop = () => {
     held.current = null
@@ -57,9 +61,9 @@ export function ColourCurves() {
     setDraftState(p)
     showDraft(c.item.id, { [which]: p })
   }
-  const save = (p: CurvePoint[]) => {
+  const save = (p: CurvePoint[], key?: string) => {
     const next = storedCurve(p)
-    if (JSON.stringify(next ?? undefined) !== JSON.stringify(color?.[which])) c.send({ [which]: next })
+    if (JSON.stringify(next ?? undefined) !== JSON.stringify(color?.[which])) c.send({ [which]: next }, key)
     drop()
   }
   const place = (e: PointerEvent) => {
@@ -76,6 +80,7 @@ export function ColourCurves() {
       const made = addPoint(points, x, y)
       if (!made) return
       show(made.points)
+      madeAt.current = e.timeStamp
       i = made.at
     }
     held.current = i
@@ -108,7 +113,7 @@ export function ColourCurves() {
     const by = e.shiftKey ? 0.1 : 0.01
     const d = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, by], ArrowDown: [0, -by] }[e.key]
     if (d) {
-      if (!locked) save(movePoint(points, i, points[i]![0] + d[0]!, points[i]![1] + d[1]!))
+      if (!locked) save(movePoint(points, i, points[i]![0] + d[0]!, points[i]![1] + d[1]!), `${which} ${i}`)
     } else if (e.key === 'Delete' || e.key === 'Backspace') remove(i)
     else return
     e.preventDefault()
@@ -167,7 +172,8 @@ export function ColourCurves() {
             className={at === i ? 'colour-point on' : 'colour-point'}
             onFocus={() => setAt(i)}
             onKeyDown={(e) => arrows(e, i)}
-            onDoubleClick={() => remove(i)}
+            // The second press of a double click on the empty graph is on the point the first one made: that one stays.
+            onDoubleClick={(e) => e.timeStamp - madeAt.current > DOUBLE_MS && remove(i)}
           >
             <circle className="colour-hit" cx={p[0] * W} cy={H - p[1] * H} r={6} />
             <circle className="colour-mark" cx={p[0] * W} cy={H - p[1] * H} r={2.2} />

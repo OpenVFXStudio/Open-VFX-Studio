@@ -51,9 +51,9 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
     setDraftState(null)
     endDraft()
   }
-  const commit = (next?: Rgb) => {
+  const commit = (next?: Rgb, key?: string) => {
     const now = next ? { at: moving.current?.at ?? c.keyFrame, v: next } : moving.current
-    if (now && !locked) c.send(wheelPatch(color, Object.fromEntries(keys.map((k, i) => [k, now.v[i]!])), now.at))
+    if (now && !locked) c.send(wheelPatch(color, Object.fromEntries(keys.map((k, i) => [k, now.v[i]!])), now.at), key)
     drop()
   }
   // An agent starting drops the half-made change; so does leaving.
@@ -100,7 +100,7 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
     if (d) {
       e.preventDefault()
       e.stopPropagation()
-      if (!locked) commit(valuesOf(puck.x + d[0]!, puck.y + d[1]!, puck.level))
+      if (!locked) commit(valuesOf(puck.x + d[0]!, puck.y + d[1]!, puck.level), wheel)
     } else if (e.key === 'Escape' && grab.current) {
       e.stopPropagation()
       grab.current = null
