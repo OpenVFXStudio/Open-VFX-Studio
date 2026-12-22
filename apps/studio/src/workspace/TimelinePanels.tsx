@@ -1,5 +1,6 @@
 // The panels of the timeline (registry.ts, TimelinePanel): the one open under the tracks, as tall as the user drags it, and
-// the narrow columns at the right end.
+// the narrow columns at the right end. Each has `data-panel`, as the library and the inspector do: the timeline's keys
+// (Delete, S, …) do nothing while the focus is in one (timeline/commands.ts).
 import { useRef } from 'react'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
@@ -23,7 +24,7 @@ export function TimelinePanelButtons() {
   return (
     <div className="tl-tools tl-panels">
       {panels.map((p) => (
-        <button key={p.id} type="button" className="tl-tool" data-panel={p.id} title={p.name(m)} aria-label={p.name(m)} aria-pressed={under === p.id} onClick={() => toggleTimelinePanel(p.id)}>
+        <button key={p.id} type="button" className="tl-tool" title={p.name(m)} aria-label={p.name(m)} aria-pressed={under === p.id} onClick={() => toggleTimelinePanel(p.id)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d={p.icon} />
           </svg>
@@ -56,7 +57,7 @@ export function UnderTracks() {
         perPx={() => 1 / (box.current?.parentElement?.clientHeight || 400)}
         onSize={(v, done) => (done ? useWorkspace.getState().setUnderShare(v) : useWorkspace.setState({ underShare: v }))}
       />
-      <section id="under-tracks" data-testid={`timeline-panel-${panel.id}`} aria-label={name} className="under-body">
+      <section id="under-tracks" data-testid={`timeline-panel-${panel.id}`} data-panel={panel.id} aria-label={name} className="under-body">
         <panel.component />
       </section>
     </div>
@@ -71,7 +72,7 @@ export function EndColumns() {
   return (
     <div ref={ref} className="end-columns">
       {panels.map((p) => (
-        <section key={p.id} data-testid={`timeline-panel-${p.id}`} aria-label={p.name(m)}>
+        <section key={p.id} data-testid={`timeline-panel-${p.id}`} data-panel={p.id} aria-label={p.name(m)}>
           <p.component />
         </section>
       ))}

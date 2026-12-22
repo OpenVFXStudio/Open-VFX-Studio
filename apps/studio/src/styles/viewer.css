@@ -1,0 +1,168 @@
+/* The viewer (preview/): its head, the picture's surround, the transport. */
+.preview-root {
+  container: viewer / inline-size;
+}
+.viewer-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 6px;
+  background: var(--ws-head);
+}
+.viewer-gap {
+  flex: 1;
+}
+.viewer-head .review-tools {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.viewer-head button.icon.viewer-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.viewer-head button.icon.viewer-switch:hover:not(:disabled) {
+  background: var(--lg-fill-hi);
+  color: var(--ink);
+}
+.viewer-head button.icon.viewer-switch[aria-pressed='true'] {
+  background: var(--ws-chosen);
+  color: var(--ws-chosen-ink);
+}
+.viewer-head button.icon.viewer-switch svg {
+  flex: none;
+  stroke-width: 1.7;
+}
+.viewer-head select {
+  height: 26px;
+  min-height: 0;
+  padding: 0 4px;
+  font-size: var(--fs-small);
+}
+.preview-area {
+  position: relative;
+  overflow: hidden;
+}
+.studio.editor .preview-area {
+  background: var(--ws-surround);
+}
+.preview-area > .stage {
+  flex: none;
+}
+
+/* The safe areas: a light line over a dark one shows on any picture. */
+.safe-areas {
+  position: absolute;
+  inset: 0;
+  z-index: 998;
+  pointer-events: none;
+}
+.safe-areas i {
+  position: absolute;
+  border: 1px solid var(--mark-saved);
+  outline: 1px solid var(--mark-edge);
+}
+.safe-areas b {
+  position: absolute;
+  left: calc(50% - 8px);
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  background:
+    linear-gradient(var(--mark-saved), var(--mark-saved)) center / 1px 100% no-repeat,
+    linear-gradient(var(--mark-saved), var(--mark-saved)) center / 100% 1px no-repeat;
+}
+.viewer-before {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 999;
+  padding: 2px 8px;
+  border-radius: var(--r-small);
+  background: var(--mark-edge);
+  color: var(--mark);
+  font-size: var(--fs-small);
+  pointer-events: none;
+}
+
+/* The transport: the time on the left, Play in the middle, the volume on the right. */
+.transport {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 calc(10px + var(--orb-beside, 0px)) 0 10px;
+}
+.transport-time {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.timecode-total {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.transport > .transport-group {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.transport > .transport-volume {
+  justify-self: end;
+}
+@container viewer (max-width: 680px) {
+  .viewer-switch span,
+  .timecode-total {
+    display: none;
+  }
+  .transport-volume input[type='range'] {
+    width: 64px;
+  }
+}
+@container viewer (max-width: 560px) {
+  .transport-group .extra,
+  .transport-volume input[type='range'] {
+    display: none;
+  }
+}
+@container viewer (max-width: 420px) {
+  .transport-group .cut,
+  .viewer-head .review-tools > button[data-off],
+  .viewer-head .tools-fold {
+    display: none;
+  }
+}
+
+/* Full screen: the picture and its transport over everything but what floats (the agent's orb, menus, dialogs). */
+.preview-root.full {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: var(--ws-panel);
+}
+.preview-root.full > .viewer-head {
+  display: none;
+}
+.studio.editor .viewer-head .review-tools [aria-pressed='true'],
+.studio.editor .transport-group button.loop[aria-pressed='true'] {
+  background: var(--ws-chosen);
+  color: var(--ws-chosen-ink);
+  box-shadow: none;
+}

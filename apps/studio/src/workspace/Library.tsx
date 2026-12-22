@@ -40,7 +40,7 @@ export function Rail() {
   const section = useSection()
   const { open, narrow } = useLibraryOpen()
   return (
-    <nav className="panel rail" data-testid="rail" aria-label={m.workspace.library}>
+    <nav className="panel rail" data-testid="rail" data-panel="rail" aria-label={m.workspace.library}>
       <div role="tablist" aria-orientation="vertical" aria-label={m.workspace.library}>
         {sections
           .filter((t) => t.rail !== false)
@@ -70,14 +70,27 @@ export function Library() {
   useEffect(() => {
     if (section && section.rail !== false) last.current = section.id
   }, [section])
-  // Over the viewer: a press on the viewer shuts it. What is dragged from it to the timeline keeps it open.
+  // Over the viewer: a press on the viewer or Escape shuts it. What is dragged from it to the timeline keeps it open.
+  // Escape with nothing focused, or on the rail, comes here before the timeline (it would clear the selection): what lies
+  // on top goes first. A dialog's, a menu's and the agent window's Escape is theirs; elsewhere it is what has the focus's.
   useEffect(() => {
     if (!open || !narrow) return
     const onDown = (e: Event) => {
       if (e.target instanceof Element && e.target.closest('.panel.preview')) shut(true)
     }
+    const onKey = (e: KeyboardEvent) => {
+      const at = e.target instanceof Element ? e.target : document.body
+      if (e.key !== 'Escape' || (at !== document.body && !at.closest('.rail')) || document.querySelector('[aria-modal="true"], [role="menu"], .agent-window')) return
+      e.preventDefault()
+      e.stopPropagation()
+      shut(true)
+    }
     window.addEventListener('pointerdown', onDown)
-    return () => window.removeEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
   }, [open, narrow])
   if (!open || !section) return null
   const Shown = section.component
@@ -86,6 +99,7 @@ export function Library() {
     <aside
       id={LIBRARY_ID}
       data-testid="side-panel"
+      data-panel="library"
       aria-label={name}
       className={`panel side library${narrow ? ' over' : ''}`}
       onKeyDown={(e) => {

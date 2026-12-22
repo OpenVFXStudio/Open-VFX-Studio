@@ -1,9 +1,10 @@
-// Media tab: the project's imported files. "Add to timeline" appends one; dragging one onto the timeline drops it there.
-import { useEffect, useState } from 'react'
+// The library's Media: the project's files as tiles, with a search and kinds (workspace/MediaFinder.tsx). The + puts one
+// after what is on the timeline, a double click at the playhead, and dragging one where it is dropped.
+import { useEffect, useRef, useState } from 'react'
 import type { Asset } from '@ovs/project'
 import { assetUrl, getMediaToken, mediaUrl } from '../api'
 import { startAction } from '../actions'
-import { addToTimelineOps, assetName, describeAsset, displayName, promptOf } from '../media'
+import { addToTimelineOps, clock, describeAsset, displayName } from '../media'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
 import { isBusy, openRecord, useCanRecord } from '../recording'
@@ -12,6 +13,9 @@ import { AssetMenu } from './AssetMenu'
 import { RecipeCardView } from './RecipeCard'
 import { isMenuKey, menuAtElement, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
+import { findMedia, showAllMedia, useMediaFind } from '../workspace/find'
+import { MediaFinder } from '../workspace/MediaFinder'
+import '../styles/media.css'
 
 /** dataTransfer type a dragged asset carries (its id). */
 export const ASSET_DRAG_TYPE = 'application/x-ovs-asset'
@@ -39,6 +43,14 @@ export function coverTile(tile: Tile): { backgroundSize: string; backgroundPosit
   const x = (tile.w * scale - THUMB_W) / 2
   const y = (tile.h * scale - THUMB_H) / 2
   return { backgroundSize: `${r2(tile.cols * tile.w * scale)}px auto`, backgroundPosition: `${x ? -r2(x) : 0}px ${y ? -r2(y) : 0}px` }
+}
+
+/** The same for a tile of the grid, 16:9 at any width: in parts of the box's width (a size container). */
+export function tileCover(tile: Tile): { backgroundSize: string; backgroundPosition: string } {
+  const scale = Math.max(100 / tile.w, 56.25 / tile.h)
+  const x = (tile.w * scale - 100) / 2
+  const y = (tile.h * scale - 56.25) / 2
+  return { backgroundSize: `${r2(tile.cols * tile.w * scale)}cqw auto`, backgroundPosition: `${x > 0.005 ? -r2(x) : 0}cqw ${y > 0.005 ? -r2(y) : 0}cqw` }
 }
 
 /** Resolves once the picture at `url` has loaded (or failed), so a thumbnail shows whole, never drawing in. */
@@ -130,8 +142,9 @@ function sheetComing(jobs: readonly Job[], name: string): boolean {
   return jobs.some((j) => j.kind === 'thumbs' && j.subject === name && (j.state === 'queued' || j.state === 'running'))
 }
 
-/** An asset's small thumbnail (a Media row's; the VFX tab's backgrounds use it too). */
-export function Thumb({ asset }: { asset: Asset }) {
+/** An asset's small thumbnail (a row's: the inspector's head, the backgrounds to choose from), or with `fill` one that
+ *  fills a tile. */
+export function Thumb({ asset, fill = false }: { asset: Asset; fill?: boolean }) {
   const { tile, waiting: tileWaiting } = useFirstTile(asset)
   const { url: picture, waiting: pictureWaiting } = usePictureUrl(asset)
   // Until its picture has come, the tile shows the light sweeping across (DESIGN.md §9).
@@ -139,7 +152,7 @@ export function Thumb({ asset }: { asset: Asset }) {
   if (picture) return <span className={`media-thumb is-picture${sweep}`} aria-hidden="true" style={{ backgroundImage: `url("${picture}")` }} />
   if (!tile) return <span className={`media-thumb kind-${asset.kind}${sweep}`} aria-hidden="true" />
   // The sheet's first tile, cropped to the box.
-  return <span className={`media-thumb${sweep}`} aria-hidden="true" style={{ backgroundImage: `url("${tile.url}")`, ...coverTile(tile) }} />
+  return <span className={`media-thumb${sweep}`} aria-hidden="true" style={{ backgroundImage: `url("${tile.url}")`, ...(fill ? tileCover(tile) : coverTile(tile)) }} />
 }
 
 export function MediaPanel() {
@@ -151,6 +164,8 @@ export function MediaPanel() {
   const recordingBusy = useStudio((s) => isBusy(s.recording?.phase))
   // Mask files belong to their clip (the VFX tab shows them), not to the media list.
   const assets = project ? Object.values(project.assets).filter((a) => a.role !== 'mask') : []
+  const { text, kind } = useMediaFind()
+  const found = findMedia(assets, text, kind)
   // Show recipe: the card in place of the list, until Back (or the asset goes).
   const recipeView = useStudio((s) => s.recipeView)
   const shown = recipeView ? project?.assets[recipeView] : undefined
@@ -194,33 +209,75 @@ export function MediaPanel() {
           {m.media.import}
         </button>
         {record}
-        <span className="media-count">{m.media.count(assets.length)}</span>
+        <span className="media-count">{found.length === assets.length ? m.media.count(assets.length) : m.media.countOf(found.length, assets.length)}</span>
       </div>
-      <MediaList assets={assets} fps={fps} />
+      <MediaFinder />
+      {found.length > 0 ? (
+        <MediaList assets={found} fps={fps} />
+      ) : (
+        <div className="media-none">
+          <p className="muted">{m.media.noneFound}</p>
+          <button type="button" onClick={showAllMedia}>
+            {m.media.showAll}
+          </button>
+        </div>
+      )}
     </div>
   )
+}
+
+/** How long the pointer rests on a tile before its video plays: passing over a row of them starts nothing. */
+const HOVER_MS = 180
+/** The video playing in its tile, silent, from its small preview copy; it shows once it has a picture. */
+function HoverVideo({ asset }: { asset: Asset }) {
+  const [src, setSrc] = useState<string | null>(null)
+  const [ready, setReady] = useState(false)
+  const el = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    let live = true
+    const wait = setTimeout(() => {
+      getMediaToken()
+        .then((mt) => live && setSrc(assetUrl(asset.id, 'proxy', mt)))
+        .catch(() => undefined)
+    }, HOVER_MS)
+    return () => {
+      live = false
+      clearTimeout(wait)
+    }
+  }, [asset.id])
+  useEffect(() => {
+    // React sets `muted` as a property only; a video that is not silent may not start by itself.
+    if (src && el.current) void Promise.resolve(el.current.play()).catch(() => undefined)
+  }, [src])
+  return src ? <video ref={el} src={src} muted loop playsInline className={ready ? 'ready' : undefined} onPlaying={() => setReady(true)} /> : null
 }
 
 function MediaList({ assets, fps }: { assets: Asset[]; fps: number }) {
   const m = useT()
   // The context menu (recipe card actions), at the pointer or, from the keyboard, at the item.
   const [menu, setMenu] = useState<{ asset: Asset; at: MenuAt } | null>(null)
+  const [over, setOver] = useState<string | null>(null)
   return (
     <>
-      <ul className="media-list">
+      <ul className="media-tiles">
         {assets.map((a) => (
           <li
             key={a.id}
             data-testid="media-item"
             data-asset={a.id}
-            className={a.missing ? 'media-item missing' : 'media-item'}
+            className={a.missing ? 'media-tile missing' : 'media-tile'}
             tabIndex={0}
             draggable={!a.missing}
+            onPointerEnter={() => setOver(a.id)}
+            onPointerLeave={() => setOver((o) => (o === a.id ? null : o))}
             onDragStart={(e) => {
+              setOver(null)
               e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id)
               e.dataTransfer.effectAllowed = 'copy'
             }}
-            onDoubleClick={() => addAsset(a)}
+            onDoubleClick={(e) => {
+              if (!(e.target as Element).closest('button')) addAsset(a, { at: useStudio.getState().playhead })
+            }}
             onContextMenu={(e) => {
               e.preventDefault()
               setMenu({ asset: a, at: { x: e.clientX, y: e.clientY, back: e.currentTarget } })
@@ -230,20 +287,21 @@ function MediaList({ assets, fps }: { assets: Asset[]; fps: number }) {
               e.preventDefault()
               setMenu({ asset: a, at: menuAtElement(e.currentTarget) })
             }}
-            title={a.path}
+            title={`${a.path}\n${describeAsset(a, fps)}${a.missing ? '' : `\n${m.media.howToAdd}`}`}
           >
-            <Thumb asset={a} />
-            <span className="media-text">
-              {/* A generated picture by its prompt; its file name leads the second line (and the tooltip has the path). */}
-              <span className="media-name">{displayName(a)}</span>
-              <span className="media-meta">
-                {promptOf(a) ? `${assetName(a)} · ` : ''}
-                {a.missing ? m.media.missing : describeAsset(a, fps)}
-              </span>
+            <span className="media-picture">
+              <Thumb asset={a} fill />
+              {over === a.id && a.kind === 'video' && !a.missing && <HoverVideo asset={a} />}
+              {a.kind !== 'image' && a.durationFrames > 0 && <span className="media-length">{clock(a.durationFrames, fps)}</span>}
+              <button type="button" className="icon media-add" aria-label={m.media.add} title={m.media.addAtEnd} disabled={a.missing === true} onClick={() => addAsset(a)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
             </span>
-            <button type="button" disabled={a.missing === true} onClick={() => addAsset(a)}>
-              {m.media.add}
-            </button>
+            {/* A generated picture by its prompt; the tooltip has the file and the rest. */}
+            <span className="media-name">{displayName(a)}</span>
+            {a.missing && <span className="media-meta">{m.media.missing}</span>}
           </li>
         ))}
       </ul>

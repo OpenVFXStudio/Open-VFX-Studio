@@ -73,6 +73,8 @@ export const en = {
     frameStep: 'Previous / next frame',
     tenFrames: 'Back / forward 10 frames',
     zoom: 'Zoom the timeline',
+    search: 'Search shortcuts',
+    noneFound: 'Nothing matches.',
     zoomKeys: (mod: string) => `${mod}scroll`,
     close: 'Close',
     /** The list's groups. */
@@ -120,14 +122,18 @@ export const en = {
     adjustment: 'Add an adjustment clip above',
     copyKeys: 'Copy keyframes',
     pasteKeys: 'Paste keyframes',
-    fit: 'Fit to window',
-    zoomIn: 'Zoom in',
-    zoomOut: 'Zoom out',
+    fit: 'Show the whole timeline',
+    zoomIn: 'Zoom in on the timeline',
+    zoomOut: 'Zoom out of the timeline',
     library: 'Library',
     inspector: 'Inspector',
     history: 'History',
     jobs: 'Jobs',
     resetLayout: 'Reset layout',
+    safeAreas: 'Safe areas',
+    before: 'Before and after',
+    fullScreen: 'Full screen',
+    fitViewer: 'Fit the picture to the viewer',
   },
 
   settings: {
@@ -368,6 +374,22 @@ export const en = {
 
   bar: { renderVideo: 'Export' },
 
+  /** The library's Sound. */
+  sound: {
+    empty: 'No sound files yet. Import music, voices or effects.',
+    search: 'Search sounds',
+    play: (name: string) => `Play ${name}`,
+    stop: (name: string) => `Stop ${name}`,
+  },
+
+  /** How the picture is looked at (preview/viewer.ts). */
+  viewer: {
+    zoom: 'Zoom',
+    zoomHint: 'Zoom of the picture (Ctrl+wheel); move it with the wheel or the middle button',
+    fit: 'Fit',
+    before: 'Without effects and colour',
+  },
+
   /** The editor's screen (workspace/): the library, the inspector, the panels of the timeline. */
   workspace: {
     library: 'Library',
@@ -380,7 +402,7 @@ export const en = {
     saved: 'Saved',
     saving: 'Saving…',
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
-    kind: { video: 'Video', audio: 'Sound', image: 'Picture', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
     nothingToSet: 'There is nothing to change here for this item.',
     project: 'Project',
@@ -714,6 +736,13 @@ export const en = {
     /** The last item of Add effect: opens the agent with a draft naming the clip, for the user to finish. */
     describe: 'Describe a new effect…',
     describeDraft: (clip: string) => `Make a new effect for the clip "${clip}": `,
+    /** The library's Effects. */
+    describeAny: 'Make a new effect: ',
+    search: 'Search effects',
+    addOne: (name: string) => `Add effect: ${name}`,
+    addsTo: (clips: number) => (clips === 1 ? 'A click adds it to the selected clip.' : `A click adds it to the ${clips} selected clips.`),
+    selectFirst: 'Select a video or image clip first.',
+    about: { shake: 'The picture shakes, then settles', zoomPunch: 'A quick zoom in and back', pushIn: 'A slow zoom over the clip', flash: 'A flash of light' },
     /** Under a page effect whose file is not in the project, or whose header cannot be read. */
     pageMissing: 'Effect page not found',
     pageError: 'Effect page has an error',
@@ -1010,7 +1039,18 @@ export const en = {
     import: 'Import media…',
     /** The list's count, across from Import and Record. */
     count: (n: number) => (n === 1 ? '1 item' : `${n} items`),
+    countOf: (n: number, all: number) => `${n} of ${all}`,
     add: 'Add to timeline',
+    addAtEnd: 'Add after the last clip',
+    /** The tile's tooltip. */
+    howToAdd: 'Double-click: add at the playhead',
+    search: 'Search media',
+    /** The kinds to show, as a group. */
+    show: 'Show',
+    all: 'All',
+    made: 'Made with AI',
+    noneFound: 'Nothing matches.',
+    showAll: 'Show all',
     missing: 'File missing',
     kind: { video: 'Video', audio: 'Audio', image: 'Image' },
     /** A control map (plan 2d) by its kind. */

@@ -114,6 +114,9 @@
   background: var(--ws-head);
   border-bottom-color: var(--ws-ground);
 }
+.studio.editor > .project-bar::after {
+  display: none;
+}
 .studio.editor > .project-bar .wordmark {
   display: none;
 }
@@ -324,6 +327,10 @@
 .panel-head button.icon:hover:not(:disabled) {
   background: var(--lg-fill-hi);
   color: var(--ink);
+}
+/* The body gives the sides; Generate lines up with the other sections. */
+.tab-body .generate {
+  padding: 0;
 }
 /* A section that lays out and scrolls itself. */
 .tab-body.fills {

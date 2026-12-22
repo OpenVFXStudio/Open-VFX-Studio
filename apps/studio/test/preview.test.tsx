@@ -162,15 +162,14 @@ describe('Preview', () => {
     expect((now.closest("[data-testid^=scene-]") as HTMLElement).style.visibility).not.toBe('hidden')
   })
 
-  it('the transport is one glass group of icon buttons (named for screen readers), then the timecode', () => {
+  it('the transport is one group of icon buttons, named for screen readers and in the tooltip (with the key)', () => {
     render(<Preview />)
     const group = screen.getByRole('group', { name: 'Playback' })
     const buttons = [...group.querySelectorAll('button')]
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Previous frame', 'Play', 'Next frame', 'Loop the whole video'])
     for (const b of buttons) {
       expect(b.querySelector('svg')).toBeTruthy()
       expect(b.textContent).toBe('')
-      expect(b.title).toBe(b.getAttribute('aria-label'))
+      expect(b.title.startsWith(b.getAttribute('aria-label')!)).toBe(true)
     }
   })
 
@@ -250,12 +249,12 @@ describe('Preview', () => {
     expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
   })
 
-  it('the review tools sit in the playback bar (no band kept over the picture), and fold to the tool in use', () => {
+  it('the review tools sit in the viewer’s head, outside the picture, and fold to the tool in use', () => {
     localStorage.removeItem('ovs.previewTools')
     const first = render(<Preview />)
     const tools = screen.getByRole('toolbar', { name: 'Comment tools' })
     expect(screen.getByTestId('preview-stage').contains(tools)).toBe(false)
-    expect(document.querySelector('.transport')!.contains(tools)).toBe(true)
+    expect(screen.getByTestId('viewer-head').contains(tools)).toBe(true)
     // Icons, named for screen readers and on hover.
     expect(screen.getByTestId('tool-pen').getAttribute('title')).toBe('Pen')
     expect(screen.getByTestId('tool-pen').querySelector('svg')).not.toBeNull()

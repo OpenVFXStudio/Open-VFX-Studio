@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { ProjectBar } from '../src/panels/Layout'
 import { Welcome } from '../src/panels/Welcome'
-import { orbRoom } from '../src/workspace/orbRoom'
+import { orbBeside, orbRoom } from '../src/workspace/orbRoom'
 import { useStudio } from '../src/store'
 
 /** Every request waits for ever: the screens as they are before the core answers. */
@@ -92,6 +92,13 @@ describe('the agent orb over a panel', () => {
     // Never most of a low panel.
     expect(orbRoom({ ...panel, top: 910 }, { right: 20, bottom: 20 }, view)).toBe(0)
     expect(orbRoom(panel, null, view)).toBe(0)
+  })
+  it('a bar whose right end lies under it ends beside it', () => {
+    const bar = { left: 0, right: 1600, top: 956, bottom: 1000 }
+    expect(orbBeside(bar, { right: 20, bottom: 20 }, view)).toBe(84)
+    expect(orbBeside(bar, { right: 20, bottom: 200 }, view)).toBe(0)
+    expect(orbBeside(bar, { right: 900, bottom: 20 }, view)).toBe(0)
+    expect(orbBeside(bar, null, view)).toBe(0)
   })
 })
 

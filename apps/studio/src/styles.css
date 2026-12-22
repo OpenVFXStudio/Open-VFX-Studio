@@ -1233,7 +1233,6 @@ textarea {
 .preview > .muted {
   padding: 16px;
 }
-/* The review tools sit in a strip above the picture (DESIGN.md §1: outside it), so the picture starts under them. */
 .preview-area {
   flex: 1;
   min-height: 0;
@@ -1277,14 +1276,8 @@ textarea {
   text-shadow: 0 1px 4px var(--stage-bg);
   pointer-events: none;
 }
-.transport {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-}
+/* Its columns: styles/viewer.css. */
 .transport .timecode {
-  margin-left: 6px;
   font-size: var(--fs-ui);
   letter-spacing: 0.02em;
 }
@@ -1929,31 +1922,6 @@ button.primary:disabled {
 }
 
 /* Media tab ------------------------------------------------------------------------------------------------------- */
-.media-list {
-  list-style: none;
-  /* The rows' content reaches the panel's edges, as the top row does: a row keeps 6 px for its hover fill, and the
-   * list reaches that far out. */
-  margin: 0 -6px;
-  padding: 0;
-}
-.media-item {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 6px;
-  border-radius: var(--r-inner);
-  cursor: grab;
-}
-.media-item:hover {
-  background: var(--g2);
-}
-.media-item.missing {
-  cursor: default;
-}
-.media-item.missing .media-meta {
-  color: var(--cue);
-}
 .media-thumb {
   display: block;
   width: 64px;
@@ -1975,11 +1943,6 @@ button.primary:disabled {
 .media-thumb.is-picture {
   background-size: cover;
   background-position: center;
-}
-.media-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
 }
 .media-name {
   overflow: hidden;
@@ -2141,11 +2104,30 @@ button.primary:disabled {
   backdrop-filter: blur(3px);
 }
 .dialog.shortcuts {
-  width: 440px;
+  width: min(860px, calc(100vw - 48px));
   outline: none;
 }
+.shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.shortcuts-head input {
+  width: 240px;
+  min-width: 0;
+}
+/* Two columns where there is room; a group stays whole. */
+.dialog.shortcuts .dialog-body {
+  columns: 2 320px;
+  column-gap: 32px;
+}
+.dialog.shortcuts section {
+  break-inside: avoid;
+}
 .dialog.shortcuts h2 {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: var(--fs-head);
   font-weight: 600;
 }
@@ -4454,7 +4436,7 @@ button.primary {
 button.primary:active:not(:disabled) {
   transform: translateY(1px);
 }
-/* The title bar: a faint emerald line where it meets the work. */
+/* The title bar over the welcome screen: a faint emerald line where it meets it. */
 .project-bar {
   position: relative;
 }
@@ -6078,13 +6060,7 @@ option:disabled {
   cursor: default;
 }
 
-/* The review tools: a group in the playback bar, across from Play, beside the volume (no band over the picture). */
-.transport > .review-tools {
-  margin-left: auto;
-}
-.review-tools + .transport-volume {
-  margin-left: 0;
-}
+/* The review tools: a group in the viewer's head (styles/viewer.css), outside the picture. */
 .review-tools button.icon {
   width: 28px;
   height: 28px;
@@ -6129,7 +6105,6 @@ option:disabled {
    slider inside one capsule. */
 .transport-group.transport-volume {
   gap: 6px;
-  margin-left: auto;
   padding-right: 14px;
 }
 .transport-volume input[type='range'] {
@@ -6935,11 +6910,6 @@ html[data-view='recorder'] #root {
   color: var(--ink-2);
   white-space: normal;
 }
-.media-item:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: -2px;
-}
-
 /* Show recipe (panels/RecipeCard.tsx): the card in the Media tab, in place of the list. */
 .recipe-card {
   display: flex;

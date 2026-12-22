@@ -1,6 +1,6 @@
 // The title bar: logo, File / Help dropdowns, the project name and Export.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ProjectBar, Toast } from '../src/panels/Layout'
 import { ConfirmDialog } from '../src/ui/ConfirmDialog'
 import { Timeline } from '../src/timeline/Timeline'
@@ -273,10 +273,26 @@ describe('File › Close project', () => {
   })
 })
 
-describe('no full screen of its own', () => {
+it('an open menu keeps the focus where the arrows put it while the project changes', () => {
+  withProject()
+  render(<ProjectBar />)
+  openMenu('File')
+  const menu = screen.getByRole('menu')
+  const first = document.activeElement
+  expect(menu.contains(first)).toBe(true)
+  fireEvent.keyDown(menu, { key: 'ArrowDown' })
+  const second = document.activeElement
+  expect(second).not.toBe(first)
+  // An agent works on, a job reports: the bar draws again.
+  act(() => useStudio.setState({ selection: ['clipB'] }))
+  act(() => useStudio.setState({ selection: [] }))
+  expect(document.activeElement).toBe(second)
+})
+
+describe('the window has no full screen of its own; the picture has (View, F)', () => {
   afterEach(() => void delete (document as any).fullscreenEnabled)
 
-  it('File has no Full screen item and the shortcuts list has no F11, even where the page could go full screen', () => {
+  it('File has no Full screen item, and F11 is nobody’s', () => {
     ;(document as any).fullscreenEnabled = true
     render(<ProjectBar />)
     openMenu('File')
@@ -286,7 +302,22 @@ describe('no full screen of its own', () => {
     openMenu('Help')
     fireEvent.click(item(/Keyboard shortcuts/))
     const d = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
-    expect(d.textContent).not.toContain('Full screen')
     expect(d.textContent).not.toContain('F11')
+  })
+
+  it('the list of shortcuts is searched by what a key does or by the key itself', () => {
+    withProject()
+    render(<ProjectBar />)
+    openMenu('Help')
+    fireEvent.click(item(/Keyboard shortcuts/))
+    const d = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    const box = within(d).getByRole('searchbox', { name: 'Search shortcuts' })
+    const rows = () => [...d.querySelectorAll('dt')].map((t) => t.textContent)
+    fireEvent.change(box, { target: { value: 'full screen' } })
+    expect(rows()).toEqual(['Full screen'])
+    fireEvent.change(box, { target: { value: 'ctrl z' } })
+    expect(rows()).toContain('Undo')
+    fireEvent.change(box, { target: { value: 'zzzz' } })
+    expect(within(d).getByText('Nothing matches.')).toBeTruthy()
   })
 })
