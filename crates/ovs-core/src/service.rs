@@ -29,6 +29,9 @@ use crate::jobs::{Job, JobError, JobSpec, Jobs};
 
 pub const LOCK_TTL_MS: i64 = 10_000;
 pub const SAVE_DELAY: Duration = Duration::from_millis(300);
+/// How long closing waits for what ran to end: with the 5 s the connections get, still under the 8 s the desktop app
+/// waits before it ends the core.
+const CLOSE_WAIT: Duration = Duration::from_millis(2500);
 
 /// Actor for edits the core makes by itself (e.g. setting an asset's proxy when its job finishes).
 pub fn system_actor() -> Actor {
@@ -1402,7 +1405,8 @@ impl ProjectService {
         Err(ApiError::internal(format!("save failed: {e}")))
     }
 
-    /// Cancels queued/running jobs and flushes pending saves.
+    /// Cancels queued/running jobs, flushes pending saves and gives what ran a moment to put its things away: the
+    /// process ends right after, and a render's Chrome would stay behind.
     pub async fn close(&self) -> ApiResult<()> {
         // The frame previews' browser ends with the core, not 30 s later.
         self.frame_rig.shut();
@@ -1413,6 +1417,8 @@ impl ProjectService {
         for id in &live {
             self.jobs.cancel(id);
         }
-        self.flush().await
+        let saved = self.flush().await;
+        self.jobs.ended(&live, CLOSE_WAIT).await;
+        saved
     }
 }
