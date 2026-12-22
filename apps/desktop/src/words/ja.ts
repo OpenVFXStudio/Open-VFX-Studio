@@ -74,7 +74,7 @@ export const ja: ShellWords = {
   },
   installer: {
     deleteModels: 'Open VFX Studio がダウンロードした AI モデルと、モデル用の Python も削除しますか？',
-    deleteMade: 'エージェントがこの PC のモデル用に作ったものも削除しますか？もう一度ダウンロードすることはできません。',
+    deleteMade: 'エージェントがモデル用に作ったものと、自分のファイルから追加したアドオンも削除しますか？もう一度ダウンロードすることはできません。',
     modelsStayed: '次のものは削除されていません:',
   },
 }
