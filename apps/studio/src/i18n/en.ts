@@ -954,6 +954,8 @@ export const en = {
     allow: 'Allow',
     dontAllow: "Don't allow",
     scenePackage: (client: string, name: string) => `${client} wants to install the npm package ${name} for this project's scenes.`,
+    packageBy: (publisher: string) => `Published by ${publisher}.`,
+    packagesAlong: (n: number) => (n === 0 ? 'No other package comes with it.' : n === 1 ? '1 more package comes with it.' : `${n} more packages come with it.`),
     packageCode: 'Its code runs only inside your scenes.',
   },
 

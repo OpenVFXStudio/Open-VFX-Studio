@@ -903,6 +903,8 @@ export const ko: Messages = {
     allow: '허락',
     dontAllow: '허락 안 함',
     scenePackage: (client: string, name: string) => `${client}의 설치 요청: npm 패키지 ${name} (이 프로젝트의 씬에 쓸 패키지)`,
+    packageBy: (publisher: string) => `올린 사람: ${publisher}.`,
+    packagesAlong: (n: number) => (n === 0 ? '함께 설치되는 패키지는 없어요.' : `함께 설치되는 패키지: ${n}개.`),
     packageCode: '패키지 코드는 씬 안에서만 실행돼요.',
   },
 

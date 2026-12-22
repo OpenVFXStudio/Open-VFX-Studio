@@ -3598,7 +3598,11 @@ impl ToolSession {
             }
             "install_scene_package" => {
                 let body = json!({ "name": arg(a, "name"), "version": arg(a, "version"), "actor": self.actor() });
-                install_answer(c.request("POST", "/api/scene-packages", Some(&body)).await)
+                match c.request("POST", "/api/scene-packages", Some(&body)).await {
+                    // A library of OVS's own: no job, only how to use it.
+                    Ok(v) if v["shipped"] == true => Ok(json_result(&v)),
+                    r => install_answer(r),
+                }
             }
             "generate" => {
                 let run = match self.pick_run(a) {

@@ -5,8 +5,8 @@ For component-shaped work (data-driven layouts, many props, reusable parts), wri
 component (its props come from `add_scene(props)`; optional `export const meta = { transparent?: boolean }`). Every
 frame is a pure function of `useFrame()`: no CSS animations, timers or `requestAnimationFrame` here. Import from
 `@ovs/scene`, `react`, three, d3, lottie-web, animejs and motion (no install needed), files in the project, and npm packages installed in the project:
-`install_scene_package(name, version?)` installs one (OVS's five at once; any other after the user says yes in OVS: tell
-them what and why). An import that is not installed fails with a message naming it.
+`install_scene_package(name, version?)` installs one after the user says yes in OVS (tell them what and why); they see the exact
+version, who published it and how many packages come along. OVS's five need no install. An import that is not installed fails with a message naming it.
 
 `@ovs/scene` for React: `useFrame()` (frame within the nearest `<Sequence>`), `useScene()` (`{fps, width, height,
 durationInFrames, props}`), `<Sequence from durationInFrames?>`, `<Series>` with `<Series.Sequence durationInFrames>`

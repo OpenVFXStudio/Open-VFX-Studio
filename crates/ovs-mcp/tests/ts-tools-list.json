@@ -4636,7 +4636,7 @@
     },
     {
       "name": "install_scene_package",
-      "description": "Installs an npm package into the project for its React (.tsx/.jsx) scenes, which then import it by name. three, lottie-web, d3, animejs and motion need no install (OVS has them; an install gives the project its own copy, e.g. for three's addons) and install at once; for any other package OVS asks the user in the studio first (waitingForUser: tell them what you asked for and why, and wait; get_status shows the install job once they said yes). npm runs without install scripts. HTML scenes import OVS's libraries by name and anything else from a CDN over https.",
+      "description": "Installs an npm package into the project for its React (.tsx/.jsx) scenes, which then import it by name. three, lottie-web, d3, animejs and motion are part of OVS and need no install; name a version of one only for its other files (three/addons/...) or another version. For every package from npm OVS asks the user in the studio first, with the exact version, who published it and how many packages come along (waitingForUser: tell them what you asked for and why, and wait; get_status shows the install job once they said yes). No package's install script runs. HTML scenes import OVS's libraries by name and anything else from a CDN over https.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4648,7 +4648,7 @@
           "version": {
             "type": "string",
             "minLength": 1,
-            "description": "A version or range (e.g. \"8.1.0\", \"^8\"), or a tag; default latest."
+            "description": "A version or range (e.g. \"8.1.0\", \"^8\"), or a tag; default latest. OVS installs the exact version it means now."
           }
         },
         "required": [
