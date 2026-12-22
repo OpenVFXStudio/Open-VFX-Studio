@@ -38,7 +38,7 @@ export const storagePtBR: Messages['storage'] = {
   moveHint: 'Move os modelos para outra unidade.',
   cancel: 'Cancelar',
   check: 'Verificar',
-  path: 'Caminho da nova pasta',
+  path: 'Caminho da pasta nova',
   checking: 'Verificando a pasta',
   to: (folder) => `Mover para ${folder}`,
   toCopy: (size, free) => `${size} a copiar, ${free} livres no destino.`,
@@ -47,7 +47,7 @@ export const storagePtBR: Messages['storage'] = {
     disk: 'Este é um HD, não um SSD. Os modelos vão carregar bem mais devagar.',
     usb: 'Esta é uma unidade USB. Os modelos podem carregar bem mais devagar.',
   },
-  detachable: 'Os modelos só funcionam enquanto esta unidade está conectada.',
+  detachable: 'Os modelos só funcionam enquanto esta unidade estiver conectada.',
   stays: 'O Python fica onde está: ele só funciona no próprio lugar.',
   safe: 'Os modelos continuam na pasta atual até que todas as cópias sejam verificadas.',
   // The files are in the folder used now, not in the new one.
@@ -63,7 +63,7 @@ export const storagePtBR: Messages['storage'] = {
   awayWhere: (folder) => `Conecte a unidade que tem a pasta ${folder}. O OVS não baixa nada de novo por conta própria.`,
   lookAgain: 'Procurar de novo',
   stillAway: 'Os modelos ainda não foram encontrados.',
-  useUsual: 'Pasta padrão',
+  useUsual: 'Usar pasta padrão',
   usualAsk: 'Voltar para a pasta padrão? Os modelos da outra unidade continuam lá, mas o OVS deixa de vê-los. Os modelos que você quiser usar precisam ser baixados de novo.',
 
   moved: (size) => `Os modelos foram movidos. A pasta antiga ainda ocupa ${size}.`,
@@ -82,9 +82,9 @@ export const storagePtBR: Messages['storage'] = {
   noRoom: (name, need, free) => `${name} precisa de ${need}, mas só há ${free} livres. Mova os modelos para outra unidade em Configurações › Modelos.`,
   noRoomPython: (name, need, free) => `${name} precisa de ${need} para o Python na unidade do OVS, mas só há ${free} livres. Libere espaço nela.`,
 
-  // After `stopped`: "A transferência parou."
+  // After `stopped`: "A transferência parou. Os modelos estão onde estavam." In Settings each stands on a line of its own.
   why: {
-    cancelled: 'Ela foi cancelada.',
+    cancelled: 'A transferência foi cancelada.',
     full: 'A unidade está cheia.',
     gone: 'A unidade foi desconectada.',
     changed: 'Um arquivo mudou enquanto era copiado.',
