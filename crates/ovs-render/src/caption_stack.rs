@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use ovs_project::{CaptionLook, CaptionPlace, Keyed, State, TrackKind};
 use serde::{Deserialize, Serialize};
 
-use crate::captions::{CaptionFile, key_of};
+use crate::caption_plain::{plain_look, wrap_plain};
+use crate::captions::{CaptionFile, CaptionSizes, key_of};
 use crate::compose::resolve::resolve_timeline;
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, ResolveError};
 use crate::preflight::sequence_length;
@@ -167,7 +168,11 @@ fn text_of(l: &Layer) -> Option<(&str, Option<&CaptionLook>)> {
 impl CaptionStack {
     /// Nothing for a project whose captions cannot meet: with fewer than two caption tracks in use the timeline is not
     /// even looked at.
-    pub fn of(state: &State, seq_id: &str) -> Result<CaptionStack, ResolveError> {
+    pub fn of(
+        state: &State,
+        seq_id: &str,
+        sizes: CaptionSizes,
+    ) -> Result<CaptionStack, ResolveError> {
         let tracks = state.sequences.values().flat_map(|s| &s.tracks);
         let used = |t: &&ovs_project::Track| {
             t.kind == TrackKind::Caption && !t.muted && !t.items.is_empty()
@@ -181,7 +186,8 @@ impl CaptionStack {
         };
         let mut lines = resolve_timeline(state, seq_id, whole, "")?;
         lines.retain(|l| l.kind == LayerKind::Caption);
-        let under = stack_under(&Self::seen(&lines));
+        wrap_plain(&mut lines, sizes);
+        let under = stack_under(&Self::seen(&lines, state.project.height));
         Ok(CaptionStack {
             lines,
             under,
@@ -189,8 +195,10 @@ impl CaptionStack {
         })
     }
 
-    fn seen(lines: &[Layer]) -> Vec<StackLine> {
-        let look = |l| text_of(l).and_then(|(_, k)| k);
+    fn seen(lines: &[Layer], height: i64) -> Vec<StackLine> {
+        // The look a wide caption without one is wrapped with has its place from us, not from a person.
+        let plain = plain_look(height as u32);
+        let look = |l| text_of(l).and_then(|(_, k)| k).filter(|k| **k != plain);
         lines.iter().map(|l| StackLine::of(l, look(l))).collect()
     }
 
@@ -238,7 +246,7 @@ impl CaptionStack {
         let boxes: Vec<_> = self.lines.iter().map(measured).collect();
         Shifts {
             stack: self,
-            by: stack_shifts(&Self::seen(&self.lines), &boxes, self.size.1),
+            by: stack_shifts(&Self::seen(&self.lines, self.size.1), &boxes, self.size.1),
         }
     }
 }

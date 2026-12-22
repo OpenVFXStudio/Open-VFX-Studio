@@ -8,6 +8,7 @@
     "./effect-protocol": "./src/effect-protocol.ts",
     "./grade-gl": "./src/grade-gl.ts",
     "./caption": "./src/caption.ts",
+    "./caption-plain": "./src/caption-plain.ts",
     "./caption-spoken": "./src/caption-spoken.ts"
   },
   "peerDependencies": {

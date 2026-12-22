@@ -1,5 +1,6 @@
 //! The word being said in a caption: the render shows what the preview shows, word by word, and a long video with every
-//! word lit up stays cheap: one picture file and one input for a caption, however many words it has.
+//! word lit up stays cheap: one picture file and one input for a caption, however many words it has. And captions without a
+//! look, which the preview shows as the render writes them.
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -256,4 +257,99 @@ fn ten_minutes_of_words_take_a_picture_and_an_input_for_each_caption() {
     }
     assert_eq!((ranges.len(), most), (20, 13));
     assert!(longest < 6000, "{longest} letters of filters");
+}
+
+/// Captions of older projects, on a track without a look: what the preview shows is what the export makes, and one wider
+/// than the picture wraps in both. One that fits is written as it always was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_caption_without_a_look_is_the_same_in_the_preview_and_wraps_when_it_is_too_wide() {
+    let dir = std::env::temp_dir().join(format!("ovs-plain-{:08x}", fastrand::u32(..)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let texts = [
+        "Good gypsy 안녕",
+        "one\nlonger line",
+        "This one is far too long for the picture",
+    ];
+    let (mut state, id) = spoken(&[], 1);
+    (state.project.width, state.project.height) = (640, 360);
+    let item = |(i, text): (usize, &&str)| {
+        let line = serde_json::json!({"id": format!("k{i}"), "type": "caption", "version": 1, "start": i, "duration": 1, "text": text, "style": "default"});
+        serde_json::from_value::<Item>(line).unwrap()
+    };
+    let track = &mut state.sequences.get_mut(&id).unwrap().tracks[0];
+    track.items = texts.iter().enumerate().map(item).collect();
+    let range = Range { start: 0, end: 3 };
+    let sizes = CaptionSizes {
+        width: 640,
+        height: 360,
+        out_width: 640,
+        out_height: 360,
+    };
+    let mut layers = resolve_timeline(&state, &id, range, "").unwrap();
+    assert!(ovs_render::wrap_plain(&mut layers, sizes));
+    let cancel = CancellationToken::new();
+    let runtime = scene_runtime_path();
+    let files = draw_captions(&layers, &dir, sizes, &runtime, &cancel);
+    let files = files.await.unwrap();
+    assert_eq!(files.len(), 1, "only the one that is too wide is drawn");
+    let mut o = opts(range, files);
+    (o.width, o.height) = (640.0, 360.0);
+    (o.project_width, o.project_height) = (Some(640.0), Some(360.0));
+    let g = build_graph(&layers, &o).unwrap();
+    assert_eq!(g.filter.matches("drawtext").count(), 2);
+    let script = dir.join("graph.txt");
+    std::fs::write(&script, &g.filter).unwrap();
+    let mut args = ovs_render::compose::graph::input_args(&g.inputs);
+    args.extend(["-/filter_complex".into(), script.into_os_string()]);
+    args.extend(["-map", &g.video_out, "-frames:v", "3"].map(Into::into));
+    let film = ffmpeg(args, &dir.join("film.raw")).await;
+
+    let js = scene_runtime_path().with_file_name("caption-runtime.js");
+    let browser = SceneBrowser::launch().await.unwrap();
+    let page = browser.new_page().await.unwrap();
+    let stage = SetDeviceMetricsOverrideParams::new(640, 360, 1.0, false);
+    page.execute(stage).await.unwrap();
+    page.evaluate(std::fs::read_to_string(js).unwrap())
+        .await
+        .unwrap();
+    let mut kept = vec![];
+    for (i, text) in texts.iter().enumerate() {
+        let call = serde_json::json!([text, null, 640, 360, 1]);
+        let call = format!(
+            "globalThis.__ovsCaption(...{call}); document.documentElement.style.background = '#000'; 1"
+        );
+        page.evaluate(call).await.unwrap();
+        let shot = page.execute(CaptureScreenshotParams::default()).await;
+        let shot = shot.unwrap();
+        let data: &str = shot.result.data.as_ref();
+        let png = dir.join("preview.png");
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data);
+        std::fs::write(&png, bytes.unwrap()).unwrap();
+        let preview = ffmpeg(vec!["-i".into(), png.into()], &dir.join("preview.raw")).await;
+        let size = 640 * 360 * 3;
+        let export = &film[i * size..(i + 1) * size];
+        kept.extend_from_slice(export);
+        kept.extend_from_slice(&preview);
+        let (a, b) = (ink(export, 640), ink(&preview, 640));
+        assert!(
+            a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 3),
+            "{text}: export {a:?}, preview {b:?}"
+        );
+        assert!(a[0] > 0 && a[1] < 639, "{text} is inside: {a:?}");
+    }
+    browser.close().await;
+    if let Some(keep) = std::env::var_os("OVS_KEEP_PICTURES") {
+        std::fs::write(PathBuf::from(keep).join("plain-640x2160.rgb"), kept).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Where the white of a picture is: left, right, top, bottom.
+fn ink(rgb: &[u8], width: usize) -> [usize; 4] {
+    let mut at = [usize::MAX, 0, usize::MAX, 0];
+    for (i, _) in rgb.chunks(3).enumerate().filter(|(_, p)| p[1] > 110) {
+        let (x, y) = (i % width, i / width);
+        at = [at[0].min(x), at[1].max(x), at[2].min(y), at[3].max(y)];
+    }
+    at
 }

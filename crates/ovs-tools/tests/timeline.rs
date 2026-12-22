@@ -684,6 +684,10 @@ async fn add_caption_makes_a_track_when_there_is_none_to_use() {
         (&json!("C2"), &json!("Captions 2"))
     );
     assert_eq!(w.seq()["tracks"][1]["items"][0]["text"], "hi");
+    // As the studio's own: drawn alike in the preview and the export.
+    assert_eq!(w.seq()["tracks"][1]["look"], json!({}));
+    ok(&agent(), &w, "add_track", json!({"kind": "caption"})).await;
+    assert_eq!(w.seq()["tracks"][2]["look"], json!({}));
 }
 
 #[tokio::test]

@@ -448,7 +448,7 @@ pub(super) fn place(
                 0 => "Captions".to_string(),
                 n => format!("Captions {}", n + 1),
             };
-            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id }));
+            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id, "patch": { "look": {} } }));
             id
         }
     };

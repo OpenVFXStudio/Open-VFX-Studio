@@ -1196,17 +1196,6 @@ textarea {
     animation: none;
   }
 }
-.caption-layer {
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  bottom: 8%;
-  text-align: center;
-  font-size: 2.2cqw;
-  color: var(--mark);
-  text-shadow: 0 1px 4px var(--stage-bg);
-  pointer-events: none;
-}
 /* Its columns: styles/viewer.css. */
 .transport .timecode {
   font-size: var(--fs-ui);

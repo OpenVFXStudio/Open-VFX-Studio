@@ -98,16 +98,17 @@ async fn placed(
     dir: &std::path::Path,
 ) -> (Vec<(String, f64)>, Graph) {
     let mut layers: Vec<Layer> = resolve_timeline(state, seq, range, "").unwrap();
-    let stack = CaptionStack::of(state, seq).unwrap();
+    let sizes = CaptionSizes {
+        width: 320,
+        height: 180,
+        out_width: 320,
+        out_height: 180,
+    };
+    let stack = CaptionStack::of(state, seq, sizes).unwrap();
     let files = draw_captions(
         layers.iter().chain(stack.needed(&layers)),
         dir,
-        CaptionSizes {
-            width: 320,
-            height: 180,
-            out_width: 320,
-            out_height: 180,
-        },
+        sizes,
         &scene_runtime_path(),
         &CancellationToken::new(),
     )

@@ -1419,20 +1419,27 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     }
     // 1a. The captions with a look, each drawn once (cached by draw_captions), and those at the same time clear of each
     // other, by where they are in the whole timeline, so none jumps at a chunk's border.
+    let caption_sizes = crate::captions::CaptionSizes {
+        width: project_w as u32,
+        height: project_h as u32,
+        out_width: preset.width,
+        out_height: preset.height,
+    };
+    for c in &mut plan.chunks {
+        if crate::caption_plain::wrap_plain(&mut c.video, caption_sizes) {
+            // Not the chunk an earlier render kept, whose captions ran off the picture.
+            c.video_key.0.push_str("wrapped");
+        }
+    }
     let stack = {
         let (s, q) = (state.clone(), seq_id.clone());
-        blocking(move || crate::caption_stack::CaptionStack::of(&s, &q)).await??
+        blocking(move || crate::caption_stack::CaptionStack::of(&s, &q, caption_sizes)).await??
     };
     let caption_files = crate::captions::draw_captions(
         (plan.chunks.iter().flat_map(|c| &c.video))
             .chain(stack.needed(plan.chunks.iter().flat_map(|c| &c.video))),
         &project_dir,
-        crate::captions::CaptionSizes {
-            width: project_w as u32,
-            height: project_h as u32,
-            out_width: preset.width,
-            out_height: preset.height,
-        },
+        caption_sizes,
         &runtime_js,
         &cancel,
     )

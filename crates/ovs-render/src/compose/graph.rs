@@ -284,7 +284,7 @@ fn even(n: f64) -> f64 {
     js_round(n).max(2.0)
 }
 
-fn default_font() -> String {
+pub(crate) fn default_font() -> String {
     match std::env::var("OVS_FONT") {
         Ok(f) if !f.is_empty() => f,
         _ => "C:/Windows/Fonts/malgun.ttf".to_string(),

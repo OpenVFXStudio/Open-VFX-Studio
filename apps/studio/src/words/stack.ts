@@ -3,6 +3,7 @@
 import { captionLayers, mayStack, plainBox, stackLine, stackShifts, type CaptionLook, type Project, type Sequence, type StackBox } from '@ovs/project'
 import { resolveTimeline, type Layer } from '@ovs/project/resolve'
 import { captionBox, drawCaption } from '@ovs/scene/caption'
+import { drawPlain, plainLook } from '@ovs/scene/caption-plain'
 
 type Frame = { width: number; height: number }
 
@@ -11,7 +12,6 @@ let host: HTMLElement | null = null
 
 /** Where a caption's letters are in the frame when it stands alone; null where nothing is laid out (tests). */
 function boxOf(text: string, look: CaptionLook | undefined, frame: Frame): StackBox | null {
-  if (!look) return plainBox(text, frame)
   const key = `${frame.width}x${frame.height}${JSON.stringify(look)}\n${text}`
   const had = measured.get(key)
   if (had !== undefined) return had
@@ -23,8 +23,8 @@ function boxOf(text: string, look: CaptionLook | undefined, frame: Frame): Stack
   if (!host.isConnected) document.body.append(host)
   host.style.cssText = `position: fixed; left: 0; top: 0; width: ${frame.width}px; height: ${frame.height}px; overflow: hidden; visibility: hidden; pointer-events: none; z-index: -1`
   const band = host.firstElementChild as HTMLElement
-  drawCaption(band, text, look, frame)
-  const box = captionBox(band, look, frame)
+  if (look) drawCaption(band, text, look, frame)
+  const box = look ? captionBox(band, look, frame) : drawPlain(band, text, frame) ? captionBox(band, plainLook(frame), frame) : plainBox(text, frame)
   band.replaceChildren()
   if (measured.size > 4000) measured.clear()
   measured.set(key, box)

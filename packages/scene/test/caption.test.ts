@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { JSDOM } from 'jsdom'
 import { CAPTION_DEFAULTS, captionSize, drawCaption, shownLook } from '../src/caption'
+import { drawPlain } from '../src/caption-plain'
 
 const frame = { width: 1920, height: 1080 }
 function drawn(text: string, look = {}, size = frame) {
@@ -75,6 +76,20 @@ describe('a caption with a look', () => {
     expect(outlined.spans).toHaveLength(6)
     expect(outlined.spans[1]!.style.color).toBe('')
     expect(outlined.spans[4]!.style.color).toBe('rgb(255, 225, 74)')
+  })
+
+  it('without a look: the plain letters of older projects on their own lines, and wrapped when they are wider than the picture', () => {
+    const root = new JSDOM('<!doctype html><body><div id="r"></div></body>').window.document.getElementById('r')!
+    const wide = (px: number) => Object.defineProperty(root.ownerDocument.defaultView!.HTMLElement.prototype, 'offsetWidth', { value: px, configurable: true })
+    expect(drawPlain(root, 'a line\nanother', frame)).toBe(false)
+    const words = root.firstElementChild as HTMLElement
+    expect([words.style.whiteSpace, words.style.fontSize, words.style.fontWeight]).toEqual(['pre', '56px', '400'])
+    wide(1921)
+    expect(drawPlain(root, 'far too long', frame)).toBe(true)
+    expect(root.style.width).toBe('1728px')
+    // Its last line 12 % above the bottom.
+    expect(root.style.bottom).toBe('129px')
+    expect((root.firstElementChild!.firstElementChild as HTMLElement).style.whiteSpace).toBe('pre-wrap')
   })
 
   it('draws again in place: the second drawing leaves nothing of the first', () => {

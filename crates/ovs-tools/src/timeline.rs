@@ -246,6 +246,10 @@ pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Val
     let mut ops = vec![
         json!({ "op": "addTrack", "sequence": seq["id"], "kind": kind, "name": track.name, "id": track.id }),
     ];
+    if kind == "caption" {
+        // As the studio's: a look, so its lines are drawn alike in the preview and the export.
+        ops[0]["patch"] = json!({ "look": {} });
+    }
     if kind == "video" {
         let tracks = tracks_of(seq);
         let last = tracks.iter().rposition(|t| t["kind"] == kind);

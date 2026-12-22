@@ -123,16 +123,18 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
         lut_files(luts_of(&layers), &o.project_dir).await?
     };
     // Something missing elsewhere in the timeline does not keep this frame from being seen.
-    let stack = ovs_render::CaptionStack::of(&o.state, &o.sequence_id).unwrap_or_default();
+    let sizes = ovs_render::CaptionSizes {
+        width: project.width as u32,
+        height: project.height as u32,
+        out_width: width as u32,
+        out_height: height as u32,
+    };
+    ovs_render::wrap_plain(&mut layers, sizes);
+    let stack = ovs_render::CaptionStack::of(&o.state, &o.sequence_id, sizes).unwrap_or_default();
     let caption_files = ovs_render::draw_captions(
         layers.iter().chain(stack.needed(&layers)),
         &o.project_dir,
-        ovs_render::CaptionSizes {
-            width: project.width as u32,
-            height: project.height as u32,
-            out_width: width as u32,
-            out_height: height as u32,
-        },
+        sizes,
         &o.scene_runtime,
         &cancel,
     )
