@@ -20,8 +20,18 @@ async fn status(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     v["usage"] = crate::usage::now().await;
     // Which model parts are loaded, and where (the engine, spec: model engine).
     v["engine"] = app.models.engines.status().await;
+    // What the agent that asks started and what became of it badly: it may not have waited for it.
+    if let Some(agent) = crate::jobs::starter() {
+        let failed = app.svc.jobs().failed_of(&agent);
+        let last = failed.iter().rev().take(FAILED_SHOWN);
+        let one = |j: &Job| json!({ "id": j.id, "kind": j.kind, "label": j.label, "state": "failed", "error": j.error });
+        v["failed"] = last.map(one).collect();
+    }
     Ok(Json(v))
 }
+
+/// The most of an agent's failed jobs `get_status` lists, the newest first.
+const FAILED_SHOWN: usize = 10;
 
 /// The whole answer (also what `get_status` returns).
 pub fn status_of(app: &AppState) -> Value {

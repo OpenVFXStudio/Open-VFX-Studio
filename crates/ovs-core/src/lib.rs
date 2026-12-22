@@ -32,6 +32,7 @@ pub mod export_otio;
 pub mod frame;
 pub mod guide;
 pub mod import;
+pub mod job_records;
 pub mod jobs;
 pub mod licence;
 pub mod licence_notes;

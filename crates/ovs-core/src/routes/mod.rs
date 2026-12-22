@@ -6,7 +6,7 @@ pub mod media;
 pub mod scene_page;
 
 use axum::Router;
-use axum::extract::{FromRequestParts, Request};
+use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{Method, StatusCode, Uri, header};
 use axum::middleware::Next;
@@ -108,16 +108,29 @@ fn poisoned(v: &Value) -> bool {
 }
 
 /// Route layer (inside the token check): the jobs a request starts are marked with the agent that sent it
-/// ([`crate::jobs::AGENT_HEADER`]; the studio sends none, so its jobs are the user's).
-pub async fn agent_of(req: Request, next: Next) -> Response {
+/// ([`crate::jobs::AGENT_HEADER`]; the studio sends none, so its jobs are the user's), and the answer names that
+/// agent's failed jobs ([`crate::jobs::FAILED_HEADER`]).
+pub async fn agent_of(State(app): State<AppState>, req: Request, next: Next) -> Response {
     let agent = req
         .headers()
         .get(crate::jobs::AGENT_HEADER)
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.is_empty())
         .map(str::to_string);
-    crate::jobs::started_by(agent, next.run(req)).await
+    let mut answer = crate::jobs::started_by(agent.clone(), next.run(req)).await;
+    let failed = agent.map_or_else(Vec::new, |a| app.svc.jobs().failed_of(&a));
+    if !failed.is_empty() {
+        let last = &failed[failed.len().saturating_sub(FAILED_TOLD)..];
+        let ids: Vec<&str> = last.iter().map(|j| j.id.as_str()).collect();
+        if let Ok(v) = header::HeaderValue::from_str(&ids.join(",")) {
+            answer.headers_mut().insert(crate::jobs::FAILED_HEADER, v);
+        }
+    }
+    answer
 }
+
+/// The most failed jobs an answer names.
+const FAILED_TOLD: usize = 20;
 
 /// Route layer (inside the token check): Fastify's body handling for every method but GET/HEAD, with the same
 /// statuses and messages (P34). `application/json` (any case, any parameters) is parsed as JSON; `text/plain` is a

@@ -1,11 +1,13 @@
 //! Background jobs (port of `jobs.ts`): FIFO lanes with per-lane concurrency, cancel tokens, progress/ETA, a capped
-//! log, and pruning of old finished jobs.
+//! log, and pruning of old finished jobs. What a pruned job, or one of an earlier start, came to is in its project's
+//! records ([`crate::job_records`]).
 //!
 //! Lanes are a registry keyed by name (`gpu` 1, `light` 2, `agent` 2 by default), so a new lane (e.g. a local-model
 //! lane) is one more [`Lane`] entry, not a code change. A spec names its lane, or gets `gpu`/`light` from its `gpu`
 //! flag like the TS queue.
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,6 +20,7 @@ use tokio::sync::broadcast;
 pub use ovs_media::CancellationToken;
 
 use crate::events::{CoreEvent, EventBus};
+use crate::job_records::Records;
 
 pub const LANE_GPU: &str = "gpu";
 pub const LANE_LIGHT: &str = "light";
@@ -28,7 +31,9 @@ pub const LANE_INSTALL: &str = "install";
 pub const LANE_CHAIN: &str = "chain";
 /// Last lines kept per job (R6).
 pub const MAX_LOG: usize = 200;
-/// I6: finished jobs kept (newest first); older finished ones are dropped. Queued/running jobs are always kept.
+/// I6: finished jobs kept (newest first), of the previews' small ones ([`crate::work::fate`] has none) and of the others
+/// apart, so hundreds of proxies push out nobody's render. Queued and running jobs are always kept, and so is a failed
+/// one of the others while its project is open: somebody still has to read why.
 pub const MAX_FINISHED_JOBS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,6 +371,8 @@ struct Entry {
     step_bar: bool,
     /// When its progress first passed 5%, and what it was then: its pace is counted from there.
     pace: Option<(i64, f64)>,
+    /// The project that was open when it was asked for: its record is kept there.
+    project: Option<PathBuf>,
 }
 
 struct LaneState {
@@ -377,6 +384,8 @@ struct Inner {
     entries: HashMap<String, Entry>,
     order: Vec<String>,
     lanes: IndexMap<String, LaneState>,
+    /// The open project's folder.
+    project: Option<PathBuf>,
 }
 
 /// The job queue. Cheap to clone (shared state).
@@ -386,6 +395,7 @@ pub struct Jobs {
     bus: Option<EventBus>,
     subs: broadcast::Sender<Job>,
     times: Arc<Mutex<Times>>,
+    records: Records,
 }
 
 /// How long the last finished jobs took, by kind or, where the kind says too little, by the work ([`JobSpec::work`]);
@@ -439,11 +449,36 @@ impl Jobs {
                 entries: HashMap::new(),
                 order: Vec::new(),
                 lanes,
+                project: None,
             })),
             bus,
             subs: broadcast::channel(4096).0,
             times: Arc::new(Mutex::new(Times::default())),
+            records: Records::default(),
         }
+    }
+
+    /// Another project is open now, or none. What failed in the one before no longer has to stay.
+    pub fn project_is(&self, dir: Option<&Path>) {
+        let mut g = self.lock();
+        g.project = dir.map(Path::to_path_buf);
+        Self::prune(&mut g);
+    }
+
+    /// The jobs' records in their projects ([`crate::job_records`]).
+    pub fn records(&self) -> &Records {
+        &self.records
+    }
+
+    /// The failed jobs agent `id` started, the newest last; of the previews' small ones none.
+    pub fn failed_of(&self, id: &str) -> Vec<Job> {
+        let g = self.lock();
+        let mine = g.order.iter().map(|i| &g.entries[i]).filter(|e| {
+            e.job.state == JobState::Failed
+                && e.starter.as_deref() == Some(id)
+                && crate::work::fate(&e.job.kind).is_some()
+        });
+        mine.map(|e| e.job.clone()).collect()
     }
 
     /// Keeps job times in `file` (read now, written as jobs finish).
@@ -611,6 +646,10 @@ impl Jobs {
             return (e.job.clone(), false);
         }
         let known = g.lanes.contains_key(&lane);
+        let project = g.project.clone();
+        if let Some(p) = &project {
+            self.records.write(p, &job);
+        }
         g.entries.insert(
             job.id.clone(),
             Entry {
@@ -621,6 +660,7 @@ impl Jobs {
                 starter: starter(),
                 step_bar: spec.step_bar,
                 pace: None,
+                project,
             },
         );
         g.order.push(job.id.clone());
@@ -631,7 +671,7 @@ impl Jobs {
             let e = g.entries.get_mut(&snapshot.id).expect("just added");
             e.run = None;
             e.job.error = Some(format!("unknown job lane {lane}"));
-            self.finish(&mut g, &snapshot.id, JobState::Failed);
+            self.finish(&mut g, &snapshot.id, JobState::Failed, false);
         }
         (snapshot, true)
     }
@@ -667,7 +707,7 @@ impl Jobs {
         match e.job.state {
             JobState::Queued => {
                 e.run = None;
-                self.finish(g, id, JobState::Cancelled);
+                self.finish(g, id, JobState::Cancelled, false);
             }
             JobState::Running => e.cancel.cancel(),
             _ => {}
@@ -801,20 +841,30 @@ impl Jobs {
             if state == JobState::Done {
                 self.record_time(&snap);
             }
+            if let Some(p) = &e.project {
+                self.records.write(p, &snap);
+            }
             self.emit(snap);
         }
         Self::prune(g);
     }
 
     fn prune(g: &mut Inner) {
-        let mut finished = 0;
+        // Of the small ones, and of the others.
+        let mut finished = [0, 0];
         let mut drop: Vec<String> = Vec::new();
         for id in g.order.iter().rev() {
-            if g.entries[id].job.state.is_live() {
+            let e = &g.entries[id];
+            if e.job.state.is_live() {
                 continue;
             }
-            finished += 1;
-            if finished > MAX_FINISHED_JOBS {
+            let other = crate::work::fate(&e.job.kind).is_some();
+            if other && e.job.state == JobState::Failed && e.project == g.project {
+                continue;
+            }
+            let n = &mut finished[usize::from(other)];
+            *n += 1;
+            if *n > MAX_FINISHED_JOBS {
                 drop.push(id.clone());
             }
         }
@@ -841,7 +891,6 @@ impl Jobs {
             if ls.running >= ls.max {
                 continue;
             }
-            ls.running += 1;
             let e = g.entries.get_mut(&id).expect("listed");
             let Some(run) = e.run.take() else {
                 continue;
@@ -940,6 +989,10 @@ tokio::task_local! {
 pub async fn started_by<F: Future>(id: Option<String>, f: F) -> F::Output {
     STARTER.scope(id, f).await
 }
+
+/// The answer header that names an agent's failed jobs (their ids, the newest last), so it hears of one it does not wait
+/// for with whatever it does next.
+pub const FAILED_HEADER: &str = "x-ovs-failed-jobs";
 
 /// The agent whose request runs now, by its [`AGENT_HEADER`].
 pub fn starter() -> Option<String> {

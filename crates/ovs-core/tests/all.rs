@@ -41,6 +41,7 @@ mod generated_family;
 mod guide;
 mod import_run;
 mod inspect;
+mod job_records;
 mod jobs;
 mod launch;
 mod licence_notes;

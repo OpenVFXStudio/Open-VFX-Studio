@@ -512,6 +512,7 @@ impl ProjectService {
                 continue;
             }
             g.restored = restored;
+            self.jobs.project_is(Some(&abs));
             g.dir = Some(abs);
             g.state = Some(Arc::new(loaded.state));
             g.rev += 1; // a different project state: bump so no client mistakes it for the previous one
@@ -566,6 +567,7 @@ impl ProjectService {
             if has_unsaved(&mut g) {
                 continue;
             }
+            self.jobs.project_is(None);
             g.dir = None;
             g.state = None;
             g.restored.clear();
@@ -1655,6 +1657,8 @@ impl ProjectService {
         }
         let saved = self.flush().await;
         self.jobs.ended(&live, CLOSE_WAIT).await;
+        let records = self.jobs.records().clone();
+        let _ = tokio::task::spawn_blocking(move || records.settled(CLOSE_WAIT)).await;
         saved
     }
 }

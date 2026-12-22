@@ -57,7 +57,7 @@ pub(crate) fn short_job(mut job: Value) -> Value {
 }
 
 /// A line as a terminal would show it in the end (a bar redraws itself after a `\r`), its middle cut when it is long.
-fn one_line(l: &str) -> String {
+pub(crate) fn one_line(l: &str) -> String {
     let l = l
         .rsplit('\r')
         .find(|p| !p.trim().is_empty())

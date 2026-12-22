@@ -448,9 +448,21 @@ fn job_404(id: &str) -> ApiError {
     ApiError::not_found(format!("job {id} not found"))
 }
 
+/// A job as the queue knows it, else as its record in the open project says ([`crate::job_records`]): one that ended
+/// long ago, or before OVS started.
 async fn jobs_get(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {
-    let job = app.svc.jobs().get(&id).ok_or_else(|| job_404(&id))?;
-    Ok(Json(json!(job)))
+    if let Some(job) = app.svc.jobs().get(&id) {
+        return Ok(Json(json!(job)));
+    }
+    let (dir, i) = (app.svc.dir(), id.clone());
+    let read = move || crate::job_records::read(&dir?, &i);
+    match tokio::task::spawn_blocking(read).await {
+        Ok(Some(job)) => Ok(Json(json!(job))),
+        _ => Err(ApiError::not_found(format!(
+            "job {id} not found: the open project never had one that made something under this id (proxies, thumbnails \
+             and installs are forgotten some time after they end)"
+        ))),
+    }
 }
 
 async fn jobs_cancel(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {

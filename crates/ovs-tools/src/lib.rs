@@ -112,4 +112,8 @@ pub trait Core: Clone + Send + Sync + 'static {
     /// Who edits the project as last heard (`inApp` / `external`), or `None` when unknown.
     fn control_owner(&self) -> Option<String>;
     fn set_control_owner(&self, owner: Option<String>);
+    /// The failed jobs this connection started, as the last answer named them (their ids).
+    fn failed_jobs(&self) -> Vec<String> {
+        vec![]
+    }
 }
