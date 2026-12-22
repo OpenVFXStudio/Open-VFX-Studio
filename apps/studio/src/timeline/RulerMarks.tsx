@@ -149,7 +149,10 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
 
   const moved = drag.now
   const markers = useMemo(() => (moved ? sequence.markers.map((k) => (k.id === moved.id ? { ...k, at: moved.at } : k)) : sequence.markers), [sequence.markers, moved])
-  const shown = marksInSight(markers, view, size.w)
+  const r = range && moved && (moved.id === 'in' || moved.id === 'out') ? withEdge(range, moved.id, moved.at) : range
+  const x0 = r ? xOf(view, r.in) : 0
+  const x1 = r ? xOf(view, r.out) : 0
+  const shown = marksInSight(markers, view, size.w, r ? [x0, x1 - END_W] : [])
   const keep = markers.find((k) => k.id === current)
   const drawn = keep && !shown.some((s) => s.marker.id === keep.id) ? [...shown, { marker: keep, x: xOf(view, keep.at), room: 0 }] : shown
   const tabStop = keep?.id ?? shown[0]?.marker.id
@@ -183,9 +186,6 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
     e.stopPropagation()
   }
 
-  const r = range && moved && (moved.id === 'in' || moved.id === 'out') ? withEdge(range, moved.id, moved.at) : range
-  const x0 = r ? xOf(view, r.in) : 0
-  const x1 = r ? xOf(view, r.out) : 0
   const tc = (at: number) => timeCode(at, fps)
   const openMark = open === null ? undefined : sequence.markers.find((k) => k.id === open)
   // An open marker that went (undone, another sequence) closes its popover.

@@ -70,6 +70,15 @@ describe('markers', () => {
     const view = { startFrame: 0, framesPerPx: 1, scrollY: 0 }
     expect(marksInSight([mark('a', 380, 'Name'), mark('b', 410)], view, 400)[0]!.room).toBeLessThan(24)
   })
+
+  it('a name ends before an end of the range, so that can be taken', () => {
+    const view = { startFrame: 0, framesPerPx: 1, scrollY: 0 }
+    const room = (...ends: number[]) => marksInSight([mark('a', 100, 'Name'), mark('b', 300)], view, 400, ends)[0]!.room
+    expect(room()).toBe(185)
+    // The one before it does not count; its name starts 8 px after the marker and stops 2 before the end.
+    expect(room(50, 200)).toBe(90)
+    expect(room(110)).toBe(0)
+  })
 })
 
 describe('the in / out range', () => {

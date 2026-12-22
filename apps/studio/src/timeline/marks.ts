@@ -88,19 +88,20 @@ const MARK_HALF = 5
 const NAME_GAP = 3
 const NAME_MIN = 24
 
-/** A marker on the ruler: its place in pixels, and the room its name has before the next marker (0: none is drawn). */
+/** A marker on the ruler: its place in pixels, and the room its name has before the next marker or end of the range (0:
+ *  none is drawn). */
 export interface ShownMark {
   marker: Marker
   x: number
   room: number
 }
 
-/** The markers in sight, from left to right. */
-export function marksInSight(markers: readonly Marker[], view: View, width: number): ShownMark[] {
+/** The markers in sight, from left to right. `ends`: where (pixels) the ends of the range start. */
+export function marksInSight(markers: readonly Marker[], view: View, width: number, ends: readonly number[] = []): ShownMark[] {
   const all = byTime(markers).map((marker) => ({ marker, x: xOf(view, marker.at) }))
   return all.flatMap(({ marker, x }, i) => {
     if (x < -MARK_HALF || x > width + MARK_HALF) return []
-    const next = all[i + 1]?.x ?? Infinity
+    const next = Math.min(all[i + 1]?.x ?? Infinity, ...ends.filter((e) => e > x).map((e) => e + MARK_HALF))
     const room = Math.floor(next - x - 2 * MARK_HALF - NAME_GAP - 2)
     return [{ marker, x, room: marker.label && room >= NAME_MIN ? room : 0 }]
   })
