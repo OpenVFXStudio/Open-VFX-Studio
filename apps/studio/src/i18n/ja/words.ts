@@ -1,9 +1,8 @@
 // The Captions panel, cutting by the words, caption looks and titles, in Japanese (words.ts).
-import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { wordsEn } from '../words'
 
-export const wordsJa: Partly<typeof wordsEn> = {
+export const wordsJa: typeof wordsEn = {
   captions: '字幕',
   list: '字幕の行',
   allTracks: 'すべての字幕トラック',

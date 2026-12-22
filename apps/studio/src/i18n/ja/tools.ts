@@ -6,10 +6,9 @@ import type { needsEn } from '../needs'
 import type { noiseEn, noiseJobsEn } from '../noise'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
-import type { Partly } from '../waiting'
 import { lead, mid } from './say'
 
-export const collectionJa: Partly<typeof collectionEn> = {
+export const collectionJa: typeof collectionEn = {
   collection: {
     cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング' },
     ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする' },
@@ -38,7 +37,7 @@ export const collectionJa: Partly<typeof collectionEn> = {
   },
 }
 
-export const filtersJa: Partly<typeof filtersEn> = {
+export const filtersJa: typeof filtersEn = {
   oneColour: {
     title: '特定の色だけ',
     hint: '選んだ色に近い部分だけに、カラー補正がかかります。',
@@ -53,7 +52,7 @@ export const filtersJa: Partly<typeof filtersEn> = {
   motionBlur: 'モーションブラー',
 }
 
-export const needsJa: Partly<typeof needsEn> = {
+export const needsJa: typeof needsEn = {
   mark: 'モデルが必要',
   markOf: (tool) => `${tool}: モデルが必要`,
   title: (tool) => `「${tool}」にはモデルが必要です`,
@@ -82,7 +81,7 @@ export const needsJa: Partly<typeof needsEn> = {
   noGpu: 'OVS で使える GPU なし',
 }
 
-export const noiseJa: Partly<typeof noiseEn> = {
+export const noiseJa: typeof noiseEn = {
   title: 'ノイズ',
   remove: 'ノイズ除去',
   removeHint: '声だけを残し、車の音、風、タイピング、人混みなどの音を取り除きます。',
@@ -99,9 +98,9 @@ export const noiseJa: Partly<typeof noiseEn> = {
   before: '除去前',
   beforeHint: 'もう一度押すまで、ノイズの設定なしで再生します',
 }
-export const noiseJobsJa: Partly<typeof noiseJobsEn> = { 'clean-sound': (s) => `ノイズ除去: ${s}` }
+export const noiseJobsJa: typeof noiseJobsEn = { 'clean-sound': (s) => `ノイズ除去: ${s}` }
 
-export const spokenJa: Partly<typeof spokenEn> = {
+export const spokenJa: typeof spokenEn = {
   title: '話している単語',
   shows: '強調',
   ways: { none: 'なし', color: '色', box: 'ボックス', size: 'サイズ' },
@@ -116,7 +115,7 @@ export const spokenJa: Partly<typeof spokenEn> = {
   edit: '単語のタイミング',
 }
 
-export const trackJa: Partly<typeof trackEn> = {
+export const trackJa: typeof trackEn = {
   steady: {
     title: '手ブレ補正',
     hint: '手持ちで撮影した映像の揺れを抑えます。',
@@ -160,11 +159,11 @@ export const trackJa: Partly<typeof trackEn> = {
     },
   },
 }
-export const trackErrorsJa: Partly<typeof trackErrorsEn> = {
+export const trackErrorsJa: typeof trackErrorsEn = {
   NotThere: 'この時点では、下のトラックに動画がありません。両方が表示される位置に再生ヘッドを移動してください。',
   TooLongToFollow: '一度にトラッキングするには長すぎます。先にクリップを2分以下に短くしてください。',
 }
-export const trackJobsJa: Partly<typeof trackJobsEn> = {
+export const trackJobsJa: typeof trackJobsEn = {
   steady: (s) => `手ブレ補正: ${s}`,
   follow: (s) => `トラッキング: ${s}`,
   'steady-preview': (s) => `再生の準備: ${s}`,

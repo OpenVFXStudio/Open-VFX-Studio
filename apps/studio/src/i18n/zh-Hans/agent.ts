@@ -1,5 +1,5 @@
 // 简体中文: the agent, its window and steps, conversations, comments and the history.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { formatsOf } from '../intl'
 import { z } from './space'
 

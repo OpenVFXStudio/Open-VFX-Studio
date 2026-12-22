@@ -1,6 +1,5 @@
 // The German of the parts that have files of their own in English: words.ts, spoken.ts, cuts.ts, project.ts, alerts.ts, own.ts,
 // filters.ts, noise.ts, track.ts, needs.ts, collection.ts.
-import type { Partly } from '../waiting'
 import type { alertsEn } from '../alerts'
 import type { collectionEn } from '../collection'
 import type { cutsEn } from '../cuts'
@@ -14,7 +13,7 @@ import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
 import { Der, f, n } from './say'
 
-export const wordsDe: Partly<typeof wordsEn> = {
+export const wordsDe: typeof wordsEn = {
   captions: 'Untertitel',
   list: 'Untertitelzeilen',
   allTracks: 'Alle Untertitelspuren',
@@ -113,7 +112,7 @@ export const wordsDe: Partly<typeof wordsEn> = {
   edits: { splitLine: 'Untertitel teilen', joinLine: 'Untertitel verbinden', replaceText: 'In Untertiteln ersetzen', shiftLines: 'Untertitel verschieben', cutWords: 'Aus dem Video herausschneiden', captionLook: 'Aussehen der Untertitel', textFields: 'Texteinstellungen', addText: 'Titel hinzufügen' },
 }
 
-export const spokenDe: Partly<typeof spokenEn> = {
+export const spokenDe: typeof spokenEn = {
   title: 'Gesprochenes Wort',
   shows: 'Hervorheben',
   ways: { none: 'Aus', color: 'Farbe', box: 'Kasten', size: 'Größe' },
@@ -128,7 +127,7 @@ export const spokenDe: Partly<typeof spokenEn> = {
   edit: 'Wortzeiten',
 }
 
-export const cutsDe: Partly<typeof cutsEn> = {
+export const cutsDe: typeof cutsEn = {
   describeHint: 'Sagen Sie dem Agenten, was der Übergang tun soll',
   title: 'Übergänge',
   rail: 'Übergänge',
@@ -179,7 +178,7 @@ export const cutsDe: Partly<typeof cutsEn> = {
   edit: { transition: 'Übergang', transitionOff: 'Übergang entfernen', fade: 'Ein-/Ausblenden' },
 }
 
-export const projectDe: Partly<typeof projectEn> = {
+export const projectDe: typeof projectEn = {
   openFolder: 'Ordner öffnen',
   size: 'Bildgröße',
   shapes: { '16:9': 'Querformat', '9:16': 'Hochformat (Shorts, Reels)', '1:1': 'Quadratisch', '4:5': 'Hochformat (Instagram)', '21:9': 'Breit wie im Kino' },
@@ -192,7 +191,7 @@ export const projectDe: Partly<typeof projectEn> = {
   rateFixed: 'Nur änderbar, solange die Timeline leer ist.',
 }
 
-export const alertsDe: Partly<typeof alertsEn> = {
+export const alertsDe: typeof alertsEn = {
   closing: {
     ask: { close: 'OVS arbeitet noch. Trotzdem schließen?', update: 'OVS arbeitet noch. Trotzdem aktualisieren?' },
     done: 'Die Arbeit ist fertig.',
@@ -232,7 +231,7 @@ export const alertsDe: Partly<typeof alertsEn> = {
   },
 }
 
-export const ownDe: Partly<typeof ownEn> = {
+export const ownDe: typeof ownEn = {
   effects: {
     'chromatic-aberration': {
       title: 'Farbfehler',
@@ -295,7 +294,7 @@ export const ownDe: Partly<typeof ownEn> = {
   },
 }
 
-export const filtersDe: Partly<typeof filtersEn> = {
+export const filtersDe: typeof filtersEn = {
   oneColour: {
     title: 'Nur eine Farbe',
     hint: 'Farbänderungen wirken nur dort, wo das Bild der gewählten Farbe ähnelt.',
@@ -311,7 +310,7 @@ export const filtersDe: Partly<typeof filtersEn> = {
   motionBlur: 'Motion Blur',
 }
 
-export const noiseDe: Partly<typeof noiseEn> = {
+export const noiseDe: typeof noiseEn = {
   title: 'Störgeräusche',
   remove: 'Störgeräusche entfernen',
   removeHint: 'Behält die Stimmen und entfernt den Rest: Verkehr, Wind, Tippen, eine Menschenmenge.',
@@ -329,7 +328,7 @@ export const noiseDe: Partly<typeof noiseEn> = {
   beforeHint: 'Spielt den Clip mit allen Störgeräuschen ab, bis Sie noch einmal klicken',
 }
 
-export const trackDe: Partly<typeof trackEn> = {
+export const trackDe: typeof trackEn = {
   steady: {
     title: 'Stabilisieren',
     hint: 'Beruhigt verwackelte Aufnahmen aus der Hand.',
@@ -374,7 +373,7 @@ export const trackDe: Partly<typeof trackEn> = {
   },
 }
 
-export const needsDe: Partly<typeof needsEn> = {
+export const needsDe: typeof needsEn = {
   mark: 'Modell nötig',
   markOf: (tool) => `${tool}: Modell nötig`,
   title: (tool) => `„${tool}“ braucht ein Modell`,
@@ -404,7 +403,7 @@ export const needsDe: Partly<typeof needsEn> = {
   noGpu: 'keine Grafikkarte, die OVS nutzen kann',
 }
 
-export const collectionDe: Partly<typeof collectionEn> = {
+export const collectionDe: typeof collectionEn = {
   collection: {
     cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen' },
     ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt' },

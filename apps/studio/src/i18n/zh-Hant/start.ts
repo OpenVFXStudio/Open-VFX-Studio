@@ -1,5 +1,5 @@
 // 繁體中文（台灣）: menus, shortcuts, settings, accounts, add-ons, the screen's frame, welcome, new project, export.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { F, needs, own, spoken, track, words } from './parts'
 
 export const start: Pick<

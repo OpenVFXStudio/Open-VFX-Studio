@@ -1,8 +1,7 @@
 // French: OVS's own effect pages and text templates (own.ts).
-import type { Partly } from '../waiting'
 import type { ownEn } from '../own'
 
-export const ownFr: Partly<typeof ownEn> = {
+export const ownFr: typeof ownEn = {
   effects: {
     'chromatic-aberration': {
       title: 'Aberration chromatique',

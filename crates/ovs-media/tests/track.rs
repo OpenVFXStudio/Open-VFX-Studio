@@ -27,7 +27,8 @@ fn shaken(n: i64) -> (f64, f64) {
     )
 }
 
-/// `frames` frames of 320x180 at 30 fps cut out of a larger still pattern, moved by [`shaken`].
+/// `frames` frames of 320x180 at 30 fps cut out of a larger still pattern, moved by [`shaken`], with a sound (ffmpeg
+/// writes a file's frames another way when it has more than a picture).
 async fn shaky(dir: &Path, frames: i64) -> PathBuf {
     let out = dir.join("흔들린 영상.mkv");
     let mut a: Vec<OsString> = [
@@ -39,6 +40,12 @@ async fn shaky(dir: &Path, frames: i64) -> PathBuf {
         "lavfi",
         "-i",
         "testsrc2=s=400x260:r=30:d=0.03,loop=-1:1,setpts=N/30/TB,crop=320:180:x='40-round(6*sin(n*1.3))':y='40-round(4*cos(n*2.1))':exact=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=0.5",
+        "-c:a",
+        "pcm_s16le",
         "-frames:v",
         &frames.to_string(),
         "-pix_fmt",

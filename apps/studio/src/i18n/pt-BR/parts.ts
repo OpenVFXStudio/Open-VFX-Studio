@@ -4,7 +4,7 @@ import type { alertsEn } from '../alerts'
 import type { collectionEn } from '../collection'
 import type { cutsEn } from '../cuts'
 import type { filtersEn } from '../filters'
-import type { Messages, Partly } from '../waiting'
+import type { Messages } from '../en'
 import { formatsOf } from '../intl'
 import type { needsEn } from '../needs'
 import type { noiseEn, noiseJobsEn } from '../noise'
@@ -19,7 +19,7 @@ const n = (x: number, one: string, other: string): string => `${f.num(x, 0)} ${x
 /** An agent at the start of a sentence: "O agente" when it has no name of its own, else its name, which takes no article. */
 export const who = (name: string): string => (/^(o )?agente$/i.test(name) ? 'O agente' : name)
 
-export const wordsPtBR: Partly<typeof wordsEn> = {
+export const wordsPtBR: typeof wordsEn = {
   captions: 'Legendas',
   list: 'Linhas de legenda',
   allTracks: 'Todas as trilhas',
@@ -117,7 +117,7 @@ export const wordsPtBR: Partly<typeof wordsEn> = {
   edits: { splitLine: 'Dividir legenda', joinLine: 'Juntar legendas', replaceText: 'Substituir nas legendas', shiftLines: 'Deslocar legendas', cutWords: 'Cortar do vídeo', captionLook: 'Aparência das legendas', textFields: 'Ajustes do texto', addText: 'Adicionar título' },
 }
 
-export const cutsPtBR: Partly<typeof cutsEn> = {
+export const cutsPtBR: typeof cutsEn = {
   describeHint: 'Diga ao agente o que ela deve fazer',
   title: 'Transições',
   rail: 'Transições',
@@ -170,7 +170,7 @@ export const cutsPtBR: Partly<typeof cutsEn> = {
   edit: { transition: 'Transição', transitionOff: 'Remover transição', fade: 'Fade' },
 }
 
-export const projectPtBR: Partly<typeof projectEn> = {
+export const projectPtBR: typeof projectEn = {
   openFolder: 'Abrir pasta',
   size: 'Tamanho',
   shapes: { '16:9': 'Paisagem', '9:16': 'Vertical (Shorts, Reels)', '1:1': 'Quadrado', '4:5': 'Retrato (Instagram)', '21:9': 'Largo, como no cinema' },
@@ -183,7 +183,7 @@ export const projectPtBR: Partly<typeof projectEn> = {
   rateFixed: 'Só enquanto a linha do tempo está vazia.',
 }
 
-export const alertsPtBR: Partly<typeof alertsEn> = {
+export const alertsPtBR: typeof alertsEn = {
   closing: {
     ask: { close: 'Ainda há trabalho em andamento. Fechar mesmo assim?', update: 'Ainda há trabalho em andamento. Atualizar mesmo assim?' },
     done: 'O trabalho terminou.',
@@ -223,7 +223,7 @@ export const alertsPtBR: Partly<typeof alertsEn> = {
   },
 }
 
-export const needsPtBR: Partly<typeof needsEn> = {
+export const needsPtBR: typeof needsEn = {
   mark: 'Falta modelo',
   markOf: (tool) => `${tool}: falta um modelo`,
   title: (tool) => `“${tool}” precisa de um modelo`,
@@ -252,7 +252,7 @@ export const needsPtBR: Partly<typeof needsEn> = {
   noGpu: 'sem placa de vídeo que o OVS possa usar',
 }
 
-export const noisePtBR: Partly<typeof noiseEn> = {
+export const noisePtBR: typeof noiseEn = {
   title: 'Ruído',
   remove: 'Remover ruído',
   removeHint: 'Mantém as vozes e tira o resto: trânsito, vento, digitação, gente ao fundo.',
@@ -269,9 +269,9 @@ export const noisePtBR: Partly<typeof noiseEn> = {
   before: 'Antes',
   beforeHint: 'Reproduz o clipe sem as ferramentas de ruído até você clicar de novo',
 }
-export const noiseJobsPtBR: Partly<typeof noiseJobsEn> = { 'clean-sound': (s) => `Remover ruído: ${s}` }
+export const noiseJobsPtBR: typeof noiseJobsEn = { 'clean-sound': (s) => `Remover ruído: ${s}` }
 
-export const spokenPtBR: Partly<typeof spokenEn> = {
+export const spokenPtBR: typeof spokenEn = {
   title: 'Palavra falada',
   shows: 'Destaque',
   ways: { none: 'Não', color: 'Cor', box: 'Caixa', size: 'Tamanho' },
@@ -286,7 +286,7 @@ export const spokenPtBR: Partly<typeof spokenEn> = {
   edit: 'Tempo das palavras',
 }
 
-export const trackPtBR: Partly<typeof trackEn> = {
+export const trackPtBR: typeof trackEn = {
   steady: {
     title: 'Estabilização',
     hint: 'Tira o tremor de um vídeo filmado com a câmera na mão.',
@@ -330,17 +330,17 @@ export const trackPtBR: Partly<typeof trackEn> = {
     },
   },
 }
-export const trackErrorsPtBR: Partly<typeof trackErrorsEn> = {
+export const trackErrorsPtBR: typeof trackErrorsEn = {
   NotThere: 'Não há vídeo embaixo neste momento. Leve o indicador de reprodução até onde os dois aparecem.',
   TooLongToFollow: 'É longo demais para rastrear de uma vez. Primeiro corte o clipe para dois minutos ou menos.',
 }
-export const trackJobsPtBR: Partly<typeof trackJobsEn> = {
+export const trackJobsPtBR: typeof trackJobsEn = {
   steady: (s) => `Estabilizar: ${s}`,
   follow: (s) => `Rastrear: ${s}`,
   'steady-preview': (s) => `Preparar para reprodução: ${s}`,
 }
 
-export const filtersPtBR: Partly<typeof filtersEn> = {
+export const filtersPtBR: typeof filtersEn = {
   oneColour: {
     title: 'Só uma cor',
     hint: 'Altera só as partes de cor parecida com a que você escolher.',
@@ -355,7 +355,7 @@ export const filtersPtBR: Partly<typeof filtersEn> = {
   motionBlur: 'Motion blur',
 }
 
-export const collectionPtBR: Partly<typeof collectionEn> = {
+export const collectionPtBR: typeof collectionEn = {
   collection: {
     cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos' },
     // After "um modelo que …": the subjunctive.

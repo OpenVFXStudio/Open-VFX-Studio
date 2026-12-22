@@ -1,5 +1,5 @@
 // 简体中文: what models take on the disk, and moving their folder (storage.ts in English).
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { z } from './space'
 
 export const storage: Messages['storage'] = {

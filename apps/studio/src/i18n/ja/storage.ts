@@ -1,10 +1,9 @@
 // Storage in Japanese (storage.ts): what models take on the disk, and moving them. A move has a 移動元 and a 移動先; the usual
 // folder is 既定の場所. 移動 always moves files, 使う only says which folder is used.
 import type { storageEn } from '../storage'
-import type { Partly } from '../waiting'
 import { lead, mid } from './say'
 
-export const storageJa: Partly<typeof storageEn> = {
+export const storageJa: typeof storageEn = {
   storage: {
     title: 'ストレージ',
     used: (used, free) => `${used} 使用、空き ${free}`,

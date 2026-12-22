@@ -1,11 +1,10 @@
 // French: the "Needs model" mark and its card (needs.ts).
-import type { Partly } from '../waiting'
 import type { needsEn } from '../needs'
 
 /** "un modèle qui …", inside a sentence. */
 const inside = (kind: string) => kind.charAt(0).toLowerCase() + kind.slice(1)
 
-export const needsFr: Partly<typeof needsEn> = {
+export const needsFr: typeof needsEn = {
   mark: 'Modèle requis',
   markOf: (tool) => `${tool} : modèle requis`,
   title: (tool) => `${tool} : il faut un modèle`,

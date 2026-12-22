@@ -1,8 +1,7 @@
 // French: the Noise section of the Sound tab (noise.ts).
-import type { Partly } from '../waiting'
 import type { noiseEn, noiseJobsEn } from '../noise'
 
-export const noiseFr: Partly<typeof noiseEn> = {
+export const noiseFr: typeof noiseEn = {
   title: 'Bruit',
   remove: 'Retirer le bruit',
   removeHint: 'Garde les voix et retire le reste : circulation, vent, clavier, foule.',
@@ -20,4 +19,4 @@ export const noiseFr: Partly<typeof noiseEn> = {
   beforeHint: 'Lit le clip sans les outils contre le bruit, jusqu’au prochain clic',
 }
 
-export const noiseJobsFr: Partly<typeof noiseJobsEn> = { 'clean-sound': (s) => `Débruitage : ${s}` }
+export const noiseJobsFr: typeof noiseJobsEn = { 'clean-sound': (s) => `Débruitage : ${s}` }

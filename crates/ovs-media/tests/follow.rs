@@ -63,6 +63,18 @@ async fn clip(dir: &Path, frames: i64, hidden: impl Fn(i64) -> bool) -> PathBuf 
         .into();
     a.extend(["-pix_fmt", "gray", "-s", "320x180", "-r", "30", "-i"].map(OsString::from));
     a.push(file.into_os_string());
+    // With a sound: ffmpeg writes a file's frames another way when it has more than a picture.
+    a.extend(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:r=48000:d=0.5",
+            "-c:a",
+            "pcm_s16le",
+        ]
+        .map(OsString::from),
+    );
     a.extend(["-c:v", "ffv1", "-pix_fmt", "gray"].map(OsString::from));
     a.push(out.clone().into_os_string());
     run(&ffmpeg_path().unwrap(), &a, RunOpts::default())

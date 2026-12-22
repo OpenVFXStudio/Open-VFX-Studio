@@ -1,6 +1,6 @@
 // The German of generating: Generate, add-ons, the model library, recipes, looks, techniques, styles, and what an agent asks to
 // install.
-import type { Messages, WhyParams } from '../waiting'
+import type { Messages, WhyParams } from '../en'
 import { Der, der, f, n } from './say'
 
 type Making = Pick<Messages, 'modelSettings' | 'addons' | 'licence' | 'generate' | 'control' | 'approvals' | 'modelStore' | 'recipe' | 'looks' | 'techniques' | 'styles'>

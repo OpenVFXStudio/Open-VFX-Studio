@@ -1,5 +1,5 @@
 // 简体中文: the window itself, from the menus and Settings to the panels of a clip, export, recording and errors.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { formatsOf } from '../intl'
 import { z } from './space'
 

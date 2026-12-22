@@ -1,5 +1,5 @@
 // 繁體中文（台灣）: approvals, the model library, media, and what this PC is using.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { F, gb } from './parts'
 
 export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media' | 'usage'> = {

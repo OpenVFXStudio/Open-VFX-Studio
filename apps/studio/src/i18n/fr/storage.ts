@@ -1,11 +1,10 @@
 // French: what models take on the disk, and moving their folder (storage.ts).
-import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { storageEn } from '../storage'
 
 const f = formatsOf('fr')
 
-export const storageFr: Partly<typeof storageEn> = {
+export const storageFr: typeof storageEn = {
   storage: {
     title: 'Stockage',
     used: (used, free) => `Espace utilisé : ${used}, espace libre : ${free}`,

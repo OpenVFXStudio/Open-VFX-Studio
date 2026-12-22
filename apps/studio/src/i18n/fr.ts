@@ -1,6 +1,6 @@
 // Français. Terms and style: docs/i18n/fr.md (Open-VFX-Studio-dev): vous in sentences, the infinitive on buttons and in menus.
 // The spaces before : ; ! ? and inside « » are no-break ones. No name stands right after "de" or "que": it may begin with a vowel.
-import type { Messages, WhyParams } from './waiting'
+import type { Messages, WhyParams } from './en'
 import { formatsOf } from './intl'
 import { alertsFr } from './fr/alerts'
 import { collectionFr } from './fr/collection'
