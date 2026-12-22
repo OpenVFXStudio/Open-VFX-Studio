@@ -487,8 +487,66 @@ describe('history events (I6)', () => {
   })
 })
 
+describe('an edit still being made (a key held down)', () => {
+  const to = (start: number) => (all: ReadonlyMap<string, Sequence>): Op[] => (all.get(SEQ)!.tracks.some((t) => t.items.some((i) => i.id === 'c1' && i.start === start)) ? [] : [{ op: 'moveItem', sequence: SEQ, item: 'c1', start }])
+  const at = (s: Store) => shown(s)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'c1')!.start
+  const ready = async () => {
+    fresh()
+    const srv = new FakeServer()
+    const s = srv.client()
+    await s.getState().load()
+    await s.getState().applyLocal([clip('c1', 0)])
+    return { srv, s, posts: srv.posts }
+  }
+
+  it('shows at once and is sent as one when it is over; back where it began it is none', async () => {
+    const { srv, s, posts } = await ready()
+    for (const n of [1, 2, 3]) s.getState().holdLocal('a', to(n))
+    expect(at(s)).toBe(3)
+    expect(srv.posts).toBe(posts)
+    await s.getState().sendHeld()
+    expect([srv.posts, srv.rev]).toEqual([posts + 1, 2])
+    await s.getState().sendHeld()
+    s.getState().holdLocal('a', to(9))
+    s.getState().holdLocal('a', to(3))
+    await s.getState().sendHeld()
+    expect([srv.posts, at(s)]).toEqual([posts + 1, 3])
+  })
+
+  it('stays on top of what others change, and of a fresh read of the project', async () => {
+    const { srv, s, posts } = await ready()
+    s.getState().holdLocal('a', to(5))
+    srv.commit([clip('x1', 300)], agent)
+    await s.getState().resync()
+    expect(at(s)).toBe(5)
+    expect(itemIds(s)).toContain('x1')
+    await s.getState().sendHeld()
+    expect([srv.posts, at(s)]).toEqual([posts + 1, 5])
+  })
+
+  it('goes before the next edit, whichever that is', async () => {
+    const { srv, s, posts } = await ready()
+    s.getState().holdLocal('a', to(5))
+    s.getState().holdLocal('b', to(6))
+    expect(srv.posts).toBe(posts + 1)
+    await s.getState().applyLocal([clip('c2', 300)])
+    await s.getState().whenIdle()
+    expect([srv.posts, at(s)]).toEqual([posts + 3, 6])
+    expect(srv.state.sequences.get(SEQ)!.tracks.flatMap((t) => t.items).find((i) => i.id === 'c1')!.start).toBe(6)
+  })
+
+  it('is taken back, and says so, when an agent has started to work', async () => {
+    const { srv, s, posts } = await ready()
+    s.getState().holdLocal('a', to(5))
+    s.getState().handleEvent({ type: 'agent_work', editing: [{ actor: 'Claude', runId: 'r1', description: 'Cut', sinceSec: 1 }], stopped: null })
+    await s.getState().sendHeld()
+    expect([srv.posts, at(s)]).toEqual([posts, 0])
+    expect(s.getState().toast).toMatch(/^Your edit was not applied\./)
+  })
+})
+
 describe('agents at work (spec: agent chains)', () => {
-  it('an AgentWorking refusal shows the bar, not a toast', async () => {
+  it('an AgentWorking refusal shows the bar and says that the edit was not made', async () => {
     fresh()
     const srv = new FakeServer()
     const s = srv.client()
@@ -497,7 +555,7 @@ describe('agents at work (spec: agent chains)', () => {
     await s.getState().applyLocal([clip('c1', 0)])
     await s.getState().whenIdle()
     expect(s.getState().agentWork.editing).toHaveLength(1)
-    expect(s.getState().toast).toBeNull()
+    expect(s.getState().toast).toMatch(/^Your edit was not applied\. The agent is working\./)
     expect(itemIds(s)).not.toContain('c1')
   })
 
@@ -510,6 +568,7 @@ describe('agents at work (spec: agent chains)', () => {
     const before = srv.posts
     await s.getState().applyLocal([clip('c1', 0)])
     expect(srv.posts).toBe(before)
+    expect(s.getState().toast).toMatch(/^Your edit was not applied\. The agent is working\./)
     s.getState().handleEvent({ type: 'agent_work', editing: [], stopped: null })
     await s.getState().applyLocal([clip('c2', 0)])
     expect(srv.posts).toBe(before + 1)

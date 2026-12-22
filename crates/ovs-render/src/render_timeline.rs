@@ -27,8 +27,10 @@ use crate::compose::formats::{Format, VideoCode, audio_code, gif_filters, video_
 use crate::compose::graph::{
     GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph_on, effect_use, input_args,
 };
-use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
+use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args_at};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
+#[path = "mix_sound.rs"]
+pub mod mix_sound;
 use crate::duck::{ducking, ducking_in};
 use crate::effects::{
     EffectFile, EffectRig, EffectSpanReq, EffectUse, SpanHold, covering, default_effect_pages,
@@ -110,17 +112,23 @@ pub struct RenderOutput {
     pub effect_pages_opened: u32,
 }
 
+/// `whole`: the stamp of the piece's file as it was made (its size and time), all of it on the disk. A piece without
+/// one was kept by an OVS that did not flush its files, so a power cut may have left it cut short or empty.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Entry {
     index: u32,
     hash: String,
     done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    whole: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct AudioEntry {
     hash: String,
     done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    whole: Option<String>,
 }
 
 /// `manifest.json` (TS `Manifest`).
@@ -145,12 +153,14 @@ impl Manifest {
             index: i,
             hash,
             done: false,
+            whole: None,
         });
         list.sort_by_key(|c| c.index);
     }
-    fn finish(list: &mut [Entry], i: u32) {
+    /// Entry `i` is made, its file having this stamp.
+    fn finish(list: &mut [Entry], i: u32, whole: Option<String>) {
         if let Some(e) = list.iter_mut().find(|c| c.index == i) {
-            e.done = true;
+            (e.done, e.whole) = (true, whole);
         }
     }
 }
@@ -1020,6 +1030,31 @@ async fn effect_files(
     Ok((files, rig))
 }
 
+/// The stamp of a piece's file.
+async fn stamp_of(file: &Path) -> Result<Option<String>, RenderError> {
+    let f = file.to_path_buf();
+    blocking(move || crate::scene::file_stamp(&f)).await
+}
+
+/// An error unless the finished video has all its pictures and its sound: ffmpeg skips a piece it cannot read and still
+/// calls the join a success. (Sound is rounded to its codec's frames.)
+async fn all_there(file: &Path, frames: i64, fps: f64) -> Result<(), RenderError> {
+    let has = ovs_media::frame_count(file).await?;
+    let sec = frames as f64 / fps;
+    let short = if has != frames.max(0) as u64 {
+        format!("{has} of its {frames} frames")
+    } else {
+        match ovs_media::sound_seconds(file).await? {
+            Some(s) if s < sec - 0.2 => format!("{s:.1} of its {sec:.1} seconds of sound"),
+            _ => return Ok(()),
+        }
+    };
+    Err(RenderError::Ffmpeg(format!(
+        "the finished video had only {short}, so it was not kept. A part kept from an earlier render was damaged; \
+         they are all made again when you render again"
+    )))
+}
+
 /// What a chunk's hash takes from a speed cache file it reads: its size. The file is named by a hash of all it is made
 /// from, and every cache hit moves its time (least recently used pruning), so its time would make every chunk new.
 fn cached_size(p: &Path) -> Option<u64> {
@@ -1041,10 +1076,6 @@ async fn save_manifest(file: &Path, m: &Manifest) -> Result<(), RenderError> {
     let text = serde_json::to_string_pretty(m).map_err(std::io::Error::other)?;
     tokio::fs::write(file, text).await?;
     Ok(())
-}
-
-async fn exists(p: &Path) -> bool {
-    tokio::fs::try_exists(p).await.unwrap_or(false)
 }
 
 /// Runs ffmpeg writing `dest` through a temp file (removed on failure or cancellation).
@@ -1555,9 +1586,27 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         }
         let h = hash(&parts);
         let file = dir.join(chunk_name(i));
-        if Manifest::find(&manifest.chunks, i).is_some_and(|p| p.done && p.hash == h)
-            && exists(&file).await
-        {
+        let frames = c.range.end - c.range.start;
+        // Kept from an earlier render, and whole: as it was made, else (another file, or one from an OVS that did not
+        // flush it) with all its frames, counted once.
+        let kept = match Manifest::find(&manifest.chunks, i).filter(|p| p.done && p.hash == h) {
+            Some(p) => {
+                let now = stamp_of(&file).await?;
+                let known = now.is_some() && p.whole == now;
+                let whole = known
+                    || (now.is_some()
+                        && ovs_media::frame_count(&file)
+                            .await
+                            .is_ok_and(|n| n == frames as u64));
+                if whole && !known {
+                    Manifest::finish(&mut manifest.chunks, i, now);
+                    save_manifest(&manifest_file, &manifest).await?;
+                }
+                whole
+            }
+            None => false,
+        };
+        if kept {
             resumed += 1;
             prog.skip_chunk(i as usize);
             prog.chunk(i as usize, 1.0, (i + 1) as f64 / n);
@@ -1583,7 +1632,6 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             None => (g.filter, g.video_out),
         };
         tokio::fs::write(&script, &filter).await?;
-        let frames = c.range.end - c.range.start;
         let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
         args.extend(input_args(&g.inputs));
         args.extend([os("-/filter_complex"), script.into_os_string()]);
@@ -1601,7 +1649,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             ..Default::default()
         };
         ffmpeg_to(&ffmpeg, &file, args, opts).await?;
-        Manifest::finish(&mut manifest.chunks, i);
+        let whole = stamp_of(&file).await?;
+        Manifest::finish(&mut manifest.chunks, i, whole);
         save_manifest(&manifest_file, &manifest).await?;
         prog.chunk(i as usize, 1.0, (i + 1) as f64 / n);
     }
@@ -1656,8 +1705,12 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             slice_hash = hash(&[&slice_hash, "duck-1", &points]);
         }
         let file = dir.join(slice_name(i));
-        let fresh = Manifest::find(&slices, i).is_some_and(|p| p.done && p.hash == slice_hash)
-            && exists(&file).await;
+        // Only as it was made (`whole`): zeros in sound are silence, which no count shows. So a slice from before
+        // slices were flushed is made again, and with it any from before a layer kept its time ("in-time-1" above).
+        let now = stamp_of(&file).await?;
+        let fresh = now.is_some()
+            && Manifest::find(&slices, i)
+                .is_some_and(|p| p.done && p.hash == slice_hash && p.whole == now);
         if !fresh {
             Manifest::begin(&mut slices, i, slice_hash.clone());
             manifest.audio_slices = Some(slices.clone());
@@ -1681,7 +1734,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 ..Default::default()
             };
             ffmpeg_to(&ffmpeg, &file, args, opts).await?;
-            Manifest::finish(&mut slices, i);
+            let whole = stamp_of(&file).await?;
+            Manifest::finish(&mut slices, i, whole);
             manifest.audio_slices = Some(slices.clone());
             save_manifest(&manifest_file, &manifest).await?;
         }
@@ -1689,26 +1743,32 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         prog.emit((i + 1) as f64 / n * 0.5, RenderStage::Audio);
     }
     manifest.audio_slices = Some(slices);
+    // The project's loudness, or the mix as it is.
+    let lufs = state.project.settings.export_loudness();
+    let norm = |m: Option<&LoudnessMeasured>| lufs.map(|l| loudness_args_at(l, m));
+    let first_pass = norm(None).unwrap_or_else(|| "as-mixed".into());
     let audio_hash = match preset.format {
-        Format::H264 | Format::H265 => hash(&[&slice_hashes.join(","), &loudness_args(None), &sr]),
+        Format::H264 | Format::H265 => hash(&[&slice_hashes.join(","), &first_pass, &sr]),
         // (Its encoder arguments: a sound-only file has a quality of its own.)
         _ => hash(&[
             &slice_hashes.join(","),
-            &loudness_args(None),
+            &first_pass,
             &sr,
             &audio_args.join(" "),
         ]),
     };
-    let audio_fresh = manifest
-        .audio
-        .as_ref()
-        .is_some_and(|a| a.done && a.hash == audio_hash)
-        && exists(&audio_file).await;
+    let now = stamp_of(&audio_file).await?;
+    let audio_fresh = now.is_some()
+        && manifest
+            .audio
+            .as_ref()
+            .is_some_and(|a| a.done && a.hash == audio_hash && a.whole == now);
     if !audio_fresh {
         check(&cancel)?;
         manifest.audio = Some(AudioEntry {
             hash: audio_hash,
             done: false,
+            whole: None,
         });
         save_manifest(&manifest_file, &manifest).await?;
         let wav_list = dir.join("audio-slices.txt");
@@ -1735,33 +1795,36 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         ffmpeg_to(&ffmpeg, &joined, args, opts).await?;
 
         let duration_sec = plan.total as f64 / fps;
-        let p = prog.clone();
-        let pass1 = run(
-            &ffmpeg,
-            &[
-                os("-hide_banner"),
-                os("-i"),
-                joined.clone().into_os_string(),
-                os("-af"),
-                os(format!("{}:print_format=json", loudness_args(None))),
-                os("-f"),
-                os("null"),
-                os("-"),
-            ],
-            RunOpts {
-                on_progress: Some(Box::new(move |f: f64| {
-                    p.emit(0.5 + f * 0.25, RenderStage::Audio)
-                })),
-                duration_sec: Some(duration_sec),
-                cancel: Some(cancel.clone()),
-                ..Default::default()
-            },
-        )
-        .await?;
-        let measured = parse_loudness(&pass1.stderr);
-        let af = match &measured {
-            Some(m) => format!("{},aresample={sr}", loudness_args(Some(m))),
-            None => format!("aresample={sr}"),
+        let mut measured = None;
+        if lufs.is_some() {
+            let p = prog.clone();
+            let pass1 = run(
+                &ffmpeg,
+                &[
+                    os("-hide_banner"),
+                    os("-i"),
+                    joined.clone().into_os_string(),
+                    os("-af"),
+                    os(format!("{first_pass}:print_format=json")),
+                    os("-f"),
+                    os("null"),
+                    os("-"),
+                ],
+                RunOpts {
+                    on_progress: Some(Box::new(move |f: f64| {
+                        p.emit(0.5 + f * 0.25, RenderStage::Audio)
+                    })),
+                    duration_sec: Some(duration_sec),
+                    cancel: Some(cancel.clone()),
+                    ..Default::default()
+                },
+            )
+            .await?;
+            measured = parse_loudness(&pass1.stderr);
+        }
+        let af = match (&measured, norm(measured.as_ref())) {
+            (Some(_), Some(args)) => format!("{args},aresample={sr}"),
+            _ => format!("aresample={sr}"),
         };
         let mut args = vec![
             os("-y"),
@@ -1782,8 +1845,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             ..Default::default()
         };
         ffmpeg_to(&ffmpeg, &audio_file, args, opts).await?;
+        let whole = stamp_of(&audio_file).await?;
         if let Some(a) = manifest.audio.as_mut() {
-            a.done = true;
+            (a.done, a.whole) = (true, whole);
         }
         save_manifest(&manifest_file, &manifest).await?;
     }
@@ -1849,7 +1913,19 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         cancel: Some(cancel.clone()),
         ..Default::default()
     };
-    ffmpeg_to(&ffmpeg, &final_out, args, opts).await?;
+    with_temp_output(&final_out, |tmp| async move {
+        let mut a = args;
+        a.push(tmp.clone().into_os_string());
+        let r = run(&ffmpeg, &a, opts).await?;
+        in_time(&r.stderr, &a)?;
+        let there = all_there(&tmp, plan.total, fps).await;
+        if there.is_err() {
+            // Some piece is not what the manifest says: none of them is trusted again.
+            let _ = tokio::fs::remove_file(&manifest_file).await;
+        }
+        there
+    })
+    .await?;
     prog.emit(1.0, RenderStage::Mux);
     Ok(done(final_out, resumed))
 }
@@ -2127,7 +2203,7 @@ mod tests {
         let ts = r#"{"chunks":[{"index":1,"hash":"b","done":true},{"index":0,"hash":"a","done":false}],"audioSlices":[{"index":0,"hash":"s","done":true}],"audio":{"hash":"h","done":true}}"#;
         let mut m: Manifest = serde_json::from_str(ts).unwrap();
         Manifest::begin(&mut m.chunks, 0, "a2".into());
-        Manifest::finish(&mut m.chunks, 0);
+        Manifest::finish(&mut m.chunks, 0, None);
         let v: Value = serde_json::to_value(&m).unwrap();
         assert_eq!(
             v,

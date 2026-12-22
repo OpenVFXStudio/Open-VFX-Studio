@@ -17,7 +17,7 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 114] = [
+const NAMES: [&str; 122] = [
     "get_project",
     "get_timeline",
     "get_frame",
@@ -56,9 +56,17 @@ const NAMES: [&str; 114] = [
     "set_sound",
     "set_ducking",
     "mark_beats",
+    "measure_loudness",
+    "set_loudness",
     "set_transform",
     "set_keys",
     "set_speed",
+    "set_grade",
+    "copy_grade",
+    "match_grade",
+    "add_lut",
+    "list_luts",
+    "read_scopes",
     "add_effect",
     "set_effect",
     "remove_effect",
@@ -476,6 +484,9 @@ async fn edit_tools_and_end_run_take_a_run_id() {
         "set_transform",
         "set_keys",
         "set_speed",
+        "set_grade",
+        "copy_grade",
+        "match_grade",
         "add_effect",
         "set_effect",
         "remove_effect",

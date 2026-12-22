@@ -520,13 +520,15 @@ impl Store {
 }
 
 /// `project.json` of a state: `missing` is derived at load time, never persisted; the schema version follows what the
-/// sequences use, and is 3 with folders in the media library.
+/// sequences use, and is 3 with folders in the media library or an export
+/// loudness of the project's own.
 fn saved_project(state: &State) -> Project {
     let mut project = state.project.clone();
     for a in project.assets.values_mut() {
         a.missing = None;
     }
-    project.schema = if project.bins.is_empty() {
+    let loudness = project.settings.export_loudness() == Some(crate::sound::LOUDNESS_FIRST);
+    project.schema = if project.bins.is_empty() && loudness {
         crate::schema::schema_version(state.sequences.values())
     } else {
         3

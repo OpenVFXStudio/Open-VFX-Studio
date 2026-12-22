@@ -189,6 +189,15 @@ fn writes_schema_2_only_while_a_stage_1_field_is_used() {
     store.save(&st, &[]).unwrap();
     let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(written["schema"], json!(3));
+    // So is an export loudness of the project's own.
+    st.project.bins.clear();
+    for (lufs, as_mixed) in [(-23.0, None), (-14.0, Some(true))] {
+        st.project.settings.loudness_lufs = lufs;
+        st.project.settings.as_mixed = as_mixed;
+        store.save(&st, &[]).unwrap();
+        let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(written["schema"], json!(3));
+    }
 }
 
 #[test]

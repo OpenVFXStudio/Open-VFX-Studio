@@ -30,6 +30,7 @@ pub use js::{js_num, js_round};
 pub use preflight::{
     PreflightError, PreflightResult, PreflightWarning, preflight, preflight_part, sequence_length,
 };
+pub use render_timeline::mix_sound;
 pub use render_timeline::{
     Progress, RenderOutput, RenderStage, TimelineRenderReq, chunk_ranges, parse_loudness,
     part_file, part_of, part_times, render_timeline, speed_media_in_use, unique_out_file,

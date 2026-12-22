@@ -10,7 +10,7 @@
 //!
 //! All blocking: async callers use a blocking thread.
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -90,6 +90,27 @@ pub fn flush(path: &Path) -> io::Result<()> {
         Err(e) if not_ours(&e) => Ok(()),
         Err(e) => Err(e),
     }
+}
+
+/// Whether a file made earlier still has its bytes: it is there, and neither its start nor its end (4 KB each) is only
+/// zeros, as a power cut leaves a file that was not flushed. For a kind of file that never starts or ends with zeros
+/// itself (a video does not; sound may end in silence).
+pub fn has_bytes(path: &Path) -> bool {
+    const PART: u64 = 4096;
+    let ends = || -> io::Result<bool> {
+        let mut f = fs::File::open(path)?;
+        let len = f.metadata()?.len();
+        for at in [0, len.saturating_sub(PART)] {
+            let mut part = vec![];
+            f.seek(SeekFrom::Start(at))?;
+            (&mut f).take(PART).read_to_end(&mut part)?;
+            if part.iter().all(|b| *b == 0) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    ends().unwrap_or(false)
 }
 
 /// Flushes a file already open for writing; `path` is its name.

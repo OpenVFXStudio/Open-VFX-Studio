@@ -563,6 +563,17 @@ impl Jobs {
         }
     }
 
+    /// Waits until none of `ids` is live any more, `most` at the longest.
+    pub async fn ended(&self, ids: &[String], most: std::time::Duration) {
+        let live = |id: &String| self.get(id).is_some_and(|j| j.state.is_live());
+        let all = async {
+            while ids.iter().any(live) {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        };
+        let _ = tokio::time::timeout(most, all).await;
+    }
+
     pub fn list(&self) -> Vec<Job> {
         let g = self.lock();
         g.order.iter().map(|id| g.entries[id].job.clone()).collect()

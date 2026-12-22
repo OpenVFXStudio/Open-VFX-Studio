@@ -202,7 +202,7 @@ async fn a_render_cut_off_by_closing_is_kept() {
     ovs_core::render_journal::upsert(&dir, serde_json::from_value(json!({
         "jobId": id, "sequence": "s", "preset": "youtube", "outFile": "a.mp4", "startedAt": "", "progress": 0.4
     })).unwrap());
-    ovs_core::render_journal::closing(&[id.clone()]);
+    ovs_core::render_journal::closing(std::slice::from_ref(&id));
     ovs_core::render_journal::cut_off(&dir, &id);
     assert_eq!(journal(&dir).len(), 1);
     // Cancelled by the user while OVS is open: gone.
@@ -212,4 +212,40 @@ async fn a_render_cut_off_by_closing_is_kept() {
     ovs_core::render_journal::cut_off(&dir, "other");
     assert_eq!(files(&journal(&dir)), ["a.mp4"]);
     first.close().await;
+}
+
+/// Closing waits for what runs to put its things away (the render's Chrome ends with OVS), but not for ever.
+#[tokio::test]
+async fn closing_lets_a_running_job_put_its_things_away() {
+    let mut core = Core::boot().await;
+    let away = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done = away.clone();
+    core.handle()
+        .service()
+        .jobs()
+        .add(ovs_core::jobs::JobSpec::new(
+            "render",
+            "closes its browser",
+            true,
+            move |ctx| async move {
+                ctx.cancel_token().cancelled().await;
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                Err(ovs_core::jobs::JobError::Cancelled)
+            },
+        ));
+    core.handle()
+        .service()
+        .jobs()
+        .add(ovs_core::jobs::JobSpec::new(
+            "hung",
+            "never ends",
+            false,
+            |_| async move { std::future::pending().await },
+        ));
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let t = std::time::Instant::now();
+    core.close().await;
+    assert!(away.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(t.elapsed() < std::time::Duration::from_secs(6));
 }

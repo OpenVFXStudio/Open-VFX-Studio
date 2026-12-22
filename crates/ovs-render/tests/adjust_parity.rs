@@ -7,15 +7,17 @@ use base64::Engine;
 use ovs_render::scene::{SceneBrowser, SceneRenderReq, render_scene};
 use std::sync::Arc;
 
+/// With the chart's full colours, which count for little in the fit.
+const LUT_MEAN_MAX: f64 = 6.0;
+const LUT_P99_MAX: u8 = 24;
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_previews_adjustment_filter_matches_the_render() {
     prerequisites();
     let file = repo_root().join("conformance/adjust/filters.json");
     let filters: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    // A LUT has no filter on the page.
-    let mut sets = sets();
-    sets.retain(|s| s.v.grade.as_ref().is_none_or(|g| g.lut.is_none()));
+    let sets = sets();
     let names: Vec<_> = sets.iter().map(|s| s.name).collect();
     let theirs: Vec<_> = filters
         .iter()
@@ -30,6 +32,9 @@ async fn the_previews_adjustment_filter_matches_the_render() {
     )));
     std::fs::create_dir_all(tmp.0.join("scenes")).unwrap();
     let chart = make_chart(&tmp.0);
+    let lut_file = tmp.0.join("look.cube");
+    std::fs::write(&lut_file, lut().for_ffmpeg()).unwrap();
+    let lut_path = lut_file.to_string_lossy().replace('\\', "/");
     let png = base64::engine::general_purpose::STANDARD.encode(std::fs::read(&chart).unwrap());
     let html = format!(
         r#"<!doctype html>
@@ -86,11 +91,18 @@ window.__ovs = {{
 
     let mut failures = vec![];
     for (i, s) in sets.iter().enumerate() {
-        let (render, text) = ffmpeg_graded(&chart, &s.v, "");
+        let (render, text) = ffmpeg_graded(&chart, &s.v, &lut_path);
         let stats = compare(&render, &page[i * W * H * 3..(i + 1) * W * H * 3]);
         let line = format!("{:<52} {stats:.2?}", s.name);
         eprintln!("{line}");
-        if stats.iter().any(|&(m, p)| m > MEAN_MAX || p > P99_MAX) {
+        // A LUT is brought down to curves and a matrix (colour/lutFit.ts): near, not the same.
+        let has_lut = s.v.grade.as_ref().is_some_and(|g| g.lut.is_some());
+        let (mean, p99) = if has_lut {
+            (LUT_MEAN_MAX, LUT_P99_MAX)
+        } else {
+            (MEAN_MAX, P99_MAX)
+        };
+        if stats.iter().any(|&(m, p)| m > mean || p > p99) {
             failures.push(format!("{line}\n    render: {text}"));
         }
     }

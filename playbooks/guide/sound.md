@@ -34,6 +34,15 @@ to keep in step. Name the speech tracks in `under` (else every other track with 
 It listens for any sound on those tracks, so music baked into a video clip's own sound keeps it down. Do not add volume keys
 for the same purpose. The user sees the dip on the music clip, and has the same settings in the Sound tab.
 
+## How loud the video is
+
+The export is brought to one loudness: -14 LUFS (YouTube's) unless the project says otherwise, with peaks under -1 dB. So do
+not raise the master to make a video "louder": the export takes it back. What counts is the balance between the tracks.
+`measure_loudness()` reads the mix (LUFS and peak) before that; it is far off when a mix is -30 or quieter (noise comes up with
+it) or when its peaks are near 0 while its loudness is under -20 (the export then has to hold the peaks back: turn down what
+sticks out). `set_loudness(lufs)` for another place: -16 podcasts, -23 European TV; `asMixed: true` when the file goes on to
+another editor.
+
 ## Cuts on the beat
 
 `mark_beats(item)` finds the beats of the music in a clip and returns them as timeline frames (with `bpm`), for as long as the

@@ -21,6 +21,7 @@ import {
   type NotifySettings,
   type NotifyState,
 } from './notify.js'
+import { STAGE_CHANNEL, type StagePicture, type StageRect } from './stagePicture.js'
 import { UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL } from './uiPrefs.js'
 import { STUDIO_REC_ANSWER, STUDIO_REC_SOURCES, STUDIO_REC_START, unwrap, type StudioCaptureSource } from './recorderIpc.js'
 import type { CoreReply } from './recorderLink.js'
@@ -79,6 +80,8 @@ contextBridge.exposeInMainWorld('ovsDesktop', {
   /** A file dropped from Explorer or Finder: its path on disk, for importing (empty for one that is not a file). */
   pathOf: (file: File): string => webUtils.getPathForFile(file),
   reveal: (path: string): Promise<void> => ipcRenderer.invoke(REVEAL_CHANNEL, path),
+  /** A rectangle of this window as it is drawn, small (the scopes): red, green, blue, alpha. */
+  stagePicture: (rect: StageRect): Promise<StagePicture | null> => ipcRenderer.invoke(STAGE_CHANNEL, rect),
   setTheme: (theme: 'dark' | 'light', pref: 'system' | 'dark' | 'light'): void => ipcRenderer.send(THEME_CHANNEL, theme, pref),
   setLanguage: (lang: string, pref: string): void => ipcRenderer.send(LANGUAGE_CHANNEL, lang, pref),
   /** In-app updates: what the shell's updater is doing, and asking it to check, install or change its prefs. */

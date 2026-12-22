@@ -39,9 +39,14 @@ function open(markers: Marker[]) {
   useStudio.setState({
     project: fx.project, sequences: new Map([[seq.id, seq]]), currentSequence: seq.id, playhead: 0, controlEdit: null, playing: false, lang: 'en',
     range: null, agentWork: { editing: [], stopped: null }, applyLocal: async (ops: Op[]) => void sent.push(ops),
+    holdLocal: (_id, make) => void (held = make(new Map([[seq.id, seq]]), held.length > 0)),
+    sendHeld: async () => void (held.length && sent.push(held), (held = [])),
   })
   return render(<Host />)
 }
+let held: Op[] = []
+/** The markers as an edit made elsewhere leaves them. */
+const now = (markers: Marker[]) => act(() => useStudio.setState({ sequences: new Map([[seq.id, { ...seq, markers }]]) }))
 const btn = (name: RegExp) => screen.getByRole('button', { name })
 const down = (el: Element, x: number, more = {}) => fireEvent.pointerDown(el, { button: 0, pointerId: 1, clientX: x, ...more })
 const move = (x: number, more = {}) => fireEvent.pointerMove(window, { pointerId: 1, clientX: x, ...more })
@@ -172,13 +177,46 @@ describe('markers on the ruler', () => {
     expect(st().playhead).toBe(210)
     expect(btn(/Marker B/).tabIndex).toBe(0)
     fireEvent.keyDown(btn(/Marker B/), { key: ',', code: 'Comma' })
+    fireEvent.keyUp(btn(/Marker B/), { key: ',' })
     fireEvent.keyDown(btn(/Marker B/), { key: '>', code: 'Period', shiftKey: true })
+    fireEvent.keyUp(btn(/Marker B/), { key: '>' })
     fireEvent.keyDown(btn(/Marker B/), { key: 'Delete' })
     expect(sent.map((o) => o[0])).toEqual([
       { op: 'setMarker', sequence: seq.id, marker: 'b', patch: { at: 209 } },
       { op: 'setMarker', sequence: seq.id, marker: 'b', patch: { at: 220 } },
       { op: 'removeMarker', sequence: seq.id, marker: 'b' },
     ])
+  })
+
+  it('a held full stop is one edit; a held Delete takes one marker', () => {
+    open([mark('a', 60, 'A'), mark('b', 210, 'B')])
+    for (let i = 1; i <= 5; i++) {
+      fireEvent.keyDown(btn(/Marker A/), { key: '.', code: 'Period', repeat: i > 1 })
+      now([mark('a', 60 + i, 'A'), mark('b', 210, 'B')])
+    }
+    expect(sent).toEqual([])
+    fireEvent.keyUp(btn(/Marker A/), { key: '.' })
+    expect(sent).toEqual([[{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { at: 65 } }]])
+    sent = []
+    fireEvent.keyDown(btn(/Marker A/), { key: 'Delete' })
+    now([mark('b', 210, 'B')])
+    fireEvent.keyDown(btn(/Marker B/), { key: 'Delete', repeat: true })
+    expect(sent).toEqual([[{ op: 'removeMarker', sequence: seq.id, marker: 'a' }]])
+  })
+
+  it('what was not changed in it follows an agent’s edit and does not take it back', () => {
+    open([mark('a', 60, 'Old')])
+    fireEvent.doubleClick(btn(/Marker/))
+    now([mark('a', 60, 'Agent name')])
+    const field = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement
+    expect(field.value).toBe('Agent name')
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(sent).toEqual([])
+    fireEvent.doubleClick(btn(/Marker/))
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }))
+    now([mark('a', 60, 'Another')])
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'Enter' })
+    expect(sent).toEqual([[{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { color: '#a8433f' } }]])
   })
 
   it('while an agent works a marker still takes the playhead, and nothing else', () => {

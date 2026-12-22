@@ -91,7 +91,7 @@ export function curvePieces(points: readonly CurvePoint[]): CurvePiece[] {
 }
 
 /** A curve at `x`: held at its first and last point outside them. */
-export function curveAt(points: readonly CurvePoint[], x: number): number {
+export function curveLevel(points: readonly CurvePoint[], x: number): number {
   const first = points[0]!
   const last = points[points.length - 1]!
   if (x < first[0]) return first[1]
@@ -99,7 +99,7 @@ export function curveAt(points: readonly CurvePoint[], x: number): number {
   return pieceAt(curvePieces(points), x)
 }
 
-/** `curveAt` with the pieces worked out once. */
+/** `curveLevel` with the pieces worked out once. */
 function curveFn(points: readonly CurvePoint[]): (x: number) => number {
   const first = points[0]!
   const last = points[points.length - 1]!

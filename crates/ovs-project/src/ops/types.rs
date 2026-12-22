@@ -399,6 +399,10 @@ pub enum Op {
         sequence: String,
         volume_db: Option<f64>,
     },
+    /// The loudness of the export in LUFS; null leaves the mix as loud as it is.
+    SetLoudness {
+        lufs: Option<f64>,
+    },
     /// Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end).
     MoveTrack {
         sequence: String,

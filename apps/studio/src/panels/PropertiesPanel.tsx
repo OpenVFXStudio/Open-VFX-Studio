@@ -19,7 +19,7 @@ import { BeatSection, DuckSection, PanSection, ToneSection, VoiceSection } from 
 
 type Item = ClipItem | SceneItem | AdjustmentItem
 type TransformKey = 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'
-type ColorKey = keyof Color
+type ColorKey = keyof Color & ('exposure' | 'contrast' | 'saturation' | 'temperature' | 'vibrance')
 
 /** How a row is shown: the slider's ends and step in shown units, `factor` = shown / stored, `lo`..`hi` what may be
  *  typed (default: the slider's ends), and the unit. */

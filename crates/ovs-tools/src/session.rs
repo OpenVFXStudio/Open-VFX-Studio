@@ -98,7 +98,7 @@ pub fn tool_list() -> Vec<Tool> {
 
 /// What `set_keys` can key: the transform's numbers, the colour block, the volume and a clip's speed (its schema's
 /// enum, in order).
-const KEYABLE: [&str; 20] = [
+const KEYABLE: [&str; 30] = [
     "transform.x",
     "transform.y",
     "transform.scale",
@@ -117,6 +117,16 @@ const KEYABLE: [&str; 20] = [
     "color.saturation",
     "color.temperature",
     "color.vibrance",
+    "color.liftR",
+    "color.liftG",
+    "color.liftB",
+    "color.gammaR",
+    "color.gammaG",
+    "color.gammaB",
+    "color.gainR",
+    "color.gainG",
+    "color.gainB",
+    "color.lutStrength",
     "volumeDb",
     "speed",
 ];
@@ -1465,7 +1475,10 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 35] = [
+pub const READ_TOOLS: [&str; 38] = [
+    "measure_loudness",
+    "list_luts",
+    "read_scopes",
     "list_looks",
     "list_effects",
     "list_techniques",
@@ -1580,7 +1593,8 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         | "relink_media" => strict_keys(schema, args, &[]),
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
-        "set_master" | "set_sound" | "set_ducking" | "mark_beats" => strict_keys(schema, args, &[]),
+        "set_master" | "set_sound" | "set_ducking" | "mark_beats" | "measure_loudness"
+        | "set_loudness" => strict_keys(schema, args, &[]),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -1934,7 +1948,7 @@ impl ToolSession {
 
     /// The item as the core has it, for the tools that need its timing: `(item, version to expect)`. The version is the
     /// last one this connection saw, as in [`Self::expected_version`].
-    async fn item_for_keys<C: Core>(
+    pub(crate) async fn item_for_keys<C: Core>(
         &self,
         c: &C,
         seq: &str,
@@ -2941,6 +2955,7 @@ impl ToolSession {
             }
             "set_keys" => self.set_keys(c, a).await,
             "set_speed" => self.set_speed(c, a).await,
+            n if crate::colour::TOOLS.contains(&n) => self.colour_tool(n, c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
             // Effect pages (stage 3). The effect routes refuse keys they do not know: no runId (a page is a file, not
             // an edit of the timeline).
@@ -2980,6 +2995,8 @@ impl ToolSession {
             "set_sound" => self.set_sound(c, a).await,
             "set_ducking" => self.set_ducking(c, a).await,
             "mark_beats" => self.mark_beats(c, a).await,
+            "measure_loudness" => self.measure_loudness(c, a).await,
+            "set_loudness" => self.set_loudness(c, a).await,
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,

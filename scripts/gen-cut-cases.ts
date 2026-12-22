@@ -41,6 +41,11 @@ add('markers and comments', [V('V1', [clip('a', 0, 100)])], [[40, 60]], { marker
 add('a clip with its copy on top', [V('V1', [clip('a', 0, 100)]), V('V2', [clip('copy', 0, 100, { linkedTo: 'a' })])], [[40, 60]])
 add('a clip whose copy is on a locked track is not cut in two', [V('V1', [clip('a', 0, 100)]), V('V2', [clip('copy', 0, 100, { linkedTo: 'a' })], { locked: true })], [[40, 60]])
 add('a clip with speed keeps its map', [V('V1', [withSpeed(clip('a', 0, 100) as ClipItem, 2, null), clip('b', 60, 90)])], [[10, 20]])
+const mixed = () => [clip('a', 0, 30, { fadeIn: 5, transition: { to: 'b', kind: 'dissolve', length: 10 } }), clip('b', 30, 60, { in: 40, out: 70, fadeOut: 8 })]
+add('inside the clip before a transition: the second half has it', [V('V1', mixed())], [[8, 15]])
+add('inside the clip after a transition', [V('V1', mixed())], [[40, 48]])
+add('over a cut with a transition', [V('V1', mixed())], [[25, 35]])
+add('the whole clip after a transition', [V('V1', [...mixed(), clip('c', 60, 90)])], [[30, 60]])
 add('past the end of everything', [V('V1', abc())], [[80, 200]])
 add('an empty range', [V('V1', abc())], [[20, 20]])
 

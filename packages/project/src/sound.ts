@@ -88,6 +88,11 @@ export function ducksDb(refs: readonly DuckRef[] | undefined, points: (sequence:
   return (refs ?? []).reduce((db, r) => db + duckDb(points(r.sequence, r.track) ?? [], frame - r.shift), 0)
 }
 
+/** The loudness an export can be made to (LUFS), the one it is at first (YouTube's), and the highest peak it is left (dB). */
+export const LOUDNESS = { min: -36, max: -9, first: -14, peak: -1 } as const
+/** The loudness the export gets, null for the mix's own. */
+export const exportLoudness = (settings: { loudnessLufs: number; asMixed?: true | undefined }): number | null => (settings.asMixed ? null : settings.loudnessLufs)
+
 /** What all the strips do together, from the first a sound passes to the last. */
 export function mixMatrix(steps: readonly MixStep[] = []): Matrix {
   let [a, b, c, d]: Matrix = [1, 0, 0, 1]

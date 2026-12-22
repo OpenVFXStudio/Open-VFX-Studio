@@ -205,11 +205,7 @@ async fn evened_out_words_are_closer_and_as_loud_as_before_together() {
         let apart = db(loud) - db(quiet);
         assert!(apart < most && apart < last, "{even}: {apart:.1} dB apart");
         last = apart;
-        let all = db(rms(&x))
-            - db(rms(&vec![
-                0.25f32 * (0.4f32 * 1.04).sqrt() / 2f32.sqrt();
-                9
-            ]));
+        let all = db(rms(&x)) - db(rms(&[0.25f32 * (0.4f32 * 1.04).sqrt() / 2f32.sqrt(); 9]));
         assert!(all.abs() < 3.0, "{even}: {all:.1} dB louder in all");
     }
 }
@@ -257,12 +253,10 @@ async fn a_render_mixes_the_very_file_the_preview_plays() {
             clip.duration = Some(100);
             (clip.r#in, clip.out) = if s < 0.0 { (91, 191) } else { (40, 190) };
         }
-        let r = ClipSoundReq::of(clip, src.clone(), 30.0).unwrap();
-        let map: Option<SpeedMap> = clip.speed_map();
-        assert_eq!(
-            (r.map.clone(), r.cut()),
-            (map, if speed.is_some() { 0 } else { 40 })
-        );
+        let clip = clip.clone();
+        // Named as the core and the render name it: the path is part of the file's key.
+        let name = src.file_name().unwrap().to_string_lossy();
+        let src: PathBuf = ovs_render::join_path(&project_dir.to_string_lossy(), &name).into();
         let audio = seq
             .tracks
             .iter_mut()
@@ -275,6 +269,12 @@ async fn a_render_mixes_the_very_file_the_preview_plays() {
             seq_id: seq.id.clone(),
             state: State::new(project, vec![seq]),
         };
+        let r = ClipSoundReq::of(&b.state, &clip, src.clone()).unwrap();
+        let map: Option<SpeedMap> = clip.speed_map();
+        assert_eq!(
+            (r.map.clone(), r.cut()),
+            (map, if speed.is_some() { 0 } else { 40 })
+        );
         render(&b, &project_dir.join("out.mp4"), 1.0).await.unwrap();
         let made = both_sides(&clip_sound_path(&r, &project_dir).unwrap());
         let mix = both_sides(&b.render_dir().join("audio-joined.wav"));

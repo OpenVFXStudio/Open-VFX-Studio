@@ -1839,6 +1839,20 @@ impl Schema for Asset {
 pub struct Settings {
     #[serde(serialize_with = "num::ser")]
     pub loudness_lufs: f64,
+    /// `Some(true)`: the export is as loud as the mix is, and `loudness_lufs` does not count.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub as_mixed: Option<bool>,
+}
+
+impl Settings {
+    /// The loudness the export gets (LUFS); None: the mix's own.
+    pub fn export_loudness(&self) -> Option<f64> {
+        (self.as_mixed != Some(true)).then_some(self.loudness_lufs)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2122,6 +2136,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         assets: IndexMap::new(),
         settings: Settings {
             loudness_lufs: -14.0,
+            as_mixed: None,
         },
         look_pins: IndexMap::new(),
         technique_pins: IndexMap::new(),

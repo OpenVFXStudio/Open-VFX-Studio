@@ -435,9 +435,11 @@ function HeightEdge({ row, own, title, onDrag, onDone }: { row: TrackRow; own: b
   )
 }
 
-/** A name being changed in its place: Enter or leaving it keeps the new one, Escape gives it up. */
+/** A name being changed in its place: Enter or leaving it keeps the new one, Escape gives it up. One left as it was is no
+ *  new one: an agent may have renamed it meanwhile. */
 function NameField({ value, label, onDone }: { value: string; label: string; onDone(name: string | null): void }) {
   const ref = useRef<HTMLInputElement>(null)
+  const was = useRef(value)
   const done = useRef(false)
   useEffect(() => {
     ref.current?.focus({ preventScroll: true })
@@ -447,7 +449,7 @@ function NameField({ value, label, onDone }: { value: string; label: string; onD
     if (done.current) return
     done.current = true
     const header = ref.current?.closest<HTMLElement>('.track-header')
-    onDone(name)
+    onDone(name === was.current ? null : name)
     if (back) header?.focus({ preventScroll: true })
   }
   return (

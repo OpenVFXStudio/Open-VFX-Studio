@@ -7,6 +7,7 @@
 //  - Foreign event: applied to confirmed, pending re-applied (a batch that no longer applies is dropped + toast).
 //  - Own echo (id matches): applied to confirmed, removed from pending.
 //  - 409: that batch is dropped from pending, display recomputed, toast.
+//  - An edit still being made (a key held down) is the last of `pending`, not sent until it is over (`holdLocal`).
 //  - Re-sync (reconnect, gap): serialized, latest wins; confirmed = fresh server state; pending batches whose
 //    POST already succeeded are already in it and are dropped (their later echo is dropped by revision, R30).
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
@@ -420,6 +421,11 @@ export interface StudioState {
   load(): Promise<void>
   /** `name`: what History calls it, for an edit that its ops do not say well (timeline/editNames.ts). */
   applyLocal(ops: Op[], name?: string): Promise<void>
+  /** An edit still being made, as while a key that moves a clip is held down: shown like any other, sent as one by
+   *  `sendHeld`. `make` gives all of it, on the sequences as they are without it; the next call with the same `id` makes
+   *  it anew (`going`), unless it was sent meanwhile. An edit with another id, any other edit and undo send it first. */
+  holdLocal(id: string, make: (sequences: ReadonlyMap<string, Sequence>, going: boolean) => Op[]): void
+  sendHeld(): Promise<void>
   handleEvent(e: CoreEvent): void
   /** Re-fetches jobs, comments, history and agents (used after local comment / undo / send actions). */
   refreshSide(): Promise<void>
@@ -547,6 +553,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
   /** Server revision (R30) that `confirmed` reflects. */
   let confirmedRev = 0
   let pending: Pending[] = []
+  /** The batch in `pending` that is still being made, and which edit it is. */
+  let held: { of: string; batch: Pending } | null = null
   let idle: Promise<void> = Promise.resolve()
   let syncing: Promise<void> | null = null
   let syncAgain = false
@@ -571,6 +579,24 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       return { toast: m.store.editFailed(plainRefusal(r, m)), toastAbout: null }
     }
 
+    /** The user's edits wait while an agent works. One that was made all the same says so: it is gone. */
+    const agentRefused = () => editRefused({ code: 'AgentWorking', message: '' })
+
+    /** `batches` on top of confirmed: the state, those that apply, and why the last that does not was refused. */
+    const replay = (from: OpState, batches: readonly Pending[]) => {
+      let state = from
+      const kept: Pending[] = []
+      let refused: Refused | null = null
+      for (const p of batches) {
+        const r = applyOps(state, p.ops, HUMAN, new Map())
+        if (r.ok) {
+          state = r.state
+          kept.push(p)
+        } else if (!p.maybeIn) refused = r.error
+      }
+      return { state, kept, refused }
+    }
+
     /**
      * Display state = pending re-applied onto confirmed. A batch whose reply rev is <= confirmedRev is already in
      * confirmed and is dropped first (no replay, no toast). Of the rest, one that no longer applies is dropped; that
@@ -579,16 +605,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
     const rebase = (quiet = false): void => {
       if (!confirmed) return
       pending = pending.filter((p) => p.rev === null || p.rev > confirmedRev)
-      let cur: OpState = confirmed
-      const kept: Pending[] = []
-      let refused: Refused | null = null
-      for (const p of pending) {
-        const r = applyOps(cur, p.ops, HUMAN, new Map())
-        if (r.ok) {
-          cur = r.state
-          kept.push(p)
-        } else if (!p.maybeIn) refused = r.error
-      }
+      const { state: cur, kept, refused } = replay(confirmed, pending)
       pending = kept
       const cs = get().currentSequence
       set({
@@ -656,7 +673,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             }
             confirmed = { project: fresh.project, sequences: fresh.sequences }
             confirmedRev = fresh.rev
-            for (const p of pending) if (p.rev === null) p.maybeIn = true
+            for (const p of pending) if (p.rev === null && p !== held?.batch) p.maybeIn = true
             // Events that arrived during the fetch: older ones are in the snapshot, newer ones continue it in order.
             const events = buffered.sort((x, y) => x.rev - y.rev)
             buffered = []
@@ -679,6 +696,40 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       idle = Promise.all([idle, syncing.catch(() => undefined)]).then(() => undefined)
       return syncing
     }
+    /** Sends a batch that is in `pending` and shown. */
+    const send = async (batch: Pending, name?: string): Promise<void> => {
+      set({ saving: true })
+      try {
+        const res = await api.post<{ rev?: number }>('/api/ops', { actor: HUMAN, clientBatchId: batch.id, ops: batch.ops, ...(name ? { description: name } : {}) })
+        // Accepted. It stays shown until its echo (or a snapshot) confirms it; a reply rev <= confirmedRev means it already is.
+        if (typeof res?.rev === 'number') {
+          batch.rev = res.rev
+          if (pending.includes(batch) && batch.rev <= confirmedRev) rebase(true)
+        }
+      } catch (e) {
+        pending = pending.filter((p) => p !== batch)
+        if (e instanceof ApiError && e.status === 409 && e.error.code === 'AgentWorking') {
+          // An agent started meanwhile: its bar shows who.
+          rebase()
+          set(agentRefused())
+          await track(api.get<AgentWork>('/api/agent-work').then((w) => set({ agentWork: w?.editing ? { ...w, heardAt: Date.now() } : NO_AGENT_WORK })))
+          return
+        }
+        if (e instanceof ApiError && e.status === 409) {
+          rebase()
+          set(editRefused(e.error))
+          return
+        }
+        // Taken back at once: when nothing answers, reading the project again fails too.
+        rebase()
+        const m = MESSAGES[get().lang]
+        set({ toast: m.store.editFailed(plainError(e, m)), toastAbout: null })
+        await track(resync())
+      } finally {
+        if (!pending.some((p) => p.rev === null && p !== held?.batch)) set({ saving: false })
+      }
+    }
+
     const track = (p: Promise<void>): Promise<void> => {
       const q = p.catch(() => undefined)
       idle = Promise.all([idle, q]).then(() => undefined)
@@ -820,8 +871,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
 
       async applyLocal(ops, name) {
         if (!confirmed || ops.length === 0) return
-        // While an agent works the user's edits wait (the bar says so and offers Stop).
-        if (agentBusy(get())) return
+        void get().sendHeld()
+        if (agentBusy(get())) return set(agentRefused())
         // Ids are made once, here: a rebase re-applies the same batch and the core keeps them (live check L3).
         const batch: Pending = { id: newBatchId(), ops: withIds(ops), rev: null, maybeIn: false }
         pending.push(batch)
@@ -831,35 +882,30 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           await track(resync())
           return
         }
-        set({ saving: true })
-        try {
-          const res = await api.post<{ rev?: number }>('/api/ops', { actor: HUMAN, clientBatchId: batch.id, ops: batch.ops, ...(name ? { description: name } : {}) })
-          // Accepted. It stays shown until its echo (or a snapshot) confirms it; a reply rev <= confirmedRev means it already is.
-          if (typeof res?.rev === 'number') {
-            batch.rev = res.rev
-            if (pending.includes(batch) && batch.rev <= confirmedRev) rebase(true)
-          }
-        } catch (e) {
-          pending = pending.filter((p) => p !== batch)
-          if (e instanceof ApiError && e.status === 409 && e.error.code === 'AgentWorking') {
-            // An agent started meanwhile: show its bar, not an error.
-            rebase()
-            await track(api.get<AgentWork>('/api/agent-work').then((w) => set({ agentWork: w?.editing ? { ...w, heardAt: Date.now() } : NO_AGENT_WORK })))
-            return
-          }
-          if (e instanceof ApiError && e.status === 409) {
-            rebase()
-            set(editRefused(e.error))
-            return
-          }
-          // Taken back at once: when nothing answers, reading the project again fails too.
-          rebase()
-          const m = MESSAGES[get().lang]
-          set({ toast: m.store.editFailed(plainError(e, m)), toastAbout: null })
-          await track(resync())
-        } finally {
-          if (!pending.some((p) => p.rev === null)) set({ saving: false })
-        }
+        await send(batch, name)
+      },
+
+      holdLocal(id, make) {
+        if (held && held.of !== id) void get().sendHeld()
+        if (!confirmed) return
+        if (agentBusy(get())) return void get().sendHeld()
+        const was = held?.batch
+        pending = pending.filter((p) => p !== was)
+        const ops = make(replay(confirmed, pending).state.sequences, was !== undefined)
+        const batch: Pending = { id: was?.id ?? newBatchId(), ops: withIds(ops), rev: null, maybeIn: false }
+        held = { of: id, batch }
+        if (ops.length) pending.push(batch)
+        rebase()
+      },
+
+      async sendHeld() {
+        const batch = held?.batch
+        held = null
+        if (!batch || !pending.includes(batch)) return
+        if (!agentBusy(get())) return send(batch)
+        pending = pending.filter((p) => p !== batch)
+        rebase()
+        set(agentRefused())
       },
 
       handleEvent(e) {

@@ -4,6 +4,8 @@
 // crates/ovs-render/tests/adjust_parity.rs draws a chart both ways and compares them.
 import { gradeTable, isTableNeutral } from '@ovs/project/grade'
 import type { FrameValues } from '@ovs/project/values'
+import type { LutPixels } from '@ovs/scene/grade-gl'
+import { fitLut, lutFilter } from '../colour/lutFit'
 import type { PlayerLayer } from './player'
 
 /** One filter primitive: its element, its attributes and what is inside it. */
@@ -71,8 +73,8 @@ function vibrance(i: number, from: string): Primitive[] {
 }
 
 /** The filter that changes a picture as the render's colour filters and washes do with these values, in their order;
- *  empty when they change nothing. */
-export function adjustFilter(v: FrameValues): Primitive[] {
+ *  empty when they change nothing. `lut`: the points of the LUT they name, once read. */
+export function adjustFilter(v: FrameValues, lut?: LutPixels): Primitive[] {
   const out: Primitive[] = []
   let from = 'SourceGraphic'
   const add = (p: Primitive, result: string) => {
@@ -95,10 +97,15 @@ export function adjustFilter(v: FrameValues): Primitive[] {
     out.push(...vibrance(clamp(v.vibrance, -2, 2), from))
     from = 'vibrance'
   }
-  // The wheels and curves are a table already. A LUT is not shown here: a page has no filter for one.
+  // The wheels and curves are a table already.
   if (v.grade && !isTableNeutral(v.grade)) {
     const t = gradeTable(v.grade)
     add(curves((ch, c) => t[ch * 256 + Math.round(c * 255)]! / 255), 'graded')
+  }
+  // A LUT comes as near as filters can (lutFit.ts).
+  if (lut && v.grade?.lut !== undefined && v.grade.lutStrength > 0) {
+    out.push(...lutFilter(fitLut(lut), v.grade.lutStrength, from))
+    from = 'lut'
   }
   const washes = v.washes.filter((w) => w.amount > 0)
   if (washes.length > 0) {

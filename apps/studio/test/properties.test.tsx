@@ -366,7 +366,8 @@ describe('Properties section', () => {
     const head = within(flip).getByRole('button', { name: 'Flip' })
     expect((head as HTMLButtonElement).disabled).toBe(false)
     for (const b of within(flip).getAllByRole('button')) if (b !== head) expect((b as HTMLButtonElement).disabled).toBe(true)
-    for (const r of screen.getAllByRole('radio')) expect((r as HTMLInputElement).disabled).toBe(true)
+    // The scopes' and curves' tabs only change what shows too.
+    for (const r of within(screen.getByRole('region', { name: 'Blend' })).getAllByRole('radio')) expect((r as HTMLInputElement).disabled).toBe(true)
   })
 
   it('an agent starting mid-drag drops the half-made change', () => {

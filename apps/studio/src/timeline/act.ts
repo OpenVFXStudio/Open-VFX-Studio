@@ -6,6 +6,7 @@ import { t } from '../i18n'
 import { allIds, clipOnto, deletePlan, drifts, editIds, nextCut, placed, splitPlan } from './edits'
 import { removeCut } from './cuts'
 import { EDIT_NAMES, type EditName } from './editNames'
+import { whenLetGo } from './held'
 import { nextStep } from './interactions'
 import { trackCalled } from './rows'
 import { setTracks } from './trackEdits'
@@ -161,23 +162,49 @@ export function selectAll(): void {
   if (seq) s.setSelection(allIds(seq))
 }
 
-/** A held key repeats 30 times a second and an edit of a long project takes longer than that: the steps of one hold are
- *  gathered, so the clip keeps up with the key. */
+/** A held key repeats 30 times a second and an edit of a long project takes longer than that: its steps are gathered, so
+ *  the clip keeps up with the key. */
 const NUDGE_MS = 120
-let gathered = 0
+/** The clips a held key moves (those it was pressed for), how far they are moved by now, and what does not show yet. */
+let nudged: { seq: string; ids: string[]; by: number; more: number } | null = null
 let nudging: ReturnType<typeof setTimeout> | null = null
-function flushNudge(): void {
+function showNudge(): void {
   nudging = null
-  const n = now()
-  const delta = gathered
-  gathered = 0
-  if (!n || !delta || !n.ids.length) return
-  applyPlan(n.seq, moveItems(n.seq, n.ids, { delta, trackDelta: 0, keepTracks: true }), 'place')
-  nudging = setTimeout(flushNudge, NUDGE_MS)
+  const n = nudged
+  if (!n?.more) return
+  useStudio.getState().holdLocal(`nudge ${n.seq} ${n.ids}`, (all, going) => {
+    const seq = all.get(n.seq)
+    if (!seq) return []
+    const plan = moveItems(seq, n.ids, { delta: (going ? n.by : 0) + n.more, trackDelta: 0, keepTracks: true })
+    const op = plan.ops[0]
+    // As far as it really went, so that the way back from a neighbour starts there.
+    n.by = op?.op === 'moveItem' ? op.start - placed(seq, [op.item])[0]!.item.start : 0
+    const text = plan.stopped && stoppedText(seq, plan.stopped, plan.ops.length > 0, 'place', false)
+    if (text) note(text)
+    return plan.ops
+  })
+  n.more = 0
+  nudging = setTimeout(showNudge, NUDGE_MS)
 }
+function endNudge(): void {
+  if (nudging !== null) clearTimeout(nudging)
+  showNudge()
+  if (nudging !== null) clearTimeout(nudging)
+  nudging = null
+  nudged = null
+  void useStudio.getState().sendHeld()
+}
+/** Moves what is chosen by `by` frames; all that a held key does is one edit. */
 export function nudge(by: number): void {
-  gathered += by
-  if (nudging === null) flushNudge()
+  const n = now()
+  if (!n?.ids.length) return
+  if (nudged && (nudged.seq !== n.seq.id || String(nudged.ids) !== String(n.ids))) endNudge()
+  if (!nudged) {
+    nudged = { seq: n.seq.id, ids: n.ids, by: 0, more: 0 }
+    whenLetGo(endNudge)
+  }
+  nudged.more += by
+  if (nudging === null) showNudge()
 }
 
 export function goToCut(dir: -1 | 1): void {

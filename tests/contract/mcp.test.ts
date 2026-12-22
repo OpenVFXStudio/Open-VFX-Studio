@@ -1,8 +1,9 @@
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { LoggingMessageNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { addFakeAsset, cleanupTmp, clipOp, createProject, fakeAsset, hasChrome, hasFfmpeg, human, itemsOf, mcpClient, skipUnless, startBinaryCore, until, type BinaryCore } from './harness.js'
+import { addFakeAsset, cleanupTmp, clipOp, createProject, fakeAsset, hasChrome, hasFfmpeg, human, itemsOf, mcpClient, skipUnless, startBinaryCore, tmpDir, until, type BinaryCore } from './harness.js'
 
 const STALE_TEXT = 'The user changed or is holding this item; call get_timeline and try again.'
 
@@ -10,7 +11,7 @@ const STALE_TEXT = 'The user changed or is holding this item; call get_timeline 
 const TOOLS = [
   'get_project', 'get_timeline', 'get_frame', 'list_assets', 'import_media', 'move_to_folder', 'edit_folder', 'remove_media', 'relink_media', 'get_pending_edits', 'get_recovery', 'resolve_pending_edit',
   'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'add_marker', 'set_marker', 'delete_marker', 'add_track', 'move_track', 'delete_track', 'apply_ops', 'render', 'export_queue', 'get_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
-  'move_item', 'trim_item', 'split_item', 'delete_item', 'move_items', 'ripple_delete', 'cut_range', 'close_gap', 'insert_gap', 'duplicate_items', 'detach_audio', 'set_volume', 'level_audio', 'mark_beats', 'set_ducking', 'set_sound', 'set_master', 'set_transform', 'set_keys', 'set_speed', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'add_adjustment', 'set_blur',
+  'move_item', 'trim_item', 'split_item', 'delete_item', 'move_items', 'ripple_delete', 'cut_range', 'close_gap', 'insert_gap', 'duplicate_items', 'detach_audio', 'set_volume', 'level_audio', 'set_loudness', 'measure_loudness', 'mark_beats', 'set_ducking', 'set_sound', 'set_master', 'set_transform', 'set_keys', 'set_speed', 'set_grade', 'copy_grade', 'match_grade', 'add_lut', 'list_luts', 'read_scopes', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'add_adjustment', 'set_blur',
   'list_styles', 'create_style', 'edit_style', 'save_style_as', 'use_style', 'rename_style', 'export_style', 'import_style', 'get_style_sources',
 ].sort()
 
@@ -258,6 +259,30 @@ describe('mcp: keys and built-in looks', () => {
     expect((await humanItem(id!)).effects[0]).toMatchObject({ id: fx, on: false, settings: { strength: 0.5 } })
     await ok('remove_effect', { item: id, id: fx })
     expect((await humanItem(id!)).effects ?? []).toEqual([])
+  })
+})
+
+describe('mcp: colour', () => {
+  it('set_grade, copy_grade, set_keys on a wheel, add_lut and list_luts write what the core accepts', async () => {
+    const add = async (startSec: number) => Object.keys((await ok('add_clip', { asset: 'av', track: v1, startSec, inSec: 0, outSec: 2 })).json().touched)[0]!
+    const [a, b] = [await add(600), await add(610)]
+    const cube = path.join(await tmpDir('ovs 룩 '), '밝게 A.cube')
+    await writeFile(cube, 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n')
+    expect((await ok('add_lut', { paths: [cube] })).json().luts).toEqual([{ path: 'luts/밝게 A.cube', size: 2 }])
+    await ok('set_grade', { item: a, saturation: 0.2, lift: [0.1, 0, -0.1], gain: 0.05, curveB: [[0, 0.1], [1, 1]], lut: 'luts/밝게 A.cube', lutStrength: 0.5 })
+    const graded = { saturation: 0.2, liftR: 0.1, liftB: -0.1, gainR: 0.05, gainG: 0.05, gainB: 0.05, curveB: [[0, 0.1], [1, 1]], lut: 'luts/밝게 A.cube', lutStrength: 0.5 }
+    expect((await humanItem(a)).color).toEqual(graded)
+    await ok('set_grade', { item: b, exposure: 1 })
+    await ok('copy_grade', { from: a, to: [b] })
+    expect((await humanItem(b)).color).toEqual(graded)
+    await ok('set_keys', { item: b, property: 'color.gammaG', keys: [{ atSec: 610, value: 0 }, { atSec: 611, value: 0.2 }] })
+    expect((await humanItem(b)).color.gammaG).toEqual({ keys: [{ f: 0, v: 0 }, { f: 30, v: 0.2 }] })
+    await ok('set_grade', { item: b, reset: true })
+    expect((await humanItem(b)).color).toBeUndefined()
+    expect((await call('set_grade', { item: a, lut: '../a.cube' })).r.isError).toBe(true)
+    expect((await call('set_grade', { item: a, lift: 3 })).r.isError).toBe(true)
+    expect((await call('set_grade', { item: a, curve: [[0.5, 0], [0.4, 1]] })).r.isError).toBe(true)
+    expect((await ok('list_luts', {})).json().luts).toHaveLength(1)
   })
 })
 
