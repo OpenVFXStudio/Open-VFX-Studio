@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
+use super::addons::AddonSource;
 use super::recipe::Recipe;
 use super::{Models, agent, agent_family, folder, folder_look, install};
 use crate::errors::{ApiError, ApiResult};
@@ -49,6 +50,19 @@ pub struct Row {
     pub by: Vec<String>,
     /// The person can remove it.
     pub remove: bool,
+    /// It cannot be downloaded again, for this is where it came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Origin>,
+}
+
+/// Where something came from that no download brings back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    /// The person's agent wrote it; its code goes with it ([`install::remove`]).
+    Agent,
+    /// An add-on the person brought in from a file.
+    File,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -253,6 +267,7 @@ pub fn measure(m: &Models) -> Sizes {
         python: 0,
         by: Vec::new(),
         remove: matches!(kind, Kind::Model | Kind::Addon | Kind::LeftFiles),
+        from: None,
     };
     let hub = l.hf.join("hub");
     let mut other = 0;
@@ -294,14 +309,19 @@ pub fn measure(m: &Models) -> Sizes {
             }
         }
         let files = of_model.get(&r.id).copied().unwrap_or(0);
+        let made = agent::own_env(r) || agent_family::made_by_agent(r);
         rows.push(Row {
             python,
+            from: made.then_some(Origin::Agent),
             ..row(Kind::Model, &r.id, &r.name, files + python)
         });
     }
     for a in m.installed_addons() {
         let bytes = size_of(&l.addons.join(&a.id));
-        rows.push(row(Kind::Addon, &a.id, &a.name, bytes));
+        rows.push(Row {
+            from: (a.source == AddonSource::File).then_some(Origin::File),
+            ..row(Kind::Addon, &a.id, &a.name, bytes)
+        });
     }
     let mut python = common;
     for (id, bytes) in own {

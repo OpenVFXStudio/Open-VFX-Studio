@@ -44,6 +44,7 @@ const NO_MODEL: &[&str] = &[
     "proxy",
     "thumbs",
     "waveform",
+    "vfx-preview",
     "export-otio",
     "install-scene-package",
     "control-pose",

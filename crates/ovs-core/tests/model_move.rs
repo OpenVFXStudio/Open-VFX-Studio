@@ -626,6 +626,23 @@ fn links_inside_the_cache_come_along() {
     assert!(!repo.exists());
 }
 
+/// Another OVS took the folder after it was looked at: its mark is not written over.
+#[test]
+fn a_new_move_goes_into_no_folder_that_has_a_mark() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let to = t.path().join("ovs-models");
+    let mark = to.join("ovs-models.json");
+    let theirs = br#"{"id":"theirs","home":"C:\\other","whole":true}"#;
+    put(&mark, theirs);
+    let was = files(h.path());
+    let e = run(h.path(), Some(&to), None).unwrap_err();
+    assert_eq!(e.code(), "notEmpty");
+    assert_eq!(std::fs::read(&mark).unwrap(), theirs);
+    assert_eq!(folder::place(h.path()), Place::Usual);
+    whole(h.path(), &was);
+}
+
 /// Removed from the old folder since: the copy is the only one left, so going on does not delete it. It is a whole
 /// add-on, listed and removed there like any other.
 #[test]
@@ -803,7 +820,7 @@ fn an_old_file_goes_only_while_its_copy_has_the_same_bytes() {
         .split('/')
         .chain(["refs", "main"])
         .fold(h.path().to_path_buf(), |p, s| p.join(s));
-    assert_eq!(d.kept, [main.clone()]);
+    assert_eq!(d.kept, std::slice::from_ref(&main));
     assert_eq!(std::fs::read(main).unwrap(), b"abc");
 }
 

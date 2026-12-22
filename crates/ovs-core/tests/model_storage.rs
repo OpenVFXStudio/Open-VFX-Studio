@@ -169,6 +169,47 @@ async fn each_row_says_what_stops_working_without_it() {
     p.core.close().await;
 }
 
+/// Removing one deletes it for good: the question must not promise a new download.
+#[tokio::test]
+async fn what_cannot_be_downloaded_again_says_where_it_came_from() {
+    let mut p = pc().await;
+    let home = p.core.home.path().to_path_buf();
+    let models = home.join("models");
+    let made = |id: &str, family: bool| {
+        let mut r = json!({
+            "id": id, "name": id, "kind": "image", "license": "MIT", "commercial": true, "vramGb": 1, "diskGb": 1,
+            "python": {"packages": []}, "files": [], "inputs": [], "output": "image", "source": "agent"
+        });
+        if family {
+            r["family"] = json!(id);
+        }
+        r.to_string()
+    };
+    let mine = models.join("agent/mine/working/recipe.json");
+    put(&mine, made("mine", false).as_bytes());
+    let kin = models.join("recipes/kin/recipe.json");
+    put(&kin, made("kin", true).as_bytes());
+    for id in ["mine", "kin"] {
+        put(&models.join(format!("installed/{id}.json")), b"{}");
+    }
+    let hub = home.join("addons/web");
+    let addon = json!({
+        "id": "web", "name": "Web", "kind": "lora", "base": [], "source": "huggingface", "repo": "o/web",
+        "weight": "w.safetensors", "files": [{"path": "w.safetensors", "sha256": "00", "bytes": 4}]
+    });
+    put(&hub.join("addon.json"), addon.to_string().as_bytes());
+    sized(&hub.join("w.safetensors"), 4);
+    let v = sizes(&p.core).await;
+    for id in ["mine", "kin"] {
+        assert_eq!(row(&v, "model", id)["from"], "agent", "{id}");
+    }
+    assert_eq!(row(&v, "addon", "ink")["from"], "file");
+    for (kind, id) in [("model", "one"), ("addon", "web")] {
+        assert_eq!(row(&v, kind, id).get("from"), None, "{id}");
+    }
+    p.core.close().await;
+}
+
 #[tokio::test]
 async fn only_what_no_model_uses_can_be_cleared() {
     let mut p = pc().await;

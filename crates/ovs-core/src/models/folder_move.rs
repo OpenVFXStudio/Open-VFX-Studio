@@ -63,6 +63,9 @@ pub struct Journal {
     /// What earlier tries wrote of files that are gone from the folder in use since: it stays ([`Move::clear_way`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stay: Vec<String>,
+    /// Every file is there and the same; written just before the switch. The usual place has no mark that says it.
+    #[serde(default)]
+    pub done: bool,
     /// Why it stopped ([`Stop::code`]); absent when OVS ended in the middle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
@@ -86,7 +89,7 @@ impl Journal {
     }
 
     /// The folder the files were in is there, and is that one.
-    fn from_there(&self) -> bool {
+    fn old_there(&self) -> bool {
         self.from
             .as_deref()
             .is_none_or(|f| folder::mark_of(f).is_some_and(|m| Some(m.id) == self.from_id))
@@ -180,8 +183,8 @@ pub fn left(home: &Path) -> Left {
         Place::Moved(n) => (Some(n.folder.as_path()), Some(&n.id)),
     };
     if at == j.to.as_deref() && id.is_none_or(|id| *id == j.id) {
-        // In the usual place there is no mark to ask: going there without a move forgets the journal ([`go_usual`]).
-        return if place.there() {
+        // A chosen folder says itself that it is whole (it is used only then); of the usual one the journal says it.
+        return if place.there() && (id.is_some() || j.done) {
             Left::Old(j)
         } else {
             Left::Nothing
@@ -204,7 +207,7 @@ impl Left {
     pub fn there(&self) -> bool {
         match self {
             Left::Nothing => false,
-            Left::Old(j) => j.from_there(),
+            Left::Old(j) => j.old_there(),
             Left::Copy(j) => j.copy_there(),
         }
     }
@@ -604,6 +607,7 @@ impl Move<'_> {
             links: found.links.clone(),
             flat: !found.links.is_empty() && !self.takes_links(),
             stay: Vec::new(),
+            done: false,
             why: None,
             file: None,
         };
@@ -774,7 +778,12 @@ impl Move<'_> {
             .and_then(|()| self.step(Step::Marked))
             .map_err(|e| self.write_stop(j, self.to.unwrap_or(&to.hf), e))
             .and_then(|()| {
-                folder::point(self.home, note.as_ref())
+                let done = Journal {
+                    done: true,
+                    ..j.clone()
+                };
+                write_journal(self.home, &done)
+                    .and_then(|()| folder::point(self.home, note.as_ref()))
                     .map_err(|e| Stop::Write(self.home.to_path_buf(), e.to_string()))
             });
         if let Err(stop) = switched
@@ -808,7 +817,7 @@ impl Move<'_> {
 
     fn read_stop(&self, j: &Journal, path: &Path, e: io::Error) -> Stop {
         match &j.from {
-            Some(f) if !j.from_there() => Stop::Gone(f.clone()),
+            Some(f) if !j.old_there() => Stop::Gone(f.clone()),
             _ => Stop::Read(path.to_path_buf(), e.to_string()),
         }
     }
@@ -1057,8 +1066,12 @@ pub enum NotDeleted {
     Same,
 }
 
-/// The coarsest time a drive keeps (FAT: two seconds).
-const TIMES: u64 = 2_000_000_000;
+/// Whether two times are the same, one of them perhaps kept by a drive that rounds it (exFAT to 10 ms, FAT to 2 s).
+fn same_time(a: u64, b: u64) -> bool {
+    const ROUND: u64 = 10_000_000;
+    let rounded = a.is_multiple_of(ROUND) || b.is_multiple_of(ROUND);
+    a == b || (rounded && a.abs_diff(b) <= 2_000_000_000)
+}
 
 /// Whether two files hold the same bytes. A copy gets the time of its file when the two have been compared, so the same
 /// size and time are enough; where the times differ (a drive that keeps none, a file written since) both are read.
@@ -1069,7 +1082,7 @@ fn equal(a: &Path, b: &Path) -> bool {
     x.is_file()
         && y.is_file()
         && x.len() == y.len()
-        && (written_at(&x).abs_diff(written_at(&y)) < TIMES || same_bytes(a, b).unwrap_or(false))
+        && (same_time(written_at(&x), written_at(&y)) || same_bytes(a, b).unwrap_or(false))
 }
 
 fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
@@ -1327,4 +1340,19 @@ fn prune(dir: &Path) {
         }
     }
     let _ = std::fs::remove_dir(dir);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drive_that_rounds_times_keeps_the_same_one_and_a_later_write_is_another() {
+        let at = 1_797_970_871_864_757_200;
+        assert!(same_time(at, at));
+        assert!(same_time(at, at / 10_000_000 * 10_000_000), "exFAT");
+        assert!(same_time(at, 1_797_970_872_000_000_000), "FAT");
+        assert!(!same_time(at, at + 100), "written again at once");
+        assert!(!same_time(at, 1_797_970_880_000_000_000));
+    }
 }
