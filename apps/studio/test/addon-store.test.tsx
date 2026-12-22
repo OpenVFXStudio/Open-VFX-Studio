@@ -399,6 +399,8 @@ describe('adding a file with the desktop picker', () => {
     // The path is shown, not typed.
     expect(within(form).queryByLabelText('File path (.safetensors)')).toBeNull()
     expect(form.textContent).toContain('내 로라.safetensors')
+    // The keyboard is in the form, so Escape closes it and not the library behind it.
+    expect(form.contains(document.activeElement)).toBe(true)
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/addons/import')?.body.path).toBe('C:\\Users\\김\\내 로라.safetensors'))
   })
