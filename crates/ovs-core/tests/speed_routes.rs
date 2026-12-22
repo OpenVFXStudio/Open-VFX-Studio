@@ -525,7 +525,7 @@ async fn a_render_that_ends_prunes_the_speed_caches() {
         .core
         .post(
             "/api/render",
-            json!({ "outFile": s.dir.join("out 출력.mp4") }),
+            json!({ "outFile": s.dir.join("out 출력.mp4"), "size": 360 }),
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());

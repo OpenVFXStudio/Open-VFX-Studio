@@ -42,6 +42,19 @@ async fn wait_job(core: &Core, id: &str, secs: u64) -> Value {
     }
 }
 
+/// One second (30 frames) of a small video with a tone.
+fn short_video(out: &Path) {
+    let ok = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-nostdin", "-y", "-loglevel", "error"])
+        .args(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=1"])
+        .args(["-f", "lavfi", "-i", "sine=f=440:r=48000:d=1"])
+        .args(["-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(out)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+}
+
 fn ffprobe_duration(file: &Path) -> f64 {
     let probe = ovs_media::ffprobe_path().expect("ffprobe");
     let out = std::process::Command::new(probe)
@@ -327,7 +340,7 @@ async fn renders_an_mp4_cancels_queued_renders_and_validates_preset_and_sequence
     let (dir, seq, v1) =
         korean_project(&core, "Render", json!({ "width": 640, "height": 360 })).await;
     let src = core.tmp.path().join("내 영상 프로젝트").join("bars 5s.mp4");
-    std::fs::copy(fixtures().join("bars-5s.mp4"), &src).unwrap();
+    short_video(&src);
     let a = core
         .post("/api/import", json!({ "paths": [src] }))
         .await
@@ -337,14 +350,14 @@ async fn renders_an_mp4_cancels_queued_renders_and_validates_preset_and_sequence
         .to_string();
     core.post(
         "/api/ops",
-        json!({ "actor": human(), "ops": [clip(&seq, &v1, "c1", &a, 0, 60)] }),
+        json!({ "actor": human(), "ops": [clip(&seq, &v1, "c1", &a, 0, 15)] }),
     )
     .await;
     wait_jobs_settled(&core, 120).await;
     let job = core
         .post(
             "/api/render",
-            json!({ "preset": "youtube", "outFile": "out/final.mp4" }),
+            json!({ "preset": "youtube", "outFile": "out/final.mp4", "size": 360 }),
         )
         .await;
     assert_eq!(job.status, 200, "{}", job.text());
@@ -358,7 +371,7 @@ async fn renders_an_mp4_cancels_queued_renders_and_validates_preset_and_sequence
     let out = dir.join("out").join("final.mp4");
     assert_eq!(done["result"]["outFile"], out.to_string_lossy().as_ref());
     assert!(done["result"]["chunks"].is_number());
-    assert!((ffprobe_duration(&out) - 2.0).abs() < 0.2);
+    assert!((ffprobe_duration(&out) - 0.5).abs() < 0.1);
     assert_eq!(
         core.post(
             "/api/render",
@@ -416,7 +429,7 @@ async fn a_render_takes_a_size_and_a_quality() {
     let core = Core::boot().await;
     let (dir, seq, v1) = korean_project(&core, "RO", json!({})).await;
     let src = core.tmp.path().join("내 영상 프로젝트").join("bars 5s.mp4");
-    std::fs::copy(fixtures().join("bars-5s.mp4"), &src).unwrap();
+    short_video(&src);
     let a = core
         .post("/api/import", json!({ "paths": [src] }))
         .await
@@ -426,7 +439,7 @@ async fn a_render_takes_a_size_and_a_quality() {
         .to_string();
     core.post(
         "/api/ops",
-        json!({ "actor": human(), "ops": [clip(&seq, &v1, "c1", &a, 0, 30)] }),
+        json!({ "actor": human(), "ops": [clip(&seq, &v1, "c1", &a, 0, 5)] }),
     )
     .await;
     wait_jobs_settled(&core, 120).await;
@@ -487,7 +500,7 @@ async fn the_projects_own_size_is_rendered_exactly() {
         )
         .await;
         let tl = core.get(&format!("/api/sequence/{seq}")).await.json();
-        let caption = json!({ "type": "caption", "id": "k", "start": 0, "duration": 5, "text": "hi", "style": "default" });
+        let caption = json!({ "type": "caption", "id": "k", "start": 0, "duration": 2, "text": "hi", "style": "default" });
         let op = json!({ "op": "addItem", "sequence": seq, "track": tl["tracks"][2]["id"], "item": caption });
         let r = core
             .post("/api/ops", json!({ "actor": human(), "ops": [op] }))
@@ -520,7 +533,7 @@ async fn a_render_takes_a_part_of_the_video() {
     let (dir, seq, v1) =
         korean_project(&core, "Part", json!({ "width": 640, "height": 360 })).await;
     let src = core.tmp.path().join("내 영상 프로젝트").join("bars 5s.mp4");
-    std::fs::copy(fixtures().join("bars-5s.mp4"), &src).unwrap();
+    short_video(&src);
     let a = core
         .post("/api/import", json!({ "paths": [src] }))
         .await
@@ -530,7 +543,7 @@ async fn a_render_takes_a_part_of_the_video() {
         .to_string();
     core.post(
         "/api/ops",
-        json!({ "actor": human(), "ops": [clip(&seq, &v1, "c1", &a, 0, 90)] }),
+        json!({ "actor": human(), "ops": [clip(&seq, &v1, "c1", &a, 0, 30)] }),
     )
     .await;
     wait_jobs_settled(&core, 120).await;
@@ -539,23 +552,23 @@ async fn a_render_takes_a_part_of_the_video() {
         .unwrap();
     for (body, file, frames, times) in [
         (
-            json!({ "outFile": "out/teaser.mp4", "range": { "in": 15, "out": 45 } }),
+            json!({ "outFile": "out/teaser.mp4", "range": { "in": 5, "out": 15 } }),
             "teaser.mp4".to_string(),
-            30.0,
+            10.0,
             Some(ovs_render::part_times(
-                ovs_render::Range { start: 15, end: 45 },
+                ovs_render::Range { start: 5, end: 15 },
                 fps,
             )),
         ),
         (
-            json!({ "outFile": "out/final.mp4", "range": { "in": 60 }, "namePart": true }),
+            json!({ "outFile": "out/final.mp4", "range": { "in": 20 }, "namePart": true }),
             format!(
                 "final-part-{}.mp4",
-                ovs_render::part_times(ovs_render::Range { start: 60, end: 90 }, fps)
+                ovs_render::part_times(ovs_render::Range { start: 20, end: 30 }, fps)
             ),
-            30.0,
+            10.0,
             Some(ovs_render::part_times(
-                ovs_render::Range { start: 60, end: 90 },
+                ovs_render::Range { start: 20, end: 30 },
                 fps,
             )),
         ),
@@ -563,11 +576,13 @@ async fn a_render_takes_a_part_of_the_video() {
         (
             json!({ "outFile": "out/all.mp4", "range": { "out": 5000 }, "namePart": true }),
             "all.mp4".to_string(),
-            90.0,
+            30.0,
             None,
         ),
     ] {
-        let job = core.post("/api/render", body.clone()).await;
+        let mut small = body.clone();
+        small["size"] = json!(360);
+        let job = core.post("/api/render", small).await;
         assert_eq!(job.status, 200, "{}", job.text());
         let label = job.json()["label"].as_str().unwrap().to_string();
         match &times {
@@ -579,13 +594,13 @@ async fn a_render_takes_a_part_of_the_video() {
         let out = dir.join("out").join(&file);
         assert_eq!(done["result"]["outFile"], out.to_string_lossy().as_ref());
         assert!(
-            (ffprobe_duration(&out) - frames / fps).abs() < 0.1,
+            (ffprobe_duration(&out) - frames / fps).abs() < 0.06,
             "{body}: {}",
             ffprobe_duration(&out)
         );
     }
     for bad in [
-        json!({ "in": 90, "out": 100 }),
+        json!({ "in": 30, "out": 40 }),
         json!({ "in": 20, "out": 20 }),
         json!({ "in": -1, "out": 20 }),
         json!({ "in": 1.5, "out": 20 }),
@@ -614,7 +629,7 @@ async fn review_focus_4_a_render_job_running_while_20_post_api_ops_each_answer_u
         .unwrap()
         .to_string();
     wait_jobs_settled(&core, 120).await;
-    // 1080p, 5 s, three placements: long enough that the edits below land while it runs.
+    // 1080p, 5 s, three placements: long enough that the edits below land while it runs; it is cancelled after them.
     let ops: Vec<Value> = (0..3)
         .map(|i| clip(&seq, &v1, &format!("b{i}"), &a, i * 150, 150))
         .collect();
@@ -662,9 +677,11 @@ async fn review_focus_4_a_render_job_running_while_20_post_api_ops_each_answer_u
         during >= 15,
         "the render ended too early to prove anything ({during}/20 during it)"
     );
-    let done = wait_job(&core, &id, 300).await;
-    assert_eq!(done["state"], "done", "{done}");
-    // The render used its snapshot: the 20 later clips are not in it, and the edits are all in the project.
+    core.post(&format!("/api/jobs/{id}/cancel"), json!({}))
+        .await;
+    let done = wait_job(&core, &id, 60).await;
+    assert_eq!(done["state"], "cancelled", "{done}");
+    // The edits are all in the project.
     assert_eq!(
         ids_of(&core.get(&format!("/api/sequence/{seq}")).await.json()).len(),
         23

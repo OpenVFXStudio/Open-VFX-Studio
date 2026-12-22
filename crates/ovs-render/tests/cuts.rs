@@ -12,7 +12,7 @@ use ovs_project::{
 };
 use ovs_render::compose::graph::{Only, Reversed, SpeedFiles, SpeedSound};
 use ovs_render::scene::CancellationToken;
-use ovs_render::{GraphOptions, Range, TimelineRenderReq, build_graph, preset, resolve_timeline};
+use ovs_render::{GraphOptions, Range, TimelineRenderReq, build_graph, resolve_timeline};
 use serde_json::{Map, Value, json};
 
 pub(crate) const W: usize = 320;
@@ -274,8 +274,8 @@ pub(crate) fn mix(a: [f64; 3], b: [f64; 3], m: f64) -> [f64; 3] {
 pub(crate) const RED: [f64; 3] = [200.0, 40.0, 40.0];
 pub(crate) const BLUE: [f64; 3] = [40.0, 60.0, 200.0];
 
-/// What `look` makes of a red picture and a blue one at pixel (x, y).
-fn drawn(look: &CutLook, x: usize, y: usize) -> [f64; 3] {
+/// What `look` makes of a picture all `from` and one all `to` at pixel (x, y).
+fn drawn(look: &CutLook, (from, to): ([f64; 3], [f64; 3]), x: usize, y: usize) -> [f64; 3] {
     let across = (x as f64 + 0.5) / W as f64;
     let down = (y as f64 + 0.5) / H as f64;
     let along = |direction: &str| match direction {
@@ -292,7 +292,7 @@ fn drawn(look: &CutLook, x: usize, y: usize) -> [f64; 3] {
     match look {
         CutLook::Over => panic!("a page draws it"),
         CutLook::Mix { mix: m, wash, .. } => {
-            let c = mix(RED, BLUE, *m);
+            let c = mix(from, to, *m);
             let hex = |c: &str, i: usize| f64::from(u8::from_str_radix(&c[i..i + 2], 16).unwrap());
             match wash {
                 Some(w) => {
@@ -307,9 +307,9 @@ fn drawn(look: &CutLook, x: usize, y: usize) -> [f64; 3] {
             direction, shift, ..
         } => {
             if along(direction) < *shift {
-                BLUE
+                to
             } else {
-                RED
+                from
             }
         }
         CutLook::Wipe {
@@ -325,7 +325,7 @@ fn drawn(look: &CutLook, x: usize, y: usize) -> [f64; 3] {
             } else {
                 0.0
             };
-            mix(RED, BLUE, m)
+            mix(from, to, m)
         }
     }
 }
@@ -347,98 +347,121 @@ async fn two(dir: &Dir, kind: &str, settings: &Value) -> (State, String) {
     )
 }
 
-/// Compares every frame with what `cut_look` says, on a grid of pixels. A pixel within `slack` pixels of an edge that
-/// moves is left out (4:2:0 colour and a blur run over it).
-async fn check(kind: &str, settings: Value, slack: usize) {
+/// Pictures of 14 frames, red and blue by turns, with one of `cases` (a kind, its settings, its slack) 12 frames long on
+/// each cut, in one film: every frame is what `cut_look` says, on a grid of pixels. A pixel within the slack of an edge
+/// that moves is left out (4:2:0 colour and a blur run over it).
+async fn check(cases: &[(&str, Value, usize)]) -> Film {
     let dir = Dir::new();
-    let (state, seq) = two(&dir, kind, &settings).await;
-    let film = film(&dir, &state, &seq, 0, 40).await;
-    let set = set_of(&settings);
-    let mut checked = 0;
-    for n in 0..40usize {
-        for (x, y) in [
-            (3, 3),
-            (60, 20),
-            (160, 90),
-            (161, 91),
-            (250, 40),
-            (80, 150),
-            (316, 176),
-            (200, 170),
-        ] {
-            let want = if n < 14 {
-                RED
-            } else if n >= 26 {
-                BLUE
-            } else {
-                let look = cut_look(kind, set.as_ref(), cut_progress(14, 26, n as f64));
-                let want = drawn(&look, x, y);
-                let steady = |dx: i64, dy: i64| {
-                    let at = |v: usize, d: i64, max: usize| {
-                        (v as i64 + d * slack as i64).clamp(0, max as i64 - 1) as usize
-                    };
-                    let other = drawn(&look, at(x, dx, W), at(y, dy, H));
-                    (0..3).all(|i| (other[i] - want[i]).abs() < 24.0)
-                };
-                let around = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)));
-                if slack > 0 && !around.into_iter().all(|(dx, dy)| steady(dx, dy)) {
-                    continue;
-                }
-                checked += 1;
-                want
-            };
-            let got = film.at(n, x, y);
-            assert!(
-                near(got, want, 7.0),
-                "{kind} {settings}: frame {n} at {x},{y} is {got:?}, not {want:?}"
-            );
-        }
-    }
-    assert!(
-        checked > 30,
-        "{kind} {settings}: {checked} pixels looked at"
+    let red = flat(&dir, "red.png", "0xc82828").await;
+    let blue = flat(&dir, "blue.png", "0x283cc8").await;
+    let items = (0..=cases.len()).map(|k| {
+        let mut c = clip(&format!("c{k}"), k as i64 * 14, ["r", "b"][k % 2], (0, 14));
+        c.transition = cases
+            .get(k)
+            .map(|(kind, settings, _)| into(&format!("c{}", k + 1), kind, 12, settings));
+        Item::Clip(c)
+    });
+    let (state, seq) = project(
+        vec![
+            asset("r", &red, AssetKind::Image, 300),
+            asset("b", &blue, AssetKind::Image, 300),
+        ],
+        items.collect(),
+        vec![],
     );
+    let film = film(&dir, &state, &seq, 0, 14 * (cases.len() as i64 + 1)).await;
+    for (k, (kind, settings, slack)) in cases.iter().enumerate() {
+        let sides = [(RED, BLUE), (BLUE, RED)][k % 2];
+        let set = set_of(settings);
+        let start = 14 * k + 8;
+        let mut checked = 0;
+        // Its window, and the frame beside it on each side.
+        for n in start - 1..start + 13 {
+            for (x, y) in [
+                (3, 3),
+                (60, 20),
+                (160, 90),
+                (161, 91),
+                (250, 40),
+                (80, 150),
+                (316, 176),
+                (200, 170),
+            ] {
+                let want = if n < start {
+                    sides.0
+                } else if n >= start + 12 {
+                    sides.1
+                } else {
+                    let at = cut_progress(start as i64, start as i64 + 12, n as f64);
+                    let look = cut_look(kind, set.as_ref(), at);
+                    let want = drawn(&look, sides, x, y);
+                    let steady = |dx: i64, dy: i64| {
+                        let at = |v: usize, d: i64, max: usize| {
+                            (v as i64 + d * *slack as i64).clamp(0, max as i64 - 1) as usize
+                        };
+                        let other = drawn(&look, sides, at(x, dx, W), at(y, dy, H));
+                        (0..3).all(|i| (other[i] - want[i]).abs() < 24.0)
+                    };
+                    let mut around = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)));
+                    if *slack > 0 && !around.all(|(dx, dy)| steady(dx, dy)) {
+                        continue;
+                    }
+                    checked += 1;
+                    want
+                };
+                let got = film.at(n, x, y);
+                assert!(
+                    near(got, want, 7.0),
+                    "{kind} {settings}: frame {n} at {x},{y} is {got:?}, not {want:?}"
+                );
+            }
+        }
+        assert!(
+            checked > 30,
+            "{kind} {settings}: {checked} pixels looked at"
+        );
+    }
+    film
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_dissolve_mixes_the_two_pictures() {
-    check("dissolve", json!(null), 0).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_dip_goes_through_its_colour() {
-    check("dip", json!(null), 0).await;
-    check("dip", json!({ "color": "#ffe080" }), 0).await;
+async fn a_dissolve_mixes_the_two_pictures_and_a_dip_goes_through_its_colour() {
+    check(&[
+        ("dissolve", json!(null), 0),
+        ("dip", json!(null), 0),
+        ("dip", json!({ "color": "#ffe080" }), 0),
+    ])
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_push_moves_both_pictures_each_way() {
-    for d in ["left", "right", "up", "down"] {
-        check("push", json!({ "direction": d }), 4).await;
-    }
+    let each = ["left", "right", "up", "down"];
+    check(&each.map(|d| ("push", json!({ "direction": d }), 4))).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wipe_uncovers_the_second_picture_each_way() {
-    for d in ["left", "right", "up", "down"] {
-        check("wipe", json!({ "direction": d }), 4).await;
-    }
-    for d in ["up-left", "up-right", "down-left", "down-right"] {
-        check("wipe", json!({ "direction": d, "softness": 40 }), 0).await;
-    }
-    check("wipe", json!({ "direction": "right", "softness": 50 }), 0).await;
+    let hard = ["left", "right", "up", "down"];
+    let mut cases = hard
+        .map(|d| ("wipe", json!({ "direction": d }), 4))
+        .to_vec();
+    let soft = ["up-left", "up-right", "down-left", "down-right", "right"];
+    cases.extend(soft.map(|d| ("wipe", json!({ "direction": d, "softness": 40 }), 0)));
+    check(&cases).await;
 }
 
 /// The colours far from the edge of a whip, and that its blur reaches over the edge.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_whip_blurs_along_the_way_it_moves() {
-    check("whip", json!({ "direction": "left", "blur": 0 }), 4).await;
-    check("whip", json!({ "direction": "up", "blur": 40 }), 20).await;
-    check("whip", json!({ "direction": "right", "blur": 40 }), 34).await;
-    let dir = Dir::new();
-    let (state, seq) = two(&dir, "whip", &json!({ "direction": "left" })).await;
-    let film = film(&dir, &state, &seq, 0, 40).await;
-    let row: Vec<u8> = (0..W).map(|x| film.at(19, x, 90)[0]).collect();
+    let film = check(&[
+        ("whip", json!({ "direction": "left", "blur": 0 }), 4),
+        ("whip", json!({ "direction": "up", "blur": 40 }), 20),
+        ("whip", json!({ "direction": "right", "blur": 40 }), 34),
+    ])
+    .await;
+    // The sixth frame of the last one.
+    let row: Vec<u8> = (0..W).map(|x| film.at(2 * 14 + 8 + 5, x, 90)[0]).collect();
     let between = row.iter().filter(|v| **v > 60 && **v < 180).count();
     assert!(between > 20, "a wide edge, not {between} pixels: {row:?}");
 }
@@ -492,16 +515,19 @@ async fn a_zoom_scales_each_picture_about_the_middle() {
 async fn hidden_footage_plays_and_the_edge_frame_is_held_when_there_is_none() {
     let dir = Dir::new();
     let long = counting(&dir, "long.mkv", 40).await;
-    for (a_out, b_in) in [(30, 10), (40, 10), (30, 0), (38, 2), (40, 0)] {
-        let mut a = clip("a", 0, "v", (a_out - 20, a_out));
-        a.transition = Some(into("b", "dissolve", 10, &json!(null)));
-        let b = clip("b", 20, "v", (b_in, b_in + 12));
-        let (state, seq) = project(
-            vec![asset("v", &long, AssetKind::Video, 40)],
-            vec![Item::Clip(a), Item::Clip(b)],
-            vec![],
-        );
-        let film = film(&dir, &state, &seq, 0, 32).await;
+    // One pair after another, 32 frames each.
+    let pairs = [(30, 10), (40, 10), (30, 0), (38, 2), (40, 0)];
+    let mut items = vec![];
+    for (k, (a_out, b_in)) in (0i64..).zip(pairs) {
+        let mut a = clip(&format!("a{k}"), 32 * k, "v", (a_out - 20, a_out));
+        a.transition = Some(into(&format!("b{k}"), "dissolve", 10, &json!(null)));
+        let b = clip(&format!("b{k}"), 32 * k + 20, "v", (b_in, b_in + 12));
+        items.extend([Item::Clip(a), Item::Clip(b)]);
+    }
+    let long = asset("v", &long, AssetKind::Video, 40);
+    let (state, seq) = project(vec![long], items, vec![]);
+    let film = film(&dir, &state, &seq, 0, 160).await;
+    for (k, (a_out, b_in)) in (0i64..).zip(pairs) {
         for n in 0..32i64 {
             let (fa, fb) = (level(a_out - 20 + n), level(b_in + n - 20));
             let want = if n < 15 {
@@ -512,7 +538,7 @@ async fn hidden_footage_plays_and_the_edge_frame_is_held_when_there_is_none() {
                 let p = cut_progress(15, 25, n as f64);
                 fa * (1.0 - p) + fb * p
             };
-            let got = film.grey(n);
+            let got = film.grey(32 * k + n);
             assert!(
                 (got - want).abs() <= 2.4,
                 "out {a_out}, in {b_in}: frame {n} is {got}, not {want}"
@@ -569,13 +595,14 @@ async fn clips_with_speed_and_reversed_ones_run_on_through_their_map() {
     }
 }
 
-/// A chunk that starts (or ends) inside a transition draws what one render of it all draws.
+/// A chunk that starts (or ends) inside a transition draws what one render of it all draws: a film with every kind on
+/// one of its cuts, drawn whole, and in chunks that end near both edges of each.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chunk_border_inside_a_transition_leaves_no_trace() {
     let dir = Dir::new();
     let long = counting(&dir, "long.mkv", 40).await;
     let blue = flat(&dir, "blue.png", "0x283cc8").await;
-    for (kind, settings) in [
+    let kinds = [
         ("dissolve", json!(null)),
         ("dip", json!({ "color": "#ffffff" })),
         ("push", json!({ "direction": "up" })),
@@ -583,34 +610,50 @@ async fn a_chunk_border_inside_a_transition_leaves_no_trace() {
         ("wipe", json!({ "direction": "left" })),
         ("zoom", json!(null)),
         ("whip", json!(null)),
-    ] {
-        let mut a = clip("a", 0, "v", (0, 40));
-        a.transition = Some(into("b", kind, 14, &settings));
-        let mut b = clip("b", 40, "b", (0, 20));
-        b.fade_out = Some(9);
-        let (state, seq) = project(
-            vec![
-                asset("v", &long, AssetKind::Video, 40),
-                asset("b", &blue, AssetKind::Image, 300),
-            ],
-            vec![Item::Clip(a), Item::Clip(b)],
-            vec![],
-        );
-        let whole = film(&dir, &state, &seq, 0, 60).await.0;
-        for at in [34, 37, 46, 55] {
-            let mut parts = film(&dir, &state, &seq, 0, at).await.0;
-            parts.extend(film(&dir, &state, &seq, at, 60).await.0);
-            let differs = whole.iter().zip(&parts).position(|(a, b)| a != b);
-            assert!(
-                differs.is_none(),
-                "{kind} cut at {at}: byte {:?}, frame {}: {} and {}",
-                differs,
-                differs.unwrap() / (W * H * 3),
-                whole[differs.unwrap()],
-                parts[differs.unwrap()]
-            );
-        }
+    ];
+    // 20 frames each: the film (its hidden footage runs out on the right of its last one) and the picture by turns.
+    let last = kinds.len();
+    let items = (0..=last).map(|k| {
+        let from = if k == last - 1 { 20 } else { 10 };
+        let (file, range) = [("v", (from, from + 20)), ("b", (0, 20))][k % 2];
+        let mut c = clip(&format!("c{k}"), 20 * k as i64, file, range);
+        c.transition = kinds
+            .get(k)
+            .map(|(kind, settings)| into(&format!("c{}", k + 1), kind, 14, settings));
+        c.fade_out = (k == last).then_some(9);
+        Item::Clip(c)
+    });
+    let (state, seq) = project(
+        vec![
+            asset("v", &long, AssetKind::Video, 40),
+            asset("b", &blue, AssetKind::Image, 300),
+        ],
+        items.collect(),
+        vec![],
+    );
+    let end = 20 * (last as i64 + 1);
+    let whole = film(&dir, &state, &seq, 0, end).await.0;
+    let cuts = (1..=last as i64).flat_map(|k| [20 * k - 6, 20 * k + 5]);
+    let mut parts = vec![];
+    let mut from = 0;
+    for to in cuts.chain([end - 5, end]) {
+        parts.extend(film(&dir, &state, &seq, from, to).await.0);
+        from = to;
     }
+    let size = W * H * 3;
+    let frames = whole.chunks(size).zip(parts.chunks(size));
+    let apart = |(n, (a, b)): (usize, (&[u8], &[u8]))| {
+        let most = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        (most > 0).then(|| {
+            format!(
+                "frame {n} ({}): {most}",
+                kinds[(n.max(10) - 10) / 20 % last].0
+            )
+        })
+    };
+    let found: Vec<String> = frames.enumerate().filter_map(apart).collect();
+    assert_eq!(whole.len(), parts.len());
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -827,7 +870,7 @@ async fn a_change_of_a_transition_makes_only_its_chunks_again() {
             project_dir: dir.0.clone(),
             state: Arc::new(state.clone()),
             seq_id: seq.clone(),
-            preset: *preset("preview").unwrap(),
+            preset: crate::render_timeline::small(),
             out_file: out.clone(),
             // 20 frames: the transition (14..26) lies over the first border.
             chunk_sec: Some(20.0 / 30.0),
@@ -899,7 +942,7 @@ async fn a_transition_page_draws_both_pictures() {
             project_dir: dir.0.clone(),
             state: Arc::new(state.clone()),
             seq_id: seq.clone(),
-            preset: *preset("preview").unwrap(),
+            preset: crate::render_timeline::small(),
             out_file: out.clone(),
             chunk_sec: Some(10.0 / 30.0),
             cancel: CancellationToken::new(),

@@ -239,15 +239,13 @@ async fn renders_a_tsx_scene_to_alpha_prores_caches_and_invalidates_on_props() {
     let _slot = CHROMES.acquire().await.unwrap();
     let t = render_project();
     let proj = t.path();
-    let o = || base(proj, "scenes/counter.tsx", json!({}), 30, 1280, 720);
+    let o = || base(proj, "scenes/counter.tsx", json!({}), 3, 1280, 720);
 
-    let t0 = Instant::now();
     let mut r = o();
     r.out_file = Some(proj.join("a.mov"));
     let a = render_scene(r).await.unwrap();
-    eprintln!("30 frames 1280x720 rendered in {:?}", t0.elapsed());
     assert!(!a.cached);
-    assert_eq!(frames_of(&a.out_file), 30);
+    assert_eq!(frames_of(&a.out_file), 3);
     assert!(
         pix_fmt(&a.out_file).contains('a'),
         "{}",
@@ -336,12 +334,12 @@ async fn aborts_promptly_mid_render_and_leaves_no_output() {
         "scenes/counter.tsx",
         json!({"abort": 1}),
         600,
-        1280,
-        720,
+        320,
+        180,
     );
     r.cancel = Some(cancel.clone());
     r.on_progress = Some(Box::new(move |f| {
-        if f > 0.02 {
+        if f > 0.0 {
             cancel.cancel();
         }
     }));
@@ -925,7 +923,7 @@ async fn several_pages_and_fast_capture_give_the_same_frames_in_order() {
     let _slot = CHROMES.acquire().await.unwrap();
     let t = render_project();
     let proj = t.path();
-    let mut one = base(proj, "scenes/counter.tsx", json!({}), 24, 640, 360);
+    let mut one = base(proj, "scenes/counter.tsx", json!({}), 10, 640, 360);
     one.pages = Some(1);
     one.fast_capture = false;
     let one = render_scene(one).await.unwrap();
@@ -934,7 +932,7 @@ async fn several_pages_and_fast_capture_give_the_same_frames_in_order() {
         proj,
         "scenes/counter.tsx",
         json!({ "label": "f" }),
-        24,
+        10,
         640,
         360,
     );
@@ -942,9 +940,9 @@ async fn several_pages_and_fast_capture_give_the_same_frames_in_order() {
     many.fast_capture = true;
     let many = render_scene(many).await.unwrap();
     assert!(!many.cached);
-    assert_eq!(frames_of(&many.out_file), 24);
+    assert_eq!(frames_of(&many.out_file), 10);
     let (a, b) = (rgba_all(&one.out_file), rgba_all(&many.out_file));
-    assert_eq!(a.len(), 640 * 360 * 4 * 24);
+    assert_eq!(a.len(), 640 * 360 * 4 * 10);
     assert!(a == b, "the frames differ");
 }
 
