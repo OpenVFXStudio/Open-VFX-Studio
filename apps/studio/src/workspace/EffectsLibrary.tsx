@@ -8,6 +8,7 @@ import { useT } from '../i18n'
 import { assetName } from '../media'
 import { projectChoices } from '../panels/EffectsList'
 import { agentBusy, useStudio } from '../store'
+import { isCutCard } from '../timeline/cutPages'
 import '../styles/library.css'
 
 interface Choice {
@@ -33,7 +34,7 @@ export function EffectsLibrary() {
     list.filter((c) => words.every((w) => `${c.title} ${c.about}`.normalize('NFC').toLowerCase().includes(w))).sort((a, b) => a.title.localeCompare(b.title, lang))
   const groups = [
     { name: m.builtIn, list: found([...PRESET_EFFECTS.map((k): Choice => ({ id: k, title: m.name[k], about: m.about[k], use: k })), ...fine(catalog?.builtin)]) },
-    { name: m.kept, list: found(fine(catalog?.kept)) },
+    { name: m.kept, list: found(fine(catalog?.kept.filter((c) => !isCutCard(c)))) },
     { name: m.inProject, list: found(catalog ? projectChoices(catalog).map(page) : []) },
   ].filter((g) => g.list.length > 0)
   const describe = () => {

@@ -8,11 +8,13 @@ import { resetEffectCatalog } from '../src/effectCatalog'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
 
-const card = (use: string, title: string, more = {}) => ({ use, title, settings: [{ name: 'amount', type: 'number', default: 4 }], ...more })
+const card = (use: string, title: string, more: object = {}) => ({ use, title, settings: [{ name: 'amount', type: 'number', default: 4 }], ...more })
 let ops: Op[][]
+let kept: ReturnType<typeof card>[]
 let posts: { url: string; body: Record<string, unknown> }[]
 beforeEach(() => {
   ops = []
+  kept = [card('kept:1', 'My grain')]
   posts = []
   resetEffectCatalog()
   const f = buildFixture()
@@ -25,7 +27,7 @@ beforeEach(() => {
       if (url === '/api/presets/channels') return ok({ settings: { strength: 20 }, channels: {} })
       return ok({ path: 'effects/glow.html', header: { title: 'Glow', settings: [{ name: 'amount', type: 'number', default: 4 }] } })
     }
-    if (url === '/api/effects') return ok({ builtin: [card('builtin:glow', 'Glow', { about: 'Light spills over' })], kept: [card('kept:1', 'My grain')], project: [] })
+    if (url === '/api/effects') return ok({ builtin: [card('builtin:glow', 'Glow', { about: 'Light spills over' })], kept, project: [] })
     return ok({ mediaToken: 't' })
   })
 })
@@ -43,6 +45,13 @@ describe('Effects', () => {
     expect(within(screen.getByRole('region', { name: 'Kept' })).getByRole('button', { name: 'Add effect: My grain' })).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search effects' }), { target: { value: 'spills' } })
     expect(screen.getAllByRole('button', { name: /^Add effect:/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Add effect: Glow'])
+  })
+
+  it('a transition the user kept is not among the effects', async () => {
+    kept.push(card('kept:2', 'My wipe', { settings: [{ name: 'progress', kind: 'number', default: 0 }, { name: 'side', kind: 'choice', options: ['from', 'to'], default: 'from' }] }))
+    render(<EffectsLibrary />)
+    await waitFor(() => expect(tile('My grain')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Add effect: My wipe' })).toBeNull()
   })
 
   it('a click adds it to every picture clip selected, each in its own edit after the effects it has', async () => {
