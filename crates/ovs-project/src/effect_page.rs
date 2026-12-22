@@ -384,6 +384,22 @@ fn check_header(h: &EffectHeader) -> Result<(), String> {
     Ok(())
 }
 
+/// The settings of a transition page that OVS sets itself on every frame: how far the transition has come, and which of
+/// its two pictures the page has.
+pub const CUT_PAGE_SETTINGS: [&str; 2] = ["progress", "side"];
+
+/// Whether the page draws a transition: it has a number setting `progress` and a choice `side` with `from` and `to`.
+pub fn is_cut_page(h: &EffectHeader) -> bool {
+    let has = |name: &str, ok: &dyn Fn(&SettingKind) -> bool| {
+        h.settings.iter().any(|s| s.name == name && ok(&s.kind))
+    };
+    has("progress", &|k| matches!(k, SettingKind::Number { .. }))
+        && has(
+            "side",
+            &|k| matches!(k, SettingKind::Choice { options, .. } if ["from", "to"].iter().all(|o| options.iter().any(|x| x == o))),
+        )
+}
+
 /// Every setting of the header at its default, in the header's order: what a newly added page effect gets.
 pub fn default_settings(h: &EffectHeader) -> IndexMap<String, SettingValue> {
     h.settings
@@ -466,7 +482,7 @@ pub fn check_settings(
 }
 
 /// A number as a JSON value the way JS writes it: integral values are integers.
-fn js_value(v: f64) -> Value {
+pub(crate) fn js_value(v: f64) -> Value {
     if v.is_finite() && v.fract() == 0.0 && v.abs() < 9e15 {
         Value::from(v as i64)
     } else {

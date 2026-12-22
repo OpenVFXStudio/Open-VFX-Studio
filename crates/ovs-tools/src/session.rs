@@ -1518,7 +1518,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
-        | "delete_marker" => strict_keys(schema, args, &[]),
+        | "delete_marker" | "set_transition" | "remove_transition" | "set_fade" => {
+            strict_keys(schema, args, &[])
+        }
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -1691,7 +1693,7 @@ impl ToolSession {
 
     /// The run a call belongs to: the open run its `runId` names, else the only open run, else none. A tool error when
     /// the id is not an open run, or several are open and the call did not say which.
-    fn pick_run(&self, a: &Map<String, Value>) -> Result<Option<String>, String> {
+    pub(crate) fn pick_run(&self, a: &Map<String, Value>) -> Result<Option<String>, String> {
         if let Some(run) = &self.pinned {
             return Ok(Some(run.clone()));
         }
@@ -2341,7 +2343,7 @@ impl ToolSession {
     /// The header of effect page `path` (a project path, or a `builtin:`/`kept:` value), read from its source
     /// (`GET /api/effects/source`): nothing is copied. Err: a tool error saying the page cannot be read and, for a page
     /// already on a clip (`on_clip`), what to do.
-    async fn page_header<C: Core>(
+    pub(crate) async fn page_header<C: Core>(
         &self,
         c: &C,
         path: &str,
@@ -2831,12 +2833,22 @@ impl ToolSession {
             "write_effect" => {
                 let source = arg_str(a, "source").unwrap_or_default();
                 // The header is checked here first: the answer then says how its line is written.
-                if let Err(m) = ovs_project::effect_page::parse_effect_header(&source) {
-                    return Ok(fail(format!("Invalid: source: {m}")));
-                }
+                let header = match ovs_project::effect_page::parse_effect_header(&source) {
+                    Ok(h) => h,
+                    Err(m) => return Ok(fail(format!("Invalid: source: {m}"))),
+                };
                 let body = json!({"path": arg(a, "path"), "source": source, "actor": self.actor()});
                 let w = c.request("POST", "/api/effects/write", Some(&body)).await?;
                 let path = w["path"].as_str().unwrap_or_default();
+                if ovs_project::effect_page::is_cut_page(&header) {
+                    return Ok(json_result(&json!({
+                        "path": path, "version": w["version"],
+                        "next": format!(
+                            "It is a transition: put it on a cut with set_transition({{\"items\": [...], \"kind\": \"{path}\"}}) \
+                             and check it with get_frame at three moments; cuts that already have it show the new page."
+                        ),
+                    })));
+                }
                 Ok(json_result(&json!({
                     "path": path, "version": w["version"],
                     "next": format!(
@@ -2867,6 +2879,9 @@ impl ToolSession {
             "move_items" => self.move_items(c, a).await,
             "duplicate_items" => self.duplicate_items(c, a).await,
             "detach_audio" => self.detach_audio(c, a).await,
+            "set_transition" => self.set_transition(c, a).await,
+            "remove_transition" => self.remove_transition(c, a).await,
+            "set_fade" => self.set_fade(c, a).await,
             "add_blur" => {
                 let p = self.project(c).await?;
                 let fps = fps_of(&p);

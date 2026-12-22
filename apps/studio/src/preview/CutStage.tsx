@@ -42,6 +42,9 @@ const pct = (n: number): string => `${Math.round(n * 1e6) / 1e4}%`
 /** How one side is shown: its share, where it is moved to, what of it is uncovered. */
 export function sideStyle(look: CutLook, side: Side): CSSProperties {
   switch (look.how) {
+    // A transition page has drawn both: the second lies over the first by its own transparency.
+    case 'over':
+      return side === 'to' ? { mixBlendMode: 'normal' } : {}
     case 'mix':
       return { opacity: side === 'from' ? 1 - look.mix : look.mix }
     case 'strip': {

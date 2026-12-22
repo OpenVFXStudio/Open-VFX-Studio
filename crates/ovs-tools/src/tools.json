@@ -814,6 +814,173 @@
     }
   },
   {
+    "name": "set_transition",
+    "description": "Puts a transition on the cut after each of these clips or scenes, or changes the one there; what you leave out stays as it is. Both must touch on one track. It plays footage hidden past the cut and moves nothing; without spare footage a picture stands still, and stillSec says for how long. The sound crossfades with it. Answers {transitions: [{item, to, track, kind, cutSec, startSec, endSec, stillSec?}], note?, stopped?}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "The clips or scenes before the cuts."
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "description": "dissolve (default), dip (through a colour), push, wipe, zoom, whip (a fast blurred pan), or a transition page: effects/<name>.html or kept:<id> (get_guide \"effects\")."
+        },
+        "lengthSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Default 1; push 0.7, zoom 0.6, whip 0.5."
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "description": "It starts at the cut, lies on its middle (default) or ends at it."
+        },
+        "sound": {
+          "type": "boolean",
+          "description": "false: the sound cuts hard."
+        },
+        "settings": {
+          "type": "object",
+          "description": "dip: color #rrggbb. push, whip: direction left, right, up or down (the way the pictures move); whip: blur 0-100. wipe: direction (also up-left, up-right, down-left, down-right), softness 0-100. zoom: amount 10-300 %. A page: its own (give kind with them).",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also do it to the clips linked to these (detached sound). Default true."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "remove_transition",
+    "description": "Takes the transition after each of these clips or scenes away: a hard cut again. Answers {removed}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "The clips or scenes before the cuts."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also do it to the clips linked to these (detached sound). Default true."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_fade",
+    "description": "Fades clips or scenes in from nothing and out to nothing, picture and sound together. Between two clips use set_transition. Answers {fades: [{item, inSec?, outSec?}], note?, stopped?}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Clip or scene ids"
+        },
+        "inSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Length of the fade in; 0 takes it away."
+        },
+        "outSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Length of the fade out; 0 takes it away."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also do it to the clips linked to these (detached sound). Default true."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_volume",
     "description": "Sets a clip volume in dB (0 = unchanged). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {

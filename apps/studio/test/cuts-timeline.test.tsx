@@ -9,6 +9,7 @@ import { TransitionsPanel } from '../src/panels/TransitionsPanel'
 import { CUT_DRAG_TYPE } from '../src/panels/cutDrag'
 import { changeCutOps, jointsMeant, jointsOf, putCutOps, setDefaultCut } from '../src/timeline/cuts'
 import { DARK_PALETTE, draw } from '../src/timeline/draw'
+import { resetEffectCatalog } from '../src/effectCatalog'
 import { useStudio } from '../src/store'
 import { refused } from './publicOps'
 
@@ -16,6 +17,10 @@ const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
 const clip = (id: string, start: number, len = 100, o: Partial<ClipItem> = {}): ClipItem => ({ id, type: 'clip', start, version: 1, asset: 'a', in: 100, out: 100 + len, volumeDb: 0, transform: T, ...o })
 const track = (id: string, kind: Track['kind'], items: ClipItem[], o: Partial<Track> = {}): Track => ({ id, kind, name: id, muted: false, items, ...o })
 const cut = (to: string, length = 40, o: object = {}) => ({ transition: { to, kind: 'dissolve', length, ...o } })
+/** The effect pages there are: a transition of this project, a kept one, and an effect that is none. */
+const OWN = [{ name: 'progress', kind: 'number', min: 0, max: 1, default: 0.5 }, { name: 'side', kind: 'choice', options: ['from', 'to'], default: 'to' }]
+const INK = { use: 'effects/ink.html', path: 'effects/ink.html', title: 'Ink', about: 'Spreads like ink', settings: [...OWN, { name: 'size', kind: 'number', min: 0, max: 2, default: 1, label: 'Drop size' }, { name: 'hard', kind: 'toggle', default: false }], ko: { title: '잉크', labels: { size: '방울 크기' } } }
+const CARDS = { kept: [{ use: 'kept:iris', id: 'iris', title: 'Iris', settings: OWN }], project: [INK, { use: 'effects/glow.html', path: 'effects/glow.html', title: 'Glow', settings: [] }] }
 const posts: { ops: Op[]; description?: string }[] = []
 let rev = 0
 
@@ -28,6 +33,8 @@ async function open(tracks: Track[], extra: Partial<ReturnType<typeof useStudio.
   vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
     const u = String(url)
     const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
+    if (u === '/api/effects/use') return ok({ path: 'effects/iris.html' })
+    if (u === '/api/effects') return ok({ builtin: [], ...CARDS })
     if (init?.method === 'POST') {
       const body = JSON.parse(init.body ?? '{}')
       if (u !== '/api/ops') return ok({})
@@ -64,6 +71,7 @@ async function show(tracks: Track[], extra: Parameters<typeof open>[1] = {}) {
 }
 
 beforeEach(() => {
+  resetEffectCatalog()
   posts.length = 0
   localStorage.clear()
   localStorage.setItem('ovs.timeline.rowSize', 'm')
@@ -231,6 +239,17 @@ describe('the library', () => {
     fireEvent.click(add)
     expect([item('p').transition?.kind, item('q').transition?.kind]).toEqual(['whip', 'whip'])
   })
+  it('has the transitions an agent wrote, the project’s and the kept ones; a kept one is copied in first', async () => {
+    await open(pair({}), { selection: ['p', 'q'] })
+    render(<TransitionsPanel />)
+    await screen.findByText('Ink')
+    expect(screen.queryByText('Glow')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Add Iris/ }))
+    await vi.waitFor(() => expect(item('p').transition).toEqual({ to: 'q', kind: 'effects/iris.html', length: 30 }))
+    // The default is for every project, so a page of one is not offered as it.
+    fireEvent.contextMenu(document.querySelector('[data-kind="effects/ink.html"]')!)
+    expect(screen.queryByText('Use as the default')).toBeNull()
+  })
   it('a right-click makes a kind the default', async () => {
     await open(pair({}))
     render(<TransitionsPanel />)
@@ -256,6 +275,18 @@ describe('the inspector', () => {
     expect(item('p').transition).toEqual({ to: 'q', kind: 'wipe', length: 60, align: 'end', sound: false, settings: { direction: 'down' } })
     fireEvent.click(screen.getByLabelText('Crossfade the sound'))
     expect(item('p').transition).not.toHaveProperty('sound')
+  })
+  it('has a page’s own settings, by the names its header gives them', async () => {
+    await open(pair(cut('q', 40, { kind: 'effects/ink.html' })), { cuts: ['p'], lang: 'ko' })
+    render(<CutInspector />)
+    await screen.findByText('방울 크기')
+    expect(screen.getAllByText('잉크').length).toBeGreaterThan(0)
+    expect(screen.queryByText('progress')).toBeNull()
+    fireEvent.click(screen.getByLabelText('hard'))
+    const field = screen.getByTestId('prop-cut-size-field')
+    fireEvent.change(field, { target: { value: '1.5' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(item('p').transition!.settings).toEqual({ hard: true, size: 1.5 })
   })
   it('says for how long a picture stands still', async () => {
     await open([track('V1', 'video', [clip('p', 0, 100, { in: 800, out: 900, ...cut('q', 60) }), clip('q', 100)])], { cuts: ['p'] })

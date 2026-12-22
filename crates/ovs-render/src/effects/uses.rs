@@ -87,19 +87,23 @@ pub(crate) fn effect_uses(
             )));
         };
         let clip_start = clip_start_of(&l, c);
+        // Only a transition page's part differs from the rest of its clip.
+        let l = Layer {
+            cut: l.cut.clone().filter(|c| c.is_page()),
+            ..l
+        };
         match uses.get_mut(&effect_use(&l)) {
             Some(u) => {
                 let end = u.layer.end.max(l.end);
                 // A clip in a transition comes in several layers: one of them may stand still past its footage.
                 let hold = u.layer.hold.or(l.hold);
                 if l.start < u.layer.start {
-                    u.layer = Layer { cut: None, ..l };
+                    u.layer = l;
                 }
                 u.layer.end = end;
                 u.layer.hold = hold;
             }
             None => {
-                let l = Layer { cut: None, ..l };
                 uses.insert(
                     effect_use(&l),
                     EffectUse {

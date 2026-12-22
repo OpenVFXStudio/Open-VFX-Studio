@@ -1808,6 +1808,9 @@ function keyScenarios(): KeyScenario[] {
   })
   const glowClip = (start: number, inF: number, out: number): Item => vitem('c', start, out - inF, { asset: 'v2', in: inF, out, effects: [page('e1', 'effects/glow.html', { strength: glowKeys, soft: false })] })
   out.push({ name: 'page effect keys on a 0.5x clip', project, sequences: [mk([T('v', 'video', [speedClip(glowClip(100, 20, 50), 0.5)])])], range: { start: 0, end: 300 }, pick: (l) => l[0]!, frames: [100, 105, 110.5, 120, 139, 159] })
+  const inked = vitem('c', 100, 40, { asset: 'v2', in: 20, out: 60, transition: { to: 'd', kind: 'effects/ink.html', length: 11, settings: { tint: '#ff0000', side: 'x' } }, effects: [page('e1', 'effects/glow.html', { strength: glowKeys })] })
+  const under = speedClip(vitem('d', 140, 40, { asset: 'v2', in: 80, out: 120 }) as ClipItem, 2)
+  for (const side of ['from', 'to'] as const) out.push({ name: `what a transition page is told of the picture it goes ${side}`, project, sequences: [mk([T('v', 'video', [inked, under])])], range: { start: 0, end: 300 }, pick: (l) => l.find((x) => x.cut?.side === side)!, frames: [135, 140, 145] })
   out.push({ name: 'page effect keys on a reversed ramped clip cut by the range', project, sequences: [mk([T('v', 'video', [speedClip(glowClip(100, 20, 60), { keys: [{ f: 0, v: -0.5 }, { f: 20, v: -2, ease: 'in' }] })])])], range: { start: 104, end: 300 }, pick: (l) => l[0]!, frames: [104, 108.25, 115, 125] })
   return out
 }
@@ -2006,6 +2009,12 @@ function cuts() {
   res(F, 'a masked clip holds the last picture its mask covers', project, [mk([T('v', 'video', [v('a', 0, 30, 30, { mask: { asset: 'k1', invert: false, feather: 0, grow: 0 }, transition: t('b') }), v('b', 30, 100, 60)])])], all)
   res(F, 'a Subject on top copy goes with its original', project, [mk([T('v', 'video', three()), T('w', 'video', [v('k', 0, 40, 60, { linkedTo: 'a', audio: false })])])], all)
   res(F, 'inside a nested sequence', project, [mk([T('v', 'video', [{ id: 'n', type: 'sequence', start: 100, version: 1, sequence: 'q2', in: 50, out: 85 } as Item])]), mk([T('v', 'video', three())], 'q2')], all)
+  res(F, 'a transition page is the last page of both clips, and a scene comes in under it', project, [mk([T('v', 'video', [
+    v('a', 0, 40, 60, { transition: t('b', { kind: 'effects/ink.html', settings: { tint: '#ff0000', hard: true } }) }),
+    v('b', 60, 100, 60, { transition: t('s', { kind: 'effects/ink.html' }), effects: [{ id: 'e1', effect: 'effects/glow.html', on: true, settings: { amount: 2 } }] }),
+    { ...scene('s', 120, 40), version: 1, transition: t('i', { kind: 'effects/ink.html' }) } as Item,
+    vitem('i', 160, 30, { asset: 'i1' }),
+  ])])], all)
   res(F, 'keys, colour and effects go on through a transition', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b', { kind: 'zoom' }), transform: { ...TR, x: { keys: [{ f: 40, v: 0 }, { f: 110, v: 70 }] } }, color: { saturation: -1 } }), v('b', 60, 100, 60)])])], all)
 
   // looks, gains, values, windows
@@ -2021,7 +2030,7 @@ function cuts() {
   cutsCase({ name: 'whip', kind: 'whip', at })
   cutsCase({ name: 'whip up with all its blur', kind: 'whip', settings: { direction: 'up', blur: 100 }, at })
   cutsCase({ name: 'settings no kind takes fall back', kind: 'whip', settings: { direction: 'north', blur: 900 }, at: [0.4] })
-  cutsCase({ name: 'a page dissolves without its page', kind: 'effects/swirl.html', settings: { turns: 2 }, at: [0.2] })
+  cutsCase({ name: 'a page draws both of its pictures', kind: 'effects/swirl.html', settings: { turns: 2 }, at: [0.2] })
   const frames = [-5, 0, 0.25, 1, 4.5, 9, 9.99, 10, 25, 30, 34.5, 39, 40, 50]
   cutsCase({ name: 'a fade in and out', ramps: [{ start: 0, end: 10, dir: 'in' }, { start: 30, end: 40, dir: 'out' }], frames })
   cutsCase({ name: 'a crossfade in and out', ramps: [{ start: 0, end: 10, dir: 'in', cross: true }, { start: 30, end: 40, dir: 'out', cross: true }], frames })

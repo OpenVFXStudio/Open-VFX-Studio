@@ -7,7 +7,7 @@
 // both items are drawn, each as a side: the first runs on past its end, the second starts before its beginning. Where
 // their footage has no more frames the nearest one stands still.
 import { easeAt } from './keys.js'
-import { TRANSITION_KINDS, itemEnd, type ClipItem, type Item, type Project, type SceneItem, type Sequence, type Track, type Transition, type TransitionKind } from './schema.js'
+import { TRANSITION_KINDS, itemEnd, type ClipItem, type Item, type PageEffect, type Project, type SceneItem, type Sequence, type Track, type Transition, type TransitionKind } from './schema.js'
 import { clipLength, clipSpeedMap, isReverse, keyTime, shownFrame, type SpeedMap } from './timemap.js'
 
 export type CutItem = ClipItem | SceneItem
@@ -335,6 +335,8 @@ const unit = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
 // how the two pictures are put together
 
 export type CutLook =
+  /** The second picture laid over the first: a transition page drew both, and their transparency says what shows. */
+  | { how: 'over' }
   /** The second picture over the first with weight `mix`, each scaled about the middle of the frame, then `wash` over both. */
   | { how: 'mix'; mix: number; from: number; to: number; wash?: { color: string; amount: number } }
   /** The two pictures side by side, the second one following the first in `direction`, moved on by `shift` of a frame;
@@ -353,7 +355,7 @@ export function cutProgress(cut: Pick<LayerCut, 'start' | 'end'>, frame: number)
 }
 
 /** How the two pictures of a transition OVS draws itself are put together at `p` of 0..1. Only + - * /, so both
- *  languages get the same doubles. A page's path is drawn by the page; until then it dissolves. */
+ *  languages get the same doubles. A page's path has drawn its two pictures itself (`cutPage`). */
 export function cutLook(kind: string, settings: CutSettings | undefined, p: number): CutLook {
   switch (kind) {
     case 'dip': {
@@ -375,9 +377,22 @@ export function cutLook(kind: string, settings: CutSettings | undefined, p: numb
       const shift = easeAt('inOut', p)
       return { how: 'strip', direction: textOf(kind, settings, 'direction'), shift, blur: (numberOf(kind, settings, 'blur') / 100) * WHIP_BLUR * 4 * shift * (1 - shift) }
     }
-    default:
+    case 'dissolve':
       return { how: 'mix', mix: p, from: 1, to: 1 }
+    default:
+      return { how: 'over' }
   }
+}
+
+/** The transition page as the last effect page of each clip's chain while the transition plays: an ordinary effect page
+ *  that has a number setting `progress` and a choice `side`, which OVS sets (`cutPageProps`). */
+export function cutPage(cut: Pick<LayerCut, 'kind' | 'settings'>): PageEffect | null {
+  return isCutKind(cut.kind) ? null : { id: 'transition', effect: cut.kind as PageEffect['effect'], on: true, settings: { ...cut.settings } }
+}
+
+/** What a transition page is told on `frame`: how far the transition has come, and which of the two pictures it has. */
+export function cutPageProps(cut: LayerCut, frame: number): { progress: number; side: 'from' | 'to' } {
+  return { progress: cutProgress(cut, frame), side: cut.side }
 }
 
 /** How much larger a side's picture is drawn at `frame` (a zoom). */

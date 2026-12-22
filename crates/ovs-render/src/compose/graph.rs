@@ -661,14 +661,19 @@ pub(crate) fn source_part(
 /// The key of one use of a clip with page effects in [`GraphOptions::effect_files`]: its item id and where the clip
 /// starts in this use, as the layer itself tells (its key time, or its time map's cut, less its first frame: the same
 /// for every layer of one use, whatever range cuts it, and different for two uses of the clip at other places, such
-/// as a nested sequence's item used twice).
+/// as a nested sequence's item used twice). The part of a clip that a transition page draws is a use of its own: its
+/// chain has one page more.
 pub fn effect_use(l: &Layer) -> String {
     let anchor = match (&l.speed, l.key_from) {
         (Some(m), _) => m.cut - l.start,
         (None, Some(k)) => k - l.start,
         (None, None) => -l.start,
     };
-    format!("{}@{anchor}", l.item_id)
+    let drawn = match l.cut.as_ref().filter(|c| c.is_page()) {
+        Some(c) => format!("+{}:{:?}", c.start, c.side),
+        None => String::new(),
+    };
+    format!("{}@{anchor}{drawn}", l.item_id)
 }
 
 /// The [`SourcePart`] of a layer with page effects: its cached span `f` (clip frames from `f.first`, at the project

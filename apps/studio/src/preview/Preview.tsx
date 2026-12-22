@@ -11,6 +11,7 @@ import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
+import { cutProgress, isCutKind } from '@ovs/project/cuts'
 import { cutGroups, CutStage, Placed } from './CutStage'
 import { resumeAudio, setGain } from './gain'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
@@ -689,7 +690,10 @@ export function Preview() {
           {/* Every layer in an element of its own (Placed), so one can go into a transition and back. */}
           <CutStage groups={cuts.groups} stageW={stageW} stageH={(stageW * H) / W}>
           {mt &&
-            played.map(({ l, parked, key }) => {
+            played.map(({ l: own, parked, key }) => {
+              // The second picture of a transition page comes in as a dissolve until its page has drawn it.
+              const waits = own.cut?.side === 'to' && !isCutKind(own.cut.kind) && (own.type === 'video' || own.type === 'image') && !fxShown[own.itemId]
+              const l = waits ? { ...own, values: { ...own.values, opacity: own.values.opacity * cutProgress(own.cut!, playhead) } } : own
               const at = parked ? { frame: span.from, rate: 0, parked } : { frame: playhead, rate }
               const layer = () => { switch (l.type) {
                 case 'video':
@@ -710,7 +714,7 @@ export function Preview() {
                 case 'blur':
                   return <BlurLayer layer={l} W={W} stageW={stageW} />
               } }
-              return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(l)}>{layer()}</Placed>
+              return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(own)}>{layer()}</Placed>
             })}
           {mt &&
             scenes.map(({ l, hidden, key }) => (

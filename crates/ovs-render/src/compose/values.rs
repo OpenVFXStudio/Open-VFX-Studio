@@ -136,7 +136,13 @@ pub fn page_props_at_layer(layer: &Layer, frame: f64) -> Vec<Map<String, Value>>
         return Vec::new();
     }
     let k = layer_key_time(layer, frame);
-    layer.pages.iter().map(|e| page_props_at(e, k)).collect()
+    let mut props: Vec<_> = layer.pages.iter().map(|e| page_props_at(e, k)).collect();
+    // The last page is the transition's own.
+    if let (Some(cut), Some(last)) = (layer.cut.as_ref().filter(|c| c.is_page()), props.last_mut())
+    {
+        last.extend(cut.page_props(frame).map(|(name, v)| (name.to_string(), v)));
+    }
+    props
 }
 
 /// A clip's values at `frame` of the sequence it is in, as its layer carries them: keys read at its own key time

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyOps, createProject, cutLook, cutProgress, heldFrames, rampGain, rampOpacity, schemaVersion, sequenceCuts, sequenceEdges, type ClipItem, type Item, type Op, type OpState, type Sequence, type Transition } from '../src/index.js'
 import { resolveTimeline, type Layer } from '../src/resolve.js'
-import { layerValuesAt } from '../src/values.js'
+import { layerPagePropsAt, layerValuesAt } from '../src/values.js'
 
 const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
 const human = { kind: 'human' as const, name: 'josh' }
@@ -149,6 +149,22 @@ describe('the looks', () => {
     expect(cutLook('dip', { color: '#ff0000' }, 0.5)).toEqual({ how: 'mix', mix: 1, from: 1, to: 1, wash: { color: '#ff0000', amount: 1 } })
     expect(cutLook('push', undefined, 0.5)).toEqual({ how: 'strip', direction: 'left', shift: 0.5, blur: 0 })
     expect(cutLook('wipe', { direction: 'up', softness: 50 }, 1)).toEqual({ how: 'wipe', direction: 'up', edge: 1.5, soft: 0.5 })
+  })
+
+  it('leaves both pictures to a transition page', () => {
+    const page = 'effects/ink.html'
+    const s = world([clip('c1', 0, 50, 150, { transition: cross('c2', { kind: page, settings: { tint: '#ff0000', progress: 5 } }) }), clip('c2', 100, 100, 200, { effects: [{ id: 'e1', effect: 'effects/glow.html', on: true, settings: { amount: 2 } }] })])
+    const [from, to] = ['from', 'to'].map((side) => layers(s).find((l) => l.cut?.side === side)!)
+    const own = { id: 'transition', effect: page, on: true, settings: { tint: '#ff0000', progress: 5 } }
+    expect(from!.pages).toEqual([own])
+    expect(to!.pages!.map((p) => p.effect)).toEqual(['effects/glow.html', page])
+    // Its clip's frame 0 is found from the key time, so the part of the clip inside the window carries it.
+    expect(from!.keyFrom).toBe(140)
+    expect(layerPagePropsAt(from!, 90)).toEqual([{ tint: '#ff0000', progress: 0.025, side: 'from' }])
+    expect(layerPagePropsAt(to!, 109)).toEqual([{ amount: 2 }, { tint: '#ff0000', progress: 0.975, side: 'to' }])
+    expect(cutLook(page, undefined, 0.5)).toEqual({ how: 'over' })
+    // Outside the window the clips run their own pages only.
+    expect(layers(s).filter((l) => !l.cut && l.kind === 'video').map((l) => l.pages?.length)).toEqual([undefined, 1])
   })
 
   it('never blurs a whip past its two pictures', () => {

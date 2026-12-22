@@ -51,6 +51,10 @@ export const cutsEn = {
   hint: 'Drag one onto a cut in the timeline',
   addTo: (count: number) => (count === 1 ? 'Add to the cut' : `Add to ${count} chosen cuts`),
   add: (name: string) => `Add ${name}`,
+  /** The transitions an agent wrote. */
+  pages: 'Made for you',
+  describe: 'Describe a new one…',
+  describeDraft: 'Make a new transition page and put it on the cut at the playhead: ',
   /** What History calls the edits. */
   edit: { transition: 'Transition', transitionOff: 'Remove transition', fade: 'Fade' },
 }
@@ -97,5 +101,8 @@ export const cutsKo: typeof cutsEn = {
   hint: '타임라인의 컷 위로 끌어다 놓으세요',
   addTo: (count) => (count === 1 ? '컷에 추가' : `선택한 컷 ${count}곳에 추가`),
   add: (name) => `추가: ${name}`,
+  pages: '직접 만든 전환',
+  describe: '새 전환 설명하기…',
+  describeDraft: '새 전환 페이지를 만들어서 재생 헤드 자리의 컷에 넣어 주세요: ',
   edit: { transition: '전환', transitionOff: '전환 삭제', fade: '페이드' },
 }

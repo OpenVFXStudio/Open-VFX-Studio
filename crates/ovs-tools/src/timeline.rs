@@ -1,6 +1,8 @@
 //! The tools that work on tracks and on many items at once: how a tool finds the track an agent means, and the edits
 //! planned with [`ovs_project::plan`] (ripple delete, gaps, moves, duplicate, detach sound). A plan is made here from the
 //! sequence as it is now and goes to the core as one batch of ops: one edit, one undo.
+mod cuts;
+
 use std::collections::{HashMap, HashSet};
 
 use ovs_project::plan::{self, MoveBy, Plan, Stop, Why, new_track_name};

@@ -3,8 +3,8 @@
 use std::sync::{Arc, OnceLock};
 
 use ovs_project::cuts::{
-    CutSide, Footage, LayerCut, Part, Ramp, footage, footage_frame, picture_parts, picture_ramps,
-    sequence_edges, sound_part,
+    CutSide, Footage, LayerCut, Part, Ramp, RampDir, footage, footage_frame, picture_parts,
+    picture_ramps, sequence_edges, sound_part,
 };
 use ovs_project::{
     AssetKind, BlurKind, BlurRegion, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed, PageEffect,
@@ -301,12 +301,26 @@ fn spans(
             )
         });
         let over = |r: &&Ramp| r.start < p.end + shift && r.end > p.start + shift;
+        let mut ramps: Vec<Ramp> = fades.iter().filter(over).copied().collect();
+        // A scene has no effect pages: over a clip that a transition page draws it comes in as a dissolve.
+        if let Some(c) = cut
+            .as_ref()
+            .filter(|c| c.is_page() && c.side == CutSide::To)
+            && matches!(item, Item::Scene(_))
+        {
+            ramps.push(Ramp {
+                start: c.start,
+                end: c.end,
+                dir: RampDir::In,
+                cross: false,
+            });
+        }
         out.push(Some(Span {
             start: p.start,
             end: p.end,
             only: Part::Picture,
             cut,
-            ramps: fades.iter().filter(over).copied().collect(),
+            ramps,
         }));
     }
     if matches!(item, Item::Clip(_)) {
@@ -440,8 +454,13 @@ impl Walker<'_> {
                     }
                     None => None,
                 };
-                let key_from =
-                    (speed.is_none() && item_uses_keys(item)).then(|| item_key_frame(item, cut));
+                let paged = span
+                    .as_ref()
+                    .and_then(|p| p.cut.as_ref())
+                    .is_some_and(LayerCut::is_page)
+                    && matches!(item, Item::Clip(_));
+                let key_from = (speed.is_none() && (paged || item_uses_keys(item)))
+                    .then(|| item_key_frame(item, cut));
                 let only = span.as_ref().map(|p| p.only);
                 // Footage it asks for and there is none of stands still at its nearest frame.
                 let hold = only
@@ -545,6 +564,8 @@ impl Walker<'_> {
                             video.effects =
                                 on().filter_map(ClipEffect::as_preset).cloned().collect();
                             video.pages = on().filter_map(ClipEffect::as_page).cloned().collect();
+                            let drawn = video.cut.as_ref().and_then(LayerCut::page);
+                            video.pages.extend(drawn);
                             if only != Some(Part::Sound) {
                                 self.out.push(Raw {
                                     layer: video,

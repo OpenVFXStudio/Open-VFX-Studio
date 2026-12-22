@@ -1,4 +1,6 @@
 //! The track and timeline tools against a core that holds a real sequence: the project engine applies what they send.
+mod cuts;
+
 use std::sync::{Arc, Mutex};
 
 use ovs_project::{Actor, ApplyOpts, Project, Sequence, State, apply_json, parse_json};
@@ -114,6 +116,11 @@ impl Core for World {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }
             ("POST", "/api/control/claim") => Ok(json!({})),
+            // Two kept pages: a transition (`kept:ink`) and an effect.
+            ("GET", "/api/effects/source") => {
+                Ok(json!({"source": if path.contains("ink") { cuts::INK } else { cuts::GLOW }}))
+            }
+            ("POST", "/api/effects/use") => Ok(json!({"path": "effects/ink.html"})),
             ("POST", "/api/ops") => {
                 if let Some(f) = self.race.lock().unwrap().take() {
                     f(&mut st);

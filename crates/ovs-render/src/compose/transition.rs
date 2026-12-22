@@ -133,6 +133,12 @@ fn join(
     let joined = format!("tj{i}");
     let frames = (start, end);
     match look(start) {
+        // The transition page has drawn both: the second lies over the first by its own transparency.
+        CutLook::Over => {
+            parts.push(format!(
+                "[{a}][{b}]overlay=x=0:y=0:format=rgb:alpha=straight:eof_action=pass,format=rgba[{joined}]"
+            ));
+        }
         CutLook::Mix { wash, .. } => {
             // The second picture's weight as a picture of one grey, painted by a filter right behind its commands: a
             // command to the filter that joins the two would reach it before the frames that wait there for a slower
