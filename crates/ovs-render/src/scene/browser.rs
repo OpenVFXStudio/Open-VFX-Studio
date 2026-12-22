@@ -547,14 +547,22 @@ mod gpu_tests {
 mod kill_tests {
     use super::*;
 
-    /// The processes below `root` (its children, theirs, …), by pid: Chrome's helpers (GPU, network, renderers).
-    fn descendants(root: u32) -> Vec<u32> {
+    /// A process: its pid, when it started (Windows gives a pid to the next process at once) and what it is.
+    type Process = (u32, u64, String);
+
+    fn processes() -> sysinfo::System {
         let mut sys = sysinfo::System::new().expect("the process list can be read");
         sys.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
-            sysinfo::ProcessRefreshKind::nothing(),
+            sysinfo::ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::Always),
         );
+        sys
+    }
+
+    /// The processes below `root` (its children, theirs, …): Chrome's helpers (GPU, network, renderers).
+    fn descendants(root: u32) -> Vec<Process> {
+        let sys = processes();
         let mut found = vec![root];
         let mut i = 0;
         while i < found.len() {
@@ -566,23 +574,25 @@ mod kill_tests {
             }
             i += 1;
         }
-        found.remove(0);
-        found
+        let what = |pid: &u32| {
+            let p = &sys.processes()[&sysinfo::Pid::from_u32(*pid)];
+            let kind = p.cmd().iter().map(|a| a.to_string_lossy());
+            let kind: Vec<_> = kind.filter(|a| a.contains("type=")).collect();
+            let name = format!("{} {}", p.name().to_string_lossy(), kind.join(" "));
+            (*pid, p.start_time(), name)
+        };
+        found[1..].iter().map(what).collect()
     }
 
-    /// Which of `pids` still run. A process list that cannot be read fails the test: an empty answer would let it pass
+    /// Which of `all` still run. A process list that cannot be read fails the test: an empty answer would let it pass
     /// without looking.
-    fn alive(pids: &[u32]) -> Vec<u32> {
-        let mut sys = sysinfo::System::new().expect("the process list can be read");
-        sys.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::All,
-            true,
-            sysinfo::ProcessRefreshKind::nothing(),
-        );
-        pids.iter()
-            .copied()
-            .filter(|p| sys.process(sysinfo::Pid::from_u32(*p)).is_some())
-            .collect()
+    fn alive(all: &[Process]) -> Vec<Process> {
+        let sys = processes();
+        let same = |(pid, started, _): &&Process| {
+            let p = sys.process(sysinfo::Pid::from_u32(*pid));
+            p.is_some_and(|p| p.start_time() == *started)
+        };
+        all.iter().filter(same).cloned().collect()
     }
 
     /// `kill` ends Chrome at once, pages open or not, and leaves no profile folder behind.
@@ -610,9 +620,15 @@ mod kill_tests {
             assert!(helpers.len() >= 3, "gpu {gpu}: {helpers:?}");
             b.kill().await;
             let left = alive(&helpers);
+            let t = std::time::Instant::now();
+            while t.elapsed() < Duration::from_secs(10) && !alive(&left).is_empty() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
             assert!(
                 left.is_empty(),
-                "gpu {gpu}: still running after kill: {left:?} of {helpers:?}"
+                "gpu {gpu}: still running after kill: {left:?} of {helpers:?}; after {:?}: {:?}",
+                t.elapsed(),
+                alive(&left)
             );
         }
     }
