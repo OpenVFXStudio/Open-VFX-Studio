@@ -13,8 +13,16 @@ export function CaptionLayer({ id, text, look, spoken, z, W, H, stageW, at }: { 
   // Drawn again when the stage gets a size: the box is fitted to the words, which takes a layout.
   const laidOut = stageW > 0
   useLayoutEffect(() => {
-    if (band.current && as === undefined) drawPlain(band.current, text, { width: W, height: H })
-    else if (band.current) drawCaption(band.current, text, JSON.parse(as!) as CaptionLook, { width: W, height: H }, said ? (JSON.parse(said) as { words: string[]; at: number }) : undefined)
+    const frame = { width: W, height: H }
+    const draw = () => {
+      if (!band.current) return
+      if (as === undefined) drawPlain(band.current, text, frame)
+      else drawCaption(band.current, text, JSON.parse(as) as CaptionLook, frame, said ? (JSON.parse(said) as { words: string[]; at: number }) : undefined)
+    }
+    draw()
+    // A new line is drawn before its place on the stage has it (`Placed`), where nothing has a size: again when it is there,
+    // still before it is seen.
+    if (band.current && !band.current.isConnected) queueMicrotask(draw)
   }, [text, as, said, W, H, laidOut])
   const k = laidOut ? stageW / W : 1
   const s = at?.scale ?? 1
