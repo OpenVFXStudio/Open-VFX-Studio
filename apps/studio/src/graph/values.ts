@@ -2,6 +2,7 @@
 // keys all see them: one flat list with a stable id each, what they may be, how they are shown, and how their key times
 // lie on the timeline. `changeOps` writes changed ones back as one edit.
 import { isKeyed, isPageEffect, isReverse, type AdjustmentItem, type ClipItem, type Item, type Keyed, type Op, type SceneItem, type Sequence } from '@ovs/project'
+import { CHANNELS, WHEELS } from '@ovs/project/grade'
 import { itemKeyFrame, itemTimelineFrame, speedKeyFrame, speedTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
 import type { SettingSpec } from '@ovs/scene/effect-protocol'
@@ -68,7 +69,10 @@ export function linesOf(item: KeyedItem, parts: Parts, m: Messages, words: Effec
   for (const s of parts.picture ? (item.shapes ?? []) : [])
     for (const [k, [label, how]] of Object.entries(SHAPE) as [ShapeNumber, (typeof SHAPE)[ShapeNumber]][]) add(`shape.${s.id}.${k}`, `${shapeName(item.shapes!, s.id, m)}: ${label === 'feather' ? m.cut.feather : m.properties[label]}`, s[k] ?? 0, how)
   if (item.type === 'scene') return out
+  // Every number of the colour block that takes keys: the timeline draws their diamonds (itemKeyTimes).
   if (parts.picture) for (const [k, how] of Object.entries(COLOUR) as [keyof typeof COLOUR, How][]) add(`color.${k}`, m.properties[k], item.color?.[k] ?? NEUTRAL[k], how)
+  if (parts.picture) for (const w of WHEELS) for (const ch of CHANNELS) add(`color.${w}${ch}`, `${m.colour[w]} ${m.colour.channel[ch]}`, item.color?.[`${w}${ch}`] ?? 0, GRADE)
+  if (parts.picture && item.color?.lut !== undefined) add('color.lutStrength', `${m.colour.lut}: ${m.colour.strength}`, item.color.lutStrength ?? 1, SHARE)
   if (item.type !== 'clip') return out
   if (parts.sound) add('volumeDb', m.properties.volume, item.volumeDb, { unit: 'db', factor: 1, lo: -60, hi: 12, step: 0.5 })
   if (parts.speed) {

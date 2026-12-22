@@ -27,6 +27,7 @@ import '../styles/motion.css'
 
 /** Eight curve colours (motion.css), by the value: X is the same colour on every clip. */
 const COLOURS = 8
+const WHEEL = /^color\.(lift|gamma|gain)[RGB]$/
 const closeGraph = (): void => useWorkspace.getState().setUnder(null)
 const colourOf = (lines: readonly Line[], id: string): number => Math.max(0, lines.findIndex((l) => l.id === id)) % COLOURS
 
@@ -205,7 +206,8 @@ function Graph({ found, fps }: { found: Found; fps: number }) {
   const openAdd = (el: HTMLElement) => {
     const groups: [string, (l: Line) => boolean][] = [
       [m.properties.position, (l) => l.id.startsWith('transform.') && !l.id.includes('crop')],
-      [m.properties.colour, (l) => l.id.startsWith('color.')],
+      [m.properties.colour, (l) => l.id.startsWith('color.') && !WHEEL.test(l.id)],
+      [m.colour.wheels, (l) => WHEEL.test(l.id)],
       [m.properties.crop, (l) => l.id.startsWith('transform.crop')],
       [m.properties.sound, (l) => l.id === 'volumeDb'],
       [m.properties.speedSection, (l) => l.id === 'speed'],
