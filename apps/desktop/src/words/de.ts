@@ -11,7 +11,7 @@ export const de: ShellWords = {
     addonFilter: 'LoRA-Dateien (.safetensors)',
     lutFile: 'LUT hinzufügen',
     lutFilter: 'LUT-Dateien (.cube)',
-    modelsFolder: 'Ordner für Modelle',
+    modelsFolder: 'Modellordner',
     mediaFilter: 'Video, Audio und Bilder',
     allFiles: 'Alle Dateien',
     renderVideo: 'Video exportieren',
@@ -41,7 +41,7 @@ export const de: ShellWords = {
     waiting: 'wartet',
     working: 'arbeitet',
     lost: { close: 'Der Fortschritt geht verloren', update: 'Der Fortschritt geht verloren' },
-    more: (n) => `und ${n} weitere`,
+    more: (n) => (n === 1 ? 'und 1 weiterer Auftrag' : `und ${n} weitere Aufträge`),
   },
   notes: {
     took: (ms) => {
@@ -57,7 +57,7 @@ export const de: ShellWords = {
     installDoneBody: (took) => `Einsatzbereit · hat ${took} gedauert`,
     installFailed: 'Nicht installiert',
     counts: (made, failed) => [made ? `${made} erstellt` : '', failed ? `${failed} fehlgeschlagen` : ''].filter(Boolean).join(', '),
-    andMore: (names, n) => `${names} und ${n} weitere`,
+    andMore: (names, n) => `${names} und ${n} ${n === 1 ? 'weiteres' : 'weitere'}`,
     agentDone: 'Der Agent ist fertig',
     agentFailed: 'Der Agent wurde durch einen Fehler gestoppt',
     agentAsks: 'Der Agent wartet auf Ihre Antwort',

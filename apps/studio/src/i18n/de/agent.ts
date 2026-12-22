@@ -146,7 +146,7 @@ export const agent: Agent = {
       keep_effect: 'Effekt aufbewahren',
       set_track: 'Spur ändern',
       add_blur: 'Bereich weichzeichnen',
-      add_adjustment: 'Einstellungsclip hinzufügen',
+      add_adjustment: 'Anpassungsclip hinzufügen',
       set_chroma_key: 'Eine Farbe entfernen',
       set_shape_masks: 'Masken zeichnen',
       set_steady: 'Clip stabilisieren',

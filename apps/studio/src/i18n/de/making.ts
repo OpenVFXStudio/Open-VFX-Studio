@@ -446,7 +446,7 @@ export const making: Making = {
       'text-to-speech': 'Text zu Sprache',
       'audio-to-audio': 'Audio zu Audio',
       'automatic-speech-recognition': 'Spracherkennung',
-      'text-generation': 'Texterzeugung',
+      'text-generation': 'Textgenerierung',
       'image-text-to-text': 'Bild und Text zu Text',
       'image-to-text': 'Bild zu Text',
       'any-to-any': 'multimodal',
