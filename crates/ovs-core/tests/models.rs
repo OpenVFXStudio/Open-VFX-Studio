@@ -3175,6 +3175,28 @@ async fn an_agent_saves_prompting_notes_from_a_models_documentation() {
         .unwrap()
         .clone();
     assert_eq!(w["promptNotes"], notes);
+    assert_eq!(w["notes"], json!({ "prompting": notes }));
+    // The other fields come beside it, each on its own.
+    let r = s
+        .core
+        .api(
+            "PUT",
+            "/api/models/whisper-test/guide",
+            Some(json!({ "notes": { "weaknesses": ["Music."], "sources": [{ "url": "https://example.com" }] } })),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["promptNotes"], notes);
+    assert_eq!(r.json()["notes"]["weaknesses"], json!(["Music."]));
+    let r = s
+        .core
+        .api(
+            "PUT",
+            "/api/models/whisper-test/guide",
+            Some(json!({ "notes": { "advice": "x" } })),
+        )
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
     // Saved with the model: a new core reads them back.
     assert!(
         s.models
@@ -3203,6 +3225,7 @@ async fn an_agent_saves_prompting_notes_from_a_models_documentation() {
         .unwrap()
         .clone();
     assert!(w.get("promptNotes").is_none(), "{w}");
+    assert!(w.get("notes").is_none(), "{w}");
 
     let r = s
         .core

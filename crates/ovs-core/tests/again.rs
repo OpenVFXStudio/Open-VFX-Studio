@@ -646,6 +646,60 @@ async fn an_older_engine_or_a_changed_family_is_marked_approximate() {
     assert!(a["meta"]["recipe"].get("approximate").is_none(), "{a}");
 }
 
+/// `generate` with `takes`: ordinary jobs, each with its own seed; a seed given is the first one's.
+#[tokio::test(flavor = "multi_thread")]
+async fn takes_queue_a_job_each_with_its_own_seed() {
+    let b = bench().await;
+    let ask = |takes: Value, inputs: Value| json!({"model": "again-test", "inputs": inputs, "takes": takes, "actor": agent()});
+    for bad in [json!(0), json!(5), json!("three")] {
+        let r = b
+            .core
+            .api(
+                "POST",
+                "/api/generate",
+                Some(ask(bad.clone(), json!({"prompt": "a fox"}))),
+            )
+            .await;
+        assert_eq!(r.status, 400, "takes {bad}: {}", r.text());
+    }
+    // A wrong input starts none of them.
+    let r = b
+        .core
+        .api(
+            "POST",
+            "/api/generate",
+            Some(ask(json!(3), json!({"prompt": "a fox", "seed": -1}))),
+        )
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    let r = b
+        .core
+        .api(
+            "POST",
+            "/api/generate",
+            Some(ask(json!(3), json!({"prompt": "a fox", "seed": 7}))),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let jobs = r.json()["jobs"].as_array().unwrap().clone();
+    assert_eq!(jobs.len(), 3, "{jobs:?}");
+    b.fake.gate.add_permits(3);
+    for j in &jobs {
+        assert_eq!(j["kind"], "generate");
+        let j = b.end(j["id"].as_str().unwrap()).await;
+        assert_eq!(j["state"], "done", "{j}");
+    }
+    let runs = b.runs();
+    let mut seeds: Vec<i64> = runs
+        .iter()
+        .map(|r| r["inputs"]["seed"].as_i64().expect("a seed"))
+        .collect();
+    assert_eq!(seeds[0], 7);
+    seeds.sort_unstable();
+    seeds.dedup();
+    assert_eq!(seeds.len(), 3, "{runs:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn more_queues_count_jobs_with_new_seeds_and_the_pcs_variants() {
     let b = bench().await;

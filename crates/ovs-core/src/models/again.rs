@@ -129,6 +129,41 @@ fn new_seed(r: &Recipe, taken: &[i64]) -> ApiResult<i64> {
     }
 }
 
+/// The inputs of `count` takes of one generation (`generate` with `takes`): the first keeps the seed it was given, every
+/// other gets a new random one.
+pub fn takes(
+    m: &Models,
+    id: &str,
+    inputs: &Map<String, Value>,
+    count: u32,
+) -> ApiResult<Vec<Map<String, Value>>> {
+    if !(1..=MAX_MORE).contains(&count) {
+        return Err(ApiError::invalid(format!("takes: 1 to {MAX_MORE}")));
+    }
+    let recipe = m
+        .recipe(id)
+        .ok_or_else(|| ApiError::not_found(format!("model {id} not found")))?;
+    if !recipe.inputs.iter().any(|i| i.id == "seed") {
+        return Err(ApiError::invalid(format!(
+            "takes: {} takes no seed, which is what tells takes apart: generate once for each",
+            recipe.name
+        )));
+    }
+    let given = inputs.get("seed").filter(|s| !s.is_null());
+    let mut seeds: Vec<i64> = given.and_then(Value::as_i64).into_iter().collect();
+    (0..count)
+        .map(|n| {
+            let mut one = inputs.clone();
+            if n > 0 || given.is_none() {
+                let s = new_seed(&recipe, &seeds)?;
+                seeds.push(s);
+                one.insert("seed".into(), json!(s));
+            }
+            Ok(one)
+        })
+        .collect()
+}
+
 /// Checks `ask` against the asset's card, the models and add-ons installed and the project, and prepares each
 /// generation as `/api/generate` would (its checks apply too). No job is started.
 pub fn plan(m: &Models, svc: &ProjectService, ask: &Ask) -> ApiResult<Plan> {

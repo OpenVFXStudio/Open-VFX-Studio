@@ -6,12 +6,14 @@
 // - Items on a locked track are left out (`stopped` locked, with the track) and the rest is done.
 // - A Subject-on-top copy (`linkedTo`) comes along with its original; clips that share a `link` come along only when the
 //   caller passes them (`withLinked`), so the UI's linking switch is the caller's.
-// - Nothing is overwritten and nothing is deleted but what was named.
+// - Nothing is overwritten and nothing is deleted but what was named, and what a ripple cuts out of the captions.
 // - Markers and review comments (resolved ones too) follow a ripple by one rule, and no other plan.
 // - A ripple takes the unlocked tracks along, but for those with `ripple: false` ("Follow cuts" off): they neither move
 //   nor hold it up. The tracks the edit is made on always take part. What belongs to something that goes (a linked
 //   partner, a Subject-on-top copy or its original) goes along on such a track where there is room, else it stays and has
 //   `drifted`.
+// - Captions never hold a ripple up: they are words over the picture, so the frames that close are cut out of them, and one
+//   of which next to nothing is left goes (`CAPTION_MIN`). The items the edit is made on are left as the edit makes them.
 // - The first op on an item carries `expect`, the version the plan was made for.
 // The Rust plans (ovs-project plan.rs) follow the same rules; conformance/plan/plan-cases.json pins both.
 // Runtime imports: schema.ts and timemap.ts only.
@@ -22,8 +24,14 @@ import { isKeyed } from './keys.js'
 
 /** `locked`: items on a locked track were left out. `noRoom`: the source, frame 0, one frame or the last track was
  *  reached. `collision`: another item is in the way. `drifted`: a partner on a track that does not follow cuts had no room
- *  to go along and is out of step now. `track` is where. */
-export type Stop = { why: 'locked' | 'noRoom' | 'collision' | 'drifted'; track?: string }
+ *  to go along and is out of step now. `track` is where (of several, the one with the least room). `held`: the collision
+ *  held a ripple up. */
+export type Stop = { why: 'locked' | 'noRoom' | 'collision' | 'drifted'; track?: string; held?: Held }
+/** All the tracks that hold a ripple up, but for those it is made on. `linked`: where the item in the way belongs to one the
+ *  edit is made on, so it should go along. `tracks`: the others, which could stay out of it ("Follow cuts" off). */
+export type Held = { tracks: string[]; linked: string[] }
+/** A caption that a ripple cuts shorter than this many frames goes: it would only flash (0.2 s at 30 fps). */
+export const CAPTION_MIN = 6
 export type Plan = { ops: Op[]; stopped?: Stop }
 type Kind = Track['kind']
 /** Makes the ids of new items ('i'), tracks ('t') and links ('l'); random when left out. */
@@ -46,9 +54,13 @@ type Cell = {
   named: boolean
   /** The ripple is made on it: it does not lead its partners. */
   edited: boolean
+  /** A caption: the frames a ripple is cutting out of it. */
+  lost: number
 }
-/** `ripples`: a ripple moves its items and is held up by them. */
-type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; ripples: boolean; cells: Cell[] }
+/** `ripples`: a ripple moves its items and is held up by them. `own`: the ripple is made on it. */
+type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; ripples: boolean; own: boolean; cells: Cell[] }
+/** A caption makes way for a ripple, unless the ripple is made on it. */
+const givesWay = (c: Cell): boolean => c.item.type === 'caption' && !c.edited
 /** A marker or review comment of the sequence: its frame, and where a ripple is taking it. */
 type Mark = { of: 'marker' | 'comment'; id: string; at: number; to: number }
 
@@ -77,16 +89,18 @@ class Board {
   readonly rows: Row[]
   readonly cells = new Map<string, Cell>()
   readonly ops: Op[] = []
-  private readonly marks: Mark[]
+  readonly marks: Mark[]
   private stopped: Stop | undefined
+  private readonly edited: Cell[] = []
+  private readonly held = { tracks: new Set<Row>(), linked: new Set<Row>() }
 
   constructor(
     readonly seq: Sequence,
     private readonly newId: IdMaker = randomId,
   ) {
     this.rows = seq.tracks.map((t) => {
-      const row: Row = { id: t.id, kind: t.kind, locked: t.locked === true, muted: t.muted, ripples: !t.locked && t.ripple !== false, cells: [] }
-      row.cells = t.items.map((item) => ({ item, row, start: item.start, len: itemEnd(item) - item.start, to: item.start, named: false, edited: false }))
+      const row: Row = { id: t.id, kind: t.kind, locked: t.locked === true, muted: t.muted, ripples: !t.locked && t.ripple !== false, own: false, cells: [] }
+      row.cells = t.items.map((item) => ({ item, row, start: item.start, len: itemEnd(item) - item.start, to: item.start, named: false, edited: false, lost: 0 }))
       for (const c of row.cells) this.cells.set(c.item.id, c)
       return row
     })
@@ -100,6 +114,9 @@ class Board {
   }
 
   plan(): Plan {
+    const { held } = this
+    const ids = (rows: (r: Row) => boolean) => this.rows.filter(rows).map((r) => r.id)
+    if (held.tracks.size + held.linked.size > 0 && this.stopped?.why === 'collision') this.stopped.held = { tracks: ids((r) => held.tracks.has(r) && !held.linked.has(r)), linked: ids((r) => held.linked.has(r)) }
     return { ops: this.ops, ...(this.stopped ? { stopped: this.stopped } : {}) }
   }
 
@@ -135,7 +152,7 @@ class Board {
    *  so it does not cover the captions; the others go to the end. */
   addRow(kind: Kind): Row {
     const n = this.ofKind(kind).length + 1
-    const row: Row = { id: this.newId('t'), kind, locked: false, muted: false, ripples: true, cells: [] }
+    const row: Row = { id: this.newId('t'), kind, locked: false, muted: false, ripples: true, own: false, cells: [] }
     const name = kind === 'video' ? `V${n}` : kind === 'audio' ? `A${n}` : n === 1 ? 'Captions' : `Captions ${n}`
     this.ops.push({ op: 'addTrack', sequence: this.seq.id, kind, name, id: row.id })
     let at = this.rows.length
@@ -174,7 +191,7 @@ class Board {
   add(row: Row, item: NewItem & { id: string }) {
     this.ops.push({ op: 'addItem', sequence: this.seq.id, track: row.id, item })
     const made = { ...item, version: 1 } as Item
-    const c: Cell = { item: made, row, start: item.start, len: itemEnd(made) - item.start, to: item.start, named: true, edited: false }
+    const c: Cell = { item: made, row, start: item.start, len: itemEnd(made) - item.start, to: item.start, named: true, edited: false, lost: 0 }
     row.cells.splice(firstFrom(row, c.start), 0, c)
     this.cells.set(item.id, c)
   }
@@ -221,7 +238,8 @@ class Board {
 
   /** The items a ripple is made on: their tracks take part in it, whatever `ripple` says. */
   edit(cells: readonly Cell[]) {
-    for (const c of cells) c.edited = c.row.ripples = true
+    for (const c of cells) c.edited = c.row.ripples = c.row.own = true
+    this.edited.push(...cells)
   }
 
   /** On the tracks a ripple leaves alone, what belongs to an item that goes (of several to the one that starts nearest) goes
@@ -268,6 +286,7 @@ class Board {
   /** Makes the ripple so far (`to`) real. `alone`: it was made on some rows only, and the others keep still. */
   settle(alone = false) {
     if (!alone) this.takePartners()
+    for (const row of this.rows) for (const c of [...row.cells].reverse()) if (givesWay(c)) this.shorten(c)
     const targets = new Map<Cell, { row: Row; to: number }>()
     for (const row of this.rows) for (const c of row.cells) if (c.to !== c.start) targets.set(c, { row, to: c.to })
     this.place(targets)
@@ -278,6 +297,18 @@ class Board {
     }
   }
 
+  /** Makes what a ripple cut out of a caption real, where it is; it moves after that. */
+  private shorten(c: Cell) {
+    const { to } = c
+    // Gaps that lie over each other can take what follows it further than its own end.
+    const next = c.row.cells[c.row.cells.indexOf(c) + 1]
+    const len = Math.min(c.len - c.lost, next ? next.to - to : Infinity)
+    if (len >= c.len) return
+    if (len < CAPTION_MIN) this.remove(c)
+    else this.trim(c, 'end', c.start + len)
+    c.to = to
+  }
+
   /** Takes everything that starts at or after `from` along by `by` frames on the rows that ripple, and the markers and
    *  comments from there on; or on the unlocked ones of the rows named, and those stay. */
   shift(from: number, by: number, rows?: readonly Row[]) {
@@ -285,11 +316,39 @@ class Board {
     if (!rows) for (const m of this.marks) if (m.at >= from) m.to += by
   }
 
+  /** How many frames may close before `end` on a row, and the item that holds it to that. */
+  private roomAt(row: Row, end: number): { room: number; by?: Cell } {
+    const i = firstFrom(row, end)
+    let next = row.cells[i]
+    for (let j = i - 1; j >= 0; j--) {
+      const c = row.cells[j]!
+      if (!givesWay(c)) return next ? { room: (next.start < end ? end : next.to) - c.to - c.len, by: c } : { room: Infinity }
+      next = c
+    }
+    return { room: row.cells[i]?.to ?? Infinity }
+  }
+
+  /** Cuts the `by` frames before `end` out of the captions of the rows that ripple: both ends go where a marker there goes. */
+  private cutCaptions(end: number, by: number) {
+    for (const row of this.rows) {
+      if (!row.ripples) continue
+      for (let i = firstFrom(row, end) - 1; i >= 0; i--) {
+        const c = row.cells[i]!
+        if (c.start + c.len <= end - by) break
+        if (!givesWay(c)) continue
+        const until = c.to + c.len - c.lost
+        const to = c.start + c.len >= end ? until - by : Math.min(until, end - by)
+        c.to = Math.min(c.to, end - by)
+        c.lost = c.len - (to - c.to)
+      }
+    }
+  }
+
   /** Closes one gap. `ends` are the frames it may end at (one, unless what leaves the gap ends on different frames), `want`
    *  how much there is to close before each. Everything from the end on moves left by one amount, at most as far as every
    *  row that ripples has room; of several ends the one that closes most is taken, the earliest on a tie (what follows either half of a drifted
    *  pair then moves together). Markers and comments in the frames that go (those right before the end) go
-   *  to where they began. Close the last gap first. */
+   *  to where they began, and captions lose those frames. Close the last gap first. */
   close(ends: readonly number[], want: (end: number) => number) {
     let best: { end: number; by: number; want: number; row?: Row } | undefined
     for (const end of new Set([...ends].sort((a, b) => a - b))) {
@@ -298,11 +357,7 @@ class Board {
       let at: Row | undefined
       for (const row of this.rows) {
         if (!row.ripples) continue
-        const i = firstFrom(row, end)
-        const c = row.cells[i]
-        if (!c) continue
-        const before = row.cells[i - 1]
-        const room = c.to - (before ? before.to + before.len : 0)
+        const { room } = this.roomAt(row, end)
         if (room < by) {
           by = room
           at = row
@@ -311,11 +366,31 @@ class Board {
       if (!best || by > best.by) best = { end, by, want: w, ...(at ? { row: at } : {}) }
     }
     if (!best) return
-    if (best.by < best.want) this.stop('collision', best.row)
-    if (best.by <= 0) return
     const { end, by } = best
+    if (by < best.want) {
+      this.stop('collision', best.row)
+      this.hold(end, best.want)
+    }
+    if (by <= 0) return
+    this.cutCaptions(end, by)
     for (const m of this.marks) if (m.at < end) m.to = Math.min(m.to, end - by)
     this.shift(end, -by)
+  }
+
+  /** Notes every row that has less than `want` frames of room before `end`. */
+  private hold(end: number, want: number) {
+    let mine: { of: (item: Item) => string | undefined; groups: Set<string | undefined> } | undefined
+    for (const row of this.rows) {
+      if (!row.ripples || row.own) continue
+      const { room, by } = this.roomAt(row, end)
+      if (!by || room >= want) continue
+      if (!mine) {
+        const of = partnersOf(this.seq)
+        mine = { of, groups: new Set(this.edited.map((c) => of(c.item))) }
+      }
+      const group = mine.of(by.item)
+      ;(group !== undefined && mine.groups.has(group) ? this.held.linked : this.held.tracks).add(row)
+    }
   }
 }
 
@@ -838,7 +913,8 @@ export function slipItems(seq: Sequence, ids: readonly string[], delta: number, 
 /**
  * Deletes items (with their copies) and closes the gaps: everything at or after a gap's end moves left on every track
  * that follows cuts by one amount. Deleted items that overlap or touch in time leave one gap, others one each. An item spanning a gap
- * stays, and when the rest would run into it, that closes up as far as it can (`collision`). Items that end on different
+ * stays, and when the rest would run into it, that closes up as far as it can (`collision`, with all that holds it up in
+ * `held`); captions lose the frames that close instead. Items that end on different
  * frames (a drifted pair) leave a gap that can be taken to end at any of them; the end that closes most is taken, the
  * earliest on a tie. Markers and comments from the gap's end on move by the same amount, whatever is locked; one in the
  * closed part goes to its start.
@@ -877,9 +953,28 @@ export function closeGap(seq: Sequence, track: string, at: number): Plan {
   const before = row.cells[i - 1]
   const start = before ? before.start + before.len : 0
   if (!next || start > whole(at)) return b.plan()
-  row.ripples = true
+  row.ripples = row.own = true
   b.close([next.start], (end) => end - start)
   b.settle()
+  return b.plan()
+}
+
+/** Takes a sequence to where a ripple would have left it (`target`), after one that got less far: the same items on the same
+ *  tracks, moved, and captions cut to another length or gone, or back. */
+export function rippleOn(seq: Sequence, target: Sequence): Plan {
+  const b = new Board(seq)
+  const items = new Map(target.tracks.flatMap((t) => t.items).map((i) => [i.id, i]))
+  for (const c of [...b.cells.values()]) {
+    const i = items.get(c.item.id)
+    if (i) [c.to, c.lost] = [i.start, c.len - (itemEnd(i) - i.start)]
+    else b.remove(c)
+  }
+  const marks = new Map([...target.markers, ...target.comments].map((m) => [m.id, m.at]))
+  for (const m of b.marks) m.to = marks.get(m.id) ?? m.at
+  b.settle(true)
+  for (const c of [...b.cells.values()]) if (c.lost < 0) b.trim(c, 'end', c.start + c.len - c.lost)
+  for (const row of b.rows)
+    for (const { version: _version, ...i } of target.tracks.find((t) => t.id === row.id)?.items ?? []) if (i.type === 'caption' && !b.cells.has(i.id)) b.add(row, i)
   return b.plan()
 }
 

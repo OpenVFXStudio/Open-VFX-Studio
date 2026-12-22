@@ -38,7 +38,7 @@ export interface DragTo {
   sourceFrames(asset: string): number | undefined
 }
 /** A clip where it would land. `base`: where its own first frame would be, trimmed or not, so its pictures stay with it.
- *  `track`: the id of its track; `fresh` when that track would be made. */
+ *  `track`: the id of its track; `fresh` when that track would be made. One that would be gone has no length. */
 export type Ghost = { item: Item; track: string; start: number; end: number; base: number; held: boolean; fresh?: Track['kind'] }
 export interface DragResult {
   ops: Op[]
@@ -52,6 +52,8 @@ export interface DragResult {
   limit?: { edge: 'start' | 'end'; footage: 'start' | 'end'; ids: readonly string[] }
   /** Items as they would be with a slip: they stay where they are and show other frames. */
   shown?: ReadonlyMap<string, Item>
+  /** A ripple: the same edit on a sequence with other tracks left out of it. */
+  again?: (seq: Sequence) => Plan
 }
 
 /** Source frames for each frame of the timeline; a ramp counts as 1, backwards when it runs so. */
@@ -69,7 +71,7 @@ export function planDragTo(seq: Sequence, d: DragOf, to: DragTo): DragResult {
   const caught = plan.at !== undefined && ghosts.some((g) => g.held && (g.start === plan.at || g.end === plan.at || (d.mode === 'trim' && to.ripple))) ? plan.at : null
   const by = d.mode === 'slip' ? slippedBy(plan.ops, item) : d.mode === 'trim' ? trimmedBy(plan.ops, item, d.edge!) : mine ? mine.start - item.start : 0
   const limit = plan.stopped?.why === 'noRoom' ? sourceEnd(seq, d, to, by) : undefined
-  return { ops: plan.ops, ...(plan.stopped ? { stopped: plan.stopped } : {}), ...(limit ? { limit } : {}), ghosts, caught, by, ...(d.mode === 'slip' ? { shown: slippedItems(seq, plan.ops) } : {}) }
+  return { ops: plan.ops, ...(plan.stopped ? { stopped: plan.stopped } : {}), ...(limit ? { limit } : {}), ...(plan.again ? { again: plan.again } : {}), ghosts, caught, by, ...(d.mode === 'slip' ? { shown: slippedItems(seq, plan.ops) } : {}) }
 }
 
 /** Far enough from frame 0 that only the source holds a start. */
@@ -93,7 +95,7 @@ function sourceEnd(seq: Sequence, d: DragOf, to: DragTo, by: number): DragResult
   return out ? { edge, footage: reversed ? other[edge] : edge, ids: d.ids } : undefined
 }
 
-type Snapped = Plan & { at?: number }
+type Snapped = Plan & { at?: number; again?: (seq: Sequence) => Plan }
 
 /** `delta` with the nearest catch of `edges` (at their places before the drag) added. */
 function snapped(to: DragTo, edges: readonly number[], delta: number): { delta: number; at?: number } {
@@ -149,7 +151,8 @@ function beyondPlan(seq: Sequence, d: DragOf, delta: number, order: readonly num
 function trimPlan(seq: Sequence, d: DragOf, to: DragTo): Snapped {
   const edge = d.edge ?? 'end'
   const s = snapped(to, [edge === 'start' ? d.item.start : itemEnd(d.item)], Math.round(to.frames))
-  return { ...trimItems(seq, d.ids, edge, s.delta, { ripple: to.ripple, sourceFrames: to.sourceFrames }), ...(s.at !== undefined ? { at: s.at } : {}) }
+  const make = (on: Sequence) => trimItems(on, d.ids, edge, s.delta, { ripple: to.ripple, sourceFrames: to.sourceFrames })
+  return { ...make(seq), ...(to.ripple ? { again: make } : {}), ...(s.at !== undefined ? { at: s.at } : {}) }
 }
 
 /** The picture goes with the hand: to the right shows what came earlier. */
@@ -157,7 +160,7 @@ function slipPlan(seq: Sequence, d: DragOf, to: DragTo): Plan {
   return slipItems(seq, d.ids, -Math.round(to.frames * speedOf(d.item)), { sourceFrames: to.sourceFrames })
 }
 
-/** Where the ops leave each item they move or trim, and the tracks they make. */
+/** Where the ops leave each item they move, trim or take away, and the tracks they make. */
 export function ghostsOf(seq: Sequence, ops: readonly Op[], held: ReadonlySet<string>): Ghost[] {
   const items = new Map<string, { item: Item; track: string }>()
   for (const t of seq.tracks) for (const item of t.items) items.set(item.id, { item, track: t.id })
@@ -174,7 +177,7 @@ export function ghostsOf(seq: Sequence, ops: readonly Op[], held: ReadonlySet<st
   }
   for (const op of ops) {
     if (op.op === 'addTrack' && op.id) fresh.set(op.id, op.kind)
-    const g = op.op === 'moveItem' || op.op === 'trimItem' ? of(op.item) : undefined
+    const g = op.op === 'moveItem' || op.op === 'trimItem' || op.op === 'deleteItem' ? of(op.item) : undefined
     if (!g) continue
     if (op.op === 'moveItem') {
       const by = op.start - g.start
@@ -183,6 +186,7 @@ export function ghostsOf(seq: Sequence, ops: readonly Op[], held: ReadonlySet<st
       g.base += by
       if (op.track) g.track = op.track
     } else if (op.op === 'trimItem') g[op.edge] = op.to
+    else g.end = g.start
   }
   for (const g of out.values()) {
     const kind = fresh.get(g.track)

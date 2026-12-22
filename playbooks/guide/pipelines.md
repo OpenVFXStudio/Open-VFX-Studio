@@ -35,7 +35,7 @@ ends a run at the next kit call or the next turn of a loop.
 
 | Call | What it does |
 | --- | --- |
-| `kit.run(model, inputs, addons=None)` | Runs a declared model with its inputs (as `list_models` lists them) and returns a `Result`. A picture, a path or a `Result` in `inputs` goes in as its file. |
+| `kit.run(model, inputs, addons=None)` | Runs a declared model with its inputs (as `inspect_model({model})` lists them) and returns a `Result`. A picture, a path or a `Result` in `inputs` goes in as its file. |
 | `Result` | `.kind`, `.files` (paths), `.image(i=0)` (the i-th file as a picture), `.data` (the model's own answer), `.fps` (a video answered as frames) |
 | `kit.lora(id, strength=1.0)` | An entry for `addons=`. |
 | `kit.controlnet(id, image, strength=1.0, start=0.0, end=1.0, mode=None)` | An entry for `addons=`. `image` is the control map (a picture, a path or a `Result`); `mode` is for a union ControlNet, one of its `modes`. |
@@ -82,7 +82,7 @@ import math
 
 SDXL = "hf--stabilityai--stable-diffusion-xl-base-1.0"
 UNION = "hf--xinsir--controlnet-union-sdxl-1.0"
-SHAPES = {"1:1": 1, "16:9": 16 / 9, "9:16": 9 / 16}  # SDXL's Shape choices (its form in list_models)
+SHAPES = {"1:1": 1, "16:9": 16 / 9, "9:16": 9 / 16}  # SDXL's Shape choices (its inputs in inspect_model)
 
 def pipeline(kit, inputs):
     photo = kit.open(inputs["photo"])
@@ -146,7 +146,7 @@ def pipeline(kit, inputs):
 - **Save** a result the user liked: `save_technique({name, description, from: {asset}})`. It takes the card's code,
   models and add-ons, and makes the form from its inputs: an asset input becomes a picture or video to choose, text
   and numbers become fields with the card's values as defaults, and the seed is left out. Or save from parts:
-  `save_technique({name, description, code, models, addons?, inputs})`, with the form written as `list_models` writes a
+  `save_technique({name, description, code, models, addons?, inputs})`, with the form written as `inspect_model` writes a
   model's inputs (`{id, type: text | choice | integer | number | asset, label, required?, default?, options?, min?,
   max?, accepts?, hint?}`, up to 32). The description says in a sentence what it does and what it needs.
 - A name that exists is refused (`TechniqueExists`). `overwrite: true` saves its next version and keeps the old ones:

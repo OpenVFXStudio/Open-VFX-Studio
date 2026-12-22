@@ -851,7 +851,7 @@ export const en = {
     decoderHalf: 'It loads its decoder in half precision, which adds noise (hiss in audio, banding in pictures). Ask your agent to load it in float32.',
     olderRules: 'Made with older model rules. Updating OVS does not change a model your agent wrote, so it misses these:',
     updateWithAgent: 'Update with the agent',
-    updateRulesText: (name: string) => `Update the model ${name} for OVS's current model rules (its rulesBehind in list_models), then try it again`,
+    updateRulesText: (name: string) => `Update the model ${name} for OVS's current model rules (its rulesBehind in inspect_model), then try it again`,
     empty: 'No models match.',
     close: 'Close',
     inspecting: 'Checking how it runs here…',
@@ -1749,13 +1749,22 @@ export const en = {
     trackLocked: (name: string) => `Track ${name} is locked. Unlock it to change what is on it.`,
     /** An edit that left what a locked track holds, and did the rest. */
     leftLocked: (name: string) => `Track ${name} is locked, so what is on it stayed as it was.`,
-    /** Closing a gap stopped at a clip of another track. */
-    gapHeld: (name: string) => `The gap could not close all the way: a clip on track ${name} is in the way. With Follow cuts off, that track stays as it is.`,
+    /** Closing a gap stopped at clips of other tracks, and those could stay out of it. */
+    gapHeld: (names: string[]) =>
+      names.length === 1
+        ? `The gap could not close all the way: a clip on track ${names[0]} is in the way. With Follow cuts off, that track stays as it is.`
+        : `The gap could not close all the way: clips on ${names.length} tracks are in the way. With Follow cuts off, those tracks stay as they are.`,
+    /** Its button. */
+    leaveOut: 'Turn it off and close the gap',
+    /** The button came too late. */
+    changedSince: 'The timeline has changed since then. Make the edit again.',
+    /** Closing a gap stopped at the sound or the picture of the very clip that was cut. */
+    gapHeldLinked: (name: string) => `The gap could not close all the way: a clip linked to this one is in the way on track ${name}. Change both together.`,
+    gapHeldBy: (name: string) => `The gap could not close all the way: a clip on track ${name} is in the way.`,
     /** A ripple left the linked clip of one it moved, on a track that does not follow cuts. */
     linkedStayed: (name: string) => `A linked clip on track ${name} stayed where it was: there was no room for it to follow.`,
     /** A track's switch: whether what is on it moves along when a cut or a trim on another track closes or makes room. */
     followCuts: 'Follow cuts',
-    followOff: 'Turn off Follow cuts',
     groupFollowAgain: (name: string) => `Not every track in ${name} follows cuts: let them all follow again`,
     followAgain: (name: string) => `Track ${name} does not follow cuts: let it follow again`,
     noPlace: (name: string) => `No more room: the next clip on track ${name} is right there.`,
@@ -1772,8 +1781,8 @@ export const en = {
     zoom: 'Zoom',
     /** The place of a track that a drop would make. */
     newTrack: 'New track',
-    /** Beside the pointer: a clip of another track keeps what follows from closing up. */
-    inTheWay: (name: string) => `${name} is in the way`,
+    /** Beside the pointer: clips of other tracks keep what follows from closing up. */
+    inTheWay: (names: string[]) => (names.length === 1 ? `${names[0]} is in the way` : `${names.length} tracks are in the way`),
     /** The same, when a trim or slip has no more of the clip's source. */
     footageEnds: { start: "Start of the clip's footage", end: "End of the clip's footage" },
     clipMenu: (name: string) => `Actions for ${name}`,

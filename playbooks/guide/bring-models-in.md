@@ -153,13 +153,13 @@ downloads. Music, voice and other kinds that are not image or video go through `
     reads (the prompt, a negative prompt, the length, hashes of input pictures); the engine adds the family, its parts
     and the run's add-ons. A retake or a new seed skips the encoder. Keep the cached tensors on the CPU.
   - Time it. Call `report.phase("prompt")`, `report.phase("steps")` with `report.step()` after each denoiser step,
-    and `report.phase("decode")`: the engine adds `timing` to the result and `list_models` shows `speed`. Compare
+    and `report.phase("decode")`: the engine adds `timing` to the result and `inspect_model({model})` shows `speed`. Compare
     seconds per step with ComfyUI's for the same model and size when you can, and tell the user if yours is slower.
   - Decoders keep fp32 compute unless the VAE's maker says fp16 or bf16 is safe or a side-by-side trial shows no
     banding. Never call `torch.cuda.empty_cache()` or `gc.collect()` on the normal path: the engine does it after a
     real free.
   Rules history: `write_family` stamps the current number into the family. A family written by older rules keeps its
-  old code when OVS updates, and `list_models` shows it with `rulesBehind` (the lines below it has not had). Before
+  old code when OVS updates, and `inspect_model({model})` shows it with `rulesBehind` (the lines below it has not had; `caution` in `list_models`). Before
   such a model is used for the user's work, or when the user asks, update its `family.py` for those lines and
   `write_family` it again (the trial runs again and the new number is stamped); tell the user in one line that you
   updated the model and why.
@@ -186,9 +186,9 @@ downloads. Music, voice and other kinds that are not image or video go through `
   the example says; its other inputs (the prompt, a seed, your model's own settings) are used as given.
 
 Read the model card first (its pipeline, recommended steps, guidance and sizes) and apply its settings. Read how to
-prompt it too (the card's prompt section, the maker's prompting guide) and, once the model is in, save that advice
-with `set_model_guide(model, notes)`, with the link: agents read it in `list_models` (`promptNotes`) before writing
-a prompt. OVS asks the
+use it too (the card's prompt section and examples, the maker's prompting guide) and pass that as `notes` to `write_family`
+(for a model from `install_hf_model`: `set_model_guide(model, notes)` once it is in): every agent gets the notes before it
+first uses the model. `get_guide("models")`, Notes on a model, says what to write. OVS asks the
 user before anything downloads or runs (`waitingForUser`; the code runs inside the OVS engine), and again after any
 change to a family that works.
 

@@ -14,8 +14,12 @@
 - Not `delete_item` and then a `move_item` for every later clip: many edits, one of them forgotten, and the markers and
   comments left behind. `delete_item` is for when the gap should stay: something else goes there, or the item only lay on
   top.
-- **Read `stopped` and `note`.** Another item can hold a gap open (a title that runs across the cut): `stopped` names it, its
-  track and the seconds left. Trim or move it if that is what the user would want, else tell them. `note` names locked
+- **Captions make way.** They never hold a gap open: the time that goes is cut out of them, and one of which next to nothing is
+  left goes. The answer's `captions` says which (`shortened`, `removed`): read those again, for a line can now be too short for
+  its words. A caption track that is locked or has `ripple: false` stays as it is.
+- **Read `stopped` and `note`.** Other items can hold a gap open (a title or a sound that runs across the cut): `stopped` names
+  them all, their tracks and the seconds left. What is linked to the clip you cut should be cut in the same way. Trim or move the
+  others if that is what the user would want, put `ripple: false` on tracks that run on over cuts, else tell them. `note` names locked
   tracks that stayed behind. A linked clip named as out of step had no room to go along on a track with `ripple: false`.
 - Several agents at work: `ripple_delete`, `close_gap` and `insert_gap` move everybody's clips. Only the one who planned the parts uses
   them, before the parts start or after they finish.

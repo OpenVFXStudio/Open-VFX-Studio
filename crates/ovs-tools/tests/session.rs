@@ -595,8 +595,6 @@ async fn pending_edits_say_when_the_user_pressed_stop() {
     assert!(text.starts_with("The user pressed Stop in OVS."), "{text}");
 }
 
-/// An agent-made model that loads its decoder in half precision carries the store's note to the agent, in
-/// list_models and find_models alike; one without a note gets none.
 /// A real agent asked for a picture on a new OVS took the first model list_models showed (Z-Image Turbo, not even
 /// installed) without reading the guide (2026-12-14). OVS has no default model: list_models itself says how to choose,
 /// so an agent sees it at the moment it picks.
@@ -618,11 +616,16 @@ async fn list_models_says_how_to_choose_a_model() {
     }
 }
 
+/// An agent-made model that loads its decoder in half precision carries the store's note to the agent in find_models,
+/// and a caution in list_models' line (inspect_model has the note); one without a note gets none.
 #[tokio::test]
 async fn model_tools_pass_on_a_models_note() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");
-    for tool in ["list_models", "find_models"] {
+    for (tool, field, says) in [
+        ("list_models", "caution", json!(true)),
+        ("find_models", "note", json!("Load the decoder in float32.")),
+    ] {
         let r = s.call(&core, tool, Map::new()).await;
         assert_ne!(r.is_error, Some(true), "{tool}: {r:?}");
         let text: String = r
@@ -640,12 +643,8 @@ async fn model_tools_pass_on_a_models_note() {
                 .unwrap_or_else(|| panic!("{tool}: {id} in {v}"))
                 .clone()
         };
-        assert_eq!(
-            model("hissy")["note"],
-            "Load the decoder in float32.",
-            "{tool}: {v}"
-        );
-        assert!(model("clean").get("note").is_none(), "{tool}: {v}");
+        assert_eq!(model("hissy")[field], says, "{tool}: {v}");
+        assert!(model("clean").get(field).is_none(), "{tool}: {v}");
     }
 }
 
@@ -1725,10 +1724,10 @@ async fn make_again_answers_the_job_and_lists_the_jobs_of_more() {
     assert_eq!(v["id"], "g1", "{v}");
     assert_eq!(v["jobs"], json!(["g1", "g2", "g3"]), "{v}");
     assert_eq!(v["notExact"], json!({"transformer": "q8"}), "{v}");
-    // The hint names a real id to wait on (not `{"id", ...}`).
+    // The hint names the real ids to wait on, in one call.
     let next = v["next"].as_str().unwrap();
     assert!(
-        next.contains(r#"get_job({"id": "g1", "waitSec": 60})"#),
+        next.contains(r#"get_job({"ids": ["g1","g2","g3"], "waitSec": 120})"#),
         "{next}"
     );
 }
@@ -2508,9 +2507,10 @@ async fn run_pipeline_sends_the_code_and_answers_the_job() {
     );
     assert_eq!(body["actor"], json!({"kind": "agent", "name": "Claude"}));
     assert_eq!(body["runId"], "r9");
-    // No approval: nothing but the run (and the control claim) is sent.
+    // No approval: nothing but the run (and the control claim) is sent, after a look at its models' notes.
     assert!(
         core.sent().iter().all(|(_, p, _)| p == "/api/pipelines/run"
+            || p == "/api/models"
             || p == "/api/control/claim"
             || p == "/api/runs"),
         "{:?}",

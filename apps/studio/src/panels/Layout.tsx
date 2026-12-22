@@ -11,7 +11,6 @@ import { useStudio, type SideTab } from '../store'
 import { openStyle } from '../styles'
 import { Preview } from '../preview/Preview'
 import { Timeline } from '../timeline/Timeline'
-import { setTracks } from '../timeline/trackEdits'
 import { AgentWorkBar } from './AgentWorkBar'
 import { AppMark } from './AppMark'
 import { AgentDock } from './AgentDock'
@@ -330,13 +329,13 @@ function TimelineSplit() {
 }
 
 /** The toast: a click puts it away; one that only says something went wrong has Details (the technical text); one about a style an agent changed has Open (Settings › Styles at it); one about a
- *  recording waiting for its project has Open (that project); one about a track that held a ripple up can turn that
- *  track's Follow cuts off. */
+ *  recording waiting for its project has Open (that project); one about tracks that held a ripple up can leave
+ *  them out of it and close the gap. */
 export function Toast() {
   const toast = useStudio((s) => s.toast)
   const style = useStudio((s) => s.toastAbout?.style)
   const project = useStudio((s) => s.toastAbout?.open)
-  const follow = useStudio((s) => s.toastAbout?.follow)
+  const leaveOut = useStudio((s) => s.toastAbout?.leaveOut)
   const dismiss = useStudio((s) => s.dismissToast)
   const m = useT()
   const technical = toast ? technicalOf(toast) : null
@@ -349,7 +348,7 @@ export function Toast() {
   return (
     <Leave>
       {toast && (
-        <div role="alert" data-testid="toast" className={style || project || follow || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
+        <div role="alert" data-testid="toast" className={style || project || leaveOut || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
           <span>
             {toast}
             {details && (
@@ -376,9 +375,18 @@ export function Toast() {
               {m.styles.toastOpen}
             </button>
           )}
-          {follow && (
-            <button type="button" className="toast-action" onClick={() => void useStudio.getState().applyLocal(setTracks(follow.sequence, [follow.track], { ripple: false }))}>
-              {m.timeline.followOff}
+          {leaveOut && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={(e) => {
+                // It may have something to say in the place of this toast.
+                e.stopPropagation()
+                dismiss()
+                leaveOut()
+              }}
+            >
+              {m.timeline.leaveOut}
             </button>
           )}
           {project && (

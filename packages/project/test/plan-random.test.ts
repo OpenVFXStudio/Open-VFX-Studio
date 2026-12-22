@@ -2,6 +2,7 @@
 // run that one with PLAN_SEED=<n>; PLAN_RUNS=<n> tries more.
 import { describe, expect, it } from 'vitest'
 import {
+  CAPTION_MIN,
   applyOps,
   closeGap,
   copyItems,
@@ -15,6 +16,7 @@ import {
   pasteItems,
   reorderItem,
   rippleDelete,
+  rippleOn,
   slipItems,
   trimItems,
   unlinkItems,
@@ -155,6 +157,51 @@ const bare = (seq: Sequence) => ({ ...seq, tracks: seq.tracks.map((t) => ({ ...t
 const len = (i: Item) => itemEnd(i) - i.start
 
 type Go = (p: Plan, gone?: Iterable<string>) => Map<string, Place>
+/** The captions a ripple that closes gaps may cut, and where that leaves each: its ends go where markers there go, and it
+ *  goes itself when next to nothing is left of it. `on`: the tracks the ripple is made on, `edited`: the items. */
+function cutCaptions(seq: Sequence, plan: (s: Sequence) => Plan, on: Iterable<Track>, edited: ReadonlySet<string>): Map<string, [number, number] | null> {
+  const own = new Set([...on].map((t) => t.id))
+  const caps = seq.tracks.flatMap((t) =>
+    t.locked || (t.ripple === false && !own.has(t.id)) ? [] : t.items.flatMap((c, i) => (c.type === 'caption' && !edited.has(c.id) ? [{ ...c, after: t.items.slice(i + 1) }] : [])),
+  )
+  const ends = marked(seq, ...caps.flatMap((c) => [c.start, itemEnd(c)]))
+  const res = applyOps(stateOf(ends), plan(ends).ops, human, new Map())
+  if (!res.ok) throw new Error(res.error.message)
+  const at = marks(res.state.sequences.get('q1')!)
+  const now = places(res.state.sequences.get('q1')!)
+  return new Map(
+    caps.map((c, i) => {
+      const [from, to] = [at[2 * i]!, at[2 * i + 1]!]
+      // Gaps that lie over each other can take what follows it into it: it makes way for that too.
+      const next = c.after.find((x) => now.has(x.id))
+      if (next && now.get(next.id)!.item.start < to) return [c.id, now.has(c.id) ? [from, itemEnd(now.get(c.id)!.item)] : null]
+      return [c.id, to - from < Math.min(CAPTION_MIN, len(c)) ? null : [from, to]]
+    }),
+  )
+}
+const lost = (cut: Map<string, unknown>) => [...cut].flatMap(([id, to]) => (to ? [] : [id]))
+function captionsCut(cut: Map<string, [number, number] | null>, now: Map<string, Place>) {
+  for (const [id, to] of cut) if (to) expect([now.get(id)!.item.start, itemEnd(now.get(id)!.item)], `caption ${id}`).toEqual(to)
+}
+/** A ripple that was held up goes on as if the tracks in its way had not followed cuts, when nothing linked is in the way. */
+function goesOn(seq: Sequence, plan: (s: Sequence) => Plan) {
+  const first = plan(seq)
+  if (first.stopped?.why !== 'collision' || !first.stopped.held) return
+  const { tracks, linked } = first.stopped.held
+  expect(new Set([...tracks, ...linked]).size).toBe(tracks.length + linked.length)
+  for (const id of [...tracks, ...linked]) expect(seq.tracks.find((t) => t.id === id)).toMatchObject({ id })
+  const off = { ...seq, tracks: seq.tracks.map((t) => (tracks.includes(t.id) ? { ...t, ripple: false as const } : t)) }
+  const now = after(seq, first)
+  const target = after(off, plan(off))
+  const there = after(now, rippleOn(now, target))
+  const shape = (s: Sequence) => [s.tracks.map((t) => t.items.map((i) => [i.id, i.start, itemEnd(i)])), marks(s), notes(s)]
+  expect(shape(there)).toEqual(shape(target))
+}
+const after = (seq: Sequence, plan: Plan): Sequence => {
+  const res = applyOps(stateOf(seq), plan.ops, human, new Map())
+  if (!res.ok) throw new Error(`refused: ${res.error.code} ${res.error.message}\n${JSON.stringify(plan.ops)}`)
+  return res.state.sequences.get('q1')!
+}
 /** What a ripple made on the tracks of `on` leaves alone but for partners: the items on the other tracks that do not
  *  follow cuts. */
 const left = (was: Map<string, Place>, on: Iterable<Track>): Set<string> => {
@@ -193,8 +240,8 @@ function check(seq: Sequence, plan: Plan, gone: Iterable<string>, done: (after: 
   // A comment goes where a marker on its frame goes.
   const went = new Map(seq.markers.map((m, i) => [m.at, after.markers[i]!.at]))
   seq.comments.forEach((c, i) => went.has(c.at) && expect(after.comments[i]!.at, `comment at ${c.at}`).toBe(went.get(c.at)))
-  const lost = [...was.keys()].filter((id) => !now.has(id)).sort()
-  expect(lost).toEqual([...gone].sort())
+  const missing = [...was.keys()].filter((id) => !now.has(id)).sort()
+  expect(missing).toEqual([...gone].sort())
   for (const t of seq.tracks) if (t.locked) expect(after.tracks.find((x) => x.id === t.id)).toEqual(t)
   if (plan.ops.length) {
     const back = applyOps(res.state, res.inverse, human, new Map())
@@ -265,15 +312,21 @@ const planners: Record<string, (x: Run) => void> = {
   trimItems(x) {
     const { r, seq, was, ids, open, go } = x
     const [edge, rip, delta] = [r.pick(['start', 'end'] as const), r.chance(0.6), r.int(-20, 20)]
-    const plan = trimItems(seq, ids, edge, delta, { ripple: rip, sourceFrames })
-    const now = go(plan)
+    const make = (s: Sequence) => trimItems(s, ids, edge, delta, { ripple: rip, sourceFrames })
+    const plan = make(seq)
     const named = ids.filter((i) => open.has(i))
+    const took = new Set(withCopies(seq, ids).filter((i) => open.has(i)))
+    const closes = rip && (edge === 'start' ? delta > 0 : delta < 0)
+    const cut = closes ? cutCaptions(seq, make, [...took].map((i) => was.get(i)!.track), took) : new Map()
+    const now = go(plan, lost(cut))
+    captionsCut(cut, now)
+    if (closes) goesOn(seq, make)
     const grew = new Set(named.map((i) => len(now.get(i)!.item) - len(was.get(i)!.item)))
     expect(grew.size).toBeLessThanOrEqual(1)
     const by = [...grew][0] ?? 0
     expect(Math.abs(by)).toBeLessThanOrEqual(Math.abs(delta))
     if (named.length && !plan.stopped) expect(by).toBe((edge === 'end' ? delta : -delta) + 0)
-    const trimmed = new Set([...was.keys()].filter((i) => len(was.get(i)!.item) !== len(now.get(i)!.item)))
+    const trimmed = new Set([...was.keys()].filter((i) => !cut.has(i) && len(was.get(i)!.item) !== len(now.get(i)!.item)))
     for (const i of trimmed) expect(withCopies(seq, ids)).toContain(i)
     if (!rip) {
       for (const i of was.keys()) if (!trimmed.has(i)) expect(now.get(i)!.item).toEqual(was.get(i)!.item)
@@ -283,7 +336,7 @@ const planners: Record<string, (x: Run) => void> = {
     // Everything but the trimmed items themselves went alike, by whole gaps when nothing stood in the way.
     const stay = left(was, named.map((i) => was.get(i)!.track).concat([...trimmed].map((i) => was.get(i)!.track)))
     partners(seq, was, now, stay, plan, trimmed)
-    const still = new Set([...trimmed, ...stay])
+    const still = new Set([...trimmed, ...stay, ...cut.keys()])
     const moves = ripple(was, now, still)
     moves.forEach((m, k) => expect(Math.abs(m)).toBeGreaterThanOrEqual(Math.abs(moves[k - 1] ?? 0)))
     if (by !== 0 && !plan.stopped) for (const m of moves) expect(Math.abs(m % by)).toBe(0)
@@ -315,9 +368,13 @@ const planners: Record<string, (x: Run) => void> = {
     const { seq, was, ids, open, go } = x
     const gone = withCopies(seq, ids).filter((i) => open.has(i))
     const plan = rippleDelete(seq, ids)
-    const now = go(plan, gone)
-    const stay = left(was, gone.map((i) => was.get(i)!.track))
-    partners(seq, was, now, new Set([...stay].filter((i) => now.has(i))), plan, new Set(gone))
+    const cut = cutCaptions(seq, (s) => rippleDelete(s, ids), gone.map((i) => was.get(i)!.track), new Set(gone))
+    const now = go(plan, [...gone, ...lost(cut)])
+    captionsCut(cut, now)
+    goesOn(seq, (s) => rippleDelete(s, ids))
+    const off = left(was, gone.map((i) => was.get(i)!.track))
+    partners(seq, was, now, new Set([...off].filter((i) => now.has(i))), plan, new Set(gone))
+    const stay = new Set([...off, ...cut.keys()])
     const moves = ripple(was, now, stay)
     moves.forEach((m, k) => expect(m).toBeLessThanOrEqual(moves[k - 1] ?? 0))
     withItems(x, now, (at) => gone.some((i) => at >= was.get(i)!.item.start && at < itemEnd(was.get(i)!.item)), stay)
@@ -339,10 +396,15 @@ const planners: Record<string, (x: Run) => void> = {
     const { r, seq, was, go } = x
     const t = r.pick(seq.tracks)
     const next = t.items.find((it, i) => it.start > (i ? itemEnd(t.items[i - 1]!) : 0))
-    const plan = closeGap(seq, t.id, next ? next.start - 1 : r.int(0, 80))
-    const now = go(plan)
-    const stay = left(was, [t])
-    partners(seq, was, now, stay, plan, new Set())
+    const at = next ? next.start - 1 : r.int(0, 80)
+    const plan = closeGap(seq, t.id, at)
+    const cut = cutCaptions(seq, (s) => closeGap(s, t.id, at), [t], new Set())
+    const now = go(plan, lost(cut))
+    captionsCut(cut, now)
+    goesOn(seq, (s) => closeGap(s, t.id, at))
+    const off = left(was, [t])
+    partners(seq, was, now, off, plan, new Set())
+    const stay = new Set([...off, ...[...cut.keys()].filter((i) => was.get(i)!.item.start < (next?.start ?? 0))])
     const d = oneAmount(ripple(was, now, stay))
     withItems(x, now, (at) => next !== undefined && at < next.start, stay)
     expect(x.marks()).toEqual(d === 0 ? marks(seq) : marks(seq).map(closed(next!.start, -d)))
@@ -355,6 +417,7 @@ const planners: Record<string, (x: Run) => void> = {
     const now = go(plan)
     const stay = tracks ? new Set<string>() : left(was, [])
     partners(seq, was, now, stay, plan, new Set())
+    for (const [i, p] of was) expect(len(now.get(i)!.item)).toBe(len(p.item))
     for (const [i, p] of was) if (!stay.has(i)) expect(now.get(i)!.item.start - p.item.start).toBe(!p.track.locked && p.item.start >= at && (!tracks || tracks.includes(p.track.id)) ? n : 0)
     expect(x.marks()).toEqual(marks(seq).map((m) => (!tracks && m >= at ? m + n : m)))
   },

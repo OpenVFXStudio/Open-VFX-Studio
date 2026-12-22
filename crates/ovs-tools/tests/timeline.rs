@@ -808,6 +808,128 @@ async fn ripple_delete_says_what_is_in_the_way_and_how_much_stays_open() {
 }
 
 #[tokio::test]
+async fn a_ripple_names_all_that_holds_it_up_and_what_belongs_to_the_cut_apart() {
+    let none = || json!({});
+    let sound = |id: &str, start: i64, end: i64, more: Value| {
+        let mut c = clip(id, start, end, more);
+        c["asset"] = json!("snd");
+        c
+    };
+    let w = World::new(json!([
+        track(
+            "t1",
+            "video",
+            "V1",
+            json!([
+                clip("a", 0, 30, none()),
+                clip("b", 30, 90, json!({"link": "l1"})),
+                clip("c", 90, 120, none())
+            ]),
+            none()
+        ),
+        track(
+            "t2",
+            "audio",
+            "Voice",
+            json!([
+                sound("s", 30, 90, json!({"link": "l1"})),
+                sound("n", 90, 120, none())
+            ]),
+            none()
+        ),
+        track(
+            "t3",
+            "audio",
+            "Rain",
+            json!([sound("r", 0, 75, none()), sound("q", 90, 100, none())]),
+            none()
+        ),
+        track(
+            "t4",
+            "audio",
+            "Music",
+            json!([sound("m", 0, 60, none()), sound("o", 90, 100, none())]),
+            none()
+        ),
+    ]));
+    let r = ok(
+        &agent(),
+        &w,
+        "ripple_delete",
+        json!({"items": ["b"], "linked": false}),
+    )
+    .await;
+    assert_eq!(r["closedSec"], 0.0);
+    has(
+        &r["stopped"],
+        &[
+            "2 s of a gap stayed open",
+            "r on Rain (A2) runs on until 2.5 s, m on Music (A3) runs on until 2 s, s on Voice (A1) runs on until 3 s",
+            "Linked to what you cut, so cut the same out of it: s on Voice (A1)",
+            "ripple: false (Rain (A2), Music (A3))",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn a_ripple_cuts_captions_and_says_which() {
+    let none = || json!({});
+    let world = || {
+        World::new(json!([
+            track(
+                "t1",
+                "video",
+                "V1",
+                json!([clip("a", 0, 30, none()), clip("c", 90, 120, none())]),
+                none()
+            ),
+            track(
+                "t2",
+                "video",
+                "V2",
+                json!([clip("b", 30, 90, none())]),
+                none()
+            ),
+            track(
+                "t3",
+                "caption",
+                "Captions",
+                json!([
+                    cap("j", 10, 45),
+                    cap("k", 45, 70),
+                    cap("l", 70, 100),
+                    cap("m", 100, 110)
+                ]),
+                none()
+            ),
+        ]))
+    };
+    let w = world();
+    let r = ok(&agent(), &w, "ripple_delete", json!({"items": ["b"]})).await;
+    assert_eq!(r["deleted"], json!(["b"]));
+    assert_eq!(
+        r["captions"],
+        json!({"shortened": ["l", "j"], "removed": ["k"]})
+    );
+    assert!(r.get("stopped").is_none(), "{r}");
+    assert_eq!(w.picture()[2], "Captions: j@10+20 l@30+10 m@40+10");
+    assert_eq!(w.edits().len(), 1, "one edit, one undo");
+    let w = world();
+    ok(&agent(), &w, "delete_item", json!({"item": "b"})).await;
+    let r = ok(
+        &agent(),
+        &w,
+        "close_gap",
+        json!({"track": "V1", "atSec": 2}),
+    )
+    .await;
+    assert_eq!(
+        r["captions"],
+        json!({"shortened": ["l", "j"], "removed": ["k"]})
+    );
+}
+
+#[tokio::test]
 async fn ripple_delete_leaves_locked_items_and_says_so() {
     let w = cut();
     let r = ok(&agent(), &w, "ripple_delete", json!({"items": ["x", "c"]})).await;
