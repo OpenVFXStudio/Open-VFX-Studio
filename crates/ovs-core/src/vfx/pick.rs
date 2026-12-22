@@ -13,6 +13,7 @@ use crate::errors::{ApiError, ApiResult};
 use crate::models::Models;
 use crate::process::{BoxRead, BoxWrite, ChildProc, spawn_with};
 use crate::service::ProjectService;
+use crate::track::steady::Steadying;
 
 /// How long a session may sit unused before its engine stops.
 pub const IDLE: Duration = Duration::from_secs(120);
@@ -23,6 +24,8 @@ pub struct Session {
     /// The source frame picked on, and its source second.
     frame: PathBuf,
     at_sec: f64,
+    /// The time on the timeline it was asked for: where the clip was then is where a click lands.
+    asked_at: Option<f64>,
     n: usize,
     last: Instant,
     stdin: BoxWrite,
@@ -185,11 +188,17 @@ impl Picks {
         let (Some(stdin), Some(stdout)) = (sp.stdin.take(), sp.stdout.take()) else {
             return Err(failed("the model could not be started"));
         };
+        let steadied = f.clip.steady.map(|_| {
+            let (s, frame) = Steadying::at(&f, src_at);
+            let m = s.motion(frame);
+            json!({ "x": m.x, "y": m.y / s.tall(), "turn": m.turn, "size": m.size })
+        });
         let mut s = Session {
             id: id.clone(),
             found: f,
             frame,
             at_sec: src_at,
+            asked_at: at_sec,
             n: 0,
             last: Instant::now(),
             stdin,
@@ -231,7 +240,11 @@ impl Picks {
             }
         });
         // The frame, so the studio shows what is picked on under the tool.
-        Ok(json!({ "session": id, "atSec": src_at, "frame": format!("cache/pick/{id}-frame.png") }))
+        // A steadied clip shows it moved: the studio draws the frame and the mask so too.
+        Ok(
+            json!({ "session": id, "atSec": src_at, "frame": format!("cache/pick/{id}-frame.png"),
+            "steadied": steadied }),
+        )
     }
 
     /// One click or box on the session's frame → the mask picture (project path, for /media).
@@ -247,7 +260,7 @@ impl Picks {
             .filter(|s| s.id == session)
             .ok_or_else(|| ApiError::not_found("that picking session ended; start it again"))?;
         s.last = Instant::now();
-        let hint = resolve_target(svc, &s.found, Some(target), None)?;
+        let hint = resolve_target(svc, &s.found, Some(target), s.asked_at)?;
         s.n += 1;
         let rel = format!("cache/pick/{}-{}.png", s.id, s.n);
         let out = s.found.dir.join(&rel);

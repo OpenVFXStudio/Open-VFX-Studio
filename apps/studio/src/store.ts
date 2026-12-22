@@ -75,6 +75,8 @@ export type VfxPick = {
   /** Timeline seconds of the frame picked on. */
   atSec: number
   frame?: string
+  /** How a steadied clip moves the frame: shares of its width and height, radians, times larger. */
+  steadied?: { x: number; y: number; turn: number; size: number } | null
   queued?: PickTarget | null
   /** Which start this is: a start that answers after Cancel (or after another start) is stopped, not shown. */
   attempt?: number

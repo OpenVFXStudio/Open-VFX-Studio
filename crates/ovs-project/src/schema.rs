@@ -814,6 +814,23 @@ impl Schema for Chroma {
     }
 }
 
+/// A steadied clip: how much of the camera's shake is taken out (0..=1), and how much larger the picture is shown so
+/// that its moved edges stay out of the frame (worked out when the amount is set). TS `SteadySchema`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Steady {
+    #[serde(serialize_with = "num::ser")]
+    pub amount: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub zoom: f64,
+}
+
+impl Schema for Steady {
+    fn check(&self, is: &mut Issues, path: &str) {
+        Keyed::Num(self.amount).check(is, &join(path, "amount"), Some(0.0), Some(1.0));
+        Keyed::Num(self.zoom).check(is, &join(path, "zoom"), Some(1.0), Some(2.0));
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Vec2 {
     #[serde(serialize_with = "num::ser")]
@@ -1005,6 +1022,12 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub chroma: Option<Chroma>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub steady: Option<Steady>,
     /// Drawn masks (at least one).
     #[serde(
         default,
@@ -1518,6 +1541,9 @@ impl Schema for Item {
                 );
                 if let Some(k) = &c.chroma {
                     k.check(is, &join(path, "chroma"));
+                }
+                if let Some(s) = &c.steady {
+                    s.check(is, &join(path, "steady"));
                 }
                 check_shapes(is, &c.shapes, path);
                 is.check(
@@ -2273,7 +2299,7 @@ fn pro_item(it: &Item) -> bool {
         || it.transition().is_some()
         || it.fades() != (None, None)
         || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(Color::has_grade))
-        || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.shapes.is_some())
+        || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some())
         || matches!(it, Item::Scene(s) if s.shapes.is_some())
         || matches!(it, Item::Caption(c) if c.look.is_some())
         // A curve with handles, wherever the item keeps its keys.

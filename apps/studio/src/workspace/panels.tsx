@@ -5,6 +5,7 @@ import { GRAPH_ICON } from '../graph/icon'
 import { canFade, cutChosen, CutInspector, FadeRows } from '../panels/CutInspector'
 import { KeySection } from '../cut/KeySection'
 import { ShapesSection } from '../cut/ShapesSection'
+import { SteadySection } from '../track/SteadySection'
 import { EditsPanel } from '../panels/EditsPanel'
 import { GeneratePanel } from '../panels/GeneratePanel'
 import { HistoryPanel } from '../panels/HistoryPanel'
@@ -61,6 +62,7 @@ export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'textFields', tab: 'video', name: (m) => m.words.texts.fields, component: TextFields, bare: true, first: true, shows: sceneChosen },
   { id: 'chroma', tab: 'video', name: (m) => m.cut.key, component: KeySection, folded: true, shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)!.picture },
   { id: 'shapes', tab: 'video', name: (m) => m.cut.shapes, component: ShapesSection, folded: true, shows: (s) => !!inspectedOf(s)?.picture || !!inspectedOf(s)?.looks },
+  { id: 'steady', tab: 'video', name: (m) => m.track.steady.title, component: SteadySection, folded: true, shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)?.asset?.kind === 'video' },
   { id: 'scopes', tab: 'colour', name: (m) => m.colour.scopes, component: Scopes, first: true, shows: graded },
   { id: 'gradeBar', tab: 'colour', name: (m) => m.properties.colour, component: GradeBar, first: true, bare: true, shows: graded },
   { id: 'wheels', tab: 'colour', name: (m) => m.colour.wheels, component: ColourWheels, shows: graded },

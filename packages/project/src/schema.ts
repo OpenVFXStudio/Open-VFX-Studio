@@ -231,6 +231,12 @@ export const ChromaSchema = z.object({
 })
 export type Chroma = z.infer<typeof ChromaSchema>
 
+/** A steadied clip: how much of the camera's shake is taken out (0..1), and how much larger the picture is shown so that
+ *  its moved edges stay out of the frame (worked out when the amount is set). The render and the preview's steadied
+ *  proxy work it out from the file's own moves (Rust `ovs_media::track::steady`). */
+export const SteadySchema = z.object({ amount: z.number().min(0).max(1), zoom: z.number().min(1).max(2) })
+export type Steady = z.infer<typeof SteadySchema>
+
 export const SHAPE_KINDS = ['rect', 'ellipse', 'pen'] as const
 export const SHAPES_MAX = 8
 const vec2 = z.object({ x: z.number(), y: z.number() })
@@ -279,6 +285,7 @@ export const ClipItemSchema = z
       .optional(),
     mask: MaskSchema.optional(),
     chroma: ChromaSchema.optional(),
+    steady: SteadySchema.optional(),
     /** Drawn masks (at least one). */
     shapes: shapes.optional(),
     /** false: the clip's sound is left out (absent = on). */
@@ -612,7 +619,7 @@ function proItem(it: Item): boolean {
   if (it.type === 'adjustment') return true
   if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
   if (it.type === 'clip' && it.color && hasGrade(it.color)) return true
-  if (it.type === 'clip' && it.chroma !== undefined) return true
+  if (it.type === 'clip' && (it.chroma !== undefined || it.steady !== undefined)) return true
   if ((it.type === 'clip' || it.type === 'scene') && it.shapes !== undefined) return true
   if (it.type === 'caption' && it.look !== undefined) return true
   // A curve with handles, wherever the item keeps its keys.

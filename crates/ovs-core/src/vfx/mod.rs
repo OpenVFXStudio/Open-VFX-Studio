@@ -21,6 +21,7 @@ use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::models::Models;
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
+use crate::track::steady::Steadying;
 
 /// Extra source time a mask covers on each side of the clip, so a small trim outward keeps its mask.
 pub const HANDLE_SEC: f64 = 1.0;
@@ -116,7 +117,7 @@ pub struct Found {
 
 impl Found {
     /// The timeline frame of a timeline time on this clip (clamped to the clip); none = its middle.
-    fn frame_at(&self, at_sec: Option<f64>) -> i64 {
+    pub(crate) fn frame_at(&self, at_sec: Option<f64>) -> i64 {
         let c = &self.clip;
         let len = c.len();
         let frame = at_sec
@@ -147,7 +148,7 @@ impl Found {
     /// The clip's placement at a timeline time (none = its middle): its values at that frame as the preview and the
     /// render draw it (keys, preset channels, width/height scale, anchor, crop) and its flips, so a point picked on a
     /// moving, shaken or flipped picture lands on it.
-    fn place_at(&self, at_sec: Option<f64>) -> geometry::Place {
+    pub(crate) fn place_at(&self, at_sec: Option<f64>) -> geometry::Place {
         let t = &self.clip.transform;
         geometry::Place {
             v: ovs_render::compose::values::clip_values_at(
@@ -231,18 +232,20 @@ pub fn resolve_target(
         at_sec: f.source_sec(at_sec),
         ..Default::default()
     };
+    // The picture is seen steadied: a place on it is somewhere else in the file.
+    let (steadying, frame) = Steadying::at(f, h.at_sec);
     match target {
         None => {}
         Some(Target::Points { points }) => {
             for p in points {
-                let (x, y) = geometry::to_source((p.x, p.y), &t, out, src).ok_or_else(outside)?;
+                let p_at = geometry::to_source((p.x, p.y), &t, out, src).ok_or_else(outside)?;
+                let (x, y) = steadying.to_file(frame, p_at);
                 h.points.push((x, y, p.keep));
             }
         }
         Some(Target::Box { region: r }) => {
-            h.r#box = Some(
-                geometry::box_to_source((r.x, r.y, r.w, r.h), &t, out, src).ok_or_else(outside)?,
-            );
+            let b = geometry::box_to_source((r.x, r.y, r.w, r.h), &t, out, src);
+            h.r#box = Some(steadying.box_to_file(frame, b.ok_or_else(outside)?));
         }
         Some(Target::What { what }) => h.what = Some(what.clone()),
         Some(Target::Comment { comment }) => {
@@ -258,10 +261,9 @@ pub fn resolve_target(
             // The box was drawn on the comment's frame: the clip is placed as it was there.
             let when = Some(c.at as f64 / f.fps);
             h.at_sec = f.source_sec(when);
-            h.r#box = Some(
-                geometry::box_to_source((r.x, r.y, r.w, r.h), &f.place_at(when), out, src)
-                    .ok_or_else(outside)?,
-            );
+            let b = geometry::box_to_source((r.x, r.y, r.w, r.h), &f.place_at(when), out, src);
+            let (steadying, frame) = Steadying::at(f, h.at_sec);
+            h.r#box = Some(steadying.box_to_file(frame, b.ok_or_else(outside)?));
         }
     }
     Ok(h)
@@ -778,6 +780,7 @@ pub async fn find(
         _ => f.src_size,
     };
     let (t, out) = (f.place_at(at_sec), f.out_size);
+    let (steadying, frame) = Steadying::at(&f, at);
     let objects: Vec<Value> = r["objects"]
         .as_array()
         .into_iter()
@@ -789,7 +792,8 @@ pub async fn find(
             let &[x0, y0, x1, y1] = b.as_slice() else {
                 return None;
             };
-            let (x, y, w, h) = geometry::box_to_output([x0, y0, x1, y1], &t, out, src);
+            let shown = steadying.box_to_shown(frame, [x0, y0, x1, y1]);
+            let (x, y, w, h) = geometry::box_to_output(shown, &t, out, src);
             // `crop`: the box on the found picture (0..1), for a thumbnail of each.
             let crop = json!({ "x": x0 / src.0, "y": y0 / src.1, "w": (x1 - x0) / src.0, "h": (y1 - y0) / src.1 });
             Some(json!({ "id": i + 1, "label": o["label"], "score": o["score"], "box": { "x": x, "y": y, "w": w, "h": h }, "crop": crop }))

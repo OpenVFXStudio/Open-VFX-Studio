@@ -67,6 +67,7 @@ mod server;
 mod sound;
 mod speed_routes;
 mod status;
+mod steady;
 mod styles;
 mod styles_share;
 mod styles_sources;

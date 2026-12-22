@@ -897,7 +897,7 @@ fn effect_jobs(
         for l in c
             .video
             .iter()
-            .filter(|l| l.kind == LayerKind::Video && !l.pages.is_empty())
+            .filter(|l| l.kind == LayerKind::Video && l.made_first())
         {
             let key = effect_use(l);
             let Some(u) = uses.get(&key) else {

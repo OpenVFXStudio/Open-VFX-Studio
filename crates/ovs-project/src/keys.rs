@@ -189,6 +189,7 @@ pub fn item_uses_keys(item: &Item) -> bool {
             transform_keyed(&c.transform)
                 || c.volume_db.is_keyed()
                 || c.color.is_some()
+                || c.steady.is_some()
                 || c.effects
                     .as_ref()
                     .is_some_and(|e| e.iter().any(crate::schema::ClipEffect::on))

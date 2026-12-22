@@ -6,6 +6,7 @@ import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { ownKo } from './own'
 import { needsKo } from './needs'
+import { trackErrorsKo, trackJobsKo, trackKo } from './track'
 
 /** An agent as the subject, with no particle after its name (any name, any last sound): "에이전트(Claude)가"; the
  *  agent with no name of its own is just "에이전트가". */
@@ -18,6 +19,7 @@ export const ko: Messages = {
   app: { name: 'Open VFX Studio' },
   own: ownKo,
   needs: needsKo,
+  track: trackKo,
 
   loading: {
     recent: '최근 프로젝트를 불러오는 중',
@@ -1923,6 +1925,7 @@ export const ko: Messages = {
       install: (s: string) => `다운로드: ${s}`,
       chain: (s: string) => `작업 묶음: ${s}`,
       'export-otio': (s: string) => `OTIO 내보내기: ${s}`,
+      ...trackJobsKo,
     },
     minutesLeft: (n: number) => `${n}분 남음`,
     secondsLeft: (n: number) => `${n}초 남음`,
@@ -2285,6 +2288,7 @@ export const ko: Messages = {
     gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫고 다시 해 보세요.',
     noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',
     code: {
+      ...trackErrorsKo,
       StaleVersion: '그사이에 바뀌었어요. 지금 보이는 것이 최신이니 다시 해 보세요.',
       Overlap: '그 자리에 이미 다른 것이 있어요. 빈 자리를 골라 주세요.',
       NoProject: '열린 프로젝트가 없어요. 프로젝트를 먼저 열어 주세요.',

@@ -24,6 +24,8 @@ mod pump;
 mod recover;
 mod serve;
 mod size;
+mod steady;
+mod steady_proxy;
 mod transport;
 mod uses;
 mod worker;
@@ -39,6 +41,8 @@ pub use pump::{
 };
 pub use serve::{EFFECT_HOST_URL, effect_page_url};
 pub use size::{draw_scale, effect_draw_size, page_scales};
+pub use steady::{steady_kept, steady_moves, steady_read, track_dir};
+pub use steady_proxy::{SteadiedProxy, steadied_proxy};
 pub use transport::{MAX_FRAME_BYTES, Socket, Transport};
 pub(crate) use uses::{EffectUse, draw_size, effect_uses, span_req};
 pub use uses::{effect_spans_in_use, frame_effect_files};

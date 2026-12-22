@@ -48,6 +48,6 @@ pub use schema::{
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,
 };
-pub use schema::{Chroma, SHAPES_MAX, Shape, ShapeKind, ShapePoint, Vec2};
+pub use schema::{Chroma, SHAPES_MAX, Shape, ShapeKind, ShapePoint, Steady, Vec2};
 pub use store::{LoadedProject, Restored, RestoredTo, Store, StoreError};
 pub use timemap::{SpeedMap, TimeMap};

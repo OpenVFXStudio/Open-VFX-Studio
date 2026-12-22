@@ -116,6 +116,7 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, (from, to): (i64, i64)) ->
         effects: None,
         mask: None,
         chroma: None,
+        steady: None,
         shapes: None,
         audio: None,
         linked_to: None,

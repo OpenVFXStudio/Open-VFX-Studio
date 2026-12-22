@@ -65,6 +65,10 @@ export function SubjectPicker() {
   const at4 = v ? { ...v, opacity: 1, ...flips } : null
   const place = at4 ? placeStyle(at4, flips, { w: aw, h: ah }, W, H) : null
 
+  // A steadied clip shows its frames moved.
+  const s = pick.steadied
+  const moved = s ? { transform: `translate(${s.x * 100}%, ${s.y * 100}%) rotate(${s.turn}rad) scale(${s.size})` } : undefined
+
   const at = (e: { clientX: number; clientY: number }) => {
     const r = ref.current!.getBoundingClientRect()
     return { x: r4((e.clientX - r.left) / (r.width || 1)), y: r4((e.clientY - r.top) / (r.height || 1)) }
@@ -107,6 +111,7 @@ export function SubjectPicker() {
               <img
                 data-testid="subject-frame"
                 className="subject-frame"
+                style={moved}
                 alt=""
                 draggable={false}
                 src={mediaSrc(pick.frame, mt)}
@@ -116,7 +121,7 @@ export function SubjectPicker() {
                 }}
               />
             )}
-            {pick.mask && <img data-testid="subject-mask" className="subject-mask" alt="" draggable={false} src={mediaSrc(pick.mask, mt)} />}
+            {pick.mask && <img data-testid="subject-mask" className="subject-mask" style={moved} alt="" draggable={false} src={mediaSrc(pick.mask, mt)} />}
           </div>
         </div>
       )}

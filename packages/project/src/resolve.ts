@@ -1,6 +1,6 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
-import { isPageEffect, lookOf, trackHeard, type BlurRegion, type CaptionLook, type Chroma, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Shape, type Transform } from './schema.js'
+import { isPageEffect, lookOf, trackHeard, type BlurRegion, type CaptionLook, type Chroma, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Shape, type Steady, type Transform } from './schema.js'
 import { cutPage, footage, footageFrame, isCutKind, pictureParts, pictureRamps, sequenceEdges, soundPart, type Cut, type LayerCut, type Ramp } from './cuts.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 import { mixStep, toneOf, type DuckRef, type MixStep, type Tone } from './sound.js'
@@ -62,6 +62,8 @@ export type Layer = {
   ducks?: DuckRef[]
   /** A clip's chroma key (video layers only). */
   chroma?: Chroma
+  /** A steadied clip (layers of a video file only): worked out on its own picture, before its effects and transform. */
+  steady?: Steady
   /** Drawn masks (video and adjustment layers): what of the layer is kept, before its transform. */
   shapes?: Shape[]
 }
@@ -125,7 +127,7 @@ function hasKeyedNumber(o: object): boolean {
 
 /** True when a layer made from the item carries `keyFrom`: a keyed number, a colour block or an effect that is on. */
 export function itemUsesKeys(item: Item): boolean {
-  if (item.type === 'clip') return hasKeyedNumber(item.transform) || isKeyed(item.volumeDb) || item.color !== undefined || (item.effects ?? []).some((e) => e.on) || shapesKeyed(item.shapes)
+  if (item.type === 'clip') return hasKeyedNumber(item.transform) || isKeyed(item.volumeDb) || item.color !== undefined || (item.effects ?? []).some((e) => e.on) || item.steady !== undefined || shapesKeyed(item.shapes)
   if (item.type === 'scene') return hasKeyedNumber(item.transform) || shapesKeyed(item.shapes)
   if (item.type === 'adjustment') return item.color !== undefined || (item.effects ?? []).some((e) => e.on)
   return false
@@ -237,7 +239,7 @@ export function resolveTimeline(
             const presets = effects.filter((e): e is PresetEffect => !isPageEffect(e))
             const drawn = extra.cut ? cutPage(extra.cut) : null
             const pages = [...effects.filter(isPageEffect), ...(drawn ? [drawn] : [])]
-            const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}), ...(item.chroma ? { chroma: item.chroma } : {}), ...(item.shapes ? { shapes: item.shapes } : {}) }
+            const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}), ...(item.chroma ? { chroma: item.chroma } : {}), ...(item.steady && asset.kind === 'video' ? { steady: item.steady } : {}), ...(item.shapes ? { shapes: item.shapes } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
               if (sound && span?.only !== 'picture') out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...extra, ...heardAs }, key })
             } else {

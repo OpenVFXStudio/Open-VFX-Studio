@@ -5,7 +5,7 @@ import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerPagePropsAt, layerShapesAt, layerValuesAt, type FrameValues, type PageProps, type ShapeAt } from '@ovs/project/values'
 import { pictureReach, rampGain, sequenceEdges, soundReach, type Edges, type LayerCut } from '@ovs/project/cuts'
-import { itemEnd, type Blend, type CaptionLook, type Chroma, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
+import { itemEnd, type Blend, type CaptionLook, type Chroma, type ClipItem, type Color, type PageEffect, type Project, type Sequence, type Steady } from '@ovs/project'
 import { CURVE_KEYS, WHEEL_KEYS } from '@ovs/project/grade'
 import { isKeyed } from '@ovs/project/keys'
 import { ducksDb, mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
@@ -41,7 +41,10 @@ type Common = Look & {
   chroma?: Chroma
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
-type Masked = { mask?: LayerMask; chroma?: Chroma; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
+type Masked = { mask?: LayerMask; chroma?: Chroma; steady?: LayerSteady; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
+/** A steadied clip: the stretch of its source (frames, `to` not included) the core makes steadied for the preview, and
+ *  what that is made from besides its request. */
+export type LayerSteady = Steady & { from: number; to: number; version: string }
 /** The clip has a colour block that changes the picture or a flash that is on: the preview draws it through the grade
  *  shader (GradedMedia). */
 type Graded = { graded?: boolean }
@@ -255,13 +258,13 @@ export type MediaTiming = { at: number; play: number; clock: Clock; stepped: boo
  * The second of its file a video layer's element shows, for the file it plays: `asset` (the asset or its proxy),
  * `masked` (the masked preview proxy, which starts at the mask's first second: shifted by it) or `reversed` (the
  * reversed proxy, which counts its own time, `mediaSec`, back from the range's last frame). A reversed clip playing
- * the asset (no reversed proxy yet, or masked) is `stepped`: seeked to its source frame on every frame, never played.
+ * the asset (no reversed proxy yet, or masked or steadied) is `stepped`: seeked to its source frame on every frame, never played.
  * One rule for the clip's own <video> (Preview's VideoLayer) and the effect host's video (`effectTiming`).
  */
-export function mediaTiming(l: Extract<PlayerLayer, { type: 'video' }>, file: 'asset' | 'masked' | 'reversed', fps: number): MediaTiming {
+export function mediaTiming(l: Extract<PlayerLayer, { type: 'video' }>, file: 'asset' | 'masked' | 'reversed' | 'steadied', fps: number): MediaTiming {
   const reverse = l.speed?.reverse ? l.speed : null
   if (file === 'reversed' && reverse) return { at: l.mediaSec, play: l.playSec, clock: { base: (reverse.out - 1) / fps, sign: -1 }, stepped: !!l.held }
-  const shift = file === 'masked' && l.mask ? l.mask.fromSec : 0
+  const shift = file === 'masked' && l.mask ? l.mask.fromSec : file === 'steadied' && l.steady ? l.steady.from / fps : 0
   return { at: (reverse ? reverse.sourceSec : l.mediaSec) - shift, play: l.playSec - shift, clock: { base: shift, sign: 1 }, stepped: !!reverse || !!l.held }
 }
 
@@ -271,7 +274,7 @@ export function mediaTiming(l: Extract<PlayerLayer, { type: 'video' }>, file: 'a
  */
 export function effectTiming(l: PlayerLayer, fps: number): MediaTiming | null {
   if (l.type !== 'video' || l.effectSource?.kind !== 'video') return null
-  return mediaTiming(l, l.mask ? 'masked' : l.speed?.reverse ? 'reversed' : 'asset', fps)
+  return mediaTiming(l, l.steady ? 'steadied' : l.mask ? 'masked' : l.speed?.reverse ? 'reversed' : 'asset', fps)
 }
 
 // The media the core has made (masked and reversed proxies, speed WAVs) as one version, so a layer's `effectSource`
@@ -397,6 +400,16 @@ export function maskRequest(l: PlayerLayer): string {
   return `asset=${encodeURIComponent(l.assetId)}&mask=${encodeURIComponent(mask.assetId)}&invert=${mask.invert ? 1 : 0}&feather=${mask.feather}&grow=${mask.grow}`
 }
 
+/** What the preview asks the core for a steadied clip's file (masked as the clip is); null for any other layer. */
+export function steadyRequest(l: PlayerLayer): string | null {
+  if (l.type !== 'video' || !l.steady) return null
+  const { from, to, amount, zoom } = l.steady
+  const mask = maskRequest(l)
+  return `/api/track/steadied?asset=${encodeURIComponent(l.assetId)}&from=${from}&to=${to}&amount=${amount}&zoom=${zoom}${mask ? mask.slice(mask.indexOf('&mask=')) : ''}`
+}
+/** Seconds of source a steadied file starts and ends on: a small trim plays the file already made. */
+const STEADY_GRID_SEC = 5
+
 /** Masked preview proxies the core has made, by `maskRequest`: their project paths. The preview fills it. */
 export const maskedReady = new Map<string, string>()
 /** Speed media the core has made (reversed proxies, speed WAVs), by `speedKey`: their project paths. */
@@ -412,7 +425,8 @@ function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, pr
   // A keyed clip: its picture is cut out here, on its way to the host.
   if (l.type === 'image' || l.chroma) return { kind: 'bitmap' }
   let path: string | null | undefined
-  if (l.mask) path = l.speed?.reverse ? null : maskedReady.get(maskRequest(l))
+  if (l.steady) path = l.speed?.reverse ? null : speedReady.get(speedKey(steadyRequest(l)!, l.steady.version))
+  else if (l.mask) path = l.speed?.reverse ? null : maskedReady.get(maskRequest(l))
   else if (l.speed?.reverse) path = speedReady.get(speedKey(speedRequest(l)!, l.speed.version))
   else path = proxy
   return path ? { kind: 'video', path } : { kind: 'bitmap' }
@@ -673,6 +687,11 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const original = linkedTo(sequences.get(currentSequence), l.itemId)
   if (original) extra.linkedTo = original
   if (l.chroma) extra.chroma = l.chroma
+  if (l.steady && found && asset) {
+    const { in: a, out: b } = reachOf(project, found.clip, edges(seq, l.itemId))
+    const grid = Math.max(1, Math.round(STEADY_GRID_SEC * fps))
+    extra.steady = { ...l.steady, from: Math.floor(a / grid) * grid, to: Math.min(asset.durationFrames, Math.ceil(b / grid) * grid), version }
+  }
   if (tone && toned) rated.made = true
   if (s.hasAudio && (!sound || rated.held)) extra.silent = true
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}

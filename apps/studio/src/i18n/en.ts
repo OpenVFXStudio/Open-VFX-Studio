@@ -8,6 +8,7 @@ import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { ownEn } from './own'
 import { needsEn } from './needs'
+import { trackEn, trackErrorsEn, trackJobsEn } from './track'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
@@ -18,6 +19,7 @@ export const en = {
   app: { name: 'Open VFX Studio' },
   own: ownEn,
   needs: needsEn,
+  track: trackEn,
 
   // What a skeleton waits for, said to screen readers only (DESIGN.md §9: skeletons, not "Loading…").
   loading: {
@@ -2039,6 +2041,7 @@ export const en = {
       install: (s: string) => `Download ${s}`,
       chain: (s: string) => `Chain: ${s}`,
       'export-otio': (s: string) => `Export OTIO: ${s}`,
+      ...trackJobsEn,
     },
     minutesLeft: (n: number) => `${n}m left`,
     secondsLeft: (n: number) => `${n}s left`,
@@ -2445,6 +2448,7 @@ export const en = {
     noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',
     /** By the core's code. */
     code: {
+      ...trackErrorsEn,
       StaleVersion: 'This was changed meanwhile. You see the latest now: try again.',
       Overlap: 'Something is already in that place. Choose a free one.',
       NoProject: 'No project is open. Open one first.',

@@ -58,6 +58,7 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         tone: None,
         ducks: vec![],
         chroma: None,
+        steady: None,
         shapes: vec![],
     }
 }
