@@ -89,11 +89,11 @@ export const storageFr: Partly<typeof storageEn> = {
 
     // After "Le déplacement s’est arrêté."
     why: {
-      cancelled: 'Il a été annulé.',
+      cancelled: 'Le déplacement a été annulé.',
       full: 'Le disque est plein.',
       gone: 'Le disque a été déconnecté.',
       changed: 'Un fichier a changé pendant sa copie.',
-      differs: 'Une copie n’était pas identique à son fichier. Le disque est peut-être défaillant.',
+      differs: 'Une copie n’était pas identique au fichier d’origine. Le disque est peut-être défaillant.',
       read: 'Un fichier n’a pas pu être lu. Il est peut-être ouvert dans un autre programme.',
       write: 'Un fichier n’a pas pu être écrit.',
       leads: 'Un lien dans le dossier mène ailleurs. Supprimez d’abord ce lien.',
