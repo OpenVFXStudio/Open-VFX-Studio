@@ -258,7 +258,7 @@ export const own: Messages['own'] = {
     'text-quote': {
       title: '引用',
       fields: { quote: '引文', author: '出处', shade: '压暗画面' },
-      props: { quote: '简单是终极的精致。', author: '列奥纳多·达·芬奇' },
+      props: { quote: '至繁归于至简。', author: '达·芬奇' },
     },
     'text-tag': {
       title: '地点与时间',

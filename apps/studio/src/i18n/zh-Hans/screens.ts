@@ -943,7 +943,8 @@ export const screens: Pick<Messages, Screens> = {
       sequence: (n) => `${n} 个序列`,
       asset: (n) => `${n} 个媒体文件`,
     },
-    list: (parts) => f.and(parts),
+    // "2 项内容和 1 条轨道": every part begins with its number
+    list: (parts) => f.and(parts).replace(/和(?=\d)/, '和 '),
   },
 
   updates: {
@@ -1043,7 +1044,7 @@ export const screens: Pick<Messages, Screens> = {
     fileUnreadable: (file) => `OVS 无法打开此文件：${file}。它可能已损坏，或是 OVS 不支持的类型。`,
     lut1d: (file) => `“${file}”是 1D LUT。OVS 使用 3D LUT，1D LUT 的效果可以用曲线实现。`,
     lutBroken: (file) => `“${file}”不是 OVS 能读取的 3D LUT。它可能已损坏。`,
-    needsModel: (model, gb) => `需要一个尚未安装的模型：${model}（下载 ${gb} GB）。`,
+    needsModel: (model, gb) => `需要一个尚未安装的模型：${model}（需下载 ${gb} GB）。`,
     diskFull: '磁盘已满。请清理一些空间后重试。',
     gpuMemory: '显存不足。请关闭其他占用显卡的应用后重试。',
     noAccess: 'Windows 不允许 OVS 使用某个文件或文件夹。它可能正被其他应用打开，请在那里关闭后重试。',
