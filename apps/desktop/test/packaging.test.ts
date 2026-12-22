@@ -149,4 +149,22 @@ describe('releases (in-app updates)', () => {
     expect(publish).toBeGreaterThan(build)
     expect(wf.slice(publish)).toMatch(/--draft=false/)
   })
+
+  it("packs the ffmpeg this run built from the makers' sources, and puts those sources beside the installer", () => {
+    const wf = readFileSync(path.join(here, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8')
+    const at = (s: string) => {
+      const i = wf.indexOf(s)
+      expect(i, s).toBeGreaterThan(-1)
+      return i
+    }
+    expect(wf).toMatch(/\n {2}ffmpeg:\r?\n {4}uses: \.\/\.github\/workflows\/ffmpeg\.yml\r?\n {4}permissions:\r?\n {6}contents: read\r?\n/)
+    expect(wf).toMatch(/\n {2}windows:\r?\n {4}needs: ffmpeg\r?\n/)
+    // The build is where package.mjs looks for it before the installer is made; the sources are in the draft before it is published.
+    expect(wf).toMatch(/name: ffmpeg-win32-x64\r?\n\s+path: \.cache\/ffmpeg\/win32-x64\r?\n/)
+    expect(at('name: ffmpeg-win32-x64')).toBeLessThan(at('--publish always'))
+    expect(wf).toMatch(/name: ffmpeg-source\r?\n\s+path: \.cache\/ffmpeg-source\r?\n/)
+    expect(at('name: ffmpeg-source')).toBeLessThan(at('gh release create'))
+    expect(at('gh release upload "$GITHUB_REF_NAME" .cache/ffmpeg-source/ffmpeg-*-source.tar')).toBeGreaterThan(at('gh release create'))
+    expect(at('gh release upload')).toBeLessThan(at('gh release edit'))
+  })
 })
