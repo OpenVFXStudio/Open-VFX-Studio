@@ -85,8 +85,8 @@ fn sequence(app: &AppState, given: Option<String>) -> ApiResult<String> {
 
 /// The key time of clip `c`, `t` frames after its start.
 fn key_time(c: &ClipItem, t: i64) -> f64 {
-    match c.speed_map() {
-        Some(m) => m.prepare().key_time(t as f64),
+    match c.speed_map().and_then(|m| m.try_prepare().ok()) {
+        Some(m) => m.key_time(t as f64),
         None => (c.r#in + t) as f64,
     }
 }

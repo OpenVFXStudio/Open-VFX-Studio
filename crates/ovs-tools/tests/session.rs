@@ -4666,10 +4666,7 @@ async fn colour_tools_set_copy_and_match() {
         json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4, "patch": {"color":
             {"liftR": 0.1, "liftG": null, "liftB": -0.1, "curve": [[0, 0], [1, 0.9]]}}})
     );
-    for bad in [
-        json!({"item": "c1"}),
-        json!({"item": "c1", "tint": 1}),
-    ] {
+    for bad in [json!({"item": "c1"}), json!({"item": "c1", "tint": 1})] {
         assert_eq!(
             call("set_grade", bad.clone()).await.is_error,
             Some(true),
