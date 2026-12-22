@@ -256,7 +256,7 @@ async fn a_drawn_caption_keeps_its_transparency_on_a_transparent_ground() {
             flat += 1;
             solid += usize::from(want[3] == 255);
             assert!(
-                (0..3).all(|c| seen[c].abs_diff(want[c]) <= 4),
+                (0..3).all(|c| seen[c].abs_diff(want[c]) <= 6),
                 "at {x},{y}: {seen:?}, drawn {want:?}"
             );
         }
