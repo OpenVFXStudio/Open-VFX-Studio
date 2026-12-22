@@ -270,10 +270,13 @@ describe('the Model | Technique switch', () => {
     expect((within(form).getByRole('spinbutton', { name: 'Amount' }) as HTMLInputElement).value).toBe('3')
     fireEvent.change(within(form).getByRole('combobox', { name: 'Picture' }), { target: { value: 'src1' } })
     fireEvent.click(run)
+    // A second press before the core has answered is the same press.
+    fireEvent.click(run)
     await waitFor(() => expect(posts('/api/techniques/film-grain/run')[0]?.body).toEqual({ inputs: { picture: 'src1', amount: 3 }, actor: HUMAN }))
     await waitFor(() => expect(useStudio.getState().jobs.some((j) => j.id === 'p1')).toBe(true))
     act(() => useStudio.setState((s) => ({ jobs: s.jobs.map((j) => (j.id === 'p1' ? { ...j, state: 'done', result: { assets: ['x'] } } : j)) })))
     await waitFor(() => expect(useStudio.getState().toast).toBe('Made with Film grain (version 1) — in Media. This project now uses version 1 of the technique.'))
+    expect(posts('/api/techniques/film-grain/run')).toHaveLength(1)
     // Back to Model: the model list again.
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Make with' })).getByRole('radio', { name: 'Model' }))
     expect(await screen.findByRole('radiogroup', { name: 'Models' })).toBeTruthy()
