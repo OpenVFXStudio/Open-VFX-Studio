@@ -121,7 +121,10 @@ fn version_info(version: &str) -> Vec<u8> {
         ("FileDescription", NAME),
         ("ProductName", PRODUCT),
         ("CompanyName", "Open VFX Studio contributors"),
-        ("LegalCopyright", "Copyright © 2026 Open VFX Studio contributors"),
+        (
+            "LegalCopyright",
+            "Copyright © 2026 Open VFX Studio contributors",
+        ),
         ("InternalName", "ovs"),
         ("OriginalFilename", "ovs.exe"),
         ("FileVersion", version),
