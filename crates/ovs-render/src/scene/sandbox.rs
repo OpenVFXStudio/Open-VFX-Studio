@@ -435,7 +435,9 @@ mod load_tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_file_held_for_a_moment_is_still_read() {
         use std::os::windows::fs::OpenOptionsExt;
-        let d = tempfile::tempdir().unwrap();
+        let d = ovs_media::TempDir::new_in(&std::env::temp_dir(), "held")
+            .await
+            .unwrap();
         let f = d.path().join("data.json");
         std::fs::write(&f, "{}").unwrap();
         let held = std::fs::OpenOptions::new()

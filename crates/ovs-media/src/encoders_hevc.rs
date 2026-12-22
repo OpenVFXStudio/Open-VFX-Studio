@@ -1,5 +1,5 @@
-//! H.265 encoders: the graphics card's when it has one, else libkvazaar (BSD), which our ffmpeg always has. Never
-//! libx265 (LGPL build).
+//! H.265 encoders: a graphics card's only. Our ffmpeg has none in software (libx265 is GPL), so a PC without such a
+//! card is not offered H.265.
 use std::collections::HashSet;
 use std::future::Future;
 
@@ -10,11 +10,7 @@ use crate::encoders::listed_encoders;
 use crate::{MediaError, Result, RunOpts};
 
 /// In preference order.
-pub const HEVC_CANDIDATES: [&str; 4] = ["hevc_nvenc", "hevc_qsv", "hevc_amf", "libkvazaar"];
-
-/// libkvazaar's own parameters without the quality. `cpuid=0` turns off its hand-written AVX code, which crashes in
-/// Windows builds made with GCC (a stack that is not aligned; seen 2026-12-22 in the build of 2026-12-06).
-pub const KVAZAAR_PARAMS: &str = "cpuid=0,preset=veryfast";
+pub const HEVC_CANDIDATES: [&str; 3] = ["hevc_nvenc", "hevc_qsv", "hevc_amf"];
 
 static CACHE: Mutex<Option<String>> = Mutex::const_new(None);
 
@@ -51,7 +47,7 @@ where
     None
 }
 
-/// The H.265 encoder to use on this PC. Asked once; a failure is not kept.
+/// The H.265 encoder to use on this PC, `NoHevcEncoder` when no card has one. Asked once; a failure is not kept.
 pub async fn detect_hevc() -> Result<String> {
     let mut guard = CACHE.lock().await;
     if let Some(e) = guard.as_ref() {
@@ -63,7 +59,7 @@ pub async fn detect_hevc() -> Result<String> {
     let works = |enc: String| {
         let ffmpeg = ffmpeg.clone();
         async move {
-            let mut args: Vec<_> = [
+            let args = [
                 "-hide_banner",
                 "-f",
                 "lavfi",
@@ -73,19 +69,17 @@ pub async fn detect_hevc() -> Result<String> {
                 "1",
                 "-c:v",
                 enc.as_str(),
+                "-f",
+                "null",
+                "-",
             ]
-            .map(os)
-            .to_vec();
-            if enc == "libkvazaar" {
-                args.extend(["-kvazaar-params", KVAZAAR_PARAMS].map(os));
-            }
-            args.extend(["-f", "null", "-"].map(os));
+            .map(os);
             run(&ffmpeg, &args, RunOpts::default()).await.is_ok()
         }
     };
     let enc = first_working(names, works)
         .await
-        .ok_or(MediaError::NoEncoder)?;
+        .ok_or(MediaError::NoHevcEncoder)?;
     *guard = Some(enc.clone());
     Ok(enc)
 }
@@ -113,30 +107,28 @@ mod tests {
 
     /// No encoder of a graphics card is run here: what works is given.
     #[tokio::test]
-    async fn the_cards_encoder_is_taken_when_it_works_else_the_software_one() {
+    async fn the_first_card_that_works_is_taken_and_none_is_none() {
         let all = HEVC_CANDIDATES;
         let (got, tried) = picked(&all, &all, false).await;
         assert_eq!(got.as_deref(), Some("hevc_nvenc"));
         assert_eq!(tried, ["hevc_nvenc"], "the others are not tried");
-        let (got, _) = picked(&all, &["hevc_amf", "libkvazaar"], false).await;
+        let (got, _) = picked(&all, &["hevc_amf"], false).await;
         assert_eq!(got.as_deref(), Some("hevc_amf"));
-        let (got, tried) = picked(&all, &["libkvazaar"], false).await;
-        assert_eq!(got.as_deref(), Some("libkvazaar"));
-        assert_eq!(tried, all);
+        let (got, tried) = picked(&all, &[], false).await;
+        assert_eq!((got, tried.len()), (None, 3));
+        let (got, tried) = picked(&["hevc_amf"], &all, false).await;
+        assert_eq!(got.as_deref(), Some("hevc_amf"));
+        assert_eq!(tried, ["hevc_amf"], "one that is not in ffmpeg is skipped");
     }
 
     #[tokio::test]
-    async fn software_only_never_tries_the_card_and_an_unlisted_one_is_skipped() {
+    async fn software_only_never_tries_the_card() {
         let (got, tried) = picked(&HEVC_CANDIDATES, &HEVC_CANDIDATES, true).await;
-        assert_eq!(got.as_deref(), Some("libkvazaar"));
-        assert_eq!(tried, ["libkvazaar"]);
-        let (got, tried) = picked(&["hevc_qsv"], &HEVC_CANDIDATES, false).await;
-        assert_eq!((got.as_deref(), tried.len()), (Some("hevc_qsv"), 1));
-        assert_eq!(picked(&[], &HEVC_CANDIDATES, false).await.0, None);
+        assert_eq!((got, tried.len()), (None, 0));
     }
 
     #[test]
-    fn never_libx265() {
-        assert!(!HEVC_CANDIDATES.contains(&"libx265"));
+    fn only_a_cards_encoders() {
+        assert!(HEVC_CANDIDATES.iter().all(|c| c.starts_with("hevc_")));
     }
 }

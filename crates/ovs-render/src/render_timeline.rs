@@ -1187,7 +1187,6 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     } else {
         VideoCode {
             args: vec![],
-            filter: None,
             slower: 0,
         }
     };
@@ -1666,14 +1665,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             &chunk_effects[i as usize],
         )?;
         let script = dir.join(format!("filter-{}.txt", i + 1));
-        let (filter, video_out) = match &code.filter {
-            Some(f) => (
-                format!("{};{}{f}[coded]", g.filter, g.video_out),
-                "[coded]".to_string(),
-            ),
-            None => (g.filter, g.video_out),
-        };
-        tokio::fs::write(&script, &filter).await?;
+        tokio::fs::write(&script, &g.filter).await?;
         // The pictures of the drawn masks it reads; they go when the chunk is made.
         let masks = g.masks.clone();
         let _masks = tokio::task::spawn_blocking(move || crate::compose::shapes::write_all(&masks))
@@ -1682,7 +1674,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
         args.extend(input_args(&g.inputs));
         args.extend([os("-/filter_complex"), script.into_os_string()]);
-        args.extend([os("-map"), os(&video_out), os("-an")]);
+        args.extend([os("-map"), os(&g.video_out), os("-an")]);
         args.extend(video_args.iter().map(os));
         args.extend([os("-frames:v"), os(frames.to_string())]);
         let p = prog.clone();

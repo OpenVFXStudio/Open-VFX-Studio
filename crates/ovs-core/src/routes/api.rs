@@ -46,6 +46,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/jobs/{id}/cancel", post(jobs_cancel))
         .route("/api/jobs/{id}/move", post(jobs_move))
         .route("/api/render", post(render))
+        .route("/api/render/formats", get(render_formats))
         .route("/api/render/licences", get(render_licences))
 }
 
@@ -503,6 +504,10 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     };
     let name_part = f.opt_bool("namePart")?.unwrap_or(false);
     let (format, alpha) = export_format(&f)?;
+    if format == ovs_render::Format::H265 {
+        // Said now, not when its turn in the queue comes.
+        ovs_media::detect_hevc().await?;
+    }
     let seq = main_sequence(&app, seq)?;
     Ok(Json(json!(app.svc.render(
         &seq,
@@ -517,6 +522,16 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
             alpha,
         }
     )?)))
+}
+
+/// `{formats}`: what this PC can export as. All of them, H.265 only where a graphics card can make it.
+async fn render_formats() -> Json<Value> {
+    let h265 = ovs_media::detect_hevc().await.is_ok();
+    let ids = ovs_render::Format::ALL
+        .into_iter()
+        .filter(|f| h265 || *f != ovs_render::Format::H265)
+        .map(|f| f.id());
+    Json(json!({ "formats": ids.collect::<Vec<_>>() }))
 }
 
 /// `format` (default `h264`) and `alpha` of a render.

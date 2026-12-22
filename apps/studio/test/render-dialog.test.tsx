@@ -144,7 +144,7 @@ describe('RenderDialog', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/not in the video any more/)
     expect(go().disabled).toBe(true)
     fireEvent.submit(go().closest('form')!)
-    expect(calls).toEqual([])
+    expect(calls.filter((c) => c.url === '/api/render')).toEqual([])
     // Back again: as before.
     act(() => at(300, { in: 200, out: 260 }))
     expect(screen.queryByRole('alert')).toBeNull()
