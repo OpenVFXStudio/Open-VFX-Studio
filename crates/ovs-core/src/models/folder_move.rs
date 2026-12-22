@@ -1285,7 +1285,12 @@ pub(super) fn delete_in_use(home: &Path, own: bool, _alone: &Alone) -> Deleted {
             let _ = std::fs::remove_file(&p);
         }
     }
-    finish(&l, place.folder(), if own { &[] } else { &theirs }, &mut d);
+    finish(
+        &l,
+        place.folder(),
+        if own { &[][..] } else { &theirs },
+        &mut d,
+    );
     let _ = drop_journal(home);
     if place.folder().is_some_and(|f| folder::mark_of(f).is_none()) {
         let _ = folder::point(home, None);

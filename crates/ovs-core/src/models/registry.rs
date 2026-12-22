@@ -179,7 +179,7 @@ pub(super) fn lists(m: &Models, index: &[u8], sig: &[u8], id: &str, files: &kept
         .iter()
         .map(|f| (f.path.as_str(), f.sha256.to_lowercase()))
         .collect();
-    let here = files
+    let here: std::collections::BTreeMap<&str, String> = files
         .iter()
         .map(|(n, b)| (n.as_str(), hex(&Sha256::digest(b))))
         .collect();
