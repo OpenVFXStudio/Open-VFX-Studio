@@ -54,6 +54,7 @@ mod media_library;
 mod model_folder;
 mod model_folder_routes;
 mod model_move;
+mod model_states;
 mod model_storage;
 mod models;
 mod no_encoder;

@@ -14,7 +14,8 @@ export function ModelsNotice() {
   const moving = useStudio((s) => movingJob(s.jobs) !== undefined)
   /** What was put off: this state, not the next one. */
   const [later, setLater] = useState<string | null>(null)
-  const state = !v || moving || v.moving ? null : !v.there ? 'away' : (v.left?.state ?? null)
+  // What a move left on a drive that is not connected can wait: Settings › Models says it.
+  const state = !v || moving || v.moving ? null : !v.there ? 'away' : v.left && v.left.there !== false ? v.left.state : null
   if (!v || !state || later === state) return <Leave>{null}</Leave>
   const left = v.left
   const putOff = (

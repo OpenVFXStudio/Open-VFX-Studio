@@ -46,6 +46,17 @@ async fn the_move_is_a_job_the_person_alone_starts() {
             )
             .await;
         assert_eq!(r.status, 403, "{p}: {}", r.text());
+        // Its own request that does not say who sends it: the connection does.
+        let bearer = format!("Bearer {}", core.token);
+        let r = core
+            .raw(
+                "POST",
+                &format!("/api/models/folder/{p}"),
+                &[("authorization", &bearer), ("x-ovs-agent", "a1")],
+                Some(&json!({"folder": t.path()})),
+            )
+            .await;
+        assert_eq!(r.status, 403, "{p}: {}", r.text());
     }
     // A job that uses a model, waiting or running: not now.
     let jobs = core.handle().service().jobs().clone();
@@ -79,6 +90,33 @@ async fn the_move_is_a_job_the_person_alone_starts() {
     assert_eq!(d.json()["files"], 7, "{}", d.text());
     let s = core.get("/api/models/folder").await.json();
     assert!(s["left"].is_null() && s["there"] == true, "{s}");
+    core.close().await;
+}
+
+#[tokio::test]
+async fn an_old_folder_that_is_away_is_said_and_kept_in_mind() {
+    let h = home();
+    let t = Tmp::new("ovs-new-");
+    let mut core = core_at(h, FakeSpawner::new()).await;
+    let left = async |core: &Core| core.get("/api/models/folder").await.json()["left"].clone();
+    for d in ["one", "two"] {
+        assert_eq!(moved(&core, &t.path().join(d)).await["state"], "done");
+        assert_eq!(left(&core).await["there"], true);
+        if d == "one" {
+            core.post("/api/models/folder/old/delete", json!({})).await;
+        }
+    }
+    std::fs::rename(t.path().join("one"), t.path().join("away")).unwrap();
+    assert_eq!(left(&core).await["there"], false);
+    let d = core.post("/api/models/folder/old/delete", json!({})).await;
+    assert_eq!(
+        (d.json()["away"].clone(), d.json()["files"].clone()),
+        (json!(true), json!(0))
+    );
+    assert_eq!(left(&core).await["state"], "old");
+    // The person can also say that it does not matter any more.
+    core.post("/api/models/folder/old/keep", json!({})).await;
+    assert!(left(&core).await.is_null());
     core.close().await;
 }
 

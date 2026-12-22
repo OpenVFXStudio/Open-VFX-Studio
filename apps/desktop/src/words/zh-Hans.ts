@@ -71,7 +71,8 @@ export const zhHans: ShellWords = {
     showInFolder: '打开文件夹',
   },
   installer: {
-    deleteModels: '同时删除 Open VFX Studio 下载的 AI 模型吗？',
+    deleteModels: '同时删除 Open VFX Studio 下载的 AI 模型及其 Python 吗？',
+    deleteMade: '你的智能体在这台电脑上为模型制作的内容，也一并删除吗？删除后无法重新下载。',
     modelsStayed: '以下内容没有删除：',
   },
 }

@@ -72,7 +72,8 @@ export const es: ShellWords = {
     showInFolder: 'Abrir carpeta',
   },
   installer: {
-    deleteModels: '¿Eliminar también los modelos de IA que descargó Open VFX Studio?',
+    deleteModels: '¿Eliminar también los modelos de IA que descargó Open VFX Studio y el Python que instaló para ellos?',
+    deleteMade: '¿Eliminar también lo que hizo tu agente para los modelos de este equipo? No se puede volver a descargar.',
     modelsStayed: 'Esto no se eliminó:',
   },
 }

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use super::folder::{self, Layout};
+use super::folder::{self, Layout, Place};
 use super::folder_move::{self, Left, Unlisted, nearest};
 use super::sysinfo::free_space_of;
 use crate::process::{SpawnSpec, Spawner, spawn_with};
@@ -267,7 +267,7 @@ pub fn look(home: &Path, picked: Option<&Path>, pc: &Pc<'_>) -> Result<Look, Ref
         return Err(Refusal::Same);
     }
     let left = folder_move::left(home);
-    let resumes = matches!(&left, Left::Copy(j) if j.to == to);
+    let resumes = left.there() && matches!(&left, Left::Copy(j) if j.to == to);
     match &left {
         Left::Copy(j) if !resumes => {
             return Err(Refusal::Unsettled(j.to.clone().unwrap_or(home_at)));
@@ -311,8 +311,14 @@ pub fn look(home: &Path, picked: Option<&Path>, pc: &Pc<'_>) -> Result<Look, Ref
             && mark.whole
             && !resumes
         {
-            // Another OVS home that still points here keeps its own lock: the two would not see each other.
-            if mark.home != home && folder::place(&mark.home).folder() == Some(to.as_path()) {
+            // Another OVS home that still uses it keeps its own lock: the two would not see each other. It may know it
+            // by another letter; and one that cannot be asked (another account's) counts as using it.
+            let used = || match folder::place(&mark.home) {
+                Place::Moved(n) => n.id == mark.id,
+                Place::Lost => true,
+                Place::Usual => false,
+            };
+            if mark.home != home && used() {
                 return Err(Refusal::Taken(mark.home));
             }
             out.holds = Some(listed(&Layout::at(to))?.bytes());
@@ -427,7 +433,7 @@ pub async fn on_usb(spawner: Arc<dyn Spawner>, at: &Path) -> bool {
 
 /// The moved folder under another drive letter: a USB drive gets the next free one.
 pub fn elsewhere(home: &Path, drives: &[Drive]) -> Option<PathBuf> {
-    let folder::Place::Moved(n) = folder::place(home) else {
+    let Place::Moved(n) = folder::place(home) else {
         return None;
     };
     let mut parts = n.folder.components();

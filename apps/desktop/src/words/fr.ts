@@ -75,7 +75,8 @@ export const fr: ShellWords = {
     showInFolder: 'Ouvrir le dossier',
   },
   installer: {
-    deleteModels: 'Supprimer aussi les modèles d’IA téléchargés par Open VFX Studio ?',
+    deleteModels: 'Supprimer aussi les modèles d’IA téléchargés par Open VFX Studio, et leur Python ?',
+    deleteMade: 'Supprimer aussi ce que votre agent a créé pour des modèles sur ce PC ? Il sera impossible de le retélécharger.',
     modelsStayed: 'Ceci n’a pas été supprimé :',
   },
 }

@@ -14,7 +14,7 @@ import { Skeleton } from '../ui/Skeleton'
 import '../styles/storage.css'
 
 type UsedBy = { looks: string[]; techniques: string[]; styles: string[] }
-type Row = { kind: 'model' | 'addon' | 'shared' | 'python' | 'leftFiles' | 'leftPython' | 'other'; id: string; name: string; bytes: number; python: number; by?: string[]; remove: boolean; usedBy?: UsedBy }
+type Row = { kind: 'model' | 'addon' | 'shared' | 'python' | 'leftFiles' | 'leftPython' | 'other'; id: string; name: string; bytes: number; python: number; by?: string[]; remove: boolean; usedBy?: UsedBy; /** Cannot be downloaded again: the agent made it, or it came from a file. */ from?: 'agent' | 'file' }
 type Sizes = { measuring: boolean; free: number; homeFree?: number; sizes?: { rows: Row[]; total: number; python: number } }
 
 /** How many rows show before Show all. */
@@ -72,7 +72,8 @@ export function ModelStorage() {
   const remove = async (r: Row) => {
     const own = r.kind === 'model' || r.kind === 'addon'
     const name = nameOf(r, m)
-    const ask = own ? formats().sentences([m.removeAsk(name, sizeOf(r.bytes)), ...stops(r.usedBy, m)]) : m.clearAsk(name, sizeOf(r.bytes))
+    const removeAsk = r.from === 'agent' ? m.removeAgentAsk : r.from === 'file' ? m.removeFileAsk : m.removeAsk
+    const ask = own ? formats().sentences([removeAsk(name, sizeOf(r.bytes)), ...stops(r.usedBy, m)]) : m.clearAsk(name, sizeOf(r.bytes))
     if (!(await askConfirm(ask, m.remove, undefined, true))) return
     setNote(null)
     setWorking(true)
@@ -193,6 +194,20 @@ function Away({ folder }: { folder: string | null }) {
 function Left({ left }: { left: FolderLeft }) {
   const all = useT()
   const m = all.storage
+  if (left.there === false)
+    return (
+      <div className="storage-state is-ask">
+        <p>{m.leftAway(left.folder)}</p>
+        <div className="settings-dev-actions">
+          <button type="button" onClick={() => void lookAgain()}>
+            {m.lookAgain}
+          </button>
+          <button type="button" title={m.forgetHint} onClick={keepOld}>
+            {m.forget}
+          </button>
+        </div>
+      </div>
+    )
   return left.state === 'old' ? (
     <div className="storage-state is-ask">
       <p>{m.moved(sizeOf(left.bytes))}</p>
@@ -260,7 +275,7 @@ function MoveTo({ usual }: { usual: boolean }) {
   if (look)
     return (
       <div className="storage-state" role="group" aria-label={m.move}>
-        <p>{m.to(look.folder)}</p>
+        <p>{look.holds !== undefined ? look.folder : m.to(look.folder)}</p>
         <ul className="storage-facts">
           <li>{look.holds !== undefined ? m.holds(sizeOf(look.holds)) : m.toCopy(sizeOf(look.bytes), sizeOf(look.free))}</li>
           {look.resumes && <li>{m.resumes}</li>}
