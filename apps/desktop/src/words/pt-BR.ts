@@ -75,7 +75,7 @@ export const ptBR: ShellWords = {
   },
   installer: {
     deleteModels: 'Excluir também os modelos de IA que o Open VFX Studio baixou e o Python deles?',
-    deleteMade: 'Excluir também o que seu agente criou para os modelos neste PC? Isso não pode ser baixado de novo.',
+    deleteMade: 'Excluir também os complementos que você adicionou dos seus próprios arquivos e o que seu agente criou para os modelos? Nada disso pode ser baixado de novo.',
     modelsStayed: 'Isto não foi excluído:',
   },
 }
