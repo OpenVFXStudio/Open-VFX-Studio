@@ -1,5 +1,6 @@
 // The question before closing as a system dialog, for when the studio's page does not answer (closing.ts). The same
 // words as the studio's own (apps/studio/src/i18n/alerts.ts, `closing`): a line for each piece of work.
+import { formatsOf } from '../../studio/src/i18n/intl.js'
 import { loses, type CloseWhy, type Piece } from './closing.js'
 import { wordsBy, type Lang } from './words/index.js'
 
@@ -36,7 +37,7 @@ export function closeQuestion(why: CloseWhy, pieces: Piece[], lang: Lang): { mes
     .sort((a, b) => Number(loses(b.fate)) - Number(loses(a.fate)))
     .slice(0, MOST)
     .map((p) => {
-      const far = p.waiting ? w.waiting : p.kind === 'agent' ? w.working : `${Math.round(p.progress * 100)}%`
+      const far = p.waiting ? w.waiting : p.kind === 'agent' ? w.working : formatsOf(lang).percent(p.progress * 100)
       return `• ${p.name ?? p.label} (${far})${loses(p.fate) ? `: ${w.lost[why]}` : ''}`
     })
   if (pieces.length > MOST) lines.push(w.more(pieces.length - MOST))

@@ -1,6 +1,7 @@
 // The decisions behind notifications (spec: closing and notifications): the settings and the mute, what a job counts as,
 // whether one may be shown now, its words, and the taskbar's progress. Pure (no electron import). notifier.ts follows
 // the work, alerts.ts puts it on the screen.
+import { formatsOf } from '../../studio/src/i18n/intl.js'
 import { wordsBy, type Lang } from './words/index.js'
 
 /** The page asks for the settings as it loads (NotifyState), changes them, and is told when they change. */
@@ -231,7 +232,7 @@ export function noteText(n: Note | Omit<Extract<Note, { what: 'renderDone' }>, '
     case 'installFailed':
       return { title: w.installFailed, body: `${n.name}\n${reason(n.error, w)}` }
     case 'made': {
-      const names = n.models.slice(0, 2).join(', ')
+      const names = formatsOf(lang).list(n.models.slice(0, 2))
       return { title: w.counts(n.made, n.failed), body: n.models.length > 2 ? w.andMore(names, n.models.length - 2) : names }
     }
     case 'agentDone': {

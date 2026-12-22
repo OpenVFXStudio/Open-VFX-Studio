@@ -21,6 +21,9 @@
 ;   esbuild) keep running: a running exe can be moved within its drive.
 ; - customUnInstallCheck: if the old version's uninstaller still fails, install over it rather than quit.
 
+; Our own question in the installer's language (build.mjs writes it from src/installerWords.ts).
+!include "${__FILEDIR__}\build\installer-words.nsh"
+
 ; app.json aside (the installer only; the app does the same before it runs the update).
 !macro ovsAppJsonAside
   Push $R9
@@ -149,7 +152,8 @@
     RMDir /r "$R9\agents"
     RMDir /r "$R9\tmp"
     IfFileExists "$R9\models\*.*" 0 ovs_no_models
-      MessageBox MB_YESNO|MB_ICONQUESTION "Also delete the AI models Open VFX Studio downloaded?$\r$\n($R9\models)$\r$\n$\r$\nOpen VFX Studio가 내려받은 AI 모델도 삭제할까요?" /SD IDNO IDNO ovs_no_models
+      !insertmacro ovsAskDeleteModels $R8
+      MessageBox MB_YESNO|MB_ICONQUESTION "$R8$\r$\n($R9\models)" /SD IDNO IDNO ovs_no_models
       RMDir /r "$R9\models"
     ovs_no_models:
   ${endIf}

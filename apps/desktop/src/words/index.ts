@@ -1,11 +1,12 @@
 // The shell's words by language. English and Korean stand beside the code that says them (`EN`, `KO` in language.ts,
-// closeWords.ts, notify.ts); every further language is one file here with all three parts, and one line in MORE.
-// The files here import types only: language.ts, closeWords.ts and notify.ts read this one while they load.
+// closeWords.ts, notify.ts, installerWords.ts); every further language is one file here with all the parts, and one line in
+// MORE. The files here import types only: those four read this one while they load.
 import type { CloseWords } from '../closeWords.js'
+import type { InstallerWords } from '../installerWords.js'
 import type { ShellText } from '../language.js'
 import type { NoteWords } from '../notify.js'
 
-export type ShellWords = { dialogs: ShellText; closing: CloseWords; notes: NoteWords }
+export type ShellWords = { dialogs: ShellText; closing: CloseWords; notes: NoteWords; installer: InstallerWords }
 
 /** The same languages as the studio's (apps/studio/src/i18n/prefs.ts); a test compares them. */
 const MORE = {} satisfies Record<string, ShellWords>
