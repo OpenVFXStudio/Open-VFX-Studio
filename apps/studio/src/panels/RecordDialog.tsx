@@ -110,26 +110,41 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
       .then((list) => live && setSources(list))
       .catch(() => live && setSourcesFailed(true))
     const md = media()
-    if (md?.enumerateDevices)
-      md.enumerateDevices()
-        .then((all) => {
-          const list = all as unknown as MediaDevice[]
-          if (live) setDevices({ cameras: deviceList(list, 'videoinput'), mics: deviceList(list, 'audioinput') })
-        })
-        .catch(() => live && setDevices({ cameras: [], mics: [] }))
-    else setDevices({ cameras: [], mics: [] })
+    const look = () => {
+      if (md?.enumerateDevices)
+        md.enumerateDevices()
+          .then((all) => {
+            const list = all as unknown as MediaDevice[]
+            if (live) setDevices({ cameras: deviceList(list, 'videoinput'), mics: deviceList(list, 'audioinput') })
+          })
+          .catch(() => live && setDevices({ cameras: [], mics: [] }))
+      else setDevices({ cameras: [], mics: [] })
+    }
+    look()
+    // One plugged in while the dialog is open is there at once.
+    md?.addEventListener?.('devicechange', look)
     return () => {
       live = false
+      md?.removeEventListener?.('devicechange', look)
     }
   }, [hasProject])
 
-  // What the dialog shows chosen: a kept screen or device that is gone falls back to the primary screen or none.
+  // What is recorded: a kept screen that is gone falls back to the primary one; a kept camera or mic that is not plugged
+  // in is left out, which its row says, and stays chosen for the next time.
   const firstScreen = sources?.find((s) => s.kind === 'screen') ?? sources?.[0]
   const screen = choices.screen === 'none' ? 'none' : sources?.some((s) => s.id === choices.screen) ? choices.screen : (firstScreen?.id ?? choices.screen)
   const pickDevice = (id: string | null, list: Device[] | undefined) => (id && list?.some((d) => d.id === id) ? id : null)
   const webcam = pickDevice(choices.webcam, devices?.cameras)
   const mic = pickDevice(choices.mic, devices?.mics)
+  const missing = { webcam: devices !== null && choices.webcam !== webcam, mic: devices !== null && choices.mic !== mic }
+  const names: NonNullable<RecordChoices['names']> = {}
+  for (const [k, list] of [['webcam', devices?.cameras], ['mic', devices?.mics]] as const) {
+    const name = list?.find((d) => d.id === choices[k])?.name ?? choices.names?.[k]
+    if (choices[k] !== null && name) names[k] = name
+  }
   const chosen: RecordChoices = { ...choices, screen, webcam, mic }
+  // Until the cameras and mics are listed, a kept one is neither there nor gone.
+  const finding = devices === null && (choices.webcam !== null || choices.mic !== null)
 
   const camera = usePreview('video', webcam, rec)
   const sound = usePreview('audio', mic, rec)
@@ -140,12 +155,13 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
   }
 
   const start = async () => {
-    if (busy || nothingChosen(chosen)) return
+    if (busy || finding || nothingChosen(chosen)) return
     setBusy(true)
     setError(null)
-    keepChoices(chosen)
+    const keep = (c: RecordChoices) => keepChoices({ ...c, names, ...(missing.webcam ? { webcam: choices.webcam } : {}), ...(missing.mic ? { mic: choices.mic } : {}) })
+    keep(chosen)
     try {
-      keepChoices(await startRecording(chosen))
+      keep(await startRecording(chosen))
       onClose()
     } catch (e) {
       setError(plainError(e, words()))
@@ -227,8 +243,9 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
               <div className="record-devices">
                 <div className="record-device">
                   <label htmlFor="record-webcam">{rec.webcam}</label>
-                  <select id="record-webcam" value={webcam ?? ''} onChange={(e) => set({ webcam: e.target.value || null })}>
+                  <select id="record-webcam" value={(missing.webcam ? choices.webcam : webcam) ?? ''} onChange={(e) => set({ webcam: e.target.value || null })}>
                     <option value="">{r.none}</option>
+                    {missing.webcam ? <option value={choices.webcam!}>{names.webcam ?? rec.webcam}</option> : null}
                     {devices?.cameras.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
@@ -236,12 +253,14 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
                     ))}
                   </select>
                   {camera.stream ? <CameraPreview stream={camera.stream} /> : null}
+                  {missing.webcam ? <p className="record-trouble">{r.notConnected}</p> : null}
                   {camera.trouble ? <p className="record-trouble">{camera.trouble}</p> : null}
                 </div>
                 <div className="record-device">
                   <label htmlFor="record-mic">{rec.mic}</label>
-                  <select id="record-mic" value={mic ?? ''} onChange={(e) => set({ mic: e.target.value || null })}>
+                  <select id="record-mic" value={(missing.mic ? choices.mic : mic) ?? ''} onChange={(e) => set({ mic: e.target.value || null })}>
                     <option value="">{r.none}</option>
+                    {missing.mic ? <option value={choices.mic!}>{names.mic ?? rec.mic}</option> : null}
                     {devices?.mics.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
@@ -249,6 +268,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
                     ))}
                   </select>
                   {sound.stream ? <MicLevel stream={sound.stream} label={rec.micLevel} /> : null}
+                  {missing.mic ? <p className="record-trouble">{r.notConnected}</p> : null}
                   {sound.trouble ? <p className="record-trouble">{sound.trouble}</p> : null}
                 </div>
               </div>
@@ -271,7 +291,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
               <button type="button" onClick={onClose}>
                 {r.cancel}
               </button>
-              <button type="button" className="primary" disabled={busy || nothingChosen(chosen)} onClick={() => void start()}>
+              <button type="button" className="primary" disabled={busy || finding || nothingChosen(chosen)} onClick={() => void start()}>
                 {r.start}
               </button>
             </div>

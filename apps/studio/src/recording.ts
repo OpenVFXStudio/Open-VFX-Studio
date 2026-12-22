@@ -12,7 +12,15 @@ import { timer } from './recorder/RecorderBar'
 
 /** What the Record dialog last started with. `screen`: a source id, `primary` or `none`; webcam and mic: a device id
  *  (`default` included) or null for none. */
-export type RecordChoices = { screen: string; systemSound: boolean; webcam: string | null; mic: string | null; timeline: boolean }
+export type RecordChoices = {
+  screen: string
+  systemSound: boolean
+  webcam: string | null
+  mic: string | null
+  timeline: boolean
+  /** What the chosen camera and mic are called, to name one that is not plugged in the next time. */
+  names?: { webcam?: string; mic?: string }
+}
 
 export const RECORD_CHOICES_KEY = 'ovs.recordChoices'
 export const DEFAULT_CHOICES: RecordChoices = { screen: 'primary', systemSound: false, webcam: null, mic: null, timeline: true }
@@ -48,12 +56,15 @@ export function loadChoices(): RecordChoices {
   try {
     const o = JSON.parse(readKept(RECORD_CHOICES_KEY) || 'null') as Partial<Record<keyof RecordChoices, unknown>> | null
     if (!o || typeof o !== 'object') return { ...DEFAULT_CHOICES }
+    const names = (o.names ?? {}) as { webcam?: unknown; mic?: unknown }
+    const named = { ...(str(names.webcam) ? { webcam: names.webcam } : {}), ...(str(names.mic) ? { mic: names.mic } : {}) }
     return {
       screen: str(o.screen) ? o.screen : DEFAULT_CHOICES.screen,
       systemSound: o.systemSound === true,
       webcam: str(o.webcam) ? o.webcam : null,
       mic: str(o.mic) ? o.mic : null,
       timeline: o.timeline !== false,
+      ...(Object.keys(named).length ? { names: named } : {}),
     }
   } catch {
     return { ...DEFAULT_CHOICES }

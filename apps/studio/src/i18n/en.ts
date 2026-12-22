@@ -1589,6 +1589,8 @@ export const en = {
     needsProject: 'Make or open a project to record into.',
     finding: 'Finding screens and windows…',
     noSources: 'OVS could not list the screens and windows.',
+    /** Under a camera or mic of last time that is not plugged in now. */
+    notConnected: 'Not connected. OVS records without it.',
     titleBar: (time: string) => `Recording ${time}`,
     /** A recording saved while its project was not open: kept there, added when it opens. */
     keptInProject: (name: string) => `Recording kept in its project: ${name}. It's added when you open ${name}.`,
