@@ -175,6 +175,9 @@ const SPEED_GROUP: [&str; 4] = ["speed", "speedFrom", "speedCut", "duration"];
 /// rule ([`speed_mirrored`]), these are the TS `LINKED_FIELDS`.
 const LOOK_FIELDS: [&str; 3] = ["transform", "color", "effects"];
 
+/// What a clip or scene carries about its edges ([`crate::cuts`]).
+const EDGE_FIELDS: [&str; 3] = ["transition", "fadeIn", "fadeOut"];
+
 /// A clip with speed with `in`/`out` set to the range its map shows and a `speedCut` of 0 left out (absent = 0).
 /// Other items, and clips without speed, come back as they are. TS `inStep`: runs before validation, so it takes raw
 /// input, and a map the schema will refuse leaves `in`/`out` for the schema check to name.
@@ -266,6 +269,16 @@ fn split_pieces(item: &Item, at: i64, right_id: &str) -> (Item, Item) {
             (r.start, r.duration) = (at, end - at);
         }
         _ => unreachable!("left and right are clones of one item"),
+    }
+    // Each fade, and the transition, stays with the piece whose edge it is on.
+    match (&mut left, &mut right) {
+        (Item::Clip(l), Item::Clip(r)) => {
+            (l.transition, l.fade_out, r.fade_in) = (None, None, None);
+        }
+        (Item::Scene(l), Item::Scene(r)) => {
+            (l.transition, l.fade_out, r.fade_in) = (None, None, None);
+        }
+        _ => {}
     }
     // Both halves of a linked pair split at one frame make two pairs.
     if let Item::Clip(c) = &mut right
@@ -1531,8 +1544,18 @@ impl Ctx<'_> {
                 "speedFrom",
                 "speedCut",
                 "duration",
+                "transition",
+                "fadeIn",
+                "fadeOut",
             ],
-            Item::Scene(_) => &["transform", "props", "in"],
+            Item::Scene(_) => &[
+                "transform",
+                "props",
+                "in",
+                "transition",
+                "fadeIn",
+                "fadeOut",
+            ],
             Item::Caption(_) => &["text", "style"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
@@ -1586,6 +1609,7 @@ impl Ctx<'_> {
                 && (k == "mask"
                     || k == "linkedTo"
                     || k == "link"
+                    || EDGE_FIELDS.contains(&k.as_str())
                     || (k == "in" && matches!(item, Item::Scene(_)))
                     || SPEED_GROUP.contains(&k.as_str()))
             {
@@ -1654,6 +1678,19 @@ impl Ctx<'_> {
         let mut next = next;
         next.insert("version".into(), Value::from(item.version() + 1));
         let parsed = item_from(next, &id)?;
+        if let Some(t) = parsed
+            .transition()
+            .filter(|_| patch.contains_key("transition"))
+        {
+            need!(t.to != id, Some(&id), "a transition leads to another item");
+            let issue = t
+                .settings
+                .as_ref()
+                .and_then(|s| crate::cuts::cut_settings_issue(&t.kind, s));
+            if let Some(issue) = issue {
+                return Err(invalid(format!("transition: {issue}"), Some(&id)));
+            }
+        }
         let had_speed = matches!(&item, Item::Clip(c) if c.speed.is_some());
         let changed = self.replace(&seq, ti, item, parsed, ti)?;
         // Subject on top: a copy follows its original's look, and its timing on a speed edit (not on a trim, a split

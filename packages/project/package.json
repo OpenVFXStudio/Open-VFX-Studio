@@ -9,7 +9,8 @@
     "./resolve": "./src/resolve.ts",
     "./keys": "./src/keys.ts",
     "./values": "./src/values.ts",
-    "./timemap": "./src/timemap.ts"
+    "./timemap": "./src/timemap.ts",
+    "./cuts": "./src/cuts.ts"
   },
   "dependencies": {
     "zod": "^3.25.76"

@@ -15,6 +15,8 @@ import type { ClipItem } from '../packages/project/src/schema.js'
 import type { Keyed } from '../packages/project/src/keys.js'
 import {
   jsonify,
+  runCutsCase,
+  type CutsCase,
   runHistoryCase,
   runOpsCase,
   runResolveCase,
@@ -144,7 +146,7 @@ type Want = 'ok' | 'StaleVersion' | 'Locked' | 'Overlap' | 'NotFound' | 'Invalid
 const opsFiles = new Map<string, OpsCase[]>()
 const histFiles = new Map<string, HistoryCase[]>()
 const resFiles = new Map<string, ResolveCase[]>()
-const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase | TimeMapCase | WithSpeedCase>>()
+const scalarFiles = new Map<string, Array<ScalarCase | ValuesCase | TimeMapCase | WithSpeedCase | CutsCase>>()
 const names = new Set<string>()
 
 function uniq(kind: string, name: string) {
@@ -1931,6 +1933,110 @@ function timemaps() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// transitions and fades (cuts.ts)
+
+type CutsIn = CutsCase extends infer C ? (C extends unknown ? Omit<C, 'expect'> : never) : never
+function cutsCase(input: CutsIn) {
+  uniq('cuts', input.name)
+  const arr = scalarFiles.get('cuts') ?? []
+  arr.push({ ...input, expect: runCutsCase(input) } as CutsCase)
+  scalarFiles.set('cuts', arr)
+}
+
+function cuts() {
+  const F = 'cuts'
+  const t = (to: string, over: Record<string, unknown> = {}) => ({ to, kind: 'dissolve', length: 20, ...over })
+  const set = (item: string, patch: Record<string, unknown>): Op => ({ op: 'setItem', sequence: SEQ, item, patch }) as Op
+
+  // ops: c1 [0,30), c2 [30,60) on V1.
+  const put = ops(F, 'setItem puts a transition on a cut', twoClips(), [set('c1', { transition: t('c2', { align: 'start', sound: false, kind: 'wipe', settings: { direction: 'up-left', softness: 12.5 } }) })])
+  ops(F, 'undo of a new transition takes it off', after(put), inverseOf(put))
+  ops(F, 'a second one replaces the first as a whole', after(put), [set('c1', { transition: t('c2') })])
+  const off = ops(F, 'null takes a transition off', after(put), [set('c1', { transition: null })])
+  ops(F, 'undo of taking it off brings it back', after(off), inverseOf(off))
+  ops(F, 'a transition page is a kind', twoClips(), [set('c1', { transition: t('c2', { kind: 'effects/swirl.html', settings: { turns: 2, tint: '#ff0000', hard: true } }) })])
+  for (const [name, bad] of [
+    ['an unknown kind', { kind: 'swirl' }],
+    ['no length', { length: 0 }],
+    ['an endless length', { length: 100001 }],
+    ['part of a frame', { length: 2.5 }],
+    ['an unknown align', { align: 'middle' }],
+    ['sound true', { sound: true }],
+    ['a setting its kind has not', { settings: { color: '#000000' } }],
+    ['a setting out of range', { kind: 'zoom', settings: { amount: 5 } }],
+    ['a direction there is none of', { kind: 'push', settings: { direction: 'up-left' } }],
+    ['keys for a setting', { kind: 'zoom', settings: { amount: { keys: [{ f: 0, v: 50 }] } } }],
+    ['no item to lead to', { to: '' }],
+    ['itself to lead to', { to: 'c1' }],
+  ] as const) ops(F, `a transition with ${name} is Invalid`, twoClips(), [set('c1', { transition: t('c2', bad) })], { want: 'Invalid' })
+  const both = ops(F, 'fades on a clip', twoClips(), [set('c1', { fadeIn: 5, fadeOut: 8, transition: t('c2') })])
+  ops(F, 'null takes one fade off', after(both), [set('c1', { fadeIn: null })])
+  ops(F, 'a fade of 0 is Invalid', twoClips(), [set('c1', { fadeIn: 0 })], { want: 'Invalid' })
+  ops(F, 'a transition on a caption is Invalid', mixed(), [set('k1', { transition: t('c2') })], { want: 'Invalid' })
+  ops(F, 'a fade on a nested sequence is Invalid', mixed(), [set('n1', { fadeIn: 5 })], { want: 'Invalid' })
+  ops(F, 'a transition and fades on a scene', mixed(), [set('s1', { transition: t('n1'), fadeOut: 4 })])
+  ops(F, 'a locked clip keeps its cut as it is', twoClips(), [set('c1', { transition: t('c2') })], { locks: { c1: other }, want: 'Locked' })
+  const cutLeft = ops(F, 'a split leaves the fade in left, the fade out and the transition right', after(both), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'c1b' }])
+  ops(F, 'undo of a split puts them back together', after(cutLeft), inverseOf(cutLeft))
+  ops(F, 'splitting the clip after the cut keeps the transition', after(both), [{ op: 'splitItem', sequence: SEQ, item: 'c2', at: 40, rightId: 'c2b' }])
+  const scenes = build(mixed(), [set('s1', { fadeIn: 3, fadeOut: 4 })])
+  ops(F, 'a split scene shares its fades out the same way', scenes, [{ op: 'splitItem', sequence: SEQ, item: 's1', at: 120, rightId: 's2' }])
+  ops(F, 'moving the clip after the cut away leaves the transition written', after(both), [mv('c2', 80)])
+
+  // resolve
+  const { project, seq } = resolveFixture()
+  project.assets.k1 = asset('k1', 100, { path: 'masks/k.mp4', hasAudio: false, maskFromSec: 1, maskToSec: 2 })
+  const mk = (tracks: Sequence['tracks'], id = SEQ): Sequence => ({ ...seq, id, tracks })
+  const T = (id: string, kind: 'video' | 'audio' | 'caption', items: Item[]) => ({ id, kind, name: id, muted: false, items })
+  const v = (id: string, start: number, inF: number, len: number, over: Record<string, unknown> = {}): Item => vitem(id, start, len, { asset: 'v2', in: inF, out: inF + len, ...over })
+  const all = { start: 0, end: 1000 }
+  const three = (over: Record<string, unknown> = {}) => [v('a', 0, 40, 60, { transition: t('b', over), fadeIn: 10 }), v('b', 60, 100, 30, { transition: t('c', { length: 31, align: 'end' }) }), v('c', 90, 20, 60, { fadeOut: 12, fadeIn: 5 })]
+  res(F, 'three clips with a transition on each cut', project, [mk([T('v', 'video', three())])], all)
+  res(F, 'the sound cut hard', project, [mk([T('v', 'video', three({ sound: false }))])], all)
+  res(F, 'a range that starts and ends inside transitions', project, [mk([T('v', 'video', three())])], { start: 55, end: 82 })
+  res(F, 'no footage past either edge', project, [mk([T('v', 'video', [v('a', 0, 200, 100, { transition: t('b') }), v('b', 100, 0, 100)])])], all)
+  res(F, 'a transition that waits resolves as none', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 70, 100, 30)])])], all)
+  res(F, 'a still picture and a scene', project, [mk([T('v', 'video', [vitem('i', 0, 50, { asset: 'i1', transition: t('s') }), { ...scene('s', 50, 40), in: 4, version: 1, transition: t('j', { align: 'start' }) } as Item, vitem('j', 90, 30, { asset: 'i1' })])])], all)
+  res(F, 'a transition between two sounds on an audio track', project, [mk([T('a', 'audio', [v('x', 0, 0, 60, { transition: t('y') }), v('y', 60, 5, 60)])])], all)
+  res(F, 'sped, reversed and ramped clips run past their edges as they play', project, [mk([T('v', 'video', [
+    speedClip(v('a', 0, 50, 60, { transition: t('b') }), 2),
+    { ...speedClip(v('b', 30, 100, 60, { transition: t('c') }), -1), start: 30 } as Item,
+    { ...speedClip(v('c', 90, 3, 40), { keys: [{ f: 0, v: 0.5 }, { f: 20, v: 2, ease: 'in' }] }), start: 90 } as Item,
+  ])])], all)
+  res(F, 'a masked clip holds the last picture its mask covers', project, [mk([T('v', 'video', [v('a', 0, 30, 30, { mask: { asset: 'k1', invert: false, feather: 0, grow: 0 }, transition: t('b') }), v('b', 30, 100, 60)])])], all)
+  res(F, 'a Subject on top copy goes with its original', project, [mk([T('v', 'video', three()), T('w', 'video', [v('k', 0, 40, 60, { linkedTo: 'a', audio: false })])])], all)
+  res(F, 'inside a nested sequence', project, [mk([T('v', 'video', [{ id: 'n', type: 'sequence', start: 100, version: 1, sequence: 'q2', in: 50, out: 85 } as Item])]), mk([T('v', 'video', three())], 'q2')], all)
+  res(F, 'keys, colour and effects go on through a transition', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b', { kind: 'zoom' }), transform: { ...TR, x: { keys: [{ f: 40, v: 0 }, { f: 110, v: 70 }] } }, color: { saturation: -1 } }), v('b', 60, 100, 60)])])], all)
+
+  // looks, gains, values, windows
+  const at = [0, 0.025, 0.1, 0.25, 0.3, 0.45, 0.5, 0.55, 0.7, 0.875, 0.975, 1]
+  cutsCase({ name: 'dissolve', kind: 'dissolve', at })
+  cutsCase({ name: 'dip', kind: 'dip', at })
+  cutsCase({ name: 'dip to a colour', kind: 'dip', settings: { color: '#ffeedd' }, at })
+  cutsCase({ name: 'push', kind: 'push', settings: { direction: 'down' }, at })
+  cutsCase({ name: 'wipe', kind: 'wipe', at })
+  cutsCase({ name: 'soft wipe to a corner', kind: 'wipe', settings: { direction: 'down-left', softness: 35 }, at })
+  cutsCase({ name: 'zoom', kind: 'zoom', at })
+  cutsCase({ name: 'a big zoom', kind: 'zoom', settings: { amount: 270.5 }, at })
+  cutsCase({ name: 'whip', kind: 'whip', at })
+  cutsCase({ name: 'whip up with all its blur', kind: 'whip', settings: { direction: 'up', blur: 100 }, at })
+  cutsCase({ name: 'settings no kind takes fall back', kind: 'whip', settings: { direction: 'north', blur: 900 }, at: [0.4] })
+  cutsCase({ name: 'a page dissolves without its page', kind: 'effects/swirl.html', settings: { turns: 2 }, at: [0.2] })
+  const frames = [-5, 0, 0.25, 1, 4.5, 9, 9.99, 10, 25, 30, 34.5, 39, 40, 50]
+  cutsCase({ name: 'a fade in and out', ramps: [{ start: 0, end: 10, dir: 'in' }, { start: 30, end: 40, dir: 'out' }], frames })
+  cutsCase({ name: 'a crossfade in and out', ramps: [{ start: 0, end: 10, dir: 'in', cross: true }, { start: 30, end: 40, dir: 'out', cross: true }], frames })
+  cutsCase({ name: 'fades that meet', ramps: [{ start: 0, end: 30, dir: 'in' }, { start: 9, end: 40, dir: 'out' }], frames })
+  const zoomed = [v('a', 0, 40, 60, { transition: t('b', { kind: 'zoom', settings: { amount: 130 } }), fadeIn: 7, transform: { ...TR, x: 120, y: -30, anchorX: 15, scale: 0.5, opacity: 0.8 } }), v('b', 60, 100, 60, { transform: { ...TR, rotation: 30, anchorY: -8 } })]
+  const ls = resolveTimeline(structuredClone(project), new Map([[SEQ, mk([T('v', 'video', zoomed)])]]), SEQ, all)
+  cutsCase({ name: 'a fading layer', layer: ls[0]!, frames: [0, 1, 3, 7, 20] })
+  cutsCase({ name: 'the first picture of a zoom', layer: ls.find((l) => l.cut?.side === 'from')!, frames: [50, 55, 60, 69] })
+  cutsCase({ name: 'the second picture of a zoom', layer: ls.find((l) => l.cut?.side === 'to')!, frames: [50, 55, 60, 69] })
+  cutsCase({ name: 'windows of three clips', project, sequence: mk([T('v', 'video', three())]) })
+  cutsCase({ name: 'windows held for want of footage', project, sequence: mk([T('v', 'video', [v('a', 0, 200, 95, { transition: t('b') }), v('b', 95, 3, 100)])]) })
+  cutsCase({ name: 'clips of a frame or two have none or little', project, sequence: mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 60, 100, 1, { transition: t('c') }), v('c', 61, 100, 3, { transition: t('d') }), v('d', 64, 10, 3)])]) })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // write
 
 function sorted<T>(m: Map<string, T[]>): Array<[string, T[]]> {
@@ -1982,6 +2088,7 @@ function main() {
     timemaps()
     withSpeedCases()
     values()
+    cuts()
   } finally {
     Math.random = realRandom
     Date.now = realNow

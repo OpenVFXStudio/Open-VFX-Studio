@@ -5,6 +5,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+use crate::cuts::Transition;
 use crate::keys::Keyed;
 use crate::schema::{
     Asset, Blend, BlurKind, BlurRegion, ClipEffect, Color, Comment, CommentStatus, Item, LookPin,
@@ -159,6 +160,26 @@ pub struct ItemPatch {
         deserialize_with = "some_or_null"
     )]
     pub duration: Option<Option<i64>>,
+    /// The transition on the cut at a clip's or scene's end, replaced as a whole; null removes it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub transition: Option<Option<Transition>>,
+    /// A clip's or scene's fades, in frames; null removes one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub fade_in: Option<Option<i64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub fade_out: Option<Option<i64>>,
 }
 
 /// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least

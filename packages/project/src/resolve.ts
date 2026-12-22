@@ -1,6 +1,7 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
-import { isPageEffect, trackHeard, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
+import { isPageEffect, trackHeard, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type SceneItem, type Sequence, type Transform } from './schema.js'
+import { footage, footageFrame, pictureParts, pictureRamps, sequenceEdges, soundPart, type Cut, type LayerCut, type Ramp } from './cuts.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 
 export type LayerSource =
@@ -41,6 +42,12 @@ export type Layer = {
   pages?: PageEffect[]
   /** A clip's mask (video layers only): the mask file, the source seconds it covers and how it is applied. */
   mask?: LayerMask
+  /** One side of a transition (video layers, cuts.ts): drawn on its own frame-sized picture and mixed with the other. */
+  cut?: LayerCut
+  /** The frames there are of the footage (`to` exclusive), on a layer that asks for others: the nearest one stands still. */
+  hold?: { from: number; to: number }
+  /** Fades, and on an audio layer a transition's crossfade (cuts.ts): on top of its opacity or its volume. */
+  ramps?: Ramp[]
 }
 
 export type LayerMask = { file: string; assetId: string; fromSec: number; toSec: number; invert: boolean; feather: number; grow: number }
@@ -106,6 +113,22 @@ export function itemUsesKeys(item: Item): boolean {
   return false
 }
 
+/** A transition's side as its layer carries it. Its `id` tells the pairs of one frame apart: where the sequence is
+ *  nested, and the item before the cut (a Subject on top copy is a side by itself). */
+function layerCut(cut: Cut, side: 'from' | 'to', shift: number, prefix: number[], itemId: string): LayerCut {
+  const { kind, settings } = cut.transition
+  const own = itemId === cut.from.id || itemId === cut.to.id
+  return { id: [...prefix, own ? cut.from.id : itemId].join('/'), side, kind, start: cut.start + shift, end: cut.end + shift, ...(settings ? { settings } : {}) }
+}
+
+/** What a layer of `len` frames that starts `at` frames after its item does carries besides the item's own. */
+function spanExtra(project: Project, item: ClipItem | SceneItem, span: Span, at: number, len: number): Pick<Layer, 'cut' | 'hold' | 'ramps'> {
+  const range = footage(project, item, span.only)
+  const ends = [footageFrame(item, at), footageFrame(item, at + Math.max(len, 1) - 1)]
+  const past = range !== null && ends.some((f) => f < range.from || f >= range.to)
+  return { ...(span.cut ? { cut: span.cut } : {}), ...(past ? { hold: range } : {}), ...(span.ramps.length > 0 ? { ramps: span.ramps } : {}) }
+}
+
 const MAX_DEPTH = 8
 const IDENTITY: Transform = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
 
@@ -120,6 +143,9 @@ export function joinPath(dir: string, p: string): string {
 }
 
 type Raw = { layer: Omit<Layer, 'z'>; key: number[] }
+
+/** A stretch of an item (frames of its sequence) that is drawn or heard by itself: cuts.ts. */
+type Span = { start: number; end: number; only: 'picture' | 'sound'; cut?: LayerCut; ramps: Ramp[] }
 
 /**
  * Flattens `sequenceId` (recursing into nested sequence items) into positioned layers,
@@ -141,18 +167,20 @@ export function resolveTimeline(
     if (depth > MAX_DEPTH) throw new ResolveError(`sequence nesting deeper than ${MAX_DEPTH}`)
     const seq = sequences.get(seqId)
     if (!seq) throw new ResolveError(`sequence ${seqId} not found`)
+    const edges = sequenceEdges(seq)
     seq.tracks.forEach((track, ti) => {
       if (track.muted) return
       const on = heard && trackHeard(seq.tracks, track)
-      track.items.forEach((item, ii) => {
+      const emit = (item: Item, ii: number, span?: Span): void => {
         const len = item.type === 'clip' ? clipLength(item) : item.type === 'sequence' ? item.out - item.in : item.duration
         const s = item.start + shift
-        const lo = Math.max(s, win.lo)
-        const hi = Math.min(s + len, win.hi)
+        const lo = Math.max(span ? span.start + shift : s, win.lo)
+        const hi = Math.min(span ? span.end + shift : s + len, win.hi)
         if (hi <= lo) return
         const cut = lo - s
         const key = [...prefix, ti, ii]
         const base = { start: lo, end: hi, itemId: item.id }
+        const extra = span && (item.type === 'clip' || item.type === 'scene') ? spanExtra(project, item, span, cut, hi - lo) : {}
         switch (item.type) {
           case 'clip': {
             const asset = project.assets[item.asset]
@@ -183,11 +211,11 @@ export function resolveTimeline(
             const pages = effects.filter(isPageEffect)
             const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
-              if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed }, key })
+              if (sound && span?.only !== 'picture') out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...extra }, key })
             } else {
-              out.push({ layer: { ...base, kind: 'video', source, transform: item.transform, volumeDb: item.volumeDb, ...(mask ? { mask } : {}), ...keyed, ...look }, key })
-              if (sound && asset.kind === 'video' && asset.hasAudio) {
-                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed }, key })
+              if (span?.only !== 'sound') out.push({ layer: { ...base, kind: 'video', source, transform: item.transform, volumeDb: item.volumeDb, ...(mask ? { mask } : {}), ...keyed, ...look, ...extra }, key })
+              if (sound && span?.only !== 'picture' && asset.kind === 'video' && asset.hasAudio) {
+                out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed, ...extra }, key })
               }
             }
             break
@@ -195,7 +223,7 @@ export function resolveTimeline(
           case 'scene':
             out.push({
               // From its in point; the scene is that much longer than the item (its durationInFrames).
-              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0, ...(itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}) },
+              layer: { ...base, kind: 'video', source: { scene: item.src, props: item.props, inSec: ((item.in ?? 0) + cut) / fps, durationFrames: (item.in ?? 0) + item.duration }, transform: item.transform, volumeDb: 0, ...(itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}), ...extra },
               key,
             })
             break
@@ -208,6 +236,21 @@ export function resolveTimeline(
           case 'sequence':
             walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key, on)
             break
+        }
+      }
+      track.items.forEach((item, ii) => {
+        const e = edges.get(item.id)
+        if (!e || (item.type !== 'clip' && item.type !== 'scene')) return emit(item, ii)
+        const placed = (r: Ramp): Ramp => ({ ...r, start: r.start + shift, end: r.end + shift })
+        const fades = pictureRamps(item, e).map(placed)
+        for (const p of pictureParts(item, e)) {
+          const cut = p.cut && p.side ? layerCut(p.cut, p.side, shift, prefix, item.id) : undefined
+          const ramps = fades.filter((r) => r.start < p.end + shift && r.end > p.start + shift)
+          emit(item, ii, { start: p.start, end: p.end, only: 'picture', ...(cut ? { cut } : {}), ramps })
+        }
+        if (item.type === 'clip') {
+          const p = soundPart(project, item, e)
+          emit(item, ii, { start: p.start, end: p.end, only: 'sound', ramps: p.ramps.map(placed) })
         }
       })
     })

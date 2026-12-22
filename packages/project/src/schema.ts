@@ -151,6 +151,34 @@ export function isPageEffect(e: ClipEffect): e is PageEffect {
 
 const itemBase = { id: IdSchema, start: frame, version: int.min(1) }
 
+// ---- transitions and fades (cuts.ts) ----
+/** The transitions OVS draws itself; any other kind is a transition page's path. */
+export const TRANSITION_KINDS = ['dissolve', 'dip', 'push', 'wipe', 'zoom', 'whip'] as const
+export type TransitionKind = (typeof TRANSITION_KINDS)[number]
+
+/** The longest transition or fade, in frames. */
+export const CUT_LENGTH_MAX = 100000
+const cutLength = int.min(1).max(CUT_LENGTH_MAX)
+
+/** The transition on the cut at an item's end. It plays while item `to` starts exactly there on the same track; otherwise
+ *  it waits. `align`: absent = centred on the cut, `start` = starts at it, `end` = ends at it. `sound: false`: the sound
+ *  cuts hard (absent = it crossfades). A setting left out has its kind's default. */
+export const TransitionSchema = z.object({
+  to: IdSchema,
+  kind: z.string().refine((k) => (TRANSITION_KINDS as readonly string[]).includes(k) || isEffectPath(k), {
+    message: `a transition is one of ${TRANSITION_KINDS.join(', ')}, or a transition page's path (effects/<name>.html)`,
+  }),
+  length: cutLength,
+  align: z.enum(['start', 'end']).optional(),
+  sound: z.literal(false).optional(),
+  settings: z.record(settingName, z.union([z.number(), z.string(), z.boolean()])).optional(),
+})
+export type Transition = z.infer<typeof TransitionSchema>
+
+/** What a clip or a scene may carry about its edges: `fadeIn` and `fadeOut` in frames (picture and sound). */
+const edges = { transition: TransitionSchema.optional(), fadeIn: cutLength.optional(), fadeOut: cutLength.optional() }
+// ---- end of transitions and fades ----
+
 /** A clip's mask (VFX spec): a mask asset (white = keep) and how it is applied. */
 export const MaskSchema = z.object({
   asset: z.string(),
@@ -188,6 +216,7 @@ export const ClipItemSchema = z
     speedFrom: frame.max(FRAME_LIMIT).optional(),
     speedCut: int.min(-FRAME_LIMIT).max(FRAME_LIMIT).optional(),
     duration: int.min(1).max(DURATION_MAX).optional(),
+    ...edges,
   })
   .refine((c) => c.out > c.in, { message: 'clip out must be greater than in', path: ['out'] })
   .superRefine((c, ctx) => {
@@ -207,6 +236,7 @@ export const SceneItemSchema = z.object({
   duration: int.min(1),
   props: z.record(z.unknown()),
   transform: TransformSchema,
+  ...edges,
 })
 
 export const CaptionItemSchema = z.object({
@@ -416,6 +446,7 @@ export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 {
         if (it.type === 'clip' && (usesTransform(it.transform) || typeof it.volumeDb !== 'number' || it.color !== undefined || it.effects !== undefined)) return 2
         if (it.type === 'clip' && (it.speed !== undefined || it.speedFrom !== undefined || it.speedCut !== undefined || it.duration !== undefined)) return 2
         if (it.type === 'scene' && usesTransform(it.transform)) return 2
+        if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return 2
       }
     }
   }

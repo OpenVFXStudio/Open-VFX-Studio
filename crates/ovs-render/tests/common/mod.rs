@@ -25,6 +25,9 @@ pub fn clip(id: &str, start: i64, len: i64, asset: &str) -> Item {
         speed_from: None,
         speed_cut: None,
         duration: None,
+        transition: None,
+        fade_in: None,
+        fade_out: None,
     })
 }
 

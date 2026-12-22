@@ -61,3 +61,21 @@ fn values_corpus_matches_exactly() {
     assert_eq!(with_pages, 5, "page cases changed");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// The cases of conformance/keys/cuts.json with a `layer`: a fade and the two pictures of a zoom transition.
+#[test]
+fn layers_in_transitions_have_the_values_typescript_gives_them() {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/keys/cuts.json");
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let mut asked = 0;
+    for c in cases.iter().filter(|c| c.get("layer").is_some()) {
+        asked += 1;
+        let layer: Layer = serde_json::from_value(c["layer"].clone()).unwrap();
+        let expect = c["expect"]["values"].as_array().unwrap();
+        for (f, want) in c["frames"].as_array().unwrap().iter().zip(expect) {
+            let got = serde_json::to_value(values_at(&layer, f.as_f64().unwrap())).unwrap();
+            assert_eq!(&got, want, "{} at {f}", c["name"]);
+        }
+    }
+    assert_eq!(asked, 3, "corpus size changed");
+}

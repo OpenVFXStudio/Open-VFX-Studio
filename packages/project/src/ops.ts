@@ -28,7 +28,9 @@ import {
   type Transform,
   type Color,
   type ClipEffect,
+  type Transition,
 } from './schema.js'
+import { cutSettingsIssue } from './cuts.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
 
@@ -60,6 +62,11 @@ export type ItemPatch = Partial<{
   linkedTo: string | null
   /** The id a clip shares with those that belong to it; null removes it. */
   link: string | null
+  /** The transition on the cut at a clip's or scene's end, replaced as a whole; null removes it. */
+  transition: Transition | null
+  /** A clip's or scene's fades, in frames; null removes one. */
+  fadeIn: number | null
+  fadeOut: number | null
   /** A blur item's rectangle (project pixels), kind and strength. */
   region: BlurRegion
   kind: BlurItem['kind']
@@ -510,6 +517,8 @@ function checkKind(item: Item, track: Track) {
 const SPEED_GROUP = ['speed', 'speedFrom', 'speedCut', 'duration'] as const
 
 const LOOK_FIELDS = ['transform', 'color', 'effects'] as const
+/** What a clip or scene carries about its edges (cuts.ts). */
+const EDGE_FIELDS = ['transition', 'fadeIn', 'fadeOut'] as const
 
 /** Clip fields a Subject-on-top copy takes from its original: the look as it is, and the speed group by the
  *  linked-copy rule (`speedMirrored`). */
@@ -537,8 +546,18 @@ function withSpeedCut(c: ClipItem, cut: number): ClipItem {
 /** The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `rightId`. The right
  *  piece of a clip with `link` gets the link `<link>@<at>`: both halves of a pair split at one frame make two pairs. */
 function splitPieces(item: Item, at: number, rightId: string): [Item, Item] {
-  const [left, right] = cutPieces(item, at, rightId)
+  const pieces = cutPieces(item, at, rightId)
+  const left = withoutEdge(pieces[0], ['fadeOut', 'transition'])
+  const right = withoutEdge(pieces[1], ['fadeIn'])
   return [left, right.type === 'clip' && right.link !== undefined ? { ...right, link: `${right.link}@${at}` } : right]
+}
+
+/** A split leaves each fade, and the transition, with the piece whose edge it is on. */
+function withoutEdge(item: Item, fields: ReadonlyArray<(typeof EDGE_FIELDS)[number]>): Item {
+  if ((item.type !== 'clip' && item.type !== 'scene') || fields.every((k) => item[k] === undefined)) return item
+  const next = { ...item }
+  for (const k of fields) delete next[k]
+  return next
 }
 
 function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
@@ -868,8 +887,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', ...SPEED_GROUP],
-        scene: ['transform', 'props', 'in'],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', ...EDGE_FIELDS, ...SPEED_GROUP],
+        scene: ['transform', 'props', 'in', ...EDGE_FIELDS],
         caption: ['text', 'style'],
         sequence: [],
         blur: ['region', 'kind', 'strength'],
@@ -890,10 +909,16 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
             need(isObj(v), 'color patch must be an object or null', item.id)
             next.color = { ...(item as ClipItem).color, ...v }
           }
-        } else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        } else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v
+      }
+      if (isObj(op.patch.transition)) {
+        const t = op.patch.transition as Transition
+        need(t.to !== item.id, 'a transition leads to another item', item.id)
+        const issue = isObj(t.settings) ? cutSettingsIssue(t.kind, t.settings) : null
+        need(issue === null, `transition: ${issue}`, item.id)
       }
       if (item.type === 'clip') {
         const p = op.patch as Record<string, unknown>
