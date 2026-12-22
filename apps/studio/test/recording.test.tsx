@@ -232,7 +232,7 @@ describe('the Record dialog', () => {
     expect(bridge.start.mock.calls[0]![0]).toEqual({ sources: { screen: 'window:7:0', systemSound: true, mic: 'mic1' }, timeline: true, sequence: fx.seqId, actor: HUMAN })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record' })).toBeNull())
     // Kept for next time.
-    expect(JSON.parse(localStorage.getItem(RECORD_CHOICES_KEY)!)).toEqual({ screen: 'window:7:0', systemSound: true, webcam: null, mic: 'mic1', timeline: true })
+    expect(JSON.parse(localStorage.getItem(RECORD_CHOICES_KEY)!)).toEqual({ screen: 'window:7:0', systemSound: true, webcam: null, mic: 'mic1', timeline: true, names: { mic: 'USB Mic' } })
   })
 
   it('restores the last choices', async () => {
