@@ -452,12 +452,57 @@ async fn a_render_takes_a_size_and_a_quality() {
     assert_eq!(String::from_utf8_lossy(&probe.stdout).trim(), "1280,720");
     for bad in [
         json!({ "outFile": "x.mp4", "size": 100 }),
+        json!({ "outFile": "x.mp4", "size": 5000 }),
         json!({ "outFile": "x.mp4", "quality": "best" }),
     ] {
         assert_eq!(
             core.post("/api/render", bad.clone()).await.status,
             400,
             "{bad}"
+        );
+    }
+}
+
+/// The project's own short side as the size gives the project's size, in every shape (what the dialog's "Project"
+/// sends), also one smaller than the sizes to choose from; an odd side gets one pixel more, as H.264 needs.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_projects_own_size_is_rendered_exactly() {
+    ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+    let core = Core::boot().await;
+    for (w, h, want) in [
+        (1280, 720, "1280,720"),
+        (1080, 1920, "1080,1920"),
+        (1080, 1080, "1080,1080"),
+        (641, 363, "642,364"),
+        (320, 180, "320,180"),
+    ] {
+        let (dir, seq, _) = korean_project(
+            &core,
+            &format!("Size {w}x{h}"),
+            json!({ "width": w, "height": h }),
+        )
+        .await;
+        let tl = core.get(&format!("/api/sequence/{seq}")).await.json();
+        let caption = json!({ "type": "caption", "id": "k", "start": 0, "duration": 5, "text": "hi", "style": "default" });
+        let op = json!({ "op": "addItem", "sequence": seq, "track": tl["tracks"][2]["id"], "item": caption });
+        let r = core
+            .post("/api/ops", json!({ "actor": human(), "ops": [op] }))
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        let job = core
+            .post(
+                "/api/render",
+                json!({ "outFile": "own.mp4", "size": w.min(h) }),
+            )
+            .await;
+        assert_eq!(job.status, 200, "{}", job.text());
+        let done = wait_job(&core, job.json()["id"].as_str().unwrap(), 180).await;
+        assert_eq!(done["state"], "done", "{done}");
+        let p = ovs_media::probe(&dir.join("own.mp4")).await.unwrap();
+        assert_eq!(
+            format!("{},{}", p.width.unwrap(), p.height.unwrap()),
+            want,
+            "{w}x{h}"
         );
     }
 }

@@ -205,6 +205,21 @@ fn a_preset_takes_a_size_in_the_projects_shape_and_a_quality() {
     assert_eq!((tall.width, tall.height), (2160, 3840));
     let odd = sized(y, Some(721), 1920, 1080, Quality::Standard);
     assert_eq!((odd.width % 2, odd.height % 2), (0, 0));
+    // The project's own short side gives the project's size, an odd side one pixel more (H.264 has even sides).
+    for ((w, h), want) in [
+        ((1280, 720), (1280, 720)),
+        ((1080, 1920), (1080, 1920)),
+        ((1080, 1080), (1080, 1080)),
+        ((1366, 768), (1366, 768)),
+        ((1000, 563), (1000, 564)),
+        ((1920, 1081), (1920, 1082)),
+        ((1081, 1920), (1082, 1920)),
+        ((853, 480), (854, 480)),
+        ((3001, 501), (3002, 502)),
+    ] {
+        let p = sized(y, Some(w.min(h)), w, h, Quality::Standard);
+        assert_eq!((p.width, p.height), want, "{w}x{h}");
+    }
     let same = sized(y, None, 1920, 1080, Quality::Standard);
     assert_eq!((same.width, same.height), (1920, 1080));
     let nv = |q| {

@@ -72,13 +72,13 @@ pub fn sized(
     let mut p = *base;
     p.quality = quality;
     if let Some(s) = short {
-        let s = s.max(2).div_ceil(2) * 2;
         let (pw, ph) = (
             f64::from(project_width.max(1)),
             f64::from(project_height.max(1)),
         );
+        // The long side of `s` as asked, so the project's own short side gives the project's own size.
         let long = (f64::from(s) * pw.max(ph) / pw.min(ph)).round() as u32;
-        let long = long + long % 2;
+        let (s, long) = (s.max(2).next_multiple_of(2), long.next_multiple_of(2));
         (p.width, p.height) = if ph > pw { (s, long) } else { (long, s) };
     }
     p

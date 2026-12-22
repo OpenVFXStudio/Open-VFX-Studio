@@ -19,10 +19,11 @@ const SIZES: Size[] = [720, 0, 1440, 2160]
 const QUALITIES: Quality[] = ['standard', 'high', 'small']
 export const RENDER_OPTIONS_KEY = 'ovs.renderOptions'
 
-/** Width × height of a short side `short` in the shape `w` × `h` (both even). */
+/** Width × height of a short side `short` in the shape `w` × `h` (both even, an odd one a pixel more), as the core
+ * makes it (`ovs_render::sized`): the project's own short side gives the project's size. */
 export function sizeIn(short: number, w: number, h: number): [number, number] {
-  const even = (n: number) => Math.round(n / 2) * 2
-  const long = even((short * Math.max(w, h)) / Math.min(w, h))
+  const even = (n: number) => n + (n % 2)
+  const long = even(Math.round((short * Math.max(w, h)) / Math.min(w, h)))
   return h > w ? [even(short), long] : [long, even(short)]
 }
 
@@ -96,7 +97,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
     setBusy(true)
     localStorage.setItem(RENDER_OPTIONS_KEY, JSON.stringify({ size, quality }))
     try {
-      await api.post('/api/render', { outFile: path.trim(), ...(size ? { size } : {}), quality, ...(chosen ? { range: { in: chosen.from, out: chosen.to } } : {}) })
+      await api.post('/api/render', { outFile: path.trim(), size: size || projectShort, quality, ...(chosen ? { range: { in: chosen.from, out: chosen.to } } : {}) })
       useStudio.getState().setTab('jobs')
       onClose()
     } catch (err) {
@@ -142,7 +143,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
             <span id="render-size" className="np-label">{r.size}</span>
             <div role="radiogroup" aria-labelledby="render-size" className="gen-pills np-pills">
               {sizes.map((s) => {
-                const [w, h] = s === 0 ? [pw, ph] : sizeIn(s, pw, ph)
+                const [w, h] = sizeIn(s || projectShort, pw, ph)
                 return (
                   <label key={s} className={size === s ? 'gen-pill on' : 'gen-pill'}>
                     <input type="radio" name="render-size" value={s} checked={size === s} onChange={() => setSize(s)} />

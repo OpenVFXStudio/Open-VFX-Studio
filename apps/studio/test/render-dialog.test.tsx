@@ -1,7 +1,7 @@
 // Render options (Open-VFX-Studio-dev specs/2026-12-12-render-dialog-design.md): size, quality and where, then Render.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { partFile, RenderDialog } from '../src/panels/RenderDialog'
+import { partFile, RenderDialog, sizeIn } from '../src/panels/RenderDialog'
 import { useStudio } from '../src/store'
 
 type Call = { method: string; url: string; body: unknown }
@@ -49,13 +49,21 @@ describe('RenderDialog', () => {
     expect((screen.getByRole('radio', { name: /High/ }) as HTMLInputElement).checked).toBe(true)
   })
 
-  it('a vertical project gets vertical sizes; the project size sends no size', async () => {
+  it('says the sizes the core makes: the project its own, an odd side one pixel more', () => {
+    expect(sizeIn(720, 1280, 720)).toEqual([1280, 720])
+    expect(sizeIn(480, 853, 480)).toEqual([854, 480])
+    expect(sizeIn(1081, 1081, 1920)).toEqual([1082, 1920])
+    // 720 / 768 of 1366 is 1280.6.
+    expect(sizeIn(720, 1366, 768)).toEqual([1282, 720])
+  })
+
+  it('a vertical project gets vertical sizes; the project size sends its own short side', async () => {
     useStudio.setState({ project: { name: 'Short', width: 1080, height: 1920, fps: 30 } as never })
     render(<RenderDialog onClose={() => {}} />)
     const sizes = screen.getAllByRole('radio', { name: /×/ }).map((r) => r.closest('label')!.textContent)
     expect(sizes).toEqual(['720p · 720×1280', 'Project · 1080×1920', '1440p · 1440×2560', '4K · 2160×3840'])
     fireEvent.click(screen.getByRole('button', { name: 'Render' }))
-    await waitFor(() => expect(calls.find((c) => c.url === '/api/render')?.body).toEqual({ outFile: 'C:/Videos/My Intro/Short.mp4', quality: 'standard' }))
+    await waitFor(() => expect(calls.find((c) => c.url === '/api/render')?.body).toEqual({ outFile: 'C:/Videos/My Intro/Short.mp4', size: 1080, quality: 'standard' }))
   })
 
   it('says which tracks are heard while one is solo, from the video that is rendered', () => {
@@ -102,7 +110,7 @@ describe('RenderDialog', () => {
     expect((screen.getByRole('radio', { name: 'Whole video' }) as HTMLInputElement).checked).toBe(true)
     expect(path()).toBe('C:/Videos/My Intro/My Intro.mp4')
     fireEvent.click(screen.getByRole('button', { name: 'Render' }))
-    await waitFor(() => expect(sent()).toEqual({ outFile: 'C:/Videos/My Intro/My Intro.mp4', quality: 'standard' }))
+    await waitFor(() => expect(sent()).toEqual({ outFile: 'C:/Videos/My Intro/My Intro.mp4', size: 1080, quality: 'standard' }))
 
     cleanup()
     render(<RenderDialog onClose={() => {}} />)
@@ -114,7 +122,7 @@ describe('RenderDialog', () => {
     // A name the user gave stays.
     fireEvent.change(screen.getByLabelText('Save to'), { target: { value: 'C:/out/teaser.mp4' } })
     fireEvent.click(screen.getByRole('button', { name: 'Render' }))
-    await waitFor(() => expect(sent()).toEqual({ outFile: 'C:/out/teaser.mp4', quality: 'standard', range: { in: 45, out: 300 } }))
+    await waitFor(() => expect(sent()).toEqual({ outFile: 'C:/out/teaser.mp4', size: 1080, quality: 'standard', range: { in: 45, out: 300 } }))
     at(null)
   })
 
