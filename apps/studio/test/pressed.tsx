@@ -44,7 +44,9 @@ export async function openProject(tracks: Track[], chosen: string[] = []) {
   await useStudio.getState().load()
   useStudio.setState({ lang: 'en', selection: chosen, cuts: [], playhead: 0, tool: 'select', snapping: false, linking: true, closeGaps: false, toast: null, range: null, agentWork: { editing: [], stopped: null } })
 }
-export const item = (id: string) => useStudio.getState().sequences.get('s')!.tracks.flatMap((t) => t.items).find((i) => i.id === id) as ClipItem & CaptionItem
+/** An item by its id, with what a clip and a caption have (the test knows which one it asked for). */
+type Any = Omit<ClipItem, 'type'> & Omit<CaptionItem, 'type'>
+export const item = (id: string) => useStudio.getState().sequences.get('s')!.tracks.flatMap((t) => t.items).find((i) => i.id === id) as unknown as Any
 
 /** Before each test: nothing asked yet, and what jsdom has not. */
 export function clean(): void {
