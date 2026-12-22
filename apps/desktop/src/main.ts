@@ -319,7 +319,7 @@ async function finishRecording(other: () => Promise<boolean>): Promise<boolean> 
   if (!recorder || !needsStop(recorder.phase())) return true
   if (isLive(recorder.phase())) {
     const w = words()
-    const ask = { type: 'question' as const, message: w.recordingRunning, buttons: [w.stopAndSave, w.keepRecording], defaultId: 1, cancelId: 1, noLink: true }
+    const ask = { type: 'question' as const, title: 'Open VFX Studio', message: w.recordingRunning, buttons: [w.stopAndSave, w.keepRecording], defaultId: 1, cancelId: 1, noLink: true }
     const r = await (win ? dialog.showMessageBox(win, ask) : dialog.showMessageBox(ask))
     if (r.response !== 0) return false
   }
@@ -525,6 +525,7 @@ async function restartCore(): Promise<void> {
   if (!restartAllowed(restarts, now)) {
     const r = await dialog.showMessageBox({
       type: 'error',
+      title: 'Open VFX Studio',
       message: words().crashTitle,
       detail: words().crashDetail,
       buttons: [words().showCrashReports, words().quit],

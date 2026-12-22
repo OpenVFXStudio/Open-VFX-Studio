@@ -15,3 +15,10 @@ it('nothing else asks Electron itself', () => {
   const asks = readdirSync(src).filter((f) => f !== 'packaged.ts' && /\bapp\.isPackaged\b(?!\s*\*\/)/.test(readFileSync(new URL(f, src), 'utf8')))
   expect(asks).toEqual([])
 })
+
+it('every message box says whose it is: without a title Windows shows the package name, "desktop"', () => {
+  const src = new URL('../src/', import.meta.url)
+  const boxes = readdirSync(src).flatMap((f) => [...readFileSync(new URL(f, src), 'utf8').matchAll(/type: '(?:question|error|warning|info)'[\s\S]{0,400}?buttons:/g)].map((m) => ({ f, box: m[0] })))
+  expect(boxes.length).toBeGreaterThanOrEqual(4)
+  expect(boxes.filter((b) => !b.box.includes("title: 'Open VFX Studio'"))).toEqual([])
+})
