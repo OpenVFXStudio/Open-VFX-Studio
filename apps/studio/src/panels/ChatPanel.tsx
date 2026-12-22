@@ -8,6 +8,7 @@ import { plainError } from '../errors'
 import { lacks, type Talk } from '../agents'
 import { chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentSettings, type AuthMethod, type ChatEntry, type ChatStatus } from '../chat'
 import { t, useT, type Messages } from '../i18n'
+import { formats } from '../i18n/format'
 import { useStudio } from '../store'
 import { AgentLine } from './agent/AgentLine'
 import { AgentProblem } from './agent/AgentProblem'
@@ -246,7 +247,7 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
           <button type="submit" disabled={!key.trim()}>
             {m.chat.save}
           </button>
-          <p className="hint">{provider === 'anthropic' && !byKey ? `${m.chat.keySwitchesBilling} ${m.chat.keyKept}` : m.chat.keyKept}</p>
+          <p className="hint">{formats().sentences([provider === 'anthropic' && !byKey && m.chat.keySwitchesBilling, m.chat.keyKept])}</p>
         </form>
       )}
     </section>

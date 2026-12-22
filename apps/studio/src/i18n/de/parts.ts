@@ -1,11 +1,18 @@
-// The German of the parts that have files of their own in English: words.ts, cuts.ts, project.ts, alerts.ts, own.ts.
+// The German of the parts that have files of their own in English: words.ts, spoken.ts, cuts.ts, project.ts, alerts.ts, own.ts,
+// filters.ts, noise.ts, track.ts, needs.ts, collection.ts.
 import type { Partly } from '../waiting'
 import type { alertsEn } from '../alerts'
+import type { collectionEn } from '../collection'
 import type { cutsEn } from '../cuts'
+import type { filtersEn } from '../filters'
+import type { needsEn } from '../needs'
+import type { noiseEn } from '../noise'
 import type { ownEn } from '../own'
 import type { projectEn } from '../project'
+import type { spokenEn } from '../spoken'
+import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
-import { f, n } from './say'
+import { Der, f, n } from './say'
 
 export const wordsDe: Partly<typeof wordsEn> = {
   captions: 'Untertitel',
@@ -106,6 +113,21 @@ export const wordsDe: Partly<typeof wordsEn> = {
   edits: { splitLine: 'Untertitel teilen', joinLine: 'Untertitel verbinden', replaceText: 'In Untertiteln ersetzen', shiftLines: 'Untertitel verschieben', cutWords: 'Aus dem Video herausschneiden', captionLook: 'Aussehen der Untertitel', textFields: 'Texteinstellungen', addText: 'Titel hinzufügen' },
 }
 
+export const spokenDe: Partly<typeof spokenEn> = {
+  title: 'Gesprochenes Wort',
+  shows: 'Hervorheben',
+  ways: { none: 'Aus', color: 'Farbe', box: 'Kasten', size: 'Größe' },
+  color: 'Farbe',
+  reveal: 'Wort für Wort',
+  presets: { lit: 'Farbig', wordBox: 'Wortkasten', pop: 'Pop' },
+  missing: (lines) => `${n(lines, 'Zeile hat', 'Zeilen haben')} keine Wortzeiten.`,
+  even: 'Gleichmäßig verteilen',
+  evenHint: 'Jedes Wort bekommt Zeit nach seiner Länge',
+  sound: 'Aus dem Ton',
+  soundHint: (model) => `${model} hört zu und findet, wann jedes Wort gesagt wird`,
+  edit: 'Wortzeiten',
+}
+
 export const cutsDe: Partly<typeof cutsEn> = {
   describeHint: 'Sagen Sie dem Agenten, was der Übergang tun soll',
   title: 'Übergänge',
@@ -181,7 +203,7 @@ export const alertsDe: Partly<typeof alertsEn> = {
     waiting: 'wartet',
     working: 'arbeitet',
     lost: { close: 'Der Fortschritt geht verloren', update: 'Der Fortschritt geht verloren' },
-    more: (x) => `und ${f.num(x)} weitere`,
+    more: (x) => `und ${n(x, 'weiterer Auftrag', 'weitere Aufträge')}`,
     region: 'Schließt danach',
     strip: { close: 'OVS schließt sich, sobald die Arbeit fertig ist', update: 'OVS wird aktualisiert, sobald die Arbeit fertig ist' },
     keepOpen: 'Offen lassen',
@@ -269,6 +291,145 @@ export const ownDe: Partly<typeof ownEn> = {
       title: 'Ort und Zeit',
       fields: { where: 'Ort', when: 'Zeit', pin: 'Nadel' },
       props: { where: 'Hamburg, Hafen', when: '7:40 Uhr' },
+    },
+  },
+}
+
+export const filtersDe: Partly<typeof filtersEn> = {
+  oneColour: {
+    title: 'Nur eine Farbe',
+    hint: 'Farbänderungen wirken nur dort, wo das Bild der gewählten Farbe ähnelt.',
+    pickWhy: 'Klicken Sie im Bild auf die Farbe, die sich ändern soll',
+    pickHint: 'Auf die Farbe klicken, die sich ändern soll. Esc bricht ab.',
+    colour: 'Gewählte Farbe',
+    invertWhy: 'Alles außer dieser Farbe ändern',
+    show: 'Anzeigen',
+    showWhy: 'Zeigt, was ausgewählt ist, nur in der Vorschau',
+    next: 'Ändern Sie jetzt die Farbe.',
+  },
+  // "Bewegungsunschärfe" is cut off beside its slider.
+  motionBlur: 'Motion Blur',
+}
+
+export const noiseDe: Partly<typeof noiseEn> = {
+  title: 'Störgeräusche',
+  remove: 'Störgeräusche entfernen',
+  removeHint: 'Behält die Stimmen und entfernt den Rest: Verkehr, Wind, Tippen, eine Menschenmenge.',
+  notCleaned: 'Ein Teil dieses Clips ist noch nicht bereinigt. Dort hören Sie den unbearbeiteten Ton.',
+  exportNotCleaned: 'Ein Clip ist noch nicht ganz bereinigt. Klicken Sie für ihn unter „Ton“ auf „Störgeräusche entfernen“ oder setzen Sie dort den Abschnitt „Störgeräusche“ zurück.',
+  keep: 'Stimmen, die bleiben',
+  everyVoice: 'Alle Stimmen',
+  mainVoice: 'Hauptstimme',
+  redo: 'Neu berechnen',
+  redoHint: (model) => `Mit einem anderen Modell bereinigt. Mit ${model} neu berechnen`,
+  onTrackHint: 'Entfernt die Störgeräusche aller Clips dieser Spur auf dieselbe Weise',
+  humHint: 'Für gleichbleibende Geräusche: Brummen und Rauschen.',
+  unsteady: 'Die Störgeräusche in diesem Clip kommen und gehen. Dafür ist „Störgeräusche entfernen“ da.',
+  before: 'Vorher',
+  beforeHint: 'Spielt den Clip mit allen Störgeräuschen ab, bis Sie noch einmal klicken',
+}
+
+export const trackDe: Partly<typeof trackEn> = {
+  steady: {
+    title: 'Stabilisieren',
+    hint: 'Beruhigt verwackelte Aufnahmen aus der Hand.',
+    go: 'Stabilisieren',
+    amount: 'Stärke',
+    remove: 'Entfernen',
+    measuring: (percent) => `Wackeln wird gemessen, ${percent}`,
+    cancel: 'Abbrechen',
+    zoom: (percent) => `Um ${percent} vergrößert, damit kein Rand zu sehen ist.`,
+    preparing: 'Wird stabilisiert…',
+    shownUnsteady: 'Nicht stabilisiert',
+    shownUnsteadyWhy: 'Die Vorschau konnte nicht erstellt werden. Der Export wird trotzdem stabilisiert.',
+  },
+  follow: {
+    title: 'Verfolgen',
+    hint: 'Heftet dies an etwas, das sich im Video darunter bewegt.',
+    object: 'Objekt verfolgen',
+    area: 'Bereich verfolgen',
+    also: 'Auch',
+    size: 'Größe',
+    turn: 'Drehung',
+    why: {
+      object: 'Ihre Modelle finden es und bleiben daran, auch wenn es zwischendurch verdeckt war',
+      area: 'Folgt dem Muster einer Stelle, ohne Modell',
+      size: 'Wächst und schrumpft mit',
+      turn: 'Dreht sich mit',
+    },
+    point: 'Einen Rahmen darum ziehen oder darauf klicken.',
+    following: (percent) => `Wird verfolgt, ${percent}`,
+    done: 'Es folgt jetzt der Bewegung.',
+    keptUpTo: (time) => `Bei ${time} ging das Ziel verloren. Der Teil davor bleibt erhalten.`,
+    keptFrom: (time) => `Vor ${time} wurde das Ziel nicht gefunden. Der Teil danach bleibt erhalten.`,
+    keptBetween: (from, to) => `Das Ziel wurde nur von ${from} bis ${to} gefunden. Dieser Teil bleibt erhalten.`,
+    objectFinds: '„Objekt verfolgen“ findet Verlorenes wieder.',
+    notDone: 'Das Ziel konnte nicht verfolgt werden. Wählen Sie eine andere Stelle oder einen anderen Moment.',
+    failed: {
+      NothingToHold: 'Diese Stelle ist zu gleichförmig. Wählen Sie eine mit einer deutlichen Kante oder nehmen Sie „Objekt verfolgen“.',
+      ObjectNotFollowed: 'Das Modell hat das Objekt nicht gefunden. Wählen Sie einen Moment, in dem es gut zu sehen ist.',
+      LostAtOnce: 'Das Ziel ging schon im nächsten Frame verloren. Wählen Sie einen größeren Teil davon.',
+      NotThere: 'Der Clip wurde inzwischen geändert. Starten Sie das Verfolgen noch einmal.',
+    },
+  },
+}
+
+export const needsDe: Partly<typeof needsEn> = {
+  mark: 'Modell nötig',
+  markOf: (tool) => `${tool}: Modell nötig`,
+  title: (tool) => `„${tool}“ braucht ein Modell`,
+  // Also said to the agent in the person's name: no "Sie".
+  kind: {
+    segment: 'Ein Modell, das den Umriss eines angeklickten Objekts findet und verfolgt.',
+    matte: 'Ein Modell, das Personen in einem Video freistellt.',
+    detect: 'Ein Modell, das Dinge anhand von Wörtern findet.',
+    inpaint: 'Ein Modell, das ein Objekt wegretuschiert.',
+    'speech-to-text': 'Ein Modell, das Sprache in Text umwandelt.',
+    depth: 'Ein Modell, das ein Tiefenbild erstellt.',
+    pose: 'Ein Modell, das die Gelenke des Körpers findet.',
+    'pose-whole-body': 'Ein Modell, das Punkte an Körper, Händen und Gesicht findet.',
+    'track-points': 'Ein Modell, das Punkte durch ein Video verfolgt.',
+    'clean-sound': 'Ein Modell, das Störgeräusche aus Sprache entfernt.',
+  },
+  kindOther: 'Ein Modell, das diese Aufgabe erledigt.',
+  ask: 'Agent fragen',
+  connect: 'Agent verbinden',
+  library: 'Modellbibliothek',
+  close: 'Schließen',
+  reading: 'Modellbibliothek wird durchsucht…',
+  request: (name, id, job, tool, project) =>
+    `Für „${tool}“ im Projekt „${project}“ brauche ich ein Modell für die Aufgabe „${job}“. In der Modellbibliothek gibt es ${name} (${id}): Installier dieses oder ein anderes aus der eigenen Sammlung von OVS, wenn das auf diesem PC besser läuft. Nenn mir vorher Größe und Lizenz.`,
+  requestFind: (kind, job, tool, project, pc) =>
+    `Für „${tool}“ im Projekt „${project}“ brauche ich Folgendes: ${kind} Die Aufgabe heißt „${job}“. Such zuerst in der eigenen Modellsammlung von OVS (find_models). Wenn dort keines auf diesem PC läuft (${pc}), such ein anderes, sag mir, was es ist, wie groß es ist und welche Lizenz es hat, und bring es dann mit write_model zum Laufen. Was es bekommt und zurückgeben muss, steht in get_guide("models") unter "A model for one of OVS's tools".`,
+  noGpu: 'keine Grafikkarte, die OVS nutzen kann',
+}
+
+export const collectionDe: Partly<typeof collectionEn> = {
+  collection: {
+    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen' },
+    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt' },
+    untried: 'Auf dieser Art PC noch nicht ausprobiert.',
+    tried: (work, card, date) => `Ausprobiert: ${work} (${card}, ${date})`,
+    triedTook: (work, seconds, card, date) => `Ausprobiert: ${work}, ${seconds} s (${card}, ${date})`,
+    elsewhere: 'Nur auf einer anderen Art PC ausprobiert.',
+    withdrawn: (why) => `Von OVS zurückgezogen: ${why}`,
+    newer: 'Es gibt eine neuere Version.',
+    update: 'Aktualisieren',
+    // modelStore.page ("Modellseite", on Hugging Face) can stand below it.
+    page: 'Mehr zum Modell',
+    askTitle: 'Ein noch nicht ausprobiertes Modell installieren?',
+    askBody: (name) => `Das Modell ${name} ist für diese Art PC gemacht, aber noch niemand hat es darauf ausprobiert. Wenn es nicht funktioniert, entfernen Sie es einfach wieder. Alles andere bleibt, wie es ist.`,
+    install: 'Installieren',
+    cancel: 'Abbrechen',
+    agentAsks: (client, name, gb) => `${Der(client)} möchte ${name} installieren (${gb}). Auf dieser Art PC hat es noch niemand ausprobiert.`,
+    list: (date) => `Liste vom ${date}`,
+    leftOut: (x) => (x === 1 ? 'Ein weiteres Modell braucht ein neueres Open VFX Studio.' : `${f.num(x)} weitere Modelle brauchen ein neueres Open VFX Studio.`),
+    needsNewer: 'Neue Modelle brauchen ein neueres Open VFX Studio. Die vorhandenen funktionieren weiter.',
+    refused: {
+      Withdrawn: 'OVS hat dieses Modell zurückgezogen. Es lässt sich nicht mehr installieren.',
+      NotTried: 'Dieses Modell hat auf dieser Art PC noch niemand ausprobiert.',
+      NoUpdate: 'Es ist auf dem neuesten Stand.',
+      RegistryUnavailable: 'Die Liste konnte nicht aktualisiert werden. Die bisherige bleibt.',
     },
   },
 }

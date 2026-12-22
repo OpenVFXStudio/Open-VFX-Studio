@@ -431,6 +431,7 @@ export const models: Pick<Messages, Models> = {
     },
     install: '安装',
     remove: '移除',
+    removeAsk: (name, agentMade) => `从这台电脑上移除“${name}”？${agentMade ? '它是由你的智能体适配的，移除后无法重新下载。' : ''}`,
     installing: (percent) => `安装中 · ${f.percent(percent)}`,
     verifiedBadge: '已验证',
     downloads: (n) => `${f.num(n)} 次下载`,

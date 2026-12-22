@@ -1,15 +1,23 @@
 // Português (Brasil): the parts of the dictionary that stand in files of their own in English (words.ts, cuts.ts, project.ts,
-// alerts.ts, own.ts). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev.
+// alerts.ts, own.ts, needs.ts, noise.ts, spoken.ts, track.ts, filters.ts, collection.ts). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev.
 import type { alertsEn } from '../alerts'
+import type { collectionEn } from '../collection'
 import type { cutsEn } from '../cuts'
+import type { filtersEn } from '../filters'
 import type { Messages, Partly } from '../waiting'
 import { formatsOf } from '../intl'
+import type { needsEn } from '../needs'
+import type { noiseEn, noiseJobsEn } from '../noise'
 import type { projectEn } from '../project'
+import type { spokenEn } from '../spoken'
+import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import type { wordsEn } from '../words'
 
 const f = formatsOf('pt-BR')
-/** "1 legenda", "3 legendas". */
-const n = (x: number, one: string, other: string): string => `${f.num(x, 0)} ${f.count(x, { one, other })}`
+/** "1 legenda", "3 legendas", "0 legendas". */
+const n = (x: number, one: string, other: string): string => `${f.num(x, 0)} ${x === 0 ? other : f.count(x, { one, other })}`
+/** An agent at the start of a sentence: "O agente" when it has no name of its own, else its name, which takes no article. */
+export const who = (name: string): string => (/^(o )?agente$/i.test(name) ? 'O agente' : name)
 
 export const wordsPtBR: Partly<typeof wordsEn> = {
   captions: 'Legendas',
@@ -212,6 +220,168 @@ export const alertsPtBR: Partly<typeof alertsEn> = {
     openWindows: 'Abrir configurações',
     dev: 'Esta execução a partir do código-fonte não envia notificações.',
     desktopOnly: 'As notificações funcionam no aplicativo para computador.',
+  },
+}
+
+export const needsPtBR: Partly<typeof needsEn> = {
+  mark: 'Falta modelo',
+  markOf: (tool) => `${tool}: falta um modelo`,
+  title: (tool) => `“${tool}” precisa de um modelo`,
+  kind: {
+    segment: 'Um modelo que contorna o que você aponta e acompanha o contorno.',
+    matte: 'Um modelo que recorta pessoas de um vídeo.',
+    detect: 'Um modelo que encontra coisas a partir de palavras.',
+    inpaint: 'Um modelo que apaga um objeto e preenche o lugar dele.',
+    'speech-to-text': 'Um modelo que transcreve falas.',
+    depth: 'Um modelo que cria um mapa de profundidade.',
+    pose: 'Um modelo que encontra as articulações do corpo.',
+    'pose-whole-body': 'Um modelo que encontra pontos do corpo, das mãos e do rosto.',
+    'track-points': 'Um modelo que rastreia pontos em um vídeo.',
+    'clean-sound': 'Um modelo que remove o ruído da fala.',
+  },
+  kindOther: 'Um modelo que faz esta tarefa.',
+  ask: 'Pedir ao agente',
+  connect: 'Conectar agente',
+  library: 'Biblioteca de modelos',
+  close: 'Fechar',
+  reading: 'Buscando na biblioteca de modelos…',
+  request: (name, id, job, tool, project) =>
+    `Para usar “${tool}” no projeto “${project}”, preciso de um modelo para a tarefa “${job}”. A biblioteca de modelos tem ${name} (${id}): instale esse, ou outro da coleção do próprio OVS se rodar melhor neste PC. Antes, me diga o tamanho e a licença.`,
+  requestFind: (kind, job, tool, project, pc) =>
+    `Para usar “${tool}” no projeto “${project}”, preciso disto: ${kind} O nome da tarefa é “${job}”. Procure primeiro na coleção de modelos do próprio OVS (find_models). Se nenhum de lá rodar neste PC (${pc}), encontre outro, me diga qual é, o tamanho e a licença, e depois faça-o funcionar com write_model. O que ele recebe e o que deve devolver está em get_guide("models"), "A model for one of OVS's tools".`,
+  noGpu: 'sem placa de vídeo que o OVS possa usar',
+}
+
+export const noisePtBR: Partly<typeof noiseEn> = {
+  title: 'Ruído',
+  remove: 'Remover ruído',
+  removeHint: 'Mantém as vozes e tira o resto: trânsito, vento, digitação, gente ao fundo.',
+  notCleaned: 'O ruído de parte deste clipe ainda não foi removido. Você ouve essa parte como foi gravada.',
+  exportNotCleaned: 'Um clipe tem uma parte com ruído ainda não removido. Na aba Áudio dele, clique em Remover ruído ou redefina as ferramentas de ruído.',
+  keep: 'Vozes a manter',
+  everyVoice: 'Todas as vozes',
+  mainVoice: 'Voz principal',
+  redo: 'Fazer de novo',
+  redoHint: (model) => `O ruído foi removido com outro modelo. Fazer de novo com ${model}`,
+  onTrackHint: 'Remove do mesmo jeito o ruído de todos os clipes desta trilha',
+  humHint: 'Para ruído constante: zumbido e chiado.',
+  unsteady: 'O ruído deste clipe vai e vem. Para isso, use Remover ruído.',
+  before: 'Antes',
+  beforeHint: 'Reproduz o clipe sem as ferramentas de ruído até você clicar de novo',
+}
+export const noiseJobsPtBR: Partly<typeof noiseJobsEn> = { 'clean-sound': (s) => `Remover ruído: ${s}` }
+
+export const spokenPtBR: Partly<typeof spokenEn> = {
+  title: 'Palavra falada',
+  shows: 'Destaque',
+  ways: { none: 'Não', color: 'Cor', box: 'Caixa', size: 'Tamanho' },
+  color: 'Cor',
+  reveal: 'Uma a uma',
+  presets: { lit: 'Acesa', wordBox: 'Marca-texto', pop: 'Pulsante' },
+  missing: (lines) => `${n(lines, 'linha não tem', 'linhas não têm')} o tempo das palavras.`,
+  even: 'Distribuir por igual',
+  evenHint: 'Pelo tamanho de cada palavra',
+  sound: 'Pelo áudio',
+  soundHint: (model) => `${model} ouve e descobre quando cada palavra é dita`,
+  edit: 'Tempo das palavras',
+}
+
+export const trackPtBR: Partly<typeof trackEn> = {
+  steady: {
+    title: 'Estabilização',
+    hint: 'Tira o tremor de um vídeo filmado com a câmera na mão.',
+    go: 'Estabilizar',
+    amount: 'Intensidade',
+    remove: 'Remover',
+    measuring: (percent) => `Medindo o tremor, ${percent}`,
+    cancel: 'Cancelar',
+    zoom: (percent) => `Ampliado em ${percent} para as bordas não aparecerem.`,
+    preparing: 'Estabilizando…',
+    shownUnsteady: 'Sem estabilização',
+    shownUnsteadyWhy: 'Não foi possível criar a prévia. Na exportação, o vídeo sai estabilizado.',
+  },
+  follow: {
+    title: 'Rastreamento',
+    hint: 'Prende isto a algo que se move no vídeo de baixo.',
+    object: 'Rastrear objeto',
+    area: 'Rastrear área',
+    also: 'Incluir',
+    size: 'Tamanho',
+    turn: 'Rotação',
+    why: {
+      object: 'Seus modelos encontram e rastreiam o objeto, mesmo depois de ele ficar escondido',
+      area: 'Rastreia os detalhes da imagem em um ponto, sem modelo',
+      size: 'Aumenta e diminui junto',
+      turn: 'Gira junto',
+    },
+    point: 'Clique no que quer rastrear ou arraste uma caixa em volta.',
+    following: (percent) => `Rastreando, ${percent}`,
+    done: 'Rastreamento concluído.',
+    keptUpTo: (time) => `O rastreamento se perdeu em ${time}. A parte anterior foi mantida.`,
+    keptFrom: (time) => `O rastreamento só funcionou a partir de ${time}. Essa parte foi mantida.`,
+    keptBetween: (from, to) => `O rastreamento só funcionou de ${from} a ${to}. Essa parte foi mantida.`,
+    objectFinds: 'Com Rastrear objeto, o que se perde é encontrado de novo.',
+    notDone: 'Não foi possível rastrear. Escolha outro ponto ou outro momento.',
+    failed: {
+      NothingToHold: 'Há poucos detalhes nesse ponto. Escolha um com um contorno nítido ou use Rastrear objeto.',
+      ObjectNotFollowed: 'O modelo não encontrou o objeto. Escolha um momento em que ele apareça bem.',
+      LostAtOnce: 'O rastreamento se perdeu já no quadro seguinte. Escolha uma parte maior.',
+      NotThere: 'O clipe mudou nesse meio-tempo. Rastreie de novo.',
+    },
+  },
+}
+export const trackErrorsPtBR: Partly<typeof trackErrorsEn> = {
+  NotThere: 'Não há vídeo embaixo neste momento. Leve o indicador de reprodução até onde os dois aparecem.',
+  TooLongToFollow: 'É longo demais para rastrear de uma vez. Primeiro corte o clipe para dois minutos ou menos.',
+}
+export const trackJobsPtBR: Partly<typeof trackJobsEn> = {
+  steady: (s) => `Estabilizar: ${s}`,
+  follow: (s) => `Rastrear: ${s}`,
+  'steady-preview': (s) => `Preparar para reprodução: ${s}`,
+}
+
+export const filtersPtBR: Partly<typeof filtersEn> = {
+  oneColour: {
+    title: 'Só uma cor',
+    hint: 'Altera só as partes de cor parecida com a que você escolher.',
+    pickWhy: 'Clique na imagem, na cor que deve mudar',
+    pickHint: 'Clique na cor que deve mudar. Esc para parar.',
+    colour: 'Cor escolhida',
+    invertWhy: 'Altera tudo, menos esta cor',
+    show: 'Mostrar',
+    showWhy: 'Mostrar as partes escolhidas, só na prévia',
+    next: 'Agora altere a cor.',
+  },
+  motionBlur: 'Motion blur',
+}
+
+export const collectionPtBR: Partly<typeof collectionEn> = {
+  collection: {
+    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos' },
+    // After "um modelo que …": the subjunctive.
+    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos' },
+    untried: 'Ainda não testado neste tipo de PC.',
+    tried: (work, card, date) => `Testado: ${work} (${card}, ${date})`,
+    triedTook: (work, seconds, card, date) => `Testado: ${work}, ${seconds} s (${card}, ${date})`,
+    elsewhere: 'Testado só em outro tipo de PC.',
+    withdrawn: (why) => `Retirado pelo OVS: ${why}`,
+    newer: 'Há uma versão mais nova.',
+    update: 'Atualizar',
+    page: 'Página do modelo',
+    askTitle: 'Instalar um modelo que ninguém testou aqui?',
+    askBody: (name) => `${name} foi feito para este tipo de PC, mas ainda não foi testado em nenhum. Se não funcionar, remova: nada mais muda.`,
+    install: 'Instalar',
+    cancel: 'Cancelar',
+    agentAsks: (client, name, gb) => `${who(client)} quer instalar ${name} (${gb}). Ninguém testou este modelo neste tipo de PC ainda.`,
+    list: (date) => `Lista de ${date}`,
+    leftOut: (x) => (x === 1 ? 'Mais um modelo precisa de uma versão mais nova do Open VFX Studio.' : `Mais ${n(x, 'modelo precisa', 'modelos precisam')} de uma versão mais nova do Open VFX Studio.`),
+    needsNewer: 'Para ter os modelos novos, atualize o Open VFX Studio. Os que já estão aqui continuam funcionando.',
+    refused: {
+      Withdrawn: 'O OVS retirou este modelo. Não é mais possível instalá-lo.',
+      NotTried: 'Ninguém testou este modelo neste tipo de PC ainda.',
+      NoUpdate: 'Já está atualizado.',
+      RegistryUnavailable: 'Não foi possível atualizar a lista. A atual continua valendo.',
+    },
   },
 }
 

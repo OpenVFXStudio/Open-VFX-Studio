@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import { api } from '../api'
 import { plainError } from '../errors'
 import { t } from '../i18n'
+import { formats } from '../i18n/format'
 import { clock } from '../media'
 import { askedForModel, type Need } from '../needs/state'
 import { HUMAN, useStudio, type FrameBox, type Job } from '../store'
@@ -70,7 +71,7 @@ export function outcome(j: Pick<Job, 'state' | 'error' | 'errorCode' | 'result'>
   if (beforeSec === undefined && afterSec === undefined) return w.done
   const at = (sec: number) => clock(Math.round(sec * 1000), 1000)
   const kept = beforeSec !== undefined && afterSec !== undefined ? w.keptBetween(at(beforeSec), at(afterSec)) : afterSec !== undefined ? w.keptUpTo(at(afterSec)) : w.keptFrom(at(beforeSec!))
-  return r?.method === 'area' ? `${kept} ${w.objectFinds}` : kept
+  return formats().sentences([kept, r?.method === 'area' && w.objectFinds])
 }
 
 /** Says how the job ended, once. */

@@ -2,12 +2,18 @@
 import type { Messages } from '../waiting'
 import { cutsEs, ownEs, projectEs, wordsEs } from './parts'
 import { bytes, El, el, f, joint, q } from './say'
+import { filtersEs, needsEs, noiseEs, spokenEs, trackEs } from './tools'
 
 export const editorEs = {
   app: { name: 'Open VFX Studio' },
   own: ownEs,
+  needs: needsEs,
+  track: trackEs,
   words: wordsEs,
+  spoken: spokenEs,
   cuts: cutsEs,
+  filters: filtersEs,
+  noise: noiseEs,
   projectSettings: projectEs,
 
   loading: {
@@ -414,6 +420,26 @@ export const editorEs = {
     showFewer: 'Mostrar menos',
   },
 
+  saves: {
+    region: 'Guardado del proyecto',
+    notSaved: 'Sin guardar',
+    why: {
+      diskFull: 'El disco está lleno y no se pueden guardar tus cambios.',
+      noAccess: 'OVS no puede escribir en la carpeta del proyecto y no se pueden guardar tus cambios.',
+      folderGone: 'La carpeta del proyecto no está y no se pueden guardar tus cambios.',
+      other: 'No se pueden guardar tus cambios.',
+    },
+    keepOpen: 'No cierres OVS. Vuelve a intentarlo por sí solo.',
+    again: 'Tus cambios ya están guardados.',
+    unsaved: 'Cambios sin guardar',
+  },
+  leaving: {
+    pose: 'Se perderán tus cambios en la pose.',
+    agent: 'El agente se detendrá.',
+    jobs: (names, more) => `Se detiene a medias: ${names}${more ? ` y ${more} más` : ''}.`,
+    go: { open: 'Abrir', create: 'Crear', close: 'Cerrar' },
+  },
+
   newProject: {
     title: 'Nuevo proyecto',
     name: 'Nombre',
@@ -680,7 +706,7 @@ export const editorEs = {
     flipX: 'Horizontal',
     flipY: 'Vertical',
     blend: 'Fusión',
-    blendMode: { normal: 'Normal', add: 'Añadir', screen: 'Trama', multiply: 'Multiplicar' },
+    blendMode: { normal: 'Normal', add: 'Añadir', screen: 'Pantalla', multiply: 'Multiplicar' },
     colour: 'Color',
     basic: 'Básico',
     exposure: 'Exposición',

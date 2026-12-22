@@ -2,7 +2,7 @@
 import type { Messages } from '../waiting'
 import { f, lead, mid, some } from './say'
 
-type Part = 'loading' | 'menu' | 'shortcuts' | 'commands' | 'settings' | 'accounts' | 'modelSettings' | 'addons' | 'licence' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'newProject' | 'renderDialog'
+type Part = 'loading' | 'menu' | 'shortcuts' | 'commands' | 'settings' | 'accounts' | 'modelSettings' | 'addons' | 'licence' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'saves' | 'newProject' | 'renderDialog'
 
 export const appJa: Pick<Messages, Part> = {
   loading: {
@@ -406,6 +406,26 @@ export const appJa: Pick<Messages, Part> = {
     format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: 'すべて表示',
     showFewer: '表示を減らす',
+  },
+
+  saves: {
+    region: 'プロジェクトの保存',
+    notSaved: '未保存',
+    why: {
+      diskFull: 'ディスクの空きがないため、編集内容を保存できません。',
+      noAccess: 'プロジェクトのフォルダーに書き込めないため、編集内容を保存できません。',
+      folderGone: 'プロジェクトのフォルダーが見つからないため、編集内容を保存できません。',
+      other: '編集内容を保存できません。',
+    },
+    keepOpen: 'OVS を閉じないでください。自動でもう一度保存します。',
+    again: '編集内容を保存しました。',
+    unsaved: '保存されていない編集内容',
+  },
+  leaving: {
+    pose: 'ポーズの変更が失われます。',
+    agent: 'エージェントが停止します。',
+    jobs: (names, more) => `途中で停止します: ${names}${more ? ` ほか${more}件` : ''}。`,
+    go: { open: '開く', create: '作成', close: '閉じる' },
   },
 
   newProject: {

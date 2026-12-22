@@ -15,6 +15,7 @@ export const ja: ShellWords = {
     lutFilter: 'LUT ファイル (.cube)',
     mediaFilter: '動画、オーディオ、画像',
     allFiles: 'すべてのファイル',
+    modelsFolder: 'モデルのフォルダー',
     renderVideo: '動画を書き出す',
     mp4Filter: 'MP4 動画',
     importStyle: 'スタイルを読み込む',
@@ -42,6 +43,7 @@ export const ja: ShellWords = {
     working: '作業中',
     lost: { close: '閉じると途中までの作業が失われます', update: '更新すると途中までの作業が失われます' },
     more: (n) => `ほか${n}件`,
+    unsaved: '保存されていない編集内容',
   },
   notes: {
     took: (ms) => {
@@ -71,6 +73,8 @@ export const ja: ShellWords = {
     showInFolder: 'フォルダーを開く',
   },
   installer: {
-    deleteModels: 'Open VFX Studio がダウンロードした AI モデルも削除しますか？',
+    deleteModels: 'Open VFX Studio がダウンロードした AI モデルと、モデル用の Python も削除しますか？',
+    deleteMade: 'エージェントがこの PC のモデル用に作ったものも削除しますか？もう一度ダウンロードすることはできません。',
+    modelsStayed: '次のものは削除されていません:',
   },
 }

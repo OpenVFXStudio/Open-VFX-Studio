@@ -132,7 +132,8 @@ function shows(f: (...a: unknown[]) => unknown): boolean[] {
     tries.some((args) => {
       try {
         const text = String(f(...args.slice(0, f.length))).replace(/(\d)[.,\s\u00a0\u202f](?=\d{3})/g, '$1')
-        return text.includes(words[i]!) || text.includes(String(numbers[i]))
+        // (A sentence set into another may begin small.)
+        return text.toLowerCase().includes(words[i]!.toLowerCase()) || text.includes(String(numbers[i]))
       } catch {
         return false
       }
@@ -150,7 +151,7 @@ describe('dictionaries', () => {
   it.each(OTHERS)('%s: no string is left empty or in English by mistake', (_, words) => {
     const wrong = leaves(words).filter(([k, v]) => {
       // (Those that wait for their translation: src/i18n/waiting.ts.)
-      if (typeof v !== 'string' || waiting.includes(k.replace(/^\./, ''))) return false
+      if (typeof v !== 'string' || (waiting as string[]).includes(k.replace(/^\./, ''))) return false
       // Names stay the same in every language (English, Open VFX Studio, Claude Code…), and so may sizes; sentences must not.
       return !v.trim() || (v === EN.get(k) && v.replace(/[^\p{L}\s]/gu, '').split(/\s+/).filter((w) => w.length > 1).length > 3)
     })

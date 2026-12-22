@@ -12,7 +12,7 @@ const timecode = (frame: number, fps: number): string => {
 }
 
 type Screens =
-  | 'app' | 'loading' | 'menu' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
+  | 'app' | 'loading' | 'menu' | 'leaving' | 'saves' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
   | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'usage'
   | 'record' | 'notices' | 'recovery' | 'jobs' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'updates' | 'windowButtons' | 'recording'
   | 'store' | 'errors'
@@ -57,6 +57,26 @@ export const screens: Pick<Messages, Screens> = {
     showProjectFolder: '打开项目文件夹',
     settings: '设置…',
     keyboardShortcuts: '键盘快捷键',
+  },
+
+  saves: {
+    region: '保存项目',
+    notSaved: '未保存',
+    why: {
+      diskFull: '磁盘已满，无法保存你的编辑。',
+      noAccess: 'OVS 无法写入项目文件夹，所以不能保存你的编辑。',
+      folderGone: '找不到项目文件夹，无法保存你的编辑。',
+      other: '无法保存你的编辑。',
+    },
+    keepOpen: '请不要关闭 OVS，它会自动重试。',
+    again: '你的编辑已保存。',
+    unsaved: '尚未保存的编辑',
+  },
+  leaving: {
+    go: { open: '打开', create: '创建', close: '关闭' },
+    agent: '智能体会停止工作。',
+    jobs: (names, more) => `会中途停止：${names}${more ? `，还有 ${more} 项` : ''}。`,
+    pose: '对姿势的更改将会丢失。',
   },
 
   shortcuts: {
@@ -134,7 +154,7 @@ export const screens: Pick<Messages, Screens> = {
     safeAreas: '安全区',
     before: '前后对比',
     fullScreen: '全屏',
-    fitViewer: '画面适合预览窗口',
+    fitViewer: '画面适合窗口',
   },
 
   settings: {
@@ -322,7 +342,7 @@ export const screens: Pick<Messages, Screens> = {
     key: '色度抠像',
     keyHint: '去除一种颜色，例如绿幕。',
     pick: '吸取颜色',
-    pickHint: '点击要去除的颜色。按 Esc 停止。',
+    pickHint: '点击要去除的颜色。按 Esc 退出。',
     screen: { green: '绿色', blue: '蓝色' },
     keyColour: '去除的颜色',
     removeKey: '移除',
@@ -649,6 +669,7 @@ export const screens: Pick<Messages, Screens> = {
     needsProject: '请先新建或打开一个项目，用来保存录制内容。',
     finding: '正在查找屏幕和窗口…',
     noSources: 'OVS 无法列出屏幕和窗口。',
+    notConnected: '未连接。录制时会略过它。',
     titleBar: (time) => `正在录制 ${time}`,
     keptInProject: (name) => `录制内容已保存在所属项目“${name}”中，打开该项目时会添加进去。`,
     openItsProject: '打开',
@@ -689,7 +710,7 @@ export const screens: Pick<Messages, Screens> = {
   jobs: {
     empty: '没有任务。',
     parts: { now: '进行中', waiting: '等待中', done: '已完成' },
-    lanes: { gpu: '显卡', install: '安装', chain: '连续任务', agent: '智能体', light: '其他' },
+    lanes: { gpu: '显卡', install: '安装', chain: '多步任务', agent: '智能体', light: '其他' },
     clear: '清除',
     called: (running, waiting, failed) => ['任务', running && `${running} 个进行中`, waiting && `${waiting} 个等待中`, failed && '有任务失败'].filter(Boolean).join('，'),
     exports: (running, waiting) => {
@@ -721,8 +742,12 @@ export const screens: Pick<Messages, Screens> = {
       'vfx-find': (s) => `查找：${s}`,
       'vfx-preview': (s) => `蒙版预览：${s}`,
       install: (s) => `下载：${s}`,
-      chain: (s) => `连续任务：${s}`,
+      chain: (s) => `多步任务：${s}`,
       'export-otio': (s) => `导出 OTIO：${s}`,
+      steady: (s) => `防抖：${s}`,
+      follow: (s) => `跟踪：${s}`,
+      'steady-preview': (s) => `准备播放：${s}`,
+      'clean-sound': (s) => `降噪：${s}`,
     },
     minutesLeft: (n) => `剩余 ${n} 分钟`,
     secondsLeft: (n) => `剩余 ${n} 秒`,
@@ -743,6 +768,7 @@ export const screens: Pick<Messages, Screens> = {
   preview: {
     noProject: '打开项目即可查看预览。',
     preparingMask: '正在准备蒙版…',
+    maskFailed: '无法显示蒙版',
     preparingReverse: '正在准备倒放…',
     loadingEffect: '正在加载效果…',
     effectFailed: (title) => `效果出错：${title}`,
@@ -791,7 +817,7 @@ export const screens: Pick<Messages, Screens> = {
     nothing: '还没有带声音的内容。',
     tone: '均衡',
     voice: '人声',
-    field: { low: '低音', mid: '中音', high: '高音', even: '平稳音量', clarity: '清晰度', denoise: '降噪' },
+    field: { low: '低音', mid: '中音', high: '高音', even: '平稳音量', clarity: '清晰度', denoise: '去除底噪' },
     reset: '重置',
     making: '正在处理声音。完成之前，听到的是未应用这些设置的声音。',
     notMade: '无法处理此声音。听到的是未应用这些设置的声音。',
@@ -810,9 +836,9 @@ export const screens: Pick<Messages, Screens> = {
     duckBy: '压低幅度',
     duckFade: '过渡时长',
     seconds: '秒',
-    duckUnder: '以下轨道说话时压低',
-    duckTrack: (name) => `开启说话时压低：${name}`,
-    unduckTrack: (name) => `关闭说话时压低：${name}`,
+    duckUnder: '以下轨道有人说话时压低',
+    duckTrack: (name) => `开启“说话时压低”：${name}`,
+    unduckTrack: (name) => `关闭“说话时压低”：${name}`,
     loud: {
       title: '响度',
       none: '未测量',
@@ -823,7 +849,7 @@ export const screens: Pick<Messages, Screens> = {
       failed: '测量失败',
       silent: '无声',
       old: '测量之后视频有改动',
-      target: '导出响度适合',
+      target: '导出响度',
       targets: { youtube: 'YouTube', podcast: '播客', tv: '电视', asMixed: '保持混音' },
       asMixedHint: '导出的响度与混音一致',
     },
@@ -838,7 +864,7 @@ export const screens: Pick<Messages, Screens> = {
     lockTrack: (name) => `锁定轨道：${name}`,
     unlockTrack: (name) => `解锁轨道：${name}`,
     soloTrack: (name) => `只听此轨道：${name}`,
-    unsoloTrack: (name) => `恢复所有轨道的声音（现在只听“${name}”）`,
+    unsoloTrack: (name) => `听所有轨道（现在只听“${name}”）`,
     trackLocked: (name) => `轨道“${name}”已锁定。`,
     leftLocked: (name) => `轨道“${name}”已锁定，上面的内容保持不变。`,
     gapHeld: (names) =>
@@ -903,7 +929,7 @@ export const screens: Pick<Messages, Screens> = {
     colorNone: '按类型',
     colors: { blue: '蓝色', teal: '青色', green: '绿色', olive: '橄榄色', orange: '橙色', red: '红色', pink: '粉色', violet: '紫色', grey: '灰色' },
     soloOn: '只听此轨道',
-    soloOff: '恢复所有轨道的声音',
+    soloOff: '听所有轨道',
     moveUp: '上移',
     moveDown: '下移',
     groupUp: '与上方轨道编组',
@@ -1042,10 +1068,12 @@ export const screens: Pick<Messages, Screens> = {
     heldElsewhere: '此内容正在另一个窗口中更改。请稍后重试。',
     gone: '此内容已不存在：它在此期间被移除或移动了。',
     noProjectThere: (folder) => `此文件夹中没有 OVS 项目：${folder}`,
+    noFolder: (folder) => `无法使用此文件夹：${folder}。请选择其他文件夹。`,
     fileGone: (file) => `文件已不在原处：${file}。它可能已被移动、重命名或删除。`,
     fileUnreadable: (file) => `OVS 无法打开此文件：${file}。它可能已损坏，或是 OVS 不支持的类型。`,
     lut1d: (file) => `“${file}”是 1D LUT。OVS 使用 3D LUT，1D LUT 的效果可以用曲线实现。`,
     lutBroken: (file) => `“${file}”不是 OVS 能读取的 3D LUT。它可能已损坏。`,
+    notFromNpm: (name) => `没有安装任何内容。“${name}”来自 Git 或网址，而不是 npm，这类包在安装过程中可以在这台电脑上运行程序，因此 OVS 不会安装它。`,
     needsModel: (model, gb) => `需要一个尚未安装的模型：${model}（需下载 ${gb}）。`,
     diskFull: '磁盘已满。请清理一些空间后重试。',
     gpuMemory: '显存不足。请关闭其他占用显卡的应用后重试。',
@@ -1075,6 +1103,8 @@ export const screens: Pick<Messages, Screens> = {
       NoH265: '这台电脑没有能制作 H.265 的显卡。请改为导出普通 MP4（H.264）。',
       OtherKind: '该文件的类型不同。视频只能换成视频，音频只能换成音频。',
       Unauthorized: '此窗口与 OVS 的连接已断开。请关闭 OVS 后重新打开。',
+      NotThere: '播放头所在位置的下方没有视频。请把播放头移到两者都显示的地方。',
+      TooLongToFollow: '片段太长，无法一次跟踪完。请先把它剪到 2 分钟以内。',
     },
   },
 }
