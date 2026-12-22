@@ -336,6 +336,16 @@ fn check_agent_work(g: &Inner, actor: &Actor, ops: Option<&[Value]>, now: i64) -
     }
 }
 
+/// Whether `dir` is the open project.
+fn is_open(g: &Inner, dir: &Path) -> bool {
+    (g.dir.as_deref()).is_some_and(|open| crate::recording::same_folder(dir, open))
+}
+
+/// The project work was asked in is not the open one: 409 `ProjectChanged` ([`crate::landing`] keeps what was made).
+fn not_open() -> ApiError {
+    crate::recording::project_changed("Another project is open now.")
+}
+
 /// `run_id` must be an open run of `actor` (when given).
 fn check_run(g: &Inner, run_id: Option<&str>, actor: &Actor) -> ApiResult<()> {
     if let Some(run_id) = run_id {
@@ -471,6 +481,15 @@ impl ProjectService {
         match (&g.dir, &g.state) {
             (Some(d), Some(s)) => Ok((d.clone(), s.clone())),
             _ => Err(ApiError::no_project()),
+        }
+    }
+
+    /// [`require`](Self::require) for work asked in the project `dir`: 409 `ProjectChanged` when that is not the open one.
+    pub fn require_in(&self, dir: &Path) -> ApiResult<(PathBuf, Arc<State>)> {
+        let g = self.lock();
+        match (&g.dir, &g.state) {
+            (Some(d), Some(s)) if is_open(&g, dir) => Ok((d.clone(), s.clone())),
+            _ => Err(not_open()),
         }
     }
 
@@ -647,15 +666,11 @@ impl ProjectService {
     ) -> ApiResult<Applied> {
         let now = (self.now)();
         let mut g = self.lock();
+        if into.is_some_and(|into| !is_open(&g, into)) {
+            return Err(not_open());
+        }
         if g.state.is_none() || g.dir.is_none() {
             return Err(ApiError::no_project());
-        }
-        if let (Some(into), Some(open)) = (into, g.dir.as_deref())
-            && !crate::recording::same_folder(into, open)
-        {
-            return Err(crate::recording::project_changed(
-                "Another project is open now.",
-            ));
         }
         check_run(&g, run_id, actor)?;
         // After the run checks, so a wrong run still says so.
@@ -1175,12 +1190,12 @@ impl ProjectService {
             return;
         }
         let op = json!({ "op": "setAsset", "asset": asset_id, "patch": p });
-        let _ = self.apply(
+        let _ = self.apply_in(
+            dir,
             &[op],
             &system_actor(),
             None,
             Some(&format!("Media ready: {name}")),
-            None,
         );
     }
 

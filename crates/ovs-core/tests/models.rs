@@ -5658,3 +5658,74 @@ async fn a_result_is_flushed_before_the_project_names_it() {
     );
     assert_eq!(assets().await, before + 1);
 }
+
+/// A generation belongs to the project it was asked in, also when another is opened while it still waits in the queue
+/// (it asked for the open one only as it started, so the picture was made into the wrong project). It runs once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_generation_is_made_in_the_project_it_was_asked_in() {
+    let s = family_setup().await;
+    s.models
+        .set_system_for_tests(Some(system(24.0, 64.0, 300.0)));
+    install_family(&s, "z-image-turbo").await;
+    let first = s.core.tmp.path().join("proj");
+    let held = s.core.hold_the_queue();
+    let r = s
+        .core
+        .post(
+            "/api/generate",
+            json!({"model": "z-image-turbo", "inputs": {"prompt": "asked in the first"}, "actor": agent()}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let copy = s.core.open_a_copy(&first).await;
+    let before = s.core.contents().await;
+    held.let_go();
+    let done = job_done(&s.core, &id).await;
+    s.core.waits_for(&done, &first, &copy, &before).await;
+    s.core.lands_in(&first, &before).await;
+    let p = s.core.get("/api/project").await.json();
+    let path = format!("generated/{id}/image.png");
+    let assets = p["project"]["assets"].as_object().unwrap();
+    assert!(assets.values().any(|a| a["path"] == path), "{p}");
+    let calls = s.engine.calls.lock().unwrap();
+    let runs = calls
+        .iter()
+        .filter(|(_, _, l)| l.contains("asked in the first"));
+    assert_eq!(runs.count(), 1);
+}
+
+/// Captions belong to the clips of the project they were asked in: they wait for it, with what the file says in the
+/// job's answer, and leave no folder once they are there.
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_captions_go_on_the_clips_of_the_project_they_were_asked_in() {
+    let s = setup().await;
+    let job = s.core.post("/api/models/whisper-test/install", json!({}));
+    job_done(&s.core, job.await.json()["id"].as_str().unwrap()).await;
+    place_av(&s, 0, 0).await;
+    let first = s.core.tmp.path().join("proj");
+    let held = s.core.hold_the_queue();
+    let r = s
+        .core
+        .post(
+            "/api/generate",
+            json!({"model": "whisper-test", "inputs": {"audio": "av"}, "actor": agent()}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let copy = s.core.open_a_copy(&first).await;
+    let before = s.core.contents().await;
+    held.let_go();
+    let done = job_done(&s.core, &id).await;
+    s.core.waits_for(&done, &first, &copy, &before).await;
+    let said = done["result"]["lines"].as_array().unwrap();
+    assert_eq!(said.len(), 2, "{done}");
+    let now = s.core.lands_in(&first, &before).await;
+    let captions = now[1].as_array().unwrap().iter();
+    let captions = captions.filter(|t| t["kind"] == "caption");
+    let n: usize = captions.map(|t| t["items"].as_array().unwrap().len()).sum();
+    assert_eq!(n, 2, "{now}");
+    let folder = first.join("generated").join(&id);
+    until("no folder", || !folder.exists()).await;
+}

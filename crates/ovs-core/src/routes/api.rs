@@ -122,11 +122,11 @@ async fn project_open(State(app): State<AppState>, Body(b): Body) -> J {
     crate::import::refresh_stale_proxies(&app.svc);
     crate::cover_art::put_right(&app.svc);
     crate::import::refresh_old_waveforms(&app.svc);
-    // Recordings stopped while this project was closed go into it now, and pictures, video and sound made for it.
+    // Recordings stopped while this project was closed go into it now, and what jobs made for it.
     crate::recording::save::place_waiting(&app);
     if let Some(d) = app.svc.dir() {
-        let svc = app.svc.clone();
-        tokio::spawn(async move { crate::models::generate::land_waiting(&svc, &d).await });
+        let (svc, vfx) = (app.svc.clone(), app.vfx.clone());
+        tokio::spawn(async move { crate::landing::land_waiting(&svc, &vfx, &d).await });
     }
     project_reply(&app)
 }

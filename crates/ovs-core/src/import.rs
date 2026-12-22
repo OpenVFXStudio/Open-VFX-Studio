@@ -513,12 +513,10 @@ pub async fn import_media_batch(
     meta: impl Fn(usize, &Asset) -> Map<String, Value>,
     extra: impl FnOnce() -> Vec<Value>,
 ) -> ApiResult<Vec<Asset>> {
-    let (dir, state) = svc.require()?;
-    if into.is_some_and(|p| !crate::recording::same_folder(p, &dir)) {
-        return Err(crate::recording::project_changed(
-            "Another project is open now.",
-        ));
-    }
+    let (dir, state) = match into {
+        Some(p) => svc.require_in(p)?,
+        None => svc.require()?,
+    };
     let fps = state.project.fps;
     let mut assets = Vec::with_capacity(paths.len());
     for (i, p) in paths.iter().enumerate() {

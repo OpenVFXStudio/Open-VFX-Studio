@@ -5,14 +5,13 @@
 //! the words it plays, at the frames it plays them, whatever it is cut to or its speed is; a clip that plays backwards
 //! gets none.
 use std::ops::Range;
-use std::sync::Arc;
+use std::path::Path;
 
 use ovs_project::timemap::TimeMap;
-use ovs_project::{ClipItem, Item, Sequence};
-use serde_json::{Value, json};
+use ovs_project::{Actor, ClipItem, Item, Sequence};
+use serde_json::{Map, Value, json};
 
-use super::generate::{Request, pin_ops};
-use crate::jobs::JobError;
+use crate::errors::{ApiError, ApiResult};
 use crate::service::ProjectService;
 
 /// One word (or a whole line, when the model gives no word times), in seconds of the file.
@@ -264,34 +263,50 @@ fn clips_of<'a>(seq: &'a Sequence, asset: &str) -> Vec<&'a ClipItem> {
         .collect()
 }
 
+/// What a model heard: its request's `inputs` (they name the file), its `segments`, and what its step is called.
+pub(crate) struct Heard<'a> {
+    pub inputs: &'a Map<String, Value>,
+    pub segments: &'a Value,
+    pub label: &'a str,
+}
+
+/// What the file says: `{startSec, endSec, text}` a line, in seconds from its start.
+pub(crate) fn lines_of(segments: &Value) -> Value {
+    let ms = |s: f64| (s * 1000.0).round() / 1000.0;
+    heard_lines(segments)
+        .iter()
+        .map(|l| {
+            let (first, last) = (&l.words[0], &l.words[l.words.len() - 1]);
+            json!({ "startSec": ms(first.start), "endSec": ms(last.end), "text": text_of(&l.words) })
+        })
+        .collect()
+}
+
 /// Caption items for the segments, on the clips of the source asset on the main sequence (see the module), on the
-/// first caption track that is free there (not a locked or a hidden one).
+/// first caption track that is free there (not a locked or a hidden one), in `project` only (409 `ProjectChanged` when
+/// another is open). `pins`: the ops that go with them (a look's pin).
 ///
 /// A person who asks for a file that is not on the sequence gets its captions from 0, and on a new track when none is
 /// free. An agent asks mostly to hear what a file says (every voice take it makes), so then nothing goes on the
 /// timeline and the lines are the answer; otherwise each take adds a caption track at 0 (projects had 91 of them).
 /// When the clips play none of the words, the lines are the answer to both.
-pub(super) fn place(
-    svc: &Arc<ProjectService>,
-    req: &Request,
-    segments: &Value,
-) -> Result<Value, JobError> {
-    let (_, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
+pub(crate) fn place(
+    svc: &ProjectService,
+    project: &Path,
+    heard: Heard<'_>,
+    actor: &Actor,
+    run_id: Option<&str>,
+    pins: Vec<Value>,
+) -> ApiResult<Value> {
+    let (_, state) = svc.require_in(project)?;
     let fps = state.project.fps;
     let seq_id = state.project.main_sequence.clone();
     let Some(seq) = state.sequences.get(&seq_id) else {
-        return Err(JobError::failed(format!("sequence {seq_id} not found")));
+        return Err(ApiError::not_found(format!("sequence {seq_id} not found")));
     };
-    let lines = heard_lines(segments);
+    let lines = heard_lines(heard.segments);
     let only_lines = |why: &str| {
-        let ms = |s: f64| (s * 1000.0).round() / 1000.0;
-        let lines: Vec<Value> = lines
-            .iter()
-            .map(|l| {
-                let (first, last) = (&l.words[0], &l.words[l.words.len() - 1]);
-                json!({ "startSec": ms(first.start), "endSec": ms(last.end), "text": text_of(&l.words) })
-            })
-            .collect();
+        let lines = lines_of(heard.segments);
         let note = format!(
             "Nothing went on the timeline: {why} lines is what the file says, in seconds from its start."
         );
@@ -300,13 +315,13 @@ pub(super) fn place(
     if lines.is_empty() {
         return only_lines("no words were heard in the file.");
     }
-    let clips = req
+    let clips = heard
         .inputs
         .values()
         .find_map(|v| v.get("asset").and_then(Value::as_str))
         .map(|asset| clips_of(seq, asset))
         .unwrap_or_default();
-    let by_agent = req.actor.kind == ovs_project::ActorKind::Agent;
+    let by_agent = actor.kind == ovs_project::ActorKind::Agent;
     if by_agent && clips.is_empty() {
         return only_lines(
             "the file is not on the main sequence. To caption it, put its clip there first and generate again.",
@@ -371,16 +386,9 @@ pub(super) fn place(
         ops.push(json!({ "op": "addItem", "sequence": seq_id, "track": track,
             "item": { "type": "caption", "start": start, "duration": duration, "text": text, "style": "default" } }));
     }
-    ops.extend(pin_ops(svc, req));
-    let run = svc.open_run(req.run_id.as_deref());
-    svc.apply(
-        &ops,
-        &req.actor,
-        run.as_deref(),
-        Some(&format!("Captions from {}", req.recipe.name)),
-        None,
-    )
-    .map_err(|e| JobError::failed(e.message))?;
+    ops.extend(pins);
+    let run = svc.open_run(run_id);
+    svc.apply_in(project, &ops, actor, run.as_deref(), Some(heard.label))?;
     let mut done = json!({ "captions": wanted.len(), "track": track });
     if backwards > 0 {
         let (clips, play) = match backwards {

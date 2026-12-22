@@ -629,3 +629,101 @@ pub fn with_requirements(mut args: Vec<String>) -> Vec<String> {
     }
     args
 }
+
+/// A job in every place of the GPU and the light lane, until it is let go: what is asked meanwhile waits in the queue.
+pub struct Held(std::sync::Arc<tokio::sync::Semaphore>);
+
+impl Held {
+    pub fn let_go(self) {
+        self.0.add_permits(3);
+    }
+}
+
+fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let dest = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_folder(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+impl Core {
+    pub fn hold_the_queue(&self) -> Held {
+        let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+        for gpu in [true, false, false] {
+            let gate = gate.clone();
+            let held = move |_| async move {
+                gate.acquire().await.unwrap().forget();
+                Ok(Value::Null)
+            };
+            self.handle()
+                .service()
+                .jobs()
+                .add(ovs_core::jobs::JobSpec::new("held", "Held", gpu, held));
+        }
+        Held(gate)
+    }
+
+    pub async fn open(&self, dir: &std::path::Path) {
+        let r = self
+            .post("/api/project/open", json!({ "dir": dir.to_string_lossy() }))
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+    }
+
+    /// Opens a copy of the project in `dir`, which is open: the same clips and assets by the same ids in another
+    /// folder, so nothing but the folder keeps the work of the one out of the other. Returns the copy's folder.
+    pub async fn open_a_copy(&self, dir: &std::path::Path) -> PathBuf {
+        // Opening writes what is not saved yet.
+        self.open(dir).await;
+        let copy = self.tmp.path().join("사본 copy");
+        copy_folder(dir, &copy);
+        self.open(&copy).await;
+        copy
+    }
+
+    /// The open project and its sequences, as they are now.
+    pub async fn contents(&self) -> Value {
+        let p = self.get("/api/project").await.json()["project"].clone();
+        let main = p["mainSequence"].as_str().unwrap();
+        let s = self.get(&format!("/api/sequence/{main}")).await.json();
+        json!([p["assets"], s["tracks"]])
+    }
+
+    /// Once `job` ended while the copy in `copy` is open: it is done, says that its result waits for the project in
+    /// `dir`, and the copy (`before`: its contents) got nothing of it.
+    pub async fn waits_for(
+        &self,
+        job: &Value,
+        dir: &std::path::Path,
+        copy: &std::path::Path,
+        before: &Value,
+    ) {
+        assert_eq!(job["state"], "done", "{job}");
+        assert_eq!(
+            job["result"]["waitingFor"],
+            dir.to_string_lossy().as_ref(),
+            "{job}"
+        );
+        assert_eq!(&self.contents().await, before, "the copy got it");
+        let id = job["id"].as_str().unwrap();
+        assert!(!copy.join("generated").join(id).exists());
+    }
+
+    /// Opens the project in `dir` and waits until it is not `before` any more: what waited for it landed.
+    pub async fn lands_in(&self, dir: &std::path::Path, before: &Value) -> Value {
+        self.open(dir).await;
+        for _ in 0..1500 {
+            let now = self.contents().await;
+            if &now != before {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("nothing landed in {}", dir.display());
+    }
+}

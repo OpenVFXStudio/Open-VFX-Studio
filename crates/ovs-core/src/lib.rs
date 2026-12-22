@@ -34,6 +34,7 @@ pub mod guide;
 pub mod import;
 pub mod job_records;
 pub mod jobs;
+pub mod landing;
 pub mod licence;
 pub mod licence_notes;
 pub mod looks;
