@@ -95,3 +95,24 @@ fn a_read_only_file_is_left_as_it_is() {
     fs::set_permissions(&f, p).unwrap();
     assert!(flush(&t.0.join("gone")).is_err());
 }
+
+/// What a power cut leaves of a file that was not flushed: nothing, zeros, or its start and then zeros.
+#[test]
+fn a_file_left_as_zeros_has_no_bytes() {
+    let t = Tmp::new("bytes");
+    let f = t.0.join("v.mkv");
+    let mut whole = vec![7u8; 20_000];
+    assert!(!ovs_disk::has_bytes(&f), "not there");
+    for (bytes, has) in [
+        (vec![], false),
+        (vec![0; 20_000], false),
+        ([vec![7; 10_000], vec![0; 10_000]].concat(), false),
+        (vec![7; 10], true),
+    ] {
+        fs::write(&f, &bytes).unwrap();
+        assert_eq!(ovs_disk::has_bytes(&f), has, "{} bytes", bytes.len());
+    }
+    whole[9_000..11_000].fill(0);
+    fs::write(&f, whole).unwrap();
+    assert!(ovs_disk::has_bytes(&f), "zeros in the middle are its own");
+}
