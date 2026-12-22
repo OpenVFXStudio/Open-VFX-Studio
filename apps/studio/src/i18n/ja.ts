@@ -8,6 +8,7 @@ import { editorJa } from './ja/editor'
 import { modelsJa } from './ja/models'
 import { ownJa } from './ja/own'
 import { projectJa } from './ja/project'
+import { storageJa } from './ja/storage'
 import { collectionJa, filtersJa, needsJa, noiseJa, spokenJa, trackJa } from './ja/tools'
 import { wordsJa } from './ja/words'
 import { workJa } from './ja/work'
@@ -29,4 +30,5 @@ export const ja: Messages = {
   projectSettings: projectJa,
   ...alertsJa,
   ...collectionJa,
+  ...storageJa,
 }
