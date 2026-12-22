@@ -6,7 +6,8 @@
 //! - `{"kind":"video","frames":"frames/%05d.png","fps":16}` – OVS's own (LGPL) ffmpeg makes the MP4
 //! - `{"kind":"captions","segments":[{"start":0.0,"end":1.2,"text":"…","words":[…]}]}`
 //!
-//! Images and videos become project media; captions become caption items lined up with the clip they came from.
+//! Images and videos become project media; captions become caption items on
+//! the clips of the file they were heard in ([`super::captions`]).
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -726,7 +727,7 @@ pub async fn run(
                     "another project was opened before the captions were ready, so they were not placed",
                 ));
             }
-            place_captions(&svc, &req, &result["segments"])
+            super::captions::place(&svc, &req, &result["segments"])
         }
         other => Err(JobError::failed(format!(
             "the model returned {other:?}, which OVS does not know"
@@ -803,7 +804,7 @@ pub fn model_version(m: &Models, r: &Recipe) -> Option<String> {
 
 /// The `setLookPin` a run of a look writes as it lands (see [`PinWrite`]), when the project's pin is still the one
 /// the request saw: a run that lands after another pinned the look leaves that pin alone.
-fn pin_ops(svc: &ProjectService, req: &Request) -> Vec<Value> {
+pub(super) fn pin_ops(svc: &ProjectService, req: &Request) -> Vec<Value> {
     let Some((l, w)) = req.look.as_ref().and_then(|l| Some((l, l.pin.as_ref()?))) else {
         return vec![];
     };
@@ -1077,253 +1078,4 @@ async fn encode(
             e.message().unwrap_or_default()
         ))
     })
-}
-
-/// The caption items to add for a model's segments (seconds, `offset_sec` later on the timeline): start, duration
-/// (frames) and text, in order, none over another. A model may give them out of order, starting together or without
-/// a length (whisper hears long audio in windows): every line is kept, and a line another cuts short stays long enough
-/// to read, the next one starting that much later. Only what was said before the timeline begins has no place on it.
-fn caption_lines(segments: &Value, offset_sec: f64, fps: f64) -> Vec<(i64, i64, String)> {
-    let frames = |sec: f64| (sec * fps).round() as i64;
-    // Start and end, in frames.
-    let mut said: Vec<(i64, i64, &str)> = Vec::new();
-    for s in segments.as_array().into_iter().flatten() {
-        let text = s["text"].as_str().unwrap_or("").trim();
-        let (Some(a), Some(b)) = (s["start"].as_f64(), s["end"].as_f64()) else {
-            continue;
-        };
-        let (start, end) = (frames(a + offset_sec), frames(b.max(a) + offset_sec));
-        if text.is_empty() || end < 0 || (end == 0 && start < 0) {
-            continue;
-        }
-        said.push((start.max(0), end, text));
-    }
-    said.sort_by_key(|(start, end, _)| (*start, *end));
-    let mut placed: Vec<(i64, i64, &str)> = Vec::new();
-    // How long the last placed line has to stay.
-    let mut stay = 0;
-    for (mut start, end, text) in said {
-        if let Some(last) = placed.last_mut()
-            && start < last.1
-        {
-            start = start.max(last.0 + stay);
-            last.1 = start;
-        }
-        // Twenty letters a second, at least half a second; but most of a shorter line's own time is enough.
-        let read = frames((text.chars().count() as f64 / 20.0).clamp(0.5, 2.0));
-        stay = match end - start {
-            own if own > 0 => read.min(own * 3 / 4),
-            _ => read,
-        }
-        .max(1);
-        placed.push((start, end.max(start + stay), text));
-    }
-    placed
-        .into_iter()
-        .map(|(start, end, text)| (start, end - start, text.to_string()))
-        .collect()
-}
-
-/// Caption items for the segments, on the first caption track that is free there (not a locked or a hidden one), lined
-/// up with the first clip of the source asset on the main sequence.
-///
-/// A person who asks gets captions whatever is there: from 0 when the asset is not on the sequence, on a new track when
-/// none is free. An agent asks mostly to hear what a file says (every voice take it makes), so then nothing goes on the
-/// timeline and the lines are the answer; otherwise each take adds a caption track at 0 (projects had 91 of them).
-fn place_captions(
-    svc: &Arc<ProjectService>,
-    req: &Request,
-    segments: &Value,
-) -> Result<Value, JobError> {
-    let (_, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
-    let fps = state.project.fps;
-    let seq_id = state.project.main_sequence.clone();
-    let seq = svc
-        .sequence(&seq_id, None, None)
-        .map_err(|e| JobError::failed(e.message))?;
-    let source = req
-        .inputs
-        .values()
-        .find_map(|v| v.get("asset").and_then(Value::as_str).map(str::to_string));
-    let tracks = seq["tracks"].as_array().cloned().unwrap_or_default();
-    let placed_sec = source
-        .as_deref()
-        .and_then(|aid| {
-            tracks
-                .iter()
-                .flat_map(|t| t["items"].as_array().cloned().unwrap_or_default())
-                .find(|i| i["asset"] == aid)
-        })
-        .map(|i| (i["start"].as_f64().unwrap_or(0.0) - i["in"].as_f64().unwrap_or(0.0)) / fps);
-    let offset_sec = placed_sec.unwrap_or(0.0);
-    let only_lines = |why: &str| {
-        let ms = |s: f64| (s * 1000.0).round() / 1000.0;
-        let lines: Vec<Value> = segments
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|s| {
-                let (start, end) = (s["start"].as_f64()?, s["end"].as_f64()?);
-                let text = s["text"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())?;
-                Some(json!({ "startSec": ms(start), "endSec": ms(end), "text": text }))
-            })
-            .collect();
-        let note = format!(
-            "Nothing went on the timeline: {why} lines is what the file says, in seconds from its start."
-        );
-        Ok(json!({ "captions": 0, "lines": lines, "note": note }))
-    };
-    let by_agent = req.actor.kind == ovs_project::ActorKind::Agent;
-    if by_agent && placed_sec.is_none() {
-        return only_lines(
-            "the file is not on the main sequence. To caption it, put its clip there first and generate again.",
-        );
-    }
-    let wanted = caption_lines(segments, offset_sec, fps);
-    // The first caption track in use where every line fits between what is already there, else a new one.
-    let free = |t: &Value| {
-        let items = t["items"].as_array().cloned().unwrap_or_default();
-        wanted.iter().all(|(s, d, _)| {
-            items.iter().all(|i| {
-                let is = i["start"].as_i64().unwrap_or(0);
-                let ie = is
-                    + i["duration"].as_i64().unwrap_or_else(|| {
-                        i["out"].as_i64().unwrap_or(0) - i["in"].as_i64().unwrap_or(0)
-                    });
-                s + d <= is || *s >= ie
-            })
-        })
-    };
-    let usable = |t: &&Value| t["kind"] == "caption" && t["locked"] != true && t["muted"] != true;
-    let found = tracks.iter().filter(usable).find(|t| free(t));
-    if by_agent && found.is_none() && tracks.iter().any(|t| usable(&t)) {
-        return only_lines(
-            "there are captions at that time already. Change those, or delete them and generate again.",
-        );
-    }
-    let mut ops = Vec::new();
-    let track = match found.and_then(|t| t["id"].as_str()) {
-        Some(t) => t.to_string(),
-        None => {
-            let id = ovs_project::new_id("t");
-            let n = tracks.iter().filter(|t| t["kind"] == "caption").count();
-            let name = if n == 0 {
-                "Captions".to_string()
-            } else {
-                format!("Captions {}", n + 1)
-            };
-            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id }));
-            id
-        }
-    };
-    for (start, duration, text) in &wanted {
-        ops.push(json!({ "op": "addItem", "sequence": seq_id, "track": track,
-            "item": { "type": "caption", "start": start, "duration": duration, "text": text, "style": "default" } }));
-    }
-    let n = ops.iter().filter(|o| o["op"] == "addItem").count();
-    if n == 0 {
-        return Ok(json!({ "captions": 0 }));
-    }
-    ops.extend(pin_ops(svc, req));
-    let run = svc.open_run(req.run_id.as_deref());
-    svc.apply(
-        &ops,
-        &req.actor,
-        run.as_deref(),
-        Some(&format!("Captions from {}", req.recipe.name)),
-        None,
-    )
-    .map_err(|e| JobError::failed(e.message))?;
-    Ok(json!({ "captions": n, "track": track }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::caption_lines;
-    use serde_json::{Value, json};
-
-    /// The lines of `(start, end, text)` segments at 30 fps, checked: in order, each at least a frame, none over
-    /// another.
-    fn lines(offset: f64, segments: &[(f64, f64, &str)]) -> Vec<(i64, i64, String)> {
-        let v: Vec<Value> = segments
-            .iter()
-            .map(|(a, b, t)| json!({"start": a, "end": b, "text": t}))
-            .collect();
-        let got = caption_lines(&json!(v), offset, 30.0);
-        assert!(got.iter().all(|(s, d, _)| *s >= 0 && *d >= 1), "{got:?}");
-        assert!(got.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0), "{got:?}");
-        got
-    }
-
-    fn texts(l: &[(i64, i64, String)]) -> Vec<&str> {
-        l.iter().map(|(_, _, t)| t.as_str()).collect()
-    }
-
-    #[test]
-    fn lines_that_touch_after_rounding_end_where_the_next_starts() {
-        let l = lines(0.0, &[(0.0, 1.0, "One"), (0.97, 2.0, "Two")]);
-        assert_eq!(l, [(0, 29, "One".to_string()), (29, 31, "Two".to_string())]);
-    }
-
-    /// Whisper hears long audio in 30 s windows: a window's lines may come back out of order.
-    #[test]
-    fn lines_out_of_order_are_put_in_order() {
-        let l = lines(
-            0.0,
-            &[
-                (25.0, 29.0, "Late"),
-                (20.0, 24.0, "Early"),
-                (30.0, 31.0, "Last"),
-            ],
-        );
-        assert_eq!(texts(&l), ["Early", "Late", "Last"]);
-        assert_eq!((l[1].0, l[1].1), (750, 120));
-    }
-
-    #[test]
-    fn lines_that_start_together_are_shown_one_after_the_other_long_enough_to_read() {
-        let l = lines(
-            0.0,
-            &[
-                (10.0, 13.0, "First of them"),
-                (10.0, 14.0, "Second"),
-                (10.1, 14.0, "Third"),
-            ],
-        );
-        assert_eq!(texts(&l), ["First of them", "Second", "Third"]);
-        assert!(
-            l.iter().all(|(_, d, _)| *d >= 15),
-            "half a second each: {l:?}"
-        );
-        assert_eq!(l[0].0, 300);
-        assert_eq!(l[2].0 + l[2].1, 420, "the last ends when it was said");
-    }
-
-    #[test]
-    fn a_line_with_no_length_is_kept() {
-        let l = lines(0.0, &[(1.0, 1.0, "Hi"), (3.0, 4.0, "There")]);
-        assert_eq!(texts(&l), ["Hi", "There"]);
-        assert!(l[0].1 >= 15, "{l:?}");
-    }
-
-    /// A clip that starts at 0 with its first 10 s cut off: what was said there has no place on the timeline.
-    #[test]
-    fn lines_before_the_timeline_are_left_out_not_piled_up_at_its_start() {
-        let l = lines(
-            -10.0,
-            &[
-                (1.0, 2.0, "Cut"),
-                (3.0, 4.0, "Cut too"),
-                (9.0, 11.0, "Half"),
-                (12.0, 13.0, "Whole"),
-            ],
-        );
-        assert_eq!(
-            l,
-            [(0, 30, "Half".to_string()), (60, 30, "Whole".to_string())]
-        );
-    }
 }

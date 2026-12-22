@@ -1,0 +1,609 @@
+//! Speech as captions on the timeline: a model's lines (seconds of the file) put on the clips that play them.
+//!
+//! Captions follow what is heard: every clip of the file on the main sequence whose sound is on, or, when none is, every
+//! clip of it. So a picture and its detached sound are captioned once, and so is a Subject-on-top copy. Each clip gets
+//! the words it plays, at the frames it plays them, whatever it is cut to or its speed is; a clip that plays backwards
+//! gets none.
+use std::ops::Range;
+use std::sync::Arc;
+
+use ovs_project::timemap::TimeMap;
+use ovs_project::{ClipItem, Item, Sequence};
+use serde_json::{Value, json};
+
+use super::generate::{Request, pin_ops};
+use crate::jobs::JobError;
+use crate::service::ProjectService;
+
+/// One word (or a whole line, when the model gives no word times), in seconds of the file.
+struct Word {
+    start: f64,
+    end: f64,
+    text: String,
+}
+
+/// A line as the model heard it: its words in order, never none.
+struct Line {
+    words: Vec<Word>,
+    /// Its words' own times are known, so it can be cut between them.
+    split: bool,
+}
+
+/// The lines of a model's segments. A segment's `words` count only when they make its text.
+fn heard_lines(segments: &Value) -> Vec<Line> {
+    let word = |w: &Value| {
+        let (start, end) = (w["start"].as_f64()?, w["end"].as_f64()?);
+        Some(Word {
+            start,
+            end: end.max(start),
+            text: w["text"].as_str()?.to_string(),
+        })
+    };
+    let line = |s: &Value| {
+        let mut whole = word(s)?;
+        whole.text = whole.text.trim().to_string();
+        if whole.text.is_empty() {
+            return None;
+        }
+        let given = s["words"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let mut words: Vec<Word> = given.iter().filter_map(word).collect();
+        let all = words.len() == given.len() && !words.is_empty();
+        // Words come with their own spaces (` there`), or without any.
+        if all && text_of(&words) != whole.text {
+            for w in words.iter_mut().skip(1) {
+                w.text.insert(0, ' ');
+            }
+        }
+        let split = all
+            && text_of(&words) == whole.text
+            && words.windows(2).all(|w| w[0].start <= w[1].start);
+        if split {
+            Some(Line { words, split })
+        } else {
+            let words = vec![whole];
+            Some(Line { words, split })
+        }
+    };
+    let segments = segments.as_array().map(Vec::as_slice).unwrap_or_default();
+    segments.iter().filter_map(line).collect()
+}
+
+fn text_of(words: &[Word]) -> String {
+    let all: String = words.iter().map(|w| w.text.as_str()).collect();
+    all.trim().to_string()
+}
+
+/// A clip as the captions see it: source frames `[from, to)` shown from timeline frame `start`, `len` frames long.
+struct Shown {
+    start: i64,
+    len: i64,
+    from: i64,
+    to: i64,
+    speed: Option<TimeMap>,
+}
+
+impl Shown {
+    /// `None` for a clip that plays backwards (its words cannot be followed).
+    fn of(c: &ClipItem) -> Option<Shown> {
+        let (start, len) = (c.start, c.len());
+        let speed = match c.speed_map() {
+            Some(m) => Some(m.try_prepare().ok()?),
+            None => None,
+        };
+        let (from, to) = match &speed {
+            Some(s) if s.reverse() => return None,
+            Some(s) => s.shown_range(len),
+            None => (c.r#in, c.out),
+        };
+        Some(Shown {
+            start,
+            len,
+            from,
+            to,
+            speed,
+        })
+    }
+
+    fn end(&self) -> i64 {
+        self.start + self.len
+    }
+
+    /// The timeline frame that plays source frame `f`; the clip's start or end for one before or after its part.
+    fn at(&self, f: i64) -> i64 {
+        let t = if f <= self.from {
+            0
+        } else if f >= self.to {
+            self.len
+        } else {
+            match &self.speed {
+                Some(s) => s.timeline_of_key(self.len, f).unwrap_or(self.len),
+                None => f - self.from,
+            }
+        };
+        self.start + t.clamp(0, self.len)
+    }
+
+    /// `next` goes on where this clip ends, on the timeline and in the file: a cut nobody sees.
+    fn goes_on_in(&self, next: &Shown) -> bool {
+        self.end() == next.start && self.to == next.from
+    }
+}
+
+/// What a clip plays of a line: its words, and from when to when (timeline frames).
+struct Piece<'a> {
+    clip: &'a Shown,
+    words: Range<usize>,
+    start: i64,
+    end: i64,
+}
+
+/// Where `clips` play each line: start and end (timeline frames) and text. A line is cut between its words where a clip
+/// cuts it (a word goes to the clip that plays its middle), or stays whole when its words' times are not known. Pieces
+/// of one line at the same time (the file twice, one over the other), and at a cut nobody sees, are one.
+fn on_clips(lines: &[Line], clips: &[Shown], fps: f64) -> Vec<(i64, i64, String)> {
+    let mut clips: Vec<&Shown> = clips.iter().collect();
+    clips.sort_by_key(|c| (c.start, c.end()));
+    let frame = |sec: f64| (sec * fps).round() as i64;
+    let mut said = Vec::new();
+    for line in lines {
+        let mut pieces: Vec<Piece> = Vec::new();
+        for &clip in &clips {
+            let (from, to) = (clip.from as f64, clip.to as f64);
+            let plays = |w: &Word| {
+                let (a, b) = (w.start * fps, w.end * fps);
+                if line.split {
+                    (from..to).contains(&((a + b) / 2.0))
+                } else {
+                    (from..to).contains(&a) || (a < from && b > from)
+                }
+            };
+            let Some(first) = line.words.iter().position(plays) else {
+                continue;
+            };
+            let last = line.words.iter().rposition(plays).unwrap_or(first);
+            let piece = Piece {
+                clip,
+                words: first..last + 1,
+                start: clip.at(frame(line.words[first].start)),
+                end: clip.at(frame(line.words[last].end)),
+            };
+            match pieces.last_mut() {
+                Some(p)
+                    if piece.start < p.end
+                        || piece.start == p.start
+                        || p.clip.goes_on_in(piece.clip) =>
+                {
+                    p.words =
+                        p.words.start.min(piece.words.start)..p.words.end.max(piece.words.end);
+                    if piece.end > p.end {
+                        (p.end, p.clip) = (piece.end, piece.clip);
+                    }
+                }
+                _ => pieces.push(piece),
+            }
+        }
+        said.extend(
+            pieces
+                .into_iter()
+                .map(|p| (p.start, p.end, text_of(&line.words[p.words]))),
+        );
+    }
+    said
+}
+
+/// The caption items to add for lines on the timeline (start and end in frames, and text): start, duration and text, in
+/// order, none over another. The lines may come out of order, start together or have no length (whisper hears long
+/// audio in windows): every line is kept, and a line another cuts short stays long enough to read, the next one
+/// starting that much later.
+fn caption_lines(mut said: Vec<(i64, i64, String)>, fps: f64) -> Vec<(i64, i64, String)> {
+    said.sort_by_key(|(start, end, _)| (*start, *end));
+    let mut placed: Vec<(i64, i64, String)> = Vec::new();
+    // How long the last placed line has to stay.
+    let mut stay = 0;
+    for (mut start, end, text) in said {
+        if let Some(last) = placed.last_mut()
+            && start < last.1
+        {
+            start = start.max(last.0 + stay);
+            last.1 = start;
+        }
+        // Twenty letters a second, at least half a second; but most of a shorter line's own time is enough.
+        let read = ((text.chars().count() as f64 / 20.0).clamp(0.5, 2.0) * fps).round() as i64;
+        stay = match end - start {
+            own if own > 0 => read.min(own * 3 / 4),
+            _ => read,
+        }
+        .max(1);
+        placed.push((start, end.max(start + stay), text));
+    }
+    placed
+        .into_iter()
+        .map(|(start, end, text)| (start, end - start, text))
+        .collect()
+}
+
+/// The clips of `asset` in `seq` that captions follow: those whose sound is heard, or all when none is.
+fn clips_of<'a>(seq: &'a Sequence, asset: &str) -> Vec<&'a ClipItem> {
+    let mut all: Vec<(bool, &ClipItem)> = Vec::new();
+    for t in &seq.tracks {
+        for i in &t.items {
+            if let Item::Clip(c) = i
+                && c.asset == asset
+            {
+                all.push((seq.heard(t) && c.audio != Some(false), c));
+            }
+        }
+    }
+    let any = all.iter().any(|(heard, _)| *heard);
+    all.into_iter()
+        .filter(|(heard, _)| *heard || !any)
+        .map(|(_, c)| c)
+        .collect()
+}
+
+/// Caption items for the segments, on the clips of the source asset on the main sequence (see the module), on the
+/// first caption track that is free there (not a locked or a hidden one).
+///
+/// A person who asks for a file that is not on the sequence gets its captions from 0, and on a new track when none is
+/// free. An agent asks mostly to hear what a file says (every voice take it makes), so then nothing goes on the
+/// timeline and the lines are the answer; otherwise each take adds a caption track at 0 (projects had 91 of them).
+/// When the clips play none of the words, the lines are the answer to both.
+pub(super) fn place(
+    svc: &Arc<ProjectService>,
+    req: &Request,
+    segments: &Value,
+) -> Result<Value, JobError> {
+    let (_, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
+    let fps = state.project.fps;
+    let seq_id = state.project.main_sequence.clone();
+    let Some(seq) = state.sequences.get(&seq_id) else {
+        return Err(JobError::failed(format!("sequence {seq_id} not found")));
+    };
+    let lines = heard_lines(segments);
+    let only_lines = |why: &str| {
+        let ms = |s: f64| (s * 1000.0).round() / 1000.0;
+        let lines: Vec<Value> = lines
+            .iter()
+            .map(|l| {
+                let (first, last) = (&l.words[0], &l.words[l.words.len() - 1]);
+                json!({ "startSec": ms(first.start), "endSec": ms(last.end), "text": text_of(&l.words) })
+            })
+            .collect();
+        let note = format!(
+            "Nothing went on the timeline: {why} lines is what the file says, in seconds from its start."
+        );
+        Ok(json!({ "captions": 0, "lines": lines, "note": note }))
+    };
+    if lines.is_empty() {
+        return only_lines("no words were heard in the file.");
+    }
+    let clips = req
+        .inputs
+        .values()
+        .find_map(|v| v.get("asset").and_then(Value::as_str))
+        .map(|asset| clips_of(seq, asset))
+        .unwrap_or_default();
+    let by_agent = req.actor.kind == ovs_project::ActorKind::Agent;
+    if by_agent && clips.is_empty() {
+        return only_lines(
+            "the file is not on the main sequence. To caption it, put its clip there first and generate again.",
+        );
+    }
+    let mut shown: Vec<Shown> = clips.iter().filter_map(|c| Shown::of(c)).collect();
+    let backwards = clips.len() - shown.len();
+    if clips.is_empty() {
+        // The whole file, from 0.
+        shown.push(Shown {
+            start: 0,
+            len: i64::MAX,
+            from: 0,
+            to: i64::MAX,
+            speed: None,
+        });
+    }
+    if shown.is_empty() {
+        return only_lines(
+            "every clip of the file there plays backwards, and captions cannot follow that.",
+        );
+    }
+    let wanted = caption_lines(on_clips(&lines, &shown, fps), fps);
+    if wanted.is_empty() {
+        return only_lines(match backwards {
+            0 => "the file's clips there play none of its words.",
+            _ => {
+                "the file's clips there play none of its words, or play backwards, and captions cannot follow that."
+            }
+        });
+    }
+    // The first caption track in use where every line fits between what is already there, else a new one.
+    let free = |t: &&ovs_project::Track| {
+        wanted
+            .iter()
+            .all(|(s, d, _)| t.items.iter().all(|i| s + d <= i.start() || *s >= i.end()))
+    };
+    let usable = |t: &&ovs_project::Track| {
+        t.kind == ovs_project::TrackKind::Caption && !t.locked && !t.muted
+    };
+    let found = seq.tracks.iter().filter(usable).find(free);
+    if by_agent && found.is_none() && seq.tracks.iter().any(|t| usable(&t)) {
+        return only_lines(
+            "there are captions at that time already. Change those, or delete them and generate again.",
+        );
+    }
+    let mut ops = Vec::new();
+    let track = match found {
+        Some(t) => t.id.clone(),
+        None => {
+            let id = ovs_project::new_id("t");
+            let of_captions = |t: &&ovs_project::Track| t.kind == ovs_project::TrackKind::Caption;
+            let name = match seq.tracks.iter().filter(of_captions).count() {
+                0 => "Captions".to_string(),
+                n => format!("Captions {}", n + 1),
+            };
+            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id }));
+            id
+        }
+    };
+    for (start, duration, text) in &wanted {
+        ops.push(json!({ "op": "addItem", "sequence": seq_id, "track": track,
+            "item": { "type": "caption", "start": start, "duration": duration, "text": text, "style": "default" } }));
+    }
+    ops.extend(pin_ops(svc, req));
+    let run = svc.open_run(req.run_id.as_deref());
+    svc.apply(
+        &ops,
+        &req.actor,
+        run.as_deref(),
+        Some(&format!("Captions from {}", req.recipe.name)),
+        None,
+    )
+    .map_err(|e| JobError::failed(e.message))?;
+    let mut done = json!({ "captions": wanted.len(), "track": track });
+    if backwards > 0 {
+        let (clips, play) = match backwards {
+            1 => ("1 clip".to_string(), "plays"),
+            n => (format!("{n} clips"), "play"),
+        };
+        done["note"] = json!(format!(
+            "{clips} of the file {play} backwards: captions cannot follow that, so there are none there."
+        ));
+    }
+    Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shown, caption_lines, heard_lines, on_clips};
+    use ovs_project::{ClipItem, Keyed};
+    use serde_json::{Value, json};
+
+    fn clip(start: i64, from: i64, to: i64) -> ClipItem {
+        serde_json::from_value(json!({
+            "id": "c", "start": start, "version": 1, "asset": "a", "in": from, "out": to, "volumeDb": 0,
+            "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}
+        }))
+        .unwrap()
+    }
+
+    fn at_speed(c: ClipItem, speed: Value) -> ClipItem {
+        let speed: Keyed = serde_json::from_value(speed).unwrap();
+        c.try_with_speed(speed, None).unwrap()
+    }
+
+    /// Two lines of four and two words, at 30 fps on source frames 15–90 and 120–150.
+    fn segments() -> Value {
+        json!([
+            {"start": 0.5, "end": 3.0, "text": "One two three four.", "words": [
+                {"start": 0.5, "end": 1.0, "text": " One"}, {"start": 1.0, "end": 1.5, "text": " two"},
+                {"start": 2.0, "end": 2.5, "text": " three"}, {"start": 2.5, "end": 3.0, "text": " four."}]},
+            {"start": 4.0, "end": 5.0, "text": "Five six.", "words": [
+                {"start": 4.0, "end": 4.5, "text": " Five"}, {"start": 4.5, "end": 5.0, "text": " six."}]}
+        ])
+    }
+
+    fn placed(segments: &Value, clips: &[ClipItem]) -> Vec<(i64, i64, String)> {
+        let shown: Vec<Shown> = clips.iter().filter_map(Shown::of).collect();
+        let got = caption_lines(on_clips(&heard_lines(segments), &shown, 30.0), 30.0);
+        assert!(got.iter().all(|(s, d, _)| *s >= 0 && *d >= 1), "{got:?}");
+        assert!(got.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0), "{got:?}");
+        got
+    }
+
+    fn want(lines: &[(i64, i64, &str)]) -> Vec<(i64, i64, String)> {
+        lines
+            .iter()
+            .map(|(s, d, t)| (*s, *d, t.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_trimmed_clip_gets_the_words_it_plays() {
+        // Its end cut off after "two", its start before "four.".
+        assert_eq!(
+            placed(&segments(), &[clip(300, 0, 50)]),
+            want(&[(315, 30, "One two")])
+        );
+        assert_eq!(
+            placed(&segments(), &[clip(300, 70, 200)]),
+            want(&[(305, 15, "four."), (350, 30, "Five six.")])
+        );
+        // A word goes with its middle: cut at 65, "three" (60–75) is mostly in the second clip.
+        assert_eq!(
+            placed(&segments(), &[clip(300, 0, 65)]),
+            want(&[(315, 30, "One two")])
+        );
+        assert_eq!(
+            placed(&segments(), &[clip(300, 65, 100)]),
+            want(&[(300, 25, "three four.")])
+        );
+    }
+
+    #[test]
+    fn a_line_is_split_where_the_clip_is_cut_and_moved_apart() {
+        let apart = [clip(0, 0, 50), clip(150, 50, 200)];
+        assert_eq!(
+            placed(&segments(), &apart),
+            want(&[
+                (15, 30, "One two"),
+                (160, 30, "three four."),
+                (220, 30, "Five six.")
+            ])
+        );
+        // Cut but not moved: the line stays whole.
+        let cut = [clip(0, 0, 50), clip(50, 50, 200)];
+        assert_eq!(
+            placed(&segments(), &cut),
+            want(&[(15, 75, "One two three four."), (120, 30, "Five six.")])
+        );
+        // The pause between the words taken out (45–60): two halves that follow each other.
+        let tight = [clip(0, 0, 45), clip(45, 60, 200)];
+        assert_eq!(
+            placed(&segments(), &tight),
+            want(&[
+                (15, 30, "One two"),
+                (45, 30, "three four."),
+                (105, 30, "Five six.")
+            ])
+        );
+    }
+
+    #[test]
+    fn a_file_used_twice_is_captioned_twice() {
+        let twice = [clip(1000, 0, 100), clip(0, 100, 200)];
+        assert_eq!(
+            placed(&segments(), &twice),
+            want(&[(20, 30, "Five six."), (1015, 75, "One two three four.")])
+        );
+        // One over the other (a picture and its sound, moved 5 frames): once.
+        let over = [clip(0, 0, 100), clip(5, 0, 100)];
+        assert_eq!(
+            placed(&segments(), &over),
+            want(&[(15, 80, "One two three four.")])
+        );
+        let halves_and_whole = [clip(0, 0, 50), clip(50, 50, 200), clip(0, 0, 200)];
+        assert_eq!(placed(&segments(), &halves_and_whole).len(), 2);
+    }
+
+    #[test]
+    fn a_faster_or_slower_clip_moves_its_words() {
+        // Twice as fast from source frame 10: a word at f is at (f - 10) / 2.
+        let fast = at_speed(clip(100, 10, 210), json!(2));
+        assert_eq!(
+            placed(&segments(), &[fast]),
+            want(&[(103, 37, "One two three four."), (155, 15, "Five six.")])
+        );
+        // Half as fast; the frame before a word's own shows half of it (`timeline_of_key` rounds).
+        let slow = at_speed(clip(0, 60, 150), json!(0.5));
+        assert_eq!(
+            placed(&segments(), &[slow]),
+            want(&[(0, 59, "three four."), (119, 61, "Five six.")])
+        );
+    }
+
+    /// A ramp from 1x to 3x: each word lies where the clip shows its frame.
+    #[test]
+    fn words_follow_a_ramp() {
+        let ramp = at_speed(
+            clip(50, 0, 200),
+            json!({"keys": [{"f": 20, "v": 1, "ease": "linear"}, {"f": 60, "v": 3, "ease": "linear"}]}),
+        );
+        let got = placed(&segments(), std::slice::from_ref(&ramp));
+        assert_eq!(got.len(), 2);
+        for ((start, len, _), (a, b)) in got.iter().zip([(15, 90), (120, 150)]) {
+            for (t, f) in [(*start, a), (start + len, b)] {
+                let near = ramp.shown_frame_at(t - 50);
+                assert!(
+                    (near - f).abs() <= 3,
+                    "source {f} at {t}, which shows {near}"
+                );
+            }
+        }
+        assert_eq!(got[0].0, 65, "1x until its first key");
+        assert!(got[1].1 <= 11, "about 3x: {got:?}");
+    }
+
+    #[test]
+    fn a_reversed_clip_gets_none() {
+        let back = at_speed(clip(0, 0, 200), json!(-1));
+        assert!(Shown::of(&back).is_none());
+        assert!(placed(&segments(), &[back]).is_empty());
+    }
+
+    /// A model without word times: a line stays whole on every clip that plays some of it.
+    #[test]
+    fn a_line_without_word_times_is_not_cut() {
+        let s = json!([
+            {"start": 1.0, "end": 2.0, "text": "Cut"},
+            {"start": 9.0, "end": 11.0, "text": "Half"},
+            {"start": 12.0, "end": 13.0, "text": "Whole"}
+        ]);
+        // Starts at 0 with its first 10 s cut off.
+        assert_eq!(
+            placed(&s, &[clip(0, 300, 1000)]),
+            want(&[(0, 30, "Half"), (60, 30, "Whole")])
+        );
+        // Words that do not make the text are not used; words without spaces are.
+        let words = json!([{"start": 0.0, "end": 1.0, "text": "안녕"}, {"start": 1.0, "end": 2.0, "text": "하세요"}]);
+        let other = json!([{"start": 0.0, "end": 2.0, "text": "다른 말", "words": words}]);
+        assert_eq!(
+            placed(&other, &[clip(0, 0, 30)]),
+            want(&[(0, 30, "다른 말")])
+        );
+        let same = json!([{"start": 0.0, "end": 2.0, "text": "안녕 하세요", "words": words}]);
+        assert_eq!(placed(&same, &[clip(0, 0, 30)]), want(&[(0, 30, "안녕")]));
+    }
+
+    /// The lines of `(start, end, text)` in seconds, on a clip that plays them all from 0.
+    fn lines(segments: &[(f64, f64, &str)]) -> Vec<(i64, i64, String)> {
+        let v: Vec<Value> = segments
+            .iter()
+            .map(|(a, b, t)| json!({"start": a, "end": b, "text": t}))
+            .collect();
+        placed(&json!(v), &[clip(0, 0, 10_000)])
+    }
+
+    fn texts(l: &[(i64, i64, String)]) -> Vec<&str> {
+        l.iter().map(|(_, _, t)| t.as_str()).collect()
+    }
+
+    #[test]
+    fn lines_that_touch_after_rounding_end_where_the_next_starts() {
+        let l = lines(&[(0.0, 1.0, "One"), (0.97, 2.0, "Two")]);
+        assert_eq!(l, want(&[(0, 29, "One"), (29, 31, "Two")]));
+    }
+
+    /// Whisper hears long audio in 30 s windows: a window's lines may come back out of order.
+    #[test]
+    fn lines_out_of_order_are_put_in_order() {
+        let l = lines(&[
+            (25.0, 29.0, "Late"),
+            (20.0, 24.0, "Early"),
+            (30.0, 31.0, "Last"),
+        ]);
+        assert_eq!(texts(&l), ["Early", "Late", "Last"]);
+        assert_eq!((l[1].0, l[1].1), (750, 120));
+    }
+
+    #[test]
+    fn lines_that_start_together_are_shown_one_after_the_other_long_enough_to_read() {
+        let l = lines(&[
+            (10.0, 13.0, "First of them"),
+            (10.0, 14.0, "Second"),
+            (10.1, 14.0, "Third"),
+        ]);
+        assert_eq!(texts(&l), ["First of them", "Second", "Third"]);
+        assert!(
+            l.iter().all(|(_, d, _)| *d >= 15),
+            "half a second each: {l:?}"
+        );
+        assert_eq!(l[0].0, 300);
+        assert_eq!(l[2].0 + l[2].1, 420, "the last ends when it was said");
+    }
+
+    #[test]
+    fn a_line_with_no_length_is_kept() {
+        let l = lines(&[(1.0, 1.0, "Hi"), (3.0, 4.0, "There")]);
+        assert_eq!(texts(&l), ["Hi", "There"]);
+        assert!(l[0].1 >= 15, "{l:?}");
+    }
+}

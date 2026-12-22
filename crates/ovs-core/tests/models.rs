@@ -176,6 +176,16 @@ impl Spawner for FakeEngine {
                         {"start": 20.0, "end": 26.0, "text": "두 번째"}
                     ]}})
                     .to_string()));
+                } else if job["inputs"]["language"] == "en" {
+                    // With each word's times, as OVS's own runner gives them.
+                    out.push_str(&say(json!({"result": {"kind": "captions", "segments": [
+                        {"start": 0.5, "end": 3.0, "text": "One two three four.", "words": [
+                            {"start": 0.5, "end": 1.0, "text": " One"}, {"start": 1.0, "end": 1.5, "text": " two"},
+                            {"start": 2.0, "end": 2.5, "text": " three"}, {"start": 2.5, "end": 3.0, "text": " four."}]},
+                        {"start": 4.0, "end": 5.0, "text": "Five six.", "words": [
+                            {"start": 4.0, "end": 4.5, "text": " Five"}, {"start": 4.5, "end": 5.0, "text": " six."}]}
+                    ]}})
+                    .to_string()));
                 } else {
                     out.push_str(&say(json!({"result": {"kind": "captions", "segments": [
                         {"start": 0.0, "end": 1.5, "text": "Hello there."},
@@ -624,6 +634,154 @@ async fn an_agents_second_captions_of_a_clip_do_not_make_a_track() {
     assert_eq!(r["lines"][1]["text"], "Bye.");
 }
 
+/// A project whose main sequence has `clips` of the file `av` (each `[track kind, item fields]`), whisper-test
+/// installed.
+async fn with_clips(clips: &[(&str, Value)]) -> Setup {
+    let s = setup().await;
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    job_done(&s.core, job["id"].as_str().unwrap()).await;
+    let mut ops = vec![];
+    for (i, (kind, fields)) in clips.iter().enumerate() {
+        // Each on a track of its own, so they may lie at the same time.
+        let track = format!("tk{i}");
+        ops.push(
+            json!({"op": "addTrack", "sequence": s.seq, "kind": kind, "name": track, "id": track}),
+        );
+        let mut item = json!({"id": format!("clip{i}"), "type": "clip", "asset": "av", "volumeDb": 0,
+            "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}});
+        for (k, v) in fields.as_object().unwrap() {
+            item[k] = v.clone();
+        }
+        ops.push(json!({"op": "addItem", "sequence": s.seq, "track": track, "item": item}));
+    }
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/ops",
+            Some(json!({"actor": human(), "ops": ops})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    s
+}
+
+/// Captions of `av` with word times for `actor`: the job's result, and the captions now on the main sequence.
+async fn caption(s: &Setup, actor: Value) -> (Value, Vec<(i64, i64, String)>) {
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/generate",
+            Some(json!({"model": "whisper-test", "inputs": {"audio": "av", "language": "en"}, "actor": actor})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let path = format!("/api/sequence/{}", s.seq);
+    let seq = s.core.api("GET", &path, None).await.json();
+    let on = seq["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["kind"] == "caption")
+        .flat_map(|t| t["items"].as_array().unwrap().clone())
+        .map(|i| {
+            (
+                i["start"].as_i64().unwrap(),
+                i["duration"].as_i64().unwrap(),
+                i["text"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    (done["result"].clone(), on)
+}
+
+fn said(lines: &[(i64, i64, &str)]) -> Vec<(i64, i64, String)> {
+    lines
+        .iter()
+        .map(|(s, d, t)| (*s, *d, t.to_string()))
+        .collect()
+}
+
+/// Captions follow every clip of the file, not only the first, and say only what each clip plays.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_follow_a_clip_that_was_cut_in_two() {
+    let s = with_clips(&[
+        ("video", json!({"start": 300, "in": 0, "out": 50})),
+        ("video", json!({"start": 400, "in": 50, "out": 140})),
+    ])
+    .await;
+    let (r, on) = caption(&s, agent()).await;
+    assert_eq!(r["captions"], 3, "{r}");
+    assert!(r.get("note").is_none(), "{r}");
+    assert_eq!(
+        on,
+        said(&[
+            (315, 30, "One two"),
+            (410, 30, "three four."),
+            (470, 15, "Five")
+        ])
+    );
+}
+
+/// A clip whose sound was detached is two clips of one file: its words are captioned once, where they are heard.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_and_its_detached_sound_are_captioned_once() {
+    let s = with_clips(&[
+        (
+            "video",
+            json!({"start": 0, "in": 0, "out": 200, "audio": false, "link": "pair"}),
+        ),
+        (
+            "audio",
+            json!({"start": 30, "in": 0, "out": 200, "link": "pair"}),
+        ),
+    ])
+    .await;
+    let (r, on) = caption(&s, agent()).await;
+    assert_eq!(r["captions"], 2, "{r}");
+    assert_eq!(
+        on,
+        said(&[(45, 75, "One two three four."), (150, 30, "Five six.")])
+    );
+}
+
+/// When no clip of the file plays a word of it (all backwards, or cut before anyone speaks), nothing is put anywhere:
+/// the answer is what the file says, and why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_whose_clips_play_no_words_answers_with_the_lines() {
+    let backwards =
+        json!({"start": 0, "in": 0, "out": 200, "speed": -1, "speedFrom": 200, "duration": 200});
+    for (clip, why) in [
+        (backwards, "backwards"),
+        (json!({"start": 0, "in": 0, "out": 10}), "none of its words"),
+    ] {
+        let s = with_clips(&[("video", clip)]).await;
+        let (r, on) = caption(&s, agent()).await;
+        assert_eq!((&r["captions"], on.len()), (&json!(0), 0), "{r}");
+        assert_eq!(r["lines"].as_array().unwrap().len(), 2, "{r}");
+        assert!(r["note"].as_str().unwrap().contains(why), "{r}");
+    }
+    // One of two: the other's words are captioned, and the answer says what was left out.
+    let s = with_clips(&[
+        (
+            "video",
+            json!({"start": 0, "in": 0, "out": 200, "speed": -1, "speedFrom": 200, "duration": 200}),
+        ),
+        ("video", json!({"start": 300, "in": 100, "out": 200})),
+    ])
+    .await;
+    let (r, on) = caption(&s, agent()).await;
+    assert_eq!(on, said(&[(320, 30, "Five six.")]));
+    assert!(r["note"].as_str().unwrap().contains("backwards"), "{r}");
+}
+
 /// The work of a generation is not lost to a locked caption track: its captions get a track of their own.
 #[tokio::test(flavor = "multi_thread")]
 async fn captions_go_past_a_locked_caption_track() {
@@ -860,7 +1018,8 @@ async fn installs_in_one_job_then_generates_captions_lined_up_on_the_timeline() 
         .collect();
     assert_eq!(
         caps,
-        vec![(45, 45, "Hello there.".into()), (135, 30, "Bye.".into())]
+        // The clip plays from the file's frame 15: the first line starts with it, not before it.
+        vec![(60, 30, "Hello there.".into()), (135, 30, "Bye.".into())]
     );
     let h = s
         .core
