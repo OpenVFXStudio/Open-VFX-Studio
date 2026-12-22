@@ -1143,6 +1143,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         blocking(move || plan(&s, &q, &d, cs, part)).await??
     };
     let chunk_count = plan.chunks.len() as u32;
+    let untagged_hd =
+        crate::compose::matrix::untagged_hd(plan.chunks.iter().flat_map(|c| &c.video)).await;
     // Speed media to make, and which of it the cache already holds (no work).
     let speed = speed_jobs(&plan.chunks, &state)?;
     // The speed media this render reads, held in use from before it is first looked up until the render ends (dropped
@@ -1416,6 +1418,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 speed_files: speed_files.clone(),
                 speed_sounds: speed_sounds.clone(),
                 effect_files: effect_files.clone(),
+                untagged_hd: untagged_hd.clone(),
             },
         )
     };
@@ -1465,7 +1468,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             &size,
             &scenes_s,
             // How it is made: a chunk from before its sources were read with KEEP_FILTERS may show layers out of time.
+            // "bt709-1": one from before every chunk was BT.709 is made again.
             "in-time-1",
+            "bt709-1",
         ];
         // Only when there are any, so a chunk without them keeps its hash (and an earlier render's file).
         let speed_s = serde_json::to_string(&speed_used).unwrap_or_default();

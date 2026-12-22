@@ -7,6 +7,7 @@ use ovs_project::AssetKind;
 use serde::{Deserialize, Serialize};
 
 use super::chain::{self, ChunkUse};
+use super::matrix;
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
 use super::values::{FrameValues, values_at};
 use crate::effects::EffectFile;
@@ -72,6 +73,10 @@ pub struct GraphOptions {
     /// the text of every other layer as it was.
     #[serde(default)]
     pub effect_files: HashMap<String, EffectFile>,
+    /// Clips' own files whose picture is HD without a colour tag ([`matrix::untagged_hd`]): read as BT.709, straight or
+    /// through a proxy or reversed intermediate.
+    #[serde(default)]
+    pub untagged_hd: std::collections::HashSet<String>,
 }
 
 /// The sound of a clip with speed, made through its whole time map (`crate::speed_sound`): `file` starts at the
@@ -537,6 +542,9 @@ pub(crate) fn source_part(
     // one frame early, so the layer ran out a frame before its window closed and that frame was black.
     let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
     chain.push(setpts.clone());
+    if matches!(&l.source, LayerSource::File { file, .. } if o.untagged_hd.contains(file)) {
+        chain.push(matrix::READ_AS_709.into());
+    }
     chain.push("format=rgba".into());
     let mut filters: Vec<String> = vec![];
     let Some(m) = &l.mask else {
@@ -721,10 +729,11 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
     let fps_s = js_num(fps);
     if want_v {
         parts.push(format!(
-            "color=c=black:s={}x{}:r={fps_s}:d={},format=yuv420p[v0]",
+            "color=c=black:s={}x{}:r={fps_s}:d={},format=yuv420p,{}[v0]",
             js_num(w),
             js_num(h),
-            sec(len_sec)
+            sec(len_sec),
+            matrix::TAG
         ));
     }
     let mut vi = 0usize;
@@ -991,7 +1000,8 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                         ));
                         parts.push(format!("[v{vi}]format=gbrp[vb{idx}]"));
                         parts.push(format!(
-                            "[vb{idx}][kb{idx}]blend=all_mode={mode}:{enable},format=yuv420p[v{}]",
+                            "[vb{idx}][kb{idx}]blend=all_mode={mode}:{enable},{}[v{}]",
+                            matrix::TO_YUV,
                             vi + 1
                         ));
                     }
@@ -1090,7 +1100,11 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
 
     if want_v {
         flush_blurs(&mut blurs, &mut parts, &mut vi);
-        parts.push(format!("[v{vi}]format=yuv420p[vout]"));
+        parts.push(format!(
+            "[v{vi}]{},{}[vout]",
+            matrix::TO_YUV,
+            matrix::TAG
+        ));
     }
 
     let done = |inputs, parts: Vec<String>| Graph {

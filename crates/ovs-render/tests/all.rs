@@ -15,6 +15,7 @@ mod effect_pump;
 mod effect_worker;
 mod graph;
 mod js_num;
+mod output_colour;
 mod preflight;
 mod render_scene;
 mod render_timeline;
