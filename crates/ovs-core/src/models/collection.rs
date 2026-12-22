@@ -193,7 +193,7 @@ fn from_list(m: &Models, r: &Recipe) -> bool {
 }
 
 /// The withdrawal of `r`, the list's or one OVS brings (a model made on this PC that is called the same is not meant).
-fn withdrawn(m: &Models, r: &Recipe) -> Option<Withdrawn> {
+pub(super) fn withdrawn(m: &Models, r: &Recipe) -> Option<Withdrawn> {
     if !from_list(m, r) && !r.dir.starts_with(&m.recipes_dir) {
         return None;
     }

@@ -26,6 +26,7 @@ export const storageJa: typeof storageEn = {
     removeOf: (name) => `${lead(name)}を削除`,
     removeAsk: (name, size) => `${lead(name)}を削除しますか？空きが ${size} 増えます。もう一度使うには、ダウンロードし直す必要があります。`,
     removeAgentAsk: (name, size) => `${lead(name)}を削除しますか？空きが ${size} 増えます。エージェントが作ったため、もう一度ダウンロードすることはできません。`,
+    removeTakenBackAsk: (name, size) => `${lead(name)}を削除しますか？空きが ${size} 増えます。OVS が提供を取りやめたモデルのため、もう一度インストールすることはできません。`,
     removeFileAsk: (name, size) => `${lead(name)}を削除しますか？空きが ${size} 増えます。この PC のファイルから追加したものです。もう一度使うには、そのファイルが必要です。`,
     clearAsk: (name, size) => `${lead(name)}のファイルを削除しますか？空きが ${size} 増えます。インストール済みのモデルでは使われていないファイルです。`,
     stops: '次のものは使えなくなります:',

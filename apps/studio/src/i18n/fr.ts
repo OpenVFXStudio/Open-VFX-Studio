@@ -1019,6 +1019,7 @@ export const fr: Messages = {
     install: 'Installer',
     remove: 'Supprimer',
     removeAsk: (name: string, agentMade: boolean) => `Supprimer « ${name} » de cet ordinateur ?${agentMade ? ' Votre agent l’a créé : il ne pourra pas être retéléchargé.' : ''}`,
+    removeTakenBackAsk: (name: string) => `Supprimer « ${name} » de cet ordinateur ? Retiré par OVS : impossible de le réinstaller.`,
     installing: (percent: number) => `Installation · ${f.percent(percent)}`,
     verifiedBadge: 'Vérifié',
     downloads: (n: number) => s(n, 'téléchargement', 'téléchargements'),

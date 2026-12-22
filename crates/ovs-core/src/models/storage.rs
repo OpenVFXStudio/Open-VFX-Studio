@@ -50,7 +50,7 @@ pub struct Row {
     pub by: Vec<String>,
     /// The person can remove it.
     pub remove: bool,
-    /// It cannot be downloaded again, for this is where it came from.
+    /// It cannot come back by a download, for this is where it came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<Origin>,
 }
@@ -61,6 +61,8 @@ pub struct Row {
 pub enum Origin {
     /// The person's agent wrote it; its code goes with it ([`install::remove`]).
     Agent,
+    /// The collection took it back since ([`super::collection`]): it is not installed again.
+    TakenBack,
     /// An add-on the person brought in from a file.
     File,
 }
@@ -309,10 +311,14 @@ pub fn measure(m: &Models) -> Sizes {
             }
         }
         let files = of_model.get(&r.id).copied().unwrap_or(0);
-        let made = agent::own_env(r) || agent_family::made_by_agent(r);
+        let from = if r.source.as_deref() == Some("agent") {
+            Some(Origin::Agent)
+        } else {
+            super::collection::withdrawn(m, r).map(|_| Origin::TakenBack)
+        };
         rows.push(Row {
             python,
-            from: made.then_some(Origin::Agent),
+            from,
             ..row(Kind::Model, &r.id, &r.name, files + python)
         });
     }

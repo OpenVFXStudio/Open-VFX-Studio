@@ -90,8 +90,8 @@ describe('what takes space', () => {
     await waitFor(() => expect(sent('DELETE').map((c) => c.url)).toEqual(['/api/models/paint']))
   })
 
-  it('says that what cannot be downloaded again cannot: a model the agent made, an add-on from a file', async () => {
-    storage.sizes.rows = [row({}), row({ id: 'mine', name: 'Mine', from: 'agent' }), row({ kind: 'addon', id: 'ink', name: 'Ink', from: 'file' })]
+  it('says that what cannot come back cannot: a model the agent made, one OVS took back, an add-on from a file', async () => {
+    storage.sizes.rows = [row({}), row({ id: 'mine', name: 'Mine', from: 'agent' }), row({ id: 'ovs.gone', name: 'Gone', from: 'takenBack' }), row({ kind: 'addon', id: 'ink', name: 'Ink', from: 'file' })]
     show()
     const said = async (name: string) => {
       fireEvent.click(await screen.findByRole('button', { name: `Remove ${name}` }))
@@ -100,10 +100,11 @@ describe('what takes space', () => {
       return text
     }
     expect(await said('Paint')).toContain('To use it again, it has to be downloaded again.')
-    const [mine, ink] = [await said('Mine'), await said('Ink')]
+    const [mine, gone, ink] = [await said('Mine'), await said('Gone'), await said('Ink')]
     expect(mine).toContain("This frees 30\u00a0GB. Your agent made it, so it can't be downloaded again.")
+    expect(gone).toContain("This frees 30\u00a0GB. OVS took it back, so it can't be installed again.")
     expect(ink).toContain('It came from a file on this PC. To use it again, you need that file.')
-    for (const x of [mine, ink]) expect(x).not.toContain('it has to be downloaded again')
+    for (const x of [mine, gone, ink]) expect(x).not.toContain('it has to be downloaded again')
   })
 
   it('clears a Python nothing uses by its own way', async () => {

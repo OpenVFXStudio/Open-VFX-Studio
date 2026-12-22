@@ -7,6 +7,7 @@ import { plainError } from '../errors'
 import { t as words, useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
 import { adoptFolder, backToUsual, changed, deleteLeft, goOn, keepOld, lookAgain, MOVE, movingJob, sizeOf, startMove, toStorage, useFolderChanges, useModelsFolder, whyStopped, type FolderLeft, type FolderLook } from '../modelsFolder'
+import { removeAsk, type Origin } from '../removeAsk'
 import { useStudio, type Job } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { Reason } from '../ui/Reason'
@@ -14,7 +15,7 @@ import { Skeleton } from '../ui/Skeleton'
 import '../styles/storage.css'
 
 type UsedBy = { looks: string[]; techniques: string[]; styles: string[] }
-type Row = { kind: 'model' | 'addon' | 'shared' | 'python' | 'leftFiles' | 'leftPython' | 'other'; id: string; name: string; bytes: number; python: number; by?: string[]; remove: boolean; usedBy?: UsedBy; /** Cannot be downloaded again: the agent made it, or it came from a file. */ from?: 'agent' | 'file' }
+type Row = { kind: 'model' | 'addon' | 'shared' | 'python' | 'leftFiles' | 'leftPython' | 'other'; id: string; name: string; bytes: number; python: number; by?: string[]; remove: boolean; usedBy?: UsedBy; from?: Origin }
 type Sizes = { measuring: boolean; free: number; homeFree?: number; sizes?: { rows: Row[]; total: number; python: number } }
 
 /** How many rows show before Show all. */
@@ -72,8 +73,7 @@ export function ModelStorage() {
   const remove = async (r: Row) => {
     const own = r.kind === 'model' || r.kind === 'addon'
     const name = nameOf(r, m)
-    const removeAsk = r.from === 'agent' ? m.removeAgentAsk : r.from === 'file' ? m.removeFileAsk : m.removeAsk
-    const ask = own ? formats().sentences([removeAsk(name, sizeOf(r.bytes)), ...stops(r.usedBy, m)]) : m.clearAsk(name, sizeOf(r.bytes))
+    const ask = own ? formats().sentences([removeAsk(all, name, r.from, sizeOf(r.bytes)), ...stops(r.usedBy, m)]) : m.clearAsk(name, sizeOf(r.bytes))
     if (!(await askConfirm(ask, m.remove, undefined, true))) return
     setNote(null)
     setWorking(true)

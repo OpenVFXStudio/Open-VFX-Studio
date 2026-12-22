@@ -257,12 +257,23 @@ async fn a_withdrawn_entry_is_said_and_not_installed() {
     refresh(&s).await.unwrap();
     install(&s, "ovs.cleaner", json!({})).await;
     let gone = json!({"withdrawn": [{"id": "cleaner", "why": "It cuts words.", "date": "2026-12-21"}, {"id": "other", "why": "Licence."}]});
-    site.publish("21", &[], gone);
+    site.publish("21", &[], gone.clone());
     refresh(&s).await.unwrap();
     // Installed: it stays, and says so. Not installed: it is gone.
     let c = card(&s, "ovs.cleaner").await.unwrap();
     assert_eq!(c["collection"]["withdrawn"]["why"], "It cuts words.");
     assert!(card(&s, "ovs.other").await.is_none());
+    let from = || {
+        let sizes = ovs_core::models::storage::measure(&s.models);
+        let row = sizes.rows.into_iter().find(|r| r.id == "ovs.cleaner");
+        serde_json::to_value(row.unwrap()).unwrap()["from"].clone()
+    };
+    assert_eq!(from(), "takenBack", "removing it is final");
+    site.publish("22", &both, json!({"withdrawn": []}));
+    refresh(&s).await.unwrap();
+    assert_eq!(from(), Value::Null, "its own Python makes it no agent's");
+    site.publish("23", &[], gone);
+    refresh(&s).await.unwrap();
     remove(&s, "ovs.cleaner").await;
     assert!(card(&s, "ovs.cleaner").await.is_none());
 }

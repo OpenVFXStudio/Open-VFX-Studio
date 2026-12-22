@@ -25,6 +25,7 @@ export const storage: typeof storageEn = {
     removeOf: (name) => `移除：${name}`,
     removeAsk: (name, size) => `要移除 ${name} 嗎？會釋放 ${size}。之後要再使用，就必須重新下載。`,
     removeAgentAsk: (name, size) => `要移除 ${name} 嗎？會釋放 ${size}。它是你的 AI 代理製作的，無法重新下載。`,
+    removeTakenBackAsk: (name, size) => `要移除 ${name} 嗎？會釋放 ${size}。OVS 已下架這個模型，移除後無法再安裝。`,
     removeFileAsk: (name, size) => `要移除 ${name} 嗎？會釋放 ${size}。它來自這台電腦上的一個檔案。之後要再使用，就需要那個檔案。`,
     clearAsk: (name, size) => `要移除「${name}」的檔案嗎？會釋放 ${size}。已安裝的模型都不會用到這些檔案。`,
     stops: '移除後，以下項目會無法使用。',

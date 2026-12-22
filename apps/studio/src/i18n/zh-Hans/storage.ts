@@ -24,6 +24,7 @@ export const storage: Messages['storage'] = {
   removeOf: (name) => `移除：${name}`,
   removeAsk: (name, size) => `移除“${name}”？它会从磁盘上删除，释放 ${size}。以后要再次使用，需要重新下载。`,
   removeAgentAsk: (name, size) => `移除“${name}”？它会从磁盘上删除，释放 ${size}。它是由你的智能体制作的，无法重新下载。`,
+  removeTakenBackAsk: (name, size) => `移除“${name}”？它会从磁盘上删除，释放 ${size}。OVS 已下架此模型，移除后无法再安装。`,
   removeFileAsk: (name, size) => `移除“${name}”？它会从磁盘上删除，释放 ${size}。它来自这台电脑上的一个文件。以后要再次使用，需要那个文件。`,
   clearAsk: (name, size) => `移除“${name}”的文件？它们会从磁盘上删除，释放 ${size}。已安装的模型都不使用这些文件。`,
   stops: '以下内容将无法使用：',

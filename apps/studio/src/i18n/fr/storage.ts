@@ -28,6 +28,7 @@ export const storageFr: typeof storageEn = {
     // A model or an add-on: no "le" or "la" for it.
     removeAsk: (name, size) => `Supprimer « ${name} » ? Cela libérera ${size}. Pour vous en resservir, il faudra refaire le téléchargement.`,
     removeAgentAsk: (name, size) => `Supprimer « ${name} » ? Cela libérera ${size}. Créé par votre agent : impossible de le retélécharger.`,
+    removeTakenBackAsk: (name, size) => `Supprimer « ${name} » ? Cela libérera ${size}. Retiré par OVS : impossible de le réinstaller.`,
     removeFileAsk: (name, size) => `Supprimer « ${name} » ? Cela libérera ${size}. Il provient d’un fichier de ce PC. Pour vous en resservir, il vous faudra ce fichier.`,
     clearAsk: (name, size) => `Supprimer ces fichiers : « ${name} » ? Cela libérera ${size}. Aucun modèle installé ne les utilise.`,
     stops: 'Ceci ne fonctionnera plus :',

@@ -26,6 +26,7 @@ export const storageDe: typeof storageEn = {
     // "es": the model or the add-on.
     removeAsk: (name, size) => `${name} entfernen? Das gibt ${size} frei. Wenn Sie es wieder verwenden möchten, müssen Sie es noch einmal herunterladen.`,
     removeAgentAsk: (name, size) => `${name} entfernen? Das gibt ${size} frei. Ihr Agent hat es erstellt, daher lässt es sich nicht noch einmal herunterladen.`,
+    removeTakenBackAsk: (name, size) => `${name} entfernen? Das gibt ${size} frei. OVS hat das Modell zurückgezogen, daher lässt es sich nicht noch einmal installieren.`,
     removeFileAsk: (name, size) => `${name} entfernen? Das gibt ${size} frei. Es stammt aus einer Datei auf diesem PC. Wenn Sie es wieder verwenden möchten, brauchen Sie diese Datei.`,
     clearAsk: (name, size) => `Die Dateien von „${name}“ entfernen? Das gibt ${size} frei. Kein installiertes Modell verwendet sie.`,
     stops: 'Nach dem Entfernen funktionieren nicht mehr:',
