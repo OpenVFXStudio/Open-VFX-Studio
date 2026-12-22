@@ -24,6 +24,7 @@ fn opts() -> GraphOptions {
         speed_sounds: Default::default(),
         effect_files: Default::default(),
         untagged_hd: Default::default(),
+        ducking: Default::default(),
     }
 }
 
@@ -48,6 +49,8 @@ fn layer(kind: LayerKind, source: LayerSource) -> Layer {
         cut: None,
         hold: None,
         ramps: vec![],
+        tone: None,
+        ducks: vec![],
     }
 }
 

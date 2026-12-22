@@ -5,6 +5,7 @@ mod atomic;
 mod bin;
 mod channels;
 mod encoders;
+pub mod fft;
 pub mod grid;
 mod hwdecode;
 pub mod js;
@@ -14,6 +15,7 @@ mod probe;
 mod proxy;
 mod remux;
 mod reverse;
+mod sound_profile;
 mod stall;
 mod thumbs;
 mod waveform;
@@ -31,6 +33,7 @@ pub use probe::{MediaKind, Probe, frame_count, probe};
 pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
+pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
 
 /// An ffmpeg numbered-file pattern (`frames/%05d.png`) under `dir`: a `%` in the folder's own name is written `%%`,

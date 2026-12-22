@@ -14,6 +14,7 @@ import { planDragTo } from '../src/timeline/dragPlan'
 import { acrossPlan, deletePlan, splitPlan } from '../src/timeline/edits'
 import { deleteOps, splitOps } from '../src/timeline/interactions'
 import { addTrackOps, groupWithOps, moveTrackOps, setTracks } from '../src/timeline/trackEdits'
+import { toneOnTrackOps } from '../src/sound/SoundSections'
 import { HUMAN } from '../src/store'
 import { addLinePlan } from '../src/words/addLine'
 import { joinLine, linesOf, replaceIn, retime, setText, splitLine } from '../src/words/lines'
@@ -59,6 +60,10 @@ const BUILT: Record<string, () => Op[]> = {
   'add a caption track': () => addTrackOps('s', seq.tracks, 'caption', 0),
   'move a track': () => moveTrackOps('s', seq.tracks, 0, -1),
   'group tracks': () => groupWithOps('s', seq.tracks, 0, -1, 'G'),
+  'the same voice settings on a track': () => {
+    const items = [clip('x', 0, { sound: { low: 3, denoise: 0.5 } }), clip('y', 100)]
+    return toneOnTrackOps({ project: { assets: { a: asset } } as unknown as P.Project, sequence: seq, track: track('A1', 'audio', items), item: items[0]! })
+  },
   'set tracks': () => setTracks('s', ['V1'], { muted: true }),
   'a clip across to a new sound track': () => acrossPlan({ ...seq, tracks: [v1, a1, seq.tracks[3]!] }, q, 120, 1).ops,
   'a clip across to a new video track': () => acrossPlan(seq, a1.items[1]!, 0, 1).ops,

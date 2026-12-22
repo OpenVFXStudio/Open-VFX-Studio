@@ -665,6 +665,13 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub audio: Option<bool>,
+    /// The clip's own sound settings ([`crate::sound`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub sound: Option<crate::sound::ClipSound>,
     /// The item this one was made as a copy of (Subject on top), shown as a pair.
     #[serde(
         default,
@@ -1115,6 +1122,13 @@ impl Schema for Item {
                         "Number must be less than or equal to 20",
                     );
                 }
+                for (name, v, (min, max)) in c.sound.iter().flat_map(|s| s.fields()) {
+                    is.check(
+                        v.is_none_or(|v| (min..=max).contains(&v)),
+                        &join(path, &format!("sound.{name}")),
+                        &format!("Number must be from {min} to {max}"),
+                    );
+                }
                 is.check(
                     c.link.as_deref() != Some(""),
                     &join(path, "link"),
@@ -1317,6 +1331,13 @@ pub struct Track {
         serialize_with = "num::ser_opt"
     )]
     pub pan: Option<f64>,
+    /// It steps back while other tracks speak ([`crate::sound::Duck`]). Absent: it does not.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub duck: Option<crate::sound::Duck>,
     /// Sorted by `start`, never overlapping (kept so by the ops).
     pub items: Vec<Item>,
 }
@@ -1340,6 +1361,7 @@ impl Track {
             group: self.group.clone(),
             volume_db: self.volume_db,
             pan: self.pan,
+            duck: self.duck.clone(),
             items,
         }
     }
@@ -1375,6 +1397,25 @@ impl Schema for Track {
                 &join(path, "pan"),
                 "a pan is -1 (left) to 1 (right)",
             );
+        }
+        if let Some(d) = &self.duck {
+            let path = join(path, "duck");
+            for (name, v, (min, max)) in [
+                ("by", d.by, crate::sound::DUCK_BY),
+                ("fade", d.fade, crate::sound::DUCK_FADE),
+            ] {
+                is.check(
+                    (min..=max).contains(&v),
+                    &join(&path, name),
+                    &format!("Number must be from {min} to {max}"),
+                );
+            }
+            if let Some(ids) = &d.under {
+                is.check(!ids.is_empty(), &join(&path, "under"), "give a track");
+                for (i, id) in ids.iter().enumerate() {
+                    is.id(id, &join(&path, &format!("under.{i}")));
+                }
+            }
         }
         for (i, it) in self.items.iter().enumerate() {
             it.check(is, &join(path, &format!("items.{i}")));
@@ -1502,10 +1543,14 @@ impl Sequence {
     /// Whether it uses the mixer: a level or a pan of a track, the master.
     fn uses_sound(&self) -> bool {
         self.master_db.is_some()
-            || self
-                .tracks
-                .iter()
-                .any(|t| t.volume_db.is_some() || t.pan.is_some())
+            || self.tracks.iter().any(|t| {
+                t.volume_db.is_some()
+                    || t.pan.is_some()
+                    || t.duck.is_some()
+                    || t.items
+                        .iter()
+                        .any(|i| matches!(i, Item::Clip(c) if c.sound.is_some()))
+            })
     }
 }
 
@@ -1868,6 +1913,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         group: None,
         volume_db: None,
         pan: None,
+        duck: None,
         items: vec![],
     };
     let sequence = Sequence {

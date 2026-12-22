@@ -2,7 +2,7 @@
 //! master, and the track and master of every sequence it is nested in). TS `sound.ts`, rule for rule.
 use serde::{Deserialize, Serialize};
 
-use crate::schema::num;
+use crate::schema::{num, present};
 
 /// A fader: decibels, least and most.
 pub const FADER_DB: (f64, f64) = (-60.0, 12.0);
@@ -34,6 +34,148 @@ impl MixStep {
             pan: some(pan),
         };
         (step != MixStep::default()).then_some(step)
+    }
+}
+
+/// A band of a clip's tone: decibels, least and most.
+pub const BAND_DB: (f64, f64) = (-12.0, 12.0);
+
+/// A clip's own sound settings (`ClipItem::sound`): where it is in the stereo picture, three bands in decibels, and how
+/// much of each voice tool (0..1). Each absent (or 0) one leaves the sound as it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipSound {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub pan: Option<f64>,
+    #[serde(flatten)]
+    pub tone: Tone,
+}
+
+/// Everything of a clip's sound settings but its pan, which is a strip ([`MixStep`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tone {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub low: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub mid: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub high: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub even: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub clarity: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present",
+        serialize_with = "num::ser_opt"
+    )]
+    pub denoise: Option<f64>,
+}
+
+impl Tone {
+    fn each(self, f: impl Fn(f64) -> Option<f64>) -> Tone {
+        let g = |v: Option<f64>| v.and_then(&f);
+        Tone {
+            low: g(self.low),
+            mid: g(self.mid),
+            high: g(self.high),
+            even: g(self.even),
+            clarity: g(self.clarity),
+            denoise: g(self.denoise),
+        }
+    }
+
+    /// The settings that change something, or `None` when none does.
+    pub fn set(self) -> Option<Tone> {
+        let t = self.each(|v| (v != 0.0).then_some(v));
+        (t != Tone::default()).then_some(t)
+    }
+}
+
+impl ClipSound {
+    /// Every setting with its name and its range.
+    pub(crate) fn fields(&self) -> [(&'static str, Option<f64>, (f64, f64)); 7] {
+        let t = &self.tone;
+        [
+            ("pan", self.pan, (-1.0, 1.0)),
+            ("low", t.low, BAND_DB),
+            ("mid", t.mid, BAND_DB),
+            ("high", t.high, BAND_DB),
+            ("even", t.even, (0.0, 1.0)),
+            ("clarity", t.clarity, (0.0, 1.0)),
+            ("denoise", t.denoise, (0.0, 1.0)),
+        ]
+    }
+}
+
+/// Ducking: a track (music) that steps back while others speak: by how many decibels, how many seconds it takes to go
+/// down and to come back, and for which tracks (absent: every other track with sound that does not step back itself).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Duck {
+    #[serde(serialize_with = "num::ser")]
+    pub by: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub fade: f64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub under: Option<Vec<String>>,
+}
+
+pub const DUCK_BY: (f64, f64) = (1.0, 40.0);
+pub const DUCK_FADE: (f64, f64) = (0.05, 3.0);
+
+/// A ducked track a sound passes: frame `f` of the root timeline is frame `f - shift` of that track's sequence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuckRef {
+    pub sequence: String,
+    pub track: String,
+    pub shift: i64,
+}
+
+/// What a ducked track does along its sequence: (frame, decibels) points, 0 outside them (ovs-render `duck.rs`).
+pub type DuckPoints = Vec<(f64, f64)>;
+
+/// How many decibels a line of points adds at `frame` (0 or less).
+pub fn duck_db(points: &[(f64, f64)], frame: f64) -> f64 {
+    let i = points.partition_point(|p| p.0 <= frame);
+    match (i.checked_sub(1).map(|i| points[i]), points.get(i)) {
+        (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (frame - a.0) / (b.0 - a.0),
+        _ => 0.0,
     }
 }
 

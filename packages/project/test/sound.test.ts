@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyOps, schemaVersion, TrackSchema, type Actor, type Op, type OpState, type Sequence } from '../src/index.js'
 import { resolveTimeline } from '../src/resolve.js'
-import { mixMatrix, panMatrix } from '../src/sound.js'
+import { duckDb, ducksDb, mixMatrix, panMatrix } from '../src/sound.js'
 import levelCases from '../../../conformance/sound/levels.json' with { type: 'json' }
 import { runLevelsCase, type LevelsCase } from './conformance-runner.js'
 
@@ -38,6 +38,71 @@ const done = (st: OpState, ops: Op[]) => {
 }
 const layersOf = (st: OpState) => resolveTimeline(st.project, st.sequences, 'q', { start: 0, end: 30 })
 const mixOf = (st: OpState, id: string) => layersOf(st).find((l) => l.itemId === id && l.kind === 'audio')?.mix
+
+describe('ducking', () => {
+  const duck = { by: 9, fade: 0.4 }
+  const set = (st: OpState, sequence: string, track: string, v: unknown) => done(st, [{ op: 'setTrack', sequence, track, patch: { duck: v } } as Op])
+  const ducksOf = (st: OpState, id: string) => layersOf(st).find((l) => l.itemId === id && l.kind === 'audio')?.ducks
+
+  it('is one block of a track, replaced whole and taken off with null', () => {
+    const a = set(state(), 'q', 'a', { ...duck, under: ['v'] })
+    expect(a.state.sequences.get('q')!.tracks[1]!.duck).toStrictEqual({ ...duck, under: ['v'] })
+    expect(schemaVersion(a.state.sequences.values())).toBe(3)
+    expect(set(a.state, 'q', 'a', duck).state.sequences.get('q')!.tracks[1]!.duck).toStrictEqual(duck)
+    expect('duck' in set(a.state, 'q', 'a', null).state.sequences.get('q')!.tracks[1]!).toBe(false)
+  })
+
+  it('is known to every sound that passes the track, in the time of its sequence', () => {
+    const st = set(set(state(), 'q', 'n', duck).state, 'in', 'ia', duck).state
+    expect(ducksOf(st, 'i')).toStrictEqual([{ sequence: 'in', track: 'ia', shift: 0 }, { sequence: 'q', track: 'n', shift: 0 }])
+    expect(ducksOf(st, 'm')).toBeUndefined()
+    expect(layersOf(state()).some((l) => 'ducks' in l)).toBe(false)
+  })
+
+  it('follows its line between the points and is nothing outside them', () => {
+    const line = [[10, 0], [20, -9], [30, -9], [50, 0]] as const
+    expect([0, 10, 15, 20, 25, 40, 50, 99].map((f) => duckDb(line, f))).toStrictEqual([0, 0, -4.5, -9, -9, -4.5, 0, 0].map((v) => v + 0))
+    expect(duckDb([], 5)).toBe(0)
+    expect(ducksDb([{ sequence: 'q', track: 'a', shift: 100 }, { sequence: 'in', track: 'b', shift: 0 }], (s) => (s === 'q' ? line : undefined), 115)).toBe(-4.5)
+  })
+})
+
+describe("a clip's own sound settings", () => {
+  const set = (st: OpState, sound: unknown) => done(st, [{ op: 'setItem', sequence: 'q', item: 'm', patch: { sound } } as Op])
+  const soundOf = (st: OpState) => (st.sequences.get('q')!.tracks[1]!.items[0] as { sound?: object }).sound
+
+  it('merges a patch in; 0 and null take a setting off, and no block is left empty', () => {
+    const a = set(state(), { pan: -0.5, low: 3, even: 0 })
+    expect(soundOf(a.state)).toStrictEqual({ pan: -0.5, low: 3 })
+    const b = set(a.state, { low: 0, denoise: 1 })
+    expect(soundOf(b.state)).toStrictEqual({ pan: -0.5, denoise: 1 })
+    expect(soundOf(set(b.state, { pan: null, denoise: 0 }).state)).toBeUndefined()
+    expect(soundOf(set(b.state, null).state)).toBeUndefined()
+    const undone = applyOps(b.state, b.inverse, josh, new Map())
+    expect(undone.ok && soundOf(undone.state)).toStrictEqual({ pan: -0.5, low: 3 })
+  })
+
+  it('refuses settings out of range, and a block of another kind', () => {
+    for (const sound of [{ pan: 1.1 }, { low: 12.5 }, { high: -13 }, { even: 1.1 }, { denoise: -0.1 }, { mid: '3' }, 3, []])
+      expect(applyOps(state(), [{ op: 'setItem', sequence: 'q', item: 'm', patch: { sound } } as never], josh, new Map()).ok, JSON.stringify(sound)).toBe(false)
+  })
+
+  it('a pan is the first strip the sound passes, the rest its tone; the picture has neither', () => {
+    const st = done(state(), [
+      { op: 'setTrack', sequence: 'q', track: 'v', patch: { volumeDb: -3 } },
+      { op: 'setItem', sequence: 'q', item: 'c', patch: { sound: { pan: 1, clarity: 0.5 } } },
+    ]).state
+    const [picture, sound] = layersOf(st)
+    expect(picture).not.toHaveProperty('tone')
+    expect(sound).toMatchObject({ mix: [{ pan: 1 }, { volumeDb: -3 }], tone: { clarity: 0.5 } })
+    expect(layersOf(state()).some((l) => 'tone' in l || 'mix' in l)).toBe(false)
+  })
+
+  it('a project that uses one is written with version 3', () => {
+    expect(schemaVersion(state().sequences.values())).toBe(1)
+    expect(schemaVersion(set(state(), { low: 1 }).state.sequences.values())).toBe(3)
+  })
+})
 
 describe('track and master levels', () => {
   it('a track takes a volume and a pan; 0 and null are stored as absent', () => {

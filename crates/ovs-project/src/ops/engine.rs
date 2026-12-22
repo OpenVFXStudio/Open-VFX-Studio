@@ -430,6 +430,7 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
             "group" => back.group = Some(track.group.clone()),
             "volumeDb" => back.volume_db = Some(track.volume_db),
             "pan" => back.pan = Some(track.pan),
+            "duck" => back.duck = Some(track.duck.clone()),
             _ => return Err(invalid(format!("{k} cannot be set on a track"), None)),
         }
         let flag = matches!(k.as_str(), "muted" | "locked" | "solo" | "ripple");
@@ -438,7 +439,7 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
         let absent = match k.as_str() {
             "locked" | "solo" => v == &Value::Bool(false),
             "ripple" => v == &Value::Bool(true),
-            "height" | "color" | "group" => v.is_null(),
+            "height" | "color" | "group" | "duck" => v.is_null(),
             "volumeDb" | "pan" => v.is_null() || v.as_f64() == Some(0.0),
             _ => false,
         };
@@ -1149,6 +1150,7 @@ impl Ctx<'_> {
             group: t.group.clone().map(Some),
             volume_db: t.volume_db.map(Some),
             pan: t.pan.map(Some),
+            duck: t.duck.clone().map(Some),
             ..Default::default()
         };
         let inv = Op::AddTrack {
@@ -1588,6 +1590,7 @@ impl Ctx<'_> {
                 "audio",
                 "linkedTo",
                 "link",
+                "sound",
                 "speed",
                 "speedFrom",
                 "speedCut",
@@ -1653,6 +1656,26 @@ impl Ctx<'_> {
                         .unwrap_or_default();
                     c.extend(cp.iter().map(|(k, v)| (k.clone(), v.clone())));
                     next.insert("color".into(), Value::Object(c));
+                }
+            } else if k == "sound" {
+                // Merged like a colour block; a 0 or null takes a setting off, and no block is left empty.
+                need!(
+                    v.is_null() || v.is_object(),
+                    Some(&id),
+                    "sound patch must be an object or null"
+                );
+                let mut s = next.remove("sound").unwrap_or_default();
+                let mut s = std::mem::take(&mut s)
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                match v.as_object() {
+                    Some(p) => s.extend(p.iter().map(|(k, v)| (k.clone(), v.clone()))),
+                    None => s.clear(),
+                }
+                s.retain(|_, v| !v.is_null() && v.as_f64() != Some(0.0));
+                if !s.is_empty() {
+                    next.insert("sound".into(), Value::Object(s));
                 }
             } else if v.is_null()
                 && (k == "mask"

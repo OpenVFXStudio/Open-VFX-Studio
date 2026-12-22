@@ -1296,7 +1296,39 @@ function sound() {
   ops(F, 'setMaster to null takes it off', after(loud), [master(null)])
   ops(F, 'a failing op after setMaster leaves the master as it was', after(loud), [master(1), mv('ghost', 1)], { want: 'NotFound' })
   for (const [name, v] of [['a level over 12', 13], ['no level', undefined], ['text', '1']] as const) ops(F, `setMaster with ${name} is Invalid`, two, [master(v)], { want: 'Invalid' })
+  // Ducking: the whole block at once.
+  const duck = ops(F, 'setTrack lets a track step back under speech', two, [st(A1, { duck: { by: 9.5, fade: 0.25, under: [V1] } })])
+  ops(F, 'its inverse lets it be', after(duck), inverseOf(duck))
+  const other = ops(F, 'another ducking replaces the whole of it', after(duck), [st(A1, { duck: { by: 40, fade: 3 } })])
+  ops(F, 'the inverse of that brings the first back', after(other), inverseOf(other))
+  ops(F, 'ducking null takes it off', after(duck), [st(A1, { duck: null })])
+  for (const [name, v] of [
+    ['under 1 dB', { by: 0.5, fade: 0.5 }],
+    ['over 40 dB', { by: 41, fade: 0.5 }],
+    ['too quick', { by: 12, fade: 0.01 }],
+    ['too slow', { by: 12, fade: 3.5 }],
+    ['without how fast', { by: 12 }],
+    ['for no track', { by: 12, fade: 0.5, under: [] }],
+    ['that is a number', 12],
+  ] as const) ops(F, `a ducking ${name} is Invalid`, two, [st(A1, { duck: v })], { want: 'Invalid' })
   ops(F, 'setMaster in an unknown sequence is NotFound', two, [master(1, 'q-ghost')], { want: 'NotFound' })
+}
+
+// ops: a clip's own sound settings
+function clipSound() {
+  const F = 'sound'
+  const two = twoClips()
+  const snd = (sound: unknown, item = 'c1'): Op => ({ op: 'setItem', sequence: SEQ, item, patch: { sound } }) as Op
+  const set = ops(F, "setItem sets a clip's sound settings", two, [snd({ pan: -0.25, low: 3, mid: -1.5, high: 12, even: 0.5, clarity: 1, denoise: 0.75 })])
+  ops(F, 'its inverse takes them off again', after(set), inverseOf(set))
+  const some = ops(F, 'a sound patch merges, and 0 or null takes a setting off', after(set), [snd({ pan: 0.5, low: 0, mid: null, even: 0 })])
+  ops(F, 'its inverse brings them back', after(some), inverseOf(some))
+  ops(F, 'the last setting taken off leaves no block', build(two, [snd({ low: 3 })]), [snd({ low: 0 })])
+  ops(F, 'a sound patch of zeros on a clip without settings leaves none', two, [snd({ low: 0, pan: 0 })])
+  ops(F, 'sound null takes the whole block off', after(set), [snd(null)])
+  ops(F, 'both halves of a split keep the settings', after(set), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }])
+  for (const [name, v] of [['a pan past the left', { pan: -1.5 }], ['a band over 12 dB', { high: 12.5 }], ['an amount over 1', { even: 1.5 }], ['an amount under 0', { denoise: -0.5 }], ['text', { mid: '1' }], ['a number for the block', 1], ['a list for the block', []]] as const)
+    ops(F, `a clip's sound with ${name} is Invalid`, two, [snd(v)], { want: 'Invalid' })
 }
 
 // ops: track fields, moving and removing tracks, locked tracks, links and marker colours (spec
@@ -1675,6 +1707,12 @@ function resolves() {
     res('sound', 'a level and a pan reach the sound layers of the track', project, [mk(strip(mix, { v2: { volumeDb: -6 }, a: { pan: 0.5, volumeDb: 3 } }))], { start: 0, end: 30 })
     res('sound', 'the master is the last strip of every sound', project, [led(mk(strip(mix, { a: { volumeDb: 3 } })), -2)], { start: 0, end: 30 })
     res('sound', 'a nested sound passes its own strips, then those it is nested in', project, [led(mk(strip(outer, { v: { pan: -1 } })), 1), led(mk(strip(inner, { ia: { volumeDb: -4 } }), 'child'), -5)], { start: 0, end: 30 })
+    const duck = { by: 12, fade: 0.5 }
+    res('sound', 'a sound knows the ducked track it is on, and its pictures do not', project, [mk(strip(mix, { v2: { duck }, a: { duck: { ...duck, under: ['v'] } } }))], { start: 0, end: 30 })
+    res('sound', 'a nested sound knows every ducked track it passes, each in its own time', project, [mk(strip([T('v', 'video', [{ id: 'nest', type: 'sequence', start: 12, version: 1, sequence: 'child', in: 5, out: 30 } as Item])], { v: { duck } })), mk(strip(inner, { ia: { duck } }), 'child')], { start: 0, end: 60 })
+    const own = (sound: object) => mk([T('v', 'video', [vitem('c', 0, 30, { asset: 'v2', sound })]), { ...T('a', 'audio', [vitem('m', 0, 30, { asset: 'm1', sound })]), volumeDb: -2 }])
+    res('sound', "a clip's pan is the first strip of its sound", project, [own({ pan: 0.25 })], { start: 0, end: 30 })
+    res('sound', "a clip's bands and voice tools reach its sound layer as its tone", project, [own({ pan: -1, low: 3, high: -2, even: 0.5, clarity: 0.25, denoise: 1 })], { start: 0, end: 30 })
     const deep = mk([T('ct', 'video', [{ id: 'nest2', type: 'sequence', start: 0, version: 1, sequence: 'grand', in: 0, out: 100 } as Item])], 'child')
     const grand = mk([T('gt', 'video', [vitem('deepclip', 5, 50)])], 'grand')
     res(F, 'two levels of nesting accumulate offsets', project, [parent, deep, grand], { start: 0, end: 1000 })
@@ -2064,9 +2102,9 @@ function levels() {
   const c = (id: string, start: number, len: number, assetId: string, over: Record<string, unknown> = {}) => ({ ...clip(id, start, 0, len, assetId), version: 1, ...over }) as Item
   const t = (id: string, kind: 'video' | 'audio', items: Item[], over: Record<string, unknown> = {}) => ({ id, kind, name: id, muted: false, ...over, items }) as Sequence['tracks'][number]
   const q = (tracks: Sequence['tracks'], over: Record<string, unknown> = {}, id = 'q1') => ({ id, name: id, tracks, markers: [], comments: [], ...over }) as Sequence
-  const lev = (name: string, sequences: Sequence[], frames: number[], o: { chunkSec?: number; tolerance?: number } = {}) => {
+  const lev = (name: string, sequences: Sequence[], frames: number[], o: { chunkSec?: number; tolerance?: number; ducking?: LevelsCase['ducking'] } = {}) => {
     if (levelCases.some((x) => x.name === name)) throw new Error(`levels case twice: ${name}`)
-    const input = { name, project: structuredClone(project), sequences: structuredClone(sequences), sequence: 'q1', sources: all, chunkSec: o.chunkSec ?? 1, tolerance: o.tolerance ?? 0.05, frames }
+    const input = { name, project: structuredClone(project), sequences: structuredClone(sequences), sequence: 'q1', sources: all, chunkSec: o.chunkSec ?? 1, tolerance: o.tolerance ?? 0.05, ...(o.ducking ? { ducking: o.ducking } : {}), frames }
     const expect = runLevelsCase(input)
     if (!expect.levels.some((l) => l.left > 0 || l.right > 0)) throw new Error(`levels case is silent: ${name}`)
     levelCases.push({ ...input, expect })
@@ -2080,11 +2118,30 @@ function levels() {
   lev('pans to both sides', [q(dress({ v: { pan: 0.3 }, a: { pan: -0.6 }, b: { pan: 1 } }))], at)
   lev('level, pan and master together', [q(dress({ v: { pan: -1, volumeDb: 2 }, a: { pan: 0.45, volumeDb: -7 }, b: { pan: -0.2 } }), { masterDb: -5 })], at)
   lev('a muted track and a solo one', [q(dress({ v: { solo: true, volumeDb: -3 }, a: { muted: true }, b: { pan: 1 } }), { masterDb: 3 })], at)
+  lev("a clip's own pan comes before its track's", [q([t('a', 'audio', [c('s', 0, 70, 'st', { sound: { pan: 0.4 } })], { pan: -0.7, volumeDb: 2 }), t('b', 'audio', [c('m', 10, 60, 'mo', { sound: { pan: -1 } })])])], at)
   const keyed = { keys: [{ f: 0, v: -30 }, { f: 60, v: 0 }] }
   lev('a fade under a level and a pan', [q([t('a', 'audio', [c('s', 0, 70, 'st', { volumeDb: keyed })], { volumeDb: -6, pan: 0.5 })], { masterDb: 6 })], at, { tolerance: 0.1 })
   const fast = (id: string, start: number, assetId: string, speed: Keyed, range: [number, number]) => withSpeed({ ...clip(id, start, range[0], range[1], assetId), version: 1 } as ClipItem, speed, null) as Item
   lev('sped up, slowed and reversed clips pass the same strips', [q([t('a', 'audio', [fast('s', 0, 'st', 2, [0, 140])], { volumeDb: -6, pan: -0.5 }), t('b', 'audio', [fast('m', 0, 'mo', -1, [20, 90])], { pan: 0.7 }), t('v', 'video', [fast('p', 0, 'pic', 0.5, [30, 65])], { volumeDb: 3 })], { masterDb: -2 })], [6, 29, 30, 59, 60], { tolerance: 0.6 })
   const nest = { id: 'n', type: 'sequence', start: 0, version: 1, sequence: 'q2', in: 5, out: 70 } as Item
+  // Ducking. `ducking`: the line the core must find in the files; a word is there from 0.05 s before its clip to 0.05 s
+  // after it (in steps of 10 ms), and the way down and up lies outside.
+  const duck = { by: 12, fade: 0.5 }
+  const down = [[23.4, 0], [38.4, -12], [81.6, -12], [96.6, 0]] as [number, number][]
+  const slopes = [10, 27, 30, 36, 45, 59, 60, 80, 84, 89, 90, 100]
+  lev('music steps back under a voice, across chunks', [q([t('a', 'audio', [c('s', 0, 120, 'st')], { duck, volumeDb: -3, pan: 0.2 }), t('b', 'audio', [c('m', 40, 40, 'mo')])])], slopes, { tolerance: 0.1, ducking: { q1: { a: down } } })
+  lev('keyed, sped up and reversed music steps back the same', [
+    q([
+      t('a', 'audio', [c('s', 0, 120, 'st', { volumeDb: { keys: [{ f: 0, v: -12 }, { f: 100, v: 0 }] } })], { duck }),
+      t('v', 'video', [fast('p', 0, 'pic', -1.5, [0, 180])], { duck: { ...duck, under: ['b'] } }),
+      t('b', 'audio', [fast('m', 40, 'mo', 2, [0, 80])]),
+    ]),
+  ], slopes, { tolerance: 0.6, ducking: { q1: { a: down, v: down } } })
+  lev('a nested sequence steps back as a whole, and inside by itself', [
+    q([t('v', 'video', [{ id: 'n', type: 'sequence', start: 6, version: 1, sequence: 'q2', in: 0, out: 110 } as Item], { duck: { ...duck, by: 6 } }), t('a', 'audio', [c('s', 40, 40, 'st')])]),
+    q([t('ia', 'audio', [c('m', 0, 110, 'mo')], { duck }), t('iv', 'video', [c('p', 40, 40, 'pic')])], {}, 'q2'),
+  ], [12, 30, 38, 44, 59, 60, 84, 88, 90, 97, 104], { tolerance: 0.1, ducking: { q1: { v: down.map(([f, v]) => [f, v / 2] as [number, number]) }, q2: { ia: down } } })
+  lev('a voice that is turned off or down to nothing pushes nothing away', [q([t('a', 'audio', [c('s', 0, 70, 'st')], { duck }), t('b', 'audio', [c('m', 0, 70, 'mo', { volumeDb: -50 })]), t('v', 'video', [c('p', 0, 70, 'pic')], { muted: true })])], at, { ducking: { q1: { a: [] } } })
   lev('a nested sequence passes its own mixer, then the one it is in', [
     q([t('v', 'video', [nest], { volumeDb: -3, pan: 0.5 }), t('a', 'audio', [c('s', 0, 65, 'st')])], { masterDb: 1 }),
     q([t('ia', 'audio', [c('m', 0, 70, 'mo')], { pan: -1 }), t('iv', 'video', [c('p', 0, 70, 'pic')], { volumeDb: -9 })], { masterDb: 4 }, 'q2'),
@@ -2240,6 +2297,7 @@ function main() {
     trackSwitch()
     trackFields()
     sound()
+    clipSound()
     blurs()
     adjustments()
     history()

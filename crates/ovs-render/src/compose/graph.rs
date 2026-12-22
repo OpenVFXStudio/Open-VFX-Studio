@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 
 use ovs_project::AssetKind;
+use ovs_project::sound::duck_db;
 use serde::{Deserialize, Serialize};
 
 use super::chain::{self, ChunkUse};
@@ -77,11 +78,15 @@ pub struct GraphOptions {
     /// through a proxy or reversed intermediate.
     #[serde(default)]
     pub untagged_hd: std::collections::HashSet<String>,
+    /// What the ducked tracks do (`crate::duck`): every sound layer that passes one follows its points.
+    #[serde(default)]
+    pub ducking: crate::duck::Ducking,
 }
 
 /// The sound of a clip with speed, made through its whole time map (`crate::speed_sound`): `file` starts at the
 /// clip's first frame and is exactly as long as the clip. `cut` is the clip's own `speedCut`: a layer of the clip (cut
 /// by a chunk, a split or a sequence item's window) carries a larger one in its map, and starts that many frames in.
+/// A clip with a tone but no speed has one too, `cut` being its `in`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeedSound {
@@ -355,6 +360,7 @@ fn volume_filters(
     frames: i64,
     fps: f64,
     sr: f64,
+    ducking: &crate::duck::Ducking,
 ) -> Vec<String> {
     let plain = |db: f64| {
         if db == 0.0 {
@@ -363,7 +369,21 @@ fn volume_filters(
             vec![format!("volume={}dB", sec(db))]
         }
     };
-    if !l.volume_db.is_keyed() {
+    let ducks: Vec<(&[(f64, f64)], i64)> = l
+        .ducks
+        .iter()
+        .filter_map(|d| {
+            let points = ducking.get(&d.sequence)?.get(&d.track)?;
+            Some((points.as_slice(), d.shift))
+        })
+        .collect();
+    let stepped_back = |frame: f64| -> f64 {
+        ducks
+            .iter()
+            .map(|(p, shift)| duck_db(p, frame - *shift as f64))
+            .sum()
+    };
+    if !l.volume_db.is_keyed() && ducks.is_empty() {
         return plain(l.volume_db.value());
     }
     let n = js_round(sr / 100.0).max(1.0);
@@ -371,7 +391,7 @@ fn volume_filters(
     let gains: Vec<String> = (0..blocks)
         .map(|b| {
             let frame = first as f64 + b as f64 * n / sr * fps;
-            sec(10f64.powf(values_at(l, frame).volume_db / 20.0))
+            sec(10f64.powf((values_at(l, frame).volume_db + stepped_back(frame)) / 20.0))
         })
         .collect();
     let commands: Vec<String> = (1..blocks)
@@ -383,7 +403,7 @@ fn volume_filters(
         })
         .collect();
     if commands.is_empty() {
-        return plain(values_at(l, first as f64).volume_db);
+        return plain(values_at(l, first as f64).volume_db + stepped_back(first as f64));
     }
     vec![
         format!("asetnsamples=n={}:p=0", js_num(n)),
@@ -1094,9 +1114,18 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
         // A clip with speed (Clip speed, stage 2 plan in Open-VFX-Studio-dev, 2026-12-17-clip-speed) reads its part of
         // its clip's speed sound, made once through the whole map before the render's chunks (pitch kept, the same file
         // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: `atempo` starts
-        // every run afresh, and real sound clicked at every chunk boundary.
-        let (read_file, read_at) = match &l.speed {
-            Some(m) => {
+        // every run afresh, and real sound clicked at every chunk boundary. A clip with a tone (`crate::tone`) is read
+        // the same way: its file has the tone, and the time map if there is one.
+        let (read_file, read_at) = match (&l.speed, &l.tone) {
+            (None, Some(_)) => {
+                let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
+                    GraphError::MissingSpeedSound {
+                        item: l.item_id.clone(),
+                    }
+                })?;
+                (s.file.clone(), in_sec - s.cut as f64 / fps + cut)
+            }
+            (Some(m), _) => {
                 let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
                     GraphError::MissingSpeedSound {
                         item: l.item_id.clone(),
@@ -1106,7 +1135,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 let into = m.cut.saturating_sub(s.cut) as f64 / fps;
                 (s.file.clone(), into + cut)
             }
-            None => (file.clone(), in_sec + cut),
+            (None, None) => (file.clone(), in_sec + cut),
         };
         inputs.push(
             ["-ss", &sec(read_at), "-t", &dur, "-i", &read_file]
@@ -1125,6 +1154,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             end - start,
             fps,
             sr_n,
+            &o.ducking,
         ));
         chain.extend(super::sound::strip_filters(&l.mix));
         // To the sample, not the millisecond: a clip is read on in the next chunk exactly where this one ends (a delay

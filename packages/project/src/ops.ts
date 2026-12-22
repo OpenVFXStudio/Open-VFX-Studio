@@ -34,7 +34,7 @@ import {
 import { cutSettingsIssue } from './cuts.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
-import { FADER_DB } from './sound.js'
+import { FADER_DB, withSound, type ClipSound, type Duck } from './sound.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -60,6 +60,8 @@ export type ItemPatch = Partial<{
   in: number
   out: number
   audio: boolean
+  /** Merged into a clip's sound settings: a 0 or null takes one off, null for the block all of them. */
+  sound: { [K in keyof ClipSound]: number | null } | null
   /** null removes the link. */
   linkedTo: string | null
   /** The id a clip shares with those that belong to it; null removes it. */
@@ -94,6 +96,8 @@ export type TrackPatch = Partial<{
   /** Its strip in the mixer: decibels, and -1 (left) to 1 (right); 0 is stored as absent. */
   volumeDb: number | null
   pan: number | null
+  /** It steps back while other tracks speak: the whole of it, or null for not. */
+  duck: Duck | null
 }>
 
 /** `setMarker` patch: at least one field; a null colour removes it. */
@@ -446,6 +450,7 @@ function patchedTrack(t: Track, patch: unknown): { next: Track; back: TrackPatch
       case 'height':
       case 'color':
       case 'group':
+      case 'duck':
         back[k] = t[k] ?? null
         if (v === null) delete next[k]
         else next[k] = v
@@ -919,7 +924,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', ...EDGE_FIELDS, ...SPEED_GROUP],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', ...EDGE_FIELDS, ...SPEED_GROUP],
         scene: ['transform', 'props', 'in', ...EDGE_FIELDS],
         caption: ['text', 'style'],
         sequence: [],
@@ -942,6 +947,11 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
             need(isObj(v), 'color patch must be an object or null', item.id)
             next.color = { ...(item as ClipItem | AdjustmentItem).color, ...v }
           }
+        } else if (k === 'sound') {
+          need(v === null || isObj(v), 'sound patch must be an object or null', item.id)
+          const sound = v === null ? undefined : withSound((item as ClipItem).sound, v as Record<string, unknown>)
+          if (sound === undefined) delete next.sound
+          else next.sound = sound
         } else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]

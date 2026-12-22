@@ -19,7 +19,7 @@ export const clampDb = (db: number): number => Math.min(FADER_DB.max, Math.max(F
 export const dbText = (db: number): string => `${db > 0 ? '+' : ''}${db.toFixed(1)}`
 
 /** The tracks that can be heard, as the mixer shows them: sound tracks first, then pictures with sound in them. */
-export function heardTracks(seq: Sequence, assets: Readonly<Record<string, Asset>>): { track: Track; index: number }[] {
+export function heardTracks(seq: Pick<Sequence, 'tracks'>, assets: Readonly<Record<string, Asset>>): { track: Track; index: number }[] {
   const all = seq.tracks.map((track, index) => ({ track, index }))
   const sounds = (t: Track) => t.items.some((i) => i.type === 'sequence' || (i.type === 'clip' && assets[i.asset]?.hasAudio))
   return [...all.filter(({ track }) => track.kind === 'audio'), ...all.filter(({ track }) => track.kind === 'video' && sounds(track))]

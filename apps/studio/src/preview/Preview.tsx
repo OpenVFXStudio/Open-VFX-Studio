@@ -13,6 +13,7 @@ import { AdjustmentLayer } from './Adjustment'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
 import { channelGain } from '@ovs/project/levels'
+import { useFollowDucking } from '../sound/ducking'
 import { useLiveSound } from '../sound/live'
 import { useChannels } from './channels'
 import { dropSound, IDENTITY, playSound, silence } from './soundGraph'
@@ -83,7 +84,7 @@ type SpeedMedia = { path: string | null; state: 'none' | 'making' | 'ready' | 'u
  * request). `unavailable` (no H.264 encoder, a picture with transparency, a failed job, a refused request): the
  * preview does without it. `retry`: the file did not load (pruned since): forget it and ask again.
  */
-function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { retry: () => void } {
+export function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { retry: () => void } {
   const key = request ? speedKey(request, version) : ''
   const known = (): SpeedMedia => {
     if (!key) return { path: null, state: 'none' }
@@ -156,7 +157,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
   usePreviewPrefs((s) => s.volume)
   usePreviewPrefs((s) => s.muted)
   // A sound the core has made is stereo, as the render reads it; a file of one channel is a little quieter there than a browser plays it.
-  const spread = channelGain(useChannels(layer.type === 'audio' && layer.speedSound ? null : layer.assetId))
+  const spread = channelGain(useChannels(layer.type === 'audio' && layer.speedSound && !layer.meanwhile ? null : layer.assetId))
   useEffect(() => {
     const el = ref.current
     return () => void (el && dropSound(el))
@@ -171,7 +172,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
   }, [layer.itemId, layer.type, clock.base, clock.sign, parked])
   // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp or a
   // reversed clip plays muted too: its sound is its speed WAV.
-  const quiet = layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav)
+  const quiet = layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav || !!layer.made)
   // The clip's own volume and what the mixer does to it, as in the render.
   const setSound = (el: HTMLMediaElement, off: boolean, playing = false) =>
     off ? silence(el) : playSound(el, { gain: layer.volume * spread, mix: layer.mix ?? IDENTITY, track: layer.track }, playing, playing && !el.paused)
@@ -212,7 +213,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     // frame), kept to where the transport's clock is.
     const step = mediaStep(
       { currentTime: el.currentTime, paused: el.paused, nudge: nudge.current },
-      { at, play, past: rate > 0 ? framesPast(frame) : 0, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && !!layer.speed?.wav, stepped },
+      { at, play, past: rate > 0 ? framesPast(frame) : 0, fps, rate, layerRate: layer.rate, wavBacked: layer.type === 'video' && (!!layer.speed?.wav || !!layer.made), stepped },
     )
     nudge.current = step.nudge
     const playing = rate > 0 && !stepped && !step.scrub
@@ -379,11 +380,12 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
   )
 }
 
-/** A sound layer: the clip's own file, or its speed WAV once the core has made it (nothing until then). */
+/** A sound layer: the clip's own file, or the sound the core has made for it: a ramp's or a reversed clip's (nothing
+ *  until then), a clip's with its tone (without the tone until then). */
 function AudioLayer({ layer, mt, frame, fps, rate, parked }: { layer: Extract<PlayerLayer, { type: 'audio' }>; mt: string; frame: number; fps: number; rate: number; parked?: boolean }) {
   const sound = useSpeedMedia(speedRequest(layer), layer.speedSound?.version)
-  const wav = sound.path
-  if (layer.speedSound && !wav) return null
+  const wav = layer.meanwhile ? null : sound.path
+  if (layer.speedSound && !wav && layer.meanwhile !== 'own') return null
   return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} frame={frame} fps={fps} rate={rate} parked={parked} onError={wav ? sound.retry : undefined} />
 }
 
@@ -499,7 +501,8 @@ export function Preview() {
   // Made media (a masked or reversed proxy that became ready) changes where an effect frame reads its picture.
   const made = useSyncExternalStore(onMadeMedia, madeMedia)
   // `made` is read through the maps layersAt looks in.
-  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence }), [playhead, project, sequences, currentSequence, made])
+  const ducking = useFollowDucking()
+  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence, ducking }), [playhead, project, sequences, currentSequence, made, ducking])
   // Effect frames (clips with page effects) on screen and on standby, within the context budget, in one list in a
   // fixed order as scenes are: a frame keeps its iframe when it comes on screen.
   const onScreenFx = useMemo(() => layers.filter((l): l is EffectLayer => (l.type === 'video' || l.type === 'image') && !!l.pages), [layers])
@@ -542,8 +545,8 @@ export function Preview() {
   const span = useMemo(() => playSpan(range, end), [range, end])
   const near = loop && nearLoop(playhead, rate, span, end, fps)
   const parked = useMemo(
-    () => (near ? layersAt(span.from, { project, sequences, currentSequence }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
-    [near, span.from, project, sequences, currentSequence, made],
+    () => (near ? layersAt(span.from, { project, sequences, currentSequence, ducking }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
+    [near, span.from, project, sequences, currentSequence, made, ducking],
   )
   /** The items that have one waiting. */
   const waiting = useRef<readonly string[]>([])

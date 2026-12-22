@@ -2,6 +2,7 @@
 // rows in sight are mounted; they take their places from the same rows as the canvas and scroll with it.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Op, Track } from '@ovs/project'
+import { switchDuck } from '../sound/ducking'
 import { useT, type Messages } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
@@ -133,6 +134,7 @@ export const TrackHeaders = memo(function TrackHeaders(p: Props) {
       { id: 'color', label: tl.color, disabled: held, run: () => setMenu((was) => was ?? { at: menuFrom.current!, of: 'color', track: t.id }) },
       ...(t.kind === 'video' ? [op('solo', t.solo ? tl.soloOff : tl.soloOn, () => setTracks(seq, [t.id], { solo: !t.solo }))] : []),
       op('follow', tl.followCuts, () => setTracks(seq, [t.id], { ripple: t.ripple === false }), { checked: t.ripple !== false, toggles: true }),
+      ...(t.kind !== 'caption' ? [op('duck', m.sound.duckOn, () => switchDuck(useStudio.getState(), { id: seq, tracks: [...tracks] }, t), { checked: !!t.duck, toggles: true })] : []),
       op('up', tl.moveUp, () => up, { separatorBefore: true, disabled: held || !up.length }),
       op('down', tl.moveDown, () => down, { disabled: held || !down.length }),
       ...(canGroup ? [op('group-up', tl.groupUp, group(-1), { disabled: held || !up.length }), op('group-down', tl.groupDown, group(1), { disabled: held || !down.length })] : []),

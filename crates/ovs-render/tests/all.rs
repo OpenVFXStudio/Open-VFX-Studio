@@ -28,3 +28,4 @@ mod smoke;
 mod sound;
 mod speed_media;
 mod speed_sound;
+mod tone;

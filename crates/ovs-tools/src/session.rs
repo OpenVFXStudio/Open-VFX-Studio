@@ -1575,9 +1575,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
         | "delete_marker" => strict_keys(schema, args, &[]),
-        "set_master" => strict_keys(schema, args, &[]),
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
+        "set_master" | "set_sound" | "set_ducking" => strict_keys(schema, args, &[]),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -1752,7 +1752,7 @@ impl ToolSession {
     }
 
     /// The version to send as `expect`: the last one this connection saw; read fresh only for never-seen items.
-    async fn expected_version<C: Core>(
+    pub(crate) async fn expected_version<C: Core>(
         &self,
         c: &C,
         seq: &str,
@@ -2971,6 +2971,8 @@ impl ToolSession {
             "set_track" => self.set_track(c, a).await,
             // The sound part (sound.rs).
             "set_master" => self.set_master(c, a).await,
+            "set_sound" => self.set_sound(c, a).await,
+            "set_ducking" => self.set_ducking(c, a).await,
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,

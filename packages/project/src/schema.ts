@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FADER_DB } from './sound.js'
+import { BAND_DB, DUCK_BY, DUCK_FADE, FADER_DB } from './sound.js'
 import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
@@ -193,6 +193,11 @@ export const MaskSchema = z.object({
 })
 export type Mask = z.infer<typeof MaskSchema>
 
+const band = z.number().min(BAND_DB.min).max(BAND_DB.max).optional()
+const amount = z.number().min(0).max(1).optional()
+/** A clip's own sound: pan, three bands in decibels, and how much of each voice tool (0..1). */
+export const ClipSoundSchema = z.object({ pan: z.number().min(-1).max(1).optional(), low: band, mid: band, high: band, even: amount, clarity: amount, denoise: amount })
+
 export const ClipItemSchema = z
   .object({
     ...itemBase,
@@ -210,6 +215,8 @@ export const ClipItemSchema = z
     mask: MaskSchema.optional(),
     /** false: the clip's sound is left out (absent = on). */
     audio: z.boolean().optional(),
+    /** The clip's own sound settings (sound.ts). */
+    sound: ClipSoundSchema.optional(),
     /** The item this one was made as a copy of (Subject on top). */
     linkedTo: z.string().optional(),
     /** The same id on clips that belong together (a picture and its detached sound). */
@@ -309,6 +316,12 @@ export const TRACK_HEIGHT = { min: 24, max: 200 } as const
 /** `locked` and `solo` are written only when true, `ripple` only when false, `height`, `color` and `group` only when set. */
 const faderDb = z.number().min(FADER_DB.min).max(FADER_DB.max)
 
+export const DuckSchema = z.object({
+  by: z.number().min(DUCK_BY.min).max(DUCK_BY.max),
+  fade: z.number().min(DUCK_FADE.min).max(DUCK_FADE.max),
+  under: z.array(IdSchema).min(1).optional(),
+})
+
 export const TrackSchema = z.object({
   id: IdSchema,
   kind: z.enum(['video', 'audio', 'caption']),
@@ -328,6 +341,8 @@ export const TrackSchema = z.object({
   /** Its strip in the mixer (sound.ts): decibels, and -1 (left) to 1 (right). Absent at 0. */
   volumeDb: faderDb.optional(),
   pan: z.number().min(-1).max(1).optional(),
+  /** It steps back while other tracks speak (sound.ts). Absent: it does not. */
+  duck: DuckSchema.optional(),
   items: z.array(ItemSchema),
 })
 export type Track = z.infer<typeof TrackSchema>
@@ -464,9 +479,9 @@ export const ProjectSchema = z.object({
   })
 export type Project = z.infer<typeof ProjectSchema>
 
-/** Whether a sequence uses the mixer: a level or a pan of a track, the master. */
+/** Whether a sequence uses the sound tools: a level, a pan or the ducking of a track, the master, a clip's own sound settings. */
 function usesSound(s: Sequence): boolean {
-  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined)
+  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined || t.duck !== undefined || t.items.some((i) => i.type === 'clip' && i.sound !== undefined))
 }
 
 /** Whether an item uses something only version 3 holds: every new field or kind of the pro editor belongs here. The

@@ -121,6 +121,7 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
             speed_sounds: Default::default(),
             effect_files,
             untagged_hd: ovs_render::compose::matrix::untagged_hd(&layers).await,
+            ducking: Default::default(),
         },
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;

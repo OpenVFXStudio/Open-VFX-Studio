@@ -86,12 +86,29 @@ async fn mix_of(b: &Built, chunk_sec: f64) -> [Vec<f32>; 2] {
     both_sides(&b.render_dir().join("audio-joined.wav"))
 }
 
-/// Whether two levels are the same within `tol` decibels; below -80 dB both are silence.
+/// Whether two levels are the same within `tol` decibels; under -60 dB (what a stretched sound leaves at its edges) both are silence.
 fn same_level(got: f64, want: f64, tol: f64) -> bool {
     if want < 1e-4 {
-        return got < 2e-4;
+        return got < 1e-3;
     }
     (20.0 * (got / want).log10()).abs() <= tol
+}
+
+/// What the ducked tracks of a case do is found in the sound files, not given: the line the preview is measured by.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ducked_track_steps_back_where_the_others_are_heard() {
+    prerequisites().await;
+    let mut seen = 0;
+    for c in corpus().iter().filter(|c| c.get("ducking").is_some()) {
+        let b = project_of(c).await;
+        let got = ovs_render::duck::ducking(&b.state, &b.seq_id, &b.project_dir)
+            .await
+            .unwrap();
+        let want: ovs_render::duck::Ducking = serde_json::from_value(c["ducking"].clone()).unwrap();
+        assert_eq!(got, want, "{}", c["name"]);
+        seen += 1;
+    }
+    assert_eq!(seen, 4);
 }
 
 #[tokio::test(flavor = "multi_thread")]

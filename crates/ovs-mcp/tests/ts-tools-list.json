@@ -981,6 +981,137 @@
       }
     },
     {
+      "name": "set_sound",
+      "description": "Sets how clips sound: pan, three bands (bass, middle, treble, in dB), and the voice tools: even (loud and quiet words closer together), clarity (speech brought forward), denoise (steady noise under the recording taken out). Only what you give changes; 0 takes a setting off. For clips by id, or every clip of a track, as one edit. The preview and the render play the same sound. get_guide(\"sound\") says how much of each.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "Clip ids. Or give track."
+          },
+          "track": {
+            "type": "string",
+            "description": "Every clip of this track: its id, tag (A1) or name. Or give items."
+          },
+          "pan": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1,
+            "description": "-1 is left, 0 the middle, 1 right."
+          },
+          "low": {
+            "type": "number",
+            "minimum": -12,
+            "maximum": 12,
+            "description": "Bass (under about 200 Hz), dB."
+          },
+          "mid": {
+            "type": "number",
+            "minimum": -12,
+            "maximum": 12,
+            "description": "Middle (around 1 kHz), dB."
+          },
+          "high": {
+            "type": "number",
+            "minimum": -12,
+            "maximum": 12,
+            "description": "Treble (over about 4 kHz), dB."
+          },
+          "even": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How much to even out loud and quiet words, 0 to 1."
+          },
+          "clarity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How much to bring speech forward, 0 to 1."
+          },
+          "denoise": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How much steady noise to take out, 0 to 1."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "additionalProperties": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "set_ducking",
+      "description": "Lets a track (music) get quieter by itself while others speak, and come back after: OVS finds the speech in the sound of the other tracks, and the preview, the render and the clips on the timeline show it. Give under (the speech tracks) when other tracks hold sounds that are not speech. off: true takes it off.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "track": {
+            "type": "string",
+            "description": "The track that gets quieter (its id or name)"
+          },
+          "by": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 40,
+            "description": "How many dB quieter (default 12)"
+          },
+          "fade": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 3,
+            "description": "Seconds it takes to go down, and to come back (default 0.5)"
+          },
+          "under": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "The tracks with speech on them, ids or names (default: every other track with sound that does not get quieter itself)"
+          },
+          "off": {
+            "type": "boolean",
+            "description": "Take it off"
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "track"
+        ],
+        "additionalProperties": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "set_transform",
       "description": "Sets position (x, y), scale, rotation (degrees), opacity (0..1) and more of an item's transform, all optional: scaleX and scaleY (extra multipliers of scale, default 1; they stretch the picture along the frame's own axes), anchorX and anchorY (project pixels from the picture's centre that rotate and scale turn around; moving the anchor alone moves nothing), cropLeft, cropRight, cropTop and cropBottom (0..1 of the picture as shown, after flip), flipX and flipY, and blend (normal, add, screen or multiply: how the picture mixes with what is below it). A number given here replaces any keys that field had; to change a field over time use set_keys. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {

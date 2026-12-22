@@ -123,6 +123,7 @@ pub fn cut_ranges(
                     stopped: Some(Stop {
                         why: Why::Locked,
                         track: Some(t.id.clone()),
+                        held: None,
                         item: None,
                         until: None,
                         short: 0,
