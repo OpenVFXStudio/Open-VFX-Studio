@@ -5,6 +5,7 @@ import { canReveal, reveal } from '../desktop'
 import { plainError } from '../errors'
 import { t as words, useT } from '../i18n'
 import { useStudio, type Job } from '../store'
+import { jobFailure } from './JobFailure'
 import { fmtEta, renderedFile } from './JobsPanel'
 import '../styles/media.css'
 
@@ -81,7 +82,7 @@ export function ExportQueue() {
             {m.jobs.showInFolder}
           </button>
         )}
-        {j.state === 'failed' && <span className="xq-note error">{j.error ?? m.jobs.state.failed}</span>}
+        {j.state === 'failed' && <span className="xq-note error">{jobFailure(j, m).say}</span>}
       </li>
     )
   }

@@ -1995,6 +1995,14 @@ export const en = {
     showInFolder: 'Show in folder',
     showInFolderFailed: "Could not open the folder. The file may have been moved or deleted.",
     /** Finished playback preparation (proxies, thumbnails, waveforms), folded into one row. */
+    /** A failed job (panels/JobFailure.tsx): what failed, then the cause when it is known, else what to do. */
+    exportFailed: 'The export failed.',
+    failed: 'This job failed.',
+    failedNext: 'Try again. If it fails again, Details shows what happened.',
+    failedAgain: 'Try again.',
+    tryAgain: 'Try again…',
+    copy: 'Copy',
+    copied: 'Copied',
     prepared: (n: number) => (n === 1 ? 'Prepared 1 file for playback' : `Prepared ${n} files for playback`),
   },
 
@@ -2374,6 +2382,7 @@ export const en = {
     lutBroken: (file: string) => `${file} is not a 3D LUT that OVS can read. It may be damaged.`,
     needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} GB download).`,
     diskFull: 'The disk is full. Free some space, then try again.',
+    gpuMemory: 'The graphics card ran out of memory. Close other apps that use it, then try again.',
     noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',
     /** By the core's code. */
     code: {
