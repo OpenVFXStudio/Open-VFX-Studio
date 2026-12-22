@@ -140,6 +140,27 @@ function randomSequence(r: Rand): Sequence {
   return commented(marked(seq, ...at), ...at, ...frames(3))
 }
 
+/** What cuts, colour and sound add to items, from a stream of its own (the seeds above stay what they were): transitions, fades, and
+ *  adjustment clips in place of some blurs. */
+function dressed(seq: Sequence, seed: number): Sequence {
+  const r = new Rand(seed ^ 0x5bd1e995)
+  const tracks = seq.tracks.map((t) => ({
+    ...t,
+    items: t.items.map((it, k): Item => {
+      if (it.type === 'blur') return r.chance(0.5) ? { id: it.id, type: 'adjustment', version: it.version, start: it.start, duration: it.duration, color: { exposure: 0.5 } } : it
+      if (it.type !== 'clip' && it.type !== 'scene') return it
+      const next = t.items[k + 1]
+      return {
+        ...it,
+        ...(r.chance(0.15) ? { fadeIn: r.int(1, 12) } : {}),
+        ...(r.chance(0.15) ? { fadeOut: r.int(1, 12) } : {}),
+        ...(next && next.start === itemEnd(it) && (next.type === 'clip' || next.type === 'scene') && r.chance(0.4) ? { transition: { to: next.id, kind: 'dissolve', length: r.int(1, 14) } } : {}),
+      }
+    }),
+  }))
+  return { ...seq, tracks }
+}
+
 const freeze = <T>(o: T): T => {
   if (typeof o === 'object' && o !== null && !Object.isFrozen(o)) {
     Object.freeze(o)
@@ -553,11 +574,13 @@ describe('random plans', () => {
   it('the generator makes what the plans must stand', () => {
     const seen = new Set<string>()
     for (let s = 0; s < 60; s++)
-      for (const t of randomSequence(new Rand(s)).tracks) {
+      for (const t of dressed(randomSequence(new Rand(s)), s).tracks) {
         if (t.locked) seen.add('locked')
         if (t.ripple === false) seen.add('stays')
         for (const i of t.items) {
           seen.add(i.type === 'scene' && i.in ? 'scene in' : i.type)
+          if ((i.type === 'clip' || i.type === 'scene') && i.transition) seen.add('transition')
+          if ((i.type === 'clip' || i.type === 'scene') && (i.fadeIn || i.fadeOut)) seen.add('fade')
           if (i.type !== 'clip') continue
           if (i.link) seen.add('link')
           if (i.linkedTo) seen.add('copy')
@@ -566,7 +589,7 @@ describe('random plans', () => {
           if (i.asset === 'still') seen.add('still')
         }
       }
-    expect([...seen].sort()).toEqual(['blur', 'caption', 'clip', 'copy', 'cut', 'link', 'locked', 'ramp', 'reverse', 'scene', 'scene in', 'speed', 'stays', 'still'])
+    expect([...seen].sort()).toEqual(['adjustment', 'blur', 'caption', 'clip', 'copy', 'cut', 'fade', 'link', 'locked', 'ramp', 'reverse', 'scene', 'scene in', 'speed', 'stays', 'still', 'transition'])
     expect(Object.keys(ASSETS)).toContain('still')
   })
   for (const [name, run] of Object.entries(planners))
@@ -574,7 +597,7 @@ describe('random plans', () => {
       let did = 0
       for (let s = ONLY ?? 0; s < (ONLY === undefined ? RUNS : ONLY + 1); s++) {
         const r = new Rand(s * 7919 + name.length)
-        const seq = freeze(randomSequence(r))
+        const seq = freeze(dressed(randomSequence(r), s))
         const was = places(seq)
         const all = [...was.keys()]
         const ids = r.chance(0.35) && all.length ? [r.pick(all)] : r.some(all, r.pick([0.1, 0.3, 0.8]))
