@@ -462,6 +462,93 @@ async fn a_render_takes_a_size_and_a_quality() {
     }
 }
 
+/// A part of the video: frames `[in, out)`, an end past the video's being its end; the file is named as given, or with
+/// the part's times when the caller asks for that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_render_takes_a_part_of_the_video() {
+    ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+    let core = Core::boot().await;
+    let (dir, seq, v1) =
+        korean_project(&core, "Part", json!({ "width": 640, "height": 360 })).await;
+    let src = core.tmp.path().join("내 영상 프로젝트").join("bars 5s.mp4");
+    std::fs::copy(fixtures().join("bars-5s.mp4"), &src).unwrap();
+    let a = core
+        .post("/api/import", json!({ "paths": [src] }))
+        .await
+        .json()["assets"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    core.post(
+        "/api/ops",
+        json!({ "actor": human(), "ops": [clip(&seq, &v1, "c1", &a, 0, 90)] }),
+    )
+    .await;
+    wait_jobs_settled(&core, 120).await;
+    let fps = core.get("/api/project").await.json()["project"]["fps"]
+        .as_f64()
+        .unwrap();
+    for (body, file, frames, times) in [
+        (
+            json!({ "outFile": "out/teaser.mp4", "range": { "in": 15, "out": 45 } }),
+            "teaser.mp4".to_string(),
+            30.0,
+            Some(ovs_render::part_times(
+                ovs_render::Range { start: 15, end: 45 },
+                fps,
+            )),
+        ),
+        (
+            json!({ "outFile": "out/final.mp4", "range": { "in": 60 }, "namePart": true }),
+            format!(
+                "final-part-{}.mp4",
+                ovs_render::part_times(ovs_render::Range { start: 60, end: 90 }, fps)
+            ),
+            30.0,
+            Some(ovs_render::part_times(
+                ovs_render::Range { start: 60, end: 90 },
+                fps,
+            )),
+        ),
+        // The whole video as a range is the whole video.
+        (
+            json!({ "outFile": "out/all.mp4", "range": { "out": 5000 }, "namePart": true }),
+            "all.mp4".to_string(),
+            90.0,
+            None,
+        ),
+    ] {
+        let job = core.post("/api/render", body.clone()).await;
+        assert_eq!(job.status, 200, "{}", job.text());
+        let label = job.json()["label"].as_str().unwrap().to_string();
+        match &times {
+            Some(t) => assert!(label.contains(&format!("(youtube, {t})")), "{label}"),
+            None => assert!(label.contains("(youtube)"), "{label}"),
+        }
+        let done = wait_job(&core, job.json()["id"].as_str().unwrap(), 180).await;
+        assert_eq!(done["state"], "done", "{done}");
+        let out = dir.join("out").join(&file);
+        assert_eq!(done["result"]["outFile"], out.to_string_lossy().as_ref());
+        assert!(
+            (ffprobe_duration(&out) - frames / fps).abs() < 0.1,
+            "{body}: {}",
+            ffprobe_duration(&out)
+        );
+    }
+    for bad in [
+        json!({ "in": 90, "out": 100 }),
+        json!({ "in": 20, "out": 20 }),
+        json!({ "in": -1, "out": 20 }),
+        json!({ "in": 1.5, "out": 20 }),
+        json!([1, 20]),
+    ] {
+        let r = core
+            .post("/api/render", json!({ "outFile": "x.mp4", "range": bad }))
+            .await;
+        assert_eq!(r.status, 400, "{bad}: {}", r.text());
+    }
+}
+
 /// Review Focus 4: long renders don't freeze edits.
 #[tokio::test(flavor = "multi_thread")]
 async fn review_focus_4_a_render_job_running_while_20_post_api_ops_each_answer_under_200_ms() {

@@ -171,6 +171,40 @@ async fn a_render_a_crash_interrupted_can_be_resumed_or_dismissed() {
 }
 
 #[tokio::test]
+async fn an_interrupted_render_of_a_part_is_resumed_as_that_part() {
+    let core = Core::boot().await;
+    let (dir, seq, _) = core.with_project().await;
+    let tl = core.get(&format!("/api/sequence/{seq}")).await.json();
+    let caption = json!({ "type": "caption", "id": "k", "start": 0, "duration": 90, "text": "hi", "style": "default" });
+    let op = json!({ "op": "addItem", "sequence": seq, "track": tl["tracks"][2]["id"], "item": caption });
+    let r = core
+        .post("/api/ops", json!({ "actor": human(), "ops": [op] }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    // A render of the project now waiting is journaled with its part.
+    let out = dir.join("out-part.mp4").to_string_lossy().into_owned();
+    std::fs::create_dir_all(dir.join("cache")).unwrap();
+    std::fs::write(
+        dir.join("cache").join("renders.json"),
+        json!([{ "jobId": "old", "sequence": seq, "preset": "youtube", "outFile": out,
+            "startedAt": "2026-12-07T09:00:00Z", "progress": 0.6, "range": { "in": 10, "out": 40 } }])
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        recovery(&core).await["renders"][0]["range"],
+        json!({ "in": 10, "out": 40 })
+    );
+    let r = core
+        .post("/api/recovery/renders/old/resume", json!({}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let label = r.json()["label"].as_str().unwrap().to_string();
+    assert!(label.contains("(youtube, 0.33s-1.33s)"), "{label}");
+    assert!(label.ends_with("out-part.mp4"), "{label}");
+}
+
+#[tokio::test]
 async fn a_finished_or_failed_render_leaves_nothing_to_resume() {
     let core = Core::boot().await;
     let (dir, _, _) = core.with_project().await;

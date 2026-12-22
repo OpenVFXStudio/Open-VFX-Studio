@@ -33,7 +33,7 @@ use crate::effects::{
     draw_size, effect_span, effect_span_key, effect_uses, effects_dir, span_req,
 };
 use crate::js::{js_num, js_round};
-use crate::preflight::{preflight, sequence_length};
+use crate::preflight::{preflight_part, sequence_length};
 use crate::render_work::{ChunkWork, Meter, RenderWork, SoundWork};
 use crate::scene::{
     RenderError, SceneBrowser, SceneRenderReq, prepare_scene, render_prepared, sha,
@@ -85,6 +85,8 @@ pub struct TimelineRenderReq {
     /// The prebuilt scene runtime for this render's scenes (P6/P35): the caller resolves it (the core passes the same
     /// path its frame previews and scene pages use), so no lookup happens here.
     pub runtime_js: PathBuf,
+    /// Only these frames of the sequence ([`part_of`]); `None` for all of it.
+    pub range: Option<Range>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,6 +268,75 @@ pub async fn unique_out_file(out_file: &Path) -> PathBuf {
     unreachable!("an unbounded range always finds a free name")
 }
 
+/// The frames of a `total`-frame sequence that a render of `range` makes: an end past the sequence's is its end. An
+/// error (words for the user) when the range holds nothing of it.
+pub fn part_of(range: Range, total: i64) -> Result<Range, String> {
+    if range.start < 0 || range.end <= range.start {
+        return Err(format!(
+            "the range {} to {} holds no frames",
+            range.start, range.end
+        ));
+    }
+    if range.start >= total {
+        return Err(format!(
+            "the range starts at frame {}, after the video's end ({total} frames)",
+            range.start
+        ));
+    }
+    Ok(Range {
+        start: range.start,
+        end: range.end.min(total),
+    })
+}
+
+/// `12.5s`, `1m02.5s`, `1h02m03s`: a time in a file name.
+fn name_time(frame: i64, fps: f64) -> String {
+    let c = js_round(frame as f64 / fps * 100.0) as i64;
+    let (h, m, s, c) = (c / 360_000, c / 6000 % 60, c / 100 % 60, c % 100);
+    let s = if h + m > 0 {
+        format!("{s:02}")
+    } else {
+        s.to_string()
+    };
+    let part = if c == 0 {
+        String::new()
+    } else {
+        format!(".{c:02}").trim_end_matches('0').to_string()
+    };
+    match (h, m) {
+        (0, 0) => format!("{s}{part}s"),
+        (0, _) => format!("{m}m{s}{part}s"),
+        _ => format!("{h}h{m:02}m{s}{part}s"),
+    }
+}
+
+/// `12.5s-20s`: the part of a video a render makes, in a name.
+pub fn part_times(range: Range, fps: f64) -> String {
+    format!(
+        "{}-{}",
+        name_time(range.start, fps),
+        name_time(range.end, fps)
+    )
+}
+
+/// `out.mp4` -> `out-part-12.5s-20s.mp4`: the name of a file that holds only `range` of a video. A name that says it
+/// already stays.
+pub fn part_file(out_file: &Path, range: Range, fps: f64) -> PathBuf {
+    let mark = format!("-part-{}", part_times(range, fps));
+    let stem = out_file
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if stem.ends_with(&mark) {
+        return out_file.to_path_buf();
+    }
+    let ext = out_file
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    out_file.with_file_name(format!("{stem}{mark}{ext}"))
+}
+
 /// The loudness block printed by `loudnorm=…:print_format=json` (the last `{…}` in ffmpeg's stderr). `None` when
 /// absent or not finite (silent input measures `-inf`: nothing to normalise).
 pub fn parse_loudness(stderr: &str) -> Option<LoudnessMeasured> {
@@ -331,6 +402,9 @@ struct SceneJob {
     props: serde_json::Map<String, Value>,
     duration_frames: i64,
     frames: i64,
+    /// The frames the whole sequence shows of it, when the render is a part that shows fewer: a file with these is
+    /// taken when the cache has one.
+    whole_frames: Option<i64>,
 }
 
 struct ChunkPlan {
@@ -343,6 +417,7 @@ struct ChunkPlan {
 }
 
 struct Plan {
+    /// Frames the render makes.
     total: i64,
     scenes: Vec<SceneJob>,
     chunks: Vec<ChunkPlan>,
@@ -406,29 +481,10 @@ pub fn chunk_ranges(
 /// 60-second chunk ran over 5 s a frame, the same layers in short chunks a few frames a second.
 const MAX_CHUNK_LAYERS: usize = 24;
 
-/// Resolves the whole timeline and every chunk, and hashes what can be hashed before scenes render. Blocking.
-fn plan(
-    state: &State,
-    seq_id: &str,
-    project_dir: &str,
-    chunk_sec: f64,
-) -> Result<Plan, RenderError> {
-    let fps = state.project.fps;
-    let total = sequence_length(state, seq_id);
-    let chunk_frames = (js_round(chunk_sec * fps) as i64).max(1);
-    let all = resolve_timeline(
-        state,
-        seq_id,
-        Range {
-            start: 0,
-            end: total,
-        },
-        project_dir,
-    )?;
-
-    // Each scene item renders once, long enough for its longest use (insertion order, like the TS Map).
+/// Each scene item renders once, long enough for its longest use in `layers` (insertion order, like the TS Map).
+fn scene_jobs(layers: &[Layer], fps: f64) -> Vec<SceneJob> {
     let mut scenes: Vec<SceneJob> = vec![];
-    for l in &all {
+    for l in layers {
         let LayerSource::Scene {
             scene,
             props,
@@ -456,7 +512,38 @@ fn plan(
                 props: props.clone(),
                 duration_frames: duration_frames.unwrap_or(0),
                 frames,
+                whole_frames: None,
             }),
+        }
+    }
+    scenes
+}
+
+/// Resolves `part` of the timeline and every chunk of it, and hashes what can be hashed before scenes render. Blocking.
+fn plan(
+    state: &State,
+    seq_id: &str,
+    project_dir: &str,
+    chunk_sec: f64,
+    part: Range,
+) -> Result<Plan, RenderError> {
+    let fps = state.project.fps;
+    let total = part.end - part.start;
+    let chunk_frames = (js_round(chunk_sec * fps) as i64).max(1);
+    let all = resolve_timeline(state, seq_id, part, project_dir)?;
+    let mut scenes = scene_jobs(&all, fps);
+    let whole = Range {
+        start: 0,
+        end: sequence_length(state, seq_id),
+    };
+    if part != whole && !scenes.is_empty() {
+        let all = scene_jobs(&resolve_timeline(state, seq_id, whole, project_dir)?, fps);
+        for s in &mut scenes {
+            s.whole_frames = all
+                .iter()
+                .find(|w| w.item_id == s.item_id)
+                .map(|w| w.frames)
+                .filter(|f| *f > s.frames);
         }
     }
 
@@ -465,13 +552,17 @@ fn plan(
     let spans: Vec<(i64, i64)> = all
         .iter()
         .filter(|l| l.kind != LayerKind::Audio)
-        .map(|l| (l.start, l.end))
+        .map(|l| (l.start - part.start, l.end - part.start))
         .collect();
     // Never shorter than a second: each chunk is one more ffmpeg start and one more file to join.
     let min_frames = (js_round(fps) as i64).max(1);
     let ranges = chunk_ranges(total, chunk_frames, &spans, MAX_CHUNK_LAYERS, min_frames);
     let mut chunks = Vec::with_capacity(ranges.len());
-    for range in ranges {
+    for r in ranges {
+        let range = Range {
+            start: r.start + part.start,
+            end: r.end + part.start,
+        };
         let layers = if all.is_empty() {
             vec![]
         } else {
@@ -1009,6 +1100,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         cancel,
         progress,
         runtime_js,
+        range,
     } = req;
     check(&cancel)?;
     let dir_str = project_dir.to_string_lossy().into_owned();
@@ -1018,9 +1110,19 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     // Transparent sources (and their proxies) are decoded keeping alpha.
     let alpha_files = crate::compose::resolve::alpha_files(&state.project, &dir_str);
 
+    let total = sequence_length(&state, &seq_id);
+    let whole = Range {
+        start: 0,
+        end: total,
+    };
+    let part = match range {
+        // (An empty sequence is the preflight's to refuse.)
+        Some(r) if total > 0 => part_of(r, total).map_err(RenderError::BadRequest)?,
+        _ => whole,
+    };
     let pre = {
         let (s, q, d) = (state.clone(), seq_id.clone(), dir_str.clone());
-        blocking(move || preflight(&s, &q, &d)).await?
+        blocking(move || preflight_part(&s, &q, &d, part)).await?
     };
     if !pre.errors.is_empty() {
         let what: Vec<String> = pre.errors.iter().map(ToString::to_string).collect();
@@ -1038,7 +1140,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let plan = {
         let (s, q, d) = (state.clone(), seq_id.clone(), dir_str.clone());
         let cs = chunk_sec.unwrap_or(60.0);
-        blocking(move || plan(&s, &q, &d, cs)).await??
+        blocking(move || plan(&s, &q, &d, cs, part)).await??
     };
     let chunk_count = plan.chunks.len() as u32;
     // Speed media to make, and which of it the cache already holds (no work).
@@ -1164,23 +1266,30 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let mut prepared = Vec::with_capacity(plan.scenes.len());
     for (k, s) in plan.scenes.iter().enumerate() {
         check(&cancel)?;
-        // R37: lay out at the project size; the preset size is reached by scaling.
-        let mut r = SceneRenderReq::new(
-            &project_dir,
-            s.src.clone(),
-            fps,
-            project_w as u32,
-            project_h as u32,
-            s.duration_frames.max(s.frames) as u32,
-        );
-        r.out_width = preset.width;
-        r.out_height = preset.height;
-        r.frames = Some(s.frames as u32);
-        r.props = Value::Object(s.props.clone());
-        r.cancel = Some(cancel.clone());
-        r.runtime_js = Some(runtime_js.clone());
-        let p = prepare_scene(r).await?;
-        let cached = p.is_cached().await;
+        let request = |frames: i64| {
+            // R37: lay out at the project size; the preset size is reached by scaling.
+            let mut r = SceneRenderReq::new(
+                &project_dir,
+                s.src.clone(),
+                fps,
+                project_w as u32,
+                project_h as u32,
+                s.duration_frames.max(s.whole_frames.unwrap_or(s.frames)) as u32,
+            );
+            r.out_width = preset.width;
+            r.out_height = preset.height;
+            r.frames = Some(frames as u32);
+            r.props = Value::Object(s.props.clone());
+            r.cancel = Some(cancel.clone());
+            r.runtime_js = Some(runtime_js.clone());
+            r
+        };
+        let mut p = prepare_scene(request(s.whole_frames.unwrap_or(s.frames))).await?;
+        let mut cached = p.is_cached().await;
+        if !cached && s.whole_frames.is_some() {
+            p = prepare_scene(request(s.frames)).await?;
+            cached = p.is_cached().await;
+        }
         if cached {
             prog.skip_scene(k);
         }
@@ -1269,13 +1378,16 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         r.close().await;
     }
 
-    // I7: one work dir per (output, sequence, preset); content is covered by the per-chunk/slice hashes.
+    // I7: one work dir per (output, sequence, preset, and the part when it is one); content is covered by the
+    // per-chunk/slice hashes.
     let abs_out = resolve_abs(&out_file);
-    let dir = project_dir.join("cache").join("render").join(hash(&[
-        &abs_out.to_string_lossy(),
-        &seq_id,
-        preset.id,
-    ]));
+    let out_s = abs_out.to_string_lossy();
+    let part_s = format!("{}-{}", part.start, part.end);
+    let mut made: Vec<&str> = vec![&out_s, &seq_id, preset.id];
+    if part != whole {
+        made.push(&part_s);
+    }
+    let dir = project_dir.join("cache").join("render").join(hash(&made));
     tokio::fs::create_dir_all(&dir).await?;
     let manifest_file = dir.join("manifest.json");
     let mut manifest = read_manifest(&manifest_file).await;

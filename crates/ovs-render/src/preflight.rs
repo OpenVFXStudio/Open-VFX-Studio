@@ -6,7 +6,7 @@ use std::path::Path;
 use ovs_project::{AssetKind, ClipEffect, Item, State, TrackKind};
 use serde::{Deserialize, Serialize};
 
-use crate::compose::resolve::join_path;
+use crate::compose::resolve::{Range, join_path};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "code")]
@@ -57,7 +57,8 @@ struct Used<'a> {
     pages: Vec<(&'a ovs_project::ClipItem, TrackKind)>,
 }
 
-fn visit<'a>(state: &'a State, id: &str, u: &mut Used<'a>) {
+/// Walks sequence `id`: all of it, or only its items that show in `part`.
+fn visit<'a>(state: &'a State, id: &str, part: Option<Range>, u: &mut Used<'a>) {
     if !u.seen.insert(id.to_string()) {
         return;
     }
@@ -66,8 +67,9 @@ fn visit<'a>(state: &'a State, id: &str, u: &mut Used<'a>) {
     };
     // A sound track that another track's solo silences is not rendered, so what it uses is not needed.
     let used = |t: &&ovs_project::Track| !t.muted && (t.kind != TrackKind::Audio || seq.heard(t));
+    let shows = |it: &&Item| part.is_none_or(|p| it.start() < p.end && it.end() > p.start);
     for t in seq.tracks.iter().filter(used) {
-        for it in &t.items {
+        for it in t.items.iter().filter(shows) {
             match it {
                 Item::Clip(c) => {
                     u.assets.insert(c.asset.clone());
@@ -79,7 +81,7 @@ fn visit<'a>(state: &'a State, id: &str, u: &mut Used<'a>) {
                         u.pages.push((c, t.kind));
                     }
                 }
-                Item::Sequence(s) => visit(state, &s.sequence, u),
+                Item::Sequence(s) => visit(state, &s.sequence, None, u),
                 _ => {}
             }
         }
@@ -130,11 +132,27 @@ fn effect_errors(
 
 /// `project_dir` resolves relative asset paths (`""`: relative to the process cwd).
 pub fn preflight(state: &State, sequence_id: &str, project_dir: &str) -> PreflightResult {
+    let whole = Range {
+        start: 0,
+        end: sequence_length(state, sequence_id),
+    };
+    preflight_part(state, sequence_id, project_dir, whole)
+}
+
+/// [`preflight`] of a render of `part`: what only the rest of the sequence uses is not needed.
+pub fn preflight_part(
+    state: &State,
+    sequence_id: &str,
+    project_dir: &str,
+    part: Range,
+) -> PreflightResult {
     let mut errors = vec![];
     let mut warnings = vec![];
 
+    let total = sequence_length(state, sequence_id);
+    let whole = part.start <= 0 && part.end >= total;
     let mut used = Used::default();
-    visit(state, sequence_id, &mut used);
+    visit(state, sequence_id, (!whole).then_some(part), &mut used);
     let mut ids: Vec<String> = used.assets.iter().cloned().collect();
     ids.sort();
     let missing: Vec<String> = ids
@@ -149,7 +167,6 @@ pub fn preflight(state: &State, sequence_id: &str, project_dir: &str) -> Preflig
     }
     errors.extend(effect_errors(state, &used.pages, project_dir));
 
-    let total = sequence_length(state, sequence_id);
     if total == 0 {
         errors.push(PreflightError::EmptyTimeline);
         return PreflightResult { errors, warnings };

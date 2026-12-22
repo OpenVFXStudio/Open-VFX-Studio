@@ -548,6 +548,7 @@ async fn plain_render_in(p: &Proj, state: &State, chunk_sec: f64) -> Vec<Vec<u8>
         cancel: CancellationToken::new(),
         progress: tx,
         runtime_js: ovs_render::scene::scene_runtime_path(),
+        range: None,
     })
     .await
     .unwrap();
@@ -1935,6 +1936,7 @@ async fn a_smaller_render_draws_pages_at_the_output_size() {
         cancel: CancellationToken::new(),
         progress: tx,
         runtime_js: ovs_render::scene::scene_runtime_path(),
+        range: None,
     })
     .await
     .unwrap();
@@ -1985,6 +1987,7 @@ async fn spans_of_a_render_at_any_size_count_as_in_use() {
         cancel: CancellationToken::new(),
         progress: tx,
         runtime_js: ovs_render::scene::scene_runtime_path(),
+        range: None,
     })
     .await
     .unwrap();
@@ -2270,6 +2273,7 @@ async fn pruning_leaves_the_spans_a_render_is_about_to_use() {
         cancel: CancellationToken::new(),
         progress: tx,
         runtime_js: ovs_render::scene::scene_runtime_path(),
+        range: None,
     })
     .await
     .unwrap();

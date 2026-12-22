@@ -22,9 +22,9 @@ pub use compose::resolve::{
 pub use compose::values::{FrameValues, NEUTRAL, Wash, values_at};
 pub use js::{js_num, js_round};
 pub use preflight::{
-    PreflightError, PreflightResult, PreflightWarning, preflight, sequence_length,
+    PreflightError, PreflightResult, PreflightWarning, preflight, preflight_part, sequence_length,
 };
 pub use render_timeline::{
     Progress, RenderOutput, RenderStage, TimelineRenderReq, chunk_ranges, parse_loudness,
-    render_timeline, speed_media_in_use, unique_out_file,
+    part_file, part_of, part_times, render_timeline, speed_media_in_use, unique_out_file,
 };
