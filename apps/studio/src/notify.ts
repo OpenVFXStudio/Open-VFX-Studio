@@ -19,8 +19,9 @@ export function mutedLine(s: NotifyState, m: Messages, lang: string, now = new D
   const until = s.settings.mute?.until
   if (until == null) return m.notify.muted
   const d = new Date(until)
-  const day = d.toDateString() === now.toDateString() ? {} : { weekday: lang === 'ko' ? ('long' as const) : ('short' as const) }
-  return m.notify.mutedUntil(d.toLocaleString(lang, { ...day, hour: 'numeric', minute: '2-digit' }))
+  // The two apart: together, Korean puts the day in brackets.
+  const day = d.toDateString() === now.toDateString() ? '' : `${d.toLocaleDateString(lang, { weekday: lang === 'ko' ? 'long' : 'short' })} `
+  return m.notify.mutedUntil(day + d.toLocaleTimeString(lang, { hour: 'numeric', minute: '2-digit' }))
 }
 
 function go(to: NoteOpen): void {
