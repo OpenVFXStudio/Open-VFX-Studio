@@ -1645,6 +1645,9 @@ export const en = {
     playback: 'Playback',
     previousFrame: 'Previous frame',
     nextFrame: 'Next frame',
+    /** The loop button: what it repeats. */
+    loopAll: 'Loop the whole video',
+    loopRange: 'Loop the range',
     volume: 'Volume',
     mute: 'Mute',
     unmute: 'Unmute',

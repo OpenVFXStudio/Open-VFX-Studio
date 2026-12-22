@@ -165,7 +165,7 @@ describe('Preview', () => {
     render(<Preview />)
     const group = screen.getByRole('group', { name: 'Playback' })
     const buttons = [...group.querySelectorAll('button')]
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Previous frame', 'Play', 'Next frame'])
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Previous frame', 'Play', 'Next frame', 'Loop the whole video'])
     for (const b of buttons) {
       expect(b.querySelector('svg')).toBeTruthy()
       expect(b.textContent).toBe('')

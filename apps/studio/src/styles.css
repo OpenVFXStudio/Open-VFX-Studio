@@ -4880,8 +4880,9 @@ button.primary:disabled::before {
 .composer-send svg {
   filter: drop-shadow(0 0 4px var(--brand-glow));
 }
-/* The review tool in use: lit glass in the playback bar (the brand's colour stays Play's). */
-.review-tools [aria-pressed='true'] {
+/* The review tool in use, and loop while it is on: lit glass in the playback bar (the brand's colour stays Play's). */
+.review-tools [aria-pressed='true'],
+.transport-group button.loop[aria-pressed='true'] {
   color: var(--ink-hi);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1));
   box-shadow:
