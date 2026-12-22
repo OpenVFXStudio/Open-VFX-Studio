@@ -409,6 +409,17 @@ async fn drawn_masks_keep_step_with_a_lut_coming_in_and_a_fade() {
 /// hidden area above.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
+    all_together(None, 0).await;
+}
+
+/// A picture that blends turns all of its chunk to RGB and back, before its first frame too, as it always has: a chunk
+/// without it is a few levels off there, never more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chunk_border_beside_a_blend_shows_a_few_levels_at_most() {
+    all_together(Some(ovs_project::Blend::Screen), 4).await;
+}
+
+async fn all_together(blend: Option<ovs_project::Blend>, by: u8) {
     let dir = Dir::new();
     let long = counting(&dir, "long.mkv", 40).await;
     for kind in ["dissolve", "push", "wipe", "whip", "zoom"] {
@@ -432,7 +443,7 @@ async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
         }
         let b = first_clip(&mut state, &seq, 1);
         b.fade_out = Some(9);
-        b.transform.blend = Some(ovs_project::Blend::Screen);
+        b.transform.blend = blend;
         let shake = json!({ "color": { "contrast": 0.3 }, "effects": [{ "id": "s", "effect": "shake", "on": true,
             "settings": { "at": 0, "length": 20, "strength": 1 },
             "channels": { "x": [{ "f": 0, "v": -8 }, { "f": 20, "v": 9 }], "scale": [{ "f": 0, "v": 1 }, { "f": 20, "v": 1.2 }] } }] });
@@ -448,7 +459,8 @@ async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
         );
         above(&mut state, &seq, "hide", vec![hidden]);
         let video = |a, b| options(a, b, Only::Video);
-        no_trace(&dir, &state, &seq, &video, 40, &[3, 12, 15, 20, 24, 28, 35]).await;
+        let at = [3, 12, 15, 20, 24, 28, 35];
+        traces(&dir, &state, &seq, &video, 40, &at, by).await;
     }
 }
 

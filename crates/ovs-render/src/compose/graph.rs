@@ -1063,6 +1063,11 @@ pub fn build_graph_on(
                         (c.start..c.end).map(|n| values_at(l, n as f64)).collect();
                     u.ss = ChunkUse::of(&whole, lut).ss;
                 }
+                if adjusts {
+                    // Its picture has the output's size: drawn larger first it gains nothing, and the largest size of
+                    // each chunk would draw its edges a pixel apart from one chunk to the next.
+                    u.ss = 1.0;
+                }
                 let fit = chain::fit_box((w, h), u.ss);
                 let direct = goes_direct(vi, l);
                 let anim = chain::animate(
