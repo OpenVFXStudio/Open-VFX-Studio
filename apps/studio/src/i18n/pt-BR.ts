@@ -3,6 +3,7 @@
 import type { Messages, WhyParams } from './waiting'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
+import { storagePtBR } from './pt-BR/storage'
 
 const f = formatsOf('pt-BR')
 const int = (x: number): string => f.num(x, 0)
@@ -2076,6 +2077,7 @@ export const ptBR: Messages = {
   projectSettings: projectPtBR,
   ...alertsPtBR,
   ...collectionPtBR,
+  storage: storagePtBR,
   timeline: {
     tracks: 'Trilhas',
     resize: 'Redimensionar a linha do tempo',
