@@ -90,6 +90,22 @@ describe('what takes space', () => {
     await waitFor(() => expect(sent('DELETE').map((c) => c.url)).toEqual(['/api/models/paint']))
   })
 
+  it('says that what cannot be downloaded again cannot: a model the agent made, an add-on from a file', async () => {
+    storage.sizes.rows = [row({}), row({ id: 'mine', name: 'Mine', from: 'agent' }), row({ kind: 'addon', id: 'ink', name: 'Ink', from: 'file' })]
+    show()
+    const said = async (name: string) => {
+      fireEvent.click(await screen.findByRole('button', { name: `Remove ${name}` }))
+      const text = screen.getByRole('dialog').textContent
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+      return text
+    }
+    expect(await said('Paint')).toContain('To use it again, it has to be downloaded again.')
+    const [mine, ink] = [await said('Mine'), await said('Ink')]
+    expect(mine).toContain("This frees 30 GB. Your agent made it, so it can't be downloaded again.")
+    expect(ink).toContain('It came from a file on this PC. To use it again, you need that file.')
+    for (const x of [mine, ink]) expect(x).not.toContain('it has to be downloaded again')
+  })
+
   it('clears a Python nothing uses by its own way', async () => {
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Remove old' }))
@@ -106,7 +122,7 @@ describe('moving the models', () => {
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Move' }))
     const group = await screen.findByRole('group', { name: 'Move' })
-    for (const s of ['Move to E:\\ovs-models', '40 GB to copy, 900 GB free there.', en.storage.slow.usb, en.storage.detachable, '2 files there are not from OVS.', en.storage.stays]) expect(group.textContent).toContain(s)
+    for (const s of ['Move to E:\\ovs-models', '40 GB to copy, 900 GB free there.', en.storage.slow.usb, en.storage.detachable, '2 files in the current folder are not from OVS.', en.storage.stays]) expect(group.textContent).toContain(s)
     expect(sent('POST').map((c) => c.url)).toEqual(['/api/models/folder/look'])
     answers['POST /api/models/folder/move'] = { body: { id: 'j1', kind: 'move-models', label: 'x', subject: look.folder, state: 'running', progress: 0.254, log: [] } }
     fireEvent.click(within(group).getByRole('button', { name: 'Move' }))
@@ -130,7 +146,10 @@ describe('moving the models', () => {
     answers['POST /api/models/folder/look'] = { body: { ...look, holds: 40 * GB } }
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Move' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Use' }))
+    const group = await screen.findByRole('group', { name: 'Move' })
+    expect(group.querySelector('p')!.textContent).toBe(look.folder)
+    expect(group.textContent).toContain('Models in the current folder stay there, but OVS no longer sees them.')
+    fireEvent.click(within(group).getByRole('button', { name: 'Use' }))
     await waitFor(() => expect(sent('POST').at(-1)).toMatchObject({ url: '/api/models/folder/use', body: { folder: look.folder } }))
   })
 
@@ -138,7 +157,7 @@ describe('moving the models', () => {
     answers['POST /api/models/folder/look'] = { body: look }
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Move' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'New folder' }), { target: { value: 'E:\\m' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Folder path' }), { target: { value: 'E:\\m' } })
     click('Check')
     await waitFor(() => expect(sent('POST').at(-1)).toMatchObject({ url: '/api/models/folder/look', body: { folder: 'E:\\m' } }))
   })
