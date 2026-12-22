@@ -641,18 +641,22 @@ export function Preview() {
     ...layers.map((l) => ({ l, parked: false, key: `${l.itemId}${l.type === 'audio' ? ':sound' : ''}${l.type === 'video' || l.type === 'audio' ? twin(l.itemId, false) : ''}` })),
     ...parked.filter((l) => l.type !== 'scene').map((l) => ({ l, parked: true, key: `${l.itemId}${l.type === 'audio' ? ':sound' : ''}${twin(l.itemId, true)}` })),
   ].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  // The core drops the masked previews of another rate (project_settings.rs); the names are the same.
+  useEffect(() => () => maskedReady.clear(), [fps])
+  /** Pages are laid out once, for a size and a rate: another one is a fresh page. */
+  const madeAt = `:${W0}x${H0}@${fps}`
   // Scene frames on screen and on standby (loaded, hidden) in one list in a fixed order: an iframe that moves in the
   // page reloads, so a scene keeps its place when it comes on screen. Stacking is by z-index.
   const scenes = useMemo(() => {
     // A new write of its file is a new frame (fresh page, fresh seek state).
-    const keyed = (l: SceneLayer, hidden: boolean, isParked = false) => ({ l, hidden, key: `${l.itemId}:${sceneVersions[l.src] ?? ''}${twin(l.itemId, isParked)}` })
+    const keyed = (l: SceneLayer, hidden: boolean, isParked = false) => ({ l, hidden, key: `${l.itemId}:${sceneVersions[l.src] ?? ''}${twin(l.itemId, isParked)}${madeAt}` })
     const on = layers.filter((l): l is SceneLayer => l.type === 'scene').map((l) => keyed(l, false))
     const wait = parked.filter((l): l is SceneLayer => l.type === 'scene').map((l) => keyed(l, true, true))
     const off = sceneStandby(playhead, { project, sequences, currentSequence })
       .filter((l) => !wait.some((w) => w.l.itemId === l.itemId))
       .map((l) => keyed(l, true))
     return [...on, ...wait, ...off].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-  }, [layers, parked, second, playhead, project, sequences, currentSequence, sceneVersions])
+  }, [layers, parked, second, playhead, project, sequences, currentSequence, sceneVersions, madeAt])
 
   // Playback clock: the playhead advances in real time; J/K/L change the rate (negative = reverse, silent).
   // The media clock reads where the transport is (`framesPast`): the playhead with the fraction of a frame it drops.
@@ -815,7 +819,7 @@ export function Preview() {
             ))}
           {mt &&
             effects.map(({ l, hidden }) => (
-              <Placed key={l.itemId} at={cuts.sideOf.get(l)}>
+              <Placed key={`${l.itemId}${madeAt}`} at={cuts.sideOf.get(l)}>
                 <EffectFrame layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
               </Placed>
             ))}

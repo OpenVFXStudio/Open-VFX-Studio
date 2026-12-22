@@ -601,8 +601,9 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const { fps, width: W, height: H } = project
   const base = placed(l, frame)
   const path = s.proxy ?? s.file
-  const made = s.proxy ? project.assets[s.assetId]?.meta?.proxyHeight : undefined
-  const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made == null ? '' : String(made) }
+  const meta = s.proxy ? project.assets[s.assetId]?.meta : undefined
+  const made = meta?.proxyHeight == null ? '' : `${meta.proxyHeight}${meta.proxyFps == null ? '' : `@${meta.proxyFps}`}`
+  const ref: AssetRef = { assetId: s.assetId, variant: s.proxy ? 'proxy' : 'original', version: made }
   // A clip with speed shows the source frame its time map gives (`sourceSec`), at |speed| there.
   const map = l.speed
   const sound = soundOf(all, l, frame)
@@ -636,7 +637,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
     rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
     rated.rate = rate(map.speed, map.cut + t)
-    rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
+    rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version: reverse ? `${version}${made}` : version }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
   const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame)

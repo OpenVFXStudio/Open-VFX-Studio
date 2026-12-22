@@ -20,6 +20,7 @@ import { loudnessOps } from '../src/sound/reading'
 import { toneOnTrackOps } from '../src/sound/SoundSections'
 import { HUMAN } from '../src/store'
 import { addLinePlan } from '../src/words/addLine'
+import { inShape, SHAPES } from '../src/workspace/projectSize'
 import { joinLine, linesOf, replaceIn, retime, setText, splitLine } from '../src/words/lines'
 import { INTERNAL_OPS, PLACE_FIELDS, refused } from './publicOps'
 
@@ -98,6 +99,7 @@ const BUILT: Record<string, () => Op[]> = {
   unlink: () => P.unlinkItems(seq, ['p']).ops,
   'a track fader': () => trackFaderOps('s', 'A1', { volumeDb: -6 }),
   'the master': () => masterOps('s', -3),
+  'another size': () => [{ op: 'setProject', patch: inShape(SHAPES[1], { width: 1920, height: 1080 }) }],
   'a caption line': () => (addLinePlan(seq, null, 200, 30) as { ops: Op[] }).ops,
   'a caption line on a new track': () => (addLinePlan({ ...seq, tracks: [v1, v2, a1] }, null, 200, 30) as { ops: Op[] }).ops,
   'caption words': () => setText(two, line(), 'Hello').ops,
@@ -130,5 +132,7 @@ describe('what the studio sends', () => {
     const list = (text: string, at: RegExp) => [...at.exec(text)![1]!.matchAll(/"(\w+)"/g)].map((m) => m[1])
     expect(list(rust('ovs-project/src/ops/types.rs'), /INTERNAL_OPS[^=]*= \[([^\]]*)\]/)).toEqual(INTERNAL_OPS)
     expect(list(rust('ovs-core/src/service.rs'), /let internal = \[([^\]]*)\]/)).toEqual(PLACE_FIELDS)
+    expect(list(rust('ovs-core/src/service.rs'), /let only = \[([^\]]*)\]/)).toEqual(['asIs', 'durations'])
+    expect(refused([{ op: 'setProject', patch: { width: 1080 }, asIs: true }])).toContain('asIs')
   })
 })
