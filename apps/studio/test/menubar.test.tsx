@@ -320,6 +320,18 @@ describe('the window has no full screen of its own; the picture has (View, F)', 
     expect(d.textContent).not.toContain('F11')
   })
 
+  it('the panels under the timeline and the usual transition are in the menus with their keys', () => {
+    withProject()
+    render(<ProjectBar />)
+    openMenu('View')
+    const tick = (name: RegExp) => screen.getByRole('menuitemcheckbox', { name })
+    expect(tick(/Keyframe graph/).textContent).toBe('Keyframe graphG')
+    expect(tick(/Mixer/).textContent).toBe('MixerShift+M')
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    openMenu('Clip')
+    expect(item(/transition/).textContent).toMatch(/Ctrl\+T$/)
+  })
+
   it('the list of shortcuts is searched by what a key does or by the key itself', () => {
     withProject()
     render(<ProjectBar />)
