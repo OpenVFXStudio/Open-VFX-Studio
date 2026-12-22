@@ -86,8 +86,8 @@ async fn reversed_dest(
         if alpha { "alpha" } else { "opaque" }.into(),
         encoder.into(),
     ];
-    if hdr {
-        // Those made before kept the HDR signal, in eight bits.
+    if hdr || alpha {
+        // Those made before kept the HDR signal, in eight bits; one with transparency was read as BT.601 without a tag.
         parts.push(b"709".into());
     }
     let hash = sha(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>());

@@ -210,15 +210,13 @@ fn piece_args(
     if opts.to_play || (info.hdr.is_some() && !opts.alpha) {
         // HDR becomes BT.709 here, before eight bits are all there is.
         vf.push(to_709(size.as_deref(), info, "yuv420p")?);
-    } else if info.hdr.is_some() {
+    } else if opts.alpha {
+        // Kept in RGB: read as the render reads the clip when it runs forwards.
         vf.push(info.colours().read(size.as_deref())?);
         vf.push("format=gbrap".into());
     } else {
         vf.extend(size.map(|s| format!("scale={s}")));
-        vf.push(format!(
-            "format={}",
-            if opts.alpha { "gbrap" } else { "yuv420p" }
-        ));
+        vf.push("format=yuv420p".into());
     }
     vf.push(format!("tpad=stop_mode=clone:stop={n}"));
     vf.push(format!("trim=end_frame={n}"));
@@ -241,6 +239,24 @@ mod tests {
     fn concat_paths_quote_their_apostrophes() {
         assert_eq!(concat_quote("piece-00001.mkv"), "'piece-00001.mkv'");
         assert_eq!(concat_quote("it's.mkv"), r"'it'\''s.mkv'");
+    }
+
+    /// A clip with transparency is kept in RGB, so its colours are read here: HD without a tag as BT.709.
+    #[test]
+    fn a_piece_with_transparency_is_read_as_the_clip_is_forwards() {
+        let mut o = ReverseOpts::new(30.0);
+        o.alpha = true;
+        let hd = crate::probe::parse_probe(
+            r#"{"streams":[{"codec_type":"video","width":1920,"height":1080,"pix_fmt":"yuva420p"}],"format":{}}"#,
+        )
+        .unwrap();
+        let (src, out) = (Path::new("a.webm"), Path::new("p.mkv"));
+        let a = piece_args(src, "utvideo", &o, &hd, (0, 7), out).unwrap();
+        let read = format!("{},format=gbrap,", crate::READ_AS_709);
+        assert!(
+            a.iter().any(|x| x.to_string_lossy().contains(&read)),
+            "{a:?}"
+        );
     }
 
     #[test]

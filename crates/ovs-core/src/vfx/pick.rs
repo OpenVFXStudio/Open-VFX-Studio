@@ -155,10 +155,8 @@ impl Picks {
             "-frames:v".into(),
             "1".into(),
         ];
-        // An HDR recording as it is shown: its own signal is pale, and the objects in it harder to tell apart.
-        if let Ok(p) = ovs_media::probe(&f.src_path).await
-            && p.hdr.is_some()
-        {
+        // Its colours as they are shown: an HDR recording's own signal is pale, and the objects in it harder to tell apart.
+        if let Ok(p) = ovs_media::probe(&f.src_path).await {
             let read = p.colours().read(None);
             args.extend([
                 "-vf".into(),
