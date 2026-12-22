@@ -460,11 +460,11 @@ fn every_state_and_button_from_a_drive_to_the_home() {
 /// Histories nobody thought of. A failing one names its seed and every step.
 #[test]
 fn no_history_of_moves_crashes_and_drives_loses_a_file() {
-    for seed in 0..150 {
+    for seed in 0..300 {
         let mut r = fastrand::Rng::with_seed(seed);
         let mut w = World::new();
         let mut told = format!("seed {seed}");
-        for _ in 0..14 {
+        for _ in 0..18 {
             let d = if r.bool() { "E" } else { "F" };
             let step = match r.u8(0..20) {
                 0..=2 => format!("move {d}"),
@@ -553,8 +553,11 @@ fn no_history_of_moves_crashes_and_drives_loses_a_file() {
                 }
                 "note" => {
                     let f = w.home().join("models-folder.json");
-                    if f.exists() {
+                    if f.exists() && r.bool() {
+                        told += " damaged";
                         std::fs::write(f, [0u8; 40]).unwrap();
+                    } else {
+                        let _ = std::fs::remove_file(f);
                     }
                 }
                 b => told += &format!(": {}", pressed(&w, b, &told)),
