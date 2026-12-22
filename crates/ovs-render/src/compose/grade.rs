@@ -105,13 +105,16 @@ fn share(s: f64) -> f64 {
     crate::js::js_round(s.clamp(0.0, 1.0) * 1e6) / 1e6
 }
 
+/// The `sendcmd` for the commands of the filter instances a test picks (None without any).
+pub type Sends<'a> = dyn Fn(&dyn Fn(&str) -> bool) -> Option<String> + 'a;
+
 /// The filters with one frame's values. `send` gives the `sendcmd` for the commands of the instances it is asked for
 /// (empty for none): the shares' own go in front of them, and those of the filters that follow behind the blend.
 pub fn grade_filters(
     g: Option<&GradeValues>,
     idx: usize,
     used: &GradeUse,
-    send: &dyn Fn(&dyn Fn(&str) -> bool) -> Option<String>,
+    send: &Sends<'_>,
 ) -> Vec<String> {
     let options = grade_options(g, idx, used);
     let filter = |name: String| {
