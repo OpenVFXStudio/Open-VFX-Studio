@@ -1,5 +1,5 @@
 // The project's size and frame rate in the inspector (workspace/ProjectSettings.tsx).
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nothingPlaced } from '@ovs/project'
 import { api } from '../src/api'
@@ -83,18 +83,18 @@ describe('ProjectSettings', () => {
 
   it('the frame rate changes on an empty timeline, and says why it cannot otherwise', async () => {
     render(<ProjectSettings />)
-    const rate = screen.getByRole('combobox', { name: 'Frame rate' }) as HTMLSelectElement
-    fireEvent.change(rate, { target: { value: '24' } })
+    const rate = within(screen.getByRole('radiogroup', { name: 'Frame rate' }))
+    fireEvent.click(rate.getByRole('radio', { name: '24' }))
     await waitFor(() => expect(sent()).toEqual([[{ op: 'setProject', patch: { fps: 24 } }]]))
     act(() => useStudio.setState({ sequences: new Map([['q', sequence({ markers: [{ id: 'm', at: 0 }] }) as never]]) }))
-    expect(rate.disabled).toBe(true)
+    expect(rate.getAllByRole('radio').every((r) => (r as HTMLInputElement).disabled)).toBe(true)
     expect(screen.getByText(/Only while the timeline is empty/)).toBeTruthy()
   })
 
   it('a rate that is none of the usual ones stays one to choose', () => {
     useStudio.setState({ project: { ...project, fps: 23.976 } as never })
     render(<ProjectSettings />)
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['23.976 fps', '24 fps', '25 fps', '30 fps', '50 fps', '60 fps'])
+    expect(within(screen.getByRole('radiogroup', { name: 'Frame rate' })).getAllByRole('radio').map((o) => o.parentElement!.textContent)).toEqual(['23.976', '24', '25', '30', '50', '60'])
   })
 
   it('says so when the core refuses', async () => {

@@ -11,10 +11,11 @@ export const Row = ({ label, children }: { label: string; children: ReactNode })
   </div>
 )
 
-export function Choice<T extends string>({ label, value, options, held, onChange }: { label: string; value: T; options: readonly { id: T; name: string }[]; held: boolean; onChange(v: T): void }) {
+/** A few options as joined segments (DESIGN.md §0). `why`: the id of the line that says why it cannot be changed. */
+export function Choice<T extends string | number>({ label, value, options, held, why, onChange }: { label: string; value: T; options: readonly { id: T; name: string }[]; held: boolean; why?: string; onChange(v: T): void }) {
   const group = useId()
   return (
-    <div role="radiogroup" aria-label={label} className="gen-pills">
+    <div role="radiogroup" aria-label={label} aria-describedby={why} className="gen-pills">
       {options.map((o) => (
         <label key={o.id} className={value === o.id ? 'gen-pill on' : 'gen-pill'}>
           <input type="radio" name={group} checked={value === o.id} disabled={held} onChange={() => onChange(o.id)} />

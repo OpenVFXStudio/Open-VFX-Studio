@@ -164,7 +164,6 @@ export const projectEs: Messages['projectSettings'] = {
   apply: 'Aplicar',
   range: 'Números enteros de 16 a 8192.',
   frameRate: 'Fotogramas por segundo',
-  fps: (n) => `${f.num(n, 3)} fps`,
   rateFixed: 'Solo mientras la línea de tiempo está vacía.',
 }
 

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as P from '@ovs/project'
 import type { Asset } from '@ovs/project'
 import { inSight, placed, rowsOf, sorted, tilesOf, useLibrary } from '../src/mediaLibrary'
-import { draggedIds, MediaPanel } from '../src/panels/MediaPanel'
+import { draggedIds, HoverVideo, MediaPanel } from '../src/panels/MediaPanel'
 import { HUMAN, useStudio } from '../src/store'
 
 const asset = (id: string, path: string, o: Partial<Asset> = {}): Asset => ({ id, path, kind: 'video', durationFrames: 300, srcFps: 30, width: 1920, height: 1080, hasAudio: true, vfr: false, proxy: null, meta: {}, ...o })
@@ -289,6 +289,24 @@ describe('tiles', () => {
     const { first, last } = inSight(narrow.boxes, narrow.total / 2, 600)
     expect(last - first).toBeLessThan(40)
     expect(narrow.boxes.at(-1)!.top + narrow.boxes.at(-1)!.height).toBe(narrow.total)
+  })
+})
+
+describe('a video under the pointer', () => {
+  it('plays in its tile, but not for someone who asked for less motion', async () => {
+    vi.useFakeTimers()
+    try {
+      for (const less of [false, true]) {
+        vi.stubGlobal('matchMedia', (q: string) => ({ matches: less && q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
+        vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ mediaToken: 't' }), { status: 200 }))
+        const { container } = render(<HoverVideo asset={asset('v', 'v.mp4')} />)
+        await act(async () => void (await vi.advanceTimersByTimeAsync(500)))
+        expect(container.querySelector('video') !== null).toBe(!less)
+        cleanup()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

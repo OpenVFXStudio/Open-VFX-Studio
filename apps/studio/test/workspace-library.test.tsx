@@ -38,6 +38,13 @@ afterEach(() => {
 const tile = (name: string) => screen.getByRole('button', { name: `Add effect: ${name}` })
 
 describe('Effects', () => {
+  it('waits for the list with its shape, not with words', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => undefined))
+    const { container } = render(<EffectsLibrary />)
+    expect(container.querySelector('.skeleton[aria-busy=true]')).toBeTruthy()
+    expect([...container.querySelectorAll('.lib-note')].map((n) => n.textContent)).not.toContain('Loading effects…')
+  })
+
   it('lists the presets and the pages by where they come from, and finds them by name or by what they do', async () => {
     render(<EffectsLibrary />)
     await waitFor(() => expect(tile('Glow')).toBeTruthy())

@@ -10,6 +10,5 @@ export const projectJa: typeof projectEn = {
   apply: '適用',
   range: '16〜8192 の整数で入力してください。',
   frameRate: 'フレームレート',
-  fps: (n) => `${n} fps`,
   rateFixed: '変更できるのは、タイムラインが空のときだけです。',
 }

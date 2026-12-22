@@ -13,6 +13,7 @@ import { inOwnApp, lacks } from '../agents'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
 import { formats } from '../i18n/format'
+import { Choice } from '../words/rows'
 import { forgetKept, readKept, writeKept } from '../kept'
 import { changed, toStorage, useFolderChanges } from '../modelsFolder'
 import { ACCOUNT_EVENT, ACCOUNT_REFUSALS, accountUsable, HUMAN, useStudio, type Job } from '../store'
@@ -897,16 +898,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
                   {m.modelStore.verifiedOnly}
                 </label>
-                <label>
-                  {m.modelStore.sort}
-                  <select aria-label={m.modelStore.sort} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-                    {SORTS.map((s) => (
-                      <option key={s} value={s}>
-                        {m.modelStore.sortBy[s]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <Choice label={m.modelStore.sort} value={sort} options={SORTS.map((id) => ({ id, name: m.modelStore.sortBy[id] }))} held={false} onChange={setSort} />
               </div>
               {section.source !== 'hf' && <ListNote list={data?.list} />}
               {section.source === 'hf' && <HfExplainer connected={connected} onConnect={connectAgent} />}

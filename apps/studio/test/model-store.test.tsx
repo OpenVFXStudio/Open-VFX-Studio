@@ -150,14 +150,14 @@ describe('Model library', () => {
     expect(within(old).getByText('Published 13 months ago')).toBeTruthy()
     expect(within(old).getByText('1 like')).toBeTruthy()
 
-    const sort = screen.getByRole('combobox', { name: 'Sort' }) as HTMLSelectElement
-    expect(sort.value).toBe('downloads')
+    const sort = within(screen.getByRole('radiogroup', { name: 'Sort' }))
+    expect((sort.getByRole('radio', { name: 'Most downloaded' }) as HTMLInputElement).checked).toBe(true)
     expect(storeUrls().at(-1)).not.toContain('sort=')
-    fireEvent.change(sort, { target: { value: 'newest' } })
+    fireEvent.click(sort.getByRole('radio', { name: 'Newest' }))
     await waitFor(() => expect(storeUrls().at(-1)).toContain('sort=newest'))
-    fireEvent.change(sort, { target: { value: 'trending' } })
+    fireEvent.click(sort.getByRole('radio', { name: 'Trending' }))
     await waitFor(() => expect(storeUrls().at(-1)).toContain('sort=trending'))
-    expect([...sort.options].map((o) => o.textContent)).toEqual(['Most downloaded', 'Trending', 'Newest'])
+    expect(sort.getAllByRole('radio').map((o) => o.parentElement!.textContent)).toEqual(['Most downloaded', 'Trending', 'Newest'])
   })
 
   it('filters ask the core: runs on this PC, commercial use, verified only; sections pick the source', async () => {

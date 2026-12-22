@@ -10,6 +10,7 @@ import { assetName } from '../media'
 import { projectChoices } from '../panels/EffectsList'
 import { agentBusy, useStudio } from '../store'
 import { isCutCard } from '../timeline/cutPages'
+import { Skeleton } from '../ui/Skeleton'
 import '../styles/library.css'
 
 interface Choice {
@@ -71,7 +72,7 @@ export function EffectsLibrary() {
           </ul>
         </section>
       ))}
-      {!catalog && <p className="lib-note">{error ? m.listFailed : m.loadingList}</p>}
+      {!catalog && (error ? <p className="lib-note">{m.listFailed}</p> : <Skeleton label={m.loadingList} />)}
       {catalog && groups.length === 0 && <p className="lib-note">{t.media.noneFound}</p>}
     </div>
   )

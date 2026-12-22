@@ -52,6 +52,16 @@ const orb = () => screen.getByRole('button', { name: /^Agent/ })
 const win = () => screen.queryByRole('dialog', { name: 'Agent' })
 
 describe('the floating agent', () => {
+  it('plays its loop while the agent works, and stands still for someone who asked for less motion', () => {
+    useStudio.setState({ chat: { ...EMPTY_CHAT, status: { ...EMPTY_CHAT.status, state: 'working' } } })
+    const { unmount } = render(<Layout />)
+    expect(orb().querySelector('video')).toBeTruthy()
+    unmount()
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
+    render(<Layout />)
+    expect([orb().querySelector('video'), orb().querySelector('img') !== null]).toEqual([null, true])
+  })
+
   it('is an orb on the welcome screen too; it opens and closes the chat window', () => {
     render(<Layout />)
     expect(screen.getByTestId('welcome')).toBeTruthy()

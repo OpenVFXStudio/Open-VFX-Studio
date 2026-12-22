@@ -460,10 +460,6 @@
 .ps-numbers button {
   margin-inline-start: auto;
 }
-.ps-rate select {
-  align-self: flex-start;
-  min-width: 104px;
-}
 .project-info > button {
   align-self: flex-start;
 }

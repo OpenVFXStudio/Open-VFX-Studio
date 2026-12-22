@@ -8,7 +8,6 @@ export const projectEn = {
   apply: 'Apply',
   range: 'Whole numbers from 16 to 8192.',
   frameRate: 'Frame rate',
-  fps: (n: number) => `${n} fps`,
   rateFixed: 'Only while the timeline is empty.',
 }
 
@@ -21,6 +20,5 @@ export const projectKo: typeof projectEn = {
   apply: '적용',
   range: '16부터 8192까지 정수로 써 주세요.',
   frameRate: '프레임 레이트',
-  fps: (n: number) => `${n} fps`,
   rateFixed: '타임라인이 비어 있을 때만 바꿀 수 있어요.',
 }

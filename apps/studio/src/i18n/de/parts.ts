@@ -187,7 +187,6 @@ export const projectDe: typeof projectEn = {
   apply: 'Anwenden',
   range: 'Ganze Zahlen von 16 bis 8192.',
   frameRate: 'Framerate',
-  fps: (x) => `${x} fps`,
   rateFixed: 'Nur änderbar, solange die Timeline leer ist.',
 }
 

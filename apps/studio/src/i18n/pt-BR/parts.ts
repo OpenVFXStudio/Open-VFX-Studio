@@ -179,7 +179,6 @@ export const projectPtBR: typeof projectEn = {
   apply: 'Aplicar',
   range: 'Números inteiros de 16 a 8192.',
   frameRate: 'Taxa de quadros',
-  fps: (x) => `${f.num(x, 3)} fps`,
   rateFixed: 'Só enquanto a linha do tempo está vazia.',
 }
 

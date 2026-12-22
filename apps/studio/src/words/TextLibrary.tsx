@@ -5,6 +5,7 @@ import { getMediaToken } from '../api'
 import { textWords } from '../cardWords'
 import { useT, type Lang } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { lessMotion } from '../ui/motion'
 import { Icon } from './Icon'
 import { addText, oneAtATime, restFrame, templates, TEXT_DRAG_TYPE, type Template } from './templates'
 import '../styles/words.css'
@@ -36,9 +37,10 @@ function Tile({ t, mt, W, H, fps }: { t: Template; mt: string | null; W: number;
   const lang = useStudio((s) => s.lang)
   const held = useStudio(agentBusy)
   const [play, setPlay] = useState(false)
+  const start = () => setPlay(!lessMotion())
   const name = textWords(t, t.name, lang).title
   return (
-    <div className="words-tile" onPointerEnter={() => setPlay(true)} onPointerLeave={() => setPlay(false)}>
+    <div className="words-tile" onPointerEnter={start} onPointerLeave={() => setPlay(false)}>
       <button
         type="button"
         aria-label={name}
@@ -47,7 +49,7 @@ function Tile({ t, mt, W, H, fps }: { t: Template; mt: string | null; W: number;
           e.dataTransfer.setData(TEXT_DRAG_TYPE, t.name)
           e.dataTransfer.effectAllowed = 'copy'
         }}
-        onFocus={(e) => e.currentTarget.matches(':focus-visible') && setPlay(true)}
+        onFocus={(e) => e.currentTarget.matches(':focus-visible') && start()}
         onBlur={() => setPlay(false)}
         onDoubleClick={() => void addText(t.name)}
         onKeyDown={(e) => {

@@ -8,6 +8,7 @@ import { dropOps } from '../dropFiles'
 import { addToTimelineOps } from '../media'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
+import { lessMotion } from '../ui/motion'
 import { isBusy, openRecord, useCanRecord } from '../recording'
 import { EmptyState } from './EmptyState'
 import { MediaList } from './MediaList'
@@ -260,6 +261,7 @@ export function HoverVideo({ asset }: { asset: Asset }) {
   const [ready, setReady] = useState(false)
   const el = useRef<HTMLVideoElement>(null)
   useEffect(() => {
+    if (lessMotion()) return
     let live = true
     const wait = setTimeout(() => {
       getMediaToken()

@@ -312,7 +312,6 @@ export const projectSettings: Messages['projectSettings'] = {
   apply: '应用',
   range: '请输入 16 到 8192 之间的整数。',
   frameRate: '帧率',
-  fps: (n) => `${n} fps`,
   rateFixed: '只有时间轴为空时才能更改。',
 }
 

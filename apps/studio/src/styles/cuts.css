@@ -167,6 +167,9 @@
 .cut-inspector .prop-select {
   grid-column: 2 / 4;
 }
+.cut-inspector .gen-pills {
+  grid-column: 2 / -1;
+}
 .cut-check {
   display: flex;
   align-items: center;

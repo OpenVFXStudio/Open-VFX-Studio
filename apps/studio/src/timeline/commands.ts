@@ -163,7 +163,7 @@ export const command = (id: CommandId): Command => BY_ID.get(id)!
 /** A command that is not there now: Close project's key outside the desktop app, Record without a recorder. */
 const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' ? !canRecord() : false)
 
-const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓' }
+const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' }
 /** A key as it is written: 'mod+shift+z' is Ctrl+Shift+Z, or ⇧⌘Z on a Mac. */
 export function keyLabel(spec: string, mac = isMac): string {
   const parts = spec.split('+')
@@ -182,6 +182,9 @@ export const tooltip = (id: CommandId, m: Messages = t()): string => {
   const keys = shortcutOf(id)
   return keys ? `${command(id).title(m)} (${keys})` : command(id).title(m)
 }
+
+/** Words with a key after them, for a button that does one part of a command (a frame back is half of "a frame step"). */
+export const withKey = (words: string, spec: string): string => `${words} (${keyLabel(spec)})`
 
 /** The list of shortcuts, by group: what each does and all its keys. */
 export function shortcutList(m: Messages): { group: Group; rows: { id: string; title: string; keys: string }[] }[] {
