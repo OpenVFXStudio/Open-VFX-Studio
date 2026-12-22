@@ -39,9 +39,9 @@ export const alertsEn = {
     on: 'Show notifications',
     onHint: 'When work ends while you are in another window. Work under 10 seconds says nothing.',
     which: 'Notify me about',
-    kinds: { renders: 'Renders', made: 'Things made with AI', installs: 'Installs', agent: 'The agent' },
+    kinds: { renders: 'Exports', made: 'Things made with AI', installs: 'Installs', agent: 'The agent' },
     kindHints: {
-      renders: 'A render is done or failed.',
+      renders: 'An export is done or failed.',
       made: 'Once for all that were made in a row.',
       installs: 'A model or an add-on is ready, or could not be installed.',
       agent: 'It finished, or waits for your answer.',
@@ -94,9 +94,9 @@ export const alertsKo: typeof alertsEn = {
     on: '알림 받기',
     onHint: '다른 창을 보는 동안 작업이 끝나면 알려 드려요. 10초가 안 걸린 작업은 알리지 않아요.',
     which: '알릴 작업',
-    kinds: { renders: '렌더', made: 'AI로 만든 것', installs: '설치', agent: '에이전트' },
+    kinds: { renders: '내보내기', made: 'AI로 만든 것', installs: '설치', agent: '에이전트' },
     kindHints: {
-      renders: '렌더를 마쳤거나 실패했을 때예요.',
+      renders: '내보내기를 마쳤거나 실패했을 때예요.',
       made: '이어서 만든 것은 모아서 한 번만 알려요.',
       installs: '모델이나 애드온이 준비됐거나 설치하지 못했을 때예요.',
       agent: '작업을 마쳤거나 답을 기다릴 때예요.',

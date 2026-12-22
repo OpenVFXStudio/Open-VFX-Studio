@@ -159,9 +159,9 @@ const EN = {
     const min = Math.round(s / 60)
     return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
   },
-  renderDone: 'Render done',
+  renderDone: 'Export done',
   renderDoneBody: (length: string | null, took: string) => (length ? `${length} long · took ${took}` : `Took ${took}`),
-  renderFailed: 'Render failed',
+  renderFailed: 'Export failed',
   installDone: 'Installed',
   installDoneBody: (took: string) => `Ready to use · took ${took}`,
   installFailed: 'Not installed',
@@ -186,9 +186,9 @@ const KO: typeof EN = {
     const min = Math.round(s / 60)
     return min < 60 ? `${min}분` : `${Math.floor(min / 60)}시간${min % 60 ? ` ${min % 60}분` : ''}`
   },
-  renderDone: '렌더 완료',
+  renderDone: '내보내기 완료',
   renderDoneBody: (length, took) => (length ? `길이 ${length} · ${took} 걸렸어요` : `${took} 걸렸어요`),
-  renderFailed: '렌더 실패',
+  renderFailed: '내보내기 실패',
   installDone: '설치 완료',
   installDoneBody: (took) => `이제 쓸 수 있어요 · ${took} 걸렸어요`,
   installFailed: '설치 실패',

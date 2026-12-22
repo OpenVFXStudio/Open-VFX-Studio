@@ -57,7 +57,7 @@ describe('the question before closing', () => {
     tell({ kind: 'asking', why: 'close', waiting: false, pieces: [piece(), piece({ id: 'b', name: '아주 긴 이름의 렌더.mp4', waiting: true, etaSec: null }), piece({ id: 'agent:Codex', kind: 'agent', name: 'Codex', label: 'Codex', fate: 'agentOutside', etaSec: null })] })
     const d = screen.getByRole('dialog', { name: 'Work is still running. Close OVS?' })
     expect(closing.answer).toHaveBeenCalledWith('seen')
-    expect(d.textContent).toContain('Render a.mp4')
+    expect(d.textContent).toContain('Export a.mp4')
     expect(d.textContent).toContain('40% · 2m left')
     expect(d.textContent).toContain('waiting')
     // What closing does is said once for the two renders, once for the agent.
@@ -135,7 +135,7 @@ describe('Settings › Notifications', () => {
   it('has a switch for each kind, and sends only what changed', () => {
     const { notify } = bridge()
     render(<NotificationSettings />)
-    const kinds = ['Renders', 'Things made with AI', 'Installs', 'The agent']
+    const kinds = ['Exports', 'Things made with AI', 'Installs', 'The agent']
     for (const k of kinds) expect((screen.getByRole('checkbox', { name: k }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Installs' }))
     expect(notify.set).toHaveBeenLastCalledWith({ installs: false })
@@ -148,7 +148,7 @@ describe('Settings › Notifications', () => {
     bridge()
     render(<NotificationSettings />)
     notifyState({ ...NOTIFY, settings: { ...NOTIFY.settings, on: false } })
-    expect((screen.getByRole('checkbox', { name: 'Renders' }) as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'Exports' }) as HTMLInputElement).disabled).toBe(true)
   })
   it('mutes, and says until when', () => {
     const { notify } = bridge()

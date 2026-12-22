@@ -71,8 +71,8 @@ describe('what a job is', () => {
 describe('the words', () => {
   it('a render: the file, its length and the time it took', () => {
     const n = { what: 'renderDone', name: '아주 긴 이름.mp4', seconds: 80, tookMs: 185_000 } as const
-    expect(noteText(n, 'en')).toEqual({ title: 'Render done', body: '아주 긴 이름.mp4\n1:20 long · took 3 min' })
-    expect(noteText(n, 'ko')).toEqual({ title: '렌더 완료', body: '아주 긴 이름.mp4\n길이 1:20 · 3분 걸렸어요' })
+    expect(noteText(n, 'en')).toEqual({ title: 'Export done', body: '아주 긴 이름.mp4\n1:20 long · took 3 min' })
+    expect(noteText(n, 'ko')).toEqual({ title: '내보내기 완료', body: '아주 긴 이름.mp4\n길이 1:20 · 3분 걸렸어요' })
   })
   it('a failure says why when it can be said plainly', () => {
     const f = (error: string) => noteText({ what: 'renderFailed', name: 'a.mp4', error }, 'en').body
