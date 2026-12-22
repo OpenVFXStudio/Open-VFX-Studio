@@ -64,7 +64,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
   const gap = on.track === null || !free ? null : gapPlan(seq, on.track, Math.round(on.frame))
   const keys = shortcutOf('selectAll')
   const items: MenuItem[] = [
-    { id: 'paste', label: m.timeline.pasteHere, disabled: !free || !s.clipboard, run: () => paste(Math.max(0, Math.round(on.frame))) },
+    { id: 'paste', label: m.timeline.pasteHere, disabled: !free || !s.clipboard, run: () => paste(Math.max(0, Math.round(on.frame)), on.track) },
     { id: 'closeGap', label: m.timeline.closeGap, disabled: !gap || (!gap.ops.length && !gap.stopped), run: () => gap && applyPlan(seq, gap, 'gap', 'closeGap') },
     { id: 'marker', label: m.timeline.markHere, disabled: !free, separatorBefore: true, run: () => markerAt(on.frame) },
     entry('selectAll', s, m, { separatorBefore: true, ...(keys ? { shortcut: keys } : {}) }),

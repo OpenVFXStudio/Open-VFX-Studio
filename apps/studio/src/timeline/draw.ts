@@ -508,7 +508,7 @@ function drawTag(f: Frame, tag: { text: string; x: number; y: number }): void {
   const { ctx, pal, opts, hair } = f
   if (!tag.text) return
   ctx.save()
-  ctx.font = TIME_FONT
+  ctx.font = /\p{L}/u.test(tag.text) ? TEXT_FONT : TIME_FONT
   const w = Math.ceil(ctx.measureText(tag.text).width) + 12
   const h = 20
   const x = f.snap(Math.max(4, Math.min(opts.width - w - 4, tag.x + 14)))

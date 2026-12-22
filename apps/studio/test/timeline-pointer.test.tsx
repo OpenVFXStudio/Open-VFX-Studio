@@ -394,6 +394,19 @@ describe('the toolbar and the menus', () => {
     fireEvent.click(menu().getByRole('menuitem', { name: 'Close this gap' }))
     expect([at('r'), at('o')]).toEqual([['V1', 200, 300], ['V2', 350, 400]])
   })
+  it('Paste here goes onto the track that was clicked, though its own is free there; a sound keeps to the sound tracks', async () => {
+    await show({ selection: ['q'] })
+    const pasteAt = (y: number) => {
+      fireEvent.contextMenu(canvas(), { clientX: 600, clientY: y })
+      fireEvent.click(within(screen.getAllByRole('menu').at(-1)!).getByRole('menuitem', { name: 'Paste here' }))
+      return useStudio.getState().selection.map((id) => at(id))
+    }
+    key('c', { ctrlKey: true })
+    expect(pasteAt(Y.v2)).toEqual([['V2', 600, 700]])
+    useStudio.setState({ selection: ['s'] })
+    key('c', { ctrlKey: true })
+    expect(pasteAt(Y.v1).map((x) => x?.[0])).toEqual(['V1', 'A1'])
+  })
   it('a clip: put a pair back in sync only while it is out of it', async () => {
     const late = base().map((t) => (t.id === 'A1' ? { ...t, items: [clip('s', 3, 100, { link: 'l' })] } : t))
     await show({}, late)
