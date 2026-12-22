@@ -1,0 +1,143 @@
+// Closing OVS while work runs (spec: closing and notifications): the question, asked by the shell (apps/desktop/src/
+// closing.ts) whichever way OVS is closed, and the strip while it waits for the work to end. The shell decides; this
+// shows what it says and sends the answer.
+import { useEffect, useRef, useState } from 'react'
+import { closingBridge, type CloseAnswer, type CloseFate, type ClosePiece, type CloseView } from '../desktop'
+import { useT, type Messages } from '../i18n'
+import { Leave, useFocusBack } from '../ui/Leave'
+import { NoticeCard } from '../ui/NoticeCard'
+import { fmtEta, jobLine } from './JobsPanel'
+import '../styles/alerts.css'
+
+const IDLE: CloseView = { kind: 'idle' }
+
+/** What the shell says about closing. */
+function useClosing(): CloseView {
+  const [view, setView] = useState<CloseView>(() => closingBridge()?.get() ?? IDLE)
+  useEffect(() => closingBridge()?.onState(setView), [])
+  return view
+}
+const answer = (a: CloseAnswer) => closingBridge()?.answer(a)
+
+export function ClosingAsk() {
+  const view = useClosing()
+  // The question is on the page: without this the shell asks with a dialog of its own after 2 s.
+  useEffect(() => {
+    if (view.kind === 'asking') answer('seen')
+  }, [view])
+  return <Leave>{view.kind === 'asking' && <Ask why={view.why} pieces={view.pieces} />}</Leave>
+}
+
+const nameOf = (p: ClosePiece, m: Messages): string =>
+  p.kind === 'agent'
+    ? m.closing.agent(p.name ?? p.label)
+    : jobLine({ id: p.id, kind: p.kind, label: p.label, ...(p.name === null ? {} : { subject: p.name }), state: 'running', progress: p.progress, etaSec: p.etaSec, error: null, result: null, log: [] }, m)
+const howFar = (p: ClosePiece, m: Messages): string => {
+  if (p.waiting) return m.closing.waiting
+  if (p.kind === 'agent') return ''
+  return [`${Math.round(p.progress * 100)}%`, ...(p.etaSec === null ? [] : [fmtEta(p.etaSec, m)])].join(' · ')
+}
+
+function Ask({ why, pieces }: { why: 'close' | 'update'; pieces: ClosePiece[] }) {
+  const m = useT()
+  const c = m.closing
+  const box = useRef<HTMLDivElement>(null)
+  const keep = useRef<HTMLButtonElement>(null)
+  useFocusBack(box, () => keep.current)
+  const done = pieces.length === 0
+  const title = done ? c.done : c.ask[why]
+  // What closing does is said once under the pieces it does it to.
+  const fates = [...new Set(pieces.map((p) => p.fate))] as CloseFate[]
+  return (
+    <div className="dialog-backdrop" onClick={() => answer('keep')}>
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="dialog closing-ask"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          e.stopPropagation()
+          answer('keep')
+        }}
+      >
+        <h2>{title}</h2>
+        {!done && (
+          <div className="dialog-body scroll-area">
+            {fates.map((f) => (
+              <section key={f}>
+                <ul>
+                  {pieces
+                    .filter((p) => p.fate === f)
+                    .map((p) => (
+                      <li key={p.id}>
+                        <span className="closing-name" title={nameOf(p, m)}>
+                          {nameOf(p, m)}
+                        </span>
+                        <span className="closing-far">{howFar(p, m)}</span>
+                      </li>
+                    ))}
+                </ul>
+                <p>{c.fates[f]}</p>
+              </section>
+            ))}
+          </div>
+        )}
+        <div className="confirm-actions">
+          <button type="button" onClick={() => answer('now')}>
+            {done ? c.go[why] : c.now[why]}
+          </button>
+          {!done && (
+            <button type="button" onClick={() => answer('whenDone')}>
+              {c.whenDone[why]}
+            </button>
+          )}
+          <button ref={keep} type="button" className="primary" onClick={() => answer('keep')}>
+            {done ? c.keepOpen : c.keep}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** The strip among the notices: OVS closes when the work is done, or why it did not. */
+export function ClosingNotice() {
+  const m = useT()
+  const c = m.closing
+  const view = useClosing()
+  return (
+    <Leave>
+      {view.kind === 'waiting' ? (
+        <NoticeCard
+          label={c.region}
+          tone="ask"
+          text={c.strip[view.why]}
+          actions={
+            <button type="button" onClick={() => answer('open')}>
+              {c.keepOpen}
+            </button>
+          }
+        />
+      ) : view.kind === 'stayed' ? (
+        <NoticeCard
+          label={c.region}
+          tone="error"
+          text={view.failed.length ? c.stayed(view.failed.map((f) => f.name ?? f.label).join(', ')) : c.stayedCore}
+          actions={
+            <>
+              <button type="button" onClick={() => answer('now')}>
+                {c.go[view.why]}
+              </button>
+              <button type="button" onClick={() => answer('open')}>
+                {c.dismiss}
+              </button>
+            </>
+          }
+        />
+      ) : null}
+    </Leave>
+  )
+}

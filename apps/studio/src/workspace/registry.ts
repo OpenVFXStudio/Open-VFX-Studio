@@ -28,6 +28,8 @@ export interface LibrarySection extends Part {
   rail?: false
   /** It lays out and scrolls itself, in a column as tall as the panel (a pinned button, a virtual list). */
   fills?: true
+  /** A button of its own in the panel's header, before the one that shuts it (the bell of Jobs). */
+  head?: ComponentType
 }
 
 /** The inspector's tabs that are always there; one with nothing for what is selected is greyed. */

@@ -13,6 +13,7 @@ import { AccountSettings } from './AccountSettings'
 import { ModelSettings } from './ModelSettings'
 import { StylesSettings } from './StylesSettings'
 import { useCanRecord } from '../recording'
+import { NotificationSettings } from './NotificationSettings'
 import { Sweep } from '../ui/Skeleton'
 import { useFocusBack } from '../ui/Leave'
 import { EmptyState } from './EmptyState'
@@ -23,7 +24,7 @@ const RESTART_GRACE_MS = 600
 const RESTART_POLL_MS = 700
 const RESTART_GIVE_UP_MS = 60_000
 
-export type Section = 'general' | 'appearance' | 'models' | 'styles' | 'accounts' | 'recording' | 'updates' | 'developer'
+export type Section = 'general' | 'appearance' | 'models' | 'styles' | 'accounts' | 'recording' | 'notifications' | 'updates' | 'developer'
 
 /** Opens Settings (File > Settings…) from anywhere, on a section when given. */
 export const SHOW_SETTINGS = 'ovs:show-settings'
@@ -163,6 +164,7 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
     { id: 'styles', label: m.styles.section },
     { id: 'accounts', label: m.accounts.section },
     ...(recordable ? [{ id: 'recording' as const, label: m.settings.recording }] : []),
+    { id: 'notifications', label: m.notify.section },
     { id: 'updates', label: m.updates.section },
     { id: 'developer', label: m.settings.developer },
   ]
@@ -215,6 +217,8 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
               <AccountSettings />
             ) : section === 'recording' ? (
               <RecordingSettings />
+            ) : section === 'notifications' ? (
+              <NotificationSettings />
             ) : section === 'updates' ? (
               <Updates />
             ) : (

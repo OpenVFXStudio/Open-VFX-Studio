@@ -1,0 +1,89 @@
+/* Closing while work runs (panels/ClosingAsk.tsx) and notifications (NotificationSettings.tsx, NotifyBell.tsx). */
+.dialog.closing-ask {
+  width: min(520px, calc(100vw - 48px));
+}
+.closing-ask h2 {
+  margin: 0 0 12px;
+  font-size: var(--fs-head);
+  font-weight: 600;
+}
+.closing-ask section + section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--g3);
+}
+.closing-ask ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.closing-ask li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.closing-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.closing-far {
+  flex: none;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.closing-ask section p {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+}
+/* The answers' own gap spaces them; three long ones go on to a second line in a narrow window. */
+.closing-ask .confirm-actions {
+  flex-wrap: wrap;
+}
+.closing-ask .confirm-actions button {
+  margin-right: 0;
+}
+
+.notify-kinds .settings-hint {
+  margin-left: 24px;
+}
+.notify-sound {
+  margin-top: 12px;
+}
+/* Windows shows none: said before the switches it makes useless. */
+.notify-off {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--g3);
+  border-radius: var(--r-small);
+}
+.notify-off p {
+  flex: 1;
+  margin: 0;
+}
+.notify-off button {
+  flex: none;
+  margin-right: 0;
+}
+/* In the Jobs header: until when, before the bell; it gives way to the panel's name. */
+.notify-muted {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

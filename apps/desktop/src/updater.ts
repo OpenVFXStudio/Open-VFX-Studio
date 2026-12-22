@@ -73,8 +73,13 @@ function save(f: UpdatesFile): void {
   }
 }
 
-/** Starts the updater and answers the studio. `window()` is the studio window (or null while there is none). */
-export function startUpdates(window: () => BrowserWindow | null, words: () => ShellText, home: () => string): void {
+/** `install`: Restart to update, once closing goes ahead; `beforeQuit`: a quit that goes ahead (one that only asks,
+ *  closing.ts, must not make room for the new core yet). */
+export type Updates = { install: () => void; beforeQuit: () => void }
+
+/** Starts the updater and answers the studio. `window()` is the studio window (or null while there is none);
+ *  `askClose` closes for the update, asking first while work runs. */
+export function startUpdates(window: () => BrowserWindow | null, words: () => ShellText, home: () => string, askClose: () => void): Updates {
   const feed = process.env.OVS_UPDATE_FEED
   const enabled = (app.isPackaged && process.platform === 'win32') || !!feed
   const resources = process.resourcesPath
@@ -143,9 +148,8 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
       setAppFileAside(home())
     }
   }
-  app.on('before-quit', () => {
-    if (state.kind === 'ready') beforeInstall(load().reopen)
-  })
+  /** The project to open again after Restart to update. */
+  let reopenAfter: string | null = null
 
   ipcMain.on(UPDATE_GET_CHANNEL, (e) => {
     const info: UpdateInfo = { state, prefs: { auto: kept.auto, beta: kept.beta }, version: app.getVersion(), whatsNew: pending, reopen: reopenOnce }
@@ -155,9 +159,8 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
   ipcMain.on(UPDATE_CHECK_CHANNEL, () => check())
   ipcMain.on(UPDATE_INSTALL_CHANNEL, (_e, reopenDir: unknown) => {
     if (state.kind !== 'ready') return
-    beforeInstall(typeof reopenDir === 'string' ? reopenDir : null)
-    // Silent install, then OVS opens again.
-    setImmediate(() => autoUpdater.quitAndInstall(true, true))
+    reopenAfter = typeof reopenDir === 'string' ? reopenDir : null
+    askClose()
   })
   ipcMain.on(UPDATE_PREFS_CHANNEL, (_e, v: unknown) => {
     const p = v as { auto?: unknown; beta?: unknown }
@@ -187,5 +190,16 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
         if (r.response === 0) check()
       })
     }, 1500)
+  }
+
+  return {
+    install: () => {
+      beforeInstall(reopenAfter)
+      // Silent install, then OVS opens again.
+      setImmediate(() => autoUpdater.quitAndInstall(true, true))
+    },
+    beforeQuit: () => {
+      if (state.kind === 'ready') beforeInstall(load().reopen)
+    },
   }
 }

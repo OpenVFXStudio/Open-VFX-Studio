@@ -1,11 +1,10 @@
 // In-app updates in the studio (spec: 2026-12-08-in-app-updates-design.md): it follows the shell's updater, tells the
-// outcome of a check the user asked for, installs on the user's word (asking first while work runs), and after an
+// outcome of a check the user asked for, installs on the user's word (the shell asks first while work runs), and after an
 // update shows what's new once and opens the project that was open.
 import { perform } from './actions'
 import { updatesBridge, type UpdateState } from './desktop'
 import { t } from './i18n'
 import { useStudio } from './store'
-import { askConfirm } from './ui/ConfirmDialog'
 
 /** Lines the asked check ends with; anything else (checking) waits for the next state. */
 function outcome(s: UpdateState): string | null {
@@ -63,22 +62,10 @@ export function checkForUpdates(): void {
   b.check()
 }
 
-/** Work an update would stop: a render, an install or another job, or the agent at work. */
-function busy(): boolean {
-  const s = useStudio.getState()
-  const jobs = s.jobs.some((j) => (j.state === 'running' || j.state === 'queued') && j.kind !== 'thumbnail' && j.kind !== 'waveform')
-  return jobs || s.chat.status.state === 'working' || s.agentWork.editing.length > 0
-}
-
-/** Restart to update: asks first when work would be stopped; the open project opens again after the update. */
-export async function installUpdate(): Promise<void> {
-  const b = updatesBridge()
-  if (!b) return
-  if (busy()) {
-    const m = t().updates
-    if (!(await askConfirm(m.busyAsk, m.updateNow))) return
-  }
-  b.install(useStudio.getState().dir ?? null)
+/** Restart to update: the shell asks first when work would be stopped, as for any closing (panels/ClosingAsk.tsx); the
+ *  open project opens again after the update. */
+export function installUpdate(): void {
+  updatesBridge()?.install(useStudio.getState().dir ?? null)
 }
 
 export function closeWhatsNew(): void {
