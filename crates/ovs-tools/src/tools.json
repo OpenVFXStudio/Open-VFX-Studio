@@ -5337,7 +5337,7 @@
   },
   {
     "name": "get_status",
-    "description": "What OVS is busy with and for how long: whether the user pressed Stop (then do not edit; wait for the user), which agents are editing, each job lane's running and queued jobs with seconds left (guess: true when estimated from an earlier job of that kind), running chains, and when the GPU is expected to be free, and which model parts are loaded in GPU memory and in RAM, and style (the style this project uses: {id, name, version}, or null; read it with list_styles before making anything). Read it before long work.",
+    "description": "What OVS is busy with and for how long: whether the user pressed Stop (then do not edit; wait for the user), which agents are editing, each job lane's running and queued jobs with seconds left (etaSec; guess: true when it comes from earlier jobs that did the same work: the same model or pipeline code, about the same size; where noEstimate stands instead, nothing was measured yet: say so, do not make up a time), running chains, and when the GPU is expected to be free (null: unknown), and which model parts are loaded in GPU memory and in RAM, and style (the style this project uses: {id, name, version}, or null; read it with list_styles before making anything). Read it before long work.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

@@ -36,6 +36,7 @@ pub mod sysinfo;
 pub mod trial;
 pub mod variants;
 pub mod verdict;
+pub mod work;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

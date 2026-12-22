@@ -1199,6 +1199,8 @@ impl ProjectService {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         );
+        let frames = part.map_or(total, |p| p.end - p.start).max(1);
+        let pixels = frames as f64 * f64::from(preset.width) * f64::from(preset.height);
         let (seq_id, preset, runtime_js) =
             (sequence_id.to_string(), *preset, self.scene_runtime.clone());
         // Kept in <project>/cache/renders.json until it ends, so a crash leaves something to resume (render_journal).
@@ -1274,6 +1276,7 @@ impl ProjectService {
                     Err(e) => Err(JobError::failed(e)),
                 }
             })
+            .with_size(pixels)
             .about(subject),
         );
         let job_id = job.id.clone();
