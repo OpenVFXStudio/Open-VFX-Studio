@@ -4,7 +4,7 @@
 // Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages ("Calls made in this plan": Header; Task 5).
 //
 // The header is `<!-- ovs-effect: {json} -->` on the page's first line, `{title, about, settings: [...], alpha?, ko?:
-// {title, about, labels}}`. Reading is in two passes as in Rust: first the shape (what serde refuses: a missing or
+// {title, about, labels}, i18n?: {<language>: the same}}`. Reading is in two passes as in Rust: first the shape (what serde refuses: a missing or
 // mistyped field, an unknown kind; unknown fields are ignored), then the checks (`check_header`), in the same order.
 // Where Rust's wording comes from serde, this one says the same thing in serde's words; the corpus pins those cases by
 // the parts both share.
@@ -23,21 +23,27 @@ export interface EffectHeader {
   /** The page makes transparency of its own. */
   alpha: boolean
   /** Korean title, about and setting labels (by setting name). */
-  ko?: { title: string; about: string; labels: Record<string, string> }
+  ko?: Localized
+  /** The same for any language, by its tag (`ja`, `zh-Hant`, `pt-BR`). */
+  i18n?: Record<string, Localized>
 }
+export type Localized = { title: string; about: string; labels: Record<string, string> }
 
 export type HeaderResult = { ok: true; header: EffectHeader } | { ok: false; error: string }
 
 /** How the header is written, for refusals. */
 export const HEADER_FORM = '<!-- ovs-effect: {"title": "...", "about": "...", "settings": [...]} -->'
-/** How the header's Korean part is written, for refusals. */
+/** How the header's part for one language (`ko`, and each of `i18n`) is written, for refusals. */
 export const KO_FORM = '{"title": "...", "about": "...", "labels": {...}}'
+export const I18N_FORM = `{"ja": ${KO_FORM}}`
+/** The most languages `i18n` holds. */
+export const MAX_LANGUAGES = 64
 /** The most settings a header lists, and the most options a choice has. */
 export const MAX_SETTINGS = 64
 export const MAX_OPTIONS = 64
-/** The longest title (characters), English or Korean. */
+/** The longest title (characters), in any language. */
 export const MAX_TITLE = 80
-/** The longest about (English or Korean) and setting label (characters). */
+/** The longest about and setting label (characters), in any language. */
 export const MAX_TEXT = 400
 
 /**
@@ -229,19 +235,21 @@ function readHeader(v: Obj): EffectHeader {
   }
   const alpha = has(v, 'alpha') ? bool(v.alpha) : false
   const h: EffectHeader = { title, about, settings, alpha }
-  if (has(v, 'ko') && v.ko !== null) {
-    const ko = v.ko as Obj
-    const koTitle = str(required(ko, 'title'))
-    const koAbout = str(required(ko, 'about'))
-    let labels: Record<string, string> = {}
-    if (has(ko, 'labels')) {
-      if (!isObj(ko.labels)) throw invalid(ko.labels, 'a map')
-      // Own keys as plain data (a label named __proto__ stays a key, refused below as naming no setting).
-      labels = Object.fromEntries(Object.entries(ko.labels).map(([k, l]) => [k, str(l)]))
-    }
-    h.ko = { title: koTitle, about: koAbout, labels }
-  }
+  if (has(v, 'ko') && v.ko !== null) h.ko = readLocalized(v.ko as Obj)
+  if (has(v, 'i18n') && v.i18n !== null) h.i18n = Object.fromEntries(Object.entries(v.i18n as Obj).map(([tag, l]) => [tag, readLocalized(l as Obj)]))
   return h
+}
+
+function readLocalized(l: Obj): Localized {
+  const title = str(required(l, 'title'))
+  const about = str(required(l, 'about'))
+  let labels: Record<string, string> = {}
+  if (has(l, 'labels')) {
+    if (!isObj(l.labels)) throw invalid(l.labels, 'a map')
+    // Own keys as plain data (a label named __proto__ stays a key, refused below as naming no setting).
+    labels = Object.fromEntries(Object.entries(l.labels).map(([k, x]) => [k, str(x)]))
+  }
+  return { title, about, labels }
 }
 
 /** The deepest nesting of arrays and objects serde_json reads (its limit of 128 refuses the 128th level). */
@@ -330,21 +338,37 @@ function checkHeader(h: EffectHeader): string | null {
     }
   }
   if (h.ko) {
-    const head = checkTitle(h.ko.title, 'Korean title') ?? checkText(h.ko.about, 'Korean about')
-    if (head) return head
-    // JS lists array-index keys first, in number order; Rust refuses them first too, naming the smallest (they never
-    // name a setting), so both name the same key. The other keys keep the text's order in both.
-    const labels = Object.entries(h.ko.labels)
-    const index = labels.find(([k]) => isArrayIndex(k))
-    if (index) return `the Korean label ${debugStr(index[0])} names no setting of this effect`
-    for (const [name, label] of labels) {
-      const e = checkText(label, `Korean label of ${debugStr(name)}`)
-      if (e) return e
-    }
-    const stray = labels.find(([name]) => !names.has(name))
-    if (stray) return `the Korean label ${debugStr(stray[0])} names no setting of this effect`
+    const e = checkLocalized(h.ko, 'Korean', names)
+    if (e) return e
+  }
+  const languages = Object.entries(h.i18n ?? {})
+  if (languages.length > MAX_LANGUAGES) return `the effect header's i18n lists ${languages.length} languages; at most ${MAX_LANGUAGES}`
+  // Every tag before any words; index-like ones first, as JS lists them (Rust does the same).
+  for (const [tag] of languages) if (!LANGUAGE_TAG.test(tag)) return `${debugStr(tag)} in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR`
+  for (const [tag, l] of languages) {
+    const e = checkLocalized(l, tag, names)
+    if (e) return e
   }
   return null
+}
+
+const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/
+
+/** What the header says in one language: `what` is `Korean` for `ko`, else the language's tag. */
+function checkLocalized(l: Localized, what: string, names: ReadonlySet<string>): string | null {
+  const head = checkTitle(l.title, `${what} title`) ?? checkText(l.about, `${what} about`)
+  if (head) return head
+  // JS lists array-index keys first, in number order; Rust refuses them first too, naming the smallest (they never
+  // name a setting), so both name the same key. The other keys keep the text's order in both.
+  const labels = Object.entries(l.labels)
+  const index = labels.find(([k]) => isArrayIndex(k))
+  if (index) return `the ${what} label ${debugStr(index[0])} names no setting of this effect`
+  for (const [name, label] of labels) {
+    const e = checkText(label, `${what} label of ${debugStr(name)}`)
+    if (e) return e
+  }
+  const stray = labels.find(([name]) => !names.has(name))
+  return stray ? `the ${what} label ${debugStr(stray[0])} names no setting of this effect` : null
 }
 
 /**
@@ -370,6 +394,7 @@ export function parseEffectHeader(text: string): HeaderResult {
   if (notJson) return fail(`the effect header is not JSON (${notJson}): ${HEADER_FORM}`)
   if (!isObj(v)) return fail(`the effect header is a JSON object: ${HEADER_FORM}`)
   if (has(v, 'ko') && v.ko !== null && !isObj(v.ko)) return fail(`the effect header's ko is an object: ${KO_FORM}`)
+  if (has(v, 'i18n') && v.i18n !== null && !(isObj(v.i18n) && Object.values(v.i18n).every(isObj))) return fail(`the effect header's i18n is an object by language: ${I18N_FORM}`)
   let h: EffectHeader
   try {
     h = readHeader(v)

@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { PRESET_EFFECTS } from '@ovs/project'
 import { addEffectToSelected, pictureClips } from '../effectAdd'
-import { cardTitle, useEffectCatalog, type EffectCard } from '../effectCatalog'
+import { effectWords } from '../cardWords'
+import { useEffectCatalog, type EffectCard } from '../effectCatalog'
 import { useT } from '../i18n'
 import { assetName } from '../media'
 import { projectChoices } from '../panels/EffectsList'
@@ -26,7 +27,10 @@ export function EffectsLibrary() {
   const onto = useStudio((s) => (s.selection.length ? pictureClips().length : 0))
   const { catalog, error } = useEffectCatalog()
   const [text, setText] = useState('')
-  const page = (c: EffectCard): Choice => ({ id: c.use, title: cardTitle(c, lang), about: (lang === 'ko' && c.ko?.about) || c.about || '', use: c })
+  const page = (c: EffectCard): Choice => {
+    const { title, about } = effectWords(c, lang)
+    return { id: c.use, title, about, use: c }
+  }
   const fine = (list: EffectCard[] | undefined) => (list ?? []).filter((c) => !c.error).map(page)
   const words = text.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean)
   const found = (list: Choice[]) =>

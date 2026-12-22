@@ -2,7 +2,7 @@
 //! settings checked against it, and the props a page gets at a key time.
 //!
 //! The header is `<!-- ovs-effect: {json} -->` with `{title, about, settings: [...], alpha?, ko?: {title, about,
-//! labels}}`; `settings` is an array (order kept) of flat `{name, kind, label?, ...}` objects: `number` with `min`,
+//! labels}, i18n?: {<language>: the same}}`; `settings` is an array (order kept) of flat `{name, kind, label?, ...}` objects: `number` with `min`,
 //! `max`, `default`, `step?`; `color` with a `#rrggbb` default; `toggle` with a flag; `choice` with `options` and one
 //! of them as `default`. Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages ("Calls made in this plan", Task 3).
 use indexmap::IndexMap;
@@ -25,6 +25,9 @@ pub struct EffectHeader {
     /// Korean title, about and setting labels (by setting name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ko: Option<Localized>,
+    /// The same for any language, by its tag (`ja`, `zh-Hant`, `pt-BR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n: Option<IndexMap<String, Localized>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,8 +83,11 @@ pub enum SettingKind {
 /// How the header is written, for refusals.
 pub const HEADER_FORM: &str =
     r#"<!-- ovs-effect: {"title": "...", "about": "...", "settings": [...]} -->"#;
-/// How the header's Korean part is written, for refusals.
+/// How the header's part for one language (`ko`, and each of `i18n`) is written, for refusals.
 pub const KO_FORM: &str = r#"{"title": "...", "about": "...", "labels": {...}}"#;
+pub const I18N_FORM: &str = r#"{"ja": {"title": "...", "about": "...", "labels": {...}}}"#;
+/// The most languages `i18n` holds.
+pub const MAX_LANGUAGES: usize = 64;
 
 /// The header of an effect page from its first line. `text` may be the whole page: only its first line is read (a
 /// byte order mark and surrounding spaces ignored). The message of a refusal names what is wrong.
@@ -109,6 +115,16 @@ pub fn parse_effect_header(text: &str) -> Result<EffectHeader, String> {
     }
     if v.get("ko").is_some_and(|k| !k.is_null() && !k.is_object()) {
         return Err(format!("the effect header's ko is an object: {KO_FORM}"));
+    }
+    if v.get("i18n").is_some_and(|i| {
+        !i.is_null()
+            && !i
+                .as_object()
+                .is_some_and(|o| o.values().all(Value::is_object))
+    }) {
+        return Err(format!(
+            "the effect header's i18n is an object by language: {I18N_FORM}"
+        ));
     }
     let h: EffectHeader =
         serde_json::from_value(v).map_err(|e| format!("the effect header: {e}"))?;
@@ -176,9 +192,9 @@ fn quoted(options: &[String]) -> String {
 /// The most settings a header lists, and the most options a choice has.
 pub const MAX_SETTINGS: usize = 64;
 pub const MAX_OPTIONS: usize = 64;
-/// The longest title (characters), English or Korean.
+/// The longest title (characters), in any language.
 pub const MAX_TITLE: usize = 80;
-/// The longest about (English or Korean) and setting label (characters).
+/// The longest about and setting label (characters), in any language.
 pub const MAX_TEXT: usize = 400;
 
 /// The words of GLSL ES 3.00 (keywords, reserved words, built-in types and functions) and `main`: a setting becomes a
@@ -358,28 +374,71 @@ fn check_header(h: &EffectHeader) -> Result<(), String> {
         }
     }
     if let Some(ko) = &h.ko {
-        check_title(&ko.title, "Korean title")?;
-        check_text(&ko.about, "Korean about")?;
-        // A key JS lists first (an array index) names no setting (names start with a letter or _): refused first, the
-        // smallest named, so both languages name the same key whatever order the text has.
-        if let Some(index) = ko
-            .labels
-            .keys()
-            .filter(|k| is_array_index(k))
-            .min_by_key(|k| k.parse::<u64>().unwrap_or(u64::MAX))
+        check_localized(ko, "Korean", &names)?;
+    }
+    if let Some(i18n) = &h.i18n {
+        if i18n.len() > MAX_LANGUAGES {
+            return Err(format!(
+                "the effect header's i18n lists {} languages; at most {MAX_LANGUAGES}",
+                i18n.len()
+            ));
+        }
+        // Every tag before any words.
+        if let Some(tag) =
+            first_index(i18n.keys()).or_else(|| i18n.keys().find(|t| !is_language_tag(t)))
         {
             return Err(format!(
-                "the Korean label {index:?} names no setting of this effect"
+                "{tag:?} in the effect header's i18n is no language tag: ja, de, zh-Hant, pt-BR"
             ));
         }
-        for (name, label) in &ko.labels {
-            check_text(label, &format!("Korean label of {name:?}"))?;
+        for (tag, l) in i18n {
+            check_localized(l, tag, &names)?;
         }
-        if let Some(label) = ko.labels.keys().find(|l| !names.contains(l.as_str())) {
-            return Err(format!(
-                "the Korean label {label:?} names no setting of this effect"
-            ));
-        }
+    }
+    Ok(())
+}
+
+/// The key JS lists first when it takes some for array indexes: the smallest of them.
+fn first_index<'a>(keys: impl Iterator<Item = &'a String>) -> Option<&'a String> {
+    keys.filter(|k| is_array_index(k))
+        .min_by_key(|k| k.parse::<u64>().unwrap_or(u64::MAX))
+}
+
+/// `ja`, `zh-Hant`, `pt-BR`: two or three small letters, then at most three parts of 2-8 letters and digits.
+fn is_language_tag(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let base = parts.next().unwrap_or_default();
+    let rest: Vec<&str> = parts.collect();
+    (2..=3).contains(&base.len())
+        && base.bytes().all(|b| b.is_ascii_lowercase())
+        && rest.len() <= 3
+        && rest
+            .iter()
+            .all(|p| (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// What the header says in one language: `what` is `Korean` for `ko`, else the language's tag.
+fn check_localized(
+    l: &Localized,
+    what: &str,
+    names: &std::collections::HashSet<&str>,
+) -> Result<(), String> {
+    check_title(&l.title, &format!("{what} title"))?;
+    check_text(&l.about, &format!("{what} about"))?;
+    // A key JS lists first (an array index) names no setting (names start with a letter or _): refused first, the
+    // smallest named, so both languages name the same key whatever order the text has.
+    if let Some(index) = first_index(l.labels.keys()) {
+        return Err(format!(
+            "the {what} label {index:?} names no setting of this effect"
+        ));
+    }
+    for (name, label) in &l.labels {
+        check_text(label, &format!("{what} label of {name:?}"))?;
+    }
+    if let Some(label) = l.labels.keys().find(|n| !names.contains(n.as_str())) {
+        return Err(format!(
+            "the {what} label {label:?} names no setting of this effect"
+        ));
     }
     Ok(())
 }

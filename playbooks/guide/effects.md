@@ -43,11 +43,11 @@ The loop: **find** (`list_effects`: OVS's built-in pages, kept ones, the project
 The page's **first line** is its header, one line of JSON in a comment:
 
 ```html
-<!-- ovs-effect: {"title": "Glow", "about": "A soft light around the bright parts.", "settings": [{"name": "amount", "kind": "number", "min": 0, "max": 2, "default": 0.6, "step": 0.01, "label": "Amount"}, {"name": "tint", "kind": "color", "default": "#ffd080", "label": "Tint"}], "ko": {"title": "글로우", "about": "밝은 부분 주위에 부드러운 빛을 더해요.", "labels": {"amount": "양", "tint": "색"}}} -->
+<!-- ovs-effect: {"title": "Glow", "about": "A soft light around the bright parts.", "settings": [{"name": "amount", "kind": "number", "min": 0, "max": 2, "default": 0.6, "step": 0.01, "label": "Amount"}, {"name": "tint", "kind": "color", "default": "#ffd080", "label": "Tint"}], "i18n": {"ko": {"title": "글로우", "about": "밝은 부분 주위에 부드러운 빛을 더해요.", "labels": {"amount": "양", "tint": "색"}}}} -->
 ```
 
-- `title` (up to 80 characters) and `about` are what the user sees in the Add effect list; `ko` gives them (and the
-  settings' labels) in Korean. Write both when you can.
+- `title` (up to 80 characters) and `about` are what the user sees in the Add effect list; `i18n` gives them (and the
+  settings' labels) in other languages by tag (`ko`, `ja`, `pt-BR`): add at least the user's.
 - `settings` is a list, in the order the user sees them:
   - `{"name", "kind": "number", "min", "max", "default", "step"?, "label"?}`: the only kind that takes keys;
   - `{"name", "kind": "color", "default": "#rrggbb", "label"?}`;
@@ -156,7 +156,7 @@ cut goes through the page as `from` (0 in a shader) and the one after it as `to`
 is laid over the first. So `to` starts transparent and ends whole, and what it leaves transparent shows `from`.
 
 ```html
-<!-- ovs-effect: {"title": "Iris", "about": "The next picture opens from the middle.", "alpha": true, "settings": [{"name": "progress", "kind": "number", "min": 0, "max": 1, "default": 0.5}, {"name": "side", "kind": "choice", "options": ["from", "to"], "default": "to"}, {"name": "softness", "kind": "number", "min": 0, "max": 0.5, "default": 0.05, "label": "Softness"}], "ko": {"title": "아이리스", "about": "다음 화면이 가운데에서 열려요.", "labels": {"softness": "부드러움"}}} -->
+<!-- ovs-effect: {"title": "Iris", "about": "The next picture opens from the middle.", "alpha": true, "settings": [{"name": "progress", "kind": "number", "min": 0, "max": 1, "default": 0.5}, {"name": "side", "kind": "choice", "options": ["from", "to"], "default": "to"}, {"name": "softness", "kind": "number", "min": 0, "max": 0.5, "default": 0.05, "label": "Softness"}], "i18n": {"ko": {"title": "아이리스", "about": "다음 화면이 가운데에서 열려요.", "labels": {"softness": "부드러움"}}}} -->
 <!doctype html>
 <html><head><meta charset="utf-8"></head><body>
 <script>

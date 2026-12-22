@@ -4,6 +4,7 @@
 import { TRANSITION_KINDS, itemEnd, type Item } from '@ovs/project'
 import { canCut, isCutKind, type CutItem, type CutSetting } from '@ovs/project/cuts'
 import type { SettingSpec } from '@ovs/scene/effect-protocol'
+import { effectWords } from '../cardWords'
 import { useT } from '../i18n'
 import { assetName } from '../media'
 import { agentBusy, useStudio, type StudioState } from '../store'
@@ -57,7 +58,7 @@ export function CutInspector() {
   const specs: (CutSetting | SettingSpec)[] = card ? cutCardSettings(card) : settingsOf(tr.kind)
 
   const settingRow = (c: CutSetting | SettingSpec) => {
-    const label = card ? (s.lang === 'ko' && card.ko?.labels?.[c.name]) || ('label' in c && c.label) || c.name : (m.cuts.settings[c.name] ?? c.name)
+    const label = card ? effectWords(card, s.lang).label(c.name) : (m.cuts.settings[c.name] ?? c.name)
     const v = tr.settings?.[c.name] ?? c.default
     if (c.kind === 'number') return <KeyedRow key={c.name} {...NO_KEYS} id={`cut-${c.name}`} label={label} keyed={Number(v)} min={c.min} max={c.max} step={c.step ?? (card ? autoStep(c.min, c.max) : 1)} {...(card ? {} : { unit: m.properties.unit.percent })} held={held} onChange={(n) => typeof n === 'number' && setting(c.name, n)} />
     if (c.kind === 'toggle')

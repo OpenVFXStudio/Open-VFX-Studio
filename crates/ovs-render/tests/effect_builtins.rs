@@ -106,21 +106,15 @@ fn every_builtin_has_a_complete_header() {
         let h = parse_effect_header(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(!h.alpha, "{name} makes no transparency of its own");
         assert!(!h.title.is_empty() && !h.about.is_empty(), "{name}");
-        let ko = h.ko.as_ref().unwrap_or_else(|| panic!("{name}: no ko"));
-        assert!(!ko.title.is_empty() && !ko.about.is_empty(), "{name}: ko");
+        // Their words in other languages are the studio's (apps/studio/src/i18n/own.ts).
+        assert!(h.ko.is_none() && h.i18n.is_none(), "{name}");
         for s in &h.settings {
             assert!(
                 s.label.as_deref().is_some_and(|l| !l.is_empty()),
                 "{name}.{}: English label",
                 s.name
             );
-            assert!(
-                ko.labels.get(&s.name).is_some_and(|l| !l.is_empty()),
-                "{name}.{}: Korean label",
-                s.name
-            );
         }
-        assert_eq!(ko.labels.len(), h.settings.len(), "{name}: ko labels");
         for (setting, min, max, default) in numbers {
             let s = h
                 .settings

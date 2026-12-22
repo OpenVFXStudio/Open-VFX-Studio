@@ -61,7 +61,8 @@ async fn text_templates_say_their_fields() {
     let hook = all.iter().find(|e| e["name"] == "text-hook.html").unwrap();
     assert_eq!(hook["library"], "text");
     assert_eq!(hook["fields"][0]["name"], "text");
-    assert_eq!(hook["ko"]["title"], "첫 문구");
+    // Its words in other languages are the studio's (apps/studio/src/i18n/own.ts).
+    assert!(hook.get("ko").is_none() && hook["fields"][0].get("ko").is_none());
     let chart = all.iter().find(|e| e["name"] == "bar-chart.html").unwrap();
     assert!(chart.get("library").is_none() && chart.get("fields").is_none());
 }

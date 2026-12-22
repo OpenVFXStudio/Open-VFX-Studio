@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { plainError, storeRefusal } from '../errors'
 import type { AgentSettings } from '../chat'
+import { modelSummary } from '../cardWords'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
 import { forgetKept, readKept, writeKept } from '../kept'
@@ -393,7 +394,7 @@ type CardProps = {
 function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onAskAgent, onUpdateRules }: CardProps) {
   const m = useT()
   const lang = useStudio((s) => s.lang)
-  const summary = (lang === 'ko' && c.summaryKo) || c.summary
+  const summary = modelSummary(c, lang)
   const [details, setDetails] = useState(false)
   const jobs = useStudio((s) => s.jobs)
   const job = installJob(jobs, c)

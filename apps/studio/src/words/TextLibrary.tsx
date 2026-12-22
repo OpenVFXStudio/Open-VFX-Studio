@@ -2,10 +2,11 @@
 // A tile is dragged to the timeline, or added at the playhead with a double click, Enter or its plus. Takes no props.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { getMediaToken } from '../api'
-import { useT } from '../i18n'
+import { textWords } from '../cardWords'
+import { useT, type Lang } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { Icon } from './Icon'
-import { addText, oneAtATime, restFrame, startProps, templates, TEXT_DRAG_TYPE, type Template } from './templates'
+import { addText, oneAtATime, restFrame, templates, TEXT_DRAG_TYPE, type Template } from './templates'
 import '../styles/words.css'
 
 export function TextLibrary() {
@@ -35,7 +36,7 @@ function Tile({ t, mt, W, H, fps }: { t: Template; mt: string | null; W: number;
   const lang = useStudio((s) => s.lang)
   const held = useStudio(agentBusy)
   const [play, setPlay] = useState(false)
-  const name = (lang === 'ko' && t.ko?.title) || t.title
+  const name = textWords(t, t.name, lang).title
   return (
     <div className="words-tile" onPointerEnter={() => setPlay(true)} onPointerLeave={() => setPlay(false)}>
       <button
@@ -69,13 +70,13 @@ function Tile({ t, mt, W, H, fps }: { t: Template; mt: string | null; W: number;
 
 /** The template at the project's size, scaled to the tile: at rest where all of it is in. While it plays, a page of its
  *  own lies over that one, a fresh one for each round, for a scene's page goes only forward. */
-function ScenePicture({ t, mt, W, H, fps, lang, play }: { t: Template; mt: string; W: number; H: number; fps: number; lang: string; play: boolean }) {
+function ScenePicture({ t, mt, W, H, fps, lang, play }: { t: Template; mt: string; W: number; H: number; fps: number; lang: Lang; play: boolean }) {
   const box = useRef<HTMLSpanElement>(null)
   const [width, setWidth] = useState(0)
   const [round, setRound] = useState(0)
   const [over, setOver] = useState(false)
   const length = Math.max(1, Math.round((t.durationSec ?? 4) * fps))
-  const src = `/media/__ovs__/${encodeURIComponent(mt)}/__examples__/${encodeURIComponent(t.name)}?scene=1&duration=${length}&props=${encodeURIComponent(JSON.stringify(startProps(t, lang)))}`
+  const src = `/media/__ovs__/${encodeURIComponent(mt)}/__examples__/${encodeURIComponent(t.name)}?scene=1&duration=${length}&props=${encodeURIComponent(JSON.stringify(textWords(t, t.name, lang).props()))}`
   useEffect(() => {
     if (!box.current || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width))

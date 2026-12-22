@@ -3,7 +3,7 @@
 //! user's call, 2026-12-10). Plan: Open-VFX-Studio-dev plans/2026-12-18-effect-pages (Task 4).
 //!
 //! - `GET /api/effects` → `{builtin, kept, project}`, each a list of cards `{use, name, title, about, settings,
-//!   alpha, ko?, path?, id?, copyOf?, error?}` ([`catalog::effect_card`]); `use` is `builtin:<name>`, `kept:<id>` or
+//!   alpha, ko?, i18n?, path?, id?, copyOf?, error?}` ([`catalog::effect_card`]); `use` is `builtin:<name>`, `kept:<id>` or
 //!   the project path. A page whose header cannot be read is listed with `error` (the message). A project effect that
 //!   holds the same bytes as a built-in or kept one has `copyOf` (that one's `use`), only while it does. No project
 //!   open: `project` is empty.
