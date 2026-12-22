@@ -12,6 +12,7 @@ import { canRecord, isBusy, openRecord } from '../recording'
 import { openSettings } from '../panels/SettingsDialog'
 import { useStudio, type StudioState } from '../store'
 import { libraryShown, openLibrary, resetWorkspace, toggleLibrary, useWorkspace } from '../workspace/state'
+import { fitViewer, toggleBefore, toggleFullScreen, toggleSafeAreas, useViewer } from '../preview/viewer'
 import * as act from './act'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
@@ -38,8 +39,10 @@ export interface Command {
   on?(s: StudioState): boolean
   /** `key`: which of its keys was pressed, for a command with several that do different things. */
   run?(key?: string): void
-  /** Works on the timeline: not while a dialog, a menu, the agent's window or a side panel has the keys. */
+  /** Works on the timeline: not while a dialog, a menu, the agent's window or a panel (`data-panel`) has the keys. */
   timeline?: true
+  /** Changes what the screen shows: from any panel, not while a dialog, a menu or the agent's window has the keys. */
+  screen?: true
   /** Holding the key repeats it. */
   repeats?: true
   /** The key is taken before anything else, even in a text field. */
@@ -127,8 +130,12 @@ export const COMMANDS = [
   { id: 'rangeOut', group: 'marks', timeline: true, title: (m) => m.commands.rangeOut, keys: ['o'], enabled: shows, run: setRangeOut },
   { id: 'clearRange', group: 'marks', timeline: true, title: (m) => m.commands.clearRange, keys: ['alt+x'], enabled: (s) => shows(s) && s.range !== null, run: clearRange },
 
-  { id: 'library', group: 'view', timeline: true, title: (m) => m.commands.library, keys: ['mod+1'], enabled: open, on: () => libraryShown(), run: toggleLibrary },
-  { id: 'inspector', group: 'view', timeline: true, title: (m) => m.commands.inspector, keys: ['mod+2'], enabled: open, on: () => useWorkspace.getState().inspectorOpen, run: () => useWorkspace.getState().setInspectorOpen(!useWorkspace.getState().inspectorOpen) },
+  { id: 'library', group: 'view', screen: true, title: (m) => m.commands.library, keys: ['mod+1'], enabled: open, on: () => libraryShown(), run: toggleLibrary },
+  { id: 'inspector', group: 'view', screen: true, title: (m) => m.commands.inspector, keys: ['mod+2'], enabled: open, on: () => useWorkspace.getState().inspectorOpen, run: () => useWorkspace.getState().setInspectorOpen(!useWorkspace.getState().inspectorOpen) },
+  { id: 'safeAreas', group: 'view', title: (m) => m.commands.safeAreas, enabled: open, on: () => useViewer.getState().safe, run: toggleSafeAreas },
+  { id: 'before', group: 'view', screen: true, title: (m) => m.commands.before, keys: ['backslash'], enabled: open, on: () => useViewer.getState().before, run: toggleBefore },
+  { id: 'fullScreen', group: 'view', screen: true, title: (m) => m.commands.fullScreen, keys: ['f'], enabled: open, on: () => useViewer.getState().full, run: toggleFullScreen },
+  { id: 'fitViewer', group: 'view', title: (m) => m.commands.fitViewer, enabled: (s) => open(s) && useViewer.getState().zoom !== null, run: fitViewer },
   { id: 'history', group: 'view', title: (m) => m.commands.history, enabled: open, run: () => openLibrary('history') },
   { id: 'jobs', group: 'view', title: (m) => m.commands.jobs, enabled: open, run: () => openLibrary('jobs') },
   { id: 'resetLayout', group: 'view', title: (m) => m.commands.resetLayout, enabled: open, run: resetWorkspace },
@@ -145,7 +152,7 @@ export const command = (id: CommandId): Command => BY_ID.get(id)!
 /** A command that is not there now: Close project's key outside the desktop app, Record without a recorder. */
 const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' ? !canRecord() : false)
 
-const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓' }
+const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓' }
 /** A key as it is written: 'mod+shift+z' is Ctrl+Shift+Z, or ⇧⌘Z on a Mac. */
 export function keyLabel(spec: string, mac = isMac): string {
   const parts = spec.split('+')
@@ -180,8 +187,8 @@ export function shortcutList(m: Messages): { group: Group; rows: { id: string; t
 
 // The keyboard -----------------------------------------------------------------------------------------------------
 
-const PUNCT: Record<string, string> = { ',': 'comma', '<': 'comma', '.': 'period', '>': 'period', '+': 'plus', '=': 'plus', '-': 'minus', _: 'minus', '?': 'question', ' ': 'space' }
-const CODES: Record<string, string> = { Comma: 'comma', Period: 'period', Equal: 'plus', NumpadAdd: 'plus', Minus: 'minus', NumpadSubtract: 'minus' }
+const PUNCT: Record<string, string> = { ',': 'comma', '<': 'comma', '.': 'period', '>': 'period', '+': 'plus', '=': 'plus', '-': 'minus', _: 'minus', '?': 'question', '\\': 'backslash', '|': 'backslash', '₩': 'backslash', ' ': 'space' }
+const CODES: Record<string, string> = { Comma: 'comma', Period: 'period', Equal: 'plus', NumpadAdd: 'plus', Minus: 'minus', NumpadSubtract: 'minus', Backslash: 'backslash', IntlBackslash: 'backslash' }
 type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 
 /** The key by its letter; by its place on the keyboard when the letter is not a Latin one (a Korean, Greek or Russian
@@ -216,11 +223,10 @@ function typesHere(target: EventTarget | null, key: string): boolean {
 }
 /** Escape means something in many places: it is the timeline's only on it, or where nothing has the focus. */
 const onTimeline = (target: EventTarget | null): boolean => !(target instanceof Element) || target === document.body || target.closest('.timeline-wrap, .tl-toolbar') !== null
-/** The timeline's keys belong to something else: a dialog, a menu, the agent's window, a list in the side panel. */
-const ownKeysHere = (target: EventTarget | null): boolean => {
-  const el = target instanceof Element ? target : null
-  return !!el?.closest('[role="menu"], [role="menubar"], .agent-window, .panel.side') || !!document.querySelector('[aria-modal="true"]')
-}
+/** The keys belong to what lies over the screen: a dialog, a menu, the agent's window. */
+const keysAbove = (target: EventTarget | null): boolean => (target instanceof Element && target.closest('[role="menu"], [role="menubar"], .agent-window') !== null) || document.querySelector('[aria-modal="true"]') !== null
+/** The timeline's keys belong to something else: one of those, or a panel that is not the timeline or the viewer. */
+const ownKeysHere = (target: EventTarget | null): boolean => (target instanceof Element && target.closest('[data-panel]') !== null) || keysAbove(target)
 
 export function onCommandKey(e: KeyboardEvent): void {
   const c = commandFor(e)
@@ -237,6 +243,7 @@ export function onCommandKey(e: KeyboardEvent): void {
     // Words marked somewhere on the page are what Copy means.
     if ((c.id === 'copy' || c.id === 'cut') && !(getSelection()?.isCollapsed ?? true)) return
   }
+  if (c.screen && (s.project === null || keysAbove(e.target))) return
   // Taken even with no project open, so it never reaches anything else; not while a modal dialog has the window.
   if (c.id === 'closeProject') {
     e.preventDefault()

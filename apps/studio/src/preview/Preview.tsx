@@ -5,7 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
-import { Overlay, ReviewTools } from './Overlay'
+import { Overlay } from './Overlay'
+import { BeforeBadge, SafeAreas, useFullScreenEnds, ViewerHead } from './ViewerHead'
+import { clampPan, fitZoom, plainLooks, useViewer, zoomTo, type Pan } from './viewer'
 import { usePreviewPrefs } from './prefs'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
@@ -17,6 +19,10 @@ import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RAT
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
 import { onEveryTick, windowHidden } from './ticker'
 import { playSpan, toggleLoop } from '../timeline/marks'
+import { command, tooltip, type CommandId } from '../timeline/commands'
+import { useOrbBeside } from '../workspace/orbRoom'
+import { useWorkspace } from '../workspace/state'
+import '../styles/viewer.css'
 
 const MAX_RATE = 8
 
@@ -463,18 +469,25 @@ export function Preview() {
   const editing = useStudio((s) => s.controlEdit !== null)
   // Select subject takes the picture's clicks: the review tools step aside while it is open.
   const picking = useStudio((s) => s.vfxPick !== null)
-  const sequences = useStudio((s) => s.sequences)
+  const asEdited = useStudio((s) => s.sequences)
+  const before = useViewer((v) => v.before)
+  const sequences = before ? plainLooks(asEdited) : asEdited
   const currentSequence = useStudio((s) => s.currentSequence)
   const playhead = useStudio((s) => s.playhead)
   const sceneVersions = useStudio((s) => s.sceneVersions)
+  const hasProject = !!project
   const [mt, setMt] = useState<string | null>(null)
   const [rate, setRate] = useState(0)
   const [stageW, setStageW] = useState(0)
   const stage = useRef<HTMLDivElement>(null)
+  const area = useRef<HTMLDivElement>(null)
+  const { safe, zoom, pan, full } = useViewer()
+  const inspectorOpen = useWorkspace((s) => s.inspectorOpen)
+  useFullScreenEnds()
+  const bar = useOrbBeside<HTMLDivElement>(`${full} ${hasProject}`)
   const pos = useRef(playhead)
   const m = useT()
 
-  const hasProject = !!project
   useEffect(() => {
     if (hasProject) void getMediaToken().then(setMt).catch(() => undefined)
   }, [hasProject])
@@ -487,6 +500,71 @@ export function Preview() {
     setStageW(el.clientWidth)
     return () => ro.disconnect()
   }, [hasProject])
+
+  const W0 = project?.width ?? 1
+  const H0 = project?.height ?? 1
+  /** To a zoom, about a point given from the viewer's middle (left out: the middle itself). */
+  const goToZoom = useCallback(
+    (to: number | ((from: number) => number), at: Pan = { x: 0, y: 0 }) => {
+      const box = area.current
+      if (!box) return
+      const v = useViewer.getState()
+      const room = { w: box.clientWidth, h: box.clientHeight }
+      const dpr = window.devicePixelRatio || 1
+      const from = v.zoom ?? (fitZoom(room, W0, H0) || 1) * dpr
+      const next = zoomTo({ zoom: from, pan: v.pan }, typeof to === 'number' ? to : to(from), at, room, W0 / dpr, H0 / dpr)
+      useViewer.setState(next)
+    },
+    [W0, H0],
+  )
+  // Ctrl+wheel zooms the picture where the pointer is, a plain wheel moves it once it is larger than the viewer, and so
+  // does the middle button. Needs a non-passive listener.
+  useEffect(() => {
+    const box = area.current
+    if (!box) return
+    const move = (x: number, y: number) => {
+      const { zoom, pan } = useViewer.getState()
+      const dpr = window.devicePixelRatio || 1
+      if (zoom !== null) useViewer.setState({ pan: clampPan({ x: pan.x + x, y: pan.y + y }, zoom, { w: box.clientWidth, h: box.clientHeight }, W0 / dpr, H0 / dpr) })
+    }
+    const onWheel = (e: WheelEvent) => {
+      const zoomed = useViewer.getState().zoom !== null
+      if (!e.ctrlKey && (!zoomed || (e.target as Element | null)?.closest?.('.comment-form'))) return
+      e.preventDefault()
+      if (!e.ctrlKey) return e.shiftKey ? move(-e.deltaY, 0) : move(-e.deltaX, -e.deltaY)
+      const r = box.getBoundingClientRect()
+      goToZoom((z) => z * Math.exp(-e.deltaY * 0.002), { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 })
+    }
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 1 || useViewer.getState().zoom === null) return
+      e.preventDefault()
+      e.stopPropagation()
+      box.setPointerCapture?.(e.pointerId)
+      let last = e
+      const onMove = (n: PointerEvent) => {
+        move(n.clientX - last.clientX, n.clientY - last.clientY)
+        last = n
+      }
+      const end = () => {
+        box.removeEventListener('pointermove', onMove)
+        box.removeEventListener('pointerup', end)
+        box.removeEventListener('pointercancel', end)
+      }
+      box.addEventListener('pointermove', onMove)
+      box.addEventListener('pointerup', end)
+      box.addEventListener('pointercancel', end)
+    }
+    box.addEventListener('wheel', onWheel, { passive: false })
+    box.addEventListener('pointerdown', onDown, true)
+    // A smaller viewer: the picture's edge comes back with it.
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => move(0, 0))
+    ro?.observe(box)
+    return () => {
+      box.removeEventListener('wheel', onWheel)
+      box.removeEventListener('pointerdown', onDown, true)
+      ro?.disconnect()
+    }
+  }, [hasProject, W0, H0, goToZoom])
 
   // Made media (a masked or reversed proxy that became ready) changes where an effect frame reads its picture.
   const made = useSyncExternalStore(onMadeMedia, madeMedia)
@@ -681,9 +759,10 @@ export function Preview() {
   if (!project) return <p className="muted">{m.preview.noProject}</p>
   const { width: W, height: H } = project
   return (
-    <div className="preview-root" data-testid="preview" tabIndex={0} onKeyDown={onKey}>
-      <div className="preview-area">
-        <div ref={stage} data-testid="preview-stage" className="stage" style={{ aspectRatio: `${W} / ${H}`, width: `min(100cqw, calc(100cqh * ${W / H}))` }}>
+    <div className={full ? 'preview-root full' : 'preview-root'} data-testid="preview" tabIndex={0} onKeyDown={onKey}>
+      <ViewerHead tools={!editing && !picking} inspector={inspectorOpen} onZoom={goToZoom} />
+      <div ref={area} className="preview-area">
+        <div ref={stage} data-testid="preview-stage" className="stage" style={{ aspectRatio: `${W} / ${H}`, ...(zoom === null ? { width: `min(100cqw, calc(100cqh * ${W / H}))` } : { width: (W * zoom) / (window.devicePixelRatio || 1), translate: `${pan.x}px ${pan.y}px` }) }}>
           {mt &&
             played.map(({ l, parked, key }) => {
               const at = parked ? { frame: span.from, rate: 0, parked } : { frame: playhead, rate }
@@ -720,17 +799,26 @@ export function Preview() {
           {overBudget.map((l) => (
             <Badge key={`budget:${l.itemId}`} text={m.preview.effectsOverBudget} z={l.z} into={badges} />
           ))}
+          {safe && <SafeAreas />}
           <Overlay />
           <FoundBox />
           {!editing && <BlurEditor />}
           <SubjectPicker />
           <ControlEditor />
         </div>
+        <BeforeBadge />
       </div>
-      <div className="transport">
+      <div ref={bar} className="transport">
+        <div className="transport-time">
+          <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}{rate !== 0 && rate !== 1 ? ` ${rate}x` : ''}</span>
+          <span className="timecode-total">/ {m.preview.timecode(end, fps).split(' (')[0]}</span>
+          <LockHint />
+        </div>
         <div role="group" aria-label={m.preview.playback} className="transport-group">
+          <Go id="rangeIn" d="M9 5H6v14h3M11 12h8" extra />
+          <Go id="prevCut" d="M6 6v12M18 6l-8 6 8 6z" />
           <button className="icon" aria-label={m.preview.previousFrame} title={m.preview.previousFrame} onClick={() => step(-1)}>
-            <Icon d="M7 6v12M18 6l-8 6 8 6z" />
+            <Icon d="M15 6l-7 6 7 6" />
           </button>
           <button
             data-testid="btn-play"
@@ -742,18 +830,28 @@ export function Preview() {
             <Icon d={rate === 0 ? 'M8 5.5v13l11-6.5z' : 'M8 5h3v14H8zM13 5h3v14h-3z'} filled />
           </button>
           <button className="icon" aria-label={m.preview.nextFrame} title={m.preview.nextFrame} onClick={() => step(1)}>
-            <Icon d="M17 6v12M6 6l8 6-8 6z" />
+            <Icon d="M9 6l7 6-7 6" />
           </button>
+          <Go id="nextCut" d="M18 6v12M6 6l8 6-8 6z" />
+          <Go id="rangeOut" d="M15 5h3v14h-3M5 12h8" extra />
           <button className="icon loop" aria-label={range ? m.preview.loopRange : m.preview.loopAll} title={range ? m.preview.loopRange : m.preview.loopAll} aria-pressed={loop} onClick={toggleLoop}>
             <Icon d="M17 2.5l3.5 3.5L17 9.5M3.5 11V9.5A3.5 3.5 0 0 1 7 6h13.5M7 21.5L3.5 18 7 14.5M20.5 13v1.5A3.5 3.5 0 0 1 17 18H3.5" />
           </button>
         </div>
-        <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}{rate !== 0 && rate !== 1 ? ` ${rate}x` : ''}</span>
-        <LockHint />
-        {!editing && !picking && <ReviewTools />}
         <PreviewVolume />
       </div>
     </div>
+  )
+}
+
+/** A command of the timeline in the transport (`extra`: the first to go when there is little room). */
+function Go({ id, d, extra = false }: { id: CommandId; d: string; extra?: boolean }) {
+  const m = useT()
+  const enabled = useStudio((s) => command(id).enabled(s))
+  return (
+    <button className={extra ? 'icon extra' : 'icon cut'} aria-label={command(id).title(m)} title={tooltip(id, m)} disabled={!enabled} onClick={() => command(id).run?.()}>
+      <Icon d={d} />
+    </button>
   )
 }
 

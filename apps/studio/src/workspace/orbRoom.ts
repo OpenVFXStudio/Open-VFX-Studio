@@ -20,6 +20,36 @@ export function orbRoom(box: Box, at: { right: number; bottom: number } | null, 
   return room <= Math.min(200, (box.bottom - box.top) * 0.75) ? Math.round(room) : 0
 }
 
+/** A bar whose right end lies under the orb ends to the left of it: how much room that takes (none when the orb is
+ *  elsewhere, or so far left that the bar would be cut in half). */
+export function orbBeside(box: Box, at: { right: number; bottom: number } | null, view: { w: number; h: number }): number {
+  if (!at) return 0
+  const orb = { left: view.w - at.right - ORB, right: view.w - at.right, top: view.h - at.bottom - ORB, bottom: view.h - at.bottom }
+  if (orb.right <= box.left || orb.left >= box.right || orb.bottom <= box.top || orb.top >= box.bottom) return 0
+  const room = box.right - orb.left + CLEAR
+  return room <= (box.right - box.left) / 3 ? Math.round(room) : 0
+}
+
+/** Sets `--orb-beside` on a bar (orbBeside). `key`: what moved it, when it is neither the window nor its own size. */
+export function useOrbBeside<T extends HTMLElement>(key?: unknown): RefObject<T> {
+  const ref = useRef<T>(null)
+  const at = useOrb((s) => s.at)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const look = () => el.style.setProperty('--orb-beside', `${orbBeside(el.getBoundingClientRect(), at, { w: window.innerWidth, h: window.innerHeight })}px`)
+    look()
+    window.addEventListener('resize', look)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(look)
+    ro?.observe(el)
+    return () => {
+      window.removeEventListener('resize', look)
+      ro?.disconnect()
+    }
+  }, [at, key])
+  return ref
+}
+
 /** Sets `--orb-room` on the element (`what`: 'scroll' also makes it a .scroll-area's room at its end) and gives the room.
  *  `key`: what is in it changed, so its box may have. */
 export function useOrbRoom<T extends HTMLElement>(what: 'scroll' | 'plain' = 'plain', key?: unknown): RefObject<T> & { room: number } {
