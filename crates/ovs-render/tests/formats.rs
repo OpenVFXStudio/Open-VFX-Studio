@@ -28,7 +28,6 @@ fn as_format(f: Format, alpha: bool, q: Quality, w: u32, h: u32) -> Preset {
 }
 fn args(f: Format, enc: &str, q: Quality) -> String {
     let c = video_code(&as_format(f, false, q, 1920, 1080), enc).unwrap();
-    assert_eq!(c.filter, None);
     c.args.join(" ")
 }
 
@@ -38,7 +37,7 @@ fn h264_is_what_it_was() {
         assert_eq!((p.format, p.alpha), (Format::H264, false));
         for enc in ["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"] {
             let c = video_code(p, enc).unwrap();
-            assert_eq!((c.args, c.filter), (p.video_args(enc).unwrap(), None));
+            assert_eq!(c.args, p.video_args(enc).unwrap());
         }
         assert_eq!(
             audio_code(p),
@@ -69,29 +68,9 @@ fn h265_arguments_for_every_encoder() {
         args(Format::H265, "hevc_amf", Quality::Small),
         "-c:v hevc_amf -quality quality -rc cqp -qp_i 28 -qp_p 28 -pix_fmt yuv420p -tag:v hvc1"
     );
-    assert_eq!(
-        args(Format::H265, "libkvazaar", s),
-        "-c:v libkvazaar -kvazaar-params cpuid=0,preset=veryfast,qp=23 -pix_fmt yuv420p -tag:v hvc1"
-    );
-    for enc in ["libx265", "h264_nvenc", ""] {
+    for enc in ["libx265", "libkvazaar", "h264_nvenc", ""] {
         assert!(video_code(&as_format(Format::H265, false, s, 1920, 1080), enc).is_err());
     }
-}
-
-/// libkvazaar takes sides that are a multiple of 8 only.
-#[test]
-fn h265_in_software_pads_the_picture_and_says_to_show_it_without() {
-    let c = video_code(
-        &as_format(Format::H265, false, Quality::Standard, 1080, 1350),
-        "libkvazaar",
-    )
-    .unwrap();
-    assert_eq!(c.filter.as_deref(), Some("pad=w=1080:h=1352:x=0:y=0"));
-    assert!(
-        c.args
-            .join(" ")
-            .contains("-bsf:v hevc_metadata=crop_right=0:crop_bottom=2")
-    );
 }
 
 #[test]
@@ -348,31 +327,6 @@ fn at_project(f: Format, alpha: bool) -> Preset {
         H as u32,
         Quality::Standard,
     )
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn h265_plays_as_hvc1_at_the_size_asked_for() {
-    let d = dir("h265");
-    let out = render(&d.0, at_project(Format::H265, false), "a.mp4").await;
-    let (v, a) = streams(&out.out_file);
-    assert_eq!(
-        (&v["codec_name"], &v["codec_tag_string"]),
-        (&"hevc".into(), &"hvc1".into())
-    );
-    // 180 is not a multiple of 8.
-    assert_eq!(
-        (&v["width"], &v["height"], &v["nb_read_frames"]),
-        (&320.into(), &180.into(), &"45".into())
-    );
-    assert_eq!(a["codec_name"], "aac");
-    assert_eq!(out.chunks, 2);
-    // Again: every chunk is taken from the first render.
-    assert_eq!(
-        render(&d.0, at_project(Format::H265, false), "a.mp4")
-            .await
-            .resumed,
-        2
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

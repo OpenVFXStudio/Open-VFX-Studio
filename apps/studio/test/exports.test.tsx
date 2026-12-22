@@ -8,15 +8,19 @@ import { barsIn, roughBytes, sizeOf, withExt } from '../src/panels/exportFormats
 import { useStudio, type Job } from '../src/store'
 
 let calls: { url: string; body: unknown }[] = []
+const ALL = ['h264', 'h265', 'prores', 'gif', 'wav', 'm4a']
+/** What the core says this PC can make. */
+let made: string[] = ALL
 const items = [{ id: 'c', type: 'clip', start: 0, in: 0, out: 300 }]
 const job = (id: string, state: string, more: Partial<Job> = {}): Job => ({ id, kind: 'render', label: `Render ${id}`, subject: `${id}.mp4`, state, progress: 0, etaSec: null, error: null, result: null, log: [], ...more })
 
 beforeEach(() => {
   localStorage.clear()
   calls = []
+  made = ALL
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined })
-    return new Response('{}', { status: 200 })
+    return new Response(String(url).endsWith('/api/render/formats') ? JSON.stringify({ formats: made }) : '{}', { status: 200 })
   })
   useStudio.setState({
     lang: 'en',
@@ -52,11 +56,21 @@ describe('the export dialog', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Transparent background' }))
     expect(await go()).toEqual({ outFile: 'C:/v/Film.mov', size: 1080, quality: 'standard', format: 'prores', alpha: true })
     // H.265 has no transparency: the box goes, and is not sent.
+    await screen.findByRole('radio', { name: 'MP4 (H.265)' })
     pick('MP4 (H.265)')
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(await go()).toEqual({ outFile: 'C:/v/Film.mp4', size: 1080, quality: 'standard', format: 'h265' })
     pick('MP4')
     expect(await go()).toEqual({ outFile: 'C:/v/Film.mp4', size: 1080, quality: 'standard' })
+  })
+
+  it('offers H.265 only where the graphics card can make it', async () => {
+    made = ALL.filter((f) => f !== 'h265')
+    render(<RenderDialog onClose={() => {}} />)
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/api/render/formats'))).toBe(true))
+    await act(async () => {})
+    const names = within(screen.getByRole('radiogroup', { name: 'Format' })).getAllByRole('radio').map((x) => (x as HTMLInputElement).value)
+    expect(names).toEqual(['h264', 'prores', 'gif', 'wav', 'm4a'])
   })
 
   it('a name the user gave keeps its name and gets the ending', () => {

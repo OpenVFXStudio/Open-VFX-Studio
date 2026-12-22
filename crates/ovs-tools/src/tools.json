@@ -3185,7 +3185,7 @@
             "wav",
             "m4a"
           ],
-          "description": "What it is saved as; outFile gets its ending. h264 (default, .mp4, plays everywhere), h265 (.mp4, smaller, newer players), prores (.mov, large, for more editing elsewhere), gif (no sound; 480 on the short side unless size says otherwise; keep it to a few seconds with startSec/endSec), wav or m4a (the sound only)."
+          "description": "What it is saved as; outFile gets its ending. h264 (default, .mp4, plays everywhere), h265 (.mp4, smaller, newer players; only where the graphics card can make it, else it says so), prores (.mov, large, for more editing elsewhere), gif (no sound; 480 on the short side unless size says otherwise; keep it to a few seconds with startSec/endSec), wav or m4a (the sound only)."
         },
         "alpha": {
           "type": "boolean",

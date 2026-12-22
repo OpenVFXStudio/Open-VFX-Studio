@@ -107,6 +107,29 @@ async fn what_cannot_be_made_is_said() {
     }
 }
 
+/// With `OVS_ENCODERS=software` no card is asked, so this PC has no H.265 encoder.
+#[tokio::test]
+async fn h265_is_offered_and_taken_only_where_a_card_makes_it() {
+    let core = Core::boot().await;
+    core.with_project().await;
+    let _held = hold(&core);
+    let can = ovs_media::detect_hevc().await.is_ok();
+    let formats = core.get("/api/render/formats").await.json()["formats"].clone();
+    let mut want = vec!["h264", "h265", "prores", "gif", "wav", "m4a"];
+    want.retain(|f| can || *f != "h265");
+    assert_eq!(formats, json!(want));
+    let body = json!({ "outFile": "a.mp4", "format": "h265" });
+    let r = core.post("/api/render", body).await;
+    if can {
+        assert_eq!(r.status, 200);
+        return;
+    }
+    assert_eq!(r.status, 409);
+    assert_eq!(r.json()["error"]["code"], "NoH265");
+    assert!(r.text().contains("graphics card"), "{}", r.text());
+    assert!(queued(&core).await.is_empty(), "nothing waits to fail");
+}
+
 #[tokio::test]
 async fn queued_exports_change_places_and_the_running_one_stays() {
     let core = Core::boot().await;
