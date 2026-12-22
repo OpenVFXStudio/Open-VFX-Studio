@@ -24,6 +24,8 @@ struct FakeEngine {
     envs: Arc<Mutex<Vec<EnvCall>>>,
     /// What the environment has (`uv pip freeze`), and whether `uv pip check` finds that it does not go together.
     freeze: Arc<Mutex<(String, bool)>>,
+    /// The versions each install was told to keep (`--constraint`).
+    constraints: Arc<Mutex<Vec<String>>>,
 }
 
 struct Done(Option<tokio::sync::oneshot::Receiver<i32>>);
@@ -51,6 +53,10 @@ impl Spawner for FakeEngine {
             .map(|a| a.to_string_lossy().to_string())
             .collect();
         let args = with_requirements(args);
+        if let Some(at) = args.iter().position(|a| a == "--constraint") {
+            let text = std::fs::read_to_string(&args[at + 1]).unwrap();
+            self.constraints.lock().unwrap().push(text);
+        }
         let env: Vec<(String, String)> = spec
             .env
             .iter()
@@ -2866,6 +2872,37 @@ async fn an_environment_that_is_there_keeps_its_versions() {
     )
     .await;
     all(&pips);
+}
+
+/// A package OVS has no fixed version for (a recipe of the online list) may add packages but not move one; one that is
+/// there from an address, whose version cannot be held, does not stop it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_package_out_of_the_lock_moves_nothing() {
+    let s = setup().await;
+    let recipe = s.recipes.path().join("whisper-test").join("recipe.json");
+    let mut r: Value = serde_json::from_str(&std::fs::read_to_string(&recipe).unwrap()).unwrap();
+    r["python"]["packages"] = json!(["not-in-the-lock==1.0"]);
+    std::fs::write(&recipe, r.to_string()).unwrap();
+    let have = "huggingface-hub==1.2.0\nmine @ git+https://example.com/mine\ntransformers==5.0.0\n";
+    *s.engine.freeze.lock().unwrap() = (have.to_string(), false);
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    let j = job_done(&s.core, job["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let calls = s.engine.calls.lock().unwrap().clone();
+    let (_, a, _) = calls
+        .iter()
+        .find(|(_, a, _)| names(a, "not-in-the-lock==1.0"))
+        .unwrap();
+    assert!(
+        names(a, "--only-binary") && names(a, "--constraint"),
+        "{a:?}"
+    );
+    let held = s.engine.constraints.lock().unwrap().clone();
+    assert_eq!(held, ["huggingface-hub==1.2.0\ntransformers==5.0.0\n"]);
 }
 
 /// Every package of a shipped recipe or family has a fixed version on every system PyTorch runs on (but one that has no

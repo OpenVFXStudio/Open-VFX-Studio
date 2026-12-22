@@ -406,7 +406,7 @@ impl Spawner for Fake {
             } else if pip("freeze") {
                 let _ = out_w.write_all(FREEZE.as_bytes()).await;
                 0
-            } else if pip("install") {
+            } else if pip("install") || pip("check") {
                 0
             } else if fetch {
                 // As huggingface_hub's snapshot_download(local_dir=...) does: the files asked for, and its own
