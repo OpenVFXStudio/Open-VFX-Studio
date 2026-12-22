@@ -2,31 +2,27 @@
 // languages and falls back to English. No store import here, so the store can read the saved choice.
 import { en, type Messages } from './en'
 import { ko } from './ko'
+import { firstOf, KNOWN, type KnownLang } from './tags'
 
-export type Lang = 'en' | 'ko'
+/** A new language: one dictionary file plus one line here (its name and system tags are in tags.ts). */
+const DICTIONARIES = {
+  en,
+  ko,
+} satisfies Partial<Record<KnownLang, Messages>>
+
+export type Lang = keyof typeof DICTIONARIES
 export type LangPref = 'system' | Lang
 
-/** Every language OVS has, by its own name. A new language: one dictionary file plus one line here. */
-export const LANGUAGES: readonly { id: Lang; name: string }[] = [
-  { id: 'en', name: 'English' },
-  { id: 'ko', name: '한국어' },
-]
+export const MESSAGES: Record<Lang, Messages> = DICTIONARIES
 
-export const MESSAGES: Record<Lang, Messages> = { en, ko }
+/** Every language OVS has, by its own name: those with a dictionary, so a half finished one cannot be picked. */
+export const LANGUAGES: readonly { id: Lang; name: string }[] = KNOWN.flatMap((l) => (l.id in DICTIONARIES ? [{ id: l.id as Lang, name: l.name }] : []))
 
 const KEY = 'ovs.language'
 export const isPref = (v: unknown): v is LangPref => v === 'system' || LANGUAGES.some((l) => l.id === v)
 
 /** The language for a choice; on System the first OS language OVS has ("ko-KR" → ko), else English. */
-export function resolveLang(pref: LangPref, systemLangs: readonly string[]): Lang {
-  if (pref !== 'system') return pref
-  for (const tag of systemLangs) {
-    const base = tag.toLowerCase().split(/[-_]/)[0]
-    const hit = LANGUAGES.find((l) => l.id === base)
-    if (hit) return hit.id
-  }
-  return 'en'
-}
+export const resolveLang = (pref: LangPref, systemLangs: readonly string[]): Lang => (pref !== 'system' ? pref : firstOf(systemLangs, LANGUAGES.map((l) => l.id)))
 
 const defaultStorage = (): Storage | undefined => {
   try {
