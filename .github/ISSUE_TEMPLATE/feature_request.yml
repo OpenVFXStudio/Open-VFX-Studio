@@ -1,0 +1,21 @@
+name: Feature request
+description: Something OVS should do that it does not do yet.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Any language is fine. This is for changes to OVS itself; OVS does not make videos on request.
+        To make one, ask how in [Discussions](https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions/new?category=q-a).
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: What you are making, and where OVS gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: Optional. An example from another app helps.

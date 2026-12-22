@@ -236,7 +236,8 @@ anything you make with them: what you make is yours. The work is kept going by s
 **Who makes it.** Open VFX Studio is made by **Josh Cho** ([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158),
 [GitHub](https://github.com/joshcho96)), in the [OpenVFXStudio](https://github.com/OpenVFXStudio) organization.
 
-Ideas, questions and bug reports are welcome as [issues](https://github.com/OpenVFXStudio/Open-VFX-Studio/issues).
+Questions go to [Discussions](https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions), bug reports and ideas to
+[issues](https://github.com/OpenVFXStudio/Open-VFX-Studio/issues/new/choose).
 Building from source and how the code is laid out: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 💚 Support Open VFX Studio

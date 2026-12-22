@@ -8,7 +8,7 @@ OVS is licensed under **AGPL-3.0-only** (see the README). The code is written by
 not take code from outside: pull requests from outside contributors are closed without being merged.
 
 Issues, ideas and bug reports are welcome at any time. They are read, and the fix or feature is written by the
-maintainer.
+maintainer. Questions go to [Discussions](https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions).
 
 ## Working on OVS
 

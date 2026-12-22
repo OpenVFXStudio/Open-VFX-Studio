@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help
+    url: https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions/new?category=q-a
+    about: How to do something, which model fits your graphics card, how long a video takes. Any language is fine.
+  - name: Show what you made
+    url: https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions/new?category=show-and-tell
+    about: Share a video you made with OVS.
