@@ -369,7 +369,29 @@ pub async fn take_update(
         ));
     }
     store::check_install(&m, svc, &r, actor).await?;
+    room_for_update(&m, &r).await?;
     Ok(start_install(m, svc, r))
+}
+
+/// Refuses the update `r` when what it brings does not fit beside the version it replaces, which stays until the new one
+/// is in its place. ([`store::check_install`] asks for no room: to it the entry is installed.) Files the installed
+/// version has as well are not downloaded again.
+async fn room_for_update(m: &Models, r: &Recipe) -> ApiResult<()> {
+    let (sys, prefs) = (m.system().await, m.prefs().await);
+    let family = r.family.as_deref().and_then(|id| m.family(id));
+    let needs = store::recipe_card(m, r, &sys, prefs).verdict.reasons.disk;
+    let files = install::files_of(r, family.as_ref(), &sys, prefs).0;
+    let here = std::fs::read(m.paths.marker(&r.id))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .map(|marker| marker["files"].clone())
+        .unwrap_or_default();
+    let files_gb = if json!(files) == here {
+        0.0
+    } else {
+        needs.need_gb - needs.env_gb
+    };
+    super::storage::room(m, &r.name, files_gb, needs.env_gb).await
 }
 
 /// Installs the newer version beside the one that is there, then puts it in its place: a failed update leaves the old

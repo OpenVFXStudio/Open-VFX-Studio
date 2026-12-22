@@ -607,6 +607,18 @@ fn env_gb(m: &Models, torch: bool) -> f64 {
     }
 }
 
+/// Disk recipe `r`'s Python still needs: the shared environment's, or that of its own (an update's lies beside the old
+/// version's until it is in its place).
+fn env_gb_of(m: &Models, r: &Recipe) -> f64 {
+    if !super::agent::own_env(r) {
+        env_gb(m, r.python.torch)
+    } else if r.python.torch && !super::install::python_for(m, r).is_file() {
+        super::install::ENV_GB
+    } else {
+        0.0
+    }
+}
+
 pub(crate) fn runner_platforms() -> BTreeMap<String, String> {
     [
         ("windows-nvidia", "works"),
@@ -666,7 +678,7 @@ pub(crate) fn recipe_candidate(
         installed: m.installed(&r.id),
         supported: true,
         remote_code: r.remote_code,
-        env_gb: env_gb(m, r.python.torch),
+        env_gb: env_gb_of(m, r),
     }
 }
 
