@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { api } from '../api'
 import { plainError } from '../errors'
 import { lacks, type Talk } from '../agents'
-import { chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentSettings, type AuthMethod, type ChatEntry } from '../chat'
+import { chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentSettings, type AuthMethod, type ChatEntry, type ChatStatus } from '../chat'
 import { t, useT, type Messages } from '../i18n'
 import { useStudio } from '../store'
 import { AgentLine } from './agent/AgentLine'
@@ -252,6 +252,9 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
   )
 }
 
+/** A message sent: the status and the transcript's length then, and the conversation it went to. */
+type Sent = { text: string; status: ChatStatus; from: number; current: string | null }
+
 export function ChatPanel() {
   const chat = useStudio((s) => s.chat)
   const open = openComments(useStudio((s) => s.comments))
@@ -338,14 +341,30 @@ export function ChatPanel() {
   const working = status.state === 'working' ? chat.entries.filter((e) => isSubagent(e) && (e.tool?.status === 'in_progress' || e.tool?.status === 'pending')).length : 0
   const agent = chosenName(settings, status.agent, m.chat.theAgentLower)
 
+  // Messages sent that the agent has not begun (one it began stands in the chat). When the agent fails, the core drops them:
+  // they go back into the box, above what was typed meanwhile, so "send it again" is one key.
+  const waiting = useRef<Sent[]>([])
+  const began = (w: Sent) => useStudio.getState().chat.entries.slice(w.from).some((e) => e.role === 'user' && e.text === w.text)
+  useEffect(() => {
+    waiting.current = waiting.current.filter((w) => (w.current === null || w.current === current) && !began(w))
+    if (status.state !== 'error') return
+    const back = waiting.current.filter((w) => w.status !== status).map((w) => w.text)
+    if (back.length === 0) return
+    waiting.current = []
+    setText((typed) => (back.includes(typed.trim()) ? back.join('\n') : [...back, typed].filter((l) => l.trim()).join('\n')))
+  }, [chat, current])
   const send = async () => {
     const t = text.trim()
     if (!t) return
+    const mine = { text: t, status, from: chat.entries.length, current }
+    waiting.current.push(mine)
     try {
       await api.post('/api/chat/prompt', { text: t })
-      setText('')
+      // Given back already (the agent failed before this answer came): it stays.
+      if (waiting.current.includes(mine) || began(mine)) setText('')
       asked.current = null
     } catch (e) {
+      waiting.current = waiting.current.filter((w) => w !== mine)
       toastError(e)
     }
   }

@@ -172,6 +172,50 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     expect(open).toHaveBeenCalledWith('https://example.test/install', '_blank', 'noopener,noreferrer')
   })
 
+  it('a message the agent never got to stands in the box again when the agent does not start', async () => {
+    const box = () => screen.getByTestId('chat-input') as HTMLTextAreaElement
+    const say = async (text: string) => {
+      fireEvent.change(box(), { target: { value: text } })
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      await waitFor(() => expect(box().value).toBe(''))
+    }
+    const now = (state: ChatStatus['state'], entries: Array<{ id: string; role: string; text: string }> = []) =>
+      act(() => useStudio.setState({ chat: { status: status({ state, error: state === 'error' ? 'x' : null }), entries: entries as never } }))
+    render(<ChatPanel />)
+    await screen.findByTestId('chat-input')
+    await say('make the title red')
+    now('starting')
+    expect(box().value).toBe('')
+    now('error')
+    expect(box().value).toBe('make the title red')
+    // Sent again while the last failure still stands: not given back for that one, only for a new one. What was typed meanwhile stays.
+    await say('make the title red')
+    expect(box().value).toBe('')
+    fireEvent.change(box(), { target: { value: 'and bigger' } })
+    now('error')
+    expect(box().value).toBe('make the title red\nand bigger')
+    // One the agent began stands in the chat: it is not given back.
+    await say('hello')
+    now('working', [{ id: 'e1', role: 'user', text: 'hello' }])
+    now('error', [{ id: 'e1', role: 'user', text: 'hello' }])
+    expect(box().value).toBe('')
+  })
+  it('a failure that is quicker than the answer to the message leaves the message in the box', async () => {
+    let answer = () => {}
+    const fetchNow = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: any) => {
+      if (url === '/api/chat/prompt') await new Promise<void>((r) => (answer = r))
+      return fetchNow(url, init)
+    })
+    render(<ChatPanel />)
+    const box = (await screen.findByTestId('chat-input')) as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'hello' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    act(() => useStudio.setState({ chat: { status: status({ state: 'error', error: 'x' }), entries: [] } }))
+    await act(async () => answer())
+    await act(async () => new Promise((r) => setTimeout(r, 20)))
+    expect(box.value).toBe('hello')
+  })
   it('the choice marks an agent whose program is not on this computer', async () => {
     render(<ChatPanel />)
     await screen.findByTestId('chat-billing')
