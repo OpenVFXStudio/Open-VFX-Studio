@@ -36,6 +36,7 @@ import { MakeAgainDialog } from './MakeAgainDialog'
 import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
+import { SHOW_PROPERTIES } from './showProperties'
 import { Welcome } from './Welcome'
 import { Leave } from '../ui/Leave'
 
@@ -210,6 +211,11 @@ function SideColumn() {
     writeKept(OPEN_KEY, open ? '0' : '1')
     setOpen(!open)
   }
+  useEffect(() => {
+    const show = () => setOpen(true)
+    window.addEventListener(SHOW_PROPERTIES, show)
+    return () => window.removeEventListener(SHOW_PROPERTIES, show)
+  }, [])
   const cls = ['side-column', open ? '' : 'props-shut', resizing ? 'resizing' : ''].filter(Boolean).join(' ')
   return (
     <div data-testid="side-column" className={cls} ref={column} style={{ '--props-share': String(share) } as CSSProperties}>

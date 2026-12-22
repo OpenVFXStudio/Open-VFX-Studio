@@ -56,7 +56,7 @@ export const joined = (track: Track, item: Item): boolean => track.items.some((i
 
 export function planDragTo(seq: Sequence, d: DragOf, to: DragTo): DragResult {
   const { item } = d
-  const plan = d.mode === 'move' ? movePlan(seq, d, to) : d.mode === 'trim' ? trimPlan(seq, d, to) : slipPlan(seq, d, to)
+  const plan: Snapped = d.mode === 'move' ? movePlan(seq, d, to) : d.mode === 'trim' ? trimPlan(seq, d, to) : slipPlan(seq, d, to)
   const ghosts = d.mode === 'slip' ? [] : ghostsOf(seq, plan.ops, new Set(d.ids))
   const mine = ghosts.find((g) => g.item.id === item.id)
   // The line shows only where something really landed on it (a trim that stopped short did not).

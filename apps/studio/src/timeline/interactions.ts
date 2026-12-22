@@ -174,10 +174,19 @@ const serialized = (fn: () => Promise<void>): Promise<void> => {
   return run
 }
 
+/** The user's latest edit that Undo (0) or Redo (1) would take back. */
+export function nextStep(entries: readonly HistoryEntry[], parity: 0 | 1): HistoryEntry | undefined {
+  const byId = new Map(entries.map((x) => [x.id, x]))
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const x = entries[i]!
+    if (isHuman(x) && !x.undone && depthOf(x, byId) % 2 === parity) return x
+  }
+  return undefined
+}
+
 async function pick(api: Api, toast: (m: string) => void, parity: 0 | 1, none: string): Promise<void> {
   const { entries } = await api.get<{ entries: HistoryEntry[] }>(HISTORY_URL)
-  const byId = new Map(entries.map((x) => [x.id, x]))
-  const e = [...entries].reverse().find((x) => isHuman(x) && !x.undone && depthOf(x, byId) % 2 === parity)
+  const e = nextStep(entries, parity)
   if (!e) return toast(none)
   try {
     const r = await api.post<{ undone: number; conflicts: string[] }>('/api/undo', { entryId: e.id, actor: HUMAN })

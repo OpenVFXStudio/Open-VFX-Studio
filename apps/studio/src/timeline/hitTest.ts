@@ -43,10 +43,24 @@ export function fitFramesPerPx(tracks: readonly Track[], fps: number, widthPx: n
 /** The view after a ctrl+wheel of `deltaY` at pixel `x`: the frame under the pointer stays where it is. `widest`: a
  *  zoom that must stay reachable although it shows more than an hour (a long project, fitted). */
 export function zoomView(v: View, deltaY: number, x: number, fps: number, widthPx: number, widest = 0): View {
+  return zoomTo(v, v.framesPerPx * Math.exp(deltaY * 0.002), x, fps, widthPx, widest)
+}
+
+/** The view at a zoom of `framesPerPx` (held to the closest and the widest), the frame at pixel `x` staying there. */
+export function zoomTo(v: View, framesPerPx: number, x: number, fps: number, widthPx: number, widest = 0): View {
   const maxFpp = Math.max(1, (MAX_ZOOM_SEC_ON_SCREEN * fps) / widthPx, widest)
-  const framesPerPx = Math.min(maxFpp, Math.max(MIN_FRAMES_PER_PX, v.framesPerPx * Math.exp(deltaY * 0.002)))
-  const anchor = v.startFrame + x * v.framesPerPx
-  return { ...v, framesPerPx, startFrame: Math.max(0, anchor - x * framesPerPx) }
+  const next = Math.min(maxFpp, Math.max(MIN_FRAMES_PER_PX, framesPerPx))
+  return { ...v, framesPerPx: next, startFrame: Math.max(0, v.startFrame + x * v.framesPerPx - x * next) }
+}
+
+/** The zoom slider's place (0: the whole timeline fitted, 1: the closest zoom), even steps in how much closer it gets. */
+export const zoomPart = (framesPerPx: number, fitted: number): number => {
+  const wide = Math.max(fitted, MIN_FRAMES_PER_PX * 1.001)
+  return Math.min(1, Math.max(0, Math.log(wide / framesPerPx) / Math.log(wide / MIN_FRAMES_PER_PX)))
+}
+export const zoomAtPart = (part: number, fitted: number): number => {
+  const wide = Math.max(fitted, MIN_FRAMES_PER_PX * 1.001)
+  return wide * (MIN_FRAMES_PER_PX / wide) ** Math.min(1, Math.max(0, part))
 }
 
 export type Zone = 'body' | 'startEdge' | 'endEdge'

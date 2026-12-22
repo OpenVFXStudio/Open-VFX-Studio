@@ -2,7 +2,7 @@
 // clip's or scene's transform, a clip's speed (SpeedSection, stage 2), colour, effects (EffectsList) and sound, each
 // keyframable value a KeyedRow at the playhead. Every
 // change is one setItem through the same ops the agent's tools use; a Subject-on-top copy follows its original there.
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BLEND_MODES, itemEnd, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
@@ -11,6 +11,7 @@ import { agentBusy, useStudio } from '../store'
 import { EffectsList } from './EffectsList'
 import { EmptyState } from './EmptyState'
 import { KeyedRow } from './KeyedRow'
+import { SHOW_PROPERTIES, takeWantedSection } from './showProperties'
 import { SpeedRows } from './SpeedSection'
 
 type Item = ClipItem | SceneItem
@@ -46,6 +47,23 @@ export function PropertiesPanel() {
   const m = useT()
   // The folds outlive the item shown and a restart: a section folded once stays folded for every clip.
   const [folds, setFolds] = useState<Folds>(readFolds)
+  // A section asked for from elsewhere (a clip's menu, Speed…) is unfolded and brought into sight.
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const show = () => {
+      const id = takeWantedSection()
+      if (id === null) return
+      setFolds((f) => ({ ...f, [id]: false }))
+      requestAnimationFrame(() => {
+        const el = box.current?.querySelector<HTMLElement>(`[data-section="${id}"]`)
+        el?.scrollIntoView?.({ block: 'nearest' })
+        el?.querySelector<HTMLElement>('.props-fold')?.focus({ preventScroll: true })
+      })
+    }
+    show()
+    window.addEventListener(SHOW_PROPERTIES, show)
+    return () => window.removeEventListener(SHOW_PROPERTIES, show)
+  }, [])
   const project = useStudio((s) => s.project)
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const selected = useStudio((s) => s.selection[0] ?? null)
@@ -80,6 +98,7 @@ export function PropertiesPanel() {
   const edits = `${seq.id} ${item.id} ${item.version}`
   const keyFrameNow = () => itemKeyFrame(item, useStudio.getState().playhead - item.start)
   const fold = (id: string) => ({
+    id,
     folded: folds[id] ?? FOLDED_FIRST[id] ?? false,
     onFold: () => {
       const next = { ...folds, [id]: !(folds[id] ?? FOLDED_FIRST[id] ?? false) }
@@ -132,7 +151,7 @@ export function PropertiesPanel() {
   )
 
   return (
-    <div className="props-panel" key={item.id}>
+    <div ref={box} className="props-panel" key={item.id}>
       {picture && (
         <Section title={m.properties.position} {...fold('position')}>
           {tRow('x', px(W))}
@@ -204,9 +223,9 @@ export function PropertiesPanel() {
 
 /** A section whose heading folds it: folded, only the heading shows (its rows are not made at all). Folding changes
  *  only what shows, so it stays open to the user while an agent works. */
-function Section({ title, folded, onFold, children }: { title: string; folded: boolean; onFold: () => void; children: ReactNode }) {
+function Section({ id, title, folded, onFold, children }: { id: string; title: string; folded: boolean; onFold: () => void; children: ReactNode }) {
   return (
-    <section aria-label={title} className={folded ? 'props-folded' : undefined}>
+    <section data-section={id} aria-label={title} className={folded ? 'props-folded' : undefined}>
       <h3>
         <button type="button" className="props-fold" aria-expanded={!folded} onClick={onFold}>
           <svg className="props-chevron" viewBox="0 0 12 12" aria-hidden="true">

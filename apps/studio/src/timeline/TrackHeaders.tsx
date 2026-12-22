@@ -8,7 +8,7 @@ import { askConfirm } from '../ui/ConfirmDialog'
 import { ContextMenu, isMenuKey, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { lightInkOn } from './draw'
-import { CAPTIONS_GROUP, clampTrackHeight, groupId, ROW_SIZES, soundOff, trackTag, visibleRows, type GroupRow, type Row, type RowSize, type TrackRow } from './rows'
+import { CAPTIONS_GROUP, clampTrackHeight, groupId, nameIsTag, ROW_SIZES, soundOff, trackTag, visibleRows, type GroupRow, type Row, type RowSize, type TrackRow } from './rows'
 import { addTrackOps, freeGroupName, groupWithOps, moveTrackOps, setTracks, TRACK_COLORS } from './trackEdits'
 
 /** Line icons on a 24 px grid. */
@@ -30,10 +30,10 @@ function Icon({ d, off }: { d: string; off?: boolean }) {
   )
 }
 
-/** What a header shows as the track's name. One that only repeats its tag (V1, or the first caption track's CC) reads
- *  as its kind, quieter: "V1 Video", not "V1 V1". */
-function shownName(track: Track, tag: string, m: Messages): { text: string; plain: boolean } {
-  const plain = track.name === tag || (track.kind === 'caption' && track.name === 'CC') || !track.name.trim()
+/** What a header shows as the track's name. One that only repeats a tag, its own or another track's (V1, or the first
+ *  caption track's CC), reads as its kind, quieter: "V2 Video", not "V2 V1". */
+function shownName(track: Track, m: Messages): { text: string; plain: boolean } {
+  const plain = nameIsTag(track)
   return { text: plain ? m.timeline.kind[track.kind] : track.name, plain }
 }
 
@@ -307,7 +307,9 @@ const TrackHeader = memo(function TrackHeader(
   const m = useT()
   const tl = m.timeline
   const sound = track.kind === 'audio'
-  const { text, plain } = shownName(track, p.tag, m)
+  const { text, plain } = shownName(track, m)
+  // The switches name another track's tag no more than the header does.
+  const called = nameIsTag(track) && track.name !== 'CC' ? p.tag : track.name
   const set = (patch: Parameters<typeof setTracks>[2]) => apply(setTracks(sequence, [track.id], patch))
   const off = track.muted || (sound && p.silent)
   // A caption track under the captions' own row needs no tag: its row says what it is.
@@ -338,18 +340,18 @@ const TrackHeader = memo(function TrackHeader(
       )}
       <span className="track-switches">
         {sound && (
-          <Switch icon={ICON.solo} on={!!track.solo} className="solo" label={track.solo ? tl.unsoloTrack(track.name) : tl.soloTrack(track.name)} disabled={held} onClick={() => set({ solo: !track.solo })} />
+          <Switch icon={ICON.solo} on={!!track.solo} className="solo" label={track.solo ? tl.unsoloTrack(called) : tl.soloTrack(called)} disabled={held} onClick={() => set({ solo: !track.solo })} />
         )}
         <Switch
           icon={sound ? ICON.speaker : ICON.eye}
           on={track.muted}
           struck={track.muted}
           className="shown"
-          label={sound ? (track.muted ? tl.unmuteTrack(track.name) : tl.muteTrack(track.name)) : track.muted ? tl.showTrack(track.name) : tl.hideTrack(track.name)}
+          label={sound ? (track.muted ? tl.unmuteTrack(called) : tl.muteTrack(called)) : track.muted ? tl.showTrack(called) : tl.hideTrack(called)}
           disabled={held}
           onClick={() => set({ muted: !track.muted })}
         />
-        <Switch icon={track.locked ? ICON.lock : ICON.unlocked} on={!!track.locked} className="lock" label={track.locked ? tl.unlockTrack(track.name) : tl.lockTrack(track.name)} disabled={held} onClick={() => set({ locked: !track.locked })} />
+        <Switch icon={track.locked ? ICON.lock : ICON.unlocked} on={!!track.locked} className="lock" label={track.locked ? tl.unlockTrack(called) : tl.lockTrack(called)} disabled={held} onClick={() => set({ locked: !track.locked })} />
       </span>
       {!held && <HeightEdge row={row} onDrag={p.onDragHeight} onDone={(height) => set({ height })} own={track.height !== undefined} title={tl.dragHeight} />}
     </div>

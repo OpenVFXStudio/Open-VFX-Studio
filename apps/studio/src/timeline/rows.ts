@@ -130,5 +130,12 @@ export function trackTag(tracks: readonly Track[], i: number): string {
   return `${TAG[kind]}${n}`
 }
 
+/** Whether a track's name only repeats a tag, its own or another's (a track called V1 whose tag is V2): it says nothing
+ *  that the tag does not say better. */
+export const nameIsTag = (t: Track): boolean => !t.name.trim() || /^[AVC]\d+$/.test(t.name.trim()) || (t.kind === 'caption' && t.name === 'CC')
+
+/** A track as a message names it: its tag, and its name when it has one of its own ("A2 Music", "V1"). */
+export const trackCalled = (tracks: readonly Track[], i: number): string => (nameIsTag(tracks[i]!) ? trackTag(tracks, i) : `${trackTag(tracks, i)} ${tracks[i]!.name.trim()}`)
+
 /** Sound that is not heard because it is off, or because another track of the sequence is on solo. */
 export const soundOff = (tracks: readonly Track[], t: Track): boolean => t.muted || (!t.solo && tracks.some((x) => x.solo))

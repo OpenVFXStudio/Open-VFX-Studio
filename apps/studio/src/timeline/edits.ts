@@ -15,14 +15,15 @@ export function placed(seq: Sequence, ids: readonly string[]): { item: Item; tra
 /** What an edit of `ids` takes: the clips linked to them while linking is on, and Subject-on-top copies always. */
 export const editIds = (seq: Sequence, ids: readonly string[], linking: boolean): string[] => (linking ? withLinked(seq, ids) : withCopies(seq, ids))
 
-/** What selecting `id` selects: itself first (Properties shows the first), and the clips linked to it while linking is
- *  on. Copies come along by themselves and are not shown as chosen. */
-export function selectIds(seq: Sequence, id: string, linking: boolean): string[] {
-  if (!linking) return [id]
+/** What selecting `ids` selects: themselves first (Properties shows the first), then the clips linked to them while
+ *  linking is on. Copies come along by themselves and are not shown as chosen. */
+export function selectIds(seq: Sequence, ids: readonly string[], linking: boolean): string[] {
+  if (!linking) return [...ids]
+  const own = new Set(ids)
   const items = itemsOf(seq)
-  const me = items.find((i) => i.id === id)
-  if (me?.type !== 'clip' || me.link === undefined) return [id]
-  return [id, ...items.filter((i) => i.id !== id && i.type === 'clip' && i.link === me.link).map((i) => i.id)]
+  const links = new Set(items.flatMap((i) => (i.type === 'clip' && i.link !== undefined && own.has(i.id) ? [i.link] : [])))
+  if (!links.size) return [...ids]
+  return [...ids, ...items.filter((i) => !own.has(i.id) && i.type === 'clip' && i.link !== undefined && links.has(i.link)).map((i) => i.id)]
 }
 
 /** Splits at `at` what of `ids` it falls inside (null: everything). What is on a locked track, or has a copy on one that

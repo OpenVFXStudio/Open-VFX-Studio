@@ -21,6 +21,8 @@ export type MenuItem = {
   onContext?: (at: MenuAt) => void
   checked?: boolean
   swatch?: string
+  /** The key that does the same, at the right. */
+  shortcut?: string
 }
 /** A rectangle in viewport pixels. */
 export type Rect = { left: number; top: number; right: number; bottom: number }
@@ -196,6 +198,7 @@ export function ContextMenu({ at, label, items, note, onClose }: { at: MenuAt; l
         >
           {it.swatch && <span className="menu-swatch" aria-hidden="true" style={{ background: it.swatch }} />}
           <span className="menu-label">{it.label}</span>
+          {it.shortcut && <kbd className="menu-shortcut">{it.shortcut}</kbd>}
         </button>,
       ])}
       {note && (

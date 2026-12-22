@@ -21,9 +21,9 @@ const pair = () => seqOf([track('v1', 'video', [clip('p', 0, 100, { link: 'l' })
 
 describe('what an edit and a click take', () => {
   it('a click selects the clip first, then its partner; a copy on top is not shown as chosen', () => {
-    expect(selectIds(pair(), 's', true)).toEqual(['s', 'p'])
-    expect(selectIds(pair(), 's', false)).toEqual(['s'])
-    expect(selectIds(pair(), 'q', true)).toEqual(['q'])
+    expect(selectIds(pair(), ['s'], true)).toEqual(['s', 'p'])
+    expect(selectIds(pair(), ['s'], false)).toEqual(['s'])
+    expect(selectIds(pair(), ['q'], true)).toEqual(['q'])
   })
   it('an edit takes the copy along, and the partner while linking is on', () => {
     expect(editIds(pair(), ['p'], true).sort()).toEqual(['p', 's', 'top'])

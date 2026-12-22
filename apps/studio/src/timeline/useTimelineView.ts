@@ -2,9 +2,10 @@
 // another sequence) opens fitted to its length.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Track } from '@ovs/project'
-import { fitFramesPerPx, RULER_H, zoomView, type View } from './hitTest'
+import { fitFramesPerPx, RULER_H, xOf, zoomTo, zoomView, type View } from './hitTest'
 import { rowsHeight, type Row } from './rows'
 import { horizontalRange, verticalRange } from './scrollbars'
+import { useStudio } from '../store'
 
 /** The canvas: CSS pixels, and screen pixels per CSS pixel (as the display really scales it, so lines stay sharp). */
 export interface CanvasSize {
@@ -19,6 +20,10 @@ export interface TimelineView {
   setView(next: (v: View) => View): void
   /** Shows the whole timeline, from its start. */
   fit(): void
+  /** A zoom in frames a pixel, the playhead staying where it is on the screen (the middle, when it is out of sight). */
+  zoomTo(framesPerPx: number): void
+  /** The same, `times` closer (below 1: wider). */
+  zoomBy(times: number): void
   /** Scrolls the rows by `dy` pixels (a wheel over the headers). */
   scrollRows(dy: number): void
   /** The canvas's own box (the size follows it) and the two scroll bars. */
@@ -68,6 +73,19 @@ export function useTimelineView(what: string | null, tracks: readonly Track[], r
     const { tracks, fps, size } = latest.current
     setView((v) => ({ ...v, startFrame: 0, framesPerPx: fitFramesPerPx(tracks, fps, size.w) }))
   }, [setView])
+
+  const zoom = useCallback(
+    (next: (v: View) => number) => {
+      const { tracks, fps, size } = latest.current
+      setView((v) => {
+        const at = xOf(v, useStudio.getState().playhead)
+        return zoomTo(v, next(v), at >= 0 && at <= size.w ? at : size.w / 2, fps, size.w, fitFramesPerPx(tracks, fps, size.w))
+      })
+    },
+    [setView],
+  )
+  const zoomToFpp = useCallback((framesPerPx: number) => zoom(() => framesPerPx), [zoom])
+  const zoomBy = useCallback((times: number) => zoom((v) => v.framesPerPx / times), [zoom])
 
   // The canvas fills its box; its picture has exactly as many pixels as the screen gives that box.
   useLayoutEffect(() => {
@@ -145,5 +163,5 @@ export function useTimelineView(what: string | null, tracks: readonly Track[], r
     setView((v) => (Math.abs(y - v.scrollY) < 1 ? v : { ...v, scrollY: y }))
   }
 
-  return { view, size, setView, fit, scrollRows, canvas, hBar, vBar, hRange, vRange, onHScroll, onVScroll }
+  return { view, size, setView, fit, zoomTo: zoomToFpp, zoomBy, scrollRows, canvas, hBar, vBar, hRange, vRange, onHScroll, onVScroll }
 }

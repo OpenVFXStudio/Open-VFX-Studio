@@ -10,12 +10,13 @@
 //  - Re-sync (reconnect, gap): serialized, latest wins; confirmed = fresh server state; pending batches whose
 //    POST already succeeded are already in it and are dropped (their later echo is dropped by revision, R30).
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
-import { applyOps, withIds, type Actor, type Comment, type Op, type OpState, type Project, type Sequence } from '@ovs/project'
+import { applyOps, withIds, type Actor, type Clipboard, type Comment, type Op, type OpState, type Project, type Sequence } from '@ovs/project'
 import { api as realApi, ApiError, type Api } from './api'
 import type { ReleaseNotes, UpdateState } from './desktop'
 import type { LookEntry } from './looks'
 import type { TechniqueEntry } from './techniques'
 import { readStyleList, styleNews, type StyleList, type StyleNews, type StyleWhat } from './styleList'
+import { keepSwitch, keptSwitch, type EditSwitch, type Tool } from './timeline/tools'
 import { loadThemePref, saveThemePref, type Theme, type ThemePref } from './theme'
 import { en } from './i18n/en'
 import { loadLangPref, MESSAGES, saveLangPref, type Lang, type LangPref } from './i18n/prefs'
@@ -305,6 +306,12 @@ export interface StudioState {
   currentSequence: string | null
   playhead: number
   selection: string[]
+  /** The timeline's tool and switches (timeline/tools.ts), and what was cut or copied on it: this window's own. */
+  tool: Tool
+  snapping: boolean
+  linking: boolean
+  closeGaps: boolean
+  clipboard: Clipboard | null
   jobs: Job[]
   /** Failed jobs Hugging Face refused for want of the account, hidden once the account is connected. */
   hiddenRefusals: string[]
@@ -415,6 +422,9 @@ export interface StudioState {
   whenIdle(): Promise<void>
   setPlayhead(frame: number): void
   setSelection(ids: string[]): void
+  setTool(tool: Tool): void
+  /** Turns one of the timeline's switches over, and keeps it. */
+  toggleEdit(what: EditSwitch): void
   setCurrentSequence(id: string): void
   setTab(tab: SideTab): void
   setAgentOpen(open: boolean): void
@@ -505,6 +515,8 @@ const LEFT_PROJECT = {
   generateRan: null,
   toast: null,
   toastAbout: null,
+  // What was copied shows the left project's media.
+  clipboard: null,
   // Effect versions name the left project's effect files.
   effectVersions: {},
 } satisfies Partial<StudioState>
@@ -709,6 +721,11 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       currentSequence: null,
       playhead: 0,
       selection: [],
+      tool: 'select',
+      snapping: keptSwitch('snapping'),
+      linking: keptSwitch('linking'),
+      closeGaps: keptSwitch('closeGaps'),
+      clipboard: null,
       jobs: [],
       hiddenRefusals: [],
       comments: [],
@@ -981,6 +998,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       // transport, an edit request's row); the refusal is said next to the transport.
       setPlayhead: (playhead) => (get().controlEdit ? set({ playLockHint: Date.now() }) : set({ playhead: Math.max(0, Math.round(playhead)) })),
       setSelection: (selection) => set({ selection }),
+      setTool: (tool) => set({ tool }),
+      toggleEdit: (what) => {
+        const on = !get()[what]
+        keepSwitch(what, on)
+        set({ [what]: on } as Pick<StudioState, EditSwitch>)
+      },
       setCurrentSequence: (currentSequence) => set({ currentSequence }),
       setTab: (tab) => set({ tab }),
       setAgentOpen: (agentOpen) => set({ agentOpen, ...(agentOpen ? { chatUnread: false } : {}) }),

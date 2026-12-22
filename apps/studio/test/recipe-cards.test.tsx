@@ -453,7 +453,7 @@ describe('review fixes', () => {
   it('keys pressed in a clip menu stay in the menu: Delete, S and Ctrl+Z change nothing on the timeline', async () => {
     render(<Timeline />)
     fireEvent.contextMenu(screen.getByTestId('timeline-canvas'), { clientX: 50, clientY: 26 + 28 + 120 + 20 })
-    const item = within(screen.getByRole('menu')).getAllByRole('menuitem')[0]!
+    const item = within(screen.getByRole('menu')).getAllByRole('menuitem').find((x) => !x.getAttribute('aria-disabled'))!
     expect(document.activeElement).toBe(item)
     fireEvent.keyDown(item, { key: 'Delete' })
     fireEvent.keyDown(item, { key: 'Backspace' })

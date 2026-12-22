@@ -79,6 +79,8 @@
   --tl-header-ink-2: #a4a9aa;
   --tl-header-ink-3: #8b9194;
   --tl-header-hover: rgba(255, 255, 255, 0.08);
+  /* A tool or a switch of the bar over the timeline that is on. */
+  --tl-tool-on: #35e0a1;
   --tl-playhead: #ef5358;
   /* Markers and the range on the ruler (RulerMarks). A marker's own colour is lightened by white on the dark ruler. */
   --tl-mark: #4a8fd6;
@@ -231,6 +233,7 @@
   --tl-header-ink-2: #565c60;
   --tl-header-ink-3: #6b7175;
   --tl-header-hover: rgba(0, 0, 0, 0.07);
+  --tl-tool-on: #0b7a53;
   --tl-playhead: #d8353b;
   --tl-mark: #2f6fb5;
   --tl-mark-own: 100%;
@@ -649,6 +652,96 @@ textarea {
   display: flex;
   flex-direction: column;
 }
+/* The bar over the timeline (Toolbar.tsx): flat, as the timeline is. */
+.tl-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 10px;
+  background: var(--tl-header);
+  border-bottom: 1px solid var(--tl-header-line);
+  container-type: inline-size;
+}
+.tl-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tl-tools + .tl-tools::before {
+  content: '';
+  width: 1px;
+  height: 18px;
+  margin: 0 7px;
+  background: var(--tl-tick);
+  opacity: 0.6;
+}
+.tl-tool {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--r-small);
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--tl-header-ink-2);
+}
+.tl-tool svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tl-tool:hover:not([aria-disabled='true'], :disabled) {
+  background: var(--tl-header-hover);
+  box-shadow: none;
+  color: var(--tl-header-ink);
+}
+.tl-tool[aria-pressed='true'],
+.tl-tool[aria-pressed='true']:hover:not([aria-disabled='true'], :disabled) {
+  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  color: var(--tl-tool-on);
+}
+.tl-tool[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.4;
+}
+.tl-tool:focus-visible,
+.tl-zoom:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+/* What the tool in hand does: the first thing to give way where the window is narrow. */
+.tl-hint {
+  flex: 1;
+  min-width: 0;
+  margin: 0 14px;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  color: var(--tl-header-ink-3);
+}
+.tl-zoom {
+  width: 110px;
+  margin: 0 4px;
+}
+@container (max-width: 700px) {
+  .tl-hint {
+    visibility: hidden;
+  }
+  .tl-zoom {
+    width: 70px;
+  }
+}
 /* The timeline (Timeline.tsx): the track headers beside the canvas, the scroll bars along the bottom and the right. */
 .timeline-wrap {
   position: relative;
@@ -793,7 +886,7 @@ textarea {
   outline-offset: -1px;
 }
 .tl-mark {
-  --mark-shown: color-mix(in srgb, var(--mark, var(--tl-mark)) var(--tl-mark-own), white);
+  --mark-shown: color-mix(in srgb, var(--mark-color, var(--tl-mark)) var(--tl-mark-own), white);
   position: absolute;
   top: 0;
   left: -8px;
@@ -843,8 +936,8 @@ textarea {
 }
 /* On the ruler's own colour, so the time under it never shows through the name. */
 .tl-mark-name {
-  padding: 0 4px 0 2px;
-  border-radius: calc(var(--r-small) - 4px);
+  /* As deep as the time's figures, so none of them looks out under it. */
+  padding: 0 5px 5px 2px;
   background: var(--tl-ruler);
   color: var(--tl-header-ink);
   font: 500 var(--fs-tiny) / 14px var(--ui);
@@ -880,12 +973,13 @@ textarea {
   color: var(--tl-header-ink);
   font: 500 var(--fs-tiny) var(--tc);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 /* Its name and colour (a double click). */
-.mark-popover {
-  width: 236px;
-  min-width: 0;
-  padding: 10px;
+.menu.mark-popover {
+  box-sizing: border-box;
+  width: 248px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -911,7 +1005,7 @@ textarea {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--mark, var(--tl-mark));
+  background: var(--mark-color, var(--tl-mark));
   cursor: pointer;
 }
 .mark-color input {
@@ -2076,6 +2170,16 @@ button.primary:disabled {
   content: '✓';
   color: var(--tally);
 }
+/* A menu with switches (Edit): the ticks have a column of their own on the left. */
+.project-bar .menu:has([role='menuitemcheckbox']) .menu-item {
+  position: relative;
+  padding-left: 28px;
+}
+.project-bar .menu-item[role='menuitemcheckbox'][aria-checked='true']::after {
+  position: absolute;
+  left: 10px;
+  color: var(--brand);
+}
 .menu-heading {
   padding: 6px 10px 2px;
   font-size: var(--fs-small);
@@ -2101,6 +2205,15 @@ button.primary:disabled {
 }
 .dialog.shortcuts dl {
   margin: 0;
+}
+.dialog.shortcuts h3 {
+  margin: 14px 0 2px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--ink);
+}
+.dialog.shortcuts section:first-child h3 {
+  margin-top: 0;
 }
 .dialog.shortcuts dl > div {
   display: grid;
@@ -7028,6 +7141,10 @@ html[data-view='recorder'] #root {
 .context-menu .menu-item[aria-disabled='true'] {
   color: var(--ink-3);
   cursor: default;
+}
+.context-menu .menu-shortcut {
+  margin-left: auto;
+  padding-left: 24px;
 }
 .context-menu .menu-item[aria-checked='true']::after {
   content: '✓';

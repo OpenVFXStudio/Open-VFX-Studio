@@ -18,3 +18,12 @@ export function rulerLabel(frame: number, fps: number, frames: boolean): string 
   const p = parts(frame, fps)
   return `${p.h ? `${p.h}:` : ''}${pad(p.m)}:${pad(p.s)}${frames ? `:${pad(p.f)}` : ''}`
 }
+
+/** A length as short as it goes: seconds and frames "1:05", from a minute on "1:02:05". */
+export function shortTime(frames: number, fps: number): string {
+  const p = parts(Math.abs(frames), fps)
+  const min = p.h * 60 + p.m
+  return min ? `${min}:${pad(p.s)}:${pad(p.f)}` : `${p.s}:${pad(p.f)}`
+}
+/** How far something moved: "+1:05", "−0:12", "0:00". */
+export const signedTime = (frames: number, fps: number): string => `${frames > 0 ? '+' : frames < 0 ? '−' : ''}${shortTime(frames, fps)}`
