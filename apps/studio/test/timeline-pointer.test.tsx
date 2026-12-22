@@ -1,4 +1,6 @@
 // The pointer, the keys, the toolbar and the menus on the timeline, as the user has them: every edit through /api/ops.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createProject, itemEnd, type ClipItem, type Op, type Sequence, type Track } from '@ovs/project'
@@ -120,6 +122,10 @@ describe('selecting', () => {
 })
 
 describe('the line around the timeline', () => {
+  it('is the only one: the app’s focus outline, which stays on after a key, does not show on it', () => {
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8')
+    expect(css).toMatch(/\.timeline-wrap:focus-visible \{\s*outline: none;\s*\}/)
+  })
   it('shows when Tab brings the keyboard there, and never after a press of the pointer, whatever keys follow', async () => {
     await show()
     const el = screen.getByTestId('timeline')
