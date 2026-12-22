@@ -226,13 +226,17 @@ fn a_preset_takes_a_size_in_the_projects_shape_and_a_quality() {
         .unwrap()
         .join(" ");
     assert!(qsv.contains("-global_quality 25"), "{qsv}");
-    let oh = |q| {
-        sized(y, None, 1920, 1080, q)
-            .video_args("libopenh264")
+    // Windows' own encoder: a bit rate, as much for each pixel of a bigger picture.
+    let mf = |short, q| {
+        sized(y, short, 1920, 1080, q)
+            .video_args("h264_mf")
             .unwrap()
             .join(" ")
     };
-    assert!(oh(Quality::High).contains("-b:v 24M") && oh(Quality::Small).contains("-b:v 8M"));
+    assert!(mf(None, Quality::High).contains("-b:v 24000k"));
+    assert!(mf(None, Quality::Small).contains("-b:v 8000k"));
+    assert!(mf(Some(720), Quality::Small).contains("-b:v 8000k"));
+    assert!(mf(Some(2160), Quality::Standard).contains("-b:v 64000k"));
     assert_eq!(Quality::parse("high"), Some(Quality::High));
     assert_eq!(Quality::parse("best"), None);
 }
@@ -264,8 +268,8 @@ fn has_the_documented_presets() {
         "-c:v h264_amf -quality quality -rc cqp -qp_i 19 -qp_p 19 -pix_fmt yuv420p"
     );
     assert_eq!(
-        y.video_args("libopenh264").unwrap().join(" "),
-        "-c:v libopenh264 -b:v 16M -pix_fmt yuv420p"
+        y.video_args("h264_mf").unwrap().join(" "),
+        "-c:v h264_mf -b:v 16000k -g 60 -pix_fmt yuv420p"
     );
     assert!(preset("vimeo").is_none());
 }

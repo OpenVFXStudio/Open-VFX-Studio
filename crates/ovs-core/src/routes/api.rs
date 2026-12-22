@@ -463,6 +463,10 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         Some(q) => ovs_render::Quality::parse(&q)
             .ok_or_else(|| ApiError::invalid("quality: standard, high or small"))?,
     };
+    // Said now, not when its turn in the queue comes. Any other trouble with ffmpeg is the job's to tell.
+    if let Err(e @ ovs_media::MediaError::NoEncoder) = ovs_media::h264_encoder().await {
+        return Err(e.into());
+    }
     let seq = main_sequence(&app, seq)?;
     Ok(Json(json!(app.svc.render(
         &seq,

@@ -1164,6 +1164,7 @@ impl ProjectService {
                         "resumed": o.resumed,
                     })),
                     Err(ovs_render::RenderError::Cancelled) => Err(JobError::Cancelled),
+                    Err(ovs_render::RenderError::Media(e)) => Err(e.into()),
                     Err(e) => Err(JobError::failed(e)),
                 }
             })

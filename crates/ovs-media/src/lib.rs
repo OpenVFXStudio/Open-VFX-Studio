@@ -21,11 +21,13 @@ pub use bin::{
     ProgressFn, RunOpts, RunOutput, ffmpeg_path, ffprobe_path, managed_tool, resolve_tool, run,
     shipped_tool,
 };
-pub use encoders::{Encoders, H264_CANDIDATES, detect_encoders, pick_h264, proxy_encoder_args};
+pub use encoders::{
+    Encoders, H264_CANDIDATES, detect_encoders, h264_encoder, pick_h264, proxy_encoder_args,
+};
 pub use grid::{GridRead, grid_lead, grid_read};
 pub use loudness::{Loudness, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, probe};
-pub use proxy::{ProxyOpts, alpha_decoder_args, make_proxy};
+pub use proxy::{OPUS_ARGS, ProxyOpts, alpha_decoder_args, make_proxy, proxy_ext};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
 
@@ -43,6 +45,9 @@ pub(crate) use js::js_num;
 
 use std::io;
 
+/// Microsoft's page on the free pack that gives Windows N and KN their encoders.
+pub const MEDIA_FEATURE_PACK: &str = "https://support.microsoft.com/en-us/topic/media-feature-pack-list-for-windows-n-editions-c1c6fffa-d052-8338-7a79-a4bb980a700a";
+
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
     /// The core maps this to `{error:{code:'MissingTool',message}}`.
@@ -56,7 +61,10 @@ pub enum MediaError {
     },
     #[error("aborted")]
     Cancelled,
-    #[error("no usable H.264 encoder (tried h264_nvenc, h264_qsv, h264_amf, libopenh264)")]
+    /// The core maps this to `{error:{code:'NoEncoder',message,url}}`.
+    #[error(
+        "This computer has nothing that makes H.264 video, so OVS cannot make an MP4. Windows N and KN come without it: add Microsoft's free Media Feature Pack in Settings, Optional features, then restart the computer ({MEDIA_FEATURE_PACK})."
+    )]
     NoEncoder,
     #[error("encoder {0} is not an allowed H.264 encoder")]
     EncoderNotAllowed(String),

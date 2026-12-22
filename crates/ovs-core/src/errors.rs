@@ -130,6 +130,10 @@ impl From<ovs_media::MediaError> for ApiError {
     fn from(e: ovs_media::MediaError) -> Self {
         match e {
             ovs_media::MediaError::MissingTool { .. } => ApiError::missing_tool(e.to_string()),
+            ovs_media::MediaError::NoEncoder => {
+                ApiError::new(StatusCode::CONFLICT, "NoEncoder", e.to_string())
+                    .with_link(Some(ovs_media::MEDIA_FEATURE_PACK.into()), None)
+            }
             other => ApiError::internal(other.to_string()),
         }
     }

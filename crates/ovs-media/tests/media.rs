@@ -572,7 +572,9 @@ async fn remux_makes_a_streamed_webm_seekable_with_its_duration() {
             "-i",
             "sine=frequency=440:sample_rate=48000:duration=2",
         ])
-        .args(["-c:v", "libvpx", "-c:a", "libopus", "-f", "webm", "pipe:1"])
+        .args(["-c:v", "libvpx"])
+        .args(OPUS_ARGS)
+        .args(["-f", "webm", "pipe:1"])
         .output()
         .expect("spawn ffmpeg");
     assert!(

@@ -43,6 +43,7 @@ mod look_generate;
 mod looks;
 mod media_ffmpeg;
 mod models;
+mod no_encoder;
 mod pipelines;
 mod presets_route;
 mod project_close;

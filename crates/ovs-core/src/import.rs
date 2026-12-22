@@ -186,13 +186,7 @@ fn queue_proxy_job(
     asset: &Asset,
 ) {
     let name = asset_name(asset);
-    // A transparent source keeps its alpha in the proxy (VP9 alpha WebM).
-    let ext = if asset.alpha == Some(true) {
-        "webm"
-    } else {
-        "mp4"
-    };
-    let proxy = format!("cache/proxies/{}.{ext}", asset.id);
+    let alpha = asset.alpha == Some(true);
     let height = proxy_height(project_height, asset.height);
     let (svc2, src, dir, id) = (
         Arc::downgrade(svc),
@@ -206,6 +200,7 @@ fn queue_proxy_job(
             format!("Proxy: {name}"),
             true,
             move |ctx| async move {
+                let proxy = format!("cache/proxies/{id}.{}", ovs_media::proxy_ext(alpha).await);
                 let mut opts = ProxyOpts::new(fps);
                 opts.height = Some(height);
                 opts.cancel = Some(ctx.cancel_token());
@@ -213,8 +208,7 @@ fn queue_proxy_job(
                 opts.on_progress = Some(Box::new(move |f| c.progress(f)));
                 match ovs_media::make_proxy(&src, &dir.join(&proxy), opts).await {
                     Ok(()) => {}
-                    Err(MediaError::Cancelled) => return Err(JobError::Cancelled),
-                    Err(e) => return Err(JobError::failed(e)),
+                    Err(e) => return Err(e.into()),
                 }
                 if let Some(s) = svc2.upgrade() {
                     s.update_asset(&dir, &id, |a| {

@@ -57,7 +57,7 @@ async fn child_checks() {
         Err(MediaError::MissingTool { .. })
     ));
     let mut opts = ProxyOpts::new(30.0);
-    opts.encoder = Some("libopenh264".into());
+    opts.encoder = Some("h264_mf".into());
     assert!(matches!(
         make_proxy(Path::new("a.mp4"), Path::new("b.mp4"), opts).await,
         Err(MediaError::MissingTool { .. })

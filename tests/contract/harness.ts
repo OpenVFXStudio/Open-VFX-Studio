@@ -333,12 +333,12 @@ export function itemsOf(seqJson: any): any[] {
 /**
  * True when this ffmpeg has one of the H.264 encoders the core is allowed to use (never libx264).
  * Keep this list in sync with the core: `H264_CANDIDATES` in crates/ovs-media/src/encoders.rs (and the Global
- * Constraints encoder order h264_nvenc, h264_qsv, h264_amf, libopenh264).
+ * Constraints encoder order h264_nvenc, h264_qsv, h264_amf, h264_mf, libopenh264).
  */
 export const hasH264Encoder = (() => {
   if (!hasFfmpeg) return false
   const r = spawnSync(ffmpegBin(), ['-hide_banner', '-encoders'], { windowsHide: true, encoding: 'utf8' })
-  return /\b(h264_nvenc|h264_qsv|h264_amf|libopenh264)\b/.test(r.stdout)
+  return /\b(h264_nvenc|h264_qsv|h264_amf|h264_mf|libopenh264)\b/.test(r.stdout)
 })()
 
 /** `describe.skipIf(skipUnless(...))`: skip when a tool is missing — never in strict mode, where the harness already threw. */
@@ -348,7 +348,7 @@ if (REQUIRE_MEDIA) {
   const missing = [
     !hasFfmpeg && `ffmpeg (${ffmpegBin()}; set OVS_FFMPEG)`,
     !hasFfprobe && `ffprobe (${ffprobeBin()}; set OVS_FFPROBE)`,
-    hasFfmpeg && !hasH264Encoder && `an allowed H.264 encoder in ${ffmpegBin()} (h264_nvenc, h264_qsv, h264_amf, libopenh264)`,
+    hasFfmpeg && !hasH264Encoder && `an allowed H.264 encoder in ${ffmpegBin()} (h264_nvenc, h264_qsv, h264_amf, h264_mf, libopenh264)`,
     !hasChrome && `Chrome (${chromePath()}; set OVS_CHROME or run pnpm fetch:chrome)`,
   ].filter(Boolean)
   if (missing.length) throw new Error(`CONTRACT_REQUIRE_MEDIA=1: media cases would be skipped, missing: ${missing.join('; ')}`)

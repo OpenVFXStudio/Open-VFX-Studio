@@ -50,12 +50,12 @@ impl Quality {
             Quality::Small => "25",
         }
     }
-    /// OpenH264 has no constant quality: a bitrate instead.
-    fn bitrate(self) -> &'static str {
+    /// Mbit/s up to 1080p, for the encoders in software: none has a constant quality that can be relied on.
+    fn bitrate(self) -> u64 {
         match self {
-            Quality::Standard => "16M",
-            Quality::High => "24M",
-            Quality::Small => "8M",
+            Quality::Standard => 16,
+            Quality::High => 24,
+            Quality::Small => 8,
         }
     }
 }
@@ -118,7 +118,11 @@ pub fn preset(id: &str) -> Option<&'static Preset> {
 impl Preset {
     /// Encoder arguments; only the allowed H.264 encoders (never `libx264`/`libx265`).
     pub fn video_args(&self, enc: &str) -> Result<Vec<String>, PresetError> {
-        let (q, b) = (self.quality.cq(), self.quality.bitrate());
+        let q = self.quality.cq();
+        // A bigger picture gets as much for each pixel (2160p: four times as much).
+        let pixels = u64::from(self.width) * u64::from(self.height);
+        let b = self.quality.bitrate() * 1000 * pixels.max(1920 * 1080) / (1920 * 1080);
+        let b = format!("{b}k");
         let args: Vec<&str> = match enc {
             "h264_nvenc" => vec![
                 "-preset", "p5", "-rc", "vbr", "-cq", q, "-b:v", "0", "-pix_fmt", "yuv420p",
@@ -127,7 +131,8 @@ impl Preset {
             "h264_amf" => vec![
                 "-quality", "quality", "-rc", "cqp", "-qp_i", q, "-qp_p", q, "-pix_fmt", "yuv420p",
             ],
-            "libopenh264" => vec!["-b:v", b, "-pix_fmt", "yuv420p"],
+            // 60: a keyframe every one or two seconds; Windows' encoder would make one for a whole chunk.
+            "h264_mf" | "libopenh264" => vec!["-b:v", &b, "-g", "60", "-pix_fmt", "yuv420p"],
             _ => return Err(PresetError::EncoderNotAllowed(enc.to_string())),
         };
         let mut v = vec!["-c:v".to_string(), enc.to_string()];

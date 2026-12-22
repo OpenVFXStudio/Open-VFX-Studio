@@ -146,6 +146,7 @@ The core reads:
 | `OVS_HOME` | Folder for `session.json` (port, token, pid) and `settings.json`. Default `~/.ovs`. |
 | `OVS_PORT` | Port for `ovs core` when `--port` is not given. Default `47811`; `0` picks a free port. |
 | `OVS_FFMPEG`, `OVS_FFPROBE` | The ffmpeg / ffprobe executables. Default: the one shipped beside `ovs`, then one an earlier version downloaded, then PATH. A set but missing path is a `MissingTool` error. |
+| `OVS_ENCODERS` | `software` makes video without the graphics card (Windows' own H.264 encoder), for a driver that fails. Default: the card's encoder when a short trial with it works. |
 | `OVS_CHROME` | Chrome for scene rendering. Default: the bundled chrome-headless-shell next to `ovs`, else the dev cache `.cache/chrome-headless-shell/`, else the system Chrome. |
 | `OVS_SCENE_GPU` | `0` renders scenes with Chrome's software WebGL (SwiftShader) instead of the GPU. Default: WebGL on the GPU (Direct3D 11 on Windows), with Chrome falling back to SwiftShader by itself when there is none; the rest of the page is always drawn on the CPU. |
 | `OVS_UPDATE_FEED` | A URL of a generic update feed (a folder with `latest.yml` and the installer) used instead of GitHub Releases, to check the update flow locally. |
