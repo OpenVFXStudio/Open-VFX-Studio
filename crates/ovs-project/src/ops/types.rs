@@ -207,6 +207,13 @@ pub struct TrackPatch {
         deserialize_with = "some_or_null"
     )]
     pub pan: Option<Option<f64>>,
+    /// It steps back while other tracks speak: the whole of it, or null for not.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub duck: Option<Option<crate::sound::Duck>>,
 }
 
 /// `setMarker` patch: at least one field; a null colour (`Some(None)`) removes it.

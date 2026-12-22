@@ -2,7 +2,7 @@
 // same numbers into its filters (ovs-render compose/sound.rs and graph.rs). conformance/sound/levels.json holds both to
 // it: this module works its levels out, the Rust test renders the same projects and measures them.
 import type { Layer } from './resolve.js'
-import { mixMatrix, type Matrix } from './sound.js'
+import { ducksDb, mixMatrix, type DuckPoints, type Matrix } from './sound.js'
 import { layerValuesAt } from './values.js'
 
 /** What the render makes of a file's channels before anything else: ffmpeg spreads one channel over two at -3 dB each,
@@ -14,8 +14,8 @@ export function layerGain(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' | 'tr
   return 10 ** (layerValuesAt(layer, frame).volumeDb / 20) * channelGain(channels)
 }
 
-/** Left and right of the file to left and right of the output, at timeline `frame`. */
-export function layerLevels(layer: Layer, frame: number, channels?: number): Matrix {
-  const g = layerGain(layer, frame, channels)
+/** Left and right of the file to left and right of the output, at timeline `frame`. `points`: what the ducked tracks do. */
+export function layerLevels(layer: Layer, frame: number, channels?: number, points: (sequence: string, track: string) => DuckPoints | undefined = () => undefined): Matrix {
+  const g = layerGain(layer, frame, channels) * 10 ** (ducksDb(layer.ducks, points, frame) / 20)
   return mixMatrix(layer.mix).map((v) => v * g) as Matrix
 }

@@ -2,7 +2,7 @@
 import { isKeyed, type Keyed } from './keys.js'
 import { isPageEffect, trackHeard, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
-import { mixStep, toneOf, type MixStep, type Tone } from './sound.js'
+import { mixStep, toneOf, type DuckRef, type MixStep, type Tone } from './sound.js'
 
 export type LayerSource =
   | { file: string; assetId: string; proxy: string | null; inSec: number; hasAudio: boolean; assetKind: 'video' | 'audio' | 'image' }
@@ -48,6 +48,8 @@ export type Layer = {
   /** A clip's tone: its bands and voice tools that change something (sound layers only). The sound is then read from
    *  the file made with it (ovs-render tone.rs), as a clip with speed is. */
   tone?: Tone
+  /** The ducked tracks it passes on its way out (sound layers only; absent when none is). */
+  ducks?: DuckRef[]
 }
 
 export type LayerMask = { file: string; assetId: string; fromSec: number; toSec: number; invert: boolean; feather: number; grow: number }
@@ -145,7 +147,7 @@ export function resolveTimeline(
   const fps = project.fps
   const out: Raw[] = []
 
-  const walk = (seqId: string, shift: number, win: { lo: number; hi: number }, depth: number, stack: string[], prefix: number[], heard: boolean, outer: MixStep[]): void => {
+  const walk = (seqId: string, shift: number, win: { lo: number; hi: number }, depth: number, stack: string[], prefix: number[], heard: boolean, outer: MixStep[], outerDucks: DuckRef[]): void => {
     if (stack.includes(seqId)) throw new ResolveError(`sequence cycle: ${[...stack, seqId].join(' -> ')}`)
     if (depth > MAX_DEPTH) throw new ResolveError(`sequence nesting deeper than ${MAX_DEPTH}`)
     const seq = sequences.get(seqId)
@@ -154,7 +156,8 @@ export function resolveTimeline(
       if (track.muted) return
       const on = heard && trackHeard(seq.tracks, track)
       const steps = [...mixStep(track.volumeDb, track.pan), ...mixStep(seq.masterDb), ...outer]
-      const mix = steps.length > 0 ? { mix: steps } : {}
+      const ducks = [...(track.duck ? [{ sequence: seqId, track: track.id, shift }] : []), ...outerDucks]
+      const mix = { ...(steps.length > 0 ? { mix: steps } : {}), ...(ducks.length > 0 ? { ducks } : {}) }
       track.items.forEach((item, ii) => {
         const len = item.type === 'clip' ? clipLength(item) : item.type === 'sequence' ? item.out - item.in : item.duration
         const s = item.start + shift
@@ -189,7 +192,7 @@ export function resolveTimeline(
             const sound = on && item.audio !== false
             const own = mixStep(undefined, item.sound?.pan)
             const tone = toneOf(item.sound)
-            const heardAs = { ...(own.length > 0 ? { mix: [...own, ...steps] } : mix), ...(tone ? { tone } : {}) }
+            const heardAs = { ...mix, ...(own.length > 0 ? { mix: [...own, ...steps] } : {}), ...(tone ? { tone } : {}) }
             // A clip with speed carries its map instead of keyFrom: its keys are read through the map.
             const keyed = speed ? { speed } : itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
             const effects = (item.effects ?? []).filter((e) => e.on)
@@ -220,14 +223,14 @@ export function resolveTimeline(
             out.push({ layer: { ...base, kind: 'blur', source: { region: item.region, effect: item.kind, strength: item.strength }, transform: IDENTITY, volumeDb: 0 }, key })
             break
           case 'sequence':
-            walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key, on, steps)
+            walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key, on, steps, ducks)
             break
         }
       })
     })
   }
 
-  walk(sequenceId, 0, { lo: range.start, hi: range.end }, 0, [], [], true, [])
+  walk(sequenceId, 0, { lo: range.start, hi: range.end }, 0, [], [], true, [], [])
 
   const cmp = (a: number[], b: number[]): number => {
     for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!

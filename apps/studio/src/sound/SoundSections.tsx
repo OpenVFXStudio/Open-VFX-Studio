@@ -1,13 +1,16 @@
 // The Sound tab's sections for the selected clip: where it is heard (pan), its tone (three bands) and what helps a voice.
 // None of them takes keys. The bands and the voice tools are made into a file by the core (`/api/speed/sound`); a
 // section asks for it as soon as a setting changes and says so until it is there.
-import { TONE_FIELDS, toneOf, type ClipSound, type Op, type Tone } from '@ovs/project'
+import { DUCK_BY, DUCK_FADE, TONE_FIELDS, toneOf, type ClipSound, type Duck, type Op, type Tone } from '@ovs/project'
 import { useT } from '../i18n'
 import { KeyedRow } from '../panels/KeyedRow'
 import { clipSoundRequest } from '../preview/player'
 import { useSpeedMedia } from '../preview/Preview'
 import { agentBusy, useStudio } from '../store'
 import '../styles/sound.css'
+import { lightInkOn } from '../timeline/draw'
+import { nameIsTag, trackTag } from '../timeline/rows'
+import { duckedBy, duckOps, switchDuck } from './ducking'
 import { useSoundClip, type SoundClip } from './inspected'
 
 type Field = keyof ClipSound
@@ -89,6 +92,52 @@ function Tools({ fields, making }: { fields: readonly (keyof Tone)[]; making(t: 
         </button>
       )}
       {making(tone) && <Making clip={clip} />}
+    </div>
+  )
+}
+
+/** The clip's track steps back while others speak: how far, how fast and for which tracks. It is the track's, so it is the
+ *  same for every clip on it. */
+export function DuckSection() {
+  const m = useT()
+  const clip = useSoundClip()
+  const held = useStudio(agentBusy) || !!clip?.track.locked
+  if (!clip) return null
+  const { project, sequence, track } = clip
+  const { duck } = track
+  const set = (next: Duck | null) => void useStudio.getState().applyLocal(duckOps(sequence.id, track.id, next))
+  const others = duckedBy(sequence, project.assets, track.id)
+  const on = new Set(duck?.under ?? others.filter((t) => !t.duck).map((t) => t.id))
+  const number = (id: 'by' | 'fade', label: string, unit: string, { min, max }: { min: number; max: number }, step: number) =>
+    duck && <KeyedRow id={`duck-${id}`} label={label} keyed={duck[id]} keyFrame={0} range={{ from: 0, to: 0 }} onItem keys={false} held={held} onChange={(v) => typeof v === 'number' && set({ ...duck, [id]: v })} onJump={() => {}} min={min} max={max} step={step} unit={unit} />
+  return (
+    <div className="snd-tools" key={track.id}>
+      <label className="snd-check">
+        <input type="checkbox" role="switch" checked={!!duck} disabled={held || (!duck && !others.length)} onChange={() => void useStudio.getState().applyLocal(switchDuck({ project }, sequence, track))} />
+        {m.sound.duckOn}
+      </label>
+      {!duck && <p className="snd-note">{others.length ? m.sound.duckHint : m.sound.duckAlone}</p>}
+      {number('by', m.sound.duckBy, m.properties.unit.db, DUCK_BY, 0.5)}
+      {number('fade', m.sound.duckFade, m.sound.seconds, DUCK_FADE, 0.05)}
+      {duck && (
+        <fieldset className="snd-under">
+          <legend>{m.sound.duckUnder}</legend>
+          {others.map((t) => (
+            <label key={t.id} className="snd-check" title={t.name}>
+              <input
+                type="checkbox"
+                checked={on.has(t.id)}
+                disabled={held || (on.size === 1 && on.has(t.id))}
+                onChange={() => set({ ...duck, under: others.map((o) => o.id).filter((id) => on.has(id) !== (id === t.id)) })}
+              />
+              <span className="snd-tag" aria-hidden="true" style={t.color ? { background: t.color, color: lightInkOn(t.color) ? 'var(--tl-ink)' : 'var(--tl-ink-dark)' } : undefined}>
+                {trackTag(sequence.tracks, sequence.tracks.indexOf(t))}
+              </span>
+              {!nameIsTag(t) && <span>{t.name}</span>}
+            </label>
+          ))}
+        </fieldset>
+      )}
     </div>
   )
 }

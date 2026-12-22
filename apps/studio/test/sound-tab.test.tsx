@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { ClipItem, ClipSound, Op, Sequence } from '@ovs/project'
 import { api } from '../src/api'
 import { resetSpeedMedia } from '../src/preview/Preview'
-import { PanSection, ToneSection, VoiceSection } from '../src/sound/SoundSections'
+import { DuckSection, PanSection, ToneSection, VoiceSection } from '../src/sound/SoundSections'
 import { soundClipOf } from '../src/sound/inspected'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -69,6 +69,30 @@ describe('the Sound tab', () => {
     await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/speed\/sound\?.*item=x&speed=null.*tone=%7B%22low%22%3A3%2C%22denoise%22%3A0.4%7D$/)))
     ready = true
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull(), { timeout: 3000 })
+  })
+
+  it('lets the track step back under speech: for the tracks named so, by how much and how fast', () => {
+    const music = { ...seq.tracks[0]!, name: 'Music' }
+    const more = [{ id: 'N', kind: 'audio', name: 'Narration', muted: false, items: [clip('n', 'm', 0)] }, { id: 'F', kind: 'audio', name: 'Sounds', muted: false, items: [clip('f', 'm', 0)] }] as Sequence['tracks']
+    const show = (duck?: object) => act(() => useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks: [duck ? { ...music, duck: duck as never } : music, ...more] }]]) }))
+    const op = (duck: unknown) => [{ op: 'setTrack', sequence: seq.id, track: 'A', patch: { duck } }]
+    show()
+    render(<DuckSection />)
+    const on = screen.getByRole('switch', { name: 'Quieter under speech' }) as HTMLInputElement
+    fireEvent.click(on)
+    expect(sent).toEqual([op({ by: 12, fade: 0.5, under: ['N'] })])
+    show({ by: 12, fade: 0.5, under: ['N'] })
+    expect(on.checked).toBe(true)
+    drag('How much', 18)
+    expect(sent.at(-1)).toEqual(op({ by: 18, fade: 0.5, under: ['N'] }))
+    // The only one stays: a track that steps back for nobody is one that is off.
+    expect((screen.getByRole('checkbox', { name: /Narration/ }) as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('checkbox', { name: /Sounds/ }))
+    expect(sent.at(-1)).toEqual(op({ by: 12, fade: 0.5, under: ['N', 'F'] }))
+    show({ by: 12, fade: 0.5 })
+    expect(screen.getAllByRole('checkbox').map((c) => (c as HTMLInputElement).checked)).toEqual([true, true])
+    fireEvent.click(on)
+    expect(sent.at(-1)).toEqual(op(null))
   })
 
   it('waits while an agent edits', () => {

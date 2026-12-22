@@ -140,6 +140,45 @@ impl ClipSound {
     }
 }
 
+/// Ducking: a track (music) that steps back while others speak: by how many decibels, how many seconds it takes to go
+/// down and to come back, and for which tracks (absent: every other track with sound that does not step back itself).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Duck {
+    #[serde(serialize_with = "num::ser")]
+    pub by: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub fade: f64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub under: Option<Vec<String>>,
+}
+
+pub const DUCK_BY: (f64, f64) = (1.0, 40.0);
+pub const DUCK_FADE: (f64, f64) = (0.05, 3.0);
+
+/// A ducked track a sound passes: frame `f` of the root timeline is frame `f - shift` of that track's sequence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuckRef {
+    pub sequence: String,
+    pub track: String,
+    pub shift: i64,
+}
+
+/// What a ducked track does along its sequence: (frame, decibels) points, 0 outside them (ovs-render `duck.rs`).
+pub type DuckPoints = Vec<(f64, f64)>;
+
+/// How many decibels a line of points adds at `frame` (0 or less).
+pub fn duck_db(points: &[(f64, f64)], frame: f64) -> f64 {
+    let i = points.partition_point(|p| p.0 <= frame);
+    match (i.checked_sub(1).map(|i| points[i]), points.get(i)) {
+        (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (frame - a.0) / (b.0 - a.0),
+        _ => 0.0,
+    }
+}
+
 /// Stereo in, stereo out: `left = m[0]*L + m[1]*R`, `right = m[2]*L + m[3]*R`.
 pub type Matrix = [f64; 4];
 

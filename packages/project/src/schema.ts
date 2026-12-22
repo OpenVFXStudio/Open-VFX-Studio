@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { BAND_DB, FADER_DB } from './sound.js'
+import { BAND_DB, DUCK_BY, DUCK_FADE, FADER_DB } from './sound.js'
 import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
@@ -266,6 +266,12 @@ export const TRACK_HEIGHT = { min: 24, max: 200 } as const
 /** `locked` and `solo` are written only when true, `ripple` only when false, `height`, `color` and `group` only when set. */
 const faderDb = z.number().min(FADER_DB.min).max(FADER_DB.max)
 
+export const DuckSchema = z.object({
+  by: z.number().min(DUCK_BY.min).max(DUCK_BY.max),
+  fade: z.number().min(DUCK_FADE.min).max(DUCK_FADE.max),
+  under: z.array(IdSchema).min(1).optional(),
+})
+
 export const TrackSchema = z.object({
   id: IdSchema,
   kind: z.enum(['video', 'audio', 'caption']),
@@ -285,6 +291,8 @@ export const TrackSchema = z.object({
   /** Its strip in the mixer (sound.ts): decibels, and -1 (left) to 1 (right). Absent at 0. */
   volumeDb: faderDb.optional(),
   pan: z.number().min(-1).max(1).optional(),
+  /** It steps back while other tracks speak (sound.ts). Absent: it does not. */
+  duck: DuckSchema.optional(),
   items: z.array(ItemSchema),
 })
 export type Track = z.infer<typeof TrackSchema>
@@ -421,9 +429,9 @@ export const ProjectSchema = z.object({
   })
 export type Project = z.infer<typeof ProjectSchema>
 
-/** Whether a sequence uses the sound tools: a level or a pan of a track, the master, a clip's own sound settings. */
+/** Whether a sequence uses the sound tools: a level, a pan or the ducking of a track, the master, a clip's own sound settings. */
 function usesSound(s: Sequence): boolean {
-  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined || t.items.some((i) => i.type === 'clip' && i.sound !== undefined))
+  return s.masterDb !== undefined || s.tracks.some((t) => t.volumeDb !== undefined || t.pan !== undefined || t.duck !== undefined || t.items.some((i) => i.type === 'clip' && i.sound !== undefined))
 }
 
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */

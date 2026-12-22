@@ -28,6 +28,7 @@ use crate::compose::graph::{
 };
 use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
+use crate::duck::{ducking, ducking_in};
 use crate::effects::{
     EffectFile, EffectRig, EffectSpanReq, EffectUse, SpanHold, covering, default_effect_pages,
     draw_size, effect_span, effect_span_key, effect_uses, effects_dir, span_req,
@@ -1354,6 +1355,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let speed_files = speed_files(&speed, fps, &project_dir, &cancel, &prog).await?;
     let speed_sounds = speed_sounds(&sounds, reverses, &project_dir, &cancel, &prog).await?;
     prog.emit(1.0, RenderStage::Speed);
+    // Where the ducked tracks step back (nothing to read without one).
+    let ducking = ducking(&state, &seq_id, &project_dir).await?;
 
     // 1c. Effects (before the chunks, which place them). Dropping the rig (error, cancel) kills its browser.
     let (chunk_effects, rig) = if effect_jobs.is_empty() {
@@ -1416,6 +1419,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 speed_files: speed_files.clone(),
                 speed_sounds: speed_sounds.clone(),
                 effect_files: effect_files.clone(),
+                ducking: ducking.clone(),
             },
         )
     };
@@ -1546,7 +1550,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         // A slice with a sound of a clip with speed: how it is made ("speed-sound-1", so slices made before speed had
         // its sound are not reused) and the speed sounds it reads, as the chunks do their reversed intermediates. Only
         // then, so a slice without speed keeps its hash (and an earlier render's file).
-        let slice_hash = if c.audio.iter().any(own_sound) {
+        let mut slice_hash = if c.audio.iter().any(own_sound) {
             let sounds_used: Vec<(String, Option<u64>)> = c
                 .audio
                 .iter()
@@ -1559,6 +1563,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         } else {
             c.audio_hash.clone()
         };
+        // Likewise a slice with a track that steps back under speech: where it does in this slice.
+        if c.audio.iter().any(|l| !l.ducks.is_empty()) {
+            let points = serde_json::to_string(&ducking_in(&c.audio, &ducking)).unwrap_or_default();
+            slice_hash = hash(&[&slice_hash, "duck-1", &points]);
+        }
         let file = dir.join(slice_name(i));
         let fresh = Manifest::find(&slices, i).is_some_and(|p| p.done && p.hash == slice_hash)
             && exists(&file).await;

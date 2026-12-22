@@ -8,12 +8,16 @@ import { agentBusy, useStudio } from '../store'
 import { apply, Switch, SWITCH_ICON } from '../timeline/TrackHeaders'
 import { lightInkOn } from '../timeline/draw'
 import { soundOff, trackTag } from '../timeline/rows'
+import { switchDuck } from './ducking'
 import { DbField, Fader, PanSlider } from './Fader'
 import { dbText, heardTracks, masterOps, trackFaderOps } from './faders'
 import { LevelBars } from './LevelBars'
 import { dragFader, useLive, type Faders } from './live'
 
 export const MIXER_ICON = 'M6 4v6M6 14v6M12 4v10M12 18v2M18 4v3M18 11v9M4 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M10 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0'
+
+/** A level that steps down and comes back. */
+export const DUCK_ICON = 'M3 7h4c3 0 2 10 5 10s2-10 5-10h4'
 
 export const panText = (v: number, m: Messages): string => {
   const n = Math.round(Math.abs(v) * 100)
@@ -53,6 +57,18 @@ function Strip({ sequence, track, tag, silent, held }: { sequence: string; track
       </div>
       <DbField label={m.sound.volumeIn} value={db} held={locked} onDone={(v) => set({ volumeDb: v })} />
       <span className="snd-switches">
+        <Switch
+          icon={DUCK_ICON}
+          on={!!track.duck}
+          className="duck"
+          label={track.duck ? m.sound.unduckTrack(track.name) : m.sound.duckTrack(track.name)}
+          disabled={locked}
+          onClick={() => {
+            const s = useStudio.getState()
+            const seq = s.sequences.get(sequence)
+            if (seq) apply(switchDuck(s, seq, track))
+          }}
+        />
         {audio && <Switch icon={SWITCH_ICON.solo} on={!!track.solo} className="solo" label={track.solo ? tl.unsoloTrack(track.name) : tl.soloTrack(track.name)} disabled={held} onClick={() => apply(trackSwitch(sequence, track, 'solo'))} />}
         <Switch
           icon={audio ? SWITCH_ICON.speaker : SWITCH_ICON.eye}

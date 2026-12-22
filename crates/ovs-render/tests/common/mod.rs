@@ -77,6 +77,7 @@ pub fn track(id: &str, kind: TrackKind, name: &str, muted: bool, items: Vec<Item
         group: None,
         volume_db: None,
         pan: None,
+        duck: None,
         items,
     }
 }

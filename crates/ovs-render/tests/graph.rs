@@ -23,6 +23,7 @@ fn opts() -> GraphOptions {
         speed_files: Default::default(),
         speed_sounds: Default::default(),
         effect_files: Default::default(),
+        ducking: Default::default(),
     }
 }
 

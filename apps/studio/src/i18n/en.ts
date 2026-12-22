@@ -1438,6 +1438,7 @@ export const en = {
       level_audio: 'Even out the sound',
       set_master: 'Change the master level',
       set_sound: 'Change how clips sound',
+      set_ducking: 'Make music quieter under speech',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
       set_speed: 'Change speed',
@@ -1754,6 +1755,17 @@ export const en = {
     notMade: 'This sound could not be made. You hear the clip without these settings.',
     sameOnTrack: 'Use for the whole track',
     sameOnTrackHint: 'Gives every clip on this track the same tone and voice settings',
+    /** Ducking: a track gets quieter while another one speaks. */
+    duck: 'Under speech',
+    duckOn: 'Quieter under speech',
+    duckHint: 'For music: this track gets quieter by itself while someone speaks on another track, and comes back after.',
+    duckAlone: 'There is no other track with sound yet.',
+    duckBy: 'How much',
+    duckFade: 'How long',
+    seconds: 's',
+    duckUnder: 'Quieter while these speak',
+    duckTrack: (name: string) => `Make track ${name} quieter under speech`,
+    unduckTrack: (name: string) => `Keep track ${name} at its level under speech`,
   },
 
   timeline: {

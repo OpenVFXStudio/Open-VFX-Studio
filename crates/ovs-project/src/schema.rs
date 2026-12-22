@@ -1223,6 +1223,13 @@ pub struct Track {
         serialize_with = "num::ser_opt"
     )]
     pub pan: Option<f64>,
+    /// It steps back while other tracks speak ([`crate::sound::Duck`]). Absent: it does not.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub duck: Option<crate::sound::Duck>,
     /// Sorted by `start`, never overlapping (kept so by the ops).
     pub items: Vec<Item>,
 }
@@ -1246,6 +1253,7 @@ impl Track {
             group: self.group.clone(),
             volume_db: self.volume_db,
             pan: self.pan,
+            duck: self.duck.clone(),
             items,
         }
     }
@@ -1281,6 +1289,25 @@ impl Schema for Track {
                 &join(path, "pan"),
                 "a pan is -1 (left) to 1 (right)",
             );
+        }
+        if let Some(d) = &self.duck {
+            let path = join(path, "duck");
+            for (name, v, (min, max)) in [
+                ("by", d.by, crate::sound::DUCK_BY),
+                ("fade", d.fade, crate::sound::DUCK_FADE),
+            ] {
+                is.check(
+                    (min..=max).contains(&v),
+                    &join(&path, name),
+                    &format!("Number must be from {min} to {max}"),
+                );
+            }
+            if let Some(ids) = &d.under {
+                is.check(!ids.is_empty(), &join(&path, "under"), "give a track");
+                for (i, id) in ids.iter().enumerate() {
+                    is.id(id, &join(&path, &format!("under.{i}")));
+                }
+            }
         }
         for (i, it) in self.items.iter().enumerate() {
             it.check(is, &join(path, &format!("items.{i}")));
@@ -1411,6 +1438,7 @@ impl Sequence {
             || self.tracks.iter().any(|t| {
                 t.volume_db.is_some()
                     || t.pan.is_some()
+                    || t.duck.is_some()
                     || t.items
                         .iter()
                         .any(|i| matches!(i, Item::Clip(c) if c.sound.is_some()))
@@ -1762,6 +1790,7 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         group: None,
         volume_db: None,
         pan: None,
+        duck: None,
         items: vec![],
     };
     let sequence = Sequence {

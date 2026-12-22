@@ -72,8 +72,10 @@ fn profile(mut raw: impl Read) -> std::io::Result<SoundProfile> {
             break;
         }
         let x: Vec<f32> = bytes[..got / 2 * 2]
-            .chunks_exact(2)
-            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
             .collect();
         let mean = x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len().max(1) as f64;
         levels.push(mean);

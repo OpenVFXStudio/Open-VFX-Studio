@@ -13,7 +13,7 @@ import { EmptyState } from './EmptyState'
 import { KeyedRow } from './KeyedRow'
 import { SHOW_PROPERTIES, takeWantedSection } from './showProperties'
 import { SpeedRows } from './SpeedSection'
-import { PanSection, ToneSection, VoiceSection } from '../sound/SoundSections'
+import { DuckSection, PanSection, ToneSection, VoiceSection } from '../sound/SoundSections'
 
 type Item = ClipItem | SceneItem
 type TransformKey = 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'
@@ -226,6 +226,9 @@ export function PropertiesPanel() {
           </Section>
           <Section title={m.sound.voice} {...fold('soundVoice')}>
             <VoiceSection />
+          </Section>
+          <Section title={m.sound.duck} {...fold('soundDuck')}>
+            <DuckSection />
           </Section>
         </>
       )}

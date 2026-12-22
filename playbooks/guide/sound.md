@@ -21,6 +21,19 @@ to the ear as you would think of it, -12 clearly in the background; below -30 it
 Start from the speech: level it, then set the music under it (-18 to -24 dB under is a bed, not a rival). Turning things
 down is better than turning the rest up: peaks over full scale are cut off, and the user sees a red light on the meters.
 
+## Music under speech
+
+`set_ducking(track, by, fade, under)` makes a track get quieter by itself while others speak. OVS finds the speech in the
+sound of the `under` tracks and works it out again after every edit, so move, trim and replace lines freely: no volume keys
+to keep in step. Name the speech tracks in `under` (else every other track with sound counts, sound effects too).
+
+- `by` 12 for a bed that stays audible, 18 to 24 when the words must stand alone, 6 for a light touch.
+- `fade` 0.5 for talk; 0.2 for quick cuts and trailers; 1 or more for calm films.
+- It works on top of the track's level: set the music for the places without speech, then let it step back.
+
+It listens for any sound on those tracks, so music baked into a video clip's own sound keeps it down. Do not add volume keys
+for the same purpose. The user sees the dip on the music clip, and has the same settings in the Sound tab.
+
 ## A clearer voice, less noise
 
 `set_sound(items | track, …)` changes how clips sound, for the ids you give or every clip of a track. It is made once per

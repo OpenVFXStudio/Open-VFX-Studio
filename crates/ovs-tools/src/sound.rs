@@ -20,6 +20,53 @@ impl ToolSession {
         self.apply(c, a, vec![op]).await
     }
 
+    /// `set_ducking`: a track gets quieter while others speak. What is not given stays as it is, or as it starts.
+    pub(crate) async fn set_ducking<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let seq = self.sequence_arg(c, a).await?;
+        let track = match self.track_of(c, &seq, arg(a, "track")).await? {
+            Ok(t) => t.id,
+            Err(e) => return Ok(e),
+        };
+        let duck = if a.get("off") == Some(&json!(true)) {
+            if ["by", "fade", "under"].iter().any(|k| a.contains_key(*k)) {
+                return Ok(fail("Invalid: off takes no by, fade or under."));
+            }
+            Value::Null
+        } else {
+            let sq = self.sequence(c, &seq).await?;
+            let mut duck = (sq["tracks"].as_array().into_iter().flatten())
+                .find(|t| t["id"] == track.as_str())
+                .and_then(|t| t.get("duck"))
+                .cloned()
+                .unwrap_or_else(|| json!({"by": 12, "fade": 0.5}));
+            for k in ["by", "fade"] {
+                if let Some(v) = a.get(k) {
+                    duck[k] = v.clone();
+                }
+            }
+            if let Some(names) = a.get("under") {
+                let mut ids = vec![];
+                for n in names.as_array().into_iter().flatten() {
+                    match self.track_of(c, &seq, n).await? {
+                        Ok(t) if t.id == track => {
+                            return Ok(fail("Invalid: a track cannot get quieter for itself."));
+                        }
+                        Ok(t) => ids.push(t.id),
+                        Err(e) => return Ok(e),
+                    }
+                }
+                duck["under"] = json!(ids);
+            }
+            duck
+        };
+        let op = json!({"op": "setTrack", "sequence": seq, "track": track, "patch": {"duck": duck}});
+        self.apply(c, a, vec![op]).await
+    }
+
     /// `set_sound`: pan, bands and voice tools of some clips, or of every clip of a track, as one edit.
     pub(crate) async fn set_sound<C: Core>(
         &self,

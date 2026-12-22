@@ -61,6 +61,8 @@ export type LevelsCase = {
   tolerance: number
   /** Where to measure: 10 ms from the start of each of these frames. */
   frames: number[]
+  /** What the ducked tracks do, by sequence and track: the render works this line out from the files itself. */
+  ducking?: Record<string, Record<string, Array<[number, number]>>>
   expect: { levels: Array<{ frame: number; hz: number; left: number; right: number }> }
 }
 
@@ -76,7 +78,7 @@ export function runLevelsCase(c: Omit<LevelsCase, 'expect'>): LevelsCase['expect
       tones.forEach(({ hz, amp }, ch) => {
         let [left, right] = [0, 0]
         for (const l of heard) {
-          const [a, b, x, y] = layerLevels(l, at, tones.length)
+          const [a, b, x, y] = layerLevels(l, at, tones.length, (s, t) => c.ducking?.[s]?.[t])
           const one = tones.length === 1
           left += amp * (one ? a + b : ch === 0 ? a : b)
           right += amp * (one ? x + y : ch === 0 ? x : y)

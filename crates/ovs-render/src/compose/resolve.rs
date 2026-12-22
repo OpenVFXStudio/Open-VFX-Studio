@@ -2,7 +2,7 @@
 //! `packages/project/src/resolve.ts`.
 use std::sync::{Arc, OnceLock};
 
-use ovs_project::sound::{MixStep, Tone};
+use ovs_project::sound::{DuckRef, MixStep, Tone};
 use ovs_project::{
     AssetKind, BlurKind, BlurRegion, ClipEffect, Color, DEFAULT_TRANSFORM, Item, Keyed, PageEffect,
     PresetEffect, SpeedMap, State, TimeMap, TrackKind, Transform, item_key_frame, item_uses_keys,
@@ -116,6 +116,9 @@ pub struct Layer {
     /// the file made with it (`crate::tone`), as a clip with speed is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone: Option<Tone>,
+    /// The ducked tracks it passes on its way out (sound layers only; absent when none is).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ducks: Vec<DuckRef>,
 }
 
 /// A layer's time map, built on first use so reading a value stays O(1) per frame (a ramp's table is built once per
@@ -268,6 +271,8 @@ struct At<'a> {
     heard: bool,
     /// The strips a sound passes above it, from the first to the last.
     mix: &'a [MixStep],
+    /// The ducked tracks above it, likewise.
+    ducks: &'a [DuckRef],
 }
 
 struct Walker<'a> {
@@ -291,6 +296,7 @@ impl Walker<'_> {
             prefix,
             heard,
             mix: outer,
+            ducks: outer_ducks,
         } = at;
         if stack.iter().any(|s| s == seq_id) {
             let mut chain = stack.to_vec();
@@ -318,6 +324,14 @@ impl Walker<'_> {
                 .into_iter()
                 .chain(MixStep::new(seq.master_db, None))
                 .chain(outer.iter().copied())
+                .collect();
+            let ducks: Vec<DuckRef> = (track.duck.iter())
+                .map(|_| DuckRef {
+                    sequence: seq_id.to_string(),
+                    track: track.id.clone(),
+                    shift,
+                })
+                .chain(outer_ducks.iter().cloned())
                 .collect();
             for (ii, item) in track.items.iter().enumerate() {
                 let len = match item {
@@ -387,6 +401,10 @@ impl Walker<'_> {
                     tone: own
                         .filter(|_| kind == LayerKind::Audio)
                         .and_then(|s| s.tone.set()),
+                    ducks: match kind {
+                        LayerKind::Audio => ducks.clone(),
+                        _ => vec![],
+                    },
                 };
                 match item {
                     Item::Clip(c) => {
@@ -528,6 +546,7 @@ impl Walker<'_> {
                                 prefix: &key,
                                 heard,
                                 mix: &mix,
+                                ducks: &ducks,
                             },
                         )?;
                     }
@@ -558,6 +577,7 @@ pub fn resolve_timeline(
         prefix: &[],
         heard: true,
         mix: &[],
+        ducks: &[],
     };
     w.walk(sequence_id, 0, (range.start, range.end), root)?;
     // Stable, like JS Array.prototype.sort: a clip's video and audio layers share a key and keep their order.

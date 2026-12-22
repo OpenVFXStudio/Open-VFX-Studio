@@ -4,6 +4,7 @@
 // is not drawn here (Playhead.tsx): it moves on every frame of playback, the rest does not.
 import { isKeyed, isPageEffect, itemEnd, keyFrames, type ClipItem, type Item, type Keyed, type Track } from '@ovs/project'
 import { itemTimelineFrame, speedTimelineFrame } from '@ovs/project/resolve'
+import { duckDb, type DuckPoints } from '@ovs/project/sound'
 import { clipSpeedMap, isReverse, keyTime } from '@ovs/project/timemap'
 import { foldedOrder, RULER_H, rowY, visibleRange, xOf, type View } from './hitTest'
 import type { DragMode, Ghost } from './dragPlan'
@@ -51,6 +52,8 @@ export interface DrawOptions {
   speedRamp?: string
   /** The frames each linked clip is away from its partner, those in step left out. */
   drift?: ReadonlyMap<string, number>
+  /** Where the ducked tracks of the sequence step back under speech, by track. */
+  ducking?: Readonly<Record<string, DuckPoints>>
   /** The drag going on: what it does to the clips is drawn as if it were done. */
   drag?: DragShown
   /** What lies over the ruler, from where to where (canvas pixels): a time it would cut into is left out. */
@@ -648,8 +651,12 @@ function drawInside(f: Frame, item: ClipItem, track: Track, paint: Paint, box: {
   const imgs = f.opts.images?.(item.asset)
   if (!imgs || box.h < 4) return
   const src = sourceAt(item)
+  // The sound as it is heard: lower where it steps back, under a line that says how far.
+  const points = track.duck && f.opts.ducking?.[track.id]
+  const duck = points?.length ? (t: number) => duckDb(points, item.start + t) : undefined
   if (track.kind === 'audio') {
-    if (imgs.peaks) drawWave(f, src, box.at, box.l, box.r, box.y + 2, box.h - 4, imgs.peaks, paint.wave)
+    if (imgs.peaks) drawWave(f, src, box.at, box.l, box.r, box.y + 2, box.h - 4, imgs.peaks, paint.wave, duck)
+    if (duck) drawDuck(f, duck, points!, item.start, box.at, box.l, box.r, box.y + 1.5, box.h - 3, paint.ink)
     return
   }
   const sound = imgs.peaks && item.audio !== false && rowHeight >= SOUND_STRIP_H ? f.snap(box.h / 3) : 0
@@ -665,7 +672,8 @@ function drawInside(f: Frame, item: ClipItem, track: Track, paint: Paint, box: {
   if (sound && imgs.peaks) {
     const alpha = ctx.globalAlpha
     if (silenced) ctx.globalAlpha = alpha * OFF_ALPHA
-    drawWave(f, src, box.at, box.l, box.r, box.y + picture + 1, sound - 2, imgs.peaks, paint.wave)
+    drawWave(f, src, box.at, box.l, box.r, box.y + picture + 1, sound - 2, imgs.peaks, paint.wave, duck)
+    if (duck) drawDuck(f, duck, points!, item.start, box.at, box.l, box.r, box.y + picture + 1.5, sound - 3, paint.ink)
     ctx.globalAlpha = alpha
   }
 }
@@ -811,7 +819,7 @@ function drawPicture(f: Frame, at: number, l: number, r: number, y: number, h: n
 }
 
 /** The clip's sound: one filled shape around the middle of its box, a thin line where it is silent. */
-function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r: number, y: number, h: number, peaks: number[], colour: string): void {
+function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r: number, y: number, h: number, peaks: number[], colour: string, duck?: (t: number) => number): void {
   const { ctx, view, fps, hair } = f
   const x0 = Math.floor(Math.max(l, 0))
   const x1 = Math.ceil(Math.min(r, f.opts.width))
@@ -825,7 +833,8 @@ function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r
     const i0 = Math.max(0, Math.floor(Math.min(s0, s1) * PEAKS_PER_SEC))
     const m = loudest(peaks, i0, Math.max(i0 + 1, Math.ceil(Math.max(s0, s1) * PEAKS_PER_SEC)))
     // Quiet speech still shows as speech: loudness is not linear to the ear either.
-    reach.push(Math.max(hair / 2, (Math.min(1, m) ** 0.7 * h) / 2))
+    const heard = duck ? m * 10 ** (duck((x + 0.5 - at) * view.framesPerPx) / 20) : m
+    reach.push(Math.max(hair / 2, (Math.min(1, heard) ** 0.7 * h) / 2))
   }
   ctx.fillStyle = colour
   ctx.beginPath()
@@ -836,6 +845,22 @@ function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r
   ctx.lineTo(x0, mid + reach[0]!)
   ctx.closePath()
   ctx.fill()
+}
+
+/** How far a line of -30 dB or less stands from the top of the clip's sound: all of it. */
+const DUCK_FULL = 30
+/** The level of a ducked clip: a line along the top of its sound, down where it steps back. */
+function drawDuck(f: Frame, duck: (t: number) => number, points: DuckPoints, start: number, at: number, l: number, r: number, y: number, h: number, colour: string): void {
+  const { ctx, view, hair } = f
+  const [x0, x1] = [Math.max(l, 0), Math.min(r, f.opts.width)]
+  if (x1 <= x0 || h < 6) return
+  const xs = [x0, ...points.map(([p]) => at + (p - start) / view.framesPerPx).filter((x) => x > x0 && x < x1), x1]
+  ctx.beginPath()
+  xs.forEach((x, i) => ctx[i ? 'lineTo' : 'moveTo'](x, y + Math.min(1, -duck((x - at) * view.framesPerPx) / DUCK_FULL) * h))
+  ctx.strokeStyle = colour
+  ctx.lineWidth = Math.max(hair, 1.25)
+  ctx.stroke()
+  ctx.lineWidth = 1
 }
 
 /** A rounded rectangle as the current path (a plain one where the canvas has no roundRect). */

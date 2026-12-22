@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 
 use ovs_project::AssetKind;
+use ovs_project::sound::duck_db;
 use serde::{Deserialize, Serialize};
 
 use super::chain::{self, ChunkUse};
@@ -72,6 +73,9 @@ pub struct GraphOptions {
     /// the text of every other layer as it was.
     #[serde(default)]
     pub effect_files: HashMap<String, EffectFile>,
+    /// What the ducked tracks do (`crate::duck`): every sound layer that passes one follows its points.
+    #[serde(default)]
+    pub ducking: crate::duck::Ducking,
 }
 
 /// The sound of a clip with speed, made through its whole time map (`crate::speed_sound`): `file` starts at the
@@ -351,6 +355,7 @@ fn volume_filters(
     frames: i64,
     fps: f64,
     sr: f64,
+    ducking: &crate::duck::Ducking,
 ) -> Vec<String> {
     let plain = |db: f64| {
         if db == 0.0 {
@@ -359,7 +364,21 @@ fn volume_filters(
             vec![format!("volume={}dB", sec(db))]
         }
     };
-    if !l.volume_db.is_keyed() {
+    let ducks: Vec<(&[(f64, f64)], i64)> = l
+        .ducks
+        .iter()
+        .filter_map(|d| {
+            let points = ducking.get(&d.sequence)?.get(&d.track)?;
+            Some((points.as_slice(), d.shift))
+        })
+        .collect();
+    let stepped_back = |frame: f64| -> f64 {
+        ducks
+            .iter()
+            .map(|(p, shift)| duck_db(p, frame - *shift as f64))
+            .sum()
+    };
+    if !l.volume_db.is_keyed() && ducks.is_empty() {
         return plain(l.volume_db.value());
     }
     let n = js_round(sr / 100.0).max(1.0);
@@ -367,7 +386,7 @@ fn volume_filters(
     let gains: Vec<String> = (0..blocks)
         .map(|b| {
             let frame = first as f64 + b as f64 * n / sr * fps;
-            sec(10f64.powf(values_at(l, frame).volume_db / 20.0))
+            sec(10f64.powf((values_at(l, frame).volume_db + stepped_back(frame)) / 20.0))
         })
         .collect();
     let commands: Vec<String> = (1..blocks)
@@ -379,7 +398,7 @@ fn volume_filters(
         })
         .collect();
     if commands.is_empty() {
-        return plain(values_at(l, first as f64).volume_db);
+        return plain(values_at(l, first as f64).volume_db + stepped_back(first as f64));
     }
     vec![
         format!("asetnsamples=n={}:p=0", js_num(n)),
@@ -1087,6 +1106,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             end - start,
             fps,
             sr_n,
+            &o.ducking,
         ));
         chain.extend(super::sound::strip_filters(&l.mix));
         // To the sample, not the millisecond: a clip is read on in the next chunk exactly where this one ends (a delay

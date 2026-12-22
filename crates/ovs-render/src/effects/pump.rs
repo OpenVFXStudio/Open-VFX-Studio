@@ -732,6 +732,7 @@ fn graph_options(req: &EffectSpanReq, range: Range) -> GraphOptions {
         speed_files: req.speed_files.clone(),
         speed_sounds: HashMap::new(),
         effect_files: HashMap::new(),
+        ducking: Default::default(),
     }
 }
 

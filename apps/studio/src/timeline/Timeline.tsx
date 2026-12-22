@@ -11,6 +11,7 @@ import { contentEnd, frameAt, hitTest, RULER_H, rowY, trackAtY, xOf } from './hi
 import { droppedPaths, hasFiles, importDropped } from '../dropFiles'
 import { assetName } from '../media'
 import { addAsset, ASSET_DRAG_TYPE } from '../panels/MediaPanel'
+import { useDucking } from '../sound/ducking'
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
@@ -81,7 +82,7 @@ export function Timeline() {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
     ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
-    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), ...o, ...pointer.shown() })
+    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, ...pointer.shown() })
   }
   useEffect(() => {
     schedule()
@@ -90,6 +91,9 @@ export function Timeline() {
 
   // The times on the ruler make way for the markers over it.
   useEffect(() => useMarks.subscribe((s, was) => void (s.covered !== was.covered && schedule())), [schedule])
+
+  // Where the music steps back is worked out by the core after an edit.
+  useEffect(() => useDucking.subscribe(schedule), [schedule])
 
   // Names are measured in the font they are drawn in: once it has loaded, they are measured again.
   useEffect(() => {

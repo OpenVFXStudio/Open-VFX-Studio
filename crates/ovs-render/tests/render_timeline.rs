@@ -584,6 +584,7 @@ async fn renders_in_a_project_dir_with_spaces_and_korean_and_never_overwrites_th
         group: None,
         volume_db: None,
         pan: None,
+        duck: None,
         items: vec![Item::Scene(SceneItem {
             id: "s1".into(),
             start: 0,
@@ -648,6 +649,7 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
         group: None,
         volume_db: None,
         pan: None,
+        duck: None,
         items,
     });
     scene
@@ -1104,6 +1106,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            ducking: Default::default(),
         },
     )
     .unwrap();
@@ -1358,6 +1361,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             group: None,
             volume_db: None,
             pan: None,
+            duck: None,
             items: vec![top],
         },
     );
@@ -1384,6 +1388,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            ducking: Default::default(),
         },
     )
     .unwrap();
@@ -1493,6 +1498,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             group: None,
             volume_db: None,
             pan: None,
+            duck: None,
             items: vec![Item::Blur(ovs_project::BlurItem {
                 id: "b".into(),
                 start: 15,
@@ -1532,6 +1538,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            ducking: Default::default(),
         },
     )
     .unwrap();
@@ -1657,6 +1664,7 @@ fn video_track(id: &str, items: Vec<Item>) -> Track {
         group: None,
         volume_db: None,
         pan: None,
+        duck: None,
         items,
     }
 }
@@ -1687,6 +1695,7 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            ducking: Default::default(),
         },
     )
     .unwrap();
@@ -2303,6 +2312,7 @@ pub(crate) fn audio_track(id: &str, items: Vec<Item>) -> Track {
         group: None,
         volume_db: None,
         pan: None,
+        duck: None,
         items,
     }
 }
@@ -2361,6 +2371,7 @@ async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -
             speed_files: Default::default(),
             speed_sounds: Default::default(),
             effect_files: Default::default(),
+            ducking: Default::default(),
         },
     )
     .unwrap();
@@ -4135,6 +4146,7 @@ async fn a_utvideo_span_is_placed_on_the_frame_grid_by_the_graph() {
                     speed_files: Default::default(),
                     speed_sounds: Default::default(),
                     effect_files,
+                    ducking: Default::default(),
                 },
             )
             .unwrap();

@@ -12,6 +12,7 @@ import { ControlEditor } from './ControlEditor'
 import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
 import { channelGain } from '@ovs/project/levels'
+import { useFollowDucking } from '../sound/ducking'
 import { useLiveSound } from '../sound/live'
 import { useChannels } from './channels'
 import { dropSound, IDENTITY, playSound, silence } from './soundGraph'
@@ -495,7 +496,8 @@ export function Preview() {
   // Made media (a masked or reversed proxy that became ready) changes where an effect frame reads its picture.
   const made = useSyncExternalStore(onMadeMedia, madeMedia)
   // `made` is read through the maps layersAt looks in.
-  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence }), [playhead, project, sequences, currentSequence, made])
+  const ducking = useFollowDucking()
+  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence, ducking }), [playhead, project, sequences, currentSequence, made, ducking])
   // Effect frames (clips with page effects) on screen and on standby, within the context budget, in one list in a
   // fixed order as scenes are: a frame keeps its iframe when it comes on screen.
   const onScreenFx = useMemo(() => layers.filter((l): l is EffectLayer => (l.type === 'video' || l.type === 'image') && !!l.pages), [layers])
@@ -538,8 +540,8 @@ export function Preview() {
   const span = useMemo(() => playSpan(range, end), [range, end])
   const near = loop && nearLoop(playhead, rate, span, end, fps)
   const parked = useMemo(
-    () => (near ? layersAt(span.from, { project, sequences, currentSequence }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
-    [near, span.from, project, sequences, currentSequence, made],
+    () => (near ? layersAt(span.from, { project, sequences, currentSequence, ducking }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
+    [near, span.from, project, sequences, currentSequence, made, ducking],
   )
   /** The items that have one waiting. */
   const waiting = useRef<readonly string[]>([])

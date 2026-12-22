@@ -31,7 +31,7 @@ import {
 } from './schema.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
-import { FADER_DB, withSound, type ClipSound } from './sound.js'
+import { FADER_DB, withSound, type ClipSound, type Duck } from './sound.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -88,6 +88,8 @@ export type TrackPatch = Partial<{
   /** Its strip in the mixer: decibels, and -1 (left) to 1 (right); 0 is stored as absent. */
   volumeDb: number | null
   pan: number | null
+  /** It steps back while other tracks speak: the whole of it, or null for not. */
+  duck: Duck | null
 }>
 
 /** `setMarker` patch: at least one field; a null colour removes it. */
@@ -440,6 +442,7 @@ function patchedTrack(t: Track, patch: unknown): { next: Track; back: TrackPatch
       case 'height':
       case 'color':
       case 'group':
+      case 'duck':
         back[k] = t[k] ?? null
         if (v === null) delete next[k]
         else next[k] = v

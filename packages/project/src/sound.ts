@@ -55,6 +55,39 @@ export function withSound(sound: ClipSound | undefined, patch: Record<string, un
   return Object.keys(next).length > 0 ? next : undefined
 }
 
+/** Ducking: a track (music) that steps back while others speak: by how many decibels, how many seconds it takes to go
+ *  down and to come back, and for which tracks (absent: every other track with sound that does not step back itself). */
+export type Duck = { by: number; fade: number; under?: string[] }
+export const DUCK_BY = { min: 1, max: 40 } as const
+export const DUCK_FADE = { min: 0.05, max: 3 } as const
+export const DUCK_FIRST: Duck = { by: 12, fade: 0.5 }
+
+/** A ducked track a sound passes: frame `f` of the root timeline is frame `f - shift` of that track's sequence. */
+export type DuckRef = { sequence: string; track: string; shift: number }
+/** What a ducked track does along its sequence: [frame, decibels] points, 0 outside them. The core works them out from
+ *  the speech (ovs-render duck.rs), once for the preview, the render and the timeline. */
+export type DuckPoints = readonly (readonly [number, number])[]
+
+/** How many decibels a line of points adds at `frame` (0 or less). */
+export function duckDb(points: DuckPoints, frame: number): number {
+  let lo = 0
+  let hi = points.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (points[mid]![0] <= frame) lo = mid + 1
+    else hi = mid
+  }
+  const a = points[lo - 1]
+  const b = points[lo]
+  if (!a || !b) return 0
+  return a[1] + ((b[1] - a[1]) * (frame - a[0])) / (b[0] - a[0])
+}
+
+/** What all the ducked tracks a sound passes add at `frame` of the root timeline. */
+export function ducksDb(refs: readonly DuckRef[] | undefined, points: (sequence: string, track: string) => DuckPoints | undefined, frame: number): number {
+  return (refs ?? []).reduce((db, r) => db + duckDb(points(r.sequence, r.track) ?? [], frame - r.shift), 0)
+}
+
 /** What all the strips do together, from the first a sound passes to the last. */
 export function mixMatrix(steps: readonly MixStep[] = []): Matrix {
   let [a, b, c, d]: Matrix = [1, 0, 0, 1]

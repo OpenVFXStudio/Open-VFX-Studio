@@ -412,6 +412,7 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
             "group" => back.group = Some(track.group.clone()),
             "volumeDb" => back.volume_db = Some(track.volume_db),
             "pan" => back.pan = Some(track.pan),
+            "duck" => back.duck = Some(track.duck.clone()),
             _ => return Err(invalid(format!("{k} cannot be set on a track"), None)),
         }
         let flag = matches!(k.as_str(), "muted" | "locked" | "solo" | "ripple");
@@ -420,7 +421,7 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
         let absent = match k.as_str() {
             "locked" | "solo" => v == &Value::Bool(false),
             "ripple" => v == &Value::Bool(true),
-            "height" | "color" | "group" => v.is_null(),
+            "height" | "color" | "group" | "duck" => v.is_null(),
             "volumeDb" | "pan" => v.is_null() || v.as_f64() == Some(0.0),
             _ => false,
         };
@@ -1131,6 +1132,7 @@ impl Ctx<'_> {
             group: t.group.clone().map(Some),
             volume_db: t.volume_db.map(Some),
             pan: t.pan.map(Some),
+            duck: t.duck.clone().map(Some),
             ..Default::default()
         };
         let inv = Op::AddTrack {

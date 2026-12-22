@@ -6,8 +6,9 @@ import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolv
 import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
 import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
 import { isKeyed, valueAt } from '@ovs/project/keys'
-import { mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
+import { ducksDb, mixMatrix, toneOf, type Matrix } from '@ovs/project/sound'
 import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
+import type { Ducking } from '../sound/ducking'
 import { useStudio } from '../store'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
@@ -93,7 +94,8 @@ export type PlayerLayer =
   /** A blur item: `bounds` is its rectangle (0..1 of the frame); what is beneath it is blurred or pixelated. */
   | (Common & { type: 'blur'; bounds: Bounds; effect: 'blur' | 'pixelate'; /** Project pixels. */ strength: number })
 
-export type LayerSource = { project: Project | null; sequences: Map<string, Sequence>; currentSequence: string | null }
+/** `ducking`: what the ducked tracks do (sound/ducking.ts), for the volume of the layers. */
+export type LayerSource = { project: Project | null; sequences: Map<string, Sequence>; currentSequence: string | null; ducking?: Ducking }
 
 /** Seconds of timeline resolved around the playhead; the window is reused while the playhead stays inside it. */
 const WINDOW_SEC = 10
@@ -572,7 +574,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
-  const volume = dbToVolume(base.values.volumeDb)
+  const volume = dbToVolume(base.values.volumeDb + ducksDb(soundOf(all, l)?.ducks, (q, t) => src.ducking?.[q]?.[t], frame))
   const strip = mixed(all, l, sequences.get(currentSequence))
   // The sound the core makes for the clip: a speed clip's through its map, a clip's with its tone.
   const speedSound = found && (tone || rated.speed?.wav) ? { sequence: found.sequence, item: l.itemId, map: soundMap(found.clip), version } : undefined

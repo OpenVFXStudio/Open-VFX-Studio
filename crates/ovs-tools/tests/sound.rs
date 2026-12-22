@@ -1,5 +1,5 @@
 //! The sound tools: the mixer.
-use crate::timeline::{agent, cut, ok, refused};
+use crate::timeline::{World, agent, cut, ok, refused};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -79,6 +79,38 @@ async fn set_sound_sets_how_clips_sound() {
     ] {
         refused(&s, &w, "set_sound", bad).await;
     }
+}
+
+#[tokio::test]
+async fn set_ducking_lets_a_track_step_back_under_others() {
+    let (w, s) = (cut(), agent());
+    let duck = |w: &World| w.seq()["tracks"][1].get("duck").cloned();
+    ok(&s, &w, "set_ducking", json!({"track": "A1"})).await;
+    assert_eq!(duck(&w), Some(json!({"by": 12, "fade": 0.5})));
+    let v1 = w.seq()["tracks"][0]["id"].clone();
+    ok(
+        &s,
+        &w,
+        "set_ducking",
+        json!({"track": "A1", "by": 18, "under": ["V1"]}),
+    )
+    .await;
+    // What is not given stays.
+    ok(&s, &w, "set_ducking", json!({"track": "A1", "fade": 1})).await;
+    assert_eq!(duck(&w), Some(json!({"by": 18, "fade": 1, "under": [v1]})));
+    for bad in [
+        json!({"track": "A9"}),
+        json!({"track": "A1", "by": 50}),
+        json!({"track": "A1", "under": []}),
+        json!({"track": "A1", "under": ["A1"]}),
+        json!({"track": "A1", "under": ["A9"]}),
+        json!({"track": "A1", "off": true, "by": 3}),
+        json!({"track": "A1", "depth": 3}),
+    ] {
+        refused(&s, &w, "set_ducking", bad).await;
+    }
+    ok(&s, &w, "set_ducking", json!({"track": "A1", "off": true})).await;
+    assert_eq!(duck(&w), None);
 }
 
 #[tokio::test]
