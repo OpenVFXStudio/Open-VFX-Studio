@@ -1869,6 +1869,7 @@ export const ko: Messages = {
     showInFolderFailed: '폴더를 열 수 없어요. 파일이 옮겨졌거나 지워졌을 수 있어요.',
     exportFailed: '내보내지 못했어요.',
     failed: '작업을 끝내지 못했어요.',
+    failedAgain: '다시 해 보세요.',
     tryAgain: '다시 시도',
     copy: '복사',
     copied: '복사됨',
@@ -2197,6 +2198,11 @@ export const ko: Messages = {
     editFailed: (why: string) => `편집이 적용되지 않았어요. ${why}`,
   },
   errors: {
+    byRetry: {
+      diskFull: '디스크가 가득 찼어요. 공간을 비워 주세요.',
+      gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫으세요.',
+      noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫으세요.',
+    },
     general: 'OVS에서 문제가 생겼어요. 다시 해 보세요.',
     invalid: '이렇게는 할 수 없어요. 바뀐 것은 없어요.',
     details: '자세히',
@@ -2210,9 +2216,9 @@ export const ko: Messages = {
     lut1d: (file: string) => `1D LUT 파일이에요: ${file}. OVS는 3D LUT를 써요. 1D LUT의 효과는 커브로 만들 수 있어요.`,
     lutBroken: (file: string) => `3D LUT로 읽을 수 없는 파일이에요: ${file}. 손상됐을 수 있어요.`,
     needsModel: (model: string, gb: string) => `아직 설치하지 않은 모델이 필요해요: ${model} (내려받기 ${gb} GB).`,
-    diskFull: '디스크가 가득 찼어요. 공간을 비워 주세요.',
-    gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫아 주세요.',
-    noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫아 주세요.',
+    diskFull: '디스크가 가득 찼어요. 공간을 비운 다음 다시 해 보세요.',
+    gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫고 다시 해 보세요.',
+    noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',
     code: {
       StaleVersion: '그사이에 바뀌었어요. 지금 보이는 것이 최신이니 다시 해 보세요.',
       Overlap: '그 자리에 이미 다른 것이 있어요. 빈 자리를 골라 주세요.',

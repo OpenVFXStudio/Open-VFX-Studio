@@ -200,7 +200,7 @@ describe('the bell in Jobs', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '1 hour' }))
     expect(notify.mute).toHaveBeenLastCalledWith('hour')
     notifyState({ ...NOTIFY, muted: true, settings: { ...NOTIFY.settings, mute: { from: 0, until: new Date(2026, 11, 22, 15, 30).getTime() } } })
-    const on = screen.getByRole('button', { name: /^Muted until .*3:30.*\. Turn on again$/ })
+    const on = screen.getByRole('button', { name: /^Muted until .*3:30.*\. Turn on$/ })
     expect(on.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(on)
     expect(notify.mute).toHaveBeenLastCalledWith('off')

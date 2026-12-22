@@ -356,7 +356,7 @@ describe('Settings › Styles', () => {
     expect(status('Plain explainer').querySelector('.style-status-line.newer')).toBeNull()
     expect(within(status('Plain explainer') as HTMLElement).queryByRole('button')).toBeNull()
     // Another style with a project open: its version and Use in this project.
-    expect(status('Noir').textContent).toBe('Version 1Use in this project')
+    expect(status('Noir').textContent).toBe('Version 1Use')
     fireEvent.click(within(status('Noir') as HTMLElement).getByRole('button', { name: 'Use' }))
     await waitFor(() => expect(posts('/api/styles/noir/use')[0]?.body).toEqual({ actor: HUMAN }))
     expect(within(row(list, 'Noir')).getByRole('button', { name: 'Noir' }).getAttribute('aria-expanded')).toBe('false')

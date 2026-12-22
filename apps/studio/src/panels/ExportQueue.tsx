@@ -82,7 +82,7 @@ export function ExportQueue() {
             {m.jobs.showInFolder}
           </button>
         )}
-        {j.state === 'failed' && <span className="xq-note error">{jobFailure(j, m).say}</span>}
+        {j.state === 'failed' && <span className="xq-note error">{jobFailure(j, m, false).say}</span>}
       </li>
     )
   }

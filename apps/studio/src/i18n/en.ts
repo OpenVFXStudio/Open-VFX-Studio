@@ -1973,6 +1973,8 @@ export const en = {
     /** A failed job (panels/JobFailure.tsx): what failed, then the cause when it is known, else what to do. */
     exportFailed: 'The export failed.',
     failed: 'This job failed.',
+    /** After either, where no Retry button stands beside it. */
+    failedAgain: 'Try again.',
     tryAgain: 'Retry',
     copy: 'Copy',
     copied: 'Copied',
@@ -2340,6 +2342,12 @@ export const en = {
   },
   /** What went wrong, in plain words (errors.ts): what happened, then what to do. */
   errors: {
+    /** The same causes beside a Retry button (panels/JobFailure.tsx). */
+    byRetry: {
+      diskFull: 'The disk is full. Free some space.',
+      gpuMemory: 'The graphics card ran out of memory. Close other apps that use it.',
+      noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there.',
+    },
     general: 'Something went wrong in OVS. Try again.',
     invalid: 'OVS cannot do it this way. Nothing changed.',
     /** The button in a toast that shows the technical text. */
@@ -2354,9 +2362,9 @@ export const en = {
     lut1d: (file: string) => `${file} is a 1D LUT. OVS uses 3D LUTs; the curves do what a 1D one does.`,
     lutBroken: (file: string) => `${file} is not a 3D LUT that OVS can read. It may be damaged.`,
     needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} GB download).`,
-    diskFull: 'The disk is full. Free some space.',
-    gpuMemory: 'The graphics card ran out of memory. Close other apps that use it.',
-    noAccess: 'Windows did not let OVS use a file or folder. If another app has it open, close it there.',
+    diskFull: 'The disk is full. Free some space, then try again.',
+    gpuMemory: 'The graphics card ran out of memory. Close other apps that use it, then try again.',
+    noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',
     /** By the core's code. */
     code: {
       StaleVersion: 'This was changed meanwhile. You see the latest now: try again.',
