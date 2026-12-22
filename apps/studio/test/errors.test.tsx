@@ -71,6 +71,13 @@ describe('failures in plain words', () => {
     expect(rs('ovs-core/src/vfx/mod.rs')).toContain('"This needs {} ({:.1} GB download)')
   })
 
+  it('a LUT that cannot be used says which file and why', () => {
+    const said = (message: string) => plainRefusal({ code: 'Invalid', message }, en)
+    expect(said('the LUT luts/film.cube: this is a 1D LUT (it changes each channel on its own): use a 3D LUT, or the curves')).toBe(en.errors.lut1d('film.cube'))
+    expect(said('film look.cube: a LUT is 2 to 65 points a side, this one is 1')).toBe(en.errors.lutBroken('film look.cube'))
+    expect(said('the LUT luts/film.cube cannot be read: The system cannot find the file')).toBe(en.errors.fileGone('film.cube'))
+  })
+
   it('no other file shows an error’s own message', () => {
     // Not said to the person: the recorder's messages between windows, an effect badge's tooltip, texts passed on to
     // a card that has words for the code, and a schema's refusal handed to errors.ts.

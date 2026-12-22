@@ -186,7 +186,7 @@ pub fn curve_at(points: &[CurvePoint], x: f64) -> f64 {
 }
 
 fn clip01(v: f64) -> f64 {
-    v.max(0.0).min(1.0)
+    v.clamp(0.0, 1.0)
 }
 
 /// The wheels of one channel on a level `x` (0..=1): lift raises the dark end and leaves white, gain multiplies, gamma
