@@ -12,7 +12,7 @@
   🌐 <a href="https://openvfxstudio.com">Website</a> ·
   ▶️ <a href="https://youtu.be/Vl-5X4CAQ8o">Intro video</a> ·
   💚 <a href="https://www.patreon.com/c/openvfxstudio">Support</a> ·
-  🧪 Public beta (v0.1.9)
+  🧪 Public beta (v0.1.10)
 </p>
 
 <p align="center">
@@ -160,8 +160,7 @@ By hand:
    your user only; no administrator needed. The installer is not signed yet (see
    [Code signing policy](#-code-signing-policy)), so Windows may say "Windows protected your PC": choose
    **More info**, then **Run anyway**.
-2. 📂 **Open OVS.** On first start it downloads its own FFmpeg. Models download when you first use them, into your
-   `.ovs` folder; video models are several GB.
+2. 📂 **Open OVS.** Models download when you first use them, into your `.ovs` folder; video models are several GB.
 3. 🤝 **Connect your agent** in the **Agent** tab:
    - **Claude Code**: OVS runs it for you; sign in once with your Claude account (your plan covers it) or use an API
      key.
@@ -269,7 +268,7 @@ unsigned.
 Only installers built by this repository's release workflow from a tagged commit are signed.
 
 🔒 **Privacy.** OVS sends no usage data. It connects to the internet only to check this repository for app updates and
-to download what it needs: the models and add-ons you pick, and its own FFmpeg and Python runtime. Your agent may
+to download what it needs: the models and add-ons you pick, and its own Python runtime. Your agent may
 connect to its own service as you set it up.
 
 ## 📜 License
@@ -283,6 +282,9 @@ There is no separate commercial licence: AGPL-3.0-only is the only licence, for 
 **The name and the logo are not part of that licence.** "Open VFX Studio", "OVS" and the logo are trademarks: a
 changed version, or a product or service built on the code, must use a name and a logo of its own. Saying what is
 true ("made with Open VFX Studio", "based on Open VFX Studio") is always fine. See [TRADEMARKS.md](TRADEMARKS.md).
+
+The installer ships **FFmpeg** as a separate program under its own licence, the LGPL. The licence and the notices are in
+`resources/ffmpeg` of the installed app, and the complete source of that build lies beside the installer in every release.
 
 Contributions: OVS does not accept code from outside; issues, ideas and bug reports are welcome (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
