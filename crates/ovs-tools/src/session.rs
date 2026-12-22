@@ -1733,6 +1733,8 @@ impl ToolSession {
     fn forget_project(&self) {
         *self.fps.lock().unwrap() = None;
         self.seen.lock().unwrap().clear();
+        // Its open runs stay with it: an edit of the new project cannot be in one.
+        self.forget_runs();
     }
 
     /// A model was written: this session knows the notes it gave, or hears that it gave none.
@@ -2846,11 +2848,15 @@ impl ToolSession {
                     Ok(None) => return Ok(fail("No run is active; call begin_run first.")),
                     Err(e) => return Ok(fail(e)),
                 };
-                self.runs.lock().unwrap().retain(|r| r != &id);
-                Ok(json_result(
-                    &c.request("POST", &format!("/api/runs/{}/end", enc(&id)), None)
-                        .await?,
-                ))
+                let ended = c
+                    .request("POST", &format!("/api/runs/{}/end", enc(&id)), None)
+                    .await;
+                // One the core did not end stays open here too, to be ended again.
+                let gone = |e: &ClientError| e.core().is_some_and(|c| c.status == 404);
+                if ended.as_ref().map_or_else(gone, |_| true) {
+                    self.runs.lock().unwrap().retain(|r| r != &id);
+                }
+                Ok(json_result(&ended?))
             }
             "undo_run" => {
                 let mut body = Map::new();

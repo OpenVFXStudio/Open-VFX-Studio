@@ -5021,3 +5021,39 @@ async fn colour_tools_set_copy_and_match() {
         json!({"sequence": "s1", "item": "c1", "to": "c2", "toAt": 60})
     );
 }
+
+/// A run the core did not end is still open here; one it no longer has, or of a project that was left, is not.
+#[tokio::test]
+async fn a_run_is_open_until_the_core_ended_it_or_the_project_is_left() {
+    let (core, s) = (FakeCore::default(), ToolSession::new("external"));
+    s.call(&core, "begin_run", args(json!({"description": "x"})))
+        .await;
+    let run = s.open_runs();
+    assert_eq!(run.len(), 1);
+    let path = format!("/api/runs/{}/end", run[0]);
+    let failing = |status: u16| {
+        let e = CoreError {
+            status,
+            code: "Internal".into(),
+            message: "save failed".into(),
+            item: None,
+            link: None,
+        };
+        *core.fail.lock().unwrap() = Some((path.clone(), e));
+    };
+    failing(500);
+    assert_eq!(
+        s.call(&core, "end_run", args(json!({}))).await.is_error,
+        Some(true)
+    );
+    assert_eq!(s.open_runs(), run);
+    failing(404);
+    s.call(&core, "end_run", args(json!({}))).await;
+    assert!(s.open_runs().is_empty());
+    s.call(&core, "begin_run", args(json!({"description": "y"})))
+        .await;
+    assert_eq!(s.open_runs().len(), 1);
+    s.call(&core, "open_project", args(json!({"dir": "C:/other"})))
+        .await;
+    assert!(s.open_runs().is_empty());
+}
