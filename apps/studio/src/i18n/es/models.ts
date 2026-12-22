@@ -1,6 +1,6 @@
 // The Spanish of installs, the model library, media, recipes, looks, techniques, styles and the Record dialog.
 import type { Messages } from '../en'
-import { f, q } from './say'
+import { El, el, f, q } from './say'
 
 const commercialUse = (yes: boolean | null): string => (yes === true ? 'permite el uso comercial' : yes === false ? 'no apto para uso comercial' : 'uso comercial sin aclarar')
 const megabytes = (gb: number): string => (gb >= 1 ? f.gb(gb, 1) : gb >= 0.001 ? f.mb(Math.round(gb * 1000)) : '< 1 MB')
@@ -8,12 +8,12 @@ const megabytes = (gb: number): string => (gb >= 1 ? f.gb(gb, 1) : gb >= 0.001 ?
 export const modelsEs = {
   approvals: {
     region: 'Solicitudes para instalar modelos',
-    asks: (client, name, gb) => `${client} quiere instalar ${name} (${gb} GB, no verificado por OVS).`,
+    asks: (client, name, gb) => `${El(client)} quiere instalar ${name} (${gb} GB, no verificado por OVS).`,
     runsCode: 'Ejecuta en este equipo el código que descarga.',
     install: 'Instalar',
     decline: 'No instalar',
-    made: (client, name, gb) => `${client} hizo que ${name} funcione en este equipo (descarga de ${gb} GB).`,
-    agentCode: (client) => `Ejecuta código escrito por ${client}.`,
+    made: (client, name, gb) => `${El(client)} hizo que ${name} funcione en este equipo (descarga de ${gb} GB).`,
+    agentCode: (client) => `Ejecuta código escrito por ${el(client)}.`,
     familyCode: 'Ejecuta su propio código en el motor de OVS.',
     version: (v) => `Versión: ${v}.`,
     licence: (licence, commercial) => `Licencia: ${licence} · ${commercialUse(commercial)}`,
@@ -24,7 +24,7 @@ export const modelsEs = {
     showCode: 'Ver código',
     allow: 'Permitir',
     dontAllow: 'Denegar',
-    scenePackage: (client, name) => `${client} quiere instalar el paquete npm ${name} para las escenas de este proyecto.`,
+    scenePackage: (client, name) => `${El(client)} quiere instalar el paquete npm ${name} para las escenas de este proyecto.`,
     packageBy: (publisher) => `Publicado por ${publisher}.`,
     packagesAlong: (n) => (n === 0 ? 'No trae ningún otro paquete.' : `Trae ${q(n, 'paquete más', 'paquetes más')}.`),
     packageCode: 'Su código solo se ejecuta dentro de tus escenas.',
@@ -601,14 +601,14 @@ export const modelsEs = {
     useFailed: (why) => `No se pudo cambiar el estilo que usa este proyecto. ${why}`,
     toastOpen: 'Abrir',
     agentChanged: {
-      edited: (who, name, version, change) => `${who} cambió el estilo ${name} (versión ${version}): ${change}`,
-      editedOnly: (who, name, version) => `${who} cambió el estilo ${name} (versión ${version}).`,
-      made: (who, name) => `${who} creó un estilo nuevo: ${name}.`,
-      imported: (who, name) => `${who} importó un estilo: ${name}.`,
-      renamed: (who, name) => `${who} cambió el nombre de un estilo. Ahora es ${name}.`,
-      changed: (who, name) => `${who} cambió el estilo ${name}.`,
-      removed: (who) => `${who} eliminó un estilo.`,
-      some: (who) => `${who} cambió tus estilos.`,
+      edited: (who, name, version, change) => `${El(who)} cambió el estilo ${name} (versión ${version}): ${change}`,
+      editedOnly: (who, name, version) => `${El(who)} cambió el estilo ${name} (versión ${version}).`,
+      made: (who, name) => `${El(who)} creó un estilo nuevo: ${name}.`,
+      imported: (who, name) => `${El(who)} importó un estilo: ${name}.`,
+      renamed: (who, name) => `${El(who)} cambió el nombre de un estilo. Ahora es ${name}.`,
+      changed: (who, name) => `${El(who)} cambió el estilo ${name}.`,
+      removed: (who) => `${El(who)} eliminó un estilo.`,
+      some: (who) => `${El(who)} cambió tus estilos.`,
     },
     forProject: {
       field: 'Estilo',
@@ -639,7 +639,7 @@ export const modelsEs = {
     keptInProject: (name) => `La grabación quedó en su proyecto, ${name}. Se añadirá cuando lo abras.`,
     openItsProject: 'Abrir',
     added: (name) => `Grabación añadida: ${name}`,
-    asks: (agent, what) => `${agent} quiere grabar: ${what}.`,
+    asks: (agent, what) => `${El(agent)} quiere grabar: ${what}.`,
     webcamFallback: 'No se encontró la cámara web elegida, así que OVS graba con la predeterminada.',
     micFallback: 'No se encontró el micrófono elegido, así que OVS graba con el predeterminado.',
   },

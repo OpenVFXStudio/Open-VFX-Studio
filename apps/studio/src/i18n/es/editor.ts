@@ -1,7 +1,7 @@
 // The Spanish of the editor: menus, commands, settings, export, Generate, the inspector, VFX. The rest is in models.ts and app.ts.
 import type { Messages } from '../en'
 import { cutsEs, ownEs, projectEs, wordsEs } from './parts'
-import { bytes, f, joint, q } from './say'
+import { bytes, El, el, f, joint, q } from './say'
 
 export const editorEs = {
   app: { name: 'Open VFX Studio' },
@@ -317,7 +317,7 @@ export const editorEs = {
       Busy: 'Hay una generación en curso. Inténtalo de nuevo cuando termine.',
       HubUnavailable: 'No se pudo conectar con Hugging Face.',
     },
-    asks: (client, kind, name, size) => `${client} quiere instalar un complemento (${kind}): ${name}${size ? `, ${size}` : ''}.`,
+    asks: (client, kind, name, size) => `${El(client)} quiere instalar un complemento (${kind}): ${name}${size ? `, ${size}` : ''}.`,
     notVerified: 'No verificado por OVS.',
     files: (names) => (names.length > 4 ? `${f.list(names.slice(0, 3))} y ${names.length - 3} más` : f.list(names)),
     preview: (name) => `Vista previa de ${name}`,
@@ -468,7 +468,7 @@ export const editorEs = {
     alpha: 'Fondo transparente',
     sizeAbout: (size) => `Aprox. ${size}.`,
     sizeMost: (size) => `Hasta ${size}.`,
-    addToQueue: 'Añadir a la cola',
+    addToQueue: 'Poner en cola',
   },
 
   generate: {
@@ -804,7 +804,7 @@ export const editorEs = {
   vfx: {
     trackHint: 'Lo sigue durante todo el clip',
     pickHint: 'Haz clic en el sujeto. Alt+clic: excluir. Arrastrar: un recuadro.',
-    loading: 'Cargando el modelo… Haz clic ya en el sujeto: se selecciona en cuanto el modelo esté listo.',
+    loading: 'Cargando el modelo… Ya puedes hacer clic en el sujeto: se selecciona en cuanto el modelo esté listo.',
     loadingKept: 'Cargando el modelo… Tu clic queda guardado y se aplica en cuanto esté listo.',
     offClip: 'Eso no está en el clip.',
     track: 'Seguir',
@@ -842,7 +842,7 @@ export const editorEs = {
     removePicked: 'Quita el sujeto que seleccionaste.',
     removeFound: (n) => `Quita el objeto encontrado ${n}.`,
     makeBg: 'Generar',
-    offer: (by) => `Hay una máscara lista para este clip. La hizo ${by}.`,
+    offer: (by) => `Hay una máscara lista para este clip. La hizo ${el(by)}.`,
     applyOffer: 'Aplicar máscara',
     dismiss: 'Cerrar',
     install: 'Instalar',

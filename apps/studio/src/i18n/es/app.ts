@@ -1,7 +1,7 @@
 // The Spanish of recovery, the agent, history, jobs, the preview, sound, the timeline, updates, recording and errors.
 import type { Messages } from '../en'
 import { alertsEs } from './parts'
-import { AGENT, al, El, f, q } from './say'
+import { AGENT, al, del, El, el, f, q } from './say'
 
 const cameraOrMic = (device: string, camera: string, mic: string): string => (device === 'camera' ? camera : mic)
 
@@ -248,7 +248,7 @@ export const appEs = {
       },
       tooOld: {
         state: 'Demasiado antiguo',
-        title: (agent) => `Esta versión de ${agent} es demasiado antigua para OVS`,
+        title: (agent) => `Esta versión ${del(agent)} es demasiado antigua para OVS`,
         what: 'Actualízalo y vuelve a enviar tu mensaje.',
       },
       install: 'Instalar',
@@ -266,7 +266,7 @@ export const appEs = {
     question: {
       wants: (who) => `${El(who)}, desde su propia app, también quiere editar.`,
       finishFirst: 'Seguir aquí',
-      letIt: 'Ceder el control',
+      letIt: 'Ceder control',
       letItWhat: 'Detiene al agente de aquí',
     },
     own: {
@@ -499,7 +499,7 @@ export const appEs = {
     reset: 'Restablecer',
     making: 'Preparando el sonido. Mientras tanto lo oyes sin estos ajustes.',
     notMade: 'No se pudo preparar este sonido. Oyes el clip sin estos ajustes.',
-    sameOnTrack: 'Aplicar a la pista',
+    sameOnTrack: 'Aplicar a pista',
     sameOnTrackHint: 'Da a todos los clips de esta pista los mismos ajustes de tono y voz',
     beats: 'Ritmo',
     beatsOn: 'Marcar el ritmo',
@@ -727,7 +727,7 @@ export const appEs = {
     resume: 'Continuar',
     stop: 'Detener',
     paused: 'En pausa',
-    startedBy: (name) => `La inició ${name}`,
+    startedBy: (name) => `La inició ${el(name)}`,
     startedByYou: 'La iniciaste tú',
     micLevel: 'Nivel del micrófono',
     saving: 'Guardando…',

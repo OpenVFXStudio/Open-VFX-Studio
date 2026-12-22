@@ -6,7 +6,7 @@ import { f, q } from './say'
 export const wordsEs: Messages['words'] = {
   captions: 'Subtítulos',
   list: 'Líneas de subtítulos',
-  allTracks: 'Todas las pistas de subtítulos',
+  allTracks: 'Todas las pistas',
   track: (name) => `Pista de subtítulos: ${name}`,
   newTrack: 'Nueva pista de subtítulos',
   count: (lines) => q(lines, 'línea', 'líneas'),
