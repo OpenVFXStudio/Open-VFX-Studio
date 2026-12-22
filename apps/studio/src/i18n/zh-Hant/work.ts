@@ -470,7 +470,6 @@ export const work: Pick<
       'vfx-remove': (s) => `移除物件：${s}`,
       'vfx-find': (s) => `尋找：${s}`,
       'vfx-preview': (s) => `遮罩預覽：${s}`,
-      install: (s) => `下載 ${s}`,
       chain: (s) => `連續工作：${s}`,
       'export-otio': (s) => `匯出 OTIO：${s}`,
       steady: (s) => `穩定畫面：${s}`,

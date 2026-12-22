@@ -1964,7 +1964,6 @@ export const ptBR: Messages = {
       'vfx-remove': (s) => `Remover objeto: ${s}`,
       'vfx-find': (s) => `Encontrar: ${s}`,
       'vfx-preview': (s) => `Prévia da máscara: ${s}`,
-      install: (s) => `Baixar ${s}`,
       chain: (s) => `Sequência de etapas: ${s}`,
       'export-otio': (s) => `Exportar OTIO: ${s}`,
       ...trackJobsPtBR,

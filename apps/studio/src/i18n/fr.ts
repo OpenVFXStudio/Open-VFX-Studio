@@ -1978,7 +1978,6 @@ export const fr: Messages = {
       'vfx-remove': (s: string) => `Effacement d’objet : ${s}`,
       'vfx-find': (s: string) => `Recherche : ${s}`,
       'vfx-preview': (s: string) => `Aperçu du masque : ${s}`,
-      install: (s: string) => `Téléchargement : ${s}`,
       chain: (s: string) => `Enchaînement : ${s}`,
       'export-otio': (s: string) => `Export OTIO : ${s}`,
       ...trackJobsFr,

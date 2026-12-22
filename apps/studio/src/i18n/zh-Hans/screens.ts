@@ -741,7 +741,6 @@ export const screens: Pick<Messages, Screens> = {
       'vfx-remove': (s) => `去除物体：${s}`,
       'vfx-find': (s) => `查找：${s}`,
       'vfx-preview': (s) => `蒙版预览：${s}`,
-      install: (s) => `下载：${s}`,
       chain: (s) => `多步任务：${s}`,
       'export-otio': (s) => `导出 OTIO：${s}`,
       steady: (s) => `防抖：${s}`,

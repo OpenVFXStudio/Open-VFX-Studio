@@ -1,5 +1,5 @@
 // The chroma key of a clip in the preview: the render's filters with the same maths (ovs-render compose/key.rs), before
-// the clip's effects and colour. crates/ovs-render/tests/key_parity.rs renders a chart through this file and through
+// the clip's effects and colour. crates/ovs-render/tests/cut_parity.rs renders a chart through this file and through
 // ffmpeg and compares them.
 //
 // libavfilter/vf_chromakey.c on yuva444p (BT.601, limited range, as swscale turns RGBA into it): the mean distance of the

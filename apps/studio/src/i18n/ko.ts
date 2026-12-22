@@ -1969,7 +1969,6 @@ export const ko: Messages = {
       'vfx-remove': (s: string) => `물체 지우기: ${s}`,
       'vfx-find': (s: string) => `찾기: ${s}`,
       'vfx-preview': (s: string) => `마스크 미리보기: ${s}`,
-      install: (s: string) => `다운로드: ${s}`,
       chain: (s: string) => `작업 묶음: ${s}`,
       'export-otio': (s: string) => `OTIO 내보내기: ${s}`,
       ...trackJobsKo,

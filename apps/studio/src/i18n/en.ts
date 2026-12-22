@@ -2085,7 +2085,6 @@ export const en = {
       'vfx-remove': (s: string) => `Remove object: ${s}`,
       'vfx-find': (s: string) => `Find: ${s}`,
       'vfx-preview': (s: string) => `Mask preview: ${s}`,
-      install: (s: string) => `Download ${s}`,
       chain: (s: string) => `Chain: ${s}`,
       'export-otio': (s: string) => `Export OTIO: ${s}`,
       ...trackJobsEn,

@@ -9,7 +9,7 @@ import { agentBusy, useStudio, type Job } from './store'
 import { askConfirm } from './ui/ConfirmDialog'
 
 /** Jobs that are not the open project's (the core's `APP_WIDE_JOBS`): they go on whatever is open. */
-const APP_WIDE_JOBS = ['install', 'install-model', 'install-addon', 'install-scene-package', 'agent-model', 'move-models']
+const APP_WIDE_JOBS = ['install-model', 'install-addon', 'install-scene-package', 'agent-model', 'move-models']
 /** Jobs that stop when another project opens. All others end as they would, and what they made for this project is put
  *  in it when it is opened again (the core's `landing.rs`). */
 const STOPPED_JOBS = ['chain']

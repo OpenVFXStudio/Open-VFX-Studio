@@ -18,7 +18,7 @@ type Bridge = {
 }
 
 /** apps/desktop/src/closing.ts: what closing does to a piece of work, and what to show. */
-export type CloseFate = 'goesOn' | 'lost' | 'filesKept' | 'startsOver' | 'byItself' | 'agentStops' | 'agentOutside' | 'restNotMade'
+export type CloseFate = 'goesOn' | 'lost' | 'filesKept' | 'startsOver' | 'agentStops' | 'agentOutside' | 'restNotMade'
 export type ClosePiece = { id: string; kind: string; name: string | null; label: string; waiting: boolean; progress: number; etaSec: number | null; fate: CloseFate }
 export type CloseView =
   | { kind: 'idle' }

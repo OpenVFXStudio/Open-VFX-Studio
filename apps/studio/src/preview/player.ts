@@ -120,7 +120,7 @@ export type LayerSource = { project: Project | null; sequences: Map<string, Sequ
 /** Seconds of timeline resolved around the playhead; the window is reused while the playhead stays inside it. */
 const WINDOW_SEC = 10
 
-/** A clip's volumeDb as a linear gain; above 1 for positive dB, as the render plays it (preview/gain.ts plays it). */
+/** A clip's volumeDb as a linear gain; above 1 for positive dB, as the render plays it (preview/soundGraph.ts plays it). */
 export const dbToVolume = (db: number): number => Math.max(0, 10 ** (db / 20))
 /** How far playing media may run from the playhead before it is re-seeked. The playhead moves in whole frames while
  *  media time runs smoothly, so they are a frame or two apart all the time; every re-seek of playing sound is an

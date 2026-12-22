@@ -444,7 +444,6 @@ export const workJa: Pick<Messages, Part> = {
       'vfx-remove': (s) => `物体を消去: ${s}`,
       'vfx-find': (s) => `探す: ${s}`,
       'vfx-preview': (s) => `マスクのプレビュー: ${s}`,
-      install: (s) => `ダウンロード: ${s}`,
       chain: (s) => `連続処理: ${s}`,
       'export-otio': (s) => `OTIO を書き出し: ${s}`,
       ...trackJobsJa,

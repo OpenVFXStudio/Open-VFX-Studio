@@ -423,7 +423,6 @@ export const appEs = {
       'vfx-remove': (s) => `Quitar objeto: ${s}`,
       'vfx-find': (s) => `Buscar: ${s}`,
       'vfx-preview': (s) => `Vista previa de máscara: ${s}`,
-      install: (s) => `Descargar ${s}`,
       chain: (s) => `Cadena: ${s}`,
       'export-otio': (s) => `Exportar OTIO: ${s}`,
       steady: (s) => `Estabilizar ${s}`,

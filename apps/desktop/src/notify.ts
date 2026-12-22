@@ -107,7 +107,6 @@ const GROUPS: Record<string, Kind | 'chain'> = {
   'install-addon': 'installs',
   'install-scene-package': 'installs',
   'agent-model': 'installs',
-  install: 'installs',
 }
 /** What a job counts as; null for the previews' own small work and what nobody waits for. A chain is its steps. */
 export const groupOf = (kind: string): Kind | 'chain' | null => (Object.hasOwn(GROUPS, kind) ? GROUPS[kind]! : null)

@@ -121,7 +121,6 @@ async fn a_chain_speaks_for_the_jobs_of_its_steps() {
 fn every_kind_has_its_fate() {
     assert_eq!(fate("install-model"), Some(Fate::FilesKept));
     assert_eq!(fate("install-addon"), Some(Fate::StartsOver));
-    assert_eq!(fate("install"), Some(Fate::ByItself));
     assert_eq!(fate("pipeline"), Some(Fate::Lost));
     // A kind nobody has told this list about is asked about, as lost.
     assert_eq!(fate("something-new"), Some(Fate::Lost));
