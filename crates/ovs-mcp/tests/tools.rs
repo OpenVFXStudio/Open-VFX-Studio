@@ -1569,6 +1569,15 @@ async fn an_agent_makes_and_opens_projects() {
         )
         .await;
     assert!(!r.is_error, "{}", r.text);
+    // The answer is a summary: a big project whole ran to hundreds of thousands of characters.
+    let made = r.json();
+    assert_eq!(
+        (&made["name"], &made["dir"], &made["fps"], &made["width"]),
+        (&json!("Launch"), &json!(second), &json!(24), &json!(1920)),
+        "{made}"
+    );
+    assert!(made.get("project").is_none(), "{made}");
+    assert_eq!(made["assets"], 0);
     let p = s.tool("get_project", json!({})).await.json();
     assert_eq!(p["project"]["name"], "Launch", "{p}");
     assert_eq!(p["dir"], json!(second));
@@ -1577,6 +1586,39 @@ async fn an_agent_makes_and_opens_projects() {
         .tool("add_marker", json!({"atSec": 1, "label": "in launch"}))
         .await;
     assert!(!r.is_error, "{}", r.text);
+    let r = s
+        .tool(
+            "add_scene",
+            json!({"src": "a", "track": "V1", "startSec": 2, "durationSec": 3}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    let r = s.tool("open_project", json!({"dir": first})).await;
+    assert!(!r.is_error, "{}", r.text);
+    let again = s.tool("open_project", json!({"dir": second})).await.json();
+    let main = &again["sequences"][0];
+    assert_eq!(
+        (
+            &main["lengthSec"],
+            &main["tracks"],
+            &main["clips"],
+            &main["markers"],
+            &main["pendingComments"],
+            &main["main"]
+        ),
+        (
+            &json!(5.0),
+            &json!(3),
+            &json!(1),
+            &json!(1),
+            &json!(0),
+            &json!(true)
+        ),
+        "{again}"
+    );
+    for tool in ["get_timeline", "list_assets", "get_project"] {
+        assert!(again["next"].as_str().unwrap().contains(tool), "{again}");
+    }
     let r = s.tool("open_project", json!({"dir": first})).await;
     assert!(!r.is_error, "{}", r.text);
     let p = s.tool("get_project", json!({})).await.json();

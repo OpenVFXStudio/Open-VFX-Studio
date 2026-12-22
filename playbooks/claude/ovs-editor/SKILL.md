@@ -56,7 +56,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 
 Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec, sequence?)` (PNG), `list_assets`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`.
 
-Projects: `new_project(dir, name, fps?, width?, height?)` makes a project in a new or empty folder (absolute path) and opens it; `open_project(dir)` opens one. The user sees OVS switch, so switch only when no project is open or the user asked. Neither can be a `run_chain` step.
+Projects: `new_project(dir, name, fps?, width?, height?)` makes a project in a new or empty folder (absolute path) and opens it; `open_project(dir)` opens one. Both answer a summary; `get_timeline`, `list_assets` and `get_project` have the rest. The user sees OVS switch, so switch only when no project is open or the user asked. Neither can be a `run_chain` step.
 
 Edit (all accept optional `sequence`, default the main one):
 - `import_media(paths[])`: absolute file paths; returns the new assets.
@@ -92,7 +92,7 @@ VFX on clips: `find_objects`, `make_mask`, `set_mask`, `subject_on_top`, `replac
 Recording the user's screen: `list_recording_sources`, `start_recording`, `get_recording`, `stop_recording`. Read
 `get_guide("recording")` before using them: the user must allow it, and you never stop it before they say they are done.
 
-Output (only when the user asks): `render(preset: "youtube"|"shorts"|"preview", outFile, size?, quality?)` starts a job (`size`: the short side in pixels, e.g. 720, 1080, 2160, in the project's shape; `quality`: "standard", "high" or "small"); `get_job(id, waitSec: 120)` answers when it is `done`. `export_otio(path)` writes an OpenTimelineIO file for Premiere/Resolve/Final Cut and waits.
+Output (only when the user asks): `render(preset: "youtube"|"shorts"|"preview", outFile, size?, quality?)` starts a job (`size`: the short side in pixels, e.g. 720, 1080, 2160, in the project's shape; `quality`: "standard", "high" or "small"); `get_job(id, waitSec: 120)` answers when it is `done`, with the last 20 log lines (`log: "all"` for every line). `export_otio(path)` writes an OpenTimelineIO file for Premiere/Resolve/Final Cut and waits.
 
 Several steps that need each other (mask → subject on top → render), or anything long: hand them to OVS at once with `run_chain(label, steps: [{id?, tool, args}], waitSec?)`. OVS runs them in order as one run (one `undo_run` takes them back), waits for each step's job, and stops at the first failure, saying what was done. A step uses an earlier step's output with `{"$from": "<id>", "path": "a.b"}` (a `make_mask` step's output is `{applied, mask}`). The chain finishes even if you end your turn; follow it with `get_job` or pass `waitSec`. Not for one step, nor for steps where you must look at a frame first. Before long work call `get_status`: it says whether the user pressed Stop, who is editing, how long the GPU is busy (`guess: true` when estimated), and which model parts are loaded (`engine`).
 

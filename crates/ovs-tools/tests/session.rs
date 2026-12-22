@@ -19,6 +19,8 @@ struct FakeCore {
     sequence: Arc<Mutex<Option<Value>>>,
     /// `GET /api/item/…` answers this item (its version set to the current one) when set.
     item: Arc<Mutex<Option<Value>>>,
+    /// `GET /api/jobs/…` answers this job when set, and what starts a job answers it too.
+    job: Arc<Mutex<Option<Value>>>,
 }
 
 impl FakeCore {
@@ -54,6 +56,14 @@ impl Core for FakeCore {
             && let Some(s) = self.sequence.lock().unwrap().clone()
         {
             return Ok(s);
+        }
+        if let Some(j) = self.job.lock().unwrap().clone() {
+            match path {
+                "/api/chains" => return Ok(json!({"job": j, "runId": "r5"})),
+                "/api/generate" | "/api/vfx/mask" => return Ok(j),
+                p if p.starts_with("/api/jobs/") || p.ends_with("/install") => return Ok(j),
+                _ => {}
+            }
         }
         if let Some(r) = effects_route(method, path, body) {
             return r;
@@ -697,6 +707,123 @@ fn text_of(r: &ovs_tools::CallToolResult) -> String {
         .iter()
         .filter_map(|c| c.as_text().map(|t| t.text.clone()))
         .collect()
+}
+
+fn json_of(r: &ovs_tools::CallToolResult) -> Value {
+    let text = text_of(r);
+    assert_ne!(r.is_error, Some(true), "{text}");
+    serde_json::from_str(&text).unwrap()
+}
+
+/// A voice model's log ran to hundreds of thousands of characters: an agent gets its end, and all of it only when it
+/// asks. A bar that redraws itself in one line comes down to its last state.
+#[tokio::test]
+async fn a_job_comes_with_the_end_of_its_log() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("claude-code");
+    let mut log: Vec<String> = (0..150).map(|i| format!("step {i}")).collect();
+    let bar = |n: i32| format!("Voice: {n}%|#####     | {n}/100 [00:01<00:01, 9.9it/s]");
+    log.extend((0..30).map(bar));
+    log.push((0..=100).map(bar).collect::<Vec<_>>().join("\r"));
+    log.push("x".repeat(5000));
+    let job = json!({"id": "g1", "kind": "generate", "state": "running", "progress": 0.5, "error": null, "log": log});
+    *core.job.lock().unwrap() = Some(job.clone());
+
+    let j = json_of(&s.call(&core, "get_job", args(json!({"id": "g1"}))).await);
+    let shown: Vec<&str> = j["log"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+        .collect();
+    assert_eq!(shown.len(), 20);
+    assert_eq!(j["logLeftOut"], 182 - 20);
+    assert_eq!(
+        shown[17], "step 149",
+        "the bars before the last are left out"
+    );
+    assert_eq!(shown[18], bar(100));
+    assert!(
+        shown[19].len() < 500 && shown[19].contains("4600 characters"),
+        "{}",
+        shown[19]
+    );
+    assert_eq!(
+        (&j["state"], &j["progress"]),
+        (&json!("running"), &json!(0.5))
+    );
+
+    let j = json_of(
+        &s.call(&core, "get_job", args(json!({"id": "g1", "log": "all"})))
+            .await,
+    );
+    assert_eq!(j, job);
+    let r = s
+        .call(&core, "get_job", args(json!({"id": "g1", "log": "some"})))
+        .await;
+    assert_eq!(r.is_error, Some(true));
+
+    // Every other tool that answers with the job itself.
+    for (tool, a) in [
+        ("generate", json!({"model": "m", "inputs": {}})),
+        ("install_model", json!({"id": "m"})),
+        ("make_mask", json!({"item": "c1", "method": "cutout"})),
+    ] {
+        let j = json_of(&s.call(&core, tool, args(a)).await);
+        assert_eq!(j["log"].as_array().unwrap().len(), 20, "{tool}");
+    }
+    for wait in [0, 1] {
+        let steps =
+            json!([{"tool": "render", "args": {"preset": "preview", "outFile": "C:/x.mp4"}}]);
+        let mut done = job.clone();
+        done["state"] = json!("done");
+        *core.job.lock().unwrap() = Some(done);
+        let a = json!({"label": "x", "steps": steps, "waitSec": wait});
+        let j = json_of(&s.call(&core, "run_chain", args(a)).await);
+        assert_eq!(
+            j["job"]["log"].as_array().unwrap().len(),
+            20,
+            "waitSec {wait}"
+        );
+    }
+
+    // A short log is given as it is.
+    *core.job.lock().unwrap() = Some(json!({"id": "g1", "state": "done", "log": ["a", "b"]}));
+    let j = json_of(&s.call(&core, "get_job", args(json!({"id": "g1"}))).await);
+    assert_eq!(j, json!({"id": "g1", "state": "done", "log": ["a", "b"]}));
+}
+
+/// What explains a failure is there however much was said after it.
+#[tokio::test]
+async fn a_failed_job_keeps_the_lines_that_explain_it() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("claude-code");
+    let mut log: Vec<String> = (0..50).map(|i| format!("step {i}")).collect();
+    log.push("CUDA out of memory. Tried to allocate 3 GB".into());
+    log.push("Traceback (most recent call last):".into());
+    log.push("  File \"runner.py\", line 7, in run".into());
+    log.push("ValueError: no voice".into());
+    log.extend((0..60).map(|i| format!("cleaning {i}")));
+    let job = |state: &str| json!({"id": "g1", "state": state, "error": "no voice", "log": log});
+    *core.job.lock().unwrap() = Some(job("failed"));
+    let j = json_of(&s.call(&core, "get_job", args(json!({"id": "g1"}))).await);
+    let text = j["log"].to_string();
+    for says in [
+        "out of memory",
+        "Traceback",
+        "line 7, in run",
+        "ValueError: no voice",
+        "cleaning 59",
+    ] {
+        assert!(text.contains(says), "{says}: {text}");
+    }
+    let shown = j["log"].as_array().unwrap().len();
+    assert!(shown <= 80 && !text.contains("step 3"), "{text}");
+    assert_eq!(j["logLeftOut"], 114 - shown);
+    assert_eq!(j["error"], "no voice");
+    *core.job.lock().unwrap() = Some(job("done"));
+    let j = json_of(&s.call(&core, "get_job", args(json!({"id": "g1"}))).await);
+    assert_eq!(j["log"].as_array().unwrap().len(), 20);
 }
 
 /// inspect_model reads the core's inspection of the repository (a read: no control claimed) and gives it back whole:

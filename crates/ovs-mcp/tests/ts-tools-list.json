@@ -2111,7 +2111,7 @@
     },
     {
       "name": "get_job",
-      "description": "State, progress and log of a job (render, import, mask, generate, ...). With waitSec, waits up to that many seconds for the job to end before answering, instead of asking again and again.",
+      "description": "State, progress and result of a job (render, import, mask, generate, ...), with the last 20 lines of its log (of a failed one also the lines that explain it); logLeftOut counts the rest. With waitSec, waits up to that many seconds for the job to end before answering, instead of asking again and again.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2123,6 +2123,13 @@
             "type": "number",
             "minimum": 0,
             "maximum": 300
+          },
+          "log": {
+            "type": "string",
+            "enum": [
+              "all"
+            ],
+            "description": "The whole log, often very long: only when the lines given do not explain it."
           }
         },
         "required": [
@@ -2985,7 +2992,7 @@
     },
     {
       "name": "open_project",
-      "description": "Opens the project in dir (an absolute folder path, e.g. from list_projects) in OVS; the user sees OVS switch to it. Do it when no project is open or the user asked for that project.",
+      "description": "Opens the project in dir (an absolute folder path, e.g. from list_projects) in OVS; the user sees OVS switch to it. Do it when no project is open or the user asked for that project. Answers a summary: size, fps, sequences with their length and counts, number of assets.",
       "inputSchema": {
         "type": "object",
         "properties": {

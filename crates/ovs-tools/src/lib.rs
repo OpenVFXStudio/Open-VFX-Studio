@@ -1,5 +1,6 @@
 //! OVS's agent tools (`tools.json`) and how each becomes core requests. The MCP server (`ovs-mcp`, over HTTP) and
 //! the core's chains (in process) both run them through [`ToolSession::call`] against a [`Core`].
+mod answers;
 pub mod schema;
 mod session;
 mod timeline;

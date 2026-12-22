@@ -11,6 +11,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rmcp::model::{CallToolResult, ContentBlock, Tool};
 use serde_json::{Map, Value, json};
 
+use crate::answers::{project_summary, short_job};
 use crate::schema::validate;
 use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track};
 use crate::{ClientError, Core, CoreError};
@@ -183,7 +184,7 @@ fn scene_path(arg: &str) -> String {
 /// it, that it is waiting for them (not a failure: the agent should tell the user and go on).
 fn install_answer(r: Result<Value, ClientError>) -> Result<CallToolResult, ClientError> {
     match r {
-        Ok(job) => Ok(json_result(&job)),
+        Ok(job) => Ok(json_result(&short_job(job))),
         Err(ClientError::Core(e)) if e.code == "NeedsApproval" => Ok(json_result(
             &json!({ "waitingForUser": true, "message": e.message }),
         )),
@@ -2493,7 +2494,15 @@ impl ToolSession {
                 let r = c.request("POST", path, Some(&body)).await?;
                 // Another project: what this session remembered (fps, main sequence, item versions) is about the old one.
                 self.forget_project();
-                Ok(json_result(&r))
+                let mut sequences = vec![];
+                for id in r["project"]["sequenceIds"].as_array().into_iter().flatten() {
+                    let path = format!("/api/sequence/{}", enc(id.as_str().unwrap_or_default()));
+                    // The project is open by now: a sequence that cannot be read is only missing from the summary.
+                    if let Ok(s) = c.request("GET", &path, None).await {
+                        sequences.push(s);
+                    }
+                }
+                Ok(json_result(&project_summary(&r, &sequences)))
             }
             "get_timeline" => {
                 let p = self.project(c).await?;
@@ -3070,7 +3079,7 @@ impl ToolSession {
                 };
                 let (path, body) = vfx_request(name, a, &self.actor(), run.as_deref());
                 match c.request("POST", path, Some(&body)).await {
-                    Ok(v) => Ok(json_result(&v)),
+                    Ok(v) => Ok(json_result(&short_job(v))),
                     Err(ClientError::Core(e)) if e.status == 409 || e.status == 404 || e.status == 400 => Ok(fail(refusal(&e))),
                     Err(e) => Err(e),
                 }
@@ -3336,7 +3345,7 @@ impl ToolSession {
                 }
                 match c.request("POST", "/api/generate", Some(&body)).await {
                     Ok(job) if look.is_some() => Ok(json_result(&look_generate_answer(&job))),
-                    Ok(job) => Ok(json_result(&job)),
+                    Ok(job) => Ok(json_result(&short_job(job))),
                     Err(ClientError::Core(e)) if look.is_some() && (e.code.starts_with("Look") || e.code == "ModelNotInstalled") => {
                         Ok(fail(look_refusal(&e)))
                     }
@@ -3942,9 +3951,10 @@ impl ToolSession {
                     "label": arg(a, "label"), "steps": arg(a, "steps"), "actor": self.actor(), "side": self.side,
                     "seen": self.seen(),
                 });
-                let r = c.request("POST", "/api/chains", Some(&body)).await?;
+                let mut r = c.request("POST", "/api/chains", Some(&body)).await?;
                 let wait = arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0);
                 let Some(id) = r["job"]["id"].as_str().filter(|_| wait > 0.0) else {
+                    r["job"] = short_job(r["job"].take());
                     return Ok(json_result(&r));
                 };
                 let path = format!("/api/jobs/{}", enc(id));
@@ -3953,7 +3963,7 @@ impl ToolSession {
                     let j = c.request("GET", &path, None).await?;
                     let done = matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"));
                     if done || Instant::now() >= until {
-                        return Ok(json_result(&json!({ "job": j, "runId": r["runId"] })));
+                        return Ok(json_result(&json!({ "job": short_job(j), "runId": r["runId"] })));
                     }
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
@@ -3968,7 +3978,8 @@ impl ToolSession {
                     let j = c.request("GET", &path, None).await?;
                     let done = matches!(j["state"].as_str(), Some("done" | "failed" | "cancelled"));
                     if done || std::time::Instant::now() >= until {
-                        return Ok(json_result(&j));
+                        let whole = arg_str(a, "log").as_deref() == Some("all");
+                        return Ok(json_result(&if whole { j } else { short_job(j) }));
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                 }
