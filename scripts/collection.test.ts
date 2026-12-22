@@ -75,7 +75,7 @@ describe('checking an entry', () => {
 
   it('knows the same jobs as the app', () => {
     const rs = readFileSync('crates/ovs-core/src/models/builds.rs', 'utf8')
-    const table = rs.match(/pub const JOBS[^=]*= \[([^;]+)\];/)![1]
+    const table = rs.match(/pub const JOBS[^=]*= \[([^;]+)\];/)![1]!
     expect(Object.fromEntries([...table.matchAll(/\("([a-z-]+)", (\d+)\)/g)].map((m) => [m[1], Number(m[2])]))).toEqual(JOBS)
   })
 
