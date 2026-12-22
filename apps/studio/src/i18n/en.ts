@@ -1987,7 +1987,7 @@ export const en = {
     openFor: (min: number) => ` · open for ${min} min`,
     stop: 'Stop',
     stopped: 'Stopped · agents wait for you',
-    resume: 'Resume',
+    resume: 'Allow again',
   },
 
   jobs: {
