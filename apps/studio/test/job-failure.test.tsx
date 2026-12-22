@@ -36,6 +36,8 @@ it('says what failed and what to do; the log is behind Details, to scroll and to
   expect(say('render', '[in#0] Error opening input: No such file or directory\nError opening input file C:/my clips/b.mov.\nError opening input files')).toContain('b.mov')
   expect(say('generate', 'torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB')).toContain('graphics card ran out of memory')
   expect(say('generate', 'The model has no voice called Anna.')).toBe('The model has no voice called Anna.')
+  const elsewhere = 'npm could not install charts@1.0.0: the package "evil" is left out, and nothing was installed: it comes from git+https://example.invalid/evil.git, not from npm, and such a package can run programs on this computer while it is installed'
+  expect(say('install-scene-package', elsewhere)).toContain('“evil” was left out and nothing was installed')
   expect(say('render', null)).toBe('The export failed.')
   // "Try again" is said where no Retry button stands beside it.
   expect(say('generate', 'CUDA out of memory')).toBe('The graphics card ran out of memory. Close other apps that use it, then try again.')
@@ -44,4 +46,5 @@ it('says what failed and what to do; the log is behind Details, to scroll and to
   expect(say('generate', null, true)).toBe('This job failed.')
   useStudio.setState({ lang: 'ko' })
   expect(say('render', LOG)).toMatch(/^내보내지 못했어요\./)
+  expect(say('install-scene-package', elsewhere)).toContain('“evil” 패키지는 빼 두었고')
 })

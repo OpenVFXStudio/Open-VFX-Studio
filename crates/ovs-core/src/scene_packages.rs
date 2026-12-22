@@ -6,8 +6,10 @@
 //!   many packages come along; the yes installs that version.
 //! - Only registry packages by name and a plain version or range: no git, URL, file or alias specs, nor a package that
 //!   brings one along.
-//! - npm is used through its library ([`SCRIPT`]), which reads no `.npmrc` and runs nothing a package ships (its code runs
-//!   only inside the sandboxed scene page). A project without a package.json gets a private one first.
+//! - npm is used through its library ([`SCRIPT`]), which reads no `.npmrc`, runs nothing a package ships (its code runs
+//!   only inside the sandboxed scene page) and takes nothing from Git or a web address, whoever asks for it: the
+//!   project's own files too. Node stands in an empty folder, so that no program lying in the project is started. A
+//!   project without a package.json gets a private one first.
 use std::path::{Path, PathBuf};
 
 use axum::extract::State;
@@ -222,7 +224,7 @@ fn start_install(app: &AppState, dir: PathBuf, name: &str, spec: &str, exact: bo
                     JobError::failed(format!("could not write the project's package.json: {e}"))
                 })?;
                 log(format!("npm install {spec}"));
-                npm.run("install", &spec, &dir, &cancel, &log)
+                npm.run("install", &spec, Some(&dir), &cancel, &log)
                     .await
                     .map_err(|e| JobError::failed(format!("npm could not install {spec}: {e}")))?;
                 Ok(json!({ "installed": spec }))
@@ -261,7 +263,7 @@ impl Npm {
         }
     }
 
-    /// What `spec` means on npm now (metadata only: no package is downloaded). Looked up in an empty folder, so neither
+    /// What `spec` means on npm now (metadata only: no package is downloaded). Looked up for an empty folder, so neither
     /// the project nor its packages have a say.
     async fn look(
         &self,
@@ -269,11 +271,8 @@ impl Npm {
         cancel: &CancellationToken,
         log: &(dyn Fn(String) + Sync),
     ) -> Result<Found, String> {
-        let dir = std::env::temp_dir().join(format!("ovs-npm-{}", crate::jobs::random_uuid()));
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let said = self.run("look", spec, &dir, cancel, log).await;
-        let _ = std::fs::remove_dir_all(&dir);
-        let said: Value = serde_json::from_str(&said?).map_err(|e| e.to_string())?;
+        let said = self.run("look", spec, None, cancel, log).await?;
+        let said: Value = serde_json::from_str(&said).map_err(|e| e.to_string())?;
         Ok(Found {
             version: said["version"]
                 .as_str()
@@ -286,9 +285,28 @@ impl Npm {
         })
     }
 
-    /// Runs [`SCRIPT`]; its last line of output, or what it said went wrong.
+    /// Runs [`SCRIPT`] for the packages of `project` (`None`: of a folder with nothing in it); its last line of output, or
+    /// what it said went wrong. Node itself always stands in an empty folder: npm looks for `git` where Node stands
+    /// before anywhere else, and a project is not to bring its own.
     async fn run(
         &self,
+        mode: &str,
+        spec: &str,
+        project: Option<&Path>,
+        cancel: &CancellationToken,
+        log: &(dyn Fn(String) + Sync),
+    ) -> Result<String, String> {
+        let empty = std::env::temp_dir().join(format!("ovs-npm-{}", crate::jobs::random_uuid()));
+        std::fs::create_dir_all(&empty).map_err(|e| e.to_string())?;
+        let dir = project.unwrap_or(&empty);
+        let said = self.run_in(&empty, mode, spec, dir, cancel, log).await;
+        let _ = std::fs::remove_dir_all(&empty);
+        said
+    }
+
+    async fn run_in(
+        &self,
+        cwd: &Path,
         mode: &str,
         spec: &str,
         dir: &Path,
@@ -315,7 +333,7 @@ impl Npm {
                 self.home.join("runtime").join("npm-cache").into_os_string(),
                 REGISTRY.into(),
             ])
-            .cwd(dir);
+            .cwd(cwd);
         let sp = spawn_with(self.deps.spawner.clone(), s)
             .await
             .map_err(|e| format!("could not start Node: {e}"))?;

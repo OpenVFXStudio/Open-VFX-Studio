@@ -2436,6 +2436,8 @@ export const en = {
     fileUnreadable: (file: string) => `OVS cannot open this file: ${file}. It may be damaged, or a kind OVS does not read.`,
     lut1d: (file: string) => `${file} is a 1D LUT. OVS uses 3D LUTs; the curves do what a 1D one does.`,
     lutBroken: (file: string) => `${file} is not a 3D LUT that OVS can read. It may be damaged.`,
+    /** An npm package for a scene, asked for from Git or a web address (crates/ovs-core/src/scene_packages.cjs). */
+    notFromNpm: (name: string) => `“${name}” was left out and nothing was installed: it comes from Git or a web address, not from npm, and such a package can run programs on this PC while it is installed.`,
     needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} GB download).`,
     diskFull: 'The disk is full. Free some space, then try again.',
     gpuMemory: 'The graphics card ran out of memory. Close other apps that use it, then try again.',

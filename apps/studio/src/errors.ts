@@ -26,6 +26,8 @@ export function knownCause(text: string, m: Messages, retry = false): string | n
   // ffmpeg names the file after what is wrong with it.
   const file = /Error opening input file ([^\n]+?)\.?\s*(?:\n|Error opening|$)/.exec(text)?.[1]
   if (file) return /No such file/i.test(text) ? w.fileGone(fileName(file)) : /Invalid data found/i.test(text) ? w.fileUnreadable(fileName(file)) : null
+  const elsewhere = /the package "([^"]+)" is left out, and nothing was installed/.exec(text)
+  if (elsewhere) return w.notFromNpm(elsewhere[1]!)
   if (NO_ACCESS.test(text) || /Permission denied/i.test(text)) return w.noAccess
   if (NOT_THERE.test(text)) return w.gone
   return null

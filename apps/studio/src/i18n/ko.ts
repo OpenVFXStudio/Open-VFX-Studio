@@ -2277,6 +2277,7 @@ export const ko: Messages = {
     fileUnreadable: (file: string) => `열 수 없는 파일이에요: ${file}. 손상됐거나 OVS가 읽지 못하는 종류일 수 있어요.`,
     lut1d: (file: string) => `1D LUT 파일이에요: ${file}. OVS는 3D LUT를 써요. 1D LUT의 효과는 커브로 만들 수 있어요.`,
     lutBroken: (file: string) => `3D LUT로 읽을 수 없는 파일이에요: ${file}. 손상됐을 수 있어요.`,
+    notFromNpm: (name: string) => `“${name}” 패키지는 빼 두었고, 설치된 것은 없어요. npm이 아니라 Git이나 웹 주소에서 오는데, 그런 패키지는 설치하면서 이 PC에서 프로그램을 실행할 수 있어요.`,
     needsModel: (model: string, gb: string) => `아직 설치하지 않은 모델이 필요해요: ${model} (내려받기 ${gb} GB).`,
     diskFull: '디스크가 가득 찼어요. 공간을 비운 다음 다시 해 보세요.',
     gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫고 다시 해 보세요.',
