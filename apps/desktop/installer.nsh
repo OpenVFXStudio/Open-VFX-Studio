@@ -2,7 +2,8 @@
 ;
 ; Uninstall removes what OVS downloaded for itself into its home (OVS_HOME, else %USERPROFILE%\.ovs, as the core):
 ; uv, Python and the generator's environment, the ffmpeg of versions up to 0.1.9, the agent adapters. It asks before removing downloaded AI
-; models (large; slow to fetch again). Projects are never touched: they live wherever the user saved them. Settings
+; models (large; slow to fetch again), wherever the user keeps them: `ovs models-folder` knows the folder, and deletes
+; only what OVS put there (crates/ovs-core/src/models/folder_remove.rs). Projects are never touched: they live wherever the user saved them. Settings
 ; and the recent list stay, so a reinstall feels the same. An update (the old version's uninstaller run by the new
 ; installer) removes nothing.
 ;
@@ -138,6 +139,28 @@
   ${endIf}
 !macroend
 
+; The first lines of the file `ovs models-folder` wrote, into VAR.
+!macro ovsReadLines VAR
+  Push $R0
+  Push $R1
+  StrCpy ${VAR} ""
+  ClearErrors
+  FileOpen $R0 "$PLUGINSDIR\models.txt" r
+  ${ifNot} ${Errors}
+    ${do}
+      FileReadUTF16LE $R0 $R1
+      ${if} ${Errors}
+        ${break}
+      ${endIf}
+      StrCpy ${VAR} "${VAR}$R1"
+    ${loop}
+    FileClose $R0
+  ${endIf}
+  ClearErrors
+  Pop $R1
+  Pop $R0
+!macroend
+
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     ReadEnvStr $R9 OVS_HOME
@@ -151,10 +174,20 @@
     RMDir /r "$R9\engine"
     RMDir /r "$R9\agents"
     RMDir /r "$R9\tmp"
-    IfFileExists "$R9\models\*.*" 0 ovs_no_models
+    ; 0: there are models, in the folders the file names. The core cannot run (not a number): nothing is deleted.
+    InitPluginsDir
+    nsExec::Exec '"$INSTDIR\resources\ovs.exe" models-folder --text "$PLUGINSDIR\models.txt"'
+    Pop $R7
+    StrCmp $R7 "0" 0 ovs_no_models
+      !insertmacro ovsReadLines $R6
       !insertmacro ovsAskDeleteModels $R8
-      MessageBox MB_YESNO|MB_ICONQUESTION "$R8$\r$\n($R9\models)" /SD IDNO IDNO ovs_no_models
-      RMDir /r "$R9\models"
+      MessageBox MB_YESNO|MB_ICONQUESTION "$R8$\r$\n$\r$\n$R6" /SD IDNO IDNO ovs_no_models
+      nsExec::Exec '"$INSTDIR\resources\ovs.exe" models-folder --text "$PLUGINSDIR\models.txt" --delete'
+      Pop $R7
+      StrCmp $R7 "0" ovs_no_models
+        !insertmacro ovsReadLines $R6
+        !insertmacro ovsSayModelsStayed $R8
+        MessageBox MB_OK|MB_ICONINFORMATION "$R8$\r$\n$\r$\n$R6" /SD IDOK
     ovs_no_models:
   ${endIf}
 !macroend

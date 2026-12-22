@@ -989,3 +989,48 @@ async fn connect_claude_never_runs_a_claude_that_is_not_anthropics() {
     );
     assert!(!user2.join(".claude").exists());
 }
+
+/// What the uninstaller runs: the folders with their size in a UTF-16 file, and deleting them.
+#[tokio::test]
+async fn models_folder_answers_the_uninstaller() {
+    let home = Tmp::new("ovs-home-");
+    let text = home.path().join("answer.txt");
+    let at = text.to_string_lossy().into_owned();
+    let read = || {
+        let b = std::fs::read(&text).unwrap();
+        let units: Vec<u16> = b
+            .chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16(&units).unwrap()
+    };
+    let r = ovs(
+        home.path(),
+        &["models-folder", "--text", &at],
+        Opt::default(),
+    )
+    .await;
+    assert_eq!((r.code, read()), (Some(3), String::new()), "{}", r.err);
+
+    let weights = home.path().join("models/hf/hub/models--a--b/blobs/w");
+    std::fs::create_dir_all(weights.parent().unwrap()).unwrap();
+    std::fs::write(&weights, vec![1; 1000]).unwrap();
+    let mine = home.path().join("settings.json");
+    std::fs::write(&mine, "{}").unwrap();
+    let r = ovs(
+        home.path(),
+        &["models-folder", "--text", &at],
+        Opt::default(),
+    )
+    .await;
+    assert_eq!(r.code, Some(0), "{}", r.err);
+    let models = home.path().join("models");
+    assert_eq!(read(), format!("{} (0.0 GB)", models.display()));
+    assert!(weights.exists(), "asking deletes nothing");
+
+    let args = ["models-folder", "--text", &at, "--delete"];
+    let r = ovs(home.path(), &args, Opt::default()).await;
+    assert_eq!((r.code, read()), (Some(0), String::new()), "{}", r.err);
+    assert!(!models.exists());
+    assert!(mine.exists());
+}

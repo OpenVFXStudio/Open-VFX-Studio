@@ -13,4 +13,10 @@ describe("the installer's own words", () => {
     }
     expect(lines).toContain('StrCpy ${VAR} "Open VFX Studio가 내려받은 AI 모델도 삭제할까요?"')
   })
+  it('says what stayed, in every language too', () => {
+    const macro = nsh.slice(nsh.indexOf('!macro ovsSayModelsStayed VAR'))
+    expect(macro).toContain('StrCpy ${VAR} "These were not deleted:"')
+    expect(macro).toContain('StrCpy ${VAR} "지우지 않은 것:"')
+    expect(macro.match(/\$\{if\} \$LANGUAGE/g)).toHaveLength(LANGS.length - 1)
+  })
 })

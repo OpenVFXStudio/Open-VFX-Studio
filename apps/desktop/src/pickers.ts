@@ -7,7 +7,7 @@ export const PICK_CHANNEL = 'ovs:pick'
 /** Shows a file in Explorer / Finder (a finished render). */
 export const REVEAL_CHANNEL = 'ovs:reveal'
 
-export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
+export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'modelsFolder' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
 
 /** Video, audio and image types ffmpeg reads; "All files" stays available. */
 export const MEDIA_EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mxf', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'tif', 'tiff', 'bmp']
@@ -55,6 +55,8 @@ export function dialogPlan(req: unknown): DialogPlan | null {
       }
     case 'lutFile':
       return { type: 'open', options: { title: s.lutFile, properties: ['openFile', 'multiSelections'], filters: [{ name: s.lutFilter, extensions: ['cube'] }] } }
+    case 'modelsFolder':
+      return { type: 'open', options: { title: s.modelsFolder, properties: ['openDirectory', 'createDirectory'] } }
     case 'renderTo': {
       const { defaultPath: d, format } = r as { defaultPath?: unknown; format?: unknown }
       const ext = typeof format === 'string' && Object.hasOwn(EXPORT_TYPES, format) ? EXPORT_TYPES[format] : null
