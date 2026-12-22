@@ -374,7 +374,8 @@
 .insp-swatch.kind-sequence {
   background: var(--tl-sequence);
 }
-.insp-swatch.kind-blur {
+.insp-swatch.kind-blur,
+.insp-swatch.kind-adjustment {
   background: var(--tl-blur);
 }
 .insp-what {

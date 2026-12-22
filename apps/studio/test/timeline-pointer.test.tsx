@@ -360,6 +360,39 @@ describe('dragging', () => {
   })
 })
 
+describe('the key diamonds of a chosen clip', () => {
+  // q shows its key times 100..199 at frames 100..199; the diamonds stand 7 px over the row's lower edge.
+  const D = Y.v1 + 5
+  const keyed = () => {
+    const x = { keys: [{ f: 120, v: 0 }, { f: 160, v: 10 }] }
+    const opacity = { keys: [{ f: 120, v: 0 }, { f: 180, v: 1 }] }
+    return [track('V1', 'video', [clip('p', 0), clip('q', 100, 100, { transform: { ...T, x, opacity } })]), track('V2', 'video', [])]
+  }
+  it('dragged, every key at that frame goes along, in one edit; the clip stays', async () => {
+    await show({ selection: ['q'] }, keyed())
+    drag([120, D], [130, D])
+    expect(edits()).toHaveLength(1)
+    const q = now().tracks[0]!.items[1] as ClipItem
+    expect(q.start).toBe(100)
+    expect(q.transform.x).toEqual({ keys: [{ f: 130, v: 0 }, { f: 160, v: 10 }] })
+    expect(q.transform.opacity).toEqual({ keys: [{ f: 130, v: 0 }, { f: 180, v: 1 }] })
+  })
+  it('catches the playhead, stops at the next key, and a click goes there', async () => {
+    await show({ selection: ['q'], playhead: 134 }, keyed())
+    drag([120, D], [130, D])
+    expect((now().tracks[0]!.items[1] as ClipItem).transform.x).toEqual({ keys: [{ f: 134, v: 0 }, { f: 160, v: 10 }] })
+    drag([160, D], [400, D])
+    expect((now().tracks[0]!.items[1] as ClipItem).transform.x).toEqual({ keys: [{ f: 134, v: 0 }, { f: 199, v: 10 }] })
+    down(180, D), up(180, D)
+    expect(useStudio.getState().playhead).toBe(180)
+  })
+  it('above the diamonds a drag is the clip’s', async () => {
+    await show({ selection: ['q'] }, keyed())
+    drag([140, Y.v1 - 8], [180, Y.v1 - 8])
+    expect(at('q')).toEqual(['V1', 140, 240])
+  })
+})
+
 describe('the keys', () => {
   it('copy, paste at the playhead, duplicate, cut; what is made is chosen', async () => {
     await show({ selection: ['p', 's'], playhead: 600 })

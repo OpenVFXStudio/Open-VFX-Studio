@@ -15,9 +15,15 @@ The one exception is `speed`, which is the clip's own timing: its keys are in ti
 - Before the first key and after the last, the value holds. Between two keys it moves with the ease of the **earlier**
   key: `linear` (the default), `hold` (stays until the next key, then jumps), `in` (starts slow), `out` (ends slow),
   `inOut` (both). Use `out` for a thing arriving, `in` for leaving, `inOut` for a move that starts and ends at rest.
+  Stronger curves: `smooth` (rests at both ends), `snappy` (rushes, then settles slowly), `overshoot` (passes the next
+  key by a tenth of the change and comes back: pop-ins, scale, rotation; not for opacity, crop or speed).
+- A curve of your own is `ease: "bezier"` on the earlier key, with `out: {x, value}` on it and `in: {x, value}` on the
+  next key: `x` is the share of the time between them the handle reaches over (0 to 1), `value` how far its end is above
+  that key's own value. CSS `cubic-bezier(x1, y1, x2, y2)` over a change of `D` is `out: {x: x1, value: y1 * D}` and
+  `in: {x: 1 - x2, value: (y2 - 1) * D}`. The user sees and bends these curves in the graph under the timeline.
 - `keys` as a plain number removes the keys and sets that value. Giving keys replaces the keys the property had; to
   add one key, send the whole list. Read the current keys from `get_timeline` (a keyed number is `{keys: [{f, v,
-  ease?}]}`, `f` in the clip's own frames).
+  ease?, in?, out?}]}`, `f` in the clip's own frames, a handle's height as `v`; named curves are stored as `bezier`).
 - Two keys on one picture frame are refused; keep them at least one frame apart.
 - Every property takes keys: `transform.x`, `y`, `scale`, `scaleX`, `scaleY`, `rotation`, `opacity`, `anchorX`,
   `anchorY`, `cropLeft`, `cropRight`, `cropTop`, `cropBottom`; on clips also `color.exposure`, `contrast`,

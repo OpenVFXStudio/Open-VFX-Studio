@@ -81,6 +81,7 @@ describe('failures in plain words', () => {
       'effectCatalog.ts': /entry\.error = /,
       'panels/ModelStore.tsx': /code: e\.error\.code|why: e\.error\.message/,
       'panels/SpeedSection.tsx': /plainRefusal\(/,
+      'graph/state.ts': /plainRefusal\(/,
       'recording.ts': /throw refusal\(/,
       'errors.ts': /./,
       'api.ts': /./,

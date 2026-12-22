@@ -112,7 +112,12 @@ fn ramp(keys: &[(i64, f64)]) -> Keyed {
     Keyed::Keys {
         keys: keys
             .iter()
-            .map(|&(f, v)| Key { f, v, ease: None })
+            .map(|&(f, v)| Key {
+                f,
+                v,
+                ease: None,
+                ..Default::default()
+            })
             .collect(),
     }
 }

@@ -23,7 +23,9 @@ pub use history::{
     UndoOutcome, UndoPlan, UndoTarget, current_versions, summarize,
 };
 pub use ids::{ID_PATTERN, new_id, validate_id};
-pub use keys::{Ease, Key, Keyed, clip_key_frame, item_key_frame, item_uses_keys, keys_at};
+pub use keys::{
+    Ease, Handle, Key, Keyed, NAMED_CURVES, clip_key_frame, item_key_frame, item_uses_keys, keys_at,
+};
 pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
     InversePhase, ItemPatch, Locks, MarkerPatch, NewComment, NewItem, NewMarker, Op, RestoreEntry,
@@ -32,10 +34,10 @@ pub use ops::{
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
-    Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels, ClipEffect,
-    ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM, Item, LookPin,
-    Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings, Project,
-    Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
+    AdjustmentItem, Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels,
+    ClipEffect, ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM,
+    Item, LookPin, Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings,
+    Project, Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,
 };

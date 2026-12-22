@@ -21,6 +21,8 @@ conformance/
                                                          renders the project and measures it, ovs-render tests/sound.rs)
   effects/headers.json an effect page -> parseEffectHeader / parse_effect_header (effect pages stage 3;
                                                          TS packages/scene/src/effect-header.ts, Rust effect_page.rs)
+  adjust/filters.json an adjustment clip's SVG filter -> adjustFilter (written by apps/studio/test/adjust.test.ts;
+                                                         crates/ovs-render/tests/adjust_parity.rs draws it beside the render)
   effects/picture.json where a clip's picture lies in its effect frame -> pictureRect / picture_rect (ovs_picture;
                                                          TS effect-protocol.ts, Rust effects/pump.rs; ffmpeg checked)
 ```

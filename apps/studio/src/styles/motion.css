@@ -1,0 +1,373 @@
+/* The keyframe graph under the timeline (graph/GraphPanel.tsx; DESIGN.md, Keyframe graph). Flat and solid like the
+ * timeline above it, on the same columns: the list is as wide as the track headers, the curves as the tracks. */
+:root {
+  --gr-0: #ff8f6b;
+  --gr-1: #5cc8f2;
+  --gr-2: #35e0a1;
+  --gr-3: #f2c14e;
+  --gr-4: #c79bff;
+  --gr-5: #ff86b8;
+  --gr-6: #e9edf0;
+  --gr-7: #8fd16a;
+}
+:root[data-theme='light'] {
+  --gr-0: #c94f27;
+  --gr-1: #0b77a8;
+  --gr-2: #0b7a53;
+  --gr-3: #936400;
+  --gr-4: #7543c4;
+  --gr-5: #b8326f;
+  --gr-6: #3b4146;
+  --gr-7: #48791f;
+}
+.gr-panel {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template: 34px minmax(0, 1fr) / 188px minmax(0, 1fr) var(--scrollbar);
+  background: var(--tl-header);
+  color: var(--tl-header-ink);
+  outline: none;
+  user-select: none;
+  container-type: inline-size;
+}
+.gr-panel.gr-none {
+  position: relative;
+  grid-template: none;
+  place-items: center;
+}
+.gr-none .empty-state {
+  padding: 0;
+}
+.gr-none .gr-close {
+  position: absolute;
+  top: 3px;
+  right: 10px;
+}
+.gr-panel:focus-visible .gr-plot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--brand);
+  pointer-events: none;
+}
+.gr-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-bottom: 1px solid var(--tl-header-line);
+}
+.gr-title {
+  flex: none;
+  width: 188px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gr-title svg,
+.gr-add svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--tl-header-ink-2);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gr-steps,
+.gr-curves,
+.gr-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.gr-steps .tl-tool,
+.gr-curves .tl-tool {
+  width: 26px;
+  height: 26px;
+}
+.gr-curves {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--tl-line);
+}
+.gr-bar .tl-tool:disabled {
+  opacity: 0.35;
+}
+.gr-here.on {
+  color: var(--tl-tool-on);
+}
+.gr-here.on svg {
+  fill: currentColor;
+}
+.gr-end {
+  margin-left: auto;
+  padding: 0 10px 0 6px;
+}
+.gr-reads {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  margin-left: 12px;
+  font-size: var(--fs-small);
+  color: var(--tl-header-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.gr-value,
+.gr-speed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gr-value input {
+  width: 58px;
+  height: 24px;
+  min-height: 0;
+  padding: 0 6px;
+  border-radius: var(--r-small);
+  text-align: right;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.gr-value em,
+.gr-row em {
+  font-style: normal;
+}
+.gr-speed output {
+  color: var(--tl-header-ink);
+  font-variant-numeric: tabular-nums;
+}
+.gr-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--tl-header-line);
+}
+.gr-list ul {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.gr-row {
+  width: 100%;
+  height: 26px;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 12px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--tl-header-ink-3);
+  font-size: var(--fs-small);
+  text-align: left;
+}
+.gr-row:hover {
+  background: var(--tl-header-hover);
+  box-shadow: none;
+}
+.gr-row i {
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--gr);
+  border-radius: 50%;
+}
+.gr-row.shown {
+  color: var(--tl-header-ink-2);
+}
+.gr-row.shown i {
+  background: var(--gr);
+}
+.gr-row.on {
+  background: var(--tl-header-group);
+  color: var(--tl-header-ink);
+}
+.gr-row span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gr-row em {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.gr-row:focus-visible,
+.gr-add:focus-visible {
+  outline: 1px solid var(--brand);
+  outline-offset: -1px;
+}
+.gr-add {
+  flex: none;
+  height: 28px;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  margin: 2px 0;
+  padding: 0 10px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--tl-header-ink-2);
+  font-size: var(--fs-small);
+}
+.gr-add:hover:not(:disabled) {
+  background: var(--tl-header-hover);
+  box-shadow: none;
+  color: var(--tl-header-ink);
+}
+.gr-plot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--tl-ground);
+}
+.gr-plot svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  touch-action: none;
+}
+.gr-clip {
+  fill: var(--tl-lane);
+}
+.gr-tick line {
+  stroke: var(--tl-line);
+}
+.gr-tick.zero line {
+  stroke: var(--tl-tick);
+}
+.gr-tick text {
+  fill: var(--tl-ruler-ink);
+  font-size: var(--fs-tiny);
+  font-variant-numeric: tabular-nums;
+}
+.gr-c0 {
+  --gr: var(--gr-0);
+}
+.gr-c1 {
+  --gr: var(--gr-1);
+}
+.gr-c2 {
+  --gr: var(--gr-2);
+}
+.gr-c3 {
+  --gr: var(--gr-3);
+}
+.gr-c4 {
+  --gr: var(--gr-4);
+}
+.gr-c5 {
+  --gr: var(--gr-5);
+}
+.gr-c6 {
+  --gr: var(--gr-6);
+}
+.gr-c7 {
+  --gr: var(--gr-7);
+}
+.gr-curve {
+  fill: none;
+  stroke: var(--gr);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  opacity: 0.6;
+}
+.gr-line.on .gr-curve {
+  stroke-width: 2;
+  opacity: 1;
+}
+.gr-key {
+  fill: var(--gr);
+  stroke: var(--tl-key-edge);
+}
+.gr-key.picked {
+  fill: var(--tl-selection);
+  stroke: var(--gr);
+  stroke-width: 2;
+}
+.gr-handle line {
+  stroke: var(--gr);
+  opacity: 0.75;
+}
+.gr-handle circle {
+  fill: var(--tl-ground);
+  stroke: var(--gr);
+  stroke-width: 1.5;
+}
+.gr-box {
+  fill: var(--tl-range);
+  stroke: var(--tl-selection);
+}
+.gr-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--tl-playhead);
+  pointer-events: none;
+}
+.gr-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0 24px;
+  color: var(--tl-header-ink-2);
+  font-size: var(--fs-small);
+  text-align: center;
+  pointer-events: none;
+}
+.gr-tag {
+  position: absolute;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: var(--r-small);
+  background: var(--float-glass-solid);
+  color: var(--float-ink);
+  font-size: var(--fs-tiny);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Narrow: the words before the numbers go first, then the speed. */
+@container (max-width: 760px) {
+  .gr-value > span,
+  .gr-speed > span {
+    display: none;
+  }
+  .gr-reads {
+    gap: 8px;
+  }
+}
+@container (max-width: 640px) {
+  .gr-title {
+    width: auto;
+  }
+  .gr-title span,
+  .gr-speed {
+    display: none;
+  }
+}

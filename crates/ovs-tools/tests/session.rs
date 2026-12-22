@@ -3337,6 +3337,37 @@ async fn add_blur_goes_on_the_first_free_video_track_above_the_pictures() {
 }
 
 #[tokio::test]
+async fn add_adjustment_goes_where_a_blur_goes_and_carries_its_colour() {
+    let core = timeline();
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "add_adjustment",
+            args(json!({"startSec": 1, "durationSec": 2, "color": {"exposure": 0.5}})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        core.ops_bodies()[0]["ops"],
+        json!([{"op": "addItem", "sequence": "s1", "track": "tv2", "item": {
+            "type": "adjustment", "start": 30, "duration": 60, "color": {"exposure": 0.5}}}])
+    );
+    s.call(
+        &core,
+        "add_adjustment",
+        args(json!({"startSec": 0, "durationSec": 1})),
+    )
+    .await;
+    let ops = &core.ops_bodies()[1]["ops"];
+    assert_eq!(ops[0]["name"], "Adjustment");
+    assert_eq!(
+        ops.as_array().unwrap().last().unwrap()["item"],
+        json!({"type": "adjustment", "start": 0, "duration": 30})
+    );
+}
+
+#[tokio::test]
 async fn set_blur_sends_only_what_it_changes_with_the_seen_version() {
     let core = FakeCore::default();
     let s = ToolSession::new("external");
@@ -3394,6 +3425,32 @@ async fn set_keys_turns_seconds_into_source_frames() {
         patch_of(&core),
         json!({"op": "setItem", "sequence": "s1", "item": "c1", "expect": 4, "patch": {"transform": {"scale":
             {"keys": [{"f": 90, "v": 1.0}, {"f": 120, "v": 1.5, "ease": "out"}]}}}})
+    );
+}
+
+#[tokio::test]
+async fn set_keys_takes_named_curves_and_handles() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(30, 60));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "transform.x", "keys": [
+                {"atSec": 1, "value": 0, "ease": "overshoot"},
+                {"atSec": 2, "value": 100, "ease": "bezier", "out": {"x": 0.5, "value": 20}},
+                {"atSec": 3, "value": 100, "in": {"x": 0.25, "value": -5}, "ease": "smooth"}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"]["transform"]["x"]["keys"],
+        json!([
+            {"f": 60, "v": 0.0, "ease": "bezier", "out": {"x": 0.3, "v": 0.0}},
+            {"f": 90, "v": 100.0, "ease": "bezier", "in": {"x": 0.6, "v": 50.0}, "out": {"x": 0.5, "v": 20.0}},
+            {"f": 120, "v": 100.0, "in": {"x": 0.25, "v": -5.0}}
+        ])
     );
 }
 

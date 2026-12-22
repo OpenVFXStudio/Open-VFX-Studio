@@ -6,7 +6,7 @@
 //! (2026-12-17-effects-keyframes-speed-design, 2026-12-17-clip-speed).
 use serde::{Deserialize, Serialize};
 
-use crate::keys::{Key, Keyed};
+use crate::keys::{Ease, Key, Keyed};
 use crate::schema::{ClipItem, num};
 
 pub const SPEED_MIN: f64 = 0.1;
@@ -42,8 +42,17 @@ pub fn is_reverse(speed: &Keyed) -> bool {
     }
 }
 
+/// The speed's size at speed frame `i`. Between keys within range only a `bezier` curve can leave it (or cross 0): it
+/// is held to the range there. The TS `rate`.
 fn rate(speed: &Keyed, i: f64) -> f64 {
-    speed.at(i).abs()
+    let v = speed.at(i);
+    match speed {
+        Keyed::Keys { keys } if keys.iter().any(|k| k.ease == Some(Ease::Bezier)) => {
+            let size = if is_reverse(speed) { -v } else { v };
+            size.clamp(SPEED_MIN, SPEED_MAX)
+        }
+        _ => v.abs(),
+    }
 }
 
 /// P over a..=b: `P(a) = 0`, `P(i + 1) = P(i) + r(i)`.

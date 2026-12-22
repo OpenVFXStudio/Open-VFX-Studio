@@ -455,7 +455,7 @@ pub(crate) fn source_part(
             };
             (f, in_sec + cut, *asset_kind == AssetKind::Image, false)
         }
-        LayerSource::Text { .. } | LayerSource::Blur { .. } => {
+        LayerSource::Text { .. } | LayerSource::Blur { .. } | LayerSource::Beneath { .. } => {
             unreachable!("only a file or scene layer has a picture to decode")
         }
     };
@@ -663,6 +663,20 @@ pub fn effect_use(l: &Layer) -> String {
     format!("{}@{anchor}", l.item_id)
 }
 
+/// The [`SourcePart`] of an adjustment clip: the picture so far, taken off `[v{vi}]` (which goes on as the next one). It
+/// keeps its own frame times, those of the output. The whole chunk goes through the clip's filters and the overlay's
+/// window takes its frames: cut to them (`trim`), the picture beneath would wait in memory for the first of them.
+fn beneath_part(vi: &mut usize, parts: &mut Vec<String>, idx: usize) -> SourcePart {
+    parts.push(format!("[v{vi}]split[v{}][b{idx}]", *vi + 1));
+    *vi += 1;
+    SourcePart {
+        inputs: vec![],
+        filters: vec![],
+        label: format!("b{idx}"),
+        chain: vec!["format=rgba".into()],
+    }
+}
+
 /// The [`SourcePart`] of a layer with page effects: its cached span `f` (clip frames from `f.first`, at the project
 /// size and the output fps, the effects, mask and time map applied), read from the clip frame the layer's part starts
 /// on. No mask (the span has it): read on the grid from the span's start ([`grid_read`]), as every other file input (a
@@ -748,7 +762,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
         // seconds rounded to six places can land just after a frame's time (2381/30 → 79.366667) and drop it.
         let enable = format!("enable='between(n,{start},{})'", end - 1);
         // A caption or clip draws on the picture: the blurs below it go in first.
-        if want_v && matches!(l.kind, LayerKind::Caption | LayerKind::Video) {
+        if want_v && l.kind != LayerKind::Audio && l.kind != LayerKind::Blur {
             flush_blurs(&mut blurs, &mut parts, &mut vi);
         }
 
@@ -819,7 +833,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
             continue;
         }
 
-        if l.kind == LayerKind::Video {
+        if matches!(l.kind, LayerKind::Video | LayerKind::Adjustment) {
             if !want_v {
                 continue;
             }
@@ -830,7 +844,17 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 continue;
             }
             let scene = matches!(l.source, LayerSource::Scene { .. });
-            let idx = inputs.len();
+            // An adjustment clip draws the picture so far over itself, changed; one that changes nothing draws nothing.
+            let adjusts = l.kind == LayerKind::Adjustment;
+            if adjusts && chain::is_legacy(l) {
+                continue;
+            }
+            // It reads no file, so it takes its names from a number no input has.
+            let idx = if adjusts {
+                1_000_000 + vi
+            } else {
+                inputs.len()
+            };
             // A clip with page effects: its cached span (Open-VFX-Studio-dev plans/2026-12-18-effect-pages, Task 10).
             let effect = if l.pages.is_empty() {
                 None
@@ -848,6 +872,7 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 label: src_label,
                 mut chain,
             } = match effect {
+                _ if adjusts => beneath_part(&mut vi, &mut parts, idx),
                 Some(f) => effect_part(o, idx, start, end, f),
                 None => source_part(l, o, idx, start, end)?,
             };
@@ -939,6 +964,19 @@ pub fn build_graph(layers: &[Layer], o: &GraphOptions) -> Result<Graph, GraphErr
                 parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
                 let moves = anim.moving.contains(&format!("overlay@v{idx}"));
                 let direct = goes_direct(vi, l);
+                // An adjusted picture that is moved or resized leaves the frame black where it no longer reaches, as a
+                // full-frame clip does; what it was drawn from must not show there.
+                if adjusts
+                    && per_frame
+                        .iter()
+                        .any(|(_, v)| (v.x, v.y, v.scale) != (0.0, 0.0, 1.0))
+                {
+                    parts.push(format!(
+                        "[v{vi}]drawbox=x=0:y=0:w=iw:h=ih:t=fill:color=black:{enable}[v{}]",
+                        vi + 1
+                    ));
+                    vi += 1;
+                }
                 // A moving overlay takes positions as it draws them (as the commands send them).
                 let (px, py, eval) = if moves {
                     (

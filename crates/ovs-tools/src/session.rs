@@ -1145,13 +1145,48 @@ fn parse_keys(
         if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
             key["ease"] = e.clone();
         }
+        for side in ["in", "out"] {
+            if let Some(h) = k.get(side).filter(|h| !h.is_null()) {
+                let (Some(x), Some(v)) = (h["x"].as_f64(), h["value"].as_f64()) else {
+                    return Err(format!(
+                        "Invalid: {side} is a handle: {{x: 0 to 1, value}} (numbers)."
+                    ));
+                };
+                key[side] = json!({"x": x, "v": v});
+            }
+        }
         keys.push((f, at, key));
     }
     if keys.is_empty() {
         return Err("Invalid: give at least one key, or a plain number.".into());
     }
     keys.sort_by_key(|(f, _, _)| *f);
-    Ok(keys.into_iter().map(|(_, _, k)| k).collect())
+    let mut keys: Vec<Value> = keys.into_iter().map(|(_, _, k)| k).collect();
+    name_curves(&mut keys);
+    Ok(keys)
+}
+
+/// Turns the named curves (`smooth`, `snappy`, `overshoot`) of stored keys into the handles they stand for: the file
+/// knows only `bezier`. On the last key, which starts nothing, the name goes.
+fn name_curves(keys: &mut [Value]) {
+    for i in 0..keys.len() {
+        let Some(&(_, out, into, rise)) = keys[i]["ease"].as_str().and_then(|e| {
+            ovs_project::NAMED_CURVES
+                .iter()
+                .find(|(name, ..)| *name == e)
+        }) else {
+            continue;
+        };
+        if i + 1 == keys.len() {
+            keys[i].as_object_mut().map(|k| k.remove("ease"));
+            continue;
+        }
+        let v = |k: &Value| k["v"].as_f64().unwrap_or(0.0);
+        let rise = (v(&keys[i + 1]) - v(&keys[i])) * rise;
+        keys[i]["ease"] = json!("bezier");
+        keys[i]["out"] = json!({"x": out, "v": 0.0});
+        keys[i + 1]["in"] = json!({"x": into, "v": if rise == 0.0 { 0.0 } else { rise }});
+    }
 }
 
 pub(crate) fn frames(s: f64, fps: f64) -> i64 {
@@ -1947,9 +1982,16 @@ impl ToolSession {
             )));
         }
         let is_clip = matches!(item, ovs_project::Item::Clip(_));
-        if !is_clip && !matches!(item, ovs_project::Item::Scene(_)) {
+        // An adjustment clip has the colour's keys only.
+        let adjusts = matches!(item, ovs_project::Item::Adjustment(_));
+        if adjusts && !property.starts_with("color.") {
             return Ok(fail(format!(
-                "Invalid: {id} is not a clip or a scene; only those have keys."
+                "Invalid: {property} is not on an adjustment clip; {id} has color.* only (its looks take no keys)."
+            )));
+        }
+        if !is_clip && !adjusts && !matches!(item, ovs_project::Item::Scene(_)) {
+            return Ok(fail(format!(
+                "Invalid: {id} is not a clip, a scene or an adjustment clip; only those have keys."
             )));
         }
         if !is_clip && page_key.is_some() {
@@ -1992,7 +2034,7 @@ impl ToolSession {
             Some((g, f)) => (g.to_string(), f.to_string()),
             None => (String::new(), property.clone()),
         };
-        if !is_clip && (group == "color" || property == "volumeDb") {
+        if !is_clip && !adjusts && (group == "color" || property == "volumeDb") {
             return Ok(fail(format!(
                 "Invalid: {property} is for clips; {id} is a scene (a scene has transform keys only)."
             )));
@@ -2170,17 +2212,33 @@ impl ToolSession {
             Ok(x) => x,
             Err(e) => return Ok(e),
         };
-        let ovs_project::Item::Clip(clip) = &item else {
-            return Ok(fail(format!(
-                "Invalid: {id} is not a clip. Effects go on clips of video or images, not on scenes, captions, blurs or sequences."
-            )));
+        let effects = match &item {
+            ovs_project::Item::Clip(clip) => {
+                if name != "remove_effect"
+                    && let Some(refusal) = self.sound_only(c, &seq, &id, clip).await?
+                {
+                    return Ok(refusal);
+                }
+                serde_json::to_value(&clip.effects)
+            }
+            ovs_project::Item::Adjustment(adj) => {
+                let what = arg_str(a, "effect").unwrap_or_default();
+                if name == "add_effect"
+                    && serde_json::from_value::<PresetKind>(json!(what)).is_err()
+                {
+                    return Ok(fail(format!(
+                        "Invalid: {id} is an adjustment clip; it takes the built-in looks (shake, zoomPunch, pushIn, flash), not an effect page. Put a page on the clips themselves."
+                    )));
+                }
+                serde_json::to_value(&adj.effects)
+            }
+            _ => {
+                return Ok(fail(format!(
+                    "Invalid: {id} is not a clip. Effects go on clips of video or images, not on scenes, captions, blurs or sequences."
+                )));
+            }
         };
-        if name != "remove_effect"
-            && let Some(refusal) = self.sound_only(c, &seq, &id, clip).await?
-        {
-            return Ok(refusal);
-        }
-        let mut list: Vec<Value> = serde_json::to_value(&clip.effects)
+        let mut list: Vec<Value> = effects
             .ok()
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default();
@@ -2919,7 +2977,9 @@ impl ToolSession {
             "move_items" => self.move_items(c, a).await,
             "duplicate_items" => self.duplicate_items(c, a).await,
             "detach_audio" => self.detach_audio(c, a).await,
-            "add_blur" => {
+            // Both lie over what is beneath them, so they find their track the same way.
+            "add_blur" | "add_adjustment" => {
+                let blur = name == "add_blur";
                 let p = self.project(c).await?;
                 let fps = fps_of(&p);
                 let seq_id = seq_or(&p);
@@ -2934,17 +2994,30 @@ impl ToolSession {
                     None => {
                         let sq = self.sequence(c, &seq_id).await?;
                         blur_track(&sq, start, start + duration).unwrap_or_else(|| {
-                            let (new, track) = new_track(&sq, "video", Some("Blur"));
+                            let called = if blur { "Blur" } else { "Adjustment" };
+                            let (new, track) = new_track(&sq, "video", Some(called));
                             ops.extend(new);
                             track
                         })
                     }
                 };
-                ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track.id, "item": {
-                    "type": "blur", "start": start, "duration": duration, "region": arg(a, "region"),
-                    "kind": arg_str(a, "kind").unwrap_or_else(|| "blur".into()),
-                    "strength": a.get("strength").cloned().unwrap_or(json!(20)),
-                }}));
+                let item = if blur {
+                    json!({
+                        "type": "blur", "start": start, "duration": duration, "region": arg(a, "region"),
+                        "kind": arg_str(a, "kind").unwrap_or_else(|| "blur".into()),
+                        "strength": a.get("strength").cloned().unwrap_or(json!(20)),
+                    })
+                } else {
+                    let mut item =
+                        json!({"type": "adjustment", "start": start, "duration": duration});
+                    if let Some(color) = a.get("color").filter(|v| !v.is_null()) {
+                        item["color"] = color.clone();
+                    }
+                    item
+                };
+                ops.push(
+                    json!({"op": "addItem", "sequence": seq_id, "track": track.id, "item": item}),
+                );
                 self.apply_with(c, a, ops, track.extra()).await
             }
             "set_blur" => {

@@ -1873,6 +1873,7 @@ async fn wash_and_crop_keep_transparency() {
                         f: 0,
                         v: 1.0,
                         ease: None,
+                        ..Default::default()
                     }]),
                     ..Default::default()
                 },
@@ -1988,11 +1989,13 @@ fn linear(a: f64, b: f64, last: i64) -> Keyed {
                 f: 0,
                 v: a,
                 ease: None,
+                ..Default::default()
             },
             ovs_project::Key {
                 f: last,
                 v: b,
                 ease: None,
+                ..Default::default()
             },
         ],
     }
@@ -2076,11 +2079,13 @@ async fn keyed_crop_colour_and_flash_change_in_the_chunk() {
                     f: 0,
                     v: 0.0,
                     ease: Some(ovs_project::Ease::Hold),
+                    ..Default::default()
                 },
                 ovs_project::Key {
                     f: 10,
                     v: to,
                     ease: None,
+                    ..Default::default()
                 },
             ],
         })
@@ -2121,11 +2126,13 @@ async fn keyed_crop_colour_and_flash_change_in_the_chunk() {
                                 f: 0,
                                 v: 0.0,
                                 ease: Some(ovs_project::Ease::Hold),
+                                ..Default::default()
                             },
                             ovs_project::Key {
                                 f: 10,
                                 v: 1.0,
                                 ease: None,
+                                ..Default::default()
                             },
                         ]),
                         ..Default::default()
@@ -2340,11 +2347,13 @@ fn faded_clip(
                 f: from,
                 v: a,
                 ease: None,
+                ..Default::default()
             },
             ovs_project::Key {
                 f: to,
                 v: b,
                 ease: None,
+                ..Default::default()
             },
         ],
     };

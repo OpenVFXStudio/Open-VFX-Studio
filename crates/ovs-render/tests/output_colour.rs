@@ -110,6 +110,9 @@ fn scene(start: i64, scale: f64, blend: Option<Blend>) -> Item {
         duration: 30,
         props: Map::new(),
         transform: t,
+        transition: None,
+        fade_in: None,
+        fade_out: None,
     })
 }
 
@@ -125,6 +128,8 @@ fn track(id: &str, items: Vec<Item>) -> Track {
         height: None,
         color: None,
         group: None,
+        volume_db: None,
+        pan: None,
         items,
     }
 }

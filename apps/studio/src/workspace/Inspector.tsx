@@ -28,7 +28,7 @@ const TAB_OF: Record<string, BaseTab> = { position: 'video', crop: 'video', flip
 function fits(tab: BaseTab, is: Inspected): boolean {
   const clip = is.item.type === 'clip'
   if (tab === 'video') return is.picture || is.item.type === 'blur'
-  if (tab === 'effects' || tab === 'colour') return clip && is.picture
+  if (tab === 'effects' || tab === 'colour') return is.looks
   if (tab === 'sound') return clip && is.sound
   return clip && (is.asset?.kind === 'video' || is.asset?.kind === 'audio')
 }
@@ -110,7 +110,7 @@ function Body({ tab, is, extras }: { tab: string; is: Inspected; extras: Inspect
     <>
       <Extras of={tab} extras={extras} first />
       {base === 'video' && is.item.type === 'blur' ? <BlurSettings item={is.item} sequence={is.sequence.id} /> : base && <PropertiesPanel tab={base} />}
-      {base === 'effects' && <VfxPanel />}
+      {base === 'effects' && is.item.type === 'clip' && <VfxPanel />}
       <Extras of={tab} extras={extras} />
     </>
   )

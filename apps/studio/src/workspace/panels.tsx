@@ -1,5 +1,7 @@
 // Everything on the editor's screen, in its order. To add a part: describe it in a file of its own (registry.ts has the
 // types), import it here, and add one line to its list.
+import { GraphPanel } from '../graph/GraphPanel'
+import { GRAPH_ICON } from '../graph/icon'
 import { EditsPanel } from '../panels/EditsPanel'
 import { GeneratePanel } from '../panels/GeneratePanel'
 import { HistoryPanel } from '../panels/HistoryPanel'
@@ -25,6 +27,7 @@ export const INSPECTOR_TABS: readonly InspectorTab[] = []
 export const INSPECTOR: readonly InspectorSection[] = []
 
 export const TIMELINE_PANELS: readonly TimelinePanel[] = [
+  { id: 'graph', name: (m) => m.commands.graph, component: GraphPanel, place: 'under', icon: GRAPH_ICON },
   { id: 'mixer', name: (m) => m.sound.mixer, component: Mixer, place: 'under', icon: MIXER_ICON },
   { id: 'meters', name: (m) => m.sound.meters, component: Meters, place: 'end', icon: METERS_ICON },
 ]

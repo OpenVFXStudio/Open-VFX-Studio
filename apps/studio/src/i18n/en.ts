@@ -112,6 +112,10 @@ export const en = {
     rangeOut: 'Set out point',
     clearRange: 'Clear in and out',
     mixer: 'Mixer',
+    graph: 'Keyframe graph',
+    adjustment: 'Add an adjustment clip above',
+    copyKeys: 'Copy keyframes',
+    pasteKeys: 'Paste keyframes',
     fit: 'Fit to window',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
@@ -372,7 +376,7 @@ export const en = {
     saved: 'Saved',
     saving: 'Saving…',
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
-    kind: { video: 'Video', audio: 'Sound', image: 'Picture', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area' },
+    kind: { video: 'Video', audio: 'Sound', image: 'Picture', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
     nothingToSet: 'There is nothing to change here for this item.',
     project: 'Project',
@@ -596,6 +600,35 @@ export const en = {
   },
 
   /** The Properties section: its own card under the side panel's tabs. */
+  /** The keyframe graph under the timeline (graph/GraphPanel.tsx). */
+  graph: {
+    title: 'Keyframe graph',
+    plot: 'Keyframe curves. Double-click to add a keyframe, drag to move, Delete to remove.',
+    empty: 'Select a clip or scene to see its keyframes.',
+    noKeys: 'No keyframes yet. Choose a value to animate and it gets its first keyframe at the playhead.',
+    values: 'Values with keyframes',
+    add: 'Animate a value',
+    /** A row of the list: alone, or together with the others (Ctrl-click). */
+    show: (name: string) => `Show ${name}`,
+    curves: 'Curve',
+    curve: { linear: 'Linear', hold: 'Hold', in: 'Slow start', out: 'Slow end', inOut: 'Slow start and end', smooth: 'Smooth', snappy: 'Snappy', overshoot: 'Overshoot' },
+    previous: 'Previous keyframe',
+    next: 'Next keyframe',
+    addHere: 'Add a keyframe at the playhead',
+    removeHere: 'Remove the keyframe at the playhead',
+    value: 'Value',
+    speed: 'Speed',
+    fit: 'Fit the curves',
+    close: 'Close the keyframe graph',
+    menu: 'Keyframe actions',
+    delete: 'Delete keyframes',
+    selectAll: 'Select all keyframes',
+    locked: 'This track is locked. Unlock it to change its keyframes.',
+    pasteNothing: 'The selected clip has none of the values these keyframes are for.',
+    /** History: an edit of keys. */
+    edited: 'Edit keyframes',
+  },
+
   properties: {
     title: 'Properties',
     resize: 'Resize the Properties section',
@@ -1487,6 +1520,7 @@ export const en = {
       keep_effect: 'Keep an effect',
       set_track: 'Change a track',
       add_blur: 'Blur an area',
+      add_adjustment: 'Add an adjustment clip',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',
@@ -1901,7 +1935,10 @@ export const en = {
     muteTrack: (name: string) => `Mute track ${name}`,
     unmuteTrack: (name: string) => `Unmute track ${name}`,
     /** A blur item's label on the timeline. */
-    blurKind: { blur: 'Blur', pixelate: 'Pixelate' } as Record<'blur' | 'pixelate', string>,
+    adjustmentHere: 'Add an adjustment clip here',
+    /** The name of a track made for an adjustment clip. */
+    adjustmentTrack: 'Adjustment',
+    blurKind: { blur: 'Blur', pixelate: 'Pixelate', adjustment: 'Adjustment' } as Record<'blur' | 'pixelate' | 'adjustment', string>,
     /** A clip's speed label: a ramp (keys) reads this; ◂ marks a reversed one, spoken as `speedReversed`. */
     speedRamp: 'Ramp',
     speedReversed: (speed: string) => `${speed} reversed`,

@@ -71,6 +71,7 @@ function itemOf(project: Project, sequences: Map<string, Sequence>, item: Item, 
   switch (item.type) {
     case 'caption':
       return null // becomes a marker
+    case 'adjustment':
     case 'blur':
       return null // OTIO has no such effect
     case 'clip': {

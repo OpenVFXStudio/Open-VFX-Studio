@@ -918,11 +918,13 @@ mod tests {
                         f: 0,
                         v: 1.0,
                         ease: None,
+                        ..Default::default()
                     },
                     ovs_project::Key {
                         f: 30,
                         v: 0.25,
                         ease: None,
+                        ..Default::default()
                     },
                 ],
             },
@@ -960,11 +962,13 @@ mod tests {
                         f: 0,
                         v: 16.0,
                         ease: None,
+                        ..Default::default()
                     },
                     ovs_project::Key {
                         f: 300,
                         v: 0.1,
                         ease: None,
+                        ..Default::default()
                     },
                 ],
             },

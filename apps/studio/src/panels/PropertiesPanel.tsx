@@ -3,7 +3,7 @@
 // keyframable value a KeyedRow at the playhead. Every
 // change is one setItem through the same ops the agent's tools use; a Subject-on-top copy follows its original there.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { BLEND_MODES, itemEnd, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
+import { BLEND_MODES, DEFAULT_TRANSFORM, itemEnd, type AdjustmentItem, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
 import { useT } from '../i18n'
@@ -16,7 +16,7 @@ import { SpeedRows } from './SpeedSection'
 import { readKept, writeKept } from '../kept'
 import type { BaseTab } from '../workspace/registry'
 
-type Item = ClipItem | SceneItem
+type Item = ClipItem | SceneItem | AdjustmentItem
 type TransformKey = 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'
 type ColorKey = keyof Color
 
@@ -91,12 +91,15 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   const playhead = useStudio((s) => s.playhead)
   const held = useStudio(agentBusy)
   const found = seq?.tracks.flatMap((t) => t.items).find((i) => i.id === selected)
-  if (!project || !seq || !found || (found.type !== 'clip' && found.type !== 'scene')) return <EmptyState icon="sliders" text={m.properties.empty} />
+  if (!project || !seq || !found || (found.type !== 'clip' && found.type !== 'scene' && found.type !== 'adjustment')) return <EmptyState icon="sliders" text={m.properties.empty} />
   const item: Item = found
   const asset = item.type === 'clip' ? project.assets[item.asset] : undefined
   const picture = item.type === 'scene' || (asset !== undefined && asset.kind !== 'audio')
   const sound = item.type === 'clip' && asset !== undefined && asset.kind !== 'image' && asset.hasAudio
-  if (!picture && !sound) return <EmptyState icon="sliders" text={m.properties.empty} />
+  // An adjustment clip has no picture of its own to place: effects and colour, for what is beneath it.
+  const adjusts = item.type === 'adjustment'
+  const looks = item.type === 'adjustment' || (picture && item.type === 'clip')
+  if (!picture && !sound && !adjusts) return <EmptyState icon="sliders" text={m.properties.empty} />
   // Speed is for footage and sound; a still looks the same at any speed.
   const speed = item.type === 'clip' && (asset?.kind === 'video' || asset?.kind === 'audio')
 
@@ -146,9 +149,9 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
       {...(spec.unit ? { unit: m.properties.unit[spec.unit] } : {})}
     />
   )
-  const t = item.transform
+  const t = item.type === 'adjustment' ? DEFAULT_TRANSFORM : item.transform
   const tRow = (k: TransformKey, spec: Spec) => row(k, m.properties[k], t[k] ?? NEUTRAL[k], spec, (next) => send({ transform: { [k]: next } }))
-  const color = item.type === 'clip' ? item.color : undefined
+  const color = item.type === 'scene' ? undefined : item.color
   const cRow = (k: ColorKey, spec: Spec) => row(k, m.properties[k], color?.[k] ?? NEUTRAL[k], spec, (next) => send({ color: { [k]: next } }))
   const px = (n: number): Spec => ({ min: -n, max: n, step: 1, lo: -Infinity, hi: Infinity, unit: 'px' })
   const blend: Blend = t.blend ?? 'normal'
@@ -173,7 +176,7 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
           {tRow('anchorY', px(H))}
         </Section>
       )}
-      {picture && item.type === 'clip' && on('effects') && (
+      {looks && on('effects') && (
         // Right under Position and size, so Add effect is near the top; its heading comes with the list (Add effect at
         // its right).
         <section data-section="effects" aria-label={m.effects.title}>
@@ -185,7 +188,7 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
           <SpeedRows sequence={seq.id} item={item} playhead={playhead} onItem={onItem} held={held} />
         </Section>
       )}
-      {picture && item.type === 'clip' && on('colour') && (
+      {looks && on('colour') && (
         <Section title={m.properties.colour} {...fold('colour')}>
           {cRow('exposure', { min: -3, max: 3, step: 0.05 })}
           {cRow('contrast', GRADE)}

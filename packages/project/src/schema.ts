@@ -12,10 +12,14 @@ export const IdSchema = z.string().regex(ID_PATTERN, 'ids must be 1-64 character
 const frame = int.min(0)
 
 /** One key of a keyframed number: strictly increasing integer frames, an optional ease into the next key. */
+const HandleSchema = z.object({ x: z.number().min(0).max(1), v: z.number() })
 export const KeySchema = z.object({
   f: int,
   v: z.number(),
-  ease: z.enum(['linear', 'hold', 'in', 'out', 'inOut']).optional(),
+  ease: z.enum(['linear', 'hold', 'in', 'out', 'inOut', 'bezier']).optional(),
+  /** The handles of a `bezier` segment (keys.ts): `in` for the one that ends here, `out` for the one that starts here. */
+  in: HandleSchema.optional(),
+  out: HandleSchema.optional(),
 })
 
 const increasing = (ks: { f: number }[]) => ks.every((k, i) => i === 0 || k.f > (ks[i - 1] as { f: number }).f)
@@ -273,12 +277,28 @@ export const BlurItemSchema = z.object({
   strength: z.number().min(1).max(100),
 })
 
-export const ItemSchema = z.union([ClipItemSchema, SceneItemSchema, CaptionItemSchema, SequenceItemSchema, BlurItemSchema])
+/** An adjustment clip: its colour and its built-in effects change the picture beneath it, all of it, for its time range
+ *  (video tracks only). It has no picture of its own. */
+export const AdjustmentItemSchema = z.object({
+  ...itemBase,
+  type: z.literal('adjustment'),
+  duration: int.min(1),
+  /** The key time of its first frame (absent = 0): its keys keep their place when its start is trimmed or it is split. */
+  in: int.optional(),
+  color: ColorSchema.optional(),
+  effects: z
+    .array(PresetEffectSchema)
+    .refine((es) => new Set(es.map((e) => e.id)).size === es.length, { message: 'effect ids must be unique' })
+    .optional(),
+})
+
+export const ItemSchema = z.union([ClipItemSchema, SceneItemSchema, CaptionItemSchema, SequenceItemSchema, BlurItemSchema, AdjustmentItemSchema])
 export type ClipItem = z.infer<typeof ClipItemSchema>
 export type SceneItem = z.infer<typeof SceneItemSchema>
 export type CaptionItem = z.infer<typeof CaptionItemSchema>
 export type SequenceItem = z.infer<typeof SequenceItemSchema>
 export type BlurItem = z.infer<typeof BlurItemSchema>
+export type AdjustmentItem = z.infer<typeof AdjustmentItemSchema>
 export type Item = z.infer<typeof ItemSchema>
 
 /** A colour a person gave a track or a marker. */
@@ -452,7 +472,10 @@ function usesSound(s: Sequence): boolean {
 /** Whether an item uses something only version 3 holds: every new field or kind of the pro editor belongs here. The
  *  Rust `pro_item`. */
 function proItem(it: Item): boolean {
-  return (it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)
+  if (it.type === 'adjustment') return true
+  if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
+  // A curve with handles, wherever the item keeps its keys.
+  return JSON.stringify(it).includes('"ease":"bezier"')
 }
 /** The same for a whole sequence. The Rust `pro_sequence`. */
 const proSequence = (s: Sequence): boolean => usesSound(s) || s.tracks.some((t) => t.items.some(proItem))
@@ -485,6 +508,7 @@ export function itemEnd(item: Item): number {
     case 'scene':
     case 'caption':
     case 'blur':
+    case 'adjustment':
       return item.start + item.duration
   }
 }

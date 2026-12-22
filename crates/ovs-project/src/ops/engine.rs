@@ -268,6 +268,11 @@ fn split_pieces(item: &Item, at: i64, right_id: &str) -> (Item, Item) {
             l.duration = at - l.start;
             (r.start, r.duration) = (at, end - at);
         }
+        (Item::Adjustment(l), Item::Adjustment(r)) => {
+            l.duration = at - l.start;
+            (r.start, r.duration) = (at, end - at);
+            r.set_in(l.r#in.unwrap_or(0) + (at - l.start));
+        }
         _ => unreachable!("left and right are clones of one item"),
     }
     // Each fade, and the transition, stays with the piece whose edge it is on.
@@ -468,7 +473,7 @@ fn check_kind(item: &Item, kind: TrackKind, track_id: &str) -> R<()> {
         Item::Clip(_) => matches!(kind, TrackKind::Video | TrackKind::Audio),
         Item::Scene(_) | Item::Sequence(_) => kind == TrackKind::Video,
         Item::Caption(_) => kind == TrackKind::Caption,
-        Item::Blur(_) => kind == TrackKind::Video,
+        Item::Blur(_) | Item::Adjustment(_) => kind == TrackKind::Video,
     };
     need!(
         ok,
@@ -1449,6 +1454,10 @@ impl Ctx<'_> {
                 }
                 Item::Caption(c) => (c.start, c.duration) = (to, end - to),
                 Item::Blur(c) => (c.start, c.duration) = (to, end - to),
+                Item::Adjustment(c) => {
+                    c.set_in(c.r#in.unwrap_or(0) + (to - c.start));
+                    (c.start, c.duration) = (to, end - to);
+                }
             }
         } else {
             need!(to > item.start(), Some(&id), "trim would leave {id} empty");
@@ -1459,6 +1468,7 @@ impl Ctx<'_> {
                 Item::Scene(c) => c.duration = to - c.start,
                 Item::Caption(c) => c.duration = to - c.start,
                 Item::Blur(c) => c.duration = to - c.start,
+                Item::Adjustment(c) => c.duration = to - c.start,
             }
         }
         self.replace(&seq, ti, item, next, ti)?;
@@ -1597,6 +1607,7 @@ impl Ctx<'_> {
             Item::Caption(_) => &["text", "style"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
+            Item::Adjustment(_) => &["color", "effects"],
         };
         // A new source comes with its range (the old in/out mean nothing in another file).
         let source_keys = ["asset", "in", "out"]

@@ -1,6 +1,6 @@
 // The timeline: a column of track headers (TrackHeaders.tsx) beside a canvas (draw.ts) of the same rows (rows.ts).
 // The pointer on it is usePointer.ts, its commands and keys commands.ts; this file holds them together, and what drops do.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
@@ -26,7 +26,7 @@ import { useTimelinePointer } from './usePointer'
 import { useRows } from './useRows'
 import { useKeyboardFocus } from './useKeyboardFocus'
 import { useTimelineView } from './useTimelineView'
-import { timelineView } from './viewHandle'
+import { timelineView, useShownView } from './viewHandle'
 
 const nameOf = (assetId: string): string => {
   const a = useStudio.getState().project?.assets[assetId]
@@ -112,6 +112,9 @@ export function Timeline() {
     }
   }, [tv])
   useCommandKeys()
+  // The keyframe graph under the timeline shares its time axis.
+  useLayoutEffect(() => useShownView.setState({ tv: { view, size, setView: tv.setView, rows } }), [view, size, tv.setView, rows])
+  useLayoutEffect(() => () => useShownView.setState({ tv: null }), [])
 
   // The menus: a clip's, or an empty place's. By a right-click, or Shift+F10 / the menu key on the selection.
   const [menu, setMenu] = useState<MenuOn | null>(null)

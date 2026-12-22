@@ -46,7 +46,7 @@ export interface DrawOptions {
   /** A clip's label: its asset's file name (defaults to the asset id). */
   assetName?: (assetId: string) => string
   /** A blur item's label by its kind ("Blur", "Pixelate"); defaults to the kind. */
-  blurKind?: Record<'blur' | 'pixelate', string>
+  blurKind?: ItemKinds
   /** What a clip with a speed ramp reads after its name (defaults to "Ramp"). */
   speedRamp?: string
   /** The frames each linked clip is away from its partner, those in step left out. */
@@ -55,6 +55,8 @@ export interface DrawOptions {
   drag?: DragShown
   /** What lies over the ruler, from where to where (canvas pixels): a time it would cut into is left out. */
   covered?: Covered
+  /** Keys being dragged along their clip: where its diamonds would be, and how far, in words beside the pointer. */
+  keys?: { item: string; times: readonly number[]; tag: { text: string; x: number; y: number } }
   /** The box the user selects with, in canvas pixels. */
   box?: { x0: number; y0: number; x1: number; y1: number }
   /** Where the blade would cut: on one track, or on all of them (null). */
@@ -99,8 +101,10 @@ const sceneName = (src: string): string => {
   return (/^index\.\w+$/.test(file) && parts.length > 1 ? parts.at(-2)! : file.replace(/\.\w+$/, '')) || src
 }
 
+/** What the items without a name of their own are called. */
+export type ItemKinds = Record<'blur' | 'pixelate' | 'adjustment', string>
 /** What an item reads on the timeline. */
-export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', string>, assetName?: (assetId: string) => string): string {
+export function itemLabel(item: Item, blurKind?: ItemKinds, assetName?: (assetId: string) => string): string {
   switch (item.type) {
     case 'clip':
       return clipLabel(item, assetName)
@@ -110,6 +114,8 @@ export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', str
       return sceneName(item.src)
     case 'sequence':
       return item.sequence
+    case 'adjustment':
+      return blurKind?.adjustment ?? item.type
     case 'blur':
       return blurKind?.[item.kind] ?? item.kind
   }
@@ -161,6 +167,7 @@ const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed 
 export function itemKeyTimes(item: Item): number[] {
   const values: Keyed[] = []
   if (item.type === 'clip' || item.type === 'scene') values.push(...keyedIn(item.transform))
+  if (item.type === 'adjustment') values.push(...keyedIn(item.color ?? {}))
   if (item.type === 'clip') {
     if (isKeyed(item.volumeDb)) values.push(item.volumeDb)
     values.push(...keyedIn(item.color ?? {}))
@@ -218,6 +225,8 @@ export interface Palette {
   sequenceBody: string
   blur: string
   blurBody: string
+  adjustment: string
+  adjustmentBody: string
   /** The waveform of a clip on a track with a colour of its own. */
   ownWave: string
   /** A key diamond on the selected item: the accent, as in the Properties section. */
@@ -253,6 +262,8 @@ export const DARK_PALETTE: Palette = {
   sequenceBody: '#593b20',
   blur: '#566270',
   blurBody: '#3b444e',
+  adjustment: '#8a4a6d',
+  adjustmentBody: '#5a3148',
   ownWave: '#dfe5e3',
   key: '#35e0a1', // emerald: a key
   keyEdge: 'rgba(0, 0, 0, 0.6)',
@@ -287,6 +298,8 @@ const TOKENS: Record<keyof Palette, string> = {
   sequenceBody: '--tl-sequence-body',
   blur: '--tl-blur',
   blurBody: '--tl-blur-body',
+  adjustment: '--tl-adjust',
+  adjustmentBody: '--tl-adjust-body',
   ownWave: '--tl-own-wave',
   key: '--brand',
   keyEdge: '--tl-key-edge',
@@ -387,6 +400,7 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly
   ctx.font = TEXT_FONT
   for (const row of visibleRows(rows, view.scrollY, view.scrollY + Math.max(0, height - RULER_H))) drawRow(f, row)
   if (opts.drag) drawDrag(f, rows, opts.drag)
+  if (opts.keys) drawTag(f, opts.keys.tag)
   if (opts.blade) drawBlade(f, rows, opts.blade)
   if (opts.box) drawBox(f, opts.box)
   ctx.restore()
@@ -435,7 +449,7 @@ function drawRow(f: Frame, row: Row): void {
   for (const i of row.kind === 'group' ? row.tracks : [row.track]) {
     const items = tracks[i]!.items
     const [lo, hi] = visibleRange(items, f.view.startFrame, f.view.startFrame + opts.width * f.view.framesPerPx)
-    for (let k = lo; k < hi; k++) if (f.selected.has(items[k]!.id) && !f.moved.has(items[k]!.id)) drawKeys(ctx, f.view, items[k]!, y + h, pal)
+    for (let k = lo; k < hi; k++) if (f.selected.has(items[k]!.id) && !f.moved.has(items[k]!.id)) drawKeys(ctx, f.view, items[k]!, y + h, pal, opts.keys?.item === items[k]!.id ? opts.keys.times : undefined)
   }
 }
 
@@ -728,22 +742,29 @@ function drawSelection(f: Frame, l: number, y: number, w: number, h: number): vo
   ctx.lineWidth = 1
 }
 
-/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
-function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, pal: Palette): void {
-  const times = itemKeyTimes(item)
-  if (times.length === 0) return
-  const r = 4
-  const cy = bottom - r - 3
+const KEY_R = 4
+/** Where a selected item's key diamonds are (the middle of each), and the frame each stands for. */
+export function keyMarks(view: View, item: Item, bottom: number, times: readonly number[] = itemKeyTimes(item)): { t: number; x: number; y: number }[] {
+  const r = KEY_R
   // A key on the first or last frame keeps its whole diamond inside the clip: at a clip's edge (the timeline's start
   // above all) half of it would be cut off.
   const lo = Math.ceil(xOf(view, item.start)) + r + 1
   const hi = Math.floor(xOf(view, itemEnd(item))) - r - 1
+  return times.map((t) => {
+    const at = Math.round(xOf(view, t))
+    return { t, x: hi >= lo ? Math.min(hi, Math.max(lo, at)) : at, y: bottom - r - 3 }
+  })
+}
+
+/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
+function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, pal: Palette, times?: readonly number[]): void {
+  const marks = keyMarks(view, item, bottom, times)
+  if (marks.length === 0) return
+  const r = KEY_R
   ctx.fillStyle = pal.key
   ctx.strokeStyle = pal.keyEdge
   ctx.lineWidth = 1
-  for (const t of times) {
-    const at = Math.round(xOf(view, t))
-    const x = hi >= lo ? Math.min(hi, Math.max(lo, at)) : at
+  for (const { x, y: cy } of marks) {
     ctx.beginPath()
     ctx.moveTo(x, cy - r)
     ctx.lineTo(x + r, cy)
