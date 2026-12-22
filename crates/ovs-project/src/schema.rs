@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 
 use crate::cuts::Transition;
 use crate::error::SchemaError;
+use crate::grade::{CURVE_POINTS_MAX, CurvePoint, WHEEL_KEYS, is_lut_path};
 use crate::ids::{ID_MESSAGE, new_id, validate_id};
 use crate::keys::{Key, Keyed};
 
@@ -290,8 +291,10 @@ impl Schema for Transform {
     }
 }
 
-/// A clip's colour grade: exposure in stops (-3..=3), the others -1..=1 with 0 neutral.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// A clip's colour grade: exposure in stops (-3..=3), the others -1..=1 with 0 neutral; then the wheels (lift, gamma,
+/// gain per channel, -1..=1), the curves and a LUT with its strength (0..=1, all of it when absent), all optional
+/// ([`crate::grade`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Color {
     #[serde(
@@ -324,6 +327,131 @@ pub struct Color {
         deserialize_with = "present"
     )]
     pub vibrance: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lift_r: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lift_g: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lift_b: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gamma_r: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gamma_g: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gamma_b: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gain_r: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gain_g: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub gain_b: Option<Keyed>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub curve: Option<Vec<CurvePoint>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub curve_r: Option<Vec<CurvePoint>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub curve_g: Option<Vec<CurvePoint>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub curve_b: Option<Vec<CurvePoint>>,
+    /// The project path of a `.cube` file (`luts/<name>.cube`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lut: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub lut_strength: Option<Keyed>,
+}
+
+impl Color {
+    /// The wheel numbers in the order of [`crate::grade::WHEEL_KEYS`].
+    pub fn wheels(&self) -> [&Option<Keyed>; 9] {
+        [
+            &self.lift_r,
+            &self.lift_g,
+            &self.lift_b,
+            &self.gamma_r,
+            &self.gamma_g,
+            &self.gamma_b,
+            &self.gain_r,
+            &self.gain_g,
+            &self.gain_b,
+        ]
+    }
+
+    /// The curves by name: for all channels, then red, green, blue.
+    pub fn curves(&self) -> [(&'static str, &Option<Vec<CurvePoint>>); 4] {
+        [
+            ("curve", &self.curve),
+            ("curveR", &self.curve_r),
+            ("curveG", &self.curve_g),
+            ("curveB", &self.curve_b),
+        ]
+    }
+
+    /// Whether the block uses a wheel, a curve or a LUT (at any value).
+    pub fn has_grade(&self) -> bool {
+        self.lut.is_some()
+            || self.wheels().iter().any(|w| w.is_some())
+            || self.curves().iter().any(|(_, c)| c.is_some())
+    }
 }
 
 impl Schema for Color {
@@ -341,6 +469,40 @@ impl Schema for Color {
             if let Some(k) = k {
                 k.check(is, &join(path, name), Some(-1.0), Some(1.0));
             }
+        }
+        for (name, k) in WHEEL_KEYS.iter().zip(self.wheels()) {
+            if let Some(k) = k {
+                k.check(is, &join(path, name), Some(-1.0), Some(1.0));
+            }
+        }
+        for (name, points) in self.curves() {
+            let Some(p) = points else { continue };
+            let at = join(path, name);
+            is.check(
+                (2..=CURVE_POINTS_MAX).contains(&p.len()),
+                &at,
+                "a curve has 2 to 16 points",
+            );
+            is.check(
+                p.iter().flatten().all(|v| (0.0..=1.0).contains(v)),
+                &at,
+                "curve points lie in 0..1",
+            );
+            is.check(
+                p.windows(2).all(|w| w[1][0] > w[0][0]),
+                &at,
+                "curve points go from left to right",
+            );
+        }
+        if let Some(l) = &self.lut {
+            is.check(
+                is_lut_path(l),
+                &join(path, "lut"),
+                "a LUT is a .cube file in luts/",
+            );
+        }
+        if let Some(k) = &self.lut_strength {
+            k.check(is, &join(path, "lutStrength"), Some(0.0), Some(1.0));
         }
     }
 }
@@ -1861,6 +2023,7 @@ fn pro_item(it: &Item) -> bool {
     matches!(it, Item::Adjustment(_))
         || it.transition().is_some()
         || it.fades() != (None, None)
+        || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(Color::has_grade))
         // A curve with handles, wherever the item keeps its keys.
         || serde_json::to_string(it).is_ok_and(|s| s.contains(r#""ease":"bezier""#))
 }

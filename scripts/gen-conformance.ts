@@ -9,6 +9,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyOps, History, type Actor, type Asset, type Entry, type Item, type Op, type OpState, type Project, type Run, type Sequence } from '../packages/project/src/index.js'
+import { gradeAt, gradeTable, type GradeFields } from '../packages/project/src/grade.js'
 import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
 import { shownRange, speedLength, withShownRange, withSpeed } from '../packages/project/src/timemap.js'
 import type { ClipItem } from '../packages/project/src/schema.js'
@@ -2282,6 +2283,52 @@ function sorted<T>(m: Map<string, T[]>): Array<[string, T[]]> {
   return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// the grade (pro editor, stage 4): colour patches with its fields, and the tables the wheels and curves make
+
+function gradeOps() {
+  const F = 'grade'
+  const two = twoClips()
+  const set = (item: string, color: unknown): Op => ({ op: 'setItem', sequence: SEQ, item, patch: { color } }) as Op
+  const S = [[0, 0], [0.25, 0.15], [0.75, 0.85], [1, 1]]
+  const look = { liftB: 0.1, gammaR: { keys: [{ f: 0, v: 0 }, { f: 20, v: 0.4 }] }, gainG: -0.2, curve: S, lut: 'luts/필름.cube', lutStrength: 0.5 }
+  const on = ops(F, 'setItem sets wheels, a curve and a LUT', two, [set('c1', { exposure: 0.5, ...look })])
+  ops(F, 'undo of the grade', after(on), inverseOf(on))
+  const off = ops(F, 'a null in a colour patch takes that field away', after(on), [set('c1', { curve: null, lut: null, lutStrength: null, liftB: 0.2 })])
+  ops(F, 'undo of the fields taken away', after(off), inverseOf(off))
+  ops(F, 'a null for a field that is not there changes nothing else', after(on), [set('c1', { curveR: null })])
+  ops(F, 'a colour block goes with its last field', build(two, [set('c1', { exposure: 1 })]), [set('c1', { exposure: null })])
+  ops(F, 'linked copy follows a grade and what it takes away', build(two, [{ op: 'setItem', sequence: SEQ, item: 'c2', patch: { linkedTo: 'c1' } } as Op, set('c1', look)]), [set('c1', { lut: null, gainR: 1 })])
+  const bad = (name: string, color: unknown) => ops(F, name, two, [set('c1', color)], { want: 'Invalid' })
+  bad('a wheel out of range is Invalid', { liftR: 1.5 })
+  bad('a curve of one point is Invalid', { curve: [[0, 0]] })
+  bad('a curve of 17 points is Invalid', { curve: Array.from({ length: 17 }, (_, i) => [i / 16, i / 16]) })
+  bad('a curve that goes back is Invalid', { curveG: [[0, 0], [0.5, 0.5], [0.5, 0.6], [1, 1]] })
+  bad('a curve point outside 0..1 is Invalid', { curveB: [[0, 0], [1, 1.2]] })
+  bad('a LUT outside luts/ is Invalid', { lut: 'media/film.cube' })
+  bad('a LUT path with .. is Invalid', { lut: 'luts/../film.cube' })
+  bad('a LUT strength over 1 is Invalid', { lut: 'luts/film.cube', lutStrength: 1.5 })
+}
+
+function gradeTables(): unknown[] {
+  const cases: [string, GradeFields, number][] = [
+    ['lift', { liftR: 0.4, liftG: -0.4, liftB: 1 }, 0],
+    ['gamma', { gammaR: 0.5, gammaG: -0.5, gammaB: -1 }, 0],
+    ['gain', { gainR: 0.3, gainG: -0.3, gainB: 1 }, 0],
+    ['all three wheels', { liftR: 0.1, liftG: -0.05, gammaR: -0.2, gammaB: 0.35, gainG: 0.15, gainB: -0.4 }, 0],
+    ['keyed wheels between two keys', { liftR: { keys: [{ f: 0, v: 0 }, { f: 10, v: 1, ease: 'inOut' }] }, gainB: { keys: [{ f: 0, v: -1 }, { f: 20, v: 1 }] } }, 7.5],
+    ['an S curve for all channels', { curve: [[0, 0], [0.25, 0.12], [0.75, 0.9], [1, 1]] }, 0],
+    ['a curve per channel under the one for all', { curveR: [[0, 0.2], [1, 0.8]], curveG: [[0.1, 0], [0.4, 0.7], [0.6, 0.7], [0.9, 1]], curveB: [[0, 1], [1, 0]], curve: [[0, 0], [0.5, 0.6], [1, 1]] }, 0],
+    ['wheels under a curve of 16 points', { gammaR: 0.3, liftG: 0.2, curve: Array.from({ length: 16 }, (_, i) => [i / 15, Math.round(((i / 15) ** 2 * 0.7 + (i % 3) * 0.1) * 1000) / 1000] as [number, number]) }, 0],
+    ['a LUT alone', { lut: 'luts/a.cube', lutStrength: { keys: [{ f: 0, v: 0 }, { f: 4, v: 1 }] } }, 1],
+  ]
+  return cases.map(([name, color, frame]) => {
+    const grade = gradeAt(color, frame)!
+    const t = [...gradeTable(grade)]
+    return { name, color, frame, expect: { grade, table: [t.slice(0, 256), t.slice(256, 512), t.slice(512)] } }
+  })
+}
+
 /** One case per block, one top-level key per line, values compact: keeps the 5,000-item case small and diffs line-based. */
 function render(cases: unknown[]): string {
   const block = (c: unknown) => `  {\n${Object.entries(c as Record<string, unknown>).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n  }`
@@ -2316,6 +2363,7 @@ function main() {
     inverses()
     keyOps()
     speedOps()
+    gradeOps()
     scale()
     trackSwitch()
     trackFields()
@@ -2342,6 +2390,7 @@ function main() {
   write('resolve', resFiles as Map<string, unknown[]>)
   write('keys', scalarFiles as Map<string, unknown[]>)
   write('sound', new Map([['levels', levelCases]]))
+  write('grade', new Map([['tables', gradeTables()]]))
   const n = (m: Map<string, unknown[]>) => [...m.values()].reduce((s, a) => s + a.length, 0)
   console.log(`conformance: ${n(opsFiles)} ops cases in ${opsFiles.size} files, ${n(histFiles)} history cases in ${histFiles.size} files, ${n(resFiles)} resolve cases in ${resFiles.size} files`)
 }

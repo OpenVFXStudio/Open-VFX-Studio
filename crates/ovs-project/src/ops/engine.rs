@@ -1669,7 +1669,8 @@ impl Ctx<'_> {
                 t.extend(tp.iter().map(|(k, v)| (k.clone(), v.clone())));
                 next.insert("transform".into(), Value::Object(t));
             } else if k == "color" {
-                // An object merged shallowly into the current colour block; null removes the block.
+                // An object merged shallowly into the current colour block: a null in it takes that field away (and the
+                // block with its last one); null removes the block.
                 if v.is_null() {
                     next.remove("color");
                 } else {
@@ -1682,7 +1683,13 @@ impl Ctx<'_> {
                         .cloned()
                         .unwrap_or_default();
                     c.extend(cp.iter().map(|(k, v)| (k.clone(), v.clone())));
-                    next.insert("color".into(), Value::Object(c));
+                    let had = c.len();
+                    c.retain(|_, v| !v.is_null());
+                    if c.is_empty() && had > 0 {
+                        next.remove("color");
+                    } else {
+                        next.insert("color".into(), Value::Object(c));
+                    }
                 }
             } else if k == "sound" {
                 // Merged like a colour block; a 0 or null takes a setting off, and no block is left empty.

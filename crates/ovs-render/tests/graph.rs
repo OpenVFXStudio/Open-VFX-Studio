@@ -25,6 +25,7 @@ fn opts() -> GraphOptions {
         effect_files: Default::default(),
         untagged_hd: Default::default(),
         ducking: Default::default(),
+        lut_files: Default::default(),
     }
 }
 
@@ -601,10 +602,7 @@ use ovs_render::compose::values::{NEUTRAL, values_at};
 fn color(exposure: f64) -> Color {
     Color {
         exposure: Some(Keyed::Num(exposure)),
-        contrast: None,
-        saturation: None,
-        temperature: None,
-        vibrance: None,
+        ..Default::default()
     }
 }
 
@@ -1392,6 +1390,7 @@ fn commands_target_unique_names_per_layer() {
         saturation: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
         temperature: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
         vibrance: Some(keys(vec![key(0, 0.0, None), key(20, 0.5, None)])),
+        ..Default::default()
     });
     let mut fl = flash(1.0);
     fl.channels.wash = Some(vec![key(0, 0.0, None), key(10, 1.0, None)]);

@@ -737,6 +737,7 @@ fn graph_options(req: &EffectSpanReq, range: Range) -> GraphOptions {
         effect_files: HashMap::new(),
         untagged_hd: req.untagged_hd.clone(),
         ducking: Default::default(),
+        lut_files: HashMap::new(),
     }
 }
 

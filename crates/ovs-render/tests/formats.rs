@@ -474,6 +474,7 @@ fn the_ground_is_black_unless_asked() {
         effect_files: Default::default(),
         untagged_hd: Default::default(),
         ducking: Default::default(),
+        lut_files: Default::default(),
     };
     let black = build_graph(&layers, &o).unwrap().filter;
     assert_eq!(black, build_graph_on(&layers, &o, false).unwrap().filter);

@@ -47,7 +47,7 @@ export type ItemPatch = Partial<{
   /** Merged into the current transform. */
   transform: Partial<Transform>
   /** Merged into a clip's colour block; null removes the block. */
-  color: Partial<Color> | null
+  color: { [K in keyof Color]?: Color[K] | null } | null
   /** Replaces a clip's effects list (presets and pages). */
   effects: ClipEffect[]
   /** Replaces the scene's props. */
@@ -957,11 +957,15 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           need(isObj(v), 'transform patch must be an object', item.id)
           next.transform = { ...(item as { transform: Transform }).transform, ...v }
         } else if (k === 'color') {
-          // An object merged shallowly into the current colour block; null removes the block.
+          // An object merged shallowly into the current colour block: a null in it takes that field away (and the block
+          // with its last one); null removes the block.
           if (v === null) delete next.color
           else {
             need(isObj(v), 'color patch must be an object or null', item.id)
-            next.color = { ...(item as ClipItem | AdjustmentItem).color, ...v }
+            const merged = Object.entries({ ...(item as ClipItem | AdjustmentItem).color, ...v })
+            const kept = merged.filter(([, x]) => x !== null)
+            if (kept.length === 0 && merged.length > 0) delete next.color
+            else next.color = Object.fromEntries(kept)
           }
         } else if (k === 'sound') {
           need(v === null || isObj(v), 'sound patch must be an object or null', item.id)

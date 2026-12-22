@@ -3,6 +3,7 @@
 // Pure. The Rust `values_at` (ovs-render compose/values.rs) repeats this operation for operation and both are
 // pinned by conformance/keys/values.json. Spec: stage 1 in Open-VFX-Studio-dev (2026-12-17-effects-keyframes-speed-design).
 import { cutScale, rampOpacity } from './cuts.js'
+import { gradeAt, type GradeValues } from './grade.js'
 import { valueAt, type Keyed } from './keys.js'
 import { itemKeyFrame, type Layer } from './resolve.js'
 import { isPageEffect, type ClipItem, type PageEffect, type PresetEffect } from './schema.js'
@@ -31,6 +32,8 @@ export type FrameValues = {
   vibrance: number
   volumeDb: number
   washes: Wash[]
+  /** The wheels, curves and LUT of its colour block (grade.ts); absent when it uses none of them. */
+  grade?: GradeValues
 }
 
 export const NEUTRAL: FrameValues = {
@@ -91,6 +94,8 @@ export function layerValuesAt(layer: Pick<Layer, 'start' | 'keyFrom' | 'speed' |
     volumeDb: at(layer.volumeDb, 0),
     washes: [],
   }
+  const grade = gradeAt(c, k)
+  if (grade) out.grade = grade
   for (const e of layer.effects ?? []) {
     const ch = e.channels
     // An empty key list contributes nothing (it is skipped, not read as 0).

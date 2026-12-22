@@ -1165,8 +1165,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         plan.chunks.iter_mut().for_each(|c| c.audio.clear());
     }
     let chunk_count = plan.chunks.len() as u32;
-    let untagged_hd =
-        crate::compose::matrix::untagged_hd(plan.chunks.iter().flat_map(|c| &c.video)).await;
+    let luts = crate::compose::grade::luts_of(plan.chunks.iter().flat_map(|c| &c.video));
+    let lut_files = crate::compose::grade::lut_files(luts, &project_dir).await?;
+    // Collected first: a closure held by a future that is waited on makes the caller's future not `Send`-provable.
+    let clips: Vec<_> = plan.chunks.iter().flat_map(|c| &c.video).collect();
+    let untagged_hd = crate::compose::matrix::untagged_hd(clips).await;
     // Speed media to make, and which of it the cache already holds (no work).
     let speed = speed_jobs(&plan.chunks, &state)?;
     // The speed media this render reads, held in use from before it is first looked up until the render ends (dropped
@@ -1466,6 +1469,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 effect_files: effect_files.clone(),
                 untagged_hd: untagged_hd.clone(),
                 ducking: ducking.clone(),
+                lut_files: lut_files.clone(),
             },
             preset.alpha,
         )
@@ -1523,6 +1527,17 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         let speed_s = serde_json::to_string(&speed_used).unwrap_or_default();
         if !speed_used.is_empty() {
             parts.push(&speed_s);
+        }
+        // Likewise the LUTs it shows, each named by its contents.
+        let luts_used: Vec<&String> = c
+            .video
+            .iter()
+            .filter_map(|l| lut_files.get(l.color.as_ref()?.lut.as_ref()?))
+            .filter_map(|f| lut_files.values().find(|v| *v == f))
+            .collect();
+        let luts_s = serde_json::to_string(&luts_used).unwrap_or_default();
+        if !luts_used.is_empty() {
+            parts.push(&luts_s);
         }
         // Likewise the effect spans it places: each span's file (its key and frames) and its `.json` (what its pages
         // loaded), not their times, which every cache hit moves.

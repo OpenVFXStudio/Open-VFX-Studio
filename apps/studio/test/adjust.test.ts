@@ -3,13 +3,16 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import type { CurvePoint, GradeValues } from '@ovs/project/grade'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { adjustFilter, filterMarkup, withAdjustments } from '../src/preview/adjust'
 import { cutGroups } from '../src/preview/CutStage'
 import type { PlayerLayer } from '../src/preview/player'
 
 const v = (o: Partial<FrameValues> = {}): FrameValues => ({ ...NEUTRAL, ...o })
-/** The value sets of crates/ovs-render/tests/color_parity.rs, by the same names. */
+const graded = (g: Partial<GradeValues>): Partial<FrameValues> => ({ grade: { lift: [0, 0, 0], gamma: [0, 0, 0], gain: [0, 0, 0], lutStrength: 0, ...g } })
+const SIXTEEN = Array.from({ length: 16 }, (_, i): CurvePoint => [i / 15, (i / 15) ** (1 + (i % 3) * 0.1)])
+/** The value sets of crates/ovs-render/tests/color_parity.rs, by the same names, but for those with a LUT. */
 const SETS: Array<[string, Partial<FrameValues>]> = [
   ['identity', {}],
   ['exposure -3', { exposure: -3 }], ['exposure +3', { exposure: 3 }],
@@ -20,6 +23,10 @@ const SETS: Array<[string, Partial<FrameValues>]> = [
   ['exposure +1, contrast -0.5', { exposure: 1, contrast: -0.5 }],
   ['temperature +0.6, saturation -0.4, vibrance 0.5', { temperature: 0.6, saturation: -0.4, vibrance: 0.5 }],
   ['red wash 0.4', { washes: [{ color: '#ff0000', amount: 0.4 }] }],
+  ['lift', graded({ lift: [0.5, -0.5, 1] })], ['gamma', graded({ gamma: [0.6, -0.6, -1] })], ['gain', graded({ gain: [0.4, -0.4, 1] })],
+  ['three wheels', graded({ lift: [0.1, 0, -0.1], gamma: [-0.15, 0.05, 0.2], gain: [0.2, 0, -0.1] })],
+  ['curves', graded({ curve: [[0, 0], [0.25, 0.12], [0.75, 0.9], [1, 1]], curveR: [[0, 0.2], [1, 0.8]], curveG: [[0.1, 0], [0.4, 0.7], [0.6, 0.7], [0.9, 1]] })],
+  ['a curve of 16 points under wheels', graded({ lift: [0.05, 0.1, -0.05], gamma: [0.1, 0.1, -0.1], gain: [0.1, -0.1, 0.05], curve: SIXTEEN, curveB: SIXTEEN })],
 ]
 const FILE = join(process.cwd(), 'conformance/adjust/filters.json').replace(/apps[\\/]studio[\\/]/, '')
 

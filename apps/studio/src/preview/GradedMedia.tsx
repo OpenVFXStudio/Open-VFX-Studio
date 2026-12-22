@@ -8,6 +8,10 @@
 // given back when its clip leaves the screen.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { FrameValues } from '@ovs/project/values'
+import { gradeTable, isTableNeutral, type GradeValues } from '@ovs/project/grade'
+import { gradeTables, type LutPixels } from '@ovs/scene/grade-gl'
+import { useLiveValues } from '../colour/live'
+import { useLut } from '../colour/lut'
 import gradeFrag from './grade.frag?raw'
 
 /** A quad over the canvas; vUv (0,0) is the picture's top left, as grade.frag expects. */
@@ -28,6 +32,11 @@ export type GradeUniforms = {
   /** 0..1 per wash. */
   uWashAmount: Float32Array
   uWashes: number
+  /** The wheels and curves (`gradeTable`), when they change anything. */
+  uTable?: Uint8Array
+  /** The LUT's project path and how much of it shows. */
+  uLut?: string
+  uLutStrength?: number
 }
 
 /** `#rrggbb` as three 0..1 numbers; white when it is not a colour (as the render reads it). */
@@ -36,8 +45,30 @@ function rgb01(c: string): [number, number, number] {
   return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
 }
 
+/** The last tables made, by what they were made of: a clip that holds its grade makes one, and the same grade gives the
+ *  same array (`gradeKey` tells them apart by it). */
+const tables = new Map<string, { id: number; table: Uint8Array }>()
+const tableIds = new WeakMap<Uint8Array, number>()
+let tablesMade = 0
+function tableOf(g: GradeValues): Uint8Array {
+  const key = JSON.stringify([g.lift, g.gamma, g.gain, g.curve, g.curveR, g.curveG, g.curveB])
+  const had = tables.get(key)
+  if (had) return had.table
+  const made = { id: ++tablesMade, table: gradeTable(g) }
+  if (tables.size >= 32) tables.delete(tables.keys().next().value!)
+  tables.set(key, made)
+  tableIds.set(made.table, made.id)
+  return made.table
+}
+
+/** What tells one frame's uniforms from another's. */
+export function gradeKey(u: GradeUniforms): string {
+  return JSON.stringify([u.uExposure, u.uContrast, u.uSaturation, u.uTemperature, u.uVibrance, [...u.uWashColor], [...u.uWashAmount], u.uWashes, u.uTable && tableIds.get(u.uTable), u.uLut, u.uLutStrength])
+}
+
 /** The shader's uniforms for a frame's values: the colour block as it is, up to four washes. */
 export function gradeUniforms(v: FrameValues): GradeUniforms {
+  const g = v.grade
   // Only washes that show draw (the render leaves out one at 0 too), so a flash beyond the fourth still shows while
   // the others rest.
   const washes = v.washes.filter((w) => w.amount > 0).slice(0, MAX_WASHES)
@@ -56,14 +87,16 @@ export function gradeUniforms(v: FrameValues): GradeUniforms {
     uWashColor,
     uWashAmount,
     uWashes: washes.length,
+    ...(g && !isTableNeutral(g) ? { uTable: tableOf(g) } : {}),
+    ...(g?.lut !== undefined && g.lutStrength > 0 ? { uLut: g.lut, uLutStrength: g.lutStrength } : {}),
   }
 }
 
 type Media = HTMLVideoElement | HTMLImageElement
 
 type Grader = {
-  /** Draws `media` graded with `u`; `upload` takes its current picture first (a new frame), else the last one. */
-  draw(media: Media, u: GradeUniforms, upload: boolean): void
+  /** Draws `media` graded with `u` and the LUT it names; `upload` takes its current picture first (a new frame), else the last one. */
+  draw(media: Media, u: GradeUniforms, lut: LutPixels | undefined, upload: boolean): void
   /** Frees the GL objects and the context itself. */
   dispose(): void
 }
@@ -132,9 +165,10 @@ function createGrader(canvas: HTMLCanvasElement): Grader | null {
   g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE)
   const loc = Object.fromEntries(UNIFORMS.map((n) => [n, g.getUniformLocation(prog, n)])) as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>
   g.uniform1i(loc.uImage, 0)
+  const graded = gradeTables(g, prog)
   let hasPicture = false
   return {
-    draw(media, u, upload) {
+    draw(media, u, lut, upload) {
       if (upload || !hasPicture) {
         const video = media instanceof HTMLVideoElement
         const w = video ? media.videoWidth : media.naturalWidth
@@ -154,11 +188,13 @@ function createGrader(canvas: HTMLCanvasElement): Grader | null {
       g.uniform3fv(loc.uWashColor, u.uWashColor)
       g.uniform1fv(loc.uWashAmount, u.uWashAmount)
       g.uniform1i(loc.uWashes, u.uWashes)
+      graded.set(u, lut)
       if (!hasPicture) return
       g.viewport(0, 0, canvas.width, canvas.height)
       g.drawArrays(g.TRIANGLE_STRIP, 0, 4)
     },
     dispose() {
+      graded.dispose()
       g.deleteTexture(tex)
       g.deleteBuffer(buf)
       g.deleteProgram(prog)
@@ -202,12 +238,17 @@ export function GradedMedia({
   const [gen, setGen] = useState(0)
   const [failed, setFailed] = useState(false)
   const on = enabled && !failed
+  const live = useLiveValues(id, values)
   // Off (most clips): no uniforms or key are worked out per frame.
-  const u = on ? gradeUniforms(values) : null
+  const u = on ? gradeUniforms(live) : null
+  const lut = useLut(u?.uLut)
+  const points = lut?.state === 'ready' ? lut.pixels : undefined
   const latest = useRef(u)
   latest.current = u
+  const latestLut = useRef(points)
+  latestLut.current = points
   // Uniforms that changed draw again; the same values (most frames of a clip) do not.
-  const key = u ? JSON.stringify([u.uExposure, u.uContrast, u.uSaturation, u.uTemperature, u.uVibrance, [...u.uWashColor], [...u.uWashAmount], u.uWashes]) : ''
+  const key = u ? gradeKey(u) : ''
 
   useEffect(() => {
     const c = canvas.current
@@ -222,7 +263,7 @@ export function GradedMedia({
     media.style.opacity = '0'
     let live = true
     const frame = () => {
-      if (live && latest.current) g.draw(media, latest.current, true)
+      if (live && latest.current) g.draw(media, latest.current, latestLut.current, true)
     }
     const v = media instanceof HTMLVideoElement ? media : null
     let frameCb = 0
@@ -252,8 +293,8 @@ export function GradedMedia({
 
   useEffect(() => {
     const cur = grader.current
-    if (cur && latest.current) cur.g.draw(cur.media, latest.current, false)
-  }, [key])
+    if (cur && latest.current) cur.g.draw(cur.media, latest.current, latestLut.current, false)
+  }, [key, points])
 
   return (
     <div ref={wrap} style={{ position: 'relative', width: '100%', height: '100%', ...style }}>

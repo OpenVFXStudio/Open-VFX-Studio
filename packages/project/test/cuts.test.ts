@@ -139,6 +139,7 @@ describe('resolving a transition', () => {
     expect(schemaVersion([seqOf(world([clip('c1', 0, 0, 10)]))])).toBe(1)
     expect(schemaVersion([seqOf(pair())])).toBe(3)
     expect(schemaVersion([seqOf(world([clip('c1', 0, 0, 10, { fadeIn: 3 })]))])).toBe(3)
+    for (const color of [{ liftR: 0 }, { curve: [[0, 0], [1, 1]] as [number, number][] }, { lut: 'luts/a.cube' }]) expect(schemaVersion([seqOf(world([clip('c1', 0, 0, 10, { color })]))])).toBe(3)
   })
 })
 

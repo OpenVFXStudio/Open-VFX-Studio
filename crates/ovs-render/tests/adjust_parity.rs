@@ -13,7 +13,9 @@ async fn the_previews_adjustment_filter_matches_the_render() {
     let file = repo_root().join("conformance/adjust/filters.json");
     let filters: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let sets = sets();
+    // A LUT has no filter on the page.
+    let mut sets = sets();
+    sets.retain(|s| s.v.grade.as_ref().is_none_or(|g| g.lut.is_none()));
     let names: Vec<_> = sets.iter().map(|s| s.name).collect();
     let theirs: Vec<_> = filters
         .iter()
@@ -84,7 +86,7 @@ window.__ovs = {{
 
     let mut failures = vec![];
     for (i, s) in sets.iter().enumerate() {
-        let (render, text) = ffmpeg_graded(&chart, &s.v);
+        let (render, text) = ffmpeg_graded(&chart, &s.v, "");
         let stats = compare(&render, &page[i * W * H * 3..(i + 1) * W * H * 3]);
         let line = format!("{:<52} {stats:.2?}", s.name);
         eprintln!("{line}");

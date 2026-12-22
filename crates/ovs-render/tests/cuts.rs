@@ -184,6 +184,7 @@ pub(crate) fn options(start: i64, end: i64, only: Only) -> GraphOptions {
         effect_files: Default::default(),
         untagged_hd: Default::default(),
         ducking: Default::default(),
+        lut_files: Default::default(),
     }
 }
 

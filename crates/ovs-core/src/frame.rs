@@ -102,6 +102,10 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
     )
     .await?;
 
+    let lut_files = {
+        use ovs_render::compose::grade::{lut_files, luts_of};
+        lut_files(luts_of(&layers), &o.project_dir).await?
+    };
     let g = build_graph(
         &layers,
         &GraphOptions {
@@ -122,6 +126,7 @@ pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
             effect_files,
             untagged_hd: ovs_render::compose::matrix::untagged_hd(&layers).await,
             ducking: Default::default(),
+            lut_files,
         },
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;

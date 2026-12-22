@@ -1,13 +1,14 @@
 // An adjustment clip on the preview's stage: a clear box over the whole picture whose backdrop goes through the clip's
 // filter (adjust.ts). Its moves are in the layers beneath it already (`withAdjustments`).
 import { createElement, memo, type ReactElement } from 'react'
+import { useLiveValues } from '../colour/live'
 import { adjustFilter, type Primitive } from './adjust'
 import type { PlayerLayer } from './player'
 
 const element = (p: Primitive, key: number): ReactElement => createElement(p.tag, { key, ...p.at }, p.inside?.map(element))
 
 export const AdjustmentLayer = memo(function AdjustmentLayer({ layer }: { layer: Extract<PlayerLayer, { type: 'adjustment' }> }) {
-  const steps = adjustFilter(layer.values)
+  const steps = adjustFilter(useLiveValues(layer.itemId, layer.values))
   if (steps.length === 0) return null
   const id = `ovs-adjust-${layer.itemId}`
   return (

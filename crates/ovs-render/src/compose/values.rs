@@ -7,6 +7,7 @@
 //! TypeScript one.
 use ovs_project::cuts::ramp_opacity;
 use ovs_project::effect_page::page_props_at;
+use ovs_project::grade::{GradeValues, grade_at};
 use ovs_project::{
     ClipEffect, ClipItem, Color, Key, Keyed, PresetEffect, PresetKind, Transform, clip_key_frame,
     keys_at,
@@ -66,6 +67,9 @@ pub struct FrameValues {
     #[serde(serialize_with = "js_f64")]
     pub volume_db: f64,
     pub washes: Vec<Wash>,
+    /// The wheels, curves and LUT of its colour block; absent when it uses none of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grade: Option<GradeValues>,
 }
 
 /// What a layer with none of this resolves to at every frame.
@@ -90,6 +94,7 @@ pub const NEUTRAL: FrameValues = FrameValues {
     vibrance: 0.0,
     volume_db: 0.0,
     washes: Vec::new(),
+    grade: None,
 };
 
 /// The layer's values at timeline `frame` (may be fractional, for audio): keys are read at
@@ -189,6 +194,7 @@ fn values_of<'a>(
         vibrance: at(c.and_then(|c| c.vibrance.as_ref()), 0.0),
         volume_db: volume_db.at(k),
         washes: Vec::new(),
+        grade: grade_at(c, k),
     };
     for e in effects {
         let ch = &e.channels;

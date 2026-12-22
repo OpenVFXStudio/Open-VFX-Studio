@@ -1,8 +1,6 @@
 //! The parts of the editor together, two by two, in the one order they apply in (ARCHITECTURE.md, "The order things apply
 //! in", in Open-VFX-Studio-dev): a clip's own look before its transition, what lies above after it; and on every one of
 //! them a chunk border leaves no trace.
-use std::path::Path;
-
 use ovs_project::cuts::cut_progress;
 use ovs_project::{AssetKind, Item, Keyed, Mask, State};
 use ovs_render::compose::graph::{Only, SpeedSound, build_graph_on};
@@ -112,6 +110,40 @@ async fn a_graded_clip_crosses_over_as_it_looks() {
     for n in 0..40 {
         let want = mix(brighter(RED), BLUE, through(n));
         let got = film.at(n, 100, 90);
+        assert!(near(got, want, 7.0), "frame {n}: {got:?}, not {want:?}");
+    }
+}
+
+/// A LUT that comes in slowly has filters of its own in the chain (its commands and those behind it wait for its two
+/// copies): the fade behind it and the transition after it stay in step.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lut_coming_in_keeps_step_with_a_fade_and_a_transition() {
+    use ovs_render::compose::grade::{lut_files, luts_of};
+    let dir = Dir::new();
+    let (mut state, seq) = pair(&dir, "dissolve", json!(null)).await;
+    let mut cube = "LUT_3D_SIZE 2\n".to_string();
+    for i in 0..8 {
+        let at = |bit: i32| 1 - (i >> bit & 1);
+        cube += &format!("{} {} {}\n", at(0), at(1), at(2));
+    }
+    std::fs::create_dir_all(dir.0.join("luts")).unwrap();
+    std::fs::write(dir.0.join("luts/negative.cube"), cube).unwrap();
+    let a = first_clip(&mut state, &seq, 0);
+    a.fade_in = Some(8);
+    a.color = Some(read(json!({ "lut": "luts/negative.cube",
+        "lutStrength": { "keys": [{ "f": 0, "v": 0 }, { "f": 20, "v": 1 }] } })));
+    let layers = resolve_timeline(&state, &seq, options(0, 40, Only::Video).range, "").unwrap();
+    let files = lut_files(luts_of(&layers), &dir.0).await.unwrap();
+    let video = |a, b| GraphOptions {
+        lut_files: files.clone(),
+        ..options(a, b, Only::Video)
+    };
+    let film = no_trace(&dir, &state, &seq, &video, 40, &[5, 11, 17]).await;
+    let negative = RED.map(|v| 255.0 - v);
+    for n in 0..40 {
+        let own = mix(RED, negative, (n as f64 / 20.0).min(1.0));
+        let faded = own.map(|v| v * (n as f64 / 8.0).min(1.0));
+        let (got, want) = (film.at(n, 100, 90), mix(faded, BLUE, through(n)));
         assert!(near(got, want, 7.0), "frame {n}: {got:?}, not {want:?}");
     }
 }
@@ -364,7 +396,7 @@ async fn music_steps_back_through_its_own_crossfade() {
     speech.items = vec![Item::Clip(clip("v", 45, "s", (0, 45)))];
     q.tracks[1].duck = Some(read(json!({ "by": 12, "fade": 0.5 })));
     q.tracks.push(speech);
-    let found = ovs_render::duck::ducking(&state, &seq, Path::new(""))
+    let found = ovs_render::duck::ducking(&state, &seq, &dir.0)
         .await
         .unwrap();
     // Heard without the voice.

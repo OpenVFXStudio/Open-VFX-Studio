@@ -2,6 +2,7 @@
 // backdrop, scenes and captions included), and its moves as moves of every layer beneath it. The render puts the same
 // numbers through ffmpeg (ovs-render compose/graph.rs `beneath_part`, compose/color.rs);
 // crates/ovs-render/tests/adjust_parity.rs draws a chart both ways and compares them.
+import { gradeTable, isTableNeutral } from '@ovs/project/grade'
 import type { FrameValues } from '@ovs/project/values'
 import type { PlayerLayer } from './player'
 
@@ -93,6 +94,11 @@ export function adjustFilter(v: FrameValues): Primitive[] {
   if (v.vibrance !== 0) {
     out.push(...vibrance(clamp(v.vibrance, -2, 2), from))
     from = 'vibrance'
+  }
+  // The wheels and curves are a table already. A LUT is not shown here: a page has no filter for one.
+  if (v.grade && !isTableNeutral(v.grade)) {
+    const t = gradeTable(v.grade)
+    add(curves((ch, c) => t[ch * 256 + Math.round(c * 255)]! / 255), 'graded')
   }
   const washes = v.washes.filter((w) => w.amount > 0)
   if (washes.length > 0) {

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { BAND_DB, DUCK_BY, DUCK_FADE, FADER_DB } from './sound.js'
+import { CURVE_POINTS_MAX, hasGrade, isLutPath } from './grade.js'
 import { DURATION_MAX, FRAME_LIMIT, clipLength, speedIssues } from './timemap.js'
 
 const int = z.number().int()
@@ -60,13 +61,36 @@ export const TransformSchema = z.object({
 export type Transform = z.infer<typeof TransformSchema>
 export const DEFAULT_TRANSFORM: Transform = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
 
-/** A clip's colour grade: exposure in stops, the others -1..1 with 0 neutral. */
+/** A curve: 2 to 16 points `[x, y]` in 0..1, from left to right. */
+export const CurveSchema = z
+  .array(z.tuple([z.number().min(0, 'curve points lie in 0..1').max(1, 'curve points lie in 0..1'), z.number().min(0, 'curve points lie in 0..1').max(1, 'curve points lie in 0..1')]))
+  .min(2, 'a curve has 2 to 16 points')
+  .max(CURVE_POINTS_MAX, 'a curve has 2 to 16 points')
+  .refine((p) => p.every((q, i) => i === 0 || q[0] > p[i - 1]![0]), { message: 'curve points go from left to right' })
+
+/** A clip's colour grade: exposure in stops, the others -1..1 with 0 neutral; then the wheels (lift, gamma, gain per
+ *  channel, -1..1), the curves and a LUT with its strength (0..1, all of it when absent): grade.ts. */
 export const ColorSchema = z.object({
   exposure: keyedSchema(-3, 3).optional(),
   contrast: keyedSchema(-1, 1).optional(),
   saturation: keyedSchema(-1, 1).optional(),
   temperature: keyedSchema(-1, 1).optional(),
   vibrance: keyedSchema(-1, 1).optional(),
+  liftR: keyedSchema(-1, 1).optional(),
+  liftG: keyedSchema(-1, 1).optional(),
+  liftB: keyedSchema(-1, 1).optional(),
+  gammaR: keyedSchema(-1, 1).optional(),
+  gammaG: keyedSchema(-1, 1).optional(),
+  gammaB: keyedSchema(-1, 1).optional(),
+  gainR: keyedSchema(-1, 1).optional(),
+  gainG: keyedSchema(-1, 1).optional(),
+  gainB: keyedSchema(-1, 1).optional(),
+  curve: CurveSchema.optional(),
+  curveR: CurveSchema.optional(),
+  curveG: CurveSchema.optional(),
+  curveB: CurveSchema.optional(),
+  lut: z.string().refine(isLutPath, { message: 'a LUT is a .cube file in luts/' }).optional(),
+  lutStrength: keyedSchema(0, 1).optional(),
 })
 export type Color = z.infer<typeof ColorSchema>
 
@@ -500,6 +524,7 @@ function usesSound(s: Sequence): boolean {
 function proItem(it: Item): boolean {
   if (it.type === 'adjustment') return true
   if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
+  if (it.type === 'clip' && it.color && hasGrade(it.color)) return true
   // A curve with handles, wherever the item keeps its keys.
   return JSON.stringify(it).includes('"ease":"bezier"')
 }

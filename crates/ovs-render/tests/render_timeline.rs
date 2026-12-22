@@ -1121,6 +1121,7 @@ async fn renders_a_3_s_timeline_bars_plus_captions_plus_tone_at_minus_6_db() {
             effect_files: Default::default(),
             untagged_hd: Default::default(),
             ducking: Default::default(),
+            lut_files: Default::default(),
         },
     )
     .unwrap();
@@ -1404,6 +1405,7 @@ async fn render_masked(tmp: &TempDir, enc: &str) -> PathBuf {
             effect_files: Default::default(),
             untagged_hd: Default::default(),
             ducking: Default::default(),
+            lut_files: Default::default(),
         },
     )
     .unwrap();
@@ -1555,6 +1557,7 @@ async fn render_blurred(tmp: &TempDir, enc: &str, kind: ovs_project::BlurKind, x
             effect_files: Default::default(),
             untagged_hd: Default::default(),
             ducking: Default::default(),
+            lut_files: Default::default(),
         },
     )
     .unwrap();
@@ -1713,6 +1716,7 @@ async fn render_project_size(tmp: &TempDir, state: &State, seq_id: &str, frames:
             effect_files: Default::default(),
             untagged_hd: Default::default(),
             ducking: Default::default(),
+            lut_files: Default::default(),
         },
     )
     .unwrap();
@@ -1785,10 +1789,7 @@ async fn full_chain_static_pixels() {
         image_clip("dark", 20, "g", 10, |c| {
             c.color = Some(ovs_project::Color {
                 exposure: n(-1.0),
-                contrast: None,
-                saturation: None,
-                temperature: None,
-                vibrance: None,
+                ..Default::default()
             })
         }),
         image_clip("base", 30, "b", 10, |_| {}),
@@ -2102,13 +2103,7 @@ async fn keyed_crop_colour_and_flash_change_in_the_chunk() {
         })
     };
     let color = |f: &dyn Fn(&mut ovs_project::Color)| {
-        let mut c = ovs_project::Color {
-            exposure: None,
-            contrast: None,
-            saturation: None,
-            temperature: None,
-            vibrance: None,
-        };
+        let mut c = ovs_project::Color::default();
         f(&mut c);
         Some(c)
     };
@@ -2399,6 +2394,7 @@ async fn render_sound(tmp: &TempDir, state: &State, seq_id: &str, frames: i64) -
             effect_files: Default::default(),
             untagged_hd: Default::default(),
             ducking: Default::default(),
+            lut_files: Default::default(),
         },
     )
     .unwrap();
@@ -4175,6 +4171,7 @@ async fn a_utvideo_span_is_placed_on_the_frame_grid_by_the_graph() {
                     effect_files,
                     untagged_hd: Default::default(),
                     ducking: Default::default(),
+                    lut_files: Default::default(),
                 },
             )
             .unwrap();
@@ -4296,7 +4293,7 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
             start,
             version: 1,
             duration,
-            text: "안녕하세요".into(),
+            text: "가".into(),
             style: "default".into(),
         })
     };
@@ -4330,7 +4327,8 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
             .collect()
     };
     let want = |first: i64| -> Vec<i64> { (from..to).map(|t| (t - first) % 64).collect() };
-    assert_eq!(code((120, 200)), want(5), "the clip's frames");
+    // Beside the caption, whose letters are as high as the lowest bit.
+    assert_eq!(code((84, 130)), want(5), "the clip's frames");
     assert_eq!(code((8, 56)), want(17), "the scene's frames");
     let shown: Vec<bool> = frames
         .iter()

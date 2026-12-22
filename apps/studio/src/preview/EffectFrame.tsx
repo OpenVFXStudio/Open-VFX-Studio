@@ -32,7 +32,10 @@ import { useT } from '../i18n'
 import { CARDS_RETRY_MS, resetEffectCatalog, useEffectCatalog, type EffectCard, type ProjectCards } from '../effectCatalog'
 import { useStudio } from '../store'
 import gradeFrag from './grade.frag?raw'
-import { gradeUniforms } from './GradedMedia'
+import { gradeKey, gradeUniforms } from './GradedMedia'
+import { useGraded, useLiveValues } from '../colour/live'
+import { useLut } from '../colour/lut'
+import type { LutPixels } from '@ovs/scene/grade-gl'
 import { effectCrop, effectTiming, followLinked, framesPast, MAX_EFFECT_HOSTS, mediaStep, placeStyle, shownClocks, shownPicture, shownTime, type Picture, type PlayerLayer } from './player'
 
 export { MAX_EFFECT_HOSTS }
@@ -555,8 +558,14 @@ function HostFrame({
   const [failed, setFailed] = useState(false)
   const [picture, setPicture] = useState<Picture | null>(null)
   const [error, setError] = useState<{ effect: number | null; message: string } | null>(null)
-  const latest = useRef({ layer, frame, rate, hidden, mediaEl, retiring, onDrawn, onBroken })
-  latest.current = { layer, frame, rate, hidden, mediaEl, retiring, onDrawn, onBroken }
+  const graded = useGraded(layer)
+  const colour = useLiveValues(layer.itemId, layer.values)
+  const read = useLut(graded ? colour.grade?.lut : undefined)
+  const lut = read?.state === 'ready' ? read.pixels : undefined
+  /** The LUT whose points this host has. */
+  const lutSent = useRef<LutPixels | null>(null)
+  const latest = useRef({ layer, frame, rate, hidden, mediaEl, retiring, onDrawn, onBroken, colour: graded ? colour : null, lut })
+  latest.current = { layer, frame, rate, hidden, mediaEl, retiring, onDrawn, onBroken, colour: graded ? colour : null, lut }
   // In video mode the picture shown of the clip is this host's own video: where it is (in source seconds, from the
   // clock as steered and corrected by each drawn frame's video time) is what a linked copy follows (`shownTime`).
   useEffect(() => {
@@ -625,16 +634,20 @@ function HostFrame({
     if (!win || !ready.current || !alive.current || latest.current.retiring) return
     const { layer: l, frame: at, rate: r, hidden: off, mediaEl: el } = latest.current
     let playing = r > 0 && !off
-    const grade = l.graded ? gradeUniforms(l.values) : undefined
+    const grade = latest.current.colour ? gradeUniforms(latest.current.colour) : undefined
+    // The points of its LUT go with the first frame that needs them.
+    const lut = grade?.uLut !== undefined ? latest.current.lut : undefined
     const meta = { frame: l.clipFrame, time: l.clipFrame / fps, sourceFrame: l.sourceFrame, props: run.map((i) => l.pageProps?.[i] ?? {}) }
-    const key = JSON.stringify([meta.frame, meta.sourceFrame, meta.props, grade && [grade.uExposure, grade.uContrast, grade.uSaturation, grade.uTemperature, grade.uVibrance, [...grade.uWashColor], [...grade.uWashAmount], grade.uWashes]])
+    const key = JSON.stringify([meta.frame, meta.sourceFrame, meta.props, grade && gradeKey(grade), lut?.size])
     /** `must`: the host answers this one (a drawn frame or an error); a playing video's values are drawn with its next
      *  frame, or not at all when a newer one comes first. */
     const post = (extra: Partial<HostFrame>, must: boolean, transfer: Transferable[] = []) => {
       if (must) owed()
       if (extra.clock?.seek !== undefined) sinceSeek.current = new Set()
       sinceSeek.current.add(meta.frame)
-      win.postMessage({ type: 'ovs:host-frame', ...meta, ...(grade ? { grade } : {}), ...extra } satisfies HostFrame, '*', transfer)
+      const points = grade && lut && lutSent.current !== lut ? { lut: { name: grade.uLut!, ...lut } } : {}
+      if (lut) lutSent.current = lut
+      win.postMessage({ type: 'ovs:host-frame', ...meta, ...(grade ? { grade } : {}), ...points, ...extra } satisfies HostFrame, '*', transfer)
     }
 
     if (init.config.input === 'video') {
@@ -865,6 +878,7 @@ function HostFrame({
               // A fresh host document: it takes the config, answers ready, then frames.
               ready.current = false
               sent.current = null
+              lutSent.current = null
               clock.current = { t: 0, wall: 0, rate: 1, paused: true, nudge: 1 }
               sinceSeek.current = new Set()
               pic.current.sent = -1

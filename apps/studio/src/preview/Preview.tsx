@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
+import { useGraded } from '../colour/live'
 import { Overlay } from './Overlay'
 import { BeforeBadge, SafeAreas, useFullScreenEnds, ViewerHead } from './ViewerHead'
 import { clampPan, fitZoom, plainLooks, useViewer, zoomTo, type Pan } from './viewer'
@@ -362,6 +363,7 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
  */
 function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; frame: number; fps: number; rate: number; effect?: EffectSlot; parked?: boolean }) {
   const m = useT()
+  const graded = useGraded(layer)
   const { path, making } = useMaskedPath(layer)
   const reverse = layer.speed?.reverse ? layer.speed : null
   const proxy = useSpeedMedia(reverse && !layer.mask ? speedRequest(layer) : null, reverse?.version)
@@ -377,7 +379,7 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
     <div style={parked ? { ...box, visibility: 'hidden' } : effect?.shown ? { ...box, ...UNSEEN } : box} data-parked={parked || undefined}>
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). The effect frame
           grades a clip it shows itself. */}
-      <GradedMedia style={inner} enabled={!!layer.graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
+      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
         <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
@@ -441,6 +443,7 @@ function BlurLayer({ layer, W, stageW }: { layer: Extract<PlayerLayer, { type: '
 /** An image layer; a masked one shows its masked preview (a one-second transparent video made by the core). */
 function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, { type: 'image' }>; mt: string; W: number; H: number; effect?: EffectSlot }) {
   const m = useT()
+  const graded = useGraded(layer)
   const { path, making } = useMaskedPath(layer)
   const wrap = useRef<HTMLDivElement>(null)
   const onElement = effect?.onElement
@@ -458,7 +461,7 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
   return (
     <div ref={wrap} style={effect?.shown ? { ...box, ...UNSEEN } : box}>
       {/* Always this box, graded or not: a first colour edit keeps the same element (no reload). */}
-      <GradedMedia style={inner} enabled={!!layer.graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
+      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
         {path ? (
           <video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         ) : (
