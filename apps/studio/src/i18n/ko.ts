@@ -1,6 +1,7 @@
 // 한국어. Style and terms: DESIGN.md (Open-VFX-Studio-dev) §7 (해요체 for messages, short nouns for buttons and menus).
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
+import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
@@ -395,6 +396,7 @@ export const ko: Messages = {
   },
 
   words: wordsKo,
+  spoken: spokenKo,
 
   tabs: { media: '미디어', generate: '생성', captions: '텍스트', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 

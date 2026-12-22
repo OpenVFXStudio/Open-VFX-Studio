@@ -1,7 +1,7 @@
 // The inspector's part for captions: the words of the line chosen and how they look, set for the whole track or only for
 // the lines chosen. It takes no props and shows nothing when no caption is chosen.
 import { useEffect, useRef, useState } from 'react'
-import { CaptionLookSchema, lookOf, type CaptionLook } from '@ovs/project'
+import { CaptionLookSchema, followsWords, lookOf, wordPieces, type CaptionLook } from '@ovs/project'
 import { drawCaption, shownLook, type ShownLook } from '@ovs/scene/caption'
 import { useT } from '../i18n'
 import { ColourField } from '../panels/ColourField'
@@ -9,6 +9,7 @@ import { agentBusy, useStudio } from '../store'
 import { edit, lineNow } from './edit'
 import { Choice, FontRow, NumberRow, Row } from './rows'
 import { setText } from './lines'
+import { SpokenWord } from './SpokenWord'
 import { chosenCaptions, lookPlan, PRESETS, presetLook, withPreset, type PresetId } from './look'
 import '../styles/words.css'
 
@@ -24,7 +25,8 @@ export const captionChosen = (s: ReturnType<typeof useStudio.getState>): boolean
 }
 
 export function CaptionInspector() {
-  const w = useT().words
+  const m = useT()
+  const w = m.words
   const project = useStudio((s) => s.project)
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const selection = useStudio((s) => s.selection)
@@ -65,7 +67,7 @@ export function CaptionInspector() {
         {held && !busy && <p className="words-note">{l.locked}</p>}
         <div className="words-presets">
           {PRESETS.map((p) => (
-            <Preset key={p.id} id={p.id} name={l.presets[p.id]} held={held} onPick={() => void change((now) => withPreset(now, p.id, frame))} />
+            <Preset key={p.id} id={p.id} name={{ ...l.presets, ...m.spoken.presets }[p.id]} held={held} onPick={() => void change((now) => withPreset(now, p.id, frame))} />
           ))}
         </div>
       </section>
@@ -85,6 +87,7 @@ export function CaptionInspector() {
           <input type="checkbox" aria-label={l.shadow} checked={shown.shadow} disabled={held} onChange={(e) => set({ shadow: e.target.checked })} />
         </Row>
       </section>
+      <SpokenWord lines={scope === 'track' ? chosenCaptions(seq!, seq!.tracks.filter((x) => chosen.some((c) => c.track.id === x.id)).flatMap((x) => x.items.map((i) => i.id))) : chosen} shown={shown} held={held} onChange={set} />
       <section aria-label={l.box}>
         <h3>{l.box}</h3>
         <Row label={l.background}>
@@ -161,7 +164,9 @@ function Preset({ id, name, held, onPick }: { id: PresetId; name: string; held: 
   useEffect(() => {
     // As in a picture where words are 18 px, in the middle of the tile.
     const look = { size: 18, ...presetLook(id, { width: 346, height: 346 }) }
-    if (band.current) drawCaption(band.current, name, { ...look, size: look.size * Math.min(1, 7 / letters(name)), place: 'middle', width: 100 }, { width: 96, height: 44 })
+    // One that shows the word being said: as it is while the last one is.
+    const words = followsWords(look) ? wordPieces(name) : undefined
+    if (band.current) drawCaption(band.current, name, { ...look, size: look.size * Math.min(1, 7 / letters(name)), place: 'middle', width: 100 }, { width: 96, height: 44 }, words && { words, at: words.length - 1 })
   }, [id, name])
   return (
     <button type="button" className="words-preset" aria-label={name} title={name} disabled={held} onClick={onPick}>
