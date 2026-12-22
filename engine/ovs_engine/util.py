@@ -86,6 +86,11 @@ def read_audio_16k(path: str):
     return np.frombuffer(out.stdout, dtype=np.float32)
 
 
+def build_settings() -> dict:
+    """What this PC's build of a collection entry hands to its adapter (`settings` in its recipe); else empty."""
+    return json.loads(os.environ.get("OVS_BUILD_SETTINGS") or "{}") or {}
+
+
 def model_dir(repo: str) -> Path:
     """The local folder of `repo`'s files, at the commit the user allowed (an agent-made model's recipe lists it).
 

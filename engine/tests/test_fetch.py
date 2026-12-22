@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -77,6 +78,28 @@ def run_fetch(mod, env: dict[str, str], files: list[dict] | None = None) -> tupl
         os.environ["HF_TOKEN"] = saved
     lines = [json.loads(line) for line in out.getvalue().splitlines() if line.startswith("{")]
     return code, lines, out.getvalue() + err.getvalue()
+
+
+class HashTest(unittest.TestCase):
+    def fetch(self, content: bytes, want: str):
+        """One file fetched into the cache's shape (a snapshot's name on the bytes beside it)."""
+        folder = tempfile.mkdtemp(prefix="ovs hash test ")
+        file = os.path.join(folder, "a.bin")
+        with open(file, "wb") as f:
+            f.write(content)
+        mod, _seen = fake_hub()
+        mod.snapshot_download = lambda _repo, **_kw: folder
+        code, lines, _all = run_fetch(mod, {}, [{"repo": "org/model", "sha256": {"a.bin": want}}])
+        return code, lines, os.path.exists(file)
+
+    def test_a_file_with_the_hash_its_entry_names_stays(self) -> None:
+        code, _lines, there = self.fetch(b"weights", hashlib.sha256(b"weights").hexdigest().upper())
+        self.assertEqual((code, there), (0, True))
+
+    def test_another_file_is_deleted_and_the_install_fails(self) -> None:
+        code, lines, there = self.fetch(b"changed", hashlib.sha256(b"weights").hexdigest())
+        self.assertEqual((code, there), (1, False))
+        self.assertIn("a.bin of org/model is not the file", lines[-1]["error"])
 
 
 class FetchTest(unittest.TestCase):
