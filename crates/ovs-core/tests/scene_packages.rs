@@ -162,7 +162,13 @@ async fn any_other_package_waits_for_the_users_yes() {
         "{:?}",
         call.args
     );
-    assert_eq!(norm(&call.cwd.clone().unwrap().to_string_lossy()), project);
+    // Node stands in an empty folder of its own, gone afterwards: npm starts programs it finds where Node stands.
+    let cwd = call.cwd.clone().unwrap();
+    assert!(
+        !norm(&cwd.to_string_lossy()).starts_with(&project),
+        "{cwd:?}"
+    );
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
     // The project gets a package.json of its own.
     let pj = std::fs::read_to_string(dir.join("package.json")).unwrap();
     let pj: Value = serde_json::from_str(&pj).unwrap();
@@ -172,6 +178,7 @@ async fn any_other_package_waits_for_the_users_yes() {
         job_end(&core, yes.json()["id"].as_str().unwrap()).await["state"],
         "done"
     );
+    assert!(!cwd.exists());
 }
 
 /// A package npm does not have is the agent's mistake: the user is not asked about it.

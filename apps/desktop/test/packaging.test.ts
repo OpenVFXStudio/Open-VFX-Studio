@@ -1,8 +1,15 @@
 // The installer (electron-builder.yml) ships every resource the shell (src/resources.ts) and the core look for by
 // name next to ovs.exe, and nothing it packs is missing from the workspace layout it is built from.
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+// @ts-expect-error plain .mjs without types
+import { builderArgs } from '../args.mjs'
+// @ts-expect-error plain .mjs without types
+import { standIn } from '../ffmpeg.mjs'
 import { resolveResources } from '../src/resources'
 
 const here = path.resolve(__dirname, '..')
@@ -142,6 +149,47 @@ describe('releases (in-app updates)', () => {
     expect(wf.match(/^ +[\w-]+: write$/gm)).toHaveLength(1)
     // Every checkout leaves no token behind for the steps after it.
     expect(wf.match(/persist-credentials: false/g)).toHaveLength(wf.match(/uses: actions\/checkout@/g)!.length)
+  })
+
+  /** What electron-builder itself reads from these arguments. */
+  const heard = (args: string[]) => {
+    const b = createRequire(path.join(here, 'package.json'))('electron-builder/out/builder.js')
+    let got: Record<string, unknown> = {}
+    b.createYargs().command(['build', '*'], 'Build', b.configureBuildCommand, (a: Record<string, unknown>) => (got = a)).strict().parse(args)
+    return got
+  }
+
+  it('electron-builder is told to publish nothing: what release.yml writes arrives through pnpm and package.mjs', { timeout: 30_000 }, () => {
+    const line = /^ +run: pnpm --filter desktop run dist (.*)$/m.exec(build)![1]!
+    // As pnpm hands a script its arguments (the -- comes along).
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ovs-dist-'))
+    try {
+      writeFileSync(path.join(dir, 'pnpm-workspace.yaml'), "packages:\n  - 'desktop'\n")
+      writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'root', private: true }))
+      mkdirSync(path.join(dir, 'desktop'))
+      writeFileSync(path.join(dir, 'desktop', 'package.json'), JSON.stringify({ name: 'desktop', private: true, scripts: { dist: 'node show.cjs' } }))
+      writeFileSync(path.join(dir, 'desktop', 'show.cjs'), "require('fs').writeFileSync('got.json', JSON.stringify(process.argv.slice(2)))")
+      execFileSync('pnpm --filter desktop run dist ' + line, { cwd: dir, shell: true, stdio: 'ignore' } as never)
+      const got = JSON.parse(readFileSync(path.join(dir, 'desktop', 'got.json'), 'utf8')) as string[]
+      expect(got.slice(-2)).toEqual(['--publish', 'never'])
+      const h = heard(builderArgs(got))
+      expect(h.publish).toBe('never')
+      expect(h._).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    expect(readFileSync(path.join(here, 'package.mjs'), 'utf8')).toMatch(/run\(process\.execPath, \[builder, \.\.\.args\], here\)/)
+  })
+
+  it("package.mjs hands electron-builder every argument it is given, and never lets it decide about publishing", () => {
+    expect(heard(builderArgs([]))).toMatchObject({ win: [], publish: 'never', _: [] })
+    expect(heard(builderArgs(['--', '--dir']))).toMatchObject({ dir: true, publish: 'never', _: [] })
+    for (const given of [['--publish', 'always'], ['--publish=always'], ['-p', 'always'], ['--', '-p', 'always']]) {
+      expect(heard(builderArgs(given)).publish).toBe('always')
+      // The stand-in ffmpeg hears the same.
+      expect(() => standIn({ OVS_FFMPEG_STANDIN: 'x' }, builderArgs(given))).toThrow(/this computer only/)
+    }
+    expect(standIn({ OVS_FFMPEG_STANDIN: 'x' }, builderArgs(['--', '--dir']))).toBe('x')
   })
 
   it('the job that publishes runs no package manager and builds nothing', () => {

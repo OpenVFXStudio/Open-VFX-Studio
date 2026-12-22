@@ -4,7 +4,7 @@
 //! times: with Claude Code's language, with Codex's, and with another agent's (`every_agent!` at the end).
 use crate::common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -76,6 +76,15 @@ fn state(hub: &ChatHub) -> ChatState {
     hub.status().state
 }
 
+/// The folder the agent's process is started in: the project's, and for Codex OVS's own (it reads the settings of the
+/// folder it starts in before OVS can say that the project is not trusted).
+fn starts_in(c: &Chat, project: &Path) -> PathBuf {
+    match c.who {
+        Who::Codex => c.core.home.path().to_path_buf(),
+        _ => project.to_path_buf(),
+    }
+}
+
 async fn until_state(hub: &ChatHub, want: ChatState) {
     until(&format!("chat state {want:?}"), || state(hub) == want).await;
 }
@@ -107,7 +116,7 @@ async fn a_prompt_starts_the_agent_in_the_project_with_the_ovs_mcp_server_and_st
             Who::Other => "other-agent",
         }
     );
-    assert_eq!(spawn.cwd.as_deref(), Some(c.dir.as_path()));
+    assert_eq!(spawn.cwd, Some(starts_in(&c, &c.dir)));
     assert!(spawn.stdin_piped);
 
     let starts = c.agent.starts();
@@ -402,7 +411,8 @@ async fn with_no_project_the_agent_starts_in_ovs_own_folder_and_a_project_openin
     let desk = c.core.home.path().join("agent-desk");
     assert!(desk.is_dir());
     let spawn = c.agent.spawns.lock().unwrap()[0].clone();
-    assert_eq!(spawn.cwd.as_deref(), Some(desk.as_path()));
+    assert_eq!(spawn.cwd, Some(starts_in(&c, &desk)));
+    assert_eq!(c.agent.starts()[0].cwd, desk);
 
     let (_proj, _, _) = c.core.with_project().await;
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
@@ -1073,7 +1083,7 @@ async fn the_agent_opening_the_project_mid_turn_finishes_its_task_first(who: Who
     talk(&c, "now add a title", "title added").await;
     assert_eq!(c.agent.resumed().last().unwrap(), "s-old");
     let spawn = c.agent.spawns.lock().unwrap().last().unwrap().clone();
-    assert_eq!(spawn.cwd.as_deref(), Some(dir.as_path()));
+    assert_eq!(spawn.cwd, Some(starts_in(&c, &dir)));
     let prompts = c.agent.prompts();
     assert!(
         prompts
@@ -1304,7 +1314,7 @@ async fn restarting_the_agent_mid_carry_moves_to_the_projects_session(who: Who) 
     .await;
     assert_eq!(c.agent.resumed().last().unwrap(), "s-old");
     let spawn = c.agent.spawns.lock().unwrap().last().unwrap().clone();
-    assert_eq!(spawn.cwd.as_deref(), Some(dir.as_path()));
+    assert_eq!(spawn.cwd, Some(starts_in(&c, &dir)));
     let saved = ovs_core::chat::conversations::load_index(
         c.core.home.path(),
         &ovs_core::chat::conversations::Scope::Project(

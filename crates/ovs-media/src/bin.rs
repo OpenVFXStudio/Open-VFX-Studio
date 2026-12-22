@@ -28,13 +28,19 @@ pub struct RunOutput {
 }
 
 fn find_on_path(name: &str) -> Option<PathBuf> {
-    let paths = std::env::var_os("PATH")?;
+    find_in(&std::env::var_os("PATH")?, name)
+}
+
+/// `name` in the folders of `paths`. A relative one (`.`, an empty one) is left out: it would be the folder OVS was started
+/// from, whatever lies there.
+fn find_in(paths: &std::ffi::OsStr, name: &str) -> Option<PathBuf> {
     let names: Vec<String> = if cfg!(windows) && Path::new(name).extension().is_none() {
         vec![format!("{name}.exe"), name.to_string()]
     } else {
         vec![name.to_string()]
     };
-    std::env::split_paths(&paths)
+    std::env::split_paths(paths)
+        .filter(|dir| dir.is_absolute())
         .find_map(|dir| names.iter().map(|n| dir.join(n)).find(|p| p.is_file()))
 }
 
@@ -277,6 +283,17 @@ mod tests {
 
     fn no_path(_: &str) -> Option<PathBuf> {
         None
+    }
+
+    #[test]
+    fn only_whole_paths_on_path_are_looked_in() {
+        // The tests run in the crate's folder: "src" and "." are there.
+        let relative = std::env::join_paths(["src", ".", ""]).unwrap();
+        assert_eq!(find_in(&relative, "lib.rs"), None);
+        assert_eq!(find_in(&relative, "Cargo.toml"), None);
+        let whole = std::path::absolute("src").unwrap();
+        let paths = std::env::join_paths([Path::new("src"), &whole]).unwrap();
+        assert_eq!(find_in(&paths, "lib.rs"), Some(whole.join("lib.rs")));
     }
 
     #[test]

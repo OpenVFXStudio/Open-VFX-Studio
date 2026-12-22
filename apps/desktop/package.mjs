@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fetchChromeHeadlessShell } from '../../scripts/fetch-chrome-headless-shell.mjs'
+import { builderArgs } from './args.mjs'
 import { packFfmpeg } from './ffmpeg.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -21,9 +22,10 @@ if (!win) {
   console.error('The installer is built on Windows for now (NSIS).')
   process.exit(1)
 }
+const args = builderArgs(process.argv.slice(2))
 
 // 0. ffmpeg, first: without the pinned files there is no installer.
-packFfmpeg({ root, desktop: here, platform: `win32-${process.arch}`, args: process.argv.slice(2) })
+packFfmpeg({ root, desktop: here, platform: `win32-${process.arch}`, args })
 // 1. The core.
 run('cargo', ['build', '--release', '--locked', '-p', 'ovs'])
 // 2. The studio and the scene runtime.
@@ -41,5 +43,5 @@ copyFileSync(esbuildExe, path.join(here, 'build', 'esbuild.exe'))
 // 5. The shell, then the installer.
 run('node', ['build.mjs'], here)
 const builder = createRequire(path.join(here, 'package.json')).resolve('electron-builder/cli.js')
-run(process.execPath, [builder, '--win', '--config', 'electron-builder.yml', ...process.argv.slice(2)], here)
+run(process.execPath, [builder, ...args], here)
 console.log(`\nDone: ${path.join(here, 'release')}`)

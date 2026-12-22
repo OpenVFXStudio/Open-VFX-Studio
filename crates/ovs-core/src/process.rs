@@ -187,6 +187,11 @@ fn is_batch(p: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
 }
 
+/// Set for every program OVS starts, and so for what those start: Windows then looks for a bare name (`git`) on PATH only,
+/// not in the folder the program stands in first, which may be a project somebody else made. Other systems never look
+/// there.
+const NOT_FROM_HERE: (&str, &str) = ("NoDefaultCurrentDirectoryInExePath", "1");
+
 /// A `tokio` command for `spec` with the program resolved, separate args, cwd, env, `kill_on_drop`, no window on
 /// Windows, stdin closed and stdout/stderr piped. The building block of [`RealSpawner`]; callers that need other
 /// stdio settings may change them before spawning. Blocking (program lookup).
@@ -205,6 +210,9 @@ pub fn command(spec: &SpawnSpec) -> io::Result<tokio::process::Command> {
     for k in &spec.env_remove {
         c.env_remove(k);
     }
+    if cfg!(windows) {
+        c.env(NOT_FROM_HERE.0, NOT_FROM_HERE.1);
+    }
     c.envs(spec.env.iter().map(|(k, v)| (k, v)));
     if let Some(d) = &spec.cwd {
         c.current_dir(d);
@@ -221,6 +229,9 @@ pub fn command(spec: &SpawnSpec) -> io::Result<tokio::process::Command> {
 pub fn spawn_detached(spec: &SpawnSpec) -> io::Result<u32> {
     let exe = resolve_program(&spec.program, spec.path_env.as_deref(), spec.cwd.as_deref())?;
     let mut c = std::process::Command::new(&exe);
+    if cfg!(windows) {
+        c.env(NOT_FROM_HERE.0, NOT_FROM_HERE.1);
+    }
     c.args(&spec.args)
         .envs(spec.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
@@ -475,6 +486,27 @@ pub async fn run_to_end(
 #[cfg(test)]
 mod tests {
     use super::SpawnSpec;
+
+    /// A program that lies in the folder a started program stands in is not what a bare name means.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_program_in_the_working_folder_is_not_found_by_its_bare_name() {
+        let dir = std::env::temp_dir().join(format!("ovs here {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ovs-stand-in.bat"), "@echo from the project\r\n").unwrap();
+        let cmd = std::path::Path::new(&std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\cmd.exe");
+        let say = |word: &str| {
+            let spec = SpawnSpec::new(&cmd).args(["/d", "/c", word]).cwd(&dir);
+            super::command(&spec).unwrap()
+        };
+        let bare = say("ovs-stand-in").output().await.unwrap();
+        let by_path = say(r".\ovs-stand-in.bat").output().await.unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!bare.status.success(), "{bare:?}");
+        assert!(bare.stdout.is_empty(), "{bare:?}");
+        assert!(by_path.status.success(), "{by_path:?}");
+    }
 
     #[test]
     fn debug_hides_the_value_of_a_token() {

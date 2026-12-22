@@ -1,5 +1,6 @@
 [
  "errors.noFolder",
+ "errors.notFromNpm",
  "filters.motionBlur",
  "filters.oneColour.colour",
  "filters.oneColour.hint",

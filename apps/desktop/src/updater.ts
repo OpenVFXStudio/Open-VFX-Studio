@@ -33,6 +33,8 @@ import {
 const { autoUpdater } = electronUpdater
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
 const FIRST_CHECK_AFTER_MS = 10_000
+/** Restart to update has begun to quit OVS by then. */
+const QUIT_WITHIN_MS = 10_000
 
 const realFs: CoreFs = {
   exists: (p) => existsSync(p),
@@ -74,9 +76,9 @@ function save(f: UpdatesFile): void {
   }
 }
 
-/** `install`: Restart to update, once closing goes ahead; `beforeQuit`: a quit that goes ahead (one that only asks,
- *  closing.ts, must not make room for the new core yet). */
-export type Updates = { install: () => void; beforeQuit: () => void }
+/** `install`: Restart to update, once closing goes ahead (`stayed`: OVS did not quit for it); `beforeQuit`: a quit that
+ *  goes ahead (one that only asks, closing.ts, must not make room for the new core yet). */
+export type Updates = { install: (stayed: () => void) => void; beforeQuit: () => void }
 
 /** Starts the updater and answers the studio. `window()` is the studio window (or null while there is none);
  *  `askClose` closes for the update, asking first while work runs. */
@@ -194,8 +196,16 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
   }
 
   return {
-    install: () => {
+    install: (stayed) => {
       beforeInstall(reopenAfter)
+      // An installer that does not start leaves OVS running, without a window: say so, once.
+      let told = false
+      const notGone = () => {
+        if (!told) stayed()
+        told = true
+      }
+      autoUpdater.once('error', notGone)
+      setTimeout(notGone, QUIT_WITHIN_MS)
       // Silent install, then OVS opens again.
       setImmediate(() => autoUpdater.quitAndInstall(true, true))
     },

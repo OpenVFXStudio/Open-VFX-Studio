@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ovs::connect::{ConnectDeps, real_exec, run_connect, upsert_codex_block};
+use ovs_core::agent_link::program::{Program, Source};
 use ovs_core::{McpLaunch, mcp_launch_command};
 
 struct Tmp(PathBuf);
@@ -70,7 +71,7 @@ impl World {
             home: Some(self.home.path().to_path_buf()),
             find_claude: {
                 let cli = self.cli.clone();
-                Box::new(move |_| cli.clone())
+                Box::new(move |_| cli.clone().map(program))
             },
         }
     }
@@ -383,6 +384,15 @@ fn fake_claude(dir: &Path, log: &Path, exit_code: i32) {
     }
 }
 
+fn program(path: PathBuf) -> Program {
+    Program {
+        path,
+        version: String::new(),
+        source: Source::Installed,
+        held: None,
+    }
+}
+
 fn real_deps_with(home: &Path, path_env: PathBuf, launch: McpLaunch) -> ConnectDeps<'static> {
     ConnectDeps {
         exec: Box::new(move |c, a| real_exec(c, a, Some(path_env.as_os_str()))),
@@ -391,7 +401,7 @@ fn real_deps_with(home: &Path, path_env: PathBuf, launch: McpLaunch) -> ConnectD
         launch: Some(launch),
         playbook_dir: None,
         home: Some(home.to_path_buf()),
-        find_claude: Box::new(|_| Some(PathBuf::from("claude"))),
+        find_claude: Box::new(|_| Some(program("claude".into()))),
     }
 }
 

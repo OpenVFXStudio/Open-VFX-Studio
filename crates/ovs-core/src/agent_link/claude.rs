@@ -100,6 +100,11 @@ pub const WAITS: [(&str, &str); 2] = [
     ("MCP_SERVER_CONNECTION_BATCH_SIZE", "12"),
 ];
 
+/// Claude Code asks Git about the folder it starts in, and Git runs what the folder's own Git settings name: not in a
+/// project somebody else made. Nothing else is lost with it than Git's state and advice on commits, of no use in OVS.
+/// (code.claude.com/docs: "Environment variables".)
+pub const NO_GIT: (&str, &str) = ("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1");
+
 /// The sign-ins offered. With the API key chosen, only the key.
 pub fn methods(by_key: bool) -> Vec<AuthMethodInfo> {
     let m = |id: &str, name: &str, kind| AuthMethodInfo {

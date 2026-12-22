@@ -68,7 +68,8 @@ pub async fn gpu_usage_with(spawner: Arc<dyn Spawner>) -> Option<GpuUsage> {
 
 /// The GPU's use from `nvidia-smi` (NVIDIA only for now). Blocking: call from `spawn_blocking`.
 fn gpu_usage() -> Option<GpuUsage> {
-    let mut cmd = std::process::Command::new("nvidia-smi");
+    let exe = crate::process::resolve_program("nvidia-smi".as_ref(), None, None).ok()?;
+    let mut cmd = std::process::Command::new(exe);
     cmd.args(NVIDIA_USAGE_ARGS);
     #[cfg(windows)]
     {

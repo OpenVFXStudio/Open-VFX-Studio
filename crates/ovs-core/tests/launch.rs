@@ -171,6 +171,11 @@ async fn spawns_ovs_core_headless_and_resolves_once_the_core_is_live() {
             .iter()
             .any(|(k, v)| k == "OVS_HOME" && Path::new(v) == home.path())
     );
+    assert_eq!(
+        calls[0].cwd.as_deref(),
+        Some(home.path()),
+        "in OVS's folder, not in the one of whoever asked"
+    );
     h.shutdown().await.unwrap();
 }
 

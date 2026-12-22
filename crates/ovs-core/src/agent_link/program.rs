@@ -172,17 +172,15 @@ impl Programs for Installed {
     }
 }
 
-/// The maker's program in an installation of its own, checked. Blocking.
-pub fn own_installation(maker: Maker, home: &Path) -> Option<PathBuf> {
+/// The maker's program in an installation of its own, checked, and held as every [`Program`] is. Blocking.
+pub fn own_installation(maker: Maker, home: &Path) -> Option<Program> {
     let places = Places {
         home: Some(home.to_path_buf()),
         ..Places::here(maker)
     };
     let mut own = candidates(maker, &places);
     own.retain(|c| c.source == Source::Installed);
-    choose(maker, &own, &verify, &version_of)
-        .ok()
-        .map(|p| p.path)
+    choose(maker, &own, &verify, &version_of).ok()
 }
 
 /// Where to look.

@@ -2562,6 +2562,7 @@
  "errors.fileUnreadable": "36934e80",
  "errors.lut1d": "89564294",
  "errors.lutBroken": "0603499f",
+ "errors.notFromNpm": "a398523a",
  "errors.needsModel": "bd01948c",
  "errors.diskFull": "3eb12c48",
  "errors.gpuMemory": "35c13425",

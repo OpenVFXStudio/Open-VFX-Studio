@@ -263,6 +263,11 @@ async fn spawn_and_wait(
     let mut spec = SpawnSpec::new(&launch.command)
         .args(&launch.args)
         .env("OVS_HOME", home);
+    // Not in the folder of whoever asks (an agent's: a project): the core runs on after them, and what it starts stands
+    // where it does.
+    if home.is_absolute() && std::fs::create_dir_all(home).is_ok() {
+        spec = spec.cwd(home);
+    }
     for (k, v) in launch.env.iter().flatten() {
         spec = spec.env(k, v);
     }

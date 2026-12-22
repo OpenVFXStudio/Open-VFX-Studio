@@ -913,7 +913,7 @@ impl Spawner for FakeAgentSpawner {
             .collect();
         let who = if args.iter().any(|a| a == "stream-json") {
             Who::Claude
-        } else if args == ["app-server"] {
+        } else if args.last().is_some_and(|a| a == "app-server") {
             Who::Codex
         } else if spec.stdin_piped {
             Who::Other
