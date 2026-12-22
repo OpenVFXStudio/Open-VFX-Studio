@@ -462,7 +462,7 @@ function drawDrag(f: Frame, rows: readonly Row[], drag: DragShown): void {
   // The clips that are held go over the ones that only make room.
   for (const held of [false, true])
     for (const g of drag.ghosts) {
-      if (g.held !== held || g.end <= from || g.start >= to) continue
+      if (g.held !== held || g.end <= from || g.start >= to || g.end === g.start) continue
       const i = index.get(g.track)
       const row = i === undefined ? null : rowOfTrack(rows, i)
       const track = i === undefined ? ({ id: g.track, kind: g.fresh ?? 'video', name: '', muted: false, items: [] } as Track) : tracks[i]!

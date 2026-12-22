@@ -7,7 +7,7 @@ import { itemEnd, snap, snapPoints, type Item, type Sequence, type Track } from 
 import { api } from '../api'
 import { t } from '../i18n'
 import { agentBusy, HUMAN, useStudio } from '../store'
-import { applyPlan, cutAt, note } from './act'
+import { applyPlan, cutAt, heldBy, note } from './act'
 import { commandFor } from './commands'
 import { pastEnds, planDragTo, trackUnder, type DragOf, type DragResult } from './dragPlan'
 import type { DrawOptions } from './draw'
@@ -364,7 +364,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
         // the clip beside it stopped).
         const st = useStudio.getState()
         const plain = p.mode === 'trim' && !ripples(st) && done?.stopped?.why === 'collision'
-        if (seq && done) applyPlan(seq, plain ? { ...done, stopped: undefined } : done, 'gap')
+        if (seq && done) applyPlan(seq, plain ? { ...done, stopped: undefined } : done, 'gap', undefined, done.again)
       }
     }
     stop()
@@ -399,8 +399,8 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
       if (d.limit) return m.footageEnds[d.limit.footage]
       if (p.mode !== 'trim') return by
       // What follows a ripple cannot close up: the gap that stays has its reason beside it.
-      const held = ripples(st) && d.stopped?.why === 'collision' ? latest.current.tracks.findIndex((x) => x.id === d.stopped!.track) : -1
-      if (held >= 0) return `${by} · ${m.inTheWay(trackCalled(latest.current.tracks, held))}`
+      const held = ripples(st) && d.stopped?.why === 'collision' ? heldBy(latest.current.tracks, d.stopped) : []
+      if (held.length) return `${by} · ${m.inTheWay(held)}`
       return `${by} · ${shortTime((mine?.end ?? itemEnd(p.hit.item)) - (mine?.start ?? p.hit.item.start), fps)}`
     }
     return { drag: { mode: p.mode, ghosts: d.ghosts, ...(d.shown ? { shown: d.shown } : {}), caught: d.caught, ...(d.limit ? { limit: d.limit } : {}), tag: { text: words(), x: p.x, y: p.y }, newTrack: t().timeline.newTrack } }
