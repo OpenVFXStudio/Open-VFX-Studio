@@ -1,7 +1,7 @@
 // Markers, the in / out range and loop: what the ruler, the toolbar, the menus and the keys do with them. Markers are
 // the project's (each edit is one batch of ops, so one undo step); the range and loop are this window's alone.
 import { create } from 'zustand'
-import { newId, type Marker, type Sequence } from '@ovs/project'
+import { newId, type Marker, type MarkerPatch, type Sequence } from '@ovs/project'
 import { agentBusy, useStudio, type TimelineRange } from '../store'
 import { contentEnd, xOf, type View } from './hitTest'
 
@@ -22,6 +22,18 @@ export function addMarkerAtPlayhead(): void {
   const here = seq.markers.find((m) => m.at === s.playhead)
   if (here) return useMarks.setState({ open: here.id })
   void s.applyLocal([{ op: 'addMarker', sequence: seq.id, marker: { id: newId('m'), at: s.playhead, label: '', kind: 'marker' } }])
+}
+
+/** Changes a marker by what of `to` is new (a null colour: the usual one); nothing new is no edit. */
+export function saveMarker(sequence: string, marker: Marker, to: { at?: number; label?: string; color?: string | null }): void {
+  const patch: MarkerPatch = {}
+  if (to.at !== undefined && to.at !== marker.at) patch.at = to.at
+  if (to.label !== undefined && to.label.trim() !== marker.label) patch.label = to.label.trim()
+  if (to.color !== undefined && to.color !== (marker.color ?? null)) patch.color = to.color
+  if (Object.keys(patch).length) void useStudio.getState().applyLocal([{ op: 'setMarker', sequence, marker: marker.id, patch }])
+}
+export function removeMarker(sequence: string, marker: string): void {
+  void useStudio.getState().applyLocal([{ op: 'removeMarker', sequence, marker }])
 }
 
 /** The marker nearest `frame` on one side of it (1 after, -1 before). */

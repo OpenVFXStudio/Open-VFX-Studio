@@ -80,6 +80,12 @@
   --tl-header-ink-3: #8b9194;
   --tl-header-hover: rgba(255, 255, 255, 0.08);
   --tl-playhead: #ef5358;
+  /* Markers and the range on the ruler (RulerMarks). A marker's own colour is lightened by white on the dark ruler. */
+  --tl-mark: #4a8fd6;
+  --tl-mark-own: 72%;
+  --tl-range: rgba(255, 255, 255, 0.13);
+  --tl-range-end: #cfd4d3;
+  --tl-range-off: rgba(8, 9, 10, 0.42);
   --tl-selection: #ffffff;
   --tl-selection-edge: rgba(0, 0, 0, 0.55);
   --tl-hatch: rgba(255, 255, 255, 0.09);
@@ -226,6 +232,11 @@
   --tl-header-ink-3: #6b7175;
   --tl-header-hover: rgba(0, 0, 0, 0.07);
   --tl-playhead: #d8353b;
+  --tl-mark: #2f6fb5;
+  --tl-mark-own: 100%;
+  --tl-range: rgba(20, 24, 28, 0.13);
+  --tl-range-end: #4b5256;
+  --tl-range-off: rgba(214, 219, 222, 0.6);
   --tl-selection: #16181a;
   --tl-selection-edge: rgba(255, 255, 255, 0.75);
   --tl-hatch: rgba(0, 0, 0, 0.1);
@@ -719,6 +730,205 @@ textarea {
   top: 9px;
   left: calc(var(--tl-line-w) / 2 - 6.5px);
   fill: var(--tl-playhead);
+}
+/* The in / out range (RulerMarks.tsx): a light band on the ruler, and what is outside it a little fainter. */
+.tl-range,
+.tl-marks {
+  position: absolute;
+  top: 0;
+  bottom: var(--scrollbar);
+  left: var(--tl-headers);
+  right: var(--scrollbar);
+  z-index: 1;
+  pointer-events: none;
+}
+.tl-range-band {
+  position: absolute;
+  top: 0;
+  height: 25px;
+  background: var(--tl-range);
+}
+.tl-range-off {
+  position: absolute;
+  top: 26px;
+  bottom: 0;
+  background: var(--tl-range-off);
+}
+/* The markers over the ruler. A marker at frame 0 is whole: it may reach over the headers' edge, as the playhead does. */
+.tl-marks {
+  clip-path: inset(0 0 0 -6px);
+}
+.tl-range-end {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 8px;
+  height: 25px;
+  box-sizing: border-box;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+  outline: none;
+}
+.tl-range-end::before {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  border: 2px solid var(--tl-range-end);
+}
+.tl-range-end.in::before {
+  left: 0;
+  border-right: none;
+}
+.tl-range-end.out::before {
+  right: 0;
+  border-left: none;
+}
+.tl-range-end:hover::before,
+.tl-range-end.dragging::before {
+  border-color: var(--tl-header-ink);
+}
+.tl-range-end:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -1px;
+}
+.tl-mark {
+  --mark-shown: color-mix(in srgb, var(--mark, var(--tl-mark)) var(--tl-mark-own), white);
+  position: absolute;
+  top: 0;
+  left: -8px;
+  height: 17px;
+  min-height: 0;
+  padding: 1px 3px 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 1px;
+  border: none;
+  border-radius: calc(var(--r-small) - 3px);
+  background: none;
+  box-shadow: none;
+  filter: none;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+}
+.tl-mark:hover:not(:disabled) {
+  background: none;
+  box-shadow: none;
+  filter: none;
+}
+.tl-mark:active:not(:disabled) {
+  scale: none;
+}
+.tl-mark svg {
+  flex: none;
+  fill: var(--mark-shown);
+}
+.tl-mark:hover svg,
+.tl-mark.open svg,
+.tl-mark.dragging svg {
+  stroke: var(--tl-header-ink);
+  stroke-width: 1.5;
+  overflow: visible;
+}
+/* A chapter stands on a line down the whole ruler. */
+.tl-mark.chapter::before {
+  content: '';
+  position: absolute;
+  left: 7.5px;
+  top: 8px;
+  width: 1px;
+  height: 17px;
+  background: var(--mark-shown);
+}
+/* On the ruler's own colour, so the time under it never shows through the name. */
+.tl-mark-name {
+  padding: 0 4px 0 2px;
+  border-radius: calc(var(--r-small) - 4px);
+  background: var(--tl-ruler);
+  color: var(--tl-header-ink);
+  font: 500 var(--fs-tiny) / 14px var(--ui);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-mark:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 0;
+}
+/* A marker on the move: its line down the tracks and its time. */
+.tl-mark.dragging {
+  z-index: 1;
+  cursor: grabbing;
+}
+.tl-mark.dragging::after {
+  content: '';
+  position: absolute;
+  left: 7.5px;
+  top: 13px;
+  width: 1px;
+  height: 100vh;
+  background: var(--mark-shown);
+}
+.tl-mark-time {
+  position: absolute;
+  top: 28px;
+  left: 12px;
+  padding: 1px 6px;
+  border-radius: calc(var(--r-small) - 2px);
+  background: var(--tl-header-group);
+  color: var(--tl-header-ink);
+  font: 500 var(--fs-tiny) var(--tc);
+  font-variant-numeric: tabular-nums;
+}
+/* Its name and colour (a double click). */
+.mark-popover {
+  width: 236px;
+  min-width: 0;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mark-popover-head,
+.mark-popover-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--fs-ui);
+  color: var(--ink-2);
+}
+.mark-popover-time {
+  font-family: var(--tc);
+  font-variant-numeric: tabular-nums;
+}
+.mark-colors {
+  display: flex;
+  justify-content: space-between;
+}
+.mark-color {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--mark, var(--tl-mark));
+  cursor: pointer;
+}
+.mark-color input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.mark-color.on {
+  box-shadow:
+    0 0 0 2px var(--panel, var(--tl-header-group)),
+    0 0 0 4px var(--ink);
+}
+.mark-color:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 5px;
 }
 .tl-time {
   flex: none;

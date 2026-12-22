@@ -1,0 +1,232 @@
+// Markers and the in / out range on the timeline's ruler (RulerMarks.tsx), and the timeline following the playhead.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { Marker, Op, Sequence } from '@ovs/project'
+import { useStudio } from '../src/store'
+import type { TimelineView } from '../src/timeline/useTimelineView'
+import type { View } from '../src/timeline/hitTest'
+import { useMarks } from '../src/timeline/marks'
+import { RulerMarks } from '../src/timeline/RulerMarks'
+import { inSight, pageTo } from '../src/timeline/useFollow'
+import { useState } from 'react'
+import { buildFixture } from './fixtures'
+
+let sent: Op[][] = []
+let seq: Sequence
+let setView: (next: (v: View) => View) => void
+let view: View
+const st = () => useStudio.getState()
+const mark = (id: string, at: number, label = '', extra: Partial<Marker> = {}): Marker => ({ id, at, label, kind: 'marker', ...extra })
+
+/** One frame a pixel, 400 px wide, from frame 0; the fixture's cuts are at 0, 50, 100, 120, 180, 250, 300, 400. */
+function Host() {
+  const [v, put] = useState<View>({ startFrame: 0, framesPerPx: 1, scrollY: 0 })
+  view = v
+  setView = put
+  const tv = { view: v, size: { w: 400, h: 200, dpr: 1 }, setView: put, canvas: { current: null } } as unknown as TimelineView
+  const s = useStudio((x) => x.sequences.get(x.currentSequence!)!)
+  return (
+    <div className="timeline-wrap" tabIndex={0} data-testid="wrap">
+      <RulerMarks sequence={s} fps={30} tv={tv} />
+    </div>
+  )
+}
+function open(markers: Marker[]) {
+  const fx = buildFixture()
+  seq = { ...fx.sequences.get(fx.seqId)!, markers }
+  sent = []
+  useMarks.setState({ open: null })
+  useStudio.setState({
+    project: fx.project, sequences: new Map([[seq.id, seq]]), currentSequence: seq.id, playhead: 0, controlEdit: null, playing: false, lang: 'en',
+    range: null, agentWork: { editing: [], stopped: null }, applyLocal: async (ops: Op[]) => void sent.push(ops),
+  })
+  return render(<Host />)
+}
+const btn = (name: RegExp) => screen.getByRole('button', { name })
+const down = (el: Element, x: number, more = {}) => fireEvent.pointerDown(el, { button: 0, pointerId: 1, clientX: x, ...more })
+const move = (x: number, more = {}) => fireEvent.pointerMove(window, { pointerId: 1, clientX: x, ...more })
+const up = (x: number, more = {}) => fireEvent.pointerUp(window, { pointerId: 1, clientX: x, ...more })
+
+beforeEach(() => {
+  // jsdom has no PointerEvent: its pointer events carry no clientX or pointerId without one.
+  if (!('PointerEvent' in window)) vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerId: number; constructor(t: string, o: PointerEventInit = {}) { super(t, o); this.pointerId = o.pointerId ?? 0 } })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  useStudio.setState({ range: null, playing: false })
+})
+
+describe('markers on the ruler', () => {
+  it('says what each is: kind, name and time; a name shows beside it where there is room', () => {
+    open([mark('a', 60, 'Intro'), mark('b', 210, 'Second part', { kind: 'chapter' })])
+    expect(btn(/Marker Intro · 00:00:02:00/).textContent).toBe('Intro')
+    expect(btn(/Chapter Second part · 00:00:07:00/).className).toContain('chapter')
+  })
+
+  it('a click goes there and edits nothing', () => {
+    open([mark('a', 60)])
+    down(btn(/Marker/), 60)
+    up(61)
+    expect(st().playhead).toBe(60)
+    expect(sent).toEqual([])
+  })
+
+  it('a drag moves it, as one edit; it catches a cut within 8 px, and not with Alt', () => {
+    open([mark('a', 60)])
+    down(btn(/Marker/), 60)
+    move(90)
+    move(155)
+    expect(sent).toEqual([])
+    expect(btn(/00:00:05:05/)).toBeTruthy()
+    up(155)
+    expect(sent).toEqual([[{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { at: 155 } }]])
+    down(btn(/Marker/), 60)
+    move(176)
+    up(176)
+    expect(sent[1]).toEqual([{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { at: 180 } }])
+    down(btn(/Marker/), 60)
+    move(176, { altKey: true })
+    up(176, { altKey: true })
+    expect(sent[2]).toEqual([{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { at: 176 } }])
+  })
+
+  it('Escape gives the drag up', () => {
+    open([mark('a', 60)])
+    down(btn(/Marker/), 60)
+    move(155)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(btn(/00:00:02:00/)).toBeTruthy()
+    up(155)
+    expect(sent).toEqual([])
+  })
+
+  it('a double click or Enter opens its name and colour; Enter keeps both as one edit', () => {
+    open([mark('a', 60, 'Old')])
+    fireEvent.doubleClick(btn(/Marker/))
+    const field = screen.getByRole('textbox', { name: 'Name' })
+    expect(document.activeElement).toBe(field)
+    fireEvent.change(field, { target: { value: 'New ' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Red' }))
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(sent).toEqual([[{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { label: 'New', color: '#a8433f' } }]])
+    expect(useMarks.getState().open).toBeNull()
+  })
+
+  it('Escape in it keeps nothing; a click elsewhere keeps what was written; nothing new is no edit', () => {
+    open([mark('a', 60, 'Old')])
+    const write = (value: string) => {
+      fireEvent.keyDown(btn(/Marker Old/), { key: 'Enter' })
+      fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value } })
+    }
+    write('Mistake')
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'Escape' })
+    expect(sent).toEqual([])
+    write('Old')
+    fireEvent.mouseDown(document.body)
+    expect(sent).toEqual([])
+    write('Kept')
+    fireEvent.mouseDown(document.body)
+    expect(sent).toEqual([[{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { label: 'Kept' } }]])
+  })
+
+  it('from the keyboard: arrows go from marker to marker, comma and full stop move it, Delete removes it', () => {
+    open([mark('a', 60, 'A'), mark('b', 210, 'B')])
+    // One stop for Tab, whatever their number.
+    expect(btn(/Marker A/).tabIndex).toBe(0)
+    expect(btn(/Marker B/).tabIndex).toBe(-1)
+    fireEvent.keyDown(btn(/Marker A/), { key: 'ArrowRight' })
+    expect(st().playhead).toBe(210)
+    expect(btn(/Marker B/).tabIndex).toBe(0)
+    fireEvent.keyDown(btn(/Marker B/), { key: ',', code: 'Comma' })
+    fireEvent.keyDown(btn(/Marker B/), { key: '>', code: 'Period', shiftKey: true })
+    fireEvent.keyDown(btn(/Marker B/), { key: 'Delete' })
+    expect(sent.map((o) => o[0])).toEqual([
+      { op: 'setMarker', sequence: seq.id, marker: 'b', patch: { at: 209 } },
+      { op: 'setMarker', sequence: seq.id, marker: 'b', patch: { at: 220 } },
+      { op: 'removeMarker', sequence: seq.id, marker: 'b' },
+    ])
+  })
+
+  it('while an agent works a marker still takes the playhead, and nothing else', () => {
+    open([mark('a', 60)])
+    act(() => useStudio.setState({ agentWork: { editing: [{ actor: 'x', runId: 'r', description: '', sinceSec: 0 }], stopped: null } }))
+    down(btn(/Marker/), 60)
+    move(155)
+    up(155)
+    fireEvent.doubleClick(btn(/Marker/))
+    fireEvent.keyDown(btn(/Marker/), { key: 'Delete' })
+    expect(st().playhead).toBe(60)
+    expect(sent).toEqual([])
+    expect(useMarks.getState().open).toBeNull()
+  })
+})
+
+describe('the range on the ruler', () => {
+  it('its ends are sliders: the arrows move them a frame, with Shift ten, and Delete clears the range', () => {
+    open([])
+    act(() => useStudio.setState({ range: { in: 60, out: 210 } }))
+    const start = screen.getByRole('slider', { name: 'In point' })
+    expect(start.getAttribute('aria-valuetext')).toBe('00:00:02:00')
+    fireEvent.keyDown(start, { key: 'ArrowRight' })
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Out point' }), { key: 'ArrowLeft', shiftKey: true })
+    expect(st().range).toEqual({ in: 61, out: 200 })
+    fireEvent.keyDown(start, { key: 'Delete' })
+    expect(st().range).toBeNull()
+    expect(sent).toEqual([])
+  })
+
+  it('an end is dragged, never past the other; Escape puts it back', () => {
+    open([])
+    act(() => useStudio.setState({ range: { in: 60, out: 210 } }))
+    const start = screen.getByRole('slider', { name: 'In point' })
+    down(start, 62)
+    move(152)
+    up(152)
+    expect(st().range).toEqual({ in: 150, out: 210 })
+    down(start, 150)
+    move(390)
+    expect(screen.getByRole('slider', { name: 'In point' }).getAttribute('aria-valuenow')).toBe('209')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(st().range).toEqual({ in: 150, out: 210 })
+  })
+})
+
+describe('following the playhead', () => {
+  const v = { startFrame: 0, framesPerPx: 1, scrollY: 0 }
+  it('turns to a page that starts just before the playhead; backwards, to one that ends just after it', () => {
+    expect(inSight(v, 400, 400)).toBe(true)
+    expect(pageTo(v, 400, 300, 'forward')).toBe(v)
+    expect(pageTo(v, 400, 401, 'forward').startFrame).toBe(381)
+    expect(pageTo({ ...v, startFrame: 1000 }, 400, 999, 'back').startFrame).toBe(619)
+    expect(pageTo(v, 400, 1000, 'jump').startFrame).toBe(800)
+    expect(pageTo({ ...v, startFrame: 500 }, 400, 3, 'forward').startFrame).toBe(0)
+  })
+
+  it('while playing the view moves on when the playhead leaves it, not after the user scrolled away', () => {
+    open([])
+    act(() => useStudio.setState({ playing: true, playhead: 390 }))
+    act(() => st().setPlayhead(401))
+    expect(view.startFrame).toBe(381)
+    act(() => setView((o) => ({ ...o, startFrame: 1500 })))
+    act(() => st().setPlayhead(402))
+    expect(view.startFrame).toBe(1500)
+    // Back in sight, by hand: it is followed again.
+    act(() => setView((o) => ({ ...o, startFrame: 300 })))
+    act(() => st().setPlayhead(701))
+    expect(view.startFrame).toBe(681)
+    // The next playback starts by showing where it plays.
+    act(() => setView((o) => ({ ...o, startFrame: 1500 })))
+    act(() => useStudio.setState({ playing: false }))
+    act(() => useStudio.setState({ playing: true }))
+    expect(view.startFrame).toBe(681)
+  })
+
+  it('paused, a playhead moved out of sight is brought to the middle; a scroll by hand stays', () => {
+    open([])
+    act(() => st().setPlayhead(1000))
+    expect(view.startFrame).toBe(800)
+    act(() => setView((o) => ({ ...o, startFrame: 0 })))
+    expect(view.startFrame).toBe(0)
+  })
+})

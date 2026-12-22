@@ -16,6 +16,7 @@ import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
 import { rowOfTrack } from './rows'
+import { RulerMarks } from './RulerMarks'
 import { forgetText } from './text'
 import { TrackHeaders } from './TrackHeaders'
 import { useAssetImages } from './useAssetImages'
@@ -336,6 +337,7 @@ export function Timeline() {
           />
           {contentEnd(tracks) === 0 && <p className="tl-empty">{m.timeline.empty}</p>}
         </div>
+        {sequence && <RulerMarks sequence={sequence} fps={fps} tv={tv} />}
         <Playhead view={view} width={size.w} dpr={size.dpr} />
         <div ref={tv.hBar} className="timeline-hscroll" data-testid="timeline-hscroll" onScroll={tv.onHScroll}>
           <div style={{ width: tv.hRange.contentPx, height: 1 }} />
