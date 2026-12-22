@@ -301,7 +301,7 @@ async fn only_what_was_checked_is_known() {
     let c = ovs(&hub, json!({"files": [{"repo": "acme/made", "revision": REV, "sha256": {"lama.pt": sha(b"another one")}}]})).await;
     button(&c, "use", json!({ "folder": to })).await;
     let done = install(&c, "made").await;
-    assert_eq!(done["error"]["code"], "ModelNotChecked", "{done}");
+    assert_eq!(done["error"]["code"], "ModelDownloadDiffers", "{done}");
     assert!(!c.models.installed("made"));
 }
 
@@ -341,7 +341,7 @@ async fn what_a_download_brings_is_compared_too() {
     let b = ovs(&hub, json!({})).await;
     button(&b, "use", json!({ "folder": to })).await;
     let done = install(&b, "made").await;
-    assert_eq!(done["error"]["code"], "ModelNotChecked", "{done}");
+    assert_eq!(done["error"]["code"], "ModelDownloadDiffers", "{done}");
     assert!(!b.models.installed("made"));
     assert!(!made(&to).join("model.safetensors").exists());
     assert!(

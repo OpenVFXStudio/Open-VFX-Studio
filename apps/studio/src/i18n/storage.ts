@@ -22,6 +22,10 @@ export const storageEn = {
     leftOf: (models: string) => `For ${models}, not in use`,
     other: 'Download cache',
     withPython: (size: string) => `${size} of it is its Python`,
+    /** Beside a model that came with a folder: this OVS did not put its files there and has not checked them. */
+    notChecked: 'Not checked',
+    /** The same on its card in the library, above Install. */
+    notCheckedHint: 'The files are here but not checked. Install checks them; that needs the internet.',
     remove: 'Remove',
     removeOf: (name: string) => `Remove ${name}`,
     removeAsk: (name: string, size: string) => `Remove ${name}? This frees ${size}. To use it again, it has to be downloaded again.`,
@@ -82,6 +86,8 @@ export const storageEn = {
     deleteCopyAsk: (folder: string) => `Delete what was copied to ${folder}? The models OVS uses stay.`,
     /** What a move left is on a drive that is not there now. */
     leftAway: (folder: string) => `An earlier move left files in ${folder}, which is not connected now.`,
+    /** The folder a move left is another OVS's by now. */
+    leftTaken: (folder: string) => `Another OVS uses ${folder} now.`,
     forget: 'Forget',
     forgetHint: 'OVS asks about them no more. The files stay on the drive.',
     deleted: (size: string) => `${size} freed.`,
@@ -130,6 +136,10 @@ export const storageEn = {
       OtherOvs: 'Another OVS is running. Close it, then try again.',
       FolderIsThere: 'The models are there again.',
       NothingToDelete: 'There is nothing to delete.',
+      ModelNotChecked: 'The files of this model were changed or not checked. Install it again; files that are right are kept.',
+      ModelCheckOffline: 'The files here could not be checked. Connect to the internet, then install again.',
+      ModelDownloadDiffers: 'A downloaded file is not the one Hugging Face says it is. Try again later.',
+      AddonNotUsed: 'This add-on is not used, for its file is blocked or changed. Remove it.',
     },
   },
 }
@@ -153,6 +163,8 @@ export const storageKo: typeof storageEn = {
     leftOf: (models) => `아직 안 쓰는 파일: ${models}`,
     other: '다운로드 캐시',
     withPython: (size) => `이 중 ${size}는 전용 파이썬`,
+    notChecked: '확인 안 됨',
+    notCheckedHint: '파일은 있지만 아직 확인하지 않았어요. 설치를 누르면 확인해요. 인터넷이 필요해요.',
     remove: '제거',
     removeOf: (name) => `제거: ${name}`,
     removeAsk: (name, size) => `제거할까요? ${name}. ${size}가 비워져요. 다시 쓰려면 다시 내려받아야 해요.`,
@@ -206,6 +218,7 @@ export const storageKo: typeof storageEn = {
     deleteCopy: '복사본 삭제',
     deleteCopyAsk: (folder) => `복사한 파일을 삭제할까요? ${folder}. OVS가 쓰는 모델은 그대로 있어요.`,
     leftAway: (folder) => `옮기다 남은 파일이 있는 폴더가 지금 연결돼 있지 않아요: ${folder}`,
+    leftTaken: (folder) => `이제 다른 OVS가 쓰는 폴더예요: ${folder}`,
     forget: '잊기',
     forgetHint: '더는 묻지 않아요. 파일은 드라이브에 그대로 있어요.',
     deleted: (size) => `${size}를 비웠어요.`,
@@ -252,6 +265,10 @@ export const storageKo: typeof storageEn = {
       OtherOvs: '다른 OVS가 실행 중이에요. 닫고 다시 해 주세요.',
       FolderIsThere: '모델 폴더를 다시 찾았어요.',
       NothingToDelete: '지울 것이 없어요.',
+      ModelNotChecked: '이 모델의 파일이 바뀌었거나 확인되지 않았어요. 다시 설치해 주세요. 맞는 파일은 그대로 써요.',
+      ModelCheckOffline: '여기 있는 파일을 확인할 수 없었어요. 인터넷에 연결하고 다시 설치해 주세요.',
+      ModelDownloadDiffers: '내려받은 파일이 Hugging Face가 알려 준 파일과 달라요. 나중에 다시 해 주세요.',
+      AddonNotUsed: '파일이 차단됐거나 바뀌어서 이 애드온을 쓰지 않아요. 제거해 주세요.',
     },
   },
 }

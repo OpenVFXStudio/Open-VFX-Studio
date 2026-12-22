@@ -62,7 +62,21 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 const picker = (path: string) => ((window as any).ovsDesktop = { shell: 'x', pick: async () => [path] })
 const refused = (code: string, more = {}) => ({ status: 409, body: { error: { code, message: 'core text', ...more } } })
 
+it('says why a model or an add-on whose files were not checked does not run', () => {
+  const said = (code: string) => plainError(new ApiError(409, { code, message: 'core text' }), en)
+  expect(said('ModelNotChecked')).toBe('The files of this model were changed or not checked. Install it again; files that are right are kept.')
+  expect(said('ModelCheckOffline')).toBe('The files here could not be checked. Connect to the internet, then install again.')
+  expect(said('ModelDownloadDiffers')).toBe('A downloaded file is not the one Hugging Face says it is. Try again later.')
+  expect(said('AddonNotUsed')).toBe('This add-on is not used, for its file is blocked or changed. Remove it.')
+})
+
 describe('what takes space', () => {
+  it('names a model that is there but was not checked', async () => {
+    storage.sizes.rows = [row({ unchecked: true })]
+    show()
+    expect((await screen.findByRole('listitem')).textContent).toBe('PaintNot checked30\u00a0GBRemove')
+  })
+
   it('lists the largest first with the total and what is free, and names what is not a model', async () => {
     show()
     const rows = within(await screen.findByRole('list', { name: 'What takes space' })).getAllByRole('listitem')
@@ -190,6 +204,16 @@ describe('moving the models', () => {
     render(<ModelsNotice />)
     await act(async () => void (await new Promise((r) => setTimeout(r, 30))))
     expect(screen.queryByRole('region', { name: 'Models folder' })).toBeNull()
+  })
+
+  it('says that another OVS uses the old folder by now, and offers only to forget it', async () => {
+    const left = { state: 'old', folder: 'E:\\ovs-models', usual: false, there: false, taken: true, bytes: GB, why: null, file: null }
+    folder = { folder: 'F:\\ovs-models', usual: false, there: true, moving: false, left }
+    show()
+    expect(await screen.findByText('Another OVS uses E:\\ovs-models now.')).toBeTruthy()
+    for (const b of ['Delete old', 'Look again']) expect(screen.queryByRole('button', { name: b })).toBeNull()
+    click('Forget')
+    await waitFor(() => expect(sent('POST').at(-1)?.url).toBe('/api/models/folder/old/keep'))
   })
 
   it('says so when the old folder went away before it was deleted', async () => {

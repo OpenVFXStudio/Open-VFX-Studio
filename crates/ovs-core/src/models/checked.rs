@@ -686,7 +686,7 @@ where
         }
     }
     Err(refused(
-        NOT_CHECKED,
+        "ModelDownloadDiffers",
         format!(
             "{} was not installed: what is downloaded for it is not what Hugging Face says it has. Try again later.",
             r.name
