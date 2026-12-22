@@ -473,6 +473,83 @@ describe('what holds a ripple up', () => {
   })
 })
 
+describe('a clip and its sound that begin or end apart (J and L cuts)', () => {
+  /** V1: a, b, c. A1: their sounds; the sound of b begins at `cut`, with the picture at 100. */
+  const talk = (cut: number, more = true) =>
+    sequence(
+      track('V1', 'video', [clip('a', 0, 100, { link: 'la', audio: false }), clip('b', 100, 200, { link: 'lb', in: 300, audio: false }), ...(more ? [clip('c', 200, 260, { link: 'lc', audio: false })] : [])]),
+      track('A1', 'audio', [clip('as', 0, cut, { link: 'la' }), clip('bs', cut, 200, { link: 'lb', in: 200 + cut }), ...(more ? [clip('cs', 200, 260, { link: 'lc' })] : [])]),
+    )
+  const sync = (seq: Sequence) => ['b', 'c'].filter((id) => seq.tracks.some((t) => t.items.some((i) => i.id === id))).map((id) => drift(seq, id))
+  const both = ['a', 'as']
+  it('ripple delete: the next clip keeps its sound, and the frames that stay open are said', () => {
+    for (const more of [true, false]) {
+      const p = rippleDelete(talk(90, more), both)
+      expect(view(applied(talk(90, more), p))).toMatchObject({ V1: more ? 'b 10-110, c 110-170' : 'b 10-110', A1: more ? 'bs 0-110, cs 110-170' : 'bs 0-110' })
+      expect(p.stopped).toEqual({ why: 'collision', track: 'A1' })
+    }
+  })
+  it('ripple delete: a sound that begins after its picture leaves no black', () => {
+    for (const more of [true, false]) {
+      const p = rippleDelete(talk(110, more), both)
+      expect(view(applied(talk(110, more), p)).V1).toBe(more ? 'b 0-100, c 100-160' : 'b 0-100')
+      expect(sync(applied(talk(110, more), p))).toEqual(more ? [0, 0] : [0])
+      expect(p.stopped).toBeUndefined()
+    }
+  })
+  it('in the middle of a video: closes to the last frame when the cuts lie alike, else says what stays open', () => {
+    const seq = (cut: number) =>
+      sequence(
+        track('V1', 'video', [clip('z', 0, 50), clip('a', 50, 100, { link: 'la' }), clip('b', 100, 200, { link: 'lb', in: 300 })]),
+        track('A1', 'audio', [clip('zs', 0, 45), clip('as', 45, cut, { link: 'la' }), clip('bs', cut, 200, { link: 'lb', in: 200 + cut })]),
+      )
+    const even = rippleDelete(seq(95), both)
+    expect(even.stopped).toBeUndefined()
+    expect(view(applied(seq(95), even))).toMatchObject({ V1: 'z 0-50, b 50-150', A1: 'zs 0-45, bs 45-150' })
+    const p = rippleDelete(seq(90), both)
+    expect(p.stopped).toEqual({ why: 'collision', track: 'A1' })
+    expect(view(applied(seq(90), p))).toMatchObject({ V1: 'z 0-50, b 55-155', A1: 'zs 0-45, bs 45-155' })
+  })
+  it('the sound of the next clip goes along where there is room, though it begins in the gap', () => {
+    const seq = sequence(track('V1', 'video', [clip('a', 50, 150), clip('b', 150, 250, { link: 'l', in: 300 })]), track('A1', 'audio', [clip('bs', 140, 250, { link: 'l', in: 290 })]))
+    const p = rippleDelete(seq, ['a'])
+    expect(p.stopped).toBeUndefined()
+    expect(view(applied(seq, p))).toMatchObject({ V1: 'b 50-150', A1: 'bs 40-150' })
+    // Closing it to frame 0: the sound gets there first.
+    const next = applied(seq, p)
+    expect(closeGap(next, 'V1', 0).stopped).toEqual({ why: 'collision', track: 'A1' })
+    expect(view(applied(next, closeGap(next, 'V1', 0)))).toMatchObject({ V1: 'b 10-110', A1: 'bs 0-110' })
+  })
+  it('one half deleted or trimmed: the other holds the next pair back, and is said to belong to it', () => {
+    const p = rippleDelete(talk(90), ['a'])
+    expect(p).toEqual({ ops: [{ op: 'deleteItem', sequence: 'q1', item: 'a', expect: 1 }], stopped: { why: 'collision', track: 'A1', held: { tracks: [], linked: ['A1'] } } })
+    expect(sync(applied(talk(90), trimItems(talk(90), ['a'], 'end', -10, { ripple: true, sourceFrames })))).toEqual([0, 0])
+  })
+  it('a gap at the picture cut takes the sound of the next clip along', () => {
+    for (const cut of [90, 100, 110]) {
+      const p = insertGap(talk(cut), 100, 30)
+      expect(p.stopped).toBeUndefined()
+      expect(view(applied(talk(cut), p))).toMatchObject({ V1: 'a 0-100, b 130-230, c 230-290', A1: `as 0-${cut}, bs ${cut + 30}-230, cs 230-290` })
+    }
+  })
+  it('a gap in a picture leaves its sound with it, though that begins there', () => {
+    const p = insertGap(talk(110), 105, 30)
+    expect(view(applied(talk(110), p))).toMatchObject({ V1: 'a 0-100, b 100-200, c 230-290', A1: 'as 0-110, bs 110-200, cs 230-290' })
+  })
+  it('an end trimmed out by one half pushes both of the next on', () => {
+    const p = trimItems(talk(90), ['a'], 'end', 10, { ripple: true, sourceFrames })
+    expect(view(applied(talk(90), p))).toMatchObject({ V1: 'a 0-110, b 110-210, c 210-270', A1: 'as 0-90, bs 100-210, cs 210-270' })
+    const l = trimItems(talk(110), ['as'], 'end', 10, { ripple: true, sourceFrames })
+    expect(sync(applied(talk(110), l))).toEqual([0, 0])
+  })
+  it('a gap opened where a sound would then lie on another: it stays, and that is told', () => {
+    const seq = sequence(track('V1', 'video', [clip('b', 100, 200, { link: 'l', in: 300 })]), track('A1', 'audio', [clip('bs', 60, 80, { link: 'l', in: 260 }), clip('q', 85, 99)]))
+    const p = insertGap(seq, 100, 10)
+    expect(p.stopped).toEqual({ why: 'drifted', track: 'A1' })
+    expect(view(applied(seq, p))).toMatchObject({ V1: 'b 110-210', A1: 'bs 60-80, q 85-99' })
+  })
+})
+
 describe('a track that does not follow cuts (ripple: false)', () => {
   const stays = { ripple: false } as const
   const [p, q] = [pair('1', 10, 20), pair('2', 20, 30)]

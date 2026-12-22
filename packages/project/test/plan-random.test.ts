@@ -71,6 +71,8 @@ function randomClip(r: Rand, id: string, start: number, len: number): Item {
   return s.duration! <= 60 ? s : c
 }
 
+const len = (i: Item) => itemEnd(i) - i.start
+
 function randomSequence(r: Rand): Sequence {
   let n = 0
   const id = () => `x${++n}`
@@ -106,12 +108,15 @@ function randomSequence(r: Rand): Sequence {
     t.items.sort((a, b) => a.start - b.start)
     return true
   }
-  // Pairs: the sound of a clip on a sound track, some of them drifted. Copies: the cut-out over its original.
+  // Pairs: the sound of a clip on a sound track, some of them drifted, some beginning and ending apart (J and L cuts).
+  // Copies: the cut-out over its original.
   for (const t of tracks.filter((x) => x.kind === 'video'))
     for (const it of [...t.items]) {
       if (it.type !== 'clip' || it.asset === 'still' || it.linkedTo !== undefined) continue
       if (r.chance(0.5)) {
-        const sound = { ...it, id: id(), start: it.start + (r.chance(0.7) ? 0 : r.int(-4, 4)), link: `l${n}` }
+        let sound = { ...it, id: id(), start: it.start + r.pick([0, 0, 0, r.int(-4, 4), r.int(-25, 25)]), link: `l${n}` }
+        const [from, to] = [r.int(-15, 15), r.int(-15, 15)]
+        if (r.chance(0.35) && it.speed === undefined && len(it) + to - from > 0 && it.in + from >= 0 && it.out + to <= 1000) sound = { ...sound, start: it.start + from, in: it.in + from, out: it.out + to }
         if (put(r.pick(tracks.filter((x) => x.kind === 'audio')), sound)) Object.assign(it, { audio: false, link: sound.link })
       }
       if (r.chance(0.25)) {
@@ -154,7 +159,6 @@ const places = (seq: Sequence): Map<string, Place> => {
   return m
 }
 const bare = (seq: Sequence) => ({ ...seq, tracks: seq.tracks.map((t) => ({ ...t, items: t.items.map(({ version: _v, ...i }) => i) })) })
-const len = (i: Item) => itemEnd(i) - i.start
 
 type Go = (p: Plan, gone?: Iterable<string>) => Map<string, Place>
 /** The captions a ripple that closes gaps may cut, and where that leaves each: its ends go where markers there go, and it
@@ -220,6 +224,43 @@ function partners(seq: Sequence, was: Map<string, Place>, now: Map<string, Place
     // Belongs to nothing, not even over others.
     if (by(id) !== 0) expect([...was.keys()].some((m) => m !== id && (key(m).includes(id) || key(id).includes(m)))).toBe(true)
   }
+}
+
+/** The items that belong to something that begins on another frame: these go, or stay, with it, whatever their own place. */
+function uneven(was: Map<string, Place>, seq: Sequence, rows: (t: Track) => boolean): Set<string> {
+  const out = new Set<string>()
+  for (const id of was.keys()) {
+    const mates = [...family(seq, id)].filter((m) => was.has(m) && rows(was.get(m)!.track))
+    if (mates.some((m) => was.get(m)!.item.start !== was.get(mates[0]!)!.item.start)) out.add(id)
+  }
+  return out
+}
+/** All that belongs to an item, over any number of links and copies. */
+function family(seq: Sequence, id: string): Set<string> {
+  const out = new Set([id])
+  const clips = seq.tracks.flatMap((t) => t.items).filter((i): i is ClipItem => i.type === 'clip')
+  for (let n = 0; n !== out.size; ) {
+    n = out.size
+    const mine = clips.filter((c) => out.has(c.id))
+    for (const c of clips) if (mine.some((m) => (m.link !== undefined && m.link === c.link) || m.linkedTo === c.id || c.linkedTo === m.id || (m.linkedTo !== undefined && m.linkedTo === c.linkedTo))) out.add(c.id)
+  }
+  return out
+}
+/** What belongs together goes the same way on the tracks that ripple, or the plan says that it did not. A family with
+ *  several items on one track is passed over: those have a place each. */
+function together(seq: Sequence, was: Map<string, Place>, now: Map<string, Place>, skip: ReadonlySet<string>, edited: ReadonlySet<string>, plan: Plan, only: (t: Track) => boolean = () => true): number {
+  let pairs = 0
+  for (const id of was.keys()) {
+    const all = family(seq, id)
+    if (all.size < 2 || [...all].some((m) => edited.has(m))) continue
+    const mates = [...all].filter((m) => now.has(m) && !skip.has(m) && !was.get(m)!.track.locked && only(was.get(m)!.track))
+    if (mates.length < 2 || new Set(mates.map((m) => was.get(m)!.track.id)).size < mates.length) continue
+    pairs++
+    const by = new Set(mates.map((m) => now.get(m)!.item.start - was.get(m)!.item.start))
+    if (by.size > 1) expect(plan.stopped, `${mates} came apart`).toBeDefined()
+    if (by.size > 1) expect(plan.ops.some((o) => o.op === 'moveItem' && now.get(o.item)!.item.start > was.get(o.item)!.item.start), `${mates} came apart when a gap closed`).toBe(true)
+  }
+  return pairs
 }
 
 type Run = { r: Rand; seq: Sequence; was: Map<string, Place>; ids: string[]; open: Set<string>; go: Go; marks: () => number[] }
@@ -336,7 +377,9 @@ const planners: Record<string, (x: Run) => void> = {
     // Everything but the trimmed items themselves went alike, by whole gaps when nothing stood in the way.
     const stay = left(was, named.map((i) => was.get(i)!.track).concat([...trimmed].map((i) => was.get(i)!.track)))
     partners(seq, was, now, stay, plan, trimmed)
-    const still = new Set([...trimmed, ...stay, ...cut.keys()])
+    const takes = (t: Track) => !t.locked && (t.ripple !== false || [...took].some((i) => was.get(i)!.track === t))
+    if (by !== 0) together(seq, was, now, stay, took, plan)
+    const still = new Set([...trimmed, ...stay, ...cut.keys(), ...uneven(was, seq, takes)])
     const moves = ripple(was, now, still)
     moves.forEach((m, k) => expect(Math.abs(m)).toBeGreaterThanOrEqual(Math.abs(moves[k - 1] ?? 0)))
     if (by !== 0 && !plan.stopped) for (const m of moves) expect(Math.abs(m % by)).toBe(0)
@@ -374,7 +417,8 @@ const planners: Record<string, (x: Run) => void> = {
     goesOn(seq, (s) => rippleDelete(s, ids))
     const off = left(was, gone.map((i) => was.get(i)!.track))
     partners(seq, was, now, new Set([...off].filter((i) => now.has(i))), plan, new Set(gone))
-    const stay = new Set([...off, ...cut.keys()])
+    together(seq, was, now, off, new Set(gone), plan)
+    const stay = new Set([...off, ...cut.keys(), ...uneven(was, seq, (t) => !t.locked && (t.ripple !== false || gone.some((i) => was.get(i)!.track === t)))])
     const moves = ripple(was, now, stay)
     moves.forEach((m, k) => expect(m).toBeLessThanOrEqual(moves[k - 1] ?? 0))
     withItems(x, now, (at) => gone.some((i) => at >= was.get(i)!.item.start && at < itemEnd(was.get(i)!.item)), stay)
@@ -404,8 +448,10 @@ const planners: Record<string, (x: Run) => void> = {
     goesOn(seq, (s) => closeGap(s, t.id, at))
     const off = left(was, [t])
     partners(seq, was, now, off, plan, new Set())
-    const stay = new Set([...off, ...[...cut.keys()].filter((i) => was.get(i)!.item.start < (next?.start ?? 0))])
-    const d = oneAmount(ripple(was, now, stay))
+    together(seq, was, now, off, new Set(), plan)
+    const stay = new Set([...off, ...[...cut.keys()].filter((i) => was.get(i)!.item.start < (next?.start ?? 0)), ...uneven(was, seq, (x) => !x.locked && (x.ripple !== false || x === t))])
+    // When all that went belongs to something: as far as the item after the gap.
+    const d = oneAmount(ripple(was, now, stay)) || (next && now.has(next.id) ? now.get(next.id)!.item.start - next.start : 0)
     withItems(x, now, (at) => next !== undefined && at < next.start, stay)
     expect(x.marks()).toEqual(d === 0 ? marks(seq) : marks(seq).map(closed(next!.start, -d)))
   },
@@ -418,7 +464,10 @@ const planners: Record<string, (x: Run) => void> = {
     const stay = tracks ? new Set<string>() : left(was, [])
     partners(seq, was, now, stay, plan, new Set())
     for (const [i, p] of was) expect(len(now.get(i)!.item)).toBe(len(p.item))
-    for (const [i, p] of was) if (!stay.has(i)) expect(now.get(i)!.item.start - p.item.start).toBe(!p.track.locked && p.item.start >= at && (!tracks || tracks.includes(p.track.id)) ? n : 0)
+    const takes = (t: Track) => !t.locked && (tracks ? tracks.includes(t.id) : t.ripple !== false)
+    together(seq, was, now, stay, new Set(), plan, takes)
+    const odd = uneven(was, seq, takes)
+    for (const [i, p] of was) if (!stay.has(i) && !odd.has(i)) expect(now.get(i)!.item.start - p.item.start).toBe(!p.track.locked && p.item.start >= at && (!tracks || tracks.includes(p.track.id)) ? n : 0)
     expect(x.marks()).toEqual(marks(seq).map((m) => (!tracks && m >= at ? m + n : m)))
   },
   pasteItems({ r, seq, was, ids, go }) {

@@ -229,6 +229,16 @@ as they are, but for a track the edit is made on. A clip on a `ripple: false` tr
 or is its Subject-on-top copy or original (over any number of such steps; the one that starts nearest counts, on a tie the
 first in the file), goes by the same frames when that place is free once all have gone; else it stays: `drifted`.
 
+On the tracks that ripple, what belongs together (a `link`, a Subject-on-top copy and its original) goes or stays together, also
+where its items begin on different frames (a sound that starts before its picture: a J cut). In a group without an item the
+ripple is made on, the items on one track decide for the others, each for those that start nearest to it: a track the ripple is
+made on before others, then a video track, then the first of the group in the file. A sound that starts in the gap or before it
+with a picture that starts after it goes along, as far as what is before it on its track lets it; that room counts like any
+other. Where `insertGap` would put an item that goes, or stays, with its partner on one that does not, it goes by its own
+start: `drifted`. Of the ends of a gap (those of the deleted items), one that parts no such group and closes something is
+taken, of these the one that closes most, then the earliest. When fewer frames close than were deleted on a video track with
+items after them, that is a `collision` too, also without a `held`.
+
 When a gap closes, captions on the tracks that ripple never hold it up: the frames that close are cut out of them (both ends
 go where a marker there goes) by one `trimItem` of the end before the move, and one that is left with fewer than 6 frames is deleted. The items the
 ripple is made on are not cut. `held` lists, in the file's order, every other track with less room than was to close:

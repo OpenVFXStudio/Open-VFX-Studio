@@ -258,6 +258,13 @@ describe('dragging', () => {
     expect(useStudio.getState().toast).toBe('The gap could not close all the way: a clip linked to this one is in the way on track A1. Change both together.')
     expect(screen.queryByRole('button', { name: 'Turn it off and close the gap' })).toBeNull()
   })
+  it('nothing is offered when leaving the track out would part a clip from its sound', async () => {
+    await show({ tool: 'ripple' }, [track('V1', 'video', [clip('p', 0), clip('q', 100, 100, { link: 'l' })]), track('V2', 'video', []), track('A1', 'audio', [clip('x', 0, 90), clip('s', 90, 110, { link: 'l' })])])
+    render(<Toast />)
+    drag([97, Y.v1], [57, Y.v1], { altKey: true })
+    expect([at('q'), at('s')]).toEqual([['V1', 100, 200], ['A1', 90, 200]])
+    expect(useStudio.getState().toast).toBe('The gap could not close all the way: a clip on track A1 is in the way.')
+  })
   it('a timeline that changed since is left alone', async () => {
     await spoken()
     render(<Toast />)

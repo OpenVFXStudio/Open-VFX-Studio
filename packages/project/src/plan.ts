@@ -12,6 +12,8 @@
 //   nor hold it up. The tracks the edit is made on always take part. What belongs to something that goes (a linked
 //   partner, a Subject-on-top copy or its original) goes along on such a track where there is room, else it stays and has
 //   `drifted`.
+// - A ripple never pulls apart what belongs together: a clip that goes takes its sound along though that begins before the
+//   cut (a J cut), and one that stays keeps it. The picture decides (`leadsOf`).
 // - Captions never hold a ripple up: they are words over the picture, so the frames that close are cut out of them, and one
 //   of which next to nothing is left goes (`CAPTION_MIN`). The items the edit is made on are left as the edit makes them.
 // - The first op on an item carries `expect`, the version the plan was made for.
@@ -23,8 +25,8 @@ import { DURATION_MAX, FRAME_LIMIT, clipSpeedMap, isReverse, keyTime, shownFrame
 import { isKeyed } from './keys.js'
 
 /** `locked`: items on a locked track were left out. `noRoom`: the source, frame 0, one frame or the last track was
- *  reached. `collision`: another item is in the way. `drifted`: a partner on a track that does not follow cuts had no room
- *  to go along and is out of step now. `track` is where (of several, the one with the least room). `held`: the collision
+ *  reached. `collision`: another item is in the way. `drifted`: a partner of something that went (on a track that does not follow
+ *  cuts, or before the place where room was made) had no room to go along and is out of step now. `track` is where (of several, the one with the least room). `held`: the collision
  *  held a ripple up. */
 export type Stop = { why: 'locked' | 'noRoom' | 'collision' | 'drifted'; track?: string; held?: Held }
 /** All the tracks that hold a ripple up, but for those it is made on. `linked`: where the item in the way belongs to one the
@@ -61,6 +63,8 @@ type Cell = {
 type Row = { id: string; kind: Kind; locked: boolean; muted: boolean; ripples: boolean; own: boolean; cells: Cell[] }
 /** A caption makes way for a ripple, unless the ripple is made on it. */
 const givesWay = (c: Cell): boolean => c.item.type === 'caption' && !c.edited
+/** An item that begins on another frame than the partner it goes with. */
+type Uneven = { c: Cell; lead: Cell }
 /** A marker or review comment of the sequence: its frame, and where a ripple is taking it. */
 type Mark = { of: 'marker' | 'comment'; id: string; at: number; to: number }
 
@@ -93,6 +97,7 @@ class Board {
   private stopped: Stop | undefined
   private readonly edited: Cell[] = []
   private readonly held = { tracks: new Set<Row>(), linked: new Set<Row>() }
+  private uneven: Uneven[] | undefined
 
   constructor(
     readonly seq: Sequence,
@@ -242,6 +247,42 @@ class Board {
     this.edited.push(...cells)
   }
 
+  /** Those on `rows` whose partner there begins on another frame. Of a group, the items on one track decide for the others,
+   *  each for those nearest to it: on a track the ripple is made on, else on a video track, the first of these in the file.
+   *  A group with an edited item has none: the edit is about where its other half stays. */
+  private leadsOf(rows: readonly Row[]): Uneven[] {
+    const groupOf = partnersOf(this.seq)
+    const edited = new Set(this.edited.map((c) => groupOf(c.item)))
+    const groups = new Map<string, Cell[]>()
+    for (const row of rows)
+      for (const c of row.cells) {
+        const g = groupOf(c.item)
+        if (g === undefined || edited.has(g)) continue
+        const list = groups.get(g)
+        if (list) list.push(c)
+        else groups.set(g, [c])
+      }
+    const out: Uneven[] = []
+    for (const cells of groups.values()) {
+      const rank = (r: Row) => (r.own ? 2 : 0) + (r.kind === 'video' ? 1 : 0)
+      const { row } = cells.reduce((m, c) => (rank(c.row) > rank(m.row) ? c : m))
+      const leads = cells.filter((c) => c.row === row)
+      for (const c of cells) {
+        if (c.row === row) continue
+        const lead = leads.reduce((m, x) => (Math.abs(x.start - c.start) < Math.abs(m.start - c.start) ? x : m))
+        if (lead.start !== c.start) out.push({ c, lead })
+      }
+    }
+    return out
+  }
+
+  /** The items that do not go by their own place when a ripple takes along what starts at or after `from`: the partner
+   *  they go with is on the other side of it. */
+  private odd(from: number, rows?: readonly Row[]): Set<Cell> {
+    const all = rows ? this.leadsOf(rows) : (this.uneven ??= this.leadsOf(this.rows.filter((r) => r.ripples)))
+    return new Set(all.filter(({ c, lead }) => c.start >= from !== lead.start >= from).map(({ c }) => c))
+  }
+
   /** On the tracks a ripple leaves alone, what belongs to an item that goes (of several to the one that starts nearest) goes
    *  by the same frames, so the two stay in step. Where it would land on something that stays, it stays itself. */
   private takePartners() {
@@ -310,14 +351,53 @@ class Board {
   }
 
   /** Takes everything that starts at or after `from` along by `by` frames on the rows that ripple, and the markers and
-   *  comments from there on; or on the unlocked ones of the rows named, and those stay. */
-  shift(from: number, by: number, rows?: readonly Row[]) {
-    for (const row of rows?.filter((r) => !r.locked) ?? this.rows.filter((r) => r.ripples)) for (let i = firstFrom(row, from); i < row.cells.length; i++) row.cells[i]!.to += by
-    if (!rows) for (const m of this.marks) if (m.at >= from) m.to += by
+   *  comments from there on; or on the unlocked ones of the rows named, and those stay. What belongs together goes, or
+   *  stays, together; to the right only where nothing that stays is in its way. */
+  shift(from: number, by: number, named?: readonly Row[]) {
+    const rows = named?.filter((r) => !r.locked) ?? this.rows.filter((r) => r.ripples)
+    const odd = this.odd(from, named && rows)
+    for (const row of rows) for (let i = firstFrom(row, from); i < row.cells.length; i++) row.cells[i]!.to += by
+    const other = (c: Cell, back = false) => (c.to += c.start >= from !== back ? -by : by)
+    for (const c of odd) other(c)
+    if (by > 0)
+      for (const row of new Set([...odd].map((c) => c.row))) {
+        const stay = (c: Cell) => {
+          other(c, true)
+          odd.delete(c)
+          this.stop('drifted', row)
+        }
+        // The items of an edit need the places they had.
+        if (row.own) for (const c of row.cells) if (odd.has(c)) stay(c)
+        for (let hit = true; hit; ) {
+          hit = false
+          let next: Cell | undefined
+          for (const c of [...row.cells].reverse()) {
+            if (c.start >= from === odd.has(c)) next = c
+            else if (next && c.to + c.len > next.to) {
+              hit = true
+              stay(odd.has(c) ? c : next)
+              break
+            }
+          }
+        }
+      }
+    if (!named) for (const m of this.marks) if (m.at >= from) m.to += by
   }
 
-  /** How many frames may close before `end` on a row, and the item that holds it to that. */
-  private roomAt(row: Row, end: number): { room: number; by?: Cell } {
+  /** How many frames may close before `end` on a row, and the item that holds it to that. `odd`: see there. */
+  private roomAt(row: Row, end: number, odd: ReadonlySet<Cell>): { room: number; by?: Cell } {
+    if (row.cells.some((c) => odd.has(c))) {
+      let out: { room: number; by?: Cell } = { room: Infinity }
+      let before: Cell | undefined
+      for (const c of row.cells) {
+        if (c.start >= end === odd.has(c)) before = c
+        else {
+          const room = c.to - (before ? before.to + before.len : 0)
+          if (room < out.room) out = { room, ...(before ? { by: before } : {}) }
+        }
+      }
+      return out
+    }
     const i = firstFrom(row, end)
     let next = row.cells[i]
     for (let j = i - 1; j >= 0; j--) {
@@ -346,30 +426,35 @@ class Board {
 
   /** Closes one gap. `ends` are the frames it may end at (one, unless what leaves the gap ends on different frames), `want`
    *  how much there is to close before each. Everything from the end on moves left by one amount, at most as far as every
-   *  row that ripples has room; of several ends the one that closes most is taken, the earliest on a tie (what follows either half of a drifted
-   *  pair then moves together). Markers and comments in the frames that go (those right before the end) go
-   *  to where they began, and captions lose those frames. Close the last gap first. */
-  close(ends: readonly number[], want: (end: number) => number) {
-    let best: { end: number; by: number; want: number; row?: Row } | undefined
-    for (const end of new Set([...ends].sort((a, b) => a - b))) {
+   *  row that ripples has room; of several ends one that parts no pair is taken where anything closes, of these the one
+   *  that closes most, the earliest on a tie. Markers and comments in the frames that go (those right before the end) go
+   *  to where they began, and captions lose those frames. Close the last gap first. `gone`: the frames that were taken out
+   *  of a row in this gap, and where they end; frames of a picture that stay open there are told. */
+  close(ends: readonly number[], want: (end: number) => number, gone: ReadonlyMap<Row, { frames: number; end: number }> = new Map()) {
+    const tries = [...new Set([...ends].sort((a, b) => a - b))].map((end) => {
+      const odd = this.odd(end)
       const w = want(end)
       let by = w
       let at: Row | undefined
       for (const row of this.rows) {
         if (!row.ripples) continue
-        const { room } = this.roomAt(row, end)
+        const { room } = this.roomAt(row, end, odd)
         if (room < by) {
           by = room
           at = row
         }
       }
-      if (!best || by > best.by) best = { end, by, want: w, ...(at ? { row: at } : {}) }
-    }
-    if (!best) return
+      return { end, by, want: w, row: at, odd }
+    })
+    if (!tries.length) return
+    const parts = (t: (typeof tries)[number]) => (t.by > 0 && t.odd.size === 0 ? 0 : 1)
+    const best = tries.reduce((m, t) => (parts(t) < parts(m) || (parts(t) === parts(m) && t.by > m.by) ? t : m))
     const { end, by } = best
-    if (by < best.want) {
-      this.stop('collision', best.row)
-      this.hold(end, best.want)
+    let short = by < best.want ? best : undefined
+    for (const [row, g] of gone) if (!short && row.kind === 'video' && by < g.frames && firstFrom(row, g.end) < row.cells.length) short = tries.find((t) => t.end === g.end)
+    if (short) {
+      this.stop('collision', short.row ?? [...short.odd][0]?.row)
+      this.hold(short)
     }
     if (by <= 0) return
     this.cutCaptions(end, by)
@@ -378,11 +463,11 @@ class Board {
   }
 
   /** Notes every row that has less than `want` frames of room before `end`. */
-  private hold(end: number, want: number) {
+  private hold({ end, want, odd }: { end: number; want: number; odd: ReadonlySet<Cell> }) {
     let mine: { of: (item: Item) => string | undefined; groups: Set<string | undefined> } | undefined
     for (const row of this.rows) {
       if (!row.ripples || row.own) continue
-      const { room, by } = this.roomAt(row, end)
+      const { room, by } = this.roomAt(row, end, odd)
       if (!by || room >= want) continue
       if (!mine) {
         const of = partnersOf(this.seq)
@@ -915,25 +1000,26 @@ export function slipItems(seq: Sequence, ids: readonly string[], delta: number, 
  * that follows cuts by one amount. Deleted items that overlap or touch in time leave one gap, others one each. An item spanning a gap
  * stays, and when the rest would run into it, that closes up as far as it can (`collision`, with all that holds it up in
  * `held`); captions lose the frames that close instead. Items that end on different
- * frames (a drifted pair) leave a gap that can be taken to end at any of them; the end that closes most is taken, the
- * earliest on a tie. Markers and comments from the gap's end on move by the same amount, whatever is locked; one in the
+ * frames (a drifted pair, a J cut) leave a gap that can be taken to end at any of them: at one where no pair that stays is
+ * cut in two, of these where most closes, the earliest on a tie. Markers and comments from the gap's end on move by the same amount, whatever is locked; one in the
  * closed part goes to its start.
  */
 export function rippleDelete(seq: Sequence, ids: readonly string[]): Plan {
   const b = new Board(seq)
   const cells = b.pick(withCopies(seq, ids))
-  const gaps: { start: number; end: number; ends: number[] }[] = []
+  const gaps: { start: number; end: number; ends: number[]; gone: Map<Row, { frames: number; end: number }> }[] = []
   for (const c of [...cells].sort((x, y) => x.start - y.start)) {
     const end = c.start + c.len
-    const last = gaps[gaps.length - 1]
+    let last = gaps[gaps.length - 1]
     if (last && c.start <= last.end) {
       last.end = Math.max(last.end, end)
       last.ends.push(end)
-    } else gaps.push({ start: c.start, end, ends: [end] })
+    } else gaps.push((last = { start: c.start, end, ends: [end], gone: new Map() }))
+    last.gone.set(c.row, { frames: (last.gone.get(c.row)?.frames ?? 0) + c.len, end })
   }
   b.edit(cells)
   for (const c of cells) b.remove(c)
-  for (const g of gaps.reverse()) b.close(g.ends, (end) => end - g.start)
+  for (const g of gaps.reverse()) b.close(g.ends, (end) => end - g.start, g.gone)
   b.settle()
   return b.plan()
 }
