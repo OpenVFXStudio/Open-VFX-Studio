@@ -189,6 +189,72 @@ describe('the preview, playing a range', () => {
     expect([first.paused, waiting.paused]).toEqual([false, true])
   })
 
+  describe('with the window hidden, where no animation frame comes', () => {
+    /** The worker whose clock runs then (preview/ticker.ts). */
+    let workers: { onmessage: (() => void) | null; ended: boolean }[] = []
+    const show = (state: 'hidden' | 'visible') => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+      act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    }
+    const beat = (ms: number) =>
+      act(() => {
+        now += ms
+        for (const w of workers) if (!w.ended) w.onmessage?.()
+      })
+    beforeEach(() => {
+      workers = []
+      vi.stubGlobal('Worker', class {
+        onmessage: (() => void) | null = null
+        ended = false
+        constructor() { workers.push(this) }
+        terminate() { this.ended = true }
+      })
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
+    })
+
+    it('playback goes on, ends on the last frame of the range, and its sound with it', async () => {
+      useStudio.setState({ playhead: 20 })
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(1))
+      fireEvent.click(playButton())
+      tick(100)
+      expect(workers).toHaveLength(0)
+      show('hidden')
+      // A frame that was asked for before must not count too.
+      frames = []
+      beat(1000)
+      expect(playhead()).toBe(53)
+      beat(1000)
+      expect(playhead()).toBe(79)
+      expect(useStudio.getState().playing).toBe(false)
+      expect(container.querySelector('video')!.paused).toBe(true)
+      expect(workers.map((w) => w.ended)).toEqual([true])
+    })
+
+    it('it loops there, the waiting element started on the beat before; back in sight the frames take over', async () => {
+      useStudio.setState({ loop: true, playhead: 20 })
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(1))
+      const first = container.querySelector('video')!
+      fireEvent.click(playButton())
+      tick(100)
+      const waiting = [...container.querySelectorAll('video')].find((v) => v !== first)!
+      show('hidden')
+      frames = []
+      beat(1870)
+      // 30 ms before the loop starts again: its timer would come up to a second late here.
+      expect([first.paused, waiting.paused]).toEqual([false, false])
+      expect(playhead()).toBe(79)
+      beat(60)
+      expect(playhead()).toBe(20)
+      expect([first.paused, waiting.paused]).toEqual([true, false])
+      show('visible')
+      expect(workers.map((w) => w.ended)).toEqual([true])
+      tick(500)
+      expect(playhead()).toBe(35)
+    })
+  })
+
   it('nothing waits while it does not loop, or is paused', async () => {
     useStudio.setState({ playhead: 20 })
     const { container } = render(<Preview />)

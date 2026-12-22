@@ -54,13 +54,15 @@ export const hands = new Set<Hand>()
 /** What Chromium takes from `play()` to the first sound of a loaded element (15 to 35 ms, measured in the app): the
  *  waiting ones are started this much before the loop starts again. */
 export const LEAD_SEC = 0.025
-/** Starts the items' waiting elements in `sec` real seconds. What it returns ends that: with `back` the loop does not come
- *  after all (a pause, a seek), and what has started waits again. */
+/** Starts the items' waiting elements in `sec` real seconds (0: at once). What it returns ends that: with `back` the loop
+ *  does not come after all (a pause, a seek), and what has started waits again. */
 export function startWaiting(ids: () => readonly string[], rate: number, sec: number): (back: boolean) => void {
-  const t = setTimeout(() => {
+  const start = () => {
     const now = ids()
     for (const h of hands) if (h.parked && now.includes(h.item)) h.start(rate)
-  }, Math.max(0, sec * 1000))
+  }
+  const t = sec > 0 ? setTimeout(start, sec * 1000) : undefined
+  if (t === undefined) start()
   return (back) => {
     clearTimeout(t)
     if (back) for (const h of hands) if (h.parked && ids().includes(h.item)) h.stop()

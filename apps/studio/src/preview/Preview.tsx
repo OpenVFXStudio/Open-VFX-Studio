@@ -15,6 +15,7 @@ import { resumeAudio, setGain } from './gain'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
 import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
+import { onEveryTick, windowHidden } from './ticker'
 import { playSpan, toggleLoop } from '../timeline/marks'
 
 const MAX_RATE = 8
@@ -571,7 +572,6 @@ export function Preview() {
   }, [rate])
   useEffect(() => {
     if (rate === 0) return
-    let raf = 0
     let last = performance.now()
     /** Calls off the early start of what waits at the loop's start. */
     let early: ((back: boolean) => void) | null = null
@@ -584,6 +584,8 @@ export function Preview() {
       pos.current = to.pos
       if (to.stop) {
         useStudio.getState().setPlayhead(pos.current)
+        // Not once more before the render that ends this.
+        endTicks()
         setRate(0)
         return
       }
@@ -599,15 +601,16 @@ export function Preview() {
         early(true)
         early = null
       }
-      if (!early && left < 2 * LEAD_SEC) early = startWaiting(() => waiting.current, rate, left - LEAD_SEC)
+      // (A hidden window's timers are late: there the beat before does it.)
+      const lead = windowHidden() ? 0 : left - LEAD_SEC
+      if (!early && left < (lead ? 2 : 1.5) * LEAD_SEC) early = startWaiting(() => waiting.current, rate, lead)
       // Before the playhead moves: the media of the frame it moves to is kept to this.
       transportClock.pos = pos.current
       useStudio.getState().setPlayhead(Math.floor(pos.current))
-      raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
+    const endTicks = onEveryTick(tick)
     return () => {
-      cancelAnimationFrame(raf)
+      endTicks()
       early?.(true)
     }
   }, [rate, fps, end])
