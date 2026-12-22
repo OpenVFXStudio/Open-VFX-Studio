@@ -122,6 +122,11 @@ describe('the caption inspector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Box' }))
     const frame = { width: 1920, height: 1080 }
     expect(now().tracks[0]!.look).toEqual({ place: 'top', dx: 20, width: 60, ...presetLook('box', frame) })
+    // Each is shown in letters that can be read.
+    const shown = [...document.querySelectorAll<HTMLElement>('.words-preset [style*="font-size"]')].map((n) => parseInt(n.style.fontSize))
+    expect(shown).toHaveLength(PRESETS.length)
+    expect(Math.min(...shown)).toBeGreaterThanOrEqual(16)
+    expect(Math.max(...shown)).toBeLessThanOrEqual(28)
   })
 
   it('every style is one the project takes, on a wide and on a tall picture', () => {

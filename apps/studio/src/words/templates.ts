@@ -34,6 +34,33 @@ export function templates(): Promise<Template[]> {
 /** A template's own props, its words in the language of the app. */
 export const startProps = (c: SceneCard, lang: string): Record<string, unknown> => ({ ...c.props, ...(lang === 'ko' ? c.ko?.props : undefined) })
 
+/** The frame of a template where all of it is in: what a tile shows at rest, and where a title just added is looked at. */
+export const restFrame = (length: number): number => Math.floor(length * 0.6)
+
+/** Asks a scene's page for frames one at a time: what is wanted while it draws waits, and only the last of it is asked
+ *  for. Asked all at once, a slow older frame could come last and stay. `done`: the page has drawn. */
+export function oneAtATime(ask: (frame: number) => void): { want(frame: number): void; done(): void } {
+  let asked: number | null = null
+  let drawing = false
+  let next: number | null = null
+  const want = (frame: number) => {
+    if (drawing) return void (next = frame)
+    if (frame === asked) return
+    asked = frame
+    drawing = true
+    ask(frame)
+  }
+  return {
+    want,
+    done() {
+      drawing = false
+      const f = next
+      next = null
+      if (f !== null) want(f)
+    },
+  }
+}
+
 export function addTextOps(seq: Sequence, scene: { src: string; props: Record<string, unknown>; start: number; duration: number }, trackName: string, want?: string): { ops: Op[]; id: string } {
   const { start, duration } = scene
   const free = (tr: Track) => tr.kind === 'video' && !tr.locked && tr.items.every((i) => itemEnd(i) <= start || i.start >= start + duration)
@@ -61,7 +88,12 @@ export async function addText(name: string, place: { at?: number; track?: string
     const scene = { src: card.src, props: startProps(card, useStudio.getState().lang), start, duration: Math.max(1, Math.round((card.durationSec ?? 4) * fps)) }
     const { ops, id } = addTextOps(seq, scene, newTrackName(seq.tracks, 'video'), place.track)
     await useStudio.getState().applyLocal(ops, EDIT_NAMES.addText)
-    if (sequenceNow()?.tracks.some((tr) => tr.items.some((i) => i.id === id))) useStudio.getState().setSelection([id])
+    if (sequenceNow()?.tracks.some((tr) => tr.items.some((i) => i.id === id))) {
+      const now = useStudio.getState()
+      now.setSelection([id])
+      // Its first frames are still empty (it comes in), so a paused picture goes to where it is all there.
+      if (place.at === undefined && !now.playing) now.setPlayhead(start + restFrame(scene.duration))
+    }
   } catch (e) {
     note(t().words.texts.notAdded(plainError(e, t())))
   }
