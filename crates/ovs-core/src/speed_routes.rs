@@ -131,7 +131,7 @@ pub async fn prune_caches(svc: &ProjectService) {
             used.insert(dir.join(proxy_rel(
                 &c.asset,
                 &src,
-                (c.r#in, c.out),
+                ovs_project::cuts::picture_reach(&state, c),
                 state.project.fps,
                 height,
             )));
@@ -417,10 +417,10 @@ fn ask_sound(
             "item: {item} is not a video or sound clip."
         )));
     };
-    let map = c
-        .speed_map()
-        .ok_or_else(|| ApiError::invalid(format!("item: {item} has no speed.")))?;
     let (dir, state) = svc.require()?;
+    // With what a transition plays past its edges.
+    let sound = ovs_project::cuts::sound_reach(&state, &c)
+        .ok_or_else(|| ApiError::invalid(format!("item: {item} has no speed.")))?;
     let a = state
         .project
         .assets
@@ -431,18 +431,18 @@ fn ask_sound(
             "item: {item} has no sound to play at its speed."
         )));
     }
-    if !want.matches(&map, c.len(), (c.r#in, c.out)) {
+    if !want.matches(&sound.map, sound.len, sound.range) {
         // The studio's edit has not reached this project yet: it asks again.
         return Ok(json!({ "state": "making" }));
     }
     let src = source_of(&dir, &a.path);
     let req = SoundReq {
         src: src.clone(),
-        map,
-        len: c.len(),
+        map: sound.map,
+        len: sound.len,
         fps: state.project.fps,
         sample_rate: ovs_render::compose::graph::SAMPLE_RATE,
-        range: (c.r#in, c.out),
+        range: sound.range,
     };
     // The render's file: the same request, the same cache key.
     let dest = speed_sound_path(&req, &dir).map_err(|e| {

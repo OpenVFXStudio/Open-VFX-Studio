@@ -498,6 +498,8 @@ fn scene_jobs(layers: &[Layer], fps: f64) -> Vec<SceneJob> {
             continue;
         }
         let frames = js_round(in_sec * fps) as i64 + (l.end - l.start);
+        // A scene that stands still past its end (a transition) has no more frames than it has.
+        let frames = l.hold.map_or(frames, |h| frames.clamp(1, h.to));
         match scenes.iter_mut().find(|s| s.item_id == l.item_id) {
             Some(prev) if prev.frames >= frames => {}
             Some(prev) => {
@@ -620,23 +622,23 @@ pub(crate) struct ReverseJob {
 }
 
 /// The reversed intermediates of reversed clip `c` read from `src` (its alpha kept when `alpha`): its shown range
-/// `in..out`, and the part of that range its mask (`file`, covering source frames `window`) covers, as mask frames.
+/// `in..out` (more of it with a transition: [`ovs_project::cuts::picture_reach`]), and the part of that range its mask (`file`, covering source frames `window`) covers, as mask frames.
 /// The render makes them ([`speed_jobs`]); pruning ([`speed_media_in_use`]) and effect spans (`effects::uses`) name
 /// them by the same paths.
 pub(crate) fn clip_reverses(
-    c: &ovs_project::ClipItem,
+    (from, to): (i64, i64),
     src: &str,
     alpha: bool,
     mask: Option<(&str, crate::compose::resolve::MaskWindow)>,
 ) -> (ReverseJob, Option<ReverseJob>) {
     let clip = ReverseJob {
         src: src.to_string(),
-        range: (c.r#in, c.out),
-        end: c.out,
+        range: (from, to),
+        end: to,
         alpha,
     };
     let mask = mask.and_then(|(file, w)| {
-        w.within((c.r#in, c.out)).map(|(a, b)| ReverseJob {
+        w.within((from, to)).map(|(a, b)| ReverseJob {
             src: file.to_string(),
             range: (a - w.from, b - w.from),
             end: b,
@@ -698,7 +700,7 @@ fn speed_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SpeedJob>, Rend
                 .get(asset_id)
                 .is_some_and(|a| a.alpha == Some(true));
             let (clip, mask) = clip_reverses(
-                c,
+                ovs_project::cuts::picture_reach(state, c),
                 file,
                 alpha,
                 l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
@@ -758,7 +760,7 @@ async fn speed_files(
 /// One speed sound a render makes ([`GraphOptions::speed_sounds`]): the clip's sound through its whole map.
 struct SoundJob {
     item: String,
-    /// The clip's `speedCut`, where its sound starts in its map.
+    /// The clip's `speedCut`, where its sound starts in its map (before it with a transition).
     cut: i64,
     req: SoundReq,
 }
@@ -788,7 +790,8 @@ fn sound_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SoundJob>, Rend
         if !has_audio {
             continue;
         }
-        let Some((c, map)) = find_clip(state, &l.item_id).and_then(|c| Some((c, c.speed_map()?)))
+        let Some(sound) =
+            find_clip(state, &l.item_id).and_then(|c| ovs_project::cuts::sound_reach(state, c))
         else {
             return Err(RenderError::BadRequest(format!(
                 "the clip {} with speed is not in the project",
@@ -797,14 +800,14 @@ fn sound_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SoundJob>, Rend
         };
         jobs.push(SoundJob {
             item: l.item_id.clone(),
-            cut: map.cut,
+            cut: sound.map.cut,
             req: SoundReq {
                 src: PathBuf::from(file),
-                map,
-                len: c.len(),
+                map: sound.map,
+                len: sound.len,
                 fps: state.project.fps,
                 sample_rate: crate::compose::graph::SAMPLE_RATE,
-                range: (c.r#in, c.out),
+                range: sound.range,
             },
         });
     }
@@ -1761,14 +1764,14 @@ pub async fn speed_media_in_use(
             continue;
         };
         let src = crate::compose::resolve::join_path(&dir_str, &a.path);
-        if a.has_audio {
+        if let Some(sound) = ovs_project::cuts::sound_reach(state, c).filter(|_| a.has_audio) {
             let req = SoundReq {
                 src: PathBuf::from(&src),
-                map: map.clone(),
-                len: c.len(),
+                map: sound.map,
+                len: sound.len,
                 fps,
                 sample_rate: crate::compose::graph::SAMPLE_RATE,
-                range: (c.r#in, c.out),
+                range: sound.range,
             };
             if let Ok(p) = crate::speed_sound::speed_sound_path(&req, project_dir) {
                 used.insert(p);
@@ -1797,7 +1800,7 @@ pub async fn speed_media_in_use(
                 )
             });
         let (clip, mask) = clip_reverses(
-            c,
+            ovs_project::cuts::picture_reach(state, c),
             &src,
             a.alpha == Some(true),
             mask.as_ref().map(|(f, w)| (f.as_str(), *w)),

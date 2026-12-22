@@ -9,6 +9,7 @@ mod conformance_graph;
 mod conformance_picture;
 mod conformance_resolve;
 mod conformance_values;
+mod cuts;
 mod effect_builtins;
 mod effect_probe;
 mod effect_pump;
