@@ -22,6 +22,8 @@ type EnvCall = (Vec<String>, Vec<(String, String)>, Vec<String>);
 struct FakeEngine {
     calls: Arc<Mutex<Vec<Call>>>,
     envs: Arc<Mutex<Vec<EnvCall>>>,
+    /// What the environment has (`uv pip freeze`), and whether `uv pip check` finds that it does not go together.
+    freeze: Arc<Mutex<(String, bool)>>,
 }
 
 struct Done(Option<tokio::sync::oneshot::Receiver<i32>>);
@@ -48,6 +50,7 @@ impl Spawner for FakeEngine {
             .iter()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
+        let args = with_requirements(args);
         let env: Vec<(String, String)> = spec
             .env
             .iter()
@@ -71,6 +74,7 @@ impl Spawner for FakeEngine {
         let (in_w, mut in_r) = tokio::io::duplex(1 << 16);
         let (tx, rx) = tokio::sync::oneshot::channel();
         let log = self.calls.clone();
+        let freeze = self.freeze.clone();
         let (p, a) = (program.clone(), args.clone());
         if a.last().map(String::as_str) == Some("engine") {
             tokio::spawn(play_engine(p, a, in_r, out_w, tx, log));
@@ -113,8 +117,13 @@ impl Spawner for FakeEngine {
                 std::fs::write(&py, "").unwrap();
                 0
             } else if a.first().map(String::as_str) == Some("pip") {
-                out.push_str(&say("Installed 3 packages".into()));
-                0
+                let (text, clash) = freeze.lock().unwrap().clone();
+                match a[1].as_str() {
+                    "freeze" => out.push_str(&text),
+                    "install" => out.push_str(&say("Installed 3 packages".into())),
+                    _ => {}
+                }
+                i32::from(a[1] == "check" && clash)
             } else if a.iter().any(|x| x == "smoke") {
                 if stdin.contains("slow-smoke/") {
                     // A trial that takes long (cancelled by the test).
@@ -1121,15 +1130,6 @@ fn shipped_recipes_load() {
             "z-image-turbo"
         ]
     );
-    // A recipe that names a family names one that ships; z-image-turbo's has one decoder.
-    let (families, problems) =
-        ovs_core::models::family::load_families(&repo_root().join("families"));
-    assert!(problems.is_empty(), "{problems:?}");
-    for r in &list {
-        if let Some(id) = &r.family {
-            assert!(families.contains_key(id), "{}: family {id}", r.id);
-        }
-    }
     // What a recipe downloads is what was looked at: every repository at a commit, and the one it loads too.
     let pinned = |r: Option<&String>| r.is_some_and(|r| ovs_core::models::recipe::is_commit(r));
     for r in &list {
@@ -1146,6 +1146,15 @@ fn shipped_recipes_load() {
             "{}: no commit",
             r.id
         );
+    }
+    // A recipe that names a family names one that ships; z-image-turbo's has one decoder.
+    let (families, problems) =
+        ovs_core::models::family::load_families(&repo_root().join("families"));
+    assert!(problems.is_empty(), "{problems:?}");
+    for r in &list {
+        if let Some(id) = &r.family {
+            assert!(families.contains_key(id), "{}: family {id}", r.id);
+        }
     }
     let z = list.iter().find(|r| r.id == "z-image-turbo").unwrap();
     let fam = &families[z.family.as_deref().expect("z-image-turbo has a family")];
@@ -2735,10 +2744,164 @@ async fn without_a_usable_gpu_a_cpu_model_installs_pytorchs_cpu_build() {
         "{args:?}"
     );
     assert!(
-        args.windows(2)
-            .any(|w| w[0] == "--reinstall-package" && w[1] == "torch"),
+        args.iter()
+            .any(|a| a.starts_with("torch==") && a.ends_with("+cu128")),
         "{args:?}"
     );
+}
+
+/// The packages one install of `whisper-test` (which asks for transformers>=5) names, with the environment `freeze`.
+async fn installed_into(freeze: &str, clash: bool) -> (Vec<Vec<String>>, Setup) {
+    let s = setup().await;
+    let recipe = s.recipes.path().join("whisper-test").join("recipe.json");
+    let mut r: Value = serde_json::from_str(&std::fs::read_to_string(&recipe).unwrap()).unwrap();
+    r["python"]["packages"] = json!(["transformers>=5", "numpy"]);
+    std::fs::write(&recipe, r.to_string()).unwrap();
+    if !freeze.is_empty() {
+        let py = s.models.paths.python();
+        std::fs::create_dir_all(py.parent().unwrap()).unwrap();
+        std::fs::write(&py, "").unwrap();
+        let torch = format!(
+            "torch torchvision\n{}",
+            ovs_core::models::install::TORCH_INDEX_CUDA
+        );
+        std::fs::write(s.models.paths.env().join(".ovs-torch"), torch).unwrap();
+    }
+    *s.engine.freeze.lock().unwrap() = (freeze.to_string(), clash);
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    let j = job_done(&s.core, job["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let calls = s.engine.calls.lock().unwrap().clone();
+    let pips = calls
+        .into_iter()
+        .map(|(_, a, _)| a)
+        .filter(|a| a.len() > 1 && a[0] == "pip" && a[1] == "install")
+        .collect();
+    (pips, s)
+}
+
+fn names(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
+}
+
+/// A new environment gets the versions OVS fixed, each with its hash, wheels only and nothing uv would add by itself;
+/// uv reads no setting of the user's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_environment_gets_fixed_versions_with_hashes() {
+    let (pips, s) = installed_into("", false).await;
+    for a in &pips {
+        for want in ["--no-deps", "--require-hashes", "--only-binary", ":all:"] {
+            assert!(names(a, want), "{want}: {a:?}");
+        }
+    }
+    // PyTorch's own index for PyTorch only; what it needs comes from PyPI.
+    let (torch, pypi): (Vec<&Vec<String>>, Vec<&Vec<String>>) =
+        pips.iter().partition(|a| names(a, "torch"));
+    assert!(!torch.is_empty() && !pypi.is_empty(), "{pips:?}");
+    assert!(torch.iter().all(|a| !names(a, "sympy")), "{torch:?}");
+    for n in [
+        "sympy",
+        "transformers",
+        "numpy",
+        "huggingface-hub",
+        "tokenizers",
+    ] {
+        assert!(pypi.iter().any(|a| names(a, n)), "{n}: {pypi:?}");
+    }
+    let envs = s.engine.envs.lock().unwrap().clone();
+    let uv: Vec<&EnvCall> = envs
+        .iter()
+        .filter(|e| e.0[0] == "pip" || e.0[0] == "venv")
+        .collect();
+    assert!(uv.len() > 2);
+    for (a, set, _) in uv {
+        assert!(
+            set.contains(&("UV_NO_CONFIG".into(), "1".into())),
+            "{a:?} {set:?}"
+        );
+    }
+}
+
+/// An environment made by an earlier OVS keeps its versions: a later install adds what is missing and moves nothing.
+/// Only when that does not go together, or something there is too old for the model, do OVS's packages move, all of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_environment_that_is_there_keeps_its_versions() {
+    let have = "huggingface-hub==1.2.0\nmine==3.0\nnumpy==2.1.0\ntimm==1.0.15\ntorch==2.7.0+cu128\ntorchvision==0.22.0+cu128\ntransformers==5.0.0\n";
+    let (pips, _s) = installed_into(have, false).await;
+    assert_eq!(pips.len(), 1, "{pips:?}");
+    assert!(names(&pips[0], "tokenizers"), "{pips:?}");
+    for n in [
+        "huggingface-hub",
+        "numpy",
+        "timm",
+        "torch",
+        "torchvision",
+        "transformers",
+    ] {
+        assert!(!names(&pips[0], n), "{n}: {pips:?}");
+    }
+
+    let all = |pips: &[Vec<String>]| {
+        for n in [
+            "huggingface-hub",
+            "numpy",
+            "timm",
+            "torch",
+            "torchvision",
+            "transformers",
+        ] {
+            assert!(pips.iter().any(|a| names(a, n)), "{n}: {pips:?}");
+        }
+        assert!(!pips.iter().any(|a| names(a, "mine")), "{pips:?}");
+    };
+    let (pips, _s) = installed_into(have, true).await;
+    all(&pips[1..]);
+    let (pips, _s) = installed_into(
+        &have.replace("transformers==5.0.0", "transformers==4.57.1"),
+        false,
+    )
+    .await;
+    all(&pips);
+}
+
+/// Every package of a shipped recipe or family has a fixed version on every system PyTorch runs on (but one that has no
+/// wheel there: DWPose's onnxruntime-gpu).
+#[test]
+fn every_shipped_package_is_locked() {
+    let (list, _) = ovs_core::models::recipe::load_recipes(&repo_root().join("recipes"));
+    let (families, _) = ovs_core::models::family::load_families(&repo_root().join("families"));
+    let mut reqs: Vec<String> = list
+        .iter()
+        .flat_map(|r| r.python.packages.clone())
+        .collect();
+    reqs.extend(
+        families
+            .values()
+            .flat_map(|f| f.packages.iter().map(|p| p.name.clone())),
+    );
+    reqs.extend(
+        [
+            "torch",
+            "torchvision",
+            ovs_core::models::install::HF_HUB,
+            ovs_core::models::install::PEFT,
+        ]
+        .map(String::from),
+    );
+    for (at, lock) in ovs_core::models::locks::all() {
+        for r in &reqs {
+            let none = r == "onnxruntime-gpu" && at.contains("aarch64");
+            assert_eq!(
+                lock.name_of(r).is_none(),
+                none,
+                "{at}: {r} (node scripts/lock-python.mjs)"
+            );
+        }
+    }
 }
 
 /// An environment set up before torchvision was part of it gets torchvision on the next install.

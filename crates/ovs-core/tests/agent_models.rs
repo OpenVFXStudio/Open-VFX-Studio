@@ -229,6 +229,7 @@ impl Spawner for ScriptedEngine {
             .iter()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
+        let args = with_requirements(args);
         let (mut out_w, out_r) = tokio::io::duplex(1 << 16);
         let (in_w, mut in_r) = tokio::io::duplex(1 << 16);
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -359,7 +360,6 @@ fn python_of(env: &std::path::Path) -> String {
     py.to_string_lossy().to_string()
 }
 
-/// Its packages go into its own environment, never the shared one; PyTorch as the recipe asks.
 /// A model an agent makes names its packages as PyPI does: no web address, git source, path or file, which nobody
 /// checks (the user's yes shows a name). A family's packages have the same rule.
 #[test]
@@ -408,6 +408,7 @@ fn an_agent_models_packages_come_from_pypi_by_name() {
     assert!(e.contains("torchVersion"), "{e}");
 }
 
+/// Its packages go into its own environment, never the shared one; PyTorch as the recipe asks.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_model_installs_into_its_own_environment() {
     let engine = ScriptedEngine::new();

@@ -23,6 +23,7 @@ pub mod gpu;
 pub mod hub;
 pub mod inspect;
 pub mod install;
+pub mod locks;
 pub mod notes;
 pub mod recipe;
 pub mod recipe_card;
@@ -132,6 +133,8 @@ impl Paths {
             ),
             ("UV_CACHE_DIR".into(), s(self.engine().join("cache"))),
             ("UV_PYTHON_PREFERENCE".into(), "only-managed".into()),
+            // No `uv.toml`, the user's or one in a folder above: packages come from where OVS says.
+            ("UV_NO_CONFIG".into(), "1".into()),
             ("HF_HOME".into(), s(self.models().join("hf"))),
             ("HF_HUB_DISABLE_TELEMETRY".into(), "1".into()),
             // Never a token Hugging Face's own tools saved (OVS reads none): only the download step is handed one.
@@ -142,12 +145,26 @@ impl Paths {
     }
 }
 
+/// The settings for uv and pip among the variables `names` (another index, extra constraints, another list of Pythons).
+fn uv_settings(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    names
+        .filter(|n| {
+            let n = n.to_string_lossy().to_uppercase();
+            n.starts_with("UV_") || n.starts_with("PIP_")
+        })
+        .collect()
+}
+
 impl Paths {
-    /// `spec` with [`Paths::env_vars`], and without a Hugging Face token or endpoint the user's own shell may have
-    /// set: an OVS process uses only the token OVS hands it (`HF_TOKEN`, set on the download step after this), and
-    /// that token must go to huggingface.co, the host OVS checked it with, never to a mirror `HF_ENDPOINT` names.
+    /// `spec` with [`Paths::env_vars`], and without what the user's own shell may have set: a setting for uv or pip
+    /// ([`uv_settings`]), or a Hugging Face token or endpoint. An OVS process uses only the token OVS hands it (`HF_TOKEN`,
+    /// set on the download step after this), and that token must go to huggingface.co, the host OVS checked it with,
+    /// never to a mirror `HF_ENDPOINT` names.
     pub fn apply_env(&self, spec: SpawnSpec) -> SpawnSpec {
         let mut spec = spec;
+        for k in uv_settings(std::env::vars_os().map(|(k, _)| k)) {
+            spec = spec.env_remove(k);
+        }
         for (k, v) in self.env_vars() {
             spec = spec.env(k, v);
         }
@@ -782,4 +799,17 @@ fn safe_file_name(id: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::uv_settings;
+
+    /// A shell's own settings for uv and pip (another index, extra constraints) never reach an install; the rest do.
+    #[test]
+    fn the_shells_uv_and_pip_settings_are_found() {
+        let names = ["PATH", "UV_INDEX_URL", "Pip_Extra_Index_Url", "MY_UV_X"];
+        let got = uv_settings(names.iter().map(std::ffi::OsString::from));
+        assert_eq!(got, ["UV_INDEX_URL", "Pip_Extra_Index_Url"]);
+    }
 }

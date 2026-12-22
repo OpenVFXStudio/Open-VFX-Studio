@@ -124,6 +124,7 @@ impl Spawner for Fake {
             .iter()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
+        let args = with_requirements(args);
         let (mut out_w, out_r) = tokio::io::duplex(1 << 16);
         let (_err_w, err_r) = tokio::io::duplex(1 << 16);
         let (in_w, in_r) = tokio::io::duplex(1 << 16);
@@ -943,7 +944,7 @@ async fn removed_addon_refused_later() {
 }
 
 /// I1: a LoRA the user adds from their disk works on a family installed before 2c (no peft in its environment): the
-/// first run that uses a LoRA installs peft there, once, with the engine environment's packages held.
+/// first run that uses a LoRA installs peft there, once, and leaves the packages that are there.
 #[tokio::test(flavor = "multi_thread")]
 async fn lora_from_a_file_gets_peft_on_an_older_family() {
     let b = bench(32.0).await;
@@ -970,8 +971,8 @@ async fn lora_from_a_file_gets_peft_on_an_older_family() {
         .await;
     let p = b.peft_installs();
     assert_eq!(p.len(), 1, "{p:?}");
-    assert!(p[0].contains(&"peft>=0.17".to_string()), "{p:?}");
-    assert!(p[0].contains(&"--constraint".to_string()), "{p:?}");
+    assert!(p[0].iter().any(|a| a.starts_with("peft==")), "{p:?}");
+    assert!(!p[0].contains(&"torch".to_string()), "{p:?}");
     let marker: Value =
         serde_json::from_slice(&std::fs::read(b.m.paths.marker("z-image-turbo")).unwrap()).unwrap();
     assert!(
