@@ -249,8 +249,8 @@ svg.agent-logo {
   background: var(--raised);
 }
 .agent-option[data-chosen] > .agent-option-head {
-  background: var(--tally-wash);
-  box-shadow: inset 0 0 0 1px var(--tally-line);
+  background: var(--chosen, var(--g4));
+  color: var(--chosen-ink, var(--brand));
 }
 .agent-choice-list label:has(> input:focus-visible) {
   outline: 2px solid var(--brand);
@@ -309,9 +309,8 @@ div.agent-option-more {
   color: var(--ink);
 }
 .pay-with label[data-chosen] {
-  background: var(--tally-wash);
-  box-shadow: inset 0 0 0 1px var(--tally-line);
-  color: var(--ink);
+  background: var(--chosen, var(--g4));
+  color: var(--chosen-ink, var(--brand));
 }
 
 /* The conversation. */
