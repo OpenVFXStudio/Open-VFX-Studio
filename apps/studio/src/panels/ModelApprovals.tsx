@@ -149,7 +149,7 @@ export function ModelApprovals() {
               tone="ask"
               text={
                 <>
-                  {m.approvals.asks(who, a.name, size(a.sizeGb))}
+                  {(a.kind === 'untried' ? m.collection.agentAsks : m.approvals.asks)(who, a.name, size(a.sizeGb))}
                   {a.version && ` ${m.approvals.version(a.version.toUpperCase())}`}
                   {a.remoteCode && ` ${m.approvals.runsCode}`}
                 </>

@@ -1,0 +1,58 @@
+// The words of the public model collection in the library (panels/Collection.tsx): what is known of an entry on this
+// kind of PC, its update, and the state of the list itself.
+export const collectionEn = {
+  collection: {
+    cap: { 'clean-sound': 'Noise removal', 'track-points': 'Follow points' } as Record<string, string>,
+    /** What such a model does, as it reads inside modelStore.askAgentFor. */
+    ask: { 'clean-sound': 'removes noise from speech', 'track-points': 'follows points in video' } as Record<string, string>,
+    untried: 'Not tried on this kind of PC yet.',
+    tried: (work: string, card: string, date: string) => `Tried: ${work} (${card}, ${date})`,
+    triedTook: (work: string, seconds: number, card: string, date: string) => `Tried: ${work}, ${seconds} s (${card}, ${date})`,
+    elsewhere: 'Tried on another kind of PC only.',
+    withdrawn: (why: string) => `Taken back by OVS: ${why}`,
+    newer: 'A newer version is out.',
+    update: 'Update',
+    page: 'Its page',
+    askTitle: 'Install one nobody has tried here?',
+    askBody: (name: string) => `${name} is made for this kind of PC, but nobody has run it on one yet. If it does not work, remove it: nothing else changes.`,
+    install: 'Install',
+    cancel: 'Cancel',
+    agentAsks: (client: string, name: string, gb: string) => `${client} wants to install ${name} (${gb} GB). Nobody has tried it on this kind of PC yet.`,
+    list: (date: string) => `List from ${date}`,
+    leftOut: (n: number) => (n === 1 ? 'One more model needs a newer Open VFX Studio.' : `${n} more models need a newer Open VFX Studio.`),
+    needsNewer: 'New models need a newer Open VFX Studio. The ones here go on working.',
+    refused: {
+      Withdrawn: 'OVS has taken this model back. It can no longer be installed.',
+      NotTried: 'Nobody has tried this model on this kind of PC yet.',
+      NoUpdate: 'It is up to date.',
+    } as Record<string, string>,
+  },
+}
+
+export const collectionKo: typeof collectionEn = {
+  collection: {
+    cap: { 'clean-sound': '잡음 제거', 'track-points': '점 따라가기' },
+    ask: { 'clean-sound': '말소리에서 잡음을 지우는', 'track-points': '영상에서 점을 따라가는' },
+    untried: '이런 PC에서는 아직 써 보지 않았어요.',
+    tried: (work, card, date) => `써 본 기록: ${work} (${card}, ${date})`,
+    triedTook: (work, seconds, card, date) => `써 본 기록: ${work}, ${seconds}초 (${card}, ${date})`,
+    elsewhere: '다른 종류의 PC에서만 써 봤어요.',
+    withdrawn: (why) => `OVS가 내린 모델이에요: ${why}`,
+    newer: '새 버전이 나왔어요.',
+    update: '업데이트',
+    page: '모델 소개',
+    askTitle: '아직 아무도 써 보지 않은 모델을 설치할까요?',
+    askBody: (name) => `${name}: 이런 PC에 맞게 만들었지만 아직 돌려 본 사람이 없어요. 안 되면 제거하면 돼요. 다른 건 바뀌지 않아요.`,
+    install: '설치',
+    cancel: '취소',
+    agentAsks: (client, name, gb) => `${client}의 설치 요청: ${name} (${gb} GB). 이런 PC에서는 아직 아무도 써 보지 않았어요.`,
+    list: (date) => `${date} 목록`,
+    leftOut: (n) => `모델 ${n}개는 Open VFX Studio를 업데이트해야 쓸 수 있어요.`,
+    needsNewer: '새로 나온 모델을 보려면 Open VFX Studio를 업데이트하세요. 지금 있는 모델은 그대로 쓸 수 있어요.',
+    refused: {
+      Withdrawn: 'OVS가 내린 모델이라 더는 설치할 수 없어요.',
+      NotTried: '이런 PC에서는 아직 아무도 써 보지 않은 모델이에요.',
+      NoUpdate: '이미 최신 버전이에요.',
+    },
+  },
+}

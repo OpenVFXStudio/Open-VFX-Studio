@@ -6,6 +6,7 @@ import { wordsEn } from './words'
 import { cutsEn } from './cuts'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
+import { collectionEn } from './collection'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
@@ -2165,6 +2166,7 @@ export const en = {
   cuts: cutsEn,
   projectSettings: projectEn,
   ...alertsEn,
+  ...collectionEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',

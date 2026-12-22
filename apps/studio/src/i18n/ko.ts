@@ -4,6 +4,7 @@ import { wordsKo } from './words'
 import { cutsKo } from './cuts'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
+import { collectionKo } from './collection'
 
 /** An agent as the subject, with no particle after its name (any name, any last sound): "에이전트(Claude)가"; the
  *  agent with no name of its own is just "에이전트가". */
@@ -2033,6 +2034,7 @@ export const ko: Messages = {
   cuts: cutsKo,
   projectSettings: projectKo,
   ...alertsKo,
+  ...collectionKo,
   timeline: {
     tracks: '트랙',
     resize: '타임라인 크기 조절',

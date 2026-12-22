@@ -20,6 +20,7 @@ import { labelOf, LicenceBadge, type Label } from '../ui/LicenceBadge'
 import { Skeleton } from '../ui/Skeleton'
 import { Refusal } from './AccountSettings'
 import { AddonStore, type AddonKind } from './AddonStore'
+import { EntryDetails, EntryLines, ListDate, ListNote, untried, UntriedAsk, type CollectionList, type Entry } from './Collection'
 import { openSettings } from './SettingsDialog'
 import { EmptyState } from './EmptyState'
 
@@ -73,6 +74,8 @@ export type StoreCard = {
   note?: string | null
   /** An agent-made model written by older model rules: what each newer version of the rules added (the core's lines). */
   rulesBehind?: string[]
+  /** An entry of the public model collection: what is known of it on this kind of PC. */
+  collection?: Entry | null
 }
 /** The orders the store lists Hugging Face's results in (`sort` of `GET /api/models/store`). */
 type Sort = 'downloads' | 'trending' | 'newest'
@@ -80,7 +83,7 @@ const SORTS: Sort[] = ['downloads', 'trending', 'newest']
 /** Whole days from an ISO time to now. */
 const daysSince = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000))
 
-type StoreReply = { cards: StoreCard[]; hfError?: string; hfMissing?: number; hfMore?: boolean }
+type StoreReply = { cards: StoreCard[]; hfError?: string; hfMissing?: number; hfMore?: boolean; list?: CollectionList }
 
 /** How a Hugging Face repository connects (`GET /api/models/hf/inspect`, crates/ovs-core/src/models/inspect.rs). */
 export type Connect = 'ready' | 'agent' | 'cantRun'
@@ -285,9 +288,9 @@ const SOURCES: Section[] = [{ id: 'all' }, { id: 'installed', source: 'installed
 /** What models do, grouped as the store's design has them (spec: model store › Studio). */
 const GROUPS = [
   { id: 'generate', caps: ['text-to-image', 'text-to-video', 'text-to-audio'] },
-  { id: 'vfx', caps: ['segment', 'matte', 'depth'] },
+  { id: 'vfx', caps: ['segment', 'matte', 'depth', 'track-points'] },
   { id: 'quality', caps: ['upscale', 'interpolate'] },
-  { id: 'audio', caps: ['speech-to-text', 'text-to-speech', 'music'] },
+  { id: 'audio', caps: ['speech-to-text', 'text-to-speech', 'music', 'clean-sound'] },
 ] as const
 
 const toast = (e: unknown) => useStudio.getState().showToast(plainError(e, words()))
@@ -364,12 +367,14 @@ type CardProps = {
   connected: boolean
   onInstall: (c: StoreCard, version?: string) => void
   onRemove: (c: StoreCard) => void
+  /** Takes the newer version of an entry of the collection. */
+  onUpdate: (c: StoreCard) => void
   onAskAgent: (c: StoreCard) => void
   /** Asks the agent to update an agent-made model written by older model rules. */
   onUpdateRules: (c: StoreCard) => void
 }
 
-function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onAskAgent, onUpdateRules }: CardProps) {
+function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onUpdate, onAskAgent, onUpdateRules }: CardProps) {
   const m = useT()
   const lang = useStudio((s) => s.lang)
   const summary = (lang === 'ko' && c.summaryKo) || c.summary
@@ -418,7 +423,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
     <li ref={el} data-testid="store-card" className={`store-card is-${i ? `connect-${i.connect}` : st}`}>
       <div className="store-card-head">
         <span className="store-card-name">{c.name}</span>
-        {c.source === 'verified' && <span className="store-badge verified">{m.modelStore.verifiedBadge}</span>}
+        {c.source === 'verified' && !untried(c.collection) && <span className="store-badge verified">{m.modelStore.verifiedBadge}</span>}
         {c.source === 'agent' && <span className="store-badge agent">{m.modelStore.madeByAgent}</span>}
       </div>
       {/* A repository says who made it, which is all a Hugging Face model tells about itself. */}
@@ -443,9 +448,10 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
             <strong>{unfinished ? m.modelStore.notWorkingYet : m.modelStore.status[st]}</strong>
             {sizeText}
           </p>
-          {!unfinished && blocked && <p className="store-because">{mainReason(c, m)}</p>}
+          {!unfinished && blocked && !c.collection?.build?.why && <p className="store-because">{mainReason(c, m)}</p>}
         </>
       )}
+      {c.collection && <EntryLines entry={c.collection} installed={st === 'ready'} />}
       {st === 'needsAccount' && (!i || i.connect === 'ready') && !refusal && !job && (
         <p className="store-refusal">
           <button type="button" onClick={() => openSettings('accounts')}>
@@ -479,6 +485,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
       <Grow open={details}>
         <div className="store-details">
           {summary && firstSentence(summary) !== summary && <p>{summary}</p>}
+          {c.collection && <EntryDetails entry={c.collection} />}
           {i?.connect === 'agent' && why && <p className={whyClass}>{why}</p>}
           {!!i?.versions.length && (
             <ul data-testid="store-versions" className="store-versions">
@@ -498,7 +505,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           )}
           {(!i || i.connect === 'ready') && (
             <ul className="store-reasons">
-              {(st === 'slow' ? [mainReason(shown, m)] : []).concat(reasonLines(shown, m)).map((l) => (
+              {(st === 'slow' && !untried(c.collection) ? [mainReason(shown, m)] : []).concat(reasonLines(shown, m)).map((l) => (
                 <li key={l}>{l}</li>
               ))}
             </ul>
@@ -535,9 +542,16 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
             {m.modelStore.install}
           </button>
         ) : waiting ? null : st === 'ready' || unfinished ? (
-          <button type="button" onClick={() => onRemove(c)}>
-            {m.modelStore.remove}
-          </button>
+          <>
+            {c.collection?.newer && (
+              <button type="button" onClick={() => onUpdate(c)}>
+                {m.collection.update}
+              </button>
+            )}
+            <button type="button" onClick={() => onRemove(c)}>
+              {m.modelStore.remove}
+            </button>
+          </>
         ) : (
           <button type="button" disabled={!canInstall} title={canInstall ? undefined : mainReason(c, m)} onClick={() => onInstall(c)}>
             {m.modelStore.install}
@@ -691,11 +705,20 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
       .finally(() => setLoadingMore(false))
   }
 
-  const startInstall = (c: StoreCard, allowCode: boolean, version?: string) => {
+  // The collection's new list was not here yet when the library opened: looked at again until it is.
+  const listComing = data?.list?.coming
+  useEffect(() => {
+    if (!listComing) return
+    const again = setTimeout(() => setTick((n) => n + 1), 2000)
+    return () => clearTimeout(again)
+  }, [listComing, data])
+
+  /** `collection`: what the person said of an entry of the collection (install it untried, take its update). */
+  const startInstall = (c: StoreCard, allowCode: boolean, version?: string, collection: { untried?: true; update?: true } = {}) => {
     const req =
       c.source === 'huggingface' && c.repo
         ? api.post<Job>('/api/models/hf/install', { repo: c.repo, ...(version ? { version } : {}), ...(allowCode ? { allowCode: true } : {}), actor: HUMAN })
-        : api.post<Job>(`/api/models/${encodeURIComponent(c.id)}/install`, {})
+        : api.post<Job>(`/api/models/${encodeURIComponent(c.id)}/install`, collection)
     setRefused(({ [c.id]: _, ...rest }) => rest)
     void req
       .then((j) => useStudio.setState((s) => ({ jobs: s.jobs.some((x) => x.id === j.id) ? s.jobs : [...s.jobs, j] })))
@@ -737,7 +760,8 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
         setTick((n) => n + 1)
       })
       .catch(toast)
-  const install = (c: StoreCard, version?: string) => (c.remoteCode && c.source === 'huggingface' && !version ? setConfirm(c) : startInstall(c, false, version))
+  const install = (c: StoreCard, version?: string) =>
+    (c.remoteCode && c.source === 'huggingface' && !version) || untried(c.collection) ? setConfirm(c) : startInstall(c, false, version)
   // The agent window opens over the studio, not over this dialog: the library closes.
   const askAgent = (c: StoreCard) => {
     useStudio.getState().askAgent(m.modelStore.askAgentText(c.repo ?? c.name))
@@ -810,12 +834,13 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
               {GROUPS.map((g) => (
                 <div key={g.id} className="store-nav-group">
                   <p className="store-nav-group-heading">{m.modelStore.groups[g.id]}</p>
-                  {g.caps.map((cap) => tab({ id: `cap:${cap}`, capability: cap }, m.modelStore.cap[cap]))}
+                  {g.caps.map((cap) => tab({ id: `cap:${cap}`, capability: cap }, m.collection.cap[cap] ?? m.modelStore.cap[cap as keyof typeof m.modelStore.cap]))}
                 </div>
               ))}
               <button type="button" className="link store-refresh" title={m.modelStore.refreshHint} onClick={() => void refreshList()}>
                 {m.modelStore.refresh}
               </button>
+              <ListDate list={data?.list} />
             </div>
             <div className="store-main scroll-area">
               <div className="store-tools">
@@ -843,6 +868,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   </select>
                 </label>
               </div>
+              {section.source !== 'hf' && <ListNote list={data?.list} />}
               {section.source === 'hf' && <HfExplainer connected={connected} onConnect={connectAgent} />}
               {data?.hfError && <p className="store-error">{m.modelStore.hfError}</p>}
               {!!data?.hfMissing && <p className="store-error">{m.modelStore.hfMissing(data.hfMissing)}</p>}
@@ -855,7 +881,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   text={section.capability ? m.modelStore.askAgent : m.modelStore.empty}
                   action={
                     section.capability ? (
-                      <button type="button" className="primary" onClick={connected ? () => askAgentFor((m.modelStore.capAsk as Record<string, string>)[section.capability!] ?? section.capability!) : connectAgent}>
+                      <button type="button" className="primary" onClick={connected ? () => askAgentFor(m.collection.ask[section.capability!] ?? (m.modelStore.capAsk as Record<string, string>)[section.capability!] ?? section.capability!) : connectAgent}>
                         {connected ? m.modelStore.askAgentButton : m.modelStore.connectAgent}
                       </button>
                     ) : undefined
@@ -877,6 +903,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                     connected={connected}
                     onInstall={install}
                     onRemove={remove}
+                    onUpdate={(x) => startInstall(x, false, undefined, { update: true })}
                     onAskAgent={askAgent}
                     onUpdateRules={updateRules}
                   />
@@ -894,7 +921,16 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
           </button>
         </div>
         <Leave>
-          {confirm && (
+          {confirm && (untried(confirm.collection) ? (
+            <UntriedAsk
+              name={confirm.name}
+              onInstall={() => {
+                startInstall(confirm, false, undefined, { untried: true })
+                setConfirm(null)
+              }}
+              onCancel={() => setConfirm(null)}
+            />
+          ) : (
             <div role="alertdialog" aria-modal="true" aria-labelledby="store-confirm-title" className="store-confirm">
               <h3 id="store-confirm-title">{m.modelStore.confirmTitle}</h3>
               <p>{m.modelStore.confirmBody(confirm.repo ?? confirm.name)}</p>
@@ -914,7 +950,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                 </button>
               </div>
             </div>
-          )}
+          ))}
         </Leave>
       </div>
     </div>
