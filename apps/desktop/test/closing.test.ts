@@ -59,6 +59,19 @@ describe('closing', () => {
     expect(t.c.final()).toBe(true)
   })
 
+  it('asks again when the update did not install and OVS is still here', async () => {
+    const t = setup(work())
+    await t.ask('update')
+    expect(t.c.final()).toBe(true)
+    t.c.notGone()
+    expect(t.c.final()).toBe(false)
+    expect(t.c.view()).toEqual({ kind: 'idle' })
+    t.s.work = work([piece('a')])
+    await t.ask()
+    expect(t.s.went).toEqual(['update'])
+    expect(t.c.view()).toMatchObject({ kind: 'asking' })
+  })
+
   it('does not ask for a core that goes on without this window', async () => {
     const t = setup(work([piece('a')]), { owned: false })
     await t.ask()

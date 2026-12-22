@@ -165,6 +165,12 @@ export class Closing {
     else this.set({ kind: 'idle' })
   }
 
+  /** It went ahead, and OVS is still here (the update did not install): closing asks again from now on. */
+  notGone(): void {
+    this.done = false
+    this.idle()
+  }
+
   /** A quit nothing may hold (Windows shuts down, the core will not start). */
   force(): void {
     this.done = true

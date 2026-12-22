@@ -331,7 +331,14 @@ async function finishRecording(other: () => Promise<boolean>): Promise<boolean> 
 function closeNow(why: CloseWhy): void {
   savedForQuit = true // the quit that follows does not wait for the recording again
   win?.hide()
-  if (why === 'update' && updates) updates.install()
+  if (why === 'update' && updates)
+    updates.install(() => {
+      // The installer did not start, so OVS does not quit either: its window comes back, and closing asks as before.
+      if (quitting || !win || win.isDestroyed()) return
+      savedForQuit = false
+      alerts?.closing.notGone()
+      win.show()
+    })
   else if (win) win.close()
   else app.quit()
 }
