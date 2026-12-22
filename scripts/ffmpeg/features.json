@@ -1,0 +1,51 @@
+{
+  "encoders": ["aac", "ffv1", "flac", "gif", "libvpx_vp8", "libvpx_vp9", "mjpeg", "mpeg4", "opus", "pcm_f32le", "pcm_s16le", "pcm_s24le", "png", "prores_ks", "rawvideo", "utvideo", "wrapped_avframe"],
+  "muxers": ["adts", "flac", "framecrc", "framemd5", "gif", "image2", "image2pipe", "ipod", "matroska", "mov", "mp4", "null", "ogg", "opus", "pcm_f32le", "pcm_s16le", "rawvideo", "wav", "webm"],
+  "protocols": ["fd", "file", "pipe"],
+  "indevs": ["lavfi"],
+  "noFilters": ["amf_capture", "ddagrab", "gfxcapture"],
+  "platforms": {
+    "win32-x64": {
+      "encoders": ["h264_amf", "h264_mf", "h264_nvenc", "hevc_amf", "hevc_mf", "hevc_nvenc"],
+      "enable": ["amf", "cuda", "cuda-llvm", "d3d11va", "ffnvcodec", "mediafoundation", "nvdec", "nvenc", "w32threads"]
+    },
+    "darwin-arm64": {
+      "encoders": ["h264_videotoolbox", "hevc_videotoolbox"],
+      "enable": ["pthreads", "videotoolbox"]
+    },
+    "linux-x64": {
+      "encoders": ["h264_nvenc", "hevc_nvenc"],
+      "enable": ["cuda", "cuda-llvm", "ffnvcodec", "nvdec", "nvenc", "pthreads"]
+    },
+    "linux-arm64": {
+      "encoders": ["h264_nvenc", "hevc_nvenc"],
+      "enable": ["cuda", "cuda-llvm", "ffnvcodec", "nvdec", "nvenc", "pthreads"]
+    }
+  },
+  "used": {
+    "decoders": ["aac", "ac3", "alac", "apng", "av1", "bmp", "cfhd", "dnxhd", "dvvideo", "eac3", "ffv1", "flac", "gif", "h263", "h264", "hevc", "jpeg2000", "libdav1d", "libvpx", "libvpx-vp9", "mjpeg", "mp3float", "mpeg1video", "mpeg2video", "mpeg4", "opus", "pcm_s16be", "pcm_s16le", "pcm_s24le", "pcm_f32le", "png", "prores", "qtrle", "rawvideo", "theora", "tiff", "utvideo", "vc1", "vorbis", "vp8", "vp9", "webp", "wmav2", "wmv3"],
+    "demuxers": ["aac", "asf", "avi", "concat", "f32le", "flac", "flv", "gif", "image2", "image2pipe", "matroska,webm", "mov,mp4,m4a,3gp,3g2,mj2", "mp3", "mpeg", "mpegts", "mxf", "ogg", "png_pipe", "rawvideo", "s16le", "wav", "webp_pipe"],
+    "filters": ["acompressor", "acrossfade", "adelay", "aevalsrc", "afftdn", "aformat", "alphaextract", "alphamerge", "amix", "anoisesrc", "anull", "anullsrc", "apad", "aresample", "asendcmd", "asetnsamples", "asetpts", "asplit", "atempo", "atrim", "blend", "chromakey", "color", "colorchannelmixer", "colorlevels", "colorspace", "colortemperature", "concat", "crop", "curves", "despill", "dilation", "drawbox", "drawtext", "ebur128", "equalizer", "erosion", "exposure", "fade", "format", "fps", "gblur", "geq", "gradients", "hflip", "highshelf", "hstack", "hue", "huesaturation", "loudnorm", "lowshelf", "lut", "lut3d", "lutrgb", "maskedmerge", "negate", "noise", "null", "nullsrc", "overlay", "pad", "palettegen", "paletteuse", "pan", "pixelize", "premultiply", "psnr", "reverse", "rotate", "scale", "scale2ref", "select", "sendcmd", "setparams", "setpts", "setsar", "settb", "shuffleplanes", "sine", "split", "testsrc", "testsrc2", "threshold", "tile", "tpad", "trim", "unpremultiply", "vflip", "vibrance", "vignette", "volume", "volumedetect", "vstack"],
+    "bsfs": ["h264_metadata"],
+    "pixFmts": ["gbrap", "gbrp", "gray", "nv12", "rgb24", "rgba", "yuv420p", "yuv422p10le", "yuva420p", "yuva444p", "yuva444p10le"]
+  },
+  "usedOn": {
+    "win32-x64": {
+      "filters": ["hwdownload", "scale_cuda", "scale_d3d11"],
+      "hwaccels": ["cuda"]
+    },
+    "linux-x64": {
+      "filters": ["hwdownload", "scale_cuda"],
+      "hwaccels": ["cuda"]
+    },
+    "linux-arm64": {
+      "filters": ["hwdownload", "scale_cuda"],
+      "hwaccels": ["cuda"]
+    },
+    "darwin-arm64": {
+      "filters": [],
+      "hwaccels": ["videotoolbox"]
+    }
+  },
+  "enable": ["libdav1d", "libfreetype", "libharfbuzz", "libvpx", "zlib"]
+}

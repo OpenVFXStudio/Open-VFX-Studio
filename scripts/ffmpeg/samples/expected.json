@@ -1,0 +1,199 @@
+{
+ "a.aac": {
+  "sound": {
+   "n": 16384,
+   "db": -21.8
+  }
+ },
+ "a.flac": {
+  "sound": {
+   "n": 1600,
+   "db": -21.1
+  }
+ },
+ "a.m4a": {
+  "sound": {
+   "n": 15360,
+   "db": -21.5
+  }
+ },
+ "a.mp3": {
+  "sound": {
+   "n": 14400,
+   "db": -21.5
+  }
+ },
+ "a.ogg": {
+  "sound": {
+   "n": 14272,
+   "db": -21
+  }
+ },
+ "a.opus": {
+  "sound": {
+   "n": 14400,
+   "db": -21.1
+  }
+ },
+ "ac3.mkv": {
+  "sound": {
+   "n": 15104,
+   "db": -21.3
+  }
+ },
+ "alac.m4a": {
+  "sound": {
+   "n": 1600,
+   "db": -21.1
+  }
+ },
+ "av1-10bit.webm": {
+  "frames": [
+   "fe4a7ca4513681ed624b98de0be05ee5",
+   "83b0aa18ba604c5c80fdcd05732a31e3",
+   "7b695592ace0e692fbc50d15561ddcad",
+   "77189820e0c389a454bd104eee71cf01",
+   "7e4cb6c48c989b5068060b7d6a76e918"
+  ]
+ },
+ "av1.mp4": {
+  "frames": [
+   "940b41f555b6d40079667d2b05710084",
+   "74ed365e440beb54a2dc18fb8a055f2f",
+   "7dc0c00030c9b157a4e6f2d706fd49a5",
+   "103dac287e1571ccb462741ba12ac598",
+   "4ad56c2be21c4bbc6f3784c39399fc14"
+  ]
+ },
+ "h264.mp4": {
+  "frames": [
+   "545e876a6e6a12ac2a864ba6765ad599",
+   "292d6354968322ded3fd4a7a4e70bdfa",
+   "58edcfc270cf619221ba78caac414e3b",
+   "f82c85f0be21f866a3ea5dd844d3d509",
+   "d755e114c630ac91f5983c8458c4de16"
+  ]
+ },
+ "h265.mp4": {
+  "frames": [
+   "9508927889b1e8ce82060d91e1340b6c",
+   "8c8f22b06a9d611fc5b93faa872bb579",
+   "3e8482c07d18e4bf47f24d2b5a16c670",
+   "8ab6cd8a04c32ce89fa016608952e431",
+   "053d94e76b6432a9bcb529b33081fbb8",
+   "4c07121ddfd0b2fc3fda93609fb23e1b",
+   "1966c9eaf1b5d3768777b8a443a212df",
+   "e7b90bc8ea0bf70b162ed9d4ba00f518",
+   "6d3f0c2e777085487b98bb2416c171ca"
+  ]
+ },
+ "mpeg2.mxf": {
+  "frames": [
+   "8bb0eb3e08d57deb8e958be1bfdc7d89",
+   "4d450a3063b37cbf62892fa5c95edcbb",
+   "90eaf65cba5110a5e6e6f3208dcb160e"
+  ]
+ },
+ "mpeg4.avi": {
+  "frames": [
+   "385599b0f96f8a019fbb87c4435058a8",
+   "105f4d6d92caf5162a9f27e942ae30b6",
+   "1b9980081222ca6e8b0e7e3f9c3fdad9",
+   "8eee336d42212db9b232f5787f5ff4c6",
+   "4018f02f085665fede4db393804e455a"
+  ]
+ },
+ "mpeg4.m4v": {
+  "frames": [
+   "77bd98c92d5aed137d55c042d7fcd388",
+   "02641b434afb5c49829d8b190c95b7f0",
+   "8f14053d7cfeb2dc8d512fb0d7977f37",
+   "6db33eea4788c228760383f58e52cada",
+   "af695303cc6f783743c0cf159b53483b"
+  ]
+ },
+ "p.bmp": {
+  "frames": [
+   "373f8985afee2ceae114cf0aa213a1a2"
+  ]
+ },
+ "p.gif": {
+  "frames": [
+   "85756640cc44dc1a20106331f5bc45d7",
+   "c255bf89d45459fbf97be70d321a065f",
+   "2cd3a491983cc9eeb9d0187016e696b7"
+  ]
+ },
+ "p.jp2": {
+  "frames": [
+   "7c7ab092d71a0858fa40d6a883fb1084"
+  ]
+ },
+ "p.jpg": {
+  "frames": [
+   "66e748372431ee867d88ebc8023a33b2"
+  ]
+ },
+ "p.tiff": {
+  "frames": [
+   "91280ce6cedf2e1f92bc78a885ce15a5"
+  ]
+ },
+ "p.webp": {
+  "frames": [
+   "2b286d6a496e7a0a0a2215f026631d16"
+  ]
+ },
+ "prores.mov": {
+  "frames": [
+   "b9d7bf59ae666e2724ed5f606698cf1e",
+   "9b05bf41ed0f63a041bc21351f5d800d"
+  ]
+ },
+ "qtrle.mov": {
+  "frames": [
+   "70e5baa9e218193830c0428d50db76d2",
+   "76635dbe8887eaccbb4003387844fbc1"
+  ]
+ },
+ "vp8.webm": {
+  "frames": [
+   "c436041cd17eb7cd5cde98982ae8d57c",
+   "cd6a45463b97132ced2c42dc798ecfd0",
+   "defef512dda69a7e67d2565ebf9f1525",
+   "b31c2f25a99dc1a72955aab115459f1d",
+   "aa2c20b20fc9a9a71280fb471798e02e"
+  ]
+ },
+ "vp9-alpha.webm": {
+  "frames": [
+   "00b49d514de7a08e29f16ce083fc888e",
+   "d5df1c0478c10769f364e43ba8c6f993",
+   "0f0ae68b21915b7cb95597fdeb8feb2c",
+   "d97091d2999f53610896a6c66450044a",
+   "a34e3087430234d27934ed06f69aaac3"
+  ]
+ },
+ "vp9.webm": {
+  "frames": [
+   "873fedd1c9644bd32d4d377cacc77da8",
+   "94aa8ed542b0d253dd50100ef973be79",
+   "0d6e96640b74a6fa174c18a2d2d9a9ef",
+   "cd4fe4a161d32c249d16beeb0808ba63",
+   "10131ebc856c2a151c931e373593ebb7"
+  ]
+ },
+ "wmv.wmv": {
+  "frames": [
+   "1dec9d707cf6a7be8390e68266c70d0b",
+   "952b6a05f6fa85ae75937bfe9d529613",
+   "0c50dd2d5dad91589ecd5c6c59220646",
+   "b00f5705a57afba9614e4c56eb92c3da",
+   "3b9d0d43ab38762662a3bc02bf7708ae"
+  ],
+  "sound": {
+   "n": 12288,
+   "db": -21.5
+  }
+ }
+}
