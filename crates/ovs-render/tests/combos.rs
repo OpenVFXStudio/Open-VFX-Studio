@@ -8,8 +8,8 @@ use ovs_render::{GraphOptions, resolve_timeline};
 use serde_json::{Value, json};
 
 use crate::cuts::{
-    BLUE, Dir, Film, H, RED, W, asset, clip, counting, film, film_of, flat, hears, into, level,
-    loud, loud_of, made, mix, near, options, project, tone,
+    BLUE, Dir, Film, H, RED, W, asset, clip, counting, film, film_of, film_of_layers, flat, hears,
+    into, level, loud, loud_of, made, mix, near, options, project, tone,
 };
 
 fn read<T: serde::de::DeserializeOwned>(v: Value) -> T {
@@ -440,6 +440,141 @@ async fn all_together(kinds: &[&str], blend: Option<ovs_project::Blend>, at: &[i
         let video = |a, b| options(a, b, Only::Video);
         traces(&dir, &state, &seq, &video, 40, at, by).await;
     }
+}
+
+/// A clip graded on one colour alone, pushed out with motion blur under two captions of their own look, the upper one
+/// moved over the lower and its words lit as they are said. The push blurs the picture as graded (it is what the same
+/// push makes of a picture that already looks so), and the captions stand still and sharp over it, at a chunk border too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picked_colour_goes_through_a_blurred_push_beneath_stacked_captions() {
+    use ovs_render::compose::grade::{lut_files, luts_of};
+    use ovs_render::scene::{CancellationToken, scene_runtime_path};
+    use ovs_render::{CaptionSizes, CaptionStack, draw_captions};
+    let dir = Dir::new();
+    let push = json!({ "direction": "left", "motionBlur": 100 });
+    let (mut state, seq) = pair(&dir, "push", push).await;
+    // Red and green in turns, so that the blur of the way it moves shows.
+    let stripes = |red: &str| {
+        let bar = |x: i32| format!("drawbox=x={x}:y=0:w=80:h=180:color={red}:t=fill");
+        format!(
+            "color=c=0x28a03c:s={W}x{H},format=rgb24,{},{}",
+            bar(0),
+            bar(160)
+        )
+    };
+    let still = ["-frames:v", "1"];
+    let shot = made(&dir, "shot.png", &stripes("0xc82828"), &still).await;
+    let shot = asset("r", &shot, AssetKind::Image, 300);
+    state.project.assets.insert("r".into(), shot);
+    let one = json!({ "saturation": -1, "pick": "#c82828", "pickRange": 0.2, "pickEdge": 0.1 });
+    first_clip(&mut state, &seq, 0).color = Some(read(one));
+    let bare = state.clone();
+    for (id, text) in [("c1", "Under"), ("c2", "One two")] {
+        let mut line = json!({ "type": "caption", "id": id, "start": 0, "version": 1, "duration": 40, "text": text,
+            "style": "default", "look": { "size": 24, "background": "#101010", "backgroundOpacity": 100, "spoken": "color" } });
+        if id == "c2" {
+            line["words"] = json!([{ "text": "One", "start": 0, "end": 18 }, { "text": " two", "start": 18, "end": 40 }]);
+        }
+        let q = state.sequences.get_mut(&seq).unwrap();
+        let mut t = q.tracks[0].clone();
+        (t.id, t.kind, t.items) = (id.into(), ovs_project::TrackKind::Caption, vec![read(line)]);
+        q.tracks.push(t);
+    }
+    let sizes = CaptionSizes {
+        width: W as u32,
+        height: H as u32,
+        out_width: W as u32,
+        out_height: H as u32,
+    };
+    let shown = async |state: &State, from: i64, to: i64| {
+        let mut o = options(from, to, Only::Video);
+        let mut layers = resolve_timeline(state, &seq, o.range, "").unwrap();
+        let stack = CaptionStack::of(state, &seq, sizes).unwrap();
+        let every = layers.iter().chain(stack.needed(&layers));
+        let (runtime, on) = (scene_runtime_path(), CancellationToken::new());
+        let files = draw_captions(every, &dir.0, sizes, &runtime, &on)
+            .await
+            .unwrap();
+        stack.shifts(&files).apply(&mut layers);
+        o.caption_files = files;
+        o.lut_files = lut_files(luts_of(&layers), &dir.0).await.unwrap();
+        film_of_layers(&dir, &layers, &o).await
+    };
+    let under = shown(&bare, 0, 40).await;
+
+    // The red went grey, the green stayed.
+    let (grey, green) = (under.at(5, 40, 20), under.at(5, 120, 20));
+    assert!(
+        grey[0].abs_diff(grey[1]) < 6 && grey[1].abs_diff(grey[2]) < 6,
+        "{grey:?}"
+    );
+    assert!(near(green, [40.0, 160.0, 60.0], 6.0), "{green:?}");
+    // The same push of a picture that looks so already.
+    let [r, g, b] = grey;
+    let ready = made(
+        &dir,
+        "ready.png",
+        &stripes(&format!("0x{r:02x}{g:02x}{b:02x}")),
+        &still,
+    )
+    .await;
+    let ready = asset("r", &ready, AssetKind::Image, 300);
+    let mut plain = bare.clone();
+    plain.project.assets.insert("r".into(), ready);
+    first_clip(&mut plain, &seq, 0).color = None;
+    let plain = shown(&plain, 0, 40).await;
+    let pure = [grey.map(f64::from), green.map(f64::from), BLUE];
+    let mut blurred = 0;
+    for n in 0..40 {
+        for x in (4..W).step_by(4) {
+            let (got, want) = (under.at(n, x, 20), plain.at(n, x, 20));
+            assert!(
+                near(got, want.map(f64::from), 8.0),
+                "frame {n} at {x}: {got:?}, not {want:?}"
+            );
+            blurred += usize::from(!pure.iter().any(|c| near(got, *c, 12.0)));
+        }
+    }
+    assert!(blurred > 60, "no blur: {blurred}");
+
+    // The boxes of the two captions: rows whose middle is all ground or letters, none of the picture.
+    let film = shown(&state, 0, 40).await;
+    let ground = |n: usize, x: usize, y: usize| near(film.at(n, x, y), [16.0; 3], 6.0);
+    let rows: Vec<usize> = (0..H)
+        .filter(|&y| (W / 2 - 24..W / 2 + 24).any(|x| ground(3, x, y)))
+        .collect();
+    let gap = rows.windows(2).filter(|w| w[1] > w[0] + 1).count();
+    assert!(rows.len() > 40 && gap <= 1, "{rows:?}");
+    for n in 0..40 {
+        // The picture above the captions is the picture without them.
+        for (y, x) in (0..rows[0] - 8)
+            .step_by(6)
+            .flat_map(|y| (0..W).step_by(8).map(move |x| (y, x)))
+        {
+            assert!(
+                near(film.at(n, x, y), under.at(n, x, y).map(f64::from), 2.0),
+                "frame {n}: {x} {y}"
+            );
+        }
+        // Where there is ground in the boxes, it stays: nothing of the push gets into it.
+        for (y, x) in rows
+            .iter()
+            .flat_map(|&y| (W / 2 - 24..W / 2 + 24).map(move |x| (y, x)))
+        {
+            let inside = |y: usize| (y - 2..y + 3).all(|v| rows.contains(&v));
+            if inside(y) && (x - 2..x + 3).all(|u| ground(3, u, y) && ground(30, u, y)) {
+                assert!(
+                    ground(n, x, y),
+                    "frame {n} at {x} {y}: {:?}",
+                    film.at(n, x, y)
+                );
+            }
+        }
+    }
+    let mut parts = shown(&state, 0, 19).await.0;
+    parts.extend(shown(&state, 19, 40).await.0);
+    let most = film.0.iter().zip(&parts).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(most <= Some(2), "a chunk border shows: {most:?}");
 }
 
 /// On a transparent ground a transition's soft edges and an adjustment clip above keep the picture's own transparency.

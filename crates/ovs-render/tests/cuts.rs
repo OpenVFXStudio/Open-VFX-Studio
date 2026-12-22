@@ -12,7 +12,7 @@ use ovs_project::{
 };
 use ovs_render::compose::graph::{Only, Reversed, SpeedFiles, SpeedSound};
 use ovs_render::scene::CancellationToken;
-use ovs_render::{GraphOptions, Range, TimelineRenderReq, build_graph, resolve_timeline};
+use ovs_render::{GraphOptions, Layer, Range, TimelineRenderReq, build_graph, resolve_timeline};
 use serde_json::{Map, Value, json};
 
 pub(crate) const W: usize = 320;
@@ -194,7 +194,11 @@ pub(crate) fn options(start: i64, end: i64, only: Only) -> GraphOptions {
 /// Runs the graph of `o`'s part and gives back the raw file it wrote.
 async fn raw(dir: &Dir, state: &State, seq: &str, o: &GraphOptions, how: &[&str]) -> Vec<u8> {
     let layers = resolve_timeline(state, seq, o.range, "").unwrap();
-    let g = build_graph(&layers, o).unwrap();
+    raw_of(dir, &layers, o, how).await
+}
+
+async fn raw_of(dir: &Dir, layers: &[Layer], o: &GraphOptions, how: &[&str]) -> Vec<u8> {
+    let g = build_graph(layers, o).unwrap();
     // The pictures of the drawn masks are there until ffmpeg is done.
     let _masks = ovs_render::compose::shapes::write_all(&g.masks).unwrap();
     let tag = format!("{:08x}", fastrand::u32(..));
@@ -230,10 +234,14 @@ impl Film {
 }
 
 pub(crate) async fn film_of(dir: &Dir, state: &State, seq: &str, o: &GraphOptions) -> Film {
+    film_of_layers(dir, &resolve_timeline(state, seq, o.range, "").unwrap(), o).await
+}
+
+pub(crate) async fn film_of_layers(dir: &Dir, layers: &[Layer], o: &GraphOptions) -> Film {
     let frames = o.range.end - o.range.start;
     let n = frames.to_string();
     let how = ["-frames:v", &n, "-f", "rawvideo", "-pix_fmt", "rgb24"];
-    let b = raw(dir, state, seq, o, &how).await;
+    let b = raw_of(dir, layers, o, &how).await;
     assert_eq!(b.len() as i64, frames * (W * H * 3) as i64);
     Film(b)
 }
