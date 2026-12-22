@@ -71,6 +71,7 @@ class FakeRecorder implements RecorderLike {
   ondataavailable: ((e: { data: ChunkData }) => void) | null = null
   onstart: (() => void) | null = null
   onstop: (() => void) | null = null
+  onerror: (() => void) | null = null
   timeslice = 0
   constructor(
     readonly stream: StreamLike,
@@ -274,6 +275,22 @@ describe('Capture', () => {
     expect(recorders[2]!.state).toBe('inactive')
     await cap.stop()
     expect(cap.endedEarly()).toEqual({ webcam: true })
+  })
+
+  it('a recorder that stops by itself, or fails, is a source that ended early, told once', async () => {
+    const { cap, recorders } = setup()
+    const ended = vi.fn()
+    cap.onSourceEnded = ended
+    await cap.start(ALL)
+    recorders[2]!.stop()
+    recorders[3]!.onerror?.()
+    recorders[3]!.onerror?.()
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(2))
+    expect(recorders.map((r) => r.state)).toEqual(['recording', 'recording', 'inactive', 'inactive'])
+    await cap.stop()
+    expect(ended).toHaveBeenCalledTimes(2)
+    expect(Object.keys(cap.endedEarly())).toHaveLength(2)
+    expect(cap.endedEarly().webcam).toBe(true)
   })
 
   it('stop waits for every last chunk, then lets go of the devices', async () => {

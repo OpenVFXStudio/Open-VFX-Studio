@@ -19,6 +19,7 @@ export type RecorderLike = {
   ondataavailable: ((e: { data: ChunkData }) => void) | null
   onstart: (() => void) | null
   onstop: (() => void) | null
+  onerror: (() => void) | null
 }
 export type TrackLike = { readonly kind: string; stop(): void; addEventListener(type: 'ended', fn: () => void): void; getSettings?(): { width?: number; height?: number } }
 export type StreamLike = { getTracks(): TrackLike[]; getVideoTracks(): TrackLike[]; getAudioTracks(): TrackLike[] }
@@ -209,7 +210,20 @@ export class Capture {
   private entry(p: Plan): Entry {
     const d = this.deps
     const rec = d.makeRecorder(p.stream, p.codec.mime, p.bps)
-    const e: Entry = { kind: p.kind, rec, tail: Promise.resolve(), stopped: new Promise<void>((r) => (rec.onstop = () => r())), began: false }
+    let stopped = () => {}
+    const e: Entry = { kind: p.kind, rec, tail: Promise.resolve(), stopped: new Promise<void>((r) => (stopped = r)), began: false }
+    // The source is over before Stop: its track ended, or its encoder failed and the recorder stopped by itself.
+    const over = () => {
+      if (this.stopping || this.early[p.kind]) return
+      this.early[p.kind] = true
+      if (rec.state !== 'inactive') rec.stop()
+      this.onSourceEnded?.(p.kind)
+    }
+    rec.onstop = () => {
+      stopped()
+      over()
+    }
+    rec.onerror = over
     rec.onstart = () => d.bridge.started(p.kind, this.startedAt)
     rec.ondataavailable = (ev) => {
       const data = ev.data
@@ -226,13 +240,7 @@ export class Capture {
           this.onError?.(recError(err))
         })
     }
-    for (const t of p.stream.getTracks())
-      t.addEventListener('ended', () => {
-        if (this.stopping || this.early[p.kind]) return
-        this.early[p.kind] = true
-        if (rec.state !== 'inactive') rec.stop()
-        this.onSourceEnded?.(p.kind)
-      })
+    for (const t of p.stream.getTracks()) t.addEventListener('ended', over)
     return e
   }
 
