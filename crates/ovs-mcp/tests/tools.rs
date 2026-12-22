@@ -17,12 +17,16 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 107] = [
+const NAMES: [&str; 114] = [
     "get_project",
     "get_timeline",
     "get_frame",
     "list_assets",
     "import_media",
+    "move_to_folder",
+    "edit_folder",
+    "remove_media",
+    "relink_media",
     "get_pending_edits",
     "get_recovery",
     "resolve_pending_edit",
@@ -183,7 +187,10 @@ async fn tool_list_is_the_ts_list_names_descriptions_and_schemas() {
     );
     // The rmcp client view (which drops `execution`) still sees the same tools.
     let s = setup("claude-test").await;
-    assert_eq!(s.mcp.client.list_all_tools().await.unwrap().len(), 106);
+    assert_eq!(
+        s.mcp.client.list_all_tools().await.unwrap().len(),
+        NAMES.len()
+    );
     s.close().await;
 }
 
@@ -908,6 +915,73 @@ async fn get_project_get_timeline_list_assets() {
             .is_error
     );
     assert_eq!(s.tool("list_assets", json!({})).await.json()[0]["id"], "av");
+    s.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_media_library_has_folders_and_lets_unused_files_go() {
+    let s = setup("claude-test").await;
+    assert!(
+        s.tool("list_assets", json!({})).await.json()[0]
+            .get("folder")
+            .is_none()
+    );
+    let r = s
+        .tool(
+            "move_to_folder",
+            json!({"assets": ["av"], "folder": "Interviews"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    // Its name in any case; one of that name is not made twice.
+    s.tool(
+        "move_to_folder",
+        json!({"assets": ["av"], "folder": "interviews"}),
+    )
+    .await;
+    let p = s.tool("get_project", json!({})).await.json();
+    assert_eq!(p["project"]["bins"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        s.tool("list_assets", json!({"folder": "Interviews"}))
+            .await
+            .json()[0]["folder"],
+        "Interviews"
+    );
+    assert!(
+        !s.tool(
+            "edit_folder",
+            json!({"folder": "Interviews", "name": "Talks"})
+        )
+        .await
+        .is_error
+    );
+    let r = s.tool("list_assets", json!({"folder": "Interviews"})).await;
+    assert!(r.is_error && r.text.contains("Talks"), "{}", r.text);
+    assert!(
+        !s.tool("edit_folder", json!({"folder": "Talks", "remove": true}))
+            .await
+            .is_error
+    );
+    assert!(
+        s.tool("edit_folder", json!({"folder": "Talks"}))
+            .await
+            .is_error
+    );
+    // Its file was never there, and nothing uses it.
+    assert_eq!(
+        s.tool("list_assets", json!({"show": "missing"}))
+            .await
+            .json()[0]["id"],
+        "av"
+    );
+    let r = s.tool("remove_media", json!({"assets": ["av"]})).await;
+    assert_eq!(r.json()["removed"], json!(["av"]), "{}", r.text);
+    assert_eq!(s.tool("list_assets", json!({})).await.json(), json!([]));
+    assert!(
+        s.tool("relink_media", json!({"asset": "av", "path": "x.mp4"}))
+            .await
+            .is_error
+    );
     s.close().await;
 }
 

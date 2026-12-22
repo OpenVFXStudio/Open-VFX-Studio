@@ -1576,7 +1576,8 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
-        | "delete_marker" | "export_queue" => strict_keys(schema, args, &[]),
+        | "delete_marker" | "export_queue" | "move_to_folder" | "edit_folder" | "remove_media"
+        | "relink_media" => strict_keys(schema, args, &[]),
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
         "set_master" | "set_sound" | "set_ducking" | "mark_beats" => strict_keys(schema, args, &[]),
@@ -1780,7 +1781,7 @@ impl ToolSession {
 
     /// The run a call belongs to: the open run its `runId` names, else the only open run, else none. A tool error when
     /// the id is not an open run, or several are open and the call did not say which.
-    fn pick_run(&self, a: &Map<String, Value>) -> Result<Option<String>, String> {
+    pub(crate) fn pick_run(&self, a: &Map<String, Value>) -> Result<Option<String>, String> {
         if let Some(run) = &self.pinned {
             return Ok(Some(run.clone()));
         }
@@ -2645,11 +2646,14 @@ impl ToolSession {
             }
             "list_assets" => {
                 let p = self.project(c).await?;
-                let assets: Vec<Value> = p["assets"]
-                    .as_object()
-                    .map(|m| m.values().cloned().collect())
-                    .unwrap_or_default();
-                Ok(json_result(&Value::Array(assets)))
+                self.list_assets(c, a, &p).await
+            }
+            "move_to_folder" => self.move_to_folder(c, a).await,
+            "edit_folder" => self.edit_folder(c, a).await,
+            "remove_media" => self.media_request(c, a, "remove", &["assets"]).await,
+            "relink_media" => {
+                self.media_request(c, a, "relink", &["asset", "path", "apply", "others"])
+                    .await
             }
             "import_media" => {
                 let run = match self.pick_run(a) {

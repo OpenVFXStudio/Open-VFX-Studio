@@ -171,6 +171,7 @@ mod tests {
             ended_at: None,
             log: vec![],
             size: None,
+            place: None,
         }
     }
 

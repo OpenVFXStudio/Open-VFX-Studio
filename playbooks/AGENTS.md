@@ -49,12 +49,15 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 
 ## Tools
 
-Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec, sequence?)` (PNG), `list_assets`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`.
+Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec, sequence?)` (PNG), `list_assets(show?: unused | missing, folder?)`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`.
 
 Projects: `new_project(dir, name, fps?, width?, height?)` makes a project in a new or empty folder (absolute path) and opens it; `open_project(dir)` opens one. Both answer a summary; `get_timeline`, `list_assets` and `get_project` have the rest. The user sees OVS switch, so switch only when no project is open or the user asked. Neither can be a `run_chain` step.
 
 Edit (all accept optional `sequence`, default the main one):
 - `import_media(paths[])`: absolute file paths; returns the new assets.
+- `move_to_folder(assets[], folder?)`: folders of the media library, inside the project (nothing moves on the disk); a new name makes the folder, no `folder` takes the files out. `edit_folder(folder, name? | remove?)` renames or removes one. Put what you import or make for one part of a long video in a folder of its own.
+- `remove_media(assets[])`: takes files out of the project, never off the disk; refused when the video uses one. Only when the user asks.
+- `relink_media(asset, path, apply?, others?)`: a missing file's new place. Call it without `apply` first: it says how the file differs and which other missing ones it found with it. Tell the user when the length differs.
 - `add_clip(asset, track, startSec, inSec?, outSec?)`: a media clip; default is the whole asset. Images and other assets without a duration need `outSec`.
 - `add_scene(src, track, startSec, durationSec, props?, inSec?)`: a scene on a video track, e.g. `src: "scenes/title.html"` (a file) or `"scenes/news-ticker"` (a folder with an index.html); `inSec` starts it that far into the scene (a second use going on from the first). See "Scenes" below.
 - `write_scene(path, source)`: writes `scenes/<path>` (a folder scene's files too: `news-ticker/style.css`). A bare name like `title.html` lands in `scenes/`; anything outside `scenes/` is rejected. To change a scene, write it again with `write_scene` under the same name: the scene on the timeline and the user's preview update at once. Do not edit scene files with other tools (a shell, a file editor): the preview would not know, and the user would keep seeing the old version.

@@ -44,6 +44,7 @@ mod licence_notes;
 mod look_generate;
 mod looks;
 mod media_ffmpeg;
+mod media_library;
 mod models;
 mod on_disk;
 mod pipelines;
