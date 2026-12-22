@@ -58,6 +58,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .merge(api::router())
         .merge(media::router())
+        .merge(crate::media_library::router())
         .merge(scene_page::router())
         .merge(crate::comments::router())
         .merge(crate::chat::routes::router())

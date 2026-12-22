@@ -33,6 +33,7 @@ pub mod licence;
 pub mod licence_notes;
 pub mod looks;
 pub mod mcp_launch;
+pub mod media_library;
 pub mod models;
 pub mod pipelines;
 pub mod presets_route;

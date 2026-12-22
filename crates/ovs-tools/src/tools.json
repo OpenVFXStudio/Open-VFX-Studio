@@ -63,11 +63,25 @@
   },
   {
     "name": "list_assets",
-    "description": "Imported media assets.",
+    "description": "Imported media assets, with the folder of the media library each is in (none: not in one). show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media).",
     "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
-      "properties": {}
+      "properties": {
+        "show": {
+          "type": "string",
+          "enum": [
+            "unused",
+            "missing"
+          ]
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only the files in this folder (its name or id)"
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -95,6 +109,149 @@
       },
       "required": [
         "paths"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "move_to_folder",
+    "description": "Puts files into a folder of the media library (inside the project: nothing moves on the disk), made when there is none of that name. Without folder: out of the one they are in.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Its name or id"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "assets"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "edit_folder",
+    "description": "Renames a folder of the media library, or removes it (its files stay in the project, in no folder). Give name or remove.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Its name or id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Its new name"
+        },
+        "remove": {
+          "type": "boolean"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "folder"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "remove_media",
+    "description": "Takes files out of the project, with the masks made of them; the files on the disk stay. Refused, with nothing removed, when the video uses one. Only when the user asks for it; list_assets(show: \"unused\") says which are unused.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "assets"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "relink_media",
+    "description": "Points a file of the project at its new place on the disk, for one that is missing (moved, renamed) or to put another version in its place. The clips keep their cuts. Without apply it only answers what would change: found, with differs (length, size, sound; short: clips that go past its end), and others, the missing files found along with it. With apply it does so in one step.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The asset id"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where the file is now (absolute path)"
+        },
+        "apply": {
+          "type": "boolean",
+          "description": "Do it. Look at the answer without it first."
+        },
+        "others": {
+          "type": "boolean",
+          "description": "false: this file alone, not the other missing ones found with it."
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "asset",
+        "path"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
