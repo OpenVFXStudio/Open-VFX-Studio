@@ -152,12 +152,16 @@ function Words({ id, text, held }: { id: string; text: string; held: boolean }) 
   )
 }
 
-/** The look's name, drawn in it. */
+/** How wide a name is in letters: a Chinese, Japanese or Korean one counts as two. */
+const letters = (s: string): number => [...s].reduce((n, c) => n + (/[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c) ? 2 : 1), 0)
+
+/** The look's name, drawn in it: smaller where a longer name would not stay on one line of its tile. */
 function Preset({ id, name, held, onPick }: { id: PresetId; name: string; held: boolean; onPick(): void }) {
   const band = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     // As in a picture where words are 18 px, in the middle of the tile.
-    if (band.current) drawCaption(band.current, name, { size: 18, ...presetLook(id, { width: 346, height: 346 }), place: 'middle', width: 100 }, { width: 96, height: 44 })
+    const look = { size: 18, ...presetLook(id, { width: 346, height: 346 }) }
+    if (band.current) drawCaption(band.current, name, { ...look, size: look.size * Math.min(1, 7 / letters(name)), place: 'middle', width: 100 }, { width: 96, height: 44 })
   }, [id, name])
   return (
     <button type="button" className="words-preset" aria-label={name} title={name} disabled={held} onClick={onPick}>

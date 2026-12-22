@@ -92,7 +92,7 @@ export function Inspector() {
           {tab && (
             <div role="tablist" aria-label={m.workspace.inspector} className="insp-tabs">
               {tabs.map((t) => (
-                <button key={t.id} type="button" role="tab" id={`insp-tab-${t.id}`} aria-selected={t.id === tab.id} aria-controls="insp-body" disabled={!t.on} onClick={() => setTab(t.id)}>
+                <button key={t.id} type="button" role="tab" id={`insp-tab-${t.id}`} aria-selected={t.id === tab.id} aria-controls="insp-body" title={t.name} disabled={!t.on} onClick={() => setTab(t.id)}>
                   {t.name}
                 </button>
               ))}

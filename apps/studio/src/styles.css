@@ -2236,8 +2236,12 @@ button.danger:hover:not(:disabled) {
   border-right: 1px solid var(--line);
 }
 .dialog .settings-nav button {
+  flex: none;
   margin: 0;
+  overflow: hidden;
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 6px 10px;
   color: var(--ink-2);
 }
@@ -2520,14 +2524,15 @@ button.danger:hover:not(:disabled) {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 180px 1fr;
+  grid-template-columns: fit-content(230px) 1fr;
 }
 /* The Add-ons view has no nav column: its one child spans the whole body. */
 .store-body.store-body-single {
   grid-template-columns: 1fr;
 }
 .store-nav {
-  overflow: auto;
+  min-width: 180px;
+  overflow: hidden auto;
 }
 .store-nav-heading {
   margin: 10px 10px 2px;
@@ -3375,6 +3380,19 @@ button.danger:hover:not(:disabled) {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+/* Longer words take a second row, never a second line in a button. */
+.vfx-row,
+.vfx-actions {
+  flex-wrap: wrap;
+}
+.vfx-row button,
+.vfx-actions button,
+.media-head button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .vfx-row span {
   min-width: 110px;
@@ -6090,6 +6108,7 @@ html[data-view='recorder'] #root {
 /* The Media tab's Record: a quiet button above the list, and beside Import media when the list is empty. */
 .media-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 0 0 6px;
