@@ -5,7 +5,7 @@
 //!
 //! It is also the export queue on disk: entries are in the queue's order ([`order`]), and what closing OVS cuts off
 //! or never lets start stays in it ([`closing`]), to be offered when the project opens again.
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -45,6 +45,8 @@ struct Journal {
     ended: HashSet<String>,
     /// Jobs that were live when OVS closed.
     closing: HashSet<String>,
+    /// The project each render of this core is of: another one may be open when it is cancelled or moved.
+    dirs: HashMap<String, PathBuf>,
 }
 fn journal() -> &'static Mutex<Journal> {
     static J: OnceLock<Mutex<Journal>> = OnceLock::new();
@@ -52,6 +54,7 @@ fn journal() -> &'static Mutex<Journal> {
         Mutex::new(Journal {
             ended: HashSet::new(),
             closing: HashSet::new(),
+            dirs: HashMap::new(),
         })
     })
 }
@@ -77,10 +80,12 @@ pub fn load(project_dir: &Path) -> Vec<PendingRender> {
 
 /// Adds (or replaces) an entry, unless its render has already ended. Blocking.
 pub fn upsert(project_dir: &Path, entry: PendingRender) {
-    let g = journal().lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = journal().lock().unwrap_or_else(|e| e.into_inner());
     if g.ended.contains(&entry.job_id) {
         return;
     }
+    g.dirs
+        .insert(entry.job_id.clone(), project_dir.to_path_buf());
     let mut list = read(project_dir);
     list.retain(|e| e.job_id != entry.job_id);
     list.push(entry);
@@ -109,7 +114,17 @@ pub fn progress(project_dir: &Path, job_id: &str, frac: f64) {
 pub fn ended(project_dir: &Path, job_id: &str) {
     let mut g = journal().lock().unwrap_or_else(|e| e.into_inner());
     g.ended.insert(job_id.to_string());
+    g.dirs.remove(job_id);
     remove_locked(project_dir, job_id);
+}
+
+/// The user cancelled a render that was still waiting: its entry goes from its own project. Blocking.
+pub fn cancelled(job_id: &str) {
+    let mut g = journal().lock().unwrap_or_else(|e| e.into_inner());
+    g.ended.insert(job_id.to_string());
+    if let Some(dir) = g.dirs.remove(job_id) {
+        remove_locked(&dir, job_id);
+    }
 }
 
 /// OVS is closing: these renders are cancelled by that, not by the user.
@@ -129,9 +144,16 @@ pub fn cut_off(project_dir: &Path, job_id: &str) {
     }
 }
 
-/// Puts the entries of `ids` in that order, among themselves. Blocking.
-pub fn order(project_dir: &Path, ids: &[String]) {
-    let _g = journal().lock().unwrap_or_else(|e| e.into_inner());
+/// Puts the entries of `ids` in that order, among themselves, in each project they are of. Blocking.
+pub fn order(ids: &[String]) {
+    let g = journal().lock().unwrap_or_else(|e| e.into_inner());
+    let dirs: BTreeSet<&PathBuf> = ids.iter().filter_map(|i| g.dirs.get(i)).collect();
+    for dir in dirs {
+        order_locked(dir, ids);
+    }
+}
+
+fn order_locked(project_dir: &Path, ids: &[String]) {
     let mut list = read(project_dir);
     let place = |e: &PendingRender| ids.iter().position(|i| *i == e.job_id);
     let slots: Vec<usize> = (0..list.len())

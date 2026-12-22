@@ -1483,9 +1483,7 @@ impl ProjectService {
                     "Only a job that is still waiting can be moved, and only among those that wait.",
                 )
             })?;
-        if let Some(dir) = self.dir() {
-            crate::render_journal::order(&dir, &ids);
-        }
+        crate::render_journal::order(&ids);
         Ok(self.jobs.get(job_id).unwrap_or(job))
     }
 
@@ -1496,8 +1494,8 @@ impl ProjectService {
             .jobs
             .get(job_id)
             .is_some_and(|j| j.kind == "render" && j.state == crate::jobs::JobState::Cancelled);
-        if let (true, Some(dir)) = (waited, self.dir()) {
-            crate::render_journal::ended(&dir, job_id);
+        if waited {
+            crate::render_journal::cancelled(job_id);
         }
     }
 
