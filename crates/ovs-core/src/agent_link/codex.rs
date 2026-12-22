@@ -2,6 +2,7 @@
 //! "app-server"; the shapes are those `codex app-server generate-ts` prints).
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -19,9 +20,60 @@ const DEVICE: &str = "chat-gpt-device-code";
 pub const KEY_VARIABLE: &str = "OVS_OPENAI_API_KEY";
 const KEY_PROVIDER: &str = "ovs_openai";
 
-/// The arguments Codex is started with.
-pub fn args() -> Vec<OsString> {
-    vec!["app-server".into()]
+/// The arguments Codex is started with. `dir`: the folder it is going to work in, which it is told not to trust here
+/// too: what a request says does not count when Codex reads its settings again in the middle of a session.
+///
+/// Its process does not start in that folder (the session gives it OVS's own): Codex reads the settings of the folder it
+/// is started in before anyone has said a word to it.
+pub fn args(dir: &Path) -> Vec<OsString> {
+    let folders: Vec<String> = untrusted(dir)
+        .iter()
+        // A name in JSON's quotes is one in TOML's.
+        .map(|(name, _)| format!("{}={{trust_level=\"untrusted\"}}", json!(name)))
+        .collect();
+    vec![
+        "-c".into(),
+        format!("projects={{{}}}", folders.join(",")).into(),
+        "app-server".into(),
+    ]
+}
+
+/// `dir` and every folder above it as Codex's `projects` setting: none is trusted.
+///
+/// Codex can come to trust a folder it is asked to work in by itself: it writes that into the person's own settings and
+/// starts what the folder's `.codex` names (servers, hooks, rules), and so for the folders above, up to the project's
+/// root. OVS opens projects made by others. A folder that has an answer is left as it is, and an answer for this session
+/// goes before the person's: nothing of the project runs, and nothing is written.
+///
+/// Codex looks a folder up by its name as given and by its real one (behind a link), on Windows in small letters. A
+/// spelling missed would be a folder it may trust, so all of them are here.
+fn untrusted(dir: &Path) -> serde_json::Map<String, Value> {
+    let given = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let real = std::fs::canonicalize(dir).ok();
+    let mut folders = serde_json::Map::new();
+    for path in [Some(given), real].into_iter().flatten() {
+        // One kind of slash, none at the end.
+        let path: PathBuf = path.components().collect();
+        for folder in path.ancestors().filter(|f| !f.as_os_str().is_empty()) {
+            let name = folder.to_string_lossy();
+            for name in [without_prefix(&name), name.into_owned()] {
+                let name = match cfg!(windows) {
+                    true => name.to_ascii_lowercase(),
+                    false => name,
+                };
+                folders.insert(name, json!({ "trust_level": "untrusted" }));
+            }
+        }
+    }
+    folders
+}
+
+/// The usual name of a Windows path in its long spelling (\\?\C:\a, \\?\UNC\server\share).
+fn without_prefix(path: &str) -> String {
+    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}");
+    }
+    path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
 }
 
 /// What the program's environment gets and loses: OVS's stored key when there is one; never one of the person's shell, so
@@ -130,9 +182,12 @@ impl CodexLink {
             .iter()
             .map(|(k, v)| (k.clone(), json!(v)))
             .collect();
-        let mut config = json!({ "mcp_servers.ovs": {
-            "command": self.o.tools.command, "args": self.o.tools.args, "env": env,
-        } });
+        let mut config = json!({
+            "mcp_servers.ovs": {
+                "command": self.o.tools.command, "args": self.o.tools.args, "env": env,
+            },
+            "projects": untrusted(&self.o.dir),
+        });
         let mut p = json!({
             "cwd": self.o.dir.to_string_lossy(),
             "approvalPolicy": "on-request",

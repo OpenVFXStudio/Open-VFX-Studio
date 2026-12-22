@@ -130,6 +130,8 @@ struct Launch {
     lose: Vec<OsString>,
     /// Holds the checked file until the program has started.
     held: Option<Program>,
+    /// The folder the process starts in, when it is not the project's.
+    start_in: Option<PathBuf>,
 }
 
 impl Launch {
@@ -219,7 +221,10 @@ impl<'a> Talk<'a> {
         }
         let label = self.label;
         let args = std::mem::take(&mut launch.args);
-        let spec = launch.spec(args, self.dir).stdin_piped();
+        let start_in = launch.start_in.take();
+        let spec = launch
+            .spec(args, start_in.as_deref().unwrap_or(self.dir))
+            .stdin_piped();
         let sp = spawn_with(self.deps().spawner.clone(), spec)
             .await
             .map_err(|e| format!("Could not start {label}: {e}"))?;
@@ -311,6 +316,7 @@ impl<'a> Talk<'a> {
                 .map_err(|e| format!("Could not write {}: {e}", file.display()))?;
                 let (mut set, lose) = claude::env(key.as_deref());
                 set.extend(claude::WAITS.map(|(k, v)| (k.into(), v.into())));
+                set.push((claude::NO_GIT.0.into(), claude::NO_GIT.1.into()));
                 if program.source == super::program::Source::DesktopApp {
                     // The app keeps its copy up to date itself.
                     set.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
@@ -326,11 +332,12 @@ impl<'a> Talk<'a> {
                 let key = blocking(move || secrets.get("openai")).await?;
                 let program = self.find(Maker::Codex).await?;
                 let (set, lose) = codex::env(key.as_deref());
+                let args = codex::args(&open.dir);
                 let link = codex::CodexLink::new(open, key.is_some());
-                Ok(Ok((
-                    launch(Maker::Codex, program, codex::args(), set, lose),
-                    Box::new(link),
-                )))
+                let mut launch = launch(Maker::Codex, program, args, set, lose);
+                // It is told the project's folder in its own language (see `codex::args`).
+                launch.start_in = Some(deps.home.clone());
+                Ok(Ok((launch, Box::new(link))))
             }
             AgentChoice::Custom => {
                 let line = self.settings.custom_command.as_deref().unwrap_or("");
@@ -345,6 +352,7 @@ impl<'a> Talk<'a> {
                     set: Vec::new(),
                     lose: Vec::new(),
                     held: None,
+                    start_in: None,
                 };
                 Ok(Ok((launch, Box::new(acp::AcpLink::new(open)))))
             }
@@ -583,6 +591,7 @@ impl<'a> Talk<'a> {
                     set: launch.set.clone(),
                     lose: launch.lose.clone(),
                     held: None,
+                    start_in: None,
                 };
                 if let Some(maker) = launch.maker {
                     match self.find(maker).await {
@@ -627,6 +636,7 @@ fn launch(
         set,
         lose,
         held: Some(program),
+        start_in: None,
     }
 }
 

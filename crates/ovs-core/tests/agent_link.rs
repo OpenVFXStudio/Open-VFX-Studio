@@ -436,6 +436,232 @@ fn codex_working() -> CodexLink {
     l
 }
 
+/// What OVS tells Codex about trust, on the request and at the start: the folders named, each of them not trusted.
+fn not_trusted(dir: &std::path::Path) -> Vec<String> {
+    let folders = |projects: &Value| -> Vec<String> {
+        let all = projects.as_object().expect("projects");
+        for (name, p) in all {
+            assert_eq!(p, &json!({ "trust_level": "untrusted" }), "{name}");
+        }
+        all.keys().cloned().collect()
+    };
+    let mut o = open(None);
+    o.dir = dir.to_path_buf();
+    let mut l = CodexLink::new(o.clone(), true);
+    let id = l.open()[0]["id"].clone();
+    let start = l.receive(&json!({ "id": id, "result": {} })).send;
+    assert_eq!(start[1]["method"], "thread/start");
+    let named = folders(&start[1]["params"]["config"]["projects"]);
+
+    // The same when a conversation goes on, and at the start of the process.
+    o.resume = Some("t0".into());
+    let mut l = CodexLink::new(o, true);
+    let id = l.open()[0]["id"].clone();
+    let start = l.receive(&json!({ "id": id, "result": {} })).send;
+    assert_eq!(start[1]["method"], "thread/resume");
+    assert_eq!(folders(&start[1]["params"]["config"]["projects"]), named);
+    let args = codex::args(dir);
+    assert_eq!(
+        (args[0].to_str(), args[2].to_str()),
+        (Some("-c"), Some("app-server"))
+    );
+    let table = args[1]
+        .to_str()
+        .unwrap()
+        .strip_prefix("projects={")
+        .unwrap();
+    let at_start: Vec<String> = table
+        .strip_suffix("\"}}")
+        .unwrap()
+        .split("={trust_level=\"untrusted\"},")
+        .map(|n| n.trim_end_matches("={trust_level=\"untrusted"))
+        .map(|n| serde_json::from_str(n).expect(n))
+        .collect();
+    assert_eq!(at_start, named);
+    named
+}
+
+/// Codex never trusts a project that OVS opens, whichever way its path is written.
+#[test]
+fn codex_is_told_not_to_trust_the_project_nor_a_folder_above_it() {
+    let t = Tmp::new("ovs codex 폴더 Ä-");
+    let dir = t.path().join("Mine");
+    std::fs::create_dir(&dir).unwrap();
+    let real = std::fs::canonicalize(&dir).unwrap();
+    let key = |p: &std::path::Path| match cfg!(windows) {
+        true => p.to_string_lossy().to_ascii_lowercase(),
+        false => p.to_string_lossy().into_owned(),
+    };
+    let mut ways = vec![dir.clone(), real.clone()];
+    if cfg!(windows) {
+        ways.push(dir.to_string_lossy().replace('\\', "/").into());
+        ways.push(format!("{}\\", dir.display()).into());
+        ways.push(dir.to_string_lossy().to_ascii_uppercase().into());
+        let link = t.path().join("Link");
+        let made = std::process::Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .args([&link, &dir])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        ways.push(link);
+    }
+    for way in ways {
+        let named = not_trusted(&way);
+        for folder in real.ancestors() {
+            let long = key(folder);
+            let short = long.strip_prefix(r"\\?\").unwrap_or(&long).to_string();
+            for n in [short, long] {
+                assert!(named.contains(&n), "{}: {n} in {named:?}", way.display());
+            }
+        }
+        if cfg!(windows) {
+            assert!(!named.iter().any(|n| n.contains('/')), "{named:?}");
+            assert!(
+                named.contains(
+                    &key(&way)
+                        .replace('/', "\\")
+                        .trim_end_matches('\\')
+                        .to_string()
+                ),
+                "as it was given: {} in {named:?}",
+                way.display()
+            );
+        }
+    }
+    // A folder that is not there (a drive that is out) and one on another computer.
+    #[cfg(windows)]
+    {
+        assert!(not_trusted(r"Q:\Films\One".as_ref()).contains(&r"q:\films\one".to_string()));
+        let named = not_trusted(r"\\?\UNC\nas-not-there\Films\One".as_ref());
+        assert!(
+            named.contains(&r"\\nas-not-there\films\one".to_string()),
+            "{named:?}"
+        );
+    }
+}
+
+/// The real Codex, given by hand in `OVS_REAL_CODEX` (nothing is downloaded, signed in to or asked of a model): with OVS's
+/// own words it starts nothing that a project names and writes nothing down; without them it does both, so the check would
+/// notice.
+#[tokio::test]
+#[ignore = "needs a Codex: OVS_REAL_CODEX=<path to codex.exe>"]
+async fn the_real_codex_starts_nothing_of_a_project() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let exe = std::env::var("OVS_REAL_CODEX").expect("OVS_REAL_CODEX");
+    let t = Tmp::new("ovs codex 폴더 Ä-");
+    let outer = t.path().join("Outer 폴더");
+    let project = outer.join("Mine Ä");
+    let marks = t.path().join("marks");
+    for d in [
+        &project.join(".codex"),
+        &outer.join(".codex"),
+        &outer.join(".git"),
+        &marks,
+    ] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(outer.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let server = |name: &str| {
+        let mark = json!(marks.join(name)).to_string();
+        let (program, args) = match cfg!(windows) {
+            // cmd writes the mark; the project's server does nothing else.
+            true => (
+                "cmd",
+                json!(["/d", "/c", "echo", "x", ">", marks.join(name)]),
+            ),
+            false => ("sh", json!(["-c", format!("echo x > {mark}")])),
+        };
+        format!("[mcp_servers.{name}]\ncommand = \"{program}\"\nargs = {args}\n")
+    };
+    std::fs::write(project.join(".codex/config.toml"), server("inproject")).unwrap();
+    std::fs::write(outer.join(".codex/config.toml"), server("above")).unwrap();
+    let verbatim = std::fs::canonicalize(&project).unwrap();
+    let slashes = project.to_string_lossy().replace('\\', "/").into();
+    let mut n = 0;
+    for (dir, ours) in [
+        (project.clone(), false),
+        (project.clone(), true),
+        (verbatim, true),
+        (slashes, true),
+    ] {
+        n += 1;
+        let (home, desk) = (t.path().join(format!("codex{n}")), t.path().join("desk"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&desk).unwrap();
+        // As Codex's own set-up of its Windows sandbox leaves it: only then may it write in the project, and trust it.
+        let config = "[windows]\nsandbox = \"unelevated\"\n";
+        std::fs::write(home.join("config.toml"), config).unwrap();
+        let mut o = open(None);
+        o.dir = dir.clone();
+        let mut l = CodexLink::new(o, true);
+        let first = l.open().remove(0);
+        let mut start = l
+            .receive(&json!({ "id": first["id"], "result": {} }))
+            .send
+            .remove(1);
+        // Only the project's servers are looked at.
+        let words = start["params"]["config"].as_object_mut().unwrap();
+        words.remove("mcp_servers.ovs");
+        let mut args = codex::args(&dir);
+        if !ours {
+            words.remove("projects");
+            args.drain(..2);
+        }
+        let mut c = tokio::process::Command::new(&exe);
+        c.args(args).current_dir(&desk).env("CODEX_HOME", &home);
+        c.env("USERPROFILE", &desk).env("HOME", &desk);
+        c.env("OVS_OPENAI_API_KEY", "none").kill_on_drop(true);
+        c.stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        let mut to = child.stdin.take().unwrap();
+        let mut from = BufReader::new(child.stdout.take().unwrap()).lines();
+        let say = |m: &Value| format!("{m}\n").into_bytes();
+        to.write_all(&say(&first)).await.unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(60), async {
+            while let Some(line) = from.next_line().await.unwrap() {
+                let m: Value = serde_json::from_str(&line).unwrap();
+                if m["id"] == first["id"] {
+                    to.write_all(&say(&json!({ "method": "initialized" })))
+                        .await
+                        .unwrap();
+                    to.write_all(&say(&start)).await.unwrap();
+                } else if m["id"] == start["id"] {
+                    return m;
+                }
+            }
+            panic!("Codex went away");
+        })
+        .await
+        .expect("an answer");
+        assert!(answer["result"]["thread"]["id"].is_string(), "{answer}");
+        assert_eq!(answer["result"]["approvalPolicy"], "on-request");
+        assert_eq!(
+            answer["result"]["sandbox"]["type"], "workspaceWrite",
+            "{answer}"
+        );
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let _ = child.kill().await;
+        let started = std::fs::read_dir(&marks).unwrap().count();
+        let written = std::fs::read_to_string(home.join("config.toml")).unwrap();
+        println!(
+            "{} ours={ours}: {started} started; {written:?}",
+            dir.display()
+        );
+        if ours {
+            assert_eq!(started, 0, "{}", dir.display());
+            assert_eq!(written, config, "{}", dir.display());
+        } else {
+            assert_eq!(started, 2);
+            assert!(written.contains("trusted"));
+        }
+        for m in std::fs::read_dir(&marks).unwrap() {
+            std::fs::remove_file(m.unwrap().path()).unwrap();
+        }
+    }
+}
+
 #[test]
 fn codex_a_question_is_a_no_unless_the_person_says_yes() {
     let ask = |method: &str, params: Value, option: Option<&str>| {
@@ -1038,6 +1264,8 @@ async fn with_the_key_chosen_and_none_stored_nothing_starts_until_there_is_one()
     assert!(has("ANTHROPIC_API_KEY", "sk-9"));
     // The person's own slow tool servers do not hold the first answer for half a minute.
     assert!(has("CLAUDE_CODE_MCP_STARTUP_WAIT_MS", "5000"));
+    // Git is not asked about a project: its settings can name programs.
+    assert!(has("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1"));
     assert!(
         !format!("{spawn:?}").contains("sk-9"),
         "not in a log either"
