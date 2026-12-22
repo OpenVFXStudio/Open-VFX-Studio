@@ -56,7 +56,7 @@ export const INSPECTOR: readonly InspectorSection[] = [
 ]
 
 export const TIMELINE_PANELS: readonly TimelinePanel[] = [
-  { id: 'graph', name: (m) => m.commands.graph, component: GraphPanel, place: 'under', icon: GRAPH_ICON },
+  { id: 'graph', name: (m) => m.commands.graph, component: GraphPanel, place: 'under', icon: GRAPH_ICON, closes: true },
   { id: 'mixer', name: (m) => m.sound.mixer, component: Mixer, place: 'under', icon: MIXER_ICON },
   { id: 'meters', name: (m) => m.sound.meters, component: Meters, place: 'end', icon: METERS_ICON },
 ]

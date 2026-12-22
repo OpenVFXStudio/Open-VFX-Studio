@@ -388,7 +388,7 @@ describe('VFX tab', () => {
     expect(screen.getByText('타임라인이나 미리보기에서 클립을 고르세요.')).toBeTruthy()
   })
 
-  it('shows the selected clip mask settings after switching clips (final review)', () => {
+  it('shows the selected clip mask settings after switching clips (final review)', async () => {
     withMask()
     const s = useStudio.getState()
     const seqs = structuredClone(s.sequences)
@@ -403,6 +403,12 @@ describe('VFX tab', () => {
     rerender(<VfxPanel />)
     expect((screen.getAllByRole('slider')[0] as HTMLInputElement).value).toBe('30')
     expect((screen.getAllByRole('slider')[1] as HTMLInputElement).value).toBe('-5')
+    // Each has a field to type in, as the rows of the other tabs have.
+    const soft = screen.getByRole('textbox', { name: 'Soft edge' }) as HTMLInputElement
+    expect(soft.value).toBe('30')
+    fireEvent.change(soft, { target: { value: '12' } })
+    fireEvent.blur(soft)
+    await waitFor(() => expect(posts('/api/vfx/mask/set')).toMatchObject([{ item: 'clipB', feather: 12 }]))
   })
 
   it('Select subject without SAM offers the install', async () => {

@@ -14,6 +14,7 @@ import { dbText, heardTracks, masterOps, trackFaderOps } from './faders'
 import { LevelBars } from './LevelBars'
 import { Loudness } from './Loudness'
 import { dragFader, useLive, type Faders } from './live'
+import { useOrbBeside } from '../workspace/orbRoom'
 
 export const MIXER_ICON = 'M6 4v6M6 14v6M12 4v10M12 18v2M18 4v3M18 11v9M4 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M10 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0'
 
@@ -93,11 +94,12 @@ export function Mixer() {
   const seq = useStudio((s) => s.sequences.get(s.currentSequence ?? ''))
   const held = useStudio(agentBusy)
   const live = useLive((s) => (s.live && s.live.sequence === seq?.id ? s.live.master : undefined))
+  const box = useOrbBeside<HTMLDivElement>()
   if (!project || !seq) return null
   const strips = heardTracks(seq, project.assets)
   const set = (v: number) => apply(masterOps(seq.id, v))
   return (
-    <div className="snd-mixer" role="group" aria-label={m.sound.mixer} data-testid="mixer">
+    <div ref={box} className="snd-mixer" role="group" aria-label={m.sound.mixer} data-testid="mixer">
       <div className="snd-strips">
         {strips.map(({ track, index }) => (
           <Strip key={track.id} sequence={seq.id} track={track} tag={trackTag(seq.tracks, index)} silent={soundOff(seq.tracks, track)} held={held} />
