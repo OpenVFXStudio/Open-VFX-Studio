@@ -1086,7 +1086,6 @@ export const en = {
     controlMap: (kind: string) => `Control map (${({ softedge: 'soft edges', normal: 'normals', edges: 'edges' } as Record<string, string>)[kind] ?? kind})`,
     record: 'Record…',
     /** The list (MediaList.tsx): what it shows, in which order, folders, and what is done with the files. */
-    show: 'Show',
     shows: { all: 'All files', unused: 'Unused', missing: 'Missing' },
     sort: 'Order',
     sorts: { added: 'Import order', name: 'Name', kind: 'Kind', length: 'Length' },

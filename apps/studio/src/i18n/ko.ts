@@ -1030,7 +1030,6 @@ export const ko: Messages = {
     kind: { video: '영상', audio: '오디오', image: '이미지' },
     controlMap: (kind: string) => `컨트롤 맵(${({ pose: '포즈', depth: '깊이', edges: '윤곽선', softedge: '부드러운 윤곽선', normal: '노멀' } as Record<string, string>)[kind] ?? kind})`,
     record: '녹화…',
-    show: '보기',
     shows: { all: '모든 파일', unused: '안 쓰는 파일', missing: '없는 파일' },
     sort: '순서',
     sorts: { added: '가져온 순서', name: '이름', kind: '종류', length: '길이' },
