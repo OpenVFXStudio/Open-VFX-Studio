@@ -310,6 +310,7 @@ impl<'a> Talk<'a> {
                 .await?
                 .map_err(|e| format!("Could not write {}: {e}", file.display()))?;
                 let (mut set, lose) = claude::env(key.as_deref());
+                set.extend(claude::WAITS.map(|(k, v)| (k.into(), v.into())));
                 if program.source == super::program::Source::DesktopApp {
                     // The app keeps its copy up to date itself.
                     set.push(("DISABLE_AUTOUPDATER".into(), "1".into()));

@@ -1034,7 +1034,10 @@ async fn with_the_key_chosen_and_none_stored_nothing_starts_until_there_is_one()
         .await;
     c.until(ChatState::Ready).await;
     let spawn = c.agent.spawns.lock().unwrap()[0].clone();
-    assert_eq!(spawn.env, vec![("ANTHROPIC_API_KEY".into(), "sk-9".into())]);
+    let has = |k: &str, v: &str| spawn.env.contains(&(k.into(), v.into()));
+    assert!(has("ANTHROPIC_API_KEY", "sk-9"));
+    // The person's own slow tool servers do not hold the first answer for half a minute.
+    assert!(has("CLAUDE_CODE_MCP_STARTUP_WAIT_MS", "5000"));
     assert!(
         !format!("{spawn:?}").contains("sk-9"),
         "not in a log either"

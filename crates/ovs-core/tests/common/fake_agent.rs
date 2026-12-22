@@ -396,7 +396,7 @@ impl Conn {
                     "threadId": session, "turnId": turn, "serverName": "ovs", "mode": "form",
                     "message": format!("Allow the ovs MCP server to run tool \"{t}\"?"),
                     "requestedSchema": { "type": "object", "properties": {} },
-                    "_meta": { "codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_params": input },
+                    "_meta": { "codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_name": t, "tool_params": input },
                 } })
             }
             (Who::Codex, None) => {

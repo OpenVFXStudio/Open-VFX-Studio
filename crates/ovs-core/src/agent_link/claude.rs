@@ -91,6 +91,15 @@ pub fn env(key: Option<&str>) -> (Vec<(OsString, OsString)>, Vec<OsString>) {
     (set, lose)
 }
 
+/// The first answer waits for the tool servers the person has set up: up to 30 s for each still connecting, once OVS adds its
+/// own to them. Five seconds are enough for OVS's; a slower one goes on connecting and is there when it is needed. More of
+/// them start at the same time than the usual three, so that OVS's does not stand in line behind slow ones.
+/// (code.claude.com/docs: "Connection timing". Versions before 2.1.274 do not know the first and wait as before.)
+pub const WAITS: [(&str, &str); 2] = [
+    ("CLAUDE_CODE_MCP_STARTUP_WAIT_MS", "5000"),
+    ("MCP_SERVER_CONNECTION_BATCH_SIZE", "12"),
+];
+
 /// The sign-ins offered. With the API key chosen, only the key.
 pub fn methods(by_key: bool) -> Vec<AuthMethodInfo> {
     let m = |id: &str, name: &str, kind| AuthMethodInfo {
