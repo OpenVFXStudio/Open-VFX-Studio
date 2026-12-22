@@ -15,12 +15,12 @@ use ovs_render::scene::CancellationToken;
 use ovs_render::{GraphOptions, Range, TimelineRenderReq, build_graph, preset, resolve_timeline};
 use serde_json::{Map, Value, json};
 
-const W: usize = 320;
-const H: usize = 180;
+pub(crate) const W: usize = 320;
+pub(crate) const H: usize = 180;
 
-struct Dir(PathBuf);
+pub(crate) struct Dir(pub(crate) PathBuf);
 impl Dir {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let p = std::env::temp_dir().join(format!(
             "ovs-cuts 전환-{}-{:08x}",
             std::process::id(),
@@ -47,7 +47,7 @@ async fn ffmpeg(args: Vec<OsString>, about: &str) {
 }
 
 /// Makes `name` from a lavfi graph.
-async fn made(dir: &Dir, name: &str, graph: &str, more: &[&str]) -> String {
+pub(crate) async fn made(dir: &Dir, name: &str, graph: &str, more: &[&str]) -> String {
     let out = dir.0.join(name);
     let mut args: Vec<OsString> = ["-y", "-hide_banner", "-f", "lavfi", "-i", graph]
         .iter()
@@ -60,13 +60,13 @@ async fn made(dir: &Dir, name: &str, graph: &str, more: &[&str]) -> String {
 }
 
 /// A picture of one colour, the size of the frame.
-async fn flat(dir: &Dir, name: &str, color: &str) -> String {
+pub(crate) async fn flat(dir: &Dir, name: &str, color: &str) -> String {
     let graph = format!("color=c={color}:s={W}x{H},format=rgb24");
     made(dir, name, &graph, &["-frames:v", "1"]).await
 }
 
 /// A film of `frames` frames whose frame `n` is grey `20 + 5n`.
-async fn counting(dir: &Dir, name: &str, frames: i64) -> String {
+pub(crate) async fn counting(dir: &Dir, name: &str, frames: i64) -> String {
     let d = frames as f64 / 30.0;
     let graph = format!(
         "color=c=black:s={W}x{H}:r=30:d={d},format=gbrp,geq=r='20+5*N':g='20+5*N':b='20+5*N'"
@@ -76,11 +76,11 @@ async fn counting(dir: &Dir, name: &str, frames: i64) -> String {
 }
 
 /// The grey of frame `f` of a [`counting`] film of 40 frames, its first and last standing still.
-fn level(f: i64) -> f64 {
+pub(crate) fn level(f: i64) -> f64 {
     20.0 + 5.0 * f.clamp(0, 39) as f64
 }
 
-fn asset(id: &str, path: &str, kind: AssetKind, frames: i64) -> Asset {
+pub(crate) fn asset(id: &str, path: &str, kind: AssetKind, frames: i64) -> Asset {
     Asset {
         id: id.into(),
         path: path.into(),
@@ -102,7 +102,7 @@ fn asset(id: &str, path: &str, kind: AssetKind, frames: i64) -> Asset {
     }
 }
 
-fn clip(id: &str, start: i64, asset: &str, (from, to): (i64, i64)) -> ClipItem {
+pub(crate) fn clip(id: &str, start: i64, asset: &str, (from, to): (i64, i64)) -> ClipItem {
     ClipItem {
         id: id.into(),
         start,
@@ -134,7 +134,7 @@ fn set_of(settings: &Value) -> Option<CutSettings> {
     serde_json::from_value(settings.clone()).unwrap()
 }
 
-fn into(to: &str, kind: &str, length: i64, settings: &Value) -> Transition {
+pub(crate) fn into(to: &str, kind: &str, length: i64, settings: &Value) -> Transition {
     Transition {
         to: to.into(),
         kind: kind.into(),
@@ -147,7 +147,7 @@ fn into(to: &str, kind: &str, length: i64, settings: &Value) -> Transition {
 
 /// A 320×180 project at 30 fps with these assets and, on its first video track (audio: its first audio track), these
 /// items.
-fn project(assets: Vec<Asset>, video: Vec<Item>, audio: Vec<Item>) -> (State, String) {
+pub(crate) fn project(assets: Vec<Asset>, video: Vec<Item>, audio: Vec<Item>) -> (State, String) {
     let (mut project, mut sequence) = create_project(
         "t",
         CreateProjectOpts {
@@ -165,7 +165,7 @@ fn project(assets: Vec<Asset>, video: Vec<Item>, audio: Vec<Item>) -> (State, St
     (State::new(project, vec![sequence]), id)
 }
 
-fn options(start: i64, end: i64, only: Only) -> GraphOptions {
+pub(crate) fn options(start: i64, end: i64, only: Only) -> GraphOptions {
     GraphOptions {
         fps: 30.0,
         width: W as f64,
@@ -212,18 +212,18 @@ async fn raw(dir: &Dir, state: &State, seq: &str, o: &GraphOptions, how: &[&str]
 }
 
 /// Frames of rgb24.
-struct Film(Vec<u8>);
+pub(crate) struct Film(pub(crate) Vec<u8>);
 impl Film {
-    fn at(&self, n: usize, x: usize, y: usize) -> [u8; 3] {
+    pub(crate) fn at(&self, n: usize, x: usize, y: usize) -> [u8; 3] {
         let i = (n * W * H + y * W + x) * 3;
         [self.0[i], self.0[i + 1], self.0[i + 2]]
     }
-    fn grey(&self, n: i64) -> f64 {
+    pub(crate) fn grey(&self, n: i64) -> f64 {
         f64::from(self.at(n as usize, 160, 90)[0])
     }
 }
 
-async fn film_of(dir: &Dir, state: &State, seq: &str, o: &GraphOptions) -> Film {
+pub(crate) async fn film_of(dir: &Dir, state: &State, seq: &str, o: &GraphOptions) -> Film {
     let frames = o.range.end - o.range.start;
     let n = frames.to_string();
     let how = ["-frames:v", &n, "-f", "rawvideo", "-pix_fmt", "rgb24"];
@@ -232,12 +232,12 @@ async fn film_of(dir: &Dir, state: &State, seq: &str, o: &GraphOptions) -> Film 
     Film(b)
 }
 
-async fn film(dir: &Dir, state: &State, seq: &str, start: i64, end: i64) -> Film {
+pub(crate) async fn film(dir: &Dir, state: &State, seq: &str, start: i64, end: i64) -> Film {
     film_of(dir, state, seq, &options(start, end, Only::Video)).await
 }
 
 /// The peak of the sound in each 10 ms.
-async fn loud_of(dir: &Dir, state: &State, seq: &str, o: &GraphOptions) -> Vec<f64> {
+pub(crate) async fn loud_of(dir: &Dir, state: &State, seq: &str, o: &GraphOptions) -> Vec<f64> {
     let how = ["-f", "f32le", "-ac", "1", "-ar", "48000"];
     let b = raw(dir, state, seq, o, &how).await;
     let s: Vec<f32> = b
@@ -251,22 +251,22 @@ async fn loud_of(dir: &Dir, state: &State, seq: &str, o: &GraphOptions) -> Vec<f
         .collect()
 }
 
-async fn loud(dir: &Dir, state: &State, seq: &str, start: i64, end: i64) -> Vec<f64> {
+pub(crate) async fn loud(dir: &Dir, state: &State, seq: &str, start: i64, end: i64) -> Vec<f64> {
     loud_of(dir, state, seq, &options(start, end, Only::Audio)).await
 }
 
-fn near(got: [u8; 3], want: [f64; 3], by: f64) -> bool {
+pub(crate) fn near(got: [u8; 3], want: [f64; 3], by: f64) -> bool {
     got.iter()
         .zip(want)
         .all(|(g, w)| (f64::from(*g) - w).abs() <= by)
 }
 
-fn mix(a: [f64; 3], b: [f64; 3], m: f64) -> [f64; 3] {
+pub(crate) fn mix(a: [f64; 3], b: [f64; 3], m: f64) -> [f64; 3] {
     [0, 1, 2].map(|i| a[i] * (1.0 - m) + b[i] * m)
 }
 
-const RED: [f64; 3] = [200.0, 40.0, 40.0];
-const BLUE: [f64; 3] = [40.0, 60.0, 200.0];
+pub(crate) const RED: [f64; 3] = [200.0, 40.0, 40.0];
+pub(crate) const BLUE: [f64; 3] = [40.0, 60.0, 200.0];
 
 /// What `look` makes of a red picture and a blue one at pixel (x, y).
 fn drawn(look: &CutLook, x: usize, y: usize) -> [f64; 3] {
@@ -673,12 +673,12 @@ async fn a_transition_keeps_what_is_below_and_above_it() {
     }
 }
 
-async fn tone(dir: &Dir, name: &str, loud: f64) -> String {
+pub(crate) async fn tone(dir: &Dir, name: &str, loud: f64) -> String {
     let graph = format!("aevalsrc='{loud}*sin(2*PI*1000*t)':s=48000:d=4");
     made(dir, name, &graph, &["-c:a", "pcm_s16le"]).await
 }
 
-fn hears(s: &[f64], points: &[(f64, f64)], by: f64) {
+pub(crate) fn hears(s: &[f64], points: &[(f64, f64)], by: f64) {
     for (sec, want) in points {
         let got = s[(sec * 100.0).round() as usize];
         assert!((got - want).abs() < by, "at {sec} s: {got}, not {want}");
