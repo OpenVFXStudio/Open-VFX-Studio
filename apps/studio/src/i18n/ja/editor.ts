@@ -1,7 +1,7 @@
 // What stands around the picture and the timeline: the graph, cutting out, properties, colour, effects, VFX, the preview, the marks
 // on it, sound and the timeline itself.
 import type { Messages } from '../en'
-import { f, lead, mid } from './say'
+import { f, lead } from './say'
 
 type Part = 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'store'
 
@@ -469,7 +469,7 @@ export const editorJa: Pick<Messages, Part> = {
     speedOf: (name, speed) => `${name}: ${speed}`,
     nothingToUndo: '元に戻す操作はありません。',
     nothingToRedo: 'やり直す操作はありません。',
-    notUndone: (what) => `元に戻していないものがあります。その後変更されたため: ${what}`,
+    notUndone: (what, _n) => `元に戻していないものがあります。その後変更されたため: ${what}`,
     undoFailed: (why) => `元に戻せませんでした。${why}`,
     count: {
       item: (n) => `アイテム${n}個`,
@@ -486,5 +486,3 @@ export const editorJa: Pick<Messages, Part> = {
     editFailed: (why) => `編集は適用されませんでした。${why}`,
   },
 }
-
-export const unused = mid

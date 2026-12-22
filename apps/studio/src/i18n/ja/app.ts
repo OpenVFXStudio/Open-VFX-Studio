@@ -461,6 +461,6 @@ export const appJa: Pick<Messages, Part> = {
     alpha: '背景を透明にする',
     sizeAbout: (size) => `約 ${size}。`,
     sizeMost: (size) => `最大 ${size}。`,
-    addToQueue: '待ちに追加',
+    addToQueue: 'キューに追加',
   },
 }
