@@ -421,18 +421,74 @@ impl View {
         out
     }
 
-    /// Why a gap could not close all the way.
+    /// Why a gap could not close all the way: everything in the way, and what belongs to the edited items apart.
     fn held_open(&self, s: &Stop) -> String {
-        let track = s.track.as_deref().and_then(|t| self.track(t));
-        format!(
-            "{} s of a gap stayed open: {} on {} runs on until {} s, and what follows on that track cannot overlap it. \
-             Trim or move it (or, if that track should run on over cuts, as music does, set_track ripple: false), then \
-             close_gap.",
-            sec(s.short, self.fps),
-            s.item.as_deref().unwrap_or("an item"),
-            track.map_or_else(String::new, TrackRef::label),
-            sec(s.until.unwrap_or(0), self.fps),
-        )
+        let until = |track: &str, item: &str, until: i64| {
+            let track = self.track(track);
+            format!(
+                "{item} on {} runs on until {} s",
+                track.map_or_else(String::new, TrackRef::label),
+                sec(until, self.fps)
+            )
+        };
+        let mut out = format!("{} s of a gap stayed open: ", sec(s.short, self.fps));
+        let Some(held) = &s.held else {
+            // An item of the edit itself.
+            out += &until(
+                s.track.as_deref().unwrap_or_default(),
+                s.item.as_deref().unwrap_or("an item"),
+                s.until.unwrap_or(0),
+            );
+            return out + ". Trim or move it, then close_gap.";
+        };
+        let by = |tracks: &[String]| -> Vec<String> {
+            let of = held.by.iter().filter(|h| tracks.contains(&h.track));
+            of.map(|h| until(&h.track, &h.item, h.until)).collect()
+        };
+        let (free, linked) = (by(&held.tracks), by(&held.linked));
+        let all: Vec<&str> = free.iter().chain(&linked).map(String::as_str).collect();
+        out += &all.join(", ");
+        out += ", and what follows on these tracks cannot overlap that.";
+        if !linked.is_empty() {
+            out += &format!(
+                " Linked to what you cut, so cut the same out of it: {}.",
+                linked.join(", ")
+            );
+        }
+        if !free.is_empty() {
+            out += &format!(
+                " Trim or move what should make way; where a track should run on over cuts, as music does, set_track \
+                 ripple: false ({}).",
+                self.labels(&held.tracks)
+            );
+        }
+        out + " Then close_gap."
+    }
+
+    fn labels(&self, tracks: &[String]) -> String {
+        let of = tracks.iter().filter_map(|t| self.track(t));
+        of.map(TrackRef::label).collect::<Vec<_>>().join(", ")
+    }
+
+    /// `{shortened, removed}`: the captions a ripple cut time out of, by id; none when it did not. `named`: what the edit
+    /// itself deletes.
+    fn captions_cut(&self, plan: &Plan, named: &[String]) -> Option<Value> {
+        let ids = |op: &str| -> Vec<&str> {
+            let of = plan.ops.iter().filter(|o| o["op"] == op);
+            of.map(|o| str_at(o, "item"))
+                .filter(|id| !named.iter().any(|n| n == id))
+                .collect()
+        };
+        let mut out = Map::new();
+        for (key, ids) in [
+            ("shortened", ids("trimItem")),
+            ("removed", ids("deleteItem")),
+        ] {
+            if !ids.is_empty() {
+                out.insert(key.into(), json!(ids));
+            }
+        }
+        (!out.is_empty()).then_some(Value::Object(out))
     }
 
     /// The tracks as they are after `ops` (which may add and place some).
@@ -678,19 +734,23 @@ impl ToolSession {
             Err(e) => return Ok(e),
         };
         let v = &done.view;
+        let (free, locked) = v.unlocked(&with_partners(a, &v.seq, &items));
         let gone: Vec<&str> = done
             .plan
             .ops
             .iter()
             .filter(|o| o["op"] == "deleteItem")
             .map(|o| str_at(o, "item"))
+            .filter(|id| free.iter().any(|f| f == id))
             .collect();
         let mut out = done.head();
         out.insert("deleted".into(), json!(gone));
         out.insert("closedSec".into(), json!(sec(-done.plan.shifted, v.fps)));
         out.insert("moved".into(), done.moved());
+        if let Some(cut) = v.captions_cut(&done.plan, &free) {
+            out.insert("captions".into(), cut);
+        }
         let mut stopped = Vec::new();
-        let (_, locked) = v.unlocked(&with_partners(a, &v.seq, &items));
         if !locked.is_empty() {
             stopped.push(format!("Not deleted: {}. {ASK_FIRST}", locked.join(", ")));
         }
@@ -760,6 +820,9 @@ impl ToolSession {
         out.insert("moved".into(), done.moved());
         if let Ok(r) = find_track(&v.raw, &want) {
             out.insert("track".into(), r.json());
+        }
+        if let Some(cut) = v.captions_cut(&done.plan, &[]) {
+            out.insert("captions".into(), cut);
         }
         say(&mut out, "stopped", v.ripple_stopped(&done.plan));
         let behind = v.left_behind(frame(v));

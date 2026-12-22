@@ -621,7 +621,7 @@
   },
   {
     "name": "ripple_delete",
-    "description": "Cuts items out and closes the gaps: everything after them moves earlier together on every unlocked track (not those with ripple false), with markers and review comments. Use this to shorten a cut, not delete_item and many move_item calls. Answers {deleted, closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "description": "Cuts items out and closes the gaps: everything after them moves earlier together on every unlocked track (not those with ripple false), with markers and review comments; captions lose the time that goes. Use this to shorten a cut, not delete_item and many move_item calls. Answers {deleted, captions?: {shortened, removed}, closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -660,7 +660,7 @@
   },
   {
     "name": "close_gap",
-    "description": "Closes the empty place at atSec on a track: everything after it moves earlier together on every unlocked track (not those with ripple false), with markers and review comments, as far as each has room. Answers {closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "description": "Closes the empty place at atSec on a track: everything after it moves earlier together on every unlocked track (not those with ripple false), with markers and review comments, as far as each has room; captions lose the time that goes. Answers {closedSec, moved, captions?: {shortened, removed}, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
