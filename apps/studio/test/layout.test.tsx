@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -77,6 +77,26 @@ describe('studio layout', () => {
     const unit = [...css.matchAll(/(?:^|\n)\.prop-unit\s*\{([^}]*)\}/g)].map((x) => x[1]).join(';')
     expect(unit).toMatch(/white-space:\s*nowrap/)
     expect(unit).toMatch(/flex:\s*none/)
+  })
+
+  it('the highlight under the chosen tab takes the tab’s width again when the language changes', () => {
+    // jsdom lays nothing out: a tab is as wide as its word.
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return (this.textContent ?? '').length
+    })
+    try {
+      const fx = buildFixture()
+      HTMLCanvasElement.prototype.getContext = (() => null) as never
+      useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId, lang: 'en', tab: 'media' })
+      const { container } = render(<Layout />)
+      const w = () => (container.querySelector('.tab-thumb') as HTMLElement).style.getPropertyValue('--w')
+      expect(w()).toBe('5px')
+      act(() => useStudio.setState({ lang: 'ko' }))
+      expect(w()).toBe('3px')
+    } finally {
+      width.mockRestore()
+      useStudio.setState({ project: null, sequences: new Map(), currentSequence: null, lang: 'en' })
+    }
   })
 
   it('shows the conflict toast', () => {

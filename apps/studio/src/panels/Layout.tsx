@@ -114,8 +114,9 @@ const TABS: { id: SideTab; label: keyof ReturnType<typeof useT>['tabs'] }[] = [
   { id: 'jobs', label: 'jobs' },
 ]
 
-/** The glass highlight under the chosen tab: placed from the tab's box, it slides when the choice changes. */
-function useTabThumb(tab: SideTab) {
+/** The glass highlight under the chosen tab: placed from the tab's box, it slides when the choice changes. `words`: the
+ *  tabs' names, which change the boxes and not the list's. */
+function useTabThumb(tab: SideTab, words: unknown) {
   const list = useRef<HTMLDivElement>(null)
   const thumb = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
@@ -129,7 +130,7 @@ function useTabThumb(tab: SideTab) {
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
     if (list.current) ro?.observe(list.current)
     return () => ro?.disconnect()
-  }, [tab])
+  }, [tab, words])
   return { list, thumb }
 }
 
@@ -137,7 +138,7 @@ function SidePanel() {
   const tab = useStudio((s) => s.tab)
   const setTab = useStudio((s) => s.setTab)
   const m = useT()
-  const { list, thumb } = useTabThumb(tab)
+  const { list, thumb } = useTabThumb(tab, m)
   return (
     <aside data-testid="side-panel" className="panel side">
       <div role="tablist" className="tabs" ref={list}>
