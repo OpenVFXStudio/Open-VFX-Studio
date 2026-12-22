@@ -269,6 +269,23 @@ describe('the keys', () => {
     key('l', { ctrlKey: true })
     expect(at('s')).toEqual(['A1', 1, 101])
   })
+  it('J K L and the arrows play and step from the timeline too: the preview gets them, once each', async () => {
+    const got: string[] = []
+    await open(base())
+    render(
+      <>
+        <div data-testid="preview" tabIndex={0} onKeyDown={(e) => (got.push((e.shiftKey ? 'shift+' : '') + e.key), e.preventDefault())} />
+        <Timeline />
+      </>,
+    )
+    key('l', { code: 'KeyL' })
+    key('ㅏ', { code: 'KeyK' })
+    key('ArrowRight')
+    key('ArrowLeft', { shiftKey: true })
+    key('l', { code: 'KeyL', ctrlKey: true })
+    fireEvent.keyDown(screen.getByTestId('preview'), { key: 'j', code: 'KeyJ' })
+    expect(got).toEqual(['l', 'k', 'ArrowRight', 'shift+ArrowLeft', 'j'])
+  })
   it('stays out of a text field, a dialog and marked words', async () => {
     await show({ selection: ['q'] })
     const field = document.body.appendChild(document.createElement('input'))

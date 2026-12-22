@@ -34,7 +34,8 @@ export interface Command {
   idle?(s: StudioState): boolean
   /** A switch or a choice: whether it is on. */
   on?(s: StudioState): boolean
-  run?(): void
+  /** `key`: which of its keys was pressed, for a command with several that do different things. */
+  run?(key?: string): void
   /** Works on the timeline: not while a dialog, a menu, the agent's window or a side panel has the keys. */
   timeline?: true
   /** Holding the key repeats it. */
@@ -49,6 +50,18 @@ const redo = () => void redoLast(api, toast).catch((e) => toast(String(e)))
 const open = (s: StudioState) => s.project !== null
 const chosen = (s: StudioState) => act.canEdit(s) && s.selection.length > 0
 const shows = (s: StudioState) => s.project !== null && s.currentSequence !== null
+
+let sending = false
+/** The preview plays and steps, with its own keys when it has the focus; pressed elsewhere they are sent on to it. */
+function toPreview(spec = ''): void {
+  const el = document.querySelector('[data-testid="preview"]')
+  if (!el || sending) return
+  const name = spec.replace('shift+', '')
+  const key = name === 'arrowleft' ? 'ArrowLeft' : name === 'arrowright' ? 'ArrowRight' : name
+  sending = true
+  el.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: spec !== name, bubbles: true, cancelable: true }))
+  sending = false
+}
 
 const tool = <K extends Tool>(id: K, key: string): Command & { id: K } => ({ id, group: 'tools', timeline: true, title: (m) => m.commands[id], keys: [key], enabled: shows, on: (s) => s.tool === id, run: () => useStudio.getState().setTool(id) })
 const flip = <K extends EditSwitch>(id: K, key?: string): Command & { id: K } => ({ id, group: 'tools', timeline: true, title: (m) => m.commands[id], ...(key ? { keys: [key] } : {}), enabled: shows, on: (s) => s[id], run: () => useStudio.getState().toggleEdit(id) })
@@ -69,9 +82,9 @@ export const COMMANDS = [
   { id: 'shortcuts', group: 'app', title: (m) => m.shortcuts.title, keys: ['question'], enabled: () => true, run: () => void window.dispatchEvent(new Event(SHOW_SHORTCUTS)) },
 
   { id: 'play', group: 'play', title: (m) => m.shortcuts.playPause, keys: ['space'], enabled: open },
-  { id: 'shuttle', group: 'play', title: (m) => m.shortcuts.shuttle, shown: () => 'J / K / L', enabled: open },
-  { id: 'frames', group: 'play', title: (m) => m.shortcuts.frameStep, shown: () => '← / →', enabled: open },
-  { id: 'tenFrames', group: 'play', title: (m) => m.shortcuts.tenFrames, shown: () => 'Shift+← / Shift+→', enabled: open },
+  { id: 'shuttle', group: 'play', title: (m) => m.shortcuts.shuttle, keys: ['j', 'k', 'l'], shown: () => 'J / K / L', enabled: open, timeline: true, run: toPreview },
+  { id: 'frames', group: 'play', title: (m) => m.shortcuts.frameStep, keys: ['arrowleft', 'arrowright'], shown: () => '← / →', enabled: open, timeline: true, repeats: true, run: toPreview },
+  { id: 'tenFrames', group: 'play', title: (m) => m.shortcuts.tenFrames, keys: ['shift+arrowleft', 'shift+arrowright'], shown: () => 'Shift+← / Shift+→', enabled: open, timeline: true, repeats: true, run: toPreview },
   { id: 'prevCut', group: 'play', timeline: true, repeats: true, title: (m) => m.commands.prevCut, keys: ['arrowup'], enabled: shows, run: () => act.goToCut(-1) },
   { id: 'nextCut', group: 'play', timeline: true, repeats: true, title: (m) => m.commands.nextCut, keys: ['arrowdown'], enabled: shows, run: () => act.goToCut(1) },
   { id: 'loop', group: 'play', timeline: true, title: (m) => m.commands.loop, enabled: shows, on: (s) => s.loop, run: toggleLoop },
@@ -226,7 +239,7 @@ export function onCommandKey(e: KeyboardEvent): void {
   if (!c.timeline && s.project === null && !c.enabled(s)) return
   e.preventDefault()
   if (e.repeat && !c.repeats) return
-  if (c.enabled(s)) c.run?.()
+  if (c.enabled(s)) c.run?.(keySpec(e) ?? undefined)
 }
 
 let listeners = 0
