@@ -960,6 +960,102 @@ async fn close_gap_moves_what_follows_up_as_far_as_there_is_room() {
     );
 }
 
+/// "Follow cuts" off (`ripple` false): set and read, and what each ripple says about such a track.
+#[tokio::test]
+async fn a_track_that_does_not_follow_cuts_holds_nothing_up() {
+    let (w, s) = (gappy(), agent());
+    let close = || json!({"track": "V1", "atSec": 1.6});
+    let r = ok(&s, &w, "close_gap", close()).await;
+    has(&r["stopped"], &["t on Titles (V2)", "ripple: false"]);
+
+    let (w, s) = (gappy(), agent());
+    let r = ok(
+        &s,
+        &w,
+        "set_track",
+        json!({"track": "Titles", "ripple": false}),
+    )
+    .await;
+    assert_eq!(r["track"]["tag"], "V2");
+    let t = ok(&s, &w, "get_timeline", json!({})).await;
+    assert_eq!(t["tracks"][1]["ripple"], false);
+    assert_eq!(t["tracks"][0].get("ripple"), None);
+    let r = ok(&s, &w, "close_gap", close()).await;
+    assert_eq!(r["closedSec"], 1.0);
+    assert!(r.get("stopped").is_none(), "{r}");
+    assert_eq!(
+        w.picture()[..2],
+        ["V1: a@0+30 b@30+30", "Titles: t@30+15 u@60+15"]
+    );
+    // Something running through there on purpose is no news.
+    let r = ok(
+        &s,
+        &w,
+        "insert_gap",
+        json!({"atSec": 1.2, "durationSec": 1}),
+    )
+    .await;
+    has(&r["note"], &["b on V1"]);
+    assert!(!r["note"].as_str().unwrap().contains("Titles"), "{r}");
+
+    ok(&s, &w, "set_track", json!({"track": "V2", "ripple": true})).await;
+    assert_eq!(w.seq()["tracks"][1].get("ripple"), None);
+    refused(&s, &w, "set_track", json!({"track": "V2", "ripple": null})).await;
+    // Locked and not following: it stayed because it should.
+    w.user(
+        json!([{"op": "setTrack", "sequence": "s1", "track": "t3", "patch": {"ripple": false}}]),
+    );
+    let r = ok(&s, &w, "insert_gap", json!({"atSec": 0, "durationSec": 1})).await;
+    assert!(r.get("note").is_none(), "{r}");
+}
+
+#[tokio::test]
+async fn a_ripple_says_which_linked_clip_had_no_room_to_go_along() {
+    let sound = |id: &str, start: i64, end: i64, more: Value| {
+        let mut c = clip(id, start, end, more);
+        c["asset"] = json!("snd");
+        c
+    };
+    let world = |first_end: i64| {
+        World::new(json!([
+            track(
+                "t1",
+                "video",
+                "V1",
+                json!([
+                    clip("a", 0, 30, json!({})),
+                    clip("b", 60, 90, json!({"link": "l1"}))
+                ]),
+                json!({})
+            ),
+            track(
+                "t2",
+                "audio",
+                "Voice",
+                json!([
+                    sound("r", 0, first_end, json!({})),
+                    sound("s", 60, 90, json!({"link": "l1"}))
+                ]),
+                json!({"ripple": false})
+            ),
+        ]))
+    };
+    let close = || json!({"track": "V1", "atSec": 1.5});
+    let w = world(20);
+    let r = ok(&agent(), &w, "close_gap", close()).await;
+    assert!(r.get("stopped").is_none(), "{r}");
+    assert_eq!(w.picture()[1], "Voice: r@0+20 s@30+30");
+    let w = world(45);
+    let r = ok(&agent(), &w, "close_gap", close()).await;
+    assert_eq!(r["closedSec"], 1.0);
+    has(&r["stopped"], &["s on Voice (A1)", "out of step"]);
+    assert!(
+        !r["stopped"].as_str().unwrap().contains("stayed open"),
+        "{r}"
+    );
+    assert_eq!(w.picture()[1], "Voice: r@0+45 s@60+30");
+}
+
 #[tokio::test]
 async fn close_gap_says_why_there_is_none_to_close() {
     let w = gappy();

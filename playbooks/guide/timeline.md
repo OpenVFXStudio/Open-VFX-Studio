@@ -1,11 +1,11 @@
-<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, how few tracks to use, captions on one track, markers."} -->
+<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
 # Cutting and tracks
 
 ## Taking time out, making room
 
 - **Take a part out:** `split_item` at both ends of the part (the clip, and its linked sound at the same times), then
-  `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every unlocked track,
-  with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
+  `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every track that
+  follows cuts (all but locked ones and those with `ripple: false`), with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
   call: it closes each gap, and it is one undo.
 - **Close a gap that is there:** `close_gap(track, atSec)`, with any time in the gap. Everything after it moves earlier
   in the same way, as far as the other tracks have room: a title that runs into the gap holds back what follows it there.
@@ -16,7 +16,7 @@
   top.
 - **Read `stopped` and `note`.** Another item can hold a gap open (a title that runs across the cut): `stopped` names it, its
   track and the seconds left. Trim or move it if that is what the user would want, else tell them. `note` names locked
-  tracks that stayed behind.
+  tracks that stayed behind. A linked clip named as out of step had no room to go along on a track with `ripple: false`.
 - Several agents at work: `ripple_delete`, `close_gap` and `insert_gap` move everybody's clips. Only the one who planned the parts uses
   them, before the parts start or after they finish.
 
@@ -51,6 +51,12 @@
 - **Locked tracks.** The user locked it so that nothing on it changes. Never unlock one without asking. Put new things on
   another track; when the job needs a change there, say what and why, and after their yes `set_track(track, locked: false)`,
   make the change, and lock it again.
+- **Follow cuts.** Music, a long voice and a watermark run on over the cuts: before you cut, `set_track(track, ripple: false)`
+  on their track. Cuts, closed gaps and room made on other tracks then neither move it nor are held open by it; a clip there
+  that is linked to one that moves goes along when there is room, and an edit made on that track itself still ripples. One
+  long clip on a track that follows holds nearly every cut open. Leave it on (the default) for dialogue, sound effects, titles
+  and captions, which belong to a moment of the picture. `get_timeline` shows `ripple: false` only where it is off; the user
+  has the same switch on the track. Ends that should meet the picture (music under a shorter cut) you trim yourself after it.
 - **Hidden, muted, solo.** Hidden and muted tracks are left out of the render; with a solo track only solo tracks are heard,
   in the render too. Put back what you switched only to look or listen.
 

@@ -295,11 +295,12 @@ impl View {
         (free, locked)
     }
 
-    /// The locked tracks with something that starts at `from` or later: a ripple leaves them where they are.
+    /// The locked tracks with something that starts at `from` or later: a ripple leaves them where they are. Not those
+    /// that do not follow cuts anyway.
     fn left_behind(&self, from: i64) -> Option<String> {
         let tracks = self.seq.tracks.iter().zip(&self.tracks);
         let behind: Vec<String> = tracks
-            .filter(|(t, _)| t.locked && t.items.iter().any(|it| it.start() >= from))
+            .filter(|(t, _)| t.locked && t.ripple && t.items.iter().any(|it| it.start() >= from))
             .map(|(_, r)| r.label())
             .collect();
         (!behind.is_empty()).then(|| {
@@ -395,12 +396,38 @@ impl View {
         (stopped, note)
     }
 
+    /// What a ripple did not do: a gap it could not close, and partners that had no room to go along.
+    fn ripple_stopped(&self, plan: &Plan) -> Vec<String> {
+        let held = plan.stopped.iter().filter(|s| s.why == Why::Collision);
+        let mut out: Vec<String> = held.map(|s| self.held_open(s)).collect();
+        let on: HashMap<&str, usize> = self.items().map(|(i, it)| (it.id(), i)).collect();
+        let drifted: Vec<String> = plan
+            .drifted
+            .iter()
+            .filter_map(|id| {
+                Some(format!(
+                    "{id} on {}",
+                    self.tracks[*on.get(id.as_str())?].label()
+                ))
+            })
+            .collect();
+        if !drifted.is_empty() {
+            out.push(format!(
+                "No room to go along with what belongs to it, so out of step with it now: {}. Make room there and move \
+                 it, or tell the user.",
+                drifted.join(", ")
+            ));
+        }
+        out
+    }
+
     /// Why a gap could not close all the way.
     fn held_open(&self, s: &Stop) -> String {
         let track = s.track.as_deref().and_then(|t| self.track(t));
         format!(
             "{} s of a gap stayed open: {} on {} runs on until {} s, and what follows on that track cannot overlap it. \
-             Trim or move it, then move the rest up.",
+             Trim or move it (or, if that track should run on over cuts, as music does, set_track ripple: false), then \
+             close_gap.",
             sec(s.short, self.fps),
             s.item.as_deref().unwrap_or("an item"),
             track.map_or_else(String::new, TrackRef::label),
@@ -667,8 +694,7 @@ impl ToolSession {
         if !locked.is_empty() {
             stopped.push(format!("Not deleted: {}. {ASK_FIRST}", locked.join(", ")));
         }
-        let collision = done.plan.stopped.iter().filter(|s| s.why == Why::Collision);
-        stopped.extend(collision.map(|s| v.held_open(s)));
+        stopped.extend(v.ripple_stopped(&done.plan));
         say(&mut out, "stopped", stopped);
         let first = v
             .items()
@@ -735,8 +761,7 @@ impl ToolSession {
         if let Ok(r) = find_track(&v.raw, &want) {
             out.insert("track".into(), r.json());
         }
-        let stopped = done.plan.stopped.iter().map(|s| v.held_open(s));
-        say(&mut out, "stopped", stopped.collect());
+        say(&mut out, "stopped", v.ripple_stopped(&done.plan));
         let behind = v.left_behind(frame(v));
         say(&mut out, "note", behind.into_iter().collect());
         Ok(json_result(&Value::Object(out)))
@@ -882,12 +907,13 @@ impl ToolSession {
             let free: Vec<Value> = free.iter().map(TrackRef::json).collect();
             out.insert("tracks".into(), json!(free));
         }
+        let mut stopped = v.ripple_stopped(&done.plan);
         if let Some([_, locked]) = &named
             && !locked.is_empty()
         {
-            let text = format!("Nothing moved on {}. {ASK_FIRST}", labels(locked));
-            say(&mut out, "stopped", vec![text]);
+            stopped.push(format!("Nothing moved on {}. {ASK_FIRST}", labels(locked)));
         }
+        say(&mut out, "stopped", stopped);
         let mut note = Vec::new();
         if done.plan.ops.is_empty() {
             note.push(format!(
@@ -897,7 +923,7 @@ impl ToolSession {
         }
         let covered = |i: usize| match &named {
             Some([free, _]) => free.iter().any(|t| t.id == v.seq.tracks[i].id),
-            None => !v.seq.tracks[i].locked,
+            None => !v.seq.tracks[i].locked && v.seq.tracks[i].ripple,
         };
         let through: Vec<String> = v
             .items()
@@ -1046,14 +1072,14 @@ impl ToolSession {
             }
             (None, None) => {}
         }
-        for k in ["name", "locked", "solo", "color", "group"] {
+        for k in ["name", "locked", "solo", "ripple", "color", "group"] {
             if let Some(v) = a.get(k) {
                 patch.insert(k.into(), v.clone());
             }
         }
         if patch.is_empty() {
             return Ok(fail(
-                "Invalid: give what to set: hidden, muted, solo, locked, name, color or group.",
+                "Invalid: give what to set: hidden, muted, solo, locked, ripple, name, color or group.",
             ));
         }
         let seq = self.sequence_arg(c, a).await?;

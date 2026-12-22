@@ -199,8 +199,8 @@ describe('mcp: tracks and edits of many items', () => {
       return r.created[0] as string
     }
     const [a, b, c] = [await add(pic.tag, 1000), await add('cut', 1002), await add(pic.id, 1004)]
-    await ok('set_track', { track: over.tag, name: 'Titles', locked: true, color: '#ff8800', group: 'Text' })
-    expect((await at()).tracks.find((t: any) => t.id === over.id)).toMatchObject({ name: 'Titles', locked: true, color: '#ff8800', group: 'Text' })
+    await ok('set_track', { track: over.tag, name: 'Titles', locked: true, ripple: false, color: '#ff8800', group: 'Text' })
+    expect((await at()).tracks.find((t: any) => t.id === over.id)).toMatchObject({ name: 'Titles', locked: true, ripple: false, color: '#ff8800', group: 'Text' })
     const locked = await call('add_clip', { asset: 'av', track: over.tag, startSec: 1000, outSec: 1 })
     expect(locked.r.isError).toBe(true)
     expect(locked.text).toMatch(/^Locked: track Titles \(.+\) is locked\. The user locked it/)

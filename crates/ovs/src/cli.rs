@@ -366,6 +366,7 @@ pub fn format_timeline(seq: &Value) -> String {
             .into_iter()
             .filter(|k| truthy(&t[*k]))
             .map(|k| format!(" ({k})"))
+            .chain((t["ripple"] == false).then(|| " (stays put on cuts)".into()))
             .collect();
         lines.push(format!(
             "{} [{}] {}{flags}",
@@ -876,14 +877,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_timeline_line_says_when_a_track_is_off_locked_or_solo() {
+    fn a_timeline_line_says_when_a_track_is_off_locked_solo_or_stays_put() {
         let seq = json!({ "id": "q", "name": "Main", "tracks": [
             { "id": "t1", "kind": "video", "name": "V1", "muted": false, "items": [] },
-            { "id": "t2", "kind": "audio", "name": "A1", "muted": true, "locked": true, "solo": true, "items": [] },
+            { "id": "t2", "kind": "audio", "name": "A1", "muted": true, "locked": true, "solo": true, "ripple": false, "items": [] },
         ] });
         assert_eq!(
             format_timeline(&seq),
-            "Main (q)\nV1 [video] t1\nA1 [audio] t2 (muted) (locked) (solo)"
+            "Main (q)\nV1 [video] t1\nA1 [audio] t2 (muted) (locked) (solo) (stays put on cuts)"
         );
     }
 }

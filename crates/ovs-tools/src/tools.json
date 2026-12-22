@@ -13,7 +13,7 @@
   },
   {
     "name": "get_timeline",
-    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing.",
+    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -621,7 +621,7 @@
   },
   {
     "name": "ripple_delete",
-    "description": "Cuts items out and closes the gaps: everything after them moves earlier together on every unlocked track, with markers and review comments. Use this to shorten a cut, not delete_item and many move_item calls. Answers {deleted, closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "description": "Cuts items out and closes the gaps: everything after them moves earlier together on every unlocked track (not those with ripple false), with markers and review comments. Use this to shorten a cut, not delete_item and many move_item calls. Answers {deleted, closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -660,7 +660,7 @@
   },
   {
     "name": "close_gap",
-    "description": "Closes the empty place at atSec on a track: everything after it moves earlier together on every unlocked track, with markers and review comments, as far as each has room. Answers {closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "description": "Closes the empty place at atSec on a track: everything after it moves earlier together on every unlocked track (not those with ripple false), with markers and review comments, as far as each has room. Answers {closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -697,7 +697,7 @@
   },
   {
     "name": "insert_gap",
-    "description": "Makes room: everything that starts at atSec or later moves later by durationSec on every unlocked track, with markers and review comments; with tracks, only what is on those moves. An item running through atSec stays whole (split_item first to open it there). Answers {moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "description": "Makes room: everything that starts at atSec or later moves later by durationSec on every unlocked track (not those with ripple false), with markers and review comments; with tracks, only what is on those moves. An item running through atSec stays whole (split_item first to open it there). Answers {moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1562,7 +1562,7 @@
   },
   {
     "name": "set_track",
-    "description": "Sets what is given of a track: hidden or muted, solo, locked, name, color, group. A hidden or muted track is left out of the preview and the render: its pictures, captions and sound (a hidden video track's clips are silent too; to drop only a clip's sound use set_volume). While any track is solo, only solo tracks are heard. Nothing on a locked track can change: never unlock one the user locked without asking them. Name a track for what it holds (Dialogue, Music, Titles).",
+    "description": "Sets what is given of a track: hidden or muted, solo, locked, ripple, name, color, group. A hidden or muted track is left out of the preview and the render: its pictures, captions and sound (a hidden video track's clips are silent too; to drop only a clip's sound use set_volume). While any track is solo, only solo tracks are heard. Nothing on a locked track can change: never unlock one the user locked without asking them. Name a track for what it holds (Dialogue, Music, Titles).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1587,6 +1587,10 @@
         "locked": {
           "type": "boolean",
           "description": "true: nothing on it can change until it is unlocked."
+        },
+        "ripple": {
+          "type": "boolean",
+          "description": "The user's Follow cuts switch. false: cuts, closed gaps and room made on other tracks do not move this track and are not held up by it; for music, a long voice or a watermark. Clips linked to one that moves still go along."
         },
         "name": {
           "type": "string",

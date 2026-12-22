@@ -60,6 +60,7 @@ fn the_guide_says_how_to_cut_and_that_locks_are_the_users() {
         "never unlock one without asking them",
         "Cut time out with `ripple_delete`",
         "captions all go on one caption track",
+        "`set_track(track, ripple: false)`",
         "get_guide(\"timeline\")",
     ] {
         assert!(main.contains(says), "{says}");
@@ -79,6 +80,7 @@ fn the_guide_says_how_to_cut_and_that_locks_are_the_users() {
     ] {
         assert!(topic.contains(tool) && main.contains(tool), "{tool}");
     }
+    assert!(topic.contains("**Follow cuts.**"));
 }
 
 /// Ramp keys are timeline seconds of the clip as it is, but the ramp itself moves the moment it was aimed at (a slowed
