@@ -186,7 +186,7 @@ async fn numbered(out: &Path, late: &str, uneven: &str) {
     .await;
 }
 
-/// Every frame's brightness, as the file has it.
+/// Every frame's brightness, a little blurred so that a small shift changes it evenly.
 async fn lumas(file: &Path) -> Vec<Vec<u8>> {
     let raw = file.with_extension("y");
     let mut a: Vec<OsString> = ["-y", "-hide_banner", "-v", "error", "-i"]
@@ -197,7 +197,7 @@ async fn lumas(file: &Path) -> Vec<Vec<u8>> {
         [
             "-an",
             "-vf",
-            "format=yuv420p,extractplanes=y",
+            "format=yuv420p,extractplanes=y,boxblur=3",
             "-f",
             "rawvideo",
         ]
@@ -225,32 +225,19 @@ fn number(y: &[u8]) -> i64 {
 /// How far picture `b` lies from picture `a`, a pixel or two at most, in pixels: the one shift that explains best how
 /// they differ, away from the edges and the patches. No part of OVS's own measuring.
 fn shift(a: &[u8], b: &[u8]) -> (f64, f64) {
-    let soft = |p: &[u8]| -> Vec<f64> {
-        let mut out = vec![0.0; p.len()];
-        for y in 3..177 {
-            for x in 3..317 {
-                let sum: u32 = (y - 3..=y + 3)
-                    .flat_map(|r| (x - 3..=x + 3).map(move |c| u32::from(p[r * 320 + c])))
-                    .sum();
-                out[y * 320 + x] = f64::from(sum) / 49.0;
-            }
-        }
-        out
-    };
-    let (a, b) = (soft(a), soft(b));
     let (mut xx, mut xy, mut yy, mut xt, mut yt) = (0.0, 0.0, 0.0, 0.0, 0.0);
-    for y in 20..160 {
-        for x in 20..300 {
+    for y in (20..160).step_by(2) {
+        for x in (20..300).step_by(2) {
             if (110..210).contains(&x) && (58..122).contains(&y) {
                 continue;
             }
             let i = y * 320 + x;
-            let mid = |k: usize| (a[k] + b[k]) / 2.0;
+            let mid = |k: usize| (f64::from(a[k]) + f64::from(b[k])) / 2.0;
             let (gx, gy) = (
                 (mid(i + 1) - mid(i - 1)) / 2.0,
                 (mid(i + 320) - mid(i - 320)) / 2.0,
             );
-            let t = a[i] - b[i];
+            let t = f64::from(a[i]) - f64::from(b[i]);
             xx += gx * gx;
             xy += gx * gy;
             yy += gy * gy;
