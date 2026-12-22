@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::McpLaunch;
+use crate::agent_link::program::{Maker, Program, own_installation};
 use crate::errors::{ApiError, ApiResult};
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
@@ -333,15 +334,18 @@ pub fn refresh_this_pc() -> Vec<String> {
 }
 
 /// The person's own `claude` CLI, when it is Anthropic's ([`crate::agent_link::program`]). Without one the config file is
-/// written instead.
-pub fn find_cli(home: &Path) -> Option<PathBuf> {
-    use crate::agent_link::program::{Maker, own_installation};
+/// written instead. Keep the value until the CLI has run: it is the checked file only while it is held.
+pub fn find_cli(home: &Path) -> Option<Program> {
     own_installation(Maker::Claude, home)
 }
 
 /// Runs the CLI quietly (no window); its exit code.
 fn real_exec(cli: &Path, args: &[String]) -> io::Result<i32> {
     let mut cmd = std::process::Command::new(cli);
+    // In its own folder, not in the one OVS was started from.
+    if let Some(own) = cli.parent().filter(|d| d.is_absolute()) {
+        cmd.current_dir(own);
+    }
     cmd.args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -407,7 +411,7 @@ fn this_codex(given: Option<&Path>) -> Result<crate::codex_connect::CodexSetup, 
 }
 
 /// The CLI writes to the user's own settings, so with another home it is not used.
-fn cli_of(given: Option<&Path>, home: &Path) -> Option<PathBuf> {
+fn cli_of(given: Option<&Path>, home: &Path) -> Option<Program> {
     match given {
         Some(_) => None,
         None => find_cli(home),
@@ -436,7 +440,7 @@ async fn get_state(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let st = blocking(move || {
         let s = this_setup(given.as_deref())?;
         let cli = cli_of(given.as_deref(), &s.home);
-        Ok(state(&s, cli.as_deref()))
+        Ok(state(&s, cli.as_ref().map(|c| c.path.as_path())))
     })
     .await?;
     Ok(Json(json!(st)))
@@ -486,8 +490,9 @@ async fn post_connect(State(app): State<AppState>, Body(b): Body) -> ApiResult<J
     let (how, st) = blocking(move || {
         let s = this_setup(given.as_deref())?;
         let cli = cli_of(given.as_deref(), &s.home);
-        let how = connect(&s, cli.as_deref(), &mut real_exec).map_err(ApiError::invalid)?;
-        Ok((how, state(&s, cli.as_deref())))
+        let at = cli.as_ref().map(|c| c.path.as_path());
+        let how = connect(&s, at, &mut real_exec).map_err(ApiError::invalid)?;
+        Ok((how, state(&s, at)))
     })
     .await?;
     Ok(Json(json!({ "how": how, "state": st })))

@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use ovs_core::McpLaunch;
+use ovs_core::agent_link::program::Program;
 pub use ovs_core::codex_connect::upsert_codex_block;
 use ovs_core::codex_connect::{CodexSetup, codex_block};
 
 pub type ExecFn<'a> = Box<dyn FnMut(&str, &[String]) -> io::Result<i32> + 'a>;
 /// Finds the `claude` CLI from the user's home.
-pub type FindFn<'a> = Box<dyn FnMut(&Path) -> Option<PathBuf> + 'a>;
+pub type FindFn<'a> = Box<dyn FnMut(&Path) -> Option<Program> + 'a>;
 
 pub struct ConnectDeps<'a> {
     /// Runs a command with inherited stdio; its exit code.
@@ -110,13 +111,15 @@ pub fn run_connect(agent: &str, yes: bool, d: &mut ConnectDeps) -> Result<(), St
         // there is one, else (or when it fails) in Claude Code's user config; skip what is set up already; keep an
         // edited skill as its SKILL.md.bak. Every shipped skill (ovs-editor, ovs-models, ovs-styles) on its own.
         let skills = ovs_core::claude_connect::read_skills(&playbooks)?;
-        let cli = (d.find_claude)(&home);
+        // Held until it has run: only then is it the file that was checked.
+        let found = (d.find_claude)(&home);
+        let cli = found.as_ref().map(|p| p.path.as_path());
         let setup = ovs_core::claude_connect::ClaudeSetup {
             home: home.clone(),
             launch: launch.clone(),
             skills,
         };
-        let st = ovs_core::claude_connect::state(&setup, cli.as_deref());
+        let st = ovs_core::claude_connect::state(&setup, cli);
         if st.done() {
             (d.print)(&format!(
                 "Already set up: the ovs MCP server and the {} skills are up to date.",
@@ -138,7 +141,7 @@ pub fn run_connect(agent: &str, yes: bool, d: &mut ConnectDeps) -> Result<(), St
         let written = to_write.join(" and ");
         (d.print)("This will:");
         if st.mcp != "ok" {
-            match &cli {
+            match cli {
                 // I10: --scope user so the server is available in every project.
                 Some(_) => {
                     let mut cmd = vec!["claude".to_string()];
@@ -159,7 +162,7 @@ pub fn run_connect(agent: &str, yes: bool, d: &mut ConnectDeps) -> Result<(), St
             return Ok(());
         }
         let exec = &mut d.exec;
-        let how = ovs_core::claude_connect::connect(&setup, cli.as_deref(), &mut |c, a| {
+        let how = ovs_core::claude_connect::connect(&setup, cli, &mut |c, a| {
             exec(&c.to_string_lossy(), a)
         })?;
         if st.mcp != "ok" && st.skill != "ok" {
