@@ -17,6 +17,11 @@ describe('dialogPlan', () => {
     expect(dialogPlan({ kind: 'addonFile', lang: 'ko' })).toMatchObject({ options: { title: 'LoRA 파일 추가', filters: [{ name: 'LoRA 파일 (.safetensors)' }, { name: '모든 파일' }] } })
   })
 
+  it('picks LUTs, .cube only', () => {
+    expect(dialogPlan({ kind: 'lutFile' })).toEqual({ type: 'open', options: { title: 'Add a LUT', properties: ['openFile', 'multiSelections'], filters: [{ name: 'LUT files (.cube)', extensions: ['cube'] }] } })
+    expect(dialogPlan({ kind: 'lutFile', lang: 'ko' })).toMatchObject({ options: { title: 'LUT 추가', filters: [{ name: 'LUT 파일 (.cube)' }] } })
+  })
+
   it('saves renders as .mp4 with the suggested path', () => {
     expect(dialogPlan({ kind: 'renderTo', defaultPath: 'C:/p/My video.mp4' })).toEqual({
       type: 'save',

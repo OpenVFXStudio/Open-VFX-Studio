@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session as sess
 import { appMenuTemplate } from './appMenu.js'
 import { chooseCore, ovsHome, pidAlive, sessionFile, type CoreSession } from './chooseCore.js'
 import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport, writeAppFile, writeCrashReport } from './recovery.js'
+import { STAGE_CHANNEL, STAGE_WIDTH, stageRect, toRgba, type StagePicture } from './stagePicture.js'
 import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL, revealTarget } from './pickers.js'
 import { materialFor, parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
 import { prepareCore, startUpdates } from './updater.js'
@@ -175,6 +176,23 @@ function handleLanguage(): void {
     } catch {
       /* not saved: the next start uses the OS language until the studio reports again */
     }
+  })
+}
+
+/** The studio's scopes: the picture its preview shows, small. Only of the studio's own window, only for its page. */
+function handleStagePicture(): void {
+  ipcMain.handle(STAGE_CHANNEL, async (e, req: unknown): Promise<StagePicture | null> => {
+    if (!win || BrowserWindow.fromWebContents(e.sender) !== win) return null
+    // The page's own pixels: they differ from the window's while the page is zoomed.
+    const zoom = e.sender.getZoomFactor()
+    const [W, H] = win.getContentSize() as [number, number]
+    const r = req as { x: number; y: number; width: number; height: number } | null
+    const rect = stageRect(r && { x: r.x * zoom, y: r.y * zoom, width: r.width * zoom, height: r.height * zoom }, W, H)
+    if (!rect) return null
+    const shot = await e.sender.capturePage(rect, { stayHidden: true })
+    if (shot.isEmpty()) return null
+    const small = shot.getSize().width > STAGE_WIDTH ? shot.resize({ width: STAGE_WIDTH, quality: 'good' }) : shot
+    return { ...small.getSize(), data: toRgba(small.toBitmap()) }
   })
 }
 
@@ -564,6 +582,7 @@ async function boot(): Promise<void> {
   blockLocalWeb(sessions.defaultSession, () => origin)
   buildMenu()
   handlePickers()
+  handleStagePicture()
   handleTheme()
   handleWindowButtons()
   startUpdates(() => win, words, ovsHome)

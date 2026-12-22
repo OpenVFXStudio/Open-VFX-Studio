@@ -8,6 +8,7 @@ import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { NEUTRAL } from '@ovs/project/values'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { ColourMore, ColourTop } from '../colour/ColourSection'
 import { EffectsList } from './EffectsList'
 import { EmptyState } from './EmptyState'
 import { KeyedRow } from './KeyedRow'
@@ -16,7 +17,7 @@ import { SpeedRows } from './SpeedSection'
 
 type Item = ClipItem | SceneItem
 type TransformKey = 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'anchorX' | 'anchorY' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom'
-type ColorKey = keyof Color
+type ColorKey = keyof Color & ('exposure' | 'contrast' | 'saturation' | 'temperature' | 'vibrance')
 
 /** How a row is shown: the slider's ends and step in shown units, `factor` = shown / stored, `lo`..`hi` what may be
  *  typed (default: the slider's ends), and the unit. */
@@ -179,11 +180,13 @@ export function PropertiesPanel() {
       )}
       {picture && item.type === 'clip' && (
         <Section title={m.properties.colour} {...fold('colour')}>
+          <ColourTop />
           {cRow('exposure', { min: -3, max: 3, step: 0.05 })}
           {cRow('contrast', GRADE)}
           {cRow('saturation', GRADE)}
           {cRow('temperature', GRADE)}
           {cRow('vibrance', GRADE)}
+          <ColourMore />
         </Section>
       )}
       {picture && (

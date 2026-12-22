@@ -150,7 +150,7 @@ function sourceAt(item: ClipItem): (t: number) => number {
   }
 }
 
-const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed => typeof v === 'object' && v !== null && isKeyed(v as Keyed))
+const keyedIn = (o: object): Keyed[] => Object.values(o).filter((v): v is Keyed => typeof v === 'object' && v !== null && !Array.isArray(v) && isKeyed(v as Keyed))
 
 /**
  * The item's own keys (transform, colour block, volume, a clip's speed, its page effects' number settings, on or off)
