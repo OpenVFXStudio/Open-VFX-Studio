@@ -27,6 +27,27 @@ pub struct SoundProfile {
     pub noise: Vec<f64>,
     /// The level of the sound itself without its pauses (RMS, dBFS).
     pub level: f64,
+    /// How much the noise in the pauses goes up and down (dB), and how loud it is there (dBFS); absent when there is
+    /// too little sound to tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pauses: Option<(f64, f64)>,
+}
+
+/// Windows needed to say how steady a noise is (about 5 s).
+const ENOUGH: usize = 60;
+/// Windows left out at either end (about 2.5 s), at most an eighth of the sound.
+const ENDS: usize = 30;
+/// Over this many dB between neighbouring steps of the quietest windows the noise is not a steady one. A made fan, hum or
+/// hiss gives 0.1 to 0.4, gusts of wind 1.1 and more.
+const SWING: f64 = 0.8;
+
+impl SoundProfile {
+    /// Whether the noise under the sound comes and goes (wind, traffic, voices), so that a filter that learns one noise
+    /// cannot take it out. False when it is steady, when it is too quiet to matter, and when nobody can tell.
+    pub fn unsteady(&self) -> bool {
+        self.pauses
+            .is_some_and(|(swing, loud)| swing > SWING && loud > -60.0 && loud > self.level - 35.0)
+    }
 }
 
 fn db(power: f64) -> f64 {
@@ -94,6 +115,7 @@ fn profile(mut raw: impl Read) -> std::io::Result<SoundProfile> {
             break;
         }
     }
+    let pauses = pauses(&bands, &levels);
     // The quietest tenth of the windows is the noise between the words.
     let mut noise: Vec<f64> = bands
         .iter_mut()
@@ -107,7 +129,36 @@ fn profile(mut raw: impl Read) -> std::io::Result<SoundProfile> {
     Ok(SoundProfile {
         noise,
         level: gated(&levels),
+        pauses,
     })
+}
+
+/// [`SoundProfile::pauses`]. Between the words lies the noise alone, so the quietest windows are looked at: their levels
+/// at 2, 5 and 10 % of all, band by band. The smaller of the two steps counts: a speaker who hardly pauses makes only the
+/// second one big. The bands in the middle have enough bins to hold still for a steady noise. Where the sound begins and
+/// ends is left out: a fade there is no change of the noise.
+fn pauses(bands: &[Vec<f32>], levels: &[f64]) -> Option<(f64, f64)> {
+    let ends = (bands[0].len() / 8).min(ENDS);
+    let n = bands[0].len() - 2 * ends;
+    if n < ENOUGH {
+        return None;
+    }
+    let mid = &bands[4..12];
+    let (mut first, mut second) = (0.0, 0.0);
+    for b in mid {
+        let mut b = b[ends..ends + n].to_vec();
+        b.sort_by(f32::total_cmp);
+        let at = |part: f64| f64::from(b[(n as f64 * part) as usize]);
+        first += at(0.05) - at(0.02);
+        second += at(0.10) - at(0.05);
+    }
+    let mut loud = levels.to_vec();
+    loud.sort_by(f64::total_cmp);
+    let two = |v: f64| (v * 100.0).round() / 100.0;
+    Some((
+        two(f64::min(first, second) / mid.len() as f64),
+        two(db(loud[loud.len() / 10])),
+    ))
 }
 
 /// The mean level of the windows that are not pauses: those within 15 dB of the mean of all over -60 dBFS.
@@ -173,6 +224,47 @@ mod tests {
             assert!((-54.0..-49.0).contains(n), "{hz} Hz: {n}");
         }
         assert!((p.level + 20.3).abs() < 1.0, "{}", p.level);
+    }
+
+    /// 20 s of `word(t) + noise(t) * hiss`, the words -20 dBFS, half a second each second.
+    fn over(noise: impl Fn(f64) -> f64, words: bool) -> SoundProfile {
+        let mut rng = fastrand::Rng::with_seed(5);
+        let x = raw((0..960_000).map(|i| {
+            let t = i as f64 / 48_000.0;
+            let on = words && t.fract() < 0.5;
+            let word = if on {
+                0.14 * (t * 700.0 * std::f64::consts::TAU).sin()
+            } else {
+                0.0
+            };
+            word + (rng.f64() * 2.0 - 1.0) * noise(t)
+        }));
+        profile(x.as_slice()).unwrap()
+    }
+
+    #[test]
+    fn tells_a_steady_noise_from_one_that_comes_and_goes() {
+        // Gusts of several seconds, 25 dB from the calm to the gust.
+        let gusts = |t: f64| {
+            0.03 * 10f64.powf((12.5 * (t * 0.9).sin() * (t * 0.37 + 1.0).cos() - 6.0) / 20.0)
+        };
+        for (what, p, want) in [
+            ("a fan", over(|_| 0.02, true), false),
+            ("a fan without a word", over(|_| 0.02, false), false),
+            (
+                "a fan, faded in and out",
+                over(|t| 0.02 * (t / 2.0).min((20.0 - t) / 2.0).min(1.0), true),
+                false,
+            ),
+            ("gusts", over(gusts, true), true),
+            ("gusts without a word", over(gusts, false), true),
+            ("gusts nobody hears", over(|t| gusts(t) * 0.01, true), false),
+        ] {
+            assert_eq!(p.unsteady(), want, "{what}: {:?} {}", p.pauses, p.level);
+        }
+        // Three seconds say nothing.
+        let short = raw((0..144_000).map(|i| (i as f64 / 1e4).sin() * 0.1));
+        assert_eq!(profile(short.as_slice()).unwrap().pauses, None);
     }
 
     #[test]

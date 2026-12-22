@@ -38,6 +38,7 @@ pub mod looks;
 pub mod mcp_launch;
 pub mod media_library;
 pub mod models;
+pub mod noise;
 pub mod pipelines;
 pub mod presets_route;
 pub mod process;

@@ -15,6 +15,7 @@ import { SHOW_PROPERTIES, takeWantedSection } from './showProperties'
 import { SpeedRows } from './SpeedSection'
 import { readKept, writeKept } from '../kept'
 import type { BaseTab } from '../workspace/registry'
+import { NoiseSection } from '../sound/NoiseSection'
 import { BeatSection, DuckSection, PanSection, ToneSection, VoiceSection } from '../sound/SoundSections'
 
 type Item = ClipItem | SceneItem | AdjustmentItem
@@ -232,6 +233,9 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
       )}
       {sound && item.type === 'clip' && on('sound') && (
         <>
+          <Section title={m.noise.title} {...fold('soundNoise')}>
+            <NoiseSection />
+          </Section>
           <Section title={m.sound.tone} {...fold('soundTone')}>
             <ToneSection />
           </Section>

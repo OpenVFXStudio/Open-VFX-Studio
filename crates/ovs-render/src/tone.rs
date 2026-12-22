@@ -137,18 +137,27 @@ pub fn clip_sound_files(
     Ok(files)
 }
 
-/// The noise and the level of `src`, measured once (`<project>/cache/sound/<hash>.json`).
-async fn profile_of(src: &Path, project_dir: &Path) -> Result<SoundProfile, RenderError> {
+/// Where the profile of `src` is kept (`<project>/cache/sound/<hash>.json`).
+fn profile_file(src: &Path, project_dir: &Path) -> Result<(PathBuf, PathBuf), RenderError> {
     let dir = project_dir.join("cache").join("sound");
-    let file = dir.join(format!(
-        "{}.json",
-        sha(&[b"sound-profile-1", stamp(src)?.as_bytes()])
-    ));
-    if let Ok(b) = tokio::fs::read(&file).await
-        && let Ok(p) = serde_json::from_slice(&b)
-    {
+    // 2: with how steady the noise is.
+    let hash = sha(&[b"sound-profile-2", stamp(src)?.as_bytes()]);
+    let file = dir.join(format!("{hash}.json"));
+    Ok((dir, file))
+}
+
+/// The noise and the level of `src` when they have been measured already (a sound with `denoise` or `even` was made).
+pub async fn known_profile(src: &Path, project_dir: &Path) -> Option<SoundProfile> {
+    let (_, file) = profile_file(src, project_dir).ok()?;
+    serde_json::from_slice(&tokio::fs::read(&file).await.ok()?).ok()
+}
+
+/// The noise and the level of `src`, measured once ([`profile_file`]).
+async fn profile_of(src: &Path, project_dir: &Path) -> Result<SoundProfile, RenderError> {
+    if let Some(p) = known_profile(src, project_dir).await {
         return Ok(p);
     }
+    let (dir, file) = profile_file(src, project_dir)?;
     tokio::fs::create_dir_all(&dir).await?;
     let p = ovs_media::sound_profile(src, &dir).await?;
     let json = serde_json::to_vec(&p).map_err(|e| bad(e.to_string()))?;
@@ -327,6 +336,7 @@ mod tests {
         let p = SoundProfile {
             noise: vec![-45.0; 15],
             level: -20.0,
+            pauses: None,
         };
         let all = Tone {
             low: Some(3.0),

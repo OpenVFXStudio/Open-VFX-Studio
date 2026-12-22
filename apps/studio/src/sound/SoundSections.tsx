@@ -17,9 +17,9 @@ import { useSoundClip, type SoundClip } from './inspected'
 
 type Field = keyof ClipSound
 const BANDS = ['low', 'mid', 'high'] as const
-const VOICE = ['even', 'clarity', 'denoise'] as const
+const VOICE = ['even', 'clarity'] as const
 
-const patchSound = ({ sequence, item }: SoundClip, sound: Partial<Record<Field, number>> | null) =>
+export const patchSound = ({ sequence, item }: SoundClip, sound: Partial<Record<Field, number>> | null) =>
   void useStudio.getState().applyLocal([{ op: 'setItem', sequence: sequence.id, item: item.id, patch: { sound }, expect: item.version } as Op])
 
 /** The ops that give every other clip of the track with sound the tone of `item`, off settings too; each keeps its pan. */
@@ -34,7 +34,7 @@ export function toneOnTrackOps({ project, sequence, track, item }: SoundClip): O
   )
 }
 
-function Row({ clip, field, label, held }: { clip: SoundClip; field: Field; label: string; held: boolean }) {
+export function Row({ clip, field, label, held }: { clip: SoundClip; field: Field; label: string; held: boolean }) {
   const m = useT()
   const shape =
     field === 'pan' ? { min: -100, max: 100, step: 1, factor: 100 } : field === 'low' || field === 'mid' || field === 'high' ? { min: -12, max: 12, step: 0.5, unit: m.properties.unit.db } : { min: 0, max: 100, step: 1, factor: 100, unit: m.properties.unit.percent }
@@ -55,8 +55,8 @@ function Row({ clip, field, label, held }: { clip: SoundClip; field: Field; labe
   )
 }
 
-/** What the sound being made is at: the clip is heard without these settings until it is there. */
-function Making({ clip }: { clip: SoundClip }) {
+/** What the sound being made is at (said once, by the first section with a setting): the clip is heard without these settings until it is there. */
+export function Making({ clip }: { clip: SoundClip }) {
   const m = useT()
   const ask = clipSoundRequest(clip.project, clip.sequence, clip.item)
   const { state } = useSpeedMedia(ask?.request ?? null, ask?.version)
@@ -174,14 +174,15 @@ export function BeatSection() {
   )
 }
 
+const noisy = (t: Tone) => !!t.denoise // the Noise section says it
 const banded = (t: Tone) => BANDS.some((k) => t[k])
 
 /** Bass, middle and treble. */
 export function ToneSection() {
-  return <Tools fields={BANDS} making={banded} />
+  return <Tools fields={BANDS} making={(t) => !noisy(t) && banded(t)} />
 }
 
-/** Even, clear, without noise; and the same for every clip of the track (one speaker, many cuts). */
+/** Even and clear; and the same for every clip of the track (one speaker, many cuts). */
 export function VoiceSection() {
   const m = useT()
   const clip = useSoundClip()
@@ -189,7 +190,7 @@ export function VoiceSection() {
   if (!clip) return null
   const others = toneOnTrackOps(clip)
   return (
-    <Tools fields={VOICE} making={(t) => !banded(t) && VOICE.some((k) => t[k])}>
+    <Tools fields={VOICE} making={(t) => !noisy(t) && !banded(t) && VOICE.some((k) => t[k])}>
       {others.length > 0 && (
         <button type="button" className="snd-all" title={m.sound.sameOnTrackHint} disabled={held} onClick={() => void useStudio.getState().applyLocal(others)}>
           {m.sound.sameOnTrack}

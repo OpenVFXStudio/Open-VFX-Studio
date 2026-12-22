@@ -122,6 +122,15 @@ impl Tone {
         let t = self.each(|v| (v != 0.0).then_some(v));
         (t != Tone::default()).then_some(t)
     }
+
+    /// The settings that change something without the noise tools ("before", one press in the Sound tab).
+    pub fn without_noise(self) -> Option<Tone> {
+        Tone {
+            denoise: None,
+            ..self
+        }
+        .set()
+    }
 }
 
 impl ClipSound {

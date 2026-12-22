@@ -1,0 +1,16 @@
+/* The Noise section of the Sound tab (sound/NoiseSection.tsx). */
+.noise-tool {
+  display: flex;
+  flex-direction: column;
+}
+.noise-tool + .noise-tool {
+  margin-top: var(--sp-2);
+}
+.noise-tool > .snd-note {
+  margin-top: 0;
+}
+.noise-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}

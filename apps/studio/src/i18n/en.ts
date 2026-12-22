@@ -4,6 +4,7 @@
 
 import { wordsEn } from './words'
 import { cutsEn } from './cuts'
+import { noiseEn } from './noise'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { ownEn } from './own'
@@ -2123,7 +2124,7 @@ export const en = {
     nothing: 'Nothing here has sound yet.',
     tone: 'Tone',
     voice: 'Voice',
-    field: { low: 'Bass', mid: 'Middle', high: 'Treble', even: 'Even out', clarity: 'Clarity', denoise: 'Remove noise' },
+    field: { low: 'Bass', mid: 'Middle', high: 'Treble', even: 'Even out', clarity: 'Clarity', denoise: 'Hum and hiss' },
     reset: 'Reset',
     making: 'Making the sound. Until then you hear it without these settings.',
     notMade: 'This sound could not be made. You hear the clip without these settings.',
@@ -2165,6 +2166,7 @@ export const en = {
   },
 
   cuts: cutsEn,
+  noise: noiseEn,
   projectSettings: projectEn,
   ...alertsEn,
   timeline: {

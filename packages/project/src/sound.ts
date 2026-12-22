@@ -49,6 +49,12 @@ export function toneOf(sound: ClipSound | undefined): Tone | undefined {
   return set.length > 0 ? (Object.fromEntries(set.map((k) => [k, sound![k]])) as Tone) : undefined
 }
 
+/** What is left of a tone without the noise tools ("before", one press in the Sound tab). */
+export function withoutNoise(tone: Tone | undefined): Tone | undefined {
+  const { denoise: _, ...rest } = tone ?? {}
+  return toneOf(rest)
+}
+
 /** The clip's settings with `patch` in: a 0 or null takes one off, and with none left there is no block. */
 export function withSound(sound: ClipSound | undefined, patch: Record<string, unknown>): Record<string, unknown> | undefined {
   const next = Object.fromEntries(Object.entries({ ...sound, ...patch }).filter(([, v]) => v !== null && v !== 0))

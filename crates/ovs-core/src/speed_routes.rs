@@ -11,6 +11,7 @@
 //!   the render uses (`cache/speed/<hash>.wav`, [`ovs_render::tone`]), so preview and render sound the same. The studio
 //!   may send the clip it plays (`speed` as JSON, `from`, `cut`, `duration`, `in`, `out`, `tone` as JSON): until the
 //!   clip here is that one (an edit on its way) the answer is `{state: "making"}` with no job, so an older clip's WAV is never taken for it.
+//!   `without=noise`: the clip without its noise tools (`tone` then has none either), to hear it before and after.
 //!
 //! A job that fails is not started again by the next ask: its file answers `{state: "unavailable", message}` for the
 //! rest of the session (other inputs are another file, and are made).
@@ -380,6 +381,8 @@ struct Wanted {
     duration: Option<i64>,
     range: (Option<i64>, Option<i64>),
     tone: Option<Option<Tone>>,
+    /// `without=noise`: the clip as it is without its noise tools, to compare.
+    without_noise: bool,
 }
 
 impl Wanted {
@@ -406,6 +409,7 @@ impl Wanted {
                     ))
                 })?),
             },
+            without_noise: q.opt_str("without")?.as_deref() == Some("noise"),
         })
     }
 
@@ -449,7 +453,13 @@ fn ask_sound(
         return Err(ApiError::invalid(format!("item: {item} has no sound.")));
     }
     let src = source_of(&dir, &a.path);
-    let req = match ClipSoundReq::of(&state, &c, src.clone()) {
+    let mut heard = c.clone();
+    if want.without_noise
+        && let Some(s) = &mut heard.sound
+    {
+        s.tone = s.tone.without_noise().unwrap_or_default();
+    }
+    let req = match ClipSoundReq::of(&state, &heard, src.clone()) {
         Some(r) if want.matches(&r) => r,
         None if !want.ahead() => {
             return Err(ApiError::invalid(format!(

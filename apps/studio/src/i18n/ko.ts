@@ -2,6 +2,7 @@
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
 import { cutsKo } from './cuts'
+import { noiseKo } from './noise'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { ownKo } from './own'
@@ -1994,7 +1995,7 @@ export const ko: Messages = {
     nothing: '아직 소리가 있는 클립이 없어요.',
     tone: '음색',
     voice: '목소리',
-    field: { low: '저음', mid: '중음', high: '고음', even: '크기 고르게', clarity: '또렷하게', denoise: '잡음 제거' },
+    field: { low: '저음', mid: '중음', high: '고음', even: '크기 고르게', clarity: '또렷하게', denoise: '웅웅·치익 소리' },
     reset: '초기화',
     making: '소리를 만들고 있어요. 그동안은 적용하기 전 소리로 들려요.',
     notMade: '이 소리를 만들지 못했어요. 적용하기 전 소리로 들려요.',
@@ -2033,6 +2034,7 @@ export const ko: Messages = {
   },
 
   cuts: cutsKo,
+  noise: noiseKo,
   projectSettings: projectKo,
   ...alertsKo,
   timeline: {

@@ -56,8 +56,9 @@ eighth beat, for montages every one or two. `bpm` may be half or twice what a mu
 clip on this PC (a moment for a line, longer for a long recording), with no model to download; the preview plays the same
 file the render uses, and the sound stays where it was to the sample.
 
-- `denoise` (0 to 1): takes out steady noise (hiss, a fan, room tone) that OVS measures in the quiet parts of the recording.
-  0.5 for a normal room, up to 1 for a loud fan. It cannot take out music, other voices or knocks. Leave a clean recording
+- `denoise` (0 to 1; "Hum and hiss" in the Sound tab): takes out steady noise (a fan, air conditioning, mains hum, tape hiss) that
+  OVS measures in the quiet parts of the recording. 0.5 for a normal room, up to 1 for a loud fan. It cannot take out noise that
+  comes and goes: wind, traffic, music, other voices, knocks. Leave a clean recording
   (or a voice a model made) without it.
 - `even` (0 to 1): loud and quiet words closer together. 0.5 for narration, 0.8 when the user says some words get lost.
 - `clarity` (0 to 1): speech forward, less boom. 0.3 to 0.6; over that it gets sharp.
