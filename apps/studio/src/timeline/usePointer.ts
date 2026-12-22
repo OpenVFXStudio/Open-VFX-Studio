@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef } from 'react'
 import { itemEnd, snap, snapPoints, type Item, type Sequence, type Track } from '@ovs/project'
 import { api } from '../api'
 import { t } from '../i18n'
+import { dragKeys, keysAt, keyUnder, type KeysInHand } from '../graph/onClip'
+import { applyKeys, keyedItem, linesNow, pickKeys } from '../graph/state'
 import { agentBusy, HUMAN, useStudio } from '../store'
 import { applyPlan, cutAt, note } from './act'
 import { commandFor } from './commands'
@@ -46,6 +48,7 @@ type Press = At & {
 } & (
     | { kind: 'scrub' }
     | { kind: 'pan'; startFrame: number; scrollY: number }
+    | { kind: 'keys'; hand: KeysInHand }
     /** `frame`, `row`: where it began, in the timeline's own measures. */
     | { kind: 'box'; frame: number; row: number; keep: readonly string[]; before: readonly string[] }
     | { kind: 'edit'; hit: Hit; mode: DragOf['mode']; edge?: 'start' | 'end'; frame: number; reduce: boolean; locked: boolean; locks: DragSession[]; points: { seq: Sequence; at: number[] } | null }
@@ -59,7 +62,7 @@ export interface TimelinePointer {
   onPointerCancel(): void
   onPointerLeave(): void
   /** What the drag, the box and the blade look like now. */
-  shown(): Pick<DrawOptions, 'drag' | 'box' | 'blade'>
+  shown(): Pick<DrawOptions, 'drag' | 'box' | 'blade' | 'keys'>
 }
 
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
@@ -126,6 +129,20 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     )
   }
 
+  /** The key diamond of a chosen clip under the pointer (Select tool; nothing on a locked track or a closed group). */
+  const diamond = (h: Hit | null, p: At): KeysInHand | null => {
+    const { tv, rows } = latest.current
+    const st = useStudio.getState()
+    if (!h || h.folded || h.track.locked || st.tool !== 'select' || !st.selection.includes(h.item.id)) return null
+    const row = rows.find((r) => r.kind === 'track' && r.track === h.trackIndex)
+    return row ? keyUnder(tv.view, h.item, rowY(tv.view, row) + row.height - 2 / tv.size.dpr, p.x, p.y) : null
+  }
+  const keysDragged = (p: Extract<Press, { kind: 'keys' }>) => {
+    const st = useStudio.getState()
+    const found = keyedItem(st, p.hand.item)
+    return found && { found, ...dragKeys(found, p.hand, latest.current.tv.view, p.x0, p.x, st.snapping && !p.alt ? st.playhead : null) }
+  }
+
   /** The frame the blade would cut at (it catches what an edge catches), and the clip under it. */
   const blade = (p: At, alt: boolean): { frame: number; hit: Hit | null } => {
     const { sequence: seq, tv, rows, tracks } = latest.current
@@ -177,10 +194,12 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const set = (c: string) => el.style.cursor !== c && (el.style.cursor = c)
     if (p?.kind === 'pan') return set('grabbing')
     if (p?.kind === 'edit' && p.active) return set(p.mode === 'move' ? 'grabbing' : 'ew-resize')
+    if (p?.kind === 'keys') return set('ew-resize')
     if (p || !at || at.y < RULER_H) return set('default')
     if (st.tool === 'blade') return set('crosshair')
     const h = hitTest(tv.view, rows, tracks, at.x, at.y)
     if (!h || h.folded || h.track.locked) return set('default')
+    if (diamond(h, at)) return set('pointer')
     set(st.tool === 'select' && (h.zone === 'body' || several(h.item.id)) ? 'grab' : 'ew-resize')
   }
 
@@ -251,7 +270,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
   /** While something is dragged beside a side of the timeline, it scrolls that way. */
   const scroll = () => {
     const p = press.current
-    if (!p?.active || p.kind === 'pan') return
+    if (!p?.active || p.kind === 'pan' || p.kind === 'keys') return
     const { tv, rows, tracks } = latest.current
     const { w, h } = tv.size
     const s = p.sides
@@ -321,6 +340,8 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
       return
     }
     const id = hit.item.id
+    const keys = e.button === 0 && !more && !agentBusy(st) ? diamond(hit, p) : null
+    if (keys) return begin({ ...base, kind: 'keys', hand: keys })
     const own = seq ? selectIds(seq, [id], st.linking) : [id]
     const was = st.selection.includes(id)
     if (more && e.button === 0) st.setSelection(was ? st.selection.filter((s) => !own.includes(s)) : [...own, ...st.selection.filter((s) => !own.includes(s))])
@@ -353,6 +374,15 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     const p = press.current
     if (!p || p.pointer !== e.pointerId) return
     Object.assign(p, local(e), { alt: e.altKey })
+    if (p.kind === 'keys') {
+      const d = keysDragged(p)
+      // A click goes to the keys and picks them in the graph; a drag moves them.
+      if (p.active && d) applyKeys(d.found, d.plan)
+      else if (d) {
+        pickKeys(p.hand.item, keysAt(linesNow(d.found), p.hand.t))
+        useStudio.getState().setPlayhead(p.hand.t)
+      }
+    }
     if (p.kind === 'edit') {
       const { sequence: seq } = latest.current
       if (!p.active) {
@@ -389,6 +419,10 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     }
     if (!p.active) return {}
     if (p.kind === 'box') return { box: { x0: xOf(tv.view, p.frame), y0: p.row - tv.view.scrollY + RULER_H, x1: p.x, y1: p.y } }
+    if (p.kind === 'keys') {
+      const d = keysDragged(p)
+      return d ? { keys: { item: p.hand.item, times: d.times, tag: { text: signedTime(d.by, fps), x: p.x, y: p.y } } } : {}
+    }
     if (p.kind !== 'edit') return {}
     const d = plan(p)
     if (!d) return {}
@@ -435,7 +469,7 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
     window.addEventListener('keyup', key, true)
     const off = useStudio.subscribe((s, prev) => {
       // An agent began to work: what is in hand goes back.
-      if (press.current?.kind === 'edit' && agentBusy(s) && !agentBusy(prev)) calls.current.cancel()
+      if ((press.current?.kind === 'edit' || press.current?.kind === 'keys') && agentBusy(s) && !agentBusy(prev)) calls.current.cancel()
       if (s.tool !== prev.tool || s.snapping !== prev.snapping) {
         calls.current.cursor()
         latest.current.schedule()

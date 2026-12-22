@@ -55,6 +55,8 @@ export interface DrawOptions {
   drag?: DragShown
   /** What lies over the ruler, from where to where (canvas pixels): a time it would cut into is left out. */
   covered?: Covered
+  /** Keys being dragged along their clip: where its diamonds would be, and how far, in words beside the pointer. */
+  keys?: { item: string; times: readonly number[]; tag: { text: string; x: number; y: number } }
   /** The box the user selects with, in canvas pixels. */
   box?: { x0: number; y0: number; x1: number; y1: number }
   /** Where the blade would cut: on one track, or on all of them (null). */
@@ -387,6 +389,7 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly
   ctx.font = TEXT_FONT
   for (const row of visibleRows(rows, view.scrollY, view.scrollY + Math.max(0, height - RULER_H))) drawRow(f, row)
   if (opts.drag) drawDrag(f, rows, opts.drag)
+  if (opts.keys) drawTag(f, opts.keys.tag)
   if (opts.blade) drawBlade(f, rows, opts.blade)
   if (opts.box) drawBox(f, opts.box)
   ctx.restore()
@@ -435,7 +438,7 @@ function drawRow(f: Frame, row: Row): void {
   for (const i of row.kind === 'group' ? row.tracks : [row.track]) {
     const items = tracks[i]!.items
     const [lo, hi] = visibleRange(items, f.view.startFrame, f.view.startFrame + opts.width * f.view.framesPerPx)
-    for (let k = lo; k < hi; k++) if (f.selected.has(items[k]!.id) && !f.moved.has(items[k]!.id)) drawKeys(ctx, f.view, items[k]!, y + h, pal)
+    for (let k = lo; k < hi; k++) if (f.selected.has(items[k]!.id) && !f.moved.has(items[k]!.id)) drawKeys(ctx, f.view, items[k]!, y + h, pal, opts.keys?.item === items[k]!.id ? opts.keys.times : undefined)
   }
 }
 
@@ -728,22 +731,29 @@ function drawSelection(f: Frame, l: number, y: number, w: number, h: number): vo
   ctx.lineWidth = 1
 }
 
-/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
-function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, pal: Palette): void {
-  const times = itemKeyTimes(item)
-  if (times.length === 0) return
-  const r = 4
-  const cy = bottom - r - 3
+const KEY_R = 4
+/** Where a selected item's key diamonds are (the middle of each), and the frame each stands for. */
+export function keyMarks(view: View, item: Item, bottom: number, times: readonly number[] = itemKeyTimes(item)): { t: number; x: number; y: number }[] {
+  const r = KEY_R
   // A key on the first or last frame keeps its whole diamond inside the clip: at a clip's edge (the timeline's start
   // above all) half of it would be cut off.
   const lo = Math.ceil(xOf(view, item.start)) + r + 1
   const hi = Math.floor(xOf(view, itemEnd(item))) - r - 1
+  return times.map((t) => {
+    const at = Math.round(xOf(view, t))
+    return { t, x: hi >= lo ? Math.min(hi, Math.max(lo, at)) : at, y: bottom - r - 3 }
+  })
+}
+
+/** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
+function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, pal: Palette, times?: readonly number[]): void {
+  const marks = keyMarks(view, item, bottom, times)
+  if (marks.length === 0) return
+  const r = KEY_R
   ctx.fillStyle = pal.key
   ctx.strokeStyle = pal.keyEdge
   ctx.lineWidth = 1
-  for (const t of times) {
-    const at = Math.round(xOf(view, t))
-    const x = hi >= lo ? Math.min(hi, Math.max(lo, at)) : at
+  for (const { x, y: cy } of marks) {
     ctx.beginPath()
     ctx.moveTo(x, cy - r)
     ctx.lineTo(x + r, cy)

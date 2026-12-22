@@ -11,6 +11,7 @@ import { t, type Messages } from '../i18n'
 import { canRecord, isBusy, openRecord } from '../recording'
 import { openSettings } from '../panels/SettingsDialog'
 import { useStudio, type StudioState } from '../store'
+import { canCopyKeys, canPasteKeys, copyKeysNow, pasteKeysNow, toggleGraph, useGraph } from '../graph/state'
 import * as act from './act'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
@@ -126,6 +127,9 @@ export const COMMANDS = [
   { id: 'rangeOut', group: 'marks', timeline: true, title: (m) => m.commands.rangeOut, keys: ['o'], enabled: shows, run: setRangeOut },
   { id: 'clearRange', group: 'marks', timeline: true, title: (m) => m.commands.clearRange, keys: ['alt+x'], enabled: (s) => shows(s) && s.range !== null, run: clearRange },
 
+  { id: 'graph', group: 'view', timeline: true, title: (m) => m.commands.graph, keys: ['g'], enabled: shows, on: () => useGraph.getState().open, run: toggleGraph },
+  { id: 'copyKeys', group: 'clip', timeline: true, title: (m) => m.commands.copyKeys, keys: ['mod+alt+c'], enabled: canCopyKeys, run: () => void copyKeysNow() },
+  { id: 'pasteKeys', group: 'clip', timeline: true, title: (m) => m.commands.pasteKeys, keys: ['mod+alt+v'], enabled: canPasteKeys, run: pasteKeysNow },
   { id: 'fit', group: 'view', timeline: true, title: (m) => m.commands.fit, keys: ['shift+z'], enabled: shows, run: () => timelineView.current?.fit() },
   { id: 'zoomIn', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomIn, keys: ['mod+plus'], enabled: shows, run: () => timelineView.current?.zoomBy(1.5) },
   { id: 'zoomOut', group: 'view', timeline: true, repeats: true, title: (m) => m.commands.zoomOut, keys: ['mod+minus'], enabled: shows, run: () => timelineView.current?.zoomBy(1 / 1.5) },

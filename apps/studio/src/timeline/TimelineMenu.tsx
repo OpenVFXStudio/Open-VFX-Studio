@@ -40,6 +40,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
       entry('cut', s, m, { separatorBefore: true }),
       entry('copy', s, m),
       entry('duplicate', s, m),
+      ...(command('copyKeys').enabled(s) || command('pasteKeys').enabled(s) ? [entry('copyKeys', s, m, { separatorBefore: true }), entry('pasteKeys', s, m)] : []),
       entry('delete', s, m, { separatorBefore: true }),
       entry('deleteClose', s, m),
       // Only what this kind of thing can do.

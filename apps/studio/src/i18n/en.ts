@@ -109,6 +109,9 @@ export const en = {
     rangeIn: 'Set in point',
     rangeOut: 'Set out point',
     clearRange: 'Clear in and out',
+    graph: 'Keyframe graph',
+    copyKeys: 'Copy keyframes',
+    pasteKeys: 'Paste keyframes',
     fit: 'Fit to window',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
@@ -560,6 +563,35 @@ export const en = {
   },
 
   /** The Properties section: its own card under the side panel's tabs. */
+  /** The keyframe graph under the timeline (graph/GraphPanel.tsx). */
+  graph: {
+    title: 'Keyframe graph',
+    plot: 'Keyframe curves. Double-click to add a keyframe, drag to move, Delete to remove.',
+    empty: 'Select a clip or scene to see its keyframes.',
+    noKeys: 'No keyframes yet. Choose a value to animate and it gets its first keyframe at the playhead.',
+    values: 'Values with keyframes',
+    add: 'Animate a value',
+    /** A row of the list: alone, or together with the others (Ctrl-click). */
+    show: (name: string) => `Show ${name}`,
+    curves: 'Curve',
+    curve: { linear: 'Linear', hold: 'Hold', in: 'Slow start', out: 'Slow end', inOut: 'Slow start and end', smooth: 'Smooth', snappy: 'Snappy', overshoot: 'Overshoot' },
+    previous: 'Previous keyframe',
+    next: 'Next keyframe',
+    addHere: 'Add a keyframe at the playhead',
+    removeHere: 'Remove the keyframe at the playhead',
+    value: 'Value',
+    speed: 'Speed',
+    fit: 'Fit the curves',
+    close: 'Close the keyframe graph',
+    menu: 'Keyframe actions',
+    delete: 'Delete keyframes',
+    selectAll: 'Select all keyframes',
+    locked: 'This track is locked. Unlock it to change its keyframes.',
+    pasteNothing: 'The selected clip has none of the values these keyframes are for.',
+    /** History: an edit of keys. */
+    edited: 'Edit keyframes',
+  },
+
   properties: {
     title: 'Properties',
     resize: 'Resize the Properties section',

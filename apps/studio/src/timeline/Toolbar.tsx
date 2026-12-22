@@ -5,6 +5,8 @@ import { useMemo } from 'react'
 import type { Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
+import { GRAPH_ICON } from '../graph/icon'
+import { useGraph } from '../graph/state'
 import { command, tooltip, type CommandId } from './commands'
 import { fitFramesPerPx, zoomAtPart, zoomPart } from './hitTest'
 import type { TimelineView } from './useTimelineView'
@@ -24,11 +26,13 @@ const ICON: Partial<Record<CommandId, string>> = {
   closeGaps: 'M4 6h7v12H4zM13 6h7v12h-7z',
   marker: 'M6 3h12v18l-6-5-6 5z',
   fit: 'M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4M8 12h8',
+  graph: GRAPH_ICON,
 }
 
 function Tool({ id }: { id: CommandId }) {
   const m = useT()
   const c = command(id)
+  useGraph((g) => g.open) // the graph button's state: not in the store the others are read from
   const on = useStudio((s) => c.on?.(s))
   const off = useStudio((s) => !c.enabled(s) || (c.idle?.(s) ?? false))
   return (
@@ -58,6 +62,7 @@ export function Toolbar({ tv, tracks, fps, onDone }: { tv: Pick<TimelineView, 'v
       ))}
       <span className="tl-hint">{m.timeline.hint[tool]}</span>
       <div className="tl-tools">
+        <Tool id="graph" />
         <Tool id="fit" />
         <input
           type="range"
