@@ -101,7 +101,7 @@ describe('the inspector', () => {
   it('shows the project with nothing selected, and the tabs that fit what is selected', () => {
     render(<Layout />)
     expect(within(inspector()!).queryAllByRole('tab')).toHaveLength(0)
-    expect(inspector()!.textContent).toContain('1920 × 1080')
+    expect((within(inspector()!).getByRole('textbox', { name: 'Width in pixels' }) as HTMLInputElement).value).toBe('1920')
     act(() => useStudio.setState({ selection: ['clipB'] }))
     const tabs = within(inspector()!).getAllByRole('tab')
     expect(tabs.map((t) => t.textContent)).toEqual(['Video', 'Effects', 'Colour', 'Sound', 'Speed'])
@@ -244,6 +244,32 @@ describe('keys and panels', () => {
     dialog.remove()
     fireEvent.keyDown(slider, { key: '2', ctrlKey: true })
     expect(inspector()).toBeNull()
+  })
+})
+
+describe('the joined screen', () => {
+  it('the bar over the timeline has one button for each panel under the tracks, with its key, and an open panel has one to close it', () => {
+    render(<Layout />)
+    for (const name of ['Keyframe graph', 'Mixer']) {
+      const [button, more] = within(screen.getByTestId('timeline-toolbar')).getAllByRole('button', { name, pressed: false })
+      expect(more).toBeUndefined()
+      expect(button!.title).toMatch(new RegExp(`^${name} \\(.+\\)$`))
+      fireEvent.click(button!)
+      const panel = screen.getByRole('region', { name })
+      const close = within(panel).getAllByRole('button', { name: /^Close/ })
+      expect(close).toHaveLength(1)
+      fireEvent.click(close[0]!)
+      expect(screen.queryByRole('region', { name })).toBeNull()
+    }
+  })
+
+  it('a tab does not repeat its own name as the heading of its first rows', () => {
+    render(<Layout />)
+    act(() => useStudio.setState({ selection: ['clipB'] }))
+    for (const [tab, name] of [['Speed', 'Speed'], ['Sound', 'Sound'], ['Colour', 'Colour']] as const) {
+      fireEvent.click(within(inspector()!).getByRole('tab', { name: tab }))
+      expect(within(inspector()!).queryByRole('button', { name })).toBeNull()
+    }
   })
 })
 

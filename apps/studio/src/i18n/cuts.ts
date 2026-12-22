@@ -10,17 +10,17 @@ export const cutsEn = {
   one: 'Transition',
   soundOne: 'Sound crossfade',
   fades: 'Fades',
-  kinds: { dissolve: 'Dissolve', dip: 'Dip to color', push: 'Push', wipe: 'Wipe', zoom: 'Zoom', whip: 'Whip' } as Record<TransitionKind, string>,
+  kinds: { dissolve: 'Dissolve', dip: 'Dip to colour', push: 'Push', wipe: 'Wipe', zoom: 'Zoom', whip: 'Whip' } as Record<TransitionKind, string>,
   /** What a kind does, under the pointer in the library. */
   about: {
     dissolve: 'One picture melts into the next',
-    dip: 'Through a color and out again',
+    dip: 'Through a colour and out again',
     push: 'The next picture pushes this one away',
     wipe: 'An edge uncovers the next picture',
     zoom: 'Rushes in, and out of the next picture',
     whip: 'A quick blurred swing to the next picture',
   } as Record<TransitionKind, string>,
-  settings: { color: 'Color', direction: 'Direction', softness: 'Softness', amount: 'Strength', blur: 'Blur' } as Record<string, string>,
+  settings: { color: 'Colour', direction: 'Direction', softness: 'Softness', amount: 'Strength', blur: 'Blur' } as Record<string, string>,
   directions: { left: 'Left', right: 'Right', up: 'Up', down: 'Down', 'up-left': 'Up left', 'up-right': 'Up right', 'down-left': 'Down left', 'down-right': 'Down right' } as Record<string, string>,
   kind: 'Kind',
   length: 'Length',
@@ -51,6 +51,10 @@ export const cutsEn = {
   hint: 'Drag one onto a cut in the timeline',
   addTo: (count: number) => (count === 1 ? 'Add to the cut' : `Add to ${count} chosen cuts`),
   add: (name: string) => `Add ${name}`,
+  /** The transitions an agent wrote. */
+  pages: 'Made for you',
+  describe: 'Describe a new one…',
+  describeDraft: 'Make a new transition page and put it on the cut at the playhead: ',
   /** What History calls the edits. */
   edit: { transition: 'Transition', transitionOff: 'Remove transition', fade: 'Fade' },
 }
@@ -97,5 +101,8 @@ export const cutsKo: typeof cutsEn = {
   hint: '타임라인의 컷 위로 끌어다 놓으세요',
   addTo: (count) => (count === 1 ? '컷에 추가' : `선택한 컷 ${count}곳에 추가`),
   add: (name) => `추가: ${name}`,
+  pages: '직접 만든 전환',
+  describe: '새 전환 설명하기…',
+  describeDraft: '새 전환 페이지를 만들어서 재생 헤드 자리의 컷에 넣어 주세요: ',
   edit: { transition: '전환', transitionOff: '전환 삭제', fade: '페이드' },
 }

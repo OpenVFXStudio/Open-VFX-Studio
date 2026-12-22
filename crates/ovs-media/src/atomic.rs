@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Removes the temp file when dropped (failure, error, or the future being cancelled mid-run).
 pub(crate) struct TempGuard {
@@ -23,15 +24,17 @@ impl Drop for TempGuard {
     }
 }
 
-/// Removes `path` now, or, when that fails, keeps trying off-thread for twenty seconds: on Windows a just-killed ffmpeg
-/// (TerminateProcess is asynchronous) may still hold a file, for seconds on a busy machine. Off-thread so a Drop never blocks a tokio worker.
+/// Removes `path` now, or, when that fails, keeps trying off-thread, for ten minutes: on Windows a just-killed ffmpeg
+/// (TerminateProcess is asynchronous) still holds its file until it is gone, and one that was using a busy GPU goes only
+/// when the driver is done with it (more than twenty seconds were seen). Every 50 ms at first, every 2 s after ten
+/// seconds. Off-thread so a Drop never blocks a tokio worker.
 fn remove_soon(path: PathBuf, remove: fn(&Path) -> std::io::Result<()>) {
     if remove(&path).is_ok() || !path.exists() {
         return;
     }
     std::thread::spawn(move || {
-        for _ in 0..400 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+        for i in 0..500 {
+            std::thread::sleep(Duration::from_millis(if i < 200 { 50 } else { 2000 }));
             if remove(&path).is_ok() || !path.exists() {
                 return;
             }

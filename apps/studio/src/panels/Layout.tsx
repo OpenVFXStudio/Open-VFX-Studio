@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 // The window: the title bar, the notices, then the editor's screen (workspace/Work.tsx) while a project is open or the
 // welcome screen, the agent's orb over both, and the dialogs.
 import { perform, startAction } from '../actions'
@@ -28,6 +28,7 @@ import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
 import { Welcome } from './Welcome'
 import { Leave } from '../ui/Leave'
+import { useToastTime } from '../ui/toastTime'
 
 export function ProjectBar() {
   const project = useStudio((s) => s.project)
@@ -118,13 +119,15 @@ export function Toast() {
   // The toast whose Details are open (another one starts closed).
   const [opened, setOpened] = useState<string | null>(null)
   const details = technical !== null && opened === toast
+  const box = useRef<HTMLDivElement>(null)
+  useToastTime(box)
   useEffect(() => {
     if (!toast) setOpened(null)
   }, [toast])
   return (
     <Leave>
       {toast && (
-        <div role="alert" data-testid="toast" className={style || project || leaveOut || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
+        <div ref={box} role="alert" data-testid="toast" className={style || project || leaveOut || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
           <span>
             {toast}
             {details && (

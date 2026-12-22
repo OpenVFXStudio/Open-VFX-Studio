@@ -9,6 +9,7 @@
     "./resolve": "./src/resolve.ts",
     "./keys": "./src/keys.ts",
     "./grade": "./src/grade.ts",
+    "./chroma": "./src/chroma.ts",
     "./values": "./src/values.ts",
     "./timemap": "./src/timemap.ts",
     "./sound": "./src/sound.ts",

@@ -14,6 +14,7 @@ pub mod speed_media;
 pub mod speed_sound;
 pub mod tone;
 
+pub use captions::{CaptionFile, CaptionSizes, caption_key, draw_captions};
 pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 
 pub use compose::formats::{Format, GIF_SHORT};

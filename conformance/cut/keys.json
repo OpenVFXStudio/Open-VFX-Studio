@@ -1,0 +1,8 @@
+[
+  {"name":"a new key on green","chroma":{"color":"#1ec832","range":0.4,"edge":0.2,"spill":0.5},"numbers":{"u":88,"v":64,"similarity":0.16000000000000003,"blend":0.08000000000000002,"spillOf":"green","spill":0.5}},
+  {"name":"green, no soft edge, no spill","chroma":{"color":"#1ec832","range":0.35,"edge":0,"spill":0},"numbers":{"u":88,"v":64,"similarity":0.13999999999999999,"blend":0,"spillOf":"green","spill":0}},
+  {"name":"green, wide and soft, all of the spill","chroma":{"color":"#18a029","range":0.5,"edge":0.6,"spill":1},"numbers":{"u":96,"v":77,"similarity":0.2,"blend":0.24,"spillOf":"green","spill":1}},
+  {"name":"a new key on blue","chroma":{"color":"#193cd2","range":0.4,"edge":0.2,"spill":0.5},"numbers":{"u":199,"v":102,"similarity":0.16000000000000003,"blend":0.08000000000000002,"spillOf":"blue","spill":0.5}},
+  {"name":"blue, all of the spill","chroma":{"color":"#193cd2","range":0.3,"edge":0.3,"spill":1},"numbers":{"u":199,"v":102,"similarity":0.12,"blend":0.12,"spillOf":"blue","spill":1}},
+  {"name":"a key neither green nor blue","chroma":{"color":"#e0ac8c","range":0.15,"edge":0.1,"spill":1},"numbers":{"u":106,"v":153,"similarity":0.06,"blend":0.04000000000000001,"spillOf":null,"spill":1}}
+]

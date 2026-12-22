@@ -16,14 +16,9 @@ export const sequenceShown = (s: Pick<StudioState, 'currentSequence' | 'sequence
 /** The project can be edited now: one is open and no agent is at work in it. */
 export const canEdit = (s: StudioState): boolean => s.project !== null && !agentBusy(s)
 
-const NOTE_MS = 6000
-/** Longer with a button: there is something to decide. */
-const ASK_MS = 12000
-/** Says why an edit did less than asked. It goes by itself: it covers the tracks, and there is nothing to answer. */
+/** Says why an edit did less than asked; it goes by itself (ui/toastTime.ts). */
 export function note(text: string, about?: ToastAbout): void {
-  const s = useStudio.getState()
-  s.showToast(text, about)
-  setTimeout(() => useStudio.getState().toast === text && s.dismissToast(), about ? ASK_MS : NOTE_MS)
+  useStudio.getState().showToast(text, about)
 }
 
 const called = (tracks: readonly Track[], ids: readonly (string | undefined)[]): string[] => tracks.flatMap((x, i) => (ids.includes(x.id) ? [trackCalled(tracks, i)] : []))

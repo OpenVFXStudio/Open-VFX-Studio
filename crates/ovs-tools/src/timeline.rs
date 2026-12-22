@@ -1,6 +1,8 @@
 //! The tools that work on tracks and on many items at once: how a tool finds the track an agent means, and the edits
 //! planned with [`ovs_project::plan`] (ripple delete, gaps, moves, duplicate, detach sound). A plan is made here from the
 //! sequence as it is now and goes to the core as one batch of ops: one edit, one undo.
+mod cuts;
+
 use std::collections::{HashMap, HashSet};
 
 use ovs_project::plan::{self, MoveBy, Plan, Stop, Why, new_track_name};
@@ -1208,7 +1210,8 @@ impl ToolSession {
         self.apply_with(c, a, vec![op], track.extra()).await
     }
 
-    /// `delete_track`: with what is on it only when the call says so.
+    /// `delete_track`: with what is on it only when the call says so, and only what the agent has seen: an item the user
+    /// put on it or changed since stays, and the track with it.
     pub(crate) async fn delete_track<C: Core>(
         &self,
         c: &C,
@@ -1220,11 +1223,15 @@ impl ToolSession {
             Ok(t) => t,
             Err(e) => return Ok(fail(e)),
         };
-        let items = tracks_of(&sq)
+        let on_it: Vec<(&str, &Value)> = tracks_of(&sq)
             .iter()
             .find(|t| t["id"] == track.id.as_str())
             .and_then(|t| t["items"].as_array())
-            .map_or(0, Vec::len);
+            .into_iter()
+            .flatten()
+            .filter_map(|i| Some((i["id"].as_str()?, &i["version"])))
+            .collect();
+        let items = on_it.len();
         if items > 0 && a.get("withItems") != Some(&Value::Bool(true)) {
             return Ok(fail(format!(
                 "Invalid: {} has {} on it. Move them first, or give withItems: true to delete them with it.",
@@ -1232,7 +1239,20 @@ impl ToolSession {
                 plural(items, "item")
             )));
         }
-        let op = json!({"op": "removeTrack", "sequence": seq, "track": track.id});
+        // The items as the agent saw them; one it did not see among them is new to it, and the core refuses. Nothing seen
+        // yet: as they are now.
+        let seen: Map<String, Value> = on_it
+            .iter()
+            .filter_map(|(id, _)| Some((id.to_string(), self.seen_version(id)?)))
+            .collect();
+        let now = || on_it.iter().map(|(id, v)| (id.to_string(), (*v).clone()));
+        let versions = if seen.is_empty() {
+            now().collect()
+        } else {
+            seen
+        };
+        let op =
+            json!({"op": "removeTrack", "sequence": seq, "track": track.id, "items": versions});
         self.apply_with(c, a, vec![op], track.extra()).await
     }
 

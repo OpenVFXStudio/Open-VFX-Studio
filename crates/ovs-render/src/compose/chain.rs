@@ -28,6 +28,11 @@ use ovs_project::{Blend, Keyed};
 /// and height scale 1, colour 0, effects off, no page effect, no fade, no transition). A keyed volume alone changes only the sound. Such a
 /// layer is built by today's code, unchanged, and pays nothing.
 pub fn is_legacy(l: &Layer) -> bool {
+    l.shapes.is_empty() && is_plain(l)
+}
+
+/// [`is_legacy`] whatever its drawn masks: an adjustment clip that is plain changes nothing.
+pub(crate) fn is_plain(l: &Layer) -> bool {
     let t = &l.transform;
     let keyed = [&t.x, &t.y, &t.scale, &t.rotation, &t.opacity]
         .iter()
@@ -416,11 +421,21 @@ pub fn commands(
     .text
 }
 
+/// Whether filter instance `target` of input `idx` stands behind the drawn masks of `l`. They are merged in between the
+/// layer's own filters, a sync point, so what is behind them gets its commands behind them.
+pub(crate) fn after_masks(l: &Layer, target: &str, idx: usize) -> bool {
+    !l.shapes.is_empty()
+        && ["colorchannelmixer@o", "rotate@r", "scale@s"]
+            .iter()
+            .any(|n| target == format!("{n}{idx}"))
+}
+
 /// The filters after the source's fps/setpts/format and mask, up to the scale to the drawn size, with the values `v`
 /// of the layer's first frame in the chunk, and where to overlay the result. `frame` is the output size, `scene`
 /// leaves out colour and washes, and `anim.moving` names the filters that take per-frame commands: crop boxes among them
 /// are named, and an animated scale evaluates per frame. A LUT that shows in part sends some of the commands itself
-/// ([`GradeUse::sends`]).
+/// ([`GradeUse::sends`]). The number between them says how many of the filters come before a layer's drawn masks: those
+/// up to the fit box, which the masks are drawn on. The filters after them get their commands there ([`after_masks`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn layer_filters(
     l: &Layer,
@@ -431,7 +446,7 @@ pub(crate) fn layer_filters(
     kx: f64,
     scene: bool,
     anim: &Animation,
-) -> (Vec<String>, Placement) {
+) -> (Vec<String>, usize, Placement) {
     let t = &l.transform;
     let moving = &anim.moving;
     let mut f: Vec<String> = vec![];
@@ -464,7 +479,7 @@ pub(crate) fn layer_filters(
     if !scene {
         f.extend(color_filters(v, idx, u.color));
         f.extend(grade_filters(v.grade.as_ref(), idx, &u.grade, &|keep| {
-            let t = anim.text_for(keep);
+            let t = anim.text_for(|t| keep(t) && !after_masks(l, t, idx));
             (!t.is_empty()).then(|| format!("sendcmd=c={}", escape_filter_text(&t)))
         }));
         for (n, w) in v.washes.iter().enumerate() {
@@ -478,6 +493,7 @@ pub(crate) fn layer_filters(
     f.push(format!(
         "scale=w={fws}:h={fhs}:force_original_aspect_ratio=decrease,pad=w={fws}:h={fhs}:x=(ow-iw)/2:y=(oh-ih)/2:color=black@0,setsar=1"
     ));
+    let fitted = f.len();
     let p = place(v, frame, u.rotates, (fw, fh), kx, u.ss);
     if u.opacity {
         f.push(format!(
@@ -503,5 +519,5 @@ pub(crate) fn layer_filters(
         js_num(p.out_w),
         js_num(p.out_h)
     ));
-    (f, p)
+    (f, fitted, p)
 }

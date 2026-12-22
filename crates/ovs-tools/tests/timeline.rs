@@ -1,4 +1,6 @@
 //! The track and timeline tools against a core that holds a real sequence: the project engine applies what they send.
+mod cuts;
+
 use std::sync::{Arc, Mutex};
 
 use ovs_project::{Actor, ApplyOpts, Project, Sequence, State, apply_json, parse_json};
@@ -129,6 +131,11 @@ impl Core for World {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }
             ("POST", "/api/control/claim") => Ok(json!({})),
+            // Two kept pages: a transition (`kept:ink`) and an effect.
+            ("GET", "/api/effects/source") => {
+                Ok(json!({"source": if path.contains("ink") { cuts::INK } else { cuts::GLOW }}))
+            }
+            ("POST", "/api/effects/use") => Ok(json!({"path": "effects/ink.html"})),
             ("POST", "/api/ops") => {
                 if let Some(f) = self.race.lock().unwrap().take() {
                     f(&mut st);
@@ -542,6 +549,53 @@ async fn delete_track_asks_before_it_takes_items_along() {
         json!({"track": "Music", "withItems": true}),
     )
     .await;
+}
+
+/// What the user puts on the track, or changes on it, after the agent looked does not go with it.
+#[tokio::test]
+async fn delete_track_leaves_what_the_agent_has_not_seen() {
+    let gone = json!({"track": "Picture", "withItems": true});
+    let clip = |id: &str| json!([{"op": "addItem", "sequence": "s1", "track": "tp", "item": clip(id, 500, 530, json!({}))}]);
+    // Between this call's look and its edit.
+    let (w, s) = (cut(), agent());
+    let ops = clip("new");
+    *w.race.lock().unwrap() = Some(Box::new(move |st| user(st, ops)));
+    assert_eq!(
+        refused(&s, &w, "delete_track", gone.clone()).await,
+        STALE_TEXT
+    );
+    // An empty one too.
+    let made = ok(
+        &s,
+        &w,
+        "add_track",
+        json!({"kind": "video", "name": "Spare"}),
+    )
+    .await;
+    let mut ops = clip("spare");
+    ops[0]["track"] = made["id"].clone();
+    *w.race.lock().unwrap() = Some(Box::new(move |st| user(st, ops)));
+    assert_eq!(
+        refused(&s, &w, "delete_track", json!({"track": "Spare"})).await,
+        STALE_TEXT
+    );
+
+    // Between the agent's last look at the timeline and this call: added, or moved.
+    let (w, s) = (cut(), agent());
+    ok(&s, &w, "get_timeline", json!({})).await;
+    w.user(clip("new"));
+    assert_eq!(
+        refused(&s, &w, "delete_track", gone.clone()).await,
+        STALE_TEXT
+    );
+    ok(&s, &w, "get_timeline", json!({})).await;
+    w.user(json!([{"op": "moveItem", "sequence": "s1", "item": "new", "start": 600}]));
+    assert_eq!(
+        refused(&s, &w, "delete_track", gone.clone()).await,
+        STALE_TEXT
+    );
+    ok(&s, &w, "get_timeline", json!({})).await;
+    ok(&s, &w, "delete_track", gone).await;
 }
 
 #[tokio::test]

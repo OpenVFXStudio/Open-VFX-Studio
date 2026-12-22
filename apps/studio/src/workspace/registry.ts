@@ -58,6 +58,8 @@ export interface TimelinePanel extends Part {
   place: 'under' | 'end'
   /** A line drawing on a 24 px grid. */
   icon: string
+  /** It has a button of its own to close it (`under`: the others get one in the corner). */
+  closes?: true
 }
 
 export const shownIn = <T extends { shows?(s: StudioState): boolean }>(parts: readonly T[], s: StudioState): T[] => parts.filter((p) => p.shows?.(s) ?? true)

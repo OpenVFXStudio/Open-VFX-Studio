@@ -31,12 +31,15 @@ import {
   type Color,
   type ClipEffect,
   type Transition,
+  type Chroma,
+  type Shape,
 } from './schema.js'
 import { cutSettingsIssue } from './cuts.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
 import { exportLoudness, FADER_DB, LOUDNESS, withSound, type ClipSound, type Duck } from './sound.js'
 import { BinEditSchema, editBins, type BinEdit } from './bins.js'
+import { nothingPlaced, projectEditIssue, recount, refitItems, refitLooks, type ProjectEdit, type ProjectPatch } from './refit.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -59,6 +62,10 @@ export type ItemPatch = Partial<{
   look: CaptionLook | null
   /** A clip's mask; null removes it. */
   mask: Mask | null
+  /** A clip's chroma key, whole; null removes it. */
+  chroma: Chroma | null
+  /** The drawn masks of a clip, a scene or an adjustment clip, all of them; null (or none) removes them. */
+  shapes: Shape[] | null
   /** A clip's source, set together with `in` and `out`. */
   asset: string
   in: number
@@ -132,8 +139,9 @@ export type Op =
   | { op: 'setLoudness'; lufs: number | null }
   /** Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end). */
   | ({ op: 'moveTrack'; sequence: string; track: string; index: number } & Beside)
-  /** Removes a track and the items on it. */
-  | { op: 'removeTrack'; sequence: string; track: string }
+  /** Removes a track and the items on it; with `items` (id → version) only when each item on it is one of those, at that
+   *  version. */
+  | { op: 'removeTrack'; sequence: string; track: string; items?: Record<string, number> }
   | ({ op: 'moveItem'; sequence: string; item: string; start: number; track?: string } & Expect)
   | ({ op: 'trimItem'; sequence: string; item: string; edge: 'start' | 'end'; to: number } & Expect)
   | ({ op: 'splitItem'; sequence: string; item: string; at: number; rightId?: string } & Expect)
@@ -160,6 +168,9 @@ export type Op =
   | { op: 'removeStylePin' }
   /** Makes, renames and removes the media library's folders and moves files between them (bins.ts). */
   | ({ op: 'editBins' } & BinEdit)
+  /** Changes the project's size (what is placed goes on filling the frame as it did, refit.ts) or, while nothing stands
+   *  at a frame, its frame rate. */
+  | ({ op: 'setProject' } & ProjectEdit)
   | ({ op: 'addSequence'; sequence: Sequence } & At)
   // The ops below exist so every op has an exact inverse; `inverse` arrays use them (R15: internal only).
   /**
@@ -756,7 +767,12 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const i = s.tracks.indexOf(d.track(s.id, op.track))
       const t = s.tracks[i]!
       checkTrackLock(t)
-      for (const it of t.items) checkAccess({}, it, actor, locks)
+      const { items: seen } = op
+      need(seen === undefined || (isObj(seen) && Object.values(seen).every(isInt)), 'items must give each item its version')
+      for (const it of t.items) {
+        if (seen && !Object.hasOwn(seen, it.id)) fail('StaleVersion', `item ${it.id} came onto track ${t.name} (${t.id}) since`, it.id)
+        checkAccess({ expect: seen?.[it.id] }, it, actor, locks)
+      }
       const beside = besideOf(s.tracks, i)
       for (const it of t.items) {
         note(s.id, it.id, { track: t.id, item: it })
@@ -958,12 +974,12 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
-        scene: ['transform', 'props', 'in', ...EDGE_FIELDS],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
+        scene: ['transform', 'props', 'in', 'shapes', ...EDGE_FIELDS],
         caption: ['text', 'style', 'look'],
         sequence: [],
         blur: ['region', 'kind', 'strength'],
-        adjustment: ['color', 'effects'],
+        adjustment: ['color', 'effects', 'shapes'],
       }
       // A new source comes with its range (the old in/out mean nothing in another file).
       const sourceKeys = ['asset', 'in', 'out'].filter((k) => k in op.patch).length
@@ -991,7 +1007,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           if (sound === undefined) delete next.sound
           else next.sound = sound
         } else if (k === 'beats' && (v === null || v === false)) delete next.beats
-        else if (v === null && (k === 'mask' || k === 'look' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        else if (k === 'shapes' && Array.isArray(v) && v.length === 0) delete next[k]
+        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'shapes' || k === 'look' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v
@@ -1214,6 +1231,46 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       if (e.bins.length) d.projectMut().bins = e.bins
       else delete d.projectMut().bins
       return [{ op: 'editBins', ...e.back }]
+    }
+    case 'setProject': {
+      const issue = projectEditIssue(op)
+      if (issue) fail('Invalid', issue)
+      const old = d.project
+      const to = { width: op.patch.width ?? old.width, height: op.patch.height ?? old.height }
+      const fps = op.patch.fps ?? old.fps
+      const back: ProjectPatch = {
+        ...(to.width === old.width ? {} : { width: old.width }),
+        ...(to.height === old.height ? {} : { height: old.height }),
+        ...(fps === old.fps ? {} : { fps: old.fps }),
+      }
+      if (Object.keys(back).length === 0) return []
+      const durations: Record<string, number> = {}
+      if (fps !== old.fps) {
+        need(nothingPlaced(d.sequences.values()), 'the frame rate can only change while the timeline is empty: every clip, marker and comment sits on a frame number')
+        for (const [id, a] of Object.entries(old.assets)) {
+          const n = op.durations?.[id] ?? recount(a.durationFrames, old.fps, fps)
+          if (n === a.durationFrames) continue
+          durations[id] = a.durationFrames
+          d.projectMut().assets[id] = { ...a, durationFrames: n }
+        }
+      }
+      const resized = to.width !== old.width || to.height !== old.height
+      const looks: Op[] = []
+      if (resized && !op.asIs) {
+        for (const { sequence, track, look } of refitLooks([...d.sequences.values()], old, to)) {
+          const t = d.track(sequence, track)
+          const sm = d.seqMut(sequence)
+          sm.tracks[sm.tracks.indexOf(t)] = { ...t, look }
+          looks.push({ op: 'setTrack', sequence, track, patch: { look: t.look! } })
+        }
+        for (const { sequence, item } of refitItems(d.sequences, old.assets, old, to, op.pictures)) {
+          const found = d.locate(sequence, item.id)!
+          checkAccess({}, found.item, actor, locks)
+          replace(sequence, found.track, found.item, item)
+        }
+      }
+      Object.assign(d.projectMut(), to, { fps })
+      return [{ op: 'setProject', patch: back, ...(resized ? { asIs: true as const } : {}), ...(Object.keys(durations).length > 0 ? { durations } : {}) }, ...looks]
     }
     case 'removeStylePin': {
       const old: StylePin | undefined = d.project.stylePin

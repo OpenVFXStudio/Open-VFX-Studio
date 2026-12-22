@@ -10,7 +10,7 @@ import type { Op, SceneItem, Track } from '@ovs/project'
 import { HUMAN, useStudio } from '../src/store'
 import { headerOf, type SceneCard } from '../src/words/fields'
 import { useDraft, withDraft } from '../src/words/draft'
-import { addTextOps, forgetTemplates } from '../src/words/templates'
+import { addText, addTextOps, forgetTemplates, oneAtATime, restFrame } from '../src/words/templates'
 import { forgetHeaders, TextFields } from '../src/words/TextFields'
 import { TextLibrary } from '../src/words/TextLibrary'
 import { refused } from './publicOps'
@@ -175,5 +175,40 @@ describe('the fields in the inspector', () => {
     open([track('V1', 'video', [scene('a', 0, 100)], { locked: true })], { selection: ['a'] })
     render(<TextFields />)
     expect(((await screen.findByRole('textbox', { name: 'Text' })) as HTMLTextAreaElement).disabled).toBe(true)
+  })
+})
+
+describe('A title just added', () => {
+  it('shows: the paused playhead goes to where all of it is in; one that is playing, or a place given, is left alone', async () => {
+    open([track('V1', 'video', [])], { playhead: 30, playing: false })
+    await addText('text-plain.html')
+    const it0 = edits[0]!.flatMap((o) => (o.op === 'addItem' ? [o.item as SceneItem] : []))[0]!
+    expect(it0.start).toBe(30)
+    expect(useStudio.getState().playhead).toBe(30 + restFrame(it0.duration))
+    for (const [state, place] of [[{ playhead: 30, playing: true }, {}], [{ playhead: 30, playing: false }, { at: 400 }]] as const) {
+      open([track('V1', 'video', [])], state)
+      await addText('text-plain.html', place)
+      expect(edits).toHaveLength(1)
+      expect(useStudio.getState().playhead).toBe(30)
+    }
+  })
+})
+
+describe('A tile', () => {
+  it('asks its page for one frame at a time, and ends on the last one asked for', () => {
+    const sent: number[] = []
+    const q = oneAtATime((f) => sent.push(f))
+    q.want(1)
+    q.want(2)
+    q.want(3)
+    expect(sent).toEqual([1])
+    q.done()
+    expect(sent).toEqual([1, 3])
+    q.done()
+    expect(sent).toEqual([1, 3])
+    q.want(3)
+    expect(sent).toEqual([1, 3])
+    q.want(4)
+    expect(sent).toEqual([1, 3, 4])
   })
 })

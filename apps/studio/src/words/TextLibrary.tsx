@@ -5,7 +5,7 @@ import { getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { Icon } from './Icon'
-import { addText, startProps, templates, TEXT_DRAG_TYPE, type Template } from './templates'
+import { addText, oneAtATime, restFrame, startProps, templates, TEXT_DRAG_TYPE, type Template } from './templates'
 import '../styles/words.css'
 
 export function TextLibrary() {
@@ -56,7 +56,7 @@ function Tile({ t, mt, W, H, fps }: { t: Template; mt: string | null; W: number;
         }}
       >
         <span className="words-tile-picture" style={{ aspectRatio: `${W} / ${H}` }}>
-          {mt && <ScenePicture t={t} mt={mt} W={W} H={H} fps={fps} lang={lang} play={play} />}
+          {mt && <ScenePicture key={`${lang} ${mt}`} t={t} mt={mt} W={W} H={H} fps={fps} lang={lang} play={play} />}
         </span>
         <span className="words-tile-name">{name}</span>
       </button>
@@ -82,21 +82,27 @@ function ScenePicture({ t, mt, W, H, fps, lang, play }: { t: Template; mt: strin
     ro.observe(box)
     return () => ro.disconnect()
   }, [])
+  const [page] = useState(() => oneAtATime((f) => frame.current?.contentWindow?.postMessage({ type: 'ovs:seek', id: t.name, frame: f }, '*')))
+  useEffect(() => {
+    const drawn = (e: MessageEvent) => {
+      if (e.source === frame.current?.contentWindow && (e.data as { type?: string } | null)?.type === 'ovs:seeked') page.done()
+    }
+    window.addEventListener('message', drawn)
+    return () => window.removeEventListener('message', drawn)
+  }, [page])
   useEffect(() => {
     if (!ready) return
-    const seek = (f: number) => frame.current?.contentWindow?.postMessage({ type: 'ovs:seek', id: t.name, frame: f }, '*')
-    const rest = Math.floor(length * 0.6)
-    seek(rest)
+    page.want(restFrame(length))
     if (!play) return
     let from: number | null = null
     let last = -1
     let next = requestAnimationFrame(function tick(now) {
       from ??= now
       const f = Math.floor(((now - from) / 1000) * fps) % length
-      if (f !== last) seek((last = f))
+      if (f !== last) page.want((last = f))
       next = requestAnimationFrame(tick)
     })
     return () => cancelAnimationFrame(next)
-  }, [ready, play, length, fps, t.name])
+  }, [ready, play, length, fps, page])
   return <iframe ref={frame} title={t.title} src={src} tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" onLoad={() => setReady(true)} style={{ width: W, height: H, transform: `scale(${width / W || 0})` }} />
 }

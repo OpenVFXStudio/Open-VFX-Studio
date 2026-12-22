@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use super::types::*;
 use crate::error::{OpError, codes};
 use crate::ids::new_id;
+use crate::refit;
 use crate::schema::{
     Asset, AssetKind, ClipItem, Comment, Item, LookPin, Marker, Schema, Sequence, StylePin,
     TechniquePin, Track, TrackKind, parse_json,
@@ -411,6 +412,96 @@ fn track_place(tracks: &[Track], o: &Map<String, Value>) -> R<usize> {
         .unwrap_or(at))
 }
 
+/// A `setProject` op, checked (TS `projectEditIssue`).
+struct ProjectEdit {
+    patch: ProjectPatch,
+    pictures: refit::PictureSizes,
+    as_is: bool,
+    durations: IndexMap<String, i64>,
+}
+
+fn project_edit(o: &Map<String, Value>) -> R<ProjectEdit> {
+    let patch = o
+        .get("patch")
+        .and_then(Value::as_object)
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| invalid("setProject needs a patch: width, height or fps", None))?;
+    let as_is = match o.get("asIs") {
+        None => false,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| invalid("asIs must be true or false", None))?,
+    };
+    let given = o.get("durations");
+    let mut out = ProjectPatch::default();
+    for (k, v) in patch {
+        match k.as_str() {
+            "width" | "height" => {
+                let (min, max) = if as_is {
+                    (1, i64::MAX)
+                } else {
+                    (refit::SIDE_MIN, refit::SIDE_MAX)
+                };
+                let side = int_of(v).filter(|n| (min..=max).contains(n));
+                need!(
+                    side.is_some(),
+                    None,
+                    "{k} must be a whole number from {} to {}",
+                    refit::SIDE_MIN,
+                    refit::SIDE_MAX
+                );
+                if k == "width" {
+                    out.width = side;
+                } else {
+                    out.height = side;
+                }
+            }
+            "fps" => {
+                out.fps = v
+                    .as_f64()
+                    .filter(|n| *n > 0.0 && (given.is_some() || *n <= refit::FPS_MAX));
+                need!(
+                    out.fps.is_some(),
+                    None,
+                    "fps must be above 0 and at most {}",
+                    refit::FPS_MAX
+                );
+            }
+            _ => return Err(invalid(format!("{k} cannot be set on the project"), None)),
+        }
+    }
+    let pictures: refit::PictureSizes = o
+        .get("pictures")
+        .map_or(Ok(IndexMap::new()), |v| serde_json::from_value(v.clone()))
+        .ok()
+        .filter(|p: &refit::PictureSizes| p.values().flatten().all(|n| *n > 0.0))
+        .ok_or_else(|| {
+            invalid(
+                "pictures must give a width and a height for each asset",
+                None,
+            )
+        })?;
+    let wrong = || {
+        invalid(
+            "durations must give a number of frames for each asset",
+            None,
+        )
+    };
+    let mut durations = IndexMap::new();
+    if let Some(v) = given {
+        for (id, n) in v.as_object().ok_or_else(wrong)? {
+            let n = int_of(n).filter(|n| *n >= 0).ok_or_else(wrong)?;
+            durations.insert(id.clone(), n);
+        }
+    }
+    Ok(ProjectEdit {
+        patch: out,
+        pictures,
+        as_is,
+        durations,
+    })
+}
+
 /// A locked track's items are not edited. No `item` on the error: the lock is the track's, not one actor's on an item.
 fn check_track_lock(t: &Track) -> R<()> {
     if !t.locked {
@@ -613,6 +704,11 @@ enum Undo {
     BinsReplaced {
         old: Vec<crate::bins::Bin>,
     },
+    ProjectSet {
+        width: i64,
+        height: i64,
+        fps: f64,
+    },
     SequenceInserted {
         id: String,
     },
@@ -759,6 +855,11 @@ impl Ctx<'_> {
                 },
                 Undo::StylePinReplaced { old } => st.project.style_pin = old,
                 Undo::BinsReplaced { old } => st.project.bins = old,
+                Undo::ProjectSet { width, height, fps } => {
+                    st.project.width = width;
+                    st.project.height = height;
+                    st.project.fps = fps;
+                }
                 Undo::SequenceInserted { id } => {
                     st.sequences.shift_remove(&id);
                 }
@@ -1089,6 +1190,7 @@ impl Ctx<'_> {
             "setStylePin" => self.set_style_pin(o),
             "removeStylePin" => self.remove_style_pin(),
             "editBins" => self.edit_bins(o),
+            "setProject" => self.set_project(o),
             "addSequence" => self.add_sequence(o),
             "removeSequence" => self.remove_sequence(o),
             _ => Err(invalid(format!("unknown op {}", js(o.get("op"))), None)),
@@ -1156,6 +1258,7 @@ impl Ctx<'_> {
         inverse.push(Op::RemoveTrack {
             sequence: seq,
             track: id,
+            items: None,
         });
         Ok(inverse)
     }
@@ -1167,8 +1270,30 @@ impl Ctx<'_> {
         let i = self.track_idx(&seq, o.get("track"))?;
         let t = &self.seq(&seq).tracks[i];
         check_track_lock(t)?;
+        let bad = || invalid("items must give each item its version", None);
+        let mut seen: Option<HashMap<&str, i64>> = None;
+        if let Some(v) = o.get("items") {
+            for (id, v) in v.as_object().ok_or_else(bad)? {
+                let version = int_of(v).ok_or_else(bad)?;
+                seen.get_or_insert_default().insert(id, version);
+            }
+            seen.get_or_insert_default();
+        }
         for it in &t.items {
-            self.check_access(None, it)?;
+            let version = seen.as_ref().map(|s| s.get(it.id()).copied());
+            if version == Some(None) {
+                return Err(OpError::new(
+                    codes::STALE_VERSION,
+                    format!(
+                        "item {} came onto track {} ({}) since",
+                        it.id(),
+                        t.name,
+                        t.id
+                    ),
+                    Some(it.id()),
+                ));
+            }
+            self.check_access(version.flatten(), it)?;
         }
         let (after, before) = beside_of(&self.seq(&seq).tracks, i);
         let t = self.st.sequences[&seq].tracks.remove(i);
@@ -1648,6 +1773,8 @@ impl Ctx<'_> {
                 "color",
                 "effects",
                 "mask",
+                "chroma",
+                "shapes",
                 "asset",
                 "in",
                 "out",
@@ -1668,6 +1795,7 @@ impl Ctx<'_> {
                 "transform",
                 "props",
                 "in",
+                "shapes",
                 "transition",
                 "fadeIn",
                 "fadeOut",
@@ -1675,7 +1803,7 @@ impl Ctx<'_> {
             Item::Caption(_) => &["text", "style", "look"],
             Item::Sequence(_) => &[],
             Item::Blur(_) => &["region", "kind", "strength"],
-            Item::Adjustment(_) => &["color", "effects"],
+            Item::Adjustment(_) => &["color", "effects", "shapes"],
         };
         // A new source comes with its range (the old in/out mean nothing in another file).
         let source_keys = ["asset", "in", "out"]
@@ -1751,8 +1879,12 @@ impl Ctx<'_> {
                 }
             } else if k == "beats" && (v.is_null() || v == &Value::Bool(false)) {
                 next.remove("beats");
+            } else if k == "shapes" && v.as_array().is_some_and(Vec::is_empty) {
+                next.remove(k);
             } else if v.is_null()
                 && (k == "mask"
+                    || k == "chroma"
+                    || k == "shapes"
                     || k == "look"
                     || k == "linkedTo"
                     || k == "link"
@@ -2369,6 +2501,93 @@ impl Ctx<'_> {
         let old = std::mem::replace(&mut self.st.project.bins, next);
         self.journal.push(Undo::BinsReplaced { old });
         Ok(vec![Op::EditBins(back)])
+    }
+
+    fn set_project(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let e = project_edit(o)?;
+        let p = &self.st.project;
+        let (from, old_fps) = ((p.width, p.height), p.fps);
+        let to = (
+            e.patch.width.unwrap_or(from.0),
+            e.patch.height.unwrap_or(from.1),
+        );
+        let fps = e.patch.fps.unwrap_or(old_fps);
+        let back = ProjectPatch {
+            width: (to.0 != from.0).then_some(from.0),
+            height: (to.1 != from.1).then_some(from.1),
+            fps: (fps != old_fps).then_some(old_fps),
+        };
+        if back == ProjectPatch::default() {
+            return Ok(vec![]);
+        }
+        let mut durations = IndexMap::new();
+        if fps != old_fps {
+            need!(
+                refit::nothing_placed(self.st.sequences.values()),
+                None,
+                "the frame rate can only change while the timeline is empty: every clip, marker and comment sits on a frame number"
+            );
+            for (id, a) in &mut self.st.project.assets {
+                let n = e
+                    .durations
+                    .get(id)
+                    .copied()
+                    .unwrap_or_else(|| refit::recount(a.duration_frames, old_fps, fps));
+                if n == a.duration_frames {
+                    continue;
+                }
+                durations.insert(id.clone(), a.duration_frames);
+                self.journal.push(Undo::AssetReplaced {
+                    id: id.clone(),
+                    old: a.clone(),
+                });
+                a.duration_frames = n;
+            }
+        }
+        let resized = to != from;
+        let mut looks = vec![];
+        if resized && !e.as_is {
+            for (seq, at, look) in refit::refit_looks(&self.st.sequences, from, to) {
+                let t = &mut self.st.sequences[&seq].tracks[at];
+                let old = t.with_items(vec![]);
+                t.look = Some(look);
+                looks.push(Op::SetTrack {
+                    sequence: seq.clone(),
+                    track: old.id.clone(),
+                    patch: Box::new(TrackPatch {
+                        look: Some(old.look.clone()),
+                        ..Default::default()
+                    }),
+                });
+                self.mark_dirty(&seq);
+                self.journal.push(Undo::TrackSet { seq, at, old });
+            }
+            let assets = &self.st.project.assets;
+            for (seq, next) in refit::refit_items(&self.st.sequences, assets, from, to, &e.pictures)
+            {
+                let Some((ti, ii)) = self.locate(&seq, next.id()) else {
+                    continue;
+                };
+                let old = self.seq(&seq).tracks[ti].items[ii].clone();
+                self.check_access(None, &old)?;
+                self.replace(&seq, ti, old, next, ti)?;
+            }
+        }
+        self.journal.push(Undo::ProjectSet {
+            width: from.0,
+            height: from.1,
+            fps: old_fps,
+        });
+        let p = &mut self.st.project;
+        (p.width, p.height, p.fps) = (to.0, to.1, fps);
+        let mut inverse = vec![Op::SetProject {
+            patch: back,
+            pictures: None,
+            as_is: resized,
+            durations: (!durations.is_empty()).then_some(durations),
+        }];
+        inverse.append(&mut looks);
+        Ok(inverse)
     }
 
     fn add_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {

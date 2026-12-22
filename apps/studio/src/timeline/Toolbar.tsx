@@ -60,7 +60,6 @@ export function Toolbar({ tv, tracks, fps, onDone }: { tv: Pick<TimelineView, 'v
       <span className="tl-hint">{m.timeline.hint[tool]}</span>
       <TimelinePanelButtons />
       <div className="tl-tools">
-        <Tool id="graph" />
         <Tool id="fit" />
         <input
           type="range"

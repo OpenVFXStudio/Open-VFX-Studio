@@ -28,6 +28,7 @@ import { HUMAN, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
+import { isCutCard } from '../timeline/cutPages'
 import { ColourField } from './ColourField'
 import { KeyedRow } from './KeyedRow'
 import { PageEffectSettings } from './PageEffectSettings'
@@ -101,7 +102,7 @@ export function headerDefaults(specs: readonly SettingSpec[]): Record<string, Se
  *  be added), and not an unchanged copy of a built-in or kept effect (`copyOf`: the core says so only while the bytes
  *  are the same; that one is listed already, and using it again reuses the copy). An edited copy is listed. */
 export function projectChoices(c: EffectCatalog): EffectCard[] {
-  return c.project.filter((p) => !p.error && !p.copyOf)
+  return c.project.filter((p) => !p.error && !p.copyOf && !isCutCard(p))
 }
 
 export function EffectsList(p: EffectsListProps) {
@@ -463,7 +464,7 @@ export function EffectsList(p: EffectsListProps) {
       ...PRESET_EFFECTS.map((k) => ({ id: k, label: m.name[k], run: () => void add(k) })),
       ...(catalog?.builtin ?? []).filter((c) => !c.error).map(page),
     ].sort(byTitle)
-    const kept = (catalog?.kept ?? []).filter((c) => !c.error).map((c) => ({ ...page(c), onContext: (at: MenuAt) => setKeptMenu({ at, card: c }) })).sort(byTitle)
+    const kept = (catalog?.kept ?? []).filter((c) => !c.error && !isCutCard(c)).map((c) => ({ ...page(c), onContext: (at: MenuAt) => setKeptMenu({ at, card: c }) })).sort(byTitle)
     const mine = catalog ? projectChoices(catalog).map(page).sort(byTitle) : []
     if (adjusts) return PRESET_EFFECTS.map((k) => ({ id: k, label: m.name[k], run: () => void add(k) }))
     const head = (items: MenuItem[], heading: string) => items.map((it, i) => (i === 0 ? { ...it, heading } : it))

@@ -2,6 +2,7 @@
 //! the TypeScript output (numbers are printed with [`js_num`], rounding follows `Math.round`).
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::sync::Arc;
 
 use ovs_project::AssetKind;
 use ovs_project::cuts::ramp_gain;
@@ -9,8 +10,10 @@ use ovs_project::sound::duck_db;
 use serde::{Deserialize, Serialize};
 
 use super::chain::{self, ChunkUse};
+use super::key::key_filters;
 use super::matrix;
 use super::resolve::{Layer, LayerKind, LayerSource, Range};
+use super::shapes::{MaskFile, shapes_at};
 use super::transition;
 use super::values::{FrameValues, values_at};
 use crate::captions::{CaptionFile, caption_key};
@@ -130,13 +133,17 @@ pub struct SpeedFiles {
 
 /// `inputs` are the FFmpeg argument groups (one per `-i`), `filter` the `-/filter_complex` text, and the two
 /// labels the `-map` targets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Graph {
     pub inputs: Vec<Vec<String>>,
     pub filter: String,
     pub video_out: String,
     pub audio_out: String,
+    /// The pictures of the layers' drawn masks, among the inputs: write them before ffmpeg starts
+    /// ([`shapes::write_all`]).
+    #[serde(skip)]
+    pub masks: Vec<Arc<MaskFile>>,
 }
 
 /// `inputs` as ffmpeg takes them, every video among them read with [`ovs_media::KEEP_FILTERS`]: a source that changes
@@ -599,12 +606,13 @@ pub(crate) fn source_part(
     chain.push("format=rgba".into());
     let mut filters: Vec<String> = vec![];
     let Some(m) = &l.mask else {
-        return Ok(SourcePart {
+        let part = SourcePart {
             inputs,
             filters,
             label: format!("{idx}:v"),
             chain,
-        });
+        };
+        return Ok(keyed_part(l, idx, part));
     };
     // A mask becomes the layer's alpha before it is scaled and placed (VFX spec).
     filters.push(format!("[{idx}:v]{}[s{idx}]", chain.join(",")));
@@ -693,25 +701,48 @@ pub(crate) fn source_part(
     filters.push(format!("[m{idx}][s{idx}]scale2ref[mr{idx}][sr{idx}]"));
     filters.push(format!("[mr{idx}]format=gray[mg{idx}]"));
     filters.push(format!("[sr{idx}][mg{idx}]alphamerge[am{idx}]"));
-    Ok(SourcePart {
+    let part = SourcePart {
         inputs,
         filters,
         label: format!("am{idx}"),
         chain,
-    })
+    };
+    Ok(keyed_part(l, idx, part))
+}
+
+/// `part` with the clip's chroma key taken out of its picture (as it was without one). Like a mask's, its alpha is
+/// merged in, so the layer's commands come after it.
+fn keyed_part(l: &Layer, idx: usize, mut part: SourcePart) -> SourcePart {
+    let Some(c) = &l.chroma else { return part };
+    if !part.chain.is_empty() {
+        let chain = part.chain.join(",");
+        part.filters
+            .push(format!("[{}]{chain}[ki{idx}]", part.label));
+        part.label = format!("ki{idx}");
+        part.chain.clear();
+    }
+    let to = format!("ko{idx}");
+    part.filters.extend(key_filters(c, idx, &part.label, &to));
+    part.label = to;
+    part
 }
 
 /// The key of one use of a clip with page effects in [`GraphOptions::effect_files`]: its item id and where the clip
 /// starts in this use, as the layer itself tells (its key time, or its time map's cut, less its first frame: the same
 /// for every layer of one use, whatever range cuts it, and different for two uses of the clip at other places, such
-/// as a nested sequence's item used twice).
+/// as a nested sequence's item used twice). The part of a clip that a transition page draws is a use of its own: its
+/// chain has one page more.
 pub fn effect_use(l: &Layer) -> String {
     let anchor = match (&l.speed, l.key_from) {
         (Some(m), _) => m.cut - l.start,
         (None, Some(k)) => k - l.start,
         (None, None) => -l.start,
     };
-    format!("{}@{anchor}", l.item_id)
+    let drawn = match l.cut.as_ref().filter(|c| c.is_page()) {
+        Some(c) => format!("+{}:{:?}", c.start, c.side),
+        None => String::new(),
+    };
+    format!("{}@{anchor}{drawn}", l.item_id)
 }
 
 /// The [`SourcePart`] of an adjustment clip: the picture so far, taken off `[v{vi}]` (which goes on as the next one). It
@@ -818,6 +849,7 @@ pub fn build_graph_on(
         ));
     }
     let mut vi = 0usize;
+    let mut masks: Vec<Arc<MaskFile>> = vec![];
     let mut audio: Vec<String> = vec![];
     // Blur layers in a row, waiting to go in together (`flush_blurs`).
     let mut blurs: Vec<BlurPart> = vec![];
@@ -955,9 +987,10 @@ pub fn build_graph_on(
             let scene = matches!(l.source, LayerSource::Scene { .. });
             // An adjustment clip draws the picture so far over itself, changed; one that changes nothing draws nothing.
             let adjusts = l.kind == LayerKind::Adjustment;
-            if adjusts && chain::is_legacy(l) {
+            if adjusts && chain::is_plain(l) {
                 continue;
             }
+            let shaped = !l.shapes.is_empty();
             // It reads no file, so it takes its names from a number no input has.
             let idx = if adjusts {
                 1_000_000 + vi
@@ -1006,6 +1039,10 @@ pub fn build_graph_on(
                         if scene {
                             // A scene layer's chain has no colour filters or washes to reach.
                             without_look(&mut v);
+                        }
+                        if adjusts && shaped {
+                            // Kept to a part of the picture, it changes the look there and moves nothing.
+                            (v.x, v.y, v.scale) = (0.0, 0.0, 1.0);
                         }
                         if let Some(f) = effect {
                             // The crop is in % of the clip's picture, which sits fitted in the span's frame.
@@ -1061,11 +1098,14 @@ pub fn build_graph_on(
                     .filter(|t| !t.is_empty())
                     .map(|t| format!("sendcmd=c={}", escape_filter_text(&t)))
             };
-            let (sendcmd, overlay_cmd) = (
+            let behind = |t: &str| chain::after_masks(l, t, idx);
+            let (sendcmd, late_cmd, overlay_cmd) = (
                 cmd(&|t: &str| {
                     t != overlay_name
+                        && !behind(t)
                         && !full.as_ref().is_some_and(|(_, u, _)| u.grade.sends(t, idx))
                 }),
+                cmd(&behind),
                 cmd(&|t: &str| t == overlay_name),
             );
             // `,sendcmd=…` for the overlay's generated input, or nothing.
@@ -1079,10 +1119,42 @@ pub fn build_graph_on(
             }
             if let Some((per_frame, u, anim)) = &full {
                 // The full chain, with the values of the layer's first frame in this chunk.
-                let (more, p) =
+                let (mut more, fitted, p) =
                     chain::layer_filters(l, &per_frame[0].1, u, idx, (w, h), kx, scene, anim);
-                chain.extend(more);
-                parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
+                if shaped {
+                    let mut late = more.split_off(fitted);
+                    if let Some(c) = late_cmd {
+                        late.insert(0, c);
+                    }
+                    chain.extend(more);
+                    parts.push(format!("[{src_label}]{}[sa{idx}]", chain.join(",")));
+                    // The masks on the fit box, one picture a frame or one for all.
+                    let (fw, fh) = chain::fit_box((w, h), u.ss);
+                    let k = (
+                        fw / o.project_width.unwrap_or(w),
+                        fh / o.project_height.unwrap_or(h),
+                    );
+                    let drawn = (start..end)
+                        .map(|n| shapes_at(l, (range.start + n) as f64))
+                        .collect();
+                    let mask = MaskFile::new(drawn, fw as usize, fh as usize, k);
+                    let mi = inputs.len();
+                    inputs.push(mask.input(&fps_s, &dur));
+                    masks.push(Arc::new(mask));
+                    parts.push(format!(
+                        "[{mi}:v]format=gray,setpts=PTS-STARTPTS+{start}/({fps_s}*TB)[sm{idx}]"
+                    ));
+                    parts.push(format!(
+                        "[sa{idx}]split[sb{idx}][sc{idx}];[sc{idx}]alphaextract[sd{idx}];[sd{idx}][sm{idx}]blend=all_mode=multiply[se{idx}]"
+                    ));
+                    parts.push(format!(
+                        "[sb{idx}][se{idx}]alphamerge,{}[l{idx}]",
+                        late.join(",")
+                    ));
+                } else {
+                    chain.extend(more);
+                    parts.push(format!("[{src_label}]{}[l{idx}]", chain.join(",")));
+                }
                 let moves = anim.moving.contains(&format!("overlay@v{idx}"));
                 let direct = goes_direct(vi, l);
                 // An adjusted picture that is moved or resized leaves the ground bare where it no longer reaches, as a
@@ -1091,7 +1163,7 @@ pub fn build_graph_on(
                 let moved = |v: &FrameValues| (v.x, v.y, v.scale) != (0.0, 0.0, 1.0);
                 let whole = |v: &FrameValues| {
                     let crop = [v.crop_left, v.crop_right, v.crop_top, v.crop_bottom];
-                    v.opacity >= 1.0 && crop == [0.0; 4]
+                    v.opacity >= 1.0 && crop == [0.0; 4] && !shaped
                 };
                 if adjusts
                     && (per_frame.iter().any(|(_, v)| moved(v))
@@ -1305,6 +1377,7 @@ pub fn build_graph_on(
     }
 
     let done = |inputs, parts: Vec<String>| Graph {
+        masks,
         inputs,
         filter: parts.join(";"),
         video_out: "[vout]".into(),

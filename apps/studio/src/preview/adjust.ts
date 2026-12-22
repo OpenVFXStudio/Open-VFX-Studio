@@ -67,7 +67,10 @@ function vibrance(i: number, from: string): Primitive[] {
     // Away from it by d = i * (2 - plain), 0..2i: c*(1 + d)/s and 1 - luma*d/s, s = 1 + 2i the most (1 + d) can be.
     const s = 1 + 2 * i
     out.push(matrix('plain', grey(-i / s, 0, 0, 1), 'keep'), matrix('plain', grey(-i / s, 0, 0, (2 * i) / s), 'give'))
-    out.push(mix(from, 'keep', [1, 0, 0, 0], 'kept'), mix('luma', 'give', [-1, 0, 0, 1], 'given'), mix('kept', 'given', [0, s, s, -s], 'vibrance'))
+    // Upside down by a matrix of its own: `arithmetic` works on the alpha too, and 1 - a*b of two solid pictures is a
+    // picture that is not there.
+    out.push(mix(from, 'keep', [1, 0, 0, 0], 'kept'), mix('luma', 'give', [1, 0, 0, 0], 'taken'), matrix('taken', grey(-1, 0, 0, 1), 'given'))
+    out.push(mix('kept', 'given', [0, s, s, -s], 'vibrance'))
   }
   return out
 }
@@ -121,8 +124,9 @@ export function filterMarkup(ps: readonly Primitive[]): string {
   return ps.map((p) => `<${p.tag}${attrs(p.at)}>${p.inside ? filterMarkup(p.inside) : ''}</${p.tag}>`).join('')
 }
 
-/** Whether a layer's effects move or resize the picture. */
-const moves = (v: FrameValues): boolean => v.x !== 0 || v.y !== 0 || v.scale !== 1
+/** Whether an adjustment moves or resizes the picture. One kept to drawn shapes changes the look there and moves
+ *  nothing. */
+const moves = ({ values: v, shapes }: PlayerLayer): boolean => !shapes?.length && (v.x !== 0 || v.y !== 0 || v.scale !== 1)
 
 /**
  * The layers with every adjustment's moves worked into the ones beneath it: the picture is scaled about the frame's
@@ -131,10 +135,10 @@ const moves = (v: FrameValues): boolean => v.x !== 0 || v.y !== 0 || v.scale !==
  * editor's boxes go by, stays where the layer itself is, but for a blur's: they are its picture.
  */
 export function withAdjustments(layers: PlayerLayer[], W: number, H: number): PlayerLayer[] {
-  if (!layers.some((l) => l.type === 'adjustment' && moves(l.values))) return layers
+  if (!layers.some((l) => l.type === 'adjustment' && moves(l))) return layers
   const out = [...layers]
   layers.forEach((a, i) => {
-    if (a.type !== 'adjustment' || !moves(a.values)) return
+    if (a.type !== 'adjustment' || !moves(a)) return
     const { x, y, scale } = a.values
     for (let k = 0; k < i; k++) {
       const l = out[k]!

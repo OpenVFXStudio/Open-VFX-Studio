@@ -121,6 +121,7 @@ fn scene(start: i64, scale: f64, blend: Option<Blend>) -> Item {
         duration: 30,
         props: Map::new(),
         transform: t,
+        shapes: None,
         transition: None,
         fade_in: None,
         fade_out: None,

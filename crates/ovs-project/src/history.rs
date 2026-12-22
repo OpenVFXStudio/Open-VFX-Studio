@@ -671,6 +671,16 @@ impl History {
                     "moveTrack" => {
                         foreign.insert(format!("{}:index", label(op)));
                     }
+                    "setProject" => {
+                        foreign.extend(patch_keys(op).map(|k| format!("project:{k}")));
+                        // A size takes the looks of caption tracks along: its inverse says which.
+                        for back in &self.list[i].inverse {
+                            if op_name(back) == "setTrack" {
+                                let id = label(back);
+                                foreign.extend(patch_keys(back).map(|k| format!("{id}:{k}")));
+                            }
+                        }
+                    }
                     "setTrack" | "setMarker" | "setComment" => {
                         let id = label(op);
                         for k in patch_keys(op) {
@@ -695,7 +705,7 @@ impl History {
             match op_name(op) {
                 "removeComment" | "removeSequence" | "removeTrack" | "removeMarker"
                 | "setMaster" | "setLoudness" => foreign.contains(&label(op)),
-                "setTrack" | "setMarker" | "setComment" => {
+                "setProject" | "setTrack" | "setMarker" | "setComment" => {
                     let id = label(op);
                     patch_keys(op).any(|k| foreign.contains(&format!("{id}:{k}")))
                 }
@@ -986,6 +996,7 @@ fn label(op: &Value) -> String {
         "setLookPin" | "removeLookPin" => format!("look:{}", s(op.get("look"))),
         "setTechniquePin" | "removeTechniquePin" => format!("technique:{}", s(op.get("technique"))),
         "setStylePin" => format!("style:{}", s(op.get("style"))),
+        "setProject" => "project".into(),
         _ => name.to_string(),
     }
 }

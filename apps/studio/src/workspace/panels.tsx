@@ -3,6 +3,8 @@
 import { GraphPanel } from '../graph/GraphPanel'
 import { GRAPH_ICON } from '../graph/icon'
 import { canFade, cutChosen, CutInspector, FadeRows } from '../panels/CutInspector'
+import { KeySection } from '../cut/KeySection'
+import { ShapesSection } from '../cut/ShapesSection'
 import { EditsPanel } from '../panels/EditsPanel'
 import { GeneratePanel } from '../panels/GeneratePanel'
 import { HistoryPanel } from '../panels/HistoryPanel'
@@ -55,6 +57,8 @@ export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'transition', tab: 'transition', name: (m) => m.cuts.one, component: CutInspector, bare: true },
   { id: 'caption', tab: 'caption', name: (m) => m.tabs.captions, component: CaptionInspector, bare: true, shows: captionChosen },
   { id: 'textFields', tab: 'video', name: (m) => m.words.texts.fields, component: TextFields, bare: true, first: true, shows: sceneChosen },
+  { id: 'chroma', tab: 'video', name: (m) => m.cut.key, component: KeySection, folded: true, shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)!.picture },
+  { id: 'shapes', tab: 'video', name: (m) => m.cut.shapes, component: ShapesSection, folded: true, shows: (s) => !!inspectedOf(s)?.picture || !!inspectedOf(s)?.looks },
   { id: 'scopes', tab: 'colour', name: (m) => m.colour.scopes, component: Scopes, first: true, shows: graded },
   { id: 'gradeBar', tab: 'colour', name: (m) => m.properties.colour, component: GradeBar, first: true, bare: true, shows: graded },
   { id: 'wheels', tab: 'colour', name: (m) => m.colour.wheels, component: ColourWheels, shows: graded },
@@ -66,7 +70,7 @@ export const INSPECTOR: readonly InspectorSection[] = [
 ]
 
 export const TIMELINE_PANELS: readonly TimelinePanel[] = [
-  { id: 'graph', name: (m) => m.commands.graph, component: GraphPanel, place: 'under', icon: GRAPH_ICON },
+  { id: 'graph', name: (m) => m.commands.graph, component: GraphPanel, place: 'under', icon: GRAPH_ICON, closes: true },
   { id: 'mixer', name: (m) => m.sound.mixer, component: Mixer, place: 'under', icon: MIXER_ICON },
   { id: 'meters', name: (m) => m.sound.meters, component: Meters, place: 'end', icon: METERS_ICON },
 ]

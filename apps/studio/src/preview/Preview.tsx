@@ -17,7 +17,11 @@ import { CaptionLayer } from '../words/CaptionLayer'
 import { useDraft, withDraft } from '../words/draft'
 import { TextOnPicture } from '../words/TextOnPicture'
 import { BlurEditor } from './BlurEditor'
+import { fitted, useShapeMask } from './shapes'
+import { CutTools } from '../cut/CutTools'
+import { useCut } from '../cut/state'
 import { GradedMedia } from './GradedMedia'
+import { cutProgress, isCutKind } from '@ovs/project/cuts'
 import { channelGain } from '@ovs/project/levels'
 import { useFollowDucking } from '../sound/ducking'
 import { useLiveSound } from '../sound/live'
@@ -335,8 +339,10 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   // The box is the whole frame on the stage (its scale is in the box's transform): the W×H page is drawn to fit it.
   const k = stageW / W
   const { box, inner } = boxStyle(layer, W, H)
+  const shapes = useShapeMask(layer, { w: W, h: H })
   return (
-    <div style={{ ...box, ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
+    <div style={{ ...box, ...shapes.style, ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
+      {shapes.svg}
       <div style={inner}>
         <iframe
           ref={ref}
@@ -377,12 +383,17 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
   const { at, play, clock, stepped } = mediaTiming(layer, reversed ? 'reversed' : path ? 'masked' : 'asset', fps)
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
-  const { box, inner } = boxStyle(layer, W, H, media)
+  const { box: place, inner } = boxStyle(layer, W, H, media)
+  const shapes = useShapeMask(layer, fitted(shownPicture(layer.picture, media), W, H))
+  const box = { ...place, ...shapes.style }
+  // While its key's colour is picked the clip shows as it is.
+  const uncut = useCut((s) => s.tool?.kind === 'pick' && s.tool.item === layer.itemId)
   return (
-    <div style={parked ? { ...box, visibility: 'hidden' } : effect?.shown ? { ...box, ...UNSEEN } : box} data-parked={parked || undefined}>
+    <div style={parked ? { ...box, visibility: 'hidden' } : effect?.shown ? { ...box, ...UNSEEN } : box} data-parked={parked || undefined} data-item={parked ? undefined : layer.itemId}>
+      {shapes.svg}
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). The effect frame
           grades a clip it shows itself. */}
-      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
+      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} chroma={uncut || effect?.shown ? undefined : layer.chroma} source={url} id={layer.itemId}>
         <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
@@ -459,12 +470,16 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
   }, [onElement, layer.itemId, path])
   // The size the picture shows at (an image's orientation applied): the asset may hold it the other way round.
   const [media, setMedia] = useState<Picture | null>(null)
-  const { box, inner } = boxStyle(layer, W, H, media)
+  const { box: place, inner } = boxStyle(layer, W, H, media)
+  const shapes = useShapeMask(layer, fitted(shownPicture(layer.picture, media), W, H))
+  const box = { ...place, ...shapes.style }
+  const uncut = useCut((s) => s.tool?.kind === 'pick' && s.tool.item === layer.itemId)
   const url = path ? mediaUrl(path, mt) : assetUrl(layer.assetId, layer.variant, mt)
   return (
-    <div ref={wrap} style={effect?.shown ? { ...box, ...UNSEEN } : box}>
+    <div ref={wrap} data-item={layer.itemId} style={effect?.shown ? { ...box, ...UNSEEN } : box}>
+      {shapes.svg}
       {/* Always this box, graded or not: a first colour edit keeps the same element (no reload). */}
-      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
+      <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} chroma={uncut || effect?.shown ? undefined : layer.chroma} source={url} id={layer.itemId}>
         {path ? (
           <video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         ) : (
@@ -646,18 +661,22 @@ export function Preview() {
     ...layers.map((l) => ({ l, parked: false, key: `${l.itemId}${l.type === 'audio' ? ':sound' : ''}${l.type === 'video' || l.type === 'audio' ? twin(l.itemId, false) : ''}` })),
     ...parked.filter((l) => l.type !== 'scene').map((l) => ({ l, parked: true, key: `${l.itemId}${l.type === 'audio' ? ':sound' : ''}${twin(l.itemId, true)}` })),
   ].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  // The core drops the masked previews of another rate (project_settings.rs); the names are the same.
+  useEffect(() => () => maskedReady.clear(), [fps])
+  /** Pages are laid out once, for a size and a rate: another one is a fresh page. */
+  const madeAt = `:${W0}x${H0}@${fps}`
   // Scene frames on screen and on standby (loaded, hidden) in one list in a fixed order: an iframe that moves in the
   // page reloads, so a scene keeps its place when it comes on screen. Stacking is by z-index.
   const scenes = useMemo(() => {
     // A new write of its file is a new frame (fresh page, fresh seek state).
-    const keyed = (l: SceneLayer, hidden: boolean, isParked = false) => ({ l, hidden, key: `${l.itemId}:${sceneVersions[l.src] ?? ''}${twin(l.itemId, isParked)}` })
+    const keyed = (l: SceneLayer, hidden: boolean, isParked = false) => ({ l, hidden, key: `${l.itemId}:${sceneVersions[l.src] ?? ''}${twin(l.itemId, isParked)}${madeAt}` })
     const on = layers.filter((l): l is SceneLayer => l.type === 'scene').map((l) => keyed(l, false))
     const wait = parked.filter((l): l is SceneLayer => l.type === 'scene').map((l) => keyed(l, true, true))
     const off = sceneStandby(playhead, { project, sequences, currentSequence })
       .filter((l) => !wait.some((w) => w.l.itemId === l.itemId))
       .map((l) => keyed(l, true))
     return [...on, ...wait, ...off].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-  }, [layers, parked, second, playhead, project, sequences, currentSequence, sceneVersions])
+  }, [layers, parked, second, playhead, project, sequences, currentSequence, sceneVersions, madeAt])
 
   // Playback clock: the playhead advances in real time; J/K/L change the rate (negative = reverse, silent).
   // The media clock reads where the transport is (`framesPast`): the playhead with the fraction of a frame it drops.
@@ -788,7 +807,10 @@ export function Preview() {
           <CutStage groups={cuts.groups} stageW={stageW} stageH={(stageW * H) / W}>
           {mt &&
             played.map(({ l: kept, parked, key }) => {
-              const l = withDraft(kept, draft)
+              const own = withDraft(kept, draft)
+              // The second picture of a transition page comes in as a dissolve until its page has drawn it.
+              const waits = own.cut?.side === 'to' && !isCutKind(own.cut.kind) && (own.type === 'video' || own.type === 'image') && !fxShown[own.itemId]
+              const l = waits ? { ...own, values: { ...own.values, opacity: own.values.opacity * cutProgress(own.cut!, playhead) } } : own
               const at = parked ? { frame: span.from, rate: 0, parked } : { frame: playhead, rate }
               const layer = () => { switch (l.type) {
                 case 'video':
@@ -810,9 +832,9 @@ export function Preview() {
                 case 'blur':
                   return <BlurLayer layer={l} W={W} stageW={stageW} />
                 case 'adjustment':
-                  return <AdjustmentLayer layer={l} />
+                  return <AdjustmentLayer layer={l} W={W} H={H} />
               } }
-              return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(l)}>{layer()}</Placed>
+              return l.type === 'scene' ? null : <Placed key={key} at={parked ? undefined : cuts.sideOf.get(kept)}>{layer()}</Placed>
             })}
           {mt &&
             scenes.map(({ l, hidden, key }) => (
@@ -822,7 +844,7 @@ export function Preview() {
             ))}
           {mt &&
             effects.map(({ l, hidden }) => (
-              <Placed key={l.itemId} at={cuts.sideOf.get(l)}>
+              <Placed key={`${l.itemId}${madeAt}`} at={cuts.sideOf.get(l)}>
                 <EffectFrame layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
               </Placed>
             ))}
@@ -837,6 +859,7 @@ export function Preview() {
           <FoundBox />
           {!editing && <BlurEditor />}
           <TextOnPicture onOpen={() => setRate(0)} />
+          <CutTools />
           <SubjectPicker />
           <ControlEditor />
         </div>

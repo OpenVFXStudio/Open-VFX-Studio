@@ -1,7 +1,7 @@
 //! Media import (port of `import.ts`): probe now (fast) to create the Asset, then queue proxy / thumbs / waveform
 //! jobs. Also the Node-style path helpers the routes share (`path.resolve`, `path.relative`, `isInsideRel`).
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use ovs_media::{MediaError, MediaKind, ProxyOpts, ThumbOpts};
 use ovs_project::{Actor, Asset, AssetKind, new_id};
@@ -163,28 +163,33 @@ pub fn proxy_height(project_height: i64, source_height: Option<f64>) -> u32 {
 }
 
 /// Video assets whose proxy was made at another height than [`proxy_height`] now wants (or before proxies recorded
-/// their height: 540 p). An asset still waiting for its first proxy is not stale: its job is queued already.
+/// their height: 540 p), or at another frame rate (`proxyFps`; without one, the project's). An asset still waiting for its first proxy is not stale: its job is queued already.
 pub fn stale_proxies<'a>(
     assets: impl Iterator<Item = &'a Asset>,
+    fps: f64,
     project_height: i64,
 ) -> impl Iterator<Item = &'a Asset> {
     assets.filter(move |a| {
         a.kind == AssetKind::Video
             && a.proxy.is_some()
-            && a.meta.get("proxyHeight").and_then(Value::as_u64)
-                != Some(proxy_height(project_height, a.height) as u64)
+            && !made_at(a, fps, proxy_height(project_height, a.height))
     })
 }
 
+fn made_at(a: &Asset, fps: f64, height: u32) -> bool {
+    let of = |k: &str| a.meta.get(k).and_then(Value::as_f64);
+    of("proxyHeight") == Some(height as f64) && of("proxyFps").is_none_or(|f| f == fps)
+}
+
 /// Makes again the proxies of the open project that are at another height than the project wants (see
-/// [`stale_proxies`]): once after a project opens. The old proxy stays in use until its new one is written.
+/// [`stale_proxies`]): once after a project opens, and when its size or frame rate changes. The old proxy stays in use until its new one is written.
 pub fn refresh_stale_proxies(svc: &Arc<ProjectService>) {
     let Ok((dir, state)) = svc.require() else {
         return;
     };
     let (fps, height) = (state.project.fps, state.project.height);
-    for a in stale_proxies(state.project.assets.values(), height) {
-        queue_proxy_job(svc, &dir, fps, height, a);
+    for a in stale_proxies(state.project.assets.values(), fps, height) {
+        queue_proxy_job(svc, &dir, fps, height, a, true);
     }
 }
 
@@ -195,13 +200,26 @@ fn asset_name(asset: &Asset) -> String {
         .unwrap_or_default()
 }
 
-/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy and its height.
+/// The frame rate and height the open project wants of an asset's proxy now, and whether it has that one; `None` when
+/// the project or the asset is gone.
+fn wanted(svc: &Weak<ProjectService>, dir: &Path, id: &str) -> Option<(f64, u32, bool)> {
+    let (open, state) = svc.upgrade()?.require().ok()?;
+    let a = state.project.assets.get(id).filter(|_| open == dir)?;
+    let (fps, height) = (state.project.fps, state.project.height);
+    let height = proxy_height(height, a.height);
+    Some((fps, height, a.proxy.is_some() && made_at(a, fps, height)))
+}
+
+/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy, its height and its
+/// frame rate. The project's size or rate may change while it waits or works: it makes what the project wants then, and
+/// a job `again` that finds it made already has nothing to do.
 fn queue_proxy_job(
     svc: &Arc<ProjectService>,
     project_dir: &Path,
     fps: f64,
     project_height: i64,
     asset: &Asset,
+    again: bool,
 ) {
     let name = asset_name(asset);
     // A transparent source keeps its alpha in the proxy (VP9 alpha WebM).
@@ -224,24 +242,36 @@ fn queue_proxy_job(
             format!("Proxy: {name}"),
             true,
             move |ctx| async move {
-                let mut opts = ProxyOpts::new(fps);
-                opts.height = Some(height);
-                opts.cancel = Some(ctx.cancel_token());
-                let c = ctx.clone();
-                opts.on_progress = Some(Box::new(move |f| c.progress(f)));
-                match ovs_media::make_proxy(&src, &dir.join(&proxy), opts).await {
-                    Ok(()) => {}
-                    Err(MediaError::Cancelled) => return Err(JobError::Cancelled),
-                    Err(e) => return Err(JobError::failed(e)),
+                let (mut fps, mut height) = (fps, height);
+                match wanted(&svc2, &dir, &id) {
+                    Some((_, _, true)) if again => return Ok(json!(proxy)),
+                    Some((f, h, _)) => (fps, height) = (f, h),
+                    None => {}
                 }
-                if let Some(s) = svc2.upgrade() {
-                    s.update_asset(&dir, &id, |a| {
-                        let mut meta = a.meta.clone();
-                        meta.insert("proxyHeight".into(), json!(height));
-                        json!({ "proxy": proxy, "meta": meta })
-                    });
+                loop {
+                    let mut opts = ProxyOpts::new(fps);
+                    opts.height = Some(height);
+                    opts.cancel = Some(ctx.cancel_token());
+                    let c = ctx.clone();
+                    opts.on_progress = Some(Box::new(move |f| c.progress(f)));
+                    match ovs_media::make_proxy(&src, &dir.join(&proxy), opts).await {
+                        Ok(()) => {}
+                        Err(MediaError::Cancelled) => return Err(JobError::Cancelled),
+                        Err(e) => return Err(JobError::failed(e)),
+                    }
+                    if let Some(s) = svc2.upgrade() {
+                        s.update_asset(&dir, &id, |a| {
+                            let mut meta = a.meta.clone();
+                            meta.insert("proxyHeight".into(), json!(height));
+                            meta.insert("proxyFps".into(), json!(fps));
+                            json!({ "proxy": proxy, "meta": meta })
+                        });
+                    }
+                    match wanted(&svc2, &dir, &id) {
+                        Some((f, h, false)) if (f, h) != (fps, height) => (fps, height) = (f, h),
+                        _ => return Ok(json!(proxy)),
+                    }
                 }
-                Ok(json!(proxy))
             },
         )
         .about(name),
@@ -266,7 +296,7 @@ fn queue_media_jobs_at(
     let rel = |sub: &str, ext: &str| format!("cache/{sub}/{}.{ext}", asset.id);
     let dir_all = project_dir.to_path_buf();
     if asset.kind == AssetKind::Video {
-        queue_proxy_job(svc, project_dir, fps, project_height, asset);
+        queue_proxy_job(svc, project_dir, fps, project_height, asset, false);
     }
     if matches!(asset.kind, AssetKind::Video | AssetKind::Image) {
         // A picture gets a one-tile sheet, so the media list never reads the full-size file; PNG keeps a cut-out's
@@ -481,7 +511,7 @@ mod tests {
             ),
             video("waiting", Some(1440.0), None, None),
         ];
-        let stale: Vec<&str> = stale_proxies(assets.iter(), 1080)
+        let stale: Vec<&str> = stale_proxies(assets.iter(), 30.0, 1080)
             .map(|a| a.id.as_str())
             .collect();
         assert_eq!(stale, ["old", "low"]);

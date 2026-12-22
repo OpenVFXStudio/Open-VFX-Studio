@@ -15,14 +15,15 @@ pub mod ops;
 pub mod otio;
 pub mod plan;
 pub mod presets;
+pub mod refit;
 pub mod schema;
 pub mod sound;
 pub mod store;
 pub mod timemap;
 
 pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
-pub use cuts::{CutAlign, CutSettings, Transition};
 pub use caption_look::{CaptionAlign, CaptionLook, CaptionPlace};
+pub use cuts::{CutAlign, CutSettings, Transition};
 pub use error::{OpError, SchemaError, codes};
 pub use history::{
     Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run,
@@ -34,9 +35,9 @@ pub use keys::{
 };
 pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
-    InversePhase, ItemPatch, Locks, MarkerPatch, NewComment, NewItem, NewMarker, Op, RestoreEntry,
-    RestorePut, State, Touched, TrackPatch, TransformPatch, apply, apply_json, inverse_phase,
-    is_internal_op, room_after, with_ids,
+    InversePhase, ItemPatch, Locks, MarkerPatch, NewComment, NewItem, NewMarker, Op, ProjectPatch,
+    RestoreEntry, RestorePut, State, Touched, TrackPatch, TransformPatch, apply, apply_json,
+    inverse_phase, is_internal_op, room_after, with_ids,
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
@@ -47,5 +48,6 @@ pub use schema::{
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,
 };
+pub use schema::{Chroma, SHAPES_MAX, Shape, ShapeKind, ShapePoint, Vec2};
 pub use store::{LoadedProject, Restored, RestoredTo, Store, StoreError};
 pub use timemap::{SpeedMap, TimeMap};

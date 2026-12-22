@@ -1590,7 +1590,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
         | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
         | "delete_marker" | "export_queue" | "move_to_folder" | "edit_folder" | "remove_media"
-        | "relink_media" => strict_keys(schema, args, &[]),
+        | "relink_media" | "set_transition" | "remove_transition" | "set_fade" => {
+            strict_keys(schema, args, &[])
+        }
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
         "set_master" | "set_sound" | "set_ducking" | "mark_beats" | "measure_loudness"
@@ -1755,6 +1757,11 @@ impl ToolSession {
         for id in ids {
             seen.remove(id);
         }
+    }
+
+    /// The version of the item this session saw last; `None` when it never did.
+    pub(crate) fn seen_version(&self, item: &str) -> Option<Value> {
+        self.seen.lock().unwrap().get(item).cloned()
     }
 
     fn note_items(&self, seq: &Value) {
@@ -1976,6 +1983,112 @@ impl ToolSession {
                 "Invalid: item {id} could not be read: {e}"
             )))),
         }
+    }
+
+    /// `set_chroma_key`: a clip's key, only what the call names changed; what a new one lacks is what the app gives it.
+    async fn set_chroma_key<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let (_, main) = self.fps_info(c).await?;
+        let seq = arg_str(a, "sequence").unwrap_or(main);
+        let id = arg_str(a, "item").unwrap_or_default();
+        let (item, version) = match self.item_for_keys(c, &seq, &id).await? {
+            Ok(x) => x,
+            Err(e) => return Ok(e),
+        };
+        let ovs_project::Item::Clip(clip) = &item else {
+            return Ok(fail(format!(
+                "Invalid: {id} is not a clip; a chroma key is for clips of video or images."
+            )));
+        };
+        let chroma = if a.get("remove") == Some(&Value::Bool(true)) {
+            Value::Null
+        } else {
+            // packages/project/src/chroma.ts CHROMA_DEFAULTS.
+            let mut v = match &clip.chroma {
+                Some(k) => json!(k),
+                None if a.contains_key("color") => {
+                    json!({"range": 0.4, "edge": 0.2, "spill": 0.5})
+                }
+                None => {
+                    return Ok(fail(format!(
+                        "Invalid: {id} has no chroma key yet: give color, the colour to take out (look at it with get_frame)."
+                    )));
+                }
+            };
+            for k in ["color", "range", "edge", "spill"] {
+                if let Some(x) = a.get(k) {
+                    v[k] = x.clone();
+                }
+            }
+            v
+        };
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"chroma": chroma}, "expect": version});
+        self.apply(c, a, vec![op]).await
+    }
+
+    /// `set_shape_masks`: all the drawn masks of a clip, scene or adjustment clip. Keys come in timeline seconds and are
+    /// kept in the item's own frames, as `set_keys` does it.
+    async fn set_shape_masks<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let (fps, main) = self.fps_info(c).await?;
+        let seq = arg_str(a, "sequence").unwrap_or(main);
+        let id = arg_str(a, "item").unwrap_or_default();
+        let (item, version) = match self.item_for_keys(c, &seq, &id).await? {
+            Ok(x) => x,
+            Err(e) => return Ok(e),
+        };
+        let tm = match &item {
+            ovs_project::Item::Clip(clip) => clip.speed_map().and_then(|m| m.try_prepare().ok()),
+            ovs_project::Item::Scene(_) | ovs_project::Item::Adjustment(_) => None,
+            _ => {
+                return Ok(fail(format!(
+                    "Invalid: {id} is not a clip, a scene or an adjustment clip; only those have drawn masks."
+                )));
+            }
+        };
+        let key_of = |cut: i64| match &tm {
+            Some(t) => t.key_frame_at(cut as f64),
+            None => ovs_project::item_key_frame(&item, cut),
+        };
+        let mut shapes = vec![];
+        for (n, s) in a
+            .get("shapes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let mut s = s.as_object().cloned().unwrap_or_default();
+            s.entry("id")
+                .or_insert_with(|| json!(format!("m{}", n + 1)));
+            if s.get("invert") == Some(&Value::Bool(false)) {
+                s.remove("invert");
+            }
+            for k in ["x", "y", "w", "h", "rotation", "feather"] {
+                if let Some(Value::Array(list)) = s.get(k) {
+                    match parse_keys(list, fps, item.start(), "picture frame", "", |cut| {
+                        Some(key_of(cut))
+                    }) {
+                        Ok(keys) => s.insert(k.into(), json!({ "keys": keys })),
+                        Err(e) => return Ok(fail(format!("shape {}, {k}: {e}", n + 1))),
+                    };
+                }
+            }
+            shapes.push(Value::Object(s));
+        }
+        let shapes = if shapes.is_empty() {
+            Value::Null
+        } else {
+            Value::Array(shapes)
+        };
+        let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"shapes": shapes}, "expect": version});
+        self.apply(c, a, vec![op]).await
     }
 
     /// `set_keys`: one property of a clip or scene over time. Timeline seconds become the item's own key frames
@@ -2470,7 +2583,7 @@ impl ToolSession {
     /// The header of effect page `path` (a project path, or a `builtin:`/`kept:` value), read from its source
     /// (`GET /api/effects/source`): nothing is copied. Err: a tool error saying the page cannot be read and, for a page
     /// already on a clip (`on_clip`), what to do.
-    async fn page_header<C: Core>(
+    pub(crate) async fn page_header<C: Core>(
         &self,
         c: &C,
         path: &str,
@@ -2980,6 +3093,8 @@ impl ToolSession {
                 .await
             }
             "set_keys" => self.set_keys(c, a).await,
+            "set_chroma_key" => self.set_chroma_key(c, a).await,
+            "set_shape_masks" => self.set_shape_masks(c, a).await,
             "set_speed" => self.set_speed(c, a).await,
             n if crate::colour::TOOLS.contains(&n) => self.colour_tool(n, c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
@@ -2988,12 +3103,22 @@ impl ToolSession {
             "write_effect" => {
                 let source = arg_str(a, "source").unwrap_or_default();
                 // The header is checked here first: the answer then says how its line is written.
-                if let Err(m) = ovs_project::effect_page::parse_effect_header(&source) {
-                    return Ok(fail(format!("Invalid: source: {m}")));
-                }
+                let header = match ovs_project::effect_page::parse_effect_header(&source) {
+                    Ok(h) => h,
+                    Err(m) => return Ok(fail(format!("Invalid: source: {m}"))),
+                };
                 let body = json!({"path": arg(a, "path"), "source": source, "actor": self.actor()});
                 let w = c.request("POST", "/api/effects/write", Some(&body)).await?;
                 let path = w["path"].as_str().unwrap_or_default();
+                if ovs_project::effect_page::is_cut_page(&header) {
+                    return Ok(json_result(&json!({
+                        "path": path, "version": w["version"],
+                        "next": format!(
+                            "It is a transition: put it on a cut with set_transition({{\"items\": [...], \"kind\": \"{path}\"}}) \
+                             and check it with get_frame at three moments; cuts that already have it show the new page."
+                        ),
+                    })));
+                }
                 Ok(json_result(&json!({
                     "path": path, "version": w["version"],
                     "next": format!(
@@ -3033,6 +3158,9 @@ impl ToolSession {
             "move_items" => self.move_items(c, a).await,
             "duplicate_items" => self.duplicate_items(c, a).await,
             "detach_audio" => self.detach_audio(c, a).await,
+            "set_transition" => self.set_transition(c, a).await,
+            "remove_transition" => self.remove_transition(c, a).await,
+            "set_fade" => self.set_fade(c, a).await,
             // Both lie over what is beneath them, so they find their track the same way.
             "add_blur" | "add_adjustment" => {
                 let blur = name == "add_blur";
@@ -4120,7 +4248,12 @@ impl ToolSession {
             }
             "apply_ops" => {
                 let ops = arg(a, "ops").as_array().cloned().unwrap_or_default();
-                self.apply(c, a, ops).await
+                let rate = ops.iter().any(|o| o["op"] == "setProject");
+                let r = self.apply(c, a, ops).await;
+                if rate {
+                    *self.fps.lock().unwrap() = None;
+                }
+                r
             }
             "render" => {
                 let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile")});

@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::compose::formats::{Format, VideoCode, audio_code, gif_filters, video_code};
 use crate::captions::{CaptionFile, caption_key};
+use crate::compose::formats::{Format, VideoCode, audio_code, gif_filters, video_code};
 use crate::compose::graph::{
     GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph_on, effect_use, input_args,
 };
@@ -567,7 +567,16 @@ fn plan(
     let spans: Vec<(i64, i64)> = all
         .iter()
         .filter(|l| l.kind != LayerKind::Audio)
-        .map(|l| (l.start - part.start, l.end - part.start))
+        .flat_map(|l| {
+            // An adjustment clip counts as three: each one splits the picture so far, and every split ffmpeg has to run
+            // doubles its work of asking for frames (1080p, 3 s: 8 in a chunk took 2 s, 16 took 4, 22 took 64).
+            let n = if l.kind == LayerKind::Adjustment {
+                3
+            } else {
+                1
+            };
+            std::iter::repeat_n((l.start - part.start, l.end - part.start), n)
+        })
         .collect();
     // Never shorter than a second: each chunk is one more ffmpeg start and one more file to join.
     let min_frames = (js_round(fps) as i64).max(1);
@@ -1665,6 +1674,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             None => (g.filter, g.video_out),
         };
         tokio::fs::write(&script, &filter).await?;
+        // The pictures of the drawn masks it reads; they go when the chunk is made.
+        let masks = g.masks.clone();
+        let _masks = tokio::task::spawn_blocking(move || crate::compose::shapes::write_all(&masks))
+            .await
+            .map_err(|e| RenderError::Io(std::io::Error::other(e)))??;
         let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
         args.extend(input_args(&g.inputs));
         args.extend([os("-/filter_complex"), script.into_os_string()]);

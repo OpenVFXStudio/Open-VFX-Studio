@@ -161,7 +161,7 @@ function Editor({ on, stage, onClose }: { on: Target; stage: React.RefObject<HTM
       <textarea
         ref={area}
         aria-label={m.text}
-        rows={many ? 2 : 1}
+        rows={many ? Math.min(5, Math.max(2, (text ?? now).split('\n').length)) : 1}
         value={text ?? now}
         onChange={(e) => {
           const v = many ? e.target.value : e.target.value.replace(/\n/g, ' ')

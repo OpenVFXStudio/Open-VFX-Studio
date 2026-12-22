@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Effect pages","about":"Effects you write as HTML pages that change a clip's picture on every frame (a glow, a colour look, a distortion): the header and its settings, the shader form (ovs.shader and its uniforms) and the free form (ovs.input, ovs.output, onFrame), keys on settings, the built-in pages as examples, keeping one for every project, and where errors show."} -->
+<!-- ovs-guide: {"title":"Effect pages","about":"Effects you write as HTML pages that change a clip's picture on every frame (a glow, a colour look, a distortion): the header and its settings, the shader form (ovs.shader and its uniforms) and the free form (ovs.input, ovs.output, onFrame), keys on settings, the built-in pages as examples, a page as a transition between two clips, keeping one for every project, and where errors show."} -->
 # Effect pages
 
 Use this when the user wants a clip to look different in a way the built-in looks (`shake`, `zoomPunch`, `pushIn`,
@@ -147,6 +147,39 @@ ovs.onFrame(() => {
 The same frame, props and picture always draw the same picture: the preview and the render each ask for frames in
 their own order, and a render may draw any frame alone. `Math.random` starts again from the frame number on every
 frame; state kept from one frame to the next is not supported (an effect that reads other frames cannot be written).
+
+## A transition page
+
+A transition you write is an effect page too, with two settings OVS sets itself on every frame: a number `progress` (0 to
+1, how far the transition has come) and a choice `side` (`from` or `to`). While the transition plays, the clip before the
+cut goes through the page as `from` (0 in a shader) and the one after it as `to` (1), each alone; then the second picture
+is laid over the first. So `to` starts transparent and ends whole, and what it leaves transparent shows `from`.
+
+```html
+<!-- ovs-effect: {"title": "Iris", "about": "The next picture opens from the middle.", "alpha": true, "settings": [{"name": "progress", "kind": "number", "min": 0, "max": 1, "default": 0.5}, {"name": "side", "kind": "choice", "options": ["from", "to"], "default": "to"}, {"name": "softness", "kind": "number", "min": 0, "max": 0.5, "default": 0.05, "label": "Softness"}], "ko": {"title": "아이리스", "about": "다음 화면이 가운데에서 열려요.", "labels": {"softness": "부드러움"}}} -->
+<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<script>
+ovs.shader({glsl: `
+void main() {
+  vec4 c = texture(ovs_input, ovs_uv);
+  if (side == 0) { ovs_color = c; return; }
+  vec2 p = (ovs_uv - 0.5) * vec2(ovs_size.x / ovs_size.y, 1.0);
+  float r = progress * (length(vec2(ovs_size.x / ovs_size.y, 1.0)) * 0.5 + softness);
+  ovs_color = vec4(c.rgb, c.a * (1.0 - smoothstep(r - softness, r + 0.001, length(p))));
+}
+`})
+</script>
+</body></html>
+```
+
+- `write_effect` it, then `set_transition({items, kind: "effects/iris.html", lengthSec, settings: {softness: 0.1}})`. Give
+  only its own settings: `progress` and `side` are refused, and there are no keys (shape the movement in the page:
+  `smoothstep(0.0, 1.0, progress)`).
+- Check three frames: near the start (almost all `from`), the middle, near the end (almost all `to`). `progress` is
+  never quite 0 or 1, so make both ends whole pictures or the cut to the plain clip jumps.
+- A page never sees both pictures at once. The clip's own effect pages come before it, its colour, crop, place and scale
+  after. A scene has no pages: as the second one it comes in as a dissolve.
 
 ## Where it acts on the clip
 

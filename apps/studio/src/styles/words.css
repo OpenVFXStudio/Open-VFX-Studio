@@ -101,7 +101,7 @@
   flex: 1;
   min-width: 0;
   height: 28px;
-  padding: 0 4px 0 8px;
+  padding: 0 4px 0 10px;
   gap: 4px;
   border: 1px solid var(--field-line);
   border-radius: var(--r-small);
@@ -169,7 +169,7 @@
 .words-list {
   position: relative;
   flex: 1;
-  min-height: 160px;
+  min-height: 96px;
   margin: 0 -8px;
   overflow: hidden auto;
   border-top: 1px solid var(--tl-line);
@@ -385,7 +385,7 @@
   gap: var(--sp-1);
   margin-top: var(--sp-2);
 }
-/* The name in its look, on the dark of a picture in both themes. */
+/* The name in its look, on the grey of a picture in both themes: on black a shadow and a dark box would not show. */
 .words-preset {
   position: relative;
   display: grid;
@@ -393,7 +393,13 @@
   height: 44px;
   padding: 0;
   overflow: hidden;
-  background: var(--stage-bg);
+  border-radius: var(--r-small);
+  background: color-mix(in srgb, var(--float-ink) 42%, var(--stage-bg));
+}
+.words-preset-name {
+  position: relative;
+  width: 96px;
+  height: 44px;
 }
 
 /* The side panel's Text tab until the library column takes both parts: which one, over the part. */
@@ -469,7 +475,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.words-tile-add {
+.words-tile .words-icon.words-tile-add {
   position: absolute;
   right: 5px;
   top: 5px;
@@ -477,8 +483,8 @@
   color: var(--float-ink);
   opacity: 0;
 }
-.words-tile:hover .words-tile-add,
-.words-tile:focus-within .words-tile-add {
+.words-tile:hover .words-icon.words-tile-add,
+.words-tile:focus-within .words-icon.words-tile-add {
   opacity: 1;
 }
 

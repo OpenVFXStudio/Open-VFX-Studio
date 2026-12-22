@@ -8,7 +8,9 @@ import { canCut, CUT_SETTINGS, framesBefore, heldFrames, isCutKind, sequenceEdge
 import { t } from '../i18n'
 import { readKept, writeKept } from '../kept'
 import { useStudio, type StudioState } from '../store'
+import { plainError } from '../errors'
 import { applyPlan, canEdit, note, sequenceShown } from './act'
+import { bringCutPage, isElsewhere } from './cutPages'
 import { STRIP_H, STRIP_ONLY_H } from './draw'
 import { selectIds } from './edits'
 import { EDGE_PX, frameAt, rowAtY, rowY, visibleRange, xOf, type View } from './hitTest'
@@ -320,6 +322,15 @@ export function putCut(c: CutChoice, joints?: readonly Joint[]): boolean {
     note(t().cuts.locked)
     return false
   }
+  // A kept page: copied into the project first, then put on the same cuts.
+  if (isElsewhere(c.kind)) {
+    const ids = on.map((j) => j.from.id)
+    void bringCutPage(c.kind).then(
+      (kind) => putCut({ ...c, kind }, sequenceShown(useStudio.getState())?.tracks.flatMap(jointsOf).filter((j) => ids.includes(j.from.id))),
+      (e: unknown) => note(t().effects.addFailed(plainError(e, t()))),
+    )
+    return true
+  }
   applyPlan(n.seq, { ops: putCutOps(n.seq, on, c, n.fps, n.s.linking) }, 'gap', 'transition')
   n.s.setCuts(on.map((j) => j.from.id))
   // Said where it is made, and in its settings: a picture that has to stand still.
@@ -348,7 +359,5 @@ export function setFade(id: string, edge: 'start' | 'end', frames: number): void
   if (n) applyPlan(n.seq, { ops: fadeOps(n.seq, id, edge, frames, n.s.linking) }, 'gap', 'fade')
 }
 
-/** What a kind is called: OVS's own by the dictionary, a page by its file. */
-export const cutName = (kind: string): string => (isCutKind(kind) ? t().cuts.kinds[kind] : (kind.split('/').filter((p) => p && !/^index\.\w+$/.test(p)).at(-1) ?? kind).replace(/\.\w+$/, ''))
 /** The settings a kind has with nothing chosen for them. */
 export const settingsOf = (kind: string) => (isCutKind(kind) ? CUT_SETTINGS[kind] : [])
