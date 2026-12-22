@@ -166,7 +166,7 @@ async fn peaks_of(asset: &Asset, dir: &Path) -> Result<Peaks, RenderError> {
     }
     let file = dir.join("cache").join("sound").join(format!(
         "{}.json",
-        sha(&[b"peaks-1", stamp(&src)?.as_bytes()])
+        sha(&[b"peaks-2", stamp(&src)?.as_bytes()])
     ));
     if let Some(p) = read(&file).await {
         return Ok(Peaks::new(p));

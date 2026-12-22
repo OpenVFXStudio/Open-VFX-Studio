@@ -301,19 +301,27 @@ ends a run at the next kit call or the next turn of a loop.
 | Call | What it does |
 | --- | --- |
 | `kit.run(model, inputs, addons=None)` | Runs a declared model with its inputs (as `inspect_model({model})` lists them) and returns a `Result`. A picture, a path or a `Result` in `inputs` goes in as its file. |
-| `Result` | `.kind`, `.files` (paths), `.image(i=0)` (the i-th file as a picture), `.data` (the model's own answer), `.fps` (a video answered as frames) |
+| `Result` | `.kind`, `.files` (paths), `.image(i=0)` (the i-th file as a picture), `.audio(i=0)` (its sound: samples and rate), `.data` (the model's own answer), `.fps` (a video answered as frames) |
 | `kit.lora(id, strength=1.0)` | An entry for `addons=`. |
 | `kit.controlnet(id, image, strength=1.0, start=0.0, end=1.0, mode=None)` | An entry for `addons=`. `image` is the control map (a picture, a path or a `Result`); `mode` is for a union ControlNet, one of its `modes`. |
 | `kit.ip_adapter(id, image, strength=0.6)` | An entry for `addons=`; `image` is the reference picture. |
 | `kit.save_image(img, name=None)` | Saves a picture as an output (PNG; `.jpg` or `.webp` when the name says so). Returns its path. |
 | `kit.save_video(frames, fps, name=None)` | Saves frames (pictures, all one size) as an MP4 output, through OVS's ffmpeg. `fps` 1 to 240. |
 | `kit.save_audio(samples, rate, name=None)` | Saves samples (floats -1 to 1, or int16) as a 16-bit WAV output. |
+| `kit.open_audio(path)` | `(samples, rate)` of any sound file, a video's sound or a `Result`: float32, `(n, channels)`, as `save_audio` takes them. `result.audio(i=0)` does it for a result's file (a voice, music). |
 | `kit.open(path)` | A picture from a file, turned the way its EXIF says. |
 | `kit.fit(img, w, h, fill=(0, 0, 0))`, `kit.canny(img)`, `kit.softedge(img)`, `kit.normal_from_depth(depth)` | The control-map helpers `make_control_map` uses. |
 | `kit.report` | `progress(f)` (0 to 1), `message(text)`, `check()` (stops here once the run is cancelled). |
 | `kit.out` | The run's output folder. |
 | `kit.pipe(model)`, `kit.parts(model)`, `kit.decode(model, latents)` | Low level: a model's diffusers pipeline, its loaded parts, its family's `decode` (an error when it has none). |
 
+- **Packages** the code can import, besides Python's own modules.
+  Always there: `numpy`, `PIL`, `torch`, `torchvision`, `diffusers`, `transformers`, `accelerate`, `safetensors`, `networkx`.
+  With some models: `scipy`, `kornia`, `einops`, `timm`, `sentencepiece`.
+  No `soundfile`, `librosa`, `torchaudio`, `cv2`, `moviepy` or `matplotlib`: the kit reads and writes sound, pictures and
+  video. What a model of its own environment (a voice, music) uses is there for `kit.run`, not for your code.
+  `run_pipeline` checks the imports before anything waits: one that is not there is refused at once with its line and what
+  to use instead (`PipelineImports`). An import the code can do without goes in `try` / `except ImportError`.
 - **Outputs** are every file `save_*` wrote, in order; when `pipeline` returns a list of saved paths, only those.
   Saving nothing is an error. A name is a file name only (`"../x"` becomes `_x.png` in the output folder); a name
   used twice gets `-2`.

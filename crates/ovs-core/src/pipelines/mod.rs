@@ -9,7 +9,9 @@
 //!
 //! Refusals before any job starts: 400 `Invalid`, `PipelineTooLong {max}`, `UnknownAsset {asset}`,
 //! `AddonDoesNotFit {addon}`, `AddonRefused {whyCode}`; 409 `ModelNotInstalled {model, whyCode}`,
-//! `AddonMissing {addon}`. See [`run`] for the run itself.
+//! `AddonMissing {addon}`; and once those pass, 400 `PipelineCode` (not Python) and `PipelineImports {missing}` (an
+//! import that is not in the engine's Python, [`imports`]). See [`run`] for the run itself.
+pub mod imports;
 mod kept;
 pub mod run;
 
@@ -85,6 +87,7 @@ async fn run_pipeline(State(app): State<AppState>, Body(b): Body) -> J {
     };
     app.svc.check_stopped(&ask.actor)?;
     let req = run::prepare(&app.models, &app.svc, ask)?;
+    imports::check(&app.models, &req).await?;
     Ok(Json(json!(run::start(
         app.models.clone(),
         app.svc.clone(),

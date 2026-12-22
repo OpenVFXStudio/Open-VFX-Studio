@@ -13,7 +13,7 @@ pub async fn beats_of(src: &Path, project_dir: &Path) -> Result<Beats, RenderErr
     let dir = project_dir.join("cache").join("sound");
     let file = dir.join(format!(
         "{}.json",
-        sha(&[b"beats-1", stamp(src)?.as_bytes()])
+        sha(&[b"beats-2", stamp(src)?.as_bytes()])
     ));
     if let Ok(b) = tokio::fs::read(&file).await
         && let Ok(p) = serde_json::from_slice(&b)

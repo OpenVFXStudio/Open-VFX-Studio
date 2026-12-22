@@ -1914,6 +1914,7 @@ fn every_clip_with_speed_reads_its_speed_sound_from_its_place_in_the_clip() {
             audio_filters(&g.filter, 0),
             [
                 "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",
+                ovs_media::KEEP_PLACE,
                 "atrim=start=0:end=0.133333",
                 "asetpts=PTS-STARTPTS",
             ]
@@ -2156,4 +2157,42 @@ fn a_crop_on_a_page_layer_cuts_the_frame_share_of_the_picture() {
         "{}",
         g.filter
     );
+}
+
+/// Drawing the masks says how far it is and stops when told to, leaving nothing behind.
+#[test]
+fn writing_masks_reports_and_stops() {
+    use ovs_render::compose::shapes::{MaskFile, ShapeAt, write_all_with};
+    let shape = |x: f64| ShapeAt {
+        kind: ovs_project::ShapeKind::Rect,
+        x,
+        y: 0.0,
+        w: 8.0,
+        h: 8.0,
+        rotation: 0.0,
+        feather: 0.0,
+        invert: false,
+        points: vec![],
+    };
+    let frames = (0..4).map(|i| vec![shape(i as f64)]).collect();
+    let file = std::sync::Arc::new(MaskFile::new(frames, 32, 18, (1.0, 1.0)));
+    let mut seen = vec![];
+    let made = write_all_with(std::slice::from_ref(&file), |f| {
+        seen.push(f);
+        Ok(())
+    });
+    assert_eq!(seen, [0.0, 0.25, 0.5, 0.75]);
+    assert!(file.path.is_file());
+    drop(made.unwrap());
+    let mut n = 0;
+    let stopped = write_all_with(std::slice::from_ref(&file), |_| {
+        n += 1;
+        if n == 2 {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        Ok(())
+    });
+    assert!(stopped.is_err());
+    assert_eq!(n, 2, "no picture is drawn after that");
+    assert!(!file.path.exists());
 }

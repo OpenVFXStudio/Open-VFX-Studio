@@ -15,6 +15,7 @@ import { needsEn } from './needs'
 import { trackEn, trackErrorsEn, trackJobsEn } from './track'
 import { storageEn } from './storage'
 import { formatsOf } from './intl'
+import { savingEn } from './saving'
 
 /** The values of a reason the core sends as a code (`whyParams`). */
 export type WhyParams = Record<string, string | undefined>
@@ -459,7 +460,7 @@ export const en = {
   leaving: {
     pose: 'Your pose changes will be lost.',
     agent: 'The agent will stop.',
-    jobs: (names: string, more: number) => `Not finished, so lost: ${names}${more ? ` and ${more} more` : ''}.`,
+    jobs: (names: string, more: number) => `Stops halfway: ${names}${more ? ` and ${more} more` : ''}.`,
     go: { open: 'Open', create: 'Create', close: 'Close' },
   },
 
@@ -2228,6 +2229,7 @@ export const en = {
   ...alertsEn,
   ...collectionEn,
   ...storageEn,
+  ...savingEn,
   timeline: {
     /** The column of track headers. */
     tracks: 'Tracks',

@@ -430,10 +430,23 @@ export const ptBR: Messages = {
     showFewer: 'Mostrar menos',
   },
 
+  saves: {
+    region: 'Salvamento do projeto',
+    notSaved: 'Não salvo',
+    why: {
+      diskFull: 'O disco está cheio, e suas alterações não podem ser salvas.',
+      noAccess: 'O OVS não consegue salvar na pasta do projeto, e suas alterações não podem ser salvas.',
+      folderGone: 'A pasta do projeto não está mais lá, e suas alterações não podem ser salvas.',
+      other: 'Suas alterações não podem ser salvas.',
+    },
+    keepOpen: 'Deixe o OVS aberto. Ele tenta de novo sozinho.',
+    again: 'Suas alterações já estão salvas.',
+    unsaved: 'Alterações não salvas',
+  },
   leaving: {
     pose: 'Suas alterações na pose vão se perder.',
     agent: 'O agente vai parar.',
-    jobs: (names, more) => `Isto não terminou e vai se perder: ${names}${more ? ` e mais ${int(more)}` : ''}.`,
+    jobs: (names, more) => `Vai parar no meio: ${names}${more ? ` e mais ${int(more)}` : ''}.`,
     go: { open: 'Abrir', create: 'Criar', close: 'Fechar' },
   },
 

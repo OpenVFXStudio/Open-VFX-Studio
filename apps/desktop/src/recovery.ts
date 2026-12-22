@@ -43,8 +43,9 @@ export type CrashReport = {
 const rustOs = (p: NodeJS.Platform): string => (p === 'win32' ? 'windows' : p === 'darwin' ? 'macos' : p)
 const rustArch = (a: string): string => (a === 'x64' ? 'x86_64' : a === 'arm64' ? 'aarch64' : a)
 
-/** A report for a window or helper process that died. The page URL is kept without its query (the API token). */
-export function windowCrashReport(o: { what: string; reason: string; exitCode: number; version: string; url?: string }, now = new Date()): CrashReport {
+/** A report for a window or helper process that died. The page URL is kept without its query (the API token). `helper`: only a
+ *  process Chrome starts again by itself (graphics, sound): OVS went on, so the next start does not say that it closed. */
+export function windowCrashReport(o: { what: string; reason: string; exitCode: number; version: string; url?: string; helper?: boolean }, now = new Date()): CrashReport {
   const at = now.toISOString()
   const context: Record<string, unknown> = { reason: o.reason, exitCode: o.exitCode }
   if (o.url) {
@@ -64,7 +65,7 @@ export function windowCrashReport(o: { what: string; reason: string; exitCode: n
     arch: rustArch(process.arch),
     message: `${o.what.charAt(0).toUpperCase()}${o.what.slice(1)} closed unexpectedly (${o.reason}).`,
     context,
-    seen: false,
+    seen: o.helper === true,
   }
 }
 

@@ -145,13 +145,15 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         .map(|a| a.iter().collect())
         .unwrap_or_default();
     let codec_type = |s: &Value| s["codec_type"].as_str().map(str::to_owned);
-    let v = streams
-        .iter()
-        .find(|s| codec_type(s).as_deref() == Some("video"))
-        .copied();
     let has_audio = streams
         .iter()
         .any(|s| codec_type(s).as_deref() == Some("audio"));
+    // A song's cover art is a video stream of one picture, marked so: the file is a sound all the same.
+    let is_cover = |s: &Value| has_audio && s["disposition"]["attached_pic"] == 1;
+    let v = streams
+        .iter()
+        .find(|s| codec_type(s).as_deref() == Some("video") && !is_cover(s))
+        .copied();
     let fmt = &info["format"];
     // `format.duration ?? stream.duration ?? 0`, NaN -> 0
     let duration = num_str(fmt.get("duration"))
@@ -297,6 +299,20 @@ mod tests {
         assert_eq!(
             (i.kind, i.duration_sec, i.fps),
             (MediaKind::Image, 0.0, None)
+        );
+        // As ffprobe says it of an .mp3 and an .m4a with cover art; a film with a poster is a film.
+        let cover = r#"{"codec_type":"video","codec_name":"mjpeg","r_frame_rate":"90000/1","avg_frame_rate":"0/0","width":600,"height":600,"disposition":{"attached_pic":1}}"#;
+        let song = parse_probe(&format!(r#"{{"streams":[{{"codec_type":"audio"}},{cover}],"format":{{"duration":"183.2","format_name":"mp3"}}}}"#)).unwrap();
+        assert_eq!(song.kind, MediaKind::Audio);
+        assert!(song.has_audio);
+        assert_eq!(
+            (song.fps, song.width, song.duration_sec),
+            (None, None, 183.2)
+        );
+        let film = parse_probe(&format!(r#"{{"streams":[{cover},{{"codec_type":"video","codec_name":"h264","r_frame_rate":"24/1","avg_frame_rate":"24/1","width":1920,"height":1080,"disposition":{{"attached_pic":0}}}},{{"codec_type":"audio"}}],"format":{{"duration":"5"}}}}"#)).unwrap();
+        assert_eq!(
+            (film.kind, film.width, film.fps),
+            (MediaKind::Video, Some(1920), Some(24.0))
         );
         let a = parse_probe(r#"{"streams":[{"codec_type":"audio"}],"format":{"duration":"3.0"}}"#)
             .unwrap();

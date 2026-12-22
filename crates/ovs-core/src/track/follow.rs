@@ -1,7 +1,7 @@
 //! Following something in a clip, and pinning an item or a drawn mask to it (spec §1). Two tools, one result, plain keys:
 //! **Follow area** measures the picture itself; **Follow object** has the person's own models outline it and follow points
 //! on it ([`super::object`]).
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ovs_media::CancellationToken;
@@ -17,9 +17,10 @@ use super::pin::{Pinned, Way, pins, shape_box, shapes_of, transform_of};
 use super::steady::Steadying;
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
+use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
 use crate::service::ProjectService;
-use crate::vfx::{Found, Region, find_clip, geometry};
+use crate::vfx::{Found, MadeFor, Region, find_clip, geometry};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -286,6 +287,7 @@ async fn run(
     still: bool,
     ctx: JobCtx,
 ) -> Result<Value, JobError> {
+    still_there(&p.dir)?;
     let f = &p.found;
     let cancel = ctx.cancel_token();
     let over = shown(f, p.range);
@@ -353,7 +355,49 @@ async fn run(
             "It was lost on the next frame. Choose a larger part of it, or a frame where it moves less.",
         ));
     }
-    put(&svc, &p, &path, area)
+    let pin = Pin {
+        item: p.ask.item.clone(),
+        sequence: p.sequence.clone(),
+        shape: p.ask.shape.clone(),
+        clip: p.found.made_for(),
+        at: p.at,
+        size: p.ask.size,
+        turn: p.ask.turn,
+        method: p.ask.method,
+    };
+    let (actor, run_id) = (p.ask.actor.clone(), p.ask.run_id.clone());
+    let done = put(&svc, &p.dir, &pin, &path, area, &actor, run_id.as_deref());
+    if let Err(e) = &done
+        && e.code == "NotThere"
+    {
+        return Err(refused(&e.code, e.message.clone()));
+    }
+    let out = p.dir.join("generated").join(ctx.id());
+    or_wait(done, &p.dir, &out, &[], || {
+        Landing::Edit(Box::new(Edit {
+            actor,
+            run_id,
+            edit: What::Follow { pin, path, area },
+        }))
+    })
+    .await
+}
+
+/// What is pinned to what, for the keys the job ends with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Pin {
+    item: String,
+    sequence: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shape: Option<String>,
+    /// The clip followed.
+    clip: MadeFor,
+    /// The timeline frame it was pointed at.
+    at: i64,
+    size: bool,
+    turn: bool,
+    method: Method,
 }
 
 async fn measured(f: &Found, over: (i64, i64), cancel: &CancellationToken) -> Result<(), JobError> {
@@ -365,24 +409,31 @@ async fn measured(f: &Found, over: (i64, i64), cancel: &CancellationToken) -> Re
 }
 
 /// Writes the keys, for the items as they are now (they may have been changed while the job ran).
-fn put(svc: &ProjectService, p: &Plan, path: &Followed, area: [f64; 4]) -> Result<Value, JobError> {
-    let gone = |e: ApiError| JobError::failed(e.message);
-    let (_, state) = svc.require().map_err(gone)?;
-    let (_, _, item, _) = item_of(&state, Some(&p.sequence), &p.ask.item).map_err(gone)?;
-    let clip = find_clip(svc, &p.found.clip.id, Some(&p.sequence)).map_err(gone)?;
-    let shape = (p.ask.shape.as_deref())
-        .map(|s| shape_of(item, s))
-        .transpose()
-        .map_err(gone)?;
-    let c = &clip.clip;
-    let range = (item.start().max(c.start), item.end().min(c.start + c.len()));
+pub(crate) fn put(
+    svc: &ProjectService,
+    project: &Path,
+    pin: &Pin,
+    path: &Followed,
+    area: [f64; 4],
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Value> {
     let changed = || {
-        refused(
+        ApiError::new(
+            axum::http::StatusCode::CONFLICT,
             "NotThere",
             "The item or the clip was changed meanwhile. Follow again.",
         )
     };
-    if !(range.0..range.1).contains(&p.at) {
+    let (_, state) = svc.require_in(project)?;
+    let (_, _, item, _) = item_of(&state, Some(&pin.sequence), &pin.item)?;
+    let clip = pin.clip.find(svc, project)?.ok_or_else(changed)?;
+    let shape = (pin.shape.as_deref())
+        .map(|s| shape_of(item, s))
+        .transpose()?;
+    let c = &clip.clip;
+    let range = (item.start().max(c.start), item.end().min(c.start + c.len()));
+    if !(range.0..range.1).contains(&pin.at) {
         return Err(changed());
     }
     let steadying = Steadying::of(&clip, shown(&clip, range));
@@ -395,24 +446,16 @@ fn put(svc: &ProjectService, p: &Plan, path: &Followed, area: [f64; 4]) -> Resul
     let made = pins(
         Pinned { item, shape },
         &way,
-        p.at,
+        pin.at,
         range,
-        p.ask.size,
-        p.ask.turn,
+        pin.size,
+        pin.turn,
     )
     .ok_or_else(changed)?;
     let ops = [
-        json!({ "op": "setItem", "sequence": p.sequence, "item": p.ask.item, "patch": made.patch }),
+        json!({ "op": "setItem", "sequence": pin.sequence, "item": pin.item, "patch": made.patch }),
     ];
-    let a = svc
-        .apply_in(
-            &p.dir,
-            &ops,
-            &p.ask.actor,
-            p.ask.run_id.as_deref(),
-            Some("Follow"),
-        )
-        .map_err(gone)?;
+    let a = svc.apply_in(project, &ops, actor, run_id, Some("Follow"))?;
     let sec = |frame: i64| frame as f64 / clip.fps;
     let mut lost = json!({});
     if made.range.0 > range.0 {
@@ -422,11 +465,11 @@ fn put(svc: &ProjectService, p: &Plan, path: &Followed, area: [f64; 4]) -> Resul
         lost["afterSec"] = json!(sec(made.range.1));
     }
     let mut out = json!({
-        "touched": a.touched, "rev": a.rev, "entryId": a.entry_id, "item": p.ask.item, "shape": p.ask.shape, "clip": c.id, "method": p.ask.method,
+        "touched": a.touched, "rev": a.rev, "entryId": a.entry_id, "item": pin.item, "shape": pin.shape, "clip": c.id, "method": pin.method,
         "keys": made.keys, "fromSec": sec(made.range.0), "toSec": sec(made.range.1),
     });
     if lost != json!({}) {
-        if p.ask.method == Method::Area {
+        if pin.method == Method::Area {
             lost["hint"] = json!(
                 "Follow object (method \"object\") finds things again after they were hidden."
             );

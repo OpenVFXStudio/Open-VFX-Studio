@@ -233,6 +233,9 @@ export type LicenceNotes = {
 }
 export type LicenceAsk = { notes: LicenceNotes; resolve: (go: boolean) => void }
 
+/** Why the project's last save failed (core: saving.rs). The core tries again by itself. */
+export type SaveProblem = { code: 'diskFull' | 'noAccess' | 'folderGone' | 'other'; message: string }
+
 export type CoreEvent =
   | OpsEvent
   | { type: 'job'; job: Job }
@@ -245,6 +248,8 @@ export type CoreEvent =
   /** I6: carries the new/changed entry summaries and runs to merge; without them, reload the summary. */
   | { type: 'history'; entries?: HistoryEntry[]; runs?: HistoryRun[] }
   | { type: 'project'; rev: number }
+  /** A save ended: every edit up to `rev` is in the project's folder, or (`problem`) the ones after it are not. */
+  | { type: 'save'; rev: number; problem: SaveProblem | null }
   | ({ type: 'agent_work' } & AgentWork)
   /** The account with another service changed (a sign-in ended: `signIn`; a token saved, a disconnect, a check);
    *  Settings > Accounts and the model store listen (`ovs:account`). */
@@ -373,6 +378,9 @@ export interface StudioState {
   tab: SideTab
   /** An edit made here has not been answered by the core yet. */
   saving: boolean
+  /** Edits the core has are not in the project's folder yet, and why the last save failed when it did. */
+  unsaved: boolean
+  saveProblem: SaveProblem | null
   /** The floating agent's chat window is open (AgentDock). */
   agentOpen: boolean
   /** A request for the agent its message box starts with (e.g. the model library's Ask the agent); taken once. */
@@ -562,12 +570,17 @@ const noProject = () =>
     playhead: 0,
     vfxPick: null,
     history: { entries: [], runs: [] },
+    unsaved: false,
+    saveProblem: null,
   }) satisfies Partial<StudioState>
 
 export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>> {
   let confirmed: OpState | null = null
   /** Server revision (R30) that `confirmed` reflects. */
   let confirmedRev = 0
+  /** The newest revision in the project's folder; and the last `save` event since a snapshot was asked for. */
+  let savedRev = 0
+  let heardSave: Extract<CoreEvent, { type: 'save' }> | null = null
   let pending: Pending[] = []
   /** The batch in `pending` that is still being made, and which edit it is. */
   let held: { of: string; batch: Pending; name: string | undefined } | null = null
@@ -588,6 +601,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
     const dropPending = (id: string | undefined) => {
       if (id) pending = pending.filter((p) => p.id !== id)
     }
+
+    /** Whether an edit the core took (or one it answered, its echo still to come) is not in the project's folder yet. */
+    const unsaved = (): boolean => confirmed !== null && (confirmedRev > savedRev || pending.some((p) => p.rev !== null && p.rev > savedRev))
 
     /** The toast of an edit that was refused, by the core or because it no longer applies here. */
     const editRefused = (r: Refused) => {
@@ -628,6 +644,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         project: cur.project,
         sequences: cur.sequences,
         currentSequence: cs && cur.sequences.has(cs) ? cs : cur.project.mainSequence,
+        unsaved: unsaved(),
         ...(refused && !quiet ? editRefused(refused) : {}),
       })
     }
@@ -649,9 +666,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
     }
 
     /** A consistent snapshot: the project and every sequence must carry the same revision, else refetch. */
-    const fetchServerState = async (): Promise<OpState & { dir: string; rev: number }> => {
+    const fetchServerState = async (): Promise<OpState & { dir: string; rev: number; savedRev?: number; saveProblem?: SaveProblem }> => {
       for (;;) {
-        const { dir, project, rev } = await api.get<{ dir: string; project: Project; rev: number }>('/api/project')
+        const { dir, project, rev, savedRev, saveProblem } = await api.get<{ dir: string; project: Project; rev: number; savedRev?: number; saveProblem?: SaveProblem }>('/api/project')
         const sequences = new Map<string, Sequence>()
         let consistent = true
         await Promise.all(
@@ -661,7 +678,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             sequences.set(id, seq as Sequence)
           }),
         )
-        if (consistent) return { dir, project, sequences, rev }
+        if (consistent) return { dir, project, sequences, rev, savedRev, saveProblem }
       }
     }
 
@@ -673,6 +690,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         try {
           while (syncAgain) {
             syncAgain = false
+            heardSave = null
             const fresh = await fetchServerState().catch((e: unknown) => {
               if (e instanceof ApiError && e.error.code === 'NoProject') return null
               throw e
@@ -689,6 +707,10 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             }
             confirmed = { project: fresh.project, sequences: fresh.sequences }
             confirmedRev = fresh.rev
+            // A save that ended during the fetch is newer than what the snapshot says of it.
+            const heard = heardSave as Extract<CoreEvent, { type: 'save' }> | null
+            savedRev = Math.max(fresh.savedRev ?? fresh.rev, heard?.rev ?? 0)
+            set({ saveProblem: heard ? heard.problem : (fresh.saveProblem ?? null) })
             for (const p of pending) if (p.rev === null && p !== held?.batch) p.maybeIn = true
             // Events that arrived during the fetch: older ones are in the snapshot, newer ones continue it in order.
             const events = buffered.sort((x, y) => x.rev - y.rev)
@@ -749,7 +771,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         set({ toast: m.store.editFailed(plainError(e, m)), toastAbout: null })
         await track(resync())
       } finally {
-        if (!pending.some((p) => p.rev === null && p !== held?.batch)) set({ saving: false })
+        if (!pending.some((p) => p.rev === null && p !== held?.batch)) set({ saving: false, unsaved: unsaved() })
       }
     }
 
@@ -844,6 +866,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       toastAbout: null,
       tab: 'media',
       saving: false,
+      unsaved: false,
+      saveProblem: null,
       agentOpen: false,
       agentDraft: null,
       handedRequest: null,
@@ -958,6 +982,14 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             // Another window opened or created a project: its state, then its jobs, comments and history (as a load).
             void track(resync().then(() => refreshSide()))
             return
+          case 'save': {
+            heardSave = e
+            if (!confirmed || syncing) return
+            const again = get().saveProblem !== null && !e.problem
+            savedRev = Math.max(savedRev, e.rev)
+            set({ saveProblem: e.problem, unsaved: unsaved(), ...(again ? { toast: MESSAGES[get().lang].saves.again, toastAbout: null } : {}) })
+            return
+          }
           case 'job': {
             const jobs = get().jobs
             const at = jobs.findIndex((j) => j.id === e.job.id)

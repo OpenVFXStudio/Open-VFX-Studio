@@ -2096,3 +2096,141 @@ async fn remove_object_on_a_slowed_clip_moves_its_map_with_its_range() {
         "{c}"
     );
 }
+
+// --- another project opened while a job waits in the queue ---------------------------------------------------------
+
+/// Puts `body` to `path` while the queue is held, opens a copy of the project (the same clip by the same id), lets the
+/// job run there, and opens the project again. Returns the job, the copy's contents and the project's, once it landed.
+async fn over_a_switch(s: &Setup, path: &str, body: Value) -> (Value, Value, Value) {
+    let dir = s.core.tmp.path().join("내 100% 프로젝트");
+    let held = s.core.hold_the_queue();
+    let r = s.api("POST", path, Some(body)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let copy = s.core.open_a_copy(&dir).await;
+    let before = s.core.contents().await;
+    held.let_go();
+    let job = job_done(s, r.json()["id"].as_str().unwrap()).await;
+    s.core.waits_for(&job, &dir, &copy, &before).await;
+    let now = s.core.lands_in(&dir, &before).await;
+    (job, before, now)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_mask_goes_on_the_clip_of_the_project_it_was_asked_in() {
+    let s = setup().await;
+    let body = json!({"item": "c1", "method": "cutout", "actor": human()});
+    let (job, ..) = over_a_switch(&s, "/api/vfx/mask", body).await;
+    let c = s.clip("c1").await;
+    let p = s.core.get("/api/project").await.json();
+    let mask = &p["project"]["assets"][c["mask"]["asset"].as_str().unwrap()];
+    let id = job["id"].as_str().unwrap();
+    assert_eq!(mask["path"], format!("generated/{id}/mask.mkv"), "{mask}");
+    assert_eq!(s.engine_jobs().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_subject_on_top_goes_in_the_project_it_was_asked_in() {
+    let s = setup().await;
+    let body = json!({"item": "c1", "actor": human()});
+    let (_, before, now) = over_a_switch(&s, "/api/vfx/subject-on-top", body).await;
+    let n = |v: &Value| v[1].as_array().unwrap().len();
+    assert_eq!(n(&now), n(&before) + 2, "{now}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_removal_changes_the_clip_of_the_project_it_was_asked_in() {
+    let s = setup().await;
+    real_source(&s);
+    let body = json!({"item": "c1", "target": {"what": "cup"}, "actor": human()});
+    let (job, ..) = over_a_switch(&s, "/api/vfx/remove-object", body).await;
+    let mut c = Value::Null;
+    // The cleaned video is imported first, then the clip shows it.
+    for _ in 0..1500 {
+        c = s.clip("c1").await;
+        if c["asset"] != "a1" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let p = s.core.get("/api/project").await.json();
+    let clean = &p["project"]["assets"][c["asset"].as_str().unwrap()];
+    let id = job["id"].as_str().unwrap();
+    assert_eq!(
+        clean["path"],
+        format!("generated/{id}/clean.mp4"),
+        "{clean}"
+    );
+    assert_eq!((c["in"].as_i64(), c["out"].as_i64()), (Some(30), Some(120)));
+}
+
+/// An agent's mask whose run is over by the time its project is opened again is offered, as it is without a switch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_mask_of_a_run_that_ended_is_offered_in_its_own_project() {
+    let s = setup().await;
+    let dir = s.core.tmp.path().join("내 100% 프로젝트");
+    let run = s
+        .api(
+            "POST",
+            "/api/runs",
+            Some(json!({"actor": agent(), "description": "cut out"})),
+        )
+        .await
+        .json();
+    let run = run["id"].as_str().unwrap();
+    let held = s.core.hold_the_queue();
+    let body = json!({"item": "c1", "method": "cutout", "actor": agent(), "runId": run});
+    let r = s.api("POST", "/api/vfx/mask", Some(body)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let end = format!("/api/runs/{run}/end");
+    s.api("POST", &end, Some(json!({"actor": agent()}))).await;
+    let copy = s.core.open_a_copy(&dir).await;
+    let before = s.core.contents().await;
+    held.let_go();
+    let job = job_done(&s, r.json()["id"].as_str().unwrap()).await;
+    s.core.waits_for(&job, &dir, &copy, &before).await;
+    let offers = async || s.core.get("/api/vfx/offers").await.json()["offers"].clone();
+    assert_eq!(offers().await, json!([]), "none for the copy's clip");
+    s.core.open(&dir).await;
+    for _ in 0..1500 {
+        if offers().await != json!([]) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let offer = offers().await[0].clone();
+    assert_eq!(offer["item"], "c1");
+    assert!(s.clip("c1").await.get("mask").is_none());
+    // In the copy the offer is not for its clip, though the id is the same.
+    s.core.open(&copy).await;
+    let apply = format!("/api/vfx/offers/{}/apply", offer["id"].as_str().unwrap());
+    let r = s.api("POST", &apply, Some(json!({}))).await;
+    assert_eq!(r.status, 409, "{}", r.text());
+    s.core.open(&dir).await;
+    let r = s.api("POST", &apply, Some(json!({}))).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(s.clip("c1").await["mask"].is_object());
+}
+
+/// A chain that still waits as another project is opened does not run its steps there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_chain_does_nothing_in_another_project() {
+    let s = setup().await;
+    s.engine
+        .hold
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..4 {
+        let step = json!([{ "tool": "make_mask", "args": { "item": "c1", "method": "cutout" } }]);
+        chain(&s, step).await;
+    }
+    let marker = json!([{ "tool": "add_marker", "args": { "atSec": 0, "label": "x" } }]);
+    let (id, _) = chain(&s, marker).await;
+    let dir = s.core.tmp.path().join("내 100% 프로젝트");
+    s.core.open_a_copy(&dir).await;
+    s.engine.gate.add_permits(4);
+    let j = job_done(&s, &id).await;
+    assert_eq!(j["state"], "failed", "{j}");
+    let why = j["error"].as_str().unwrap();
+    assert!(why.contains("another project was opened"), "{j}");
+    let seq = s.core.get(&format!("/api/sequence/{}", s.seq)).await.json();
+    assert_eq!(seq["markers"].as_array().map_or(0, Vec::len), 0, "{seq}");
+}

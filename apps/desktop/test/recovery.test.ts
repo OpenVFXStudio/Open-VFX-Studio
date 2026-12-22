@@ -53,6 +53,8 @@ describe('window crash reports', () => {
       seen: false,
     })
     expect(r.context).toEqual({ reason: 'crashed', exitCode: -1073741819, url: 'http://127.0.0.1:47811/' })
+    // The graphics process starts again by itself: kept, but nothing the next start tells as OVS having closed.
+    expect(windowCrashReport({ what: 'the graphics process', reason: 'crashed', exitCode: 1, version: '1.2.3', helper: true }).seen).toBe(true)
     const file = await writeCrashReport(home, r)
     expect(path.dirname(file)).toBe(path.join(home, 'crashes'))
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(r)

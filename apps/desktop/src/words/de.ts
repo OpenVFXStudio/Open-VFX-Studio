@@ -42,6 +42,7 @@ export const de: ShellWords = {
     working: 'arbeitet',
     lost: { close: 'Der Fortschritt geht verloren', update: 'Der Fortschritt geht verloren' },
     more: (n) => (n === 1 ? 'und 1 weiterer Auftrag' : `und ${n} weitere Aufträge`),
+    unsaved: 'Nicht gespeicherte Änderungen',
   },
   notes: {
     took: (ms) => {

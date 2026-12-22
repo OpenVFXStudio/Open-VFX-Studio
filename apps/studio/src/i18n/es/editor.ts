@@ -420,10 +420,23 @@ export const editorEs = {
     showFewer: 'Mostrar menos',
   },
 
+  saves: {
+    region: 'Guardado del proyecto',
+    notSaved: 'Sin guardar',
+    why: {
+      diskFull: 'El disco está lleno y no se pueden guardar tus cambios.',
+      noAccess: 'OVS no puede escribir en la carpeta del proyecto y no se pueden guardar tus cambios.',
+      folderGone: 'La carpeta del proyecto no está y no se pueden guardar tus cambios.',
+      other: 'No se pueden guardar tus cambios.',
+    },
+    keepOpen: 'No cierres OVS. Vuelve a intentarlo por sí solo.',
+    again: 'Tus cambios ya están guardados.',
+    unsaved: 'Cambios sin guardar',
+  },
   leaving: {
     pose: 'Se perderán tus cambios en la pose.',
     agent: 'El agente se detendrá.',
-    jobs: (names, more) => `Se perderá lo que no ha terminado: ${names}${more ? ` y ${more} más` : ''}.`,
+    jobs: (names, more) => `Se detiene a medias: ${names}${more ? ` y ${more} más` : ''}.`,
     go: { open: 'Abrir', create: 'Crear', close: 'Cerrar' },
   },
 

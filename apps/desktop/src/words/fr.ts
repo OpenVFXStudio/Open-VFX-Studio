@@ -45,6 +45,7 @@ export const fr: ShellWords = {
     working: 'en cours',
     lost: { close: 'Avancement perdu si vous fermez', update: 'Avancement perdu si vous mettez à jour' },
     more: (n) => `et ${f.num(n)} de plus`,
+    unsaved: 'Modifications non enregistrées',
   },
   notes: {
     took: (ms) => {

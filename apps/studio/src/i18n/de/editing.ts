@@ -4,7 +4,7 @@ import { f, n, von } from './say'
 
 type Editing = Pick<
   Messages,
-  | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'newProject' | 'renderDialog'
+  | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'saves' | 'newProject' | 'renderDialog'
   | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
 >
 
@@ -182,10 +182,23 @@ export const editing: Editing = {
     showFewer: 'Weniger',
   },
 
+  saves: {
+    region: 'Projekt speichern',
+    notSaved: 'Nicht gespeichert',
+    why: {
+      diskFull: 'Das Laufwerk ist voll. Ihre Änderungen können nicht gespeichert werden.',
+      noAccess: 'OVS darf nicht in den Projektordner schreiben. Ihre Änderungen können nicht gespeichert werden.',
+      folderGone: 'Der Projektordner ist nicht mehr da. Ihre Änderungen können nicht gespeichert werden.',
+      other: 'Ihre Änderungen können nicht gespeichert werden.',
+    },
+    keepOpen: 'Lassen Sie OVS geöffnet. Es versucht es von selbst wieder.',
+    again: 'Ihre Änderungen sind jetzt gespeichert.',
+    unsaved: 'Nicht gespeicherte Änderungen',
+  },
   leaving: {
     pose: 'Ihre Änderungen an der Pose gehen verloren.',
     agent: 'Der Agent wird gestoppt.',
-    jobs: (names, more) => `Noch nicht fertig und daher verloren: ${names}${more ? ` und ${n(more, 'weiterer Auftrag', 'weitere Aufträge')}` : ''}.`,
+    jobs: (names, more) => `Bricht mittendrin ab: ${names}${more ? ` und ${n(more, 'weiterer Auftrag', 'weitere Aufträge')}` : ''}.`,
     go: { open: 'Öffnen', create: 'Erstellen', close: 'Schließen' },
   },
 

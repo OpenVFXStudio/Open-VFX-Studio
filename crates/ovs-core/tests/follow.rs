@@ -500,3 +500,23 @@ impl Project {
         }
     }
 }
+
+/// Asked in one project, done while a copy of it is open: the keys wait for their own project.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_following_pins_in_the_project_it_was_asked_in() {
+    let p = setup().await;
+    let dir = p.core.tmp.path().join("내 영상").join("따라가기 follow");
+    let held = p.core.hold_the_queue();
+    let r = p
+        .follow(json!({ "item": "p", "box": around(10), "method": "area", "atSec": 10.0 / 30.0 }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let copy = p.core.open_a_copy(&dir).await;
+    let before = p.core.contents().await;
+    held.let_go();
+    let j = job_done(&p.core, r.json()["id"].as_str().unwrap()).await;
+    p.core.waits_for(&j, &dir, &copy, &before).await;
+    p.core.lands_in(&dir, &before).await;
+    let t = p.item("p").await["transform"].clone();
+    goes_with_the_card(&t["x"], &t["y"]);
+}

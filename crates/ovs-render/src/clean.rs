@@ -241,8 +241,11 @@ pub async fn decode(src: &Path, from: i64, len: i64, dest: &Path) -> Result<(), 
     args.push(src.as_os_str().to_owned());
     args.extend(["-map", "0:a:0", "-vn", "-sn", "-dn", "-af"].map(OsString::from));
     args.push(
-        format!("aformat=sample_fmts=flt:sample_rates={RATE}:channel_layouts=stereo,aresample=async=1:first_pts=0")
-            .into(),
+        format!(
+            "aformat=sample_fmts=flt:sample_rates={RATE}:channel_layouts=stereo,{}",
+            ovs_media::KEEP_PLACE
+        )
+        .into(),
     );
     args.extend(["-c:a", "pcm_f32le", "-f", "f32le"].map(OsString::from));
     args.push(raw.as_os_str().to_owned());

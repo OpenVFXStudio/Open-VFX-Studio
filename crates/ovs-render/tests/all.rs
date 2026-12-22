@@ -26,6 +26,7 @@ mod formats;
 mod grade;
 mod graph;
 mod js_num;
+mod late_sound;
 mod motion_blur;
 mod output_colour;
 mod pick;

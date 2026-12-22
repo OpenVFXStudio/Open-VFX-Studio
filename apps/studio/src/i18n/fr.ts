@@ -436,10 +436,23 @@ export const fr: Messages = {
     showFewer: 'Afficher moins',
   },
 
+  saves: {
+    region: 'Enregistrement du projet',
+    notSaved: 'Non enregistré',
+    why: {
+      diskFull: 'Le disque est plein : vos modifications ne peuvent pas être enregistrées.',
+      noAccess: 'OVS ne peut pas écrire dans le dossier du projet : vos modifications ne peuvent pas être enregistrées.',
+      folderGone: 'Le dossier du projet est introuvable : vos modifications ne peuvent pas être enregistrées.',
+      other: 'Vos modifications ne peuvent pas être enregistrées.',
+    },
+    keepOpen: 'Laissez OVS ouvert. Il réessaie tout seul.',
+    again: 'Vos modifications sont maintenant enregistrées.',
+    unsaved: 'Modifications non enregistrées',
+  },
   leaving: {
     pose: 'Vos changements de pose seront perdus.',
     agent: 'L’agent s’arrêtera.',
-    jobs: (names: string, more: number) => `Ce qui n’est pas terminé sera perdu : ${names}${more ? ` et ${f.num(more)} de plus` : ''}.`,
+    jobs: (names: string, more: number) => `Travail arrêté en cours de route : ${names}${more ? ` et ${f.num(more)} de plus` : ''}.`,
     go: { open: 'Ouvrir', create: 'Créer', close: 'Fermer' },
   },
 

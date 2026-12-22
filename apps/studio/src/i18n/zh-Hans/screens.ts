@@ -12,7 +12,7 @@ const timecode = (frame: number, fps: number): string => {
 }
 
 type Screens =
-  | 'app' | 'loading' | 'menu' | 'leaving' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
+  | 'app' | 'loading' | 'menu' | 'leaving' | 'saves' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
   | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'usage'
   | 'record' | 'notices' | 'recovery' | 'jobs' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'updates' | 'windowButtons' | 'recording'
   | 'store' | 'errors'
@@ -59,10 +59,23 @@ export const screens: Pick<Messages, Screens> = {
     keyboardShortcuts: '键盘快捷键',
   },
 
+  saves: {
+    region: '保存项目',
+    notSaved: '未保存',
+    why: {
+      diskFull: '磁盘已满，无法保存你的编辑。',
+      noAccess: 'OVS 无法写入项目文件夹，所以不能保存你的编辑。',
+      folderGone: '找不到项目文件夹，无法保存你的编辑。',
+      other: '无法保存你的编辑。',
+    },
+    keepOpen: '请不要关闭 OVS，它会自动重试。',
+    again: '你的编辑已保存。',
+    unsaved: '尚未保存的编辑',
+  },
   leaving: {
     go: { open: '打开', create: '创建', close: '关闭' },
     agent: '智能体会停止工作。',
-    jobs: (names, more) => `尚未完成，将会丢失：${names}${more ? `，还有 ${more} 项` : ''}。`,
+    jobs: (names, more) => `会中途停止：${names}${more ? `，还有 ${more} 项` : ''}。`,
     pose: '对姿势的更改将会丢失。',
   },
 

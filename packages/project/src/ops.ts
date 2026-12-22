@@ -160,6 +160,7 @@ export type Op =
   | ({ op: 'addComment'; sequence: string; comment: Omit<Comment, 'id'> & { id?: string } } & At)
   | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'at' | 'status' | 'resolution'>> }
   | { op: 'addAsset'; asset: Asset }
+  /** Merges the patch into the asset. In a field an asset need not have (`missing`, `alpha`, ..) null takes it away. */
   | { op: 'setAsset'; asset: string; patch: Partial<Omit<Asset, 'id'>> }
   /** Pins (or re-pins) a look's version, family version and variants in this project. */
   | { op: 'setLookPin'; look: string; pin: LookPin }
@@ -228,6 +229,19 @@ const isFrame = (n: unknown): n is number => typeof n === 'number' && Number.isI
 const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n)
 const isStr = (s: unknown): s is string => typeof s === 'string' && s.length > 0
 const isObj = (o: unknown): o is Record<string, unknown> => typeof o === 'object' && o !== null && !Array.isArray(o)
+
+/** The fields an asset need not have. */
+const ASSET_OPTIONAL: readonly string[] = ['missing', 'role', 'of', 'maskFromSec', 'maskToSec', 'alpha']
+
+/** The id of a linked copy's right half when its original is split: `<rightId>-<copy id>`, which grows with every cut; one
+ *  past the 64 characters an id may have ends in a hash of the whole (FNV-1a, 32 bits). Rust `copy_right_id` is its twin. */
+function copyRightId(rightId: string, copy: string): string {
+  const id = `${rightId}-${copy}`
+  if (id.length <= 64) return id
+  let h = 0x811c9dc5
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193)
+  return `${rightId.slice(0, 55)}-${(h >>> 0).toString(16).padStart(8, '0')}`
+}
 
 function need(cond: boolean, message: string, item?: string): asserts cond {
   if (!cond) fail('Invalid', message, item)
@@ -939,7 +953,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       need(isStr(rightId), 'rightId must be a non-empty string', item.id)
       if (d.itemIdTaken(rightId)) fail('Invalid', `item id ${rightId} already exists`, rightId)
       // Subject on top: every copy of a clip that reaches past the split point is split too (or, starting at or after
-      // it, moves to the new piece), so each piece keeps its copy. Its right half is `<rightId>-<copy id>`, so a replay
+      // it, moves to the new piece), so each piece keeps its copy. Its right half is named by copyRightId, so a replay
       // makes the same ids. A copy held by someone else refuses the split, as a speed edit's mirror does.
       const copies: ClipItem[] = []
       if (item.type === 'clip')
@@ -951,7 +965,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
             }
       for (const c of copies) checkAccess({}, c, actor, locks)
       for (const c of copies) {
-        const id = `${rightId}-${c.id}`
+        const id = copyRightId(rightId, c.id)
         if (c.start < op.at && d.itemIdTaken(id)) fail('Invalid', `item id ${id} already exists, so linked copy ${c.id} cannot be split with ${item.id}`, id)
       }
       const [left, right] = splitPieces(d.seq(op.sequence), item, op.at, rightId)
@@ -966,7 +980,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           replace(op.sequence, found.track, c, { ...c, linkedTo: rightId })
           continue
         }
-        const id = `${rightId}-${c.id}`
+        const id = copyRightId(rightId, c.id)
         const [cl, cr] = splitPieces(d.seq(op.sequence), c, op.at, id)
         replace(op.sequence, found.track, c, cl)
         const ri = validItem(inStep({ ...cr, linkedTo: rightId, version: 1 }), id)
@@ -1187,8 +1201,11 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const next: Record<string, unknown> = { ...old }
       const back: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(op.patch)) {
-        back[k] = (old as Record<string, unknown>)[k]
-        if (v === undefined) delete next[k]
+        // A null takes an optional field away; what the asset lacked is given back so.
+        const optional = ASSET_OPTIONAL.includes(k)
+        const was = (old as Record<string, unknown>)[k]
+        back[k] = was === undefined && optional ? null : was
+        if (v === undefined || (v === null && optional)) delete next[k]
         else next[k] = v
       }
       const r = AssetSchema.safeParse(next)

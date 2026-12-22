@@ -1156,3 +1156,107 @@ async fn control_tools_are_chain_steps() {
     let err = steps[2].to_string();
     assert!(!err.contains("$from"), "{err}");
 }
+
+/// Control maps, references and pose edits belong to the project they were asked in, also when they still wait in the
+/// queue as another is opened: here a copy of it, which has the very same clip, picture and map by their ids.
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_maps_are_made_in_the_project_they_were_asked_in() {
+    let s = setup().await;
+    let map = pose_map(&s).await;
+    let old = s.asset(&map).await;
+    let held = s.core.hold_the_queue();
+    let mut ids = Vec::new();
+    for (path, body) in [
+        (
+            "/api/controls/make",
+            json!({"from": {"item": "c1", "atSec": 2.0}, "kind": "edges", "actor": human()}),
+        ),
+        (
+            "/api/controls/reference",
+            json!({"item": "c1", "atSec": 2.0, "actor": agent()}),
+        ),
+        (
+            "/api/controls/pose",
+            json!({"asset": map, "pose": found_pose(), "actor": human()}),
+        ),
+    ] {
+        let r = s.post(path, body).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        ids.push(r.json()["id"].as_str().unwrap().to_string());
+    }
+    let copy = s.core.open_a_copy(&s.dir).await;
+    let before = s.core.contents().await;
+    held.let_go();
+    for id in &ids {
+        let j = s.end(id).await;
+        s.core.waits_for(&j, &s.dir, &copy, &before).await;
+    }
+    s.core.open(&s.dir).await;
+    let (made, grabbed, posed) = (&ids[0], &ids[1], &ids[2]);
+    let there = |p: &Value, path: String| {
+        let assets = p["project"]["assets"].as_object().unwrap();
+        assets.values().find(|a| a["path"] == path).cloned()
+    };
+    let mut p = Value::Null;
+    for _ in 0..1500 {
+        p = s.core.get("/api/project").await.json();
+        if there(&p, format!("generated/{made}/control.png")).is_some()
+            && there(&p, format!("generated/{grabbed}/reference.png")).is_some()
+            && there(&p, format!("generated/{posed}/control.png")).is_some()
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let edges = there(&p, format!("generated/{made}/control.png")).expect("the edges");
+    let of = there(&p, format!("generated/{made}/reference.png")).expect("their picture");
+    assert_eq!(
+        (&edges["role"], &edges["of"]),
+        (&json!("control"), &of["id"])
+    );
+    assert!(there(&p, format!("generated/{grabbed}/reference.png")).is_some());
+    let edited = there(&p, format!("generated/{posed}/control.png")).expect("the pose edit");
+    assert_eq!(edited["id"], json!(map));
+    assert_eq!(edited["meta"]["control"]["edited"], true);
+    assert_ne!(edited["path"], old["path"]);
+}
+
+/// A map that changed in its project before the edit that waited for it could land keeps that change; the edit is not
+/// tried again at every opening.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_edit_of_a_map_that_changed_is_left_out() {
+    let s = setup().await;
+    let map = pose_map(&s).await;
+    let held = s.core.hold_the_queue();
+    let r = s
+        .post(
+            "/api/controls/pose",
+            json!({"asset": map, "pose": found_pose(), "actor": human()}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let mut meta = s.asset(&map).await["meta"].clone();
+    meta["control"]["note"] = json!("changed");
+    let o = s
+        .post(
+            "/api/ops",
+            json!({"actor": human(), "ops": [{"op": "setAsset", "asset": map, "patch": {"meta": meta}}]}),
+        )
+        .await;
+    assert_eq!(o.status, 200, "{}", o.text());
+    let changed = s.asset(&map).await;
+    let copy = s.core.open_a_copy(&s.dir).await;
+    let before = s.core.contents().await;
+    held.let_go();
+    let j = s.end(&id).await;
+    s.core.waits_for(&j, &s.dir, &copy, &before).await;
+    let waits = s.dir.join("generated").join(&id);
+    assert!(waits.join("landing.json").is_file());
+    s.core.open(&s.dir).await;
+    until("nothing waits", || {
+        !waits.join("landing.json").exists() && !waits.join("landing.taking").exists()
+    })
+    .await;
+    assert_eq!(s.asset(&map).await, changed);
+}

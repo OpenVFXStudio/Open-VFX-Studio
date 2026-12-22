@@ -50,6 +50,16 @@ describe('Timeline component keyboard edits', () => {
     expect(posts.find((p) => p.url === '/api/undo')!.body.entryId).toBe('h1')
   })
 
+  it('is drawn again when its canvas comes back empty (the graphics process ended and started again)', async () => {
+    await useStudio.getState().load()
+    render(<Timeline />)
+    await new Promise((r) => setTimeout(r, 60))
+    const asked = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    fireEvent(screen.getByTestId('timeline-canvas'), new Event('contextrestored'))
+    await waitFor(() => expect(asked).toHaveBeenCalledWith('2d'))
+    asked.mockRestore()
+  })
+
   it("a selected clip's speed label is said in words to screen readers, with the clip's name", async () => {
     await useStudio.getState().load()
     const st = useStudio.getState()

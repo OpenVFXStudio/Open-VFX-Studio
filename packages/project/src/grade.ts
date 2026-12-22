@@ -143,10 +143,10 @@ export function gradeTable(g: GradeValues): Uint8Array {
   return out
 }
 
-/** The project path of a LUT: a `.cube` file directly under `luts/`, no `..`, `\`, `:` or control character. The Rust
+/** The project path of a LUT: a `.cube` file directly under `luts/`, no `\`, `:` or control character. The Rust
  *  `is_lut_path`. */
 export function isLutPath(p: string): boolean {
-  if (!p.startsWith('luts/') || p.includes('..') || /[\\:\p{Cc}]/u.test(p)) return false
+  if (!p.startsWith('luts/') || /[\\:\p{Cc}]/u.test(p)) return false
   const name = p.slice('luts/'.length)
   return !name.includes('/') && name.length > '.cube'.length && name.toLowerCase().endsWith('.cube')
 }

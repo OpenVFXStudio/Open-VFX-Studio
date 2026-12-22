@@ -1,9 +1,9 @@
 use crate::bin::{ffmpeg_path, os, run};
 use crate::colour::{stream_tags, to_709};
-use crate::encoders::{detect_encoders, h264_encoder, proxy_encoder_args};
+use crate::encoders::{detect_encoders, h264_encoder, proxy_encoder_args, software_h264};
 use crate::hwdecode::{Decode, cuda_if, with_cpu_fallback};
 use crate::probe::{Probe, probe};
-use crate::{CancellationToken, ProgressFn, Result, RunOpts, js_num, with_temp_output};
+use crate::{CancellationToken, MediaError, ProgressFn, Result, RunOpts, js_num, with_temp_output};
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -28,6 +28,9 @@ pub struct ProxyOpts {
     pub encoder: Option<String>,
     pub cancel: Option<CancellationToken>,
     pub on_progress: Option<ProgressFn>,
+    /// Made on the processor with this many threads, the graphics card left alone (a model holds it). It takes
+    /// [`software_h264`](crate::software_h264) or a `.webm` destination.
+    pub processor: Option<usize>,
 }
 
 impl ProxyOpts {
@@ -38,18 +41,40 @@ impl ProxyOpts {
             encoder: None,
             cancel: None,
             on_progress: None,
+            processor: None,
         }
     }
 }
 
-/// What a proxy file is: `webm` (VP9) for a picture with transparency, and for every one on a computer where nothing
-/// makes H.264 (Windows N and KN without Media Foundation and without a graphics card that can); else `mp4`.
-pub async fn proxy_ext(alpha: bool) -> &'static str {
-    if alpha || detect_encoders().await.is_ok_and(|e| e.h264.is_empty()) {
-        "webm"
-    } else {
-        "mp4"
+/// How many threads a proxy made on the processor gets: a third of them, so the studio and the job that holds the card
+/// keep theirs.
+pub fn processor_share() -> usize {
+    let all = std::thread::available_parallelism().map_or(4, |n| n.get());
+    (all / 3).clamp(1, 8)
+}
+
+/// The options that hold ffmpeg to `threads`: those before the input for reading and scaling it, those before the output
+/// for the encoder.
+fn held_to(args: &mut Vec<OsString>, threads: Option<usize>) {
+    if let Some(n) = threads {
+        let n = n.to_string();
+        let before = ["-filter_threads", &n, "-threads", &n].map(os);
+        args.splice(2..2, before);
+        args.extend(["-threads", &n].map(os));
     }
+}
+
+/// What a proxy file is: `webm` (VP9) for a picture with transparency, and for every one on a computer where nothing
+/// makes H.264 (Windows N and KN without Media Foundation and without a graphics card that can), or for one made on the
+/// `processor` where only the card makes it; else `mp4`.
+pub async fn proxy_ext(alpha: bool, processor: bool) -> &'static str {
+    let none = || async {
+        match processor {
+            true => software_h264().await.is_none(),
+            false => detect_encoders().await.is_ok_and(|e| e.h264.is_empty()),
+        }
+    };
+    if alpha || none().await { "webm" } else { "mp4" }
 }
 
 /// Preview proxy: constant frame rate at the project fps, short GOP (-g 15) for scrubbing, AAC 128k.
@@ -68,6 +93,7 @@ pub async fn make_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()> 
     let height = opts.height.unwrap_or(540);
     let encoder = match opts.encoder {
         Some(e) => e,
+        None if opts.processor.is_some() => software_h264().await.ok_or(MediaError::NoEncoder)?,
         None => h264_encoder().await?,
     };
     let info = probe(src).await?;
@@ -88,6 +114,7 @@ pub async fn make_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()> 
         let ffmpeg = &ffmpeg;
         async move {
             let mut args = args?;
+            held_to(&mut args, opts.processor);
             with_temp_output(dest, |tmp| async move {
                 args.push(tmp.into_os_string());
                 run(ffmpeg, &args, run_opts).await.map(|r| r.stderr)
@@ -246,6 +273,7 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
     } else {
         args.push(os("-an"));
     }
+    held_to(&mut args, opts.processor);
     let ffmpeg = ffmpeg_path()?;
     let run_opts = RunOpts {
         on_progress: opts.on_progress,
@@ -274,6 +302,22 @@ mod tests {
 
     fn video(extra: &str) -> Probe {
         parse_probe(&format!(r#"{{"streams":[{{"codec_type":"video","codec_name":"h264","r_frame_rate":"60/1","avg_frame_rate":"60/1","width":3840,"height":2160{extra}}}],"format":{{"duration":"1"}}}}"#)).unwrap()
+    }
+
+    /// Made on the processor, ffmpeg gets its share of the threads for reading, scaling and encoding.
+    #[test]
+    fn a_proxy_on_the_processor_keeps_to_its_threads() {
+        let mut a = ["-y", "-hide_banner", "-i", "in.mp4", "-c:v", "libvpx-vp9"]
+            .map(os)
+            .to_vec();
+        held_to(&mut a, None);
+        assert_eq!(joined(&a), "-y -hide_banner -i in.mp4 -c:v libvpx-vp9");
+        held_to(&mut a, Some(4));
+        assert_eq!(
+            joined(&a),
+            "-y -hide_banner -filter_threads 4 -threads 4 -i in.mp4 -c:v libvpx-vp9 -threads 4"
+        );
+        assert!((1..=8).contains(&processor_share()));
     }
 
     /// A 4K source, with or without sound.

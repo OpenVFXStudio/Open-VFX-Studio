@@ -194,6 +194,50 @@ pub fn refresh_stale_proxies(svc: &Arc<ProjectService>) {
     }
 }
 
+/// The `meta` field an asset gets when another file takes its place (media_library.rs): the files made of the new one
+/// have it in their names, so those of the old one stay for an undo.
+pub const MADE_OF: &str = "madeOf";
+
+/// Which of an asset's files a job makes something of: the asset may be pointed at another one before it is done.
+#[derive(Clone)]
+struct Source {
+    id: String,
+    tag: Option<String>,
+}
+
+impl Source {
+    fn of(a: &Asset) -> Source {
+        let tag = a.meta.get(MADE_OF).and_then(Value::as_str);
+        Source {
+            id: a.id.clone(),
+            tag: tag.map(str::to_string),
+        }
+    }
+
+    fn is(&self, a: &Asset) -> bool {
+        a.meta.get(MADE_OF).and_then(Value::as_str) == self.tag.as_deref()
+    }
+
+    /// `cache/<sub>/<asset>.<ext>`, with the tag of a file that took another one's place.
+    fn made(&self, sub: &str, ext: &str) -> String {
+        match &self.tag {
+            Some(t) => format!("cache/{sub}/{}-{t}.{ext}", self.id),
+            None => format!("cache/{sub}/{}.{ext}", self.id),
+        }
+    }
+
+    /// Sets `meta.<key>` to what was made, while the asset still is that file.
+    fn set(&self, svc: &ProjectService, dir: &Path, key: &str, made: &str) {
+        svc.update_asset(dir, &self.id, |a| {
+            if self.is(a) {
+                meta_with(a, key, made)
+            } else {
+                Value::Null
+            }
+        });
+    }
+}
+
 fn asset_name(asset: &Asset) -> String {
     Path::new(&asset.path)
         .file_name()
@@ -202,10 +246,11 @@ fn asset_name(asset: &Asset) -> String {
 }
 
 /// The frame rate and height the open project wants of an asset's proxy now, and whether it has that one; `None` when
-/// the project or the asset is gone.
-fn wanted(svc: &Weak<ProjectService>, dir: &Path, id: &str) -> Option<(f64, u32, bool)> {
+/// the project or the asset is gone, or it is another file now.
+fn wanted(svc: &Weak<ProjectService>, dir: &Path, of: &Source) -> Option<(f64, u32, bool)> {
     let (open, state) = svc.upgrade()?.require().ok()?;
-    let a = state.project.assets.get(id).filter(|_| open == dir)?;
+    let a = state.project.assets.get(&of.id);
+    let a = a.filter(|a| open == dir && of.is(a))?;
     let (fps, height) = (state.project.fps, state.project.height);
     let height = proxy_height(height, a.height);
     Some((
@@ -215,7 +260,7 @@ fn wanted(svc: &Weak<ProjectService>, dir: &Path, id: &str) -> Option<(f64, u32,
     ))
 }
 
-/// The proxy job of a video asset (GPU lane), at [`proxy_height`]; the asset then records the proxy, its height, its
+/// The proxy job of a video asset (GPU lane; on the processor while a model holds the card), at [`proxy_height`]; the asset then records the proxy, its height, its
 /// frame rate and its colours ([`crate::proxy_colour`]). The project's size or rate may change while it waits or works: it makes what the project wants then, and
 /// a job `again` that finds it made already has nothing to do.
 pub(crate) fn queue_proxy_job(
@@ -229,11 +274,11 @@ pub(crate) fn queue_proxy_job(
     let name = asset_name(asset);
     let alpha = asset.alpha == Some(true);
     let height = proxy_height(project_height, asset.height);
-    let (svc2, src, dir, id) = (
+    let (svc2, src, dir, of) = (
         Arc::downgrade(svc),
         resolve(project_dir, &asset.path),
         project_dir.to_path_buf(),
-        asset.id.clone(),
+        Source::of(asset),
     );
     svc.jobs().add(
         JobSpec::new(
@@ -241,16 +286,18 @@ pub(crate) fn queue_proxy_job(
             format!("Proxy: {name}"),
             true,
             move |ctx| async move {
-                let proxy = format!("cache/proxies/{id}.{}", ovs_media::proxy_ext(alpha).await);
+                let processor = ctx.off_the_card().then(ovs_media::processor_share);
+                let ext = ovs_media::proxy_ext(alpha, processor.is_some()).await;
+                let proxy = of.made("proxies", ext);
                 let (mut fps, mut height) = (fps, height);
-                match wanted(&svc2, &dir, &id) {
+                match wanted(&svc2, &dir, &of) {
                     Some((_, _, true)) if again => return Ok(json!(proxy)),
                     Some((f, h, _)) => (fps, height) = (f, h),
                     None => {}
                 }
                 loop {
                     let mut opts = ProxyOpts::new(fps);
-                    opts.height = Some(height);
+                    (opts.height, opts.processor) = (Some(height), processor);
                     opts.cancel = Some(ctx.cancel_token());
                     let c = ctx.clone();
                     opts.on_progress = Some(Box::new(move |f| c.progress(f)));
@@ -259,7 +306,10 @@ pub(crate) fn queue_proxy_job(
                         Err(e) => return Err(e.into()),
                     }
                     if let Some(s) = svc2.upgrade() {
-                        s.update_asset(&dir, &id, |a| {
+                        s.update_asset(&dir, &of.id, |a| {
+                            if !of.is(a) {
+                                return Value::Null;
+                            }
                             let mut meta = a.meta.clone();
                             meta.insert("proxyHeight".into(), json!(height));
                             meta.insert("proxyFps".into(), json!(fps));
@@ -267,14 +317,15 @@ pub(crate) fn queue_proxy_job(
                             json!({ "proxy": proxy, "meta": meta })
                         });
                     }
-                    match wanted(&svc2, &dir, &id) {
+                    match wanted(&svc2, &dir, &of) {
                         Some((f, h, false)) if (f, h) != (fps, height) => (fps, height) = (f, h),
                         _ => return Ok(json!(proxy)),
                     }
                 }
             },
         )
-        .about(name),
+        .about(name)
+        .beside_a_model(),
     )
 }
 
@@ -286,13 +337,13 @@ pub(crate) fn queue_thumbs_job(svc: &Arc<ProjectService>, project_dir: &Path, as
     } else {
         "jpg"
     };
-    let thumbs = format!("cache/thumbs/{}.{ext}", asset.id);
+    let of = Source::of(asset);
+    let thumbs = of.made("thumbs", ext);
     let name = asset_name(asset);
-    let (svc2, src, dir, id) = (
+    let (svc2, src, dir) = (
         Arc::downgrade(svc),
         resolve(project_dir, &asset.path),
         project_dir.to_path_buf(),
-        asset.id.clone(),
     );
     svc.jobs().add(
         JobSpec::new(
@@ -304,7 +355,7 @@ pub(crate) fn queue_thumbs_job(svc: &Arc<ProjectService>, project_dir: &Path, as
                 let made = ovs_media::make_thumbs(&src, &thumbs_file, ThumbOpts::default());
                 unless_cancelled(&ctx, async { made.await.map_err(JobError::failed) }).await?;
                 if let Some(s) = svc2.upgrade() {
-                    s.update_asset(&dir, &id, |a| meta_with(a, "thumbs", &thumbs));
+                    of.set(&s, &dir, "thumbs", &thumbs);
                 }
                 Ok(json!(thumbs))
             },
@@ -326,10 +377,6 @@ fn queue_media_jobs_at(
     project_height: i64,
     asset: &Asset,
 ) {
-    let src_all = resolve(project_dir, &asset.path);
-    let name = asset_name(asset);
-    let rel = |sub: &str, ext: &str| format!("cache/{sub}/{}.{ext}", asset.id);
-    let dir_all = project_dir.to_path_buf();
     if asset.kind == AssetKind::Video {
         queue_proxy_job(svc, project_dir, fps, project_height, asset, false);
     }
@@ -337,31 +384,85 @@ fn queue_media_jobs_at(
         queue_thumbs_job(svc, project_dir, asset);
     }
     if asset.has_audio {
-        let waveform = rel("waveforms", "json");
-        let (svc2, src, dir, id) = (
-            Arc::downgrade(svc),
-            src_all.clone(),
-            dir_all.clone(),
-            asset.id.clone(),
-        );
-        svc.jobs().add(
-            JobSpec::new(
-                "waveform",
-                format!("Waveform: {name}"),
-                false,
-                move |ctx| async move {
-                    let peaks_file = dir.join(&waveform);
-                    let made = ovs_media::make_waveform(&src, &peaks_file);
-                    unless_cancelled(&ctx, async { made.await.map_err(JobError::failed) }).await?;
-                    if let Some(s) = svc2.upgrade() {
-                        s.update_asset(&dir, &id, |a| meta_with(a, "waveform", &waveform));
-                    }
-                    Ok(json!(waveform))
-                },
-            )
-            .about(name.clone()),
-        );
+        let waveform = Source::of(asset).made("waveforms", "json");
+        queue_waveform_job(svc, project_dir, asset, waveform);
     }
+}
+
+/// Makes the asset's waveform as the project's file `waveform`.
+fn queue_waveform_job(
+    svc: &Arc<ProjectService>,
+    project_dir: &Path,
+    asset: &Asset,
+    waveform: String,
+) {
+    let (of, name) = (Source::of(asset), asset_name(asset));
+    let (svc2, src, dir) = (
+        Arc::downgrade(svc),
+        resolve(project_dir, &asset.path),
+        project_dir.to_path_buf(),
+    );
+    svc.jobs().add(
+        JobSpec::new(
+            "waveform",
+            format!("Waveform: {name}"),
+            false,
+            move |ctx| async move {
+                let peaks_file = dir.join(&waveform);
+                let made = ovs_media::make_waveform(&src, &peaks_file);
+                unless_cancelled(&ctx, async { made.await.map_err(JobError::failed) }).await?;
+                if let Some(s) = svc2.upgrade() {
+                    of.set(&s, &dir, "waveform", &waveform);
+                }
+                Ok(json!(waveform))
+            },
+        )
+        .about(name),
+    );
+}
+
+/// The waveforms of the open project from before their version 2, once after it opens. One of a sound that starts later
+/// than its file had it too early and is made again, under another name (the studio keeps what it has read of a name);
+/// the others are right and only get the version.
+pub fn refresh_old_waveforms(svc: &Arc<ProjectService>) {
+    let Ok((dir, state)) = svc.require() else {
+        return;
+    };
+    let assets: Vec<Asset> = (state.project.assets.values())
+        .filter(|a| a.has_audio && a.meta.get("waveform").is_some_and(Value::is_string))
+        .cloned()
+        .collect();
+    let svc = Arc::downgrade(svc);
+    tokio::spawn(async move {
+        for a in assets {
+            let Some(was) = a.meta.get("waveform").and_then(Value::as_str) else {
+                continue;
+            };
+            let file = dir.join(was);
+            let old = {
+                let file = file.clone();
+                tokio::task::spawn_blocking(move || ovs_media::is_old_waveform(&file)).await
+            };
+            if !matches!(old, Ok(true)) {
+                continue;
+            }
+            match ovs_media::sound_starts_late(&resolve(&dir, &a.path)).await {
+                Ok(true) => {
+                    let Some(svc) = svc.upgrade() else { return };
+                    if svc.dir().as_deref() == Some(dir.as_path()) {
+                        let name = was.strip_suffix(".json").unwrap_or(was);
+                        queue_waveform_job(&svc, &dir, &a, format!("{name}-2.json"));
+                    }
+                }
+                Ok(false) => {
+                    let marked = move || ovs_media::mark_waveform(&file);
+                    let _ = tokio::task::spawn_blocking(marked).await;
+                }
+                // Its file is not there: looked at again the next time.
+                Err(_) => {}
+            }
+        }
+    });
 }
 
 /// Copies nothing: stores each file's path (relative inside the project, else absolute) as one addAsset batch, in
@@ -412,12 +513,10 @@ pub async fn import_media_batch(
     meta: impl Fn(usize, &Asset) -> Map<String, Value>,
     extra: impl FnOnce() -> Vec<Value>,
 ) -> ApiResult<Vec<Asset>> {
-    let (dir, state) = svc.require()?;
-    if into.is_some_and(|p| !crate::recording::same_folder(p, &dir)) {
-        return Err(crate::recording::project_changed(
-            "Another project is open now.",
-        ));
-    }
+    let (dir, state) = match into {
+        Some(p) => svc.require_in(p)?,
+        None => svc.require()?,
+    };
     let fps = state.project.fps;
     let mut assets = Vec::with_capacity(paths.len());
     for (i, p) in paths.iter().enumerate() {

@@ -38,7 +38,8 @@ replays them against `@ovs/project` so a hand edit or a TS-side drift fails loud
 
 `graph/graph.json` was generated from the TypeScript `buildGraph` of `@ovs/render`, which was deleted with the rest of
 the TypeScript core in plan 1b task 17 (together with its generator, `scripts/gen-graph-golden.ts`; both are in git
-history). The file stays committed and is no longer regenerated; `crates/ovs-render/tests/conformance_graph.rs`
+history). The file stays committed and is no longer regenerated (a filter
+added since is written into it by hand: `ovs_media::KEEP_PLACE`, 2026-12-23); `crates/ovs-render/tests/conformance_graph.rs`
 checks the Rust graph builder against it.
 
 ## Determinism
@@ -50,8 +51,8 @@ Consequences for implementers:
 - Cases never rely on generated ids. Wherever TS would pick an id (`splitItem` without `rightId`, `addTrack`
   without `id`, an item without `id`, ...) the case supplies one. Generated-id behaviour is not part of the corpus.
 - History timestamps (`at`, `startedAt`, `endedAt`) are fixed ISO strings; they are inputs, never compared.
-- JSON has no `undefined`. A `setAsset` patch value of `undefined` (delete the key) cannot be expressed and is not
-  covered. Optional fields that are absent in TS are absent in JSON; `null` always means a real null.
+- JSON has no `undefined`: a `setAsset` patch takes an optional field away with `null` (for the fields every asset has,
+  `null` is a value). Optional fields that are absent in TS are absent in JSON; `null` always means a real null.
 - Compare JSON semantically (key order is irrelevant). Arrays are ordered and the order is part of the contract
   (sequences in the state, tracks, items sorted by start, `inverse` ops, `conflicts`, `dirtySequences`).
 - Numbers: integers are exact. The only non-integers are `inSec` in resolve cases (`frames / fps`, an IEEE double

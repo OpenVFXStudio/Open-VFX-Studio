@@ -507,7 +507,7 @@ function watchWindow(wc: Electron.WebContents): void {
 }
 app.on('child-process-gone', (_e, d) => {
   if (d.reason === 'clean-exit' || d.reason === 'killed' || closing) return
-  void writeCrashReport(ovsHome(), windowCrashReport({ what: `the ${d.type === 'GPU' ? 'graphics' : d.type} process`, reason: d.reason, exitCode: d.exitCode, version: app.getVersion() })).catch(() => undefined)
+  void writeCrashReport(ovsHome(), windowCrashReport({ what: `the ${d.type === 'GPU' ? 'graphics' : d.type} process`, reason: d.reason, exitCode: d.exitCode, version: app.getVersion(), helper: true })).catch(() => undefined)
 })
 
 const studioUrl = (s: CoreSession) => `http://127.0.0.1:${s.port}/?token=${s.token}`

@@ -21,6 +21,8 @@ struct FakeCore {
     item: Arc<Mutex<Option<Value>>>,
     /// `GET /api/jobs/…` answers this job when set, and what starts a job answers it too.
     job: Arc<Mutex<Option<Value>>>,
+    /// The failed jobs its answers name.
+    failed: Arc<Mutex<Vec<String>>>,
 }
 
 impl FakeCore {
@@ -340,6 +342,9 @@ impl Core for FakeCore {
         None
     }
     fn set_control_owner(&self, _owner: Option<String>) {}
+    fn failed_jobs(&self) -> Vec<String> {
+        self.failed.lock().unwrap().clone()
+    }
 }
 
 /// The built-in vignette page (its header: amount 0..1 default 0.4, softness 0..1 default 0.5, color #000000).
@@ -5142,4 +5147,65 @@ async fn set_steady_and_track_object_ask_the_core_as_the_studio_does() {
         )
         .await;
     assert_eq!(r.is_error, Some(true), "outside the frame");
+}
+
+/// An agent that went on hears once, with its next call, that a job it started failed; an answer that says so itself
+/// gets no second line.
+#[tokio::test]
+async fn a_failed_job_is_told_with_the_next_call_and_once() {
+    let (core, s) = (FakeCore::default(), ToolSession::new("external"));
+    let job = |id: &str| json!({"id": id, "kind": "pipeline", "state": "failed", "label": "Pipeline: Fox", "error": "no module named x", "log": []});
+    *core.job.lock().unwrap() = Some(job("p7"));
+    let marker = args(json!({"atSec": 1, "label": "x"}));
+    assert!(!text_of(&s.call(&core, "add_marker", marker.clone()).await).contains("failed"));
+    *core.failed.lock().unwrap() = vec!["p7".into()];
+    let r = s.call(&core, "add_marker", marker.clone()).await;
+    assert_ne!(r.is_error, Some(true), "{}", text_of(&r));
+    let last = r.content.last().unwrap().as_text().unwrap().text.clone();
+    assert_eq!(
+        last,
+        "A job you started has failed: Pipeline: Fox (p7): no module named x. get_job says more."
+    );
+    let r = s.call(&core, "add_marker", marker).await;
+    assert!(!text_of(&r).contains("failed"));
+    *core.job.lock().unwrap() = Some(job("p8"));
+    *core.failed.lock().unwrap() = vec!["p7".into(), "p8".into()];
+    let r = s.call(&core, "get_job", args(json!({"id": "p8"}))).await;
+    assert_eq!(r.content.len(), 1, "{}", text_of(&r));
+}
+
+/// A run the core did not end is still open here; one it no longer has, or of a project that was left, is not.
+#[tokio::test]
+async fn a_run_is_open_until_the_core_ended_it_or_the_project_is_left() {
+    let (core, s) = (FakeCore::default(), ToolSession::new("external"));
+    s.call(&core, "begin_run", args(json!({"description": "x"})))
+        .await;
+    let run = s.open_runs();
+    assert_eq!(run.len(), 1);
+    let path = format!("/api/runs/{}/end", run[0]);
+    let failing = |status: u16| {
+        let e = CoreError {
+            status,
+            code: "Internal".into(),
+            message: "save failed".into(),
+            item: None,
+            link: None,
+        };
+        *core.fail.lock().unwrap() = Some((path.clone(), e));
+    };
+    failing(500);
+    assert_eq!(
+        s.call(&core, "end_run", args(json!({}))).await.is_error,
+        Some(true)
+    );
+    assert_eq!(s.open_runs(), run);
+    failing(404);
+    s.call(&core, "end_run", args(json!({}))).await;
+    assert!(s.open_runs().is_empty());
+    s.call(&core, "begin_run", args(json!({"description": "y"})))
+        .await;
+    assert_eq!(s.open_runs().len(), 1);
+    s.call(&core, "open_project", args(json!({"dir": "C:/other"})))
+        .await;
+    assert!(s.open_runs().is_empty());
 }

@@ -121,11 +121,13 @@ async fn project_open(State(app): State<AppState>, Body(b): Body) -> J {
     app.svc.open(Path::new(&dir)).await?;
     // Previews made at another height than the project's (older projects: 540 p) are made again.
     crate::import::refresh_stale_proxies(&app.svc);
-    // Recordings stopped while this project was closed go into it now, and pictures, video and sound made for it.
+    crate::cover_art::put_right(&app.svc);
+    crate::import::refresh_old_waveforms(&app.svc);
+    // Recordings stopped while this project was closed go into it now, and what jobs made for it.
     crate::recording::save::place_waiting(&app);
     if let Some(d) = app.svc.dir() {
-        let svc = app.svc.clone();
-        tokio::spawn(async move { crate::models::generate::land_waiting(&svc, &d).await });
+        let (svc, vfx) = (app.svc.clone(), app.vfx.clone());
+        tokio::spawn(async move { crate::landing::land_waiting(&svc, &vfx, &d).await });
     }
     project_reply(&app)
 }
@@ -255,6 +257,11 @@ async fn recent(State(app): State<AppState>) -> J {
 async fn project(State(app): State<AppState>) -> J {
     let (dir, state, rev) = app.svc.snapshot()?;
     let mut v = json!({ "dir": dir.to_string_lossy(), "project": state.project, "rev": rev });
+    if let (Some(o), Ok(Value::Object(saved))) =
+        (v.as_object_mut(), serde_json::to_value(app.svc.saved()))
+    {
+        o.extend(saved);
+    }
     with_stopped(&app, &mut v);
     Ok(Json(v))
 }
@@ -443,9 +450,21 @@ fn job_404(id: &str) -> ApiError {
     ApiError::not_found(format!("job {id} not found"))
 }
 
+/// A job as the queue knows it, else as its record in the open project says ([`crate::job_records`]): one that ended
+/// long ago, or before OVS started.
 async fn jobs_get(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {
-    let job = app.svc.jobs().get(&id).ok_or_else(|| job_404(&id))?;
-    Ok(Json(json!(job)))
+    if let Some(job) = app.svc.jobs().get(&id) {
+        return Ok(Json(json!(job)));
+    }
+    let (dir, i) = (app.svc.dir(), id.clone());
+    let read = move || crate::job_records::read(&dir?, &i);
+    match tokio::task::spawn_blocking(read).await {
+        Ok(Some(job)) => Ok(Json(json!(job))),
+        _ => Err(ApiError::not_found(format!(
+            "job {id} not found: the open project never had one that made something under this id (proxies, thumbnails \
+             and installs are forgotten some time after they end)"
+        ))),
+    }
 }
 
 async fn jobs_cancel(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {

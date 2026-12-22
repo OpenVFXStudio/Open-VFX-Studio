@@ -80,6 +80,7 @@ beforeEach(() => {
     // The effects to choose from, and what the effect routes answer.
     if (method === 'GET') {
       gets.push(u)
+      if (u.startsWith('/api/noise')) return ok({ error: { code: 'NotFound', message: 'no clip' } }, 404)
       return u === '/api/effects' ? ok(catalog) : ok({})
     }
     if (u.startsWith('/api/effects')) {

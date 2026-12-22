@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     calls.push({ method: init?.method ?? 'GET', url: String(url) })
     if (String(url) === '/api/effects') return new Response(JSON.stringify({ builtin: [], kept: [], project: [CARD] }), { status: 200 })
-    return new Response(JSON.stringify({}), { status: 200 })
+    return new Response(JSON.stringify({}), { status: String(url).startsWith('/api/noise') ? 404 : 200 })
   })
 })
 afterEach(() => {

@@ -425,3 +425,30 @@ async fn moved_work_starts_in_its_new_order() {
         ["generation", "export", "other generation"]
     );
 }
+
+/// The queue holds renders of any project; each one's entry is in its own.
+#[tokio::test]
+async fn a_waiting_render_of_a_project_that_is_not_open_is_cancelled_and_moved_in_its_own_journal()
+{
+    let core = Core::boot().await;
+    let (dir, _, _) = core.with_project().await;
+    let _held = hold(&core);
+    let mut ids = vec![];
+    for f in ["a.mp4", "b.mp4", "c.mp4"] {
+        let j = render(&core, json!({ "outFile": f })).await;
+        ids.push(j["id"].as_str().unwrap().to_string());
+    }
+    assert_eq!(files(&journal(&dir)), ["a.mp4", "b.mp4", "c.mp4"]);
+    let (other, _, _) = core.with_project().await;
+    let r = core
+        .post(&format!("/api/jobs/{}/cancel", ids[1]), json!({}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(files(&journal(&dir)), ["a.mp4", "c.mp4"]);
+    let r = core
+        .post(&format!("/api/jobs/{}/move", ids[2]), json!({ "to": 0 }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(files(&journal(&dir)), ["c.mp4", "a.mp4"]);
+    assert!(journal(&other).is_empty());
+}

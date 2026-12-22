@@ -41,6 +41,7 @@ export const zhHant: ShellWords = {
     working: '進行中',
     lost: { close: '關閉就會失去進度', update: '更新就會失去進度' },
     more: (n) => `還有 ${n} 項`,
+    unsaved: '尚未儲存的編輯',
   },
   notes: {
     took: (ms) => {

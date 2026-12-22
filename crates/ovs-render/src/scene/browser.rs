@@ -555,6 +555,27 @@ fn clear_profile(p: &Path) {
     }
 }
 
+/// Removes what a core that was ended by force left in the temporary folder: its Chrome profiles (tens of megabytes
+/// each) and mask pictures. `pid` was that core's. Off-thread.
+pub fn clear_left_of(pid: u32) {
+    std::thread::spawn(move || clear_left_in(&std::env::temp_dir(), pid));
+}
+
+fn clear_left_in(temp: &Path, pid: u32) {
+    let ours = [format!("ovs-chrome-{pid}-"), format!("ovs-shapes-{pid}-")];
+    for e in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !ours.iter().any(|o| name.starts_with(o)) {
+            continue;
+        }
+        if e.path().is_dir() {
+            clear_profile(&e.path());
+        } else {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 fn tail_of(buf: &Mutex<String>) -> String {
     let s = buf.lock().map(|s| s.clone()).unwrap_or_default();
     let chars: Vec<char> = s.trim().chars().collect();
@@ -647,6 +668,41 @@ mod gpu_tests {
         assert!(scene_gpu_from(None));
         assert!(scene_gpu_from(Some("1")));
         assert!(!scene_gpu_from(Some("0")));
+    }
+}
+
+#[cfg(test)]
+mod left_tests {
+    use super::*;
+
+    #[test]
+    fn only_what_that_core_left_goes() {
+        let t = std::env::temp_dir().join(format!("ovs-left-{:08x}", fastrand::u32(..)));
+        for d in [
+            "ovs-chrome-41-ab/Default",
+            "ovs-chrome-417-ab",
+            "ovs-other-41-a",
+        ] {
+            std::fs::create_dir_all(t.join(d)).unwrap();
+        }
+        for f in [
+            "ovs-shapes-41-0.png",
+            "ovs-shapes-9-0.png",
+            "ovs-chrome-41-ab/Default/x",
+        ] {
+            std::fs::write(t.join(f), "x").unwrap();
+        }
+        clear_left_in(&t, 41);
+        let mut left: Vec<String> = std::fs::read_dir(&t)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            ["ovs-chrome-417-ab", "ovs-other-41-a", "ovs-shapes-9-0.png"]
+        );
+        std::fs::remove_dir_all(&t).unwrap();
     }
 }
 

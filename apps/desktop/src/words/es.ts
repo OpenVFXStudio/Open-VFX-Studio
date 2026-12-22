@@ -42,6 +42,7 @@ export const es: ShellWords = {
     working: 'en curso',
     lost: { close: 'Al cerrar se pierde el avance', update: 'Al actualizar se pierde el avance' },
     more: (n) => `y ${n} más`,
+    unsaved: 'Cambios sin guardar',
   },
   notes: {
     took: (ms) => {

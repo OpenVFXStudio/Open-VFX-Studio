@@ -43,6 +43,7 @@ export const ja: ShellWords = {
     working: '作業中',
     lost: { close: '閉じると途中までの作業が失われます', update: '更新すると途中までの作業が失われます' },
     more: (n) => `ほか${n}件`,
+    unsaved: '保存されていない編集内容',
   },
   notes: {
     took: (ms) => {

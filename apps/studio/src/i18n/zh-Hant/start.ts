@@ -26,7 +26,7 @@ export const start: Pick<
   | 'tabs'
   | 'actions'
   | 'welcome'
-  | 'leaving'
+  | 'leaving' | 'saves'
   | 'newProject'
   | 'renderDialog'
 > = {
@@ -441,10 +441,23 @@ export const start: Pick<
     showFewer: '顯示較少',
   },
 
+  saves: {
+    region: '儲存專案',
+    notSaved: '未儲存',
+    why: {
+      diskFull: '磁碟已滿，無法儲存你的編輯。',
+      noAccess: 'OVS 無法寫入專案資料夾，所以不能儲存你的編輯。',
+      folderGone: '找不到專案資料夾，無法儲存你的編輯。',
+      other: '無法儲存你的編輯。',
+    },
+    keepOpen: '請不要關閉 OVS，它會自動重試。',
+    again: '你的編輯已儲存。',
+    unsaved: '尚未儲存的編輯',
+  },
   leaving: {
     pose: '姿勢的變更會遺失。',
     agent: 'AI 代理會停止工作。',
-    jobs: (names, more) => `尚未完成，會遺失：${names}${more ? ` 和另外 ${more} 項` : ''}。`,
+    jobs: (names, more) => `會中途停止：${names}${more ? ` 和另外 ${more} 項` : ''}。`,
     go: { open: '開啟', create: '建立', close: '關閉' },
   },
 

@@ -69,6 +69,14 @@ export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
   const allowed = [...entryFiles(dir), 'README.md']
   for (const f of names) if (!allowed.includes(f)) say(`${f} does not belong in an entry (weights stay with their makers)`)
   for (const f of entryFiles(dir)) if (readFileSync(path.join(dir, f)).includes(13)) say(`${f} has Windows line ends: its hash would differ online`)
+  for (const f of ['LICENSE', 'NOTICE']) {
+    if (!names.includes(f)) continue
+    const bytes = readFileSync(path.join(dir, f))
+    if (bytes.length > 64 * 1024) say(`${f} is longer than 64 KB`)
+    // Control characters, or bytes that are no UTF-8 (U+FFFD).
+    else if (/[\0-\x08\x0e-\x1f\ufffd]/.test(bytes.toString('utf8'))) say(`${f} is not plain text`)
+    else if (!bytes.toString('utf8').trim()) say(`${f} is empty`)
+  }
 
   unknown('recipe.json', r, RECIPE)
   if (r.id !== path.basename(path.resolve(dir))) say('its id is not the name of its folder')

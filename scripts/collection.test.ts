@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 // @ts-expect-error plain .mjs script
 import { addRecord, checkAll, checkEntry, JOBS, release, verifyList, writePages } from './collection.mjs'
 // @ts-expect-error plain .mjs script
-import { inRepository, newKey, publicHex } from './registry-sign.mjs'
+import { buildIndex, inRepository, newKey, publicHex } from './registry-sign.mjs'
 
 const dirs: string[] = []
 const tmp = () => {
@@ -70,8 +70,20 @@ describe('checking an entry', () => {
     ['pickle itself', { 'adapter.py': `import pickle\n${ADAPTER}` }, 'uses pickle'],
     ['weights in the entry', { 'model.safetensors': 'x' }, 'does not belong'],
     ['a lock with an address in it', { 'lock.txt': `${LOCK}--index-url https://evil.example\n` }, 'not name==version'],
+    ['a licence under another name', { 'LICENSE.txt': 'MIT' }, 'LICENSE.txt does not belong'],
+    ['a notice as long as a program', { NOTICE: 'x'.repeat(65 * 1024) }, 'NOTICE is longer than 64 KB'],
+    ['a licence that is no text', { LICENSE: 'MIT\0\x01' }, 'LICENSE is not plain text'],
+    ['an empty licence', { LICENSE: ' \n' }, 'LICENSE is empty'],
     ['Windows line ends', { 'adapter.py': ADAPTER.replace(/\n/g, '\r\n') }, 'line ends'],
   ])('refuses %s', (_name, files, why) => expect(wrongWith({}, files as Record<string, string>)).toContain(why))
+
+  it("takes the makers' LICENSE and NOTICE, signed like the rest and never read as code", () => {
+    // Its words are no code: a text that names pickle or torch.load is a text.
+    const { root, dir } = collection(recipe(), { LICENSE: 'MIT License\n\nCopyright (c) 2025 Somebody\n', NOTICE: 'Uses pickle and torch.load(x) — nothing else.\n' })
+    expect(checkEntry(dir)).toEqual([])
+    const listed = buildIndex(path.join(root, 'models')).recipes[0].files.map((f: { path: string }) => f.path)
+    expect(listed).toEqual(['recipe.json', 'LICENSE', 'NOTICE', 'adapter.py', 'lock.txt'])
+  })
 
   it('knows the same jobs as the app', () => {
     const rs = readFileSync('crates/ovs-core/src/models/builds.rs', 'utf8')
@@ -97,6 +109,16 @@ describe('the pages', () => {
     const page = readFileSync(path.join(dir, 'README.md'), 'utf8')
     expect(page).toContain('`ovs.cleaner`')
     expect(page).toContain('10 s of speech, 2.5 s (2026-12-20, RTX 5090, Windows, driver 621.24)')
+  })
+
+  it('says of a model of the program that only its connection is there', () => {
+    const { root, dir } = collection(recipe({ shipped: true }))
+    writePages(root)
+    const [en, ko, page] = [path.join(root, 'README.md'), path.join(root, 'README.ko.md'), path.join(dir, 'README.md')].map((f) => readFileSync(f, 'utf8'))
+    expect(en).toContain('Takes noise out. OVS has the connection; the model is downloaded.</sub>')
+    expect(ko).toContain('잡음을 지워요. 연결부만 OVS에 있고, 모델은 설치할 때 받아요.</sub>')
+    expect(page).toContain('OVS has the connection already; the model is downloaded when you install it.')
+    for (const text of [en, ko, page]) expect(text).not.toMatch(/[Cc]omes with O|OVS에 들어 있어요/)
   })
 
   it('lists the cards in the same order, however the entry has them', () => {

@@ -31,7 +31,7 @@ describe('the grade', () => {
   })
 
   it('a LUT path is a .cube file directly in luts/', () => {
-    expect(isLutPath('luts/필름 룩.cube')).toBe(true)
-    for (const p of ['luts/.cube', 'luts/../a.cube', 'a.cube', 'luts/x/a.cube', 'luts/a.txt', 'luts/a:b.cube']) expect(isLutPath(p)).toBe(false)
+    for (const p of ['luts/필름 룩.cube', 'luts/Look v1..2.cube']) expect(isLutPath(p)).toBe(true)
+    for (const p of ['luts/.cube', 'luts/../a.cube', 'luts/..', 'luts/..\\a.cube', 'a.cube', 'luts/x/a.cube', 'luts/a.txt', 'luts/a:b.cube']) expect(isLutPath(p)).toBe(false)
   })
 })

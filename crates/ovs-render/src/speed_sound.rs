@@ -601,8 +601,9 @@ fn sound_dest(req: &SoundReq, project_dir: &Path) -> Result<(PathBuf, TimeMap), 
     let tm = map.try_prepare().map_err(bad)?;
     let hash = sha(&[
         // 2: the clip's first frame comes after a lead of the source before it. 3: on the disk before it got its name
-        // (2 could be zeros after a power cut, which no look at it tells from silence).
-        b"speed-sound-3",
+        // (2 could be zeros after a power cut, which no look at it tells from silence). 4: a sound that starts late in
+        // its file does so here.
+        b"speed-sound-4",
         stamp(src)?.as_bytes(),
         serde_json::to_string(map)
             .map_err(|e| bad(e.to_string()))?
@@ -650,7 +651,19 @@ async fn decode(
         os("-i"),
         src.as_os_str().to_owned(),
     ];
-    args.extend(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar"].map(os));
+    args.extend(
+        [
+            "-map",
+            "0:a:0",
+            "-vn",
+            "-sn",
+            "-dn",
+            "-af",
+            ovs_media::KEEP_PLACE,
+        ]
+        .map(os),
+    );
+    args.extend(["-ac", "2", "-ar"].map(os));
     args.push(os(sr.to_string()));
     args.extend(["-c:a", "pcm_f32le", "-f", "f32le"].map(os));
     args.push(dest.as_os_str().to_owned());

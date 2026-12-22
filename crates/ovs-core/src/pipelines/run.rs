@@ -61,6 +61,8 @@ pub struct Ask {
 /// A checked pipeline run, ready for its job.
 #[derive(Debug, Clone)]
 pub struct Request {
+    /// The project it was asked in: its results go there, whatever is open when it runs ([`crate::landing`]).
+    pub project: PathBuf,
     pub code: String,
     pub name: Option<String>,
     /// The declared models, installed, in the order declared.
@@ -482,6 +484,7 @@ pub fn prepare(m: &Models, svc: &ProjectService, ask: Ask) -> ApiResult<Request>
         technique: None,
     };
     Ok(Request {
+        project: dir,
         meta: made_of(&card, &models, &addons),
         code: ask.code,
         name,
@@ -531,7 +534,7 @@ pub fn start(m: Arc<Models>, svc: Arc<ProjectService>, req: Request) -> Job {
     })
 }
 
-/// The job body: the engine runs the code (one-shot models run here when it asks), then the files it saved are
+/// The job body, in the project it was asked in: the engine runs the code (one-shot models run here when it asks), then the files it saved are
 /// imported in one undoable step.
 pub async fn run(
     m: Arc<Models>,
@@ -539,7 +542,8 @@ pub async fn run(
     req: Request,
     ctx: JobCtx,
 ) -> Result<Value, JobError> {
-    let (dir, _) = svc.require().map_err(|e| JobError::failed(e.message))?;
+    let dir = req.project.clone();
+    crate::landing::still_there(&dir)?;
     let rel = format!("generated/{}", ctx.id());
     let out = dir.join(&rel);
     // Cancelled: nothing of it stays. The files a failed run had finished do (hours of work, perhaps).

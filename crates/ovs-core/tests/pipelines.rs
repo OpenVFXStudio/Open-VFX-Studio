@@ -154,6 +154,29 @@ async fn too_long_code() {
 }
 
 #[tokio::test]
+async fn an_import_that_is_not_there_is_refused_before_the_job_waits() {
+    let b = bench().await;
+    let code = format!("{CODE}\n#lacks: soundfile\n");
+    let r = b
+        .run(json!({"code": code, "models": ["fam-test"], "actor": agent()}))
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    let e = error(&r);
+    assert_eq!(e["code"], "PipelineImports");
+    assert_eq!(e["missing"], json!(["soundfile"]));
+    let said = e["message"].as_str().unwrap();
+    let line = code.lines().count();
+    assert!(
+        said.starts_with(&format!("pipeline.py line {line}: soundfile is not in")),
+        "{said}"
+    );
+    assert!(said.contains("kit.open_audio(path)"), "{said}");
+    let jobs = b.core.handle().service().jobs().list();
+    assert!(jobs.is_empty(), "no job was queued");
+    assert_eq!(b.got("imports")[0]["code"], code);
+}
+
+#[tokio::test]
 async fn undeclared_or_missing_model() {
     let b = bench().await;
     let r = b
@@ -1044,4 +1067,44 @@ async fn save_look_refuses_a_pipeline_card_and_names_save_technique() {
     );
     let looks = b.core.get("/api/looks").await.json();
     assert_eq!(looks, json!([]), "{looks}");
+}
+
+/// A pipeline belongs to the project it was asked in: waiting in the queue while another is opened, it is made in its
+/// own project's folder, and its picture lands there when that is opened again. It runs once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_pipeline_is_made_in_the_project_it_was_asked_in() {
+    let b = bench().await;
+    let held = b.core.hold_the_queue();
+    let job = b
+        .started(json!({"code": CODE, "models": ["fam-test"], "inputs": {"prompt": "a cat"}, "actor": human()}))
+        .await;
+    let copy = b.core.open_a_copy(&b.proj).await;
+    let before = b.core.contents().await;
+    held.let_go();
+    let j = b.end(job["id"].as_str().unwrap()).await;
+    b.core.waits_for(&j, &b.proj, &copy, &before).await;
+    b.core.lands_in(&b.proj, &before).await;
+    let p = b.core.get("/api/project").await.json();
+    let path = format!("generated/{}/image-1.png", job["id"].as_str().unwrap());
+    let assets = p["project"]["assets"].as_object().unwrap();
+    assert!(assets.values().any(|a| a["path"] == path), "{p}");
+    assert_eq!(b.got("pipeline").len(), 1);
+}
+
+/// Its project's folder went while it waited: the job says so before a model runs, and does not make the folder again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_pipeline_whose_project_is_gone_runs_nothing() {
+    let b = bench().await;
+    let held = b.core.hold_the_queue();
+    let job = b
+        .started(json!({"code": CODE, "models": ["fam-test"], "inputs": {"prompt": "a cat"}, "actor": human()}))
+        .await;
+    b.core.open_a_copy(&b.proj).await;
+    std::fs::remove_dir_all(&b.proj).unwrap();
+    held.let_go();
+    let j = b.end(job["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "failed", "{j}");
+    assert!(j["error"].as_str().unwrap().contains("is not there"), "{j}");
+    assert_eq!(b.got("pipeline").len(), 0);
+    assert!(!b.proj.exists());
 }

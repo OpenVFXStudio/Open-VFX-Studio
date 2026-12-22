@@ -26,10 +26,12 @@ use ovs_media::TempDir;
 use ovs_project::{Actor, Item};
 use ovs_render::clean as sound;
 use ovs_render::tone::ClipSoundReq;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
+use crate::landing::{Edit, Landing, What, changed, or_wait, still_there};
 use crate::models::Models;
 use crate::models::contract::{self, CLEAN_SOUND, Speed};
 use crate::models::recipe::Recipe;
@@ -202,15 +204,15 @@ struct Work {
 }
 
 /// "Remove noise" as asked for.
-struct Asked {
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Asked {
     items: Vec<String>,
     sequence: String,
     amount: f64,
     one_voice: bool,
     /// Also what is cleaned already (by this model or another).
     again: bool,
-    actor: Actor,
-    run_id: Option<String>,
 }
 
 async fn remove(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
@@ -237,10 +239,10 @@ async fn remove(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Va
         amount,
         one_voice: one("oneVoice"),
         again: one("again"),
-        actor: f.opt_actor("actor")?.unwrap_or_else(default_actor),
-        run_id: b.get("runId").and_then(Value::as_str).map(str::to_string),
     };
-    app.svc.may_edit(&asked.actor, None, None)?;
+    let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    let run_id = b.get("runId").and_then(Value::as_str).map(str::to_string);
+    app.svc.may_edit(&actor, None, None)?;
     // Of several (a whole track) the ones without sound are left out.
     let mut clips = vec![];
     let mut with_sound = vec![];
@@ -273,12 +275,13 @@ async fn remove(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Va
         .await?
         .map_err(|e| ApiError::internal(format!("a source cannot be read: {e}")))?;
     if works.is_empty() {
-        let applied = put(&app.svc, &project, &asked)?;
+        let applied = put(&app.svc, &project, &asked, &actor, run_id.as_deref())?;
         return Ok(Json(json!({ "applied": applied })));
     }
     // With their folder away a model that is installed would seem to be missing.
     crate::models::folder::use_in(&app.home)?;
-    let job = start(models, app.svc.clone(), model?, project, works, asked);
+    let by = (actor, run_id);
+    let job = start(models, app.svc.clone(), model?, project, works, asked, by);
     Ok(Json(json!(job)))
 }
 
@@ -327,12 +330,14 @@ fn start(
     project: PathBuf,
     works: Vec<Work>,
     asked: Asked,
+    (actor, run_id): (Actor, Option<String>),
 ) -> Job {
     let subject = file_name(&works[0].src);
     let total: f64 = works.iter().flat_map(|w| &w.runs).map(length).sum();
     let label = format!("Remove noise: {subject}");
     let jobs = svc.clone();
     let spec = JobSpec::new(KIND, label, true, move |ctx| async move {
+        still_there(&project)?;
         ctx.log(format!("Removing noise with {}…", r.name));
         let work = TempDir::new_in(&project.join("cache").join("sound"), "clean")
             .await
@@ -356,13 +361,25 @@ fn start(
             }
         }
         // What was cleaned stays, whatever becomes of the edit: asked again, it is there at once.
-        let applied = put(&svc, &project, &asked).map_err(|e| {
-            JobError::failed(format!(
+        let done = put(&svc, &project, &asked, &actor, run_id.as_deref())
+            .map(|applied| json!({ "applied": applied, "model": r.id }));
+        if let Err(e) = &done
+            && !changed(e)
+        {
+            return Err(JobError::failed(format!(
                 "The noise is removed, but the clip could not be changed: {} Do Remove noise again: it takes no time now.",
                 e.message
-            ))
-        })?;
-        Ok(json!({ "applied": applied, "model": r.id }))
+            )));
+        }
+        let out = project.join("generated").join(ctx.id());
+        or_wait(done, &project, &out, &[], || {
+            Landing::Edit(Box::new(Edit {
+                actor,
+                run_id,
+                edit: What::CleanSound(asked),
+            }))
+        })
+        .await
     })
     .with_size(total)
     .about(subject);
@@ -405,7 +422,15 @@ async fn clean_run(
 }
 
 /// Sets the tool on every asked clip that is still there, as one edit: their ids.
-fn put(svc: &ProjectService, project: &Path, asked: &Asked) -> ApiResult<Vec<String>> {
+pub(crate) fn put(
+    svc: &ProjectService,
+    project: &Path,
+    asked: &Asked,
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Vec<String>> {
+    // The clips of another project may have the same ids, or none of them.
+    svc.require_in(project)?;
     let mut there = vec![];
     let mut ops = vec![];
     for id in &asked.items {
@@ -418,13 +443,7 @@ fn put(svc: &ProjectService, project: &Path, asked: &Asked) -> ApiResult<Vec<Str
         there.push(id.clone());
     }
     if !ops.is_empty() {
-        svc.apply_in(
-            project,
-            &ops,
-            &asked.actor,
-            asked.run_id.as_deref(),
-            Some("Remove noise"),
-        )?;
+        svc.apply_in(project, &ops, actor, run_id, Some("Remove noise"))?;
     }
     Ok(there)
 }

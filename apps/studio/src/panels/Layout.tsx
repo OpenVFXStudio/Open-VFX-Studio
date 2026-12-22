@@ -26,6 +26,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { LicenceCheckDialog } from './LicenceCheckDialog'
 import { MakeAgainDialog } from './MakeAgainDialog'
 import { NeedsModelCard } from '../needs/NeedsModel'
+import { SaveStrip } from './SaveStrip'
 import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
@@ -81,11 +82,12 @@ export function ProjectBar() {
   )
 }
 
-/** Whether the last edit has reached the project's folder (every edit is saved as it is made). */
+/** Whether every edit has reached the project's folder (each is saved a moment after it is made). */
 function Saved() {
   const m = useT()
-  const saving = useStudio((s) => s.saving)
-  return <span className="project-saved">{saving ? m.workspace.saving : m.workspace.saved}</span>
+  const saving = useStudio((s) => s.saving || s.unsaved)
+  const failed = useStudio((s) => s.saveProblem !== null)
+  return <span className={failed ? 'project-saved failed' : 'project-saved'}>{failed ? m.saves.notSaved : saving ? m.workspace.saving : m.workspace.saved}</span>
 }
 
 /** The title bar's red "Recording 03:12" while a recording runs or is paused (the recording bar has the controls). */
@@ -218,6 +220,7 @@ export function Layout() {
   return (
     <div className="studio editor">
       <ProjectBar />
+      <SaveStrip />
       <ClosingStrip />
       <Notices />
       <Work />

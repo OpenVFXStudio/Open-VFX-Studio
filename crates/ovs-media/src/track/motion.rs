@@ -2,7 +2,7 @@
 
 /// Where a picture's content goes: a point `p` (from the picture's middle, x right and y down, lengths in shares of
 /// the picture's width) goes to `size · R(turn) · p + (x, y)`. `turn` is in radians, clockwise as seen.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Motion {
     pub x: f64,
     pub y: f64,

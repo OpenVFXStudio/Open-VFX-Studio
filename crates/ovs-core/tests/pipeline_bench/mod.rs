@@ -455,6 +455,28 @@ impl Spawner for Fake {
             };
             let (kill, fake) = (kill.clone(), self.clone());
             tokio::spawn(play_kept(in_r, (out_w, err_w), tx, kill, fake, pid));
+        } else if args.last().is_some_and(|a| a == "imports") {
+            // The engine's Python, asked what the code imports: it lacks what a line `#lacks: <module>` names.
+            let fake = self.clone();
+            tokio::spawn(async move {
+                let mut stdin = String::new();
+                let _ = in_r.read_to_string(&mut stdin).await;
+                let mut job: Value = serde_json::from_str(&stdin).unwrap();
+                let missing: Vec<Value> = job["code"]
+                    .as_str()
+                    .unwrap()
+                    .lines()
+                    .enumerate()
+                    .filter_map(|(i, l)| Some((i, l.strip_prefix("#lacks: ")?)))
+                    .map(|(i, m)| json!({"module": m, "line": i + 1}))
+                    .collect();
+                job["op"] = json!("imports");
+                fake.got.lock().unwrap().push(job);
+                let line = json!({"result": {"missing": missing, "there": ["numpy"]}});
+                let _ = out_w.write_all(format!("{line}\n").as_bytes()).await;
+                drop(out_w);
+                let _ = tx.send(0);
+            });
         } else if is_runner {
             // A one-shot model's own process: the job on stdin (kept as op "generate").
             let fake = self.clone();

@@ -4,6 +4,7 @@
 //! core, so it outlives the agent's turn and connection. Each step is the tool call itself, through the app's own
 //! router: same checks, refusals and answers as the call alone.
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::extract::State;
@@ -124,6 +125,8 @@ async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Val
         .unwrap_or_default();
     // Begun now, so the agent gets its id at once (the job may wait in its lane).
     // It names no session: a chain goes on when the agent that began it leaves.
+    // A step never runs against another project than the one the chain was asked in.
+    let project = app.svc.dir();
     let run = app
         .svc
         .begin_run_of(&actor, &format!("Chain: {label}"), Some(run_side), None)?;
@@ -142,7 +145,7 @@ async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Val
             false,
             move |ctx| async move {
                 let _guard = guard;
-                run_chain(a, steps, actor, side, seen, run_id, ctx).await
+                run_chain(a, project, steps, actor, side, seen, run_id, ctx).await
             },
         )
         .in_lane(LANE_CHAIN)
@@ -311,6 +314,7 @@ impl Progress<'_> {
 #[allow(clippy::too_many_arguments)]
 async fn run_chain(
     app: AppState,
+    project: Option<PathBuf>,
     steps: Vec<Step>,
     actor: Actor,
     side: &'static str,
@@ -319,8 +323,6 @@ async fn run_chain(
     ctx: JobCtx,
 ) -> Result<Value, JobError> {
     let jobs = app.svc.jobs().clone();
-    // The project the chain edits: a step never runs against another one opened meanwhile.
-    let project = app.svc.dir();
     let moved = || app.svc.dir() != project;
     const MOVED: &str = "another project was opened, so the chain stopped";
     let session = ToolSession::new(side)

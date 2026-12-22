@@ -193,7 +193,7 @@ async fn what_follows_something_in_a_steadied_clip_stands_still_with_it() {
     assert_eq!(r.status, 200, "{}", r.text());
     // How far apart the places of the pinned clip are, in pixels of the 1920 wide picture.
     let apart = async || {
-        let ask = json!({ "item": "p", "sequence": s.seq, "clip": "c", "box": { "x": 0.3, "y": 0.3, "w": 0.3, "h": 0.4 },
+        let ask = json!({ "item": "p", "sequence": s.seq, "clip": "c", "box": { "x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8 },
             "method": "area", "atSec": 10.0 / 30.0, "actor": human() });
         let r = s.core.post("/api/track/follow", ask).await;
         assert_eq!(r.status, 200, "{}", r.text());
@@ -217,4 +217,31 @@ async fn what_follows_something_in_a_steadied_clip_stands_still_with_it() {
     assert_eq!(j["state"], "done", "{j}");
     let steadied = apart().await;
     assert!(steadied < 6.0, "{steadied}, unsteadied {shaking}");
+}
+
+/// Asked in one project, done while a copy of it is open: the edit waits for its own project.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_steadying_and_its_preview_belong_to_the_project_they_were_asked_in() {
+    let s = setup().await;
+    let held = s.core.hold_the_queue();
+    let ask = json!({ "item": "c", "sequence": s.seq, "amount": 1, "actor": human() });
+    let r = s.core.post("/api/track/steady", ask).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let url = format!(
+        "/api/track/steadied?asset={}&from=2&to=22&amount=1&zoom=1.1",
+        s.asset
+    );
+    let shown = s.core.get(&url).await.json();
+    assert_eq!(shown["state"], "making", "{shown}");
+    let copy = s.core.open_a_copy(&s.dir).await;
+    let before = s.core.contents().await;
+    held.let_go();
+    let j = job_done(&s, r.json()["job"]["id"].as_str().unwrap()).await;
+    s.core.waits_for(&j, &s.dir, &copy, &before).await;
+    let p = job_done(&s, shown["job"].as_str().unwrap()).await;
+    assert_eq!(p["state"], "done", "{p}");
+    let file = shown["path"].as_str().unwrap();
+    assert!(s.dir.join(file).is_file() && !copy.join(file).exists());
+    s.core.lands_in(&s.dir, &before).await;
+    assert_eq!(steady_of(&s).await["amount"], json!(1));
 }

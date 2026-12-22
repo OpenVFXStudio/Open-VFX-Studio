@@ -41,6 +41,7 @@ export const zhHans: ShellWords = {
     working: '进行中',
     lost: { close: '关闭后进度会丢失', update: '更新后进度会丢失' },
     more: (n) => `还有 ${n} 项`,
+    unsaved: '尚未保存的编辑',
   },
   notes: {
     took: (ms) => {
