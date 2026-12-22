@@ -287,7 +287,16 @@ export type SideTab = 'media' | 'generate' | 'vfx' | 'edits' | 'history' | 'jobs
 /** Project-bar actions that need a path (a system picker in the desktop app, else a typed path). */
 export type PathAction = 'open' | 'new' | 'import' | 'render'
 
+/** The timeline's in / out range in frames; `out` is the first frame after it (as a clip's end is). */
+export type TimelineRange = { in: number; out: number }
+
 export interface StudioState {
+  /** The in / out range of the sequence shown, and whether playback loops (timeline/marks.ts). This window's own: never
+   *  in the project, and each sequence has its range while the window is open. */
+  range: TimelineRange | null
+  loop: boolean
+  /** The preview is playing (either way). */
+  playing: boolean
   project: Project | null
   dir: string | null
   /** A newly opened project's history is on its way: History shows its rows' shape until the side read lands. */
@@ -690,6 +699,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
     }
 
     return {
+      range: null,
+      loop: false,
+      playing: false,
       project: null,
       dir: null,
       historyWaiting: false,
@@ -991,6 +1003,14 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       dismissToast: () => set({ toast: null, toastAbout: null }),
       showToast: (toast, about) => set({ toast, toastAbout: about ?? null }),
     }
+  })
+  // The range is the sequence's it was set on: another sequence (or project) shows its own, or none.
+  const ranges = new Map<string, TimelineRange | null>()
+  const shown = (s: StudioState) => `${s.project?.id ?? ''}|${s.currentSequence ?? ''}`
+  store.subscribe((s, prev) => {
+    if (shown(s) === shown(prev)) return
+    ranges.set(shown(prev), prev.range)
+    if (s.range === prev.range) store.setState({ range: ranges.get(shown(s)) ?? null })
   })
   store.subscribe((s, prev) => {
     if (!s.toastAbout) return
