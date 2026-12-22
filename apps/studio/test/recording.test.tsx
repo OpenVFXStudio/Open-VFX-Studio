@@ -225,7 +225,7 @@ describe('the Record dialog', () => {
     fireEvent.click(within(d).getByRole('checkbox', { name: 'Computer sound' }))
     // Chromium's `communications` entry is not offered; `default` says which device it is.
     const mic = within(d).getByRole('combobox', { name: 'Mic' }) as HTMLSelectElement
-    await waitFor(() => expect([...mic.options].map((o) => o.textContent)).toEqual(['None', 'Default mic (USB Mic)', 'USB Mic']))
+    await waitFor(() => expect([...mic.options].map((o) => o.textContent)).toEqual(['No mic', 'Default mic (USB Mic)', 'USB Mic']))
     fireEvent.change(mic, { target: { value: 'mic1' } })
     fireEvent.click(within(d).getByRole('button', { name: 'Start recording' }))
     await waitFor(() => expect(bridge.start).toHaveBeenCalledTimes(1))

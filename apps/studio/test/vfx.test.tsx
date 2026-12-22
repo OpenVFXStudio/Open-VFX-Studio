@@ -349,7 +349,7 @@ describe('VFX tab', () => {
           : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Cut out person' }))
-    expect(await screen.findByText(en.errors.needsModel('BiRefNet', '0.5'))).toBeTruthy()
+    expect(await screen.findByText(en.errors.needsModel('BiRefNet', '0.5 GB'))).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Install' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/api/models/birefnet/install')).toBe(true))
   })
@@ -416,7 +416,7 @@ describe('VFX tab', () => {
       u === '/api/vfx/pick/start' ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs SAM 2.1 (0.9 GB download).', item: 'sam2-hiera-large' } }), { status: 409 }) : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Select subject' }))
-    expect(await screen.findByText(en.errors.needsModel('SAM 2.1', '0.9'))).toBeTruthy()
+    expect(await screen.findByText(en.errors.needsModel('SAM 2.1', '0.9 GB'))).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Install' })).toBeTruthy()
   })
 

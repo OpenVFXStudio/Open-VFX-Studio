@@ -325,8 +325,8 @@ describe('the Model | Technique switch', () => {
     expect((within(form).getByRole('button', { name: 'Run' }) as HTMLButtonElement).disabled).toBe(true)
     expect(form.textContent).toContain('Install the models it uses first.')
     // The name is on the row already: the button says the size (its name says which).
-    expect(within(uses).getByRole('button', { name: 'Install SDXL (7 GB)' }).textContent).toBe('Install (7 GB)')
-    fireEvent.click(within(uses).getByRole('button', { name: 'Install SDXL (7 GB)' }))
+    expect(within(uses).getByRole('button', { name: 'Install SDXL (7\u00a0GB)' }).textContent).toBe('Install (7\u00a0GB)')
+    fireEvent.click(within(uses).getByRole('button', { name: 'Install SDXL (7\u00a0GB)' }))
     await waitFor(() => expect(posts('/api/models/sdxl/install')).toHaveLength(1))
     await waitFor(() => expect(useStudio.getState().jobs.some((j) => j.id === 'i1')).toBe(true))
     // The add-on: the library, on its name.

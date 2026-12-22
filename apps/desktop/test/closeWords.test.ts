@@ -10,7 +10,7 @@ describe('closeQuestion', () => {
   it('one line for each job, its name and how far it is; only what is lost says so, and comes first', () => {
     const q = closeQuestion('close', [piece('a.mp4'), piece('b.mp4', { waiting: true }), piece('Wan 2.2', { kind: 'generate', fate: 'lost' })], 'en')
     expect(q.message).toBe('Still working. Close anyway?')
-    expect(q.detail).toBe('• Wan 2.2 (42%): Lost if you close\n• a.mp4 (42%)\n• b.mp4 (waiting)')
+    expect(q.detail).toBe('• Wan 2.2 (42%): Progress lost if you close\n• a.mp4 (42%)\n• b.mp4 (waiting)')
     expect(q.buttons).toEqual(['Keep working', 'Close when done', 'Close anyway'])
     expect(closeQuestion('close', [piece('Codex', { kind: 'agent', fate: 'agentStops' })], 'ko')).toMatchObject({ message: '작업 중이에요. 닫을까요?', detail: '• Codex (작업 중)' })
   })

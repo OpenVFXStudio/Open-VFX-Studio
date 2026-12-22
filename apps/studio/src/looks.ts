@@ -286,8 +286,8 @@ export function lookRefusal(e: unknown, look: string, m: Messages = t()): string
   return addonRefusal(e, m)
 }
 
-/** A model's setting by its name in the forms, else its id in quotes. */
-const settingName = (id: string, m: Messages): string => ({ ...m.techniques.field, ...m.generate.field })[id as keyof Messages['techniques']['field']] ?? formats().quote(id)
+/** A model's setting in quotes, by its name in the forms when it has one. */
+const settingName = (id: string, m: Messages): string => formats().quote(({ ...m.techniques.field, ...m.generate.field } as Record<string, string>)[id] ?? id)
 
 /** The toast of a picture made with a look: what it was made with, then what the core noted. */
 export function resultToast(name: string, info: LookRun, m: Messages = t()): string {

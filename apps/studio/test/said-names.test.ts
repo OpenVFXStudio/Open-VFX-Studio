@@ -43,9 +43,9 @@ describe('why a model does not run here', () => {
   })
 })
 
-it('a setting a model no longer takes is named as in its form, one without a name in quotes', () => {
+it('a setting a model no longer takes is named as in its form', () => {
   const said = resultToast('Neon', { id: 'l', version: 1, droppedDefaults: ['steps', 'cfg_zero'] } as never, MESSAGES.en)
-  expect(said).toContain('Steps, “cfg_zero”')
+  expect(said).toContain('“Steps”, “cfg_zero”')
 })
 
 describe('spaces that must not break a line', () => {

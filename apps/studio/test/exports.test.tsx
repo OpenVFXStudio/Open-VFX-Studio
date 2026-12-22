@@ -132,12 +132,12 @@ describe('what is said beforehand', () => {
     expect(sizeOf({ ...at, format: 'm4a' })).toEqual({ bytes: 1_440_000, most: false })
     const p = sizeOf({ ...at, format: 'prores' })!
     expect(p.most).toBe(true)
-    expect(roughBytes(p.bytes)).toBe('1.2 GB')
+    expect(roughBytes(p.bytes)).toBe('1.2\u00a0GB')
     expect(sizeOf({ ...at, format: 'wav', seconds: 0 })).toBeNull()
   })
   it('bars, sizes in words, endings', () => {
     expect([barsIn('project', 1, 9), barsIn('youtube', 1280, 720), barsIn('youtube', 1080, 1920), barsIn('instagram', 1920, 1080)]).toEqual([null, null, 'sides', 'top'])
-    expect([roughBytes(400), roughBytes(34_400_000), roughBytes(120_000_000)]).toEqual(['1 KB', '34 MB', '120 MB'])
+    expect([roughBytes(400), roughBytes(34_400_000), roughBytes(120_000_000)]).toEqual(['1\u00a0KB', '34\u00a0MB', '120\u00a0MB'])
     expect(withExt('C:/a.b/film', 'gif')).toBe('C:/a.b/film')
   })
 })
