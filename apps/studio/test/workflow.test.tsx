@@ -4,7 +4,7 @@ import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within }
 import { Layout } from '../src/panels/Layout'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
-import { RULER_H, TRACK_H } from '../src/timeline/hitTest'
+import { RULER_H } from '../src/timeline/hitTest'
 
 type Call = { method: string; url: string; body: any }
 let calls: Call[] = []
@@ -257,8 +257,8 @@ describe('Media tab', () => {
     const data: Record<string, string> = { 'application/x-ovs-asset': 'a' }
     const dataTransfer = { types: Object.keys(data), getData: (t: string) => data[t] ?? '', dropEffect: 'none' }
     const tl = screen.getByTestId('timeline')
-    // Below the ruler and the first track = the second track (t2, free after frame 400); x = 500 px at 1 frame/px.
-    const at = (ev: Event) => (Object.defineProperties(ev, { clientX: { value: 500 }, clientY: { value: RULER_H + TRACK_H + 10 } }), ev)
+    // Under the ruler: the captions (28 px), t3 (60 px), then t2 (free after frame 400); x = 500 px at 1 frame/px.
+    const at = (ev: Event) => (Object.defineProperties(ev, { clientX: { value: 500 }, clientY: { value: RULER_H + 28 + 60 + 10 } }), ev)
     fireEvent(tl, at(createEvent.dragOver(tl, { dataTransfer })))
     fireEvent(tl, at(createEvent.drop(tl, { dataTransfer })))
     await waitFor(() => expect(posts('/api/ops')).toHaveLength(1))

@@ -52,7 +52,7 @@ describe('setTrack', () => {
     expect(err({ op: 'setTrack', sequence: s.seq, track: 'nope', patch: { muted: true } })).toBe('NotFound')
     expect(err({ op: 'setTrack', sequence: s.seq, track: s.cc } as never)).toBe('Invalid')
     expect(err({ op: 'setTrack', sequence: s.seq, track: s.cc, patch: { muted: 'yes' } } as never)).toBe('Invalid')
-    expect(err({ op: 'setTrack', sequence: s.seq, track: s.cc, patch: { name: 'x' } } as never)).toBe('Invalid')
+    expect(err({ op: 'setTrack', sequence: s.seq, track: s.cc, patch: { kind: 'video' } } as never)).toBe('Invalid')
   })
 
   it('a hidden track is left out of resolve', () => {
@@ -140,6 +140,6 @@ describe('blur items', () => {
       { op: 'addItem', sequence: s.seq, track: 'tb', item: blur('b1', 10, 30) },
     ])
     const otio = JSON.stringify(toOtio(s.state.project, s.state.sequences, s.seq, { projectDir: '', sceneFiles: {} }))
-    expect(otio).not.toContain('b1')
+    expect(otio).not.toContain('"b1"')
   })
 })

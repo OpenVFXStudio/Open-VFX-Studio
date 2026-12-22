@@ -76,6 +76,7 @@ pub fn apply_json(
         dirty_set: HashSet::new(),
         touched: IndexMap::new(),
         log: IndexMap::new(),
+        removed_tracks: HashSet::new(),
     };
     let mut inverses: Vec<Vec<Op>> = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
@@ -266,6 +267,12 @@ fn split_pieces(item: &Item, at: i64, right_id: &str) -> (Item, Item) {
         }
         _ => unreachable!("left and right are clones of one item"),
     }
+    // Both halves of a linked pair split at one frame make two pairs.
+    if let Item::Clip(c) = &mut right
+        && let Some(link) = &c.link
+    {
+        c.link = Some(format!("{link}@{at}"));
+    }
     right.set_id(right_id.to_string());
     (left, right)
 }
@@ -332,16 +339,94 @@ pub fn room_after(seq: &Sequence, item: &str) -> Option<i64> {
     None
 }
 
-/// `insertAt`: validates an optional insert index for a list of `len`.
+/// `insertAt`: validates an optional insert index for a list of `len`. An index past the end is the end: an undo's index
+/// may come from a longer list (others were removed since).
 fn insert_at(index: Option<&Value>, len: usize) -> R<usize> {
     let Some(v) = index else { return Ok(len) };
     match int_of(v) {
-        Some(i) if i >= 0 && (i as u64) <= len as u64 => Ok(i as usize),
-        _ => Err(invalid(
-            format!("index must be an integer in [0, {len}]"),
-            None,
-        )),
+        Some(i) if i >= 0 => Ok(usize::try_from(i).map_or(len, |i| i.min(len))),
+        _ => Err(invalid("index must be an integer, 0 or more", None)),
     }
+}
+
+/// The ids of the tracks `(after, before)` which the one at `i` stands, for an inverse that puts it there back. TS
+/// `besideOf`.
+fn beside_of(tracks: &[Track], i: usize) -> (Option<String>, Option<String>) {
+    let id = |t: Option<&Track>| t.map(|t| t.id.clone());
+    (
+        id(i.checked_sub(1).and_then(|p| tracks.get(p))),
+        id(tracks.get(i + 1)),
+    )
+}
+
+/// Where to insert a track: behind `after`, else in front of `before`, else at `index`. TS `trackPlace`.
+fn track_place(tracks: &[Track], o: &Map<String, Value>) -> R<usize> {
+    let at = insert_at(o.get("index"), tracks.len())?;
+    let find = |k: &str| {
+        let id = o.get(k).and_then(Value::as_str)?;
+        tracks.iter().position(|t| t.id == id)
+    };
+    Ok(find("after")
+        .map(|i| i + 1)
+        .or_else(|| find("before"))
+        .unwrap_or(at))
+}
+
+/// A locked track's items are not edited. No `item` on the error: the lock is the track's, not one actor's on an item.
+fn check_track_lock(t: &Track) -> R<()> {
+    if !t.locked {
+        return Ok(());
+    }
+    Err(OpError::new(
+        codes::LOCKED,
+        format!(
+            "track {} ({}) is locked: unlock it with setTrack {{locked: false}} first",
+            t.name, t.id
+        ),
+        None,
+    ))
+}
+
+/// `track` with a `setTrack` patch applied (its items left out), and the patch that puts back exactly the fields it
+/// names. TS `patchedTrack`.
+fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)> {
+    let Some(patch) = patch.and_then(Value::as_object) else {
+        return Err(invalid("setTrack needs a patch", None));
+    };
+    need!(
+        !patch.is_empty(),
+        None,
+        "setTrack needs at least one field to set"
+    );
+    let mut next = to_map(&track.with_items(vec![]));
+    let mut back = TrackPatch::default();
+    for (k, v) in patch {
+        match k.as_str() {
+            "muted" => back.muted = Some(track.muted),
+            "locked" => back.locked = Some(track.locked),
+            "solo" => back.solo = Some(track.solo),
+            "name" => back.name = Some(track.name.clone()),
+            "height" => back.height = Some(track.height),
+            "color" => back.color = Some(track.color.clone()),
+            "group" => back.group = Some(track.group.clone()),
+            _ => return Err(invalid(format!("{k} cannot be set on a track"), None)),
+        }
+        let flag = matches!(k.as_str(), "muted" | "locked" | "solo");
+        need!(!flag || v.is_boolean(), None, "{k} must be true or false");
+        // Stored as absent: a false flag, a null height, colour or group.
+        let absent = match k.as_str() {
+            "locked" | "solo" => v == &Value::Bool(false),
+            "height" | "color" | "group" => v.is_null(),
+            _ => false,
+        };
+        if absent {
+            next.remove(k);
+        } else {
+            next.insert(k.clone(), v.clone());
+        }
+    }
+    let next = parse_json(Value::Object(next)).map_err(|e| invalid(format!("track: {e}"), None))?;
+    Ok((next, back))
 }
 
 /// First index whose item starts at or after `start` (items sorted by start).
@@ -399,10 +484,16 @@ enum Undo {
         at: usize,
         track: Track,
     },
-    TrackMuted {
+    /// `old`: its fields (no items).
+    TrackSet {
         seq: String,
         at: usize,
-        old: bool,
+        old: Track,
+    },
+    TrackMoved {
+        seq: String,
+        from: usize,
+        to: usize,
     },
     MarkerInserted {
         seq: String,
@@ -412,6 +503,11 @@ enum Undo {
         seq: String,
         at: usize,
         marker: Marker,
+    },
+    MarkerReplaced {
+        seq: String,
+        at: usize,
+        old: Marker,
     },
     CommentInserted {
         seq: String,
@@ -489,6 +585,8 @@ struct Ctx<'a> {
     dirty_set: HashSet<String>,
     touched: Touched,
     log: IndexMap<String, LogEntry>,
+    /// (sequence, track) of the tracks the batch removed.
+    removed_tracks: HashSet<(String, String)>,
 }
 
 /// Builds (if needed) and returns a sequence's item index. Free function so callers can borrow `st` alongside.
@@ -530,13 +628,23 @@ impl Ctx<'_> {
                 Undo::TrackRemoved { seq, at, track } => {
                     st.sequences[&seq].tracks.insert(at, track)
                 }
-                Undo::TrackMuted { seq, at, old } => st.sequences[&seq].tracks[at].muted = old,
+                Undo::TrackSet { seq, at, old } => {
+                    let t = &mut st.sequences[&seq].tracks[at];
+                    let items = std::mem::take(&mut t.items);
+                    *t = Track { items, ..old };
+                }
+                Undo::TrackMoved { seq, from, to } => {
+                    let tracks = &mut st.sequences[&seq].tracks;
+                    let t = tracks.remove(to);
+                    tracks.insert(from, t);
+                }
                 Undo::MarkerInserted { seq, at } => {
                     st.sequences[&seq].markers.remove(at);
                 }
                 Undo::MarkerRemoved { seq, at, marker } => {
                     st.sequences[&seq].markers.insert(at, marker)
                 }
+                Undo::MarkerReplaced { seq, at, old } => st.sequences[&seq].markers[at] = old,
                 Undo::CommentInserted { seq, at } => {
                     st.sequences[&seq].comments.remove(at);
                 }
@@ -844,7 +952,9 @@ impl Ctx<'_> {
                 iv.and_then(Value::as_str),
             ));
         };
-        let item = self.seq(&seq).tracks[ti].items[ii].clone();
+        let track = &self.seq(&seq).tracks[ti];
+        check_track_lock(track)?;
+        let item = track.items[ii].clone();
         self.check_access(expect, &item)?;
         Ok((seq, ti, item, expect))
     }
@@ -880,6 +990,7 @@ impl Ctx<'_> {
             "addTrack" => self.add_track(o),
             "removeTrack" => self.remove_track(o),
             "setTrack" => self.set_track(o),
+            "moveTrack" => self.move_track(o),
             "addItem" => self.add_item(o),
             "restoreItems" => self.restore_items(o),
             "moveItem" => self.move_item(o),
@@ -896,6 +1007,7 @@ impl Ctx<'_> {
             }
             "setItem" => self.set_item(o),
             "addMarker" => self.add_marker(o),
+            "setMarker" => self.set_marker(o),
             "removeMarker" => self.remove_marker(o),
             "addComment" => self.add_comment(o),
             "removeComment" => self.remove_comment(o),
@@ -936,15 +1048,25 @@ impl Ctx<'_> {
             None,
             "track {id} already exists"
         );
+        // The batch's inverse brings tracks back before it takes any away, so one id cannot be both.
+        need!(
+            !self.removed_tracks.contains(&(seq.clone(), id.clone())),
+            None,
+            "track {id} was removed in this batch: give the new one another id"
+        );
         let mut raw = Map::new();
         raw.insert("id".into(), Value::String(id.clone()));
         raw.insert("kind".into(), o.get("kind").cloned().unwrap_or(Value::Null));
         raw.insert("name".into(), o.get("name").cloned().unwrap_or(Value::Null));
         raw.insert("muted".into(), Value::Bool(false));
         raw.insert("items".into(), Value::Array(vec![]));
-        let track: Track =
+        let mut track: Track =
             parse_json(Value::Object(raw)).map_err(|e| invalid(format!("track: {e}"), None))?;
-        let at = insert_at(o.get("index"), self.seq(&seq).tracks.len())?;
+        if o.contains_key("patch") {
+            track = patched_track(&track, o.get("patch"))?.0;
+        }
+        let locked = track.locked;
+        let at = track_place(&self.seq(&seq).tracks, o)?;
         self.st.sequences[&seq].tracks.insert(at, track);
         self.journal.push(Undo::TrackInserted {
             seq: seq.clone(),
@@ -952,42 +1074,60 @@ impl Ctx<'_> {
         });
         self.index.remove(&seq);
         self.mark_dirty(&seq);
-        Ok(vec![Op::RemoveTrack {
+        let mut inverse = vec![];
+        if locked {
+            inverse.push(Op::SetTrack {
+                sequence: seq.clone(),
+                track: id.clone(),
+                patch: Box::new(TrackPatch {
+                    locked: Some(false),
+                    ..Default::default()
+                }),
+            });
+        }
+        inverse.push(Op::RemoveTrack {
             sequence: seq,
             track: id,
-        }])
+        });
+        Ok(inverse)
     }
 
+    /// Removes a track with its items: they go to `log` like deleted ones, so the inverse adds the track, then
+    /// restores them.
     fn remove_track(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
         let seq = self.seq_id(o.get("sequence"))?;
-        self.mark_dirty(&seq);
-        let tv = o.get("track");
-        let Some(i) = tv
-            .and_then(Value::as_str)
-            .and_then(|id| self.seq(&seq).tracks.iter().position(|t| t.id == id))
-        else {
-            return Err(not_found(
-                format!("track {} not found in sequence {seq}", js(tv)),
-                None,
-            ));
-        };
+        let i = self.track_idx(&seq, o.get("track"))?;
         let t = &self.seq(&seq).tracks[i];
-        need!(t.items.is_empty(), None, "track {} is not empty", t.id);
-        // addTrack creates an unmuted track, so only that shape can be removed and re-added exactly.
-        need!(
-            !t.muted,
-            None,
-            "track {} is muted; removing it would not be reversible",
-            t.id
-        );
+        check_track_lock(t)?;
+        for it in &t.items {
+            self.check_access(None, it)?;
+        }
+        let (after, before) = beside_of(&self.seq(&seq).tracks, i);
         let t = self.st.sequences[&seq].tracks.remove(i);
         self.index.remove(&seq);
+        self.mark_dirty(&seq);
+        for it in &t.items {
+            self.note(&seq, it.id(), Some((t.id.clone(), it.clone())));
+            self.touched.shift_remove(it.id());
+        }
+        self.removed_tracks.insert((seq.clone(), t.id.clone()));
+        let patch = TrackPatch {
+            muted: t.muted.then_some(true),
+            solo: t.solo.then_some(true),
+            height: t.height.map(Some),
+            color: t.color.clone().map(Some),
+            group: t.group.clone().map(Some),
+            ..Default::default()
+        };
         let inv = Op::AddTrack {
             sequence: seq.clone(),
             kind: t.kind,
             name: t.name.clone(),
             id: Some(t.id.clone()),
+            patch: (patch != TrackPatch::default()).then(|| Box::new(patch)),
             index: Some(i),
+            after,
+            before,
         };
         self.journal.push(Undo::TrackRemoved {
             seq,
@@ -997,23 +1137,46 @@ impl Ctx<'_> {
         Ok(vec![inv])
     }
 
-    /// Switches a track off or on (`patch.muted`); the inverse sets the old value back.
+    fn move_track(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let from = self.track_idx(&seq, o.get("track"))?;
+        need!(o.contains_key("index"), None, "moveTrack needs an index");
+        // Checked before the track is taken out: nothing below can fail.
+        insert_at(o.get("index"), 0)?;
+        let (after, before) = beside_of(&self.seq(&seq).tracks, from);
+        let tracks = &mut self.st.sequences[&seq].tracks;
+        let t = tracks.remove(from);
+        let track = t.id.clone();
+        let to = track_place(tracks, o).unwrap_or(from);
+        tracks.insert(to, t);
+        self.journal.push(Undo::TrackMoved {
+            seq: seq.clone(),
+            from,
+            to,
+        });
+        self.index.remove(&seq);
+        self.mark_dirty(&seq);
+        Ok(vec![Op::MoveTrack {
+            sequence: seq,
+            track,
+            index: from,
+            after,
+            before,
+        }])
+    }
+
+    /// Sets a track's fields; the inverse sets the old values of the same fields back.
     fn set_track(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
         let seq = self.seq_id(o.get("sequence"))?;
         let ti = self.track_idx(&seq, o.get("track"))?;
-        let Some(patch) = o.get("patch").and_then(Value::as_object) else {
-            return Err(invalid("setTrack needs a patch", None));
-        };
-        for k in patch.keys() {
-            need!(k == "muted", None, "{k} cannot be set on a track");
-        }
-        let Some(muted) = patch.get("muted").and_then(Value::as_bool) else {
-            return Err(invalid("muted must be true or false", None));
-        };
+        let old = &self.seq(&seq).tracks[ti];
+        let id = old.id.clone();
+        let (next, back) = patched_track(old, o.get("patch"))?;
+        let old = old.with_items(vec![]);
         let t = &mut self.st.sequences[&seq].tracks[ti];
-        let (old, id) = (t.muted, t.id.clone());
-        t.muted = muted;
-        self.journal.push(Undo::TrackMuted {
+        let items = std::mem::take(&mut t.items);
+        *t = Track { items, ..next };
+        self.journal.push(Undo::TrackSet {
             seq: seq.clone(),
             at: ti,
             old,
@@ -1022,13 +1185,14 @@ impl Ctx<'_> {
         Ok(vec![Op::SetTrack {
             sequence: seq,
             track: id,
-            patch: TrackPatch { muted: old },
+            patch: Box::new(back),
         }])
     }
 
     fn add_item(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
         let seq = self.seq_id(o.get("sequence"))?;
         let ti = self.track_idx(&seq, o.get("track"))?;
+        check_track_lock(&self.seq(&seq).tracks[ti])?;
         let Some(raw) = o.get("item").and_then(Value::as_object) else {
             return Err(invalid("addItem needs an item", None));
         };
@@ -1188,6 +1352,7 @@ impl Ctx<'_> {
             None => ti,
             Some(v) => self.track_idx(&seq, Some(v))?,
         };
+        check_track_lock(&self.seq(&seq).tracks[to])?;
         let mut next = item.clone();
         next.set_start(start);
         self.replace(&seq, ti, item, next, to)?;
@@ -1277,25 +1442,21 @@ impl Ctx<'_> {
         // it, moves to the new piece), so each piece keeps its copy. Its right half is `<rightId>-<copy id>`, so a
         // replay makes the same ids. A copy held by someone else refuses the split, as a speed edit's mirror does. TS
         // `splitItem`.
-        let copies: Vec<ClipItem> = match &item {
-            Item::Clip(c) => self
-                .seq(&seq)
-                .tracks
-                .iter()
-                .flat_map(|t| t.items.iter())
-                .filter_map(|it| match it {
-                    Item::Clip(k)
-                        if k.linked_to.as_deref() == Some(c.id.as_str())
-                            && k.id != c.id
-                            && it.end() > at =>
+        let mut copies: Vec<ClipItem> = Vec::new();
+        if let Item::Clip(c) = &item {
+            for t in &self.seq(&seq).tracks {
+                for it in &t.items {
+                    if let Item::Clip(k) = it
+                        && k.linked_to.as_deref() == Some(c.id.as_str())
+                        && k.id != c.id
+                        && it.end() > at
                     {
-                        Some(k.clone())
+                        check_track_lock(t)?;
+                        copies.push(k.clone());
                     }
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+                }
+            }
+        }
         for c in &copies {
             self.check_access(None, &Item::Clip(c.clone()))?;
         }
@@ -1362,6 +1523,7 @@ impl Ctx<'_> {
                 "out",
                 "audio",
                 "linkedTo",
+                "link",
                 "speed",
                 "speedFrom",
                 "speedCut",
@@ -1420,6 +1582,7 @@ impl Ctx<'_> {
             } else if v.is_null()
                 && (k == "mask"
                     || k == "linkedTo"
+                    || k == "link"
                     || (k == "in" && matches!(item, Item::Scene(_)))
                     || SPEED_GROUP.contains(&k.as_str()))
             {
@@ -1543,6 +1706,9 @@ impl Ctx<'_> {
             changes.push((copy.clone(), next));
         }
         for (copy, _) in &changes {
+            if let Some((ti, _)) = self.locate(seq, &copy.id) {
+                check_track_lock(&self.seq(seq).tracks[ti])?;
+            }
             self.check_access(None, &Item::Clip(copy.clone()))?;
         }
         for (copy, next) in &changes {
@@ -1621,15 +1787,62 @@ impl Ctx<'_> {
         }])
     }
 
+    fn marker_idx(&self, seq: &str, v: Option<&Value>) -> R<usize> {
+        let found = v
+            .and_then(Value::as_str)
+            .and_then(|id| self.seq(seq).markers.iter().position(|m| m.id == id));
+        found.ok_or_else(|| not_found(format!("marker {} not found", js(v)), None))
+    }
+
+    /// Sets a marker's fields; the inverse sets the old values of the same fields back.
+    fn set_marker(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let seq = self.seq_id(o.get("sequence"))?;
+        let i = self.marker_idx(&seq, o.get("marker"))?;
+        let Some(patch) = o.get("patch").and_then(Value::as_object) else {
+            return Err(invalid("setMarker needs a patch", None));
+        };
+        need!(
+            !patch.is_empty(),
+            None,
+            "setMarker needs at least one field to set"
+        );
+        let old = self.seq(&seq).markers[i].clone();
+        let mut next = to_map(&old);
+        let mut back = MarkerPatch::default();
+        for (k, v) in patch {
+            match k.as_str() {
+                "at" => back.at = Some(old.at),
+                "label" => back.label = Some(old.label.clone()),
+                "kind" => back.kind = Some(old.kind),
+                "color" => back.color = Some(old.color.clone()),
+                _ => return Err(invalid(format!("{k} cannot be set on a marker"), None)),
+            }
+            if k == "color" && v.is_null() {
+                next.remove(k);
+            } else {
+                next.insert(k.clone(), v.clone());
+            }
+        }
+        let m: Marker =
+            parse_json(Value::Object(next)).map_err(|e| invalid(format!("marker: {e}"), None))?;
+        self.st.sequences[&seq].markers[i] = m;
+        self.mark_dirty(&seq);
+        let marker = old.id.clone();
+        self.journal.push(Undo::MarkerReplaced {
+            seq: seq.clone(),
+            at: i,
+            old,
+        });
+        Ok(vec![Op::SetMarker {
+            sequence: seq,
+            marker,
+            patch: back,
+        }])
+    }
+
     fn remove_marker(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
         let seq = self.seq_id(o.get("sequence"))?;
-        let mv = o.get("marker");
-        let Some(i) = mv
-            .and_then(Value::as_str)
-            .and_then(|id| self.seq(&seq).markers.iter().position(|m| m.id == id))
-        else {
-            return Err(not_found(format!("marker {} not found", js(mv)), None));
-        };
+        let i = self.marker_idx(&seq, o.get("marker"))?;
         let m = self.st.sequences[&seq].markers.remove(i);
         self.mark_dirty(&seq);
         let inv = Op::AddMarker {
@@ -1712,6 +1925,7 @@ impl Ctx<'_> {
         let mut back = CommentPatch::default();
         for k in patch.keys() {
             match k.as_str() {
+                "at" => back.at = Some(old.at),
                 "status" => back.status = Some(old.status),
                 "resolution" => back.resolution = Some(old.resolution.clone()),
                 _ => return Err(invalid(format!("{k} cannot be set on a comment"), None)),

@@ -3,7 +3,8 @@
 
 **Caption items** (`add_caption(text, startSec, durationSec)`) are plain subtitles on a caption track: use them for
 speech the user wants subtitled, one or two lines at a time, each on screen while it is said. `generate` with a
-speech-to-text model (`list_models("speech-to-text")`) makes them from a clip's audio.
+speech-to-text model (`list_models("speech-to-text")`) makes them from the audio of a clip that is on the timeline.
+Keep them all on one caption track: `add_caption` without `track` does, and refuses where one is already.
 
 **Styled captions** (short-video style, the word being spoken highlighted) are a scene: start from
 `captions-social.html` and give it word timings as props (`{"words": [["This", 0], ["is", 0.25], …]}`, seconds from

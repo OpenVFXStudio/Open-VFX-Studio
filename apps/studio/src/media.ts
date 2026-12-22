@@ -16,7 +16,8 @@ export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts:
   const kind = trackKindFor(asset)
   const ops: Op[] = []
   const out = asset.durationFrames > 0 ? asset.durationFrames : Math.round(IMAGE_SECONDS * fps)
-  const fitting = seq.tracks.filter((t) => t.kind === kind)
+  // A locked track takes nothing.
+  const fitting = seq.tracks.filter((t) => t.kind === kind && !t.locked)
   let track: Track | undefined
   let start: number
   if (opts.at === undefined) {
@@ -30,7 +31,7 @@ export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts:
   }
   if (!track) {
     const id = newId('t')
-    ops.push({ op: 'addTrack', sequence: seq.id, kind, name: `${kind === 'audio' ? 'A' : 'V'}${fitting.length + 1}`, id })
+    ops.push({ op: 'addTrack', sequence: seq.id, kind, name: `${kind === 'audio' ? 'A' : 'V'}${seq.tracks.filter((t) => t.kind === kind).length + 1}`, id })
     track = { id, kind, name: '', muted: false, items: [] }
   }
   ops.push({

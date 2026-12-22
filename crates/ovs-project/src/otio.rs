@@ -127,6 +127,27 @@ fn speed_of(c: &ClipItem) -> (Value, Vec<(&'static str, Value)>) {
     }
 }
 
+/// A track's fields OTIO has no place for, for `metadata.ovs` (absent when not set).
+fn track_fields(t: &Track) -> Vec<(&'static str, Value)> {
+    let mut out = vec![];
+    if t.locked {
+        out.push(("locked", json!(true)));
+    }
+    if t.solo {
+        out.push(("solo", json!(true)));
+    }
+    if let Some(h) = t.height {
+        out.push(("height", json!(h)));
+    }
+    if let Some(c) = &t.color {
+        out.push(("color", json!(c)));
+    }
+    if let Some(g) = &t.group {
+        out.push(("group", json!(g)));
+    }
+    out
+}
+
 fn last_segment(p: &str) -> String {
     slashes(p).rsplit('/').next().unwrap_or("").to_string()
 }
@@ -148,7 +169,12 @@ impl Ctx<'_> {
                     MarkerKind::Chapter => ("GREEN", "chapter"),
                     MarkerKind::Marker => ("RED", "marker"),
                 };
-                (m.at, marker(&m.label, m.at, 0, rate, color, kind))
+                let mut v = marker(&m.label, m.at, 0, rate, color, kind);
+                // OTIO's marker colours are names, so the exact one rides in the metadata.
+                if let Some(c) = &m.color {
+                    v["metadata"]["ovs"]["color"] = json!(c);
+                }
+                (m.at, v)
             })
             .collect();
         for t in &seq.tracks {
@@ -216,6 +242,9 @@ impl Ctx<'_> {
                 for (k, v) in speed {
                     ovs[k] = v;
                 }
+                if let Some(link) = &c.link {
+                    ovs["link"] = json!(link);
+                }
                 json!({ "OTIO_SCHEMA": "Clip.1", "name": last_segment(&asset.path), "source_range": tr(c.r#in, c.len(), rate), "media_reference": reference(&p, avail), "effects": effects, "markers": [], "enabled": true, "metadata": { "ovs": ovs } })
             }
             Item::Scene(s) => {
@@ -279,8 +308,12 @@ impl Ctx<'_> {
         } else {
             "Video"
         };
+        let mut ovs = json!({ "track": track.id });
+        for (k, v) in track_fields(track) {
+            ovs[k] = v;
+        }
         Ok(
-            json!({ "OTIO_SCHEMA": "Track.1", "name": track.name, "source_range": null, "effects": [], "markers": [], "enabled": !track.muted, "kind": kind, "children": children, "metadata": { "ovs": { "track": track.id } } }),
+            json!({ "OTIO_SCHEMA": "Track.1", "name": track.name, "source_range": null, "effects": [], "markers": [], "enabled": !track.muted, "kind": kind, "children": children, "metadata": { "ovs": ovs } }),
         )
     }
 }

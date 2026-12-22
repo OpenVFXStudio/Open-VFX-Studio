@@ -36,6 +36,7 @@ import { MakeAgainDialog } from './MakeAgainDialog'
 import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
+import { SHOW_PROPERTIES } from './showProperties'
 import { Welcome } from './Welcome'
 import { Leave } from '../ui/Leave'
 
@@ -113,8 +114,9 @@ const TABS: { id: SideTab; label: keyof ReturnType<typeof useT>['tabs'] }[] = [
   { id: 'jobs', label: 'jobs' },
 ]
 
-/** The glass highlight under the chosen tab: placed from the tab's box, it slides when the choice changes. */
-function useTabThumb(tab: SideTab) {
+/** The glass highlight under the chosen tab: placed from the tab's box, it slides when the choice changes. `words`: the
+ *  tabs' names, which change the boxes and not the list's. */
+function useTabThumb(tab: SideTab, words: unknown) {
   const list = useRef<HTMLDivElement>(null)
   const thumb = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
@@ -128,7 +130,7 @@ function useTabThumb(tab: SideTab) {
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
     if (list.current) ro?.observe(list.current)
     return () => ro?.disconnect()
-  }, [tab])
+  }, [tab, words])
   return { list, thumb }
 }
 
@@ -136,7 +138,7 @@ function SidePanel() {
   const tab = useStudio((s) => s.tab)
   const setTab = useStudio((s) => s.setTab)
   const m = useT()
-  const { list, thumb } = useTabThumb(tab)
+  const { list, thumb } = useTabThumb(tab, m)
   return (
     <aside data-testid="side-panel" className="panel side">
       <div role="tablist" className="tabs" ref={list}>
@@ -210,6 +212,11 @@ function SideColumn() {
     writeKept(OPEN_KEY, open ? '0' : '1')
     setOpen(!open)
   }
+  useEffect(() => {
+    const show = () => setOpen(true)
+    window.addEventListener(SHOW_PROPERTIES, show)
+    return () => window.removeEventListener(SHOW_PROPERTIES, show)
+  }, [])
   const cls = ['side-column', open ? '' : 'props-shut', resizing ? 'resizing' : ''].filter(Boolean).join(' ')
   return (
     <div data-testid="side-column" className={cls} ref={column} style={{ '--props-share': String(share) } as CSSProperties}>
@@ -237,6 +244,86 @@ function SideColumn() {
       />
       <PropertiesCard open={open} onToggle={toggle} />
     </div>
+  )
+}
+
+const TIMELINE_KEY = 'ovs.timeline.share'
+/** The timeline's share of the window's height: its first size and one arrow key's step; and the least height of the
+ *  timeline and of the preview above it, in pixels (the same numbers as .grid's rows in styles.css). */
+const TIMELINE = { first: 0.4, step: 0.04, min: 160, preview: 200 }
+
+/** The gap between the preview and the timeline, which resizes them as the side column's does its cards: drag it, the
+ *  arrow keys on it, or a double click for the first size. The share is kept. */
+function TimelineSplit() {
+  const m = useT()
+  const split = useRef<HTMLDivElement>(null)
+  const [share, setShare] = useState(() => {
+    const v = Number(readKept(TIMELINE_KEY) || NaN)
+    return v > 0 && v < 1 ? v : TIMELINE.first
+  })
+  const [resizing, setResizing] = useState(false)
+  const drag = useRef(false)
+  useLayoutEffect(() => split.current?.parentElement?.style.setProperty('--tl-share', String(share)), [share])
+  /** The shares the window has room for now, and the one shown (a kept share may ask for more than there is). */
+  const limits = () => {
+    const H = window.innerHeight || 1
+    const grid = split.current?.parentElement
+    const pad = grid ? parseFloat(getComputedStyle(grid).paddingTop) + parseFloat(getComputedStyle(grid).paddingBottom) : 0
+    const room = grid && grid.clientHeight ? grid.clientHeight - (pad || 0) - TIMELINE.preview - 8 : H
+    const min = TIMELINE.min / H
+    const max = Math.max(min, room / H)
+    return { min, max, now: Math.min(max, Math.max(min, share)) }
+  }
+  const put = (v: number, keep = true) => {
+    const { min, max } = limits()
+    const next = Math.round(Math.min(max, Math.max(min, v)) * 1000) / 1000
+    setShare(next)
+    if (keep) writeKept(TIMELINE_KEY, String(next))
+  }
+  const fromPointer = (y: number, keep: boolean) => {
+    const r = split.current?.parentElement?.getBoundingClientRect()
+    // The timeline's top follows the pointer, which holds the middle of the 8 px gap; 8 px of padding under it.
+    if (r) put((r.bottom - 8 - y - 4) / (window.innerHeight || 1), keep)
+  }
+  const stop = () => {
+    drag.current = false
+    setResizing(false)
+  }
+  const { min, max, now } = limits()
+  return (
+    <div
+      ref={split}
+      role="separator"
+      className={resizing ? 'side-split timeline-split resizing' : 'side-split timeline-split'}
+      data-testid="timeline-split"
+      aria-orientation="horizontal"
+      aria-label={m.timeline.resize}
+      aria-controls="timeline-panel"
+      aria-valuemin={Math.round(min * 100)}
+      aria-valuemax={Math.round(max * 100)}
+      aria-valuenow={Math.round(now * 100)}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        drag.current = true
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+        setResizing(true)
+      }}
+      onPointerMove={(e) => drag.current && fromPointer(e.clientY, false)}
+      onPointerUp={(e) => {
+        if (!drag.current) return
+        fromPointer(e.clientY, true)
+        stop()
+      }}
+      onPointerCancel={stop}
+      onKeyDown={(e) => {
+        const d = e.key === 'ArrowUp' ? TIMELINE.step : e.key === 'ArrowDown' ? -TIMELINE.step : null
+        if (d === null) return
+        e.preventDefault()
+        put(limits().now + d)
+      }}
+      onDoubleClick={() => put(TIMELINE.first)}
+    />
   )
 }
 
@@ -310,7 +397,8 @@ export function Layout() {
           <Preview />
         </section>
         <SideColumn />
-        <section data-testid="timeline-panel" className="panel timeline">
+        <TimelineSplit />
+        <section id="timeline-panel" data-testid="timeline-panel" className="panel timeline">
           <AgentWorkBar />
           <Timeline />
         </section>

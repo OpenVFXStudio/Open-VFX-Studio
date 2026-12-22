@@ -58,6 +58,8 @@ export type ItemPatch = Partial<{
   audio: boolean
   /** null removes the link. */
   linkedTo: string | null
+  /** The id a clip shares with those that belong to it; null removes it. */
+  link: string | null
   /** A blur item's rectangle (project pixels), kind and strength. */
   region: BlurRegion
   kind: BlurItem['kind']
@@ -69,28 +71,50 @@ export type ItemPatch = Partial<{
   duration: number | null
 }>
 
-/** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). */
-export type TrackPatch = { muted: boolean }
+/** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
+ *  one field; false (`locked`, `solo`) and null are stored as absent. */
+export type TrackPatch = Partial<{
+  muted: boolean
+  name: string
+  locked: boolean
+  solo: boolean
+  height: number | null
+  color: string | null
+  group: string | null
+}>
+
+/** `setMarker` patch: at least one field; a null colour removes it. */
+export type MarkerPatch = Partial<{ at: number; label: string; kind: Marker['kind']; color: string | null }>
 
 type Expect = { expect?: number }
 /** Optional insert position; omitted = append. Inverses use it to put removed things back in place. */
 type At = { index?: number }
+/** Internal, written by inverses: the tracks that stood before and after this one. Undo puts it beside the first of them
+ *  that is still there, and at `index` when neither is, so it finds its place after others were moved or removed. */
+type Beside = { after?: string; before?: string }
 
 export type RestoreEntry = { sequence: string; id: string; expect?: number; put?: { track: string; item: Item } }
 
 export type Op =
-  | ({ op: 'addTrack'; sequence: string; kind: Track['kind']; name: string; id?: string } & At)
+  /** `patch`: more of the new track's fields, as setTrack takes them. */
+  | ({ op: 'addTrack'; sequence: string; kind: Track['kind']; name: string; id?: string; patch?: TrackPatch } & At & Beside)
   | { op: 'addItem'; sequence: string; track: string; item: NewItem }
-  /** Switches a track off (hidden / muted) or on. */
+  /** Sets a track's fields: off (hidden / muted), name, locked, solo, height, colour, group. */
   | { op: 'setTrack'; sequence: string; track: string; patch: TrackPatch }
+  /** Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end). */
+  | ({ op: 'moveTrack'; sequence: string; track: string; index: number } & Beside)
+  /** Removes a track and the items on it. */
+  | { op: 'removeTrack'; sequence: string; track: string }
   | ({ op: 'moveItem'; sequence: string; item: string; start: number; track?: string } & Expect)
   | ({ op: 'trimItem'; sequence: string; item: string; edge: 'start' | 'end'; to: number } & Expect)
   | ({ op: 'splitItem'; sequence: string; item: string; at: number; rightId?: string } & Expect)
   | ({ op: 'deleteItem'; sequence: string; item: string } & Expect)
   | ({ op: 'setItem'; sequence: string; item: string; patch: ItemPatch } & Expect)
   | ({ op: 'addMarker'; sequence: string; marker: Omit<Marker, 'id'> & { id?: string } } & At)
+  | { op: 'setMarker'; sequence: string; marker: string; patch: MarkerPatch }
+  | { op: 'removeMarker'; sequence: string; marker: string }
   | ({ op: 'addComment'; sequence: string; comment: Omit<Comment, 'id'> & { id?: string } } & At)
-  | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'status' | 'resolution'>> }
+  | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'at' | 'status' | 'resolution'>> }
   | { op: 'addAsset'; asset: Asset }
   | { op: 'setAsset'; asset: string; patch: Partial<Omit<Asset, 'id'>> }
   /** Pins (or re-pins) a look's version, family version and variants in this project. */
@@ -115,8 +139,6 @@ export type Op =
    * from the op (R14/R17): an item that exists gets current+1, a re-created one snapshot+1.
    */
   | { op: 'restoreItems'; items: RestoreEntry[] }
-  | { op: 'removeTrack'; sequence: string; track: string }
-  | { op: 'removeMarker'; sequence: string; marker: string }
   | { op: 'removeComment'; sequence: string; comment: string }
   | { op: 'removeAsset'; asset: string }
   | { op: 'removeSequence'; sequence: string }
@@ -162,11 +184,28 @@ function need(cond: boolean, message: string, item?: string): asserts cond {
   if (!cond) fail('Invalid', message, item)
 }
 
-/** Validates an optional insert index for a list of `length` and returns where to insert. */
+/** Validates an optional insert index for a list of `length` and returns where to insert. An index past the end is the
+ *  end: an undo's index may come from a longer list (others were removed since). */
 function insertAt(index: unknown, length: number): number {
   if (index === undefined) return length
-  need(isInt(index) && index >= 0 && index <= length, `index must be an integer in [0, ${length}]`)
-  return index
+  need(isInt(index) && index >= 0, 'index must be an integer, 0 or more')
+  return Math.min(index, length)
+}
+
+/** The tracks beside position `i`, for an inverse that puts the track there back. */
+function besideOf(tracks: readonly Track[], i: number): Beside {
+  const after = tracks[i - 1]?.id
+  const before = tracks[i + 1]?.id
+  return { ...(after === undefined ? {} : { after }), ...(before === undefined ? {} : { before }) }
+}
+
+/** Where to insert a track: behind `after`, else in front of `before`, else at `index` (see Beside). */
+function trackPlace(tracks: readonly Track[], op: At & Beside): number {
+  const at = insertAt(op.index, tracks.length)
+  const a = op.after === undefined ? -1 : tracks.findIndex((t) => t.id === op.after)
+  if (a >= 0) return a + 1
+  const b = op.before === undefined ? -1 : tracks.findIndex((t) => t.id === op.before)
+  return b >= 0 ? b : at
 }
 
 /** Returns a copy of `list` with `x` inserted at `i`. */
@@ -301,6 +340,14 @@ class Draft {
     return { track, item: track.items[i]! }
   }
 
+  /** Takes the track at `i` out with its items. */
+  removeTrack(seqId: string, i: number): Track {
+    const idx = this.itemIndex(seqId)
+    const [t] = this.seqMut(seqId).tracks.splice(i, 1)
+    for (const it of t!.items) idx.delete(it.id)
+    return t!
+  }
+
   removeItem(seqId: string, trackId: string, item: Item) {
     const t = this.trackMut(seqId, trackId)
     t.items.splice(indexOfItem(t.items, item.id, item.start), 1)
@@ -350,6 +397,50 @@ function checkAccess(op: { expect?: number }, item: Item, actor: Actor, locks: L
   }
 }
 
+/** A locked track's items are not edited. No `item` on the error: the lock is the track's, not one actor's on an item. */
+function checkTrackLock(t: Track) {
+  if (t.locked) fail('Locked', `track ${t.name} (${t.id}) is locked: unlock it with setTrack {locked: false} first`)
+}
+
+const TrackHead = TrackSchema.omit({ items: true })
+
+/** The track with a `setTrack` patch applied, and the patch that puts back exactly the fields it names. */
+function patchedTrack(t: Track, patch: unknown): { next: Track; back: TrackPatch } {
+  need(isObj(patch), 'setTrack needs a patch')
+  const given = Object.entries(patch).filter(([, v]) => v !== undefined)
+  need(given.length > 0, 'setTrack needs at least one field to set')
+  const next: Record<string, unknown> = { ...t }
+  const back: Record<string, unknown> = {}
+  for (const [k, v] of given) {
+    switch (k) {
+      case 'muted':
+      case 'locked':
+      case 'solo':
+        need(typeof v === 'boolean', `${k} must be true or false`)
+        back[k] = t[k] === true
+        if (k === 'muted' || v) next[k] = v
+        else delete next[k]
+        break
+      case 'name':
+        back[k] = t[k]
+        next[k] = v
+        break
+      case 'height':
+      case 'color':
+      case 'group':
+        back[k] = t[k] ?? null
+        if (v === null) delete next[k]
+        else next[k] = v
+        break
+      default:
+        fail('Invalid', `${k} cannot be set on a track`)
+    }
+  }
+  const r = TrackHead.safeParse(next)
+  if (!r.success) fail('Invalid', `track: ${zodMessage(r.error)}`)
+  return { next: { ...r.data, items: t.items }, back: back as TrackPatch }
+}
+
 /** A scene item starting `inFrames` into the scene: absent at 0, and never before the scene's beginning (a start
  *  trimmed back past it starts the scene at its beginning). */
 function withSceneIn<T extends Item & { type: 'scene' }>(item: T, inFrames: number): T {
@@ -393,6 +484,7 @@ function itemOp(d: Draft, op: { sequence: string; item: string; expect?: number 
   need(op.expect === undefined || isInt(op.expect), 'expect must be an integer')
   const found = d.locate(d.seq(op.sequence).id, op.item)
   if (!found) fail('NotFound', `item ${String(op.item)} not found in sequence ${op.sequence}`, typeof op.item === 'string' ? op.item : undefined)
+  checkTrackLock(found.track)
   checkAccess(op, found.item, actor, locks)
   return found
 }
@@ -438,8 +530,14 @@ function withSpeedCut(c: ClipItem, cut: number): ClipItem {
   return cut === 0 ? rest : { ...rest, speedCut: cut }
 }
 
-/** The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `rightId`. */
+/** The two pieces of `item` split at timeline frame `at` (strictly inside it), the right one with id `rightId`. The right
+ *  piece of a clip with `link` gets the link `<link>@<at>`: both halves of a pair split at one frame make two pairs. */
 function splitPieces(item: Item, at: number, rightId: string): [Item, Item] {
+  const [left, right] = cutPieces(item, at, rightId)
+  return [left, right.type === 'clip' && right.link !== undefined ? { ...right, link: `${right.link}@${at}` } : right]
+}
+
+function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
   const end = itemEnd(item)
   if (item.type === 'clip' && item.speed !== undefined)
     // Both pieces keep the map (and its keys); the right one starts `at - start` speed frames further into it.
@@ -484,7 +582,7 @@ function mirrorToCopies(
   replace: (seqId: string, fromTrack: Track, old: Item, next: Record<string, unknown>) => Item,
   what: { look: boolean; speed: boolean },
 ) {
-  const changes: Array<{ copy: ClipItem; next: Record<string, unknown> | null }> = []
+  const changes: Array<{ track: Track; copy: ClipItem; next: Record<string, unknown> | null }> = []
   for (const t of ctx.d.seq(seqId).tracks) {
     for (const it of t.items) {
       if (it.type !== 'clip' || it.linkedTo !== original.id || it.id === original.id) continue
@@ -499,10 +597,13 @@ function mirrorToCopies(
         next = mirrored === null ? null : inStep(mirrored)
         if (!what.look && next !== null && sameSpeed(next as ClipItem, it)) continue
       }
-      changes.push({ copy: it, next })
+      changes.push({ track: t, copy: it, next })
     }
   }
-  for (const { copy } of changes) checkAccess({}, copy, ctx.actor, ctx.locks)
+  for (const { track, copy } of changes) {
+    checkTrackLock(track)
+    checkAccess({}, copy, ctx.actor, ctx.locks)
+  }
   for (const { copy, next } of changes) {
     need(next !== null, `linked copy ${copy.id} starts after ${original.id} ends, so it cannot follow its speed`, copy.id)
     // The map counts the original's frames: a copy of another asset (the original's source was swapped) cannot take it.
@@ -533,7 +634,7 @@ export function roomAfter(seq: Sequence, itemId: string): number | null {
 /** Pre-batch snapshot of an item the batch touched; `before: null` means the batch created it. */
 type LogEntry = { sequence: string; before: { track: string; item: Item } | null }
 
-type Ctx = { d: Draft; actor: Actor; locks: Locks; touched: Record<string, number>; log: Map<string, LogEntry> }
+type Ctx = { d: Draft; actor: Actor; locks: Locks; touched: Record<string, number>; log: Map<string, LogEntry>; /** `<sequence>/<track>` of the tracks the batch removed. */ removedTracks: Set<string> }
 
 /**
  * Applies one op to the draft and returns the inverse of its non-item effects. Item changes are
@@ -565,38 +666,55 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const id = op.id ?? newId('t')
       need(isStr(id), 'track id must be a non-empty string')
       need(!s.tracks.some((t) => t.id === id), `track ${id} already exists`)
+      // The batch's inverse brings tracks back before it takes any away, so one id cannot be both.
+      need(!ctx.removedTracks.has(`${s.id}/${id}`), `track ${id} was removed in this batch: give the new one another id`)
       const r = TrackSchema.safeParse({ id, kind: op.kind, name: op.name, muted: false, items: [] })
       if (!r.success) fail('Invalid', `track: ${zodMessage(r.error)}`)
-      const at = insertAt(op.index, s.tracks.length)
-      d.seqMut(s.id).tracks.splice(at, 0, r.data)
-      return [{ op: 'removeTrack', sequence: s.id, track: id }]
+      const track = op.patch === undefined ? r.data : patchedTrack(r.data, op.patch).next
+      const at = trackPlace(s.tracks, op)
+      d.seqMut(s.id).tracks.splice(at, 0, track)
+      const inverse: Op[] = [{ op: 'removeTrack', sequence: s.id, track: id }]
+      return track.locked ? [{ op: 'setTrack', sequence: s.id, track: id, patch: { locked: false } }, ...inverse] : inverse
     }
     case 'removeTrack': {
-      const s = d.seqMut(d.seq(op.sequence).id)
-      const i = s.tracks.findIndex((t) => t.id === op.track)
-      if (i < 0) fail('NotFound', `track ${String(op.track)} not found in sequence ${s.id}`)
+      const s = d.seq(op.sequence)
+      const i = s.tracks.indexOf(d.track(s.id, op.track))
       const t = s.tracks[i]!
-      need(t.items.length === 0, `track ${t.id} is not empty`)
-      // addTrack creates an unmuted track, so only that shape can be removed and re-added exactly.
-      need(!t.muted, `track ${t.id} is muted; removing it would not be reversible`)
-      s.tracks.splice(i, 1)
-      return [{ op: 'addTrack', sequence: s.id, kind: t.kind, name: t.name, id: t.id, index: i }]
+      checkTrackLock(t)
+      for (const it of t.items) checkAccess({}, it, actor, locks)
+      const beside = besideOf(s.tracks, i)
+      for (const it of t.items) {
+        note(s.id, it.id, { track: t.id, item: it })
+        delete touched[it.id]
+      }
+      d.removeTrack(s.id, i)
+      ctx.removedTracks.add(`${s.id}/${t.id}`)
+      const { id, kind, name, muted, items: _items, ...set } = t
+      const patch: TrackPatch = { ...(muted ? { muted } : {}), ...set }
+      return [{ op: 'addTrack', sequence: s.id, kind, name, id, index: i, ...beside, ...(Object.keys(patch).length > 0 ? { patch } : {}) }]
+    }
+    case 'moveTrack': {
+      const s = d.seq(op.sequence)
+      const from = s.tracks.indexOf(d.track(s.id, op.track))
+      need(op.index !== undefined, 'moveTrack needs an index')
+      const beside = besideOf(s.tracks, from)
+      const { tracks } = d.seqMut(s.id)
+      const [t] = tracks.splice(from, 1)
+      tracks.splice(trackPlace(tracks, op), 0, t!)
+      return [{ op: 'moveTrack', sequence: s.id, track: t!.id, index: from, ...beside }]
     }
     case 'setTrack': {
       const s = d.seq(op.sequence)
       const t = d.track(s.id, op.track)
-      need(isObj(op.patch), 'setTrack needs a patch')
-      for (const k of Object.keys(op.patch)) need(k === 'muted', `${k} cannot be set on a track`)
-      need(typeof op.patch.muted === 'boolean', 'muted must be true or false')
-      const old = t.muted
+      const { next, back } = patchedTrack(t, op.patch)
       const sm = d.seqMut(s.id)
-      const i = sm.tracks.findIndex((x) => x.id === t.id)
-      sm.tracks[i] = { ...sm.tracks[i]!, muted: op.patch.muted }
-      return [{ op: 'setTrack', sequence: s.id, track: t.id, patch: { muted: old } }]
+      sm.tracks[sm.tracks.indexOf(t)] = next
+      return [{ op: 'setTrack', sequence: s.id, track: t.id, patch: back }]
     }
     case 'addItem': {
       const s = d.seq(op.sequence)
       const t = d.track(s.id, op.track)
+      checkTrackLock(t)
       need(isObj(op.item), 'addItem needs an item')
       const id = op.item.id ?? newId('i')
       need(isStr(id), 'item id must be a non-empty string')
@@ -659,8 +777,9 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
     case 'moveItem': {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isFrame(op.start), `start must be a non-negative integer frame`, item.id)
-      const to = op.track === undefined ? track.id : d.track(op.sequence, op.track).id
-      replace(op.sequence, track, item, { ...item, start: op.start }, to)
+      const to = op.track === undefined ? track : d.track(op.sequence, op.track)
+      checkTrackLock(to)
+      replace(op.sequence, track, item, { ...item, start: op.start }, to.id)
       return []
     }
     case 'trimItem': {
@@ -702,7 +821,11 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const copies: ClipItem[] = []
       if (item.type === 'clip')
         for (const t of d.seq(op.sequence).tracks)
-          for (const it of t.items) if (it.type === 'clip' && it.linkedTo === item.id && it.id !== item.id && itemEnd(it) > op.at) copies.push(it)
+          for (const it of t.items)
+            if (it.type === 'clip' && it.linkedTo === item.id && it.id !== item.id && itemEnd(it) > op.at) {
+              checkTrackLock(t)
+              copies.push(it)
+            }
       for (const c of copies) checkAccess({}, c, actor, locks)
       for (const c of copies) {
         const id = `${rightId}-${c.id}`
@@ -741,7 +864,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', ...SPEED_GROUP],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', ...SPEED_GROUP],
         scene: ['transform', 'props', 'in'],
         caption: ['text', 'style'],
         sequence: [],
@@ -763,7 +886,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
             need(isObj(v), 'color patch must be an object or null', item.id)
             next.color = { ...(item as ClipItem).color, ...v }
           }
-        } else if (v === null && (k === 'mask' || k === 'linkedTo' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        } else if (v === null && (k === 'mask' || k === 'linkedTo' || k === 'link' || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v
@@ -821,6 +944,28 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       sm.markers = inserted(sm.markers, at, r.data)
       return [{ op: 'removeMarker', sequence: s.id, marker: id }]
     }
+    case 'setMarker': {
+      const s = d.seq(op.sequence)
+      const i = s.markers.findIndex((m) => m.id === op.marker)
+      if (i < 0) fail('NotFound', `marker ${String(op.marker)} not found`)
+      need(isObj(op.patch), 'setMarker needs a patch')
+      const given = Object.entries(op.patch).filter(([, v]) => v !== undefined)
+      need(given.length > 0, 'setMarker needs at least one field to set')
+      const old = s.markers[i]!
+      const next: Record<string, unknown> = { ...old }
+      const back: Record<string, unknown> = {}
+      for (const [k, v] of given) {
+        need(k === 'at' || k === 'label' || k === 'kind' || k === 'color', `${k} cannot be set on a marker`)
+        back[k] = old[k] ?? null
+        if (k === 'color' && v === null) delete next[k]
+        else next[k] = v
+      }
+      const r = MarkerSchema.safeParse(next)
+      if (!r.success) fail('Invalid', `marker: ${zodMessage(r.error)}`)
+      const sm = d.seqMut(s.id)
+      sm.markers = sm.markers.map((m, j) => (j === i ? r.data : m))
+      return [{ op: 'setMarker', sequence: s.id, marker: old.id, patch: back as MarkerPatch }]
+    }
     case 'removeMarker': {
       const s = d.seq(op.sequence)
       const i = s.markers.findIndex((m) => m.id === op.marker)
@@ -859,7 +1004,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const old = s.comments[i]!
       const back: Record<string, unknown> = {}
       for (const k of Object.keys(op.patch)) {
-        need(k === 'status' || k === 'resolution', `${k} cannot be set on a comment`)
+        need(k === 'at' || k === 'status' || k === 'resolution', `${k} cannot be set on a comment`)
         back[k] = old[k]
       }
       const r = CommentSchema.safeParse({ ...old, ...op.patch })
@@ -1024,7 +1169,7 @@ export function withIds(ops: Op[]): Op[] {
  * arrays and the project are structurally copied; everything else is shared.
  */
 export function applyOps(state: OpState, ops: Op[], actor: Actor, locks: Locks): ApplyResult {
-  const ctx: Ctx = { d: new Draft(state), actor, locks, touched: {}, log: new Map() }
+  const ctx: Ctx = { d: new Draft(state), actor, locks, touched: {}, log: new Map(), removedTracks: new Set() }
   const inverses: Op[][] = []
   for (let i = 0; i < ops.length; i++) {
     try {
@@ -1046,9 +1191,10 @@ const REMOVES_CONTEXT = new Set<Op['op']>(['removeTrack', 'removeAsset', 'remove
  * Which side of an undo's single `restoreItems` a non-item inverse op belongs on: ops that take
  * away context items may sit on ('after') run once items are restored, the rest ('before') first.
  * Inverses of tracks, markers, comments and sequences carry their original `index`, so each phase
- * stays exact as long as it keeps reverse chronological order. That relies on public edits only
- * ever appending: `index` on add ops (R19) and the remove ops (R15) are internal, used only by
- * History undo, so later additions always sit after the positions earlier removals recorded.
+ * stays exact as long as it keeps reverse chronological order: `index` on add ops (R19) is internal,
+ * so a batch's own additions sit at the end, after the positions its removals recorded, until the
+ * batch moves them, and undoing that move (a 'before' op too) puts them back there first. Edits by
+ * others in between may move or remove tracks: those inverses also name the tracks beside theirs (Beside).
  */
 export function inversePhase(op: Op): 'before' | 'after' {
   return REMOVES_CONTEXT.has(op.op) ? 'after' : 'before'

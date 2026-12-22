@@ -58,7 +58,7 @@ describe('title bar', () => {
     render(<ProjectBar />)
     const bar = screen.getByTestId('project-bar')
     expect(within(bar).getByText('Open VFX Studio')).toBeTruthy()
-    expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Help'])
+    expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'Help'])
     expect(within(bar).getByTitle('C:/work/Fx').textContent).toBe('Fx')
     expect(within(bar).getByRole('button', { name: 'Render video' })).toBeTruthy()
   })
@@ -95,7 +95,7 @@ describe('title bar', () => {
     expect((window as any).ovsDesktop.pick).not.toHaveBeenCalled()
   })
 
-  it('Ctrl+Z undoes the last edit from anywhere (editing has no menu: it lives in the panels and the timeline)', async () => {
+  it('Ctrl+Z undoes the last edit from anywhere (also where no timeline shows)', async () => {
     withProject()
     render(<ProjectBar />)
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })

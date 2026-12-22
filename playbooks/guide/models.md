@@ -36,7 +36,9 @@ whether one runs on this PC), follow `get_guide("bring-models-in")` first: `insp
 which version to take before anything downloads. For a LoRA, ControlNet or IP-Adapter, follow
 `get_guide("addons")`; `generate(model, inputs, addons?)`
 starts a job; `get_job` gives the new asset ids (put them on the timeline with `add_clip`) or, for captions, how many
-caption items were added under the clip they came from. Write prompts as full sentences: subject, action, setting,
+caption items were added under the clip they came from. Place the clip first: for a file that is not on the main
+sequence (a voice take you want to check), or where captions are already, nothing goes on the timeline and the result's
+`lines` are what it says, with times from the start of the file. Write prompts as full sentences: subject, action, setting,
 light, camera.
 
 **Choosing a model.** Before the first picture, video or voice of a kind in a conversation, decide which model makes it:

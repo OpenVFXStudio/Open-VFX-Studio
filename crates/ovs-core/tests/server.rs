@@ -306,14 +306,65 @@ async fn adds_a_clip_a_stale_second_actor_gets_409_stale_version_and_the_first_e
     assert_eq!(item["version"], 2);
 }
 
+/// Pro editor stage 1: tracks and markers are moved, set and removed from outside, and a track's fields survive a read
+/// of part of the sequence and an undo.
+#[tokio::test(flavor = "multi_thread")]
+async fn track_and_marker_ops_are_public_and_keep_every_field() {
+    let core = Core::boot().await;
+    let (_, seq, v1) = core.with_project().await;
+    let ops = async |ops: Value| {
+        let r = core
+            .post("/api/ops", json!({ "actor": human(), "ops": ops }))
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        r.json()
+    };
+    ops(json!([
+        { "op": "setTrack", "sequence": seq, "track": v1, "patch": { "name": "Host", "solo": true, "height": 60, "color": "#112233", "group": "Talk" } },
+        { "op": "moveTrack", "sequence": seq, "track": v1, "index": 1 },
+        { "op": "addMarker", "sequence": seq, "marker": { "id": "m", "at": 0, "label": "x", "kind": "marker", "color": "#00ff00" } },
+        { "op": "setMarker", "sequence": seq, "marker": "m", "patch": { "at": 4 } },
+    ]))
+    .await;
+    let whole = core.get(&format!("/api/sequence/{seq}")).await.json();
+    let part = core
+        .get(&format!("/api/sequence/{seq}?start=0&end=1"))
+        .await
+        .json();
+    for s in [&whole, &part] {
+        let t = &s["tracks"][1];
+        assert_eq!(t["id"], v1);
+        for (k, v) in [
+            ("name", json!("Host")),
+            ("solo", json!(true)),
+            ("height", json!(60)),
+            ("color", json!("#112233")),
+            ("group", json!("Talk")),
+        ] {
+            assert_eq!(t[k], v, "{k}");
+        }
+        assert_eq!(s["markers"][0]["color"], "#00ff00");
+        assert_eq!(s["markers"][0]["at"], 4);
+    }
+    let r = ops(json!([{ "op": "removeTrack", "sequence": seq, "track": v1 }, { "op": "removeMarker", "sequence": seq, "marker": "m" }])).await;
+    let undone = core
+        .post("/api/undo", json!({ "entryId": r["entryId"] }))
+        .await;
+    assert_eq!(undone.status, 200, "{}", undone.json());
+    let back = core.get(&format!("/api/sequence/{seq}")).await.json();
+    assert_eq!(back["tracks"][1]["group"], "Talk");
+    assert_eq!(back["tracks"][1]["id"], v1);
+    assert_eq!(back["markers"], whole["markers"]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_internal_ops_r15_and_the_internal_index_field_r19_with_400_invalid() {
     let core = Core::boot().await;
     let (_, seq, v1) = core.with_project().await;
     let bad = [
         json!({ "op": "restoreItems", "items": [] }),
-        json!({ "op": "removeTrack", "sequence": seq, "track": v1 }),
-        json!({ "op": "removeMarker", "sequence": seq, "marker": "m" }),
+        json!({ "op": "addTrack", "sequence": seq, "kind": "video", "name": "V2", "after": v1 }),
+        json!({ "op": "moveTrack", "sequence": seq, "track": v1, "index": 1, "before": "x" }),
         json!({ "op": "removeComment", "sequence": seq, "comment": "c" }),
         json!({ "op": "removeAsset", "asset": "av" }),
         json!({ "op": "removeSequence", "sequence": seq }),

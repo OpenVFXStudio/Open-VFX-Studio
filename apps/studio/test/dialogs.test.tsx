@@ -167,9 +167,8 @@ describe('a dialog taller than the window', () => {
     render(<ProjectBar />)
     fireEvent.keyDown(document.body, { key: '?' })
     const dlg = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
-    const body = dlg.querySelector('dl')!
-    expect(body.classList.contains('dialog-body')).toBe(true)
-    expect(body.classList.contains('scroll-area')).toBe(true)
+    const body = dlg.querySelector('.dialog-body.scroll-area')!
+    expect(within(body as HTMLElement).getByRole('region', { name: 'Tools' }).textContent).toContain('BladeB')
     const close = within(dlg).getByRole('button', { name: 'Close' })
     expect(body.contains(close)).toBe(false)
   })

@@ -2,8 +2,9 @@
 // box editor and the timeline's labels.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { createProject, type Op } from '@ovs/project'
+import { createProject, type Op, type Track } from '@ovs/project'
 import { Timeline } from '../src/timeline/Timeline'
+import { addBlurOps, blurTrack } from '../src/blur'
 import { VfxPanel } from '../src/panels/VfxPanel'
 import { BlurEditor } from '../src/preview/BlurEditor'
 import { canDropOn } from '../src/timeline/interactions'
@@ -18,6 +19,27 @@ if (!('PointerEvent' in globalThis)) (globalThis as { PointerEvent?: unknown }).
 
 const TR = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
 const blurItem = { id: 'b1', type: 'blur' as const, start: 10, version: 2, duration: 30, region: { x: 100, y: 50, w: 400, h: 200 }, kind: 'blur' as const, strength: 20 }
+
+describe('the track a new blur goes on', () => {
+  const t = (id: string, kind: Track['kind'], busy = false, over: Partial<Track> = {}): Track => ({ id, kind, name: id, muted: false, items: busy ? [{ ...blurItem, id: `i-${id}` }] : [], ...over })
+  const REGION = { x: 0, y: 0, w: 10, h: 10 }
+  const place = (tracks: Track[]) => addBlurOps('q1', tracks, { start: 0, duration: 100 }, REGION, 'blur', 'Blur').ops
+
+  it('passes over locked and hidden tracks', () => {
+    const tracks = [t('v1', 'video', true), t('locked', 'video', false, { locked: true }), t('hidden', 'video', false, { muted: true }), t('free', 'video')]
+    expect(blurTrack(tracks, 0, 100)).toBe('free')
+    expect(blurTrack(tracks.slice(0, 3), 0, 100)).toBeNull()
+  })
+
+  it('a new one lies in front of every picture and behind the captions', () => {
+    const tracks = [t('v1', 'video', true), t('v2', 'video', true), t('a1', 'audio'), t('c1', 'caption')]
+    const [add, move, item] = place(tracks) as [Extract<Op, { op: 'addTrack' }>, Op, Op]
+    expect(add).toEqual({ op: 'addTrack', sequence: 'q1', kind: 'video', name: 'Blur', id: add.id })
+    expect(move).toEqual({ op: 'moveTrack', sequence: 'q1', track: add.id, index: 2 })
+    expect(item).toMatchObject({ op: 'addItem', track: add.id })
+    expect(place(tracks.slice(0, 2)).map((o) => o.op)).toEqual(['addTrack', 'addItem'])
+  })
+})
 
 describe('hide tracks and blur areas in the studio', () => {
   const posts: { url: string; body: { ops?: Op[] } }[] = []
@@ -84,8 +106,10 @@ describe('hide tracks and blur areas in the studio', () => {
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Blur an area' }))
     await waitFor(() => expect(ops()).toHaveLength(1))
-    const [addTrack, addItem] = ops()[0]! as [Extract<Op, { op: 'addTrack' }>, Extract<Op, { op: 'addItem' }>]
+    const [addTrack, move, addItem] = ops()[0]! as [Extract<Op, { op: 'addTrack' }>, Op, Extract<Op, { op: 'addItem' }>]
     expect(addTrack).toMatchObject({ op: 'addTrack', sequence: seqId, kind: 'video', name: 'Blur' })
+    // In front of the picture (V1), behind the captions.
+    expect(move).toEqual({ op: 'moveTrack', sequence: seqId, track: addTrack.id, index: 1 })
     expect(addItem).toMatchObject({ op: 'addItem', sequence: seqId, track: addTrack.id, item: { type: 'blur', start: 0, duration: 100, region: { x: 720, y: 405, w: 480, h: 270 }, kind: 'blur', strength: 20 } })
     expect(useStudio.getState().selection).toEqual([(addItem.item as { id: string }).id])
   })

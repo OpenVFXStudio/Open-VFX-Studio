@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Actor, ClipItem, Item, Track } from '@ovs/project'
-import { DARK_PALETTE, draw, itemKeyTimes, paletteFrom, smallPicture, type AssetImages, type DrawOptions } from '../src/timeline/draw'
-import { hitTest, visibleRange, TRACK_H, RULER_H, type View } from '../src/timeline/hitTest'
-import { DragSession, conflictSummary, deleteOps, planDrag, redoLast, splitOps, undoLast, volumeOps, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
+import { DARK_PALETTE, draw, itemKeyTimes, itemLabel, lightInkOn, paletteFrom, smallPicture, type AssetImages, type DrawOptions } from '../src/timeline/draw'
+import { contentEnd, fitFramesPerPx, hitTest, rowAtY, trackAtY, visibleRange, RULER_H, type View } from '../src/timeline/hitTest'
+import { buildRows, groupId } from '../src/timeline/rows'
+import { DragSession, conflictSummary, deleteOps, planDrag, redoLast, splitOps, undoLast, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
 import { ImageCache, imageKey } from '../src/timeline/imageCache'
 import type { Api } from '../src/api'
 
@@ -11,7 +12,12 @@ const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
 const clip = (id: string, start: number, len = 30, version = 1): ClipItem => ({ id, type: 'clip', start, version, asset: 'a', in: 0, out: len, volumeDb: 0, transform: T })
 const track = (id: string, items: Item[], kind: Track['kind'] = 'video'): Track => ({ id, kind, name: id, muted: false, items })
 const view = (o: Partial<View> = {}): View => ({ startFrame: 0, framesPerPx: 1, scrollY: 0, ...o })
-const yOfTrack = (i: number) => RULER_H + i * TRACK_H + TRACK_H / 2
+/** Every group closed, rows of the middle size (video 60 px, sound 44, captions 28). */
+const rowsOf = (tracks: Track[], open: string[] = []) => buildRows(tracks, { open: new Set(open), size: 'm' })
+const drawT = (ctx: CanvasRenderingContext2D, v: View, tracks: Track[], opts: DrawOptions, open: string[] = []) => draw(ctx, v, tracks, rowsOf(tracks, open), opts)
+const hitT = (v: View, tracks: Track[], x: number, y: number, open: string[] = []) => hitTest(v, rowsOf(tracks, open), tracks, x, y)
+/** The middle of the `i`th 60 px row. */
+const yOfTrack = (i: number) => RULER_H + i * 60 + 30
 
 function spyCtx() {
   const calls: Record<string, number> = {}
@@ -98,22 +104,62 @@ describe('zoom', () => {
 describe('hitTest', () => {
   const tracks = [track('t1', [clip('c1', 100, 100)])]
   it('returns endEdge 3 px left of a clip right edge', () => {
-    const h = hitTest(view(), tracks, 200 - 3, yOfTrack(0))
+    const h = hitT(view(), tracks, 200 - 3, yOfTrack(0))
     expect(h?.item.id).toBe('c1')
     expect(h?.zone).toBe('endEdge')
   })
   it('returns startEdge and body, and null outside any clip', () => {
-    expect(hitTest(view(), tracks, 102, yOfTrack(0))?.zone).toBe('startEdge')
-    expect(hitTest(view(), tracks, 150, yOfTrack(0))?.zone).toBe('body')
-    expect(hitTest(view(), tracks, 250, yOfTrack(0))).toBeNull()
-    expect(hitTest(view(), tracks, 150, yOfTrack(3))).toBeNull()
-    expect(hitTest(view(), tracks, 150, 5)).toBeNull() // ruler
+    expect(hitT(view(), tracks, 102, yOfTrack(0))?.zone).toBe('startEdge')
+    expect(hitT(view(), tracks, 150, yOfTrack(0))?.zone).toBe('body')
+    expect(hitT(view(), tracks, 250, yOfTrack(0))).toBeNull()
+    expect(hitT(view(), tracks, 150, yOfTrack(3))).toBeNull()
+    expect(hitT(view(), tracks, 150, 5)).toBeNull() // ruler
   })
   it('honours startFrame, zoom and scrollY', () => {
     const v = view({ startFrame: 50, framesPerPx: 2, scrollY: 10 })
     // clip spans frames 100..200 -> x 25..75
-    expect(hitTest(v, tracks, 50, yOfTrack(0) - 10)?.zone).toBe('body')
-    expect(hitTest(v, tracks, 74, yOfTrack(0) - 10)?.zone).toBe('endEdge')
+    expect(hitT(v, tracks, 50, yOfTrack(0) - 10)?.zone).toBe('body')
+    expect(hitT(v, tracks, 74, yOfTrack(0) - 10)?.zone).toBe('endEdge')
+  })
+})
+
+describe('rows under the pointer', () => {
+  const cap = (id: string, start: number, duration: number): Item => ({ id, type: 'caption', start, version: 1, duration, text: id, style: 'default' })
+  // Rows: the two caption tracks' group (28), V2, V1 (60 each), the divider (6), A1 (44).
+  const tracks = [track('v1', [clip('c1', 0, 100)]), track('v2', [clip('c2', 0, 100)]), track('a1', [clip('s1', 0, 100)], 'audio'), track('k1', [cap('k1a', 0, 50)], 'caption'), track('k2', [cap('k2a', 20, 100)], 'caption')]
+  it('takes every row at its own height: the front video on top, the divider between picture and sound', () => {
+    const at = (y: number, open: string[] = []) => trackAtY(view(), rowsOf(tracks, open), RULER_H + y)
+    expect([at(10), at(28), at(87), at(88), at(147), at(150), at(154), at(197), at(198)]).toEqual([null, 1, 1, 0, 0, null, 2, 2, null])
+    expect([at(10, ['captions']), at(30, ['captions']), at(60, ['captions']), at(84, ['captions'])]).toEqual([null, 3, 4, 1])
+    expect(rowAtY(view(), rowsOf(tracks), 5)).toBeNull() // the ruler
+  })
+  it('a closed group is hit where its tracks have items: the one drawn on top, only by its body', () => {
+    const y = RULER_H + 14
+    expect(hitT(view(), tracks, 10, y)).toMatchObject({ item: { id: 'k1a' }, zone: 'body', folded: true, trackIndex: 3 })
+    expect(hitT(view(), tracks, 30, y)).toMatchObject({ item: { id: 'k2a' }, zone: 'body', folded: true })
+    expect(hitT(view(), tracks, 1, y)?.zone).toBe('body') // an edge, but nothing is trimmed on a closed row
+    expect(hitT(view(), tracks, 200, y)).toBeNull()
+    // A track that is off is drawn under the others, so it is hit after them.
+    const off = tracks.map((t) => (t.id === 'k2' ? { ...t, muted: true } : t))
+    expect(hitT(view(), off, 30, y)?.item.id).toBe('k1a')
+    // Open: the group's row is only its header, and each track has its own.
+    expect(hitT(view(), tracks, 30, y, ['captions'])).toBeNull()
+    expect(hitT(view(), tracks, 30, y + 28, ['captions'])).toMatchObject({ item: { id: 'k1a' }, folded: false })
+  })
+})
+
+describe('fitting the timeline', () => {
+  it('shows it all with a twentieth of its length after the end; ten seconds when it is empty', () => {
+    const tracks = [track('t1', [clip('c1', 0, 100)]), track('t2', [clip('c2', 500, 500)])]
+    expect(contentEnd(tracks)).toBe(1000)
+    expect(fitFramesPerPx(tracks, 30, 500)).toBeCloseTo(2.1, 9)
+    expect(fitFramesPerPx([track('t1', [])], 30, 600)).toBeCloseTo(0.5, 9)
+  })
+  it('zooming out reaches a fitted timeline longer than an hour', async () => {
+    const { zoomView } = await import('../src/timeline/hitTest')
+    let v = view()
+    for (let i = 0; i < 80; i++) v = zoomView(v, 200, 0, 30, 1000, 500)
+    expect(v.framesPerPx).toBe(500)
   })
 })
 
@@ -197,22 +243,6 @@ describe('keyboard / popover op builders', () => {
   it('deletes the selection with expect', () => {
     expect(deleteOps(SEQ, tracks, ['c2', 'zzz'])).toEqual([{ op: 'deleteItem', sequence: SEQ, item: 'c2', expect: 4 }])
   })
-  it('sets volumeDb on selected clips only', () => {
-    const t = [track('t1', [clip('c1', 0, 100, 2), { id: 'cap', type: 'caption', start: 0, version: 1, duration: 10, text: 'x', style: 'default' }])]
-    expect(volumeOps(SEQ, t, ['c1', 'cap'], -6, 0)).toEqual([{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -6 }, expect: 2 }])
-  })
-  it('a keyed volume gets a key at the playhead (in source frames), never flattened', () => {
-    const keyed = { ...clip('k', 100, 100, 3), in: 20, out: 120, volumeDb: { keys: [{ f: 20, v: -6 }, { f: 30, v: 0 }] } } as Item
-    const t = [track('t1', [clip('c1', 0, 300, 2), keyed])]
-    // Playhead 125 is 25 frames into the clip: source frame 45.
-    expect(volumeOps(SEQ, t, ['c1', 'k'], -3, 125)).toEqual([
-      { op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3 }, expect: 2 },
-      { op: 'setItem', sequence: SEQ, item: 'k', patch: { volumeDb: { keys: [{ f: 20, v: -6 }, { f: 30, v: 0 }, { f: 45, v: -3 }] } }, expect: 3 },
-    ])
-    // With the playhead off the keyed clip there is no frame to key: it is left alone.
-    expect(volumeOps(SEQ, t, ['c1', 'k'], -3, 50).map((o) => (o as { item: string }).item)).toEqual(['c1'])
-    expect(volumeOps(SEQ, t, ['k'], -3, 250)).toEqual([])
-  })
   it('only allows dropping on a compatible track kind (R16)', () => {
     expect(canDropOn(clip('c', 0), 'audio')).toBe(true)
     expect(canDropOn(clip('c', 0), 'caption')).toBe(false)
@@ -221,56 +251,143 @@ describe('keyboard / popover op builders', () => {
 })
 
 describe('draw palette (dark / light mode)', () => {
-  it('paints the background, rows, ruler, track names and selection from the palette it is given', () => {
+  const drawn = (tracks: Track[], o: Partial<DrawOptions> = {}) => {
     const fills: string[] = []
     const strokes: string[] = []
     const { ctx } = spyCtx()
     Object.defineProperty(ctx, 'fillStyle', { set: (v: string) => void fills.push(v), get: () => '' })
     Object.defineProperty(ctx, 'strokeStyle', { set: (v: string) => void strokes.push(v), get: () => '' })
-    const palette = { ...DARK_PALETTE, bg: '#000001', rowA: '#000002', rowB: '#000003', ruler: '#000004', rulerText: '#000005', labelBg: '#000006', label: '#000007', selection: '#000008' }
-    draw(ctx, view(), [track('t1', [clip('c1', 0, 90)]), track('t2', [])], { width: 400, height: 200, fps: 30, selection: ['c1'], palette })
-    for (const c of ['#000001', '#000002', '#000003', '#000004', '#000005', '#000006', '#000007']) expect(fills).toContain(c)
+    drawT(ctx, view(), tracks, { width: 400, height: 200, fps: 30, ...o })
+    return { fills, strokes }
+  }
+  it('paints the ground, rows, ruler, names and selection from the palette it is given', () => {
+    const palette = { ...DARK_PALETTE, bg: '#000001', lane: '#000002', line: '#000003', ruler: '#000004', rulerText: '#000005', clipBody: '#000006', ink: '#000007', selection: '#000008', clip: '#000009' }
+    const { fills, strokes } = drawn([track('t1', [clip('c1', 0, 90)]), track('t2', [])], { selection: ['c1'], palette })
+    for (const c of ['#000001', '#000002', '#000003', '#000004', '#000005', '#000006', '#000007', '#000009']) expect(fills).toContain(c)
     expect(strokes).toContain('#000008')
     // Nothing of the default dark palette leaks into a custom one.
-    expect(fills).not.toContain(DARK_PALETTE.bg)
+    for (const k of ['bg', 'lane', 'ruler', 'clip'] as const) expect(fills).not.toContain(DARK_PALETTE[k])
   })
 
-  it('reads the palette from the page tokens', () => {
+  it('reads every colour from the page tokens; a missing one keeps the dark default', () => {
     const el = document.createElement('div')
-    el.style.setProperty('--tl-bg', '#101010')
-    el.style.setProperty('--ink', '#202020')
+    const tokens: Record<string, string> = { '--tl-ground': '#101010', '--tl-selection': '#202020', '--tl-clip': '#010101', '--tl-scene': '#020202', '--tl-caption': '#030303', '--tl-sequence': '#040404' }
+    for (const [k, v] of Object.entries(tokens)) el.style.setProperty(k, v)
     const p = paletteFrom((name) => el.style.getPropertyValue(name))
-    expect(p.bg).toBe('#101010')
-    expect(p.selection).toBe('#202020')
-    // A missing token falls back to the dark default.
+    expect([p.bg, p.selection, p.clip, p.scene, p.caption, p.sequence]).toEqual(Object.values(tokens))
     expect(p.playhead).toBe(DARK_PALETTE.playhead)
+    expect(drawn([track('t1', [clip('c1', 0, 90)])], { palette: p }).fills).toContain('#010101')
   })
 
-  it('takes the items’ own colours from tokens too (no raw colours in the drawing code)', () => {
-    const el = document.createElement('div')
-    el.style.setProperty('--tl-clip', '#010101')
-    el.style.setProperty('--tl-scene', '#020202')
-    el.style.setProperty('--tl-caption', '#030303')
-    el.style.setProperty('--tl-sequence', '#040404')
-    const p = paletteFrom((name) => el.style.getPropertyValue(name))
-    expect([p.clip, p.scene, p.caption, p.sequence]).toEqual(['#010101', '#020202', '#030303', '#040404'])
-    const fills: string[] = []
-    const { ctx } = spyCtx()
-    Object.defineProperty(ctx, 'fillStyle', { set: (v: string) => void fills.push(v), get: () => '' })
-    draw(ctx, view(), [track('t1', [clip('c1', 0, 90)])], { width: 400, height: 200, fps: 30, palette: p })
-    expect(fills).toContain('#010101')
+  it('names read on every kind of strip at 4.5:1', () => {
+    for (const k of ['clip', 'sound', 'scene', 'caption', 'sequence', 'blur'] as const) expect(lightInkOn(DARK_PALETTE[k]), k).toBe(true)
+  })
+
+  it('a clip on a sound track has the sound colour; a track with a colour of its own gives it to its clips', () => {
+    expect(drawn([track('a1', [clip('c1', 0, 90)], 'audio')]).fills).toContain(DARK_PALETTE.sound)
+    const own = drawn([{ ...track('v1', [clip('c1', 0, 90)]), color: '#f0f0a0' }]).fills
+    expect(own).toContain('#f0f0a0')
+    expect(own).not.toContain(DARK_PALETTE.clip)
+    expect(own).toContain(DARK_PALETTE.inkDark) // dark words on a bright colour
   })
 })
 
 describe('draw', () => {
-  it('is glass: it clears the canvas (the panel shows through), rounds clips and names, and the playhead has a head', () => {
-    const fills: string[] = []
-    const { ctx, calls } = spyCtx()
-    Object.defineProperty(ctx, 'fillStyle', { set: (v: string) => void fills.push(v), get: () => '' })
-    draw(ctx, view(), [track('t1', [clip('c1', 0, 90), clip('c2', 120, 90)]), track('t2', [])], { width: 400, height: 200, fps: 30, playhead: 30 })
-    expect(calls.clearRect).toBe(1)
-    expect(calls.roundRect ?? 0).toBeGreaterThanOrEqual(2 + 2) // two clips, two track names
-    expect(fills.filter((f) => f === DARK_PALETTE.playhead).length).toBeGreaterThanOrEqual(2) // the line and its head
+  it('a clip is its name on a strip over a darker body; one too narrow for a name is its colour alone', () => {
+    const words = (len: number) => {
+      const { ctx, log } = recCtx()
+      drawT(ctx, view(), [track('t1', [clip('c1', 0, len)])], { width: 400, height: 200, fps: 30, assetName: () => 'beach.mp4', images: () => ({ thumbs: sheetsOf(), peaks: [1, 1, 1] }) })
+      const text = log.filter((l) => l.k === 'fillText')
+      return { texts: text.map((l) => String(l.a[0])), pictures: log.filter((l) => l.k === 'drawImage').length, squeezed: text.filter((l) => l.a.length > 3).length }
+    }
+    expect(words(200).texts).toContain('beach.mp4')
+    expect(words(200).pictures).toBeGreaterThan(0)
+    // 10 px a letter here: 60 px of clip have room for "bea…", never the whole name squeezed.
+    expect(words(60).texts).toContain('bea…')
+    expect(words(60).squeezed).toBe(0)
+    expect(words(39).pictures).toBe(0)
+    expect(words(39).texts.some((t) => t.startsWith('b'))).toBe(false)
+  })
+
+  it('a time on the ruler that something on it covers, even in part, is not drawn', () => {
+    const times = (covered?: [number, number][]) => {
+      const { ctx, log } = recCtx()
+      drawT(ctx, view(), [], { width: 400, height: 200, fps: 30, ...(covered ? { covered } : {}) })
+      return log.filter((l) => l.k === 'fillText').map((l) => [String(l.a[0]), Number(l.a[1])] as const)
+    }
+    const all = times()
+    expect(all.length).toBeGreaterThan(1)
+    // 10 px a letter here: the second time is 50 px wide.
+    const [, x] = all[1]!
+    const without = all.filter((_, i) => i !== 1)
+    expect(times([[x + 45, x + 60]])).toEqual(without)
+    expect(times([[x - 20, x + 1]])).toEqual(without)
+    expect(times([[x - 20, x - 5], [x + 55, x + 60]])).toEqual(all)
+  })
+
+  it('a row of 30 px or less is one strip: a name, no pictures', () => {
+    const { ctx, log } = recCtx()
+    drawT(ctx, view(), [{ ...track('t1', [clip('c1', 0, 200)]), height: 28 }], { width: 400, height: 200, fps: 30, images: () => ({ thumbs: sheetsOf(), peaks: [1] }) })
+    expect(log.some((l) => l.k === 'drawImage')).toBe(false)
+    expect(log.some((l) => l.k === 'fillText' && l.a[0] === 'a')).toBe(true)
+  })
+
+  it('a video clip shows its sound under its pictures from 60 px up; a sound clip shows only its sound', () => {
+    const shape = (t: Track) => {
+      const { ctx, log } = recCtx()
+      drawT(ctx, view(), [t], { width: 400, height: 200, fps: 30, images: () => ({ thumbs: sheetsOf(), peaks: Array.from({ length: 300 }, () => 1) }) })
+      const pics = log.filter((l) => l.k === 'drawImage').map((l) => [l.a[6], l.a[8]] as [number, number])
+      const wave = log.filter((l) => l.k === 'lineTo').map((l) => l.a[1] as number)
+      return { pics, wave: wave.length ? ([Math.min(...wave), Math.max(...wave)] as const) : null }
+    }
+    const v = clip('c1', 0, 200)
+    const both = shape(track('t1', [v]))
+    expect(both.pics.length).toBeGreaterThan(0)
+    expect(both.wave![0]).toBeGreaterThanOrEqual(both.pics[0]![0] + both.pics[0]![1])
+    expect(shape({ ...track('t1', [v]), height: 50 }).wave).toBeNull()
+    expect(shape(track('t1', [{ ...v, audio: false }])).wave).toBeNull()
+    const sound = shape(track('a1', [v], 'audio'))
+    expect(sound.pics).toEqual([])
+    expect(sound.wave![1] - sound.wave![0]).toBeGreaterThan(15)
+  })
+
+  it('edges land on whole pixels of the screen', () => {
+    for (const dpr of [1, 1.25, 1.5]) {
+      const { ctx, log } = recCtx()
+      drawT(ctx, view({ framesPerPx: 0.7, startFrame: 3 }), [track('t1', [clip('c1', 10, 100), clip('c2', 111, 77)])], { width: 400, height: 200, fps: 30, dpr })
+      // The rows' boxes and lines, and the clips (never the ruler's text).
+      for (const l of log.filter((l) => l.k === 'roundRect')) for (const v of l.a.slice(0, 2) as number[]) expect(Math.abs(v * dpr - Math.round(v * dpr))).toBeLessThan(1e-6)
+      for (const l of log.filter((l) => l.k === 'fillRect' && (l.a[1] as number) >= RULER_H)) expect(Math.abs((l.a[1] as number) * dpr - Math.round((l.a[1] as number) * dpr))).toBeLessThan(1e-6)
+    }
+  })
+
+  it('a closed group draws the items of all its tracks on its one row; an open one draws them on their own', () => {
+    const tracks: Track[] = [0, 1].map((n) => ({ ...track(`v${n}`, [clip(`c${n}`, n * 100, 90)]), group: 'Overlays' }))
+    const ys = (open: string[]) => {
+      const { ctx, log } = recCtx()
+      drawT(ctx, view(), tracks, { width: 400, height: 300, fps: 30 }, open)
+      return new Set(log.filter((l) => l.k === 'fillText' && l.a[0] === 'a').map((l) => l.a[2])).size
+    }
+    expect(ys([])).toBe(1)
+    expect(ys([groupId('video', 'Overlays')])).toBe(2)
+  })
+
+  it('a locked track is hatched; sound that another track’s solo silences is faded as a muted one is', () => {
+    const look = (tracks: Track[]) => {
+      const alphas: number[] = []
+      const strokes: string[] = []
+      const { ctx } = spyCtx()
+      Object.defineProperty(ctx, 'globalAlpha', { set: (v: number) => void alphas.push(v), get: () => alphas.at(-1) ?? 1 })
+      Object.defineProperty(ctx, 'strokeStyle', { set: (v: string) => void strokes.push(v), get: () => '' })
+      drawT(ctx, view(), tracks, { width: 400, height: 300, fps: 30 })
+      return { faded: alphas.filter((a) => a < 0.5).length > 0, hatched: strokes.includes(DARK_PALETTE.hatch) }
+    }
+    const a1 = track('a1', [clip('c1', 0, 90)], 'audio')
+    const a2 = track('a2', [clip('c2', 0, 90)], 'audio')
+    expect(look([a1, a2])).toEqual({ faded: false, hatched: false })
+    expect(look([{ ...a1, muted: true }, a2]).faded).toBe(true)
+    expect(look([a1, { ...a2, solo: true }]).faded).toBe(true)
+    expect(look([{ ...a1, locked: true }, a2])).toEqual({ faded: false, hatched: true })
   })
 
   it('draws only the visible window of 5,000 items, fast', () => {
@@ -278,30 +395,32 @@ describe('draw', () => {
     const tracks = [track('t1', items)]
     const opts: DrawOptions = { width: 800, height: 200, fps: 30 }
     const v = view({ startFrame: 100_000 })
-    draw(spyCtx().ctx, v, tracks, opts) // warm up
+    drawT(spyCtx().ctx, v, tracks, opts) // warm up
     const { ctx, calls } = spyCtx()
     const t0 = performance.now()
-    draw(ctx, v, tracks, opts)
+    drawT(ctx, v, tracks, opts)
     const ms = performance.now() - t0
     const visible = 800 / 40 + 1
     expect(calls.fillRect).toBeGreaterThan(0)
-    expect(calls.fillRect).toBeLessThanOrEqual(visible + 10) // items + background/rows/playhead, never 5,000
+    // Items too narrow for a name, the rows and the ruler's ticks; never 5,000.
+    expect(calls.fillRect).toBeLessThanOrEqual(visible + 120)
+    expect(calls.roundRect ?? 0).toBeLessThanOrEqual(visible + 1)
     expect(ms).toBeLessThan(16)
   })
   it('draws thumbnails and waveform when asset images are supplied', () => {
     const { ctx, calls } = spyCtx()
     const sheet = {} as CanvasImageSource
-    draw(ctx, view(), [track('t1', [clip('c1', 0, 90)])], {
+    drawT(ctx, view(), [track('t1', [clip('c1', 0, 90)])], {
       width: 400, height: 120, fps: 30,
       images: () => ({ thumbs: { meta: { count: 3, cols: 3, tileWidth: 160, tileHeight: 90, everySec: 1, tilesPerSheet: 30, sheets: ['a.jpg'] }, sheets: [sheet] }, peaks: Array.from({ length: 300 }, () => 0.5) }),
     })
     expect(calls.drawImage).toBeGreaterThan(0)
-    expect(calls.stroke).toBeGreaterThan(0)
+    expect(calls.lineTo).toBeGreaterThan(80) // the waveform's outline
   })
   it('a reversed clip draws its thumbnails through its time map (last second first)', () => {
     const tile = (c: ClipItem) => {
       const { ctx, log } = recCtx()
-      draw(ctx, view({ framesPerPx: 0.25 }), [track('t1', [c])], { width: 400, height: 120, fps: 30, images: () => ({ thumbs: sheetsOf() }) })
+      drawT(ctx, view({ framesPerPx: 0.25 }), [track('t1', [c])], { width: 400, height: 120, fps: 30, images: () => ({ thumbs: sheetsOf() }) })
       // drawImage(sheet, sx, …): the first tile drawn, by its x in the sheet.
       return log.filter((c) => c.k === 'drawImage').map((c) => c.a[1])
     }
@@ -318,13 +437,12 @@ describe('draw', () => {
     const peaks = Array.from({ length: 300 }, (_, i) => (i > 60 && i < 69 ? 1 : 0))
     const loud = (c: ClipItem) => {
       const { ctx, log } = recCtx()
-      draw(ctx, view(), [track('t1', [c])], { width: 400, height: 120, fps: 30, images: () => ({ peaks }) })
-      // The wave's strokes, not the ruler's ticks (which stop at the ruler).
-      const lines = log.filter((c) => (c.k === 'moveTo' || c.k === 'lineTo') && (c.a[1] as number) > RULER_H)
-      // Pixels where the wave's line is taller than nothing.
-      const out: number[] = []
-      for (let i = 0; i + 1 < lines.length; i += 2) if (lines[i]!.a[0] === lines[i + 1]!.a[0] && lines[i]!.a[1] !== lines[i + 1]!.a[1]) out.push(Math.floor(lines[i]!.a[0] as number))
-      return out
+      drawT(ctx, view(), [track('t1', [c])], { width: 400, height: 120, fps: 30, images: () => ({ peaks }) })
+      // The outline's upper half, a point in the middle of every pixel: where it stands away from the middle line.
+      const line = log.filter((c) => c.k === 'lineTo').map((c) => c.a as [number, number])
+      const upper = line.slice(0, line.findIndex(([x]) => Number.isInteger(x)))
+      const mid = line[upper.length]![1]
+      return upper.filter(([, y]) => mid - y > 1).map(([x]) => Math.floor(x))
     }
     // 1x: source frames 18..20 (0.6 s .. 0.7 s) at pixels 18..20.
     expect(loud(clip('c1', 0, 90))).toEqual([18, 19, 20])
@@ -334,16 +452,16 @@ describe('draw', () => {
   it('draws a picture clip’s own picture along it (DESIGN.md §1: clips keep their own pictures)', () => {
     const { ctx, calls } = spyCtx()
     const picture = { complete: true, naturalWidth: 160, naturalHeight: 90 } as unknown as CanvasImageSource
-    draw(ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture }) })
+    drawT(ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture }) })
     // 300 px of clip at the track's height: the picture repeats along it.
     expect(calls.drawImage).toBeGreaterThan(1)
     // One still loading draws nothing and never throws.
     const loading = spyCtx()
-    draw(loading.ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture: { complete: false, naturalWidth: 0 } as unknown as CanvasImageSource }) })
+    drawT(loading.ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture: { complete: false, naturalWidth: 0 } as unknown as CanvasImageSource }) })
     expect(loading.calls.drawImage).toBeUndefined()
     // A picture made small once (an ImageBitmap: width and height, no naturalWidth) draws the same way.
     const small = spyCtx()
-    draw(small.ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture: { width: 100, height: 56 } as unknown as CanvasImageSource }) })
+    drawT(small.ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 120, fps: 30, images: () => ({ picture: { width: 100, height: 56 } as unknown as CanvasImageSource }) })
     expect(small.calls.drawImage).toBeGreaterThan(1)
   })
   it('decodes a picture clip’s picture once at the track’s height, not at full size on every redraw', async () => {
@@ -376,27 +494,29 @@ describe('draw', () => {
     c.clip = () => void (clipTop = rect)
     c.roundRect = (_x: number, y: number) => void shapes.push({ kind: 'round', y, clipTop })
     c.fillRect = (_x: number, y: number) => void shapes.push({ kind: 'fill', y, clipTop })
-    // Scrolled 20 px: the first row starts 2 px under the window's top, under the ruler.
-    draw(ctx, view({ scrollY: 20 }), [track('V1', [clip('c1', 0, 300)]), track('V2', [clip('c2', 0, 300)])], { width: 400, height: 200, fps: 30 })
-    const underRuler = shapes.filter((s) => s.y < RULER_H && s.y > 0)
-    expect(underRuler.length).toBeGreaterThan(0) // the scrolled first row, its clip and its name
+    // Scrolled 20 px: the first row starts 6 px under the window's top, under the ruler.
+    drawT(ctx, view({ scrollY: 20 }), [track('V1', [clip('c1', 0, 300)]), track('V2', [clip('c2', 0, 300)])], { width: 400, height: 200, fps: 30 })
+    const underRuler = shapes.filter((s) => s.y === 6 || s.kind === 'round')
+    expect(underRuler.length).toBeGreaterThan(0) // the scrolled first row and its clip
     for (const s of underRuler) expect(s.clipTop).toBe(RULER_H)
     // The ruler itself is drawn unclipped, over the top.
     expect(shapes.filter((s) => s.kind === 'fill' && s.y === 0).at(-1)).toEqual({ kind: 'fill', y: 0, clipTop: null })
     expect(stack).toEqual([])
   })
 
-  it('labels clips by file name and each track by its name (an off track by its switch, not words)', () => {
+  it('labels clips by file name, scenes by theirs without the folder and the ending; track names are the headers’', () => {
     const texts: string[] = []
     const { ctx } = spyCtx()
     ;(ctx as unknown as { fillText: (t: string) => void }).fillText = (t: string) => void texts.push(t)
-    const muted = { ...track('A1', [], 'audio'), muted: true }
-    draw(ctx, view(), [track('V1', [clip('c1', 0, 300)]), muted], { width: 800, height: 200, fps: 30, assetName: (id) => (id === 'a' ? 'beach.mp4' : id) })
+    drawT(ctx, view(), [track('V1', [clip('c1', 0, 300)])], { width: 800, height: 200, fps: 30, assetName: (id) => (id === 'a' ? 'beach.mp4' : id) })
     expect(texts).toContain('beach.mp4')
     expect(texts).not.toContain('a')
-    expect(texts).toContain('V1')
-    expect(texts).toContain('A1')
-    expect(texts).not.toContain('A1 (muted)')
+    expect(texts).not.toContain('V1')
+    const scene = (src: string) => itemLabel({ id: 's', type: 'scene', start: 0, version: 1, src, props: {}, in: 0, duration: 10, transform: T } as unknown as Item)
+    expect(scene('scenes/intro-title.html')).toBe('intro-title')
+    expect(scene('scenes/intro/index.html')).toBe('intro')
+    // A caption of two lines is one line here.
+    expect(itemLabel({ id: 'k', type: 'caption', start: 0, version: 1, duration: 5, text: 'one\n two', style: 'd' })).toBe('one two')
   })
 })
 
@@ -501,7 +621,7 @@ describe('broken thumbnails', () => {
     const { ctx, calls } = spyCtx()
     const broken = { complete: true, naturalWidth: 0 } as unknown as CanvasImageSource
     expect(() =>
-      draw(ctx, view(), [track('t1', [clip('c1', 0, 90)])], {
+      drawT(ctx, view(), [track('t1', [clip('c1', 0, 90)])], {
         width: 400, height: 120, fps: 30,
         images: () => ({ thumbs: { meta: { count: 3, cols: 3, tileWidth: 160, tileHeight: 90, everySec: 1, tilesPerSheet: 30, sheets: ['a.jpg'] }, sheets: [broken] } }),
       }),
@@ -575,7 +695,7 @@ describe('clip labels', () => {
   it('draws the speed label after the name, in the words it is given', () => {
     const { ctx, log } = recCtx()
     const c = { ...clip('c', 0, 200), speed: { keys: [{ f: 0, v: 0.5 }, { f: 20, v: 2 }] }, speedFrom: 0, duration: 200 } as ClipItem
-    draw(ctx, view(), [track('t1', [c])], { width: 400, height: 120, fps: 30, assetName: () => 'a.mp4', speedRamp: '속도 변화' })
+    drawT(ctx, view(), [track('t1', [c])], { width: 400, height: 120, fps: 30, assetName: () => 'a.mp4', speedRamp: '속도 변화' })
     const texts = log.filter((l) => l.k === 'fillText').map((l) => [l.a[0], l.a[1]])
     const name = texts.find((t) => t[0] === 'a.mp4')!
     const tag = texts.find((t) => t[0] === '속도 변화')!
@@ -645,21 +765,40 @@ describe('key diamonds and fx', () => {
     expect(clipLabel({ ...clip('c', 0), mask: { asset: 'k', invert: false, feather: 2, grow: 0 }, linkedTo: 'x', effects: fx(true) }, () => 'a.mp4')).toBe('◐ ⧉ fx a.mp4')
   })
 
-  it('the ruler writes its times from the top, in the timeline font, after the rows are clipped and let go', () => {
+  it('the ruler writes its times in the time font, after the rows are clipped and let go', () => {
     const { ctx, log } = stateCtx()
-    draw(ctx, view(), [track('t1', [clip('c', 0, 60)])], { width: 400, height: 120, fps: 30 })
-    const stamps = log.filter((l) => l.k === 'fillText' && l.a[2] === 4)
-    expect(stamps.length).toBeGreaterThan(0)
+    drawT(ctx, view(), [track('t1', [clip('c', 0, 60)])], { width: 400, height: 120, fps: 30 })
+    const stamps = log.filter((l) => l.k === 'fillText' && /^\d\d:\d\d/.test(String(l.a[0])))
+    expect(stamps[0]?.a[0]).toBe('00:00')
+    expect(stamps.length).toBeGreaterThan(2)
     for (const s of stamps) {
-      expect(s.baseline).toBe('top')
-      expect(String(s.font)).toMatch(/^11px /)
+      expect(s.a[2]).toBeLessThan(RULER_H)
+      expect(s.baseline).toBe('middle')
+      expect(String(s.font)).toMatch(/^11px .*mono/i)
     }
   })
 
-  it("the selected item's diamonds draw over the track names, so a key at the clip's start is never hidden", () => {
+  it('the time code and the ruler write frames after the seconds', async () => {
+    const { rulerLabel, timeCode } = await import('../src/timeline/time')
+    expect(timeCode(0, 30)).toBe('00:00:00:00')
+    expect(timeCode(30 * 72 + 13, 30)).toBe('00:01:12:13')
+    expect(timeCode(24 * 3600 * 2 + 23, 24)).toBe('02:00:00:23')
+    expect([rulerLabel(150, 30, false), rulerLabel(155, 30, true), rulerLabel(30 * 3605, 30, false)]).toEqual(['00:05', '00:05:05', '1:00:05'])
+  })
+
+  it('a waveform seen from afar keeps its loudest peak', async () => {
+    const { loudest } = await import('../src/timeline/wave')
+    const peaks = Array.from({ length: 100_000 }, (_, i) => (i === 54_321 ? 1 : 0.1))
+    expect(loudest(peaks, 50_000, 60_000)).toBe(1)
+    expect(loudest(peaks, 0, 50_000)).toBe(0.1)
+    expect(loudest(peaks, 54_321, 54_322)).toBe(1)
+    expect([loudest(peaks, 100_000, 100_005), loudest([], 0, 5)]).toEqual([0, 0])
+  })
+
+  it("the selected item's diamonds draw over the clip's name, so a key is never hidden", () => {
     const { ctx, log } = stateCtx()
-    draw(ctx, view(), [track('t1', [keyedClip()])], { width: 400, height: 200, fps: 30, selection: ['k'] })
-    const name = log.findIndex((l) => l.k === 'fillText' && l.a[0] === 't1')
+    drawT(ctx, view(), [track('t1', [keyedClip()])], { width: 400, height: 200, fps: 30, selection: ['k'] })
+    const name = log.findIndex((l) => l.k === 'fillText' && l.a[0] === 'a')
     const firstKey = log.findIndex((l) => l.k === 'closePath')
     expect(name).toBeGreaterThan(-1)
     expect(firstKey).toBeGreaterThan(name)
@@ -668,8 +807,8 @@ describe('key diamonds and fx', () => {
   it("a key on a clip's first or last frame draws its whole diamond inside the clip", () => {
     const { ctx, log } = stateCtx()
     const c = { ...clip('e', 0, 60), transform: { ...T, x: { keys: [{ f: 0, v: 0 }, { f: 59, v: 1 }] } } } as ClipItem
-    draw(ctx, view(), [track('t1', [c])], { width: 400, height: 200, fps: 30, selection: ['e'] })
-    const name = log.findIndex((l) => l.k === 'fillText' && l.a[0] === 't1')
+    drawT(ctx, view(), [track('t1', [c])], { width: 400, height: 200, fps: 30, selection: ['e'] })
+    const name = log.findIndex((l) => l.k === 'fillText' && l.a[0] === 'a')
     // Each diamond starts at its top point: moveTo(x, cy - r).
     const tops = log.slice(name).filter((l) => l.k === 'moveTo' && (l.a[1] as number) > RULER_H).map((l) => l.a[0] as number)
     expect(tops).toHaveLength(2)
@@ -681,7 +820,7 @@ describe('key diamonds and fx', () => {
     const tracks = [track('t1', [keyedClip()])]
     const count = (selection: string[]) => {
       const { ctx, calls } = spyCtx()
-      draw(ctx, view(), tracks, { width: 400, height: 200, fps: 30, selection })
+      drawT(ctx, view(), tracks, { width: 400, height: 200, fps: 30, selection })
       return calls.closePath ?? 0
     }
     const base = count([])

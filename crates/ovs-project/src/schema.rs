@@ -430,10 +430,7 @@ impl Schema for PresetEffect {
         let st = join(path, "settings");
         is.min(self.settings.length, 1, &join(&st, "length"));
         if let Some(c) = &self.settings.color {
-            let ok = c.len() == 7
-                && c.starts_with('#')
-                && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
-            is.check(ok, &join(&st, "color"), "Invalid");
+            is.check(is_hex_color(c), &join(&st, "color"), "Invalid");
         }
         let ch = join(path, "channels");
         let lists = [
@@ -674,6 +671,13 @@ pub struct ClipItem {
         deserialize_with = "present"
     )]
     pub linked_to: Option<String>,
+    /// The same id on clips that belong together (a picture and its detached sound).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub link: Option<String>,
     /// Clip speed (stage 2, [`crate::timemap`]): a number or keys in speed frames; negative plays backwards.
     /// `speed`, `speed_from` and `duration` come together; `in`/`out` are then the source range the clip shows.
     #[serde(
@@ -759,6 +763,24 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
+}
+
+/// A flag written only when true: a stored `false` is refused, as the TS `z.literal(true).optional()` does.
+fn only_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    if bool::deserialize(d)? {
+        Ok(true)
+    } else {
+        Err(serde::de::Error::custom("expected true (or no field)"))
+    }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// `#rrggbb`.
+fn is_hex_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
 /// `z.number().int().optional()`.
@@ -984,6 +1006,11 @@ impl Schema for Item {
                         "Number must be less than or equal to 20",
                     );
                 }
+                is.check(
+                    c.link.as_deref() != Some(""),
+                    &join(path, "link"),
+                    "String must contain at least 1 character(s)",
+                );
                 let sp = join(path, "speed");
                 if let Some(s) = &c.speed {
                     s.check(is, &sp, None, None);
@@ -1106,13 +1133,89 @@ pub struct Track {
     pub kind: TrackKind,
     pub name: String,
     pub muted: bool,
+    /// Its items cannot be edited until it is unlocked. Written only when true.
+    #[serde(
+        default,
+        skip_serializing_if = "is_false",
+        deserialize_with = "only_true"
+    )]
+    pub locked: bool,
+    /// With a solo track in a sequence, only the sound of its solo tracks is heard ([`Sequence::heard`]). Written only
+    /// when true.
+    #[serde(
+        default,
+        skip_serializing_if = "is_false",
+        deserialize_with = "only_true"
+    )]
+    pub solo: bool,
+    /// Its row's height in the timeline, in pixels.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub height: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub color: Option<String>,
+    /// The name of the group it is folded in.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub group: Option<String>,
     /// Sorted by `start`, never overlapping (kept so by the ops).
     pub items: Vec<Item>,
+}
+
+/// A track's height in the timeline, least and most.
+pub const TRACK_HEIGHT: (i64, i64) = (24, 200);
+
+impl Track {
+    /// This track with `items` instead of its own (every other field kept).
+    pub fn with_items(&self, items: Vec<Item>) -> Track {
+        Track {
+            id: self.id.clone(),
+            kind: self.kind,
+            name: self.name.clone(),
+            muted: self.muted,
+            locked: self.locked,
+            solo: self.solo,
+            height: self.height,
+            color: self.color.clone(),
+            group: self.group.clone(),
+            items,
+        }
+    }
 }
 
 impl Schema for Track {
     fn check(&self, is: &mut Issues, path: &str) {
         is.id(&self.id, &join(path, "id"));
+        if let Some(h) = self.height {
+            let (min, max) = TRACK_HEIGHT;
+            is.min(h, min, &join(path, "height"));
+            is.check(
+                h <= max,
+                &join(path, "height"),
+                &format!("Number must be less than or equal to {max}"),
+            );
+        }
+        if let Some(c) = &self.color {
+            is.check(is_hex_color(c), &join(path, "color"), "a colour is #rrggbb");
+        }
+        if let Some(g) = &self.group {
+            // JS string length, as zod counts it.
+            is.check(
+                (1..=60).contains(&g.encode_utf16().count()),
+                &join(path, "group"),
+                "a group name is 1 to 60 characters",
+            );
+        }
         for (i, it) in self.items.iter().enumerate() {
             it.check(is, &join(path, &format!("items.{i}")));
         }
@@ -1133,12 +1236,21 @@ pub struct Marker {
     pub at: i64,
     pub label: String,
     pub kind: MarkerKind,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub color: Option<String>,
 }
 
 impl Schema for Marker {
     fn check(&self, is: &mut Issues, path: &str) {
         is.id(&self.id, &join(path, "id"));
         is.min(self.at, 0, &join(path, "at"));
+        if let Some(c) = &self.color {
+            is.check(is_hex_color(c), &join(path, "color"), "a colour is #rrggbb");
+        }
     }
 }
 
@@ -1197,6 +1309,14 @@ pub struct Sequence {
     pub tracks: Vec<Track>,
     pub markers: Vec<Marker>,
     pub comments: Vec<Comment>,
+}
+
+impl Sequence {
+    /// Whether `track`'s sound is heard in this sequence: not muted, and solo when any of its tracks is. A sequence
+    /// item's track also silences what is nested in it. TS `trackHeard`.
+    pub fn heard(&self, track: &Track) -> bool {
+        !track.muted && (track.solo || !self.tracks.iter().any(|t| t.solo))
+    }
 }
 
 impl Schema for Sequence {
@@ -1529,6 +1649,11 @@ pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence
         kind,
         name: name.to_string(),
         muted: false,
+        locked: false,
+        solo: false,
+        height: None,
+        color: None,
+        group: None,
         items: vec![],
     };
     let sequence = Sequence {

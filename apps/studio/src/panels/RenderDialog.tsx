@@ -7,6 +7,7 @@ import { suggestedRenderPath } from '../actions'
 import { hasPickers, pick } from '../desktop'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
+import { trackCalled } from '../timeline/rows'
 
 type Quality = 'standard' | 'high' | 'small'
 /** A size is the output's short side; 0 is the project's own size. */
@@ -40,6 +41,9 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   const lang = useStudio((s) => s.lang)
   const project = useStudio((s) => s.project)
   const dir = useStudio((s) => s.dir)
+  const tracks = useStudio((s) => (s.project ? s.sequences.get(s.project.mainSequence)?.tracks : undefined))
+  // Solo is kept in the project and holds in the render, so a track left on solo is said here.
+  const solo = tracks?.some((t) => t.solo) ? tracks.flatMap((t, i) => (t.solo && !t.muted ? [trackCalled(tracks, i)] : [])) : null
   const [size, setSize] = useState<Size>(() => remembered().size)
   const [quality, setQuality] = useState<Quality>(() => remembered().quality)
   const [path, setPath] = useState(() => suggestedRenderPath(dir, project?.name) ?? '')
@@ -121,6 +125,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
                 </button>
               )}
             </div>
+            {solo && <p className="render-solo">{r.solo(solo)}</p>}
           </div>
           <div className="np-actions">
             <button type="button" onClick={onClose}>

@@ -13,7 +13,10 @@ import { BlurEditor } from './BlurEditor'
 import { GradedMedia } from './GradedMedia'
 import { resumeAudio, setGain } from './gain'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
-import { effectStandby, followLinked, framesPast, layersAt, madeMedia, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
+import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
+import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
+import { onEveryTick, windowHidden } from './ticker'
+import { playSpan, toggleLoop } from '../timeline/marks'
 
 const MAX_RATE = 8
 
@@ -135,7 +138,7 @@ const sizeOf = (w: number, h: number): Picture | null => (w > 0 && h > 0 ? { w, 
  * media is kept to. `clock`: how its time is source time (a linked copy follows its original's). `stepped`: it never
  * plays, it is seeked to the frame under the playhead on every frame (a reversed clip with no reversed proxy).
  */
-function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0, sign: 1 }, stepped = false, onError, onSize, onElement }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; play?: number; /** The playhead the layer was worked out at. */ frame: number; fps: number; rate: number; clock?: Clock; stepped?: boolean; /** The file did not load. */ onError?: () => void; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void; /** The element, for the clip's effect frame (null when it goes); a stable function. */ onElement?: OnElement }) {
+function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0, sign: 1 }, stepped = false, parked = false, onError, onSize, onElement }: { layer: Extract<PlayerLayer, { type: 'video' | 'audio' }>; url: string; at: number; play?: number; /** The playhead the layer was worked out at. */ frame: number; fps: number; rate: number; clock?: Clock; stepped?: boolean; /** It waits at the start of a loop (transport.ts): paused, silent, nobody's clock. */ parked?: boolean; /** The file did not load. */ onError?: () => void; /** The video's size once its metadata loads. */ onSize?: (p: Picture | null) => void; /** The element, for the clip's effect frame (null when it goes); a stable function. */ onElement?: OnElement }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
   /** The rate nudge it plays with (`mediaStep`), 1 for none. */
   const nudge = useRef(1)
@@ -149,15 +152,55 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
   const previewMuted = usePreviewPrefs((s) => s.muted)
   useEffect(() => {
     const el = ref.current
-    if (!el || layer.type !== 'video') return
+    if (!el || layer.type !== 'video' || parked) return
     videoClocks.set(layer.itemId, { el, clock: { base: clock.base, sign: clock.sign } })
     return () => {
       if (videoClocks.get(layer.itemId)?.el === el) videoClocks.delete(layer.itemId)
     }
-  }, [layer.itemId, layer.type, clock.base, clock.sign])
+  }, [layer.itemId, layer.type, clock.base, clock.sign, parked])
+  // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp or a
+  // reversed clip plays muted too: its sound is its speed WAV.
+  const quiet = previewMuted || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
+  // The clip's own volume (above 1 for a gain over 0 dB, as in the render), times how loud the user wants the preview (the
+  // transport's volume control). Muted is also a gain of 0, for a sound routed through Web Audio.
+  const setSound = (el: HTMLMediaElement, off: boolean) => {
+    el.muted = off
+    setGain(el, off ? 0 : layer.volume * previewVolume)
+  }
+  // When a loop starts again, the waiting element plays at once, before the render that shows it (transport.ts).
+  const started = useRef(false)
+  const hand = useRef<Hand>({ item: '', parked: false, start: () => undefined, stop: () => undefined })
+  Object.assign(hand.current, {
+    item: layer.itemId,
+    parked,
+    start: (r: number) => {
+      const el = ref.current
+      if (!el || started.current || stepped || r * layer.rate > MEDIA_RATE_MAX) return
+      started.current = true
+      setSound(el, quiet)
+      el.preservesPitch = true
+      el.playbackRate = Math.max(MEDIA_RATE_MIN, r * layer.rate)
+      resumeAudio()
+      void Promise.resolve(el.play?.()).catch(() => undefined)
+    },
+    stop: () => {
+      const el = ref.current
+      if (!el) return
+      started.current = false
+      el.pause?.()
+      setSound(el, true)
+    },
+  })
+  useEffect(() => {
+    const h = hand.current
+    hands.add(h)
+    return () => void hands.delete(h)
+  }, [])
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    if (parked && started.current) return
+    started.current = false
     // The player model's clock: seek, rate (nudged to keep up), play or pause (`mediaStep`, shared with the effect
     // frame), kept to where the transport's clock is.
     const step = mediaStep(
@@ -166,12 +209,8 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     )
     nudge.current = step.nudge
     const playing = rate > 0 && !stepped && !step.scrub
-    // A clip whose sound is off (a Subject-on-top copy) plays muted: the sound comes once, from the original. A ramp
-    // or a reversed clip plays muted too: its sound is its speed WAV. Above 16x the picture steps without sound.
-    el.muted = previewMuted || step.scrub || (layer.type === 'video' && (!layer.hasAudio || !!layer.silent || !!layer.speed?.wav))
-    // The clip's own volume (above 1 for a gain over 0 dB, as in the render), times how loud the user wants the
-    // preview (the transport's volume control). Muted is also a gain of 0, for a sound routed through Web Audio.
-    setGain(el, el.muted ? 0 : layer.volume * previewVolume)
+    // Above 16x the picture steps without sound.
+    setSound(el, quiet || parked || step.scrub)
     if (step.seekTo !== null) el.currentTime = step.seekTo
     // A linked copy (Subject on top) keeps to the picture shown of its original while playing, within half a frame:
     // both show the same source time (a copy has its original's time map), each through its own clock.
@@ -309,7 +348,7 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
  * plays its reversed proxy forward once the core has made it; until then, when it cannot be made, and always when it
  * is masked (no reversed masked proxy), it shows the frame under the playhead.
  */
-function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; frame: number; fps: number; rate: number; effect?: EffectSlot }) {
+function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { layer: Extract<PlayerLayer, { type: 'video' }>; mt: string; W: number; H: number; frame: number; fps: number; rate: number; effect?: EffectSlot; parked?: boolean }) {
   const m = useT()
   const { path, making } = useMaskedPath(layer)
   const reverse = layer.speed?.reverse ? layer.speed : null
@@ -323,11 +362,11 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect }: { layer: Extr
   const [media, setMedia] = useState<Picture | null>(null)
   const { box, inner } = boxStyle(layer, W, H, media)
   return (
-    <div style={effect?.shown ? { ...box, ...UNSEEN } : box}>
+    <div style={parked ? { ...box, visibility: 'hidden' } : effect?.shown ? { ...box, ...UNSEEN } : box} data-parked={parked || undefined}>
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). The effect frame
           grades a clip it shows itself. */}
       <GradedMedia style={inner} enabled={!!layer.graded && !effect?.shown} values={layer.values} source={url} id={layer.itemId}>
-        <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
+        <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
       {/* A reversed clip shows the frame under the playhead until its reversed proxy is made: say so meanwhile. */}
@@ -337,11 +376,11 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect }: { layer: Extr
 }
 
 /** A sound layer: the clip's own file, or its speed WAV once the core has made it (nothing until then). */
-function AudioLayer({ layer, mt, frame, fps, rate }: { layer: Extract<PlayerLayer, { type: 'audio' }>; mt: string; frame: number; fps: number; rate: number }) {
+function AudioLayer({ layer, mt, frame, fps, rate, parked }: { layer: Extract<PlayerLayer, { type: 'audio' }>; mt: string; frame: number; fps: number; rate: number; parked?: boolean }) {
   const sound = useSpeedMedia(speedRequest(layer), layer.speedSound?.version)
   const wav = sound.path
   if (layer.speedSound && !wav) return null
-  return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} frame={frame} fps={fps} rate={rate} onError={wav ? sound.retry : undefined} />
+  return <Media layer={layer} url={wav ? mediaUrl(wav, mt) : assetUrl(layer.assetId, layer.variant, mt)} at={layer.mediaSec} play={layer.playSec} frame={frame} fps={fps} rate={rate} parked={parked} onError={wav ? sound.retry : undefined} />
 }
 
 /**
@@ -414,6 +453,10 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
   )
 }
 
+type SceneLayer = Extract<PlayerLayer, { type: 'scene' }>
+/** What waits at a loop's start (transport.ts). */
+type ParkedLayer = Extract<PlayerLayer, { type: 'video' | 'audio' | 'scene' }>
+
 export function Preview() {
   const project = useStudio((s) => s.project)
   // The control editor is its own tool over the picture: the review tools step aside while it is open.
@@ -482,13 +525,40 @@ export function Preview() {
     setFxShown((old) => (!!old[id] === shown ? old : { ...old, [id]: shown }))
   }, [])
   const slotOf = (id: string): EffectSlot | undefined => (effects.some((e) => !e.hidden && e.l.itemId === id) ? { shown: !!fxShown[id], onElement: onFxElement } : undefined)
+  const end = useMemo(() => sequenceEnd(sequences.get(currentSequence ?? '')), [sequences, currentSequence])
+  const fps = project?.fps ?? 30
+  // Near the end of a loop, its first frame's sound, videos and scenes wait in elements of their own (transport.ts).
+  const range = useStudio((s) => s.range)
+  const loop = useStudio((s) => s.loop)
+  const second = useTwins((s) => s.second)
+  const span = useMemo(() => playSpan(range, end), [range, end])
+  const near = loop && nearLoop(playhead, rate, span, end, fps)
+  const parked = useMemo(
+    () => (near ? layersAt(span.from, { project, sequences, currentSequence }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
+    [near, span.from, project, sequences, currentSequence, made],
+  )
+  /** The items that have one waiting. */
+  const waiting = useRef<readonly string[]>([])
+  waiting.current = [...new Set(parked.map((l) => l.itemId))]
+  /** An item's two elements keep their own keys: which one plays changes, not the elements. */
+  const twin = (id: string, isParked: boolean) => (!!second[id] !== isParked ? '~2' : '')
+  // By key, so elements never move on the page (z-index stacks them).
+  const played = [
+    ...layers.map((l) => ({ l, parked: false, key: `${l.itemId}${l.type === 'audio' ? ':sound' : ''}${l.type === 'video' || l.type === 'audio' ? twin(l.itemId, false) : ''}` })),
+    ...parked.filter((l) => l.type !== 'scene').map((l) => ({ l, parked: true, key: `${l.itemId}${l.type === 'audio' ? ':sound' : ''}${twin(l.itemId, true)}` })),
+  ].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
   // Scene frames on screen and on standby (loaded, hidden) in one list in a fixed order: an iframe that moves in the
   // page reloads, so a scene keeps its place when it comes on screen. Stacking is by z-index.
   const scenes = useMemo(() => {
-    const on = layers.filter((l): l is Extract<PlayerLayer, { type: 'scene' }> => l.type === 'scene').map((l) => ({ l, hidden: false }))
-    const off = sceneStandby(playhead, { project, sequences, currentSequence }).map((l) => ({ l, hidden: true }))
-    return [...on, ...off].sort((a, b) => (a.l.itemId < b.l.itemId ? -1 : a.l.itemId > b.l.itemId ? 1 : 0))
-  }, [layers, playhead, project, sequences, currentSequence])
+    // A new write of its file is a new frame (fresh page, fresh seek state).
+    const keyed = (l: SceneLayer, hidden: boolean, isParked = false) => ({ l, hidden, key: `${l.itemId}:${sceneVersions[l.src] ?? ''}${twin(l.itemId, isParked)}` })
+    const on = layers.filter((l): l is SceneLayer => l.type === 'scene').map((l) => keyed(l, false))
+    const wait = parked.filter((l): l is SceneLayer => l.type === 'scene').map((l) => keyed(l, true, true))
+    const off = sceneStandby(playhead, { project, sequences, currentSequence })
+      .filter((l) => !wait.some((w) => w.l.itemId === l.itemId))
+      .map((l) => keyed(l, true))
+    return [...on, ...wait, ...off].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  }, [layers, parked, second, playhead, project, sequences, currentSequence, sceneVersions])
 
   // Playback clock: the playhead advances in real time; J/K/L change the rate (negative = reverse, silent).
   // The media clock reads where the transport is (`framesPast`): the playhead with the fraction of a frame it drops.
@@ -496,30 +566,53 @@ export function Preview() {
     if (Math.floor(pos.current) !== playhead) pos.current = playhead
     transportClock.pos = pos.current
   }, [playhead])
-  const end = useMemo(() => sequenceEnd(sequences.get(currentSequence ?? '')), [sequences, currentSequence])
-  const fps = project?.fps ?? 30
+  useEffect(() => {
+    useStudio.setState({ playing: rate !== 0 })
+    return () => useStudio.setState({ playing: false })
+  }, [rate])
   useEffect(() => {
     if (rate === 0) return
-    let raf = 0
     let last = performance.now()
+    /** Calls off the early start of what waits at the loop's start. */
+    let early: ((back: boolean) => void) | null = null
     const tick = (now: number) => {
       // A frame's timestamp is when it began, which can be just before `last`: never run the clock backwards.
-      pos.current += (Math.max(0, now - last) / 1000) * fps * rate
+      const by = (Math.max(0, now - last) / 1000) * fps * rate
       last = Math.max(last, now)
-      // Stop at the start only when playing in reverse, and at the end only when playing forward.
-      if ((rate < 0 && pos.current <= 0) || (rate > 0 && end > 0 && pos.current >= end)) {
-        pos.current = Math.min(Math.max(pos.current, 0), Math.max(end - 1, 0))
+      const { range, loop } = useStudio.getState()
+      const to = advance(pos.current, by, playSpan(range, end), end, loop)
+      pos.current = to.pos
+      if (to.stop) {
         useStudio.getState().setPlayhead(pos.current)
+        // Not once more before the render that ends this.
+        endTicks()
         setRate(0)
         return
       }
+      // In the same render as the playhead's move, what waited at the loop's start takes over.
+      if (to.wrapped && rate > 0) {
+        early?.(false)
+        early = null
+        swapTwins(waiting.current, rate)
+      }
+      // It is started a little before, so its sound comes in as the old one stops.
+      const left = loop ? loopIn(pos.current, rate, playSpan(range, end), end, fps) : Infinity
+      if (early && left > 2 * LEAD_SEC) {
+        early(true)
+        early = null
+      }
+      // (A hidden window's timers are late: there the beat before does it.)
+      const lead = windowHidden() ? 0 : left - LEAD_SEC
+      if (!early && left < (lead ? 2 : 1.5) * LEAD_SEC) early = startWaiting(() => waiting.current, rate, lead)
       // Before the playhead moves: the media of the frame it moves to is kept to this.
       transportClock.pos = pos.current
       useStudio.getState().setPlayhead(Math.floor(pos.current))
-      raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    const endTicks = onEveryTick(tick)
+    return () => {
+      endTicks()
+      early?.(true)
+    }
   }, [rate, fps, end])
 
   // The control editor shows one still picture: opening it pauses, and while it is open playback is locked (the
@@ -532,14 +625,18 @@ export function Preview() {
     useStudio.setState({ playLockHint: Date.now() })
     return true
   }
-  /** Play/pause; Play at the end starts from the beginning. */
+  /** Goes to where playing forward starts: the in point from outside the range, the beginning from the end. */
+  const toStart = () => {
+    const from = playFrom(playhead, playSpan(useStudio.getState().range, end))
+    if (from === playhead) return
+    pos.current = from
+    useStudio.getState().setPlayhead(from)
+  }
+  /** Play/pause. */
   const toggle = () => {
     if (locked()) return setRate(0)
     if (rate !== 0) return setRate(0)
-    if (end > 0 && playhead >= end - 1) {
-      pos.current = 0
-      useStudio.getState().setPlayhead(0)
-    }
+    toStart()
     setRate(1)
   }
   const step = (d: number) => {
@@ -565,10 +662,15 @@ export function Preview() {
   const onKey = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA') return
+    // Ctrl+L and the like are other commands (timeline/commands.ts).
+    if (e.ctrlKey || e.metaKey || e.altKey) return
     const k = e.key.toLowerCase()
     if (['j', 'k', 'l'].includes(k) && locked()) return e.preventDefault()
     if (k === 'k') setRate(0)
-    else if (k === 'l') setRate(rate > 0 ? Math.min(rate * 2, MAX_RATE) : 1)
+    else if (k === 'l') {
+      if (rate === 0) toStart()
+      setRate(rate > 0 ? Math.min(rate * 2, MAX_RATE) : 1)
+    }
     else if (k === 'j') setRate(rate < 0 ? Math.max(rate * 2, -MAX_RATE) : -1)
     else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1)
     else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1)
@@ -583,31 +685,31 @@ export function Preview() {
       <div className="preview-area">
         <div ref={stage} data-testid="preview-stage" className="stage" style={{ aspectRatio: `${W} / ${H}`, width: `min(100cqw, calc(100cqh * ${W / H}))` }}>
           {mt &&
-            layers.map((l) => {
+            played.map(({ l, parked, key }) => {
+              const at = parked ? { frame: span.from, rate: 0, parked } : { frame: playhead, rate }
               switch (l.type) {
                 case 'video':
-                  return <VideoLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} frame={playhead} fps={fps} rate={rate} effect={slotOf(l.itemId)} />
+                  return <VideoLayer key={key} layer={l} mt={mt} W={W} H={H} fps={fps} {...at} effect={parked ? undefined : slotOf(l.itemId)} />
                 case 'audio':
                   // Its own key: a ramp's or a reversed clip's WAV plays beside its video, under the same item id.
-                  return <AudioLayer key={`${l.itemId}:sound`} layer={l} mt={mt} frame={playhead} fps={fps} rate={rate} />
+                  return <AudioLayer key={key} layer={l} mt={mt} fps={fps} {...at} />
                 case 'image':
-                  return <ImageLayer key={l.itemId} layer={l} mt={mt} W={W} H={H} effect={slotOf(l.itemId)} />
+                  return <ImageLayer key={key} layer={l} mt={mt} W={W} H={H} effect={slotOf(l.itemId)} />
                 case 'scene':
                   return null // below, with the scenes on standby
                 case 'caption':
                   return (
-                    <div key={l.itemId} className="caption-layer" data-style={l.style} style={{ zIndex: l.z }}>
+                    <div key={key} className="caption-layer" data-style={l.style} style={{ zIndex: l.z }}>
                       {l.text}
                     </div>
                   )
                 case 'blur':
-                  return <BlurLayer key={l.itemId} layer={l} W={W} stageW={stageW} />
+                  return <BlurLayer key={key} layer={l} W={W} stageW={stageW} />
               }
             })}
           {mt &&
-            scenes.map(({ l, hidden }) => (
-              // A new write of its file is a new frame (fresh page, fresh seek state).
-              <SceneFrame key={`${l.itemId}:${sceneVersions[l.src] ?? ''}`} layer={l} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
+            scenes.map(({ l, hidden, key }) => (
+              <SceneFrame key={key} layer={l} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
             ))}
           {mt &&
             effects.map(({ l, hidden }) => (
@@ -641,6 +743,9 @@ export function Preview() {
           </button>
           <button className="icon" aria-label={m.preview.nextFrame} title={m.preview.nextFrame} onClick={() => step(1)}>
             <Icon d="M17 6v12M6 6l8 6-8 6z" />
+          </button>
+          <button className="icon loop" aria-label={range ? m.preview.loopRange : m.preview.loopAll} title={range ? m.preview.loopRange : m.preview.loopAll} aria-pressed={loop} onClick={toggleLoop}>
+            <Icon d="M17 2.5l3.5 3.5L17 9.5M3.5 11V9.5A3.5 3.5 0 0 1 7 6h13.5M7 21.5L3.5 18 7 14.5M20.5 13v1.5A3.5 3.5 0 0 1 17 18H3.5" />
           </button>
         </div>
         <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}{rate !== 0 && rate !== 1 ? ` ${rate}x` : ''}</span>

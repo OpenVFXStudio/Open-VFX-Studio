@@ -16,9 +16,9 @@ describe('timeline scroll bars', () => {
     const r = horizontalRange({ startFrame: 5000, framesPerPx: 1, scrollY: 0 }, tracks, 800)
     expect(r).toEqual({ contentPx: 5800, leftPx: 5000 })
   })
-  it('the vertical bar spans every track below the ruler', () => {
-    // 5 tracks of 56 px = 280 px of rows; a 222 px tall canvas shows 200 px of rows under the 22 px ruler.
-    const r = verticalRange({ startFrame: 0, framesPerPx: 1, scrollY: 30 }, 5, 222)
+  it('the vertical bar spans the rows below the ruler', () => {
+    // 280 px of rows; a 226 px tall canvas shows 200 px of them under the 26 px ruler.
+    const r = verticalRange({ startFrame: 0, framesPerPx: 1, scrollY: 30 }, 280, 226)
     expect(r).toEqual({ contentPx: 280, viewPx: 200, topPx: 30 })
   })
 })

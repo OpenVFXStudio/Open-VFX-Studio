@@ -490,6 +490,57 @@ fn a_failing_op_in_a_batch_of_three_leaves_state_unchanged() {
     assert_eq!(s, before);
 }
 
+/// The Rust engine edits in place and rolls a journal back: every track and marker op, then one that fails.
+#[test]
+fn a_failing_batch_puts_tracks_and_markers_back() {
+    let Setup { state, seq, v1, .. } = with_two_clips();
+    let (state, _) = ok(run(
+        &state,
+        json!([
+            { "op": "addTrack", "sequence": seq, "kind": "video", "name": "V2", "id": "t2", "patch": { "color": "#112233", "group": "G" } },
+            { "op": "addMarker", "sequence": seq, "marker": { "id": "m1", "at": 5, "label": "a", "kind": "marker", "color": "#00ff00" } },
+        ]),
+        &human(),
+    ));
+    let mut s = state.clone();
+    let ops = vec![
+        json!({ "op": "setTrack", "sequence": seq, "track": v1, "patch": { "name": "Host", "solo": true, "height": 40 } }),
+        json!({ "op": "moveTrack", "sequence": seq, "track": v1, "index": 9 }),
+        json!({ "op": "moveTrack", "sequence": seq, "track": "t2", "index": 0 }),
+        json!({ "op": "setMarker", "sequence": seq, "marker": "m1", "patch": { "at": 9, "color": null } }),
+        json!({ "op": "removeMarker", "sequence": seq, "marker": "m1" }),
+        json!({ "op": "moveItem", "sequence": seq, "item": "c1", "start": 200 }),
+        json!({ "op": "removeTrack", "sequence": seq, "track": v1 }),
+        json!({ "op": "addTrack", "sequence": seq, "kind": "audio", "name": "A9", "patch": { "locked": true } }),
+        json!({ "op": "removeTrack", "sequence": seq, "track": "nope" }),
+    ];
+    let e = apply_json(&mut s, &human(), &ops, ApplyOpts::default()).unwrap_err();
+    assert_eq!(e.code, "NotFound");
+    assert_eq!(s, state);
+}
+
+#[test]
+fn a_locked_track_says_which_and_how_to_unlock_it() {
+    let Setup { state, seq, v1, .. } = with_two_clips();
+    let (state, _) = ok(run(
+        &state,
+        json!([{ "op": "setTrack", "sequence": seq, "track": v1, "patch": { "locked": true } }]),
+        &human(),
+    ));
+    let e = err(run(
+        &state,
+        json!([{ "op": "deleteItem", "sequence": seq, "item": "c1" }]),
+        &human(),
+    ));
+    assert_eq!((e.code.as_str(), e.item), ("Locked", None));
+    assert_eq!(
+        e.message,
+        format!(
+            "op 0 (deleteItem): track V1 ({v1}) is locked: unlock it with setTrack {{locked: false}} first"
+        )
+    );
+}
+
 #[test]
 fn rejects_malformed_ops_as_invalid_instead_of_throwing() {
     let Setup { state, seq, .. } = with_two_clips();
@@ -1025,18 +1076,18 @@ fn accepts_generated_ids() {
 fn internal_ops_are_flagged_r15() {
     let internal = [
         "restoreItems",
-        "removeTrack",
-        "removeMarker",
         "removeComment",
         "removeAsset",
         "removeSequence",
     ];
+    assert_eq!(ovs_project::INTERNAL_OPS, internal);
     let b = base();
     let (_, fwd) = ok(run(
         &b.state,
-        json!([{ "op": "addTrack", "sequence": b.seq, "kind": "video", "name": "V2", "id": "tq" }, { "op": "moveItem", "sequence": b.seq, "item": "c1", "start": 300 }]),
+        json!([{ "op": "addSequence", "sequence": { "id": "qz", "name": "Z", "tracks": [], "markers": [], "comments": [] } }, { "op": "moveItem", "sequence": b.seq, "item": "c1", "start": 300 }]),
         &human(),
     ));
+    assert_eq!(fwd.inverse.len(), 2);
     for op in &fwd.inverse {
         let name = serde_json::to_value(op).unwrap()["op"]
             .as_str()
@@ -1045,11 +1096,16 @@ fn internal_ops_are_flagged_r15() {
         assert!(internal.contains(&name.as_str()));
         assert!(ovs_project::is_internal_op(op), "{name}");
     }
-    let public: ovs_project::Op = serde_json::from_value(
+    for public in [
         json!({ "op": "moveItem", "sequence": "q", "item": "c", "start": 1 }),
-    )
-    .unwrap();
-    assert!(!ovs_project::is_internal_op(&public));
+        json!({ "op": "removeTrack", "sequence": "q", "track": "t" }),
+        json!({ "op": "moveTrack", "sequence": "q", "track": "t", "index": 0 }),
+        json!({ "op": "setMarker", "sequence": "q", "marker": "m", "patch": { "at": 0 } }),
+        json!({ "op": "removeMarker", "sequence": "q", "marker": "m" }),
+    ] {
+        let op: ovs_project::Op = serde_json::from_value(public).unwrap();
+        assert!(!ovs_project::is_internal_op(&op));
+    }
 }
 
 #[test]

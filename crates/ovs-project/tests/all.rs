@@ -8,6 +8,7 @@ mod conformance_effect_header;
 mod conformance_history;
 mod conformance_keys;
 mod conformance_ops;
+mod conformance_plan;
 mod conformance_timemap;
 mod effect_page;
 mod golden_folder;

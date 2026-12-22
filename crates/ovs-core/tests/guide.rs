@@ -16,6 +16,7 @@ async fn lists_the_topics_and_gives_one() {
         "animation-kit",
         "charts-data",
         "3d-lottie",
+        "timeline",
         "captions-text",
         "models",
         "bring-models-in",
@@ -42,6 +43,42 @@ async fn lists_the_topics_and_gives_one() {
         !text.contains("ovs-guide:"),
         "the header line is not part of the text"
     );
+}
+
+/// What an agent must not get wrong on a timeline is where it reads it: in the main guide and its topic, the same in
+/// the shipped skill.
+#[test]
+fn the_guide_says_how_to_cut_and_that_locks_are_the_users() {
+    let read = |p: &str| {
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
+        let text = std::fs::read_to_string(f.join(p)).unwrap();
+        text.replace("\r\n", "\n")
+    };
+    let (main, skill) = (read("AGENTS.md"), read("claude/ovs-editor/SKILL.md"));
+    assert!(skill.ends_with(&main), "the skill is the main guide");
+    for says in [
+        "never unlock one without asking them",
+        "Cut time out with `ripple_delete`",
+        "captions all go on one caption track",
+        "get_guide(\"timeline\")",
+    ] {
+        assert!(main.contains(says), "{says}");
+    }
+    let topic = read("guide/timeline.md");
+    for tool in [
+        "move_items",
+        "ripple_delete",
+        "close_gap",
+        "insert_gap",
+        "duplicate_items",
+        "detach_audio",
+        "move_track",
+        "delete_track",
+        "set_marker",
+        "delete_marker",
+    ] {
+        assert!(topic.contains(tool) && main.contains(tool), "{tool}");
+    }
 }
 
 /// Ramp keys are timeline seconds of the clip as it is, but the ramp itself moves the moment it was aimed at (a slowed

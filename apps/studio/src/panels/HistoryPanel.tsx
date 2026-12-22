@@ -6,6 +6,7 @@ import { api, ApiError } from '../api'
 import type { Actor } from '@ovs/project'
 import { useT, type Messages } from '../i18n'
 import { agentBusy, HUMAN, useStudio, type HistoryEntry, type HistoryRun } from '../store'
+import { editNamed } from '../timeline/editNames'
 import { EmptyState } from './EmptyState'
 import { Leave, useFocusBack } from '../ui/Leave'
 import { Skeleton } from '../ui/Skeleton'
@@ -65,7 +66,7 @@ function coreLabel(label: string, m: Messages): string | null {
 
 /**
  * The core's description in words: op lists (`addItem ×2, moveItem`) by what they did, `Import a, b` as an import (its
- * files from the core's list when given, so a name with ", " in it is one file), the core's own labels by kind, and
+ * files from the core's list when given, so a name with ", " in it is one file), the core's own labels by kind, a named timeline command (editNames.ts), and
  * `Undo: ` chains as Undo (odd) or Redo (even). Anything else (an agent's own words) is shown as written.
  */
 /** The files an entry imported, as the core listed them; an Undo or Redo of an import has the files of the import it
@@ -90,7 +91,7 @@ export function describeEdit(description: string, m: Messages, files?: readonly 
   const ops = m.history.op as Record<string, string>
   const parts = rest.split(', ').map((p) => /^([a-zA-Z]+)( ×\d+)?$/.exec(p))
   let what = rest
-  const core = coreLabel(rest, m)
+  const core = coreLabel(rest, m) ?? editNamed(rest, m)
   if (rest.startsWith('Import ')) what = m.history.imported(files?.length ? [...files] : rest.slice(7).split(', '))
   else if (core !== null) what = core
   else if (parts.every((p) => p && Object.hasOwn(ops, p[1]!))) what = parts.map((p) => ops[p![1]!] + (p![2] ?? '')).join(', ')

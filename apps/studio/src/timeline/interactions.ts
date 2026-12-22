@@ -1,14 +1,13 @@
 // Hand-edit logic for the timeline: pure op builders, drag locking and undo/redo. No DOM here.
-import { isKeyed, itemEnd, type Actor, type Item, type Op, type Track } from '@ovs/project'
-import { itemKeyFrame } from '@ovs/project/resolve'
-import { clipSpeedMap, isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
-import { editKeyed } from '../keyed'
+import { endTrimUpper, itemEnd, startTrimLower, type Actor, type Item, type Op, type Track } from '@ovs/project'
 import type { Api } from '../api'
 import { ApiError } from '../api'
 import type { HistoryEntry } from '../store'
 import { HISTORY_URL, HUMAN } from '../store'
 import { t, type Messages } from '../i18n'
 import type { Zone } from './hitTest'
+
+export { endTrimUpper, startTrimLower }
 
 export const LOCK_RENEW_MS = 5000
 
@@ -23,71 +22,6 @@ export interface DragPlan {
   /** The frames of a clip's source (its asset's `durationFrames`; leave out for a still): an end trimmed outward, and a
    *  reversed speed clip's start, are held at the source's end. */
   sourceFrames?: number
-}
-
-/** The earliest frame a clip's start may be trimmed back out to: where the source begins. A clip with speed goes through
- *  its map: the start moves back `k` frames as its `speedCut` does, and is held at the last `k` whose first shown
- *  frame is still in the source (forward: >= 0; reversed: below `sourceFrames`, when known). */
-function startTrimLower(item: Item, sourceFrames?: number): number {
-  if (item.type === 'clip') {
-    const map = clipSpeedMap(item)
-    if (map) {
-      const rev = isReverse(map.speed)
-      const ok = (k: number): boolean => {
-        try {
-          const f = shownFrame(rev, keyTime({ ...map, cut: map.cut - k }, 0))
-          return rev ? sourceFrames === undefined || f <= sourceFrames - 1 : f >= 0
-        } catch {
-          return false
-        }
-      }
-      // The first shown frame moves monotonically with k: the largest k (up to the timeline's start) that keeps it in.
-      let lo = 0
-      let hi = item.start
-      if (ok(hi)) return 0
-      while (hi - lo > 1) {
-        const mid = lo + Math.floor((hi - lo) / 2)
-        if (ok(mid)) lo = mid
-        else hi = mid
-      }
-      return item.start - lo
-    }
-  }
-  return item.type === 'clip' || item.type === 'sequence' ? Math.max(0, item.start - item.in) : 0
-}
-
-/** The latest frame a clip's end may be trimmed out to: where its source ends (`sourceFrames`). A clip with speed goes
- *  through its map: the largest length whose last shown frame is still in the source (forward: below `sourceFrames`,
- *  when known; reversed: >= 0). Other items, and a clip whose source length is not given, are not held. */
-function endTrimUpper(item: Item, sourceFrames?: number): number {
-  if (item.type !== 'clip') return Infinity
-  const map = clipSpeedMap(item)
-  if (!map) return sourceFrames === undefined ? Infinity : item.start + (sourceFrames - item.in)
-  const rev = isReverse(map.speed)
-  if (!rev && sourceFrames === undefined) return Infinity
-  const ok = (len: number): boolean => {
-    try {
-      const f = shownFrame(rev, keyTime(map, len - 1))
-      return rev ? f >= 0 : f <= (sourceFrames as number) - 1
-    } catch {
-      return false
-    }
-  }
-  const len = itemEnd(item) - item.start
-  if (!ok(len)) return itemEnd(item) // already at (or past) the edge: never shrink it here
-  // The last shown frame moves monotonically with the length: double past the edge, then halve back to it.
-  let lo = len
-  let hi = len * 2
-  while (ok(hi) && hi < 2 ** 31) {
-    lo = hi
-    hi *= 2
-  }
-  while (hi - lo > 1) {
-    const mid = lo + Math.floor((hi - lo) / 2)
-    if (ok(mid)) lo = mid
-    else hi = mid
-  }
-  return item.start + lo
 }
 
 /** The op a finished drag produces, or null when nothing changed. `expect` is the version the user saw. */
@@ -143,19 +77,6 @@ export function splitOps(sequence: string, tracks: readonly Track[], selection: 
 /** Delete: remove every selected item. */
 export function deleteOps(sequence: string, tracks: readonly Track[], selection: readonly string[]): Op[] {
   return selectedItems(tracks, selection).map((it): Op => ({ op: 'deleteItem', sequence, item: it.id, expect: it.version }))
-}
-
-/**
- * Volume slider: only clips carry volumeDb. As in the Properties section, a keyed volume gets its key at the playhead (never
- * flattened); with the playhead off that clip there is no frame to key, so it is left alone.
- */
-export function volumeOps(sequence: string, tracks: readonly Track[], selection: readonly string[], volumeDb: number, playhead: number): Op[] {
-  return selectedItems(tracks, selection).flatMap((it): Op[] => {
-    if (it.type !== 'clip') return []
-    if (isKeyed(it.volumeDb) && (playhead < it.start || playhead >= itemEnd(it))) return []
-    const next = editKeyed(it.volumeDb, itemKeyFrame(it, playhead - it.start), volumeDb)
-    return [{ op: 'setItem', sequence, item: it.id, patch: { volumeDb: next }, expect: it.version }]
-  })
 }
 
 /** Locks one item for the length of a drag: acquired on start, renewed every 5 s, released once on end/cancel. */
@@ -253,10 +174,19 @@ const serialized = (fn: () => Promise<void>): Promise<void> => {
   return run
 }
 
+/** The user's latest edit that Undo (0) or Redo (1) would take back. */
+export function nextStep(entries: readonly HistoryEntry[], parity: 0 | 1): HistoryEntry | undefined {
+  const byId = new Map(entries.map((x) => [x.id, x]))
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const x = entries[i]!
+    if (isHuman(x) && !x.undone && depthOf(x, byId) % 2 === parity) return x
+  }
+  return undefined
+}
+
 async function pick(api: Api, toast: (m: string) => void, parity: 0 | 1, none: string): Promise<void> {
   const { entries } = await api.get<{ entries: HistoryEntry[] }>(HISTORY_URL)
-  const byId = new Map(entries.map((x) => [x.id, x]))
-  const e = [...entries].reverse().find((x) => isHuman(x) && !x.undone && depthOf(x, byId) % 2 === parity)
+  const e = nextStep(entries, parity)
   if (!e) return toast(none)
   try {
     const r = await api.post<{ undone: number; conflicts: string[] }>('/api/undo', { entryId: e.id, actor: HUMAN })

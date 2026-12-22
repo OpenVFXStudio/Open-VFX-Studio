@@ -13,7 +13,7 @@
   },
   {
     "name": "get_timeline",
-    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range.",
+    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -227,7 +227,8 @@
         },
         "track": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Track tag (V1), name or id"
         },
         "startSec": {
           "type": "number",
@@ -273,7 +274,8 @@
         },
         "track": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Track tag (V1), name or id"
         },
         "startSec": {
           "type": "number",
@@ -361,7 +363,7 @@
   },
   {
     "name": "get_guide",
-    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -380,7 +382,7 @@
   },
   {
     "name": "add_caption",
-    "description": "Adds a caption item (creates a caption track when none exists and no track is given). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Adds a caption. Without track it goes on the first unlocked, visible caption track that is free at that time (a new one only when there is none at all), so captions stay together on one track: do not add a track per caption. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -397,7 +399,8 @@
           "exclusiveMinimum": 0
         },
         "track": {
-          "type": "string"
+          "type": "string",
+          "description": "Track tag (V1), name or id (default: the first caption track free at that time)"
         },
         "sequence": {
           "type": "string",
@@ -436,7 +439,8 @@
           "minimum": 0
         },
         "track": {
-          "type": "string"
+          "type": "string",
+          "description": "Track tag (V1), name or id"
         },
         "sequence": {
           "type": "string",
@@ -539,7 +543,7 @@
   },
   {
     "name": "delete_item",
-    "description": "Deletes an item. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Deletes an item and leaves its gap (ripple_delete closes it). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -562,6 +566,248 @@
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "move_items",
+    "description": "Moves items together: by bySec seconds (negative: earlier) and by byTracks tracks. Nothing is overwritten: where something is in the way they go on to the next free track, or a new one. Answers {items: [{item, track, startSec}], created?, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Item ids"
+        },
+        "bySec": {
+          "type": "number",
+          "description": "0: only change tracks"
+        },
+        "byTracks": {
+          "type": "integer",
+          "description": "1 takes V1 to V2, A1 to A2, C1 to C2; -1 back. What is linked and of another kind keeps its track."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also what is linked to them, such as detached sound (default true)"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items",
+        "bySec"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "ripple_delete",
+    "description": "Cuts items out and closes the gaps: everything after them moves earlier together on every unlocked track, with markers and review comments. Use this to shorten a cut, not delete_item and many move_item calls. Answers {deleted, closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Item ids"
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also what is linked to them, such as detached sound (default true)"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "close_gap",
+    "description": "Closes the empty place at atSec on a track: everything after it moves earlier together on every unlocked track, with markers and review comments, as far as each has room. Answers {closedSec, moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Track tag (V1), name or id"
+        },
+        "atSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Any time in the gap"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "track",
+        "atSec"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "insert_gap",
+    "description": "Makes room: everything that starts at atSec or later moves later by durationSec on every unlocked track, with markers and review comments; with tracks, only what is on those moves. An item running through atSec stays whole (split_item first to open it there). Answers {moved, stopped?, note?}; stopped says in words what was not done and where, note what to know: pass both on to the user.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "atSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "durationSec": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Only these tracks (tag, name or id)"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "atSec",
+        "durationSec"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "duplicate_items",
+    "description": "Copies items to right after the last of them, on their own tracks, or on the next free or a new track where something is there already. Answers {copies: [{from, item, track, startSec}], created}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Item ids"
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Also what is linked to them, such as detached sound (default true)"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "detach_audio",
+    "description": "Gives the sound of video clips clips of their own on a sound track, linked to the picture, so it can be cut, moved or levelled apart. Answers {sound: [{clip, item, track, startSec}], created, skipped?, stopped?}.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Clip ids"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -603,7 +849,7 @@
   },
   {
     "name": "level_audio",
-    "description": "Evens out sound: sets each clip's volume so it plays at one loudness (targetLufs, default -20 LUFS; its peak kept under -1.5 dBTP), measured over the part each clip plays. Use it when the user says lines are too quiet or too loud, or after adding voice lines made at different times (generated voices can come out 20 dB apart). Give items (clip ids) or a track (id or name, e.g. the narration track). A clip whose volume has keys (a fade) keeps its fade: every key moves by the same number of dB, so it is levelled, never flattened to one number. One edit (one undo); the files are not changed. Answers what it set ({levelled: [{item, fromLufs, volumeDb}], skipped}), then the edit.",
+    "description": "Evens out sound: sets each clip's volume so it plays at one loudness (targetLufs, default -20 LUFS; its peak kept under -1.5 dBTP), measured over the part each clip plays. Use it when the user says lines are too quiet or too loud, or after adding voice lines made at different times (generated voices can come out 20 dB apart). Give items (clip ids) or a track (e.g. the narration track). A clip whose volume has keys (a fade) keeps its fade: every key moves by the same number of dB, so it is levelled, never flattened to one number. One edit (one undo); the files are not changed. Answers what it set ({levelled: [{item, fromLufs, volumeDb}], skipped}), then the edit.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -618,7 +864,7 @@
         "track": {
           "type": "string",
           "minLength": 1,
-          "description": "A track id or name: every clip on it."
+          "description": "A track (tag, name or id): every clip on it."
         },
         "targetLufs": {
           "type": "number",
@@ -1316,7 +1562,7 @@
   },
   {
     "name": "set_track",
-    "description": "Hides or shows a video or caption track (hidden), or mutes or unmutes an audio track (muted). A track that is off is left out of the preview and the render: its pictures, captions and sound (a hidden video track's clips are silent too; to drop only a clip's sound use set_volume). get_timeline shows the switch as the track's muted. Undoable like any edit. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Sets what is given of a track: hidden or muted, solo, locked, name, color, group. A hidden or muted track is left out of the preview and the render: its pictures, captions and sound (a hidden video track's clips are silent too; to drop only a clip's sound use set_volume). While any track is solo, only solo tracks are heard. Nothing on a locked track can change: never unlock one the user locked without asking them. Name a track for what it holds (Dialogue, Music, Titles).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1324,7 +1570,7 @@
         "track": {
           "type": "string",
           "minLength": 1,
-          "description": "Track id or name"
+          "description": "Track tag (V1), name or id"
         },
         "hidden": {
           "type": "boolean",
@@ -1333,6 +1579,113 @@
         "muted": {
           "type": "boolean",
           "description": "For an audio track: true mutes it, false unmutes it."
+        },
+        "solo": {
+          "type": "boolean",
+          "description": "Hear only this track (and other solo ones)."
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "true: nothing on it can change until it is unlocked."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "#rrggbb; null: none"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tracks with one group name fold together in the timeline; null: no group."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "move_track",
+    "description": "Moves a track among the tracks of its kind: position 1 makes it V1 (the backmost picture), A1 or C1; the last V is in front. Answers the track with its new tag.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Track tag (V1), name or id"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "track",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "delete_track",
+    "description": "Deletes a track. One with items on it only with withItems: true.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Track tag (V1), name or id"
+        },
+        "withItems": {
+          "type": "boolean",
+          "description": "Delete the items on it too."
         },
         "sequence": {
           "type": "string",
@@ -1355,7 +1708,7 @@
   },
   {
     "name": "add_blur",
-    "description": "Blurs or pixelates a rectangle of the picture for a time range, to hide names, e-mail addresses or keys in a screen recording: a blur item on a video track that blurs whatever is beneath it (tracks above it stay sharp). Look with get_frame to find the rectangle. Without track it goes on the first video track above every picture in that time that is free there, or on a new video track \"Blur\" right above them. Move, trim, split or delete it like any item; change it with set_blur. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Blurs or pixelates a rectangle of the picture for a time range, to hide names, e-mail addresses or keys in a screen recording: a blur item on a video track that blurs whatever is beneath it (tracks above it stay sharp, captions too). Look with get_frame to find the rectangle. Without track it goes on the first video track above every picture in that time that is free there (not locked or hidden), or on a new video track \"Blur\" right above them. Move, trim, split or delete it like any item; change it with set_blur. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1411,7 +1764,7 @@
         },
         "track": {
           "type": "string",
-          "description": "A video track id or name"
+          "description": "A video track tag (V1), name or id"
         },
         "sequence": {
           "type": "string",
@@ -1524,6 +1877,11 @@
             "chapter"
           ]
         },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "#rrggbb"
+        },
         "sequence": {
           "type": "string",
           "description": "Sequence id (default: the main sequence)"
@@ -1546,8 +1904,96 @@
     }
   },
   {
+    "name": "set_marker",
+    "description": "Changes the given fields of a marker (get_timeline lists them).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "marker": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Marker id"
+        },
+        "atSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "marker",
+            "chapter"
+          ]
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "#rrggbb; null: none"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "marker"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "delete_marker",
+    "description": "Deletes a marker.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "marker": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Marker id"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "marker"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "add_track",
-    "description": "Adds a track to a sequence and returns it ({id, kind, name}). Video tracks added later draw on top of earlier ones, so a new video track is the one to put an overlay on. Name defaults to V<n>, A<n> or Captions. Tools that take a track accept its id or its name.",
+    "description": "Adds a track to a sequence and returns it ({id, tag, kind, name}). A new video track lies in front of every picture and behind the captions, so it is the one to put an overlay on. Name it for what it holds (default: V<n>, A<n> or Captions). Look for a track that is free there first: do not add one per item.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2049,7 +2495,7 @@
   },
   {
     "name": "generate",
-    "description": "Makes media with an installed model: inputs as the model lists them (an asset input takes an asset id). An input marked ask (quality or speed: a Turbo LoRA, fewer steps) is the user's to pick: before the first run with the model in a project, ask them, telling them exactly what each option is from its hint (what it does, who made it, what gets worse, how long each takes here); with no one to ask, keep its default. Write prompts and choose inputs the way the model's guide and promptNotes (list_models) say; when it has no promptNotes, read its official documentation first and save its prompting advice with set_model_guide. Returns the job; when get_job says done, its result names the new asset ids (images, videos) or how many captions were added. Results also appear in the Media tab. Optional addons: LoRAs (a style or subject, up to 5), one ControlNet (image: an image asset id, the control map, fitted to the run's size with its aspect kept (letterboxed); mode: required for a union ControlNet, one of its modes from list_addons) and one IP-Adapter (image: the reference picture's asset id), each by id from list_addons. Only add-ons that fit the model and are installed work; get_guide(\"addons\"). With look: a look's id (list_looks): generate with its model, add-ons, style text, reference pictures and defaults; inputs are yours (the prompt is joined with the look's style; your inputs and add-ons win over the look's), model may be left out (a different model is refused: a look belongs to one model). The first generation with a look in a project pins that look version for the project (update_look moves it). The answer's look says what the look did, and tell lists what to tell the user (a pinned version that is gone, add-ons left out, parts not exact, the model changed since the project started using the look, defaults dropped). A look add-on that is missing is refused (LookAddonMissing): install it, or with withoutMissing: true (only after the user agreed) generate without it.",
+    "description": "Makes media with an installed model: inputs as the model lists them (an asset input takes an asset id). An input marked ask (quality or speed: a Turbo LoRA, fewer steps) is the user's to pick: before the first run with the model in a project, ask them, telling them exactly what each option is from its hint (what it does, who made it, what gets worse, how long each takes here); with no one to ask, keep its default. Write prompts and choose inputs the way the model's guide and promptNotes (list_models) say; when it has no promptNotes, read its official documentation first and save its prompting advice with set_model_guide. Returns the job; when get_job says done, its result names the new asset ids (images, videos) or how many captions were added under the clip on the timeline (speech in a file that is not there, or captioned already: nothing is added, the result has the lines). Results also appear in the Media tab. Optional addons: LoRAs (a style or subject, up to 5), one ControlNet (image: an image asset id, the control map, fitted to the run's size with its aspect kept (letterboxed); mode: required for a union ControlNet, one of its modes from list_addons) and one IP-Adapter (image: the reference picture's asset id), each by id from list_addons. Only add-ons that fit the model and are installed work; get_guide(\"addons\"). With look: a look's id (list_looks): generate with its model, add-ons, style text, reference pictures and defaults; inputs are yours (the prompt is joined with the look's style; your inputs and add-ons win over the look's), model may be left out (a different model is refused: a look belongs to one model). The first generation with a look in a project pins that look version for the project (update_look moves it). The answer's look says what the look did, and tell lists what to tell the user (a pinned version that is gone, add-ons left out, parts not exact, the model changed since the project started using the look, defaults dropped). A look add-on that is missing is refused (LookAddonMissing): install it, or with withoutMissing: true (only after the user agreed) generate without it.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

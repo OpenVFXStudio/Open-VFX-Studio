@@ -554,7 +554,7 @@ function errors() {
     ['Invalid: addMarker with an unknown kind', { op: 'addMarker', sequence: SEQ, marker: { id: 'm', at: 1, label: 'x', kind: 'bookmark' } } as unknown as Op, 'Invalid'],
     ['Invalid: addTrack with an unknown kind', { op: 'addTrack', sequence: SEQ, kind: 'subtitle', name: 'S', id: 'ts' } as unknown as Op, 'Invalid'],
     ['Invalid: addTrack with an id that exists', { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: V1 }, 'Invalid'],
-    ['Invalid: addTrack with an out-of-range index', { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tx', index: 9 }, 'Invalid'],
+    ['Invalid: addTrack with a negative index', { op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tx', index: -1 }, 'Invalid'],
     ['Invalid: addAsset with an id that exists', { op: 'addAsset', asset: asset('a1', 10) }, 'Invalid'],
     ['Invalid: addAsset with a negative duration', { op: 'addAsset', asset: asset('a5', -1) }, 'Invalid'],
     ['Invalid: setAsset that tries to change the id', { op: 'setAsset', asset: 'a1', patch: { id: 'a2' } } as unknown as Op, 'Invalid'],
@@ -600,10 +600,7 @@ function context() {
   ops(F, 'addTrack appends an unmuted empty track', two, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tV2' }])
   ops(F, 'addTrack inserts at an index (internal)', two, [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A0', id: 'tA0', index: 0 }])
   ops(F, 'removeTrack removes an empty track', two, [{ op: 'removeTrack', sequence: SEQ, track: CC }])
-  ops(F, 'removeTrack of a track that still has items is Invalid', two, [{ op: 'removeTrack', sequence: SEQ, track: V1 }], { want: 'Invalid' })
-  const mutedState = structuredClone(two)
-  mutedState.sequences[0]!.tracks[2]!.muted = true
-  ops(F, 'removeTrack of a muted track is Invalid (it could not be restored exactly)', mutedState, [{ op: 'removeTrack', sequence: SEQ, track: CC }], { want: 'Invalid' })
+  ops(F, 'addTrack at an index past the end goes to the end', two, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tV2', index: 9 }])
   ops(F, 'a track emptied earlier in the batch can then be removed', two, [{ op: 'deleteItem', sequence: SEQ, item: 'c1' }, { op: 'deleteItem', sequence: SEQ, item: 'c2' }, { op: 'removeTrack', sequence: SEQ, track: V1 }])
   ops(F, 'addMarker appends a marker', two, [{ op: 'addMarker', sequence: SEQ, marker: { id: 'm1', at: 5, label: 'intro', kind: 'chapter' } }])
   ops(F, 'addMarker with an existing id is Invalid', r, [{ op: 'addMarker', sequence: SEQ, marker: { id: 'mk0', at: 5, label: 'dup', kind: 'marker' } }], { want: 'Invalid' })
@@ -615,7 +612,11 @@ function context() {
   ops(F, 'setComment changes status and resolution', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'done' } }])
   ops(F, 'setComment status only leaves the resolution alone', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'sent' } }])
   ops(F, 'setComment with an unknown status is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'bogus' } } as unknown as Op], { want: 'Invalid' })
-  ops(F, 'setComment of a field other than status/resolution is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { text: 'rewrite' } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'setComment moves a comment and leaves the rest alone', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 90 } }])
+  ops(F, 'setComment sets at, status and resolution together', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 0, status: 'resolved', resolution: 'done' } }])
+  ops(F, 'setComment to a frame before 0 is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: -1 } }], { want: 'Invalid' })
+  ops(F, 'setComment to part of a frame is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 1.5 } }], { want: 'Invalid' })
+  ops(F, 'setComment of a field other than at/status/resolution is Invalid', r, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { text: 'rewrite' } } as unknown as Op], { want: 'Invalid' })
   ops(F, 'removeComment removes the comment', r, [{ op: 'removeComment', sequence: SEQ, comment: 'm1' }])
 
   const G = 'assets-sequences'
@@ -667,6 +668,7 @@ const inverseTable = (): Array<[string, WireState, Op[]]> => {
     ['addComment', b, [{ op: 'addComment', sequence: SEQ, comment: comment('m2') }]],
     ['removeComment', b, [{ op: 'removeComment', sequence: SEQ, comment: 'm1' }]],
     ['setComment', b, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'done' } }]],
+    ['setComment at', b, [{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 90 } }]],
     ['addAsset', b, [{ op: 'addAsset', asset: asset('a2', 90) }]],
     ['removeAsset', b, [{ op: 'removeAsset', asset: 'a9' }]],
     ['setAsset', b, [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }]],
@@ -1169,6 +1171,19 @@ function history() {
     hist(G, 'R35 a resolved comment edited afterwards is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['comment:m1']) })
   }
   {
+    // A ripple moves a comment, then the user resolves it: each undo takes back its own field.
+    const w = new World()
+    w.apply([{ op: 'addComment', sequence: SEQ, comment: comment('m1') }], human, 'add comment', null)
+    w.beginRun('r1', agent, 'ripple')
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 90 } }], agent, 'move m1', 'r1')
+    w.beginRun('r2', human, 'resolve')
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { status: 'resolved', resolution: 'fixed' } }], human, 'resolve m1', 'r2')
+    hist(G, 'R35 undoing a comment move keeps a later status', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setComment', sequence: SEQ, comment: 'm1', patch: { at: 120 } }], agent, 'move m1 again', null)
+    hist(G, 'R35 undoing a comment status keeps a later move', w, { runId: 'r2' }, { check: (e) => assertEq(e.conflicts, []) })
+    hist(G, 'R35 a comment moved again afterwards is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['comment:m1']) })
+  }
+  {
     const w = new World()
     w.beginRun('r1', agent, 'add a track')
     w.apply([{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'tU' }], agent, 'add V2', 'r1')
@@ -1246,8 +1261,201 @@ function trackSwitch() {
   ops(F, 'setTrack in an unknown sequence is NotFound', two, [{ op: 'setTrack', sequence: 'q-ghost', track: V1, patch: { muted: true } }], { want: 'NotFound' })
   ops(F, 'setTrack without a patch is Invalid', two, [{ op: 'setTrack', sequence: SEQ, track: V1 } as unknown as Op], { want: 'Invalid' })
   ops(F, 'setTrack with a muted that is not a boolean is Invalid', two, [{ op: 'setTrack', sequence: SEQ, track: V1, patch: { muted: 1 } } as unknown as Op], { want: 'Invalid' })
-  ops(F, 'setTrack with another key is Invalid', two, [{ op: 'setTrack', sequence: SEQ, track: V1, patch: { muted: true, name: 'X' } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'setTrack with another key is Invalid', two, [{ op: 'setTrack', sequence: SEQ, track: V1, patch: { muted: true, kind: 'audio' } } as unknown as Op], { want: 'Invalid' })
   ops(F, 'a failing op after setTrack leaves the track as it was', two, [{ op: 'setTrack', sequence: SEQ, track: CC, patch: { muted: true } }, mv('ghost', 1)], { want: 'NotFound' })
+}
+
+// ops: track fields, moving and removing tracks, locked tracks, links and marker colours (spec
+// 2026-12-22-pro-editor-design, stage 1)
+function trackFields() {
+  const F = 'track-fields'
+  const two = twoClips()
+  const st = (track: string, patch: Record<string, unknown>): Op => ({ op: 'setTrack', sequence: SEQ, track, patch }) as Op
+  const all = { name: 'Host', muted: true, solo: true, height: 60, color: '#12abEF', group: 'Talk 1' }
+  const set = ops(F, 'setTrack sets every field at once', two, [st(V1, { ...all, locked: true })])
+  ops(F, 'the inverse of setTrack puts back exactly the fields it set', after(set), inverseOf(set))
+  ops(F, 'setTrack stores false and null as absent', after(set), [st(V1, { locked: false, solo: false, height: null, color: null, group: null })])
+  ops(F, 'setTrack leaves the fields it does not name', after(set), [st(V1, { height: 24 })])
+  for (const [name, patch] of [
+    ['an empty patch', {}],
+    ['locked null', { locked: null }],
+    ['a solo that is not a boolean', { solo: 1 }],
+    ['a name that is not text', { name: null }],
+    ['a height under 24', { height: 23 }],
+    ['a height over 200', { height: 201 }],
+    ['a height that is not whole', { height: 40.5 }],
+    ['a colour that is not #rrggbb', { color: 'red' }],
+    ['a short colour', { color: '#fff' }],
+    ['an empty group', { group: '' }],
+    ['a group of 61 characters', { group: 'x'.repeat(61) }],
+    ['a group of 31 characters that count double', { group: '😀'.repeat(31) }],
+    ['the items', { items: [] }],
+  ] as const) ops(F, `setTrack with ${name} is Invalid`, two, [st(V1, patch)], { want: 'Invalid' })
+
+  const move = (track: string, index: number, extra: Record<string, unknown> = {}): Op => ({ op: 'moveTrack', sequence: SEQ, track, index, ...extra }) as Op
+  const down = ops(F, 'moveTrack puts a track at its index after the move', two, [move(V1, 1)])
+  ops(F, 'the inverse of moveTrack', after(down), inverseOf(down))
+  ops(F, 'moveTrack past the end goes to the end', two, [move(V1, 9)])
+  ops(F, 'moveTrack to where it is', two, [move(A1, 1)])
+  ops(F, 'moveTrack goes behind the track named by after, whatever the index', two, [move(V1, 0, { after: CC })])
+  ops(F, 'moveTrack goes in front of the track named by before when after is gone', two, [move(CC, 2, { after: 'gone', before: A1 })])
+  ops(F, 'moveTrack uses the index when neither neighbour is there', two, [move(CC, 1, { after: 'gone', before: 'gone2' })])
+  ops(F, 'moveTrack with a negative index is Invalid', two, [move(V1, -1)], { want: 'Invalid' })
+  ops(F, 'moveTrack without an index is Invalid', two, [{ op: 'moveTrack', sequence: SEQ, track: V1 } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'moveTrack of a missing track is NotFound', two, [move('ghost', 0)], { want: 'NotFound' })
+  ops(F, 'items are found after their track moved in the same batch', two, [move(V1, 2), mv('c1', 100), mv('c2', 0, { track: A1 })])
+
+  const dressed = build(two, [st(V1, { ...all, name: 'V1' })])
+  const gone = ops(F, 'removeTrack removes a track with its items', dressed, [{ op: 'removeTrack', sequence: SEQ, track: V1 }])
+  const back = ops(F, 'the inverse of removeTrack brings back every field and item at its place', after(gone), inverseOf(gone))
+  ops(F, 'and its own inverse removes the track again', after(back), inverseOf(back))
+  ops(F, 'removeTrack after its items were edited in the batch restores them as they were', two, [mv('c1', 100), mv('c2', 0, { track: A1 }), { op: 'addItem', sequence: SEQ, track: V1, item: clip('n', 200, 0, 10) }, { op: 'removeTrack', sequence: SEQ, track: V1 }])
+  ops(F, 'removeTrack with an item someone else holds is Locked', two, [{ op: 'removeTrack', sequence: SEQ, track: V1 }], { locks: { c2: agent }, want: 'Locked' })
+  ops(F, 'a failing op after removeTrack leaves the track as it was', two, [{ op: 'removeTrack', sequence: SEQ, track: V1 }, mv('c1', 1)], { want: 'NotFound' })
+  ops(F, 'a removed track id cannot be used again in the batch', two, [{ op: 'removeTrack', sequence: SEQ, track: CC }, { op: 'addTrack', sequence: SEQ, kind: 'caption', name: 'CC', id: CC }], { want: 'Invalid' })
+  const three = ops(F, 'removing three tracks in one batch', two, [{ op: 'removeTrack', sequence: SEQ, track: A1 }, { op: 'removeTrack', sequence: SEQ, track: V1 }, { op: 'removeTrack', sequence: SEQ, track: CC }])
+  ops(F, 'undo of removing three tracks', after(three), inverseOf(three))
+  const addLocked = ops(F, 'addTrack takes more fields in patch', two, [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A2', id: 'tA2', patch: { locked: true, color: '#010203', group: '효과음' } }])
+  ops(F, 'undo of adding a locked track', after(addLocked), inverseOf(addLocked))
+  ops(F, 'addTrack with a bad patch is Invalid', two, [{ op: 'addTrack', sequence: SEQ, kind: 'audio', name: 'A2', id: 'tA2', patch: { height: 1 } }], { want: 'Invalid' })
+
+  // A locked track.
+  const locked = build(two, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'V2', id: 'v2' }, { op: 'addItem', sequence: SEQ, track: 'v2', item: clip('c3', 100, 0, 30) }, st(V1, { locked: true })])
+  const refused: Array<[string, Op]> = [
+    ['addItem', { op: 'addItem', sequence: SEQ, track: V1, item: clip('n', 200, 0, 10) }],
+    ['moveItem', mv('c1', 200)],
+    ['moveItem away from it', mv('c1', 0, { track: 'v2' })],
+    ['moveItem onto it', mv('c3', 100, { track: V1 })],
+    ['trimItem', { op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'end', to: 10 }],
+    ['splitItem', { op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }],
+    ['deleteItem', { op: 'deleteItem', sequence: SEQ, item: 'c1' }],
+    ['setItem', { op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3 } }],
+    ['removeTrack', { op: 'removeTrack', sequence: SEQ, track: V1 }],
+  ]
+  for (const [name, op] of refused) ops(F, `a locked track refuses ${name}`, locked, [op], { want: 'Locked' })
+  ops(F, 'the track lock is told before a stale version', locked, [mv('c1', 200, { expect: 9 })], { want: 'Locked' })
+  ops(F, 'a locked track moves and is set', locked, [move(V1, 1), st(V1, { name: 'Base' })])
+  ops(F, 'unlocked in the batch it takes edits', locked, [st(V1, { locked: false }), mv('c1', 200), st(V1, { locked: true })])
+  const moved = ops(F, 'a clip moves, then its track is locked', two, [mv('c1', 200)])
+  ops(F, 'undo reaches a locked track', build(after(moved), [st(V1, { locked: true })]), inverseOf(moved))
+  const copy = build(two, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Top', id: 'top' }, { op: 'addItem', sequence: SEQ, track: 'top', item: { ...clip('k1', 0, 0, 30), linkedTo: 'c1', audio: false } }, st('top', { locked: true })])
+  ops(F, 'a look edit whose copy is on a locked track is Locked', copy, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { transform: { x: 5 } } }], { want: 'Locked' })
+  ops(F, 'a split whose copy is on a locked track is Locked', copy, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }], { want: 'Locked' })
+  ops(F, 'an edit that does not reach the copy is not refused', copy, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3 } }])
+
+  // Links.
+  const pair = build(two, [
+    { op: 'addItem', sequence: SEQ, track: A1, item: { ...clip('s1', 0, 0, 30), link: 'L' } },
+    { op: 'setItem', sequence: SEQ, item: 'c1', patch: { link: 'L', audio: false } },
+  ])
+  const cut = ops(F, 'splitting both halves of a linked pair at one frame makes two pairs', pair, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r1' }, { op: 'splitItem', sequence: SEQ, item: 's1', at: 10, rightId: 'r2' }])
+  ops(F, 'undo of splitting a linked pair', after(cut), inverseOf(cut))
+  ops(F, 'a linked clip with speed splits its link too', build(pair, [{ op: 'setItem', sequence: SEQ, item: 's1', patch: { speed: 2, speedFrom: 0, duration: 15 } }]), [{ op: 'splitItem', sequence: SEQ, item: 's1', at: 10, rightId: 'r2' }])
+  ops(F, 'link null removes the link', pair, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { link: null } }])
+  ops(F, 'an empty link is Invalid', pair, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { link: '' } }], { want: 'Invalid' })
+
+  // Markers.
+  const mk = build(two, [{ op: 'addMarker', sequence: SEQ, marker: { id: 'm1', at: 5, label: 'intro', kind: 'marker', color: '#00ff00' } }])
+  const sm = (marker: string, patch: Record<string, unknown>): Op => ({ op: 'setMarker', sequence: SEQ, marker, patch }) as Op
+  const ms = ops(F, 'setMarker sets every field; a null colour removes it', mk, [sm('m1', { at: 9, label: '챕터', kind: 'chapter', color: null })])
+  ops(F, 'the inverse of setMarker', after(ms), inverseOf(ms))
+  const mr = ops(F, 'removeMarker of a coloured marker', mk, [{ op: 'removeMarker', sequence: SEQ, marker: 'm1' }])
+  ops(F, 'the inverse of removeMarker keeps the colour', after(mr), inverseOf(mr))
+  for (const [name, patch] of [['an empty patch', {}], ['another key', { id: 'x' }], ['a negative frame', { at: -1 }], ['a frame that is not whole', { at: 1.5 }], ['a bad colour', { color: 'red' }], ['a label null', { label: null }], ['an unknown kind', { kind: 'x' }]] as const)
+    ops(F, `setMarker with ${name} is Invalid`, mk, [sm('m1', patch)], { want: 'Invalid' })
+  ops(F, 'setMarker of a missing marker is NotFound', mk, [sm('zz', { at: 1 })], { want: 'NotFound' })
+  ops(F, 'addMarker with a colour that is not #rrggbb is Invalid', two, [{ op: 'addMarker', sequence: SEQ, marker: { id: 'm1', at: 5, label: 'x', kind: 'marker', color: 'red' } }], { want: 'Invalid' })
+}
+
+// history: tracks and markers changed, moved and removed with other edits in between
+function trackHistory() {
+  const G = 'tracks'
+  const conflict = (...ids: string[]) => ({ check: (e: Record<string, Json>) => assertEq(e.conflicts, ids) })
+  const st = (track: string, patch: Record<string, unknown>): Op => ({ op: 'setTrack', sequence: SEQ, track, patch }) as Op
+  const rmTrack = (track: string): Op => ({ op: 'removeTrack', sequence: SEQ, track })
+  const move = (track: string, index: number): Op => ({ op: 'moveTrack', sequence: SEQ, track, index })
+  const add = (id: string): Op => ({ op: 'addTrack', sequence: SEQ, kind: 'video', name: id, id })
+  const none = { check: (e: Record<string, Json>) => assertEq(e.conflicts, []) }
+  {
+    const w = new World()
+    w.apply([add('x'), add('y')], human, 'two tracks', null)
+    const e = w.apply([rmTrack(V1)], agent, 'remove V1', null)
+    hist(G, 'undo of a removed track brings back its items', w, { entryId: e.id }, none)
+    w.apply([rmTrack('x'), move('y', 0)], human, 'reorder', null)
+    hist(G, 'undo of a removed track finds its place in front of the track that followed it', w, { entryId: e.id }, none)
+    w.apply([rmTrack(A1)], human, 'remove A1', null)
+    hist(G, 'undo of a removed track whose neighbours are gone uses its index', w, { entryId: e.id }, none)
+  }
+  {
+    const w = new World()
+    w.apply([add('x'), add('y')], human, 'two tracks', null)
+    const e = w.apply([move('x', 0)], agent, 'x to the back', null)
+    w.apply([move('y', 0)], human, 'y to the back', null)
+    hist(G, 'undo of a moved track goes back beside its neighbours after another moved', w, { entryId: e.id }, none)
+    w.apply([move('x', 2)], human, 'x again', null)
+    hist(G, 'undo of a moved track someone moved since is a conflict', w, { entryId: e.id }, conflict('track:x'))
+  }
+  {
+    const w = new World()
+    const add1 = w.apply([add('n')], agent, 'add n', null)
+    w.apply([mv('c1', 0, { track: 'n' })], human, 'use n', null)
+    hist(G, 'undo never removes an added track with items someone put on it', w, { entryId: add1.id }, conflict('track:n'))
+    hist(G, 'nor with force', w, { entryId: add1.id }, { force: true })
+  }
+  {
+    const w = new World()
+    const add1 = w.apply([add('n')], agent, 'add n', null)
+    w.apply([st('n', { height: 90 })], human, 'height', null)
+    hist(G, 'a height set since does not keep an added track', w, { entryId: add1.id }, none)
+    w.apply([st('n', { name: 'Mine' })], human, 'name', null)
+    hist(G, 'undo of adding a track someone named is a conflict', w, { entryId: add1.id }, conflict('track:n'))
+    w.undo({ entryId: 'h4' })
+    hist(G, 'and not once that name was undone', w, { entryId: add1.id }, none)
+    w.undo({ entryId: 'h5' })
+    hist(G, 'and again once the undo of the name was undone', w, { entryId: add1.id }, conflict('track:n'))
+  }
+  {
+    const w = new World()
+    const colour = w.apply([st(V1, { color: '#000000' })], agent, 'colour', null)
+    w.apply([st(V1, { height: 90 })], human, 'height', null)
+    hist(G, 'undo of one field with another set since', w, { entryId: colour.id }, none)
+    w.apply([st(V1, { color: '#ffffff' })], human, 'colour', null)
+    hist(G, 'undo of a field someone set since is a conflict', w, { entryId: colour.id }, conflict(`track:${V1}`))
+  }
+  {
+    // Ctrl+Z again and again: a move of a clip, a name, a place, the track removed.
+    const w = new World()
+    w.apply([mv('c1', 200)], human, 'move c1', null)
+    w.apply([st(V1, { name: 'One' })], human, 'name', null)
+    w.apply([st(V1, { name: 'Two', locked: true })], human, 'name and lock', null)
+    w.apply([st(V1, { locked: false }), move(V1, 2), rmTrack(V1)], human, 'remove', null)
+    w.undo({ entryId: 'h5' })
+    w.undo({ entryId: 'h4' })
+    w.undo({ entryId: 'h3' })
+    hist(G, 'undo of a clip edit after its track was removed and brought back', w, { entryId: 'h2' }, none)
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'tidy')
+    w.apply([{ op: 'deleteItem', sequence: SEQ, item: 'c1' }, mv('c3', 0, { track: A1 })], agent, 'tidy', 'r1')
+    w.apply([rmTrack(V1)], human, 'remove V1', null)
+    hist(G, 'items whose track is gone are conflicts', w, { runId: 'r1' }, conflict('c1', 'c3'))
+    hist(G, 'with force the rest is undone though a track is gone', w, { runId: 'r1' }, { force: true })
+  }
+  {
+    const w = new World()
+    const marker = (id: string, at: number): Op => ({ op: 'addMarker', sequence: SEQ, marker: { id, at, label: id, kind: 'marker' } })
+    w.apply([marker('a', 1), marker('b', 2), marker('c', 3)], human, 'markers', null)
+    const rm = w.apply([{ op: 'removeMarker', sequence: SEQ, marker: 'c' }], agent, 'remove c', null)
+    const set = w.apply([{ op: 'setMarker', sequence: SEQ, marker: 'b', patch: { color: '#ff0000' } }], agent, 'colour b', null)
+    w.apply([{ op: 'removeMarker', sequence: SEQ, marker: 'a' }], human, 'remove a', null)
+    hist(G, 'undo of a removed marker after another was removed', w, { entryId: rm.id }, none)
+    w.apply([{ op: 'setMarker', sequence: SEQ, marker: 'b', patch: { at: 20 } }], human, 'move b', null)
+    hist(G, 'undo of a marker colour after the marker moved', w, { entryId: set.id }, none)
+    w.apply([{ op: 'setMarker', sequence: SEQ, marker: 'b', patch: { color: null } }], human, 'no colour', null)
+    hist(G, 'undo of a marker field someone set since is a conflict', w, { entryId: set.id }, conflict('marker:b'))
+    hist(G, 'undo of adding markers someone changed or removed names each', w, { entryId: 'h2' }, conflict('marker:c', 'marker:b', 'marker:a'))
+  }
 }
 
 function blurs() {
@@ -1373,6 +1581,18 @@ function resolves() {
     res(F, 'a muted track inside a nested sequence is dropped', project, [parent, mutedChild], { start: 0, end: 1000 })
     const mutedParent = mk([T('v', 'video', [{ id: 'nest', type: 'sequence', start: 100, version: 1, sequence: 'child', in: 20, out: 80 } as Item], true)])
     res(F, 'a muted track holding a nested sequence drops all of it', project, [mutedParent, child], { start: 0, end: 1000 })
+    // Solo: only the sound of a sequence's solo tracks is heard; pictures stay.
+    const snd = (tracks: Sequence['tracks'], ...solo: string[]) => tracks.map((t) => (solo.includes(t.id) ? { ...t, solo: true as const } : t))
+    const mix = [T('v', 'video', [vitem('c', 0, 30, { asset: 'v2' })]), T('v2', 'video', [vitem('d', 0, 30, { asset: 'v2' })]), T('a', 'audio', [vitem('m', 0, 30, { asset: 'm1' })]), T('cc', 'caption', [{ ...caption('k', 0, 30), version: 1 } as Item])]
+    res(F, 'a solo sound track silences the others and hides no picture', project, [mk(snd(mix, 'a'))], { start: 0, end: 30 })
+    res(F, 'a solo video track is heard from its clips', project, [mk(snd(mix, 'v2'))], { start: 0, end: 30 })
+    res(F, 'two solo tracks, one of them muted', project, [mk(snd(mix, 'v', 'a').map((t) => (t.id === 'a' ? { ...t, muted: true } : t)))], { start: 0, end: 30 })
+    res(F, 'a solo caption track leaves no sound', project, [mk(snd(mix, 'cc'))], { start: 0, end: 30 })
+    const inner = [T('iv', 'video', [vitem('n1', 0, 100, { asset: 'v2' })]), T('ia', 'audio', [vitem('n2', 0, 100, { asset: 'm1' })])]
+    const outer = [T('v', 'video', [{ id: 'nest', type: 'sequence', start: 0, version: 1, sequence: 'child', in: 0, out: 30 } as Item]), T('a', 'audio', [vitem('m', 0, 30, { asset: 'm1' })])]
+    res(F, 'a nested sequence follows its own solo', project, [mk(outer), mk(snd(inner, 'ia'), 'child')], { start: 0, end: 30 })
+    res(F, 'a nested sequence on a track that is not solo is silent', project, [mk(snd(outer, 'a')), mk(inner, 'child')], { start: 0, end: 30 })
+    res(F, 'a nested sequence on a solo track is heard by its own rule', project, [mk(snd(outer, 'v')), mk(snd(inner, 'iv'), 'child')], { start: 0, end: 30 })
     const deep = mk([T('ct', 'video', [{ id: 'nest2', type: 'sequence', start: 0, version: 1, sequence: 'grand', in: 0, out: 100 } as Item])], 'child')
     const grand = mk([T('gt', 'video', [vitem('deepclip', 5, 50)])], 'grand')
     res(F, 'two levels of nesting accumulate offsets', project, [parent, deep, grand], { start: 0, end: 1000 })
@@ -1752,8 +1972,10 @@ function main() {
     speedOps()
     scale()
     trackSwitch()
+    trackFields()
     blurs()
     history()
+    trackHistory()
     resolves()
     scalars()
     timemaps()

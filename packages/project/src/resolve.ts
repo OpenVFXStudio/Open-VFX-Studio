@@ -1,6 +1,6 @@
 // Pure module: no node imports (R5). The browser preview imports it via `@ovs/project/resolve`.
 import { isKeyed, type Keyed } from './keys.js'
-import { isPageEffect, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
+import { isPageEffect, trackHeard, type BlurRegion, type ClipItem, type Color, type Item, type PageEffect, type PresetEffect, type Project, type Sequence, type Transform } from './schema.js'
 import { clipLength, clipSpeedMap, isReverse, keyFrameAt, keyTime, shownFrame, timelineOfKey, type SpeedMap } from './timemap.js'
 
 export type LayerSource =
@@ -123,7 +123,8 @@ type Raw = { layer: Omit<Layer, 'z'>; key: number[] }
 
 /**
  * Flattens `sequenceId` (recursing into nested sequence items) into positioned layers,
- * dropping muted tracks and clipping to `range` (frames). `projectDir` resolves relative asset paths.
+ * dropping muted tracks and clipping to `range` (frames). A sequence with a `solo` track is heard from its solo tracks
+ * only (`audio` layers; pictures stay); a sequence item on a track that is not heard is silent as a whole. `projectDir` resolves relative asset paths.
  */
 export function resolveTimeline(
   project: Project,
@@ -135,13 +136,14 @@ export function resolveTimeline(
   const fps = project.fps
   const out: Raw[] = []
 
-  const walk = (seqId: string, shift: number, win: { lo: number; hi: number }, depth: number, stack: string[], prefix: number[]): void => {
+  const walk = (seqId: string, shift: number, win: { lo: number; hi: number }, depth: number, stack: string[], prefix: number[], heard: boolean): void => {
     if (stack.includes(seqId)) throw new ResolveError(`sequence cycle: ${[...stack, seqId].join(' -> ')}`)
     if (depth > MAX_DEPTH) throw new ResolveError(`sequence nesting deeper than ${MAX_DEPTH}`)
     const seq = sequences.get(seqId)
     if (!seq) throw new ResolveError(`sequence ${seqId} not found`)
     seq.tracks.forEach((track, ti) => {
       if (track.muted) return
+      const on = heard && trackHeard(seq.tracks, track)
       track.items.forEach((item, ii) => {
         const len = item.type === 'clip' ? clipLength(item) : item.type === 'sequence' ? item.out - item.in : item.duration
         const s = item.start + shift
@@ -173,12 +175,12 @@ export function resolveTimeline(
               const { invert, feather, grow } = item.mask
               mask = { file: joinPath(projectDir, m.path), assetId: m.id, fromSec: m.maskFromSec ?? 0, toSec: m.maskToSec ?? 0, invert, feather, grow }
             }
-            const sound = item.audio !== false
+            const sound = on && item.audio !== false
             // A clip with speed carries its map instead of keyFrom: its keys are read through the map.
             const keyed = speed ? { speed } : itemUsesKeys(item) ? { keyFrom: itemKeyFrame(item, cut) } : {}
-            const on = (item.effects ?? []).filter((e) => e.on)
-            const presets = on.filter((e): e is PresetEffect => !isPageEffect(e))
-            const pages = on.filter(isPageEffect)
+            const effects = (item.effects ?? []).filter((e) => e.on)
+            const presets = effects.filter((e): e is PresetEffect => !isPageEffect(e))
+            const pages = effects.filter(isPageEffect)
             const look = { ...(item.color ? { color: item.color } : {}), ...(presets.length > 0 ? { effects: presets } : {}), ...(pages.length > 0 ? { pages } : {}) }
             if (track.kind === 'audio' || asset.kind === 'audio') {
               if (sound) out.push({ layer: { ...base, kind: 'audio', source, transform: item.transform, volumeDb: item.volumeDb, ...keyed }, key })
@@ -204,14 +206,14 @@ export function resolveTimeline(
             out.push({ layer: { ...base, kind: 'blur', source: { region: item.region, effect: item.kind, strength: item.strength }, transform: IDENTITY, volumeDb: 0 }, key })
             break
           case 'sequence':
-            walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key)
+            walk(item.sequence, shift + item.start - item.in, { lo, hi }, depth + 1, [...stack, seqId], key, on)
             break
         }
       })
     })
   }
 
-  walk(sequenceId, 0, { lo: range.start, hi: range.end }, 0, [], [])
+  walk(sequenceId, 0, { lo: range.start, hi: range.end }, 0, [], [], true)
 
   const cmp = (a: number[], b: number[]): number => {
     for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!

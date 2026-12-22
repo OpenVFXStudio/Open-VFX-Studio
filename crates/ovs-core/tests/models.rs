@@ -519,6 +519,164 @@ async fn the_users_generation_lands_while_an_agent_works() {
     assert_eq!(done["result"]["captions"], 2, "{done}");
 }
 
+/// Puts the clip `av` on the main sequence at `start`, from its frame `from`.
+async fn place_av(s: &Setup, start: i64, from: i64) {
+    let seq = s
+        .core
+        .api("GET", &format!("/api/sequence/{}", s.seq), None)
+        .await
+        .json();
+    let mut tracks = seq["tracks"].as_array().unwrap().iter();
+    let video = tracks.find(|t| t["kind"] == "video").unwrap();
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/ops",
+            Some(json!({"actor": human(), "ops": [{"op": "addItem", "sequence": s.seq, "track": video["id"], "item": {
+                "type": "clip", "start": start, "asset": "av", "in": from, "out": from + 200, "volumeDb": 0,
+                "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}}}]})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
+/// Runs whisper-test on `av` for `actor`: the job's result, and how many items each caption track then has.
+async fn transcribe(s: &Setup, actor: Value) -> (Value, Vec<usize>) {
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/generate",
+            Some(json!({"model": "whisper-test", "inputs": {"audio": "av"}, "actor": actor})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let seq = s
+        .core
+        .api("GET", &format!("/api/sequence/{}", s.seq), None)
+        .await
+        .json();
+    let tracks = seq["tracks"].as_array().unwrap().iter();
+    let counts = tracks
+        .filter(|t| t["kind"] == "caption")
+        .map(|t| t["items"].as_array().unwrap().len())
+        .collect();
+    (done["result"].clone(), counts)
+}
+
+/// An agent that listens to a take (every voice line it makes is checked this way) gets the words. They went on the
+/// timeline at 0 before, one more caption track each time: projects had 91 of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_transcript_of_what_is_not_on_the_timeline_stays_off_it() {
+    let s = setup().await;
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    job_done(&s.core, job["id"].as_str().unwrap()).await;
+    let (before, none) = {
+        let seq = s
+            .core
+            .api("GET", &format!("/api/sequence/{}", s.seq), None)
+            .await
+            .json();
+        let tracks = seq["tracks"].as_array().unwrap().iter();
+        let n = tracks.filter(|t| t["kind"] == "caption").count();
+        (n, vec![0; n])
+    };
+    for _ in 0..2 {
+        let (r, on) = transcribe(&s, agent()).await;
+        assert_eq!((&r["captions"], on), (&json!(0), none.clone()));
+        assert_eq!(
+            r["lines"],
+            json!([{"startSec": 0.0, "endSec": 1.5, "text": "Hello there."}, {"startSec": 3.0, "endSec": 4.0, "text": "Bye."}])
+        );
+        assert!(r["note"].as_str().unwrap().contains("not on the"), "{r}");
+    }
+    // A person who asks for captions gets them, on the timeline.
+    let (r, on) = transcribe(&s, human()).await;
+    assert_eq!(r["captions"], 2);
+    assert_eq!(on.iter().sum::<usize>(), 2);
+    assert!(on.len() <= before.max(1));
+}
+
+/// Captions of one clip twice: an agent is told they are there, instead of getting them again on one more track.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_second_captions_of_a_clip_do_not_make_a_track() {
+    let s = setup().await;
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    job_done(&s.core, job["id"].as_str().unwrap()).await;
+    place_av(&s, 300, 0).await;
+    let (r, first) = transcribe(&s, agent()).await;
+    assert_eq!(r["captions"], 2, "{r}");
+    assert_eq!(first.iter().sum::<usize>(), 2);
+    let (r, second) = transcribe(&s, agent()).await;
+    assert_eq!((&r["captions"], &second), (&json!(0), &first));
+    assert!(r["note"].as_str().unwrap().contains("already"), "{r}");
+    assert_eq!(r["lines"][1]["text"], "Bye.");
+}
+
+/// The work of a generation is not lost to a locked caption track: its captions get a track of their own.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_go_past_a_locked_caption_track() {
+    let s = setup().await;
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    job_done(&s.core, job["id"].as_str().unwrap()).await;
+    place_av(&s, 0, 0).await;
+    let ops = json!([
+        {"op": "addTrack", "sequence": s.seq, "kind": "caption", "name": "Mine", "id": "tLocked"},
+        {"op": "setTrack", "sequence": s.seq, "track": "tLocked", "patch": {"locked": true}},
+    ]);
+    let path = format!("/api/sequence/{}", s.seq);
+    let before = s.core.api("GET", &path, None).await.json();
+    let mut lock: Vec<Value> = ops.as_array().unwrap().clone();
+    for t in before["tracks"].as_array().unwrap() {
+        if t["kind"] == "caption" {
+            lock.push(json!({"op": "setTrack", "sequence": s.seq, "track": t["id"], "patch": {"locked": true}}));
+        }
+    }
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/ops",
+            Some(json!({"actor": human(), "ops": lock})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let r = s
+        .core
+        .api(
+            "POST",
+            "/api/generate",
+            Some(json!({"model": "whisper-test", "inputs": {"audio": "av"}, "actor": agent()})),
+        )
+        .await;
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let seq = s.core.api("GET", &path, None).await.json();
+    let on = seq["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == done["result"]["track"])
+        .unwrap();
+    assert!(on.get("locked").is_none());
+    assert_eq!(on["items"].as_array().unwrap().len(), 2);
+}
+
 /// Captions an agent generates inside a run are part of that run: undoing it takes them back.
 #[tokio::test(flavor = "multi_thread")]
 async fn generate_lands_in_the_run() {
@@ -529,6 +687,7 @@ async fn generate_lands_in_the_run() {
         .await
         .json();
     job_done(&s.core, job["id"].as_str().unwrap()).await;
+    place_av(&s, 0, 0).await;
     let run = s
         .core
         .api(
@@ -638,7 +797,8 @@ async fn installs_in_one_job_then_generates_captions_lined_up_on_the_timeline() 
     let listed = s.core.api("GET", "/api/models", None).await.json();
     assert_eq!(listed["models"][0]["installed"], true);
 
-    // Generate: the engine gets the asset's file path, the captions land on a new caption track.
+    // Generate: the engine gets the asset's file path, the captions land on a caption track under the clip.
+    place_av(&s, 60, 15).await;
     let r = s
         .core
         .api(
@@ -700,7 +860,7 @@ async fn installs_in_one_job_then_generates_captions_lined_up_on_the_timeline() 
         .collect();
     assert_eq!(
         caps,
-        vec![(0, 45, "Hello there.".into()), (90, 30, "Bye.".into())]
+        vec![(45, 45, "Hello there.".into()), (135, 30, "Bye.".into())]
     );
     let h = s
         .core

@@ -12,6 +12,7 @@ use rmcp::model::{CallToolResult, ContentBlock, Tool};
 use serde_json::{Map, Value, json};
 
 use crate::schema::validate;
+use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track};
 use crate::{ClientError, Core, CoreError};
 
 /// What an agent is told when the user has pressed Stop in OVS.
@@ -163,7 +164,7 @@ pub fn pretty(v: &Value) -> String {
     serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
-fn json_result(v: &Value) -> CallToolResult {
+pub(crate) fn json_result(v: &Value) -> CallToolResult {
     text(pretty(v))
 }
 
@@ -1063,8 +1064,14 @@ pub fn fail(t: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(t)])
 }
 
+/// A refusal in the core's words, but a locked track's in ours ([`locked_track_text`]).
+fn refusal(e: &CoreError) -> String {
+    locked_track_text(e).unwrap_or_else(|| e.message.clone())
+}
+
 pub fn error_result(e: &ClientError) -> CallToolResult {
     match e {
+        ClientError::Core(c) if locked_track_text(c).is_some() => fail(refusal(c)),
         ClientError::Core(c) if c.code == "StaleVersion" || c.code == "Locked" => fail(STALE_TEXT),
         // The user pressed Stop: the message is all the agent needs.
         ClientError::Core(c) if c.code == "Stopped" => fail(c.message.clone()),
@@ -1127,7 +1134,7 @@ fn parse_keys(
     Ok(keys.into_iter().map(|(_, _, k)| k).collect())
 }
 
-fn frames(s: f64, fps: f64) -> i64 {
+pub(crate) fn frames(s: f64, fps: f64) -> i64 {
     (s * fps + 0.5).floor() as i64
 }
 
@@ -1253,33 +1260,6 @@ fn fit_to_header(header: &EffectHeader, m: &mut Map<String, Value>) {
     });
 }
 
-/// Where a blur over frames `[lo, hi)` goes when no track is given (spec 2026-12-12-hide-track-blur-area): the first
-/// video track above every video track with something in that time that is itself free there; `None` when there is
-/// none (a new track goes on top). The same rule as the studio's VFX tab.
-fn blur_track(seq: &Value, lo: i64, hi: i64) -> Option<String> {
-    let tracks = seq["tracks"].as_array()?;
-    let busy = |t: &Value| {
-        t["items"].as_array().into_iter().flatten().any(|it| {
-            let start = it["start"].as_i64().unwrap_or(0);
-            let len = match it["duration"].as_i64() {
-                Some(d) => d,
-                None => it["out"].as_i64().unwrap_or(0) - it["in"].as_i64().unwrap_or(0),
-            };
-            start < hi && start + len > lo
-        })
-    };
-    let video = |t: &Value| t["kind"] == "video";
-    let from = tracks
-        .iter()
-        .rposition(|t| video(t) && busy(t))
-        .map_or(0, |i| i + 1);
-    tracks[from..]
-        .iter()
-        .find(|t| video(t) && !busy(t))
-        .and_then(|t| t["id"].as_str())
-        .map(str::to_string)
-}
-
 /// How often stop_recording asks whether the recording is saved, and how long it waits.
 const RECORDING_POLL: Duration = Duration::from_millis(500);
 const RECORDING_SAVE_WAIT: Duration = Duration::from_secs(600);
@@ -1394,11 +1374,11 @@ fn style_lacks(have: &Value) -> Option<String> {
 
 /// Argument `k` as given, `null` when it is missing (indexing a `Map` with a missing key panics; an optional argument
 /// may be missing).
-fn arg(a: &Map<String, Value>, k: &str) -> Value {
+pub(crate) fn arg(a: &Map<String, Value>, k: &str) -> Value {
     a.get(k).cloned().unwrap_or(Value::Null)
 }
 
-fn arg_str(a: &Map<String, Value>, k: &str) -> Option<String> {
+pub(crate) fn arg_str(a: &Map<String, Value>, k: &str) -> Option<String> {
     a.get(k).and_then(Value::as_str).map(str::to_string)
 }
 
@@ -1421,7 +1401,7 @@ fn addon_fits(addon: &Value, support: &Value) -> bool {
             .any(|b| bases.iter().any(|c| c.eq_ignore_ascii_case(b)))
 }
 
-fn arg_num(a: &Map<String, Value>, k: &str) -> Option<f64> {
+pub(crate) fn arg_num(a: &Map<String, Value>, k: &str) -> Option<f64> {
     a.get(k).and_then(Value::as_f64)
 }
 
@@ -1535,6 +1515,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         "list_styles" | "use_style" | "rename_style" | "export_style" | "import_style"
         | "get_style_sources" => strict_keys(schema, args, &[]),
         "write_effect" | "list_effects" | "keep_effect" => strict_keys(schema, args, &[]),
+        "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
+        | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
+        | "delete_marker" => strict_keys(schema, args, &[]),
         _ => Ok(()),
     };
     let checked = match (validate(schema, args), strict) {
@@ -1627,55 +1610,11 @@ impl ToolSession {
         self.seen.lock().unwrap().clone()
     }
 
-    async fn project<C: Core>(&self, c: &C) -> Result<Value, ClientError> {
+    pub(crate) async fn project<C: Core>(&self, c: &C) -> Result<Value, ClientError> {
         Ok(c.request("GET", "/api/project", None).await?["project"].take())
     }
 
-    /// The track `arg` names in `seq`: its id, or else its name in any case ("v2"). Err: a tool error that lists
-    /// the sequence's tracks, so an agent that guessed wrong can pick a real one.
-    async fn track_of<C: Core>(
-        &self,
-        c: &C,
-        seq: &str,
-        arg: &Value,
-    ) -> Result<Result<String, CallToolResult>, ClientError> {
-        let want = arg.as_str().unwrap_or_default();
-        let sq = c
-            .request("GET", &format!("/api/sequence/{}", enc(seq)), None)
-            .await?;
-        let tracks = sq["tracks"].as_array().cloned().unwrap_or_default();
-        if tracks.iter().any(|t| t["id"] == want) {
-            return Ok(Ok(want.to_string()));
-        }
-        let named: Vec<&Value> = tracks
-            .iter()
-            .filter(|t| {
-                t["name"]
-                    .as_str()
-                    .is_some_and(|n| n.eq_ignore_ascii_case(want))
-            })
-            .collect();
-        if let [t] = named.as_slice() {
-            return Ok(Ok(t["id"].as_str().unwrap_or_default().to_string()));
-        }
-        let list = tracks
-            .iter()
-            .map(|t| {
-                format!(
-                    "{} ({}, id {})",
-                    t["name"].as_str().unwrap_or("?"),
-                    t["kind"].as_str().unwrap_or("?"),
-                    t["id"].as_str().unwrap_or("?")
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        Ok(Err(fail(format!(
-            "NotFound: track {want} not found in sequence {seq}. Its tracks: {list}. add_track makes a new one."
-        ))))
-    }
-
-    async fn fps_info<C: Core>(&self, c: &C) -> Result<(f64, String), ClientError> {
+    pub(crate) async fn fps_info<C: Core>(&self, c: &C) -> Result<(f64, String), ClientError> {
         if let Some(f) = self.fps.lock().unwrap().as_ref()
             && f.at.elapsed() < Duration::from_secs(2)
         {
@@ -1696,6 +1635,19 @@ impl ToolSession {
     fn forget_project(&self) {
         *self.fps.lock().unwrap() = None;
         self.seen.lock().unwrap().clear();
+    }
+
+    /// These versions are the last ones this session saw.
+    pub(crate) fn note_versions(&self, versions: impl Iterator<Item = (String, Value)>) {
+        self.seen.lock().unwrap().extend(versions);
+    }
+
+    /// The next edit of these items looks them up afresh.
+    pub(crate) fn forget_items(&self, ids: &[String]) {
+        let mut seen = self.seen.lock().unwrap();
+        for id in ids {
+            seen.remove(id);
+        }
     }
 
     fn note_items(&self, seq: &Value) {
@@ -1763,7 +1715,7 @@ impl ToolSession {
         }
     }
 
-    async fn apply<C: Core>(
+    pub(crate) async fn apply<C: Core>(
         &self,
         c: &C,
         a: &Map<String, Value>,
@@ -1773,16 +1725,34 @@ impl ToolSession {
     }
 
     /// [`Self::apply`], with `extra` fields added to the answer after the usual `{touched, rev, entryId, created}`.
-    async fn apply_with<C: Core>(
+    pub(crate) async fn apply_with<C: Core>(
         &self,
         c: &C,
         a: &Map<String, Value>,
         ops: Vec<Value>,
         extra: Map<String, Value>,
     ) -> Result<CallToolResult, ClientError> {
+        let r = match self.post_ops(c, a, ops).await? {
+            Ok(r) => r,
+            Err(e) => return Ok(e),
+        };
+        let mut out = changed(&r);
+        for (k, v) in extra {
+            out[k.as_str()] = v;
+        }
+        Ok(json_result(&out))
+    }
+
+    /// Sends an edit and keeps the versions it gave the items: the core's answer, or a tool error about the run.
+    pub(crate) async fn post_ops<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        ops: Vec<Value>,
+    ) -> Result<Result<Value, CallToolResult>, ClientError> {
         let run = match self.pick_run(a) {
             Ok(r) => r,
-            Err(e) => return Ok(fail(e)),
+            Err(e) => return Ok(Err(fail(e))),
         };
         let mut body = Map::new();
         body.insert("actor".into(), self.actor());
@@ -1835,11 +1805,7 @@ impl ToolSession {
                 }
             }
         }
-        let mut out = changed(&r);
-        for (k, v) in extra {
-            out[k.as_str()] = v;
-        }
-        Ok(json_result(&out))
+        Ok(Ok(r))
     }
 
     /// Runs one tool call: unknown names and arguments that do not fit the schema are tool errors, as in the TS SDK.
@@ -2542,8 +2508,9 @@ impl ToolSession {
                     q.finish()
                 };
                 let path = format!("/api/sequence/{}?{query}", enc(&seq_or(&p)));
-                let seq = c.request("GET", &path, None).await?;
+                let mut seq = c.request("GET", &path, None).await?;
                 self.note_items(&seq);
+                add_tags(&mut seq);
                 Ok(json_result(&seq))
             }
             "get_frame" => {
@@ -2649,11 +2616,11 @@ impl ToolSession {
                     Ok(t) => t,
                     Err(e) => return Ok(e),
                 };
-                let op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track, "item": {
+                let op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track.id, "item": {
                     "type": "clip", "start": start, "asset": asset_id, "in": in_f, "out": out, "volumeDb": 0,
                     "transform": transform(),
                 }});
-                self.apply(c, a, vec![op]).await
+                self.apply_with(c, a, vec![op], track.extra()).await
             }
             "add_scene" => {
                 let p = self.project(c).await?;
@@ -2665,7 +2632,7 @@ impl ToolSession {
                     Ok(t) => t,
                     Err(e) => return Ok(e),
                 };
-                let mut op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track, "item": {
+                let mut op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track.id, "item": {
                     "type": "scene", "start": start, "src": scene_path(&arg_str(a, "src").unwrap_or_default()), "duration": duration, "props": props,
                     "transform": transform(),
                 }});
@@ -2674,7 +2641,7 @@ impl ToolSession {
                 if in_f > 0 {
                     op["item"]["in"] = json!(in_f);
                 }
-                self.apply(c, a, vec![op]).await
+                self.apply_with(c, a, vec![op], track.extra()).await
             }
             "write_scene" => {
                 let full = scene_path(&arg_str(a, "path").unwrap_or_default());
@@ -2687,60 +2654,52 @@ impl ToolSession {
                 let p = self.project(c).await?;
                 let fps = fps_of(&p);
                 let seq_id = seq_or(&p);
-                let mut ops = Vec::new();
-                let mut track = arg_str(a, "track").filter(|t| !t.is_empty());
-                if let Some(t) = &track {
-                    match self.track_of(c, &seq_id, &Value::String(t.clone())).await? {
-                        Ok(id) => track = Some(id),
-                        Err(e) => return Ok(e),
-                    }
-                }
-                if track.is_none() {
-                    let seq = c
-                        .request("GET", &format!("/api/sequence/{}", enc(&seq_id)), None)
-                        .await?;
-                    track = seq["tracks"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|t| t["kind"] == "caption")
-                        .and_then(|t| t["id"].as_str())
-                        .map(str::to_string);
-                    if track.is_none() {
-                        let id = ovs_project::new_id("t");
-                        ops.push(json!({"op": "addTrack", "sequence": seq_id, "kind": "caption", "name": "Captions", "id": id}));
-                        track = Some(id);
-                    }
-                }
                 let start = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
                 let duration = frames(arg_num(a, "durationSec").unwrap_or(0.0), fps).max(1);
-                ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track, "item": {
+                let mut ops = Vec::new();
+                let track = match arg_str(a, "track").filter(|t| !t.is_empty()) {
+                    Some(t) => match self.track_of(c, &seq_id, &Value::String(t)).await? {
+                        Ok(t) => t,
+                        Err(e) => return Ok(e),
+                    },
+                    None => {
+                        let sq = self.sequence(c, &seq_id).await?;
+                        match caption_track(&sq, start, start + duration, fps) {
+                            Ok(Some(t)) => t,
+                            Ok(None) => {
+                                let (new, track) = new_track(&sq, "caption", None);
+                                ops.extend(new);
+                                track
+                            }
+                            Err(e) => return Ok(fail(e)),
+                        }
+                    }
+                };
+                ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track.id, "item": {
                     "type": "caption", "start": start, "duration": duration, "text": arg(a, "text"), "style": "default",
                 }}));
-                self.apply(c, a, ops).await
+                self.apply_with(c, a, ops, track.extra()).await
             }
             "move_item" => {
-                // A track given by name is looked up first (only then: the plain move stays one lookup).
-                let mut track = arg_str(a, "track").filter(|t| !t.is_empty());
-                if let Some(t) = &track {
-                    let seq = match arg_str(a, "sequence").filter(|s| !s.is_empty()) {
-                        Some(s) => s,
-                        None => self.fps_info(c).await?.1,
-                    };
-                    match self.track_of(c, &seq, &Value::String(t.clone())).await? {
-                        Ok(id) => track = Some(id),
+                // A track is looked up first (only then: the plain move stays one lookup).
+                let (fps, main) = self.fps_info(c).await?;
+                let seq = arg_str(a, "sequence").filter(|s| !s.is_empty()).unwrap_or(main);
+                let track = match arg_str(a, "track").filter(|t| !t.is_empty()) {
+                    Some(t) => match self.track_of(c, &seq, &Value::String(t)).await? {
+                        Ok(t) => Some(t),
                         Err(e) => return Ok(e),
-                    }
+                    },
+                    None => None,
+                };
+                let item = arg_str(a, "item").unwrap_or_default();
+                let version = self.expected_version(c, &seq, &item).await?;
+                let mut op = json!({"op": "moveItem", "sequence": seq, "item": item,
+                    "start": frames(arg_num(a, "startSec").unwrap_or(0.0), fps), "expect": version});
+                if let Some(t) = &track {
+                    op["track"] = json!(t.id);
                 }
-                self.item_tool(c, a, |seq, v, fps| {
-                    let mut op = json!({"op": "moveItem", "sequence": seq, "item": arg(a, "item"),
-                        "start": frames(arg_num(a, "startSec").unwrap_or(0.0), fps), "expect": v});
-                    if let Some(t) = &track {
-                        op["track"] = Value::String(t.clone());
-                    }
-                    op
-                })
-                .await
+                let extra = track.map(|t| t.extra()).unwrap_or_default();
+                self.apply_with(c, a, vec![op], extra).await
             }
             "trim_item" => {
                 self.item_tool(c, a, |seq, v, fps| {
@@ -2772,9 +2731,20 @@ impl ToolSession {
             // Even sound on request: the core measures each clip over the part it plays; the volumes go in as one edit.
             "level_audio" => {
                 let mut body = json!({});
-                for k in ["items", "track", "sequence"] {
+                for k in ["items", "sequence"] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
                         body[k] = v.clone();
+                    }
+                }
+                let mut track = Value::Null;
+                if let Some(t) = a.get("track").filter(|v| !v.is_null()) {
+                    let seq = self.sequence_arg(c, a).await?;
+                    match self.track_of(c, &seq, t).await? {
+                        Ok(t) => {
+                            body["track"] = json!(t.id);
+                            track = t.json();
+                        }
+                        Err(e) => return Ok(e),
                     }
                 }
                 let target = arg_num(a, "targetLufs").unwrap_or(-20.0);
@@ -2813,7 +2783,10 @@ impl ToolSession {
                     }
                     levelled.push(json!({ "item": it["item"], "fromLufs": lufs, "volumeDb": v }));
                 }
-                let summary = json!({ "targetLufs": target, "levelled": levelled, "skipped": skipped });
+                let mut summary = json!({ "targetLufs": target, "levelled": levelled, "skipped": skipped });
+                if track.is_object() {
+                    summary["track"] = track;
+                }
                 if ops.is_empty() {
                     let mut out = summary;
                     out["next"] = json!("Nothing to change: every clip already plays at that loudness, or none has sound.");
@@ -2876,33 +2849,15 @@ impl ToolSession {
                     &c.request("POST", "/api/effects/keep", Some(&body)).await?,
                 ))
             }
-            "set_track" => {
-                // `hidden` (video, caption) and `muted` (audio) are the same switch: the track's `muted`.
-                let off = match (
-                    a.get("hidden").and_then(Value::as_bool),
-                    a.get("muted").and_then(Value::as_bool),
-                ) {
-                    (Some(h), Some(m)) if h != m => {
-                        return Ok(fail(
-                            "Invalid: hidden and muted are the same switch; give one of them.",
-                        ));
-                    }
-                    (Some(v), _) | (None, Some(v)) => v,
-                    (None, None) => {
-                        return Ok(fail(
-                            "Invalid: give hidden (a video or caption track) or muted (an audio track), true or false.",
-                        ));
-                    }
-                };
-                let (_, main) = self.fps_info(c).await?;
-                let seq = arg_str(a, "sequence").filter(|s| !s.is_empty()).unwrap_or(main);
-                let track = match self.track_of(c, &seq, &arg(a, "track")).await? {
-                    Ok(t) => t,
-                    Err(e) => return Ok(e),
-                };
-                let op = json!({"op": "setTrack", "sequence": seq, "track": track, "patch": {"muted": off}});
-                self.apply(c, a, vec![op]).await
-            }
+            "set_track" => self.set_track(c, a).await,
+            "move_track" => self.move_track(c, a).await,
+            "delete_track" => self.delete_track(c, a).await,
+            "ripple_delete" => self.ripple_delete(c, a).await,
+            "close_gap" => self.close_gap(c, a).await,
+            "insert_gap" => self.insert_gap(c, a).await,
+            "move_items" => self.move_items(c, a).await,
+            "duplicate_items" => self.duplicate_items(c, a).await,
+            "detach_audio" => self.detach_audio(c, a).await,
             "add_blur" => {
                 let p = self.project(c).await?;
                 let fps = fps_of(&p);
@@ -2912,29 +2867,24 @@ impl ToolSession {
                 let mut ops = Vec::new();
                 let track = match arg_str(a, "track").filter(|t| !t.is_empty()) {
                     Some(t) => match self.track_of(c, &seq_id, &Value::String(t)).await? {
-                        Ok(id) => id,
+                        Ok(t) => t,
                         Err(e) => return Ok(e),
                     },
                     None => {
-                        let sq = c
-                            .request("GET", &format!("/api/sequence/{}", enc(&seq_id)), None)
-                            .await?;
-                        match blur_track(&sq, start, start + duration) {
-                            Some(id) => id,
-                            None => {
-                                let id = ovs_project::new_id("t");
-                                ops.push(json!({"op": "addTrack", "sequence": seq_id, "kind": "video", "name": "Blur", "id": id}));
-                                id
-                            }
-                        }
+                        let sq = self.sequence(c, &seq_id).await?;
+                        blur_track(&sq, start, start + duration).unwrap_or_else(|| {
+                            let (new, track) = new_track(&sq, "video", Some("Blur"));
+                            ops.extend(new);
+                            track
+                        })
                     }
                 };
-                ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track, "item": {
+                ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track.id, "item": {
                     "type": "blur", "start": start, "duration": duration, "region": arg(a, "region"),
                     "kind": arg_str(a, "kind").unwrap_or_else(|| "blur".into()),
                     "strength": a.get("strength").cloned().unwrap_or(json!(20)),
                 }}));
-                self.apply(c, a, ops).await
+                self.apply_with(c, a, ops, track.extra()).await
             }
             "set_blur" => {
                 let mut patch = Map::new();
@@ -2955,30 +2905,30 @@ impl ToolSession {
                 let p = self.project(c).await?;
                 let at = frames(arg_num(a, "atSec").unwrap_or(0.0), fps_of(&p));
                 let kind = arg_str(a, "kind").unwrap_or_else(|| "marker".into());
-                let op = json!({"op": "addMarker", "sequence": seq_or(&p),
-                    "marker": {"at": at, "label": arg(a, "label"), "kind": kind}});
+                let mut marker = json!({"at": at, "label": arg(a, "label"), "kind": kind});
+                if let Some(v) = a.get("color") {
+                    marker["color"] = v.clone();
+                }
+                let op = json!({"op": "addMarker", "sequence": seq_or(&p), "marker": marker});
+                self.apply(c, a, vec![op]).await
+            }
+            "set_marker" => self.set_marker(c, a).await,
+            "delete_marker" => {
+                let seq = self.sequence_arg(c, a).await?;
+                let op = json!({"op": "removeMarker", "sequence": seq, "marker": arg(a, "marker")});
                 self.apply(c, a, vec![op]).await
             }
             "add_track" => {
                 let p = self.project(c).await?;
-                let seq_id = seq_or(&p);
+                let sq = self.sequence(c, &seq_or(&p)).await?;
                 let kind = arg_str(a, "kind").unwrap_or_default();
-                let sq = c.request("GET", &format!("/api/sequence/{}", enc(&seq_id)), None).await?;
-                let n = sq["tracks"].as_array().into_iter().flatten().filter(|t| t["kind"] == kind.as_str()).count() + 1;
-                let name = arg_str(a, "name").filter(|s| !s.is_empty()).unwrap_or_else(|| match kind.as_str() {
-                    "caption" if n == 1 => "Captions".to_string(),
-                    "caption" => format!("Captions {n}"),
-                    "audio" => format!("A{n}"),
-                    _ => format!("V{n}"),
-                });
-                let id = ovs_project::new_id("t");
-                let r = self
-                    .apply(c, a, vec![json!({"op": "addTrack", "sequence": seq_id, "kind": kind, "name": name, "id": id})])
-                    .await?;
+                let name = arg_str(a, "name").filter(|s| !s.is_empty());
+                let (ops, t) = new_track(&sq, &kind, name.as_deref());
+                let r = self.apply(c, a, ops).await?;
                 if r.is_error == Some(true) {
                     return Ok(r);
                 }
-                Ok(json_result(&json!({"id": id, "kind": kind, "name": name, "sequence": seq_id})))
+                Ok(json_result(&json!({"id": t.id, "tag": t.tag, "kind": kind, "name": t.name, "sequence": sq["id"]})))
             }
             "list_models" => {
                 let r = c.request("GET", "/api/models", None).await?;
@@ -3109,7 +3059,7 @@ impl ToolSession {
                         }
                         Ok(ok_result(blocks))
                     }
-                    Err(ClientError::Core(e)) if e.status == 409 || e.status == 404 => Ok(fail(e.message)),
+                    Err(ClientError::Core(e)) if e.status == 409 || e.status == 404 => Ok(fail(refusal(&e))),
                     Err(e) => Err(e),
                 }
             }
@@ -3121,7 +3071,7 @@ impl ToolSession {
                 let (path, body) = vfx_request(name, a, &self.actor(), run.as_deref());
                 match c.request("POST", path, Some(&body)).await {
                     Ok(v) => Ok(json_result(&v)),
-                    Err(ClientError::Core(e)) if e.status == 409 || e.status == 404 || e.status == 400 => Ok(fail(e.message)),
+                    Err(ClientError::Core(e)) if e.status == 409 || e.status == 404 || e.status == 400 => Ok(fail(refusal(&e))),
                     Err(e) => Err(e),
                 }
             }

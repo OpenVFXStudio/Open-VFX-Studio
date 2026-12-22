@@ -135,7 +135,7 @@ describe('project: ops, conflicts, locks, events', () => {
     const { seqId, v1 } = await fresh()
     const bad = [
       { op: 'restoreItems', items: [] },
-      { op: 'removeTrack', sequence: seqId, track: v1 },
+      { op: 'moveTrack', sequence: seqId, track: v1, index: 0, after: 'x' },
       { op: 'removeAsset', asset: 'av' },
       { op: 'addTrack', sequence: seqId, kind: 'video', name: 'V2', index: 0 },
     ]

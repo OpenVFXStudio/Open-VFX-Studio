@@ -277,6 +277,33 @@ describe('masks in the preview (VFX spec)', () => {
     expect(a).toMatchObject({ type: 'video', silent: true })
   })
 
+  it('with a solo track, the other pictures stay and play muted, as the render sounds; nested sequences too', () => {
+    const silent = (change: (s: ReturnType<typeof buildFixture>) => void) => {
+      const f = buildFixture()
+      change(f)
+      return layersAt(150, { project: f.project, sequences: f.sequences, currentSequence: f.seqId })
+        .filter((l) => l.type === 'video')
+        .map((l) => [l.itemId, l.type === 'video' && !!l.silent])
+    }
+    const main = (f: ReturnType<typeof buildFixture>) => f.sequences.get(f.seqId)!
+    expect(silent(() => undefined)).toEqual([['clipA', false], ['clipB', false]])
+    expect(silent((f) => void (main(f).tracks[1]!.solo = true))).toEqual([['clipA', true], ['clipB', false]])
+    // A clip inside a nested sequence whose track is not heard, and one whose own sound is off there.
+    const nest = (f: ReturnType<typeof buildFixture>) => {
+      const inner = structuredClone({ ...main(f), id: 'qIn' })
+      inner.tracks = inner.tracks.slice(0, 2)
+      f.sequences.set('qIn', inner)
+      const t = main(f).tracks
+      t[0]!.items = [{ id: 'n1', type: 'sequence', start: 0, version: 1, sequence: 'qIn', in: 0, out: 300 }]
+      t[1]!.items = []
+      return { inner, tracks: t }
+    }
+    expect(silent((f) => void nest(f))).toEqual([['clipA', false], ['clipB', false]])
+    expect(silent((f) => void (nest(f).tracks[1]!.solo = true))).toEqual([['clipA', true], ['clipB', true]])
+    expect(silent((f) => void (nest(f).inner.tracks[0]!.solo = true))).toEqual([['clipA', false], ['clipB', true]])
+    expect(silent((f) => void ((nest(f).inner.tracks[0]!.items[0] as ClipItem).audio = false))).toEqual([['clipA', true], ['clipB', false]])
+  })
+
   it('a masked image carries its mask too (final review)', () => {
     const f = buildFixture()
     const project = structuredClone(f.project)

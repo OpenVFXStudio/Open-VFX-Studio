@@ -3144,7 +3144,7 @@ async fn add_blur_goes_on_the_first_free_video_track_above_the_pictures() {
         json!([{"op": "addItem", "sequence": "s1", "track": "tv2", "item": {
             "type": "blur", "start": 30, "duration": 60, "region": region, "kind": "blur", "strength": 20}}])
     );
-    // 0..1 s: V2 has a picture there, so a new track on top.
+    // 0..1 s: V2 has a picture there, so a new track in front of it.
     s.call(
         &core,
         "add_blur",
@@ -3155,10 +3155,10 @@ async fn add_blur_goes_on_the_first_free_video_track_above_the_pictures() {
     assert_eq!(ops[0]["op"], "addTrack");
     assert_eq!(ops[0]["kind"], "video");
     assert_eq!(ops[0]["name"], "Blur");
-    assert!(ops[0].get("index").is_none());
-    assert_eq!(ops[1]["track"], ops[0]["id"]);
-    assert_eq!(ops[1]["item"]["kind"], "pixelate");
-    assert_eq!(ops[1]["item"]["strength"], 8);
+    let item = ops.as_array().unwrap().last().unwrap();
+    assert_eq!(item["track"], ops[0]["id"]);
+    assert_eq!(item["item"]["kind"], "pixelate");
+    assert_eq!(item["item"]["strength"], 8);
     // A track given by name.
     s.call(
         &core,

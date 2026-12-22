@@ -2,6 +2,7 @@
 //! the core's chains (in process) both run them through [`ToolSession::call`] against a [`Core`].
 pub mod schema;
 mod session;
+mod timeline;
 
 use std::future::Future;
 

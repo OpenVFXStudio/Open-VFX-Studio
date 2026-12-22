@@ -161,10 +161,53 @@ pub struct ItemPatch {
     pub duration: Option<Option<i64>>,
 }
 
-/// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
+/// one field; false (`locked`, `solo`) and null (`Some(None)`) are stored as absent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackPatch {
-    pub muted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solo: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub height: Option<Option<i64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub color: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub group: Option<Option<String>>,
+}
+
+/// `setMarker` patch: at least one field; a null colour (`Some(None)`) removes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarkerPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<MarkerKind>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub color: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +217,8 @@ pub struct NewMarker {
     pub at: i64,
     pub label: String,
     pub kind: MarkerKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 impl From<Marker> for NewMarker {
@@ -183,6 +228,7 @@ impl From<Marker> for NewMarker {
             at: m.at,
             label: m.label,
             kind: m.kind,
+            color: m.color,
         }
     }
 }
@@ -228,9 +274,11 @@ fn some_option<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     Option::<T>::deserialize(d).map(Some)
 }
 
-/// `setComment` patch: `resolution: Some(None)` sets it to null.
+/// `setComment` patch: `at` moves it (a comment follows a ripple), `resolution: Some(None)` sets it to null.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<CommentStatus>,
     #[serde(
@@ -268,7 +316,10 @@ pub enum Edge {
     End,
 }
 
-/// The wire op, tagged by `op`. `index` and the ops from `restoreItems` on are internal (R15/R19).
+/// The wire op, tagged by `op`. The ops from `restoreItems` on are internal (R15), and so are `index` (R19; moveTrack's
+/// is public), `after` and `before`: the tracks that stood beside this one, written by inverses. Undo puts a track
+/// beside the first of them that is still there, and at `index` when neither is, so it finds its place after others were
+/// moved or removed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Op {
@@ -278,19 +329,41 @@ pub enum Op {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        /// More of the new track's fields, as setTrack takes them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        patch: Option<Box<TrackPatch>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         index: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
     },
     AddItem {
         sequence: String,
         track: String,
         item: NewItem,
     },
-    /// Switches a track off (hidden / muted) or on.
+    /// Sets a track's fields: off (hidden / muted), name, locked, solo, height, colour, group.
     SetTrack {
         sequence: String,
         track: String,
-        patch: TrackPatch,
+        patch: Box<TrackPatch>,
+    },
+    /// Moves a track to `index` in the sequence's tracks as they are after the move (past the end = the end).
+    MoveTrack {
+        sequence: String,
+        track: String,
+        index: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
+    /// Removes a track and the items on it.
+    RemoveTrack {
+        sequence: String,
+        track: String,
     },
     MoveItem {
         sequence: String,
@@ -336,6 +409,15 @@ pub enum Op {
         marker: NewMarker,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         index: Option<usize>,
+    },
+    SetMarker {
+        sequence: String,
+        marker: String,
+        patch: MarkerPatch,
+    },
+    RemoveMarker {
+        sequence: String,
+        marker: String,
     },
     AddComment {
         sequence: String,
@@ -390,14 +472,6 @@ pub enum Op {
     RestoreItems {
         items: Vec<RestoreEntry>,
     },
-    RemoveTrack {
-        sequence: String,
-        track: String,
-    },
-    RemoveMarker {
-        sequence: String,
-        marker: String,
-    },
     RemoveComment {
         sequence: String,
         comment: String,
@@ -411,10 +485,8 @@ pub enum Op {
 }
 
 /// Op names only History undo may apply (R15).
-pub const INTERNAL_OPS: [&str; 6] = [
+pub const INTERNAL_OPS: [&str; 4] = [
     "restoreItems",
-    "removeTrack",
-    "removeMarker",
     "removeComment",
     "removeAsset",
     "removeSequence",
@@ -425,8 +497,6 @@ pub fn is_internal_op(op: &Op) -> bool {
     matches!(
         op,
         Op::RestoreItems { .. }
-            | Op::RemoveTrack { .. }
-            | Op::RemoveMarker { .. }
             | Op::RemoveComment { .. }
             | Op::RemoveAsset { .. }
             | Op::RemoveSequence { .. }

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -17,7 +17,7 @@ describe('studio layout', () => {
     // Six tabs: Properties has its own card under them (properties-card.test.tsx).
     expect(screen.getAllByRole('tab').map((t) => t.dataset.testid)).toEqual(['tab-media', 'tab-generate', 'tab-vfx', 'tab-edits', 'tab-history', 'tab-jobs'])
     expect(screen.getByTestId('btn-render')).toBeTruthy()
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Help'])
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'Help'])
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
   })
 
@@ -34,7 +34,7 @@ describe('studio layout', () => {
       return [...css.matchAll(re)].map((x) => x[1]).join(';')
     }
     expect(rule('.grid')).toMatch(/grid-template-areas:\s*'preview side'\s*'timeline side'/)
-    expect(rule('.grid')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\) 260px/)
+    expect(rule('.grid')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\) clamp\(160px, calc\(var\(--tl-share, 0\.4\) \* 100vh\), calc\(100% - 208px\)\)/)
     expect(rule('.panel.preview')).toMatch(/grid-area:\s*preview/)
     expect(rule('.side-column')).toMatch(/grid-area:\s*side/)
     expect(rule('.panel.timeline')).toMatch(/grid-area:\s*timeline/)
@@ -48,7 +48,7 @@ describe('studio layout', () => {
     useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId })
     render(<Layout />)
     const grid = document.querySelector('main.grid')!
-    expect([...grid.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['preview-panel', 'side-column', 'timeline-panel'])
+    expect([...grid.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['preview-panel', 'side-column', 'timeline-split', 'timeline-panel'])
     expect(screen.getByTestId('side-panel').classList.contains('side')).toBe(true)
     useStudio.setState({ project: null, sequences: new Map(), currentSequence: null })
   })
@@ -77,6 +77,26 @@ describe('studio layout', () => {
     const unit = [...css.matchAll(/(?:^|\n)\.prop-unit\s*\{([^}]*)\}/g)].map((x) => x[1]).join(';')
     expect(unit).toMatch(/white-space:\s*nowrap/)
     expect(unit).toMatch(/flex:\s*none/)
+  })
+
+  it('the highlight under the chosen tab takes the tab’s width again when the language changes', () => {
+    // jsdom lays nothing out: a tab is as wide as its word.
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return (this.textContent ?? '').length
+    })
+    try {
+      const fx = buildFixture()
+      HTMLCanvasElement.prototype.getContext = (() => null) as never
+      useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId, lang: 'en', tab: 'media' })
+      const { container } = render(<Layout />)
+      const w = () => (container.querySelector('.tab-thumb') as HTMLElement).style.getPropertyValue('--w')
+      expect(w()).toBe('5px')
+      act(() => useStudio.setState({ lang: 'ko' }))
+      expect(w()).toBe('3px')
+    } finally {
+      width.mockRestore()
+      useStudio.setState({ project: null, sequences: new Map(), currentSequence: null, lang: 'en' })
+    }
   })
 
   it('shows the conflict toast', () => {

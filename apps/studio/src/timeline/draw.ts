@@ -1,9 +1,17 @@
-// Pure canvas drawing: takes a 2D context, the view and the tracks; no DOM, no state. Only items that intersect the
-// visible window are touched (binary search per track), so a 5,000-item track costs the same as a 20-item one.
+// Pure canvas drawing: takes a 2D context, the view, the tracks and their rows; no DOM, no state. Only the rows in sight
+// and the items that intersect the window are touched (binary search per track), so a 5,000-item track costs the same as
+// a 20-item one. Every edge lands on a whole pixel of the screen, so lines stay sharp on a scaled display. The playhead
+// is not drawn here (Playhead.tsx): it moves on every frame of playback, the rest does not.
 import { isKeyed, isPageEffect, itemEnd, keyFrames, type ClipItem, type Item, type Keyed, type Track } from '@ovs/project'
 import { itemTimelineFrame, speedTimelineFrame } from '@ovs/project/resolve'
 import { clipSpeedMap, isReverse, keyTime } from '@ovs/project/timemap'
-import { RULER_H, TRACK_H, visibleRange, xOf, type View } from './hitTest'
+import { foldedOrder, RULER_H, rowY, visibleRange, xOf, type View } from './hitTest'
+import type { DragMode, Ghost } from './dragPlan'
+import { rowOfTrack, soundOff, visibleRows, type Row } from './rows'
+import { fitText, textWidth } from './text'
+import type { Covered } from './marks'
+import { rulerLabel } from './time'
+import { loudest } from './wave'
 
 export interface ThumbMeta {
   count: number
@@ -27,7 +35,8 @@ export interface DrawOptions {
   height: number
   fps?: number
   selection?: readonly string[]
-  playhead?: number
+  /** Screen pixels per CSS pixel. */
+  dpr?: number
   /** Item ids locked by someone (drawn with a dashed outline). */
   locked?: ReadonlySet<string>
   /** Optional lookup of thumbnails/waveforms for a clip's asset id. */
@@ -40,10 +49,53 @@ export interface DrawOptions {
   blurKind?: Record<'blur' | 'pixelate', string>
   /** What a clip with a speed ramp reads after its name (defaults to "Ramp"). */
   speedRamp?: string
+  /** The frames each linked clip is away from its partner, those in step left out. */
+  drift?: ReadonlyMap<string, number>
+  /** The drag going on: what it does to the clips is drawn as if it were done. */
+  drag?: DragShown
+  /** What lies over the ruler, from where to where (canvas pixels): a time it would cut into is left out. */
+  covered?: Covered
+  /** The box the user selects with, in canvas pixels. */
+  box?: { x0: number; y0: number; x1: number; y1: number }
+  /** Where the blade would cut: on one track, or on all of them (null). */
+  blade?: { frame: number; track: number | null }
+}
+/** What a drag looks like (dragPlan.ts works it out). */
+export interface DragShown {
+  mode: DragMode
+  ghosts: readonly Ghost[]
+  /** Slipped clips, as they would be. */
+  shown?: ReadonlyMap<string, Item>
+  /** The frame an edge caught at: a line through every track. */
+  caught: number | null
+  /** How far, in words, beside the pointer (canvas pixels). */
+  tag: { text: string; x: number; y: number }
+  /** What the place of a track that would be made reads. */
+  newTrack: string
 }
 
-/** Room at the left of a track's name pill for its on/off switch (a DOM button over the canvas, Timeline.tsx). */
-export const SWITCH_W = 22
+/** The strip that holds a clip's name, above its pictures or its waveform. */
+export const STRIP_H = 17
+/** Rows this tall or less are one strip: a name, no pictures. */
+export const STRIP_ONLY_H = 30
+/** Rows this tall or more show the sound of a video clip under its pictures. */
+export const SOUND_STRIP_H = 60
+/** Clips narrower than this are their colour alone: no name, no pictures. */
+export const DETAIL_W = 40
+/** Tracks that are off, and sound another track's solo silences. */
+const OFF_ALPHA = 0.38
+/** A clip being moved, at the place it leaves. */
+const LEFT_ALPHA = 0.3
+/** The band shown for a track that a drop would make. */
+const FRESH_H = 36
+const CORNER = 4
+
+/** A scene as people know it: its file's name, without the folder and the ending. */
+const sceneName = (src: string): string => {
+  const parts = src.split('/').filter(Boolean)
+  const file = parts.at(-1) ?? src
+  return (/^index\.\w+$/.test(file) && parts.length > 1 ? parts.at(-2)! : file.replace(/\.\w+$/, '')) || src
+}
 
 /** What an item reads on the timeline. */
 export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', string>, assetName?: (assetId: string) => string): string {
@@ -51,9 +103,9 @@ export function itemLabel(item: Item, blurKind?: Record<'blur' | 'pixelate', str
     case 'clip':
       return clipLabel(item, assetName)
     case 'caption':
-      return item.text
+      return item.text.replace(/\s+/g, ' ').trim()
     case 'scene':
-      return item.src
+      return sceneName(item.src)
     case 'sequence':
       return item.sequence
     case 'blur':
@@ -130,69 +182,112 @@ export function itemKeyTimes(item: Item): number[] {
   return [...out].sort((a, b) => a - b)
 }
 
-/** The timeline's theme colors. Clips keep their own colors (and white labels and waveforms) in both themes. */
+/** The timeline's theme colors. Each kind of item has a strip (its name, in `ink`) and a darker body under it. */
 export interface Palette {
+  /** Below and between the rows. */
   bg: string
-  rowA: string
-  rowB: string
-  labelBg: string
-  label: string
-  labelMuted: string
+  lane: string
+  laneGroup: string
+  line: string
   ruler: string
   rulerTick: string
   rulerText: string
   playhead: string
   selection: string
+  /** A thin line around the selection's own, so it shows on any clip and any ground. */
+  selectionEdge: string
   locked: string
-  /** Each kind of item's own colour, muted so the picture, not the timeline, is the most saturated thing on screen. */
+  /** The lines over a track that is locked. */
+  hatch: string
+  /** Names on the strips; `inkDark` on a track colour too bright for them. */
+  ink: string
+  inkDark: string
   clip: string
+  clipBody: string
+  clipWave: string
+  sound: string
+  soundBody: string
+  soundWave: string
   scene: string
+  sceneBody: string
   caption: string
+  captionBody: string
   sequence: string
+  sequenceBody: string
   blur: string
+  blurBody: string
+  /** The waveform of a clip on a track with a colour of its own. */
+  ownWave: string
   /** A key diamond on the selected item: the accent, as in the Properties section. */
   key: string
+  keyEdge: string
 }
 export const DARK_PALETTE: Palette = {
-  bg: '#161617',
-  rowA: '#1f1f20',
-  rowB: '#1b1b1c',
-  labelBg: 'rgba(17, 17, 18, 0.82)',
-  label: '#c9c9c4',
-  labelMuted: '#7c7c78',
-  ruler: '#252526',
-  rulerTick: '#4a4a4e',
-  rulerText: '#a4a4a0',
-  playhead: '#e5484d', // cue red: time
-  selection: '#ececea', // your selection
+  bg: '#111213',
+  lane: '#141516',
+  laneGroup: '#1a1c1e',
+  line: '#212427',
+  ruler: '#1c1e20',
+  rulerTick: '#4a4e52',
+  rulerText: '#a4a9aa',
+  playhead: '#ef5358', // cue red: time
+  selection: '#ffffff', // your selection
+  selectionEdge: 'rgba(0, 0, 0, 0.55)',
   locked: '#f0a23b', // tally amber: held by the agent
-  clip: '#4c6e9e',
-  scene: '#6f5fa8',
-  caption: '#3f8770',
-  sequence: '#9a7444',
-  blur: '#5f6b78',
+  hatch: 'rgba(255, 255, 255, 0.09)',
+  ink: '#f4f6f5',
+  inkDark: '#101112',
+  clip: '#3f6190',
+  clipBody: '#2c425e',
+  clipWave: '#8fb4e0',
+  sound: '#246557',
+  soundBody: '#1a4a40',
+  soundWave: '#74c9ae',
+  scene: '#6a5ba6',
+  sceneBody: '#463b70',
+  caption: '#75632f',
+  captionBody: '#4e4220',
+  sequence: '#80552f',
+  sequenceBody: '#593b20',
+  blur: '#566270',
+  blurBody: '#3b444e',
+  ownWave: '#dfe5e3',
   key: '#35e0a1', // emerald: a key
+  keyEdge: 'rgba(0, 0, 0, 0.6)',
 }
 /** Which CSS token (styles.css) each palette color reads. */
 const TOKENS: Record<keyof Palette, string> = {
-  bg: '--tl-bg',
-  rowA: '--tl-row-a',
-  rowB: '--tl-row-b',
-  labelBg: '--tl-label-bg',
-  label: '--ink-2',
-  labelMuted: '--ink-3',
+  bg: '--tl-ground',
+  lane: '--tl-lane',
+  laneGroup: '--tl-lane-group',
+  line: '--tl-line',
   ruler: '--tl-ruler',
-  rulerTick: '--g4',
-  rulerText: '--ink-2',
-  playhead: '--cue',
-  selection: '--ink',
+  rulerTick: '--tl-tick',
+  rulerText: '--tl-ruler-ink',
+  playhead: '--tl-playhead',
+  selection: '--tl-selection',
+  selectionEdge: '--tl-selection-edge',
   locked: '--tally',
+  hatch: '--tl-hatch',
+  ink: '--tl-ink',
+  inkDark: '--tl-ink-dark',
   clip: '--tl-clip',
+  clipBody: '--tl-clip-body',
+  clipWave: '--tl-clip-wave',
+  sound: '--tl-sound',
+  soundBody: '--tl-sound-body',
+  soundWave: '--tl-sound-wave',
   scene: '--tl-scene',
+  sceneBody: '--tl-scene-body',
   caption: '--tl-caption',
+  captionBody: '--tl-caption-body',
   sequence: '--tl-sequence',
+  sequenceBody: '--tl-sequence-body',
   blur: '--tl-blur',
+  blurBody: '--tl-blur-body',
+  ownWave: '--tl-own-wave',
   key: '--brand',
+  keyEdge: '--tl-key-edge',
 }
 /** The palette from the page's tokens (`get` = a computed-style lookup); a missing token keeps the dark default. */
 export function paletteFrom(get: (token: string) => string): Palette {
@@ -202,6 +297,28 @@ export function paletteFrom(get: (token: string) => string): Palette {
     if (v) p[k] = v
   }
   return p
+}
+
+/** Whether light words read on `#rrggbb` at 4.5:1 (else dark ones are used). */
+export function lightInkOn(hex: string): boolean {
+  const n = parseInt(hex.slice(1), 16)
+  const lin = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4)
+  const l = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255)
+  return 1.05 / (l + 0.05) >= 4.5
+}
+
+/** What one clip is painted with. `bodyAlpha` below 1: the body is the strip's colour, thinned over the lane. */
+interface Paint {
+  strip: string
+  body: string
+  bodyAlpha: number
+  wave: string
+  ink: string
+}
+function paintOf(item: Item, track: Track, pal: Palette): Paint {
+  if (track.color) return { strip: track.color, body: track.color, bodyAlpha: 0.5, wave: pal.ownWave, ink: lightInkOn(track.color) ? pal.ink : pal.inkDark }
+  if (item.type === 'clip' && track.kind === 'audio') return { strip: pal.sound, body: pal.soundBody, bodyAlpha: 1, wave: pal.soundWave, ink: pal.ink }
+  return { strip: pal[item.type], body: pal[`${item.type}Body`], bodyAlpha: 1, wave: pal.clipWave, ink: pal.ink }
 }
 
 const PEAKS_PER_SEC = 100
@@ -214,196 +331,395 @@ function tickFrames(view: View, fps: number): number {
   }
   return Math.round(min)
 }
-const stamp = (frames: number, fps: number, fine: boolean): string => {
-  const s = Math.floor(frames / fps)
-  const f = frames - s * fps
-  const m = Math.floor(s / 60)
-  const h = Math.floor(m / 60)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${h ? `${h}:` : ''}${pad(m % 60)}:${pad(s % 60)}${fine ? `.${pad(f)}` : ''}`
+/** How many parts a tick's spacing is divided into by the small ticks, keeping them on whole frames. */
+function minorParts(step: number, view: View): number {
+  for (const n of [10, 5, 2]) if (step % n === 0 && step / n / view.framesPerPx >= 7) return n
+  return 1
 }
 
 const TEXT_FONT = "11px 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif"
+const TIME_FONT = "11px 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace"
 
-export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly Track[], opts: DrawOptions): void {
+/** What every part of one frame needs: the view, the options, and whole screen pixels. */
+interface Frame {
+  ctx: CanvasRenderingContext2D
+  view: View
+  tracks: readonly Track[]
+  opts: DrawOptions
+  pal: Palette
+  fps: number
+  selected: ReadonlySet<string>
+  /** Clips the drag puts somewhere else, by id. */
+  moved: ReadonlyMap<string, Ghost>
+  /** One line's width: a whole number of screen pixels, about one CSS pixel. */
+  hair: number
+  /** The nearest whole screen pixel, in CSS pixels. */
+  snap(v: number): number
+}
+
+export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly Track[], rows: readonly Row[], opts: DrawOptions): void {
   const { width, height } = opts
-  const fps = opts.fps ?? 30
-  const from = view.startFrame
-  const to = view.startFrame + width * view.framesPerPx
-  const selected = new Set(opts.selection ?? [])
+  const dpr = opts.dpr ?? 1
   const pal = opts.palette ?? DARK_PALETTE
-
-  // Glass (DESIGN.md §1): the canvas is cleared, so the timeline panel's glass shows through the see-through rows.
-  ctx.clearRect(0, 0, width, height)
+  const f: Frame = {
+    ctx,
+    view,
+    tracks,
+    opts,
+    pal,
+    fps: opts.fps ?? 30,
+    selected: new Set(opts.selection ?? []),
+    moved: new Map((opts.drag?.ghosts ?? []).map((g) => [g.item.id, g])),
+    hair: Math.max(1, Math.round(dpr)) / dpr,
+    snap: (v) => Math.round(v * dpr) / dpr,
+  }
   ctx.fillStyle = pal.bg
   ctx.fillRect(0, 0, width, height)
 
-  // Rows, items and track names stay under the ruler: it is see-through glass, so drawing it last does not hide what a
-  // scrolled row would put under it.
+  // Rows scrolled up stay under the ruler, never through it.
   ctx.save()
   ctx.beginPath()
   ctx.rect(0, RULER_H, width, Math.max(0, height - RULER_H))
   ctx.clip()
-
-  // Track rows (clipped to the canvas).
-  for (let i = 0; i < tracks.length; i++) {
-    const top = RULER_H + i * TRACK_H - view.scrollY
-    if (top + TRACK_H < RULER_H || top > height) continue
-    ctx.fillStyle = i % 2 ? pal.rowB : pal.rowA
-    ctx.fillRect(0, top, width, TRACK_H - 1)
-  }
-
-  // Items.
-  ctx.textBaseline = 'top'
+  ctx.textBaseline = 'middle'
   ctx.font = TEXT_FONT
-  for (let i = 0; i < tracks.length; i++) {
-    const track = tracks[i]!
-    const top = RULER_H + i * TRACK_H - view.scrollY
-    if (top + TRACK_H < RULER_H || top > height) continue
-    const [lo, hi] = visibleRange(track.items, from, to)
-    // A track that is off (hidden or muted) draws its items faded: they are left out of the preview and the render.
-    if (track.muted) ctx.globalAlpha = 0.38
-    for (let k = lo; k < hi; k++) drawItem(ctx, view, track.items[k]!, top + 2, TRACK_H - 5, selected, opts, fps)
-    ctx.globalAlpha = 1
-  }
-
-  // Track names, pinned to the left edge over the items, after the room for the track's switch.
-  for (let i = 0; i < tracks.length; i++) {
-    const track = tracks[i]!
-    const top = RULER_H + i * TRACK_H - view.scrollY
-    if (top + TRACK_H < RULER_H || top > height) continue
-    const name = track.name
-    const w = Math.min(120, ctx.measureText(name).width + 10) + SWITCH_W
-    ctx.fillStyle = pal.labelBg
-    rounded(ctx, 3, top + TRACK_H - 19, w, 16, 8)
-    ctx.fill()
-    ctx.fillStyle = track.muted ? pal.labelMuted : pal.label
-    ctx.fillText(name, 8 + SWITCH_W, top + TRACK_H - 17, w - 8 - SWITCH_W)
-  }
-
-  // The selected items' key diamonds, over the track names, so a key at a clip's start is never hidden under one.
-  for (let i = 0; i < tracks.length; i++) {
-    const top = RULER_H + i * TRACK_H - view.scrollY
-    if (top + TRACK_H < RULER_H || top > height) continue
-    const [lo, hi] = visibleRange(tracks[i]!.items, from, to)
-    for (let k = lo; k < hi; k++) {
-      const item = tracks[i]!.items[k]!
-      if (selected.has(item.id)) drawKeys(ctx, view, item, top + 2 + TRACK_H - 5, pal.key)
-    }
-  }
-
+  for (const row of visibleRows(rows, view.scrollY, view.scrollY + Math.max(0, height - RULER_H))) drawRow(f, row)
+  if (opts.drag) drawDrag(f, rows, opts.drag)
+  if (opts.blade) drawBlade(f, rows, opts.blade)
+  if (opts.box) drawBox(f, opts.box)
   ctx.restore()
 
-  // Ruler (drawn after items so scrolled rows never cover it). The restore above let go of the text state too.
-  ctx.textBaseline = 'top'
-  ctx.font = TEXT_FONT
-  ctx.fillStyle = pal.ruler
-  ctx.fillRect(0, 0, width, RULER_H)
-  const step = tickFrames(view, fps)
-  const fine = step < fps
-  ctx.strokeStyle = pal.rulerTick
-  ctx.fillStyle = pal.rulerText
-  ctx.beginPath()
-  for (let f = Math.ceil(from / step) * step; f < to; f += step) {
-    const x = Math.round(xOf(view, f)) + 0.5
-    ctx.moveTo(x, RULER_H - 6)
-    ctx.lineTo(x, RULER_H)
-    ctx.fillText(stamp(f, fps, fine), x + 3, 4)
-  }
-  ctx.stroke()
+  drawRuler(f)
+}
 
-  if (opts.playhead !== undefined) {
-    const x = Math.round(xOf(view, opts.playhead))
-    if (x >= 0 && x <= width) {
-      ctx.fillStyle = pal.playhead
-      ctx.fillRect(x, 0, 1, height)
-      // Its head: a small rounded tab on the ruler, to grab and to see from afar.
-      ctx.fillStyle = pal.playhead
-      rounded(ctx, x - 5, 2, 11, RULER_H - 6, 4)
-      ctx.fill()
+/** A row's edges on whole screen pixels, and the box its items are drawn in. */
+function lane(f: Frame, row: { top: number; height: number }) {
+  const top = f.snap(rowY(f.view, row as Row))
+  const bottom = f.snap(rowY(f.view, row as Row) + row.height)
+  const y = top + f.hair
+  return { top, bottom, y, h: bottom - f.hair - f.hair - y, strip: row.height <= STRIP_ONLY_H }
+}
+
+function drawRow(f: Frame, row: Row): void {
+  if (row.kind === 'divider') return
+  const { ctx, pal, opts, tracks, hair } = f
+  const { top, bottom, y, h, strip } = lane(f, row)
+  ctx.fillStyle = row.kind === 'group' ? pal.laneGroup : pal.lane
+  ctx.fillRect(0, top, opts.width, bottom - top)
+  ctx.fillStyle = pal.line
+  ctx.fillRect(0, bottom - hair, opts.width, hair)
+  // An open group's row is only its header: its tracks follow it.
+  if (row.kind === 'group' && row.open) return
+  for (const i of row.kind === 'group' ? foldedOrder(tracks, row.tracks) : [row.track]) {
+    const track = tracks[i]!
+    const [lo, hi] = visibleRange(track.items, f.view.startFrame, f.view.startFrame + opts.width * f.view.framesPerPx)
+    // A track that is off (hidden, muted, or silenced by a solo) draws its items faded.
+    const silenced = soundOff(tracks, track)
+    ctx.globalAlpha = track.muted || (silenced && track.kind === 'audio') ? OFF_ALPHA : 1
+    const alpha = ctx.globalAlpha
+    for (let k = lo; k < hi; k++) {
+      const item = track.items[k]!
+      const ghost = f.moved.get(item.id)
+      // What moves is drawn where it would land (drawDrag); a clip that is held also leaves a trace where it was.
+      if (ghost && !(ghost.held && opts.drag?.mode === 'move')) continue
+      if (ghost) ctx.globalAlpha = alpha * LEFT_ALPHA
+      drawItem(f, opts.drag?.shown?.get(item.id) ?? item, track, y, h, strip, row.height, silenced)
+      ctx.globalAlpha = alpha
     }
+    ctx.globalAlpha = 1
+    if (track.locked && row.kind === 'track') drawHatch(f, top, bottom - hair)
+  }
+  // The selected items' key diamonds, over everything else on the row.
+  for (const i of row.kind === 'group' ? row.tracks : [row.track]) {
+    const items = tracks[i]!.items
+    const [lo, hi] = visibleRange(items, f.view.startFrame, f.view.startFrame + opts.width * f.view.framesPerPx)
+    for (let k = lo; k < hi; k++) if (f.selected.has(items[k]!.id) && !f.moved.has(items[k]!.id)) drawKeys(ctx, f.view, items[k]!, y + h, pal)
   }
 }
 
-function drawItem(ctx: CanvasRenderingContext2D, view: View, item: Item, y: number, h: number, selected: Set<string>, opts: DrawOptions, fps: number): void {
-  const pal = opts.palette ?? DARK_PALETTE
-  const l = xOf(view, item.start)
-  const r = xOf(view, itemEnd(item))
-  const w = Math.max(1, r - l)
-  const radius = Math.min(8, w / 2, h / 2)
-  ctx.fillStyle = pal[item.type]
-  rounded(ctx, l, y, w, h, radius)
-  ctx.fill()
-
-  const imgs = item.type === 'clip' ? opts.images?.(item.asset) : undefined
-  if (imgs && w > 4) {
-    ctx.save()
-    rounded(ctx, l, y, w, h, radius)
-    ctx.clip()
-    const src = item.type === 'clip' ? sourceAt(item) : (t: number) => t
-    if (item.type === 'clip' && imgs.thumbs) drawThumbs(ctx, view, src, fps, l, w, y, h, imgs.thumbs)
-    if (item.type === 'clip' && imgs.picture) drawPicture(ctx, l, w, y, h, imgs.picture)
-    if (item.type === 'clip' && imgs.peaks) drawWave(ctx, view, src, fps, l, w, y, h, imgs.peaks)
-    ctx.restore()
+/** The clips a drag moves, where a drop would put them; the line where an edge caught; how far it goes. */
+function drawDrag(f: Frame, rows: readonly Row[], drag: DragShown): void {
+  const { ctx, view, pal, opts, tracks, hair } = f
+  const from = view.startFrame
+  const to = from + opts.width * view.framesPerPx
+  const index = new Map(tracks.map((t, i) => [t.id, i]))
+  const fresh = [...new Set(drag.ghosts.flatMap((g) => (g.fresh ? [g.track] : [])))]
+  for (const id of fresh) {
+    const kind = drag.ghosts.find((g) => g.track === id)!.fresh!
+    const { y, h } = freshBand(f, rows, kind, fresh.indexOf(id))
+    ctx.fillStyle = pal.laneGroup
+    ctx.fillRect(0, y, opts.width, h)
+    ctx.strokeStyle = pal.rulerTick
+    ctx.lineWidth = hair
+    ctx.setLineDash?.([4, 3])
+    ctx.strokeRect(-1, y + hair / 2, opts.width + 2, h - hair)
+    ctx.setLineDash?.([])
+    ctx.fillStyle = pal.rulerText
+    ctx.fillText(drag.newTrack, 8, y + h / 2)
   }
-
-  // Glass on the clip: light from above and a thin bright rim (the clip's own colour and pictures stay as they are).
-  const shine = ctx.createLinearGradient?.(0, y, 0, y + h)
-  if (shine) {
-    shine.addColorStop(0, 'rgba(255,255,255,0.22)')
-    shine.addColorStop(0.45, 'rgba(255,255,255,0)')
-    ctx.fillStyle = shine
-    rounded(ctx, l, y, w, h, radius)
-    ctx.fill()
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.28)'
-  rounded(ctx, l + 0.5, y + 0.5, w - 1, h - 1, radius)
-  ctx.stroke()
-
-  if (w > 30) {
-    const x = Math.max(l, 0) + 4
-    const room = Math.max(0, w - 8)
-    const name = itemLabel(item, opts.blurKind, opts.assetName)
-    const speed = item.type === 'clip' ? speedLabel(item, opts.speedRamp ?? 'Ramp') : null
-    ctx.fillStyle = '#fff'
-    if (!speed) ctx.fillText(name, x, y + 3, room)
-    else {
-      // The speed after the name, a little quieter; a long name gives way to it.
-      const gap = 6
-      const sw = ctx.measureText(speed).width
-      const nameRoom = Math.max(0, room - sw - gap)
-      const nw = Math.min(ctx.measureText(name).width, nameRoom)
-      ctx.fillText(name, x, y + 3, nameRoom)
-      ctx.fillStyle = 'rgba(255,255,255,0.72)'
-      ctx.fillText(speed, x + nw + gap, y + 3, Math.max(0, room - nw - gap))
+  // The clips that are held go over the ones that only make room.
+  for (const held of [false, true])
+    for (const g of drag.ghosts) {
+      if (g.held !== held || g.end <= from || g.start >= to) continue
+      const i = index.get(g.track)
+      const row = i === undefined ? null : rowOfTrack(rows, i)
+      const track = i === undefined ? ({ id: g.track, kind: g.fresh ?? 'video', name: '', muted: false, items: [] } as Track) : tracks[i]!
+      const box = row ? lane(f, row) : g.fresh ? { ...freshBand(f, rows, g.fresh, fresh.indexOf(g.track)), strip: false } : null
+      if (box) drawItem(f, g.item, track, box.y, box.h, box.strip, row?.height ?? FRESH_H, false, g)
     }
+  if (drag.caught !== null) {
+    const x = f.snap(xOf(view, drag.caught))
+    ctx.fillStyle = pal.key
+    ctx.fillRect(x - hair, RULER_H, 2 * hair, opts.height - RULER_H)
   }
-  if (selected.has(item.id)) {
-    ctx.strokeStyle = pal.selection
-    ctx.lineWidth = 2
-    rounded(ctx, l + 1, y + 1, w - 2, h - 2, radius)
-    ctx.stroke()
-    ctx.lineWidth = 1
-  } else if (opts.locked?.has(item.id)) {
+  drawTag(f, drag.tag)
+}
+
+/** Where a track that would be made shows: over the topmost of its kind, sound under the last. */
+function freshBand(f: Frame, rows: readonly Row[], kind: Track['kind'], n: number): { y: number; h: number } {
+  const of = rows.filter((r) => (r.kind === 'track' ? f.tracks[r.track]!.kind === kind : r.kind === 'group' && r.section === kind))
+  const row = kind === 'audio' ? of.at(-1) : of[0]
+  const at = !row ? RULER_H : kind === 'audio' ? rowY(f.view, row) + row.height + n * FRESH_H : rowY(f.view, row) - (n + 1) * FRESH_H
+  return { y: f.snap(Math.max(RULER_H, Math.min(f.opts.height - FRESH_H, at))), h: FRESH_H }
+}
+
+/** A small tag beside the pointer, kept inside the timeline. */
+function drawTag(f: Frame, tag: { text: string; x: number; y: number }): void {
+  const { ctx, pal, opts, hair } = f
+  if (!tag.text) return
+  ctx.save()
+  ctx.font = TIME_FONT
+  const w = Math.ceil(ctx.measureText(tag.text).width) + 12
+  const h = 20
+  const x = f.snap(Math.max(4, Math.min(opts.width - w - 4, tag.x + 14)))
+  const y = f.snap(Math.max(RULER_H + 4, Math.min(opts.height - h - 4, tag.y + 18)))
+  ctx.fillStyle = pal.ruler
+  rounded(ctx, x, y, w, h, 5)
+  ctx.fill()
+  ctx.strokeStyle = pal.rulerTick
+  ctx.lineWidth = hair
+  ctx.stroke()
+  ctx.fillStyle = pal.rulerText
+  ctx.fillText(tag.text, x + 6, y + h / 2 + 0.5)
+  ctx.restore()
+}
+
+/** Where the blade would cut. */
+function drawBlade(f: Frame, rows: readonly Row[], blade: { frame: number; track: number | null }): void {
+  const { ctx, pal, opts, hair } = f
+  const row = blade.track === null ? null : rowOfTrack(rows, blade.track)
+  const x = f.snap(xOf(f.view, blade.frame))
+  const [y0, y1] = row ? [rowY(f.view, row), rowY(f.view, row) + row.height] : [RULER_H, opts.height]
+  ctx.fillStyle = pal.selectionEdge
+  ctx.fillRect(x - 2 * hair, y0, 4 * hair, y1 - y0)
+  ctx.fillStyle = pal.selection
+  ctx.fillRect(x - hair, y0, 2 * hair, y1 - y0)
+}
+
+function drawBox(f: Frame, b: { x0: number; y0: number; x1: number; y1: number }): void {
+  const { ctx, pal, hair, snap } = f
+  const [x, y] = [snap(Math.min(b.x0, b.x1)), snap(Math.min(b.y0, b.y1))]
+  const [w, h] = [snap(Math.max(b.x0, b.x1)) - x, snap(Math.max(b.y0, b.y1)) - y]
+  ctx.fillStyle = pal.hatch
+  ctx.fillRect(x, y, w, h)
+  ctx.strokeStyle = pal.selection
+  ctx.lineWidth = hair
+  ctx.strokeRect(x + hair / 2, y + hair / 2, Math.max(0, w - hair), Math.max(0, h - hair))
+}
+
+/** A quiet diagonal hatch over a locked track. */
+function drawHatch(f: Frame, top: number, bottom: number): void {
+  const { ctx, opts } = f
+  const h = bottom - top
+  const step = 9
+  // The lines run with the clips when the time scrolls, so the hatch does not swim over them.
+  const shift = (((-f.view.startFrame / f.view.framesPerPx) % step) + step) % step
+  ctx.strokeStyle = f.pal.hatch
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let x = shift - h - step; x < opts.width; x += step) {
+    ctx.moveTo(x, bottom)
+    ctx.lineTo(x + h, top)
+  }
+  ctx.stroke()
+}
+
+function drawRuler(f: Frame): void {
+  const { ctx, view, pal, opts, fps, hair, snap } = f
+  ctx.fillStyle = pal.ruler
+  ctx.fillRect(0, 0, opts.width, RULER_H)
+  ctx.fillStyle = pal.line
+  ctx.fillRect(0, RULER_H - hair, opts.width, hair)
+  const step = tickFrames(view, fps)
+  const small = step / minorParts(step, view)
+  const to = view.startFrame + opts.width * view.framesPerPx
+  ctx.fillStyle = pal.rulerTick
+  // From the tick before the left edge, so its label is cut by the edge rather than gone at once.
+  const first = Math.max(0, Math.floor(view.startFrame / step) * step)
+  for (let k = 0, at = first; at < to; at = first + ++k * small) {
+    const long = Math.abs(at / step - Math.round(at / step)) < 1e-6
+    ctx.fillRect(snap(xOf(view, at)), long ? 8 : RULER_H - 6, hair, long ? RULER_H - 8 : 6)
+  }
+  ctx.font = TIME_FONT
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = pal.rulerText
+  // Clear of the playhead's head when it stands on the tick (Playhead.tsx: 15 px wide).
+  for (let at = first; at < to; at += step) {
+    const text = rulerLabel(at, fps, step < fps)
+    const x = snap(xOf(view, at)) + 11
+    const end = x + (opts.covered?.length ? ctx.measureText(text).width : 0)
+    if (!opts.covered?.some(([a, b]) => a < end && b > x)) ctx.fillText(text, x, 13)
+  }
+}
+
+function drawItem(f: Frame, item: Item, track: Track, y: number, h: number, stripOnly: boolean, rowHeight: number, silenced: boolean, place?: Pick<Ghost, 'start' | 'end' | 'base'>): void {
+  const { ctx, view, pal, opts, snap, hair } = f
+  // Where its own first frame is: a clip trimmed by a drag shows the frames it had there.
+  const at = xOf(view, place?.base ?? item.start)
+  const left = snap(xOf(view, place?.start ?? item.start))
+  const right = snap(xOf(view, place?.end ?? itemEnd(item)))
+  const full = right - left
+  // A thin gap after each clip tells it from the next one; the narrowest have no room for it.
+  const w = full >= 4 ? full - hair : Math.max(hair, full)
+  // What is far off the screen is not drawn there: only the part in sight, its corners just outside.
+  const l = Math.max(left, -CORNER * 2)
+  const r = Math.min(left + w, opts.width + CORNER * 2)
+  const paint = paintOf(item, track, pal)
+  const selected = f.selected.has(item.id)
+
+  if (w < DETAIL_W) {
+    ctx.fillStyle = paint.strip
+    if (w < 6) ctx.fillRect(l, y, r - l, h)
+    else {
+      rounded(ctx, l, y, r - l, h, CORNER / 2)
+      ctx.fill()
+    }
+  } else {
+    const strip = stripOnly ? h : STRIP_H
+    if (!stripOnly) {
+      const alpha = ctx.globalAlpha
+      if (paint.bodyAlpha < 1) ctx.globalAlpha = alpha * paint.bodyAlpha
+      ctx.fillStyle = paint.body
+      rounded(ctx, l, y, r - l, h, CORNER)
+      ctx.fill()
+      ctx.globalAlpha = alpha
+      if (item.type === 'clip') drawInside(f, item, track, paint, { at, l, r, y: y + strip, h: h - strip, bottom: y + h }, rowHeight, silenced)
+    }
+    ctx.fillStyle = paint.strip
+    rounded(ctx, l, y, r - l, strip, stripOnly ? CORNER : [CORNER, CORNER, 0, 0])
+    ctx.fill()
+    const end = Math.min(left + w, opts.width) - 6
+    const drift = opts.drift?.get(item.id)
+    drawName(f, item, paint.ink, Math.max(left, 0) + 6, drift ? drawDrift(f, drift, Math.max(left, 0) + 6, end, y + strip / 2) : end, y + strip / 2)
+  }
+
+  if (selected) drawSelection(f, l, y, r - l, h)
+  else if (opts.locked?.has(item.id)) {
     ctx.strokeStyle = pal.locked
     ctx.setLineDash?.([4, 3])
-    ctx.strokeRect(l + 0.5, y + 0.5, w - 1, h - 1)
+    ctx.strokeRect(l + 0.5, y + 0.5, r - l - 1, h - 1)
     ctx.setLineDash?.([])
   }
 }
 
+/** A clip's pictures and its sound, in the box under its name. */
+function drawInside(f: Frame, item: ClipItem, track: Track, paint: Paint, box: { at: number; l: number; r: number; y: number; h: number; bottom: number }, rowHeight: number, silenced: boolean): void {
+  const { ctx } = f
+  const imgs = f.opts.images?.(item.asset)
+  if (!imgs || box.h < 4) return
+  const src = sourceAt(item)
+  if (track.kind === 'audio') {
+    if (imgs.peaks) drawWave(f, src, box.at, box.l, box.r, box.y + 2, box.h - 4, imgs.peaks, paint.wave)
+    return
+  }
+  const sound = imgs.peaks && item.audio !== false && rowHeight >= SOUND_STRIP_H ? f.snap(box.h / 3) : 0
+  const picture = box.h - sound
+  if (imgs.thumbs || imgs.picture) {
+    ctx.save()
+    rounded(ctx, box.l, box.y - CORNER, box.r - box.l, box.h + CORNER, CORNER)
+    ctx.clip()
+    if (imgs.thumbs) drawThumbs(f, src, box.at, box.l, box.r, box.y, picture, imgs.thumbs)
+    if (imgs.picture) drawPicture(f, box.at, box.l, box.r, box.y, picture, imgs.picture)
+    ctx.restore()
+  }
+  if (sound && imgs.peaks) {
+    const alpha = ctx.globalAlpha
+    if (silenced) ctx.globalAlpha = alpha * OFF_ALPHA
+    drawWave(f, src, box.at, box.l, box.r, box.y + picture + 1, sound - 2, imgs.peaks, paint.wave)
+    ctx.globalAlpha = alpha
+  }
+}
+
+/** How many frames a clip is out of step with its partner, at the right of its name. Returns where the name must end. */
+function drawDrift(f: Frame, by: number, x: number, end: number, middle: number): number {
+  const { ctx, pal } = f
+  const text = `${by > 0 ? '+' : '−'}${Math.abs(by)}`
+  const w = Math.ceil(textWidth(ctx, text)) + 8
+  if (end - x < w) return end
+  const h = STRIP_H - 4
+  ctx.fillStyle = pal.locked
+  rounded(ctx, end - w, f.snap(middle - h / 2), w, h, 3)
+  ctx.fill()
+  ctx.fillStyle = pal.inkDark
+  ctx.fillText(text, end - w + 4, f.snap(middle + 0.5))
+  return end - w - 6
+}
+
+/** The clip's name between `x` and `end`, cut with an ellipsis, then its speed a little quieter (a long name gives way
+ *  to it). */
+function drawName(f: Frame, item: Item, ink: string, x: number, end: number, middle: number): void {
+  const { ctx, opts } = f
+  const room = end - x
+  if (room < 8) return
+  const name = itemLabel(item, opts.blurKind, opts.assetName)
+  const speed = item.type === 'clip' ? speedLabel(item, opts.speedRamp ?? 'Ramp') : null
+  const base = f.snap(middle + 0.5)
+  ctx.fillStyle = ink
+  const gap = 6
+  const sw = speed ? textWidth(ctx, speed) : 0
+  // The speed only where some of the name stays beside it.
+  const withSpeed = speed !== null && room >= sw + gap + 24
+  const shown = fitText(ctx, name, withSpeed ? room - sw - gap : room)
+  if (shown) ctx.fillText(shown, x, base)
+  if (!withSpeed) return
+  const alpha = ctx.globalAlpha
+  ctx.globalAlpha = alpha * 0.75
+  ctx.fillText(speed, x + (shown ? textWidth(ctx, shown) + gap : 0), base)
+  ctx.globalAlpha = alpha
+}
+
+/** The selected clip's outline: a light line inside its edge, a thin dark one around it. */
+function drawSelection(f: Frame, l: number, y: number, w: number, h: number): void {
+  const { ctx, pal, hair } = f
+  if (w < 6) {
+    ctx.fillStyle = pal.selection
+    ctx.fillRect(l, y, Math.max(w, 2 * hair), h)
+    return
+  }
+  const line = 2 * hair
+  ctx.lineWidth = hair
+  ctx.strokeStyle = pal.selectionEdge
+  rounded(ctx, l + line + hair / 2, y + line + hair / 2, w - 2 * line - hair, h - 2 * line - hair, CORNER - 2)
+  ctx.stroke()
+  ctx.strokeStyle = pal.selection
+  ctx.lineWidth = line
+  rounded(ctx, l + line / 2, y + line / 2, w - line, h - line, CORNER - 1)
+  ctx.stroke()
+  ctx.lineWidth = 1
+}
+
 /** Small diamonds along the bottom edge of the selected item, at its keys (only this item's are worked out). */
-function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, color: string): void {
+function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom: number, pal: Palette): void {
   const times = itemKeyTimes(item)
   if (times.length === 0) return
   const r = 4
-  const cy = bottom - r - 1
+  const cy = bottom - r - 3
   // A key on the first or last frame keeps its whole diamond inside the clip: at a clip's edge (the timeline's start
   // above all) half of it would be cut off.
   const lo = Math.ceil(xOf(view, item.start)) + r + 1
   const hi = Math.floor(xOf(view, itemEnd(item))) - r - 1
-  ctx.fillStyle = color
-  ctx.strokeStyle = 'rgba(0,0,0,0.6)'
+  ctx.fillStyle = pal.key
+  ctx.strokeStyle = pal.keyEdge
   ctx.lineWidth = 1
   for (const t of times) {
     const at = Math.round(xOf(view, t))
@@ -419,13 +735,15 @@ function drawKeys(ctx: CanvasRenderingContext2D, view: View, item: Item, bottom:
   }
 }
 
-function drawThumbs(ctx: CanvasRenderingContext2D, view: View, src: (t: number) => number, fps: number, l: number, w: number, y: number, h: number, t: NonNullable<AssetImages['thumbs']>): void {
+/** A video's frames along its clip, each as wide as its shape makes it, from its thumbnail sheets. `at`: where the
+ *  clip starts, on or off the screen; drawn between `l` and `r`. */
+function drawThumbs(f: Frame, src: (t: number) => number, at: number, l: number, r: number, y: number, h: number, t: NonNullable<AssetImages['thumbs']>): void {
+  const { ctx, view, fps, snap } = f
   const { meta, sheets } = t
-  const dw = Math.max(1, (meta.tileWidth * h) / meta.tileHeight)
-  const x0 = Math.max(l, 0)
-  const x1 = Math.min(l + w, x0 + 4000)
-  for (let x = x0 - ((x0 - l) % dw); x < x1; x += dw) {
-    const sec = src((x - l) * view.framesPerPx) / fps
+  const dw = Math.max(1, snap((meta.tileWidth * h) / meta.tileHeight))
+  const from = snap(at)
+  for (let x = from + Math.max(0, Math.floor((l - from) / dw)) * dw; x < r; x += dw) {
+    const sec = src((x - from) * view.framesPerPx) / fps
     const tile = Math.min(meta.count - 1, Math.max(0, Math.floor(sec / meta.everySec)))
     const sheet = sheets[Math.floor(tile / meta.tilesPerSheet)]
     if (!sheet) continue
@@ -453,17 +771,17 @@ export async function smallPicture(img: HTMLImageElement, height: number): Promi
   }
 }
 
-/** A picture clip: its picture at the track's height, repeated along the clip (as a video's frames are). */
-function drawPicture(ctx: CanvasRenderingContext2D, l: number, w: number, y: number, h: number, picture: CanvasImageSource): void {
+/** A picture clip: its picture at the row's height, repeated along the clip (as a video's frames are). */
+function drawPicture(f: Frame, at: number, l: number, r: number, y: number, h: number, picture: CanvasImageSource): void {
+  const { ctx, snap } = f
   const im = picture as Partial<HTMLImageElement>
   if ('naturalWidth' in im && (!im.complete || !im.naturalWidth || !im.naturalHeight)) return // loading or broken
   // An image element by its natural size; one made small (ImageBitmap) by its own.
   const pw = im.naturalWidth ?? (picture as { width?: number }).width ?? 16
   const ph = im.naturalHeight ?? (picture as { height?: number }).height ?? 9
-  const dw = Math.max(1, (pw * h) / ph)
-  const x0 = Math.max(l, 0)
-  const x1 = Math.min(l + w, x0 + 4000)
-  for (let x = x0 - ((x0 - l) % dw); x < x1; x += dw) {
+  const dw = Math.max(1, snap((pw * h) / ph))
+  const from = snap(at)
+  for (let x = from + Math.max(0, Math.floor((l - from) / dw)) * dw; x < r; x += dw) {
     try {
       ctx.drawImage(picture, x, y, dw, h)
     } catch {
@@ -472,32 +790,38 @@ function drawPicture(ctx: CanvasRenderingContext2D, l: number, w: number, y: num
   }
 }
 
-function drawWave(ctx: CanvasRenderingContext2D, view: View, src: (t: number) => number, fps: number, l: number, w: number, y: number, h: number, peaks: number[]): void {
-  const mid = y + h - h / 4
-  const amp = h / 4
-  const x0 = Math.max(Math.floor(l), 0)
-  const x1 = Math.min(Math.ceil(l + w), x0 + 4000)
-  ctx.strokeStyle = 'rgba(255,255,255,0.75)'
-  ctx.beginPath()
+/** The clip's sound: one filled shape around the middle of its box, a thin line where it is silent. */
+function drawWave(f: Frame, src: (t: number) => number, at: number, l: number, r: number, y: number, h: number, peaks: number[], colour: string): void {
+  const { ctx, view, fps, hair } = f
+  const x0 = Math.floor(Math.max(l, 0))
+  const x1 = Math.ceil(Math.min(r, f.opts.width))
+  if (x1 <= x0 || h <= 0) return
+  const mid = y + h / 2
+  const reach: number[] = []
   for (let x = x0; x < x1; x++) {
     // The source this pixel covers (a reversed clip's runs backwards).
-    const s0 = src((x - l) * view.framesPerPx) / fps
-    const s1 = src((x + 1 - l) * view.framesPerPx) / fps
-    const a = Math.min(s0, s1)
-    const b = Math.max(s0, s1)
-    const i0 = Math.max(0, Math.floor(a * PEAKS_PER_SEC))
-    const i1 = Math.min(peaks.length, Math.max(i0 + 1, Math.ceil(b * PEAKS_PER_SEC)))
-    let m = 0
-    for (let i = i0; i < i1; i++) m = Math.max(m, peaks[i]!)
-    ctx.moveTo(x + 0.5, mid - m * amp)
-    ctx.lineTo(x + 0.5, mid + m * amp)
+    const s0 = src((x - at) * view.framesPerPx) / fps
+    const s1 = src((x + 1 - at) * view.framesPerPx) / fps
+    const i0 = Math.max(0, Math.floor(Math.min(s0, s1) * PEAKS_PER_SEC))
+    const m = loudest(peaks, i0, Math.max(i0 + 1, Math.ceil(Math.max(s0, s1) * PEAKS_PER_SEC)))
+    // Quiet speech still shows as speech: loudness is not linear to the ear either.
+    reach.push(Math.max(hair / 2, (Math.min(1, m) ** 0.7 * h) / 2))
   }
-  ctx.stroke()
+  ctx.fillStyle = colour
+  ctx.beginPath()
+  ctx.moveTo(x0, mid - reach[0]!)
+  for (let k = 0; k < reach.length; k++) ctx.lineTo(x0 + k + 0.5, mid - reach[k]!)
+  ctx.lineTo(x1, mid)
+  for (let k = reach.length - 1; k >= 0; k--) ctx.lineTo(x0 + k + 0.5, mid + reach[k]!)
+  ctx.lineTo(x0, mid + reach[0]!)
+  ctx.closePath()
+  ctx.fill()
 }
 
 /** A rounded rectangle as the current path (a plain one where the canvas has no roundRect). */
-function rounded(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+function rounded(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number | number[]): void {
   ctx.beginPath()
-  if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, Math.max(0, r))
+  const most = Math.max(0, Math.min(w, h) / 2)
+  if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, typeof r === 'number' ? Math.max(0, Math.min(r, most)) : r.map((c) => Math.min(c, most)))
   else ctx.rect(x, y, w, h)
 }

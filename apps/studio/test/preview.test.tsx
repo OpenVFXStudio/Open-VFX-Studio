@@ -165,7 +165,7 @@ describe('Preview', () => {
     render(<Preview />)
     const group = screen.getByRole('group', { name: 'Playback' })
     const buttons = [...group.querySelectorAll('button')]
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Previous frame', 'Play', 'Next frame'])
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Previous frame', 'Play', 'Next frame', 'Loop the whole video'])
     for (const b of buttons) {
       expect(b.querySelector('svg')).toBeTruthy()
       expect(b.textContent).toBe('')
@@ -208,6 +208,19 @@ describe('Preview', () => {
     expect(ev.defaultPrevented).toBe(true)
     expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
     expect(container).toBeTruthy()
+  })
+
+  it('a key with Ctrl, Alt or Command is another command’s: the preview neither plays nor steps, and passes it on', () => {
+    useStudio.setState({ playhead: 50 })
+    render(<Preview />)
+    const preview = screen.getByTestId('preview')
+    for (const mod of ['ctrlKey', 'altKey', 'metaKey'])
+      for (const key of ['j', 'k', 'l', 'L', 'ArrowLeft', 'ArrowRight', ' ']) expect(fireEvent.keyDown(preview, { key, [mod]: true }), `${mod} ${key}`).toBe(true)
+    expect(useStudio.getState().playhead).toBe(50)
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
+    // Shift is the preview's own: ten frames.
+    fireEvent.keyDown(preview, { key: 'ArrowRight', shiftKey: true })
+    expect(useStudio.getState().playhead).toBe(60)
   })
 
   it('Play from the first frame keeps playing even when the first animation frame is stamped before the click', async () => {

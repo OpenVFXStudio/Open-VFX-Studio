@@ -80,49 +80,40 @@ describe('Timeline component keyboard edits', () => {
     useStudio.setState({ agentWork: { editing: [], stopped: null } })
   })
 
-  it('while an agent works, the volume slider is greyed out', async () => {
+  it('what is on a locked track is selected, not edited, and Delete says why', async () => {
     await useStudio.getState().load()
-    useStudio.setState({ agentWork: { editing: [{ actor: 'Claude', runId: 'r1', description: 'Cut', sinceSec: 1 }], stopped: null } })
-    useStudio.getState().setSelection(['c1'])
+    const seq = useStudio.getState().sequences.get(seqId)!
+    const tracks = seq.tracks.map((t, i) => (i === 0 ? { ...t, locked: true as const } : t))
+    useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks }]]), selection: ['c1'], playhead: 40, lang: 'en', toast: null })
     render(<Timeline />)
-    expect((screen.getByTestId('volume-slider') as HTMLInputElement).disabled).toBe(true)
-    useStudio.setState({ agentWork: { editing: [], stopped: null } })
+    const tl = screen.getByTestId('timeline')
+    fireEvent.keyDown(tl, { key: 's' })
+    fireEvent.keyDown(tl, { key: 'Delete' })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(posts.filter((p) => p.url === '/api/ops')).toEqual([])
+    expect(useStudio.getState().selection).toEqual(['c1'])
+    expect(useStudio.getState().toast).toBe('Track V1 is locked. Unlock it to change what is on it.')
   })
 
-  it('a keyed volume shows its value at the playhead and the slider keys it there', async () => {
+  it('a click on a closed group goes to that time and selects what is there; a drag does nothing', async () => {
+    if (!('PointerEvent' in globalThis)) (globalThis as any).PointerEvent = class extends MouseEvent {}
     await useStudio.getState().load()
-    const st = useStudio.getState()
-    const seq = st.sequences.get(seqId)!
-    const keyed = { keys: [{ f: 0, v: -12 }, { f: 40, v: 0 }] }
-    const tracks = seq.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.id === 'c1' ? { ...i, volumeDb: keyed } : i)) }))
-    useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks }]]), selection: ['c1'], playhead: 20 })
+    const seq = useStudio.getState().sequences.get(seqId)!
+    const cap = (id: string, start: number) => ({ id, type: 'caption' as const, start, version: 1, duration: 50, text: id, style: 'default' })
+    const kept = seq.tracks.filter((t) => t.kind !== 'caption')
+    const tracks = [...kept, { id: 'k1', kind: 'caption' as const, name: 'CC', muted: false, items: [cap('a', 0)] }, { id: 'k2', kind: 'caption' as const, name: 'Captions 2', muted: false, items: [cap('b', 100)] }]
+    useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks }]]), playhead: 0, selection: [] })
     render(<Timeline />)
-    const slider = screen.getByTestId('volume-slider') as HTMLInputElement
-    expect(slider.disabled).toBe(false)
-    expect(Number(slider.value)).toBe(-6)
-    fireEvent.change(slider, { target: { value: '-3' } })
-    fireEvent.pointerUp(slider)
-    await waitFor(() => expect(posts.some((p) => p.url === '/api/ops')).toBe(true))
-    expect(posts.at(-1)!.body.ops).toEqual([{ op: 'setItem', sequence: seqId, item: 'c1', patch: { volumeDb: { keys: [{ f: 0, v: -12 }, { f: 20, v: -3 }, { f: 40, v: 0 }] } }, expect: 3 }])
-  })
-
-  it('touching the volume slider without moving it sends nothing, even where it cannot show the value exactly', async () => {
-    await useStudio.getState().load()
-    const st = useStudio.getState()
-    const seq = st.sequences.get(seqId)!
-    // At frame 20: -80 dB (below the slider's end), then -5.7 dB (between its 0.5 dB steps).
-    for (const keys of [[{ f: 0, v: -80 }, { f: 40, v: -80 }], [{ f: 0, v: -11.4 }, { f: 40, v: 0 }]]) {
-      cleanup()
-      posts.length = 0
-      const tracks = seq.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.id === 'c1' ? { ...i, volumeDb: { keys } } : i)) }))
-      useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks }]]), selection: ['c1'], playhead: 20 })
-      render(<Timeline />)
-      const slider = screen.getByTestId('volume-slider')
-      fireEvent.pointerUp(slider)
-      fireEvent.keyUp(slider, { key: 'Tab' })
-      await new Promise((r) => setTimeout(r, 20))
-      expect(posts.filter((p) => p.url === '/api/ops')).toEqual([])
-    }
+    const canvas = screen.getByTestId('timeline-canvas')
+    fireEvent.pointerDown(canvas, { clientX: 120, clientY: 40, pointerId: 1 })
+    expect(useStudio.getState()).toMatchObject({ playhead: 120, selection: ['b'] })
+    fireEvent.pointerMove(canvas, { clientX: 180, clientY: 40, pointerId: 1 })
+    fireEvent.pointerUp(canvas, { clientX: 180, clientY: 40, pointerId: 1 })
+    // Between the captions: only the time.
+    fireEvent.pointerDown(canvas, { clientX: 80, clientY: 40, pointerId: 1 })
+    expect(useStudio.getState()).toMatchObject({ playhead: 80, selection: [] })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(posts.filter((p) => p.url === '/api/ops' || p.url === '/api/locks')).toEqual([])
   })
 
   it('while an agent works, the playhead still moves and clips can still be selected, but not dragged', async () => {
@@ -137,10 +128,10 @@ describe('Timeline component keyboard edits', () => {
     fireEvent.pointerDown(canvas, { clientX: 40, clientY: 5, pointerId: 1 })
     expect(useStudio.getState().playhead).toBe(40)
     // A clip is selected on click; dragging it does nothing.
-    fireEvent.pointerDown(canvas, { clientX: 50, clientY: 22 + 20, pointerId: 1 })
+    fireEvent.pointerDown(canvas, { clientX: 50, clientY: 26 + 28 + 20, pointerId: 1 })
     expect(useStudio.getState().selection).toEqual(['c1'])
-    fireEvent.pointerMove(canvas, { clientX: 90, clientY: 42, pointerId: 1 })
-    fireEvent.pointerUp(canvas, { clientX: 90, clientY: 42, pointerId: 1 })
+    fireEvent.pointerMove(canvas, { clientX: 90, clientY: 26 + 28 + 20, pointerId: 1 })
+    fireEvent.pointerUp(canvas, { clientX: 90, clientY: 26 + 28 + 20, pointerId: 1 })
     await new Promise((r) => setTimeout(r, 30))
     expect(posts.filter((x) => x.url === '/api/ops' || x.url === '/api/locks')).toEqual([])
     useStudio.setState({ agentWork: { editing: [], stopped: null } })
