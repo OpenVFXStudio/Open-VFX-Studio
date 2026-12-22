@@ -59,6 +59,12 @@ pub async fn h264_encoder() -> Result<String> {
 
 static CACHE: Mutex<Option<Encoders>> = Mutex::const_new(None);
 
+/// The H.264 encoder that leaves the graphics card alone; `None` when this computer has none that works.
+pub async fn software_h264() -> Option<String> {
+    let e = detect_encoders().await.ok()?;
+    e.available.into_iter().find(|c| is_software(c))
+}
+
 /// Cached after the first success; a failed detection (ffmpeg missing or broken) is not cached.
 pub async fn detect_encoders() -> Result<Encoders> {
     cached_detect(&CACHE, detect).await

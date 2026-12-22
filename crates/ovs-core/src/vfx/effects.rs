@@ -7,11 +7,12 @@ use ovs_project::{Actor, AssetKind};
 use serde_json::{Value, json};
 
 use super::{
-    After, Found, Method, Target, Vfx, encode_mask, engine, ffmpeg_within, find_clip, pick_model,
-    resolve_target, unless_cancelled,
+    After, Found, MadeFor, Method, Target, Vfx, encode_mask, engine, ffmpeg_within, find_clip,
+    pick_model, resolve_target, unless_cancelled,
 };
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobError, JobSpec};
+use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
 use crate::service::ProjectService;
 
@@ -140,36 +141,35 @@ fn background_ops(
 
 /// Finishes an effect once its mask job made a mask: the mask asset and the effect's edit, as one entry. When it
 /// cannot be applied (the clip changed, the run ended), the mask is offered as a plain mask on the clip.
-pub(crate) fn finish(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn finish(
     vfx: &Vfx,
     svc: &ProjectService,
-    f: &Found,
+    project: &Path,
+    clip: &MadeFor,
     asset: Value,
-    after: After,
+    after: &After,
     actor: &Actor,
     run_id: Option<&str>,
-) -> Value {
-    let now = find_clip(svc, &f.clip.id, Some(&f.sequence))
-        .ok()
-        .filter(|n| n.clip.asset == f.clip.asset);
-    let Some(now) = now else {
-        return json!({ "applied": false, "reason": "the clip was deleted or shows another source" });
+) -> ApiResult<Value> {
+    let Some(now) = clip.find(svc, project)? else {
+        return Ok(super::gone());
     };
     let id = asset["id"].as_str().unwrap_or_default().to_string();
-    let (ops, what) = match &after {
+    let (ops, what) = match after {
         After::SubjectOnTop => (on_top_ops(svc, &now, &id), "Subject on top"),
         After::ReplaceBackground(bg) => (background_ops(svc, &now, &id, bg), "Replace background"),
-        After::PutOnClip => unreachable!("handled by apply_result"),
+        After::PutOnClip => unreachable!("handled by land_mask"),
     };
     let applied = ops.and_then(|mut ops| {
         ops.insert(0, json!({ "op": "addAsset", "asset": asset }));
-        svc.apply(&ops, actor, run_id, Some(what), None)
+        svc.apply_in(project, &ops, actor, run_id, Some(what))
     });
     match applied {
-        Ok(_) => json!({ "applied": true, "effect": what }),
+        Ok(_) => Ok(json!({ "applied": true, "effect": what })),
         // Refused (the run ended, a lock): the plain mask in the same run — refused too, it becomes an offer;
-        // never applied outside the run that asked.
-        Err(_) => super::apply_result(vfx, svc, f, asset, actor, run_id),
+        // never applied outside the run that asked. (Another project open: this says so too.)
+        Err(_) => super::apply_result(vfx, svc, project, clip, asset, actor, run_id),
     }
 }
 
@@ -297,6 +297,7 @@ pub fn remove_object(
     let label = format!("Remove object: {subject}");
     let size = (f.clip.out - f.clip.r#in).max(1) as f64;
     Ok(svc.clone().jobs().add(JobSpec::new("vfx-remove", label, true, move |ctx| async move {
+        still_there(&f.dir)?;
         let rel = format!("generated/{}", ctx.id());
         let out = f.dir.join(&rel);
         let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
@@ -340,41 +341,80 @@ pub fn remove_object(
         for step in ["clean", "find", "track"] {
             ovs_media::remove_dir_soon(&out.join(step));
         }
-        let assets = crate::import::import_media(&svc, &[format!("{rel}/{file}")], &actor, run_id.as_deref())
-            .await
-            .map_err(|e| JobError::failed(e.message))?;
-        let new = assets.first().ok_or_else(|| JobError::failed("the cleaned video was not imported"))?;
-        // Switch the clip to it, showing the same picture (the cleaned file starts at `from`).
-        let now = find_clip(&svc, &f.clip.id, Some(&f.sequence)).ok().filter(|n| n.clip.asset == f.clip.asset);
-        let Some(now) = now else {
-            return Ok(json!({ "applied": false, "asset": new.id, "reason": "the clip was deleted or shows another source" }));
-        };
-        let c = &now.clip;
-        let shift = if f.src_kind == AssetKind::Image { 0 } else { (from * f.fps).round() as i64 };
-        let mut patch = json!({ "asset": new.id, "in": c.r#in - shift, "out": c.out - shift });
-        // A clip with speed: its map starts at a source frame of the old file too.
-        if let Some(from) = c.speed_from {
-            patch["speedFrom"] = json!(from - shift);
-        }
-        let mut ops = vec![];
-        if let Some(m) = &c.mask {
-            // The mask comes along (a background replaced stays replaced): the cleaned video has the same picture, so
-            // the same file serves, as a mask of the new asset, timed to it (it starts at `from` of the old source).
-            let moved = mask_for_cleaned(&svc, &m.asset, &new.id, shift as f64 / f.fps);
-            match moved {
-                Some(a) => {
-                    patch["mask"] = json!({ "asset": a["id"], "invert": m.invert, "feather": m.feather, "grow": m.grow });
-                    ops.push(json!({ "op": "addAsset", "asset": a }));
-                }
-                None => patch["mask"] = Value::Null,
-            }
-        }
-        ops.push(json!({ "op": "setItem", "sequence": f.sequence, "item": c.id, "patch": patch }));
-        match svc.apply(&ops, &actor, run_id.as_deref(), Some("Remove object"), None) {
-            Ok(_) => Ok(json!({ "applied": true, "asset": new.id })),
-            Err(e) => Ok(json!({ "applied": false, "asset": new.id, "reason": e.message })),
-        }
+        let (clip, file) = (f.made_for(), format!("{rel}/{file}"));
+        let done = land_cleaned(&svc, &f.dir, &clip, &file, from, &actor, run_id.as_deref()).await;
+        or_wait(done, &f.dir, &out, std::slice::from_ref(&file), || {
+            Landing::Edit(Box::new(Edit {
+                actor,
+                run_id,
+                edit: What::Cleaned { made_for: clip, file: file.clone(), from_sec: from },
+            }))
+        })
+        .await
     }).with_size(size).about(subject)))
+}
+
+/// What a finished removal ends with: the cleaned `file` (it starts at `from_sec` of the source) is imported and the clip
+/// switched to it, showing the same picture. Only in `project`: 409 `ProjectChanged` when another is open.
+pub(crate) async fn land_cleaned(
+    svc: &Arc<ProjectService>,
+    project: &Path,
+    clip: &MadeFor,
+    file: &str,
+    from_sec: f64,
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Value> {
+    let paths = [file.to_string()];
+    let assets = crate::import::import_media_batch(
+        svc,
+        Some(project),
+        &paths,
+        actor,
+        run_id,
+        |_, _| Default::default(),
+        Vec::new,
+    )
+    .await?;
+    let new = assets
+        .first()
+        .ok_or_else(|| ApiError::internal("the cleaned video was not imported"))?;
+    // It is in the project from here on: what comes next is not tried again another time.
+    let not = |reason: &str| Ok(json!({ "applied": false, "asset": new.id, "reason": reason }));
+    let now = match clip.find(svc, project) {
+        Ok(Some(now)) => now,
+        Ok(None) => return not("the clip was deleted or shows another source"),
+        Err(e) => return not(&e.message),
+    };
+    let c = &now.clip;
+    let shift = if now.src_kind == AssetKind::Image {
+        0
+    } else {
+        (from_sec * now.fps).round() as i64
+    };
+    let mut patch = json!({ "asset": new.id, "in": c.r#in - shift, "out": c.out - shift });
+    // A clip with speed: its map starts at a source frame of the old file too.
+    if let Some(from) = c.speed_from {
+        patch["speedFrom"] = json!(from - shift);
+    }
+    let mut ops = vec![];
+    if let Some(m) = &c.mask {
+        // The mask comes along (a background replaced stays replaced): the cleaned video has the same picture, so the
+        // same file serves, as a mask of the new asset, timed to it (it starts at `from_sec` of the old source).
+        let moved = mask_for_cleaned(svc, &m.asset, &new.id, shift as f64 / now.fps);
+        match moved {
+            Some(a) => {
+                patch["mask"] = json!({ "asset": a["id"], "invert": m.invert, "feather": m.feather, "grow": m.grow });
+                ops.push(json!({ "op": "addAsset", "asset": a }));
+            }
+            None => patch["mask"] = Value::Null,
+        }
+    }
+    ops.push(json!({ "op": "setItem", "sequence": now.sequence, "item": c.id, "patch": patch }));
+    match svc.apply_in(project, &ops, actor, run_id, Some("Remove object")) {
+        Ok(_) => Ok(json!({ "applied": true, "asset": new.id })),
+        Err(e) => not(&e.message),
+    }
 }
 
 /// The mask asset `mask` as a mask of the cleaned asset `cleaned`, whose source time is the old one less `shift_sec`:

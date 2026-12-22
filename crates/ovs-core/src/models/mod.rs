@@ -15,7 +15,7 @@ pub mod agent;
 pub mod agent_family;
 pub mod builds;
 mod caption_times;
-mod captions;
+pub(crate) mod captions;
 pub mod collection;
 pub mod contract;
 pub mod engine;

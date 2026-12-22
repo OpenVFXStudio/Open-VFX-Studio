@@ -12,6 +12,7 @@ import { ownKo } from './own'
 import { needsKo } from './needs'
 import { trackErrorsKo, trackJobsKo, trackKo } from './track'
 import { storageKo } from './storage'
+import { savingKo } from './saving'
 import { formatsOf } from './intl'
 
 const f = formatsOf('ko')
@@ -443,7 +444,7 @@ export const ko: Messages = {
   leaving: {
     pose: '포즈에서 바꾼 것이 사라져요.',
     agent: '에이전트가 작업을 멈춰요.',
-    jobs: (names: string, more: number) => `끝나지 않아서 사라져요: ${names}${more ? ` 외 ${more}개` : ''}.`,
+    jobs: (names: string, more: number) => `도중에 멈춰요: ${names}${more ? ` 외 ${more}개` : ''}.`,
     go: { open: '열기', create: '만들기', close: '닫기' },
   },
 
@@ -2092,6 +2093,7 @@ export const ko: Messages = {
   ...alertsKo,
   ...collectionKo,
   ...storageKo,
+  ...savingKo,
   timeline: {
     tracks: '트랙',
     resize: '타임라인 크기 조절',

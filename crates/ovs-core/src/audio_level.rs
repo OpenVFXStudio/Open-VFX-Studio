@@ -27,6 +27,8 @@ struct Span {
     len: f64,
     /// The clip's volume; for a keyed one its loudest key (the level it plays at when fully up).
     volume_db: f64,
+    /// The clip as it was measured: `level_audio` changes no other.
+    version: i64,
     /// A keyed volume's keys: `level_audio` moves them all by one dB difference, keeping the fade.
     keys: Option<Vec<Key>>,
 }
@@ -83,6 +85,7 @@ async fn loudness(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<
             }
             spans.push(Span {
                 item: c.id.clone(),
+                version: it.version(),
                 path: crate::import::resolve(&dir, &a.path),
                 from: c.r#in as f64 / fps,
                 len: (c.out - c.r#in) as f64 / fps,
@@ -110,6 +113,7 @@ async fn loudness(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<
                 Ok(l) => {
                     let mut m = json!({
                         "item": s.item, "lufs": l.integrated, "truePeak": l.true_peak, "volumeDb": s.volume_db,
+                        "version": s.version,
                     });
                     if let Some(k) = &s.keys {
                         m["keys"] = json!(k);

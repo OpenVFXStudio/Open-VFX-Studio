@@ -22,6 +22,7 @@ Commands:
     keep      the same jobs for one adapter whose recipe says `keepLoaded`, one JSON line each with its number as
               "call"; its {"result"} or {"error"} carries that number. The adapter is loaded once and its generate called
               per job; an error ends the process, as the end of stdin does (the next call gets a fresh one)
+    imports   {"code", "envs"?, "ask"?}   what a pipeline's code imports that is not here (imports.py), before its job
     smoke     {"runner", "repo", "revision", "remoteCode", "out"}   try a runner's model once on a tiny input
     serve     a picking session: JSON lines in, JSON lines out, the model kept loaded between clicks
               {"op": "load", "repo", "revision"?, "remoteCode"?}          → {"ready": true}
@@ -381,9 +382,11 @@ def main(argv: list[str]) -> int:
         from ovs_engine import engine
 
         return engine.main()
-    commands = {"fetch": fetch, "generate": generate, "smoke": smoke}
+    from ovs_engine import imports
+
+    commands = {"fetch": fetch, "generate": generate, "imports": imports.check, "smoke": smoke}
     if len(argv) < 2 or argv[1] not in commands:
-        say(error="usage: python -m ovs_engine fetch|generate|smoke < job.json, or keep|serve|engine")
+        say(error="usage: python -m ovs_engine fetch|generate|imports|smoke < job.json, or keep|serve|engine")
         return 2
     try:
         job = json.loads(sys.stdin.read() or "{}")

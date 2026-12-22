@@ -223,6 +223,9 @@ fn scene_layer_frames(layers: &[Layer], range: Range) -> u64 {
         .sum()
 }
 
+/// How much of a chunk drawing its moving masks counts for.
+const MASKS_SHARE: f64 = 0.3;
+
 fn check(cancel: &CancellationToken) -> Result<(), RenderError> {
     if cancel.is_cancelled() {
         Err(RenderError::Cancelled)
@@ -605,6 +608,8 @@ fn plan(
             &r,
             &sample_rate,
             &fps_s,
+            // How sound is read: slices and a mix from before it kept its place in its file are not taken.
+            ovs_media::KEEP_PLACE,
         ]);
         chunks.push(ChunkPlan {
             range,
@@ -1684,9 +1689,26 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         tokio::fs::write(&script, &g.filter).await?;
         // The pictures of the drawn masks it reads; they go when the chunk is made.
         let masks = g.masks.clone();
-        let _masks = tokio::task::spawn_blocking(move || crate::compose::shapes::write_all(&masks))
-            .await
-            .map_err(|e| RenderError::Io(std::io::Error::other(e)))??;
+        // One that moves is drawn picture by picture, which takes its share of the chunk's time.
+        let moving = masks.iter().any(|m| m.frames.len() > 1);
+        let from = if moving { MASKS_SHARE } else { 0.0 };
+        let (p, stop) = (prog.clone(), cancel.clone());
+        let written = tokio::task::spawn_blocking(move || {
+            crate::compose::shapes::write_all_with(&masks, |f| {
+                if stop.is_cancelled() {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                if moving {
+                    let f = f * MASKS_SHARE;
+                    p.chunk(i as usize, f, (i as f64 + f) / n);
+                }
+                Ok(())
+            })
+        })
+        .await
+        .map_err(|e| RenderError::Io(std::io::Error::other(e)))?;
+        check(&cancel)?;
+        let _masks = written?;
         let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
         args.extend(input_args(&g.inputs));
         args.extend([os("-/filter_complex"), script.into_os_string()]);
@@ -1696,7 +1718,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         let p = prog.clone();
         let opts = RunOpts {
             on_progress: Some(Box::new(move |f: f64| {
-                let f = f.min(0.99);
+                let f = from + f.min(0.99) * (1.0 - from);
                 p.chunk(i as usize, f, (i as f64 + f) / n)
             })),
             duration_sec: Some(frames as f64 / fps),

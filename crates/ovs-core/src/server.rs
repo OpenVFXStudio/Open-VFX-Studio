@@ -147,7 +147,7 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             crate::models::folder_gate::gate,
         ))
-        .route_layer(from_fn(crate::routes::agent_of))
+        .route_layer(from_fn_with_state(state.clone(), crate::routes::agent_of))
         .route_layer(from_fn(crate::routes::body_parser))
         .route_layer(from_fn_with_state(state.clone(), authorize))
         .route_layer(from_fn(media_headers))
@@ -283,6 +283,8 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
     if let Some(dir) = &opts.project_dir {
         service.open(dir).await.map_err(StartError::Open)?;
         crate::import::refresh_stale_proxies(&service);
+        crate::cover_art::put_right(&service);
+        crate::import::refresh_old_waveforms(&service);
     }
     let want = opts.port.unwrap_or(DEFAULT_PORT);
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, want)))

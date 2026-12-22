@@ -216,6 +216,38 @@ class KitTest(unittest.TestCase):
             self.assertEqual((w.getnchannels(), w.getframerate(), w.getnframes()), (2, 8000, 800))
         self.assertEqual(last["result"]["steps"], [])
 
+    @unittest.skipUnless(os.environ.get("OVS_FFMPEG"), "OVS_FFMPEG is not set")
+    def test_open_audio_gives_what_save_audio_takes(self) -> None:
+        e = self.start()
+        last = self.pipeline(
+            e,
+            "p1",
+            """
+            import numpy as np
+            from ovs_engine.kit import Result
+            def pipeline(kit, inputs):
+                t = np.arange(4410) / 44100
+                both = np.stack([np.sin(t * 2000), np.zeros(4410)], 1) * 0.5
+                first = kit.save_audio(both, 44100, "first")
+                samples, rate = kit.open_audio(first)
+                assert (samples.shape, samples.dtype, rate) == ((4410, 2), np.float32, 44100), (samples.shape, rate)
+                assert np.abs(samples - both).max() < 1e-4
+                again, rate = Result("audio", [first]).audio()
+                assert np.array_equal(again, samples)
+                second = kit.save_audio(kit.open_audio(Result("audio", [first]))[0], rate, "second")
+                assert np.abs(kit.open_audio(second)[0] - samples).max() < 1e-4
+                for bad in (kit.out / "none.wav", kit.save_image(np.zeros((8, 8, 3), np.uint8))):
+                    try:
+                        kit.open_audio(bad)
+                    except RuntimeError as err:
+                        assert "sound" in str(err), err
+                    else:
+                        raise AssertionError(bad)
+            """,
+            models={},
+        )
+        self.assertIn("result", last, last)
+
     def test_save_video_encodes_with_OVS_FFMPEG(self) -> None:
         # The encoding itself, without ffmpeg: the kit runs OVS's ffmpeg (OVS_FFMPEG) the way generic.py does.
         seen: list[list[str]] = []

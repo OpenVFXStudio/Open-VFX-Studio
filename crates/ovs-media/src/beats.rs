@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::fft::Fft;
+use crate::sound_place::KEEP_PLACE;
 use crate::{Result, RunOpts, TempDir, ffmpeg_path, run};
 
 const RATE: usize = 24_000;
@@ -257,7 +258,7 @@ pub async fn find_beats(src: &Path, work: &Path) -> Result<Beats> {
         .map(OsString::from)
         .into();
     args.push(src.as_os_str().to_owned());
-    args.extend(["-map", "0:a:0", "-vn", "-ac", "1", "-ar"].map(OsString::from));
+    args.extend(["-map", "0:a:0", "-vn", "-af", KEEP_PLACE, "-ac", "1", "-ar"].map(OsString::from));
     args.push(RATE.to_string().into());
     args.extend(["-f", "s16le"].map(OsString::from));
     args.push(raw.as_os_str().to_owned());

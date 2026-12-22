@@ -158,6 +158,13 @@ pub enum CoreEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         what: Option<StyleChange>,
     },
+    /// A save ended: every edit up to `rev` is in the project's folder (`problem` null), or it failed: `rev` is still
+    /// the newest one there, the edits after it are kept in memory, and OVS tries again by itself. A try that fails
+    /// like the one before is not told again.
+    Save {
+        rev: u64,
+        problem: Option<crate::saving::SaveProblem>,
+    },
     /// A project was opened/created: clients must re-sync (R30).
     Project {
         rev: u64,

@@ -234,3 +234,89 @@ async fn folders_are_saved_with_the_project_and_an_old_one_has_none() {
     undo_last(&core).await;
     assert!(project(&core).await.get("bins").is_none());
 }
+
+/// The asset once everything is made of its file.
+async fn made(core: &Core, id: &str) -> Value {
+    for _ in 0..600 {
+        let a = project(core).await["assets"][id].clone();
+        let m = &a["meta"];
+        if a["proxy"].is_string() && m["thumbs"].is_string() && m["waveform"].is_string() {
+            return a;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("nothing was made of {id}");
+}
+
+fn files_of(a: &Value) -> [String; 3] {
+    [&a["proxy"], &a["meta"]["thumbs"], &a["meta"]["waveform"]]
+        .map(|v| v.as_str().unwrap().to_string())
+}
+
+/// `src` in other colours: the same length, size and sound.
+fn regraded(src: &Path, to: &Path) {
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let ok = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-y", "-v", "error", "-i"])
+        .arg(src)
+        .args(["-vf", "negate", "-c:v", "mpeg4", "-c:a", "copy"])
+        .arg(to)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+}
+
+async fn relink(core: &Core, asset: &str, path: &Path) -> Value {
+    let body =
+        json!({ "asset": asset, "path": path, "apply": true, "others": false, "actor": human() });
+    let r = core.post("/api/media/relink", body).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    r.json()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_in_the_place_of_another_is_made_anew_a_moved_one_is_not() {
+    let core = Core::boot().await;
+    let (dir, folder, v, _) = shoot(&core).await;
+    let first = made(&core, &v).await;
+    let old: Vec<Vec<u8>> = files_of(&first)
+        .iter()
+        .map(|f| std::fs::read(dir.join(f)).unwrap())
+        .collect();
+
+    // Another file of the same length and size: nothing differs, and all is made of it.
+    let graded = folder.join("bars graded.mp4");
+    regraded(&folder.join("bars.mp4"), &graded);
+    let r = relink(&core, &v, &graded).await;
+    assert_eq!(r["found"]["differs"], json!([]), "{r}");
+    let second = made(&core, &v).await;
+    for (was, is) in files_of(&first).iter().zip(files_of(&second)) {
+        assert_ne!(*was, is);
+        assert!(dir.join(is).is_file());
+    }
+    // Undone, the first file shows what was made of it.
+    undo_last(&core).await;
+    for _ in 0..3 {
+        // (What was made of the second one came in as edits of the core's own; they do not stay with the first.)
+        tokio::task::yield_now().await;
+    }
+    let back = project(&core).await["assets"][&v].clone();
+    assert_eq!(files_of(&back), files_of(&first), "{back}");
+    for (f, was) in files_of(&back).iter().zip(&old) {
+        assert_eq!(std::fs::read(dir.join(f)).unwrap(), *was, "{f}");
+    }
+
+    // The same file in another folder keeps them; a later one of its name does not.
+    let to = folder.join("백업/bars.mp4");
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::rename(folder.join("bars.mp4"), &to).unwrap();
+    relink(&core, &v, &to).await;
+    let moved = project(&core).await["assets"][&v].clone();
+    assert_eq!(files_of(&moved), files_of(&first));
+    let later = folder.join("새 버전/bars.mp4");
+    regraded(&to, &later);
+    std::fs::remove_file(&to).unwrap();
+    relink(&core, &v, &later).await;
+    let third = made(&core, &v).await;
+    assert_ne!(files_of(&third), files_of(&first));
+}

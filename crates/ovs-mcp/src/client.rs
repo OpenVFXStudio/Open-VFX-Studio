@@ -64,6 +64,8 @@ struct Inner {
     on_stopped: Mutex<Option<OnStopped>>,
     /// The last Stop heard (its time), so each Stop is told once.
     stopped_at: Mutex<Option<i64>>,
+    /// The failed jobs this connection started, as the last answer named them ([`ovs_core::jobs::FAILED_HEADER`]).
+    failed: Mutex<Vec<String>>,
 }
 
 /// Whether version `a` (`x.y.z`, a `-pre` part ignored) is newer than `b`.
@@ -132,6 +134,7 @@ impl CoreClient {
                 who: Mutex::new(None),
                 on_stopped: Mutex::new(None),
                 stopped_at: Mutex::new(None),
+                failed: Mutex::new(Vec::new()),
             }),
         })
     }
@@ -244,6 +247,13 @@ impl CoreClient {
         }
         let res = req.send().await.map_err(conn_error)?;
         let status = res.status().as_u16();
+        let failed = res.headers().get(ovs_core::jobs::FAILED_HEADER);
+        let failed = failed.and_then(|v| v.to_str().ok()).unwrap_or_default();
+        *self.inner.failed.lock().unwrap() = failed
+            .split(',')
+            .filter(|i| !i.is_empty())
+            .map(str::to_string)
+            .collect();
         let bytes = res.bytes().await.map_err(conn_error)?.to_vec();
         if status == 401 {
             return Err(ClientError::Core(to_error(status, &bytes)));
@@ -552,5 +562,9 @@ impl ovs_tools::Core for CoreClient {
 
     fn set_control_owner(&self, owner: Option<String>) {
         CoreClient::set_control_owner(self, owner)
+    }
+
+    fn failed_jobs(&self) -> Vec<String> {
+        self.inner.failed.lock().unwrap().clone()
     }
 }

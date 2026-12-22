@@ -2,16 +2,13 @@
 //! keep their texts, places and looks, only `words` changes. What was heard and what is written need not be the same:
 //! the words found in both have the time they are said at, the others share the time between them
 //! ([`ovs_project::caption_words::retext`]).
-use std::sync::Arc;
-
 use ovs_project::caption_words::{retext, shift_words};
-use ovs_project::{CaptionWord, Item, TrackKind};
+use ovs_project::{CaptionWord, Item, Sequence, TrackKind};
 use serde_json::{Value, json};
 
 use super::captions::Said;
-use super::generate::{Request, pin_ops};
+use super::generate::Request;
 use crate::errors::{ApiError, ApiResult};
-use crate::jobs::JobError;
 use crate::service::ProjectService;
 
 /// Before the job starts: a speech model, and a caption track that may be written on.
@@ -57,18 +54,18 @@ fn align(items: &[Item], heard: &[CaptionWord]) -> Vec<(String, Vec<CaptionWord>
     out
 }
 
-/// Gives the captions of `track` the times of their words from what was heard, as one edit.
-pub(super) fn set(
-    svc: &Arc<ProjectService>,
-    req: &Request,
+/// The edit that gives the captions of `track` the times of their words from what was heard (none when nobody speaks
+/// during them), and its answer.
+pub(super) fn ops(
+    seq_id: &str,
+    seq: &Sequence,
     said: &[Said],
     track: &str,
-) -> Result<Value, JobError> {
-    let (_, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
-    let seq_id = &state.project.main_sequence;
-    let tracks = state.sequences.get(seq_id).map(|s| &s.tracks);
-    let Some(t) = tracks.and_then(|t| t.iter().find(|t| t.id == track)) else {
-        return Err(JobError::failed("the caption track is not there any more"));
+) -> ApiResult<(Vec<Value>, Value)> {
+    let Some(t) = seq.tracks.iter().find(|t| t.id == track) else {
+        return Err(ApiError::not_found(
+            "the caption track is not there any more",
+        ));
     };
     let mut heard: Vec<CaptionWord> = said
         .iter()
@@ -78,16 +75,15 @@ pub(super) fn set(
         .collect();
     heard.sort_by_key(|w| (w.start, w.end));
     if heard.is_empty() {
-        return Err(JobError::failed(format!(
-            "{} gives no times of single words",
-            req.recipe.name
-        )));
+        return Err(ApiError::invalid(
+            "the model gives no times of single words",
+        ));
     }
     let all = t.items.iter().filter(|i| matches!(i, Item::Caption(_)));
     let all = all.count();
     let timed = align(&t.items, &heard);
     let op = |(id, words): &(String, Vec<CaptionWord>)| json!({ "op": "setItem", "sequence": seq_id, "item": id, "patch": { "words": words } });
-    let mut ops: Vec<Value> = timed.iter().map(op).collect();
+    let ops: Vec<Value> = timed.iter().map(op).collect();
     let mut done = json!({ "captions": 0, "timed": timed.len(), "track": track });
     if timed.len() < all {
         done["note"] = json!(format!(
@@ -95,15 +91,7 @@ pub(super) fn set(
             all - timed.len()
         ));
     }
-    if ops.is_empty() {
-        return Ok(done);
-    }
-    ops.extend(pin_ops(svc, req));
-    let run = svc.open_run(req.run_id.as_deref());
-    let label = format!("Word times from {}", req.recipe.name);
-    svc.apply(&ops, &req.actor, run.as_deref(), Some(&label), None)
-        .map_err(|e| JobError::failed(e.message))?;
-    Ok(done)
+    Ok((ops, done))
 }
 
 #[cfg(test)]

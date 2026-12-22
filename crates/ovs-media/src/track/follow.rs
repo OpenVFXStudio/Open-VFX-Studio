@@ -10,14 +10,14 @@ use crate::{CancellationToken, MediaError, Result, probe};
 
 /// Where the thing is on a frame: its motion from the frame it was pointed at (as [`Motion`]: about the picture's
 /// middle, in shares of its width) and how sure that is, 0 on a frame it was hidden on (then between its neighbours).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Step {
     pub motion: Motion,
     pub sure: f64,
 }
 
 /// A thing's way through a file's frames `first..first + steps.len()`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Followed {
     /// The frame it was pointed at.
     pub at: i64,

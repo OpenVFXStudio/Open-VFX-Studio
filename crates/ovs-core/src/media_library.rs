@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use axum::extract::State as AxState;
 use axum::{Json, Router, routing::post};
-use ovs_project::{Actor, Asset, AssetKind, Item, State};
+use ovs_project::{Actor, Asset, AssetKind, Item, State, new_id};
 use serde_json::{Map, Value, json};
 
+use crate::cover_art::is_cover;
 use crate::errors::{ApiError, ApiResult};
-use crate::import::{probe_asset, queue_media_jobs, resolve};
+use crate::import::{MADE_OF, probe_asset, queue_media_jobs, resolve};
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
 use crate::service::{ProjectService, system_actor};
@@ -305,10 +306,31 @@ fn differences(state: &State, old: &Asset, new: &Asset) -> Vec<Value> {
     out
 }
 
+/// Whether the file at `now` is the asset's own, only moved: the old place has none, the name is the same, and it was not
+/// written after something was made of it (another version, saved under the old name). Blocking.
+fn only_moved(dir: &Path, old: &Asset, now: &Path) -> bool {
+    let was = resolve(dir, &old.path);
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    if was.is_file() || name(&was) != name(now) {
+        return false;
+    }
+    let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let made = old.proxy.as_deref().into_iter().chain(
+        ["thumbs", "waveform"]
+            .iter()
+            .filter_map(|k| old.meta.get(*k)?.as_str()),
+    );
+    let file = written(now);
+    made.filter(|m| !m.is_empty())
+        .all(|m| file.is_some() && written(&resolve(dir, m)) >= file)
+}
+
 struct Found {
     old: Asset,
     new: Asset,
     differs: Vec<Value>,
+    /// It is the same file at a new place, so what was made of it is right.
+    moved: bool,
 }
 
 impl Found {
@@ -321,8 +343,13 @@ impl Found {
         })
     }
 
-    /// The change of the project's file. What was made of the old one (proxy, thumbnails, waveform) stays when the new
-    /// one is the same length and size, else it goes and is made again.
+    /// What was made of the old file (proxy, thumbnails, waveform) shows this one too.
+    fn keeps_made(&self) -> bool {
+        self.moved && self.differs.is_empty() && self.old.kind == self.new.kind
+    }
+
+    /// The change of the project's file. What was made of the old one stays when it was only moved; else it is made again,
+    /// in files of their own ([`MADE_OF`]): an undo finds the old ones as they were.
     fn op(&self) -> Value {
         let n = &self.new;
         let mut p = json!({
@@ -332,7 +359,10 @@ impl Found {
         if self.old.alpha.is_some() || n.alpha.is_some() {
             p["alpha"] = json!(n.alpha.unwrap_or(false));
         }
-        if !self.differs.is_empty() {
+        if self.old.kind != n.kind {
+            p["kind"] = json!(n.kind);
+        }
+        if !self.keeps_made() {
             let mut meta: Map<String, Value> = self.old.meta.clone();
             for k in [
                 "thumbs",
@@ -343,6 +373,7 @@ impl Found {
             ] {
                 meta.remove(k);
             }
+            meta.insert(MADE_OF.into(), json!(new_id("f")));
             p["proxy"] = Value::Null;
             p["meta"] = json!(meta);
         }
@@ -388,7 +419,8 @@ async fn find(
         .get(id)
         .ok_or_else(|| ApiError::not_found(format!("asset {id} not found")))?;
     let new = probe_asset(dir, fps, path).await?;
-    if new.kind != old.kind {
+    // A song whose cover was taken for a video is found as what it is.
+    if new.kind != old.kind && !(is_cover(old) && new.kind == AssetKind::Audio) {
         let word = |k: AssetKind| match k {
             AssetKind::Video => "a video",
             AssetKind::Audio => "a sound",
@@ -407,9 +439,14 @@ async fn find(
         ));
     }
     let (was, now) = (resolve(dir, &old.path), resolve(dir, path));
+    let moved = async |old: &Asset, now: &Path| {
+        let (dir, old, now) = (dir.to_path_buf(), old.clone(), now.to_path_buf());
+        blocking(move || only_moved(&dir, &old, &now)).await
+    };
     let mut out = vec![Found {
         old: old.clone(),
         differs: differences(state, old, &new),
+        moved: moved(old, &now).await?,
         new,
     }];
     if !with_others {
@@ -430,13 +467,15 @@ async fn find(
             let Ok(new) = probe_asset(dir, fps, &at.to_string_lossy()).await else {
                 continue;
             };
-            if new.kind != a.kind {
+            if new.kind != a.kind && !(is_cover(a) && new.kind == AssetKind::Audio) {
                 continue;
             }
+            let moved = moved(a, &at).await?;
             taken.insert(at);
             out.push(Found {
                 old: a.clone(),
                 differs: differences(state, a, &new),
+                moved,
                 new,
             });
             break;
@@ -468,7 +507,7 @@ fn apply_found(
         .map(|(k, a)| (k.as_str(), a))
         .collect();
     for x in found {
-        let stale = !x.differs.is_empty()
+        let stale = !x.keeps_made()
             || (x.old.kind == AssetKind::Video && x.old.proxy.is_none())
             || !x.old.meta.contains_key("thumbs") && x.old.kind != AssetKind::Audio;
         if let (true, Some(a)) = (stale, by_id.get(x.old.id.as_str())) {

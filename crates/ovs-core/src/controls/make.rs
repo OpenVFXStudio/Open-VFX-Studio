@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use axum::http::StatusCode;
-use ovs_project::{Actor, Asset, AssetKind};
+use ovs_project::{Actor, Asset, AssetKind, State};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{ControlKind, default_settings, detectors};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
+use crate::landing::{Edit as WaitingEdit, Landing, What, or_wait, still_there};
 use crate::licence;
 use crate::models::Models;
 use crate::models::install::{engine_spec_with, gpu_step, python_for, run_step};
@@ -245,7 +247,6 @@ fn from_of(svc: &ProjectService, source: &Source) -> ApiResult<Origin> {
 /// Grabs a clip's source frame at `src_sec` into `out/reference.png` and returns it as a reference asset (not added
 /// yet): `role: "reference"`, `of` the clip's asset, `meta.reference = {item, atSec}`.
 async fn grab_reference(
-    svc: &ProjectService,
     f: &Found,
     src_sec: f64,
     at_sec: Option<f64>,
@@ -273,8 +274,7 @@ async fn grab_reference(
             e.message().unwrap_or_default()
         ))
     })?;
-    let (dir, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
-    let mut a = crate::import::probe_asset(&dir, state.project.fps, &file.to_string_lossy())
+    let mut a = crate::import::probe_asset(&f.dir, f.fps, &file.to_string_lossy())
         .await
         .map_err(|e| JobError::failed(e.message))?;
     a.role = Some("reference".into());
@@ -286,22 +286,50 @@ async fn grab_reference(
     Ok(a)
 }
 
-/// Adds assets as one change, in the run when it is still open.
-fn add_assets(
+/// Adds assets to `project` (409 `ProjectChanged` when another is open) as one change, in the run when it is still open.
+pub(crate) fn add_assets(
     svc: &ProjectService,
+    project: &Path,
     assets: &[&Asset],
     actor: &Actor,
     run_id: Option<&str>,
     label: &str,
-) -> Result<(), JobError> {
+) -> ApiResult<()> {
     let ops: Vec<Value> = assets
         .iter()
         .map(|a| json!({ "op": "addAsset", "asset": a }))
         .collect();
     let run = svc.open_run(run_id);
-    svc.apply(&ops, actor, run.as_deref(), Some(label), None)
-        .map_err(|e| JobError::failed(e.message))?;
+    svc.apply_in(project, &ops, actor, run.as_deref(), Some(label))?;
     Ok(())
+}
+
+/// How a job that made `assets` in its folder `out` ends: with them in `project` and the answer `made`, or waiting for
+/// that project ([`crate::landing`]).
+#[allow(clippy::too_many_arguments)]
+async fn assets_made(
+    svc: &ProjectService,
+    project: &Path,
+    out: &Path,
+    assets: &[&Asset],
+    actor: &Actor,
+    run_id: Option<String>,
+    label: &str,
+    made: Value,
+) -> Result<Value, JobError> {
+    let files: Vec<String> = assets.iter().map(|a| a.path.clone()).collect();
+    let added = add_assets(svc, project, assets, actor, run_id.as_deref(), label);
+    or_wait(added.map(|()| made), project, out, &files, || {
+        Landing::Edit(Box::new(WaitingEdit {
+            actor: actor.clone(),
+            run_id,
+            edit: What::Assets {
+                assets: assets.iter().map(|a| (*a).clone()).collect(),
+                label: label.to_string(),
+            },
+        }))
+    })
+    .await
 }
 
 /// `POST /api/controls/reference`: a `control-reference` job whose result is `{asset, grabbed}`: the clip's source
@@ -388,24 +416,26 @@ fn reference_job(
             format!("Reference: {subject}"),
             false,
             move |ctx| async move {
-                let mut out = if f.src_kind == AssetKind::Image {
-                    json!({ "asset": f.clip.asset, "grabbed": false })
-                } else {
-                    let rel = format!("generated/{}", ctx.id());
-                    let grab = f.dir.join(&rel);
-                    let mut work =
-                        ovs_media::TempDir::at(grab.clone()).map_err(JobError::failed)?;
-                    let a = unless_cancelled(&ctx, grab_reference(&svc2, &f, src, at_sec, &grab))
-                        .await?;
-                    add_assets(&svc2, &[&a], &actor, run_id.as_deref(), "Reference picture")?;
-                    work.keep();
-                    json!({ "asset": a.id, "grabbed": true, "path": a.path })
+                let as_made = |mut v: Value| {
+                    if make {
+                        v["reference"] = v["asset"].clone();
+                        v["kind"] = json!("reference");
+                    }
+                    v
                 };
-                if make {
-                    out["reference"] = out["asset"].clone();
-                    out["kind"] = json!("reference");
+                if f.src_kind == AssetKind::Image {
+                    return Ok(as_made(json!({ "asset": f.clip.asset, "grabbed": false })));
                 }
-                Ok(out)
+                still_there(&f.dir)?;
+                let grab = f.dir.join(format!("generated/{}", ctx.id()));
+                let mut work = ovs_media::TempDir::at(grab.clone()).map_err(JobError::failed)?;
+                let a = unless_cancelled(&ctx, grab_reference(&f, src, at_sec, &grab)).await?;
+                let made = as_made(json!({ "asset": a.id, "grabbed": true, "path": a.path }));
+                let what = "Reference picture";
+                let r =
+                    assets_made(&svc2, &f.dir, &grab, &[&a], &actor, run_id, what, made).await?;
+                work.keep();
+                Ok(r)
             },
         )
         .about(subject),
@@ -528,6 +558,9 @@ pub fn make(
         .cloned()
         .unwrap_or_default();
     let settings = settings(kind, recipe.as_ref().map(|r| r.id.as_str()), &base, given)?;
+    // The map belongs to the project it is asked in, whatever is open when the job runs.
+    let (dir, state) = svc.require()?;
+    let fps = state.project.fps;
     let from = from_of(&svc, &source)?;
     let at_sec = match &source {
         Source::Clip { at_sec, .. } => *at_sec,
@@ -542,16 +575,15 @@ pub fn make(
         .unwrap_or_else(|| name(kind));
     Ok(svc.clone().jobs().add(
         JobSpec::new("control-make", label, gpu, move |ctx| async move {
-            let (dir, state) = svc.require().map_err(|e| JobError::failed(e.message))?;
-            let rel = format!("generated/{}", ctx.id());
-            let out = dir.join(&rel);
+            still_there(&dir)?;
+            let out = dir.join(format!("generated/{}", ctx.id()));
             let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
             let (reference, image, grabbed) = match from {
                 Origin::Picture(id, path) => (id, path, None),
                 Origin::Frame(f, src) => {
                     ctx.log("Taking the clip's frame…".to_string());
                     let a =
-                        unless_cancelled(&ctx, grab_reference(&svc, &f, src, at_sec, &out)).await?;
+                        unless_cancelled(&ctx, grab_reference(&f, src, at_sec, &out)).await?;
                     let path = crate::import::resolve(&dir, &a.path);
                     (a.id.clone(), path, Some(a))
                 }
@@ -567,7 +599,7 @@ pub fn make(
             .await?;
             let mut a = crate::import::probe_asset(
                 &dir,
-                state.project.fps,
+                fps,
                 &out.join(MAP_FILE).to_string_lossy(),
             )
             .await
@@ -580,10 +612,10 @@ pub fn make(
             );
             let mut adds: Vec<&Asset> = grabbed.iter().collect();
             adds.push(&a);
-            add_assets(&svc, &adds, &actor, run_id.as_deref(), "Control map")?;
+            let made = json!({ "asset": a.id, "reference": reference, "grabbed": adds.len() > 1, "kind": kind, "path": a.path });
+            let r = assets_made(&svc, &dir, &out, &adds, &actor, run_id, "Control map", made).await?;
             work.keep();
-            let grabbed = adds.len() > 1;
-            Ok(json!({ "asset": a.id, "reference": reference, "grabbed": grabbed, "kind": kind, "path": a.path }))
+            Ok(r)
         })
         .about(subject),
     ))
@@ -591,7 +623,10 @@ pub fn make(
 
 /// A control map of the open project and its `meta.control`.
 pub fn control_map(svc: &ProjectService, id: &str) -> ApiResult<(Asset, Value)> {
-    let (_, state) = svc.require()?;
+    map_in(&svc.require()?.1, id)
+}
+
+fn map_in(state: &State, id: &str) -> ApiResult<(Asset, Value)> {
     let a = state
         .project
         .assets
@@ -677,6 +712,52 @@ pub(super) fn inside_project(dir: &Path, path: &str) -> bool {
     !rel.is_empty() && crate::import::is_inside_rel(&rel)
 }
 
+/// The refusal of [`change_map`] when the map is not what the edit started from.
+pub(crate) const MAP_CHANGED: &str = "MapChanged";
+
+/// A pose edit or a remake that is made: the map `asset`, which had `was_path` and `was_meta` when it was asked, gets
+/// `path` and `meta`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MapChange {
+    asset: String,
+    was_path: String,
+    was_meta: Map<String, Value>,
+    path: String,
+    meta: Map<String, Value>,
+    label: String,
+}
+
+/// Applies `c` in `project` (409 `ProjectChanged` when another is open), only over the map the edit started from: an
+/// undo or another change since then wins (409 [`MAP_CHANGED`]).
+pub(crate) fn change_map(
+    svc: &ProjectService,
+    project: &Path,
+    c: &MapChange,
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Value> {
+    let (_, state) = svc.require_in(project)?;
+    let now = map_in(&state, &c.asset).ok();
+    if now.is_none_or(|(a, _)| a.path != c.was_path || a.meta != c.was_meta) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            MAP_CHANGED,
+            format!(
+                "{} changed while it was being made again (an undo or another edit), so this result was not applied. \
+                 Edit it again.",
+                c.asset
+            ),
+        ));
+    }
+    let ops = [
+        json!({ "op": "setAsset", "asset": c.asset, "patch": { "path": c.path, "meta": c.meta } }),
+    ];
+    let run = svc.open_run(run_id);
+    svc.apply_in(project, &ops, actor, run.as_deref(), Some(&c.label))?;
+    Ok(json!({ "asset": c.asset, "path": c.path }))
+}
+
 /// `POST /api/controls/pose` and `/remake`: a `control-pose` (drawn again from new joints, on the processor) or
 /// `control-remake` job (made again from its reference with new settings). The new picture is the job's own
 /// `generated/<job>/control.png`; the asset's `path` and `meta` change in one `setAsset`, so Undo brings the previous
@@ -758,33 +839,44 @@ pub fn edit(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     Ok(svc.clone().jobs().add(
-        JobSpec::new(job_kind, format!("{label}: {subject}"), gpu, move |ctx| async move {
-            let _slot = slot;
-            let rel = format!("generated/{}", ctx.id());
-            let out = dir.join(&rel);
-            let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
-            let r = run_engine(&m, &ctx, recipe.as_ref(), inputs, &out).await?;
-            // Applied only over the map the edit started from: an undo or another change since then wins.
-            let now = control_map(&svc, &id).ok();
-            if now.is_none_or(|(a, _)| a.path != asset.path || a.meta != asset.meta) {
-                return Err(JobError::failed(format!(
-                    "{id} changed while it was being made again (an undo or another edit), so this result was not \
-                     applied. Edit it again."
-                )));
-            }
-            if let Some(p) = r.get("pose").filter(|p| p.is_object()) {
-                next.insert("pose".into(), p.clone());
-            }
-            let path = format!("{rel}/{MAP_FILE}");
-            let mut meta = asset.meta.clone();
-            meta.insert("control".into(), Value::Object(next));
-            let ops = [json!({ "op": "setAsset", "asset": id, "patch": { "path": path, "meta": meta } })];
-            let run = svc.open_run(run_id.as_deref());
-            svc.apply(&ops, &actor, run.as_deref(), Some(label), None)
-                .map_err(|e| JobError::failed(e.message))?;
-            work.keep();
-            Ok(json!({ "asset": id, "path": path }))
-        })
+        JobSpec::new(
+            job_kind,
+            format!("{label}: {subject}"),
+            gpu,
+            move |ctx| async move {
+                let _slot = slot;
+                still_there(&dir)?;
+                let rel = format!("generated/{}", ctx.id());
+                let out = dir.join(&rel);
+                let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
+                let r = run_engine(&m, &ctx, recipe.as_ref(), inputs, &out).await?;
+                if let Some(p) = r.get("pose").filter(|p| p.is_object()) {
+                    next.insert("pose".into(), p.clone());
+                }
+                let mut meta = asset.meta.clone();
+                meta.insert("control".into(), Value::Object(next));
+                let change = MapChange {
+                    asset: id,
+                    was_path: asset.path,
+                    was_meta: asset.meta,
+                    path: format!("{rel}/{MAP_FILE}"),
+                    meta,
+                    label: label.to_string(),
+                };
+                let done = change_map(&svc, &dir, &change, &actor, run_id.as_deref());
+                let files = [change.path.clone()];
+                let r = or_wait(done, &dir, &out, &files, || {
+                    Landing::Edit(Box::new(WaitingEdit {
+                        actor,
+                        run_id,
+                        edit: What::Map(change),
+                    }))
+                })
+                .await?;
+                work.keep();
+                Ok(r)
+            },
+        )
         .about(subject),
     ))
 }

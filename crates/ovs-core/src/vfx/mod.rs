@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
+use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
@@ -158,6 +159,36 @@ impl Found {
             flip_x: t.flip_x == Some(true),
             flip_y: t.flip_y == Some(true),
         }
+    }
+}
+
+/// The clip a job's result is for, as long as it shows the source the result was made of.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MadeFor {
+    pub sequence: String,
+    pub item: String,
+    /// The asset the clip showed.
+    pub source: String,
+}
+
+impl Found {
+    pub(crate) fn made_for(&self) -> MadeFor {
+        MadeFor {
+            sequence: self.sequence.clone(),
+            item: self.clip.id.clone(),
+            source: self.clip.asset.clone(),
+        }
+    }
+}
+
+impl MadeFor {
+    /// The clip now, in `project` (409 `ProjectChanged` when another is open); none when it was deleted or shows
+    /// another source.
+    pub(crate) fn find(&self, svc: &ProjectService, project: &Path) -> ApiResult<Option<Found>> {
+        let (dir, state) = svc.require_in(project)?;
+        let found = locate(&dir, &state, &self.item, Some(&self.sequence)).ok();
+        Ok(found.filter(|f| f.clip.asset == self.source))
     }
 }
 
@@ -406,6 +437,9 @@ pub struct Offer {
     pub id: String,
     pub item: String,
     pub sequence: String,
+    /// The folder of the project the clip is in: another one may hold a clip by the same id (a copy of it).
+    #[serde(skip)]
+    pub project: PathBuf,
     /// The mask asset, ready to add.
     pub asset: Value,
     /// Who asked for it.
@@ -440,7 +474,15 @@ impl Vfx {
             .find(|o| o.id == id)
             .ok_or_else(|| ApiError::not_found(format!("offer {id} not found")))?;
         let user = crate::service::default_actor();
-        let r = put_mask(svc, &o.sequence, &o.item, o.asset.clone(), &user, None)?;
+        let r = put_mask(
+            svc,
+            &o.project,
+            &o.sequence,
+            &o.item,
+            o.asset.clone(),
+            &user,
+            None,
+        )?;
         self.dismiss(svc, id);
         Ok(r)
     }
@@ -451,16 +493,19 @@ impl Vfx {
     }
 }
 
-/// Adds the mask asset and puts it on the clip (one history entry), keeping the clip's mask settings if it had some.
+/// Adds the mask asset and puts it on the clip (one history entry), keeping the clip's mask settings if it had some;
+/// 409 `ProjectChanged` when `project` is not the open one.
 fn put_mask(
     svc: &ProjectService,
+    project: &Path,
     sequence: &str,
     item: &str,
     asset: Value,
     actor: &Actor,
     run_id: Option<&str>,
 ) -> ApiResult<Value> {
-    let f = find_clip(svc, item, Some(sequence))?;
+    let (dir, state) = svc.require_in(project)?;
+    let f = locate(&dir, &state, item, Some(sequence))?;
     if asset["of"].as_str() != Some(f.clip.asset.as_str()) {
         return Err(ApiError::invalid(format!(
             "the clip {item} shows another source now"
@@ -477,47 +522,75 @@ fn put_mask(
         json!({ "op": "setItem", "sequence": sequence, "item": item,
             "patch": { "mask": { "asset": asset["id"], "invert": invert, "feather": feather, "grow": grow } } }),
     ];
-    svc.apply(&ops, actor, run_id, Some("Mask"), None)?;
+    svc.apply_in(project, &ops, actor, run_id, Some("Mask"))?;
     Ok(json!({ "item": item, "mask": asset["id"] }))
+}
+
+/// What a finished mask job ends with: its mask `asset` goes on the clip it was made for, or the effect that asked for
+/// it is finished. Only in `project`: 409 `ProjectChanged` when another is open (then it waits: [`crate::landing`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn land_mask(
+    vfx: &Vfx,
+    svc: &ProjectService,
+    project: &Path,
+    clip: &MadeFor,
+    asset: Value,
+    after: &After,
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Value> {
+    match after {
+        After::PutOnClip => apply_result(vfx, svc, project, clip, asset, actor, run_id),
+        _ => effects::finish(vfx, svc, project, clip, asset, after, actor, run_id),
+    }
 }
 
 /// Applies a job's mask by the apply rules: only to the clip it was made for, still showing the same source, by an
 /// actor who may still edit (its run still open). Otherwise it becomes an offer the user can apply (when the clip is
 /// still there with that source).
-pub(crate) fn apply_result(
+fn apply_result(
     vfx: &Vfx,
     svc: &ProjectService,
-    f: &Found,
+    project: &Path,
+    clip: &MadeFor,
     asset: Value,
     actor: &Actor,
     run_id: Option<&str>,
-) -> Value {
-    let still = find_clip(svc, &f.clip.id, Some(&f.sequence))
-        .ok()
-        .filter(|now| now.clip.asset == f.clip.asset);
-    if still.is_none() {
-        return json!({ "applied": false, "reason": "the clip was deleted or shows another source" });
+) -> ApiResult<Value> {
+    if clip.find(svc, project)?.is_none() {
+        return Ok(gone());
     }
-    match put_mask(svc, &f.sequence, &f.clip.id, asset.clone(), actor, run_id) {
-        Ok(v) => json!({ "applied": true, "mask": v["mask"] }),
-        Err(e) => {
-            let o = Offer {
-                id: crate::jobs::random_uuid(),
-                item: f.clip.id.clone(),
-                sequence: f.sequence.clone(),
-                asset,
-                by: actor.name.clone(),
-                at: crate::jobs::now_ms(),
-            };
-            vfx.offers.lock().unwrap().push(o.clone());
-            vfx.announce(svc);
-            json!({ "applied": false, "offer": o.id, "reason": e.message })
-        }
-    }
+    let (sequence, item) = (&clip.sequence, &clip.item);
+    Ok(
+        match put_mask(svc, project, sequence, item, asset.clone(), actor, run_id) {
+            Ok(v) => json!({ "applied": true, "mask": v["mask"] }),
+            Err(e) if crate::landing::changed(&e) => return Err(e),
+            Err(e) => {
+                let o = Offer {
+                    id: crate::jobs::random_uuid(),
+                    item: item.clone(),
+                    sequence: sequence.clone(),
+                    project: project.to_path_buf(),
+                    asset,
+                    by: actor.name.clone(),
+                    at: crate::jobs::now_ms(),
+                };
+                vfx.offers.lock().unwrap().push(o.clone());
+                vfx.announce(svc);
+                json!({ "applied": false, "offer": o.id, "reason": e.message })
+            }
+        },
+    )
+}
+
+/// The answer when a result's clip is not there any more.
+fn gone() -> Value {
+    json!({ "applied": false, "reason": "the clip was deleted or shows another source" })
 }
 
 /// What a finished mask job does with its mask.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum After {
     /// Puts it on the clip.
     PutOnClip,
@@ -574,6 +647,7 @@ pub fn start_mask(
     let label = format!("Mask: {subject}");
     let size = (f.clip.out - f.clip.r#in).max(1) as f64;
     Ok(svc.clone().jobs().add(JobSpec::new("vfx-mask", label, true, move |ctx| async move {
+        still_there(&f.dir)?;
         let rel = format!("generated/{}", ctx.id());
         let out = f.dir.join(&rel);
         let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
@@ -605,10 +679,13 @@ pub fn start_mask(
         let asset = unless_cancelled(&ctx, encode_mask(&f, &out, &rel, &r)).await?;
         work.keep();
         let _ = std::fs::remove_dir_all(out.join("find"));
-        Ok(match after {
-            After::PutOnClip => apply_result(&vfx, &svc, &f, asset, &actor, run_id.as_deref()),
-            other => effects::finish(&vfx, &svc, &f, asset, other, &actor, run_id.as_deref()),
+        let clip = f.made_for();
+        let files = [asset["path"].as_str().unwrap_or_default().to_string()];
+        let done = land_mask(&vfx, &svc, &f.dir, &clip, asset.clone(), &after, &actor, run_id.as_deref());
+        or_wait(done, &f.dir, &out, &files, || {
+            Landing::Edit(Box::new(Edit { actor, run_id, edit: What::Mask { made_for: clip, asset, after } }))
         })
+        .await
     }).with_size(size).about(subject)))
 }
 

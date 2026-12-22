@@ -339,3 +339,27 @@ async fn what_is_done_before_a_failure_is_not_done_again() {
         "only the last piece"
     );
 }
+
+/// Asked in one project, done while a copy of it is open: the sound is made for its own project, and goes on its clip
+/// there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_cleaning_goes_on_the_clip_of_the_project_it_was_asked_in() {
+    let engine = ScriptedEngine::new();
+    plays(&engine, quarter());
+    let (core, _) = core_with(engine.clone(), Arc::new(Hub)).await;
+    let (dir, seq) = project(&core, 12).await;
+    install(&core).await;
+    let held = core.hold_the_queue();
+    let ask = json!({ "sequence": seq, "items": ["c"], "amount": 0.5, "actor": human() });
+    let r = core.post("/api/noise", ask).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let copy = core.open_a_copy(&dir).await;
+    let before = core.contents().await;
+    held.let_go();
+    let j = job_done(&core, r.json()["id"].as_str().unwrap()).await;
+    core.waits_for(&j, &dir, &copy, &before).await;
+    let kept = |d: &PathBuf| d.join("media").join("clean").exists();
+    assert!(kept(&dir) && !kept(&copy));
+    core.lands_in(&dir, &before).await;
+    assert_eq!(clip(&core, &seq).await["sound"]["clean"], json!(0.5));
+}

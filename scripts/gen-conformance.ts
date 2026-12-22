@@ -629,6 +629,10 @@ function context() {
   ops(G, 'addAsset registers an asset', two, [{ op: 'addAsset', asset: asset('a2', 90) }])
   ops(G, 'setAsset patches proxy and missing', two, [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }])
   ops(G, 'setAsset patches metadata and dimensions', two, [{ op: 'setAsset', asset: 'a1', patch: { meta: { codec: 'h264' }, width: 1280, height: 720 } }])
+  const opaque = build(two, [{ op: 'setAsset', asset: 'a1', patch: { alpha: null, role: null } } as unknown as Op])
+  const clear = ops(G, 'setAsset gives an asset a field it lacked', opaque, [{ op: 'setAsset', asset: 'a1', patch: { alpha: true, width: null } }])
+  ops(G, 'its inverse takes the field away again', after(clear), inverseOf(clear))
+  ops(G, 'setAsset with null where a value must be is Invalid', two, [{ op: 'setAsset', asset: 'a1', patch: { hasAudio: null } } as unknown as Op], { want: 'Invalid' })
   ops(G, 'setAsset with a wrongly typed value is Invalid', two, [{ op: 'setAsset', asset: 'a1', patch: { durationFrames: 'long' } } as unknown as Op], { want: 'Invalid' })
   ops(G, 'removeAsset removes an unused asset', r, [{ op: 'removeAsset', asset: 'a9' }])
   ops(G, 'removeAsset of an asset a clip still uses is Invalid', two, [{ op: 'removeAsset', asset: 'a1' }], { want: 'Invalid' })
@@ -1492,6 +1496,12 @@ function trackFields() {
   ops(F, 'a look edit whose copy is on a locked track is Locked', copy, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { transform: { x: 5 } } }], { want: 'Locked' })
   ops(F, 'a split whose copy is on a locked track is Locked', copy, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r' }], { want: 'Locked' })
   ops(F, 'an edit that does not reach the copy is not refused', copy, [{ op: 'setItem', sequence: SEQ, item: 'c1', patch: { volumeDb: -3 } }])
+
+  // The copy's id grows with each cut (`<right id>-<copy id>`) until it would pass 64 characters.
+  const top = build(two, [{ op: 'addTrack', sequence: SEQ, kind: 'video', name: 'Top', id: 'top' }, { op: 'addItem', sequence: SEQ, track: 'top', item: { ...clip('i_copy00', 0, 0, 30), linkedTo: 'c1', audio: false } }])
+  const cuts = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ op: 'splitItem', sequence: SEQ, item: n === 1 ? 'c1' : `i_right${n - 1}`, at: 3 * n, rightId: `i_right${n}` }) as Op)
+  ops('split', 'a clip with a Subject on top copy is cut eight times, left to right', top, cuts)
+  ops('split', 'a right half with the longest id there is keeps its copy', top, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 10, rightId: 'r'.repeat(64) }])
 
   // Links.
   const pair = build(two, [

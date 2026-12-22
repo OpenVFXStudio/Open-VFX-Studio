@@ -9,7 +9,7 @@
 //! Images and videos become project media; captions become caption items on
 //! the clips of the file they were heard in ([`super::captions`]).
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ovs_project::Actor;
@@ -26,12 +26,15 @@ use super::recipe_card::{
 };
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobCtx, JobError};
+use crate::landing::{Edit, Landing, Media, What, or_wait, still_there, waits};
 use crate::licence;
 use crate::service::ProjectService;
 
 /// What a generate request asks for, checked before the job starts.
 #[derive(Debug, Clone)]
 pub struct Request {
+    /// The project it was asked in: its results go there, whatever is open when it runs ([`crate::landing`]).
+    pub project: PathBuf,
     pub recipe: Recipe,
     pub inputs: Map<String, Value>,
     pub actor: Actor,
@@ -600,6 +603,7 @@ fn prepare_with(
         technique: None,
     };
     Ok(Request {
+        project: dir,
         again: None,
         look: None,
         words_of: None,
@@ -647,15 +651,16 @@ pub fn engine_job(
     job
 }
 
-/// The job body. The job's folder (`generated/<job>`) stays only with files the model finished: after a cancel, a
-/// failed run or a failed encode nothing of it is left, and captions leave no folder.
+/// The job body, in the project it was asked in. The job's folder (`generated/<job>`) stays only with files the model
+/// finished: after a cancel, a failed run or a failed encode nothing of it is left, and captions leave no folder.
 pub async fn run(
     m: Arc<Models>,
     svc: Arc<ProjectService>,
     req: Request,
     ctx: JobCtx,
 ) -> Result<Value, JobError> {
-    let (dir, _) = svc.require().map_err(|e| JobError::failed(e.message))?;
+    let dir = req.project.clone();
+    still_there(&dir)?;
     let rel = format!("generated/{}", ctx.id());
     let out = dir.join(&rel);
     let mut work = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
@@ -732,16 +737,40 @@ pub async fn run(
             import(&svc, &dir, &out, &rel, &[name.to_string()], &req).await
         }
         Some("captions") => {
-            // Captions line up with clips of the project they were asked for: never another one.
-            if !svc
-                .dir()
-                .is_some_and(|d| crate::recording::same_folder(&d, &dir))
-            {
-                return Err(JobError::failed(
-                    "another project was opened before the captions were ready, so they were not placed",
-                ));
+            let (segments, run_id) = (&result["segments"], req.run_id.as_deref());
+            let what = if req.words_of.is_some() {
+                "Word times"
+            } else {
+                "Captions"
+            };
+            let label = format!("{what} from {}", req.recipe.name);
+            let heard = super::captions::Heard {
+                inputs: &req.inputs,
+                segments,
+                label: &label,
+                words_of: req.words_of.as_deref(),
+            };
+            let pins = pin_ops(&svc, &req);
+            let placed = super::captions::place(&svc, &dir, heard, &req.actor, run_id, pins);
+            let mut said = or_wait(placed, &dir, &out, &[], || {
+                Landing::Edit(Box::new(Edit {
+                    actor: req.actor.clone(),
+                    run_id: req.run_id.clone(),
+                    edit: What::Captions {
+                        inputs: req.inputs.clone(),
+                        segments: segments.clone(),
+                        label: label.clone(),
+                        words_of: req.words_of.clone(),
+                    },
+                }))
+            })
+            .await?;
+            if waits(&said) {
+                work.keep();
+                // What the file says is an answer by itself (an agent listens to a voice take this way).
+                said["lines"] = super::captions::lines_of(segments);
             }
-            super::captions::place(&svc, &req, &result["segments"])
+            Ok(said)
         }
         other => Err(JobError::failed(format!(
             "the model returned {other:?}, which OVS does not know"
@@ -894,7 +923,7 @@ async fn import(
 }
 
 /// What [`import_files`] imports: the files (names inside `out`, `rel` its path in `project`, the project the job
-/// began in), who asked, and what each asset keeps (`meta`, and `card` as `meta.recipe`).
+/// was asked in), who asked, and what each asset keeps (`meta`, and `card` as `meta.recipe`).
 pub(crate) struct Made<'a> {
     pub project: &'a Path,
     pub out: &'a Path,
@@ -907,8 +936,8 @@ pub(crate) struct Made<'a> {
 }
 
 /// Imports files a model wrote as project assets in one undoable step, with the ops `extra` makes (a pin); no recipe
-/// needed (a pipeline's results too). Its result: `{assets, files}`. Only into the project the job began in: when
-/// another is open, the result waits in its folder (`landing.json`, see [`land_waiting`]) and the result is
+/// needed (a pipeline's results too). Its result: `{assets, files}`. Only into the project the job was asked
+/// in: when another is open, the result waits in its folder ([`crate::landing`]) and the result is
 /// `{waitingFor, waitingForName, files}`.
 pub(crate) async fn import_files(
     svc: &Arc<ProjectService>,
@@ -951,102 +980,20 @@ pub(crate) async fn import_files(
         },
         extra,
     )
-    .await;
-    match assets {
-        Ok(assets) => Ok(
-            json!({ "assets": assets.iter().map(|a| a.id.clone()).collect::<Vec<_>>(), "files": paths }),
-        ),
-        Err(e) if e.code == "ProjectChanged" => {
-            let waiting = Landing {
-                files: files.to_vec(),
-                rel: rel.to_string(),
-                actor: actor.clone(),
-                meta: meta.clone(),
-                card: card.clone(),
-            };
-            let body = serde_json::to_vec_pretty(&waiting).map_err(JobError::failed)?;
-            ovs_disk::write_whole(&out.join(LANDING), body).map_err(JobError::failed)?;
-            Ok(json!({
-                "waitingFor": project.to_string_lossy(),
-                "waitingForName": crate::recording::project_name(project),
-                "files": paths,
-            }))
-        }
-        Err(e) => Err(JobError::failed(e.message)),
-    }
-}
-
-/// The file a result that could not land (another project was open) waits in, inside its job's folder.
-const LANDING: &str = "landing.json";
-
-/// A result waiting for its project: what [`import_files`] would have imported. The run it was made in is not kept
-/// (it is over by the time the project opens again), nor a look's pin (the project's pins may have moved since).
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Landing {
-    files: Vec<String>,
-    rel: String,
-    actor: Actor,
-    meta: Map<String, Value>,
-    card: RecipeCard,
-}
-
-/// Lands the results waiting in `project` (just opened): each `generated/<job>/landing.json` is imported as its job
-/// would have, one undoable step each, and removed. A folder is taken first (the file renamed), so a second open
-/// at the same time lands nothing twice; one that fails keeps its file for the next open.
-pub async fn land_waiting(svc: &Arc<ProjectService>, project: &Path) {
-    let Ok(dirs) = std::fs::read_dir(project.join("generated")) else {
-        return;
-    };
-    for d in dirs.flatten() {
-        let out = d.path();
-        let taking = out.join("landing.taking");
-        // Not flushed: the file was when it was written; only its name changes, here and back.
-        if std::fs::rename(out.join(LANDING), &taking).is_err() {
-            continue;
-        }
-        let back = || {
-            // Not flushed: as above.
-            let _ = std::fs::rename(&taking, out.join(LANDING));
-        };
-        let Some(w) = std::fs::read(&taking)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Landing>(&b).ok())
-        else {
-            eprintln!("warning: cannot read {}", taking.display());
-            back();
-            continue;
-        };
-        let landed = import_files(
-            svc,
-            Made {
-                project,
-                out: &out,
-                rel: &w.rel,
-                files: &w.files,
-                actor: &w.actor,
-                run_id: None,
-                meta: &w.meta,
-                card: &w.card,
-            },
-            Vec::new,
-        )
-        .await;
-        match landed {
-            // Landed; or another project opened meanwhile and import_files wrote landing.json again.
-            Ok(_) => {
-                let _ = std::fs::remove_file(&taking);
-            }
-            Err(e) => {
-                eprintln!(
-                    "warning: {} did not land: {}",
-                    out.display(),
-                    e.message().unwrap_or("cancelled")
-                );
-                back();
-            }
-        }
-    }
+    .await
+    .map(|assets| {
+        json!({ "assets": assets.iter().map(|a| a.id.clone()).collect::<Vec<_>>(), "files": paths })
+    });
+    or_wait(assets, project, out, &paths, || {
+        Landing::Media(Box::new(Media {
+            files: files.to_vec(),
+            rel: rel.to_string(),
+            actor: actor.clone(),
+            meta: meta.clone(),
+            card: card.clone(),
+        }))
+    })
+    .await
 }
 
 /// Numbered PNG frames → MP4 with OVS's ffmpeg: the H.264 encoder the renderer uses (the card's or

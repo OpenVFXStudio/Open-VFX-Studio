@@ -237,9 +237,10 @@ async fn a_failed_encode_leaves_nothing() {
     .await;
 }
 
-/// How many `generated/<job>` folders the project has.
+/// How many `generated/<job>` folders the project has (the jobs' records beside them are files).
 fn job_folders(dir: &Path) -> usize {
-    std::fs::read_dir(dir.join("generated")).map_or(0, |d| d.count())
+    std::fs::read_dir(dir.join("generated"))
+        .map_or(0, |d| d.flatten().filter(|e| e.path().is_dir()).count())
 }
 
 /// The core reads its own stdin all its life (`--exit-on-stdin-eof`). On Windows, ffmpeg given that same pipe blocks in

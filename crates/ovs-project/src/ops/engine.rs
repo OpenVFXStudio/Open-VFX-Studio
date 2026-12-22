@@ -162,6 +162,23 @@ fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
+/// The id of a linked copy's right half when its original is split: `<rightId>-<copy id>`, which grows with every cut;
+/// one past the 64 characters an id may have ends in a hash of the whole (FNV-1a, 32 bits). TS `copyRightId`.
+fn copy_right_id(right_id: &str, copy: &str) -> String {
+    let id = format!("{right_id}-{copy}");
+    if id.chars().count() <= 64 {
+        return id;
+    }
+    let hash = id.bytes().fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    let start: String = right_id.chars().take(55).collect();
+    format!("{start}-{hash:08x}")
+}
+
+/// The fields an asset need not have: a null in a `setAsset` patch takes one away. TS `ASSET_OPTIONAL`.
+const ASSET_OPTIONAL: [&str; 6] = ["missing", "role", "of", "maskFromSec", "maskToSec", "alpha"];
+
 fn to_map<T: Serialize>(t: &T) -> Map<String, Value> {
     match serde_json::to_value(t) {
         Ok(Value::Object(m)) => m,
@@ -1712,7 +1729,7 @@ impl Ctx<'_> {
             ));
         }
         // Subject on top: every copy of a clip that reaches past the split point is split too (or, starting at or after
-        // it, moves to the new piece), so each piece keeps its copy. Its right half is `<rightId>-<copy id>`, so a
+        // it, moves to the new piece), so each piece keeps its copy. Its right half is named by [`copy_right_id`], so a
         // replay makes the same ids. A copy held by someone else refuses the split, as a speed edit's mirror does. TS
         // `splitItem`.
         let mut copies: Vec<ClipItem> = Vec::new();
@@ -1734,7 +1751,7 @@ impl Ctx<'_> {
             self.check_access(None, &Item::Clip(c.clone()))?;
         }
         for c in &copies {
-            let cid = format!("{right_id}-{}", c.id);
+            let cid = copy_right_id(&right_id, &c.id);
             if c.start < at && self.item_id_taken(&cid) {
                 return Err(invalid(
                     format!(
@@ -1762,7 +1779,7 @@ impl Ctx<'_> {
                 self.replace(&seq, cti, Item::Clip(c), Item::Clip(moved), cti)?;
                 continue;
             }
-            let cid = format!("{right_id}-{}", c.id);
+            let cid = copy_right_id(&right_id, &c.id);
             let (cl, cr) = split_pieces(self.seq(&seq), &Item::Clip(c.clone()), at, &cid);
             self.replace(&seq, cti, Item::Clip(c), cl, cti)?;
             let mut cr = in_step_item(cr);
@@ -2377,11 +2394,23 @@ impl Ctx<'_> {
         let mut next = to_map(&old);
         let mut back = Map::new();
         for (k, v) in patch {
-            // A key the asset lacks would be `undefined` in TS, which JSON (and so the history) drops.
-            if let Some(ov) = next.get(k) {
-                back.insert(k.clone(), ov.clone());
+            // What the asset lacked is given back as null, which takes it away again. (A key no asset has is
+            // `undefined` in TS, which JSON, and so the history, drops.)
+            let optional = ASSET_OPTIONAL.contains(&k.as_str());
+            match next.get(k) {
+                Some(ov) => {
+                    back.insert(k.clone(), ov.clone());
+                }
+                None if optional => {
+                    back.insert(k.clone(), Value::Null);
+                }
+                None => {}
             }
-            next.insert(k.clone(), v.clone());
+            if optional && v.is_null() {
+                next.remove(k);
+            } else {
+                next.insert(k.clone(), v.clone());
+            }
         }
         let a: Asset =
             parse_json(Value::Object(next)).map_err(|e| invalid(format!("asset: {e}"), None))?;

@@ -46,13 +46,13 @@ describe('opening a project while the welcome agent works', () => {
     expect(useStudio.getState().toast).toBeNull()
   })
 
-  it('from an open project: one question names the pose edits, the jobs whose result has nowhere to go, and the agent', async () => {
+  it('from an open project: one question names the pose edits, the jobs that stop, and the agent', async () => {
     const job = (id: string, kind: string, state: string) => ({ id, kind, label: id, subject: id, state, progress: 0, etaSec: null, error: null, result: null, log: [] })
-    const open = () => useStudio.setState({ project: { id: 'p', assets: {} } as never, controlEdit: { asset: 'm', dirty: true } as never, jobs: [job('a.mp4', 'vfx-mask', 'running'), job('b.mp4', 'render', 'running'), job('SAM', 'install-model', 'running'), job('c.mp4', 'vfx-mask', 'done')] })
+    const open = () => useStudio.setState({ project: { id: 'p', assets: {} } as never, controlEdit: { asset: 'm', dirty: true } as never, jobs: [job('Titles', 'chain', 'running'), job('a.mp4', 'vfx-mask', 'running'), job('b.mp4', 'render', 'running'), job('SAM', 'install-model', 'running'), job('c.mp4', 'vfx-mask', 'done')] })
     render(<ConfirmDialog />)
     open()
     const kept = perform('open', ['C:/work/other'])
-    expect((await screen.findByRole('dialog')).textContent).toContain('Your pose changes will be lost. Not finished, so lost: Mask: a.mp4. The agent will stop.')
+    expect((await screen.findByRole('dialog')).textContent).toContain('Your pose changes will be lost. Stops halfway: Titles. The agent will stop.')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(await kept).toBe(false)
     expect(posts).toEqual([])
@@ -87,8 +87,9 @@ describe('opening a project while the welcome agent works', () => {
     useStudio.setState({ recording: null })
   })
 
-  it('with the agent idle it opens at once', async () => {
-    useStudio.setState({ chat: EMPTY_CHAT })
+  it('with the agent idle it opens at once; a mask being made ends in its own project, so nothing is asked', async () => {
+    const mask = { id: 'm', kind: 'vfx-mask', label: 'Mask: a.mp4', state: 'running', progress: 0, etaSec: null, error: null, result: null, log: [] }
+    useStudio.setState({ chat: EMPTY_CHAT, project: { id: 'p', assets: {} } as never, jobs: [mask] as never })
     render(<ConfirmDialog />)
     await perform('open', ['C:/work/내 프로젝트'])
     expect(screen.queryByRole('dialog')).toBeNull()

@@ -1614,6 +1614,8 @@ pub struct ToolSession {
     fps: Mutex<Option<FpsInfo>>,
     /// Models whose notes this session was given (or that had none when it first used them).
     pub(crate) read: Mutex<HashSet<String>>,
+    /// The failed jobs of this connection the agent has heard of.
+    failed_told: Mutex<HashSet<String>>,
 }
 
 /// Schema check of a call's arguments: the tool error for an unknown tool or arguments that do not fit (as in the TS
@@ -1709,6 +1711,7 @@ impl ToolSession {
             seen: Mutex::new(HashMap::new()),
             fps: Mutex::new(None),
             read: Mutex::new(HashSet::new()),
+            failed_told: Mutex::new(HashSet::new()),
         }
     }
 
@@ -1783,6 +1786,8 @@ impl ToolSession {
     fn forget_project(&self) {
         *self.fps.lock().unwrap() = None;
         self.seen.lock().unwrap().clear();
+        // Its open runs stay with it: an edit of the new project cannot be in one.
+        self.forget_runs();
     }
 
     /// A model was written: this session knows the notes it gave, or hears that it gave none.
@@ -2014,10 +2019,47 @@ impl ToolSession {
                 Err(_) => {}
             }
         }
-        match self.run(name, &args, c).await {
+        let r = match self.run(name, &args, c).await {
             Ok(r) => r,
             Err(e) => error_result(&e),
+        };
+        self.with_failures(c, r).await
+    }
+
+    /// `r`, and under it each job this connection started that failed since: an agent that went on with something else
+    /// hears of it with its next call, once.
+    async fn with_failures<C: Core>(&self, c: &C, mut r: CallToolResult) -> CallToolResult {
+        let new: Vec<String> = {
+            let mut told = self.failed_told.lock().unwrap();
+            let ids = c.failed_jobs().into_iter();
+            ids.filter(|id| told.insert(id.clone())).collect()
+        };
+        if new.is_empty() {
+            return r;
         }
+        // The answer itself may be about it (get_job, get_status).
+        let said: Vec<String> = (r.content.iter())
+            .filter_map(|c| c.as_text().map(|t| t.text.clone()))
+            .filter(|t| t.contains("\"failed\""))
+            .collect();
+        let new = new
+            .iter()
+            .filter(|id| !said.iter().any(|t| t.contains(*id)));
+        for id in new {
+            let Ok(j) = c
+                .request("GET", &format!("/api/jobs/{}", enc(id)), None)
+                .await
+            else {
+                continue;
+            };
+            let why = j["error"].as_str().unwrap_or("no reason was given");
+            r.content.push(ContentBlock::text(format!(
+                "A job you started has failed: {} ({id}): {}. get_job says more.",
+                j["label"].as_str().unwrap_or("a job"),
+                crate::answers::one_line(why).trim_end_matches('.')
+            )));
+        }
+        r
     }
 
     /// The item as the core has it, for the tools that need its timing: `(item, version to expect)`. The version is the
@@ -2899,11 +2941,15 @@ impl ToolSession {
                     Ok(None) => return Ok(fail("No run is active; call begin_run first.")),
                     Err(e) => return Ok(fail(e)),
                 };
-                self.runs.lock().unwrap().retain(|r| r != &id);
-                Ok(json_result(
-                    &c.request("POST", &format!("/api/runs/{}/end", enc(&id)), None)
-                        .await?,
-                ))
+                let ended = c
+                    .request("POST", &format!("/api/runs/{}/end", enc(&id)), None)
+                    .await;
+                // One the core did not end stays open here too, to be ended again.
+                let gone = |e: &ClientError| e.core().is_some_and(|c| c.status == 404);
+                if ended.as_ref().map_or_else(gone, |_| true) {
+                    self.runs.lock().unwrap().retain(|r| r != &id);
+                }
+                Ok(json_result(&ended?))
             }
             "undo_run" => {
                 let mut body = Map::new();
@@ -3126,7 +3172,12 @@ impl ToolSession {
                             }
                             None => json!(v),
                         };
-                        ops.push(json!({ "op": "setItem", "sequence": seq, "item": it["item"], "patch": { "volumeDb": volume } }));
+                        let mut op = json!({ "op": "setItem", "sequence": seq, "item": it["item"], "patch": { "volumeDb": volume } });
+                        // Measuring takes a while: a volume the user set meanwhile is not written over.
+                        if it["version"].is_number() {
+                            op["expect"] = it["version"].clone();
+                        }
+                        ops.push(op);
                     }
                     levelled.push(json!({ "item": it["item"], "fromLufs": lufs, "volumeDb": v }));
                 }

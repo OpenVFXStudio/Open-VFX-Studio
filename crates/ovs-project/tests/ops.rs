@@ -659,11 +659,9 @@ inverse_cases! {
     ]);
 }
 
-/// TS patches `{ proxy, missing: true }`; its in-memory inverse carries `missing: undefined` (delete the key),
-/// which JSON cannot hold. Rust follows the JSON form (see the report), so this checks the round trip of a key
-/// the asset already has, plus that `missing` is not reported as restored.
+/// A field the asset lacked is null in the inverse, which takes it away again.
 #[test]
-fn inverse_of_set_asset_with_a_key_the_asset_lacks_drops_that_key_like_the_json_history() {
+fn inverse_of_set_asset_with_a_field_the_asset_lacks_takes_it_away_again() {
     let b = base();
     let (s, fwd) = ok(run(
         &b.state,
@@ -672,11 +670,12 @@ fn inverse_of_set_asset_with_a_key_the_asset_lacks_drops_that_key_like_the_json_
     ));
     assert_eq!(
         serde_json::to_value(&fwd.inverse).unwrap(),
-        json!([{ "op": "setAsset", "asset": "a1", "patch": { "proxy": null } }])
+        json!([{ "op": "setAsset", "asset": "a1", "patch": { "proxy": null, "missing": null } }])
     );
+    assert_eq!(s.project.assets["a1"].missing, Some(true));
     let mut back = s.clone();
     apply(&mut back, &human(), &fwd.inverse, ApplyOpts::default()).unwrap();
-    assert_eq!(back.project.assets["a1"].proxy, None);
+    assert_eq!(back.project.assets["a1"], b.state.project.assets["a1"]);
 }
 
 #[test]
@@ -1140,11 +1139,11 @@ fn typed_ops_round_trip_through_json() {
 }
 
 #[test]
-fn set_asset_and_add_asset_with_a_null_missing_are_invalid() {
+fn an_asset_added_with_a_null_missing_and_a_null_where_a_value_must_be_are_invalid() {
     let b = base();
     let e = err(run(
         &b.state,
-        json!([{ "op": "setAsset", "asset": "a1", "patch": { "missing": null } }]),
+        json!([{ "op": "setAsset", "asset": "a1", "patch": { "path": null } }]),
         &human(),
     ));
     assert_eq!(e.code, "Invalid");

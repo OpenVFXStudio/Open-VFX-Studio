@@ -113,7 +113,7 @@ pub fn clip_sound_path(req: &ClipSoundReq, project_dir: &Path) -> Result<PathBuf
         None => req.range.0.to_string(),
     };
     let mut parts = vec![
-        "clip-tone-1".to_string(),
+        "clip-tone-2".to_string(),
         stamp(&req.src)?,
         from,
         serde_json::to_string(tone).map_err(|e| bad(e.to_string()))?,
@@ -309,10 +309,7 @@ pub async fn clip_sound_run(
         "aformat=sample_fmts=fltp:sample_rates={}:channel_layouts=stereo",
         req.sample_rate
     )];
-    if lead > 0 {
-        // The sound's place in the file is counted from where the reading starts, also when it begins later.
-        chain.push("aresample=async=1:first_pts=0".into());
-    }
+    chain.push(ovs_media::KEEP_PLACE.into());
     chain.push(format!("atrim=end_sample={}", lead + total));
     chain.push("asetpts=PTS-STARTPTS".into());
     if late > 0 {

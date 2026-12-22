@@ -12,8 +12,9 @@ use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobError, JobSpec};
+use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::service::ProjectService;
-use crate::vfx::{Found, find_clip};
+use crate::vfx::{Found, MadeFor, find_clip};
 
 /// The amount a clip is steadied by when nobody says one.
 pub const USUAL: f64 = 1.0;
@@ -64,6 +65,24 @@ fn put(
     Ok(json!({ "touched": a.touched, "rev": a.rev, "entryId": a.entry_id, "steady": steady }))
 }
 
+/// What the job ends with: the clip may have been moved or cut meanwhile, so it is looked up again; where it shows more
+/// now, the zoom covers what was asked for.
+pub(crate) fn land(
+    svc: &ProjectService,
+    project: &Path,
+    clip: &MadeFor,
+    steady: Steady,
+    actor: &Actor,
+    run_id: Option<&str>,
+) -> ApiResult<Value> {
+    let Some(now) = clip.find(svc, project)? else {
+        return Err(ApiError::not_found(
+            "the clip was deleted or shows another source",
+        ));
+    };
+    put(svc, project, &now, Some(steady), actor, run_id)
+}
+
 /// Steadies clip `item` by `amount` (0 or none: takes it off). The edit's answer when the clip was measured before;
 /// else `{job}`, whose result it is.
 pub async fn set_steady(
@@ -97,12 +116,13 @@ pub async fn set_steady(
     let subject = (f.src_path.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let (svc2, item, sequence) = (svc.clone(), item.to_string(), f.sequence.clone());
+    let svc2 = svc.clone();
     let spec = JobSpec::new(
         super::STEADY_KIND,
         format!("Steady: {subject}"),
         false,
         move |ctx| async move {
+            still_there(&dir)?;
             let c = ctx.clone();
             let progress: Progress = Arc::new(move |p| c.progress(p.min(0.99)));
             let cancel = ctx.cancel_token();
@@ -110,10 +130,20 @@ pub async fn set_steady(
                 Err(RenderError::Cancelled) => return Err(JobError::Cancelled),
                 r => r.map_err(JobError::failed)?,
             };
-            // The clip may have been moved or cut meanwhile: it is looked up again, and where it shows more now, the
-            // zoom covers what was asked for.
-            let now = find_clip(&svc2, &item, Some(&sequence)).map_err(JobError::failed)?;
-            put(&svc2, &dir, &now, Some(s), &actor, run_id.as_deref()).map_err(JobError::failed)
+            let made_for = f.made_for();
+            let done = land(&svc2, &dir, &made_for, s, &actor, run_id.as_deref());
+            let out = dir.join("generated").join(ctx.id());
+            or_wait(done, &dir, &out, &[], || {
+                Landing::Edit(Box::new(Edit {
+                    actor,
+                    run_id,
+                    edit: What::Steady {
+                        made_for,
+                        steady: s,
+                    },
+                }))
+            })
+            .await
         },
     )
     .with_size((range.1 - range.0) as f64)

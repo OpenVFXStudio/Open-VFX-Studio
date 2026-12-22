@@ -78,10 +78,23 @@ impl Drop for MaskFiles {
 
 /// Writes the mask pictures of a graph (blocking: call it off the async threads).
 pub fn write_all(files: &[Arc<MaskFile>]) -> io::Result<MaskFiles> {
-    let mut made = MaskFiles::default();
+    write_all_with(files, |_| Ok(()))
+}
+
+/// [`write_all`], asking `go` before each picture with how far it is (0 to 1): its error stops it, and what was written
+/// goes. A long moving mask takes minutes.
+pub fn write_all_with(
+    files: &[Arc<MaskFile>],
+    mut go: impl FnMut(f64) -> io::Result<()>,
+) -> io::Result<MaskFiles> {
+    let all: usize = files.iter().map(|f| f.frames.len()).sum();
+    let (mut n, mut made) = (0, MaskFiles::default());
     for f in files {
         made.0.push(f.path.clone());
-        f.write()?;
+        f.write(|| {
+            n += 1;
+            go((n - 1) as f64 / all as f64)
+        })?;
     }
     Ok(made)
 }
@@ -118,12 +131,13 @@ impl MaskFile {
         }
     }
 
-    fn write(&self) -> io::Result<()> {
+    fn write(&self, mut before_each: impl FnMut() -> io::Result<()>) -> io::Result<()> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let mut out = io::BufWriter::new(std::fs::File::create(&self.path)?);
         for f in &self.frames {
+            before_each()?;
             let grey = draw(f, self.w, self.h, self.k);
             write_png(&mut out, &grey, self.w, self.h)?;
         }
