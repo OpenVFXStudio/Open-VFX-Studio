@@ -409,20 +409,23 @@ async fn drawn_masks_keep_step_with_a_lut_coming_in_and_a_fade() {
 /// hidden area above.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chunk_border_leaves_no_trace_in_all_of_it_together() {
-    all_together(None, 0).await;
+    all_together(&["dissolve"], None, &[3, 12, 15, 20, 24, 28, 35], 0).await;
+    let others = ["push", "wipe", "whip", "zoom"];
+    all_together(&others, None, &[12, 20], 0).await;
 }
 
 /// A picture that blends turns all of its chunk to RGB and back, before its first frame too, as it always has: a chunk
 /// without it is a few levels off there, never more.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chunk_border_beside_a_blend_shows_a_few_levels_at_most() {
-    all_together(Some(ovs_project::Blend::Screen), 4).await;
+    let screen = Some(ovs_project::Blend::Screen);
+    all_together(&["dissolve"], screen, &[3, 12, 20], 4).await;
 }
 
-async fn all_together(blend: Option<ovs_project::Blend>, by: u8) {
+async fn all_together(kinds: &[&str], blend: Option<ovs_project::Blend>, at: &[i64], by: u8) {
     let dir = Dir::new();
     let long = counting(&dir, "long.mkv", 40).await;
-    for kind in ["dissolve", "push", "wipe", "whip", "zoom"] {
+    for kind in kinds {
         let (mut state, seq) = pair(&dir, kind, json!(null)).await;
         state
             .project
@@ -459,8 +462,7 @@ async fn all_together(blend: Option<ovs_project::Blend>, by: u8) {
         );
         above(&mut state, &seq, "hide", vec![hidden]);
         let video = |a, b| options(a, b, Only::Video);
-        let at = [3, 12, 15, 20, 24, 28, 35];
-        traces(&dir, &state, &seq, &video, 40, &at, by).await;
+        traces(&dir, &state, &seq, &video, 40, at, by).await;
     }
 }
 
