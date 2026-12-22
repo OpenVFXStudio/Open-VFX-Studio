@@ -205,11 +205,7 @@ async fn evened_out_words_are_closer_and_as_loud_as_before_together() {
         let apart = db(loud) - db(quiet);
         assert!(apart < most && apart < last, "{even}: {apart:.1} dB apart");
         last = apart;
-        let all = db(rms(&x))
-            - db(rms(&vec![
-                0.25f32 * (0.4f32 * 1.04).sqrt() / 2f32.sqrt();
-                9
-            ]));
+        let all = db(rms(&x)) - db(rms(&[0.25f32 * (0.4f32 * 1.04).sqrt() / 2f32.sqrt(); 9]));
         assert!(all.abs() < 3.0, "{even}: {all:.1} dB louder in all");
     }
 }
