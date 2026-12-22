@@ -16,7 +16,7 @@ describe("the installer's own words", () => {
   })
   it('asks about what an agent made by itself, and Enter or a silent run deletes nothing', () => {
     const macro = nsh.slice(nsh.indexOf('!macro ovsAskDeleteMade VAR'))
-    expect(macro).toContain('It cannot be downloaded again.')
+    expect(macro).toContain('They cannot be downloaded again.')
     expect(macro).toContain('다시 내려받을 수 없어요.')
     const script = readFileSync(new URL('../installer.nsh', import.meta.url), 'utf8')
     const questions = script.split('\n').filter((l) => l.includes('MB_YESNO'))
