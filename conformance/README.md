@@ -206,7 +206,8 @@ per-frame sum `P(a) = 0`, `P(i + 1) = P(i) + r(i)`; `D(m) = (m - a) * r(a)` for 
   "call": { "fn": "rippleDelete", "items": ["b"] },  // the planner and its arguments, see below
   "expect": {
     "state": { "project": {…}, "sequences": [ … ] }, // after the plan's ops, applied as one batch (human, no locks)
-    "stopped": null | { "why": "locked" | "noRoom" | "collision" | "drifted", "track": "V2" },
+    "stopped": null | { "why": "locked" | "noRoom" | "collision" | "drifted", "track": "V2",
+                        "held": { "tracks": ["V2", "A1"], "linked": [] } },  // a ripple that was held up only
     "created": ["i-1"]                               // detachAudio and duplicateItems only
   }
 }
@@ -227,6 +228,12 @@ The three ripples (`rippleDelete`, `closeGap`, `insertGap` without `tracks`) lea
 as they are, but for a track the edit is made on. A clip on a `ripple: false` track that shares a `link` with one that goes,
 or is its Subject-on-top copy or original (over any number of such steps; the one that starts nearest counts, on a tie the
 first in the file), goes by the same frames when that place is free once all have gone; else it stays: `drifted`.
+
+When a gap closes, captions on the tracks that ripple never hold it up: the frames that close are cut out of them (both ends
+go where a marker there goes) by one `trimItem` of the end before the move, and one that is left with fewer than 6 frames is deleted. The items the
+ripple is made on are not cut. `held` lists, in the file's order, every other track with less room than was to close:
+`linked` where the item in the way shares a `link` with one the ripple is made on, or is its Subject-on-top copy or original,
+and `tracks` for the rest.
 
 `detachAudio` may take the sound of assets with `kind` "video" and `hasAudio`. New ids come from one counter per call,
 `<prefix>-<n>` from 1, with the prefixes `i` (item), `l` (link) and `t` (track), made in this order: `detachAudio`, for each

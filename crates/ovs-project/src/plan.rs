@@ -7,12 +7,15 @@
 //! - Items on a locked track are left out (`stopped` locked, with the track) and the rest is done.
 //! - A Subject-on-top copy (`linkedTo`) comes along with its original; clips that share a `link` only when the caller
 //!   passes them ([`with_linked`]).
-//! - Nothing is overwritten and nothing is deleted but what was named.
+//! - Nothing is overwritten and nothing is deleted but what was named, and what a ripple cuts out of the captions.
 //! - Markers and review comments (resolved ones too) follow a ripple by one rule, and no other plan.
 //! - A ripple takes the unlocked tracks along, but for those with `ripple` false ("Follow cuts" off): they neither move
 //!   nor hold it up. The tracks the edit is made on always take part. What belongs to something that goes (a linked
 //!   partner, a Subject-on-top copy or its original) goes along on such a track where there is room, else it stays and
 //!   has `Drifted`.
+//! - Captions never hold a ripple up: they are words over the picture, so the frames that close are cut out of them, and
+//!   one of which next to nothing is left goes ([`CAPTION_MIN`]). The items the edit is made on are left as the edit makes
+//!   them.
 //! - The first op on an item carries `expect`, the version the plan was made for.
 //!
 //! Both languages are pinned by `conformance/plan/plan-cases.json`: a change here is a change there.
@@ -23,6 +26,9 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::schema::{ClipItem, DEFAULT_TRANSFORM, Item, Sequence, TrackKind};
+
+/// A caption that a ripple cuts shorter than this many frames goes: it would only flash (0.2 s at 30 fps).
+pub const CAPTION_MIN: i64 = 6;
 
 /// Why a plan does less than was asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -45,6 +51,9 @@ pub struct Stop {
     pub why: Why,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track: Option<String>,
+    /// `Collision`: it held a ripple up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held>,
     /// `Collision`: the item in the way.
     #[serde(skip)]
     pub item: Option<String>,
@@ -54,6 +63,26 @@ pub struct Stop {
     /// `Collision`: the frames it falls short of what was asked.
     #[serde(skip)]
     pub short: i64,
+}
+
+/// All the tracks that hold a ripple up, but for those it is made on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Held {
+    /// Those that could stay out of it (`ripple` false).
+    pub tracks: Vec<String>,
+    /// Those where the item in the way belongs to one the edit is made on, so it should go along.
+    pub linked: Vec<String>,
+    /// What is in the way on them.
+    #[serde(skip)]
+    pub by: Vec<HeldBy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldBy {
+    pub track: String,
+    pub item: String,
+    /// The frame the item ends at once the plan is done.
+    pub until: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -89,6 +118,16 @@ struct Cell {
     named: bool,
     /// The ripple is made on it: it does not lead its partners.
     edited: bool,
+    caption: bool,
+    /// A caption: the frames a ripple is cutting out of it.
+    lost: i64,
+}
+
+impl Cell {
+    /// A caption makes way for a ripple, unless the ripple is made on it.
+    fn gives_way(&self) -> bool {
+        self.caption && !self.edited
+    }
 }
 
 struct Row {
@@ -98,6 +137,8 @@ struct Row {
     muted: bool,
     /// A ripple moves its items and is held up by them.
     ripples: bool,
+    /// The ripple is made on it.
+    own: bool,
     /// Indices in [`Board::cells`], by start.
     cells: Vec<usize>,
 }
@@ -121,6 +162,8 @@ struct Board<'a> {
     ops: Vec<Value>,
     /// The first reason, with the cell in the way.
     stopped: Option<(Stop, Option<usize>)>,
+    /// What held a ripple up: the row, the cell in the way there, and whether that belongs to an edited one.
+    held: Vec<(usize, usize, bool)>,
     shifted: i64,
     drifted: Vec<String>,
 }
@@ -140,6 +183,8 @@ impl<'a> Board<'a> {
                 to: it.start(),
                 named: false,
                 edited: false,
+                caption: matches!(it, Item::Caption(_)),
+                lost: 0,
             }));
             rows.push(Row {
                 id: t.id.clone(),
@@ -147,6 +192,7 @@ impl<'a> Board<'a> {
                 locked: t.locked,
                 muted: t.muted,
                 ripples: !t.locked && t.ripple,
+                own: false,
                 cells: (first..cells.len()).collect(),
             });
         }
@@ -171,6 +217,7 @@ impl<'a> Board<'a> {
             marks,
             ops: Vec::new(),
             stopped: None,
+            held: Vec::new(),
             shifted: 0,
             drifted: Vec::new(),
         }
@@ -182,6 +229,7 @@ impl<'a> Board<'a> {
             let stop = Stop {
                 why,
                 track: Some(self.rows[row].id.clone()),
+                held: None,
                 item: by.map(|c| self.cells[c].id.clone()),
                 until: None,
                 short,
@@ -192,9 +240,31 @@ impl<'a> Board<'a> {
 
     fn plan(self) -> Plan {
         let cells = &self.cells;
+        let of = |row: usize| self.held.iter().filter(move |h| h.0 == row);
+        let ids = |linked: bool| -> Vec<String> {
+            let rows = self.order.iter().filter(|&&r| of(r).next().is_some());
+            rows.filter(|&&r| of(r).any(|h| h.2) == linked)
+                .map(|&r| self.rows[r].id.clone())
+                .collect()
+        };
+        let held = (!self.held.is_empty()).then(|| Held {
+            tracks: ids(false),
+            linked: ids(true),
+            by: self
+                .order
+                .iter()
+                .flat_map(|&r| of(r))
+                .map(|&(row, c, _)| HeldBy {
+                    track: self.rows[row].id.clone(),
+                    item: cells[c].id.clone(),
+                    until: cells[c].start + cells[c].len,
+                })
+                .collect(),
+        });
         Plan {
             stopped: self.stopped.map(|(s, by)| Stop {
                 until: by.map(|c| cells[c].start + cells[c].len),
+                held: held.filter(|_| s.why == Why::Collision),
                 ..s
             }),
             ops: self.ops,
@@ -306,6 +376,7 @@ impl<'a> Board<'a> {
             locked: false,
             muted: false,
             ripples: true,
+            own: false,
             cells: Vec::new(),
         });
         self.order.insert(at, self.rows.len() - 1);
@@ -348,6 +419,8 @@ impl<'a> Board<'a> {
             to: start,
             named: true,
             edited: false,
+            caption: item["type"] == "caption",
+            lost: 0,
         });
         let track = &self.rows[row].id;
         self.ops.push(
@@ -425,7 +498,8 @@ impl<'a> Board<'a> {
     fn edit(&mut self, cells: &[usize]) {
         for &c in cells {
             self.cells[c].edited = true;
-            self.rows[self.cells[c].row].ripples = true;
+            let row = &mut self.rows[self.cells[c].row];
+            (row.ripples, row.own) = (true, true);
         }
     }
 
@@ -501,6 +575,13 @@ impl<'a> Board<'a> {
         if !alone {
             self.take_partners();
         }
+        for row in self.order.clone() {
+            for c in self.rows[row].cells.clone().into_iter().rev() {
+                if self.cells[c].gives_way() {
+                    self.shorten(c);
+                }
+            }
+        }
         let mut targets = IndexMap::new();
         for &row in &self.order {
             for &c in &self.rows[row].cells {
@@ -519,6 +600,32 @@ impl<'a> Board<'a> {
             self.ops.push(
                 json!({ "op": op, "sequence": self.seq.id, key: m.id, "patch": { "at": m.to } }),
             );
+        }
+    }
+
+    /// Makes what a ripple cut out of a caption real, where it is; it moves after that.
+    fn shorten(&mut self, c: usize) {
+        let Cell {
+            row,
+            start,
+            len,
+            to,
+            lost,
+            ..
+        } = self.cells[c];
+        // Gaps that lie over each other can take what follows it further than its own end.
+        let cells = &self.rows[row].cells;
+        let next = cells.iter().skip_while(|&&x| x != c).nth(1);
+        let room = next.map_or(i64::MAX, |&n| self.cells[n].to - to);
+        let left = (len - lost).min(room);
+        if left >= len {
+            return;
+        }
+        if left < CAPTION_MIN {
+            self.remove(c);
+        } else {
+            self.push("trimItem", c, json!({ "edge": "end", "to": start + left }));
+            self.cells[c].len = left;
         }
     }
 
@@ -543,11 +650,80 @@ impl<'a> Board<'a> {
         self.shifted += by;
     }
 
+    /// How many frames may close before `end` on a row (`None`: all), and the item that holds it to that.
+    fn room_at(&self, row: usize, end: i64) -> Option<(i64, Option<usize>)> {
+        let i = self.first_from(row, end);
+        let cells = &self.rows[row].cells;
+        let first = cells.get(i).copied();
+        let mut next = first;
+        for &c in cells[..i].iter().rev() {
+            if !self.cells[c].gives_way() {
+                let next = &self.cells[next?];
+                let edge = if next.start < end { end } else { next.to };
+                return Some((edge - self.cells[c].to - self.cells[c].len, Some(c)));
+            }
+            next = Some(c);
+        }
+        first.map(|c| (self.cells[c].to, None))
+    }
+
+    /// Cuts the `by` frames before `end` out of the captions of the rows that ripple: both ends go where a marker there
+    /// goes.
+    fn cut_captions(&mut self, end: i64, by: i64) {
+        for row in 0..self.rows.len() {
+            if !self.rows[row].ripples {
+                continue;
+            }
+            for i in (0..self.first_from(row, end)).rev() {
+                let c = &mut self.cells[self.rows[row].cells[i]];
+                if c.start + c.len <= end - by {
+                    break;
+                }
+                if !c.gives_way() {
+                    continue;
+                }
+                let until = c.to + c.len - c.lost;
+                let to = if c.start + c.len >= end {
+                    until - by
+                } else {
+                    until.min(end - by)
+                };
+                c.to = c.to.min(end - by);
+                c.lost = c.len - (to - c.to);
+            }
+        }
+    }
+
+    /// Notes every row that has less than `want` frames of room before `end`.
+    fn hold(&mut self, end: i64, want: i64) {
+        let mut group_of = None;
+        for row in self.order.clone() {
+            if !self.rows[row].ripples || self.rows[row].own {
+                continue;
+            }
+            let Some((room, Some(by))) = self.room_at(row, end) else {
+                continue;
+            };
+            if room >= want {
+                continue;
+            }
+            let group_of = group_of.get_or_insert_with(|| partners_of(self.seq));
+            let mine = group_of.get(&by).is_some_and(|g| {
+                let edited = |(c, _): &(usize, &Cell)| self.cells[*c].edited;
+                let all = self.cells.iter().enumerate();
+                all.filter(edited).any(|(c, _)| group_of.get(&c) == Some(g))
+            });
+            if !self.held.iter().any(|h| (h.0, h.1) == (row, by)) {
+                self.held.push((row, by, mine));
+            }
+        }
+    }
+
     /// Closes the gap from `start` to one of `ends` (one, unless what leaves the gap ends on different frames).
     /// Everything from the end on moves left by one amount, at most as far as every row that ripples has room; of several
     /// ends the one that closes most is taken, the earliest on a tie (what follows either half of a drifted pair then
     /// moves together). Markers and comments in the frames that go (those right before the end) go to where they
-    /// began. Close the last gap first.
+    /// began, and captions lose those frames. Close the last gap first.
     fn close(&mut self, start: i64, ends: &[i64]) {
         /// The end taken, how much closes before it, and the row that holds it back with the item in the way there.
         struct Best {
@@ -565,13 +741,9 @@ impl<'a> Board<'a> {
                 if !self.rows[row].ripples {
                     continue;
                 }
-                let i = self.first_from(row, end);
-                let Some(&c) = self.rows[row].cells.get(i) else {
+                let Some((room, before)) = self.room_at(row, end) else {
                     continue;
                 };
-                let before = i.checked_sub(1).map(|p| self.rows[row].cells[p]);
-                let wall = before.map_or(0, |b| self.cells[b].to + self.cells[b].len);
-                let room = self.cells[c].to - wall;
                 if room < by {
                     by = room;
                     at = Some((row, before));
@@ -586,10 +758,12 @@ impl<'a> Board<'a> {
         };
         if let Some((row, before)) = at {
             self.stop(Why::Collision, row, end - start - by.max(0), before);
+            self.hold(end, end - start);
         }
         if by <= 0 {
             return;
         }
+        self.cut_captions(end, by);
         for m in self.marks.iter_mut().filter(|m| m.at < end) {
             m.to = m.to.min(end - by);
         }
@@ -817,7 +991,8 @@ pub fn move_items(seq: &Sequence, ids: &[String], o: MoveBy, new_id: IdMaker) ->
 
 /// Deletes items (with their copies) and closes the gaps: everything at or after a gap's end moves left on every track
 /// that follows cuts by one amount. Deleted items that overlap or touch in time leave one gap, others one each. An item spanning a
-/// gap stays, and when the rest would run into it, that closes up as far as it can (`Collision`). Items that end on
+/// gap stays, and when the rest would run into it, that closes up as far as it can (`Collision`, with all that holds it up
+/// in `held`); captions lose the frames that close instead. Items that end on
 /// different frames (a drifted pair) leave a gap that can be taken to end at any of them; the end that closes most is
 /// taken, the earliest on a tie. Markers and comments from the gap's end on move by the same amount, whatever is locked;
 /// one in the closed part goes to its start.
@@ -870,7 +1045,7 @@ pub fn close_gap(seq: &Sequence, track: &str, at: i64) -> Plan {
     let Some(&next) = cells.get(i).filter(|_| start <= at) else {
         return b.plan();
     };
-    b.rows[row].ripples = true;
+    (b.rows[row].ripples, b.rows[row].own) = (true, true);
     b.close(start, &[b.cells[next].start]);
     b.settle(false);
     b.plan()
