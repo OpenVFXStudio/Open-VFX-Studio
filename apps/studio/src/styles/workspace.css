@@ -183,7 +183,7 @@
   width: min(var(--library-w), 100%);
   height: 100%;
   border-radius: 0 var(--r-small) var(--r-small) 0;
-  box-shadow: 18px 0 40px -18px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--float-shadow);
   animation: ovs-fade var(--dur-fast) var(--ease-out);
 }
 .panel-head {

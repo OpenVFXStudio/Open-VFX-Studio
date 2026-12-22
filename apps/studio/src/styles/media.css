@@ -88,7 +88,7 @@
 }
 .tab-body .media-tile .media-picture > button.media-add:hover:not(:disabled) {
   background: var(--brand);
-  color: var(--brand-ink, #06281b);
+  color: var(--pri-ink);
 }
 .media-tile > .media-name {
   color: var(--ink-2);

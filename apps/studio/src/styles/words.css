@@ -223,7 +223,7 @@
   border-radius: var(--r-tiny);
   background: var(--tl-caption);
   color: var(--tl-ink);
-  font: 600 10px / 14px var(--ui);
+  font: 600 var(--fs-tiny) / 14px var(--ui);
 }
 .words-text {
   display: -webkit-box;

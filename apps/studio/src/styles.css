@@ -83,6 +83,8 @@
   --float-btn: #33383b;
   --float-btn-hi: #3f4549;
   --float-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.7);
+  /* The same in the recorder's own windows, which end 6 px beside what stands in them. */
+  --float-shadow-tight: 0 2px 6px rgba(0, 0, 0, 0.35);
   --backdrop: rgba(0, 0, 0, 0.55);
   --ink: #e3e5e4;
   --ink-2: #a4a9aa;
@@ -794,7 +796,7 @@ textarea {
   outline-offset: -1px;
 }
 .tl-mark {
-  --mark-shown: color-mix(in srgb, var(--mark-color, var(--tl-mark)) var(--tl-mark-own), white);
+  --mark-shown: color-mix(in srgb, var(--mark-color, var(--tl-mark)) var(--tl-mark-own), var(--mark));
   position: absolute;
   top: 0;
   left: -8px;
@@ -906,7 +908,7 @@ textarea {
   position: relative;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--r-small);
   background: var(--mark-color, var(--tl-mark));
 }
 
@@ -1568,7 +1570,7 @@ button.danger:hover:not(:disabled) {
 }
 .media-thumb.kind-image,
 .media-thumb.kind-video {
-  background-image: linear-gradient(135deg, var(--g3), var(--g4));
+  background-color: var(--g3);
 }
 /* A picture shown whole in the box, cropped to fill it. */
 .media-thumb.is-picture {
@@ -2370,6 +2372,7 @@ button.danger:hover:not(:disabled) {
   color: var(--ok);
 }
 .store-status.is-installable,
+.store-status.is-connect-ready,
 .store-status.is-slow {
   color: var(--ink);
 }
@@ -2476,15 +2479,15 @@ button.danger:hover:not(:disabled) {
 .blur-rect {
   position: absolute;
   cursor: move;
-  outline: 1.5px dashed rgba(255, 255, 255, 0.95);
-  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65), inset 0 0 0 1.5px rgba(0, 0, 0, 0.65);
+  outline: 1.5px dashed var(--mark);
+  box-shadow: 0 0 0 1.5px var(--mark-edge), inset 0 0 0 1.5px var(--mark-edge);
 }
 .blur-handle {
   position: absolute;
   width: 10px;
   height: 10px;
-  background: rgba(255, 255, 255, 0.95);
-  border: 1.5px solid rgba(0, 0, 0, 0.75);
+  background: var(--mark);
+  border: 1.5px solid var(--mark-edge);
   border-radius: var(--r-small);
 }
 .blur-handle.nw {
@@ -3409,10 +3412,6 @@ button.danger:hover:not(:disabled) {
 
 /* Hugging Face cards (stage 2b): how a model connects, in the signal colours (the agent is amber), its versions, and
    the explainer at the top of the Hugging Face section. */
-.store-status.is-connect-ready,
-.store-label.is-ready {
-  color: var(--ok);
-}
 .store-status.is-connect-agent,
 .store-label.is-agent {
   color: var(--tally);
@@ -3759,7 +3758,7 @@ details[open]::details-content {
 }
 :where(.skeleton-tile) {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--skel-w, 160px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 8px;
 }
 .skel,
@@ -4326,8 +4325,9 @@ input[type='range']:disabled {
   border-radius: var(--r-card);
   background: var(--raised);
 }
+/* An agent's offer waits for an answer. */
 .vfx-offer {
-  box-shadow: inset 3px 0 0 var(--cue);
+  box-shadow: inset 3px 0 0 var(--tally);
 }
 /* A notice's edge says what it is: red for a crash, amber for a question. */
 .recovery {
@@ -4374,6 +4374,7 @@ input[type='range']:disabled {
   width: 152px;
   height: 152px;
   margin: 0 0 28px;
+  /* The icon's own shape. */
   border-radius: 19%;
   overflow: hidden;
   animation: ovs-rise var(--dur-base) var(--ease-out) both;
@@ -5261,7 +5262,7 @@ button.quiet:hover:not(:disabled) {
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 50%;
+  border-radius: var(--r-card);
   font-size: var(--fs-head);
   font-weight: 600;
   color: var(--ink);
@@ -5333,7 +5334,7 @@ html[data-view='recorder'] #root {
 .rec-bar,
 .rec-ask {
   position: fixed;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--float-shadow-tight);
   animation: ovs-drop var(--dur-base) var(--ease-out);
 }
 .rec-bar button,
@@ -5447,7 +5448,7 @@ html[data-view='recorder'] #root {
   flex-direction: column;
   gap: 10px;
   padding: 16px 20px 14px;
-  box-shadow: inset 3px 0 0 var(--tally), 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 3px 0 0 var(--tally), var(--float-shadow-tight);
 }
 .rec-ask-title {
   display: flex;
@@ -5545,7 +5546,7 @@ html[data-view='recorder'] #root {
   aspect-ratio: 16 / 9;
   object-fit: contain;
   border-radius: var(--r-small);
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--g1);
 }
 .record-source-name {
   font-size: var(--fs-small);
@@ -5835,7 +5836,7 @@ html[data-view='recorder'] #root {
   width: 12px;
   height: 12px;
   margin-right: 8px;
-  border-radius: 50%;
+  border-radius: var(--r-tiny);
 }
 .menu-note {
   margin: 4px 0 0;

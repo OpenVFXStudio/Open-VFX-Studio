@@ -8,6 +8,10 @@
   --scope-line: rgba(255, 255, 255, 0.14);
   --scope-ink: rgba(255, 255, 255, 0.5);
   --scope-trace: #e6e8e6;
+  /* A wheel's own hues, and the grey it turns to towards its middle: what it shows, not the look of the app. The hues lie
+   * as on the vectorscope: red a little left of the top, then counter-clockwise. */
+  --wheel-hues: conic-gradient(from 347deg, #c94f4f, #c04fb0 60deg, #4f5fd0 120deg, #3fa9b8 180deg, #45b065 240deg, #b8a83f 300deg, #c94f4f);
+  --wheel-ground: #1b1c1d;
 }
 
 /* Scopes */
@@ -72,7 +76,7 @@
 .colour-scope svg text {
   fill: var(--scope-ink);
   font-family: var(--tc);
-  font-size: 11px;
+  font-size: var(--fs-tiny);
 }
 
 /* The grade's bar */
@@ -158,10 +162,7 @@
   max-width: 120px;
   aspect-ratio: 1;
   border-radius: 50%;
-  /* The hues lie as on the vectorscope: red a little left of the top, then counter-clockwise. */
-  background:
-    radial-gradient(circle closest-side, #1b1c1d 0 72%, rgba(27, 28, 29, 0.25) 96%),
-    conic-gradient(from 347deg, #c94f4f, #c04fb0 60deg, #4f5fd0 120deg, #3fa9b8 180deg, #45b065 240deg, #b8a83f 300deg, #c94f4f);
+  background: radial-gradient(circle closest-side, var(--wheel-ground) 0 72%, color-mix(in srgb, var(--wheel-ground) 25%, transparent) 96%), var(--wheel-hues);
   box-shadow: inset 0 0 0 1px var(--scope-line);
   cursor: grab;
   touch-action: none;
@@ -203,7 +204,7 @@
   margin: -5.5px 0 0 -5.5px;
   border: 2px solid var(--scope-trace);
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--mark-edge);
   pointer-events: none;
 }
 .colour-level {
