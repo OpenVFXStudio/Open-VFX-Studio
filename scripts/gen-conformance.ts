@@ -12,7 +12,7 @@ import { applyOps, History, type Actor, type Asset, type Entry, type Item, type 
 import { resolveTimeline, type Layer } from '../packages/project/src/resolve.js'
 import { shownRange, speedLength, withShownRange, withSpeed } from '../packages/project/src/timemap.js'
 import type { ClipItem } from '../packages/project/src/schema.js'
-import type { Keyed } from '../packages/project/src/keys.js'
+import type { Handle, Keyed } from '../packages/project/src/keys.js'
 import {
   jsonify,
   runHistoryCase,
@@ -1713,6 +1713,20 @@ function keyScenarios(): KeyScenario[] {
     frames: [5, 10, 15, 20, 25, 30, 40, 50, 69, 80],
   })
   out.push({
+    name: 'a clip with bezier keys on its transform, colour and volume',
+    project,
+    sequences: [mk([T('v', 'video', [vitem('c', 100, 40, {
+      in: 30,
+      out: 70,
+      transform: { ...TR, scale: { keys: [{ f: 30, v: 0, ease: 'bezier', out: { x: 0.3, v: 0 } }, { f: 50, v: 1, in: { x: 0.6, v: 0.5 } }] }, opacity: { keys: [{ f: 30, v: 0, ease: 'bezier' }, { f: 40, v: 1 }] } },
+      color: { exposure: { keys: [{ f: 35, v: 0, ease: 'bezier', out: { x: 1, v: 1 } }, { f: 60, v: 0, in: { x: 0.1, v: -1 } }] } },
+      volumeDb: { keys: [{ f: 30, v: -60, ease: 'bezier', out: { x: 0.1, v: 0 } }, { f: 60, v: 0, in: { x: 0.9, v: 0 } }] },
+    })])])],
+    range: { start: 0, end: 300 },
+    pick: (l) => l[0]!,
+    frames: [100, 101, 104, 106.5, 110, 115, 120, 125, 139],
+  })
+  out.push({
     name: 'an empty preset channel list contributes nothing',
     project,
     sequences: [mk([T('v', 'video', [vitem('c', 0, 60, {
@@ -1840,6 +1854,17 @@ function scalars() {
   scalar('one key holds its value everywhere', { keys: [{ f: 4, v: 2.5 }] }, [-10, 4, 5, 1000])
   scalar('two keys, no ease', two(), F7)
   for (const e of ['linear', 'hold', 'in', 'out', 'inOut'] as const) scalar(`two keys, ease ${e}`, two(e), F7)
+  // `bezier` (pro editor, stage 5): the segment's curve from the key's `out` handle and the next key's `in` handle.
+  const curve = (out?: Handle, into?: Handle): KeyedIn => ({ keys: [{ f: 0, v: 0, ease: 'bezier', ...(out ? { out } : {}) }, { f: 10, v: 100, ...(into ? { in: into } : {}) }] })
+  const FB = [-5, 0, 0.25, 1, 2, 3.5, 5, 7, 9, 9.99, 10, 15]
+  scalar('bezier without handles is a gentle ease', curve(), FB)
+  scalar('bezier with flat handles', curve({ x: 0.42, v: 0 }, { x: 0.42, v: 0 }), FB)
+  scalar('bezier on a straight line is linear', curve({ x: 0.25, v: 25 }, { x: 0.5, v: -50 }), FB)
+  scalar('bezier that overshoots', curve({ x: 0.3, v: 0 }, { x: 0.6, v: 50 }), FB)
+  scalar('bezier with handles over the whole segment', curve({ x: 1, v: 0 }, { x: 1, v: 0 }), FB)
+  scalar('bezier with no reach at one end', curve({ x: 0, v: 0 }, { x: 0.9, v: -13.7 }), FB)
+  scalar('bezier between equal keys', { keys: [{ f: 0, v: 5, ease: 'bezier', out: { x: 0.5, v: 40 } }, { f: 24, v: 5, in: { x: 0.25, v: 7.5 } }] }, [0, 3, 6.5, 12, 23, 24])
+  scalar('a handle is read only by a bezier segment', { keys: [{ f: 0, v: 0, ease: 'inOut', out: { x: 0.5, v: 40 } }, { f: 10, v: 10, in: { x: 0.5, v: 9 }, ease: 'bezier', out: { x: 0.1, v: 3 } }, { f: 20, v: 0, in: { x: 0.9, v: 2 }, out: { x: 1, v: 1 } }] }, [0, 2, 5, 8, 10, 12, 15, 19, 20, 30])
   scalar('three keys with mixed eases', { keys: [{ f: 0, v: 10, ease: 'in' }, { f: 6, v: -20, ease: 'inOut' }, { f: 12, v: 30, ease: 'out' }, { f: 20, v: 0 }] }, [-1, 0, 1, 3, 6, 7, 9, 12, 14, 18, 20, 25])
   scalar('three keys, hold then linear', { keys: [{ f: 0, v: 0, ease: 'hold' }, { f: 5, v: 50 }, { f: 10, v: 0 }] }, [0, 4, 5, 7, 10, 11])
   scalar('non-integer values over three frames, every frame', { keys: [{ f: 0, v: 0.1 }, { f: 3, v: 0.7 }] }, [0, 1, 2, 3])
@@ -1919,6 +1944,9 @@ function timemaps() {
   timemap('reversed ramp -2 to -0.5', { speed: { keys: [{ f: 0, v: -2 }, { f: 16, v: -0.5, ease: 'out' }] }, from: 60, cut: 0 }, { frames: [0, 1, 4, 8, 15, 16, 17, 30], source: 40 })
   timemap('ramp whose first key is after frame 0', { speed: { keys: [{ f: 8, v: 2 }, { f: 16, v: 0.5 }] }, from: 3, cut: 0 }, { frames: [0, 1, 7, 8, 9, 12, 16, 17, 25], source: 30 })
   timemap('ramp with a cut inside it', { speed: { keys: [{ f: 0, v: 1 }, { f: 20, v: 0.25, ease: 'inOut' }] }, from: 4, cut: 7 }, { frames: [0, 1, 2, 5, 10, 13, 14, 25], source: 12 })
+  timemap('a bezier ramp', { speed: { keys: [{ f: 0, v: 1, ease: 'bezier', out: { x: 0.42, v: 0 } }, { f: 20, v: 0.25, in: { x: 0.42, v: 0 } }] }, from: 4, cut: 3 }, { frames: [0, 1, 2.5, 10, 16, 17, 30], source: 18 })
+  timemap('a bezier ramp that would cross 0 is held to the slowest speed', { speed: { keys: [{ f: 0, v: 1, ease: 'bezier', out: { x: 0.5, v: -6 } }, { f: 20, v: 0.5, in: { x: 0.2, v: 0 } }] }, from: 0, cut: 0 }, { frames: [0, 1, 5, 7.5, 12, 20, 25], source: 9 })
+  timemap('a reversed bezier ramp held to the fastest speed', { speed: { keys: [{ f: 0, v: -14, ease: 'bezier', out: { x: 0.5, v: -40 } }, { f: 10, v: -2, in: { x: 0.2, v: 0 } }] }, from: 400, cut: 0 }, { frames: [0, 1, 3, 5, 9, 10, 12], source: 100 })
   timemap('ten tenths', { speed: { keys: [{ f: 0, v: 0.1 }, { f: 40, v: 0.1 }] }, from: 0, cut: 0 }, { frames: [0, 1, 5, 9, 10, 11, 20, 30, 40, 50], source: 6 })
   timemap('fractional frames, 0.5x', { speed: 0.5, from: 10, cut: 0 }, { frames: [0.5, 1.5, 2.5, 7.25, 9.75] })
   timemap('fractional frames, reverse 0.25x with a cut', { speed: -0.25, from: 30, cut: 3 }, { frames: [0.5, 1.5, 2.5, 7.25, 9.75] })

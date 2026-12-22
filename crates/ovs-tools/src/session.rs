@@ -1126,13 +1126,48 @@ fn parse_keys(
         if let Some(e) = k.get("ease").filter(|e| !e.is_null()) {
             key["ease"] = e.clone();
         }
+        for side in ["in", "out"] {
+            if let Some(h) = k.get(side).filter(|h| !h.is_null()) {
+                let (Some(x), Some(v)) = (h["x"].as_f64(), h["value"].as_f64()) else {
+                    return Err(format!(
+                        "Invalid: {side} is a handle: {{x: 0 to 1, value}} (numbers)."
+                    ));
+                };
+                key[side] = json!({"x": x, "v": v});
+            }
+        }
         keys.push((f, at, key));
     }
     if keys.is_empty() {
         return Err("Invalid: give at least one key, or a plain number.".into());
     }
     keys.sort_by_key(|(f, _, _)| *f);
-    Ok(keys.into_iter().map(|(_, _, k)| k).collect())
+    let mut keys: Vec<Value> = keys.into_iter().map(|(_, _, k)| k).collect();
+    name_curves(&mut keys);
+    Ok(keys)
+}
+
+/// Turns the named curves (`smooth`, `snappy`, `overshoot`) of stored keys into the handles they stand for: the file
+/// knows only `bezier`. On the last key, which starts nothing, the name goes.
+fn name_curves(keys: &mut [Value]) {
+    for i in 0..keys.len() {
+        let Some(&(_, out, into, rise)) = keys[i]["ease"].as_str().and_then(|e| {
+            ovs_project::NAMED_CURVES
+                .iter()
+                .find(|(name, ..)| *name == e)
+        }) else {
+            continue;
+        };
+        if i + 1 == keys.len() {
+            keys[i].as_object_mut().map(|k| k.remove("ease"));
+            continue;
+        }
+        let v = |k: &Value| k["v"].as_f64().unwrap_or(0.0);
+        let rise = (v(&keys[i + 1]) - v(&keys[i])) * rise;
+        keys[i]["ease"] = json!("bezier");
+        keys[i]["out"] = json!({"x": out, "v": 0.0});
+        keys[i + 1]["in"] = json!({"x": into, "v": if rise == 0.0 { 0.0 } else { rise }});
+    }
 }
 
 pub(crate) fn frames(s: f64, fps: f64) -> i64 {

@@ -572,6 +572,7 @@ fn flash(amount: f64) -> PresetEffect {
                 f: 0,
                 v: amount,
                 ease: None,
+                ..Default::default()
             }]),
             ..Default::default()
         },
@@ -610,11 +611,13 @@ fn a_legacy_layer_builds_todays_text() {
                 f: 0,
                 v: 0.0,
                 ease: None,
+                ..Default::default()
             },
             Key {
                 f: 9,
                 v: 5.0,
                 ease: None,
+                ..Default::default()
             },
         ],
     };
@@ -945,11 +948,13 @@ fn neutral_values_and_a_keyed_volume_keep_the_legacy_text() {
                 f: 0,
                 v: -6.0,
                 ease: None,
+                ..Default::default()
             },
             Key {
                 f: 30,
                 v: 0.0,
                 ease: None,
+                ..Default::default()
             },
         ],
     };
@@ -962,6 +967,7 @@ fn neutral_values_and_a_keyed_volume_keep_the_legacy_text() {
             f: 0,
             v: 0.0,
             ease: None,
+            ..Default::default()
         }],
     });
     assert!(!chain::is_legacy(&l));
@@ -973,7 +979,12 @@ use ovs_project::Ease;
 use ovs_render::compose::values::FrameValues;
 
 fn key(f: i64, v: f64, ease: Option<Ease>) -> Key {
-    Key { f, v, ease }
+    Key {
+        f,
+        v,
+        ease,
+        ..Default::default()
+    }
 }
 
 fn keys(k: Vec<Key>) -> Keyed {

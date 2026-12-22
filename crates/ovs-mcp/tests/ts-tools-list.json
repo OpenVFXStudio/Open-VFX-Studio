@@ -986,7 +986,7 @@
     },
     {
       "name": "set_keys",
-      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Makes one property of a clip or scene change over time with keys (keyframes), or sets it to one plain number. Each key is a moment in timeline seconds (atSec) and the value the property has then; between two keys the value moves with the ease of the earlier key (linear by default; hold keeps it until the next key; in, out and inOut start slow, end slow, or both; smooth, snappy and overshoot are stronger curves, and bezier is your own, drawn with handles), and before the first and after the last key it holds. property is transform.x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, cropLeft, cropRight, cropTop or cropBottom (clips and scenes), color.exposure (-3..3 stops), contrast, saturation, temperature or vibrance (each -1..1, 0 is neutral), volumeDb or speed (clips only). On a clip, effects.<id>.<setting> keys a number setting of an effect page on it (<id> as add_effect answered it or get_timeline lists it; every value within the setting's range); a built-in look's settings take no keys (add_effect it again for another moment). Giving keys replaces the keys the property had; giving a plain number as keys removes them and sets that value. Two keys on one picture frame are refused (in slow motion one frame of the footage lasts several timeline frames). The keys follow the picture: a clip that is trimmed, split or moved keeps each key on the same frame of its footage. Speed is the exception to that: you give its keys in timeline seconds like the others, but they are stored in speed frames (the clip's own timing) and their values are ratios such as 0.5 or -1; see set_speed, which takes the same keys and says what happens to the clip's length. Check the result with get_frame at several times. One edit (one undo). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1057,9 +1057,55 @@
                         "hold",
                         "in",
                         "out",
-                        "inOut"
+                        "inOut",
+                        "smooth",
+                        "snappy",
+                        "overshoot",
+                        "bezier"
                       ],
-                      "description": "How the value moves from this key to the next (default linear)."
+                      "description": "How the value moves from this key to the next (default linear). smooth eases both ends; snappy rushes there and settles slowly; overshoot passes the next key by a tenth of the change and comes back; bezier is a curve of your own with this key's out handle and the next key's in handle."
+                    },
+                    "out": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How far it reaches: a share of the time between the two keys."
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "How far its end is above this key's value (below: negative), in the same unit."
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "value"
+                      ],
+                      "additionalProperties": false,
+                      "description": "With ease bezier: this key's handle towards the next key (default x 0.33, value 0: starts at rest)."
+                    },
+                    "in": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How far it reaches: a share of the time between the two keys."
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "How far its end is above this key's value (below: negative), in the same unit."
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "value"
+                      ],
+                      "additionalProperties": false,
+                      "description": "With ease bezier on the key before: this key's handle back towards it (default x 0.33, value 0: arrives at rest)."
                     }
                   },
                   "required": [
@@ -1132,9 +1178,55 @@
                         "hold",
                         "in",
                         "out",
-                        "inOut"
+                        "inOut",
+                        "smooth",
+                        "snappy",
+                        "overshoot",
+                        "bezier"
                       ],
-                      "description": "How the speed moves from this key to the next (default linear)."
+                      "description": "How the speed moves from this key to the next (default linear). smooth eases both ends; snappy rushes there and settles slowly; overshoot passes the next key by a tenth of the change and comes back; bezier is a curve of your own with this key's out handle and the next key's in handle."
+                    },
+                    "out": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How far it reaches: a share of the time between the two keys."
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "How far its end is above this key's speed (below: negative), in the same unit."
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "value"
+                      ],
+                      "additionalProperties": false,
+                      "description": "With ease bezier: this key's handle towards the next key (default x 0.33, value 0: starts at rest)."
+                    },
+                    "in": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How far it reaches: a share of the time between the two keys."
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "How far its end is above this key's speed (below: negative), in the same unit."
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "value"
+                      ],
+                      "additionalProperties": false,
+                      "description": "With ease bezier on the key before: this key's handle back towards it (default x 0.33, value 0: arrives at rest)."
                     }
                   },
                   "required": [

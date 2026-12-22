@@ -3398,6 +3398,32 @@ async fn set_keys_turns_seconds_into_source_frames() {
 }
 
 #[tokio::test]
+async fn set_keys_takes_named_curves_and_handles() {
+    let core = FakeCore::default();
+    *core.item.lock().unwrap() = Some(clip_json(30, 60));
+    let s = ToolSession::new("external");
+    let r = s
+        .call(
+            &core,
+            "set_keys",
+            args(json!({"item": "c1", "property": "transform.x", "keys": [
+                {"atSec": 1, "value": 0, "ease": "overshoot"},
+                {"atSec": 2, "value": 100, "ease": "bezier", "out": {"x": 0.5, "value": 20}},
+                {"atSec": 3, "value": 100, "in": {"x": 0.25, "value": -5}, "ease": "smooth"}]})),
+        )
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    assert_eq!(
+        patch_of(&core)["patch"]["transform"]["x"]["keys"],
+        json!([
+            {"f": 60, "v": 0.0, "ease": "bezier", "out": {"x": 0.3, "v": 0.0}},
+            {"f": 90, "v": 100.0, "ease": "bezier", "in": {"x": 0.6, "v": 50.0}, "out": {"x": 0.5, "v": 20.0}},
+            {"f": 120, "v": 100.0, "in": {"x": 0.25, "v": -5.0}}
+        ])
+    );
+}
+
+#[tokio::test]
 async fn set_keys_on_a_scene_counts_in_scene_frames_and_colour_goes_on_a_clip() {
     let core = FakeCore::default();
     *core.item.lock().unwrap() = Some(clip_json(0, 0));

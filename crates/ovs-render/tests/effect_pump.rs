@@ -214,11 +214,13 @@ fn ramp(a: f64, b: f64, last: i64) -> Keyed {
                 f: 0,
                 v: a,
                 ease: None,
+                ..Default::default()
             },
             ovs_project::Key {
                 f: last,
                 v: b,
                 ease: None,
+                ..Default::default()
             },
         ],
     }

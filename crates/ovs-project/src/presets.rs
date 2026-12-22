@@ -55,7 +55,12 @@ impl Mulberry32 {
 }
 
 fn key(f: i64, v: f64, ease: Option<Ease>) -> Key {
-    Key { f, v, ease }
+    Key {
+        f,
+        v,
+        ease,
+        ..Key::default()
+    }
 }
 
 fn refuse(kind: PresetKind, what: &str) -> String {

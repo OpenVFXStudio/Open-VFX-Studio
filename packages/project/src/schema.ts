@@ -11,10 +11,14 @@ export const IdSchema = z.string().regex(ID_PATTERN, 'ids must be 1-64 character
 const frame = int.min(0)
 
 /** One key of a keyframed number: strictly increasing integer frames, an optional ease into the next key. */
+const HandleSchema = z.object({ x: z.number().min(0).max(1), v: z.number() })
 export const KeySchema = z.object({
   f: int,
   v: z.number(),
-  ease: z.enum(['linear', 'hold', 'in', 'out', 'inOut']).optional(),
+  ease: z.enum(['linear', 'hold', 'in', 'out', 'inOut', 'bezier']).optional(),
+  /** The handles of a `bezier` segment (keys.ts): `in` for the one that ends here, `out` for the one that starts here. */
+  in: HandleSchema.optional(),
+  out: HandleSchema.optional(),
 })
 
 const increasing = (ks: { f: number }[]) => ks.every((k, i) => i === 0 || k.f > (ks[i - 1] as { f: number }).f)

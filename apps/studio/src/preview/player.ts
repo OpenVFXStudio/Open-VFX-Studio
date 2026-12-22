@@ -5,8 +5,8 @@ import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerPagePropsAt, layerValuesAt, type FrameValues, type PageProps } from '@ovs/project/values'
 import { itemEnd, type Blend, type ClipItem, type Color, type PageEffect, type Project, type Sequence } from '@ovs/project'
-import { isKeyed, valueAt } from '@ovs/project/keys'
-import { isReverse, keyTime, shownFrame } from '@ovs/project/timemap'
+import { isKeyed } from '@ovs/project/keys'
+import { isReverse, keyTime, rate, shownFrame } from '@ovs/project/timemap'
 import { useStudio } from '../store'
 
 export type Bounds = { x: number; y: number; w: number; h: number }
@@ -539,7 +539,7 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     sourceSec = shown / fps
     mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
     rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
-    rated.rate = Math.abs(valueAt(map.speed, map.cut + t))
+    rated.rate = rate(map.speed, map.cut + t)
     const version = JSON.stringify([fps, media?.path ?? '', media?.durationFrames ?? 0])
     rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version }
   }
