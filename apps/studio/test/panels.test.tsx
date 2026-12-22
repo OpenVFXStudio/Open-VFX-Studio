@@ -290,7 +290,7 @@ describe('JobsPanel', () => {
     render(<JobsPanel />)
     const row = screen.getByTestId('job-row')
     expect(row.querySelector('.job-name')!.getAttribute('title')).toBe('C:\\out\\My video.mp4')
-    fireEvent.click(within(row).getByRole('button', { name: 'Show in folder' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Open folder: Render Main' }))
     expect(reveal).toHaveBeenCalledWith('C:\\out\\My video.mp4')
     delete (window as any).ovsDesktop
   })

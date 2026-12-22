@@ -1,24 +1,21 @@
 /* The rail's Jobs button and the Jobs panel (DESIGN.md of Open-VFX-Studio-dev, §0). */
 
-/* The button: a line under the icon that fills with the running job, how many run and wait, a red dot after a failure. */
+/* The button: how many run and wait at its corner, under its word a line that fills with the running job, a red dot
+   after a failure. Each stands clear of the icon and the word. */
 .jobs-count {
   position: absolute;
   top: 3px;
-  left: calc(50% + 9px);
-  min-width: 14px;
-  padding: 0 3px;
-  border-radius: var(--r-small);
-  background: var(--g4);
+  right: 5px;
   color: var(--ink);
   font-size: 10px;
   font-weight: 600;
-  line-height: 14px;
+  line-height: 12px;
   font-variant-numeric: tabular-nums;
 }
 .jobs-failed {
   position: absolute;
-  top: 7px;
-  left: calc(50% - 16px);
+  top: 6px;
+  left: 7px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -26,17 +23,15 @@
 }
 .jobs-line {
   position: absolute;
-  top: 27px;
-  left: calc(50% - 11px);
-  width: 22px;
+  bottom: 2px;
+  left: calc(50% - 14px);
+  width: 28px;
   height: 2px;
-  border-radius: 1px;
   background: var(--g4);
 }
 .jobs-line i {
   display: block;
   height: 100%;
-  border-radius: inherit;
   background: var(--brand);
 }
 
@@ -66,19 +61,33 @@
   padding: 0;
   list-style: none;
 }
-.jobs button {
+.tab-body .jobs button {
   flex: none;
   height: 24px;
   min-height: 0;
   padding: 2px 8px;
   font-size: var(--fs-small);
 }
-.jobs button.icon {
+.tab-body .jobs button.icon {
   display: inline-grid;
   place-items: center;
   width: 24px;
-  height: 24px;
   padding: 0;
+  background: none;
+  color: var(--ink-2);
+}
+.jobs button.icon:hover:not([aria-disabled='true']) {
+  background: var(--raised-hi);
+  color: var(--ink);
+}
+.jobs button.icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .jobs button[aria-disabled='true'] {
   opacity: 0.35;
@@ -101,7 +110,7 @@
   min-height: 24px;
 }
 .job-head .icon + .icon {
-  margin-left: -6px;
+  margin-left: -8px;
 }
 .job-number {
   flex: none;
@@ -129,14 +138,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.job-under {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-.job-under:not(:empty) {
-  margin-top: 3px;
 }
 /* The made picture, three quarters of its size in Media's list. */
 .job-head .media-thumb {

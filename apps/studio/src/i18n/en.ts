@@ -1952,7 +1952,7 @@ export const en = {
   jobs: {
     empty: 'No jobs.',
     /** The parts of the panel. */
-    parts: { now: 'Now', waiting: 'Waiting', done: 'Done' },
+    parts: { now: 'Running', waiting: 'Waiting', done: 'Done' },
     /** Each queue's name, said when jobs wait in more than one. */
     lanes: { gpu: 'Graphics card', install: 'Installs', chain: 'Chains', agent: 'Agent', light: 'Other' },
     clear: 'Clear',
@@ -2001,14 +2001,12 @@ export const en = {
     step: { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped', notRun: 'Not run' },
     cancelled: 'Cancelled',
     cancel: 'Cancel',
-    showInFolder: 'Show in folder',
+    showInFolder: 'Open folder',
     showInFolderFailed: "Could not open the folder. The file may have been moved or deleted.",
     /** A failed job (panels/JobFailure.tsx): what failed, then the cause when it is known, else what to do. */
     exportFailed: 'The export failed.',
     failed: 'This job failed.',
-    failedNext: 'Try again. If it fails again, Details shows what happened.',
-    failedAgain: 'Try again.',
-    tryAgain: 'Try again…',
+    tryAgain: 'Retry',
     copy: 'Copy',
     copied: 'Copied',
   },

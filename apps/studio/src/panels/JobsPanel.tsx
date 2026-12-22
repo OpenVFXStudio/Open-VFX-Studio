@@ -52,11 +52,18 @@ const showFile = async (file: string): Promise<void> => {
   if (!(await reveal(file))) useStudio.getState().showToast(words().jobs.showInFolderFailed)
 }
 
-const Arrow = ({ up }: { up?: boolean }) => (
-  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-    <path d={up ? 'M2.5 7.5 6 4l3.5 3.5' : 'M2.5 4.5 6 8l3.5-3.5'} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-)
+/** What a row's buttons draw, on a 24 px grid. */
+const ICON = { up: 'M6 14.5l6-6 6 6', down: 'M6 9.5l6 6 6-6', cancel: 'M7 7l10 10M17 7L7 17', folder: 'M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2h8A1.5 1.5 0 0 1 20.5 9v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z', media: 'M4 5h16v14H4zM8 5v14M16 5v14M4 12h16' }
+/** A button of a row: `says` is its tooltip, `called` its name (which job it is about). `off`: greyed, and the focus stays. */
+function Act({ icon, says, called, off, onClick }: { icon: keyof typeof ICON; says: string; called: string; off?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="icon" aria-label={called} title={says} aria-disabled={off} onClick={() => off || onClick()}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d={ICON[icon]} />
+      </svg>
+    </button>
+  )
+}
 
 /** A row: its name, what can be done to it at the end of the same line, and what is known of it under that. */
 function Row({ job, n, acts, children }: { job: Job; n?: number; acts?: ReactNode; children?: ReactNode }) {
@@ -82,11 +89,7 @@ const Notes = ({ of }: { of: (string | null)[] }) => {
 
 function Cancel({ job }: { job: Job }) {
   const m = useT()
-  return (
-    <button type="button" aria-label={m.jobs.cancelOf(jobLine(job, m))} onClick={() => void post(job, 'cancel')}>
-      {m.jobs.cancel}
-    </button>
-  )
+  return <Act icon="cancel" says={m.jobs.cancel} called={m.jobs.cancelOf(jobLine(job, m))} onClick={() => void post(job, 'cancel')} />
 }
 
 function Steps({ job, jobs }: { job: Job; jobs: Job[] }) {
@@ -112,18 +115,11 @@ function Moves({ list, k }: { list: Job[]; k: number }) {
   const m = useT()
   const job = list[k]!
   const name = jobLine(job, m)
-  const one = (up: boolean) => {
-    const end = up ? k === 0 : k === list.length - 1
-    return (
-      <button type="button" className="icon" aria-label={(up ? m.jobs.up : m.jobs.down)(name)} title={up ? m.jobs.upShort : m.jobs.downShort} aria-disabled={end} onClick={() => void (end || post(job, 'move', { before: beforeWhich(list, k, up) }))}>
-        <Arrow up={up} />
-      </button>
-    )
-  }
+  const move = (up: boolean) => void post(job, 'move', { before: beforeWhich(list, k, up) })
   return (
     <>
-      {one(true)}
-      {one(false)}
+      <Act icon="up" says={m.jobs.upShort} called={m.jobs.up(name)} off={k === 0} onClick={() => move(true)} />
+      <Act icon="down" says={m.jobs.downShort} called={m.jobs.down(name)} off={k === list.length - 1} onClick={() => move(false)} />
     </>
   )
 }
@@ -136,6 +132,7 @@ function DoneRow({ job, jobs }: { job: Job; jobs: Job[] }) {
   const waitsIn = (job.result as { waitingFor?: unknown; waitingForName?: unknown } | null)?.waitingForName
   const picture = made.find((a) => a.kind !== 'audio')
   const failed = job.state === 'failed'
+  const show = (says: string) => `${says}: ${jobLine(job, m)}`
   return (
     <li data-testid="job-row" className={`job-row job-${job.state}`}>
       <span className="job-head">
@@ -144,21 +141,13 @@ function DoneRow({ job, jobs }: { job: Job; jobs: Job[] }) {
           <span className="job-name" title={file ?? jobLine(job, m)}>
             {jobLine(job, m)}
           </span>
-          <span className="job-under">
-            {file && canReveal() ? (
-              <button type="button" onClick={() => void showFile(file)}>
-                {m.jobs.showInFolder}
-              </button>
-            ) : (
-              made.length > 0 && (
-                <button type="button" onClick={() => showInMedia(made.map((a) => a.id))}>
-                  {m.jobs.showInMedia}
-                </button>
-              )
-            )}
-            <Notes of={[askedBy(job, m), job.state === 'cancelled' ? m.jobs.cancelled : null, typeof waitsIn === 'string' && waitsIn ? m.generate.keptInProject(waitsIn) : null]} />
-          </span>
+          <Notes of={[askedBy(job, m), job.state === 'cancelled' ? m.jobs.cancelled : null, typeof waitsIn === 'string' && waitsIn ? m.generate.keptInProject(waitsIn) : null]} />
         </span>
+        {file && canReveal() ? (
+          <Act icon="folder" says={m.jobs.showInFolder} called={show(m.jobs.showInFolder)} onClick={() => void showFile(file)} />
+        ) : (
+          made.length > 0 && <Act icon="media" says={m.jobs.showInMedia} called={show(m.jobs.showInMedia)} onClick={() => showInMedia(made.map((a) => a.id))} />
+        )}
       </span>
       {failed && <Steps job={job} jobs={jobs} />}
       {failed && (job.error && job.errorCode ? <Refusal code={job.errorCode} message={job.error} url={job.errorUrl} name={job.subject} /> : <JobFailure job={job} />)}

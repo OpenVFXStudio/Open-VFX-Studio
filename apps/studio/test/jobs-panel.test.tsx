@@ -82,7 +82,7 @@ describe('the panel', () => {
   it('shows the parts that have something; the waiting ones numbered, to be moved and cancelled', async () => {
     useStudio.setState({ jobs: [job('r', 'running', { progress: 0.4, etaSec: 30, by: 'claude-code' }), job('a', 'queued', { kind: 'generate', subject: 'a fox' }), job('b', 'queued'), job('c', 'queued')] })
     render(<JobsPanel />)
-    expect(parts()).toEqual(['Now', 'Waiting'])
+    expect(parts()).toEqual(['Running', 'Waiting'])
     const rows = screen.getAllByTestId('job-row')
     expect(rows[0]!.textContent).toContain('40% · 30s left · Claude Code')
     expect(rows.slice(1).map((r) => r.querySelector('.job-number')!.textContent)).toEqual(['1', '2', '3'])
@@ -109,20 +109,20 @@ describe('the panel', () => {
     useLibrary.setState({ inside: 'elsewhere', show: 'missing', chosen: [] })
     useStudio.setState({ jobs: [job('g', 'done', { kind: 'generate', subject: 'a fox', result: { assets: [asset.id] }, endedAt: 3 })] })
     render(<JobsPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Show in Media' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show in Media: Generate: a fox' }))
     expect(useStudio.getState().tab).toBe('media')
     expect(useLibrary.getState()).toMatchObject({ inside: null, show: 'all', chosen: [asset.id], cursor: asset.id })
     expect(useMediaFind.getState()).toEqual({ text: '', kind: 'all' })
   })
 
-  it('Try again is there for what can be started again here, not for what an agent asked for', () => {
+  it('Retry is there for what can be started again here, not for what an agent asked for', () => {
     const failed = (id: string, more: Partial<Job>) => job(id, 'failed', { error: 'The model has no voice called Anna.', endedAt: 3, ...more })
     useStudio.setState({ jobs: [failed('mine', { kind: 'generate' }), failed('its', { kind: 'generate', by: 'claude-code' })] })
     render(<JobsPanel />)
     const [its, mine] = screen.getAllByTestId('job-row')
     expect(its!.textContent).toContain('Claude Code')
-    expect(within(its!).queryByRole('button', { name: 'Try again…' })).toBeNull()
-    fireEvent.click(within(mine!).getByRole('button', { name: 'Try again…' }))
+    expect(within(its!).queryByRole('button', { name: 'Retry' })).toBeNull()
+    fireEvent.click(within(mine!).getByRole('button', { name: 'Retry' }))
     expect(useStudio.getState().tab).toBe('generate')
   })
 
@@ -130,7 +130,7 @@ describe('the panel', () => {
     useStudio.setState({ jobs: [job('r', 'running'), job('w', 'queued'), job('d', 'done', { endedAt: 3 })] })
     render(<JobsPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
-    expect(parts()).toEqual(['Now', 'Waiting'])
+    expect(parts()).toEqual(['Running', 'Waiting'])
     expect(calls).toEqual([])
     expect(Number(localStorage.getItem('ovs.jobs.cleared'))).toBeGreaterThan(3)
     act(() => useStudio.setState({ jobs: [job('d', 'done', { endedAt: 3 }), job('n', 'done', { endedAt: Date.now() + 1000 })] }))
