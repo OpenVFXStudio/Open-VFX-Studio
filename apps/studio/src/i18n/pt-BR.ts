@@ -2321,7 +2321,7 @@ export const ptBR: Messages = {
       NothingRecorded: 'Nada foi gravado.',
       Exists: 'Já existe um com este nome. Escolha outro nome.',
       MissingTool: 'Falta uma parte do OVS neste computador. Instale o Open VFX Studio de novo.',
-      NoEncoder: 'Este Windows não consegue criar vídeo MP4. Adicione o Pacote de Recursos de Mídia, gratuito, da Microsoft em Configurações do Windows › Recursos opcionais e reinicie o computador.',
+      NoEncoder: 'Este Windows não consegue criar vídeo MP4. Adicione o Media Feature Pack gratuito da Microsoft em Configurações do Windows › Recursos opcionais e reinicie o computador.',
       NeedsModel: 'Isto precisa de um modelo que não está instalado. Instale-o na biblioteca de modelos.',
       ModelNotInstalled: 'Isto precisa de um modelo que não está instalado. Instale-o na biblioteca de modelos.',
       HubUnreachable: 'Não foi possível acessar o Hugging Face. Verifique a conexão com a internet e tente de novo.',
