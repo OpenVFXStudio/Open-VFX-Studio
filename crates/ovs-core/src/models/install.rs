@@ -1175,7 +1175,8 @@ pub(crate) fn engine_spec_with(m: &Models, python: &Path, cmd: &str) -> SpawnSpe
     let mut s = SpawnSpec::new(python)
         .args(["-m".to_string(), "ovs_engine".into(), cmd.into()])
         .env("PYTHONPATH", m.engine_src.to_string_lossy().to_string())
-        .cwd(&m.engine_src);
+        .cwd(&m.engine_src)
+        .noted();
     if let Ok(f) = ovs_media::ffmpeg_path() {
         s = s.env("OVS_FFMPEG", f.to_string_lossy().to_string());
     }

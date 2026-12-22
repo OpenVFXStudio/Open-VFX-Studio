@@ -190,6 +190,7 @@ pub async fn run(bin: &Path, args: &[OsString], mut opts: RunOpts) -> Result<Run
             e.into()
         }
     })?;
+    crate::started::note(bin, child.id());
     let stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
 

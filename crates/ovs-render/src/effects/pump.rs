@@ -1086,8 +1086,10 @@ fn spawn(
         .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
-    cmd.spawn()
-        .map_err(|e| RenderError::Ffmpeg(format!("cannot start ffmpeg: {e}")))
+    let child =
+        (cmd.spawn()).map_err(|e| RenderError::Ffmpeg(format!("cannot start ffmpeg: {e}")))?;
+    ovs_media::started::note(ffmpeg, child.id());
+    Ok(child)
 }
 
 /// A task aborted when dropped.

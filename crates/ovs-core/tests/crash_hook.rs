@@ -50,6 +50,35 @@ fn a_panic_is_reported_once_with_where_it_happened_and_what_was_running() {
     assert_eq!(crash::list_reports(home.path()).len(), 1);
 }
 
+/// A core ended by force leaves its ffmpeg running: the next one ends it.
+#[test]
+fn what_a_dead_core_left_running_is_ended() {
+    let home = Tmp::new("ovs-crash-left-");
+    let running = home.path().join("running");
+    std::fs::create_dir_all(&running).unwrap();
+    let ffmpeg = ovs_media::ffmpeg_path().unwrap();
+    let mut left = std::process::Command::new(&ffmpeg)
+        .args("-v error -re -f lavfi -i anullsrc -f null -".split(' '))
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    std::fs::write(running.join("dead.json"), b"{}").unwrap();
+    let notes = running.join("dead.started");
+    let line = format!("{}\t{at}\t{}\n", left.id(), ffmpeg.display());
+    std::fs::write(&notes, line).unwrap();
+    let s = crash::begin_session(home.path()).unwrap();
+    assert!(!left.wait().unwrap().success());
+    assert!(!notes.exists());
+    // A core that shuts down takes its own notes with it.
+    std::fs::write(s.started_file(), b"").unwrap();
+    s.end();
+    assert!(!s.started_file().exists());
+}
+
 /// M3: a core's marker appears only once it is locked (made under `<name>.json.new`, locked, then renamed), so another
 /// starting core never takes an unlocked marker for a dead core's. A fresh `.json.new` is a core starting: it is left
 /// alone and counts as running; one a minute old or more, unlocked, is a start that died: it goes.

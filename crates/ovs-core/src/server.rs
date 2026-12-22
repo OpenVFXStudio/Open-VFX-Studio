@@ -264,6 +264,8 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
     );
     if opts.crash_reports {
         crate::crash::install_panic_hook(crash.clone());
+        let file = crash.started_file();
+        let _ = tokio::task::spawn_blocking(move || ovs_media::started::note_in(&file)).await;
     }
     let bus = EventBus::new();
     let agents = AgentRegistry::new(Some(bus.clone()));

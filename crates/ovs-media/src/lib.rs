@@ -20,6 +20,7 @@ mod remux;
 mod reverse;
 mod sound_profile;
 mod stall;
+pub mod started;
 mod thumbs;
 mod waveform;
 

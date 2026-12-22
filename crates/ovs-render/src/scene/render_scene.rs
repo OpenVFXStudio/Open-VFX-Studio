@@ -984,6 +984,7 @@ async fn encode(
             RenderError::Io(e)
         }
     })?;
+    ovs_media::started::note(&ffmpeg, ff.id());
     let mut stdin = ff.stdin.take().expect("piped stdin");
     let mut stderr_pipe = ff.stderr.take().expect("piped stderr");
     let stderr_task = tokio::spawn(async move {

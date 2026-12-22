@@ -45,6 +45,9 @@ pub struct SpawnSpec {
     pub path_env: Option<OsString>,
     /// Give the child a stdin pipe ([`Spawned::stdin`]) instead of a closed stdin (the default).
     pub stdin_piped: bool,
+    /// The core's own work, which must not outlive it: noted, so that the next core ends it should this one be ended by
+    /// force ([`ovs_media::started`]). Never an agent, an installer or anything meant to go on.
+    pub noted: bool,
 }
 
 impl std::fmt::Debug for SpawnSpec {
@@ -72,6 +75,7 @@ impl std::fmt::Debug for SpawnSpec {
             .field("env_remove", &self.env_remove)
             .field("path_env", &self.path_env)
             .field("stdin_piped", &self.stdin_piped)
+            .field("noted", &self.noted)
             .finish()
     }
 }
@@ -111,6 +115,11 @@ impl SpawnSpec {
 
     pub fn path_env(mut self, path: impl Into<OsString>) -> Self {
         self.path_env = Some(path.into());
+        self
+    }
+
+    pub fn noted(mut self) -> Self {
+        self.noted = true;
         self
     }
 
@@ -330,7 +339,11 @@ impl Spawner for RealSpawner {
     }
 
     fn spawn(&self, spec: &SpawnSpec) -> io::Result<Spawned> {
-        let mut child = command(spec)?.spawn()?;
+        let mut c = command(spec)?;
+        let mut child = c.spawn()?;
+        if spec.noted {
+            ovs_media::started::note(Path::new(c.as_std().get_program()), child.id());
+        }
         let stdin = child.stdin.take().map(|s| Box::new(s) as BoxWrite);
         let stdout = child.stdout.take().map(|s| Box::new(s) as BoxRead);
         let stderr = child.stderr.take().map(|s| Box::new(s) as BoxRead);
