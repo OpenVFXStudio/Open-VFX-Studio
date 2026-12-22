@@ -5,12 +5,12 @@ import { LANGS, wordsBy, type Lang } from './words/index.js'
 const EN = {
   deleteModels: 'Also delete the AI models Open VFX Studio downloaded, and their Python?',
   /** Asked second, with the names of what it is. */
-  deleteMade: 'Also delete what your agent made for models on this PC? It cannot be downloaded again.',
+  deleteMade: 'Also delete what your agent made for models and the add-ons from your own files? They cannot be downloaded again.',
   modelsStayed: 'These were not deleted:',
 }
 const KO: typeof EN = {
   deleteModels: 'Open VFX Studio가 내려받은 AI 모델과 그 파이썬도 삭제할까요?',
-  deleteMade: '에이전트가 이 PC에서 모델용으로 만든 것도 삭제할까요? 다시 내려받을 수 없어요.',
+  deleteMade: '에이전트가 모델용으로 만든 것과 내 파일로 추가한 애드온도 삭제할까요? 다시 내려받을 수 없어요.',
   modelsStayed: '지우지 않은 것:',
 }
 export type InstallerWords = typeof EN

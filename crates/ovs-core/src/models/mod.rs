@@ -33,6 +33,7 @@ pub mod gpu;
 pub mod hub;
 pub mod inspect;
 pub mod install;
+pub mod kept;
 pub mod locks;
 pub mod notes;
 pub mod points;
@@ -302,6 +303,8 @@ pub struct Models {
     pub(crate) family_lock: std::sync::Mutex<()>,
     /// What they take on the disk, as last measured.
     pub(crate) storage: storage::Storage,
+    /// Whose signature a list of the collection needs, when it is not [`registry::REGISTRY_PUBLIC_KEY`] (tests).
+    registry_key: std::sync::OnceLock<[u8; 32]>,
     /// Where the user's Hugging Face account is kept (the server hands it over at start; none: no account).
     secrets: std::sync::OnceLock<Arc<dyn crate::secrets::Secrets>>,
 }
@@ -349,6 +352,7 @@ impl Models {
             agent_jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
             family_lock: std::sync::Mutex::new(()),
             storage: Default::default(),
+            registry_key: std::sync::OnceLock::new(),
             secrets: std::sync::OnceLock::new(),
         }
     }
@@ -356,6 +360,17 @@ impl Models {
     /// Where to find the user's Hugging Face account (set once; a second call changes nothing).
     pub fn use_secrets(&self, secrets: Arc<dyn crate::secrets::Secrets>) {
         let _ = self.secrets.set(secrets);
+    }
+
+    /// Tests sign with a key of their own (set once; a second call changes nothing).
+    pub fn use_registry_key(&self, key: [u8; 32]) {
+        let _ = self.registry_key.set(key);
+    }
+
+    pub(crate) fn registry_key(&self) -> &[u8; 32] {
+        self.registry_key
+            .get()
+            .unwrap_or(&registry::REGISTRY_PUBLIC_KEY)
     }
 
     pub(crate) fn secrets(&self) -> Option<Arc<dyn crate::secrets::Secrets>> {

@@ -1021,6 +1021,11 @@ async fn models_folder_answers_the_uninstaller() {
     let made = home.path().join("models/agent/my-model/recipe.json");
     std::fs::create_dir_all(made.parent().unwrap()).unwrap();
     std::fs::write(&made, "{}").unwrap();
+    // So is an add-on from the person's own file.
+    let ink = home.path().join("addons/ink/addon.json");
+    std::fs::create_dir_all(ink.parent().unwrap()).unwrap();
+    let addon = serde_json::json!({"id": "ink", "name": "내 잉크", "source": "file"});
+    std::fs::write(&ink, addon.to_string()).unwrap();
     let r = ovs(
         home.path(),
         &["models-folder", "--text", &at],
@@ -1035,12 +1040,12 @@ async fn models_folder_answers_the_uninstaller() {
     let args = ["models-folder", "--text", &at, "--delete"];
     let r = ovs(home.path(), &args, Opt::default()).await;
     assert_eq!((r.code, read()), (Some(0), String::new()), "{}", r.err);
-    assert!(!weights.exists() && made.exists());
+    assert!(!weights.exists() && made.exists() && ink.exists());
     let args = ["models-folder", "--text", &at, "--made"];
     let r = ovs(home.path(), &args, Opt::default()).await;
     assert_eq!(
         (r.code, read().as_str()),
-        (Some(0), "my-model"),
+        (Some(0), "my-model\r\n내 잉크"),
         "{}",
         r.err
     );
@@ -1048,7 +1053,7 @@ async fn models_folder_answers_the_uninstaller() {
     let args = ["models-folder", "--text", &at, "--made", "--delete"];
     let r = ovs(home.path(), &args, Opt::default()).await;
     assert_eq!((r.code, read()), (Some(0), String::new()), "{}", r.err);
-    assert!(!models.exists());
+    assert!(!models.exists() && !ink.exists());
     assert!(mine.exists());
     let args = ["models-folder", "--text", &at, "--made"];
     let r = ovs(home.path(), &args, Opt::default()).await;

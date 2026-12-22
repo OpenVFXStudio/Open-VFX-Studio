@@ -1,7 +1,8 @@
 //! The verified model list, online (spec: model store). `index.json` lists each recipe's files with SHA-256 and is
 //! signed with Ed25519 (`index.json.sig`, hex); the app trusts only [`REGISTRY_PUBLIC_KEY`]. A list is used only when
 //! the signature and every file check out; it then replaces `<home>/registry/recipes` in one move. Recipes a user has
-//! installed stay even when a new list drops them.
+//! installed stay even when a new list drops them; those of models on a drive that is away come back with it
+//! ([`super::kept`]).
 //!
 //! The same signed index may also carry verified add-ons (`addons`: entries whose files are `addons/<file>` on the
 //! site) and blocked file hashes (`blocked: [{sha256, why}]`). They are checked in the same pass: one bad file ignores
@@ -29,7 +30,7 @@ use sha2::{Digest, Sha256};
 use futures::StreamExt;
 
 use super::collection::{Seen, Withdrawn};
-use super::{Models, folder};
+use super::{Models, folder, kept};
 
 /// The public collection's repository on GitHub (`OpenVFXStudio/ovs-models`); empty until it is online: OVS then
 /// fetches nothing. This is the one place that names it.
@@ -65,9 +66,9 @@ pub(super) fn page(id: &str) -> Option<String> {
 }
 
 /// What a list may weigh: the index, its signature, one file, and how many entries. A real one is far below.
-const MAX_INDEX: u64 = 8 << 20;
-const MAX_SIG: u64 = 4 << 10;
-const MAX_FILE: u64 = 4 << 20;
+pub(super) const MAX_INDEX: u64 = 8 << 20;
+pub(super) const MAX_SIG: u64 = 4 << 10;
+pub(super) const MAX_FILE: u64 = 4 << 20;
 const MAX_ENTRIES: usize = 5000;
 
 #[derive(Debug, Deserialize)]
@@ -138,11 +139,56 @@ pub(super) fn plain(s: &str) -> bool {
 
 /// The files an entry may have beside its page: the recipe, adapters, package locks, and the makers' licence and notice
 /// (texts: kept beside the adapter that follows their code, never run).
-fn entry_file(s: &str) -> bool {
+pub(super) fn entry_file(s: &str) -> bool {
     plain(s)
         && (["recipe.json", "LICENSE", "NOTICE"].contains(&s)
             || (s.starts_with("adapter") && s.ends_with(".py"))
             || (s.starts_with("lock") && s.ends_with(".txt")))
+}
+
+/// Whether `sig` (hex) is the signature of `index` by `key`.
+fn signed(index: &[u8], sig: &[u8], key: &VerifyingKey) -> Result<bool, String> {
+    let sig = unhex(&String::from_utf8_lossy(sig))
+        .and_then(|b| Signature::from_slice(&b).ok())
+        .ok_or("the model list's signature is unreadable")?;
+    Ok(key.verify(index, &sig).is_ok())
+}
+
+/// Whether `index` is a list of the collection (signed with `sig`) that this OVS would take, whose entry `id` is just
+/// these files and one this OVS can run.
+pub(super) fn lists(m: &Models, index: &[u8], sig: &[u8], id: &str, files: &kept::Files) -> bool {
+    let Ok(key) = VerifyingKey::from_bytes(m.registry_key()) else {
+        return false;
+    };
+    if signed(index, sig, &key) != Ok(true) {
+        return false;
+    }
+    let Ok(index) = serde_json::from_slice::<Index>(index) else {
+        return false;
+    };
+    if !matches!(index.version, 1 | 2)
+        || too_old(index.generated.as_deref(), REGISTRY_FLOOR).is_some()
+    {
+        return false;
+    }
+    let Some(e) = index.recipes.iter().find(|e| e.id == id) else {
+        return false;
+    };
+    let named: std::collections::BTreeMap<&str, String> = e
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.sha256.to_lowercase()))
+        .collect();
+    let here: std::collections::BTreeMap<&str, String> = files
+        .iter()
+        .map(|(n, b)| (n.as_str(), hex(&Sha256::digest(b))))
+        .collect();
+    let version = env!("CARGO_PKG_VERSION");
+    named == here
+        && super::builds::left_out(id, e.needs_ovs.as_deref(), None, version).is_none()
+        && files
+            .get("recipe.json")
+            .is_some_and(|r| super::collection::left_out_file(id, r).is_none())
 }
 
 async fn get(m: &Models, url: String, max: u64) -> Result<Vec<u8>, String> {
@@ -162,14 +208,11 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
     let base = base.trim_end_matches('/');
     let index_bytes = get(m, format!("{base}/index.json"), MAX_INDEX).await?;
     let sig_text = get(m, format!("{base}/index.json.sig"), MAX_SIG).await?;
-    let sig = unhex(&String::from_utf8_lossy(&sig_text))
-        .and_then(|b| Signature::from_slice(&b).ok())
-        .ok_or("the model list's signature is unreadable")?;
     let key = VerifyingKey::from_bytes(key).map_err(|e| e.to_string())?;
-    key.verify(&index_bytes, &sig).map_err(|_| {
+    if !signed(&index_bytes, &sig_text, &key)? {
         for_a_newer_ovs(m);
-        "the model list's signature does not match: ignored".to_string()
-    })?;
+        return Err("the model list's signature does not match: ignored".into());
+    }
     let index: Index = serde_json::from_slice(&index_bytes)
         .map_err(|e| format!("the model list is unreadable: {e}"))?;
     // 2: entries of the collection (`builds`), which an OVS from before them must not read as plain recipes.
@@ -335,7 +378,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
             for old in rd.flatten() {
                 let id = old.file_name().to_string_lossy().to_string();
                 let here = super::collection::id_here(&old.path());
-                if m.paths.marker(&here).is_file() {
+                if m.paths.marked(&here) {
                     let to = staging.join(&id);
                     if to.exists() {
                         if super::collection::is_update(m, &here, &old.path(), &to) {
@@ -354,6 +397,10 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
         }
         swap_in(&newer_staging, &newer_target)?;
         swap_in(&staging, &target)?;
+        // For what is installed from it ([`kept::keep`]); without it only this home can bring such a model back.
+        if let Err(e) = kept::keep_list(m, &index_bytes, &sig_text) {
+            eprintln!("warning: the signed model list was not kept: {e}");
+        }
         write_seen(
             m,
             &Seen {
@@ -465,10 +512,13 @@ fn due(m: &Models) -> bool {
     !within(s.at, 24 * HOUR) && !s.failed_at.is_some_and(|at| within(at, HOUR))
 }
 
+const OLD: &str = ".old-";
+
 /// Puts the new list (`staging`) where the old one is. The old one is moved aside first and moved back when the
-/// new one cannot be put in place, so a failure never leaves no list.
+/// new one cannot be put in place, so a failure never leaves no list; when OVS ends in between, [`put_back`] does it.
 pub(super) fn swap_in(staging: &Path, target: &Path) -> Result<(), String> {
-    let backup = target.with_file_name(format!(".old-{}", crate::jobs::random_uuid()));
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let backup = target.with_file_name(format!("{OLD}{name}-{}", crate::jobs::random_uuid()));
     let had_old = target.exists();
     if had_old {
         // Not flushed: the old list, moved aside and back.
@@ -487,7 +537,36 @@ pub(super) fn swap_in(staging: &Path, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Puts back what [`swap_in`] had moved aside when OVS ended before the new one was in place, and removes what it had
+/// not removed yet. At the start only: no other OVS runs on this home and nothing is served yet.
+pub fn put_back(m: &Models) {
+    let recipes = m.paths.registry_recipes();
+    let root = m.paths.home.join("registry");
+    for dir in [&root, &recipes] {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            // `.old-<name>-<uuid>`
+            let of = name
+                .strip_prefix(OLD)
+                .and_then(|n| {
+                    n.len()
+                        .checked_sub(37)
+                        .and_then(|at| n.split_at_checked(at))
+                })
+                .filter(|(n, id)| plain(n) && id.starts_with('-'));
+            let Some((of, _)) = of else { continue };
+            let to = dir.join(of);
+            // Not flushed: it was on the disk already.
+            if std::fs::symlink_metadata(&to).is_ok() {
+                let _ = std::fs::remove_dir_all(e.path());
+            } else if let Err(e) = std::fs::rename(e.path(), &to) {
+                eprintln!("warning: {} was not put back: {e}", to.display());
+            }
+        }
+    }
+}
+
+pub(super) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from)?.flatten() {
         if e.path().is_file() {

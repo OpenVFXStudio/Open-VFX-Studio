@@ -207,7 +207,14 @@ impl Uses {
     }
 }
 
-fn uses(m: &Models) -> (Vec<Recipe>, Uses) {
+/// Whether the files of a repository are used by no installed model but `id`.
+pub(super) fn unused_but_by(m: &Models, id: &str) -> impl Fn(&str) -> bool {
+    let (_, u) = uses(m, Some(id));
+    move |repo| u.left(&dir_of(repo))
+}
+
+/// The installed models and what is used, `but` one model left out.
+fn uses(m: &Models, but: Option<&str>) -> (Vec<Recipe>, Uses) {
     let recipes = m.recipes();
     let marked = std::fs::read_dir(m.paths.downloads().installed);
     let known = |id: &str| recipes.iter().any(|r| r.id == id);
@@ -218,13 +225,16 @@ fn uses(m: &Models) -> (Vec<Recipe>, Uses) {
             Err(e) => e.kind() != std::io::ErrorKind::NotFound,
             Ok(mut rd) => rd.any(|e| {
                 let name = e.map(|e| e.file_name().to_string_lossy().into_owned());
-                name.is_ok_and(|n| n.strip_suffix(".json").is_some_and(|id| !known(id)))
+                name.is_ok_and(|n| {
+                    n.strip_suffix(".json")
+                        .is_some_and(|id| !known(id) && but != Some(id))
+                })
             }),
         },
     };
     let mut here = Vec::new();
     for r in recipes {
-        let is = m.paths.marked(&r.id);
+        let is = m.paths.marked(&r.id) && but != Some(r.id.as_str());
         for repo in install::repos_of(m, &r) {
             if is {
                 let of = u.installed.entry(repo).or_default();
@@ -256,7 +266,7 @@ fn dir_of(repo: &str) -> String {
 /// Measures everything. Blocking (seconds: the environments).
 pub fn measure(m: &Models) -> Sizes {
     let l = m.paths.downloads();
-    let (here, u) = uses(m);
+    let (here, u) = uses(m, None);
     let mut rows: Vec<Row> = Vec::new();
     let mut of_model: BTreeMap<String, u64> = BTreeMap::new();
     let row = |kind, id: &str, name: &str, bytes| Row {
@@ -522,7 +532,7 @@ pub fn clear_left(m: &Models, id: &str, python: bool) -> ApiResult<()> {
         (m.paths.envs(), id.to_string())
     } else {
         let dir = dir_of(id);
-        if !uses(m).1.left(&dir) {
+        if !uses(m, None).1.left(&dir) {
             return Err(not_left());
         }
         (m.paths.hf().join("hub"), dir)

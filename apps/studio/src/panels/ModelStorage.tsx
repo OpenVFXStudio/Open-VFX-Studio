@@ -234,6 +234,9 @@ function Left({ left }: { left: FolderLeft }) {
         <button type="button" onClick={() => void deleteLeft(left)}>
           {m.deleteCopy}
         </button>
+        <button type="button" title={m.forgetHint} onClick={keepOld}>
+          {m.forget}
+        </button>
       </div>
     </div>
   )

@@ -276,6 +276,35 @@ async fn files_of_a_model_ovs_knows_too_little_about_are_not_left_over() {
     p.core.close().await;
 }
 
+/// Removing one model leaves the files another one uses, however its recipe writes the repository's name; and all of
+/// them while a model is installed whose recipe is not known.
+#[tokio::test]
+async fn removing_a_model_takes_no_files_that_may_be_anothers() {
+    let mut p = pc().await;
+    let h = p.core.home.path().to_path_buf();
+    let hub = h.join("models/hf/hub");
+    let remove = async |id: &str| {
+        let r = p
+            .core
+            .api("DELETE", &format!("/api/models/{id}"), None)
+            .await;
+        assert_eq!(r.status, 200, "{id}: {}", r.text());
+    };
+    let name = if cfg!(windows) { "ORG/One" } else { "org/one" };
+    recipe(p._recipes.path().join("recipes").as_path(), "four", &[name]);
+    put(&h.join("models/installed/four.json"), b"{}");
+    remove("one").await;
+    assert!(hub.join("models--org--one").exists() && hub.join("models--org--both").exists());
+    let unknown = h.join("models/installed/unknown.json");
+    put(&unknown, b"{}");
+    remove("two").await;
+    assert!(hub.join("models--org--two").exists() && hub.join("models--org--both").exists());
+    std::fs::remove_file(unknown).unwrap();
+    remove("four").await;
+    assert!(!hub.join("models--org--one").exists());
+    p.core.close().await;
+}
+
 fn room_of(free: f64) -> ovs_core::models::sysinfo::SystemInfo {
     ovs_core::models::sysinfo::SystemInfo {
         os: std::env::consts::OS.to_string(),
@@ -382,7 +411,7 @@ async fn nothing_is_cleared_while_another_ovs_uses_the_models() {
 
 #[test]
 fn removing_the_program_finds_and_deletes_the_models_wherever_they_are() {
-    use ovs_core::models::folder_remove::{delete_all, found};
+    use ovs_core::models::folder_remove::{delete_all, delete_made, found, made};
     let t = crate::model_move::home();
     let h = t.path();
     assert_eq!(found(h).len(), 1);
@@ -421,21 +450,60 @@ fn removing_the_program_finds_and_deletes_the_models_wherever_they_are() {
     // What an agent made is not a download: it stays. Its Python can be made again.
     let t = crate::model_move::home();
     let h = t.path();
-    let made = [
+    let agents = [
         "models/agent/mine/recipe.json",
         "models/families/mine/family.py",
+        "models/guides/mine.json",
         "models/guides/mine.md",
         "models/recipes/name/recipe.json",
     ];
-    for f in made {
+    for f in agents {
         put(&h.join(f), b"made");
     }
+    for f in ["speed.json", "sound-speed.json"] {
+        put(&h.join("models").join(f), b"{}");
+    }
+    assert_eq!(made(h), ["mine"], "a guide is two files");
     assert!(delete_all(h).unwrap().unwrap().kept.is_empty());
     let left: Vec<String> = crate::model_move::files(h)
         .into_keys()
         .filter(|k| k != "models.lock")
         .collect();
-    assert_eq!(left, made);
+    assert_eq!(left, agents);
+    assert!(delete_made(h).unwrap().unwrap().is_empty());
+    assert!(!h.join("models").exists());
+
+    // An add-on from the person's own file is no download either: its own question names it.
+    let t = crate::model_move::home();
+    let h = t.path();
+    let to = h.join("drive");
+    crate::model_move::moved(h, &to);
+    let mine = json!({"id": "mine", "name": "내 잉크", "source": "file"});
+    put(
+        &to.join("addons/mine/addon.json"),
+        mine.to_string().as_bytes(),
+    );
+    put(&to.join("addons/mine/mine.safetensors"), &[1; 9]);
+    // It does not say where it is from.
+    put(&to.join("addons/odd/addon.json"), b"{}");
+    let d = delete_all(h).unwrap().unwrap();
+    assert!(d.kept.is_empty(), "{d:?}");
+    let now = |p: &Path| -> Vec<String> { crate::model_move::files(p).into_keys().collect() };
+    let mark = "ovs-models.json";
+    assert_eq!(
+        now(&to),
+        [
+            "addons/mine/addon.json",
+            "addons/mine/mine.safetensors",
+            "addons/odd/addon.json",
+            mark
+        ]
+    );
+    assert!(folder::use_in(h).is_ok(), "OVS set up again still has them");
+    assert!(found(h).is_empty());
+    assert_eq!(made(h), ["odd", "내 잉크"]);
+    assert!(delete_made(h).unwrap().unwrap().is_empty());
+    assert!(!to.exists() && made(h).is_empty());
 
     // In use: nothing goes.
     let t = crate::model_move::home();
