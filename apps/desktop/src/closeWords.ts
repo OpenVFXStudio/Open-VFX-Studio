@@ -11,7 +11,7 @@ const EN = {
   now: { close: 'Close anyway', update: 'Update anyway' },
   waiting: 'waiting',
   working: 'working',
-  lost: { close: 'Lost if you close', update: 'Lost if you update' },
+  lost: { close: 'Progress lost if you close', update: 'Progress lost if you update' },
   more: (n: number) => `and ${n} more`,
 }
 const KO: typeof EN = {
@@ -21,7 +21,7 @@ const KO: typeof EN = {
   now: { close: '그래도 닫기', update: '그래도 업데이트' },
   waiting: '대기 중',
   working: '작업 중',
-  lost: { close: '닫으면 사라져요', update: '업데이트하면 사라져요' },
+  lost: { close: '닫으면 진행한 만큼 사라져요', update: '업데이트하면 진행한 만큼 사라져요' },
   more: (n) => `외 ${n}개`,
 }
 

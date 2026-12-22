@@ -12,7 +12,7 @@ export const alertsJa: typeof alertsEn = {
     go: { close: 'OVS を閉じる', update: '今すぐ更新' },
     waiting: '待機中',
     working: '作業中',
-    lost: { close: '閉じると失われます', update: '更新すると失われます' },
+    lost: { close: '閉じると途中までの作業が失われます', update: '更新すると途中までの作業が失われます' },
     more: (n) => `ほか${n}件`,
     region: '終わったら閉じる',
     strip: { close: '作業が終わると OVS は閉じます', update: '作業が終わると OVS は更新されます' },

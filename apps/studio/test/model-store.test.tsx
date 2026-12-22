@@ -223,7 +223,7 @@ describe('Model library', () => {
     reply = () => ({ system: SYSTEM, cards: [card({ id: 'x', name: 'Odd model', sizeGb: 0, source: 'huggingface', verdict: { status: 'unsupportedModel', reasons: reasons() } })] })
     render(<ModelStore onClose={() => {}} />)
     const c = (await screen.findByText('Odd model')).closest('li')!
-    expect(c.textContent).not.toContain('0 GB')
+    expect(c.textContent).not.toContain('0\u00a0GB')
   })
 
   it('updates the verified list on request', async () => {
@@ -453,9 +453,9 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     fireEvent.click(toggle)
     const rows = within(within(c).getByTestId('store-versions')).getAllByRole('listitem')
     expect(rows.map((r) => r.querySelector('.store-version-name')?.textContent)).toEqual(['BF16', 'FP8', 'GGUF Q4'])
-    expect(rows[0]!.textContent).toContain('33 GB')
+    expect(rows[0]!.textContent).toContain('33\u00a0GB')
     expect(rows[0]!.textContent).toContain('Too big for this PC')
-    expect(rows[2]!.textContent).toContain('9.4 GB')
+    expect(rows[2]!.textContent).toContain('9.4\u00a0GB')
     expect(rows[2]!.textContent).toContain('Runs on this PC')
     expect(within(rows[0]!).queryByRole('button', { name: 'Install' })).toBeNull()
     // The best one is the card's own button.

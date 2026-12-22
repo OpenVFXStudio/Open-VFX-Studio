@@ -12,6 +12,7 @@ import { plainError, storeRefusal } from '../errors'
 import { inOwnApp, lacks } from '../agents'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
+import { formats } from '../i18n/format'
 import { forgetKept, readKept, writeKept } from '../kept'
 import { ACCOUNT_EVENT, ACCOUNT_REFUSALS, accountUsable, HUMAN, useStudio, type Job } from '../store'
 import { Grow } from '../ui/Grow'
@@ -213,9 +214,15 @@ function useInspector() {
 }
 
 /** A reason the core sent, in the user's language when it came with a code OVS knows; else its own words. */
+/** The kinds of model in `params` by their name here, in quotes; sizes with their unit. */
+function whyWords(params: WhyParams, m: Messages): WhyParams {
+  const f = formats()
+  const kind = (tag: string) => f.quote(Object.hasOwn(m.modelStore.tasks, tag) ? m.modelStore.tasks[tag]! : tag)
+  return Object.fromEntries(Object.entries(params).map(([k, v]) => [k, !v ? v : ['makes', 'says', 'tag'].includes(k) ? kind(v) : /Gb$/.test(k) && Number.isFinite(Number(v)) ? f.gb(Number(v), 2) : v]))
+}
 export function whyText(why: string | null | undefined, code: string | null | undefined, params: WhyParams | null | undefined, m: Messages): string | null {
   const say = code && Object.hasOwn(m.modelStore.whyCode, code) ? m.modelStore.whyCode[code as keyof Messages['modelStore']['whyCode']] : null
-  return say ? say(params ?? {}) : (why ?? null)
+  return say ? say(whyWords(params ?? {}, m)) : (why ?? null)
 }
 
 /** At the top of the Hugging Face section: what the labels mean, and whether an agent is connected. Put away with Got it (kept); How does this work? brings it back. */

@@ -212,7 +212,7 @@ export const editorEs = {
     balancedHint: 'Casi igual, con menos memoria',
     fastest: 'La más rápida',
     fastestHint: 'Un poco menos fina',
-    keep: 'Mantener los modelos en memoria',
+    keep: 'Cuánto tiempo siguen cargados los modelos',
     min5: '5 minutos',
     min15: '15 minutos',
     hour1: '1 hora',
@@ -385,7 +385,7 @@ export const editorEs = {
     selectHint: 'Selecciona un clip para cambiarlo aquí.',
   },
 
-  tabs: { media: 'Medios', generate: 'Generar', captions: 'Texto', vfx: 'VFX', agent: 'Agente', comments: 'Comentarios', history: 'Historial', jobs: 'Tareas' },
+  tabs: { media: 'Medios', generate: 'Generar', captions: 'Subtítulos', vfx: 'VFX', agent: 'Agente', comments: 'Comentarios', history: 'Historial', jobs: 'Tareas' },
 
   actions: {
     label: { new: 'Nuevo proyecto', open: 'Abrir proyecto', import: 'Importar medios', render: 'Exportar video' },
@@ -512,6 +512,7 @@ export const editorEs = {
       addPlaceholder: 'Añadir…',
       none: 'Aún no hay ningún LoRA para este modelo.',
       strength: 'Intensidad',
+      strengthNumber: 'Intensidad (número)',
       start: 'Inicio',
       end: 'Fin',
       remove: (name) => `Quitar ${name}`,
@@ -551,7 +552,7 @@ export const editorEs = {
       oneAtATime: (kind) => `${kind} (una a la vez)`,
       inEditor: 'El mapa está abierto en el editor.',
       edit: 'Editar',
-      mapOf: (kind) => `Mapa: ${kind}`,
+      mapOf: (kind) => (kind.startsWith('Mapa') ? kind : `Mapa: ${kind}`),
       needsModel: (name, gb) => `No está instalado: ${name}${gb ? ` (descarga de ${f.gb(gb, 2)})` : ''}.`,
       installModel: 'Instalar',
       noAddon: (kind) => `Ningún complemento instalado para ${kind} sirve para este modelo.`,
@@ -833,7 +834,7 @@ export const editorEs = {
     flicker: 'Los fondos con mucho detalle pueden parpadear.',
     effects: 'Sujeto y fondo',
     subjectOnTop: 'Sujeto delante',
-    subjectOnTopHint: 'Lo que pongas en la nueva pista “Behind subject” se ve detrás del sujeto.',
+    subjectOnTopHint: 'Lo que pongas en la nueva pista “Detrás del sujeto” se ve detrás del sujeto.',
     background: 'Fondo',
     replaceBg: 'Reemplazar fondo',
     noBackgrounds: 'Aún no hay imágenes ni videos para poner detrás.',

@@ -112,6 +112,7 @@ export const wordsPtBR: typeof wordsEn = {
 export const cutsPtBR: typeof cutsEn = {
   describeHint: 'Diga ao agente o que ela deve fazer',
   title: 'Transições',
+  rail: 'Transições',
   one: 'Transição',
   soundOne: 'Crossfade de áudio',
   fades: 'Fades',
@@ -184,7 +185,7 @@ export const alertsPtBR: typeof alertsEn = {
     go: { close: 'Fechar o OVS', update: 'Atualizar agora' },
     waiting: 'na fila',
     working: 'trabalhando',
-    lost: { close: 'Será perdido ao fechar', update: 'Será perdido ao atualizar' },
+    lost: { close: 'Ao fechar, o progresso se perde', update: 'Ao atualizar, o progresso se perde' },
     more: (x) => `e mais ${f.num(x, 0)}`,
     region: 'Fechar ao terminar',
     strip: { close: 'O OVS fecha quando o trabalho terminar', update: 'O OVS atualiza quando o trabalho terminar' },

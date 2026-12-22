@@ -6,6 +6,7 @@ import { api } from '../api'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
 import { LicenceBadge, type Label, type LicenceUse } from '../ui/LicenceBadge'
+import { NumberField } from '../ui/NumberField'
 import { fitsFamily, type AddonKind, type InstalledAddon, type Support } from './AddonStore'
 
 /** One chosen LoRA, as the form holds it. */
@@ -143,16 +144,7 @@ export function AddonsBlock({
                 value={r.strength ?? ''}
                 onChange={(e) => patch(r.id, { strength: num(e.target.value) })}
               />
-              <input
-                type="number"
-                className="gen-addon-num"
-                aria-label={`${m.strength} (number)`}
-                min={0}
-                max={MAX[a.kind]}
-                step={STEP}
-                value={r.strength ?? ''}
-                onChange={(e) => patch(r.id, { strength: num(e.target.value) })}
-              />
+              <NumberField className="gen-addon-num" label={m.strengthNumber} min={0} max={MAX[a.kind]} step={STEP} value={r.strength ?? null} onChange={(strength) => patch(r.id, { strength })} />
             </div>
             {problem && <span className="gen-hint gen-addon-problem">{m.badStrength(MAX[a.kind])}</span>}
             {onTrigger && (a.trigger?.length ?? 0) > 0 && (

@@ -9,7 +9,7 @@ import * as P from '@ovs/project'
 import type { Op, SceneItem, Track } from '@ovs/project'
 import { textWords } from '../src/cardWords'
 import { en } from '../src/i18n/en'
-import { LANGUAGES } from '../src/i18n/prefs'
+import { LANGUAGES, MESSAGES } from '../src/i18n/prefs'
 import { HUMAN, useStudio } from '../src/store'
 import { headerOf, type SceneCard } from '../src/words/fields'
 import { useDraft, withDraft } from '../src/words/draft'
@@ -86,7 +86,10 @@ describe('the templates OVS ships', () => {
       for (const f of c.fields!) {
         const v = c.props[f.name]
         expect(f.label, `${c.name} ${f.name}`).toBeTruthy()
-        for (const { id } of LANGUAGES) if (id !== 'en') expect(textWords(c, c.name, id).label(f), `${c.name} ${f.name} ${id}`).not.toBe(f.label)
+        for (const { id } of LANGUAGES) {
+          const { fields, texts } = MESSAGES[id].own as { fields: Record<string, string>; texts: Record<string, { fields: Record<string, string> }> }
+          expect(textWords(c, c.name, id).label(f), `${c.name} ${f.name} ${id}`).toBe(texts[c.name.replace('.html', '')]!.fields[f.name] ?? fields[f.name])
+        }
         if (f.kind === 'number') expect(typeof v === 'number' && v >= f.min && v <= f.max, `${c.name} ${f.name}`).toBe(true)
         else if (f.kind === 'color') expect(v).toMatch(/^#[0-9a-f]{6}$/)
         else expect(typeof v).toBe(f.kind === 'toggle' ? 'boolean' : 'string')

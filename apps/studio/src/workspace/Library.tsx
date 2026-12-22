@@ -51,7 +51,7 @@ function RailButton({ t }: { t: LibrarySection }) {
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d={t.icon} />
       </svg>
-      <span>{t.name(m)}</span>
+      <span>{(t.short ?? t.name)(m)}</span>
       {Mark && <Mark />}
     </button>
   )

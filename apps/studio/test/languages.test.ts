@@ -60,8 +60,9 @@ describe('formats', () => {
   it('numbers and sizes: the point or the comma, and the unit apart', () => {
     expect([f.en.num(1234.56), f.de.num(1234.56), plain(f.fr.num(1234.56))]).toEqual(['1,234.6', '1.234,6', '1 234,6'])
     expect([f.en.num(4, 1, true), f.de.num(4, 1, true)]).toEqual(['4.0', '4,0'])
-    expect([f.en.gb(4.32), f.ko.gb(4.32), f.ja.gb(4.32), f.de.gb(4.32), plain(f.fr.gb(4.32))]).toEqual(['4.3 GB', '4.3 GB', '4.3 GB', '4,3 GB', '4,3 Go'])
-    expect([f.en.kb(850), f.en.mb(34)]).toEqual(['850 KB', '34 MB'])
+    expect([f.en.gb(4.32), f.ko.gb(4.32), f.ja.gb(4.32), f.de.gb(4.32), f.fr.gb(4.32)]).toEqual(['4.3\u00a0GB', '4.3\u00a0GB', '4.3\u00a0GB', '4,3\u00a0GB', '4,3\u00a0Go'])
+    expect([f.en.gb(24, 1, true), f.en.mb(12), f.en.kb(3)]).toEqual(['24.0\u00a0GB', '12\u00a0MB', '3\u00a0KB'])
+    expect([f.en.kb(850), f.en.mb(34)]).toEqual(['850\u00a0KB', '34\u00a0MB'])
     expect([f.en.percent(45.4), f.ko.percent(45), plain(f.de.percent(45))]).toEqual(['45%', '45%', '45 %'])
   })
 
@@ -84,9 +85,20 @@ describe('formats', () => {
     expect(f.ko.count(1, { other: '개' })).toBe('개')
   })
 
+  it('quotes a word as the language does', () => {
+    expect(['en', 'ko', 'es', 'zh-Hans', 'zh-Hant', 'ja', 'de', 'fr'].map((l) => formatsOf(l).quote('a'))).toEqual(['“a”', '“a”', '“a”', '“a”', '「a」', '「a」', '„a“', '«\u00a0a\u00a0»'])
+  })
+
   it('a typed number: a comma or a point for the decimals', () => {
-    expect(['1.5', '1,5', '-,5', '+2', ' 3 ', '1e3'].map(typedNumber)).toEqual([1.5, 1.5, -0.5, 2, 3, 1000])
-    for (const bad of ['', ' ', '1,2,3', '1.234,5', 'a']) expect(typedNumber(bad), bad).toBeNaN()
+    expect(['1.5', '1,5', '-,5', '+2', ' 3 ', '1e3', '0,', '−3,5'].map(typedNumber)).toEqual([1.5, 1.5, -0.5, 2, 3, 1000, 0, -3.5])
+    for (const bad of ['', ' ', '-', ',', '1,2,3', '1.234,5', 'a']) expect(typedNumber(bad), bad).toBeNaN()
+  })
+})
+
+describe('fields for a number', () => {
+  it('are never the browser\'s own, which takes the comma or the point of its own language only (ui/NumberField.tsx)', () => {
+    expect(found(/type=["']number["']/)).toEqual([])
+    expect(found(/Number\(.*replace\(',', '\.'\)/)).toEqual([])
   })
 })
 

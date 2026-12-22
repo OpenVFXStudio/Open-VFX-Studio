@@ -38,7 +38,7 @@ export const zhHans: ShellWords = {
     now: { close: '仍要关闭', update: '仍要更新' },
     waiting: '等待中',
     working: '进行中',
-    lost: { close: '关闭后会丢失', update: '更新后会丢失' },
+    lost: { close: '关闭后进度会丢失', update: '更新后进度会丢失' },
     more: (n) => `还有 ${n} 项`,
   },
   notes: {

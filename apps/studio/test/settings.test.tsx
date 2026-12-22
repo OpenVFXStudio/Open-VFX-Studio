@@ -38,8 +38,7 @@ describe('Settings', () => {
     const group = within(dialog).getByRole('radiogroup', { name: 'Language' })
     expect(within(group).getAllByRole('radio').map((r) => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])).toEqual([
       ['System (English)', true],
-      ['English', false],
-      ['한국어', false],
+      ...['English', '한국어', '日本語', '简体中文', '繁體中文', 'Español', 'Português (Brasil)', 'Français', 'Deutsch'].map((name) => [name, false]),
     ])
   })
 

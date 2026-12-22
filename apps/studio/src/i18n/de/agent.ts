@@ -10,7 +10,9 @@ export const agent: Agent = {
   record: {
     title: 'Aufnehmen',
     screen: 'Bildschirm oder Fenster',
-    none: 'Ohne',
+    noScreen: 'Ohne Bildschirm',
+    noWebcam: 'Ohne Webcam',
+    noMic: 'Ohne Mikrofon',
     computerSoundHint: 'Alles, was Sie auf diesem Computer hören.',
     onTimeline: 'In die Timeline legen',
     onTimelineHint: 'Nach dem letzten Clip, auf neuen Spuren.',

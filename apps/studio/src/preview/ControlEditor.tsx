@@ -10,6 +10,7 @@ import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
+import { NumberField } from '../ui/NumberField'
 import {
   addPerson, closeControlEditor, COLORS, editFailText, failText, LIMBS, lonePerson, mapOrigin, moveJoint, onPicture, patchGuide, remake, removeJoint, removePerson, sendPose,
   type ControlInfo, type Pose,
@@ -430,15 +431,7 @@ function Editor({ asset, model, guideKey }: { asset: string; model?: string; gui
           fields.map((f) => (
             <label key={f.key} className="control-setting">
               <span>{m[f.word]}</span>
-              <input
-                type="number"
-                aria-label={m[f.word]}
-                min={f.min}
-                max={f.max}
-                step={f.step}
-                value={settings[f.key] ?? ''}
-                onChange={(e) => setSettings((s) => ({ ...s, [f.key]: num(e.target.value) }))}
-              />
+              <NumberField label={m[f.word]} min={f.min} max={f.max} step={f.step} value={settings[f.key] ?? null} onChange={(v) => setSettings((s) => ({ ...s, [f.key]: v }))} />
             </label>
           ))}
         {fields && (

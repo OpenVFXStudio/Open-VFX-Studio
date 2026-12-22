@@ -13,6 +13,7 @@ import { addonLabel, AddonsBlock, body, fitting, rowProblem, strictest, useInsta
 import { DETECTOR_OUTPUTS, useGuideAddons } from '../controls'
 import { guideLabels, guideProblem, GuidesBlock, guideUses, problemText, useGuides } from './GenerateGuides'
 import { labelOf, LicenceBadge, type Label } from '../ui/LicenceBadge'
+import { NumberField } from '../ui/NumberField'
 import { Skeleton } from '../ui/Skeleton'
 import { generateWithLook, inUse, isLook, useLooks } from '../looks'
 import { LookPicker, LookSets } from './GenerateLook'
@@ -182,15 +183,7 @@ export function Field({ i, value, onChange, label: given }: { i: ModelInput; val
   return (
     <label className="gen-field">
       <span className="gen-label">{label}</span>
-      <input
-        aria-label={label}
-        type="number"
-        min={i.min}
-        max={i.max}
-        step={i.type === 'integer' ? 1 : 'any'}
-        value={value === undefined ? '' : String(value)}
-        onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
-      />
+      <NumberField label={label} min={i.min} max={i.max} value={typeof value === 'number' ? value : value === undefined || value === '' ? null : Number(value)} onChange={(v) => onChange(v ?? undefined)} />
       {hint && <span className="gen-hint">{hint}</span>}
     </label>
   )

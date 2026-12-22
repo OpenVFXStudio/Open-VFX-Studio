@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { moveItems, newId } from '@ovs/project'
 import { useT } from '../i18n'
+import { typedNumber } from '../i18n/format'
 import { EmptyState } from '../panels/EmptyState'
 import { agentBusy, useStudio } from '../store'
 import { applyPlan, note } from '../timeline/act'
@@ -254,7 +255,7 @@ function ShiftBar({ fps, chosen, onShift, onClose }: { fps: number; chosen: numb
   const [scope, setScope] = useState<Scope>(chosen > 1 ? 'chosen' : 'later')
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [])
-  const delta = /^[-+−]?\d+([.,]\d+)?$/.test(by.trim()) ? Math.round(Number(by.trim().replace('−', '-').replace(',', '.')) * fps) : 0
+  const delta = Math.round((typedNumber(by) || 0) * fps)
   return (
     <form
       className="words-shift"

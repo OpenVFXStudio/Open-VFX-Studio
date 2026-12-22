@@ -14,7 +14,7 @@ import { Leave } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
 import { openLibrary } from '../workspace/state'
 
-const size = (gb: number) => formats().num(gb, gb < 10 ? 1 : 0, true)
+const size = (gb: number) => formats().gb(gb, gb < 10 ? 1 : 0, true)
 
 export function ModelApprovals() {
   const list = useStudio((s) => s.modelApprovals)

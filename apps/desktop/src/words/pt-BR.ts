@@ -41,7 +41,7 @@ export const ptBR: ShellWords = {
     now: { close: 'Fechar mesmo assim', update: 'Atualizar mesmo assim' },
     waiting: 'na fila',
     working: 'trabalhando',
-    lost: { close: 'Será perdido ao fechar', update: 'Será perdido ao atualizar' },
+    lost: { close: 'Ao fechar, o progresso se perde', update: 'Ao atualizar, o progresso se perde' },
     more: (n) => `e mais ${n}`,
   },
   notes: {

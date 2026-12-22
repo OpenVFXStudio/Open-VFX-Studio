@@ -7,7 +7,7 @@ import type { Messages } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { apply, Switch, SWITCH_ICON } from '../timeline/TrackHeaders'
 import { lightInkOn } from '../timeline/draw'
-import { nameIsTag, soundOff, trackTag } from '../timeline/rows'
+import { nameIsTag, soundOff, trackName, trackTag } from '../timeline/rows'
 import { switchDuck } from './ducking'
 import { DbField, Fader, PanSlider } from './Fader'
 import { dbText, heardTracks, masterOps, trackFaderOps } from './faders'
@@ -42,14 +42,15 @@ function Strip({ sequence, track, tag, silent, held }: { sequence: string; track
   const drag = (key: keyof Faders) => (v: number | undefined) => dragFader(sequence, track.id, v === undefined ? undefined : { [key]: v })
   const [db, pan] = [live?.volumeDb ?? track.volumeDb ?? 0, live?.pan ?? track.pan ?? 0]
   const audio = track.kind === 'audio'
+  const name = trackName(track, m)
   const locked = held || !!track.locked
   return (
-    <div className={`snd-strip ${track.kind}${silent ? ' off' : ''}`} role="group" aria-label={tl.trackLabel(tag, track.name)} data-track={track.id}>
-      <div className="snd-name" title={track.name}>
+    <div className={`snd-strip ${track.kind}${silent ? ' off' : ''}`} role="group" aria-label={tl.trackLabel(tag, name)} data-track={track.id}>
+      <div className="snd-name" title={name}>
         <span className={`snd-tag ${track.kind}`} aria-hidden="true" style={track.color ? { background: track.color, color: lightInkOn(track.color) ? 'var(--tl-ink)' : 'var(--tl-ink-dark)' } : undefined}>
           {tag}
         </span>
-        <span>{nameIsTag(track) ? tl.kind[track.kind] : track.name}</span>
+        <span>{nameIsTag(track) ? tl.kind[track.kind] : name}</span>
       </div>
       <PanSlider label={m.sound.pan} value={track.pan ?? 0} held={locked} text={(v) => panText(v, m)} onDrag={drag('pan')} onDone={(v) => set({ pan: v })} />
       <span className="snd-pan-text">{panText(pan, m)}</span>
@@ -63,7 +64,7 @@ function Strip({ sequence, track, tag, silent, held }: { sequence: string; track
           icon={DUCK_ICON}
           on={!!track.duck}
           className="duck"
-          label={track.duck ? m.sound.unduckTrack(track.name) : m.sound.duckTrack(track.name)}
+          label={track.duck ? m.sound.unduckTrack(name) : m.sound.duckTrack(name)}
           disabled={locked}
           onClick={() => {
             const s = useStudio.getState()
@@ -71,13 +72,13 @@ function Strip({ sequence, track, tag, silent, held }: { sequence: string; track
             if (seq) apply(switchDuck(s, seq, track))
           }}
         />
-        {audio && <Switch icon={SWITCH_ICON.solo} on={!!track.solo} className="solo" label={track.solo ? tl.unsoloTrack(track.name) : tl.soloTrack(track.name)} disabled={held} onClick={() => apply(trackSwitch(sequence, track, 'solo'))} />}
+        {audio && <Switch icon={SWITCH_ICON.solo} on={!!track.solo} className="solo" label={track.solo ? tl.unsoloTrack(name) : tl.soloTrack(name)} disabled={held} onClick={() => apply(trackSwitch(sequence, track, 'solo'))} />}
         <Switch
           icon={audio ? SWITCH_ICON.speaker : SWITCH_ICON.eye}
           on={track.muted}
           struck={track.muted}
           className="shown"
-          label={audio ? (track.muted ? tl.unmuteTrack(track.name) : tl.muteTrack(track.name)) : track.muted ? tl.showTrack(track.name) : tl.hideTrack(track.name)}
+          label={audio ? (track.muted ? tl.unmuteTrack(name) : tl.muteTrack(name)) : track.muted ? tl.showTrack(name) : tl.hideTrack(name)}
           disabled={held}
           onClick={() => apply(trackSwitch(sequence, track, 'muted'))}
         />

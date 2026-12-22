@@ -7,6 +7,8 @@ const n = (v: number, one: string, many: string): string => `${v} ${v === 1 ? on
 export const cutsEn = {
   describeHint: 'Tell the agent what it should do',
   title: 'Transitions',
+  /** The same on the library's rail, where some 11 letters fit. */
+  rail: 'Transitions',
   /** One transition, in the inspector and its menu. */
   one: 'Transition',
   soundOne: 'Sound crossfade',
@@ -63,6 +65,7 @@ export const cutsEn = {
 export const cutsKo: typeof cutsEn = {
   describeHint: '어떤 전환인지 에이전트에게 말해요',
   title: '전환',
+  rail: '전환',
   one: '전환',
   soundOne: '소리 크로스페이드',
   fades: '페이드',

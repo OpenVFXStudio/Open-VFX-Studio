@@ -44,6 +44,7 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
       addPlaceholder: '加入…',
       none: '這個模型還沒有 LoRA。',
       strength: '強度',
+      strengthNumber: '強度（數值）',
       start: '開始',
       end: '結束',
       remove: (name) => `移除「${name}」`,

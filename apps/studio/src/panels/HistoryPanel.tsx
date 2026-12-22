@@ -60,7 +60,7 @@ function coreLabel(label: string, m: Messages): string | null {
   if ((x = after('Use style ')) !== null) return c.useStyle(x)
   if ((x = after('Update style ')) !== null) return c.updateStyle(x)
   if ((x = after('Stop using style ')) !== null) return c.stopUsingStyle(x)
-  if ((x = after('Control map: ')) !== null) return c.controlMapOf(kinds[x] ?? x)
+  if ((x = after('Control map: ')) !== null) return c.controlMapOf(kinds[x] ?? formats().quote(x))
   if (label === 'Control map') return c.controlMap
   if (label === 'Control map again') return c.controlMapAgain
   if (label === 'Reference picture') return c.referencePicture

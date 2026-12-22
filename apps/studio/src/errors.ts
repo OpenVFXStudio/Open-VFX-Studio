@@ -56,7 +56,7 @@ export function known({ code, message }: Refused, m: Messages): string | null {
   }
   if (code === 'NeedsModel') {
     const model = /^This needs (.+?) \(([\d.]+) GB download\)/.exec(message)
-    if (model) return w.needsModel(model[1]!, formats().num(Number(model[2])))
+    if (model) return w.needsModel(model[1]!, formats().gb(Number(model[2]), 2))
   }
   return Object.hasOwn(w.code, code) ? w.code[code as keyof typeof w.code] : null
 }

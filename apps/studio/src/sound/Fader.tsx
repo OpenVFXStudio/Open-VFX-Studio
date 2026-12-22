@@ -1,6 +1,7 @@
 // A fader, a pan slider and a number field for them. While one is dragged the preview plays it (live.ts); letting go is
 // one edit. The keys: arrows a small step, Page Up and Down a big one; a double click goes back to 0.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { typedNumber } from '../i18n/format'
 import { clampDb, faderDb, faderPart, tenth } from './faders'
 
 type SlideProps = {
@@ -129,8 +130,8 @@ export function DbField({ label, value, held, onDone }: { label: string; value: 
   const done = () => {
     const t = typed.current
     put(null)
-    if (t === null || held || t.trim() === '') return
-    const v = Number(t.replace(',', '.').replace('−', '-'))
+    if (t === null || held) return
+    const v = typedNumber(t)
     if (Number.isFinite(v) && clampDb(v) !== tenth(value)) onDone(clampDb(v))
   }
   return (

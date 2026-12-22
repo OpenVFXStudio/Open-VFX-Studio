@@ -39,7 +39,7 @@ export const es: ShellWords = {
     now: { close: 'Cerrar igualmente', update: 'Actualizar igualmente' },
     waiting: 'en espera',
     working: 'en curso',
-    lost: { close: 'Se pierde si cierras', update: 'Se pierde si actualizas' },
+    lost: { close: 'Al cerrar se pierde el avance', update: 'Al actualizar se pierde el avance' },
     more: (n) => `y ${n} más`,
   },
   notes: {

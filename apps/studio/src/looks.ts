@@ -286,6 +286,9 @@ export function lookRefusal(e: unknown, look: string, m: Messages = t()): string
   return addonRefusal(e, m)
 }
 
+/** A model's setting by its name in the forms, else its id in quotes. */
+const settingName = (id: string, m: Messages): string => ({ ...m.techniques.field, ...m.generate.field })[id as keyof Messages['techniques']['field']] ?? formats().quote(id)
+
 /** The toast of a picture made with a look: what it was made with, then what the core noted. */
 export function resultToast(name: string, info: LookRun, m: Messages = t()): string {
   const n = m.looks.notes
@@ -297,7 +300,7 @@ export function resultToast(name: string, info: LookRun, m: Messages = t()): str
   if (notExact.length) parts.push(n.notExact(formats().list(notExact.map(([part, v]) => `${part} ${v}`))))
   if (info.familyChanged) parts.push(n.familyChanged)
   // The core's `notes` are English; what they say (settings the model no longer takes) is said from `droppedDefaults`.
-  if (info.droppedDefaults?.length) parts.push(n.droppedDefaults(formats().list(info.droppedDefaults)))
+  if (info.droppedDefaults?.length) parts.push(n.droppedDefaults(formats().list(info.droppedDefaults.map((id) => settingName(id, m)))))
   return parts.join(' ')
 }
 

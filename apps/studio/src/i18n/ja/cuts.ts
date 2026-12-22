@@ -4,7 +4,8 @@ import type { cutsEn } from '../cuts'
 
 export const cutsJa: typeof cutsEn = {
   describeHint: 'どんな動きにするかをエージェントに伝えます',
-  title: '切り替え',
+  title: 'トランジション',
+  rail: '切り替え',
   one: 'トランジション',
   soundOne: '音声のクロスフェード',
   fades: 'フェード',

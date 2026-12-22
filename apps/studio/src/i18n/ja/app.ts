@@ -206,7 +206,7 @@ export const appJa: Pick<Messages, Part> = {
     balancedHint: 'ほぼ同じ品質で、メモリを節約',
     fastest: '最速',
     fastestHint: '少し粗くなります',
-    keep: 'モデルをメモリに残す時間',
+    keep: 'モデルを読み込んだままにする時間',
     min5: '5分',
     min15: '15分',
     hour1: '1時間',
@@ -222,7 +222,7 @@ export const appJa: Pick<Messages, Part> = {
     variant: 'バージョン',
     where: '場所',
     size: 'サイズ',
-    gb: (n) => `${f.num(n, 1, true)} GB`,
+    gb: (n) => f.gb(n, 1, true),
     free: 'メモリを解放',
     busy: '生成中です。',
     refreshing: 'エンジンを再起動しています。',
@@ -259,7 +259,7 @@ export const appJa: Pick<Messages, Part> = {
     file: 'ファイル',
     pickFile: 'ファイルを選択…',
     source: '配布元',
-    size: (bytes) => (bytes >= 1e9 ? `${f.num(bytes / 1e9, 1, true)} GB` : bytes >= 1e6 ? f.mb(Math.round(bytes / 1e6)) : bytes > 0 ? '1 MB 未満' : ''),
+    size: (bytes) => (bytes >= 1e9 ? f.gb(bytes / 1e9, 1, true) : bytes >= 1e6 ? f.mb(Math.round(bytes / 1e6)) : bytes > 0 ? '1 MB 未満' : ''),
     downloads: (n) => `${f.num(n)}回ダウンロード`,
     trigger: (words) => `トリガーワード: ${words}`,
     adult: '成人向け',
@@ -379,7 +379,7 @@ export const appJa: Pick<Messages, Part> = {
     selectHint: 'クリップを選択すると、ここで変更できます。',
   },
 
-  tabs: { media: 'メディア', generate: '生成', captions: 'テキスト', vfx: 'VFX', agent: 'エージェント', comments: 'コメント', history: '履歴', jobs: 'ジョブ' },
+  tabs: { media: 'メディア', generate: '生成', captions: '字幕', vfx: 'VFX', agent: 'エージェント', comments: 'コメント', history: '履歴', jobs: 'ジョブ' },
 
   actions: {
     label: { new: '新規プロジェクト', open: 'プロジェクトを開く', import: 'メディアを読み込む', render: '動画を書き出す' },

@@ -40,7 +40,7 @@ export const ja: ShellWords = {
     now: { close: '今すぐ閉じる', update: '今すぐ更新' },
     waiting: '待機中',
     working: '作業中',
-    lost: { close: '閉じると失われます', update: '更新すると失われます' },
+    lost: { close: '閉じると途中までの作業が失われます', update: '更新すると途中までの作業が失われます' },
     more: (n) => `ほか${n}件`,
   },
   notes: {

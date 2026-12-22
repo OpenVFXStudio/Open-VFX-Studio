@@ -18,6 +18,7 @@ import { assetName } from '../media'
 import { layersAt } from '../preview/player'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { LicenceBadge, type Label } from '../ui/LicenceBadge'
+import { NumberField } from '../ui/NumberField'
 import { DEFAULT, MAX, num, rangeOk, STEP, type AddonUse } from './GenerateAddons'
 import type { ModelInfo } from './GeneratePanel'
 import { openAddonStore } from './ModelStore'
@@ -448,26 +449,17 @@ const GuideRow = memo(function GuideRow({
       {map && mt && origin && <span className="gen-hint gen-guide-from">{m.from(origin.name, origin.time)}</span>}
       <div className="gen-addon-strength">
         <input type="range" aria-label={t.generate.addons.strength} min={0} max={max} step={STEP} value={g.strength ?? ''} onChange={(e) => patch({ strength: num(e.target.value) })} />
-        <input
-          type="number"
-          className="gen-addon-num"
-          aria-label={`${t.generate.addons.strength} (number)`}
-          min={0}
-          max={max}
-          step={STEP}
-          value={g.strength ?? ''}
-          onChange={(e) => patch({ strength: num(e.target.value) })}
-        />
+        <NumberField className="gen-addon-num" label={t.generate.addons.strengthNumber} min={0} max={max} step={STEP} value={g.strength ?? null} onChange={(strength) => patch({ strength })} />
       </div>
       {!reference && (
         <div className="gen-addon-range">
           <label className="gen-field">
             <span className="gen-label">{t.generate.addons.start}</span>
-            <input type="number" aria-label={t.generate.addons.start} min={0} max={1} step={STEP} value={g.start ?? ''} onChange={(e) => patch({ start: num(e.target.value) })} />
+            <NumberField label={t.generate.addons.start} min={0} max={1} step={STEP} value={g.start ?? null} onChange={(start) => patch({ start })} />
           </label>
           <label className="gen-field">
             <span className="gen-label">{t.generate.addons.end}</span>
-            <input type="number" aria-label={t.generate.addons.end} min={0} max={1} step={STEP} value={g.end ?? ''} onChange={(e) => patch({ end: num(e.target.value) })} />
+            <NumberField label={t.generate.addons.end} min={0} max={1} step={STEP} value={g.end ?? null} onChange={(end) => patch({ end })} />
           </label>
         </div>
       )}

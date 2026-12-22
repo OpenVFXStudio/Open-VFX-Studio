@@ -8,6 +8,7 @@ const n = (v: number, one: string, many: string): string => `${f.num(v)} ${f.cou
 export const cutsFr: typeof cutsEn = {
   describeHint: 'Décrivez-la à l’agent',
   title: 'Transitions',
+  rail: 'Transitions',
   one: 'Transition',
   soundOne: 'Fondu enchaîné audio',
   fades: 'Fondus',

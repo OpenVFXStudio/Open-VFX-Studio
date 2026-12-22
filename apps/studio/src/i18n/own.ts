@@ -21,7 +21,7 @@ export const ownEn = {
     vignette: {
       title: 'Vignette',
       about: 'Darkens, or tints, the corners of the picture so the eye stays in the middle.',
-      labels: { amount: 'Amount', softness: 'Softness', color: 'Color' },
+      labels: { amount: 'Amount', softness: 'Softness', color: 'Colour' },
     },
   },
   /** The fields several text templates have. */

@@ -106,6 +106,7 @@ export const words: Messages['words'] = {
 export const cuts: Messages['cuts'] = {
   describeHint: '告诉智能体你想要什么转场',
   title: '转场',
+  rail: '转场',
   one: '转场',
   soundOne: '音频交叉淡化',
   fades: '淡入淡出',
@@ -175,7 +176,7 @@ export const alerts: Pick<Messages, 'closing' | 'notify'> = {
     go: { close: '关闭 OVS', update: '立即更新' },
     waiting: '等待中',
     working: '进行中',
-    lost: { close: '关闭后会丢失', update: '更新后会丢失' },
+    lost: { close: '关闭后进度会丢失', update: '更新后进度会丢失' },
     more: (n) => `还有 ${n} 项`,
     region: '完成后关闭',
     strip: { close: '任务完成后，OVS 会关闭', update: '任务完成后，OVS 会更新' },

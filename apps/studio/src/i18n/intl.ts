@@ -6,8 +6,8 @@ type When = Date | number | string
 export type Formats = {
   /** 1234.5 → "1,234.5"; at most `digits` after the point (1), `fixed`: exactly that many. */
   num(n: number, digits?: number, fixed?: boolean): string
-  /** "4.3 GB", "4,3 Go". */
-  gb(n: number, digits?: number): string
+  /** "4.3 GB", "4,3 Go": a no-break space between, so the unit never starts a line. */
+  gb(n: number, digits?: number, fixed?: boolean): string
   mb(n: number): string
   kb(n: number): string
   /** 0-100 → "45%", "45 %". */
@@ -23,13 +23,19 @@ export type Formats = {
   time(t: When): string
   /** "Wed", "수요일": the short name, the full one where that is a single letter. */
   weekday(t: When): string
+  /** A name or a word of another language inside a sentence, in this one's quotes: “a”, „a“, « a », 「a」. */
+  quote(s: string): string
   /** For sorting names: "Clip 2" before "Clip 10". */
   compare(a: string, b: string): number
   /** The word for a number of things: `count(n, { one: 'clip', other: 'clips' })` ("many" and others where a language has them). */
   count(n: number, words: Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }): string
 }
 
+/** The quotes of the languages that do not write “a”. */
+const QUOTES: Record<string, readonly [string, string]> = { de: ['„', '“'], fr: ['«\u00a0', '\u00a0»'], ja: ['「', '」'], 'zh-Hant': ['「', '」'] }
+
 function make(lang: string): Formats {
+  const quotes = QUOTES[lang] ?? ['“', '”']
   const once = <T>(f: () => T) => {
     let v: T | undefined
     return () => (v ??= f())
@@ -49,9 +55,9 @@ function make(lang: string): Formats {
   const at = (t: When) => (t instanceof Date ? t : new Date(t))
   return {
     num,
-    gb: (n, digits) => `${num(n, digits)} ${gb()}`,
-    mb: (n) => `${num(n)} ${mb()}`,
-    kb: (n) => `${num(n)} ${kb().replace('kB', 'KB')}`,
+    gb: (n, digits, fixed) => `${num(n, digits, fixed)}\u00a0${gb()}`,
+    mb: (n) => `${num(n)}\u00a0${mb()}`,
+    kb: (n) => `${num(n)}\u00a0${kb().replace('kB', 'KB')}`,
     percent: (n) => percent().format(n / 100),
     list: (parts) => parts.join(between()),
     and: (parts) => and().format(parts),
@@ -62,6 +68,7 @@ function make(lang: string): Formats {
       const s = week().format(at(t))
       return s.length > 1 ? s : weekday().format(at(t))
     },
+    quote: (s) => quotes[0] + s + quotes[1],
     compare: (a, b) => names().compare(a, b),
     count: (n, words) => words[plural().select(n)] ?? words.other,
   }
@@ -74,5 +81,10 @@ export function formatsOf(lang: string): Formats {
   return f
 }
 
-/** A number somebody typed, with a point or a comma for the decimals; NaN when it is none. Fields show the point. */
-export const typedNumber = (text: string): number => (text.trim() === '' ? NaN : Number(text.trim().replace(/^([+-]?\d*),(\d+)$/, '$1.$2')))
+/** A number somebody typed, with a point or a comma for the decimals; NaN when it is none. Every field of the studio reads
+ *  through this one (ui/NumberField.tsx has the plain ones), and they show the point. */
+export const typedNumber = (text: string): number => {
+  const typed = text.trim().replace(/^[−–]/, '-')
+  const n = typed === '' ? NaN : Number(typed.replace(/^([+-]?\d*),(\d*)$/, '$1.$2'))
+  return Number.isFinite(n) ? n : NaN
+}

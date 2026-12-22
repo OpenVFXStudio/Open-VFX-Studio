@@ -105,6 +105,7 @@ export const wordsEs: Messages['words'] = {
 export const cutsEs: Messages['cuts'] = {
   describeHint: 'Dile al agente qué debe hacer',
   title: 'Transiciones',
+  rail: 'Transiciones',
   one: 'Transición',
   soundOne: 'Fundido cruzado de sonido',
   fades: 'Fundidos',
@@ -180,7 +181,7 @@ export const alertsEs: Pick<Messages, 'closing' | 'notify'> = {
     go: { close: 'Cerrar OVS', update: 'Actualizar ahora' },
     waiting: 'en espera',
     working: 'en curso',
-    lost: { close: 'Se pierde si cierras', update: 'Se pierde si actualizas' },
+    lost: { close: 'Al cerrar se pierde el avance', update: 'Al actualizar se pierde el avance' },
     more: (n) => `y ${n} más`,
     region: 'Cierre al terminar',
     strip: { close: 'OVS se cerrará cuando terminen las tareas', update: 'OVS se actualizará cuando terminen las tareas' },

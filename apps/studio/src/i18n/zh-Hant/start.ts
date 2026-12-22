@@ -230,7 +230,7 @@ export const start: Pick<
     balancedHint: '幾乎一樣，用較少記憶體',
     fastest: '最快',
     fastestHint: '稍微粗糙',
-    keep: '模型留在記憶體的時間',
+    keep: '模型保持載入的時間',
     min5: '5 分鐘',
     min15: '15 分鐘',
     hour1: '1 小時',
@@ -405,7 +405,7 @@ export const start: Pick<
 
   words,
 
-  tabs: { media: '媒體', generate: '生成', captions: '文字', vfx: 'VFX', agent: 'AI 代理', comments: '留言', history: '記錄', jobs: '工作' },
+  tabs: { media: '媒體', generate: '生成', captions: '字幕', vfx: 'VFX', agent: 'AI 代理', comments: '留言', history: '記錄', jobs: '工作' },
 
   actions: {
     label: { new: '新增專案', open: '開啟專案', import: '匯入媒體', render: '匯出影片' },

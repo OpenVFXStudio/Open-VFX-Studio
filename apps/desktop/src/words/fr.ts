@@ -42,7 +42,7 @@ export const fr: ShellWords = {
     now: { close: 'Fermer maintenant', update: 'Mettre à jour maintenant' },
     waiting: 'en attente',
     working: 'en cours',
-    lost: { close: 'Perdu si vous fermez', update: 'Perdu si vous mettez à jour' },
+    lost: { close: 'Avancement perdu si vous fermez', update: 'Avancement perdu si vous mettez à jour' },
     more: (n) => `et ${f.num(n)} de plus`,
   },
   notes: {

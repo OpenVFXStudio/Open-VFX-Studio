@@ -112,6 +112,7 @@ export const words: typeof wordsEn = {
 export const cuts: typeof cutsEn = {
   describeHint: '告訴 AI 代理你想要的轉場',
   title: '轉場',
+  rail: '轉場',
   one: '轉場',
   soundOne: '聲音交叉淡化',
   fades: '淡入淡出',
@@ -181,7 +182,7 @@ export const alerts: typeof alertsEn = {
     go: { close: '關閉 OVS', update: '立即更新' },
     waiting: '等待中',
     working: '進行中',
-    lost: { close: '關閉就會遺失', update: '更新就會遺失' },
+    lost: { close: '關閉就會失去進度', update: '更新就會失去進度' },
     more: (n) => `還有 ${n} 項`,
     region: '完成後關閉',
     strip: { close: '工作完成後會關閉 OVS', update: '工作完成後會更新 OVS' },

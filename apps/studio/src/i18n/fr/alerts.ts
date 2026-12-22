@@ -15,7 +15,7 @@ export const alertsFr: typeof alertsEn = {
     go: { close: 'Fermer OVS', update: 'Mettre à jour' },
     waiting: 'en attente',
     working: 'en cours',
-    lost: { close: 'Perdu si vous fermez', update: 'Perdu si vous mettez à jour' },
+    lost: { close: 'Avancement perdu si vous fermez', update: 'Avancement perdu si vous mettez à jour' },
     more: (n) => `et ${f.num(n)} de plus`,
     region: 'Fermeture à la fin du travail',
     strip: { close: 'OVS se fermera à la fin du travail', update: 'OVS se mettra à jour à la fin du travail' },

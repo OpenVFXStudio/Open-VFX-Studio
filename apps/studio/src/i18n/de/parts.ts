@@ -108,6 +108,7 @@ export const wordsDe: typeof wordsEn = {
 export const cutsDe: typeof cutsEn = {
   describeHint: 'Sagen Sie dem Agenten, was der Übergang tun soll',
   title: 'Übergänge',
+  rail: 'Übergänge',
   one: 'Übergang',
   soundOne: 'Tonüberblendung',
   fades: 'Ein- und Ausblenden',
@@ -178,7 +179,7 @@ export const alertsDe: typeof alertsEn = {
     go: { close: 'OVS schließen', update: 'Jetzt aktualisieren' },
     waiting: 'wartet',
     working: 'arbeitet',
-    lost: { close: 'Geht dabei verloren', update: 'Geht dabei verloren' },
+    lost: { close: 'Der Fortschritt geht verloren', update: 'Der Fortschritt geht verloren' },
     more: (x) => `und ${f.num(x)} weitere`,
     region: 'Schließt danach',
     strip: { close: 'OVS schließt sich, sobald die Arbeit fertig ist', update: 'OVS wird aktualisiert, sobald die Arbeit fertig ist' },
