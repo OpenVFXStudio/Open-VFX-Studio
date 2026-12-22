@@ -57,7 +57,9 @@ describe('title bar', () => {
     withProject()
     render(<ProjectBar />)
     const bar = screen.getByTestId('project-bar')
-    expect(within(bar).getByText('Open VFX Studio')).toBeTruthy()
+    expect(bar.querySelector('.app-mark')).toBeTruthy()
+    // The name stands beside the logo only until a project is open.
+    expect(within(bar).queryByText('Open VFX Studio')).toBeNull()
     expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'View', 'Help'])
     expect(within(bar).getByTitle('C:/work/Fx').textContent).toBe('Fx')
     expect(within(bar).getByRole('button', { name: 'Export' })).toBeTruthy()

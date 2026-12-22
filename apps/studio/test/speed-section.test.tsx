@@ -253,7 +253,7 @@ describe('Speed section', () => {
 
 describe('speed media in the Jobs panel', () => {
   // A reversed preview or a speed sound is made for playback: it reads like a proxy (the clip's file, in the user's
-  // language), and once made it joins the "prepared for playback" count instead of a row per hashed cache file.
+  // language), and the panel counts it among the files being prepared instead of a row per hashed cache file.
   const job = (id: string, state: string, label: string): Job =>
     ({ id, kind: 'speed-preview', label, subject: 'clip.mp4', state, progress: 0.5, etaSec: null, error: null, result: null, log: [] }) as unknown as Job
 
@@ -263,10 +263,10 @@ describe('speed media in the Jobs panel', () => {
     expect(jobLine(j, ko)).toBe('재생 준비: clip.mp4')
   })
 
-  it('a finished one is counted with the files prepared for playback', () => {
-    useStudio.setState({ jobs: [job('s1', 'done', 'Speed sound 0a1b2c.wav'), job('s2', 'done', 'Reversed preview 3d4e.mp4')] })
+  it('is counted with the files being prepared for playback, and gone once made', () => {
+    useStudio.setState({ jobs: [job('s1', 'running', 'Speed sound 0a1b2c.wav'), job('s2', 'done', 'Reversed preview 3d4e.mp4')] })
     render(<JobsPanel />)
     expect(screen.queryByText(/Speed sound|Reversed preview/)).toBeNull()
-    expect(screen.getByText('Prepared 1 file for playback')).toBeTruthy()
+    expect(screen.getByText('Preparing 1 file for playback')).toBeTruthy()
   })
 })

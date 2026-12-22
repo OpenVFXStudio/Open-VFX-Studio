@@ -291,7 +291,7 @@ describe('the inspector', () => {
   it('says for how long a picture stands still', async () => {
     await open([track('V1', 'video', [clip('p', 0, 100, { in: 800, out: 900, ...cut('q', 60) }), clip('q', 100)])], { cuts: ['p'] })
     render(<CutInspector />)
-    expect(screen.getByText(/last frame stands still for 1 s/)).toBeTruthy()
+    expect(screen.getByText(/first clip: it stands still for 1 s/)).toBeTruthy()
   })
   it('sets fades in seconds; an end with a transition has none', async () => {
     await open(pair(), { selection: ['p'] })

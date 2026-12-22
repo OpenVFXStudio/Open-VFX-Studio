@@ -201,15 +201,15 @@ describe.skipIf(skipUnless(hasFfmpeg))('ovs cli: media, render, export, jobs', (
 })
 
 describe('ovs connect', () => {
-  async function fakeClaude(exitCode = 0) {
+  async function fakeClaude() {
     const bin = await tmpDir('ovs-shim-')
     const log = path.join(bin, 'argv.json')
     // The shim finds argv.json next to itself (%~dp0 / $0) rather than embedding the path: cmd.exe reads a .cmd file in
     // the OEM code page, so a non-ASCII temp path (CONTRACT_TMP_ROOT under `내 영상 프로젝트`) written into it is garbled.
     const body = (logArg: string) => `node -e "require('fs').writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))" ${logArg}`
-    if (process.platform === 'win32') writeFileSync(path.join(bin, 'claude.cmd'), `@echo off\r\n${body('"%~dp0argv.json"')} %*\r\nexit /b ${exitCode}\r\n`)
+    if (process.platform === 'win32') writeFileSync(path.join(bin, 'claude.cmd'), `@echo off\r\n${body('"%~dp0argv.json"')} %*\r\n`)
     else {
-      writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body('"$(dirname "$0")/argv.json"')} "$@"\nexit ${exitCode}\n`)
+      writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body('"$(dirname "$0")/argv.json"')} "$@"\n`)
       chmodSync(path.join(bin, 'claude'), 0o755)
     }
     const home = await tmpDir('ovs-userhome-')
@@ -219,21 +219,17 @@ describe('ovs connect', () => {
     return { log, home, env }
   }
 
-  it('claude --yes runs `claude mcp add --scope user [--env=K=V] ovs -- <launch> mcp` and installs the skill', async () => {
+  it('claude --yes never runs a claude that is not Anthropic’s: it registers in ~/.claude.json and installs the skill', async () => {
     const f = await fakeClaude()
     const r = await ok(['connect', 'claude', '--yes'], { env: f.env })
-    const argv: string[] = JSON.parse(readFileSync(f.log, 'utf8'))
-    expect(argv.slice(0, 4)).toEqual(['mcp', 'add', '--scope', 'user'])
-    const sep = argv.indexOf('--')
-    expect(sep).toBeGreaterThan(4)
-    expect(argv.slice(4, sep - 1).every((a) => /^--env=[A-Z_]+=/.test(a))).toBe(true)
-    expect(argv[sep - 1]).toBe('ovs')
-    expect(argv.at(-1)).toBe('mcp') // the launch command ends with the `mcp` subcommand
-    expect(argv.length).toBeGreaterThan(sep + 1)
+    expect(existsSync(f.log)).toBe(false)
+    const server = JSON.parse(readFileSync(path.join(f.home, '.claude.json'), 'utf8')).mcpServers.ovs
+    expect(server.command).toBeTruthy()
+    expect(server.args.at(-1)).toBe('mcp') // the launch command ends with the `mcp` subcommand
     const skill = path.join(f.home, '.claude', 'skills', 'ovs-editor', 'SKILL.md')
     expect(readFileSync(skill, 'utf8')).toMatch(/^---\r?\nname: ovs-editor/)
     expect(r.out).toContain('This will:')
-    expect(r.out).toContain('claude mcp add --scope user')
+    expect(r.out).toContain('(no claude CLI found that OVS can check)')
     expect(r.out).toContain(`Registered the ovs MCP server with Claude Code and installed ${skill}`)
   })
 
@@ -245,12 +241,8 @@ describe('ovs connect', () => {
     expect(existsSync(path.join(f.home, '.claude'))).toBe(false)
   })
 
-  it('when `claude mcp add` fails it registers in ~/.claude.json and installs the skill (like the desktop app); unknown agents exit 1', async () => {
-    const f = await fakeClaude(1)
-    const r = await cli(['connect', 'claude', '--yes'], { env: f.env })
-    expect(r.code).toBe(0)
-    expect(JSON.parse(readFileSync(path.join(f.home, '.claude.json'), 'utf8')).mcpServers.ovs.command).toBeTruthy()
-    expect(existsSync(path.join(f.home, '.claude', 'skills', 'ovs-editor', 'SKILL.md'))).toBe(true)
+  it('an unknown agent exits 1', async () => {
+    const f = await fakeClaude()
     const unknown = await cli(['connect', 'vim', '--yes'], { env: f.env })
     expect(unknown.code).toBe(1)
     expect(unknown.err).toContain('unknown agent "vim"')
