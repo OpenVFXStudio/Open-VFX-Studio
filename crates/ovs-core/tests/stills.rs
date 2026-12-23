@@ -153,7 +153,7 @@ async fn a_frame_becomes_a_picture_of_the_project() {
     assert_eq!(r["name"], "Stills 0m01s15.png");
     assert_eq!(r["path"], "media/frames/Stills 0m01s15.png");
     let p = w.core.get("/api/project").await.json();
-    let a = &p["assets"][r["asset"].as_str().unwrap()];
+    let a = &p["project"]["assets"][r["asset"].as_str().unwrap()];
     assert_eq!(
         (&a["kind"], a["width"].as_f64(), a["height"].as_f64()),
         (&json!("image"), Some(640.0), Some(360.0))
@@ -181,7 +181,7 @@ async fn a_clip_stands_still_as_it_looked_there() {
     let mut c = clip(&w.seq, &w.v1, "c1", &w.asset, 0, 60);
     c["item"]["transform"] = json!({ "x": { "keys": [{ "f": 0, "v": 0 }, { "f": 40, "v": 80 }] }, "y": 10, "scale": 0.7,
         "rotation": 5, "opacity": 1, "cropLeft": 0.1 });
-    c["item"]["color"] = json!({ "exposure": 0.4, "saturation": 1.4 });
+    c["item"]["color"] = json!({ "exposure": 0.4, "saturation": 0.4 });
     w.ops(json!([c, clip(&w.seq, &w.v1, "c2", &w.asset, 60, 30)]))
         .await;
     let was = w.save(20).await;
@@ -200,7 +200,7 @@ async fn a_clip_stands_still_as_it_looked_there() {
         Some(40.0),
         "where it was on that frame"
     );
-    assert_eq!(held["color"], json!({ "exposure": 0.4, "saturation": 1.4 }));
+    assert_eq!(held["color"], json!({ "exposure": 0.4, "saturation": 0.4 }));
     assert_eq!(w.item(r["right"].as_str().unwrap()).await["start"], 80);
 
     let moves = apart(&was, &next);
