@@ -32,10 +32,10 @@ export const ja: Messages = {
   ...workJa,
   chapters: {
     copy: 'チャプターをコピー',
-    few: 'YouTube にはチャプターが 3 つ以上必要です。',
+    few: 'YouTube にはチャプターが3つ以上必要です。',
     first: 'YouTube には 00:00 のチャプターが必要です。',
     name: (at: string) => `${at} のチャプターに名前が必要です。`,
-    short: (at: string) => `${at} のチャプターは 10 秒未満で、YouTube には短すぎます。`,
+    short: (at: string) => `${at} のチャプターは10秒未満で、YouTube には短すぎます。`,
   },
   cuts: cutsJa,
   filters: filtersJa,

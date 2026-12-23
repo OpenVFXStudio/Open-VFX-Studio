@@ -1,12 +1,15 @@
 // The numbers of the home screen: how a name fills its room, how a picture hangs behind it, how many cards fit.
-import { describe, expect, it } from 'vitest'
-import { inBlocks, layout } from '../src/home/glyphs'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { GLYPHS, inBlocks, layout, reach } from '../src/home/glyphs'
+import { MESSAGES } from '../src/i18n/prefs'
 import { hang } from '../src/home/hang'
 import { lightOf, mood } from '../src/home/mood'
 import { beatOf, Pace } from '../src/home/pace'
 import { letters } from '../src/i18n/format'
 import { nameFont, setName, TALL } from '../src/home/name'
-import { begin, firstPose, held, hold, onBegin } from '../src/home/opening'
+import { awaitOpening, begin, firstPose, held, hold, nextPicture, onBegin, stands } from '../src/home/opening'
 import { nameAt, placesIn } from '../src/home/place'
 import { cardsThatFit } from '../src/home/shelf'
 import { Swing, weigh } from '../src/home/stage/swing'
@@ -42,11 +45,40 @@ describe('a name on the wall', () => {
   })
   it('is set in our own capitals only when all of it is in them', () => {
     expect(inBlocks('Night voyage 2')).toBe(true)
-    for (const name of ['밤의 항해', 'Été', 'Привет', 'a/b', '']) expect(inBlocks(name), name).toBe(false)
+    for (const name of ['밤의 항해', 'Привет', 'Łódź', 'a/b', '']) expect(inBlocks(name), name).toBe(false)
     // Capitals are as high as their size: two lines may stand closer.
     const n = setName('CHANNEL INTRO', { width: 300, height: 300 }, 900, (x) => layout(x).width, 1)
     expect(n.lines).toHaveLength(2)
     expect(n.height).toBeLessThanOrEqual(300.5)
+  })
+  it('has the letters with marks of the languages OVS speaks, its own words first', () => {
+    for (const l of ['en', 'de', 'fr', 'es', 'pt-BR'] as const) expect(inBlocks(MESSAGES[l].home.next), l).toBe(true)
+    for (const name of ['Straßenfest in Köln', 'L’été à Saint-Malo', 'Cœur, où ça?', '¿Qué hacemos, señor?', '¡Olé!', 'São João, avô e avó', 'E\u0301te\u0301']) expect(inBlocks(name), name).toBe(true)
+  })
+  it('a capital with a mark is as high as every other, and its mark stands over it', () => {
+    const ys = (c: string, from: number, to?: number) => GLYPHS[c]!.parts.slice(from, to).flatMap((p) => p.outer.map((q) => q[1]))
+    for (const c of 'ÄÖÜÀÂÁÃÅÉÈÊËÍÌÎÏÓÒÔÕÚÙÛÑŸÝ') {
+      const plain = GLYPHS[c.normalize('NFD')[0]!]!
+      expect(GLYPHS[c]!.parts.slice(0, plain.parts.length), c).toEqual(plain.parts)
+      expect(GLYPHS[c]!.width, c).toBe(plain.width)
+      expect(Math.min(...ys(c, plain.parts.length)), c).toBeGreaterThan(1.02)
+      expect(Math.max(...ys(c, plain.parts.length)), c).toBeLessThan(1.24)
+    }
+    expect(layout('VIDÉO').width).toBeCloseTo(layout('VIDEO').width)
+  })
+  it('makes room for marks: over the first line inside the room, and between two lines', () => {
+    const wide = (x: string) => layout(x).width
+    const set = (t: string) => setName(t, { width: 300, height: 220 }, 900, wide, 1, reach)
+    for (const t of ['Expedição à Amazônia', 'Été à Paris', 'Notre été']) {
+      const n = set(t)
+      expect(n.lines.length, t).toBeGreaterThan(1)
+      expect(n.height, t).toBeLessThanOrEqual(220.5)
+      const ends = n.lines.map((l) => ({ up: l.y + l.size * (0.5 + reach(l.text).up), down: l.y - l.size * (0.5 + reach(l.text).down) }))
+      expect(ends[0]!.up, t).toBeLessThanOrEqual(n.height / 2 + 0.01)
+      ends.slice(1).forEach((l, i) => expect(l.up, t).toBeLessThan(ends[i]!.down))
+    }
+    // A name without marks stands as it always did.
+    expect(set('Channel intro')).toEqual(setName('Channel intro', { width: 300, height: 220 }, 900, wide, 1))
   })
   it('is there for no name too', () => {
     expect(setName('  ', room, 90, measure).lines).toHaveLength(1)
@@ -141,6 +173,15 @@ describe('where things stand on the wall', () => {
   })
 })
 
+describe('the block the name hangs over', () => {
+  it('never moves in a transition: the name’s room is measured from it at once (reduced motion gives everything else 1 ms)', () => {
+    let dir = process.cwd()
+    while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
+    const css = readFileSync(join(dir, 'apps/studio/src/styles/home.css'), 'utf8')
+    expect(/\n\.home-star \{([^}]*)\}/.exec(css.replaceAll('\r', ''))![1]).toMatch(/transition-property: none/)
+  })
+})
+
 describe('the first picture, for the opening of the program', () => {
   const at = { width: 1600, height: 1000, top: 38, foot: 710 }
   it('is the green, the closed loop round the name, and the letters, in px from the page’s middle', () => {
@@ -168,6 +209,43 @@ describe('the first picture, for the opening of the program', () => {
     begin()
     begin()
     expect([held(), began]).toEqual([false, 1])
+  })
+  it('draws while nobody sees the window: Windows gives a hidden one no pictures', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const drawn = vi.fn()
+    nextPicture(drawn)
+    await new Promise((r) => setTimeout(r, 60))
+    expect(drawn, 'seen: only with the screen').not.toHaveBeenCalled()
+    hold()
+    nextPicture(drawn)
+    nextPicture(drawn)()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(drawn, 'once, and not when called off').toHaveBeenCalledTimes(1)
+    begin()
+    vi.unstubAllGlobals()
+  })
+  it('waits for the program’s opening and says once that its first picture stands; not of a home screen a project replaces', async () => {
+    const said = vi.fn()
+    let seen = () => {}
+    const shell = { project: true, stands: said, onSeen: (then: () => void) => void (seen = then) }
+    vi.stubGlobal('ovsDesktop', { opening: null })
+    awaitOpening()
+    expect(held()).toBe(false)
+    vi.stubGlobal('ovsDesktop', { opening: shell })
+    vi.stubGlobal('requestAnimationFrame', (then: () => void) => setTimeout(then))
+    awaitOpening()
+    expect(held()).toBe(true)
+    stands('home')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(said).not.toHaveBeenCalled()
+    stands('editor')
+    stands('editor')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(said).toHaveBeenCalledTimes(1)
+    seen()
+    expect(held()).toBe(false)
+    vi.unstubAllGlobals()
   })
 })
 

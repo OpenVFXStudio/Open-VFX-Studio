@@ -1,15 +1,17 @@
 // The wall of the home screen as a still page: the green screen or the project's picture keyed onto it, its name in large
 // letters over it, and the film behind them. What the page shows where nothing may move, or nothing can be drawn (stage/).
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStudio } from '../store'
 import { wordPath } from './glyphs'
 import { hangImage, type Hung } from './hang'
 import { nameIn } from './opening'
 import { placesIn, type Room } from './place'
 
-export function StillWall({ room, name, picture, first }: { room: Room; name: string; picture: string | null; first: boolean }) {
+export function StillWall({ room, name, picture, first, onHung }: { room: Room; name: string; picture: string | null; first: boolean; onHung?: () => void }) {
   const lang = useStudio((s) => s.lang)
   const [hung, setHung] = useState<{ of: string; as: Hung } | null>(null)
+  const told = useRef(onHung)
+  told.current = onHung
   // The picture before stays until the new one is there.
   const [shown, setShown] = useState<string | null>(null)
   useEffect(() => {
@@ -20,8 +22,13 @@ export function StillWall({ room, name, picture, first }: { room: Room; name: st
       if (!live) return
       setHung({ of: picture, as: hangImage(img) })
       setShown(picture)
+      told.current?.()
     }
-    img.onerror = () => live && setShown(null)
+    img.onerror = () => {
+      if (!live) return
+      setShown(null)
+      told.current?.()
+    }
     img.src = picture
     return () => {
       live = false

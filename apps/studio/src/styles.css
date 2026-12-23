@@ -640,15 +640,23 @@ textarea {
   display: flex;
   align-items: center;
 }
+/* Whole or not at all: where the words do not fit they wrap under the edge. */
 .tl-hint {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   overflow: hidden;
-  text-align: right;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-small);
   color: var(--tl-header-ink-3);
+}
+.tl-hint::before {
+  content: '';
+  height: 100%;
 }
 .tl-zoom {
   width: 110px;
@@ -911,7 +919,7 @@ textarea {
 /* Its name and colour (a double click). */
 .menu.mark-popover {
   box-sizing: border-box;
-  width: 248px;
+  width: 264px;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -4756,6 +4764,10 @@ input[type='range']:disabled {
   justify-content: flex-end;
   gap: 8px;
 }
+/* The gap is the row's, and the last button ends where everything above it ends. */
+.dialog .confirm-actions button {
+  margin-right: 0;
+}
 
 /* ---------- Conversations in the agent window (spec: 2026-12-08-agent-conversations-design.md) ----------
  * The list: quiet rows that light up on hover, the open one chosen; delete shows on hover and
@@ -4982,18 +4994,6 @@ option:disabled {
 .transport-hint:empty {
   display: none;
 }
-/* The preview's volume, at the right end of the transport. */
-.transport-group.transport-volume {
-  gap: 6px;
-  padding-right: 14px;
-}
-.transport-volume input[type='range'] {
-  width: 96px;
-}
-.transport-volume button[aria-pressed='true'] {
-  color: var(--ink-3);
-}
-
 /* The agent window being moved: lifted a little, the hand closed; it glides by transform (AgentDock.tsx). */
 .agent-dock.dragging {
   cursor: grabbing;

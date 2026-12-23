@@ -1,7 +1,8 @@
 // Where the program's opening ends and the home screen begins: the first picture of this page as numbers, and the word
-// that lets its own motion start. The opening calls hold() before the page is loaded and begin() once the window stands
-// there; nobody calls: the page opens by itself, its film falling in. (Spec: 2026-12-23-opening.)
-import { inBlocks, layout } from './glyphs'
+// that lets its own motion start. The program's opening (apps/desktop/src/opening) holds it before it is drawn: the last
+// project's picture stands on the wall, without the name and the buttons, and is what the opening's film carries. begin(),
+// once the window is seen: the letters and the buttons come. Nobody holds it: the page opens by itself, its film falling in. (Spec: 2026-12-23-opening.)
+import { inBlocks, layout, reach } from './glyphs'
 import { measureIn, nameFont, setName, TALL, type SetName } from './name'
 import { loopOf, nameAt, placesIn, roundOf, type Room } from './place'
 
@@ -13,7 +14,7 @@ export function nameIn(room: Room, first: boolean, lang: string, name: string): 
   const block = inBlocks(name)
   const box = placesIn(room, first).name
   const font = nameFont(lang)
-  const set = setName(name, box, box.large, block ? (t) => layout(t).width : measureIn(font), block ? 1 : TALL)
+  const set = setName(name, box, box.large, block ? (t) => layout(t).width : measureIn(font), block ? 1 : TALL, block ? reach : undefined)
   return { ...set, font, block, middle: nameAt(room, first, set.height) }
 }
 
@@ -31,6 +32,27 @@ export function firstPose(room: Room, first: boolean, lang: string, name: string
   }
 }
 
+/** The shell's opening (apps/desktop preload): only on a start which has one, only for the first page. */
+type Shell = { project: boolean; stands(): void; onSeen(then: () => void): void }
+const shell = () => (globalThis as { ovsDesktop?: { opening?: Shell | null } }).ovsDesktop?.opening ?? null
+
+/** At the start of the page: with an opening it waits for that. */
+export function awaitOpening(): void {
+  const s = shell()
+  if (!s) return
+  hold()
+  s.onSeen(begin)
+}
+let told = false
+/** `home` or `editor` is drawn: tells the opening, once, when that picture is on the page. A home screen that a project is
+ *  about to replace says nothing. */
+export function stands(what: 'home' | 'editor'): void {
+  const s = shell()
+  if (!s || told || !holding || (what === 'home' && s.project)) return
+  told = true
+  nextPicture(() => nextPicture(() => s.stands()))
+}
+
 let holding = false
 let waiting: (() => void) | null = null
 /** The page stands still in its first picture until begin(). */
@@ -38,6 +60,22 @@ export function hold(): void {
   holding = true
 }
 export const held = (): boolean => holding
+/** With the screen's next picture. While the opening holds the page its window is hidden, and Windows gives a hidden window few
+ *  pictures or none: then after a moment all the same. Returns what calls it off. */
+export function nextPicture(then: (now: number) => void): () => void {
+  let timer = 0
+  const once = (now: number) => {
+    off()
+    then(now)
+  }
+  const frame = requestAnimationFrame(once)
+  const off = () => {
+    cancelAnimationFrame(frame)
+    window.clearTimeout(timer)
+  }
+  if (holding) timer = window.setTimeout(() => once(performance.now()), 20)
+  return off
+}
 export function begin(): void {
   holding = false
   waiting?.()

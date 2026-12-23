@@ -1,4 +1,6 @@
 // Pauses and ums (spec: 2026-12-23-pauses): a list to hear and to tick; only what is ticked is cut, in one step.
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Op, Range, Sequence } from '@ovs/project'
@@ -137,6 +139,23 @@ describe('the list of pauses', () => {
     answer = { ...ANSWER, speaks: false, pauses: [] }
     render(<PausesPanel />)
     expect(await screen.findByText('Nobody speaks here.')).toBeTruthy()
+  })
+})
+
+describe('in a low window', () => {
+  let dir = process.cwd()
+  while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
+  const css = readFileSync(join(dir, 'apps/studio/src/styles/pauses.css'), 'utf8')
+  const rule = (selector: string) => css.split(/\r?\n(?=\S)/).find((r) => r.startsWith(selector + ' {')) ?? ''
+
+  it('what does not fit scrolls, and Cut stays in sight', () => {
+    expect(rule('.pauses')).toMatch(/overflow: hidden auto/)
+    expect(rule('.pauses-end')).toMatch(/position: sticky/)
+    expect(rule('.pauses-end')).toMatch(/bottom: 0/)
+    expect(rule('.pauses-end')).toMatch(/background: var\(/)
+  })
+  it('the room of an empty list goes first', () => {
+    expect(rule('.pauses-none:empty')).toMatch(/min-height: 0/)
   })
 })
 

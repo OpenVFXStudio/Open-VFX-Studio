@@ -1,4 +1,4 @@
-// On the picture while a voice is recorded: 3, 2, 1 in the middle, then a small bar at the bottom with the microphone's
+// On the picture while a voice is recorded: 3, 2, 1 in the middle, then a small bar at the top with the microphone's
 // level, the time and Stop. The recorder's own bar stays away (recorder/client.ts).
 import { useEffect, useReducer } from 'react'
 import { useT } from '../i18n'

@@ -554,6 +554,16 @@ describe('the keys', () => {
     expect(edits()).toEqual([])
     expect([useStudio.getState().playhead, useStudio.getState().selection, useStudio.getState().clipboard]).toEqual([150, ['q'], null])
   })
+  it('select all never marks the words of the whole window; a text field keeps it', async () => {
+    await show({ selection: ['q'] })
+    for (const [html, taken] of [['<button>x</button>', true], ['<input type="radio">', true], ['<input type="text">', false]] as const) {
+      const p = inPanel(html)
+      // fireEvent says false when the browser's own meaning was put aside.
+      expect(p.press('a', { ctrlKey: true }), html).toBe(!taken)
+      p.away()
+    }
+    expect(useStudio.getState().selection).toEqual(['q'])
+  })
   it('every other key works from a panel too, from a slider as from a button, never from a text field', async () => {
     await show({ playhead: 150 })
     for (const html of ['<input type="range">', '<button>x</button>']) {

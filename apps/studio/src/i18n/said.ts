@@ -14,7 +14,7 @@ export const saidEn = {
 export const saidKo: typeof saidEn = {
   title: '말한 내용',
   play: '이 부분 재생',
-  stop: '멈추기',
+  stop: '정지',
   noFile: '그런 이름의 파일은 없어요',
   unheard: (n) => `아직 말을 찾지 않은 파일 ${n}개`,
   listen: '말 찾기',

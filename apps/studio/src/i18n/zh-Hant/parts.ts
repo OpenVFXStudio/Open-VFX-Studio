@@ -137,7 +137,7 @@ export const needs: typeof needsEn = {
     'cut-out': '能把影片中的人物去背的模型。',
     detect: '能依文字描述找出物件的模型。',
     'remove-object': '能抹掉物件並補上背景的模型。',
-    'upscale-video': '能把影片畫得更大、更細緻的模型。',
+    'upscale-video': '能放大影片並提升細節的模型。',
     'frames-between': '能畫出兩個影格之間畫面的模型。',
     'speech-to-text': '能把語音轉成文字的模型。',
     depth: '能製作深度圖的模型。',
@@ -314,7 +314,7 @@ export const project: typeof projectEn = {
   apply: '套用',
   range: '請輸入 16 到 8192 的整數。',
   frameRate: '影格速率',
-  rateFixed: '只有時間軸是空的時候才能變更。',
+  rateFixed: '只有所有時間軸都是空的時候才能變更。',
 }
 
 export const alerts: typeof alertsEn = {
@@ -360,7 +360,7 @@ export const alerts: typeof alertsEn = {
 export const collection: typeof collectionEn = {
   collection: {
     cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'upscale-video': '影片畫質提升', 'frames-between': '流暢慢動作' },
-    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'upscale-video': '把影片畫得更大', 'frames-between': '畫出兩個影格之間的畫面' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'upscale-video': '放大影片並提升細節', 'frames-between': '畫出兩個影格之間的畫面' },
     untried: '還沒有在這類電腦上試過。',
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,
@@ -453,7 +453,7 @@ export const own: typeof ownEn = {
 export const voice: typeof voiceEn = {
   record: '錄製人聲',
   which: '選擇麥克風',
-  silent: '您說話時，影片播放沒有聲音。',
+  silent: '你說話時，影片播放沒有聲音。',
   micGone: '麥克風已中斷連線。已說的內容會保留。',
 }
 
@@ -505,6 +505,6 @@ export const pauses: typeof pausesEn = {
   language: '語言',
   words: '要找的詞',
   wordsHint: '用逗號隔開',
-  reset: '還原',
+  reset: '重設',
   resetHint: '回到最初的詞',
 }

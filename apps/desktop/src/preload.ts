@@ -22,6 +22,7 @@ import {
   type NotifyState,
 } from './notify.js'
 import { STAGE_CHANNEL, type StagePicture, type StageRect } from './stagePicture.js'
+import { STUDIO_AWAITED, STUDIO_SEEN, STUDIO_STANDS } from './opening/channels.js'
 import { UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL } from './uiPrefs.js'
 import { STUDIO_REC_ANSWER, STUDIO_REC_LIVE, STUDIO_REC_SOURCES, STUDIO_REC_START, unwrap, type StudioCaptureSource, type VoiceLive } from './recorderIpc.js'
 import type { CoreReply } from './recorderLink.js'
@@ -59,6 +60,15 @@ try {
   uiPrefs = ipcRenderer.sendSync(UI_PREFS_CHANNEL)
 } catch {
   /* the studio falls back to its own storage */
+}
+
+/** The film at the start of OVS waits for this page's first picture (null: there is none, or it is over). */
+type OpeningAwaits = { project: boolean }
+let awaits: OpeningAwaits | null = null
+try {
+  awaits = ipcRenderer.sendSync(STUDIO_AWAITED) as OpeningAwaits | null
+} catch {
+  /* the page opens by itself */
 }
 
 /** Calls `cb` with what main sends on `channel`; returns a function that stops. */
@@ -129,6 +139,12 @@ contextBridge.exposeInMainWorld('ovsDesktop', {
     answer: async (id: string, allow: boolean): Promise<CoreReply> => unwrap<CoreReply>(await ipcRenderer.invoke(STUDIO_REC_ANSWER, id, allow)),
     /** A voice being recorded: the countdown's number (0: it records) and the mic's level, ten times a second. */
     onLive: (cb: (v: VoiceLive) => void): (() => void) => listen(STUDIO_REC_LIVE, cb),
+  },
+  /** The opening: the page says that its first picture stands, and hears when it is seen. */
+  opening: awaits && {
+    project: awaits.project,
+    stands: (): void => ipcRenderer.send(STUDIO_STANDS),
+    onSeen: (then: () => void): void => void ipcRenderer.once(STUDIO_SEEN, () => then()),
   },
   windowButtons: drawsOwnButtons(process.platform)
     ? {

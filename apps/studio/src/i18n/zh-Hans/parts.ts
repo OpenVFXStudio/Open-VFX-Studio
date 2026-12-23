@@ -21,9 +21,9 @@ export const words: Messages['words'] = {
   speech: {
     name: '从语音生成',
     needs: '从语音生成（需要模型）',
-    whole: '听写时间线上说的话',
+    whole: '听写时间轴上说的话',
     chosen: (clips) => (clips === 1 ? '听写所选片段里说的话' : `听写所选 ${clips} 个片段里说的话`),
-    silent: '时间线上没有带声音的片段',
+    silent: '时间轴上没有带声音的片段',
     writing: '正在生成字幕…',
     nothing: '没有找到语音，所以没有添加字幕。',
     typed: (lines) => `这里有 ${lines} 行手动输入或改过的字幕。`,
@@ -269,7 +269,7 @@ export const needs: Messages['needs'] = {
     'cut-out': '能从视频中抠出人物的模型。',
     detect: '能按文字描述查找物体的模型。',
     'remove-object': '能去除物体并补全画面的模型。',
-    'upscale-video': '能把视频画得更大、更细致的模型。',
+    'upscale-video': '能放大视频并提升细节的模型。',
     'frames-between': '能画出两帧之间画面的模型。',
     'speech-to-text': '能把语音转成文字的模型。',
     depth: '能生成深度图的模型。',
@@ -296,7 +296,7 @@ export const needs: Messages['needs'] = {
 
 export const collection: Messages['collection'] = {
   cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体', 'upscale-video': '视频画质提升', 'frames-between': '流畅慢动作' },
-  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体', 'upscale-video': '把视频画得更大', 'frames-between': '画出两帧之间的画面' },
+  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体', 'upscale-video': '放大视频并提升细节', 'frames-between': '画出两帧之间的画面' },
   untried: '尚未在这类电脑上试过。',
   tried: (work, card, date) => `已试过：${work}（${card}，${date}）`,
   triedTook: (work, seconds, card, date) => `已试过：${work}，${seconds} 秒（${card}，${date}）`,
@@ -330,7 +330,7 @@ export const projectSettings: Messages['projectSettings'] = {
   apply: '应用',
   range: '请输入 16 到 8192 之间的整数。',
   frameRate: '帧率',
-  rateFixed: '只有时间轴为空时才能更改。',
+  rateFixed: '只有所有时间轴都为空时才能更改。',
 }
 
 export const alerts: Pick<Messages, 'closing' | 'notify'> = {
@@ -440,7 +440,7 @@ export const own: Messages['own'] = {
 export const voice: typeof voiceEn = {
   record: '录制人声',
   which: '选择麦克风',
-  silent: '您说话时，视频播放不出声。',
+  silent: '你说话时，视频播放不出声。',
   micGone: '麦克风已断开。已说的内容已保留。',
 }
 
@@ -492,6 +492,6 @@ export const pauses: typeof pausesEn = {
   language: '语言',
   words: '要找的词',
   wordsHint: '用逗号隔开',
-  reset: '还原',
+  reset: '重置',
   resetHint: '恢复最初的词',
 }

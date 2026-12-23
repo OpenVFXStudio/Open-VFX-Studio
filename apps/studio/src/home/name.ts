@@ -14,6 +14,8 @@ export type SetName = { lines: NameLine[]; width: number; height: number }
 
 /** How wide a text is in letters of size 1. */
 export type Measure = (text: string) => number
+/** How far a text goes over the height of its letters and under its line, in letters of size 1. */
+export type Reach = (text: string) => { up: number; down: number }
 
 /** Of a line's size, what its letters are high (a line of Hangul or Latin, without the room under it). */
 export const TALL = 0.92
@@ -52,15 +54,22 @@ function* ways(p: { text: string; space: boolean }[], n: number): Generator<stri
 /**
  * The name in a room of `width` × `height` px. On one line wherever its letters are then at least `large` px; else on as
  * many as make them largest (at most three), set to one width where their sizes stay near each other. `tallness`: how
- * high a letter is, of its size.
+ * high a letter is, of its size. `reach`: what stands over a letter gets room of its own, in the first line and between two.
  */
-export function setName(name: string, room: { width: number; height: number }, large: number, measure: Measure, tallness = TALL): SetName {
+export function setName(name: string, room: { width: number; height: number }, large: number, measure: Measure, tallness = TALL, reach: Reach = () => ({ up: 0, down: 0 })): SetName {
   const all = letters(name.trim())
   const text = all.length > MOST ? `${all.slice(0, MOST - 1).join('').trim()}…` : all.join('')
   const words = pieces(text)
+  /** The room over each line, for lines of these sizes; `gap`: between two where no mark stands. */
+  const over = (lines: string[], sizes: number[], gap: number) =>
+    lines.map((l, i) => {
+      const up = reach(l).up * sizes[i]!
+      return i && up ? Math.max(gap, up + (reach(lines[i - 1]!).down * sizes[i - 1]!) + 0.05 * sizes[i]!) : i ? gap : up
+    })
+  const sum = (n: number[]) => n.reduce((a, b) => a + b, 0)
   const fit = (lines: string[]) => {
     const w = Math.max(...lines.map(measure), 0.01)
-    return Math.min(room.width / w, room.height / (lines.length * tallness + (lines.length - 1) * GAP))
+    return Math.min(room.width / w, room.height / (lines.length * tallness + sum(over(lines, lines.map(() => 1), GAP))))
   }
   const whole = join(words)
   let best = { lines: [whole], size: fit([whole]) }
@@ -83,15 +92,20 @@ export function setName(name: string, room: { width: number; height: number }, l
   let sizes = best.lines.map(() => best.size)
   if (best.lines.length > 1 && Math.max(...wide) / Math.min(...wide) <= 1.75) {
     const tall = wide.reduce((n, w) => n + tallness / w, 0)
-    const width = Math.min(room.width, (room.height - gap * (wide.length - 1)) / tall)
+    let width = Math.min(room.width, (room.height - gap * (wide.length - 1)) / tall)
+    const high = () => sum(over(best.lines, wide.map((w) => width / w), gap)) + width * tall
+    // With marks the room between the lines grows with them.
+    for (let i = 0; i < 12 && high() > room.height + 0.1; i++) width *= room.height / high()
     sizes = wide.map((w) => width / w)
   }
-  const height = sizes.reduce((n, s) => n + s * tallness, 0) + gap * (sizes.length - 1)
+  const above = over(best.lines, sizes, gap)
+  const height = sizes.reduce((n, s) => n + s * tallness, 0) + sum(above)
   let y = height / 2
   const lines = best.lines.map((l, i) => {
     const size = sizes[i]!
+    y -= above[i]!
     const line = { text: l, size, y: y - (size * tallness) / 2, width: wide[i]! * size }
-    y -= size * tallness + gap
+    y -= size * tallness
     return line
   })
   return { lines, width: Math.max(...lines.map((l) => l.width)), height }

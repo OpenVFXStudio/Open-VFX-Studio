@@ -1,8 +1,11 @@
-/* Pauses and ums (pauses/PausesPanel.tsx): the choices above, the rows between, the breath and Cut below. */
+/* Pauses and ums (pauses/PausesPanel.tsx): the choices above, the rows between, the breath and Cut below. In a low window
+ * the panel scrolls under the breath and Cut, which stay; it is as wide as the tab, so a row's ground is not clipped. */
 .pauses {
   --prop-label: 84px;
   --prop-field: 64px;
-  padding-right: 10px;
+  margin-inline: -12px calc(var(--scrollbar) - 12px);
+  padding-inline: 12px;
+  overflow: hidden auto;
 }
 .pauses-top {
   display: grid;
@@ -113,11 +116,18 @@
   flex: 1 1 0;
   min-height: 60px;
 }
+.pauses-none:empty {
+  min-height: 0;
+}
 .pauses-end {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
   display: grid;
   gap: 8px;
   padding: 8px 0 12px;
   border-top: 1px solid var(--line);
+  background: var(--panel);
 }
 .pauses-go {
   display: flex;

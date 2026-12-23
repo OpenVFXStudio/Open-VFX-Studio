@@ -126,26 +126,56 @@
   background: var(--chosen);
   color: var(--chosen-ink);
 }
+/* The preview's volume, at the right end. */
 .transport > .transport-volume {
   justify-self: end;
+  gap: 6px;
+  padding-right: 14px;
 }
-@container viewer (max-width: 680px) {
-  .viewer-switch span,
-  .timecode-total {
+.transport-volume input[type='range'] {
+  width: 96px;
+}
+.transport-volume button[aria-pressed='true'] {
+  color: var(--ink-3);
+}
+/* With little room the least needed goes first; each step leaves room for a time of an hour and more. */
+@container viewer (max-width: 780px) {
+  .transport:not(.source-transport) .timecode-total {
     display: none;
   }
   .transport-volume input[type='range'] {
     width: 64px;
   }
 }
-@container viewer (max-width: 560px) {
-  .transport-group .extra,
+@container viewer (max-width: 690px) {
+  .transport-group .extra {
+    display: none;
+  }
+}
+@container viewer (max-width: 680px) {
+  .viewer-switch span,
+  .timecode-total {
+    display: none;
+  }
+}
+@container viewer (max-width: 630px) {
   .transport-volume input[type='range'] {
     display: none;
   }
 }
+@container viewer (max-width: 560px) {
+  .transport-group .cut {
+    display: none;
+  }
+}
+@container viewer (max-width: 490px) {
+  .transport-group .loop,
+  .transport-group .voice-which,
+  .transport-speed:not(.on) {
+    display: none;
+  }
+}
 @container viewer (max-width: 420px) {
-  .transport-group .cut,
   .viewer-head .review-tools > button[data-off],
   .viewer-head .tools-fold {
     display: none;
