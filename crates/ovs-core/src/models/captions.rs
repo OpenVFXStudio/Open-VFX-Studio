@@ -375,9 +375,8 @@ pub(super) fn check(svc: &ProjectService, req: &mut super::generate::Request) ->
             "clips: there is no clip {gone} on the sequence"
         )));
     }
-    match &at.words_of {
-        Some(track) => super::caption_times::check(seq, track)?,
-        None => (),
+    if let Some(track) = &at.words_of {
+        super::caption_times::check(seq, track)?;
     }
     req.captions.sequence = Some(id);
     Ok(())
