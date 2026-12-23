@@ -2,7 +2,7 @@
 // cropped, turned, letterboxed or moved by something else, each dragged, scaled and turned.
 import { describe, expect, it } from 'vitest'
 import type { Keyed } from '@ovs/project/keys'
-import { aboutOf, carriedTo, cornersOf, guidesOf, isIn, moveTo, nudged, placePatch, scaleTo, seenBox, stagePlace, turnTo, type Grab, type Lie, type Place, type Pt } from '../src/preview/hands'
+import { aboutOf, carriedBy, carriedTo, cornersOf, cornersOfAll, extentOf, goneWith, guidesOf, guidesOfAll, isIn, moveAll, moveTo, nudged, placePatch, roundAll, scaleAll, scaleTo, seenBox, stagePlace, turnAll, turnTo, type Grab, type Lie, type Place, type Pt } from '../src/preview/hands'
 
 const W = 1920
 const H = 1080
@@ -147,6 +147,60 @@ describe('turning', () => {
     const to = turnTo(c, { x: m.x, y: -400 }, { x: m.x + 400, y: 0 }, 0, { within: 0 })
     expect(to.rotation).toBeCloseTo(90, 3)
     near([mid(shownAt(c, to))], [[m.x, m.y]], 1)
+  })
+})
+
+describe('several at once', () => {
+  // One at the upper left, one turned and cropped at the right, and one that an adjustment clip shows twice as large.
+  const three = [
+    grab({ x: -500, y: -200, scale: 0.4 }),
+    grab({ x: 400, y: 100, scale: 0.3, rotation: 30 }, { w: 607.5, h: 1080 }, { cropLeft: 0.2 }),
+    grab({ x: -100, y: 220, scale: 0.4 }, { w: 1080, h: 1080 }, {}, { c: 2 }),
+  ]
+  const all = three.flatMap((g) => cornersOf(g.place, g.box))
+  it('one upright box lies round what is seen of all of them', () => {
+    expect(roundAll(three)).toEqual(extentOf(all))
+    near(cornersOfAll(three), [[roundAll(three).l, roundAll(three).t]])
+  })
+  it('moved, each goes as far on the frame as the pointer, the one that is shown larger by half as many of its pixels', () => {
+    const c = moveAll(three, { x: 0, y: 0 }, { x: 60.3, y: -40 }, { within: 0 })
+    expect(three.map((g) => goneWith(g, c)).map((to, i) => [to.x - three[i]!.base.x, to.y - three[i]!.base.y])).toEqual([[60, -40], [60, -40], [30, -20]])
+    expect(moveAll(three, { x: 0, y: 0 }, { x: 60, y: -40 }, { within: 0, axis: true }).by).toEqual({ x: 60, y: 0 })
+  })
+  it('a move changes nothing but the place', () => {
+    const c = moveAll(three, { x: 0, y: 0 }, { x: 7, y: 0 }, { within: 0 })
+    for (const g of three) expect(goneWith(g, c)).toMatchObject({ y: g.base.y, scale: g.base.scale, rotation: g.base.rotation })
+  })
+  it('scaled and turned, every corner goes where the whole takes it', () => {
+    const e = roundAll(three)
+    const m = { x: (e.l + e.r) / 2, y: (e.t + e.b) / 2 }
+    const far = (k: number) => ({ x: m.x + k * (e.r - m.x), y: m.y + k * (e.b - m.y) })
+    const grown = scaleAll(three, far(1), far(1.3), { within: 0 })
+    expect(grown.k).toBeCloseTo(1.3, 6)
+    const round = turnAll(three, { x: m.x, y: m.y - 100 }, { x: m.x + 100, y: m.y }, 0, { within: 0 })
+    expect(round.deg).toBe(90)
+    for (const c of [grown, round, turnAll(three, far(1), { x: m.x + 13, y: m.y + 300 }, 0, { within: 0 })])
+      for (const g of three) near(shownAt(g, goneWith(g, c)), cornersOf(g.place, g.box).map((p) => [carriedBy(c, p).x, carriedBy(c, p).y] as [number, number]), 0)
+  })
+  it('the box catches the frame as one', () => {
+    const e = roundAll(three)
+    const c = moveAll(three, { x: 0, y: 0 }, { x: -960 - e.l + 5, y: 0 }, { within: 8 })
+    expect(e.l + c.by.x).toBeCloseTo(-960, 1)
+    expect(guidesOfAll(three, c).x).toEqual([-960])
+  })
+  it('turns past half a turn, in steps with Shift, and quarter turns catch', () => {
+    const e = roundAll(three)
+    const m = { x: (e.l + e.r) / 2, y: (e.t + e.b) / 2 }
+    const to = (deg: number): Pt => ({ x: m.x + 200 * Math.cos((deg * Math.PI) / 180), y: m.y + 200 * Math.sin((deg * Math.PI) / 180) })
+    expect(turnAll(three, to(0), to(-170), 175, { within: 0 }).deg).toBe(190)
+    expect(turnAll(three, to(0), to(50), 0, { within: 0, steps: true }).deg).toBe(45)
+    expect(turnAll(three, to(0), to(91.5), 0, { within: 8 }).deg).toBe(90)
+  })
+  it('never smaller than the smallest of them can be: the picture stays one', () => {
+    // The third says 0.2 itself; the adjustment clip shows it twice as large.
+    const e = roundAll(three)
+    const c = scaleAll(three, { x: e.r, y: e.b }, { x: -5000, y: -5000 }, { within: 0 })
+    expect(c.k).toBeCloseTo(0.01 / 0.2, 6)
   })
 })
 

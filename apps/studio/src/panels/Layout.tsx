@@ -24,6 +24,7 @@ import { Work } from '../workspace/Work'
 import '../styles/workspace.css'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { LicenceCheckDialog } from './LicenceCheckDialog'
+import { ReadAsDialog } from '../subtitles/ReadAsDialog'
 import { MakeAgainDialog } from './MakeAgainDialog'
 import { NeedsModelCard } from '../needs/NeedsModel'
 import { ExchangeDialog } from '../timeline/ExchangeDialog'
@@ -232,6 +233,7 @@ export function Layout() {
         <ClosingAsk />
         <ConfirmDialog />
         <LicenceCheckDialog />
+        <ReadAsDialog />
         <Toast />
       </div>
     )
@@ -249,6 +251,7 @@ export function Layout() {
       <ClosingAsk />
         <ConfirmDialog />
         <LicenceCheckDialog />
+        <ReadAsDialog />
       <MakeAgainDialog />
       <NeedsModelCard />
       <PasteDialog />

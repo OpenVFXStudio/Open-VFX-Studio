@@ -20,7 +20,7 @@ import { CUT_DRAG_TYPE, takeCutDrag } from '../panels/cutDrag'
 import { addText, TEXT_DRAG_TYPE } from '../words/templates'
 import { addAsset, addAssets, ASSET_DRAG_TYPE, draggedIds, draggedPart } from '../panels/MediaPanel'
 import { addEffectToSelected } from '../effectAdd'
-import { carried, EFFECT_DRAG_TYPE, landing, type Coming, type Landing } from './incoming'
+import { carried, EFFECT_DRAG_TYPE, filesComing, landing, type Coming, type Landing } from './incoming'
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
@@ -262,8 +262,9 @@ export function Timeline() {
       showComing(hit && !hit.track.locked && c?.kind === 'effect' ? { mode: 'move', ghosts: [], caught: null, tag: { text: c.title, x, y }, newTrack: '', onto: hit.item.id } : null)
       return hit !== null
     }
-    const what = comingOf()
-    const on = what && 'assets' in what && !what.part ? exchangeOn(e, what.assets) : null
+    const files = hasFiles(e.dataTransfer)
+    const what = files ? filesComing(e.dataTransfer) : comingOf()
+    const on = !files && what && 'assets' in what && !what.part ? exchangeOn(e, what.assets) : null
     if (on) {
       showComing({ mode: 'move', ghosts: [], caught: null, tag: { text: m.pasted.exchange.edit, x, y }, newTrack: '', ...(on.track.locked ? {} : { onto: on.item.id }) })
       return true
@@ -300,7 +301,10 @@ export function Timeline() {
     }
     const { x, y } = local(e)
     const place = placeOf(e)
-    if (files) return void importDropped(droppedPaths(e.dataTransfer), place)
+    if (files) {
+      const what = filesComing(e.dataTransfer)
+      return void importDropped(droppedPaths(e.dataTransfer), { ...place, at: (what && landingOf(e, what)?.at) ?? place.at })
+    }
     const c = carried()
     if (text) return void addText(text, { ...place, at: (c?.kind === 'text' ? landingOf(e, comingOf()!)?.at : undefined) ?? place.at })
     const asset = st.project?.assets[id]
@@ -358,7 +362,7 @@ export function Timeline() {
           const own = [ASSET_DRAG_TYPE, TEXT_DRAG_TYPE, EFFECT_DRAG_TYPE].some((type) => e.dataTransfer.types.includes(type))
           if (!own && !hasFiles(e.dataTransfer)) return
           e.preventDefault()
-          const can = own ? preview(e) : true
+          const can = preview(e)
           e.dataTransfer.dropEffect = can ? 'copy' : 'none'
           setDropping(can)
         }}

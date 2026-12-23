@@ -22,12 +22,13 @@ use crate::self_client::SelfClient;
 use crate::server::AppState;
 
 /// Tools that only read but are allowed as steps: they make or write something the chain waits for.
-const READS_THAT_MAKE: [&str; 6] = [
+const READS_THAT_MAKE: [&str; 7] = [
     "install_model",
     "install_hf_model",
     "install_addon",
     "render",
     "export_otio",
+    "export_captions",
     "export_style",
 ];
 

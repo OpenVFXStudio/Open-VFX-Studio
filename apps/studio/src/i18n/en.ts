@@ -130,6 +130,8 @@ export const en = {
     split: 'Split at playhead',
     trimBefore: 'Trim start to playhead',
     trimAfter: 'Trim end to playhead',
+    freezeFrame: 'Freeze frame',
+    saveFrame: 'Save frame',
     transition: 'Add the default transition',
     detach: 'Detach sound',
     link: 'Link',
@@ -884,7 +886,7 @@ export const en = {
     describeAny: 'Make a new effect: ',
     search: 'Search effects',
     addOne: (name: string) => `Add effect: ${name}`,
-    selectFirst: 'Select a video or image clip first.',
+    selectFirst: 'Select a video or image clip, or drag an effect onto one.',
     about: { shake: 'The picture shakes, then settles', zoomPunch: 'A quick zoom in and back', pushIn: 'A slow zoom over the clip', flash: 'A flash of light' },
     /** Under a page effect whose file is not in the project, or whose header cannot be read. */
     pageMissing: 'Effect page not found',
@@ -984,6 +986,21 @@ export const en = {
     packageCode: 'Its code runs only inside your scenes.',
   },
 
+  /** Subtitle files (subtitles/). */
+  subtitles: {
+    bringIn: 'Import subtitles…',
+    /** The same on a button in the empty Captions panel. */
+    fromFile: 'Import file',
+    save: 'Save as subtitles…',
+    saved: (name: string) => `Saved ${name}.`,
+    /** The tick in the export window: a file beside the video. */
+    beside: 'Subtitle file (.srt)',
+    /** The question about a file from before Unicode (ReadAsDialog). */
+    old: 'This is an older file, so OVS guessed its letters. If these lines look wrong, choose another.',
+    readAs: 'Read as',
+    letters: { korean: 'Korean', japanese: 'Japanese', chinese: 'Chinese (Simplified)', 'chinese-traditional': 'Chinese (Traditional)', western: 'Western European' },
+    add: 'Add',
+  },
   drop: {
     noProject: 'Open or make a project first, then drop your files in.',
   },
@@ -1755,6 +1772,7 @@ export const en = {
       move_item: 'Move a clip',
       trim_item: 'Trim a clip',
       split_item: 'Split a clip',
+      save_frame: 'Save a frame as a picture',
       delete_item: 'Delete a clip',
       move_items: 'Move clips together',
       ripple_delete: 'Delete clips and close the gap',
@@ -1814,6 +1832,7 @@ export const en = {
       cancel_job: 'Cancel its own job',
       export_queue: 'Look after the export queue',
       export_otio: 'Export for another editor',
+      export_captions: 'Save the captions as a file',
       list_models: 'Look at the models',
       find_models: 'Look for models',
       install_model: 'Install a model',
@@ -2570,6 +2589,11 @@ export const en = {
       /** ffmpeg or Chrome: a damaged installation, or OVS built from source. */
       MissingTool: 'A part of OVS is missing on this computer. Install Open VFX Studio again.',
       /** Nothing here makes H.264 (Windows N and KN). */
+      NoSubtitles: 'That file has no subtitles OVS can read. It takes SRT and WebVTT.',
+      NothingThere: 'There is no picture there: the video ends before it.',
+      NothingToHold: 'Only a video clip at the playhead can stand still.',
+      OldLetters: 'That file is not in Unicode. Save it as UTF-8, then import it again.',
+      NoCaptions: 'There are no captions there.',
       NoEncoder: "This Windows cannot make MP4 video. Add Microsoft's free Media Feature Pack in Windows Settings › Optional features, then restart the computer.",
       NeedsModel: 'This needs a model that is not installed. Install it in the model library.',
       ModelNotInstalled: 'This needs a model that is not installed. Install it in the model library.',

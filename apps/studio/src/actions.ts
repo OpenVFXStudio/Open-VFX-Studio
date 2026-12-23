@@ -7,6 +7,7 @@ import { t } from './i18n'
 import { mayLeave, named, projectJobs } from './leaving'
 import { askLicences, hasLicenceNews } from './panels/LicenceCheckDialog'
 import { HUMAN, useStudio, type LicenceNotes, type PathAction } from './store'
+import { bringIn, isSubtitles } from './subtitles/files'
 import { severalNamed } from './timeline/timelines'
 import { showAllMedia } from './workspace/find'
 import { openLibrary } from './workspace/state'
@@ -59,8 +60,14 @@ export async function createProject(p: NewProject): Promise<boolean> {
 }
 
 /** Runs `kind` with the chosen paths. False (and a toast) when the core refuses. */
-export async function perform(kind: PathAction, paths: string[]): Promise<boolean> {
+export async function perform(kind: PathAction, given: string[]): Promise<boolean> {
   const st = useStudio.getState()
+  const subtitles = kind === 'import' ? given.filter(isSubtitles) : []
+  const paths = subtitles.length ? given.filter((p) => !isSubtitles(p)) : given
+  if (subtitles.length) {
+    const done = await bringIn(subtitles)
+    if (!paths.length) return done
+  }
   const first = paths[0]
   if (!first) return false
   if ((kind === 'open' || kind === 'new') && !(await mayLeave(kind === 'open' ? 'open' : 'create'))) return false

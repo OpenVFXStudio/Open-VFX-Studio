@@ -4,6 +4,8 @@
 //!
 //! It fails closed. Only a file Windows calls signed, unchanged and trusted gets a publisher; every error, every answer
 //! this crate does not know and every other system is a [`Refusal`].
+//!
+//! As the one crate that may call Windows, it also reads text in Windows' old code pages ([`decode`]).
 use std::fmt;
 use std::fs::File;
 use std::io;
@@ -100,4 +102,16 @@ fn publisher_of(path: &Path, held: &File) -> Result<String, Refusal> {
 #[cfg(not(windows))]
 fn publisher_of(_path: &Path, _held: &File) -> Result<String, Refusal> {
     Err(Refusal::Unsupported)
+}
+
+/// `bytes` read with one of Windows' code pages (949 Korean, 932 Japanese, ...). None when some of them are no letters
+/// there, for a code page Windows does not have, and on every other system.
+#[cfg(windows)]
+pub fn decode(code_page: u32, bytes: &[u8]) -> Option<String> {
+    windows::decode(code_page, bytes)
+}
+
+#[cfg(not(windows))]
+pub fn decode(_code_page: u32, _bytes: &[u8]) -> Option<String> {
+    None
 }

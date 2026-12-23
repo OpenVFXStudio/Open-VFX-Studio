@@ -108,6 +108,9 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   }, [])
   const [alphaOn, setAlpha] = useState(false)
   const alpha = alphaOn && takesAlpha(format)
+  const spoken = tracks?.some((t) => t.kind === 'caption' && t.items.length > 0) ?? false
+  const [subtitlesOn, setSubtitles] = useState(false)
+  const subtitles = subtitlesOn && spoken
   const suggested = withExt(suggestedRenderPath(dir, project?.name, timeline) ?? '', format)
   // Lined up for several places, each file says which it is for.
   const forPlace = place !== 'project' && hasPicture(format) ? suggested.replace(/(\.[^./\\]*)$/, `-${place}$1`) : suggested
@@ -150,6 +153,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
         ...(hasQuality(format) ? { quality } : {}),
         ...(format === 'h264' ? {} : { format }),
         ...(alpha ? { alpha } : {}),
+        ...(subtitles ? { subtitles } : {}),
         ...(chosen ? { range: { in: chosen.from, out: chosen.to } } : {}),
       })
       if (stay) return
@@ -268,6 +272,12 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
               <label className="export-check">
                 <input type="checkbox" checked={alphaOn} onChange={(e) => setAlpha(e.target.checked)} />
                 {r.alpha}
+              </label>
+            )}
+            {spoken && (
+              <label className="export-check">
+                <input type="checkbox" checked={subtitlesOn} onChange={(e) => setSubtitles(e.target.checked)} />
+                {m.subtitles.beside}
               </label>
             )}
             <label htmlFor="render-path">{r.saveTo}</label>
