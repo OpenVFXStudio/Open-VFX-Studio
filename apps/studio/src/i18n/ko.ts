@@ -874,6 +874,8 @@ export const ko: Messages = {
     replaceBg: '배경 바꾸기',
     noBackgrounds: '뒤에 놓을 이미지나 영상이 아직 없어요.',
     removeObject: '물체 지우기',
+    model: '모델',
+    modelIs: (name) => `모델: ${name}`,
     removeNone: '지울 물체를 먼저 고르세요.',
     removePicked: '고른 피사체를 지워요.',
     removeFound: (n: number) => `찾은 ${n}번 물체를 지워요.`,

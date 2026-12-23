@@ -368,6 +368,8 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     replaceBg: '更換背景',
     noBackgrounds: '還沒有可以放在後面的圖片或影片。',
     removeObject: '移除物件',
+    model: '模型',
+    modelIs: (name) => `模型：${name}`,
     removeNone: '請先選取物件。',
     removePicked: '移除你選取的主體。',
     removeFound: (n) => `移除找到的物件 ${n}。`,

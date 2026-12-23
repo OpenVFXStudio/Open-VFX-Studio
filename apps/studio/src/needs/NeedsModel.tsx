@@ -13,7 +13,7 @@ import { useStudio } from '../store'
 import { Backdrop } from '../ui/Backdrop'
 import { Leave } from '../ui/Leave'
 import { LicenceBadge, labelOf, licenceName } from '../ui/LicenceBadge'
-import { closeNeedsModel, openNeedsModel, useHasModel, useNeeds, type Need } from './state'
+import { closeNeedsModel, doesJob, openNeedsModel, useHasModel, useNeeds, type Need } from './state'
 import '../styles/needs.css'
 
 /** The mark beside a tool's button while no installed model does its job; a press opens the card. */
@@ -28,7 +28,7 @@ export function NeedsModelMark({ need }: { need: Need }) {
 }
 
 /** The library's model for `need`: the one the core named, else the first verified one that does the job. */
-const pick = (cards: StoreCard[], need: Need) => cards.find((c) => c.id === need.model) ?? cards.find((c) => c.source === 'verified' && c.capabilities.includes(need.job))
+const pick = (cards: StoreCard[], need: Need) => cards.find((c) => c.id === need.model) ?? cards.find((c) => c.source === 'verified' && doesJob(c.capabilities, need.job))
 
 /** What the agent is asked for: the job, with the model the library knows for it, else this PC and where the contract is.
  *  Our own collection of models comes first either way. */

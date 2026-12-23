@@ -922,6 +922,9 @@ export const en = {
     replaceBg: 'Replace background',
     noBackgrounds: 'No pictures or videos to put behind it yet.',
     removeObject: 'Remove object',
+    /** The model that does a tool's job: beside a choice of several, or its name alone. */
+    model: 'Model',
+    modelIs: (name: string) => `Model: ${name}`,
     removeNone: 'Select the object first.',
     removePicked: 'Removes the subject you picked.',
     removeFound: (n: number) => `Removes found object ${n}.`,

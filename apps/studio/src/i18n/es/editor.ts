@@ -863,6 +863,8 @@ export const editorEs = {
     replaceBg: 'Reemplazar fondo',
     noBackgrounds: 'Aún no hay imágenes ni videos para poner detrás.',
     removeObject: 'Quitar objeto',
+    model: 'Modelo',
+    modelIs: (name) => `Modelo: ${name}`,
     removeNone: 'Primero selecciona el objeto.',
     removePicked: 'Quita el sujeto que seleccionaste.',
     removeFound: (n) => `Quita el objeto encontrado ${n}.`,
