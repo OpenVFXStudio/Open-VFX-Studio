@@ -118,7 +118,11 @@ pub async fn finish_claimed(
             continue;
         }
         let raw = folder.join(&s.file);
-        let fin = folder.join(ovs_media::final_name(&s.file));
+        let mut name = ovs_media::final_name(&s.file);
+        if m.voice.is_some() {
+            name = manifest::voice_file(&m, &name);
+        }
+        let fin = folder.join(name);
         // The disk is the record of what was captured (the manifest's byte counts lag behind a crash).
         match len_of(&raw).await {
             // A save cut short after its remux: the seekable file is already there.

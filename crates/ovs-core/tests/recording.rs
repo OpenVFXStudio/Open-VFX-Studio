@@ -1332,6 +1332,12 @@ async fn a_voice_lands_where_it_began_and_the_next_one_silences_it() {
             ("Voice".into(), 60, from, true)
         ]
     );
+    // Each is known by its time, in Media and on its clip.
+    let media = core.get("/api/project").await.json()["project"]["assets"].clone();
+    for a in media.as_object().unwrap().values() {
+        let name = a["path"].as_str().unwrap().rsplit('/').next().unwrap();
+        assert!(name.starts_with("Voice ") && name.ends_with(".webm"), "{a}");
+    }
     assert_eq!(takes[0]["endedEarly"], Value::Null);
     assert_eq!(takes[1]["endedEarly"], json!(["mic"]));
     assert_eq!(takes[0]["muted"], Value::Null);
