@@ -11,15 +11,15 @@ use crate::render_timeline::{TempDir, ffmpeg_make, prerequisites};
 /// Where each word is really heard, in seconds, and where the captions have it.
 const HEARD: [(f64, f64); 5] = [
     (0.30, 0.78),
-    (0.90, 1.30),
-    (1.38, 1.86),
+    (0.90, 1.36),
+    (1.50, 1.86),
     (1.97, 2.40),
     (2.52, 2.90),
 ];
 const SAID: [(f64, f64); 5] = [
     (0.30, 0.72),
-    (0.84, 1.34),
-    (1.34, 1.90),
+    (0.84, 1.30),
+    (1.30, 1.90),
     (1.92, 2.44),
     (2.52, 2.90),
 ];
@@ -27,7 +27,7 @@ const SAID: [(f64, f64); 5] = [
 /// Words of two tones that swell and fade, over the hiss of a room 50 dB under them.
 async fn speech(to: &Path) {
     let word = |&(s, e): &(f64, f64)| {
-        let swell = format!("sin(PI*(t-{s})/({e}-{s}))");
+        let swell = format!("max(0,sin(PI*(t-{s})/({e}-{s})))");
         format!("between(t,{s},{e})*pow({swell},0.3)*(0.4*sin(2*PI*180*t)+0.2*sin(2*PI*900*t))")
     };
     let words: Vec<String> = HEARD.iter().map(word).collect();
@@ -45,11 +45,12 @@ fn frame(sec: f64, fps: f64) -> i64 {
 pub(crate) fn state(fps: f64, with_words: bool) -> State {
     let line = |id: &str, words: &[(f64, f64)]| {
         let (s, e) = (frame(words[0].0, fps), frame(words[words.len() - 1].1, fps));
-        let mut c = json!({"id": id, "type": "caption", "start": s, "version": 1, "duration": e - s, "text": "x y", "style": "default"});
+        let mut c = json!({"id": id, "type": "caption", "start": s, "version": 1, "duration": e - s, "text": vec!["x"; words.len()].join(" "), "style": "default"});
         if with_words {
-            let w = words.iter().map(
-                |w| json!({"text": "x", "start": frame(w.0, fps) - s, "end": frame(w.1, fps) - s}),
-            );
+            let w = words.iter().enumerate().map(|(i, w)| {
+                let text = if i == 0 { "x" } else { " x" };
+                json!({"text": text, "start": frame(w.0, fps) - s, "end": frame(w.1, fps) - s})
+            });
             c["words"] = json!(w.collect::<Vec<Value>>());
         }
         c
@@ -80,8 +81,8 @@ async fn no_edge_bites_a_word() {
     std::fs::create_dir_all(dir.join("media")).unwrap();
     speech(&dir.join("media").join("a.wav")).await;
     for fps in [24.0, 30.0, 60.0] {
-        // The second line whole; its first word alone; and the last word of the first line.
-        for (words, first, last) in [(true, 2, 3), (false, 2, 3), (true, 2, 2), (true, 1, 1)] {
+        // The second line whole; its first word alone; and the first word of all.
+        for (words, first, last) in [(true, 2, 3), (false, 2, 3), (true, 2, 2), (true, 0, 0)] {
             let st = state(fps, words);
             let asked = (frame(SAID[first].0, fps), frame(SAID[last].1, fps));
             let got = word_edges(&st, "s1", &[asked], None, None, &dir)
@@ -91,7 +92,8 @@ async fn no_edge_bites_a_word() {
             // Half a frame is as near as a frame can come.
             let half = 0.5 / fps;
             let what = format!("{fps} fps, words {first}-{last}: {a:.3} {b:.3}");
-            assert!(a > HEARD[first - 1].1 - half, "{what}");
+            let before = first.checked_sub(1).map_or(0.0, |w| HEARD[w].1);
+            assert!(a > before - half, "{what}");
             assert!(a < HEARD[first].0 + half, "{what}");
             assert!(b > HEARD[last].1 - half, "{what}");
             assert!(b < HEARD[last + 1].0 + half, "{what}");
