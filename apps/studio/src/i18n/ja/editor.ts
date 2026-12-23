@@ -298,6 +298,8 @@ export const editorJa: Pick<Messages, Part> = {
   },
   drop: {
     noProject: '先にプロジェクトを開くか作成してから、ファイルをドロップしてください。',
+    leftOut: (names, more) => `使えないファイルです: ${names}${more ? ` ほか${more}件` : ''}。`,
+    folder: 'フォルダーではなく、中のファイルをドロップしてください。',
   },
 
   preview: {

@@ -271,6 +271,7 @@ export const screens: Pick<Messages, Screens> = {
     name: '名称',
     folder: '文件夹',
     folderHint: '新文件夹或空文件夹',
+    untitled: '新视频',
     choose: '选择',
     format: '画面格式',
     landscape: '横屏 · 1920×1080',
@@ -615,6 +616,8 @@ export const screens: Pick<Messages, Screens> = {
   },
   drop: {
     noProject: '请先打开或新建项目，再把文件拖进来。',
+    leftOut: (names, more) => `无法使用这些文件：${names}${more ? `，还有 ${more} 个` : ''}。`,
+    folder: '请拖入文件本身，而不是文件夹。',
   },
 
   media: {
@@ -1140,6 +1143,7 @@ export const screens: Pick<Messages, Screens> = {
     gpuMemory: '显存不足。请关闭其他占用显卡的应用后重试。',
     noAccess: 'Windows 不允许 OVS 使用某个文件或文件夹。它可能正被其他应用打开，请在那里关闭后重试。',
     code: {
+      NoUsableFiles: '没有 OVS 能读取的视频、图片或声音。',
       StaleVersion: '此内容在此期间已更改。现在显示的是最新状态，请重试。',
       Overlap: '该位置已有内容。请选择空闲的位置。',
       NoProject: '没有打开的项目。请先打开一个。',

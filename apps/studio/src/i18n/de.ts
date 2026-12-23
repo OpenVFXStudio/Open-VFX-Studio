@@ -206,6 +206,7 @@ export const de: Messages = {
     gpuMemory: 'Der Speicher der Grafikkarte ist voll. Schließen Sie andere Apps, die sie verwenden, und versuchen Sie es dann erneut.',
     noAccess: 'Windows lässt OVS nicht auf eine Datei oder einen Ordner zugreifen. Vielleicht ist die Datei in einer anderen App geöffnet: Schließen Sie sie dort und versuchen Sie es erneut.',
     code: {
+      NoUsableFiles: 'Darin ist kein Video, Bild oder Ton, den OVS lesen kann.',
       NotThere: 'An dieser Stelle liegt kein Video darunter. Setzen Sie den Abspielkopf dorthin, wo beide zu sehen sind.',
       TooLongToFollow: 'Das ist zu lang, um es auf einmal zu verfolgen. Kürzen Sie den Clip zuerst auf höchstens zwei Minuten.',
       StaleVersion: 'Dies wurde inzwischen geändert. Jetzt sehen Sie den neuesten Stand: Versuchen Sie es erneut.',

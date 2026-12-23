@@ -875,6 +875,7 @@ export const work: Pick<
     gpuMemory: '顯示卡的記憶體不足。請關閉其他使用顯示卡的應用程式，再試一次。',
     noAccess: 'Windows 不讓 OVS 使用某個檔案或資料夾。可能有其他應用程式開著它：請先在那裡關閉，再試一次。',
     code: {
+      NoUsableFiles: '沒有 OVS 能讀取的影片、圖片或聲音。',
       NotThere: '在這個時間點，它的下方沒有影片。請把播放磁頭移到兩者都看得到的地方。',
       TooLongToFollow: '太長了，無法一次追蹤完。請先把片段剪到兩分鐘以內。',
       StaleVersion: '這個項目剛剛變更過。現在看到的是最新內容：請再試一次。',

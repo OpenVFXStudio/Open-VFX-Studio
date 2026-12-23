@@ -9,6 +9,18 @@ export type CoreChoice = { action: 'reuse'; session: CoreSession } | { action: '
 /** The parts of the core's GET /api/health answer the shell looks at; `version` is absent on cores older than it. */
 export type CoreHealth = { ok?: boolean; version?: string }
 
+/** Where new projects go before there are any (the core's `OVS_VIDEOS`): the system's Videos folder, which may lie on
+ *  another drive or in OneDrive. A run with a home of its own keeps to that home. */
+export function videosDir(env: NodeJS.ProcessEnv, packaged: boolean, system: () => string): string | undefined {
+  if (env.OVS_VIDEOS) return env.OVS_VIDEOS
+  if (!packaged && env.OVS_HOME) return path.join(env.OVS_HOME, 'Videos')
+  try {
+    return system() || undefined
+  } catch {
+    return undefined // the core looks in the home folder
+  }
+}
+
 /** The core's home: env OVS_HOME (non-empty), else ~/.ovs (as the core resolves it). */
 export function ovsHome(env: NodeJS.ProcessEnv = process.env): string {
   return env.OVS_HOME ? env.OVS_HOME : path.join(os.homedir(), '.ovs')

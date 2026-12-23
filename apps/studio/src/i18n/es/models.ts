@@ -46,6 +46,8 @@ export const modelsEs = {
   },
   drop: {
     noProject: 'Primero abre o crea un proyecto y luego suelta aquí tus archivos.',
+    leftOut: (names, more) => `OVS no puede usar estos archivos: ${names}${more ? ` y ${more} más` : ''}.`,
+    folder: 'Suelta los archivos, no su carpeta.',
   },
 
   modelStore: {

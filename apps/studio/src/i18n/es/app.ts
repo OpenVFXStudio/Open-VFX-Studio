@@ -825,6 +825,7 @@ export const appEs = {
     gpuMemory: 'La tarjeta gráfica se quedó sin memoria. Cierra otras apps que la usen e inténtalo de nuevo.',
     noAccess: 'Windows no dejó que OVS usara un archivo o una carpeta. Puede que otra app lo tenga abierto: ciérralo allí e inténtalo de nuevo.',
     code: {
+      NoUsableFiles: 'OVS no ha encontrado ningún vídeo, imagen o sonido que pueda leer.',
       NotThere: 'En este punto no hay ningún video debajo. Lleva el cabezal a donde se vean los dos.',
       TooLongToFollow: 'Es demasiado largo para seguirlo de una vez. Primero recorta el clip a dos minutos o menos.',
       StaleVersion: 'Esto cambió mientras tanto. Ahora ves lo más reciente: inténtalo de nuevo.',

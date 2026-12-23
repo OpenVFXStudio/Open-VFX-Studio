@@ -21,6 +21,7 @@ use crate::errors::{ApiError, ApiResult};
 use crate::events::CoreEvent;
 use crate::import::{import_media, is_inside_rel, relative, resolve};
 use crate::jobs::CancelOwn;
+use crate::new_project;
 use crate::project_settings;
 use crate::server::AppState;
 use crate::service::{MoveTo, check_public_ops, default_actor};
@@ -32,6 +33,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/events", get(events))
         .route("/api/project/open", post(project_open))
         .route("/api/project/create", post(project_create))
+        .route("/api/project/suggest", get(project_suggest))
         .route("/api/project/close", post(project_close))
         .route("/api/project", get(project))
         .route("/api/recent", get(recent))
@@ -197,10 +199,20 @@ async fn project_close(State(app): State<AppState>, Body(b): Body) -> J {
     Ok(Json(json!({ "closed": closed })))
 }
 
+/// `POST /api/project/create {name?, dir?, files?, fps?, width?, height?, style?, actor?}`: makes a project and opens it.
+/// Without `dir` it gets a free name and folder ([`project_suggest`]). With `files` it is made of them: the name, shape and
+/// rate of the first video where none are given, the files on its timeline, and `refused` (`[{path, why}]`) in the answer.
 async fn project_create(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
-    let dir = f.str("dir")?;
-    let name = f.str("name")?;
+    let dir = f.opt_str("dir")?;
+    let files = match f.raw("files") {
+        Some(_) => f.str_array("files")?,
+        None => vec![],
+    };
+    let name = match files.is_empty() {
+        true => Some(f.str("name")?),
+        false => f.opt_str("name")?,
+    };
     let style = f.opt_str("style")?;
     may_switch_project(&app)?;
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
@@ -213,12 +225,34 @@ async fn project_create(State(app): State<AppState>, Body(b): Body) -> J {
         ),
         None => None,
     };
-    let opts = CreateProjectOpts {
+    let mut opts = CreateProjectOpts {
         fps: f.opt_num("fps", None)?,
         width: f.opt_num("width", Some(1))?.map(|x| x as i64),
         height: f.opt_num("height", Some(1))?.map(|x| x as i64),
     };
-    app.svc.create(Path::new(&dir), &name, opts).await?;
+    // Files that cannot be used refuse before any project is made.
+    let made_of = match files.is_empty() {
+        true => None,
+        false => Some(new_project::look(&files).await?),
+    };
+    if let Some(l) = &made_of {
+        opts.fps = opts.fps.or(l.opts.fps);
+        // A size is given whole or not at all.
+        if opts.width.is_none() && opts.height.is_none() {
+            (opts.width, opts.height) = (l.opts.width, l.opts.height);
+        }
+    }
+    let name = name
+        .or(made_of.as_ref().map(|l| l.name.clone()))
+        .unwrap_or_default();
+    let at = match dir {
+        Some(d) => new_project::Suggested {
+            name,
+            dir: d.into(),
+        },
+        None => suggested(&app, name).await?,
+    };
+    app.svc.create(&at.dir, &at.name, opts).await?;
     if let Some(s) = pin {
         app.svc.apply(
             &[json!({ "op": "setStylePin", "style": s.id, "version": s.version })],
@@ -228,7 +262,36 @@ async fn project_create(State(app): State<AppState>, Body(b): Body) -> J {
             None,
         )?;
     }
-    project_reply(&app)
+    let Some(l) = made_of else {
+        return project_reply(&app);
+    };
+    let open = app.svc.require()?.0;
+    new_project::fill(&app.svc, &open, &l.used, &actor).await?;
+    let Json(mut r) = project_reply(&app)?;
+    r["refused"] = new_project::Refused::json(&l.refused);
+    Ok(Json(r))
+}
+
+/// A free name and folder for a project called `name`, where the person's projects are.
+async fn suggested(app: &AppState, name: String) -> ApiResult<new_project::Suggested> {
+    let app = app.clone();
+    blocking(move || {
+        let list = crate::recent::load_recent(&app.home);
+        let seen = app.presence.look(&list, LOOK);
+        new_project::suggest(&list, &seen, &name)
+    })
+    .await
+}
+
+/// `GET /api/project/suggest?name=`: the name and folder a new project gets when it is made without `dir`: `{name, dir,
+/// parent}`. Makes nothing.
+async fn project_suggest(State(app): State<AppState>, uri: Uri) -> J {
+    let name = Query::of(&uri).opt_str("name")?.unwrap_or_default();
+    let s = suggested(&app, name).await?;
+    let parent = s.dir.parent().unwrap_or(&s.dir).to_string_lossy();
+    Ok(Json(
+        json!({ "name": s.name, "dir": s.dir.to_string_lossy(), "parent": parent }),
+    ))
 }
 
 /// How long the home screen's list waits for the drives its projects are on.

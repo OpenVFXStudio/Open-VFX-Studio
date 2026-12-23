@@ -35,7 +35,7 @@ function pickRequest(kind: PathAction): PickRequest {
 
 /** After a project opened: a fresh selection and playhead (the control editor and the guides, which held the last
  *  project's asset ids, go first), its state loaded, the Media tab. */
-async function showOpened(): Promise<void> {
+export async function showOpened(): Promise<void> {
   useStudio.setState({ controlEdit: null, guides: {} })
   const st = useStudio.getState()
   st.setSelection([])
@@ -44,7 +44,8 @@ async function showOpened(): Promise<void> {
   st.setTab('media')
 }
 
-export type NewProject = { dir: string; name: string; fps: number; width: number; height: number; style?: string }
+/** Without `dir` the core finds a free name and folder. */
+export type NewProject = { dir?: string; name: string; fps: number; width: number; height: number; style?: string }
 
 /** Makes and opens a project (the New project dialog). False (and a toast) when the core refuses. */
 export async function createProject(p: NewProject): Promise<boolean> {

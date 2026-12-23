@@ -95,7 +95,7 @@ describe('dropping files on OVS', () => {
     expect(posts.map((p) => p.url)).toEqual(['/api/import'])
   })
 
-  it('with no project open, imports nothing and says to open one first', async () => {
+  it('with no project open, makes one of them', async () => {
     useStudio.setState({ project: null } as never)
     function Host() {
       useFileDrop()
@@ -103,7 +103,6 @@ describe('dropping files on OVS', () => {
     }
     render(<Host />)
     fireEvent.drop(screen.getByTestId('elsewhere'), { dataTransfer: files('take 1.mp4') })
-    await waitFor(() => expect(useStudio.getState().toast).toBeTruthy())
-    expect(posts).toEqual([])
+    await waitFor(() => expect(posts[0]).toMatchObject({ url: '/api/project/create', body: { files: ['C:/clips/take 1.mp4'] } }))
   })
 })

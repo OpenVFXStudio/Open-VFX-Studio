@@ -611,6 +611,7 @@ export const workJa: Pick<Messages, Part> = {
     noAccess: 'Windows がファイルまたはフォルダーの使用を許可しませんでした。別のアプリで開いている場合は閉じてから、もう一度お試しください。',
     code: {
       ...trackErrorsJa,
+      NoUsableFiles: '読み込める動画、画像、音声がありません。',
       StaleVersion: 'その間に変更されていました。今は最新の状態が表示されています。もう一度お試しください。',
       Overlap: 'その場所にはすでに別のものがあります。空いている場所を選んでください。',
       NoProject: 'プロジェクトが開かれていません。先に開いてください。',

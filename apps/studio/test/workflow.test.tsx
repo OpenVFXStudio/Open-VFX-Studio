@@ -56,14 +56,14 @@ afterEach(() => {
 })
 
 describe('welcome screen', () => {
-  it('New project asks for a name, folder, format and frame rate; Choose… uses the system folder picker', async () => {
+  it('New project is ready to create; it takes a name, folder, format and frame rate, and Choose… uses the system folder picker', async () => {
     const pick = vi.fn(async () => ['C:/work/My film'])
     ;(window as any).ovsDesktop = { shell: 'electron', pick }
     render(<Layout />)
     fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'New project' }))
     const d = screen.getByRole('dialog', { name: 'New project' })
     const create = within(d).getByRole('button', { name: 'Create' }) as HTMLButtonElement
-    expect(create.disabled).toBe(true)
+    expect(create.disabled).toBe(false)
     fireEvent.click(within(d).getByRole('button', { name: 'Choose' }))
     await waitFor(() => expect((within(d).getByLabelText('Folder') as HTMLInputElement).value).toBe('C:/work/My film'))
     expect(pick).toHaveBeenCalledWith({ kind: 'newProject', lang: 'en' })

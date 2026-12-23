@@ -217,6 +217,7 @@ export const editing: Editing = {
     name: 'Name',
     folder: 'Ordner',
     folderHint: 'Ein neuer oder leerer Ordner',
+    untitled: 'Neues Video',
     choose: 'Wählen',
     format: 'Format',
     landscape: 'Querformat · 1920×1080',
@@ -561,6 +562,8 @@ export const editing: Editing = {
   },
   drop: {
     noProject: 'Öffnen oder erstellen Sie zuerst ein Projekt und ziehen Sie dann Ihre Dateien hinein.',
+    leftOut: (names, more) => `OVS kann diese Dateien nicht verwenden: ${names}${more ? ` und ${more} weitere` : ''}.`,
+    folder: 'Ziehen Sie die Dateien selbst hinein, nicht ihren Ordner.',
   },
 
   media: {

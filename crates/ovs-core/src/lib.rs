@@ -43,6 +43,7 @@ pub mod looks;
 pub mod mcp_launch;
 pub mod media_library;
 pub mod models;
+pub mod new_project;
 pub mod noise;
 mod pauses;
 pub mod pipelines;

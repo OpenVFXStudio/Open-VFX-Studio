@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session as sessions, shell } from 'electron'
 import { appMenuTemplate } from './appMenu.js'
-import { chooseCore, ovsHome, pidAlive, sessionFile, type CoreSession } from './chooseCore.js'
+import { chooseCore, ovsHome, pidAlive, sessionFile, videosDir, type CoreSession } from './chooseCore.js'
 import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport, writeAppFile, writeCrashReport } from './recovery.js'
 import { STAGE_CHANNEL, STAGE_WIDTH, stageRect, toRgba, type StagePicture } from './stagePicture.js'
 import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL, revealTarget } from './pickers.js'
@@ -670,7 +670,8 @@ async function startChild(atBoot = false): Promise<CoreChild> {
   try {
     const old = atBoot && !isPackaged() ? staleCore(res.ovsBin, repoRoot) : null
     if (old) throw new Error(old)
-    return await startCoreChild(res)
+    const videos = videosDir(process.env, isPackaged(), () => app.getPath('videos'))
+    return await startCoreChild(res, videos ? { env: { ...process.env, OVS_VIDEOS: videos } } : {})
   } catch (e) {
     const detail = e instanceof ChildStartError ? e.message : `${res.ovsBin}: ${e instanceof Error ? e.message : String(e)}`
     if (smoke) process.stdout.write(`${smokeTag} core failed to start ${detail.replace(/\s+/g, ' ')}\n`)

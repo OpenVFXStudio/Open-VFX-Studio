@@ -443,6 +443,7 @@ export const appJa: Pick<Messages, Part> = {
     name: '名前',
     folder: 'フォルダー',
     folderHint: '新しいフォルダーまたは空のフォルダー',
+    untitled: '新しい動画',
     choose: '選択',
     format: 'フォーマット',
     landscape: '横長 · 1920×1080',

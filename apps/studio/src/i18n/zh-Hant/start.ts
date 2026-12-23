@@ -476,6 +476,7 @@ export const start: Pick<
     name: '名稱',
     folder: '資料夾',
     folderHint: '新的或空的資料夾',
+    untitled: '新影片',
     choose: '選擇',
     format: '格式',
     landscape: '橫向 · 1920×1080',

@@ -458,6 +458,7 @@ export const editorEs = {
     name: 'Nombre',
     folder: 'Carpeta',
     folderHint: 'Una carpeta nueva o vacía',
+    untitled: 'Vídeo nuevo',
     choose: 'Elegir',
     format: 'Formato',
     landscape: 'Horizontal · 1920×1080',
