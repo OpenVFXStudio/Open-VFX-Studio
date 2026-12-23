@@ -22,8 +22,9 @@ use crate::caption_stack::shift_of;
 use crate::captions::{CaptionFile, key_of};
 use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
+use crate::smooth::Smoothed;
 use crate::speed_media::frame_pts;
-use ovs_media::{GridRead, grid_lead, grid_read, grid_read_held, lead_of};
+use ovs_media::{GridRead, grid_lead, grid_read, grid_read_held};
 
 /// Clears a frame's colour and washes (for a scene layer, whose chain has neither).
 fn without_look(v: &mut FrameValues) {
@@ -124,14 +125,18 @@ pub struct Reversed {
     pub end: i64,
 }
 
-/// A reversed clip's intermediates: its picture's (its shown range `in..out`) and its mask's (the part of that range
-/// the mask covers; absent when the clip has no mask or the mask does not reach the range).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The files a clip with speed is read from. A reversed clip's intermediates: its picture's (its shown range `in..out`;
+/// not where there is a smooth one) and its mask's (the part of that range the mask covers; absent when the clip has no
+/// mask or the mask does not reach the range). And a smooth clip's picture, slowed and turned round already.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeedFiles {
-    pub clip: Reversed,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Reversed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<Reversed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smooth: Option<Smoothed>,
 }
 
 /// `inputs` are the FFmpeg argument groups (one per `-i`), `filter` the `-/filter_complex` text, and the two
@@ -188,7 +193,7 @@ struct Mapped {
     first: i64,
     span: i64,
     pts: Vec<i64>,
-    /// How many frames early it is read ([`lead_of`]).
+    /// How many frames early it is read.
     lead: i64,
 }
 
@@ -516,6 +521,11 @@ pub(crate) fn source_part(
                 .collect()
         }),
     };
+    // A smooth clip has a picture of its own for every frame.
+    let smooth = match (&l.speed, o.speed_files.get(&l.item_id)) {
+        (Some(s), Some(f)) if !image => f.smooth.as_ref().map(|m| (m, s.cut + t0 - m.from)),
+        _ => None,
+    };
     // No source frame after the last picture: its sound goes on, and it stands still.
     let reading = match &l.source {
         LayerSource::File { file, .. } => o.readings.get(file),
@@ -523,11 +533,10 @@ pub(crate) fn source_part(
     };
     let last =
         (reading.and_then(|r| r.until)).map_or(i64::MAX, |end| ovs_media::last_frame(end, fps));
-    // What OVS makes itself has every frame; only the user's own file can be sparse.
-    let (lead, own_lead) = (
-        grid_lead(fps),
-        lead_of(reading.is_some_and(|r| r.sparse), fps),
-    );
+    // What OVS makes itself has every frame; only the user's own file can stand still, and then a read starts at the
+    // picture that stands there.
+    let stills = reading.and_then(|r| r.stills.as_ref());
+    let own_lead = |first| stills.map_or(grid_lead(fps), |s| s.lead(first, fps));
     let reverse = l.time_map().is_some_and(|tm| tm.reverse());
     let files = if reverse && shown.as_ref().is_some_and(|s| s.len() > 1) {
         Some(
@@ -542,14 +551,24 @@ pub(crate) fn source_part(
         None
     };
     let mapped = match (&shown, files) {
-        (Some(s), Some(f)) => Some(Mapped::new(
-            &f.clip.file,
-            &s.iter().map(|&n| f.clip.end - 1 - n).collect::<Vec<_>>(),
-            lead,
-        )),
+        _ if smooth.is_some() => None,
+        (Some(s), Some(f)) => {
+            let r = f
+                .clip
+                .as_ref()
+                .ok_or_else(|| GraphError::MissingSpeedFile {
+                    item: l.item_id.clone(),
+                    what: "",
+                })?;
+            Some(Mapped::new(
+                &r.file,
+                &s.iter().map(|&n| r.end - 1 - n).collect::<Vec<_>>(),
+                grid_lead(fps),
+            ))
+        }
         (Some(s), None) if s.len() > 1 => {
             let read: Vec<i64> = s.iter().map(|&n| n.min(last)).collect();
-            Some(Mapped::new(&file, &read, own_lead))
+            Some(Mapped::new(&file, &read, own_lead(read[0])))
         }
         _ => None,
     };
@@ -558,13 +577,20 @@ pub(crate) fn source_part(
         (None, Some(s)) => (file, s[0] as f64 / fps),
         (None, None) => (file, in_sec),
     };
+    let file = smooth.map_or(file, |(m, _)| m.file.clone());
     // A file read straight (no time map, not a scene movie, not a picture): on the frame grid from the file's start, so
     // a read from a chunk's start picks the source frames a read from the clip's in point does (`ovs_media::grid`).
     // Two frames past the window: a variable-frame-rate recording read for exactly the window's length can end a hair
     // before its last frame; `enable` cuts what is extra. Where the file has no more pictures, its last one is held.
     let straight = (mapped.is_none() && !image && !scene).then(|| {
-        let first = (js_round(in_sec * fps) as i64).min(last);
-        grid_read_held(first, end - start + 2, fps, own_lead)
+        let (first, lead) = match smooth {
+            Some((_, first)) => (first, grid_lead(fps)),
+            None => {
+                let first = (js_round(in_sec * fps) as i64).min(last);
+                (first, own_lead(first))
+            }
+        };
+        grid_read_held(first, end - start + 2, fps, lead)
     });
     let mut inputs: Vec<Vec<String>> = vec![];
     let mut args: Vec<String> = if o.alpha_files.contains(&file) {
@@ -604,13 +630,16 @@ pub(crate) fn source_part(
     // one frame early, so the layer ran out a frame before its window closed and that frame was black.
     let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
     chain.push(setpts.clone());
-    if reading.is_some_and(|r| r.oblong) {
+    // A smooth file is made of square pixels.
+    if smooth.is_none() && reading.is_some_and(|r| r.oblong) {
         chain.push(ovs_media::SQUARE_PIXELS.into());
     }
     let read = match &l.source {
         LayerSource::File {
             file: own, proxy, ..
         } => match o.readings.get(own) {
+            // It is written so.
+            _ if smooth.is_some() => matrix::READ_AS_709,
             None => matrix::READ,
             Some(r) if files.is_some() => &r.reversed,
             Some(r) if o.use_proxies && proxy.as_ref().is_some_and(|p| !p.is_empty()) => &r.proxy,
@@ -634,7 +663,10 @@ pub(crate) fn source_part(
     chain.clear();
     let mi = idx + inputs.len();
     let (dur_s, d) = ((end - start) as f64 / fps, &dur);
-    if let (Some(_), Some(s)) = (&mapped, &shown) {
+    if let Some(s) = shown
+        .as_ref()
+        .filter(|s| mapped.is_some() || smooth.is_some() && s.len() > 1)
+    {
         // The mask through the same map: mask frame `n - from` for source frame `n` (a reversed clip's from its own
         // reversed intermediate), black where the mask does not reach. Source frames shown never go back, so the frames
         // the mask reaches are one run `ka..kb`.
@@ -656,11 +688,11 @@ pub(crate) fn source_part(
                                 what: " (mask)",
                             })?;
                         let js: Vec<i64> = s[ka..kb].iter().map(|&n| rm.end - 1 - n).collect();
-                        Mapped::new(&rm.file, &js, lead)
+                        Mapped::new(&rm.file, &js, grid_lead(fps))
                     }
                     None => {
                         let js: Vec<i64> = s[ka..kb].iter().map(|&n| n - win.from).collect();
-                        Mapped::new(&m.file, &js, lead)
+                        Mapped::new(&m.file, &js, grid_lead(fps))
                     }
                 };
                 inputs.push(mm.input(fps));

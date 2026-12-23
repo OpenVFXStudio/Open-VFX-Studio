@@ -1,15 +1,15 @@
 //! A clip's frames through a model that keeps the contract of [`crate::models::pictures`]: read as they are seen, given in
 //! parts the model can hold, and put together again. Of a removal only what lies under the mask is taken; every other pixel
-//! stays as it was.
+//! stays as it was. The parts of a cut-out and of a larger picture go evenly from one to the next.
 use std::path::Path;
 
-use ovs_media::{PicturesIn, PicturesOut, Pixels, TempDir, grid_read};
+use ovs_media::{PicturesIn, PicturesOut, Pixels, TempDir};
 use ovs_project::AssetKind;
 
 use super::{Found, ffmpeg, unless_cancelled};
 use crate::jobs::{JobCtx, JobError};
 use crate::models::Models;
-use crate::models::pictures::{self, Ask, CUT_OUT, REMOVE_OBJECT};
+use crate::models::pictures::{self, Ask, CUT_OUT, REMOVE_OBJECT, UPSCALE};
 use crate::models::recipe::Recipe;
 
 /// The most frames of a part, whatever the model says.
@@ -25,7 +25,7 @@ const SOFT: usize = 3;
 pub(super) struct Range {
     size: (u32, u32),
     /// The first one, on the file's grid.
-    first: i64,
+    pub first: i64,
     pub frames: usize,
 }
 
@@ -60,6 +60,7 @@ fn parts(n: usize, most: usize) -> Vec<(usize, usize, usize)> {
     out
 }
 
+/// `size`: of the larger of what goes in and what comes out.
 fn most(r: &Recipe, size: (u32, u32)) -> usize {
     let fit = (MOST_BYTES / Pixels::Rgb.bytes(size).max(1)).max(1);
     pictures::most_frames(r).unwrap_or(MOST).min(MOST).min(fit)
@@ -79,12 +80,13 @@ async fn source(f: &Found, over: &Range) -> Result<PicturesIn, JobError> {
         args.extend(["-i".into(), f.src_path.clone().into()]);
         read
     } else {
-        let grid = grid_read(over.first, n + 2, f.fps);
+        let grid = ovs_media::read_shown(&f.src_path, over.first, n + 2, f.fps)
+            .await
+            .map_err(JobError::failed)?;
         args.extend(["-ss".into(), grid.ss.into(), "-t".into(), grid.t.into()]);
         args.extend(["-i".into(), f.src_path.clone().into()]);
         let mut vf = grid.filters;
         vf.push(read);
-        vf.push(format!("tpad=stop_mode=clone:stop={n}"));
         vf.push("setpts=PTS-STARTPTS".into());
         vf.join(",")
     };
@@ -251,6 +253,7 @@ pub(super) async fn remove(
                 video: &video,
                 mask: Some(&hides),
                 size,
+                wanted: size,
                 frames: count,
             };
             let span = share(span, first + back, first + count, n);
@@ -310,13 +313,56 @@ pub(super) async fn cut_out(
     dest: &Path,
     span: (f64, f64),
 ) -> Result<(), JobError> {
+    let as_ = (CUT_OUT, range(f).size, Pixels::Grey);
+    evenly(m, ctx, r, f, as_, work, dest, span).await
+}
+
+/// Has `r` make the clip's picture `wanted` large, and writes it to `dest` without loss.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn larger(
+    m: &Models,
+    ctx: &JobCtx,
+    r: &Recipe,
+    f: &Found,
+    wanted: (u32, u32),
+    work: &Path,
+    dest: &Path,
+    span: (f64, f64),
+) -> Result<(), JobError> {
+    evenly(
+        m,
+        ctx,
+        r,
+        f,
+        (UPSCALE, wanted, Pixels::Rgb),
+        work,
+        dest,
+        span,
+    )
+    .await
+}
+
+/// The clip's frames through `r` for `job`, which gives pictures of the size `wanted`; where two parts meet the one goes evenly
+/// into the other.
+#[allow(clippy::too_many_arguments)]
+async fn evenly(
+    m: &Models,
+    ctx: &JobCtx,
+    r: &Recipe,
+    f: &Found,
+    (job, wanted, kept_as): (&'static str, (u32, u32), Pixels),
+    work: &Path,
+    dest: &Path,
+    span: (f64, f64),
+) -> Result<(), JobError> {
     let over = range(f);
     let (size, n) = (over.size, over.frames);
-    let put =
-        |file: &Path, as_| PicturesOut::create(file, size, as_, f.fps).map_err(JobError::failed);
+    let put = |file: &Path, size, as_| {
+        PicturesOut::create(file, size, as_, f.fps).map_err(JobError::failed)
+    };
     let mut frames = source(f, &over).await?;
-    let mut whole = put(dest, Pixels::Grey)?;
-    let all = parts(n, most(r, size));
+    let mut whole = put(dest, wanted, kept_as)?;
+    let all = parts(n, most(r, wanted));
     let shared = all.get(1).map_or(0, |p| p.1);
     // The last frames of a part: as they came, and what was made of them.
     let (mut kept, mut ends): (Vec<Vec<u8>>, Vec<Vec<u8>>) = (vec![], vec![]);
@@ -324,7 +370,7 @@ pub(super) async fn cut_out(
         let part = TempDir::at(work.join(format!("part-{i}"))).map_err(JobError::failed)?;
         let video = part.path().join("video.mkv");
         unless_cancelled(ctx, async {
-            let mut v = put(&video, Pixels::Rgb)?;
+            let mut v = put(&video, size, Pixels::Rgb)?;
             for picture in &kept {
                 v.write(picture).await.map_err(JobError::failed)?;
             }
@@ -340,33 +386,36 @@ pub(super) async fn cut_out(
         })
         .await?;
         let ask = Ask {
-            job: CUT_OUT,
+            job,
             video: &video,
             mask: None,
             size,
+            wanted,
             frames: count,
         };
         let at = share(span, first + back, first + count, n);
         let made = pictures::run(m, ctx, r, &ask, &part.path().join("out"), at).await?;
         let more = first + count < n;
         unless_cancelled(ctx, async {
-            let mut from = pictures::pictures_of(&made, size).await?;
+            let mut from = pictures::pictures_of(&made, wanted).await?;
             let before = std::mem::take(&mut ends);
             for k in 0..count {
-                let picture = next(&mut from, "the model's video").await?;
-                let mut grey: Vec<u8> = picture.as_chunks::<3>().0.iter().map(|p| p[1]).collect();
+                let mut picture = next(&mut from, "the model's video").await?;
+                if kept_as == Pixels::Grey {
+                    picture = picture.as_chunks::<3>().0.iter().map(|p| p[1]).collect();
+                }
                 if let Some(was) = before.get(k) {
                     // Evenly from the part before to this one.
                     let (a, of) = (k as u32 + 1, back as u32 + 1);
-                    for (now, was) in grey.iter_mut().zip(was) {
+                    for (now, was) in picture.iter_mut().zip(was) {
                         *now = ((u32::from(*now) * a + u32::from(*was) * (of - a) + of / 2) / of)
                             as u8;
                     }
                 }
                 if more && k + shared >= count {
-                    ends.push(grey);
+                    ends.push(picture);
                 } else {
-                    whole.write(&grey).await.map_err(JobError::failed)?;
+                    whole.write(&picture).await.map_err(JobError::failed)?;
                 }
             }
             Ok(())

@@ -247,6 +247,12 @@ impl Drop for CoreHandle {
     }
 }
 
+/// The last thing a process does that ran a core: whatever it leaves running ends with it. Blocking, 5 s at most.
+pub fn before_exit() {
+    // A browser dropped a moment ago (the frame previews', a cancelled render's) takes its profile with it.
+    ovs_render::scene::ended(std::time::Duration::from_secs(5));
+}
+
 fn new_token() -> io::Result<String> {
     Ok(hex(&random_bytes(32)?))
 }
@@ -323,6 +329,8 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         })
         .await;
     }
+    // Not waited for: the temporary folder may hold thousands of other programs' files.
+    drop(tokio::task::spawn_blocking(ovs_media::left::clear_temp));
     // A folder may have been changed while OVS was not running. Not waited for: a run looks by itself.
     let m = models.clone();
     drop(tokio::task::spawn_blocking(move || {

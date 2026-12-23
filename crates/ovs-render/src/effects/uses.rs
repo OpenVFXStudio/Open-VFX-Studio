@@ -117,21 +117,26 @@ pub(crate) fn effect_uses(
     Ok(uses)
 }
 
-/// The reversed intermediates a reversed clip with page effects is decoded from (`None` for any other clip), at the
-/// paths the render makes them (`speed_media::reversed_path`): its shown range, and the part of it its mask covers.
+/// The files a clip with page effects is decoded from that is smooth, when they are made, or reversed (`None` for any
+/// other clip): its intermediates at the paths the render makes them (`speed_media::reversed_path`): its shown range, and
+/// the part of it its mask covers.
 pub(crate) async fn speed_file_paths(
     state: &State,
     project_dir: &Path,
     l: &Layer,
 ) -> Result<Option<SpeedFiles>, RenderError> {
-    if !l.time_map().is_some_and(|tm| tm.reverse()) {
-        return Ok(None);
-    }
-    let (LayerSource::File { file, asset_id, .. }, Some(c)) =
-        (&l.source, clip_of(state, &l.item_id))
+    let (Some(tm), LayerSource::File { file, asset_id, .. }, Some(c)) =
+        (l.time_map(), &l.source, clip_of(state, &l.item_id))
     else {
         return Ok(None);
     };
+    let smooth = crate::smooth::smoothed(state, c, project_dir);
+    if !tm.reverse() {
+        return Ok(smooth.map(|s| SpeedFiles {
+            smooth: Some(s),
+            ..SpeedFiles::default()
+        }));
+    }
     let fps = state.project.fps;
     let alpha = state
         .project
@@ -158,12 +163,15 @@ pub(crate) async fn speed_file_paths(
             end: r.end,
         })
     };
-    let clip = made(clip).await?;
+    let clip = match smooth {
+        Some(_) => None,
+        None => Some(made(clip).await?),
+    };
     let mask = match mask {
         Some(m) => Some(made(m).await?),
         None => None,
     };
-    Ok(Some(SpeedFiles { clip, mask }))
+    Ok(Some(SpeedFiles { clip, mask, smooth }))
 }
 
 /// Whether every page of `l`'s chain draws the same picture, made smaller, when drawn smaller than the project
@@ -255,7 +263,7 @@ pub(crate) async fn span_req(
         use_proxies,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_str),
-        readings: crate::compose::matrix::readings([&u.layer]).await?,
+        readings: crate::compose::matrix::readings([&u.layer], use_proxies).await?,
         pages,
         cancel: cancel.clone(),
         progress: None,
@@ -271,15 +279,12 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
     let dir_str = project_dir.to_string_lossy().into_owned();
     let rig = Arc::new(EffectRig::new(1));
     let cancel = CancellationToken::new();
-    let project = (
-        state.project.width.max(1) as u32,
-        state.project.height.max(1) as u32,
-    );
     let mut hashes = HashMap::new();
     let mut keys = HashSet::new();
     let mut seqs: Vec<&String> = state.sequences.keys().collect();
     seqs.sort();
     for seq in seqs {
+        let size = state.frame_of(seq);
         let Ok(uses) = effect_uses(state, seq, &dir_str) else {
             continue;
         };
@@ -293,7 +298,7 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
                     u,
                     (first, first + 1),
                     proxies,
-                    Some((project.0, project.1, 1.0)),
+                    Some((size.width.max(1) as u32, size.height.max(1) as u32, 1.0)),
                     1,
                     &cancel,
                 )

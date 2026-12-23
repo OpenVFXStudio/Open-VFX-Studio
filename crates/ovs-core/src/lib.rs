@@ -48,6 +48,7 @@ mod pauses;
 pub mod pipelines;
 pub mod presets_route;
 pub mod process;
+pub mod project_copy;
 pub mod project_settings;
 pub mod proxy_colour;
 pub mod recent;
@@ -67,6 +68,7 @@ pub mod server;
 pub mod service;
 pub mod session;
 pub mod settings;
+pub mod smooth;
 pub mod spawn_core;
 pub mod speed_routes;
 pub mod status;
@@ -87,8 +89,8 @@ pub use jobs::{Job, JobCtx, JobError, JobSpec, JobState, Jobs, Lane};
 pub use mcp_launch::{McpLaunch, McpLaunchOpts, mcp_launch_command, mcp_launch_command_with};
 pub use process::{SpawnSpec, Spawner, real_spawner};
 pub use server::{
-    AppState, CoreHandle, CoreOpts, DEFAULT_PORT, StartError, WsListener, resolve_resource,
-    resolve_scene_runtime, resolve_studio_dist, start_core,
+    AppState, CoreHandle, CoreOpts, DEFAULT_PORT, StartError, WsListener, before_exit,
+    resolve_resource, resolve_scene_runtime, resolve_studio_dist, start_core,
 };
 pub use service::{ProjectService, ServiceOpts};
 pub use spawn_core::{StartDetachedCoreOpts, core_launch_command, start_detached_core};

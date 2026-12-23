@@ -3,6 +3,11 @@
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld.exe"
 
+# Test programs get a temporary folder of their own that goes with them (scripts/cargo-run.mjs; needs Node, as the rest of
+# the repository does). The path of a script here would count from the folder of the crate, so it is asked of Cargo.
+[target.'cfg(all())']
+runner = ["node", "-e", "import(require('url').pathToFileURL(process.env.CARGO_MANIFEST_DIR + '/../../scripts/cargo-run.mjs'))", "--"]
+
 # `cargo test` and `cargo run` keep keys and sign-ins in memory: the keychain is one for the whole computer, so they
 # would read, and could delete, those of the OVS its owner works with (crates/ovs-core/src/secrets.rs).
 [env]

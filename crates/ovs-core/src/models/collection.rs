@@ -237,7 +237,7 @@ fn material(dir: &Path, key: Option<&str>) -> Option<Value> {
         .filter(|l| registry::plain(l))
         .and_then(file);
     Some(json!({
-        "files": r.files, "python": r.python, "lock": lock, "adapter": file(builds::adapter_file(&r)),
+        "files": r.files, "releases": r.releases, "python": r.python, "lock": lock, "adapter": file(builds::adapter_file(&r)),
         "settings": r.entry.build.as_ref().and_then(|b| b.settings.clone()), "job": r.entry.job,
         "state": r.entry.build.as_ref().is_some_and(|b| b.state == State::DoesNotRun),
         "inputs": r.inputs, "output": r.output, "runner": r.runner, "family": r.family, "repo": r.repo,
@@ -384,9 +384,9 @@ async fn room_for_update(m: &Models, r: &Recipe) -> ApiResult<()> {
     let here = std::fs::read(m.paths.marker(&r.id))
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .map(|marker| marker["files"].clone())
         .unwrap_or_default();
-    let files_gb = if json!(files) == here {
+    let releases = here["releases"].as_array().cloned().unwrap_or_default();
+    let files_gb = if json!(files) == here["files"] && json!(r.releases) == json!(releases) {
         0.0
     } else {
         needs.need_gb - needs.env_gb
@@ -469,12 +469,9 @@ async fn put_in_place(m: &Models, r: &Recipe, ready: install::Ready) -> Result<(
     let _ = std::fs::remove_dir_all(&aside);
     // Repositories only the old version used.
     if let Some(old) = old {
-        let gone = old
-            .files
-            .iter()
-            .map(|f| f.repo.clone())
-            .filter(|repo| !r.files.iter().any(|f| &f.repo == repo))
-            .collect();
+        let now = install::repos_with(r, None);
+        let mut gone = install::repos_with(&old, None);
+        gone.retain(|of| !now.contains(of));
         install::drop_unused(m, r, gone);
     }
     Ok(())

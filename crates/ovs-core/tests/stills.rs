@@ -230,6 +230,27 @@ async fn a_clip_stands_still_as_it_looked_there() {
     );
 }
 
+/// The picture kept of a clip is as big as its file; a frame of the timeline as the timeline is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timeline_with_a_size_of_its_own() {
+    let w = World::new().await;
+    w.ops(json!([
+        clip(&w.seq, &w.v1, "c1", &w.asset, 0, 60),
+        { "op": "setSequence", "sequence": w.seq, "patch": { "size": { "width": 360, "height": 640 } } },
+    ]))
+    .await;
+    let frame = json!({ "at": 20, "actor": human() });
+    let frame = w.core.post("/api/frames/save", frame).await.json();
+    let held = w.hold("c1", 20).await;
+    let p = w.core.get("/api/project").await.json();
+    let size = |id: &Value| {
+        let a = &p["project"]["assets"][id.as_str().unwrap()];
+        (a["width"].as_f64(), a["height"].as_f64())
+    };
+    assert_eq!(size(&frame["asset"]), (Some(360.0), Some(640.0)));
+    assert_eq!(size(&held["asset"]), (Some(320.0), Some(180.0)));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn its_sound_pauses_and_the_rest_follows_the_cuts() {
     let w = World::new().await;
@@ -299,4 +320,53 @@ async fn a_locked_track_is_left_as_it_is_and_no_file_stays() {
     assert_eq!(w.track(&w.v1).await, ["c1 0+60"]);
     let left = std::fs::read_dir(w.dir.join("media/frames")).map_or(0, |d| d.count());
     assert_eq!(left, 0);
+}
+
+/// A recording of slides that has its preview copy: a kept frame comes from the file itself, and shows what stands there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frame_of_a_slide_that_stands_for_long_is_that_slide() {
+    let w = World::new().await;
+    // Dark for a second, grey and still for twenty, then bright.
+    let film = w.core.tmp.path().join("슬라이드.mkv");
+    let vf = "drawbox=enable='between(t,0.99,20.99)':color=0x787878:t=fill,drawbox=enable='gte(t,20.99)':color=0xE0E0E0:t=fill,select='lte(n,30)+gte(n,630)'";
+    let ok = Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-nostdin", "-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+        .args(["color=0x202020:s=640x360:r=30:d=23", "-vf", vf])
+        .args(["-fps_mode", "vfr", "-c:v", "mpeg4", "-g", "15"])
+        .arg(&film)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let r = w.core.post("/api/import", json!({ "paths": [film] })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let asset = r.json()["assets"][0]["id"].as_str().unwrap().to_string();
+    let mut proxy = Value::Null;
+    for _ in 0..600 {
+        let p = w.core.get("/api/project").await.json();
+        proxy = p["project"]["assets"][&asset]["proxy"].clone();
+        if proxy.is_string() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(proxy.is_string(), "no preview copy");
+    let mut c = clip(&w.seq, &w.v1, "c1", &asset, 0, 390);
+    c["item"]["in"] = json!(330);
+    w.ops(json!([c])).await;
+    for at in [0, 59] {
+        let grey = pixels_mean(&w.save(at).await);
+        assert!((100.0..140.0).contains(&grey), "frame {at}: {grey}");
+        // The whole picture, as the reframing panel shows it.
+        let url = format!("/media/source-frame?item=c1&at={at}");
+        let r = w.core.get(&url).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        let whole = w.core.tmp.path().join("whole.jpg");
+        std::fs::write(&whole, &r.body).unwrap();
+        let grey = pixels_mean(&pixels(&whole));
+        assert!((100.0..140.0).contains(&grey), "frame {at}, whole: {grey}");
+    }
+}
+
+fn pixels_mean(p: &[u8]) -> f64 {
+    p.iter().map(|v| f64::from(*v)).sum::<f64>() / p.len() as f64
 }

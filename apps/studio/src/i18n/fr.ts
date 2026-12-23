@@ -13,6 +13,7 @@ import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
 import { spokenFr } from './fr/spoken'
 import { pastedFr } from './pasted'
+import { reframeFr } from './reframe'
 import { storageFr } from './fr/storage'
 import { trackErrorsFr, trackFr, trackJobsFr } from './fr/track'
 import { wordsFr } from './fr/words'
@@ -422,6 +423,7 @@ export const fr: Messages = {
   words: wordsFr,
   spoken: spokenFr,
   pasted: pastedFr,
+  reframe: reframeFr,
 
   tabs: { media: 'Médias', generate: 'Générer', captions: 'Sous-titres', vfx: 'VFX', agent: 'Agent', comments: 'Remarques', history: 'Historique', jobs: 'Tâches' },
 
@@ -752,6 +754,13 @@ export const fr: Messages = {
     speedSection: 'Vitesse',
     speed: 'Vitesse',
     reverse: 'À l’envers',
+    smooth: {
+      title: 'Fluide',
+      hint: 'Crée les images intermédiaires, pour un ralenti sans à-coups.',
+      notYet: 'Les images pour cette vitesse ne sont pas encore créées : le ralenti saccade encore.',
+      plain: 'Avec un masque ou une stabilisation, il ne saccade qu’ici. La vidéo exportée est fluide.',
+      exportNotYet: 'Il manque encore des images à un clip fluide. Désactivez puis réactivez « Fluide » dans son onglet Vitesse.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name: string) => `Ajouter une image clé : ${name}`,
     removeKey: (name: string) => `Supprimer l’image clé : ${name}`,
@@ -903,6 +912,16 @@ export const fr: Messages = {
     removePicked: 'Efface le sujet que vous avez sélectionné.',
     removeFound: (n: number) => `Efface l’objet trouvé n° ${n}.`,
     makeBg: 'Générer',
+    upscale: {
+      title: 'Qualité de l’image',
+      go: 'Agrandir l’image',
+      size: 'Nouvelle taille',
+      project: 'Taille du projet',
+      hint: 'Dessine des détails plus fins. Comparez les petits visages avec l’original.',
+      enough: 'Ce clip a assez de pixels à sa taille actuelle.',
+      seeThrough: 'Un fichier avec des parties transparentes ne peut pas être agrandi.',
+      tooLarge: 'Cette image est trop grande pour être encore agrandie.',
+    },
     offer: (by: string) => `Un masque créé par ${by} est prêt pour ce clip.`,
     applyOffer: 'Appliquer le masque',
     dismiss: 'Fermer',
@@ -1721,6 +1740,7 @@ export const fr: Messages = {
       set_shape_masks: 'Dessiner des masques',
       set_steady: 'Stabiliser un clip',
       track_object: 'Suivre un objet',
+      reframe: 'Garder quelqu’un dans le cadre',
       set_blur: 'Modifier une zone floutée',
       add_marker: 'Ajouter un marqueur',
       set_marker: 'Modifier un marqueur',
@@ -1770,6 +1790,7 @@ export const fr: Messages = {
       subject_on_top: 'Mettre le sujet devant',
       replace_background: 'Remplacer l’arrière-plan',
       remove_object: 'Effacer un objet',
+      upscale_clip: 'Agrandir l’image d’un clip',
       run_chain: 'Lancer des étapes à la suite',
       get_status: 'Vérifier ce que fait OVS',
       list_projects: 'Lister les projets récents',
@@ -2018,6 +2039,9 @@ export const fr: Messages = {
       technique: (s: string) => `Technique : ${s}`,
       'vfx-mask': (s: string) => `Masque : ${s}`,
       'vfx-remove': (s: string) => `Effacement d’objet : ${s}`,
+      'vfx-upscale': (s: string) => `Agrandissement : ${s}`,
+      smooth: (s: string) => `Ralenti fluide : ${s}`,
+      'smooth-own': (s: string) => `Ralenti fluide : ${s}`,
       'vfx-find': (s: string) => `Recherche : ${s}`,
       'vfx-preview': (s: string) => `Aperçu du masque : ${s}`,
       chain: (s: string) => `Enchaînement : ${s}`,
@@ -2208,7 +2232,7 @@ export const fr: Messages = {
     captions: 'Sous-titres',
     groupLabel: (name: string, n: number) => `Groupe ${name} : ${s(n, 'piste', 'pistes')}`,
     trackCount: (n: number) => s(n, 'piste', 'pistes'),
-    made: { behindSubject: 'Derrière le sujet', subject: 'Sujet', background: 'Arrière-plan', screen: 'Écran', screenSound: 'Son de l’ordinateur', webcam: 'Webcam', mic: 'Micro' },
+    made: { behindSubject: 'Derrière le sujet', subject: 'Sujet', background: 'Arrière-plan', backgroundBlur: 'Flou d’arrière-plan', screen: 'Écran', screenSound: 'Son de l’ordinateur', webcam: 'Webcam', mic: 'Micro' },
     openGroup: (name: string) => `Ouvrir le groupe ${name}`,
     closeGroup: (name: string) => `Fermer le groupe ${name}`,
     open: 'Ouvrir',

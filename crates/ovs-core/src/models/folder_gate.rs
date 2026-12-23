@@ -27,6 +27,7 @@ const POSTS: &[&str] = &[
     "/api/vfx/find",
     "/api/vfx/pick/start",
     "/api/vfx/remove-object",
+    "/api/vfx/upscale",
     "/api/controls/make",
     "/api/controls/remake",
 ];

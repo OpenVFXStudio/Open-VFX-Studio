@@ -116,13 +116,14 @@ function RecordingTimer() {
 
 /** The toast: a click puts it away; one that only says something went wrong has Details (the technical text); one about a style an agent changed has Open (Settings › Styles at it); one about a
  *  recording waiting for its project has Open (that project); one about tracks that held a ripple up can leave
- *  them out of it and close the gap. */
+ *  them out of it and close the gap; one after which something can be done next has that. */
 export function Toast() {
   const toast = useStudio((s) => s.toast)
   const style = useStudio((s) => s.toastAbout?.style)
   const project = useStudio((s) => s.toastAbout?.open)
   const leaveOut = useStudio((s) => s.toastAbout?.leaveOut)
   const by = useStudio((s) => s.toastAbout?.by)
+  const offer = useStudio((s) => s.toastAbout?.offer)
   const dismiss = useStudio((s) => s.dismissToast)
   const m = useT()
   const technical = toast ? technicalOf(toast) : null
@@ -137,7 +138,7 @@ export function Toast() {
   return (
     <Leave>
       {toast && (
-        <div ref={box} role="alert" data-testid="toast" className={style || project || leaveOut || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
+        <div ref={box} role="alert" data-testid="toast" className={style || project || leaveOut || offer || technical ? 'toast with-action' : 'toast'} onClick={dismiss}>
           <span>
             {toast}
             {details && (
@@ -176,6 +177,19 @@ export function Toast() {
               }}
             >
               {by ? withKeyOf(m.timeline.leaveOut, by) : m.timeline.leaveOut}
+            </button>
+          )}
+          {offer && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={(e) => {
+                e.stopPropagation()
+                dismiss()
+                offer.run()
+              }}
+            >
+              {offer.label}
             </button>
           )}
           {project && (

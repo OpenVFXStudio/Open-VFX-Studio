@@ -8,7 +8,7 @@ pub(crate) mod sandbox;
 mod size;
 
 pub use browser::{
-    SceneBrowser, chrome_path, chrome_platform, clear_left_of, resolve_chrome, scene_gpu,
+    SceneBrowser, chrome_path, chrome_platform, clear_left_of, ended, resolve_chrome, scene_gpu,
     system_chrome_paths,
 };
 pub use bundle::{

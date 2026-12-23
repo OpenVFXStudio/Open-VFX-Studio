@@ -4,8 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use ovs_media::TempDir;
 use ovs_media::track::{Followed, follow_points};
-use ovs_media::{TempDir, grid_read_led, lead_of, picture_facts};
 use serde_json::{Map, json};
 
 use crate::errors::ApiResult;
@@ -153,12 +153,12 @@ async fn cut(
     dest: &Path,
 ) -> Result<(), JobError> {
     let n = b - a;
-    let sparse = picture_facts(src).is_some_and(|f| f.sparse);
-    let grid = grid_read_led(a, n + 2, fps, lead_of(sparse, fps));
+    let grid = ovs_media::read_shown(src, a, n + 2, fps)
+        .await
+        .map_err(JobError::failed)?;
     let mut vf = grid.filters;
     vf.push(format!("scale={}:{}:flags=area", size.0, size.1));
     vf.push("format=yuv420p".into());
-    vf.push(format!("tpad=stop_mode=clone:stop={n}"));
     vf.push("setpts=PTS-STARTPTS".into());
     let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
     args.extend([

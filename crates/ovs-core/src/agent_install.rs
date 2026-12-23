@@ -135,6 +135,28 @@ pub trait Fetch: Send + Sync {
         Ok(b)
     }
 
+    /// Writes `url` to `out`, at most `max` bytes. Each address asked, the first (0) and those it is sent on to, must
+    /// pass `may`: one that does not is an error, and is not asked. Nothing but the address goes along. `go_on` is told
+    /// the bytes so far; `false` ends it (`Interrupted`). Default: reads it all, then checks.
+    fn get_into(
+        &self,
+        url: &str,
+        may: &(dyn Fn(usize, &str) -> bool + Send + Sync),
+        max: u64,
+        out: &mut dyn io::Write,
+        go_on: &(dyn Fn(u64) -> bool + Send + Sync),
+    ) -> io::Result<()> {
+        if !may(0, url) {
+            return Err(not_from(url));
+        }
+        let b = self.get_capped(url, max)?;
+        out.write_all(&b)?;
+        if !go_on(b.len() as u64) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
+        Ok(())
+    }
+
     /// [`get`](Self::get), calling `progress(bytes so far, total if known)` as it goes. Default: once, at the end.
     fn get_progress(
         &self,
@@ -146,6 +168,11 @@ pub trait Fetch: Send + Sync {
         progress(n, Some(n));
         Ok(bytes)
     }
+}
+
+fn not_from(url: &str) -> io::Error {
+    let host = url.split('/').nth(2).unwrap_or(url);
+    io::Error::other(format!("OVS takes no files from there ({host})"))
 }
 
 /// Reports a job's progress, 0..=1.
@@ -251,6 +278,61 @@ impl Fetch for HttpFetch {
             return Err(io::Error::other("the answer is too big"));
         }
         Ok(out)
+    }
+
+    /// 60 s without an answer or a byte ends it.
+    fn get_into(
+        &self,
+        url: &str,
+        may: &(dyn Fn(usize, &str) -> bool + Send + Sync),
+        max: u64,
+        out: &mut dyn io::Write,
+        go_on: &(dyn Fn(u64) -> bool + Send + Sync),
+    ) -> io::Result<()> {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(60))
+            // Followed here, each address looked at first.
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent("open-vfx-studio")
+            .build()
+            .map_err(io::Error::other)?;
+        let mut at = reqwest::Url::parse(url).map_err(io::Error::other)?;
+        for hop in 0..4 {
+            if !may(hop, at.as_str()) {
+                return Err(not_from(at.as_str()));
+            }
+            let mut res = client.get(at.clone()).send().map_err(io::Error::other)?;
+            let status = res.status();
+            if status.is_redirection() {
+                let to = res.headers().get("location").and_then(|v| v.to_str().ok());
+                let to = to.ok_or_else(|| io::Error::other(status.to_string()))?;
+                at = at.join(to).map_err(io::Error::other)?;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(io::Error::other(status.to_string()));
+            }
+            let too_big = || io::Error::other("it is larger than it should be");
+            if res.content_length().is_some_and(|n| n > max) {
+                return Err(too_big());
+            }
+            let (mut buf, mut n) = (vec![0u8; 256 * 1024], 0);
+            loop {
+                let more = res.read(&mut buf)?;
+                if more == 0 {
+                    return Ok(());
+                }
+                n += more as u64;
+                if n > max {
+                    return Err(too_big());
+                }
+                out.write_all(&buf[..more])?;
+                if !go_on(n) {
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+                }
+            }
+        }
+        Err(io::Error::other("it is sent on too often"))
     }
 
     /// 15 s: a token exchange is one short request, but slower than a `whoami`.

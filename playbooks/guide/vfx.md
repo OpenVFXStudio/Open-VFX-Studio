@@ -13,8 +13,12 @@ words ("the one on the left") or ask. You may use these on your own inside a tas
 the speaker, a distracting logo in a key shot): do it in a run, so one undo takes it back, and say plainly what you
 changed, above all anything removed that the user did not mention. A tool that answers "This needs …" names the
 model to install: install it with `install_model` (verified) and say the size. Other models can do it too (`get_guide("models")`,
-A model for one of OVS's tools: `remove-object`, `cut-out`), such as one that knows time when a removal flickers. The job's result
+A model for one of OVS's tools: `remove-object`, `cut-out`, `upscale-video`), such as one that knows time when a removal flickers. The job's result
 names the `model` that did it. Which one is the user's choice in the VFX tab; `model` in the call takes another for that time.
+
+**A clip that looks soft** (a low resolution, or zoomed in): `upscale_clip(item, size?)` draws it larger with an installed model. `size: "project"`
+is as many pixels as it needs where it stands, more only costs time. Compare small faces and letters with the original: it draws
+detail, it does not find it.
 
 ## Chroma key, drawn masks, adjustment clips
 
@@ -33,6 +37,8 @@ names the `model` that did it. Which one is the user's choice in the VFX tab; `m
   bring one in (`get_guide("models")`, A model for one of OVS's tools). `method: "area"` needs no model: a flat spot with
   a pattern (a sign, a screen, a car door). It stops where it loses the spot: the result's `lost` says the second, and what
   was found stays. Then go on from there by hand (`set_keys`) or with `"object"`. What it writes are plain keys.
+- `reframe(items?, find? | box? | point?, atSec?, method?, whole?)` moves a clip that is larger than the frame (a wide video in an
+  upright or square timeline) so that the person stays in it, each shot by itself: `get_guide("shorts")`.
 - `set_steady(item, amount?, remove?)` takes the shake of a held camera out of a clip, no model needed. All of it is the default;
   0.5 to 0.7 looks more natural for footage meant to feel held. The picture is enlarged a little so no edge shows. Do it before
   `track_object` on the same clip: both know of each other, but a place you read from a frame is of the steadied picture.

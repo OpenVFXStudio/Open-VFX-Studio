@@ -254,20 +254,28 @@ async fn grab_reference(
 ) -> Result<Asset, JobError> {
     std::fs::create_dir_all(out).map_err(JobError::failed)?;
     let file = out.join("reference.png");
-    let mut args: Vec<std::ffi::OsString> = vec![
+    // The picture shown at that frame, which in a still stretch is an earlier one.
+    let grid = ovs_media::read_shown(&f.src_path, (src_sec * f.fps).round() as i64, 1, f.fps)
+        .await
+        .map_err(JobError::failed)?;
+    let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
+    args.extend([
         "-ss".into(),
-        format!("{src_sec:.6}").into(),
+        grid.ss.into(),
+        "-t".into(),
+        grid.t.into(),
         "-i".into(),
         f.src_path.clone().into_os_string(),
         "-frames:v".into(),
         "1".into(),
-    ];
+    ]);
     let read = ovs_media::probe(&f.src_path)
         .await
         .map_or(ovs_media::Colours::Said, |p| p.colours())
         .read_picture()
         .map_err(JobError::failed)?;
-    args.extend(["-vf", &read].map(Into::into));
+    let vf = format!("{},{read}", grid.filters.join(","));
+    args.extend(["-vf", &vf].map(Into::into));
     crate::vfx::ffmpeg(&args, &file).await.map_err(|e| {
         JobError::failed(format!(
             "no frame at {src_sec:.2} s of the clip's source ({})",

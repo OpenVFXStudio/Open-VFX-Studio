@@ -190,7 +190,8 @@ impl CaptionStack {
         let mut lines = resolve_timeline(state, seq_id, whole, "")?;
         lines.retain(|l| l.kind == LayerKind::Caption);
         wrap_plain(&mut lines, sizes);
-        let size = (state.project.width, state.project.height);
+        let frame = state.frame_of(seq_id);
+        let size = (frame.width, frame.height);
         let under = stack_under(&Self::seen(&lines, size));
         Ok(CaptionStack { lines, under, size })
     }

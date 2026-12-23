@@ -71,9 +71,10 @@ pub async fn render_frame_rgb(o: FrameReq) -> ApiResult<Vec<[u8; 3]>> {
 }
 
 /// The frame as ffmpeg writes it with these output options.
-async fn render_as(o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8>> {
+async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8>> {
     let quick = view == View::Quick;
     let clear = view == View::Kept { clear: true };
+    o.state = o.state.shaped(&o.sequence_id);
     let project = &o.state.project;
     let fps = project.fps;
     if o.at < 0 {
@@ -166,6 +167,12 @@ async fn render_as(o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8
     )
     .await?;
 
+    let smooth = {
+        let (state, of, dir) = (o.state.clone(), layers.clone(), o.project_dir.clone());
+        tokio::task::spawn_blocking(move || ovs_render::smooth::files_of(&state, &of, &dir))
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
+    };
     stack.shifts(&caption_files).apply(&mut layers);
     let g = build_graph_on(
         &layers,
@@ -182,10 +189,10 @@ async fn render_as(o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8
             font_file: None,
             only: Some(Only::Video),
             alpha_files: ovs_render::compose::resolve::alpha_files(&o.state.project, &dir_str),
-            speed_files: Default::default(),
+            speed_files: smooth,
             speed_sounds: Default::default(),
             effect_files,
-            readings: ovs_render::compose::matrix::readings(&layers).await?,
+            readings: ovs_render::compose::matrix::readings(&layers, quick).await?,
             ducking: Default::default(),
             lut_files,
             caption_files,

@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use super::addons::AddonSource;
 use super::recipe::Recipe;
-use super::{Models, agent, agent_family, folder, folder_look, install};
+use super::{Models, agent, agent_family, folder, folder_look, install, release};
 use crate::errors::{ApiError, ApiResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -263,7 +263,7 @@ fn uses(m: &Models, but: Option<&str>) -> (Vec<Recipe>, Uses) {
 
 const REPO: &str = "models--";
 
-/// The folder of a repository in the cache.
+/// The folder of a repository in the cache. (Of a file from a release the same made of its key, to compare with.)
 fn dir_of(repo: &str) -> String {
     format!("{REPO}{}", repo.replace('/', "--"))
 }
@@ -287,22 +287,35 @@ pub fn measure(m: &Models) -> Sizes {
     };
     let hub = l.hf.join("hub");
     let mut other = 0;
+    // What is downloaded, each with the name it is used by, the one people see, and its bytes.
+    let mut there = Vec::new();
     for dir in folders(&hub) {
         let bytes = size_of(&hub.join(&dir));
-        let Some(repo) = dir.strip_prefix(REPO).map(|r| r.replacen("--", "/", 1)) else {
-            other += bytes;
-            continue;
-        };
-        match u.installed.get(&repo).map(Vec::as_slice) {
+        match dir.strip_prefix(REPO).map(|r| r.replacen("--", "/", 1)) {
+            Some(repo) => there.push((repo.clone(), repo, u.left(&dir), bytes)),
+            None => other += bytes,
+        }
+    }
+    for dir in folders(&l.files) {
+        let (key, mut name, mut bytes) = (release::key_of(&dir), None, 0);
+        each(&l.files.join(&dir), &mut |n, m| {
+            name = Some(n.to_string_lossy().into_owned());
+            bytes += m.len();
+        });
+        let left = u.left(&dir_of(&key));
+        there.push((key, name.unwrap_or(dir), left, bytes));
+    }
+    for (key, name, left, bytes) in there {
+        match u.installed.get(&key).map(Vec::as_slice) {
             Some([(id, _)]) => *of_model.entry(id.clone()).or_default() += bytes,
             Some(many) if !many.is_empty() => rows.push(Row {
                 by: many.iter().map(|(_, n)| n.clone()).collect(),
-                ..row(Kind::Shared, &repo, &repo, bytes)
+                ..row(Kind::Shared, &key, &name, bytes)
             }),
             _ if bytes > 0 => rows.push(Row {
-                by: u.others.get(&repo).into_iter().flatten().cloned().collect(),
-                remove: u.left(&dir),
-                ..row(Kind::LeftFiles, &repo, &repo, bytes)
+                by: u.others.get(&key).into_iter().flatten().cloned().collect(),
+                remove: left,
+                ..row(Kind::LeftFiles, &key, &name, bytes)
             }),
             _ => {}
         }
@@ -546,7 +559,14 @@ pub fn clear_left(m: &Models, id: &str, python: bool) -> ApiResult<()> {
         if !uses(m, None).1.left(&dir) {
             return Err(not_left());
         }
-        (m.paths.hf().join("hub"), dir)
+        match release::folder_of(&m.paths, id)
+            .as_deref()
+            .map(|d| (d.parent(), d.file_name()))
+        {
+            Some((Some(root), Some(name))) => (root.into(), name.to_string_lossy().into_owned()),
+            Some(_) => return Err(not_left()),
+            None => (m.paths.hf().join("hub"), dir),
+        }
     };
     // One of the folders that are there, by its name: never a path.
     if !folders(&root).contains(&name) {

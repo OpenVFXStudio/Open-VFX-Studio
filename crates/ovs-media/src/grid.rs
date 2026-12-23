@@ -27,19 +27,9 @@ fn sec(n: f64) -> String {
 }
 
 /// How many frames before the first one a read starts: a quarter of a second, so the source frame shown at the first
-/// one is read whenever the source has four frames a second or more.
+/// one is read whenever the source has four frames a second or more ([`crate::Stills::lead`] for one that has fewer).
 pub fn grid_lead(fps: f64) -> i64 {
     (fps / 4.0).ceil().max(1.0) as i64
-}
-
-/// [`grid_lead`] for a file whose pictures may be further apart ([`crate::Probe::sparse`]): three seconds. (OVS's own
-/// recordings of a still screen had up to 1.6 s between two pictures, 2026-12-23.)
-pub fn lead_of(sparse: bool, fps: f64) -> i64 {
-    if sparse {
-        (fps * 3.0).ceil() as i64
-    } else {
-        grid_lead(fps)
-    }
 }
 
 /// Reads `frames` frames from frame `first` (at `fps`, counted from the file's start) on the grid laid from the file's
@@ -48,7 +38,7 @@ pub fn grid_read(first: i64, frames: i64, fps: f64) -> GridRead {
     grid_read_led(first, frames, fps, grid_lead(fps))
 }
 
-/// [`grid_read`] that starts `lead` frames early ([`lead_of`]).
+/// [`grid_read`] that starts `lead` frames early.
 pub fn grid_read_led(first: i64, frames: i64, fps: f64, lead: i64) -> GridRead {
     let lead = lead.min(first.max(0));
     let from = first - lead;
@@ -140,7 +130,7 @@ mod tests {
                 "trim=start_pts=480:end_pts=530"
             ]
         );
-        let r = grid_read_held(480, 50, 30.0, lead_of(true, 30.0));
+        let r = grid_read_held(480, 50, 30.0, 90);
         assert_eq!((r.ss.as_str(), r.t.as_str()), ("13", "4.666667"));
         assert_eq!(r.filters[4], "trim=start_pts=480:end_pts=530");
         assert_eq!(last_frame(2.0, 30.0), 59);

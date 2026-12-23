@@ -8,10 +8,12 @@ use std::path::{Path, PathBuf};
 use axum::extract::State as AxState;
 use axum::routing::get;
 use axum::{Json, Router};
-use ovs_project::{Item, State, copy_sequence, empty_sequence};
+use ovs_project::refit::{SIDE_MAX, SIDE_MIN};
+use ovs_project::{FrameSize, Item, State, copy_sequence, copy_with_nested, empty_sequence};
 use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
+use crate::project_settings::with_pictures;
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
 use crate::service::{ProjectService, default_actor};
@@ -63,8 +65,9 @@ fn listed(svc: &ProjectService) -> ApiResult<Value> {
         .map(|s| {
             let items = || s.tracks.iter().flat_map(|t| &t.items);
             let end = items().map(Item::end).max().unwrap_or(0);
+            let size = p.frame_of(s);
             let mut v = json!({
-                "id": s.id, "name": s.name, "lengthSec": (end as f64 / p.fps * 1000.0).round() / 1000.0,
+                "id": s.id, "name": s.name, "width": size.width, "height": size.height, "lengthSec": (end as f64 / p.fps * 1000.0).round() / 1000.0,
                 "clips": items().count(),
             });
             for (key, on) in [("open", s.id == open), ("main", s.id == p.main_sequence)] {
@@ -114,8 +117,36 @@ fn free_name(state: &State) -> String {
         .unwrap_or_default()
 }
 
-/// `{do: "new" | "duplicate" | "rename" | "delete" | "open", timeline?, name?, evenIfUsed?, actor?, runId?}`: a change of the
-/// list, one undo step, and the timeline it leaves open. Answers what `GET` does with `timeline`, the one it was about.
+/// `16:9` and its like, else `1000x700`.
+fn shape(s: FrameSize) -> String {
+    const KNOWN: [(i64, i64); 6] = [(16, 9), (9, 16), (1, 1), (4, 5), (4, 3), (3, 4)];
+    // Give or take a hundredth: 854x480 is 16:9.
+    let near = |(w, h): &&(i64, i64)| {
+        let r = (s.width * h) as f64 / (s.height * w) as f64;
+        (r - 1.0).abs() < 0.01
+    };
+    KNOWN.iter().find(near).map_or_else(
+        || format!("{}x{}", s.width, s.height),
+        |(w, h)| format!("{w}:{h}"),
+    )
+}
+
+/// `width` and `height`, together or not at all.
+fn size_of(f: &Fields) -> ApiResult<Option<FrameSize>> {
+    let side = |k| match f.opt_num(k, Some(SIDE_MIN))?.map(|n| n as i64) {
+        Some(n) if n > SIDE_MAX => Err(ApiError::invalid(format!("{k}: at most {SIDE_MAX}"))),
+        n => Ok(n),
+    };
+    match (side("width")?, side("height")?) {
+        (Some(width), Some(height)) => Ok(Some(FrameSize { width, height })),
+        (None, None) => Ok(None),
+        _ => Err(ApiError::invalid("width and height go together")),
+    }
+}
+
+/// `{do: "new" | "duplicate" | "resize" | "rename" | "delete" | "open", timeline?, name?, width?, height?, evenIfUsed?, actor?,
+/// runId?}`: a change of the list, one undo step, and the timeline it leaves open. With a size of its own a duplicate has
+/// copies of the timelines that lie in it, and what is on them is fitted into the frame. Answers what `GET` does with `timeline`, the one it was about.
 /// 409 `InUse` with `usedIn` for deleting one that lies in others without `evenIfUsed`.
 async fn change(AxState(app): AxState<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
@@ -128,6 +159,7 @@ async fn change(AxState(app): AxState<AppState>, Body(b): Body) -> J {
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
     let run = f.opt_str("runId")?;
     let even_if_used = f.opt_bool("evenIfUsed")?.unwrap_or(false);
+    let size = size_of(&f)?;
     let svc = &app.svc;
     let (_, state) = svc.require()?;
     let id = named(svc, &state, asked)?;
@@ -137,28 +169,51 @@ async fn change(AxState(app): AxState<AppState>, Body(b): Body) -> J {
         svc.apply(ops, &actor, run.as_deref(), Some(&words), None)?;
         Ok(())
     };
+    let sized = |id: &str| {
+        size.map(|to| json!({ "op": "setSequence", "sequence": id, "patch": { "size": to } }))
+    };
     // The one it is about, and the one to be open after it.
     let (about, show) = match what.as_str() {
         "open" => (id.clone(), id),
         "new" | "duplicate" => {
-            let made = if what == "new" {
-                empty_sequence(&name.unwrap_or_else(|| free_name(&state)))
-            } else {
-                copy_sequence(s, &name.unwrap_or_else(|| format!("{} copy", s.name)))
+            let other = size.filter(|to| *to != state.frame_of(&id));
+            let (made, words) = match other {
+                _ if what == "new" => {
+                    let name = name.unwrap_or_else(|| free_name(&state));
+                    (vec![empty_sequence(&name)], "New timeline")
+                }
+                Some(to) => {
+                    let mark = shape(to);
+                    let name = name.unwrap_or_else(|| format!("{} {mark}", s.name));
+                    let made = copy_with_nested(&state.sequences, &id, &name, &mark);
+                    (made, "Duplicate timeline")
+                }
+                None => {
+                    let name = name.unwrap_or_else(|| format!("{} copy", s.name));
+                    (vec![copy_sequence(s, &name)], "Duplicate timeline")
+                }
             };
-            let mut op = json!({ "op": "addSequence", "sequence": made });
-            if what == "duplicate" {
-                // Beside the one it is a copy of. The place is the core's to give, so this goes past `check_public_ops`.
-                let at = state.project.sequence_ids.iter().position(|x| *x == id);
-                op["index"] = json!(at.map(|i| i + 1));
-            }
-            let words = if what == "new" {
-                "New timeline"
-            } else {
-                "Duplicate timeline"
+            // Beside the one it is a copy of, those that lie in it after it. The place is the core's to give, so this
+            // goes past `check_public_ops`.
+            let ids = &state.project.sequence_ids;
+            let at = ids.iter().position(|x| *x == id && what == "duplicate");
+            let at = at.map_or(ids.len(), |i| i + 1);
+            let mut ops: Vec<Value> = (made.iter())
+                .map(|q| json!({ "op": "addSequence", "sequence": q, "index": at }))
+                .collect();
+            let Some(made) = made.last() else {
+                return Err(ApiError::internal("nothing was copied"));
             };
-            edit(&[op], format!("{words} {}", made.name))?;
-            (made.id.clone(), made.id)
+            ops.extend(sized(&made.id));
+            let ops = with_pictures(svc, &ops).await;
+            edit(&ops, format!("{words} {}", made.name))?;
+            (made.id.clone(), made.id.clone())
+        }
+        "resize" => {
+            let op = sized(&id).ok_or_else(|| ApiError::invalid("resize: width and height"))?;
+            let ops = with_pictures(svc, &[op]).await;
+            edit(&ops, format!("Size of timeline {}", s.name))?;
+            (id, svc.open_sequence()?)
         }
         "rename" => {
             let to = name.ok_or_else(|| ApiError::invalid("name: what to call it"))?;
@@ -217,7 +272,7 @@ async fn change(AxState(app): AxState<AppState>, Body(b): Body) -> J {
         }
         _ => {
             return Err(ApiError::invalid(
-                "do: new, duplicate, rename, delete or open",
+                "do: new, duplicate, resize, rename, delete or open",
             ));
         }
     };

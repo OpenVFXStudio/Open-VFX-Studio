@@ -25,7 +25,7 @@ export type FollowState = {
 export const useFollow = create<FollowState>(() => ({ pointing: null, size: false, turn: false, jobs: {} }))
 export const keyOf = (x: Target): string => (x.shape ? `${x.item} ${x.shape}` : x.item)
 
-const live = (j: Job) => j.state === 'queued' || j.state === 'running'
+export const live = (j: Job) => j.state === 'queued' || j.state === 'running'
 /** The target's job while it runs. */
 export const followJob = (jobs: Job[], of: FollowState['jobs'], target: Target): Job | undefined => jobs.find((j) => j.id === of[keyOf(target)] && live(j))
 
@@ -44,7 +44,10 @@ export async function follow(target: Target, method: Method, place?: Place): Pro
   try {
     const job = await api.post<Job>('/api/track/follow', { ...target, sequence: s.currentSequence, ...place, method, atSec: s.playhead / s.project.fps, size, turn, actor: HUMAN })
     useFollow.setState((f) => ({ jobs: { ...f.jobs, [keyOf(target)]: job.id } }))
-    watch(job.id)
+    whenEnded(job.id, (j) => {
+      const said = outcome(j)
+      if (said) useStudio.getState().showToast(said)
+    })
   } catch (e) {
     const instead = () => begin(target, 'area')
     if (!askedForModel(e, objectNeed(null, instead))) s.showToast(plainError(e, t()))
@@ -74,13 +77,12 @@ export function outcome(j: Pick<Job, 'state' | 'error' | 'errorCode' | 'result'>
   return formats().sentences([kept, r?.method === 'area' && w.objectFinds])
 }
 
-/** Says how the job ended, once. */
-function watch(id: string): void {
+/** Calls `say` once, when the job has ended. */
+export function whenEnded(id: string, say: (j: Job) => void): void {
   const look = (): boolean => {
     const j = useStudio.getState().jobs.find((x) => x.id === id)
     if (!j || live(j)) return false
-    const said = outcome(j)
-    if (said) useStudio.getState().showToast(said)
+    say(j)
     return true
   }
   if (look()) return

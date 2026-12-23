@@ -2,6 +2,7 @@
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
 import { pastedKo } from './pasted'
+import { reframeKo } from './reframe'
 import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
@@ -434,6 +435,7 @@ export const ko: Messages = {
   words: wordsKo,
   spoken: spokenKo,
   pasted: pastedKo,
+  reframe: reframeKo,
 
   tabs: { media: '미디어', generate: '생성', captions: '자막', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
@@ -748,6 +750,13 @@ export const ko: Messages = {
     speedSection: '속도',
     speed: '속도',
     reverse: '역재생',
+    smooth: {
+      title: '부드럽게',
+      hint: '중간 프레임을 만들어 슬로 모션이 끊기지 않아요.',
+      notYet: '이 속도에 맞는 프레임을 아직 안 만들어서 끊겨 보여요.',
+      plain: '마스크나 손떨림 보정이 있으면 여기서만 끊겨 보여요. 내보낸 영상은 부드러워요.',
+      exportNotYet: '부드럽게를 켠 클립에 아직 만들지 않은 프레임이 있어요. 속도 탭에서 부드럽게를 껐다가 다시 켜 주세요.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name: string) => `키프레임 추가: ${name}`,
     removeKey: (name: string) => `키프레임 삭제: ${name}`,
@@ -899,6 +908,16 @@ export const ko: Messages = {
     removePicked: '고른 피사체를 지워요.',
     removeFound: (n: number) => `찾은 ${n}번 물체를 지워요.`,
     makeBg: '새로 만들기',
+    upscale: {
+      title: '화질',
+      go: '화질 높이기',
+      size: '새 크기',
+      project: '프로젝트 크기',
+      hint: '세부를 더 곱게 그려요. 작은 얼굴은 원본과 비교해 보세요.',
+      enough: '이 클립은 지금 크기에 픽셀이 충분해요.',
+      seeThrough: '투명한 부분이 있는 파일은 화질을 높일 수 없어요.',
+      tooLarge: '이 그림은 더 키우기에 너무 커요.',
+    },
     offer: (by: string) => `${by}의 마스크가 이 클립에 준비돼 있어요.`,
     applyOffer: '마스크 적용',
     dismiss: '닫기',
@@ -1716,6 +1735,7 @@ export const ko: Messages = {
       set_shape_masks: '마스크 그리기',
       set_steady: '손떨림 보정하기',
       track_object: '물체 따라가기',
+      reframe: '사람을 화면 안에 두기',
       set_blur: '가린 영역 변경',
       add_marker: '마커 추가',
       set_marker: '마커 변경',
@@ -1765,6 +1785,7 @@ export const ko: Messages = {
       subject_on_top: '피사체를 맨 위로',
       replace_background: '배경 바꾸기',
       remove_object: '물체 지우기',
+      upscale_clip: '클립 화질 높이기',
       run_chain: '여러 단계 차례로 실행',
       get_status: 'OVS 작업 상태 확인',
       list_projects: '최근 프로젝트 보기',
@@ -2012,6 +2033,9 @@ export const ko: Messages = {
       technique: (s: string) => `기법: ${s}`,
       'vfx-mask': (s: string) => `마스크: ${s}`,
       'vfx-remove': (s: string) => `물체 지우기: ${s}`,
+      'vfx-upscale': (s: string) => `화질 높이기: ${s}`,
+      smooth: (s: string) => `부드러운 슬로 모션: ${s}`,
+      'smooth-own': (s: string) => `부드러운 슬로 모션: ${s}`,
       'vfx-find': (s: string) => `찾기: ${s}`,
       'vfx-preview': (s: string) => `마스크 미리보기: ${s}`,
       chain: (s: string) => `작업 묶음: ${s}`,
@@ -2204,7 +2228,7 @@ export const ko: Messages = {
     captions: '자막',
     groupLabel: (name: string, n: number) => `그룹 ${name}: 트랙 ${n}개`,
     trackCount: (n: number) => `${n}개`,
-    made: { behindSubject: '피사체 뒤', subject: '피사체', background: '배경', screen: '화면', screenSound: '컴퓨터 소리', webcam: '웹캠', mic: '마이크' },
+    made: { behindSubject: '피사체 뒤', subject: '피사체', background: '배경', backgroundBlur: '배경 흐림', screen: '화면', screenSound: '컴퓨터 소리', webcam: '웹캠', mic: '마이크' },
     openGroup: (name: string) => `그룹 펼치기: ${name}`,
     closeGroup: (name: string) => `그룹 접기: ${name}`,
     open: '펼치기',

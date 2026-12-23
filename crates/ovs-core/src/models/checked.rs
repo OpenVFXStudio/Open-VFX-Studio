@@ -365,7 +365,7 @@ fn walk(
 /// has the drive, so nothing is remembered of a folder that was away ([`seen_away`]).
 pub(crate) type Hashes = Arc<Mutex<HashMap<PathBuf, (u64, u64, String)>>>;
 
-type Stopped<'a> = &'a (dyn Fn() -> bool + Sync);
+pub(super) type Stopped<'a> = &'a (dyn Fn() -> bool + Sync);
 
 /// The file's SHA-256, and git's name of it when it is small enough to have one that counts.
 fn both(path: &Path, size: u64, stopped: Stopped<'_>) -> io::Result<(String, String)> {
@@ -393,18 +393,34 @@ pub(super) fn seen_away(m: &Models) {
 }
 
 fn sha_of(hashes: &Hashes, f: &Found, stopped: Stopped<'_>) -> io::Result<String> {
-    if f.size <= SMALL {
-        return Ok(both(&f.path, f.size, stopped)?.0);
+    sha_with(hashes, &f.path, (f.size, f.at), stopped)
+}
+
+/// The SHA-256 of the file `path`.
+pub(super) fn sha_at(hashes: &Hashes, path: &Path, stopped: Stopped<'_>) -> io::Result<String> {
+    let m = std::fs::metadata(path)?;
+    sha_with(hashes, path, (m.len(), written_at(&m)), stopped)
+}
+
+fn sha_with(
+    hashes: &Hashes,
+    path: &Path,
+    now: (u64, u64),
+    stopped: Stopped<'_>,
+) -> io::Result<String> {
+    let (size, at) = now;
+    if size <= SMALL {
+        return Ok(both(path, size, stopped)?.0);
     }
     let lock = || hashes.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((size, at, sha)) = lock().get(&f.path)
-        && (*size, *at) == (f.size, f.at)
-        && f.at != 0
+    if let Some((s, t, sha)) = lock().get(path)
+        && (*s, *t) == now
+        && at != 0
     {
         return Ok(sha.clone());
     }
-    let (sha, _) = both(&f.path, f.size, stopped)?;
-    lock().insert(f.path.clone(), (f.size, f.at, sha.clone()));
+    let (sha, _) = both(path, size, stopped)?;
+    lock().insert(path.to_path_buf(), (size, at, sha.clone()));
     Ok(sha)
 }
 
@@ -558,6 +574,7 @@ pub async fn before_run(
     r: &Recipe,
     family: Option<&Family>,
 ) -> Result<Checked, JobError> {
+    super::release::look(m, r).await?;
     let home = &m.paths.home;
     let mut path = PathBuf::new();
     // Twice: an install may have been putting files there, and have recorded them, while the first look went on.
@@ -639,7 +656,7 @@ pub fn look_again(m: &Models) {
 
 /// How much of `r` is there: what an install of an unchecked model reads and does not download.
 pub(super) fn bytes_there(m: &Models, r: &Recipe, family: Option<&Family>) -> u64 {
-    let mut n = 0;
+    let mut n = super::release::bytes_there(&m.paths, r);
     for (repo, rev) in used(m, r, family) {
         for rev in commits(&m.paths, &repo, rev.as_deref()).unwrap_or_default() {
             let files = files_of(&m.paths, &repo, &rev).unwrap_or_default();

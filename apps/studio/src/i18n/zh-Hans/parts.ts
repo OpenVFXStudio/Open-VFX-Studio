@@ -269,6 +269,8 @@ export const needs: Messages['needs'] = {
     'cut-out': '能从视频中抠出人物的模型。',
     detect: '能按文字描述查找物体的模型。',
     'remove-object': '能去除物体并补全画面的模型。',
+    'upscale-video': '能把视频画得更大、更细致的模型。',
+    'frames-between': '能画出两帧之间画面的模型。',
     'speech-to-text': '能把语音转成文字的模型。',
     depth: '能生成深度图的模型。',
     pose: '能识别人体关节的模型。',
@@ -286,12 +288,15 @@ export const needs: Messages['needs'] = {
     z`我想在项目“${project}”中使用“${tool}”，需要一个用于“${job}”任务的模型。模型库中有 ${name}（${id}）：请安装它。如果 OVS 自己的模型合集中有更适合这台电脑的，也可以换成那个。安装前请先告诉我模型的大小和许可证。`,
   requestFind: (kind, job, tool, project, pc) =>
     `我想在项目“${project}”中使用“${tool}”，需要：${kind}任务名称是“${job}”。请先在 OVS 自己的模型合集中查找（find_models）。如果其中没有能在这台电脑（${pc}）上运行的，请另找一个，告诉我它是什么模型、有多大、用什么许可证，然后用 write_model 让它可用。模型会收到什么、必须返回什么，见 get_guide("models") 中的“A model for one of OVS's tools”。`,
+  older: (list) => `已有的模型：${list}。它是在此功能推出前接入的，需要先由智能体重新接入。`,
+  requestOlder: (ids, job) =>
+    `已安装的模型：${ids}。它们是在“${job}”任务有规则之前接入的，所以 OVS 无法在这里使用。如果其中有适合这台电脑的，请不要另找模型，而是用 write_model 以相同的 id 为“${job}”重写它的接入代码。`,
   noGpu: '没有 OVS 可用的显卡',
 }
 
 export const collection: Messages['collection'] = {
-  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体' },
-  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体' },
+  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体', 'upscale-video': '视频画质提升', 'frames-between': '流畅慢动作' },
+  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体', 'upscale-video': '把视频画得更大', 'frames-between': '画出两帧之间的画面' },
   untried: '尚未在这类电脑上试过。',
   tried: (work, card, date) => `已试过：${work}（${card}，${date}）`,
   triedTook: (work, seconds, card, date) => `已试过：${work}，${seconds} 秒（${card}，${date}）`,

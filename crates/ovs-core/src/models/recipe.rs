@@ -44,6 +44,9 @@ pub struct Recipe {
     pub python: PythonNeeds,
     #[serde(default)]
     pub files: Vec<ModelFiles>,
+    /// Files from a GitHub release: of the signed list's entries and OVS's own recipes only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub releases: Vec<super::release::ReleaseFile>,
     pub inputs: Vec<Input>,
     /// `image`, `video`, `audio` or `captions`.
     pub output: String,
@@ -51,7 +54,8 @@ pub struct Recipe {
     /// files every variant shares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
-    /// Run by a generic runner (`runners::RUNNERS`) instead of the folder's `adapter.py`.
+    /// Run by a generic runner (`runners::RUNNERS`) instead of the folder's `adapter.py`, which may still bring the
+    /// model's network for it (`own_network` in the engine's runners).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
     /// The Hugging Face repository a runner loads.
@@ -194,6 +198,10 @@ pub fn load_recipes(dir: &Path) -> (Vec<Recipe>, Vec<String>) {
                         "{}: runs its own code but has no pinned commit (revision)",
                         file.display()
                     ));
+                    continue;
+                }
+                if let Err(e) = super::release::check(&r.releases) {
+                    errors.push(format!("{}: {e}", file.display()));
                     continue;
                 }
                 r.dir = d.clone();

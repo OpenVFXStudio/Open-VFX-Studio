@@ -405,7 +405,7 @@ class Jobs(unittest.TestCase):
     def test_the_model_carries_the_recipes_other_repositories(self) -> None:
         m = main._model({"repo": "usyd-community/vitpose-base-simple", "revision": "a" * 40, "modelFiles": {"PekingU/rtdetr_r50vd": "c" * 40}})
         self.assertEqual(m["files"], {"PekingU/rtdetr_r50vd": "c" * 40})
-        self.assertEqual(main._model({"runner": "controlmap"}), {"repo": None, "revision": None, "remoteCode": False, "files": {}})
+        self.assertEqual(main._model({"runner": "controlmap"}), {"repo": None, "revision": None, "remoteCode": False, "files": {}, "recipe": None, "adapter": None})
 
     def test_the_vitpose_detector_comes_from_the_jobs_files_at_its_pin(self) -> None:
         model = {

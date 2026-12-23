@@ -3,7 +3,7 @@
 //! chunks met; ARCHITECTURE.md, "The output's colour space", in Open-VFX-Studio-dev).
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use ovs_media::Colours;
 use ovs_project::AssetKind;
@@ -56,15 +56,17 @@ pub struct Reading {
     /// Its pixels are not square: the picture is made as wide or high as it is shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub oblong: bool,
-    /// Its pictures may be a second or more apart ([`ovs_media::lead_of`]).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub sparse: bool,
+    /// Where it stands still, when its pictures may come unevenly ([`ovs_media::Probe::sparse`]) and it is read itself, not
+    /// its proxy.
+    #[serde(skip)]
+    pub stills: Option<Arc<ovs_media::Stills>>,
 }
 
 /// How the clips among `layers` are read, by their own file: those that are not in it, with [`READ`]. One that cannot be
-/// probed is not (whatever reads it next says what is wrong with it).
+/// probed is not (whatever reads it next says what is wrong with it). `use_proxies`: a clip that has a proxy is read there.
 pub async fn readings<'a>(
     layers: impl IntoIterator<Item = &'a Layer>,
+    use_proxies: bool,
 ) -> Result<HashMap<String, Reading>, RenderError> {
     let files: HashMap<&str, Option<&str>> = layers
         .into_iter()
@@ -88,13 +90,18 @@ pub async fn readings<'a>(
         let until = pictures_until(Path::new(file)).await;
         let seen = seen(Path::new(file)).await;
         let oblong = seen.as_ref().is_some_and(|p| p.pixel_shape != 1.0);
-        let sparse = seen.is_some_and(|p| p.sparse);
-        (file, own, of_proxy, until, oblong, sparse)
+        let itself = !(use_proxies && proxy.is_some());
+        let stills = match seen {
+            Some(p) if p.sparse && itself => Some(ovs_media::stills(Path::new(file)).await),
+            _ => None,
+        };
+        (file, own, of_proxy, until, oblong, stills.transpose())
     }))
     .await;
     let mut out = HashMap::new();
-    for (file, own, of_proxy, until, oblong, sparse) in asked {
-        if own != Colours::Said || until.is_some() || oblong || sparse {
+    for (file, own, of_proxy, until, oblong, stills) in asked {
+        let stills = stills?;
+        if own != Colours::Said || until.is_some() || oblong || stills.is_some() {
             let reading = Reading {
                 own_file: own.read(None)?,
                 proxy: of_proxy.read(None)?,
@@ -106,7 +113,7 @@ pub async fn readings<'a>(
                 },
                 until,
                 oblong,
-                sparse,
+                stills,
             };
             out.insert(file.to_string(), reading);
         }

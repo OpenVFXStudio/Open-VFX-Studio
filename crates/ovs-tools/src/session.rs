@@ -267,6 +267,7 @@ fn vfx_request(
         "set_mask" => "/api/vfx/mask/set",
         "subject_on_top" => "/api/vfx/subject-on-top",
         "replace_background" => "/api/vfx/replace-background",
+        "upscale_clip" => "/api/vfx/upscale",
         _ => "/api/vfx/remove-object",
     };
     let mut body = Value::Object(a.clone());
@@ -2486,16 +2487,56 @@ impl ToolSession {
             Ok(x) => x,
             Err(e) => return Ok(e),
         };
-        self.speed_edit(
-            c,
-            a,
-            &seq,
-            &id,
-            &item,
-            version,
-            ("speed", a.get("speed").unwrap_or(&Value::Null)),
-        )
-        .await
+        let smooth = a.get("smooth").and_then(Value::as_bool);
+        let speed = a.get("speed");
+        if smooth.is_some() && speed.is_none() {
+            return self.smooth(c, a, &seq, &id, smooth == Some(true)).await;
+        }
+        let given = speed.unwrap_or(&Value::Null);
+        let done = self
+            .speed_edit(c, a, &seq, &id, &item, version, ("speed", given))
+            .await?;
+        let (Some(on), None | Some(false)) = (smooth, done.is_error) else {
+            return Ok(done);
+        };
+        // The speed is set: what becomes of the smooth part is told beside it, a refusal too.
+        let read = |r: &CallToolResult| -> String {
+            let texts = r.content.iter().filter_map(|c| c.as_text());
+            texts.map(|t| t.text.as_str()).collect()
+        };
+        let Ok(mut out) = serde_json::from_str::<Value>(&read(&done)) else {
+            return Ok(done);
+        };
+        match self.smooth(c, a, &seq, &id, on).await {
+            Ok(r) if r.is_error == Some(true) => out["smoothError"] = json!(read(&r)),
+            Ok(r) => out["smooth"] = serde_json::from_str(&read(&r)).unwrap_or(Value::Null),
+            Err(e) => out["smoothError"] = json!(read(&error_result(&e))),
+        }
+        Ok(json_result(&out))
+    }
+
+    /// Smooth of `set_speed`: a job that makes the frames in between, or `{applied}` when there is nothing to make.
+    async fn smooth<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        seq: &str,
+        id: &str,
+        on: bool,
+    ) -> Result<CallToolResult, ClientError> {
+        let mut body = json!({ "sequence": seq, "items": [id], "on": on, "actor": self.actor() });
+        match self.pick_run(a) {
+            Ok(Some(r)) => body["runId"] = json!(r),
+            Ok(None) => {}
+            Err(m) => return Ok(fail(m)),
+        }
+        match c.request("POST", "/api/smooth", Some(&body)).await {
+            Ok(v) => Ok(json_result(&short_job(v))),
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => {
+                Ok(fail(refusal(&e)))
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// The one speed edit behind `set_speed` and `set_keys speed`. `given` is a number or `[{atSec, value, ease?}]`
@@ -2988,6 +3029,22 @@ impl ToolSession {
                 };
                 Ok(json_result(&v))
             }
+            "new_project" if a.contains_key("copyOf") => {
+                let mut body = json!({"to": arg(a, "dir"), "actor": self.actor()});
+                for k in ["name", "media"] {
+                    if let Some(v) = a.get(k) {
+                        body[k] = v.clone();
+                    }
+                }
+                if let Some(d) = arg_str(a, "copyOf").filter(|d| d != "open") {
+                    body["dir"] = json!(d);
+                }
+                let mut r = c.request("POST", "/api/project/copy", Some(&body)).await?;
+                r["next"] = json!(
+                    "The copy is made and not opened: the open project and your run stay as they are. open_project opens it."
+                );
+                Ok(json_result(&r))
+            }
             "open_project" | "new_project" => {
                 let mut body = json!({"dir": arg(a, "dir"), "actor": self.actor()});
                 let path = if name == "new_project" {
@@ -3225,7 +3282,7 @@ impl ToolSession {
                         match caption_track(&sq, start, start + duration, fps) {
                             Ok(Some(t)) => t,
                             Ok(None) => {
-                                let (new, track) = new_track(&sq, "caption", None, size_of(&p));
+                                let (new, track) = new_track(&sq, "caption", None, size_of(&p, &sq));
                                 ops.extend(new);
                                 track
                             }
@@ -3382,7 +3439,7 @@ impl ToolSession {
             "set_keys" => self.set_keys(c, a).await,
             "set_chroma_key" => self.set_chroma_key(c, a).await,
             "set_shape_masks" => self.set_shape_masks(c, a).await,
-            "set_steady" | "track_object" => self.track_tool(name, c, a).await,
+            "set_steady" | "track_object" | "reframe" => self.track_tool(name, c, a).await,
             "set_speed" => self.set_speed(c, a).await,
             n if crate::colour::TOOLS.contains(&n) => self.colour_tool(n, c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
@@ -3473,7 +3530,7 @@ impl ToolSession {
                         let sq = self.sequence(c, &seq_id).await?;
                         blur_track(&sq, start, start + duration).unwrap_or_else(|| {
                             let called = if blur { "Blur" } else { "Adjustment" };
-                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p));
+                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p, &sq));
                             ops.extend(new);
                             track
                         })
@@ -3535,7 +3592,7 @@ impl ToolSession {
                 let sq = self.sequence(c, &seq_or(&p)).await?;
                 let kind = arg_str(a, "kind").unwrap_or_default();
                 let name = arg_str(a, "name").filter(|s| !s.is_empty());
-                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p));
+                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p, &sq));
                 let r = self.apply(c, a, ops).await?;
                 if r.is_error == Some(true) {
                     return Ok(r);
@@ -3638,7 +3695,7 @@ impl ToolSession {
                     Err(e) => Err(e),
                 }
             }
-            "make_mask" | "set_mask" | "subject_on_top" | "replace_background" | "remove_object" => {
+            "make_mask" | "set_mask" | "subject_on_top" | "replace_background" | "remove_object" | "upscale_clip" => {
                 let run = match self.pick_run(a) {
                     Ok(r) => r,
                     Err(m) => return Ok(fail(m)),
@@ -4588,9 +4645,16 @@ impl ToolSession {
                 r
             }
             "render" => {
-                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile"), "actor": self.actor()});
+                let mut body = json!({"outFile": arg(a, "outFile"), "actor": self.actor()});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
-                for k in ["size", "quality", "format", "alpha", "subtitles"] {
+                for k in [
+                    "preset",
+                    "size",
+                    "quality",
+                    "format",
+                    "alpha",
+                    "subtitles",
+                ] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
                         body[k] = v.clone();
                     }
@@ -5157,6 +5221,7 @@ mod tests {
             ("subject_on_top", "/api/vfx/subject-on-top"),
             ("replace_background", "/api/vfx/replace-background"),
             ("remove_object", "/api/vfx/remove-object"),
+            ("upscale_clip", "/api/vfx/upscale"),
         ] {
             assert_eq!(
                 vfx_request(tool, a.as_object().unwrap(), &actor, None).0,

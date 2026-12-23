@@ -166,10 +166,11 @@ async fn effect_at_path(
         .map_err(|e| ApiError::internal(format!("reading the effect page failed: {e}")))?
         .map_err(|why| ApiError::invalid(format!("{path}: {why}")))?;
     let p = &state.project;
+    let (width, height) = page_size(&Query::of(uri), p)?;
     let config = json!({
         "fps": js_json_number(p.fps),
-        "width": p.width,
-        "height": p.height,
+        "width": width,
+        "height": height,
     });
     let html = inject_effect_page(&text, &origin_of(headers), &token_query(mt), &config);
     Ok((
@@ -327,6 +328,17 @@ async fn scene_page(
     scene_page_for(&app, &headers, &uri, &dir, src, mt).await
 }
 
+/// The frame a page is laid out in: `?size=1080x1920`, a timeline's own, else the project's.
+fn page_size(q: &Query, p: &ovs_project::Project) -> ApiResult<(i64, i64)> {
+    let Some(size) = q.get("size")? else {
+        return Ok((p.width, p.height));
+    };
+    let side = |s: &str| s.parse::<i64>().ok().filter(|n| (1..=16384).contains(n));
+    size.split_once('x')
+        .and_then(|(w, h)| Some((side(w)?, side(h)?)))
+        .ok_or_else(|| ApiError::invalid("size: <width>x<height>"))
+}
+
 async fn scene_page_for(
     app: &AppState,
     headers: &HeaderMap,
@@ -354,12 +366,13 @@ async fn scene_page_for(
             _ => return Err(ApiError::invalid("props must be a JSON object")),
         },
     };
-    // R37: scenes lay out at the project size; the studio scales the iframe.
+    // R37: scenes lay out at the size of their timeline; the studio scales the iframe.
     let p = &state.project;
+    let (width, height) = page_size(&q, p)?;
     let config = json!({
         "fps": js_json_number(p.fps),
-        "width": p.width,
-        "height": p.height,
+        "width": width,
+        "height": height,
         "durationInFrames": duration.unwrap_or(1),
         "props": props,
     });

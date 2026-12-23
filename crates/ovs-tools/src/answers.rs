@@ -102,6 +102,11 @@ pub(crate) fn project_summary(opened: &Value, sequences: &[Value]) -> Value {
                 "tracks": tracks.len(), "clips": items().count(), "markers": count(&s["markers"]),
                 "pendingComments": comments.filter(|c| c["status"] == "pending" || c["status"] == "sent").count(),
             });
+            if let Some(size) = s["size"].as_object() {
+                for k in ["width", "height"] {
+                    out[k] = size[k].clone();
+                }
+            }
             for (key, id) in [("open", &opened["openSequence"]), ("main", &p["mainSequence"])] {
                 if s["id"] == *id {
                     out[key] = json!(true);

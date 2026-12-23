@@ -160,6 +160,7 @@ fn bare(state: &State, seq: &Sequence, track: usize, clip: &ClipItem, asset: &As
     (c.color, c.effects, c.shapes) = (None, None, None);
     (c.transition, c.fade_in, c.fade_out) = (None, None, None);
     let mut only = seq.clone();
+    only.size = None;
     only.tracks = vec![seq.tracks[track].clone()];
     only.tracks[0].items = vec![Item::Clip(c)];
     only.tracks[0].muted = false;

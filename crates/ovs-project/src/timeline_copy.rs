@@ -3,10 +3,11 @@
 //! ducks under) points at that part's copy. Comments stay with the original: they are requests about it.
 use std::collections::HashMap;
 
+use indexmap::IndexMap;
 use serde_json::{Value, json};
 
 use crate::ids::new_id;
-use crate::schema::{Sequence, Track, TrackKind};
+use crate::schema::{Item, Sequence, Track, TrackKind};
 
 /// `from` as a new sequence called `name`.
 pub fn copy_sequence(from: &Sequence, name: &str) -> Sequence {
@@ -53,6 +54,41 @@ pub fn copy_sequence(from: &Sequence, name: &str) -> Sequence {
     to
 }
 
+/// Sequence `id` as a new one called `name`, with copies of all that lie in it, so that none of it is another's too: what
+/// a version in another shape needs. The inner ones come first, each called its name and then `mark`.
+pub fn copy_with_nested(
+    all: &IndexMap<String, Sequence>,
+    id: &str,
+    name: &str,
+    mark: &str,
+) -> Vec<Sequence> {
+    fn copy(
+        all: &IndexMap<String, Sequence>,
+        id: &str,
+        name: Option<&str>,
+        mark: &str,
+        made: &mut IndexMap<String, Sequence>,
+    ) {
+        let Some(from) = all.get(id).filter(|_| !made.contains_key(id)) else {
+            return;
+        };
+        let called = name.map_or_else(|| format!("{} {mark}", from.name), str::to_string);
+        let mut to = copy_sequence(from, &called);
+        for it in to.tracks.iter_mut().flat_map(|t| &mut t.items) {
+            if let Item::Sequence(s) = it {
+                copy(all, &s.sequence, None, mark, made);
+                if let Some(inner) = made.get(&s.sequence) {
+                    s.sequence = inner.id.clone();
+                }
+            }
+        }
+        made.insert(id.to_string(), to);
+    }
+    let mut made = IndexMap::new();
+    copy(all, id, Some(name), mark, &mut made);
+    made.into_values().collect()
+}
+
 /// An empty sequence called `name`, with the tracks a new project has.
 pub fn empty_sequence(name: &str) -> Sequence {
     let track = |kind, name: &str| Track {
@@ -83,5 +119,6 @@ pub fn empty_sequence(name: &str) -> Sequence {
         markers: vec![],
         comments: vec![],
         master_db: None,
+        size: None,
     }
 }

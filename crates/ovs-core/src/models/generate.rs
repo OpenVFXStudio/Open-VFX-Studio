@@ -469,6 +469,8 @@ fn made_of(r: &Recipe, addons: &[Value], guides: &[Value]) -> Map<String, Value>
     }
     if let Some(repo) = r.repo.as_ref().or_else(|| r.files.first().map(|f| &f.repo)) {
         made["page"] = json!(hf_page(repo));
+    } else if let Some(page) = super::release::page_of(r) {
+        made["page"] = json!(page);
     }
     let mut meta = Map::new();
     meta.insert("made".into(), made);
@@ -535,9 +537,15 @@ fn prepare_with(
             recipe.name
         )));
     }
+    if super::contract::does(&recipe, super::between::BETWEEN) {
+        return Err(ApiError::invalid(format!(
+            "{} makes nothing by itself: it draws the frames in between for a slowed clip (set_speed with smooth).",
+            recipe.name
+        )));
+    }
     if let Some(job) = super::pictures::job_of(&recipe) {
         return Err(ApiError::invalid(format!(
-            "{} does a VFX tool's work ({job}) on a clip: use remove_object, or make_mask with cutout.",
+            "{} does a VFX tool's work ({job}) on a clip: use remove_object, make_mask with cutout, or upscale_clip.",
             recipe.name
         )));
     }
@@ -654,6 +662,14 @@ pub fn engine_job(
             .collect();
         job["offline"] = json!(true);
         job["modelFiles"] = Value::Object(files);
+    }
+    // `util.model_file` finds them beside the cache.
+    if !r.releases.is_empty() {
+        let files = r
+            .releases
+            .iter()
+            .map(|f| (f.name().into(), json!(f.sha256)));
+        job["releaseFiles"] = Value::Object(files.collect());
     }
     // This PC's build of a collection entry: its adapter file, and what it hands to it.
     if let Some(b) = &r.entry.build {

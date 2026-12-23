@@ -141,16 +141,28 @@ impl PicturesIn {
     }
 }
 
-/// Writes pictures into `file` without loss (FFV1).
+/// Writes pictures into a file.
 pub struct PicturesOut {
     program: Program,
     to: ChildStdin,
 }
 
 impl PicturesOut {
+    /// Without loss (FFV1).
     pub fn create(file: &Path, size: (u32, u32), as_: Pixels, fps: f64) -> Result<PicturesOut> {
-        let (size, fps) = (format!("{}x{}", size.0, size.1), fps.to_string());
         let kept = if as_ == Pixels::Rgb { "bgr0" } else { "gray" };
+        PicturesOut::coded(file, size, as_, fps, &["-c:v", "ffv1", "-pix_fmt", kept])
+    }
+
+    /// With `code`, what ffmpeg is told for the output (its filters too).
+    pub fn coded<S: AsRef<std::ffi::OsStr>>(
+        file: &Path,
+        size: (u32, u32),
+        as_: Pixels,
+        fps: f64,
+        code: &[S],
+    ) -> Result<PicturesOut> {
+        let (size, fps) = (format!("{}x{}", size.0, size.1), fps.to_string());
         let mut args: Vec<OsString> = [
             "-y",
             "-f",
@@ -163,13 +175,10 @@ impl PicturesOut {
             &fps,
             "-i",
             "pipe:0",
-            "-c:v",
-            "ffv1",
-            "-pix_fmt",
-            kept,
         ]
         .map(os)
         .into();
+        args.extend(code.iter().map(|a| a.as_ref().to_owned()));
         args.push(file.into());
         let (program, to, _) = Program::start(&args, Stdio::piped(), Stdio::null())?;
         Ok(PicturesOut {

@@ -11,6 +11,7 @@ import { projectJa } from './ja/project'
 import { storageJa } from './ja/storage'
 import { collectionJa, filtersJa, needsJa, noiseJa, pausesJa, saidJa, voiceJa, spokenJa, trackJa } from './ja/tools'
 import { pastedJa } from './pasted'
+import { reframeJa } from './reframe'
 import { wordsJa } from './ja/words'
 import { workJa } from './ja/work'
 import { timelinesJa } from './timelines'
@@ -24,6 +25,7 @@ export const ja: Messages = {
   words: wordsJa,
   spoken: spokenJa,
   pasted: pastedJa,
+  reframe: reframeJa,
   ...modelsJa,
   ...editorJa,
   ...workJa,

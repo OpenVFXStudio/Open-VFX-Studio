@@ -137,6 +137,11 @@ own tracks, captions, markers and length.
 - `render` exports one timeline. When the user asks for "the video" and there are several, name the one you render.
 - One timeline can lie in another as a clip (`apply_ops`: `addItem` with `{type: "sequence", start, sequence, in, out}`, frames): a
   change in it shows wherever it lies. Never one that holds the other, not through a third either.
+- **Another shape** (a Short of a wide film): `edit_timelines(action: "duplicate", width: 1080, height: 1920)`. Everything is fitted
+  into the new frame, also in the timelines that lie in it (they are copied too), and the wide one stays as it is. Then look at
+  every shot (`get_frame`) and move what the frame cuts off. `"resize"` gives a timeline that is there another size. Only timelines
+  of one size can lie in each other. `setProject` with a size changes every timeline that has none of its own.
+- A copy of the whole project (`new_project` with `copyOf`) is for a separate video, or a version kept before big changes.
 - Rename and delete only your own, or when the user asks.
 
 ## The media library

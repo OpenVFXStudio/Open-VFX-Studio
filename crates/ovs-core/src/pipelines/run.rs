@@ -275,7 +275,8 @@ fn made_of(card: &RecipeCard, models: &[Recipe], addons: &[Addon]) -> Map<String
                 .repo
                 .as_ref()
                 .or_else(|| r.files.first().map(|f| &f.repo))
-                .map(|repo| format!("https://huggingface.co/{repo}"));
+                .map(|repo| format!("https://huggingface.co/{repo}"))
+                .or_else(|| crate::models::release::page_of(r));
             (
                 label,
                 made_item(

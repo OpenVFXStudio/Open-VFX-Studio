@@ -13,6 +13,7 @@ pub mod addons;
 pub mod again;
 pub mod agent;
 pub mod agent_family;
+pub mod between;
 pub mod builds;
 mod caption_times;
 pub(crate) mod captions;
@@ -42,6 +43,7 @@ pub mod points;
 pub mod recipe;
 pub mod recipe_card;
 pub mod registry;
+pub mod release;
 pub mod routes;
 pub mod runners;
 pub mod said;
@@ -51,6 +53,7 @@ pub mod storage;
 pub mod store;
 pub mod sysinfo;
 pub mod trial;
+mod upscale_try;
 pub mod variants;
 pub mod verdict;
 pub mod work;
@@ -537,7 +540,9 @@ impl Models {
         let Some(r) = self.recipe(id) else {
             return self.paths.python().is_file();
         };
-        kept::fits(self, &r) && install::python_for(self, &r).is_file()
+        kept::fits(self, &r)
+            && install::python_for(self, &r).is_file()
+            && release::there(&self.paths, &r)
     }
 
     /// It is in the models' folder, but this home neither put it there nor checked it: Install does.

@@ -5,6 +5,7 @@ import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, pausesPtBR, saidPtBR, voicePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
 import { pastedPtBR } from './pasted'
+import { reframePtBR } from './reframe'
 import { storagePtBR } from './pt-BR/storage'
 
 const f = formatsOf('pt-BR')
@@ -416,6 +417,7 @@ export const ptBR: Messages = {
   words: wordsPtBR,
   spoken: spokenPtBR,
   pasted: pastedPtBR,
+  reframe: reframePtBR,
 
   tabs: { media: 'Mídia', generate: 'Gerar', captions: 'Legendas', vfx: 'VFX', agent: 'Agente', comments: 'Comentários', history: 'Histórico', jobs: 'Tarefas' },
 
@@ -743,6 +745,13 @@ export const ptBR: Messages = {
     speedSection: 'Velocidade',
     speed: 'Velocidade',
     reverse: 'Reverso',
+    smooth: {
+      title: 'Fluido',
+      hint: 'Cria os quadros intermediários para a câmera lenta não engasgar.',
+      notYet: 'Os quadros para esta velocidade ainda não foram criados, então o clipe ainda engasga.',
+      plain: 'Com máscara ou estabilização, ele só engasga aqui. O vídeo exportado fica fluido.',
+      exportNotYet: 'Um clipe fluido ainda não tem todos os quadros. Desative e ative Fluido de novo na aba Velocidade dele.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `Adicionar um keyframe: ${name}`,
     removeKey: (name) => `Remover o keyframe: ${name}`,
@@ -894,6 +903,16 @@ export const ptBR: Messages = {
     removePicked: 'Remove o assunto que você selecionou.',
     removeFound: (x) => `Remove o objeto encontrado ${x}.`,
     makeBg: 'Gerar',
+    upscale: {
+      title: 'Qualidade da imagem',
+      go: 'Aumentar resolução',
+      size: 'Novo tamanho',
+      project: 'Tamanho do projeto',
+      hint: 'Desenha detalhes mais finos. Compare rostos pequenos com o original.',
+      enough: 'Este clipe já tem pixels suficientes para o tamanho dele.',
+      seeThrough: 'Um arquivo com partes transparentes não pode ter a resolução aumentada.',
+      tooLarge: 'Esta imagem é grande demais para aumentar mais.',
+    },
     offer: (name) => `Uma máscara feita ${by(name)} está pronta para este clipe.`,
     applyOffer: 'Aplicar máscara',
     dismiss: 'Dispensar',
@@ -1708,6 +1727,7 @@ export const ptBR: Messages = {
       set_shape_masks: 'Desenhar máscaras',
       set_steady: 'Estabilizar um clipe',
       track_object: 'Rastrear um objeto',
+      reframe: 'Manter alguém no quadro',
       set_blur: 'Alterar uma área desfocada',
       add_marker: 'Adicionar um marcador',
       set_marker: 'Alterar um marcador',
@@ -1757,6 +1777,7 @@ export const ptBR: Messages = {
       subject_on_top: 'Colocar o assunto na frente',
       replace_background: 'Trocar o fundo',
       remove_object: 'Remover um objeto',
+      upscale_clip: 'Aumentar a resolução de um clipe',
       run_chain: 'Executar etapas em ordem',
       get_status: 'Verificar o que o OVS está fazendo',
       list_projects: 'Listar projetos recentes',
@@ -2004,6 +2025,9 @@ export const ptBR: Messages = {
       technique: (s) => `Técnica: ${s}`,
       'vfx-mask': (s) => `Máscara: ${s}`,
       'vfx-remove': (s) => `Remover objeto: ${s}`,
+      'vfx-upscale': (s) => `Aumentar resolução: ${s}`,
+      smooth: (s) => `Câmera lenta fluida: ${s}`,
+      'smooth-own': (s) => `Câmera lenta fluida: ${s}`,
       'vfx-find': (s) => `Encontrar: ${s}`,
       'vfx-preview': (s) => `Prévia da máscara: ${s}`,
       chain: (s) => `Sequência de etapas: ${s}`,
@@ -2194,7 +2218,7 @@ export const ptBR: Messages = {
     captions: 'Legendas',
     groupLabel: (name, x) => `Grupo ${name}: ${n(x, 'trilha', 'trilhas')}`,
     trackCount: (x) => n(x, 'trilha', 'trilhas'),
-    made: { behindSubject: 'Atrás do assunto', subject: 'Assunto', background: 'Fundo', screen: 'Tela', screenSound: 'Som do computador', webcam: 'Webcam', mic: 'Microfone' },
+    made: { behindSubject: 'Atrás do assunto', subject: 'Assunto', background: 'Fundo', backgroundBlur: 'Desfoque do fundo', screen: 'Tela', screenSound: 'Som do computador', webcam: 'Webcam', mic: 'Microfone' },
     openGroup: (name) => `Abrir o grupo ${name}`,
     closeGroup: (name) => `Fechar o grupo ${name}`,
     open: 'Abrir',

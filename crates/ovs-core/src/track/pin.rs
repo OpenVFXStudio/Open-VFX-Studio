@@ -199,10 +199,10 @@ impl Went {
 }
 
 /// One value over key times, in order.
-type Samples = Vec<(i64, f64)>;
+pub(super) type Samples = Vec<(i64, f64)>;
 
 /// The fewest of `s` that, joined by straight lines, stay within `near` of all of them; in their own order.
-fn fewest(s: &Samples, near: f64) -> Samples {
+pub(super) fn fewest(s: &Samples, near: f64) -> Samples {
     let mut out = vec![];
     let Some(&first) = s.first() else { return out };
     if s.iter().all(|p| (p.1 - first.1).abs() <= near) {

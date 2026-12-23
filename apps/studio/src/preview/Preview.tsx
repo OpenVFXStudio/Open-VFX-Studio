@@ -29,11 +29,13 @@ import { BlurEditor } from './BlurEditor'
 import { fitted, useShapeMask } from './shapes'
 import { CutTools } from '../cut/CutTools'
 import { FollowPoint } from '../track/FollowPoint'
+import { ReframePoint } from '../track/ReframePoint'
 import { useCut } from '../cut/state'
 import { GradedMedia } from './GradedMedia'
 import { cutProgress, isCutKind } from '@ovs/project/cuts'
 import { channelGain } from '@ovs/project/levels'
 import { useFollowDucking } from '../sound/ducking'
+import { useSmoothMade } from '../smooth/made'
 import { useLiveSound } from '../sound/live'
 import { useChannels } from './channels'
 import { dropSound, IDENTITY, playSound, restAudio, silence } from './soundGraph'
@@ -42,6 +44,7 @@ import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState
 import { cutLayers, cutsAhead, effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, steadyRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
 import { onEveryTick, windowHidden } from './ticker'
+import { useSizeQuery } from '../timeline/frame'
 import { playSpan, toggleLoop } from '../timeline/marks'
 import { command, tooltip, withKey, type CommandId } from '../timeline/commands'
 import { dialogOpen } from '../ui/dialogKeys'
@@ -125,9 +128,10 @@ type SpeedMedia = { path: string | null; state: 'none' | 'making' | 'ready' | 'u
  * A clip's speed media (`/api/speed/*`, Task 11): a reversed clip's reversed proxy or a clip's speed WAV. Asks the
  * core, then again each second while it is being made; stops when the clip leaves the screen or is edited (a new
  * request). `unavailable` (no H.264 encoder, a picture with transparency, a failed job, a refused request): the
- * preview does without it. `retry`: the file did not load (pruned since): forget it and ask again.
+ * preview does without it. `retry`: the file did not load (pruned since): forget it and ask again. A new `again` asks once
+ * more and plays what is there meanwhile.
  */
-export function useSpeedMedia(request: string | null, version = ''): SpeedMedia & { retry: () => void } {
+export function useSpeedMedia(request: string | null, version = '', again = 0): SpeedMedia & { retry: () => void } {
   const key = request ? speedKey(request, version) : ''
   const known = (): SpeedMedia => {
     if (!key) return { path: null, state: 'none' }
@@ -136,10 +140,13 @@ export function useSpeedMedia(request: string | null, version = ''): SpeedMedia 
   }
   const [media, setMedia] = useState<SpeedMedia>(known)
   const [attempt, setAttempt] = useState(0)
+  const asked = useRef(again)
   useEffect(() => {
+    const anew = asked.current !== again
+    asked.current = again
     const now = known()
     setMedia((m) => (m.path === now.path && m.state === now.state ? m : now))
-    if (!request || speedReady.has(key)) return
+    if (!request || (speedReady.has(key) && !anew)) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     // The job seen making it: another one in its place means that one failed (the core cannot make it).
@@ -168,7 +175,7 @@ export function useSpeedMedia(request: string | null, version = ''): SpeedMedia 
       if (timer) clearTimeout(timer)
     }
     // `key` holds the request and the version.
-  }, [key, attempt])
+  }, [key, attempt, again])
   const retry = useCallback(() => {
     speedReady.delete(key)
     madeMediaChanged()
@@ -273,7 +280,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
     const orig = playing && layer.type === 'video' && layer.linkedTo ? shownTime(layer.linkedTo) : undefined
     if (orig !== undefined) {
       const t = followLinked(clock.base + clock.sign * el.currentTime, orig, fps)
-      if (t !== null) el.currentTime = clock.sign * (t - clock.base)
+      if (t !== null) el.currentTime = (t - clock.base) / clock.sign
     }
     // Speed changes the tempo, never the pitch.
     el.preservesPitch = true
@@ -369,7 +376,8 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   const propsQuery = initialProps.current.length <= 8192 ? `&props=${encodeURIComponent(initialProps.current)}` : ''
   // At the scene's own path, the media token in the path: a folder scene's relative files resolve inside it.
   const path = layer.src.split('/').map(encodeURIComponent).join('/')
-  const src = `/media/__ovs__/${encodeURIComponent(mt)}/${path}?scene=1&duration=${layer.duration}${propsQuery}${version ? `&v=${encodeURIComponent(version)}` : ''}${reloads ? `&r=${reloads}` : ''}`
+  const size = useSizeQuery()
+  const src = `/media/__ovs__/${encodeURIComponent(mt)}/${path}?scene=1&duration=${layer.duration}${size}${propsQuery}${version ? `&v=${encodeURIComponent(version)}` : ''}${reloads ? `&r=${reloads}` : ''}`
   // The box is the whole frame on the stage (its scale is in the box's transform): the W×H page is drawn to fit it.
   const k = stageW / W
   const { box, inner } = boxStyle(layer, W, H)
@@ -411,12 +419,14 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
   const steadied = useSpeedMedia(steadyRequest(layer), layer.steady?.version)
   const { path, making, failed } = useMaskedPath(steadied.path ? null : layer)
   const reverse = layer.speed?.reverse ? layer.speed : null
-  const proxy = useSpeedMedia(reverse && !layer.mask && !layer.steady ? speedRequest(layer) : null, reverse?.version)
+  const smoothed = useSpeedMedia(layer.speed?.smooth?.request ?? null, layer.speed?.smooth?.version, useSmoothMade((s) => s.n))
+  const smooth = layer.speed?.smooth?.file?.path
+  const proxy = useSpeedMedia(reverse && !smooth && !layer.mask && !layer.steady ? speedRequest(layer) : null, reverse?.version)
   const reversed = proxy.path
-  const file = steadied.path ?? reversed ?? path
+  const file = smooth ?? steadied.path ?? reversed ?? path
   const url = file ? mediaUrl(file, mt) : assetUrl(layer.assetId, layer.variant, mt) + (layer.version ? `&v=${encodeURIComponent(layer.version)}` : '')
   // Where its element is kept, by the file it plays (the player model's rule, shared with the effect host's video).
-  const { at, play, clock, stepped } = mediaTiming(layer, steadied.path ? 'steadied' : reversed ? 'reversed' : path ? 'masked' : 'asset', fps)
+  const { at, play, clock, stepped } = mediaTiming(layer, smooth ? 'smooth' : steadied.path ? 'steadied' : reversed ? 'reversed' : path ? 'masked' : 'asset', fps)
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
   useEffect(() => noteSize(layer.itemId, media), [layer.itemId, media])
@@ -431,7 +441,7 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
       {/* Always this box, graded or not: a first colour edit keeps the same <video> (no reload). The effect frame
           grades a clip it shows itself. */}
       <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} chroma={uncut || effect?.shown ? undefined : layer.chroma} source={url} id={layer.itemId}>
-        <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={steadied.path ? steadied.retry : reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
+        <Media layer={layer} url={url} at={at} play={play} frame={frame} fps={fps} rate={rate} clock={clock} stepped={stepped} parked={parked} onError={smooth ? smoothed.retry : steadied.path ? steadied.retry : reversed ? proxy.retry : undefined} onSize={setMedia} onElement={effect?.onElement} />
       </GradedMedia>
       {making && <span className="mask-badge sweep">{m.preview.preparingMask}</span>}
       {failed && <span className="mask-badge">{m.preview.maskFailed}</span>}
@@ -1005,6 +1015,7 @@ export function Preview() {
           <ControlEditor />
         </div>
         <BeforeBadge />
+        <ReframePoint />
         <VoiceOverPicture />
       </div>
       <div ref={bar} className="transport">

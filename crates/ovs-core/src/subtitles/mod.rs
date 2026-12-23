@@ -236,7 +236,8 @@ async fn import(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Jso
         .opt_str("sequence")?
         .map_or_else(|| app.svc.open_sequence(), Ok)?;
     let seq = sequence_of(&state, &id)?;
-    let size = (state.project.width, state.project.height);
+    let size = state.frame_of(&seq.id);
+    let size = (size.width, size.height);
     let (ops, tracks) = import_ops(seq, &lanes, &stem, size);
     let run = app.svc.open_run(run_id.as_deref());
     let what = format!("Import {file}");

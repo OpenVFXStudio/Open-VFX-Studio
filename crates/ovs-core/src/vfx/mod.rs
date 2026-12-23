@@ -1,13 +1,15 @@
 //! VFX (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): masks on clips made by jobs (SAM 2.1
 //! tracking, BiRefNet cut-outs), finding objects by words, and the apply rules. People (studio), people through the
 //! agent and the agent on its own all use these same functions.
-mod choice;
+pub(crate) mod choice;
 pub mod effects;
 pub mod geometry;
+pub(crate) mod new_file;
 mod parts;
 pub mod pick;
 pub mod preview;
 pub mod routes;
+mod upscale;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -239,6 +241,8 @@ fn locate(dir: &Path, state: &State, item: &str, sequence: Option<&str>) -> ApiR
                     return Err(ApiError::invalid(format!("{item} is sound, not a picture")));
                 }
                 let p = &state.project;
+                let size = p.frame_of(seq);
+                let (w, h) = (size.width as f64, size.height as f64);
                 let src_path = crate::import::resolve(dir, &a.path);
                 let shown = (a.kind == AssetKind::Video).then_some(&src_path);
                 let shown = shown.and_then(|f| ovs_media::shown_size(f));
@@ -247,13 +251,10 @@ fn locate(dir: &Path, state: &State, item: &str, sequence: Option<&str>) -> ApiR
                     track: t.id.clone(),
                     clip: c.clone(),
                     fps: p.fps,
-                    out_size: (p.width as f64, p.height as f64),
+                    out_size: (w, h),
                     src_size: match shown {
                         Some((w, h)) => (f64::from(w), f64::from(h)),
-                        None => (
-                            a.width.unwrap_or(p.width as f64),
-                            a.height.unwrap_or(p.height as f64),
-                        ),
+                        None => (a.width.unwrap_or(w), a.height.unwrap_or(h)),
                     },
                     src_path,
                     src_kind: a.kind,

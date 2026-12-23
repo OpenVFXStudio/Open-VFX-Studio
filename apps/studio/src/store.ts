@@ -11,7 +11,7 @@
 //  - Re-sync (reconnect, gap): serialized, latest wins; confirmed = fresh server state; pending batches whose
 //    POST already succeeded are already in it and are dropped (their later echo is dropped by revision, R30).
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
-import { applyOps, withIds, type Actor, type Clipboard, type Comment, type Op, type OpState, type Project, type Sequence } from '@ovs/project'
+import { applyOps, projectAs, withIds, type Actor, type Clipboard, type Comment, type Op, type OpState, type Project, type Sequence } from '@ovs/project'
 import { api as realApi, ApiError, type Api } from './api'
 import { plainError, plainRefusal, type Refused } from './errors'
 import type { ReleaseNotes, UpdateState } from './desktop'
@@ -315,6 +315,7 @@ export interface StudioState {
   loop: boolean
   /** The preview is playing (either way). */
   playing: boolean
+  /** With the size of the open timeline, where that one has its own. */
   project: Project | null
   dir: string | null
   /** A newly opened project's history is on its way: History shows its rows' shape until the side read lands. */
@@ -414,6 +415,8 @@ export interface StudioState {
   pathPrompt: PathAction | null
   /** The New project dialog is open (name, folder, format, frame rate). */
   newProjectOpen: boolean
+  /** The project File > Save a copy makes one of, while its dialog is open. */
+  saveCopyOf: { dir: string; name: string } | null
   /** The Render video dialog is open (size, quality, where). */
   renderOpen: boolean
   /** Dark / light mode: the user's choice, and what it resolves to now (System follows the OS). */
@@ -466,6 +469,8 @@ export interface StudioState {
   /** Turns one of the timeline's switches over, and keeps it. */
   toggleEdit(what: EditSwitch): void
   setCurrentSequence(id: string): void
+  /** Shows a timeline without making it the open one: while a voice is recorded for it. */
+  showSequence(id: string): void
   setTab(tab: SideTab): void
   setAgentOpen(open: boolean): void
   toggleAgent(): void
@@ -476,6 +481,7 @@ export interface StudioState {
   saveAgentSettings(patch: Partial<AgentSettings>): Promise<boolean>
   setPathPrompt(p: PathAction | null): void
   setNewProjectOpen(open: boolean): void
+  setSaveCopyOf(of: { dir: string; name: string } | null): void
   setRenderOpen(open: boolean): void
   setTheme(t: ThemePref): void
   setLanguage(l: LangPref): void
@@ -486,8 +492,9 @@ export interface StudioState {
 /** A toast's subject: the assets it says are made, the technique pin it says moved, the style an agent changed (its
  *  Open shows Settings › Styles at that style; `id` null: at the list), or the project a recording waits for (its Open
  *  opens that project), or the tracks that held a ripple up (its button leaves them out of it and closes the gap: act.ts;
- *  `by` is the command whose key does it too, pressed again while the playhead is at `at`). */
-export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void; by?: 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'; at?: number }
+ *  `by` is the command whose key does it too, pressed again while the playhead is at `at`), or what can be done next (its
+ *  button does it). */
+export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void; offer?: { label: string; run: () => void }; by?: 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'; at?: number }
 
 /** The toast when an agent changed the styles, in the user's language. */
 export function styleToast(who: string, news: StyleNews, m: (typeof MESSAGES)[Lang]): string {
@@ -582,6 +589,9 @@ const noProject = () =>
 
 export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>> {
   let confirmed: OpState | null = null
+  /** The project with its own size, and as the open timeline shows it (`shownAs`). */
+  let whole: Project | null = null
+  let sized: { of: Project; size: { width: number; height: number }; shown: Project } | null = null
   /** Server revision (R30) that `confirmed` reflects. */
   let confirmedRev = 0
   /** The newest revision in the project's folder; and the last `save` event since a snapshot was asked for. */
@@ -642,6 +652,16 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
      * confirmed and is dropped first (no replay, no toast). Of the rest, one that no longer applies is dropped; that
      * toasts unless `quiet` or the batch may already be inside a snapshot (`maybeIn`).
      */
+    /** The project as the open timeline shows it, the same object as long as nothing about it changes. */
+    const shownAs = (sequences: OpState['sequences'], id: string | null): Project => {
+      const size = sequences.get(id ?? '')?.size
+      if (!size) return whole!
+      if (sized?.of !== whole || sized.size.width !== size.width || sized.size.height !== size.height) sized = { of: whole!, size, shown: projectAs(whole!, { size }) }
+      return sized.shown
+    }
+
+    const open = (id: string): void => set({ currentSequence: id, ...(whole && whole.id === get().project?.id ? { project: shownAs(get().sequences, id) } : {}) })
+
     const rebase = (quiet = false): void => {
       if (!confirmed) return
       pending = pending.filter((p) => p.rev === null || p.rev > confirmedRev)
@@ -651,8 +671,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       // A voice is being recorded: it is said to the timeline that plays, whatever an agent opens meanwhile.
       const said = voiceTake(get()) ? get().currentSequence : null
       const cs = has(said) ? said : has(opened) ? opened : has(get().currentSequence) ? get().currentSequence : cur.project.mainSequence
+      whole = cur.project
       set({
-        project: cur.project,
+        project: shownAs(cur.sequences, cs),
         sequences: cur.sequences,
         currentSequence: cs,
         unsaved: unsaved(),
@@ -896,6 +917,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       whatsNew: null,
       pathPrompt: null,
       newProjectOpen: false,
+      saveCopyOf: null,
       renderOpen: false,
       theme: loadThemePref(),
       resolvedTheme: 'dark',
@@ -1137,7 +1159,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             // While the project is read again, the answer says which one is open; this may be newer.
             opened = e.sequence
             if (syncing) syncAgain = true
-            else if (get().sequences.has(e.sequence) && !voiceTake(get())) set({ currentSequence: e.sequence })
+            else if (get().sequences.has(e.sequence) && !voiceTake(get())) open(e.sequence)
             return
           case 'agent_work':
             set({ agentWork: { editing: e.editing, stopped: e.stopped, heardAt: Date.now() } })
@@ -1160,10 +1182,11 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         keepSwitch(what, on)
         set({ [what]: on } as Pick<StudioState, EditSwitch>)
       },
+      showSequence: open,
       setCurrentSequence: (currentSequence) => {
         if (voiceTake(get())) return
         opened = currentSequence
-        set({ currentSequence })
+        open(currentSequence)
       },
       setTab: (tab) => set({ tab }),
       setAgentOpen: (agentOpen) => set({ agentOpen, ...(agentOpen ? { chatUnread: false } : {}) }),
@@ -1184,6 +1207,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       },
       setPathPrompt: (pathPrompt) => set({ pathPrompt }),
       setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
+      setSaveCopyOf: (saveCopyOf) => set({ saveCopyOf }),
       setRenderOpen: (renderOpen) => set({ renderOpen }),
       setTheme: (theme) => {
         saveThemePref(theme)

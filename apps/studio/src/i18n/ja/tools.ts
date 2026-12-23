@@ -13,8 +13,8 @@ import type { voiceEn } from '../voice'
 
 export const collectionJa: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング', 'remove-object': '物体の消去' },
-    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする', 'remove-object': '動画から物体を消す' },
+    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング', 'remove-object': '物体の消去', 'upscale-video': '動画の高画質化', 'frames-between': 'なめらかなスローモーション' },
+    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする', 'remove-object': '動画から物体を消す', 'upscale-video': '動画をより大きく描き直す', 'frames-between': '2つのフレームの間のフレームを描く' },
     untried: 'この種類の PC では、まだ動作確認されていません。',
     tried: (work, card, date) => `動作確認済み: ${work} (${card}、${date})`,
     triedTook: (work, seconds, card, date) => `動作確認済み: ${work}、${seconds}秒 (${card}、${date})`,
@@ -64,6 +64,8 @@ export const needsJa: typeof needsEn = {
     'cut-out': '動画から人物を切り抜くモデルです。',
     detect: '言葉で指定した物体を探すモデルです。',
     'remove-object': '物体を消して、跡を自然に埋めるモデルです。',
+    'upscale-video': '動画をより大きく細かく描き直すモデルです。',
+    'frames-between': '2つのフレームの間のフレームを描くモデルです。',
     'speech-to-text': '話し声を文字に起こすモデルです。',
     depth: '深度マップを作るモデルです。',
     pose: '体の関節を検出するモデルです。',
@@ -81,6 +83,9 @@ export const needsJa: typeof needsEn = {
     `プロジェクト「${project}」で「${tool}」を使うために、「${job}」の処理ができるモデルが必要です。モデルライブラリに${mid(name)}(${id}) があるので、それをインストールしてください。OVS のモデルコレクションに、この PC でもっと快適に動くモデルがあれば、そちらでもかまいません。インストールする前に、サイズとライセンスを教えてください。`,
   requestFind: (kind, job, tool, project, pc) =>
     `プロジェクト「${project}」で「${tool}」を使いたいです。必要なもの: ${kind}処理の名前は「${job}」です。まず、OVS のモデルコレクションで探してください (find_models)。この PC (${pc}) で動くものがなければ、ほかで探して、どんなモデルか、サイズとライセンスを教えてください。そのうえで、write_model で使えるようにしてください。モデルが受け取るものと返すものは、get_guide("models") の "A model for one of OVS's tools" に書かれています。`,
+  older: (list) => `すでにあるモデル: ${list}。この機能ができる前に接続したモデルなので、先にエージェントが接続し直す必要があります。`,
+  requestOlder: (ids, job) =>
+    `インストール済みのモデル: ${ids}。「${job}」のルールができる前に接続したため、OVS はここでは使えません。この PC に合うものがあれば、別のモデルは探さずに、同じ id のまま write_model で「${job}」用に接続を書き直してください。`,
   noGpu: 'OVS で使える GPU なし',
 }
 
@@ -169,6 +174,7 @@ export const trackErrorsJa: typeof trackErrorsEn = {
 export const trackJobsJa: typeof trackJobsEn = {
   steady: (s) => `手ブレ補正: ${s}`,
   follow: (s) => `トラッキング: ${s}`,
+  reframe: (s) => `リフレーム: ${s}`,
   'steady-preview': (s) => `再生の準備: ${s}`,
 }
 

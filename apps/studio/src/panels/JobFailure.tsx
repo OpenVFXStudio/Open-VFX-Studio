@@ -10,6 +10,7 @@ import { useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
 import type { Job } from '../store'
 import { outcome } from '../track/follow'
+import { reframed } from '../track/reframe'
 import { Reason } from '../ui/Reason'
 
 /** Text of a program, not a sentence for the person: ffmpeg's and Python's output, a crash, or simply too much of it. */
@@ -19,6 +20,7 @@ const isLog = (text: string): boolean => text.length > 200 || /\n|exited with|en
  *  Retry button is shown, so the sentence does not end in "try again". */
 export function jobFailure(j: Pick<Job, 'kind' | 'error' | 'errorCode' | 'state' | 'result'>, m: Messages, retry: boolean): { say: string; log: string | null } {
   if (j.kind === 'follow') return { say: outcome({ ...j, state: 'failed' })!, log: j.error }
+  if (j.kind === 'reframe') return { say: reframed({ ...j, state: 'failed' })!.say, log: j.error }
   const text = j.error?.trim() ?? ''
   const cause = knownCause(text, m, retry)
   if (cause) return { say: formats().sentences([j.kind === 'render' && m.jobs.exportFailed, cause]), log: text }

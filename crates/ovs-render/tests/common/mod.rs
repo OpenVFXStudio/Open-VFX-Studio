@@ -29,6 +29,7 @@ pub fn clip(id: &str, start: i64, len: i64, asset: &str) -> Item {
         sound: None,
         beats: None,
         speed_cut: None,
+        smooth: None,
         duration: None,
         transition: None,
         fade_in: None,
@@ -107,6 +108,7 @@ pub fn empty_seq(id: &str, items: Vec<Item>) -> Sequence {
         markers: vec![],
         comments: vec![],
         master_db: None,
+        size: None,
     }
 }
 

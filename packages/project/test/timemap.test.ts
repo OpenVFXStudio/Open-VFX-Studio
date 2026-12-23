@@ -104,6 +104,11 @@ describe('clip speed', () => {
     expect(withSpeed(clip({ out: 11 }), 3, null)).toMatchObject({ duration: 4, in: 0, out: 10 })
     expect(withSpeed(clip({ out: 11 }), 2, null)).toMatchObject({ duration: 6, in: 0, out: 11 })
   })
+  it('smooth stays with another speed and goes with a plain 100 %', () => {
+    const slow = { ...withSpeed(clip(), 0.5, null), smooth: true as const }
+    expect(withSpeed(slow, 0.25, null)).toMatchObject({ speed: 0.25, smooth: true })
+    expect(withSpeed(slow, 1, null)).toEqual(clip())
+  })
   it('back to a plain 100 % removes all four fields', () => {
     const slow = withSpeed(clip(), 0.5, null)
     expect(slow.duration).toBe(60)

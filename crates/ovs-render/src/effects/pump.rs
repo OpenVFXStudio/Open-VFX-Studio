@@ -1152,6 +1152,7 @@ async fn pump(
             plan.picture,
             picture,
             w,
+            (req.speed_files.get(&l.item_id)).is_some_and(|f| f.smooth.is_some()),
             &req.cancel,
             Some(heard),
         );

@@ -1144,6 +1144,13 @@ pub struct ClipItem {
         deserialize_with = "present_int"
     )]
     pub duration: Option<i64>,
+    /// `Some(true)`: where it plays slowly it shows the frames in between, not each one again (only with `speed`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub smooth: Option<bool>,
     /// The transition on the cut at its end ([`crate::cuts`]).
     #[serde(
         default,
@@ -1690,6 +1697,16 @@ impl Schema for Item {
                     &join(path, "speedCut"),
                     "speedCut needs speed",
                 );
+                is.check(
+                    c.smooth != Some(false),
+                    &join(path, "smooth"),
+                    "Invalid literal value, expected true",
+                );
+                is.check(
+                    c.smooth.is_none() || c.speed.is_some(),
+                    &join(path, "smooth"),
+                    "smooth needs speed",
+                );
             }
             Item::Scene(s) => {
                 is.min(s.r#in, 0, &join(path, "in"));
@@ -2062,6 +2079,22 @@ pub struct Sequence {
         serialize_with = "num::ser_opt"
     )]
     pub master_db: Option<f64>,
+    /// Its own size, where it is not the project's (a vertical version beside the film). Absent: the project's.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub size: Option<FrameSize>,
+}
+
+/// The size of a picture in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameSize {
+    #[serde(deserialize_with = "num::de_int")]
+    pub width: i64,
+    #[serde(deserialize_with = "num::de_int")]
+    pub height: i64,
 }
 
 impl Sequence {
@@ -2098,6 +2131,10 @@ impl Schema for Sequence {
             c.check(is, &join(path, &format!("comments.{i}")));
         }
         check_fader(is, self.master_db, &join(path, "masterDb"));
+        if let Some(s) = self.size {
+            is.min(s.width, 1, &join(path, "size.width"));
+            is.min(s.height, 1, &join(path, "size.height"));
+        }
     }
 }
 
@@ -2363,6 +2400,20 @@ impl Schema for TechniquePin {
     }
 }
 
+impl Project {
+    pub fn size(&self) -> FrameSize {
+        FrameSize {
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    /// The size of the picture of a sequence: its own, else the project's. TS `frameOf`.
+    pub fn frame_of(&self, s: &Sequence) -> FrameSize {
+        s.size.unwrap_or_else(|| self.size())
+    }
+}
+
 impl Schema for Project {
     fn check(&self, is: &mut Issues, path: &str) {
         is.check(
@@ -2425,7 +2476,7 @@ fn pro_item(it: &Item) -> bool {
         || it.transition().is_some()
         || it.fades() != (None, None)
         || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(|c| c.has_grade() || c.has_pick()))
-        || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some())
+        || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some() || c.smooth.is_some())
         || it.sound_fades() != (None, None)
         || matches!(it, Item::Scene(s) if s.shapes.is_some())
         || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some() || c.heard.is_some())
@@ -2435,7 +2486,8 @@ fn pro_item(it: &Item) -> bool {
 
 /// The same for a whole sequence. The TS `proSequence`.
 fn pro_sequence(s: &Sequence) -> bool {
-    s.uses_sound()
+    s.size.is_some()
+        || s.uses_sound()
         || s.tracks
             .iter()
             .any(|t| t.look.is_some() || t.items.iter().any(pro_item))

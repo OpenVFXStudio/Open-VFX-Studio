@@ -23,6 +23,8 @@ use crate::models::recipe_card::RecipeCard;
 use crate::noise::Asked;
 use crate::service::ProjectService;
 use crate::track::follow::Pin;
+use crate::track::reframe::Reframed;
+use crate::vfx::new_file::New;
 use crate::vfx::{After, MadeFor, Vfx};
 
 /// The file a result waits in, inside its job's folder.
@@ -75,12 +77,8 @@ pub(crate) enum What {
         asset: Value,
         after: After,
     },
-    /// `crate::vfx::effects::land_cleaned`.
-    Cleaned {
-        made_for: MadeFor,
-        file: String,
-        from_sec: f64,
-    },
+    /// `crate::vfx::new_file`.
+    Cleaned(New),
     /// `crate::models::captions::place`.
     Captions {
         inputs: Map<String, Value>,
@@ -97,8 +95,12 @@ pub(crate) enum What {
         path: Followed,
         area: [f64; 4],
     },
+    /// `crate::track::reframe::put`.
+    Reframe(Reframed),
     /// `crate::noise::put`: the cleaned sound is in the project already.
     CleanSound(Asked),
+    /// `crate::smooth::put`: the smooth pictures are in the project already.
+    Smooth(crate::smooth::Asked),
 }
 
 /// Checked as a job starts: the project it was asked in may have been deleted, or be on a drive that is gone, while the
@@ -252,16 +254,7 @@ async fn land(
             asset,
             after,
         } => crate::vfx::land_mask(vfx, svc, project, &made_for, asset, &after, actor, run_id),
-        What::Cleaned {
-            made_for,
-            file,
-            from_sec,
-        } => {
-            crate::vfx::effects::land_cleaned(
-                svc, project, &made_for, &file, from_sec, actor, run_id,
-            )
-            .await
-        }
+        What::Cleaned(new) => new.put(svc, project, actor, run_id).await,
         What::Captions {
             inputs,
             segments,
@@ -304,9 +297,24 @@ async fn land(
                 run.as_deref(),
             ))
         }
+        What::Reframe(made) => {
+            let run = svc.open_run(run_id);
+            or_gone(crate::track::reframe::put(
+                svc,
+                project,
+                &made,
+                actor,
+                run.as_deref(),
+            ))
+        }
         What::CleanSound(asked) => {
             let run = svc.open_run(run_id);
             crate::noise::put(svc, project, &asked, actor, run.as_deref())
+                .map(|items| json!({ "applied": items }))
+        }
+        What::Smooth(asked) => {
+            let run = svc.open_run(run_id);
+            crate::smooth::put(svc, project, &asked, actor, run.as_deref())
                 .map(|items| json!({ "applied": items }))
         }
     };

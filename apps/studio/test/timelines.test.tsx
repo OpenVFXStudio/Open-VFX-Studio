@@ -9,6 +9,8 @@ import { RenderDialog } from '../src/panels/RenderDialog'
 import { onCommandKey } from '../src/timeline/commands'
 import { TimelineSwitch } from '../src/timeline/TimelineSwitch'
 import { copyName, freeName } from '../src/timeline/timelines'
+import { sizeQuery } from '../src/timeline/frame'
+import { sizeOps } from '../src/workspace/projectSize'
 import { useStudio } from '../src/store'
 
 const seq = (id: string, name: string, items: object[] = []): Sequence => ({ id, name, tracks: [{ id: `${id}-v`, kind: 'video', name: 'V1', muted: false, items }], markers: [], comments: [] }) as never
@@ -53,7 +55,7 @@ describe('the timelines on the bar', () => {
     expect(button().textContent).toBe('')
     expect(button().getAttribute('aria-label')).toBe('Timelines')
     fireEvent.click(button())
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['New timeline', 'Duplicate', 'Rename'])
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['New timeline', 'Duplicate', 'Rename', 'Vertical (Shorts, Reels)9:16', 'Square1:1', 'Portrait (Instagram)4:5'])
   })
 
   it('names the open one with several, and opens another at once', async () => {
@@ -80,6 +82,14 @@ describe('the timelines on the bar', () => {
     await waitFor(() => expect(sent()[1]).toEqual({ do: 'duplicate', timeline: 'q1', name: 'Main copy' }))
     expect(freeName([main])).toBe('Timeline 2')
     expect(copyName([main, seq('x', 'Main copy')], main)).toBe('Main copy 2')
+  })
+
+  it('makes a version in another shape, with the short side it has', async () => {
+    show(main, short)
+    render(<TimelineSwitch />)
+    fireEvent.click(button())
+    fireEvent.click(screen.getByRole('menuitem', { name: /9:16/ }))
+    await waitFor(() => expect(sent()).toEqual([{ do: 'duplicate', timeline: 'q1', name: 'Main 9:16', width: 1080, height: 1920 }]))
   })
 
   it('renames in its place: Enter keeps, Escape gives up', async () => {
@@ -143,6 +153,22 @@ describe('the timelines on the bar', () => {
 })
 
 describe('what goes with the open timeline', () => {
+  it('a size is that of the open one when there are several', () => {
+    show(main)
+    expect(sizeOps({ width: 1080, height: 1920 }, useStudio.getState())).toEqual([{ op: 'setProject', patch: { width: 1080, height: 1920 } }])
+    show(main, short)
+    useStudio.setState({ currentSequence: 'q2' })
+    expect(sizeOps({ height: 1920 }, useStudio.getState())).toEqual([{ op: 'setSequence', sequence: 'q2', patch: { size: { width: 1920, height: 1920 } } }])
+    expect(sizeOps({ fps: 24 }, useStudio.getState())).toEqual([{ op: 'setProject', patch: { fps: 24 } }])
+  })
+
+  it('its pages are told a size of its own', () => {
+    show(main, { ...short, size: { width: 1080, height: 1920 } })
+    expect(sizeQuery(useStudio.getState())).toBe('')
+    useStudio.setState({ currentSequence: 'q2' })
+    expect(sizeQuery(useStudio.getState())).toBe('&size=1080x1920')
+  })
+
   it('each keeps its playhead; what was chosen and a play end', () => {
     show(main, short)
     const st = useStudio.getState()

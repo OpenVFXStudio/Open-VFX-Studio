@@ -6,7 +6,8 @@ import { agentBusy, useStudio } from '../store'
 import { ContextMenu, menuAtAnchor, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { shortcutOf } from './commands'
-import { deleteTimeline, duplicateTimeline, newTimeline, openTimeline, renameTimeline, timelineName, timelinesOf } from './timelines'
+import { SHAPES, shapeOf } from '../workspace/projectSize'
+import { deleteTimeline, duplicateAs, duplicateTimeline, newTimeline, openTimeline, renameTimeline, timelineName, timelinesOf } from './timelines'
 
 const ICON = 'M4 6h10M4 12h16M8 18h9'
 
@@ -27,11 +28,16 @@ export function TimelineSwitch() {
   const name = timelineName(open, m)
   const several = all.length > 1
 
+  // The open one, so the project has its size.
+  const shape = project && shapeOf(project)
+  const others = SHAPES.filter((s) => s !== shape && s.id !== '21:9')
+
   const items: MenuItem[] = [
     ...(several ? all.map((q): MenuItem => ({ id: q.id, label: timelineName(q, m), checked: q === open, run: () => openTimeline(q.id) })) : []),
     { id: 'new', label: w.add, disabled: held, separatorBefore: several, run: () => void newTimeline() },
     { id: 'duplicate', label: m.commands.duplicate, disabled: held, run: () => void duplicateTimeline(open) },
     { id: 'rename', label: m.timeline.rename, disabled: held, run: () => setRenaming(true) },
+    ...others.map((s, i): MenuItem => ({ id: s.id, label: m.projectSettings.shapes[s.id], shortcut: s.id, disabled: held, ...(i === 0 ? { heading: w.duplicateAs } : {}), run: () => void duplicateAs(open, s) })),
     ...(several ? [{ id: 'delete', label: m.commands.delete, disabled: held, danger: true, separatorBefore: true, run: () => void deleteTimeline(open) } satisfies MenuItem] : []),
   ]
   const keys = several ? shortcutOf('nextTimeline') : undefined

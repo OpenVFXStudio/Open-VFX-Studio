@@ -11,6 +11,8 @@ const USES = {
   inpaint: { en: 'Remove things', ko: '물체 지우기', ask: 'remove the thing I point at from my video' },
   'remove-object': { en: 'Remove things', ko: '물체 지우기', ask: 'remove the thing I point at from my video' },
   'cut-out': { en: 'Remove the background', ko: '배경 지우기', ask: 'remove the background of my clip' },
+  'upscale-video': { en: 'Upscale', ko: '화질 높이기', ask: 'make my clip larger and sharper' },
+  'frames-between': { en: 'Smooth slow motion', ko: '부드러운 슬로 모션', ask: 'make my slow motion smooth' },
   depth: { en: 'Depth and pose', ko: '깊이와 포즈', ask: 'make a depth picture of my clip' },
   pose: { en: 'Depth and pose', ko: '깊이와 포즈', ask: 'find the pose of the person in my clip' },
   'pose-whole-body': { en: 'Depth and pose', ko: '깊이와 포즈', ask: 'find the pose, hands and face of the person in my clip' },
@@ -51,7 +53,7 @@ const WORDS = {
 [한국어](README.ko.md)
 
 Models that are ready to use in [Open VFX Studio](https://github.com/OpenVFXStudio/Open-VFX-Studio) (OVS). Each folder here holds only the
-small connection between OVS and a model. The model itself comes from the people who made it, on Hugging Face, when you install it.
+small connection between OVS and a model. The model itself comes from the people who made it, from Hugging Face or GitHub, when you install it.
 
 ## Install
 
@@ -79,7 +81,7 @@ keeps the licence of its makers, named above.
 [English](README.md)
 
 [Open VFX Studio](https://github.com/OpenVFXStudio/Open-VFX-Studio)(OVS)에서 바로 쓸 수 있는 모델이에요. 여기에는 OVS와 모델을 잇는
-작은 파일만 있어요. 모델은 설치할 때 만든 사람들의 Hugging Face 페이지에서 받아요.
+작은 파일만 있어요. 모델은 설치할 때 만든 사람들의 Hugging Face나 GitHub 페이지에서 받아요.
 
 ## 설치
 
@@ -173,6 +175,10 @@ function page(r) {
     '## What is downloaded',
     '',
     ...files(r.files),
+    ...(r.releases ?? []).map((f) => {
+      const [, at, tag, name] = f.url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/download\/([^/]+)\/(.+)$/)
+      return `- [${at}](https://github.com/${at}/releases/tag/${tag}), its makers' release ${tag}: ${name}`
+    }),
     ...special.flatMap(([k, b]) => [`- For ${title(k.split('-').pop())} instead:`, ...files(b.files).map((l) => `  ${l}`)]),
     '',
     `Each file's SHA-256 is in [recipe.json](recipe.json). Needs Open VFX Studio ${r.needsOvs} or newer.`,

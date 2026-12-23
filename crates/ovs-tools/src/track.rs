@@ -1,4 +1,4 @@
-//! `set_steady` and `track_object` for an agent: the same two routes as the studio's Video tab.
+//! `set_steady`, `track_object` and `reframe` for an agent: the same routes as the studio's Video tab.
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
@@ -15,13 +15,15 @@ fn request(
 ) -> (&'static str, Value) {
     let mut body = a.clone();
     body.remove("runId");
-    let path = if name == "set_steady" {
-        if body.remove("remove") == Some(json!(true)) {
-            body.insert("amount".into(), Value::Null);
+    let path = match name {
+        "set_steady" => {
+            if body.remove("remove") == Some(json!(true)) {
+                body.insert("amount".into(), Value::Null);
+            }
+            "/api/track/steady"
         }
-        "/api/track/steady"
-    } else {
-        "/api/track/follow"
+        "reframe" => "/api/track/reframe",
+        _ => "/api/track/follow",
     };
     body.insert("actor".into(), actor);
     if let Some(r) = run {

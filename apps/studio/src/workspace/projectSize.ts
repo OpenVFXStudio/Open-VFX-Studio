@@ -1,9 +1,9 @@
 // The project's own size and frame rate: the shapes offered, and the one request that changes them.
-import { SIDE } from '@ovs/project'
+import { SIDE, type Op } from '@ovs/project'
 import { api } from '../api'
 import { plainError } from '../errors'
 import { t } from '../i18n'
-import { HUMAN, useStudio } from '../store'
+import { HUMAN, useStudio, type StudioState } from '../store'
 
 export type Size = { width: number; height: number }
 
@@ -39,13 +39,24 @@ export function shapeOf(s: Size): Shape | null {
   return SHAPES.find((x) => Math.abs(r / (x.w / x.h) - 1) < (x.id === '21:9' ? 0.02 : 0.01)) ?? null
 }
 
+/** With several timelines a size is that of the open one (and of those it lies in or holds): the others keep theirs. */
+export function sizeOps(patch: Partial<Size & { fps: number }>, s: Pick<StudioState, 'project' | 'currentSequence'>): Op[] {
+  const { fps, ...size } = patch
+  if ((s.project?.sequenceIds ?? []).length < 2 || !s.currentSequence || Object.keys(size).length === 0) return [{ op: 'setProject', patch }]
+  const { width, height } = { ...s.project!, ...size }
+  return [...(fps === undefined ? [] : [{ op: 'setProject', patch: { fps } } satisfies Op]), { op: 'setSequence', sequence: s.currentSequence, patch: { size: { width, height } } }]
+}
+
 /** Changes them, as one undo step. Not applied here first, as other edits are: the core adds the size that videos stored
  *  on their side are shown at, and everything comes back with its event. */
 export async function changeProject(patch: Partial<Size & { fps: number }>): Promise<void> {
   const { sendHeld } = useStudio.getState()
   await sendHeld()
   try {
-    await api.post('/api/ops', { actor: HUMAN, ops: [{ op: 'setProject', patch }] })
+    const s = useStudio.getState()
+    const ops = sizeOps(patch, s)
+    const own = ops.some((o) => o.op === 'setSequence') && s.sequences.get(s.currentSequence ?? '')
+    await api.post('/api/ops', { actor: HUMAN, ops, ...(own ? { description: `Size of timeline ${own.name}` } : {}) })
   } catch (e) {
     useStudio.getState().showToast(t().store.editFailed(plainError(e, t())))
   }

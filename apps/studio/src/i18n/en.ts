@@ -4,6 +4,7 @@
 
 import { wordsEn } from './words'
 import { pastedEn } from './pasted'
+import { reframeEn } from './reframe'
 import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
@@ -447,6 +448,8 @@ export const en = {
   spoken: spokenEn,
   /** Paste settings (pasted.ts). */
   pasted: pastedEn,
+  /** Reframe (reframe.ts). */
+  reframe: reframeEn,
 
   tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
@@ -786,6 +789,14 @@ export const en = {
     speedSection: 'Speed',
     speed: 'Speed',
     reverse: 'Reverse',
+    /** The frames in between of a slowed clip (panels/SmoothRow.tsx). `plain`: it is smooth, but this preview does not show it. */
+    smooth: {
+      title: 'Smooth',
+      hint: 'Makes the frames in between, so slow motion does not stutter.',
+      notYet: 'The frames for this speed are not made yet, so it still stutters.',
+      plain: 'With a mask or steadying it stutters here only. The exported video is smooth.',
+      exportNotYet: 'A smooth clip does not have all its frames yet. Switch Smooth off and on again in its Speed tab.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name: string) => `Add a key: ${name}`,
     removeKey: (name: string) => `Remove the key: ${name}`,
@@ -950,6 +961,17 @@ export const en = {
     removePicked: 'Removes the subject you picked.',
     removeFound: (n: number) => `Removes found object ${n}.`,
     makeBg: 'Generate',
+    /** A clip's picture drawn larger by a model. */
+    upscale: {
+      title: 'Picture quality',
+      go: 'Upscale',
+      size: 'New size',
+      project: 'Project size',
+      hint: 'Draws finer detail. Compare small faces with the original.',
+      enough: 'This clip has enough pixels where it stands.',
+      seeThrough: 'A file with see-through parts cannot be upscaled.',
+      tooLarge: 'This picture is too large to be made larger.',
+    },
     offer: (by: string) => `A mask made by ${by} is ready for this clip.`,
     applyOffer: 'Apply mask',
     dismiss: 'Dismiss',
@@ -1825,6 +1847,7 @@ export const en = {
       set_shape_masks: 'Draw masks',
       set_steady: 'Steady a clip',
       track_object: 'Follow an object',
+      reframe: 'Keep a person in the frame',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',
@@ -1874,6 +1897,7 @@ export const en = {
       subject_on_top: 'Put the subject on top',
       replace_background: 'Replace the background',
       remove_object: 'Remove an object',
+      upscale_clip: 'Upscale a clip',
       run_chain: 'Run steps in order',
       get_status: 'Check what OVS is doing',
       list_projects: 'List recent projects',
@@ -2139,6 +2163,10 @@ export const en = {
       technique: (s: string) => `Technique: ${s}`,
       'vfx-mask': (s: string) => `Mask: ${s}`,
       'vfx-remove': (s: string) => `Remove object: ${s}`,
+      'vfx-upscale': (s: string) => `Upscale: ${s}`,
+      /** With a model, and with the file's own frames alone. */
+      smooth: (s: string) => `Smooth slow motion: ${s}`,
+      'smooth-own': (s: string) => `Smooth slow motion: ${s}`,
       'vfx-find': (s: string) => `Find: ${s}`,
       'vfx-preview': (s: string) => `Mask preview: ${s}`,
       chain: (s: string) => `Chain: ${s}`,
@@ -2366,7 +2394,7 @@ export const en = {
     groupLabel: (name: string, n: number) => `Group ${name}: ${s(n, 'track', 'tracks')}`,
     trackCount: (n: number) => s(n, 'track', 'tracks'),
     /** Tracks the core makes and names in English (timeline/rows.ts, trackName); their name in the project stays. */
-    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
+    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', backgroundBlur: 'Background blur', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
     openGroup: (name: string) => `Open group ${name}`,
     closeGroup: (name: string) => `Close group ${name}`,
     open: 'Open',

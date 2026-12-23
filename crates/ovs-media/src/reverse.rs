@@ -6,9 +6,10 @@
 use crate::bin::{ffmpeg_path, os, run};
 use crate::colour::{stream_tags, to_709};
 use crate::encoders::H264_CANDIDATES;
-use crate::grid::{grid_read_led, last_frame, lead_of};
+use crate::grid::{grid_lead, grid_read_held, last_frame};
 use crate::probe::{Probe, probe};
 use crate::proxy::alpha_decoder_args;
+use crate::stills::{Stills, stills};
 use crate::{
     CancellationToken, MediaError, ProgressFn, Result, RunOpts, TempDir, js_num, with_temp_output,
 };
@@ -97,6 +98,11 @@ pub async fn reverse_range(
         .unwrap_or_else(|| opts.fps.round() as i64)
         .max(1);
     let info = probe(src).await?;
+    let stills = if info.sparse {
+        Some(stills(src).await?)
+    } else {
+        None
+    };
     let parent = dest.parent().unwrap_or(Path::new("."));
     tokio::fs::create_dir_all(parent).await?;
     // Removed however this ends (done, failed, cancelled or dropped).
@@ -115,7 +121,8 @@ pub async fn reverse_range(
         let start = (end - piece).max(from_frame);
         let n = end - start;
         let name = format!("piece-{j:05}.{ext}");
-        let args = piece_args(src, &encoder, &opts, &info, (start, n), &work.join(&name))?;
+        let of = (&info, stills.as_deref());
+        let args = piece_args(src, &encoder, &opts, of, (start, n), &work.join(&name))?;
         run(
             &ffmpeg,
             &args,
@@ -177,7 +184,7 @@ fn piece_args(
     src: &Path,
     encoder: &str,
     opts: &ReverseOpts,
-    info: &Probe,
+    (info, stills): (&Probe, Option<&Stills>),
     (start, n): (i64, i64),
     out: &Path,
 ) -> Result<Vec<OsString>> {
@@ -191,7 +198,9 @@ fn piece_args(
     // clip: pieces of a source at another rate join without a frame shifted at their boundaries.
     // (One that starts after the last picture is that picture.)
     let last = info.pictures_end.map_or(start, |end| last_frame(end, fps));
-    let grid = grid_read_led(start.min(last), n + 2, fps, lead_of(info.sparse, fps));
+    let first = start.min(last);
+    let lead = stills.map_or(grid_lead(fps), |s| s.lead(first, fps));
+    let grid = grid_read_held(first, n + 2, fps, lead);
     args.extend(crate::KEEP_FILTERS.map(os));
     args.extend([
         os("-ss"),
@@ -220,7 +229,6 @@ fn piece_args(
         vf.extend(size.map(|s| format!("scale={s}")));
         vf.push("format=yuv420p".into());
     }
-    vf.push(format!("tpad=stop_mode=clone:stop={n}"));
     vf.push(format!("trim=end_frame={n}"));
     vf.push("reverse".into());
     // From nought: a Matroska piece of a few frames does not say when it starts, and is then joined that much too late.
@@ -256,7 +264,7 @@ mod tests {
         )
         .unwrap();
         let (src, out) = (Path::new("a.webm"), Path::new("p.mkv"));
-        let a = piece_args(src, "utvideo", &o, &hd, (0, 7), out).unwrap();
+        let a = piece_args(src, "utvideo", &o, (&hd, None), (0, 7), out).unwrap();
         let read = format!("{},format=gbrap,", crate::READ);
         assert!(
             a.iter().any(|x| x.to_string_lossy().contains(&read)),
@@ -278,7 +286,7 @@ mod tests {
             Path::new("원본 클립.mp4"),
             "h264_nvenc",
             &o,
-            &plain,
+            (&plain, None),
             (34, 7),
             Path::new("p.mp4"),
         )
@@ -290,7 +298,7 @@ mod tests {
             "{s}"
         );
         assert!(
-            s.contains("-vf setpts=PTS+round(0.866667/TB),settb=1/30000,fps=30:start_time=0.866667,trim=start_pts=34,scale=-2:540,format=yuv420p,tpad=stop_mode=clone:stop=7,trim=end_frame=7,reverse,setpts=PTS-STARTPTS -frames:v 7 -c:v h264_nvenc -cq 16 p.mp4"),
+            s.contains("-vf setpts=PTS+round(0.866667/TB),settb=1/30000,fps=30:start_time=0.866667,tpad=stop_mode=clone:stop=17,trim=start_pts=34:end_pts=43,scale=-2:540,format=yuv420p,trim=end_frame=7,reverse,setpts=PTS-STARTPTS -frames:v 7 -c:v h264_nvenc -cq 16 p.mp4"),
             "{s}"
         );
     }

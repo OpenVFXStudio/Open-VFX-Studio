@@ -10,7 +10,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use crate::bin::{ffmpeg_path, os};
-use crate::grid::{grid_read_led, lead_of};
+use crate::grid::{grid_read, grid_read_held, last_frame};
 use crate::{CancellationToken, MediaError, Result};
 
 /// The longest side pictures are measured at: enough for a twentieth of a pixel there, a fifth in full HD.
@@ -41,8 +41,17 @@ pub(super) async fn grey_frames<S: Send + 'static>(
     if n < 1 {
         return Ok((state, 0));
     }
-    let sparse = crate::probe::picture_facts(src).is_some_and(|f| f.sparse);
-    let grid = grid_read_led(from, n + 2, fps, lead_of(sparse, fps));
+    let (mut n, mut grid) = (n, grid_read(from, n + 2, fps));
+    if let Some(f) = crate::probe::picture_facts(src).filter(|f| f.sparse) {
+        // In a still stretch there is no picture to read on to: the one there is held, as far as the file's pictures go.
+        let stills = crate::stills(src).await?;
+        let end = f.pictures_end.map_or(0, |end| last_frame(end, fps) + 1);
+        n = n.min(end.max(stills.frames(fps)) - from);
+        if n < 1 {
+            return Ok((state, 0));
+        }
+        grid = grid_read_held(from, n, fps, stills.lead(from, fps));
+    }
     let mut vf = grid.filters;
     vf.push(format!("scale={w}:{h}:flags=area"));
     vf.push("format=gray".into());
@@ -148,5 +157,56 @@ mod tests {
         assert_eq!(small_size(1920, 1080), (480, 270));
         assert_eq!(small_size(1080, 1920), (270, 480));
         assert_eq!(small_size(320, 180), (320, 180));
+    }
+
+    /// Inside a long still stretch every frame is there, and none after the file's last picture.
+    #[tokio::test]
+    async fn frames_of_a_still_stretch_are_the_picture_that_stands_there() {
+        let dir = crate::TempDir::new_in(&std::env::temp_dir(), "still 멈춤")
+            .await
+            .unwrap();
+        let file = dir.path().join("slides.mkv");
+        let args = [
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=0x202020:s=64x36:r=30:d=22",
+            "-vf",
+            "drawbox=enable='between(t,0.99,20.99)':color=0x787878:t=fill,drawbox=enable='gte(t,20.99)':color=0xE0E0E0:t=fill,select='lte(n,30)+gte(n,630)'",
+            "-fps_mode",
+            "vfr",
+            "-c:v",
+            "mpeg4",
+        ];
+        let mut args: Vec<OsString> = args.map(os).into();
+        args.push(file.clone().into_os_string());
+        let ffmpeg = ffmpeg_path().unwrap();
+        crate::run(&ffmpeg, &args, crate::RunOpts::default())
+            .await
+            .unwrap();
+        let mut said = vec![];
+        for range in [(330, 60), (600, 40), (640, 60)] {
+            let each = |s: &mut Vec<u8>, _, f: Vec<u8>| {
+                s.push(f[0]);
+                ControlFlow::Continue(())
+            };
+            let cancel = CancellationToken::new();
+            let (got, n) = grey_frames(&file, range, 30.0, (64, 36), &cancel, vec![], each)
+                .await
+                .unwrap();
+            assert_eq!(got.len() as i64, n);
+            said.push((
+                n,
+                got.iter().filter(|v| **v > 170).count(),
+                got.iter().filter(|v| **v < 76).count(),
+            ));
+        }
+        // How many there are, how many of them bright, and dark.
+        assert_eq!(said, [(60, 0, 0), (40, 10, 0), (20, 20, 0)]);
+        // One frame, as when something on it is pointed at.
+        let grid = crate::read_shown(&file, 500, 1, 30.0).await.unwrap();
+        assert_eq!(grid.ss, "0.966667");
     }
 }
