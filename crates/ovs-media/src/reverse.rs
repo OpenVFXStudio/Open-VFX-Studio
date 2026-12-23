@@ -6,7 +6,7 @@
 use crate::bin::{ffmpeg_path, os, run};
 use crate::colour::{stream_tags, to_709};
 use crate::encoders::H264_CANDIDATES;
-use crate::grid::grid_read;
+use crate::grid::{grid_read_led, last_frame, lead_of};
 use crate::probe::{Probe, probe};
 use crate::proxy::alpha_decoder_args;
 use crate::{
@@ -189,7 +189,9 @@ fn piece_args(
     // Two frames past the piece, as the render reads a clip: a variable-frame-rate recording read for exactly the
     // piece's length can end a hair before its last frame. On the grid from the file's start, as the render reads a
     // clip: pieces of a source at another rate join without a frame shifted at their boundaries.
-    let grid = grid_read(start, n + 2, fps);
+    // (One that starts after the last picture is that picture.)
+    let last = info.pictures_end.map_or(start, |end| last_frame(end, fps));
+    let grid = grid_read_led(start.min(last), n + 2, fps, lead_of(info.sparse, fps));
     args.extend(crate::KEEP_FILTERS.map(os));
     args.extend([
         os("-ss"),
@@ -221,6 +223,8 @@ fn piece_args(
     vf.push(format!("tpad=stop_mode=clone:stop={n}"));
     vf.push(format!("trim=end_frame={n}"));
     vf.push("reverse".into());
+    // From nought: a Matroska piece of a few frames does not say when it starts, and is then joined that much too late.
+    vf.push("setpts=PTS-STARTPTS".into());
     args.push(os(vf.join(",")));
     args.extend([os("-frames:v"), os(n.to_string()), os("-c:v"), os(encoder)]);
     args.extend(opts.quality_args.iter().map(os));
@@ -286,7 +290,7 @@ mod tests {
             "{s}"
         );
         assert!(
-            s.contains("-vf setpts=PTS+round(0.866667/TB),settb=1/30000,fps=30:start_time=0.866667,trim=start_pts=34,scale=-2:540,format=yuv420p,tpad=stop_mode=clone:stop=7,trim=end_frame=7,reverse -frames:v 7 -c:v h264_nvenc -cq 16 p.mp4"),
+            s.contains("-vf setpts=PTS+round(0.866667/TB),settb=1/30000,fps=30:start_time=0.866667,trim=start_pts=34,scale=-2:540,format=yuv420p,tpad=stop_mode=clone:stop=7,trim=end_frame=7,reverse,setpts=PTS-STARTPTS -frames:v 7 -c:v h264_nvenc -cq 16 p.mp4"),
             "{s}"
         );
     }

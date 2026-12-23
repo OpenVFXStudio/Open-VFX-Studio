@@ -31,13 +31,13 @@ type Menu = { name: string; entries: Entry[] }
 
 /** The menus as the table of commands has them. None longer than the smallest window (640 px) is high. */
 const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'pasteSettings', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'chooseHere', 'separator', 'select', 'blade', 'ripple', 'slip', 'separator', 'snapping', 'linking', 'closeGaps']
-const CLIP: readonly (CommandId | 'separator')[] = ['split', 'trimBefore', 'trimAfter', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'exchange', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+const CLIP: readonly (CommandId | 'separator')[] = ['split', 'trimBefore', 'trimAfter', 'separator', 'freezeFrame', 'saveFrame', 'separator', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'exchange', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
 const PLAYBACK: readonly (CommandId | 'separator')[] = ['goStart', 'goEnd', 'prevCut', 'nextCut', 'separator', 'marker', 'prevMarker', 'nextMarker', 'separator', 'rangeIn', 'rangeOut', 'clearRange', 'loop']
 /** What takes the place of a command while a file is in the viewer: the menus have what the keys mean then. */
 const OF_FILE: Partial<Record<CommandId | 'separator', CommandId>> = { rangeIn: 'sourceIn', rangeOut: 'sourceOut', clearRange: 'sourceClear', nudgeBack: 'insert', nudgeOn: 'overwrite' }
 /** View: the panels, then the timeline's zoom. The timeline's own panels are put between (buildMenus). */
 const PANELS: readonly CommandId[] = ['library', 'inspector']
-const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'safeAreas', 'before', 'fitViewer', 'fullScreen', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
+const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'previousTimeline', 'nextTimeline', 'separator', 'safeAreas', 'before', 'fitViewer', 'fullScreen', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
 
 function entriesOf(ids: readonly (CommandId | 'separator')[], s: StudioState, m: Messages): Entry[] {
   return ids.map((was): Entry => {
@@ -64,6 +64,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
         // Back to the welcome screen (a running recording goes on and is saved into this project).
         { label: m.menu.closeProject, shortcut: shortcutOf('closeProject'), enabled: open, run: () => void closeProject() },
         'separator',
+        ...entriesOf(['newTimeline'], st, m),
         { label: m.menu.importMedia, shortcut: shortcutOf('importMedia'), enabled: open, run: () => void startAction('import') },
         { label: m.menu.export, shortcut: shortcutOf('render'), enabled: open, run: () => void startAction('render') },
         { label: m.menu.saveAsStyle, enabled: open, run: openSaveStyle },
@@ -80,7 +81,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
     },
     { name: m.menu.edit, entries: entriesOf(EDIT, st, m) },
     { name: m.menu.clip, entries: entriesOf(CLIP, st, m) },
-    { name: m.shortcuts.groups.play, entries: [{ label: m.shortcuts.playPause, shortcut: shortcutOf('play'), enabled: open, run: playPause }, 'separator', ...entriesOf(PLAYBACK, st, m)] },
+    { name: m.shortcuts.groups.play, entries: [{ label: m.shortcuts.playPause, shortcut: shortcutOf('play'), enabled: open, run: playPause }, ...entriesOf(canRecord() ? ['recordVoice'] : [], st, m), 'separator', ...entriesOf(PLAYBACK, st, m)] },
     {
       name: m.menu.view,
       entries: [

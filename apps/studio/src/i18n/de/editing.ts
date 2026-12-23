@@ -5,7 +5,7 @@ import { f, n, von } from './say'
 type Editing = Pick<
   Messages,
   | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'saves' | 'newProject' | 'renderDialog'
-  | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
+  | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
 >
 
 export const editing: Editing = {
@@ -83,6 +83,8 @@ export const editing: Editing = {
     split: 'Am Abspielkopf teilen',
     trimBefore: 'Anfang bis zum Abspielkopf kürzen',
     trimAfter: 'Ende bis zum Abspielkopf kürzen',
+    freezeFrame: 'Standbild',
+    saveFrame: 'Bild speichern',
     transition: 'Standardübergang hinzufügen',
     detach: 'Ton abtrennen',
     link: 'Verknüpfen',
@@ -150,7 +152,7 @@ export const editing: Editing = {
     saving: 'Wird gespeichert…',
     closePanel: (name) => `Schließen: ${name}`,
     tabs: { video: 'Video', effects: 'Effekte', colour: 'Farbe', sound: 'Ton', speed: 'Tempo' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Bild', scene: 'Grafik', caption: 'Untertitel', sequence: 'Sequenz', blur: 'Verdeckter Bereich', adjustment: 'Anpassungsclip' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Bild', scene: 'Grafik', caption: 'Untertitel', sequence: 'Timeline', blur: 'Verdeckter Bereich', adjustment: 'Anpassungsclip' },
     moreSelected: (x) => `${f.num(x)} weitere ausgewählt`,
     onlyThis: 'Nur dieser wird geändert',
     nothingToSet: 'Hier gibt es nichts einzustellen.',
@@ -462,7 +464,7 @@ export const editing: Editing = {
     describeAny: 'Erstell einen neuen Effekt: ',
     search: 'Effekte suchen',
     addOne: (name) => `Effekt hinzufügen: ${name}`,
-    selectFirst: 'Wählen Sie zuerst einen Video- oder Bildclip aus.',
+    selectFirst: 'Wählen Sie einen Video- oder Bildclip aus oder ziehen Sie einen Effekt darauf.',
     about: { shake: 'Das Bild wackelt und beruhigt sich', zoomPunch: 'Kurz hinein und wieder zurück', pushIn: 'Ein langsamer Zoom über den ganzen Clip', flash: 'Ein Lichtblitz' },
     pageMissing: 'Effektseite nicht gefunden',
     pageError: 'Effektseite enthält einen Fehler',
@@ -533,6 +535,17 @@ export const editing: Editing = {
     areaHint: 'Verschieben und skalieren Sie den Rahmen in der Vorschau.',
   },
 
+  subtitles: {
+    bringIn: 'Untertitel importieren…',
+    fromFile: 'Datei importieren',
+    save: 'Als Untertitel speichern…',
+    saved: (name: string) => `${name} ist gespeichert.`,
+    beside: 'Untertiteldatei (.srt)',
+    old: 'Die Datei ist älter, OVS hat ihre Buchstaben erraten. Wenn diese Zeilen falsch aussehen, wählen Sie etwas anderes.',
+    readAs: 'Lesen als',
+    letters: { korean: 'Koreanisch', japanese: 'Japanisch', chinese: 'Chinesisch (vereinfacht)', 'chinese-traditional': 'Chinesisch (traditionell)', western: 'Westeuropäisch' },
+    add: 'Hinzufügen',
+  },
   drop: {
     noProject: 'Öffnen oder erstellen Sie zuerst ein Projekt und ziehen Sie dann Ihre Dateien hinein.',
   },
@@ -625,6 +638,7 @@ export const editing: Editing = {
     previousFrame: 'Voriger Frame',
     nextFrame: 'Nächster Frame',
     loopAll: 'Ganzes Video in Schleife',
+    speed: 'Wiedergabetempo',
     loopRange: 'Bereich in Schleife',
     volume: 'Lautstärke',
     mute: 'Stummschalten',
@@ -816,7 +830,7 @@ export const editing: Editing = {
       track: (x) => n(x, 'Spur', 'Spuren'),
       comment: (x) => n(x, 'Kommentar', 'Kommentare'),
       marker: (x) => n(x, 'Marker', 'Marker'),
-      sequence: (x) => n(x, 'Sequenz', 'Sequenzen'),
+      sequence: (x) => n(x, 'Timeline', 'Timelines'),
       asset: (x) => n(x, 'Mediendatei', 'Mediendateien'),
     },
     list: (parts) => f.and(parts),

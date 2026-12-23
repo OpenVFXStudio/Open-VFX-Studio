@@ -21,20 +21,21 @@ export type RecorderLike = {
   onstop: (() => void) | null
   onerror: (() => void) | null
 }
-export type TrackLike = { readonly kind: string; stop(): void; addEventListener(type: 'ended', fn: () => void): void; getSettings?(): { width?: number; height?: number } }
+export type TrackLike = { readonly kind: string; stop(): void; addEventListener(type: 'ended', fn: () => void): void; getSettings?(): { width?: number; height?: number; latency?: number }; /** Chromium's own count of what the mic delivered (ms). */ readonly stats?: { readonly averageLatency?: number } }
 export type StreamLike = { getTracks(): TrackLike[]; getVideoTracks(): TrackLike[]; getAudioTracks(): TrackLike[] }
 /** The mic's level for the bar's meter, 0..1. */
 export type Meter = { level(): number; close(): void }
 type Ideal = { ideal: number }
 type DeviceConstraint =
   | true
-  | { deviceId?: { exact: string }; width?: Ideal; height?: Ideal }
+  | { deviceId?: { exact: string }; width?: Ideal; height?: Ideal; echoCancellation?: false; noiseSuppression?: false; autoGainControl?: false }
 /** A webcam picture up to 1080p (Chromium's default is often 640×480). */
 const CAMERA_SIZE = { width: { ideal: 1920 }, height: { ideal: 1080 } }
 /* The mic keeps Chromium's processing (echo cancelling, noise suppression, automatic gain: on by default). Without a
  * headset the speakers' sound leaks into the mic; the computer sound already has its own track, so echo cancelling must
- * take it out here: it cannot be taken out in the edit. Noise suppression stays on until OVS has its own sound editing
- * (a "record the raw mic" option may come later). Task 12 review, 2026-12-09. */
+ * take it out here: it cannot be taken out in the edit. Task 12 review, 2026-12-09. A voice recorded while the timeline
+ * plays is taken as it is (RAW): nothing plays meanwhile, and OVS's own noise removal, levels and tone can be undone. */
+export const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false } as const
 
 export type CaptureDeps = {
   getDisplayMedia(c: { video: true; audio: boolean }): Promise<StreamLike>
@@ -45,7 +46,16 @@ export type CaptureDeps = {
   isTypeSupported(mime: string): boolean
   /** performance.now(): every recorder's start on one clock. */
   now(): number
-  bridge: Pick<OvsRecorder, 'grant' | 'chunk' | 'started' | 'sources'>
+  /** Date.now(): the computer's clock, which the studio's window shares. */
+  epoch(): number
+  bridge: Pick<OvsRecorder, 'grant' | 'chunk' | 'started' | 'sources' | 'micRefused'>
+}
+
+/** How long the mic's sound takes to get here, in ms: as measured since it was opened, else as the device says. */
+export function micDelay(t: TrackLike | undefined): number {
+  const measured = t?.stats?.averageLatency
+  const ms = typeof measured === 'number' && measured > 0 ? measured : (t?.getSettings?.().latency ?? 0) * 1000
+  return ms > 0 && ms < 1000 ? ms : 0
 }
 
 /** A device the user's Windows settings refuse, missing or busy: the code says which, `device` which one. */
@@ -91,14 +101,18 @@ export class Capture {
   private stopping = false
   /** performance.now() of the tick every recorder was started in. */
   private startedAt = 0
+  /** A voice: the epoch ms at which its file's first sound was made. */
+  private capturedAt: number | undefined
 
   constructor(private readonly deps: CaptureDeps) {}
 
   /**
    * Gets every source's stream, then `open`s the files (so a refused camera leaves no files behind), then starts every
    * recorder in one tick. On a failure every device is let go and the error is thrown as {code, message}.
+   * `voice` (the mic alone, while the timeline plays): the mic as it is, and what to wait for once it is open (the
+   * countdown), so that it is warm and its delay known when the recorder starts.
    */
-  async start(sources: RecSources, open?: (files: OpenSource[]) => Promise<void>): Promise<void> {
+  async start(sources: RecSources, open?: (files: OpenSource[]) => Promise<void>, voice?: { ready(): Promise<void> }): Promise<void> {
     if (this.entries.length) throw { code: 'Busy', message: 'A recording is already being captured.' } satisfies RecError
     const d = this.deps
     this.early = {}
@@ -133,31 +147,31 @@ export class Capture {
         plan.push({ kind: 'webcam', stream: s, codec: video, bps: WEBCAM_BPS })
       }
       if (sources.mic) {
-        const s = await this.device('mic', sources.mic.id)
+        const s = await this.device('mic', sources.mic.id, !!voice)
         held.push(...s.getTracks())
         plan.push({ kind: 'mic', stream: s, codec: AUDIO, bps: AUDIO_BPS })
       }
       if (!plan.length) throw { code: 'NothingToRecord', message: 'No source was chosen.' } satisfies RecError
+      if (voice) {
+        this.watchLevel(plan)
+        await voice.ready()
+      }
       await open?.(plan.map((p) => ({ kind: p.kind, file: rawFile(p.kind, p.codec.ext), mime: p.codec.mime })))
     } catch (e) {
       for (const t of held) t.stop()
+      this.meter?.close()
+      this.meter = null
       throw recError(e)
     }
     this.held = held
     try {
-      const mic = plan.find((p) => p.kind === 'mic')
-      if (mic) {
-        try {
-          this.meter = d.makeMeter(mic.stream)
-        } catch {
-          this.meter = null // no meter: the recording goes on
-        }
-      }
+      if (!voice) this.watchLevel(plan)
       this.entries = plan.map((p) => this.entry(p))
       // Together, in one tick: the files line up on one clock. Each file begins with its first media after start(),
       // so this tick is every file's start; Chromium's `start` event only says the recorder has encoded its first
       // data (a video recorder's comes ~0.3 s after an audio one's: the recorder smoke's synced beeps showed it).
       this.startedAt = d.now()
+      this.capturedAt = voice ? d.epoch() - micDelay(held.find((t) => t.kind === 'audio')) : undefined
       for (const e of this.entries) {
         e.rec.start(CHUNK_MS)
         e.began = true
@@ -207,6 +221,15 @@ export class Capture {
     return { ...this.early }
   }
 
+  private watchLevel(plan: readonly Plan[]): void {
+    const mic = plan.find((p) => p.kind === 'mic')
+    try {
+      this.meter = mic ? this.deps.makeMeter(mic.stream) : null
+    } catch {
+      this.meter = null // no meter: the recording goes on
+    }
+  }
+
   private entry(p: Plan): Entry {
     const d = this.deps
     const rec = d.makeRecorder(p.stream, p.codec.mime, p.bps)
@@ -224,7 +247,7 @@ export class Capture {
       over()
     }
     rec.onerror = over
-    rec.onstart = () => d.bridge.started(p.kind, this.startedAt)
+    rec.onstart = () => (this.capturedAt === undefined ? d.bridge.started(p.kind, this.startedAt) : d.bridge.started(p.kind, this.startedAt, this.capturedAt))
     rec.ondataavailable = (ev) => {
       const data = ev.data
       if (!data || data.size === 0) return
@@ -251,13 +274,15 @@ export class Capture {
     return s.id
   }
 
-  private async device(device: 'camera' | 'mic', id: string): Promise<StreamLike> {
+  private async device(device: 'camera' | 'mic', id: string, raw = false): Promise<StreamLike> {
     const exact = id === 'default' ? {} : { deviceId: { exact: id } }
-    const c: DeviceConstraint = device === 'camera' ? { ...exact, ...CAMERA_SIZE } : exact
+    const c: DeviceConstraint = device === 'camera' ? { ...exact, ...CAMERA_SIZE } : raw ? { ...exact, ...RAW } : exact
     try {
       return await this.deps.getUserMedia(device === 'camera' ? { video: c } : { audio: c })
     } catch (e) {
-      throw deviceError(device, e)
+      // Some drivers say that a microphone Windows refuses is busy: Windows itself knows better.
+      const refused = device === 'mic' && (await this.deps.bridge.micRefused?.().catch(() => false))
+      throw deviceError(device, refused ? { name: 'NotAllowedError' } : e)
     }
   }
 }
@@ -300,6 +325,7 @@ export function browserCaptureDeps(bridge: OvsRecorder): CaptureDeps {
     makeMeter: (s) => analyserMeter(s as MediaStream),
     isTypeSupported: (m) => MediaRecorder.isTypeSupported(m),
     now: () => performance.now(),
+    epoch: () => Date.now(),
     bridge,
   }
 }

@@ -2,12 +2,13 @@
 // timeline, also placed there, one after another from the drop point. The desktop shell says each file's path
 // (webUtils.getPathForFile); a browser has none, so a drop there does nothing.
 import { useEffect } from 'react'
-import { itemEnd, type Asset, type Op, type Sequence } from '@ovs/project'
+import { itemEnd, type Asset, type Marks, type Op, type Sequence } from '@ovs/project'
 import { api } from './api'
 import { plainError } from './errors'
 import { t } from './i18n'
 import { addToTimelineOps } from './media'
 import { HUMAN, useStudio } from './store'
+import { bringIn, isSubtitles } from './subtitles/files'
 import { showAllMedia } from './workspace/find'
 import { openLibrary } from './workspace/state'
 
@@ -33,12 +34,12 @@ export function droppedPaths(dt: DataTransfer): string[] {
 
 /** The ops that put `assets` one after another from `at`, on `track` when it has room (else the next that fits, or a
  *  new one): each clip starts where the one before ends. */
-export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at: number; track?: string }): Op[] {
+export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at: number; track?: string; part?: Marks }): Op[] {
   let cur: Sequence = seq
   let at = Math.max(0, Math.round(place.at))
   const all: Op[] = []
   for (const asset of assets) {
-    const ops = addToTimelineOps(cur, asset, fps, { at, ...(place.track ? { track: place.track } : {}) })
+    const ops = addToTimelineOps(cur, asset, fps, { at, ...(place.track ? { track: place.track } : {}), ...(place.part ? { part: place.part } : {}) })
     if (!ops.length) continue
     all.push(...ops)
     // What the next clip sees: this one's track (new or not) with this clip on it.
@@ -61,10 +62,14 @@ export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at
   return all
 }
 
-/** Imports `paths` into the open project; with `place`, puts them on the timeline there, else shows the Media tab. */
-export async function importDropped(paths: string[], place?: { at: number; track?: string }): Promise<void> {
+/** Imports the dropped files into the open project; with `place`, puts them on the timeline there, else shows the Media
+ *  tab. A subtitle file becomes captions wherever it is dropped. */
+export async function importDropped(dropped: string[], place?: { at: number; track?: string }): Promise<void> {
   const st = useStudio.getState()
   if (!st.project) return st.showToast(t().drop.noProject)
+  const subtitles = dropped.filter(isSubtitles)
+  if (subtitles.length) await bringIn(subtitles, place?.at)
+  const paths = dropped.filter((p) => !isSubtitles(p))
   if (!paths.length) return
   try {
     const { assets } = await api.post<{ assets: Asset[] }>('/api/import', { paths, actor: HUMAN })

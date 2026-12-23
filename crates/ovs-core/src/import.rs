@@ -164,9 +164,29 @@ pub fn proxy_height(project_height: i64, source_height: Option<f64>) -> u32 {
     h + h % 2
 }
 
+/// [`proxy_height`] of asset `a` of the project in `dir`, by the height its picture is shown at: the asset has the stored
+/// size, and a phone's upright video is stored on its side. The file is only asked when that would make a difference.
+pub(crate) fn proxy_height_of(dir: &Path, project_height: i64, a: &Asset) -> u32 {
+    let stored = proxy_height(project_height, a.height);
+    if !turn_matters(project_height, a) {
+        return stored;
+    }
+    ovs_media::shown_size(&resolve(dir, &a.path)).map_or(stored, |(_, h)| {
+        proxy_height(project_height, Some(h.into()))
+    })
+}
+
+/// Whether the proxy of `a` is of another height when it is stored on its side.
+fn turn_matters(project_height: i64, a: &Asset) -> bool {
+    a.kind == AssetKind::Video
+        && a.width.is_some()
+        && proxy_height(project_height, a.width) != proxy_height(project_height, a.height)
+}
+
 /// Video assets whose proxy was made at another height than [`proxy_height`] now wants (or before proxies recorded
 /// their height: 540 p), or at another frame rate (`proxyFps`; without one, the project's). An asset still waiting for its first proxy is not stale: its job is queued already.
 pub fn stale_proxies<'a>(
+    dir: &'a Path,
     assets: impl Iterator<Item = &'a Asset>,
     fps: f64,
     project_height: i64,
@@ -174,7 +194,7 @@ pub fn stale_proxies<'a>(
     assets.filter(move |a| {
         a.kind == AssetKind::Video
             && a.proxy.is_some()
-            && !made_at(a, fps, proxy_height(project_height, a.height))
+            && !made_at(a, fps, proxy_height_of(dir, project_height, a))
     })
 }
 
@@ -190,9 +210,17 @@ pub fn refresh_stale_proxies(svc: &Arc<ProjectService>) {
         return;
     };
     let (fps, height) = (state.project.fps, state.project.height);
-    for a in stale_proxies(state.project.assets.values(), fps, height) {
-        queue_proxy_job(svc, &dir, fps, height, a, true);
-    }
+    let again = move |svc: &Arc<ProjectService>, asked: bool| {
+        let assets = state.project.assets.values();
+        let some = assets.filter(|a| turn_matters(height, a) == asked);
+        for a in stale_proxies(&dir, some, fps, height) {
+            queue_proxy_job(svc, &dir, fps, height, a, true);
+        }
+    };
+    again(svc, false);
+    // A file that has to be looked at takes a moment, and a project can have hundreds.
+    let svc = svc.clone();
+    tokio::task::spawn_blocking(move || again(&svc, true));
 }
 
 /// The `meta` field an asset gets when another file takes its place (media_library.rs): the files made of the new one
@@ -253,7 +281,7 @@ fn wanted(svc: &Weak<ProjectService>, dir: &Path, of: &Source) -> Option<(f64, u
     let a = state.project.assets.get(&of.id);
     let a = a.filter(|a| open == dir && of.is(a))?;
     let (fps, height) = (state.project.fps, state.project.height);
-    let height = proxy_height(height, a.height);
+    let height = proxy_height_of(dir, height, a);
     Some((
         fps,
         height,
@@ -274,7 +302,7 @@ pub(crate) fn queue_proxy_job(
 ) -> Job {
     let name = asset_name(asset);
     let alpha = asset.alpha == Some(true);
-    let height = proxy_height(project_height, asset.height);
+    let height = proxy_height_of(project_dir, project_height, asset);
     let (svc2, src, dir, of) = (
         Arc::downgrade(svc),
         resolve(project_dir, &asset.path),
@@ -617,7 +645,7 @@ mod tests {
             ),
             video("waiting", Some(1440.0), None, None),
         ];
-        let stale: Vec<&str> = stale_proxies(assets.iter(), 30.0, 1080)
+        let stale: Vec<&str> = stale_proxies(Path::new("none"), assets.iter(), 30.0, 1080)
             .map(|a| a.id.as_str())
             .collect();
         assert_eq!(stale, ["old", "low"]);

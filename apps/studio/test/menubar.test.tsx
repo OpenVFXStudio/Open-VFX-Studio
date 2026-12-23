@@ -341,8 +341,8 @@ describe('the window has no full screen of its own; the picture has (View, F)', 
 
   it('every command is in a menu with its key; only what has no place in one is not', () => {
     withProject()
-    // The keys of the panel that has them, the agent's own button, the wheel, and Record without the app's recorder.
-    const without = ['back', 'shuttle', 'frames', 'tenFrames', 'agent', 'wheelZoom', 'record']
+    // The keys of the panel that has them, the agent's own button, the wheel, and what records without the app's recorder.
+    const without = ['back', 'shuttle', 'frames', 'tenFrames', 'agent', 'wheelZoom', 'record', 'recordVoice']
     const shownNow = () => buildMenus(useStudio.getState(), []).flatMap((m) => m.entries).flatMap((e) => (e === 'separator' || 'heading' in e ? [] : [`${e.label.replace('…', '')} ${e.shortcut ?? ''}`]))
     // With a file in the viewer, its commands stand where those with the same keys do.
     const shown = shownNow()
@@ -351,6 +351,16 @@ describe('the window has no full screen of its own; the picture has (View, F)', 
     clearShown()
     const missing = COMMANDS.filter((c) => !without.includes(c.id) && !shown.some((s) => s === `${c.title(MESSAGES.en).replace('…', '')} ${shortcutOf(c.id) ?? ''}` || (shortcutOf(c.id) && s.endsWith(` ${shortcutOf(c.id)}`))))
     expect(missing.map((c) => c.id)).toEqual([])
+  })
+
+  it('a voice is recorded from the Playback menu, with the app’s recorder', () => {
+    withProject()
+    const has = () => buildMenus(useStudio.getState(), []).some((m) => m.name === 'Playback' && m.entries.some((e) => e !== 'separator' && 'label' in e && e.shortcut === 'Shift+R'))
+    expect(has()).toBe(false)
+    ;(window as any).ovsDesktop.recorder = {}
+    useStudio.setState({ recorderAvailable: true })
+    expect(has()).toBe(true)
+    useStudio.setState({ recorderAvailable: false })
   })
 
   it('no menu is longer than the smallest window is high', () => {

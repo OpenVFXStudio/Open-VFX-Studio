@@ -41,7 +41,7 @@ pub(crate) async fn pauses(State(app): State<AppState>, uri: Uri) -> ApiResult<J
     let (dir, state) = app.svc.require()?;
     let id = q
         .opt_str("sequence")?
-        .unwrap_or_else(|| state.project.main_sequence.clone());
+        .map_or_else(|| app.svc.open_sequence(), Ok)?;
     let seq = state
         .sequences
         .get(&id)

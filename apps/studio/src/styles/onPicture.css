@@ -7,6 +7,14 @@
   touch-action: none;
   user-select: none;
 }
+/* Each of several in one box, and a locked one that stays: thinner than the box. */
+.place-each .cut-over {
+  stroke-width: 1;
+  opacity: 0.75;
+}
+.place-each .cut-under {
+  stroke-width: 2;
+}
 /* Where it catches: the timeline's green for the same, as bright in both themes, for the picture is the same in both. */
 .place-guides .cut-over {
   stroke: var(--mark-snap);

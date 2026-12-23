@@ -33,6 +33,17 @@ export const modelsEs = {
     packageCode: 'Su código solo se ejecuta dentro de tus escenas.',
   },
 
+  subtitles: {
+    bringIn: 'Importar subtítulos…',
+    fromFile: 'Importar archivo',
+    save: 'Guardar como subtítulos…',
+    saved: (name: string) => `Se ha guardado ${name}.`,
+    beside: 'Archivo de subtítulos (.srt)',
+    old: 'Es un archivo antiguo y OVS ha supuesto cómo están escritas sus letras. Si estas líneas se ven mal, elige otra opción.',
+    readAs: 'Leer como',
+    letters: { korean: 'Coreano', japanese: 'Japonés', chinese: 'Chino (simplificado)', 'chinese-traditional': 'Chino (tradicional)', western: 'Europeo occidental' },
+    add: 'Añadir',
+  },
   drop: {
     noProject: 'Primero abre o crea un proyecto y luego suelta aquí tus archivos.',
   },

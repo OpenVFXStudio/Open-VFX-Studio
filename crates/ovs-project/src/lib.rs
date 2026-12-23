@@ -4,6 +4,7 @@
 pub mod bins;
 pub mod caption_look;
 pub mod caption_words;
+pub mod chapters;
 pub mod cut_range;
 pub mod cuts;
 pub mod effect_page;
@@ -25,6 +26,8 @@ pub mod schema;
 pub mod settings;
 pub mod sound;
 pub mod store;
+pub mod subtitles;
+pub mod timeline_copy;
 pub mod timemap;
 
 pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
@@ -44,8 +47,8 @@ pub use keys::{
 pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
     InversePhase, ItemPatch, Locks, MarkerPatch, NewComment, NewItem, NewMarker, Op, ProjectPatch,
-    RestoreEntry, RestorePut, State, Touched, TrackPatch, TransformPatch, apply, apply_json,
-    inverse_phase, is_internal_op, room_after, with_ids,
+    RestoreEntry, RestorePut, SequencePatch, State, Touched, TrackPatch, TransformPatch, apply,
+    apply_json, holds, inverse_phase, is_internal_op, room_after, with_ids,
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
@@ -58,4 +61,5 @@ pub use schema::{
 };
 pub use schema::{Chroma, SHAPES_MAX, Shape, ShapeKind, ShapePoint, Steady, Vec2};
 pub use store::{LoadedProject, Restored, RestoredTo, Store, StoreError};
+pub use timeline_copy::{copy_sequence, empty_sequence};
 pub use timemap::{SpeedMap, TimeMap};

@@ -29,10 +29,7 @@ async fn export(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Jso
     let f = Fields::of(&b)?;
     let sequence = f.opt_str("sequence")?;
     let path = f.str("path")?;
-    let sequence = match sequence {
-        Some(s) => s,
-        None => app.svc.require()?.1.project.main_sequence.clone(),
-    };
+    let sequence = sequence.map_or_else(|| app.svc.open_sequence(), Ok)?;
     Ok(Json(json!(app.svc.export_otio(&sequence, &path)?)))
 }
 
@@ -90,7 +87,7 @@ fn collect_scenes<'a>(
 }
 
 /// Writes `out` exclusively (create-new); on a name clash tries the next `-N`. Returns the path written.
-async fn write_unique(out: &Path, data: &str) -> io::Result<PathBuf> {
+pub(crate) async fn write_unique(out: &Path, data: &str) -> io::Result<PathBuf> {
     if let Some(dir) = out.parent() {
         tokio::fs::create_dir_all(dir).await?;
     }

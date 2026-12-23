@@ -108,39 +108,32 @@ pub async fn measure_mix(
     let p = &req.state.project;
     let mut list = String::new();
     for (i, c) in req.plan.chunks.iter().enumerate() {
-        let g = build_graph(
-            &c.audio,
-            &GraphOptions {
-                fps: p.fps,
-                width: 16.0,
-                height: 16.0,
-                range: c.range,
-                use_proxies: false,
-                scene_files: HashMap::new(),
-                project_width: Some(p.width as f64),
-                project_height: Some(p.height as f64),
-                sample_rate: None,
-                font_file: None,
-                only: Some(Only::Audio),
-                alpha_files: Default::default(),
-                speed_files: HashMap::new(),
-                speed_sounds: sounds.clone(),
-                effect_files: HashMap::new(),
-                caption_files: Default::default(),
-                ducking: req.ducking.clone(),
-                lut_files: Default::default(),
-                readings: Default::default(),
-            },
-        )?;
+        let options = GraphOptions {
+            fps: p.fps,
+            width: 16.0,
+            height: 16.0,
+            range: c.range,
+            use_proxies: false,
+            scene_files: HashMap::new(),
+            project_width: Some(p.width as f64),
+            project_height: Some(p.height as f64),
+            sample_rate: None,
+            font_file: None,
+            only: Some(Only::Audio),
+            alpha_files: Default::default(),
+            speed_files: HashMap::new(),
+            speed_sounds: sounds.clone(),
+            effect_files: HashMap::new(),
+            caption_files: Default::default(),
+            ducking: req.ducking.clone(),
+            lut_files: Default::default(),
+            readings: Default::default(),
+        };
+        let parts = slices::parts(&c.audio, |l| build_graph(l, &options))?;
         let script = work.path().join(format!("filter-{i}.txt"));
-        tokio::fs::write(&script, &g.filter).await?;
         let name = format!("{i}.wav");
-        let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
-        args.extend(g.inputs.iter().flatten().map(os));
-        args.extend([os("-/filter_complex"), script.into_os_string()]);
-        args.extend(["-map", &g.audio_out, "-c:a", "pcm_f32le", "-ar"].map(os));
-        args.push(os(p.sample_rate.to_string()));
-        ffmpeg_to(&ffmpeg, &work.path().join(&name), args, RunOpts::default()).await?;
+        let (sr, file) = (p.sample_rate.to_string(), work.path().join(&name));
+        slices::mix(&ffmpeg, &parts, &script, &sr, &file, None).await?;
         list += &format!("file '{name}'\n");
         progress((sounds.len() + i + 1) as f64 / steps);
     }

@@ -47,10 +47,10 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     }
     let alpha = a.mask.is_some() || src.alpha == Some(true);
     let ext = ovs_media::proxy_ext(alpha, false).await;
-    let height = crate::import::proxy_height(state.project.height, src.height);
+    let height = crate::import::proxy_height_of(&dir, state.project.height, src);
     let file = crate::import::resolve(&dir, &src.path);
     let stamp = ovs_render::scene::file_stamp(&file).unwrap_or_default();
-    let what = json!([
+    let mut what = json!([
         "steady-2",
         a.asset,
         stamp,
@@ -61,6 +61,14 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
         height,
         ext
     ]);
+    // Those of a file whose pictures end early or stand still for long were read another way before.
+    let facts = ovs_media::picture_facts(&file);
+    let early = |end: f64| range.1 > ovs_media::last_frame(end, state.project.fps) + 1;
+    if facts.is_some_and(|f| f.sparse || f.pictures_end.is_some_and(early))
+        && let Some(w) = what.as_array_mut()
+    {
+        w.push(json!("held"));
+    }
     let hash = Sha256::digest(what.to_string());
     let key: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
     let rel = format!("cache/steady/{key}.{ext}");

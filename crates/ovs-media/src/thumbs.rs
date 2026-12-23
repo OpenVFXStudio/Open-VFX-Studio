@@ -116,8 +116,8 @@ pub async fn make_thumbs(src: &Path, dest: &Path, opts: ThumbOpts) -> Result<()>
     let every = opts.every_sec.unwrap_or(1.0);
     let width = opts.width.unwrap_or(160);
     let info = probe(src).await?;
-    let h = f64::from(info.height.unwrap_or(9));
-    let w = f64::from(info.width.unwrap_or(16));
+    let (w, h) = info.shown().unwrap_or((16, 9));
+    let (w, h) = (f64::from(w), f64::from(h));
     let tile_height = ((((f64::from(width) * h / w) / 2.0).round() as u32) * 2).max(2);
     let plan = plan_sheets(info.duration_sec, every, tile_height);
     if let Some(dir) = dest.parent() {

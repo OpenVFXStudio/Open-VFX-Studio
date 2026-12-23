@@ -203,7 +203,13 @@ const SPEED_GROUP: [&str; 4] = ["speed", "speedFrom", "speedCut", "duration"];
 const LOOK_FIELDS: [&str; 3] = ["transform", "color", "effects"];
 
 /// What a clip or scene carries about its edges ([`crate::cuts`]).
-const EDGE_FIELDS: [&str; 3] = ["transition", "fadeIn", "fadeOut"];
+const EDGE_FIELDS: [&str; 5] = [
+    "transition",
+    "fadeIn",
+    "fadeOut",
+    "soundFadeIn",
+    "soundFadeOut",
+];
 
 /// A clip with speed with `in`/`out` set to the range its map shows and a `speedCut` of 0 left out (absent = 0).
 /// Other items, and clips without speed, come back as they are. TS `inStep`: runs before validation, so it takes raw
@@ -320,6 +326,7 @@ fn split_pieces(seq: &Sequence, item: &Item, at: i64, right_id: &str) -> (Item, 
     match (&mut left, &mut right) {
         (Item::Clip(l), Item::Clip(r)) => {
             (l.transition, l.fade_out, r.fade_in) = (None, None, None);
+            (l.sound_fade_out, r.sound_fade_in) = (None, None);
         }
         (Item::Scene(l), Item::Scene(r)) => {
             (l.transition, l.fade_out, r.fade_in) = (None, None, None);
@@ -614,6 +621,26 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
     Ok((next, back))
 }
 
+/// Whether `other` lies in sequence `id`, in it or in one nested in it. TS `holds`.
+pub fn holds(sequences: &IndexMap<String, Sequence>, id: &str, other: &str) -> bool {
+    let (mut seen, mut look) = (HashSet::new(), vec![id]);
+    while let Some(at) = look.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        let tracks = sequences.get(at).map_or(&[][..], |s| &s.tracks);
+        for it in tracks.iter().flat_map(|t| &t.items) {
+            if let Item::Sequence(s) = it {
+                if s.sequence == other {
+                    return true;
+                }
+                look.push(&s.sequence);
+            }
+        }
+    }
+    false
+}
+
 /// First index whose item starts at or after `start` (items sorted by start).
 fn lower_bound(items: &[Item], start: i64) -> usize {
     items.partition_point(|it| it.start() < start)
@@ -680,6 +707,13 @@ enum Undo {
         old: Option<f64>,
     },
     SettingsSet(crate::Settings),
+    SequenceNamed {
+        id: String,
+        old: String,
+    },
+    MainSet {
+        old: String,
+    },
     TrackMoved {
         seq: String,
         from: usize,
@@ -910,6 +944,8 @@ impl Ctx<'_> {
                     st.project.sequence_ids.remove(at);
                 }
                 Undo::SequenceIdRemoved { at, id } => st.project.sequence_ids.insert(at, id),
+                Undo::SequenceNamed { id, old } => st.sequences[&id].name = old,
+                Undo::MainSet { old } => st.project.main_sequence = old,
             }
         }
     }
@@ -1130,6 +1166,12 @@ impl Ctx<'_> {
                     "sequence item {id} cannot nest its own sequence"
                 );
                 need!(
+                    !holds(&self.st.sequences, &s.sequence, seq),
+                    Some(id),
+                    "sequence item {id} cannot nest {}: {seq} lies in it",
+                    s.sequence
+                );
+                need!(
                     s.r#in >= 0,
                     Some(id),
                     "sequence item {id} in ({}) is before the start of the source",
@@ -1232,6 +1274,7 @@ impl Ctx<'_> {
             "editBins" => self.edit_bins(o),
             "setProject" => self.set_project(o),
             "addSequence" => self.add_sequence(o),
+            "setSequence" => self.set_sequence(o),
             "removeSequence" => self.remove_sequence(o),
             _ => Err(invalid(format!("unknown op {}", js(o.get("op"))), None)),
         }
@@ -1834,6 +1877,8 @@ impl Ctx<'_> {
                 "transition",
                 "fadeIn",
                 "fadeOut",
+                "soundFadeIn",
+                "soundFadeOut",
             ],
             Item::Scene(_) => &[
                 "transform",
@@ -2699,16 +2744,59 @@ impl Ctx<'_> {
         }
         self.st.project.sequence_ids.insert(at, id.clone());
         self.journal.push(Undo::SequenceIdInserted { at });
+        if truthy(o.get("main")) {
+            self.set_main(id.clone());
+        }
         Ok(vec![Op::RemoveSequence { sequence: id }])
+    }
+
+    /// Makes `id` the main sequence.
+    fn set_main(&mut self, id: String) {
+        let old = std::mem::replace(&mut self.st.project.main_sequence, id);
+        self.journal.push(Undo::MainSet { old });
+    }
+
+    fn set_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let id = self.seq_id(o.get("sequence"))?;
+        let Some(patch) = o.get("patch").and_then(Value::as_object) else {
+            return Err(invalid("setSequence needs a patch", None));
+        };
+        need!(
+            !patch.is_empty(),
+            None,
+            "setSequence needs at least one field to set"
+        );
+        for (k, v) in patch {
+            need!(k == "name", None, "{k} cannot be set on a sequence");
+            need!(
+                v.as_str().is_some_and(|n| !n.trim().is_empty()),
+                None,
+                "a sequence needs a name"
+            );
+        }
+        let name = patch["name"].as_str().unwrap_or_default().to_string();
+        let old = std::mem::replace(&mut self.st.sequences[&id].name, name);
+        self.journal.push(Undo::SequenceNamed {
+            id: id.clone(),
+            old: old.clone(),
+        });
+        self.mark_dirty(&id);
+        Ok(vec![Op::SetSequence {
+            sequence: id,
+            patch: SequencePatch { name: Some(old) },
+        }])
     }
 
     fn remove_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
         let id = self.seq_id(o.get("sequence"))?;
-        need!(
-            id != self.st.project.main_sequence,
-            None,
-            "the main sequence cannot be removed"
-        );
+        let main = id == self.st.project.main_sequence;
+        let ids = &self.st.project.sequence_ids;
+        let next = ids
+            .iter()
+            .find(|x| **x != id && self.st.sequences.contains_key(*x));
+        let Some(next) = next.cloned() else {
+            return Err(invalid("the last sequence cannot be removed", None));
+        };
         for other in self.st.sequences.values() {
             for t in &other.tracks {
                 for it in &t.items {
@@ -2723,13 +2811,25 @@ impl Ctx<'_> {
                 }
             }
         }
+        for it in self.seq(&id).tracks.iter().flat_map(|t| &t.items) {
+            self.check_access(None, it)?;
+        }
         let Some((at, _, s)) = self.st.sequences.shift_remove_full(&id) else {
             unreachable!("sequence {id} was found above")
         };
+        // Its items go like a removed track's: undo brings them back as items (R14), after the sequence itself.
+        let mut empty = s.clone();
+        for (t, bare) in s.tracks.iter().zip(&mut empty.tracks) {
+            for it in &t.items {
+                self.note(&id, it.id(), Some((t.id.clone(), it.clone())));
+                self.touched.shift_remove(it.id());
+            }
+            bare.items.clear();
+        }
         self.journal.push(Undo::SequenceRemoved {
             at,
             id: id.clone(),
-            seq: s.clone(),
+            seq: s,
         });
         let i = self.st.project.sequence_ids.iter().position(|x| *x == id);
         if let Some(i) = i {
@@ -2739,11 +2839,15 @@ impl Ctx<'_> {
                 id: id.clone(),
             });
         }
+        if main {
+            self.set_main(next);
+        }
         self.mark_dirty(&id);
         self.index.remove(&id);
         Ok(vec![Op::AddSequence {
-            sequence: s,
+            sequence: empty,
             index: i,
+            main,
         }])
     }
 

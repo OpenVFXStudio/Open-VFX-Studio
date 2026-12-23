@@ -832,6 +832,23 @@ async fn captions_go_on_the_sequence_and_the_clips_asked_for() {
     };
     let there = s.core.api("GET", "/api/sequence/other", None).await.json();
     assert_eq!(on(there), [315, 420]);
+    // Clips say where they are. Without them the captions go on the timeline that was open when they were asked for.
+    let r = ask(json!({"clips": ["one"]})).await;
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 2, "{done}");
+    let open = |id: &str| {
+        s.core
+            .post("/api/timelines", json!({"do": "open", "timeline": id}))
+    };
+    assert_eq!(open("other").await.status, 200);
+    let r = ask(json!({})).await;
+    assert_eq!(open(&s.seq).await.status, 200);
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 4, "{done}");
+    let there = s.core.api("GET", "/api/sequence/other", None).await.json();
+    let mut starts = on(there);
+    starts.sort();
+    assert_eq!(starts, [15, 15, 120, 120, 315, 315, 420, 420]);
     let path = format!("/api/sequence/{}", s.seq);
     assert!(on(s.core.api("GET", &path, None).await.json()).is_empty());
 }
@@ -5829,4 +5846,57 @@ async fn queued_word_times_go_on_the_captions_of_the_project_they_were_asked_in(
     assert_eq!(said["items"].as_array().unwrap().len(), 1, "{said}");
     let words = said["items"][0]["words"].as_array().unwrap();
     assert_eq!(words.len(), 4, "{said}");
+}
+
+/// What a speech model hears is kept with the file and found again; `wordsOf: "file"` only listens; another file under
+/// the same id is one nobody has listened to.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
+    let s = setup().await;
+    let job = s.core.post("/api/models/whisper-test/install", json!({}));
+    job_done(&s.core, job.await.json()["id"].as_str().unwrap()).await;
+    // A file with sound, and one without any, which nobody has to listen to.
+    let mut talk = asset_json();
+    talk["id"] = json!("talk");
+    talk["path"] = json!("media/talk.mp4");
+    talk["hasAudio"] = json!(true);
+    let ops = json!({"actor": human(), "ops": [{"op": "addAsset", "asset": talk}]});
+    assert_eq!(s.core.post("/api/ops", ops).await.status, 200);
+    let file = s.core.tmp.path().join("proj/media/talk.mp4");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "the first file").unwrap();
+    let ask = async |q: &str| {
+        let path = format!("/api/media/said?q={q}");
+        let r = s.core.api("GET", &path, None).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        r.json()
+    };
+    let r = ask("three").await;
+    assert_eq!(
+        (&r["found"], &r["withoutWords"]),
+        (&json!([]), &json!(["talk"]))
+    );
+
+    let before = s.core.contents().await;
+    let body = json!({"model": "whisper-test", "inputs": {"audio": "talk", "language": "en"}, "wordsOf": "file", "actor": human()});
+    let r = s.core.post("/api/generate", body).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["result"]["captions"], 0);
+    assert_eq!(done["result"]["lines"][1]["text"], "Five six.");
+    assert_eq!(s.core.contents().await, before);
+
+    let r = ask("TWO%20three").await;
+    let f = &r["found"][0];
+    assert_eq!((&r["total"], &r["withoutWords"]), (&json!(1), &json!([])));
+    assert_eq!((&f["asset"], &f["startSec"]), (&json!("talk"), &json!(1.0)));
+    assert_eq!(
+        (&f["before"], &f["found"], &f["after"]),
+        (&json!("One "), &json!("two three"), &json!(" four."))
+    );
+    assert_eq!((&f["inSec"], &f["outSec"]), (&json!(0.25), &json!(3.35)));
+
+    std::fs::write(&file, "another one").unwrap();
+    assert_eq!(ask("three").await["withoutWords"], json!(["talk"]));
 }

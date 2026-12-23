@@ -151,6 +151,23 @@ describe('markers on the ruler', () => {
     expect(useMarks.getState().open).toBeNull()
   })
 
+  it('a chapter’s window copies the chapters for YouTube, and says what is missing', async () => {
+    const wrote = vi.fn(async (_: string) => undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: wrote } })
+    open([mark('a', 60, 'Two', { kind: 'chapter' }), mark('b', 0, 'One', { kind: 'chapter' }), mark('c', 90, 'A note')])
+    fireEvent.doubleClick(btn(/A note/))
+    expect(screen.queryByRole('button', { name: 'Copy chapters' })).toBeNull()
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'Escape' })
+    fireEvent.doubleClick(btn(/Two/))
+    expect(screen.getByText('YouTube needs three chapters or more.')).toBeTruthy()
+    // With the name as it is being written.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Three' } })
+    await act(async () => void fireEvent.click(btn(/Copy chapters/)))
+    expect(wrote).toHaveBeenCalledWith('00:00 One\n00:02 Three')
+    expect(btn(/^Copied$/)).toBeTruthy()
+    expect(sent).toEqual([])
+  })
+
   it('Escape in it keeps nothing; a click elsewhere keeps what was written; nothing new is no edit', () => {
     open([mark('a', 60, 'Old')])
     const write = (value: string) => {

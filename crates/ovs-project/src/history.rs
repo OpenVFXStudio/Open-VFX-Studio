@@ -707,6 +707,10 @@ impl History {
                             }
                         }
                     }
+                    "setSequence" => {
+                        let id = label(op);
+                        foreign.extend(patch_keys(op).map(|k| format!("{id}:{k}")));
+                    }
                     "setTrack" | "setMarker" | "setComment" => {
                         let id = label(op);
                         for k in patch_keys(op) {
@@ -731,7 +735,7 @@ impl History {
             match op_name(op) {
                 "removeComment" | "removeSequence" | "removeTrack" | "removeMarker"
                 | "setMaster" | "setLoudness" => foreign.contains(&label(op)),
-                "setProject" | "setTrack" | "setMarker" | "setComment" => {
+                "setProject" | "setSequence" | "setTrack" | "setMarker" | "setComment" => {
                     let id = label(op);
                     patch_keys(op).any(|k| foreign.contains(&format!("{id}:{k}")))
                 }
@@ -1016,7 +1020,7 @@ fn label(op: &Value) -> String {
             "sequence:{}",
             s(op.get("sequence").and_then(|q| q.get("id")))
         ),
-        "removeSequence" => format!("sequence:{}", s(op.get("sequence"))),
+        "removeSequence" | "setSequence" => format!("sequence:{}", s(op.get("sequence"))),
         "addAsset" => format!("asset:{}", s(op.get("asset").and_then(|a| a.get("id")))),
         "removeAsset" | "setAsset" => format!("asset:{}", s(op.get("asset"))),
         "setLookPin" | "removeLookPin" => format!("look:{}", s(op.get("look"))),

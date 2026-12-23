@@ -22,12 +22,13 @@ use crate::self_client::SelfClient;
 use crate::server::AppState;
 
 /// Tools that only read but are allowed as steps: they make or write something the chain waits for.
-const READS_THAT_MAKE: [&str; 6] = [
+const READS_THAT_MAKE: [&str; 7] = [
     "install_model",
     "install_hf_model",
     "install_addon",
     "render",
     "export_otio",
+    "export_captions",
     "export_style",
 ];
 
@@ -108,7 +109,8 @@ fn parse(steps: &[Value]) -> Result<Vec<Step>, ApiError> {
     }
 }
 
-/// `{label, steps:[{id?, tool, args}], actor, side: "inApp"|"external", seen?}` → `{job, runId}`.
+/// `{label, steps:[{id?, tool, args}], actor, side: "inApp"|"external", seen?, timeline?}` → `{job, runId}`. `timeline`: the
+/// one the steps work on that name none (default: the open one).
 async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
     let f = Fields::of(&b)?;
     let label = f.str("label")?;
@@ -123,6 +125,8 @@ async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Val
         .and_then(Value::as_object)
         .map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
+    let timeline = f.opt_str("timeline")?;
+    let timeline = timeline.map_or_else(|| app.svc.open_sequence(), Ok)?;
     // Begun now, so the agent gets its id at once (the job may wait in its lane).
     // It names no session: a chain goes on when the agent that began it leaves.
     // A step never runs against another project than the one the chain was asked in.
@@ -145,7 +149,7 @@ async fn start(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Val
             false,
             move |ctx| async move {
                 let _guard = guard;
-                run_chain(a, project, steps, actor, side, seen, run_id, ctx).await
+                run_chain(a, project, steps, actor, side, seen, timeline, run_id, ctx).await
             },
         )
         .in_lane(LANE_CHAIN)
@@ -319,6 +323,7 @@ async fn run_chain(
     actor: Actor,
     side: &'static str,
     seen: HashMap<String, Value>,
+    timeline: String,
     run_id: String,
     ctx: JobCtx,
 ) -> Result<Value, JobError> {
@@ -327,6 +332,7 @@ async fn run_chain(
     const MOVED: &str = "another project was opened, so the chain stopped";
     let session = ToolSession::new(side)
         .with_run(run_id.clone())
+        .with_timeline(&run_id, timeline)
         .with_seen(seen);
     session.set_actor(serde_json::to_value(&actor).unwrap_or(Value::Null));
     let agent = jobs.starter_of(ctx.id());

@@ -165,6 +165,10 @@ pub enum CoreEvent {
         rev: u64,
         problem: Option<crate::saving::SaveProblem>,
     },
+    /// Another timeline is the open one (`timelines.rs`), by whoever opened it.
+    Timeline {
+        sequence: String,
+    },
     /// A project was opened/created: clients must re-sync (R30).
     Project {
         rev: u64,

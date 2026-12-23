@@ -1,6 +1,6 @@
 // Imported media → timeline: which track a file goes on, where, and how it is described in the Media tab.
 import { t } from './i18n'
-import { DEFAULT_TRANSFORM, itemEnd, markedPart, newId, type Asset, type NewClip, type Op, type Sequence, type Track } from '@ovs/project'
+import { DEFAULT_TRANSFORM, itemEnd, markedPart, newId, type Asset, type Marks, type NewClip, type Op, type Sequence, type Track } from '@ovs/project'
 import { hasBoth, sidesOf } from './source/shown'
 import { newTrackName, newTrackOps } from './timeline/trackEdits'
 
@@ -8,26 +8,27 @@ import { newTrackName, newTrackOps } from './timeline/trackEdits'
 export const IMAGE_SECONDS = 5
 
 /** The frames of a file that go on the timeline: its marked part, else all of it. */
-export const partOf = (a: Asset, fps: number): { in: number; out: number } => markedPart(a.marks, fps, a.durationFrames) ?? { in: 0, out: a.durationFrames }
+export const partOf = (a: Asset, fps: number, marks = a.marks): { in: number; out: number } => markedPart(marks, fps, a.durationFrames) ?? { in: 0, out: a.durationFrames }
 
-/** A file as a new clip, and the kind of track that takes it: its marked part (a still: 5 seconds), and of the file in the
+/** A file as a new clip, and the kind of track that takes it: `part` of it, else its marked part (a still: 5 seconds), and of the file in the
  *  viewer only the picture or only the sound when its switches say so. */
-export function newClipOf(a: Asset, fps: number): { kind: 'video' | 'audio'; clip: Omit<NewClip, 'start'> & { out: number } } {
+export function newClipOf(a: Asset, fps: number, part?: Marks): { kind: 'video' | 'audio'; clip: Omit<NewClip, 'start'> & { out: number } } {
   const { picture, sound } = sidesOf(a)
-  const part = a.durationFrames > 0 ? partOf(a, fps) : { in: 0, out: Math.round(IMAGE_SECONDS * fps) }
+  const frames = a.durationFrames > 0 ? partOf(a, fps, part) : { in: 0, out: Math.round(IMAGE_SECONDS * fps) }
   return {
     kind: a.kind === 'audio' || !picture ? 'audio' : 'video',
-    clip: { type: 'clip', asset: a.id, ...part, volumeDb: 0, transform: { ...DEFAULT_TRANSFORM }, ...(hasBoth(a) && !sound ? { audio: false } : {}) },
+    clip: { type: 'clip', asset: a.id, ...frames, volumeDb: 0, transform: { ...DEFAULT_TRANSFORM }, ...(hasBoth(a) && !sound ? { audio: false } : {}) },
   }
 }
 
 /**
  * The ops that put `asset` on the timeline: on `opts.track` at `opts.at` when given and the kinds fit, else on the
- * first track of the right kind (a new one when there is none), after its last item. Empty for a missing file.
+ * first track of the right kind (a new one when there is none), after its last item. `opts.part` of it (seconds of the
+ * file) when given, else its marked part, else all of it. Empty for a missing file.
  */
-export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts: { at?: number; track?: string } = {}): Op[] {
+export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts: { at?: number; track?: string; part?: Marks } = {}): Op[] {
   if (asset.missing) return []
-  const { kind, clip } = newClipOf(asset, fps)
+  const { kind, clip } = newClipOf(asset, fps, opts.part)
   const ops: Op[] = []
   const length = clip.out - clip.in
   // A locked track takes nothing.

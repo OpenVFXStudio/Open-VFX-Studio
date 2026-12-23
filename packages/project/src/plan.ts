@@ -1201,7 +1201,7 @@ export function detachAudio(seq: Sequence, ids: readonly string[], hasAudio: (as
     b.ops.push({ op: 'setItem', ...b.name(c), patch: { audio: false, link } })
     const row = b.ofKind('audio').find((r) => !r.locked && !r.muted && r.solo === c.row.solo && !inTheWay(r, c.start, c.len, () => false)) ?? b.addRow('audio', c.row.solo)
     const speed = it.speed === undefined ? {} : { speed: it.speed, speedFrom: it.speedFrom, ...(it.speedCut === undefined ? {} : { speedCut: it.speedCut }), duration: it.duration }
-    b.add(row, { id, type: 'clip', start: it.start, asset: it.asset, in: it.in, out: it.out, ...speed, volumeDb: it.volumeDb, transform: { ...DEFAULT_TRANSFORM }, link, ...(it.sound === undefined ? {} : { sound: it.sound }), ...(it.beats === undefined ? {} : { beats: it.beats }), ...(it.fadeIn === undefined ? {} : { fadeIn: it.fadeIn }), ...(it.fadeOut === undefined ? {} : { fadeOut: it.fadeOut }) })
+    b.add(row, { id, type: 'clip', start: it.start, asset: it.asset, in: it.in, out: it.out, ...speed, volumeDb: it.volumeDb, transform: { ...DEFAULT_TRANSFORM }, link, ...(it.sound === undefined ? {} : { sound: it.sound }), ...(it.beats === undefined ? {} : { beats: it.beats }), ...(it.fadeIn === undefined ? {} : { fadeIn: it.fadeIn }), ...(it.fadeOut === undefined ? {} : { fadeOut: it.fadeOut }), ...(it.soundFadeIn === undefined ? {} : { soundFadeIn: it.soundFadeIn }), ...(it.soundFadeOut === undefined ? {} : { soundFadeOut: it.soundFadeOut }) })
     created.push(id)
     soundOf.set(it.id, b.cells.get(id)!)
   }

@@ -5,7 +5,7 @@
 import { applyOps, type Op, type OpState } from './ops.js'
 import { rippleDelete, type IdMaker, type Plan, type Stop } from './plan.js'
 import { cutWords } from './caption-words.js'
-import { itemEnd, newId as randomId, type Item, type Sequence, type Track } from './schema.js'
+import { itemEnd, newId as randomId, type CaptionItem, type Item, type Sequence, type Track } from './schema.js'
 
 /** Frames of the sequence, `end` not among them. */
 export type Range = { start: number; end: number }
@@ -29,12 +29,27 @@ export const cutTracks = (seq: Sequence, tracks?: readonly string[]): Track[] =>
 const VIRTUAL = 'ovs:cut'
 const PLANNER = { kind: 'agent', name: 'plan' } as const
 
+/** The fade of a sound at a soft join, in frames. */
+const SOFT = 1
+/** How far a cut by the words moves an edge away from the words' own times, in seconds (Rust `cut_edges.rs`). */
+const REACH = 0.15
+
+/** Whether a cut by the words takes a caption: every word of it by its middle, or with no times of its words all but the
+ *  bit that an edge moved by. */
+function lineGoes(c: CaptionItem, start: number, end: number, reach: number): boolean {
+  const inIt = (a: number, b: number) => (a + b) / 2 >= start && (a + b) / 2 < end
+  if (c.words && c.words.length > 0) return c.words.every((w) => inIt(c.start + w.start, c.start + w.end))
+  return inIt(c.start, itemEnd(c)) && start - c.start <= reach && itemEnd(c) - end <= reach
+}
+
 /**
  * Cuts the ranges out of every track the cut goes through. The other tracks stay as they are, as "Follow cuts" off keeps
  * them; only what belongs to something that moves goes along with it. All or nothing: a clip whose Subject-on-top copy is
  * on a locked track cannot be cut in two, and stops the whole plan (`locked`).
+ * `soft`, for a cut by the words: the sound goes out and comes in over a frame on each side of the join, and a caption
+ * whose words all go goes whole, though the edges lie a little off its own.
  */
-export function cutRanges(state: OpState, sequence: string, ranges: readonly Range[], o: { tracks?: readonly string[]; newId?: IdMaker } = {}): Plan {
+export function cutRanges(state: OpState, sequence: string, ranges: readonly Range[], o: { tracks?: readonly string[]; newId?: IdMaker; soft?: boolean } = {}): Plan {
   const newId = o.newId ?? randomId
   const first = state.sequences.get(sequence)
   if (!first) return { ops: [] }
@@ -73,6 +88,10 @@ export function cutRanges(state: OpState, sequence: string, ranges: readonly Ran
       for (const i of t.items) {
         const e = itemEnd(i)
         if (e <= start || i.start >= end) continue
+        if (o.soft && i.type === 'caption' && lineGoes(i, start, end, Math.round(REACH * now.project.fps))) {
+          trims.push({ op: 'deleteItem', sequence, item: i.id, expect: i.version })
+          continue
+        }
         if (i.start < start) {
           trims.push(trim(i, 'end', start))
           if (e > end) {
@@ -83,6 +102,17 @@ export function cutRanges(state: OpState, sequence: string, ranges: readonly Ran
         else inside.push(i.id)
       }
     make(trims)
+    if (o.soft) {
+      const [out, into] = [new Set(ids), new Set<string>()]
+      for (const op of trims) if (op.op === 'trimItem') (op.edge === 'end' ? out : into).add(op.item)
+      const heard = inCut().flatMap((t) => t.items.filter((i) => i.type === 'clip' && i.audio !== false && now.project.assets[i.asset]?.hasAudio === true))
+      make(
+        heard.flatMap((i): Op[] => {
+          const patch = { ...(into.has(i.id) ? { soundFadeIn: SOFT } : {}), ...(out.has(i.id) ? { soundFadeOut: SOFT } : {}) }
+          return Object.keys(patch).length > 0 ? [{ op: 'setItem', sequence, item: i.id, patch }] : []
+        }),
+      )
+    }
 
     // A caption that is not there stands in for the range, so the gap is exactly it even where nothing ends at its edges.
     const cut: Item = { id: VIRTUAL, type: 'caption', version: 1, start, duration: end - start, text: '', style: 'default' }

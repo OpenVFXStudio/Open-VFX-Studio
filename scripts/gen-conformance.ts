@@ -134,6 +134,13 @@ const rich = (): WireState =>
     { op: 'addMarker', sequence: SEQ, marker: { id: 'mk0', at: 3, label: 'start', kind: 'marker' } },
   ])
 
+/** twoClips + a child sequence that holds a clip. */
+const filled = (): WireState =>
+  build(twoClips(), [
+    { op: 'addSequence', sequence: { id: 'q-child', name: 'Child', tracks: [{ id: 'ct1', kind: 'video', name: 'V1', muted: false, items: [] }], markers: [], comments: [comment('mc')] } },
+    { op: 'addItem', sequence: 'q-child', track: 'ct1', item: clip('inner', 0, 0, 60) },
+  ])
+
 /** twoClips + a child sequence and one item of every type (scene, caption, nested sequence). */
 const mixed = (): WireState =>
   build(twoClips(), [
@@ -565,7 +572,12 @@ function errors() {
     ['Invalid: addAsset with a negative duration', { op: 'addAsset', asset: asset('a5', -1) }, 'Invalid'],
     ['Invalid: setAsset that tries to change the id', { op: 'setAsset', asset: 'a1', patch: { id: 'a2' } } as unknown as Op, 'Invalid'],
     ['Invalid: addSequence with an id that exists', { op: 'addSequence', sequence: emptySeq(SEQ) }, 'Invalid'],
-    ['Invalid: removeSequence of the main sequence', { op: 'removeSequence', sequence: SEQ }, 'Invalid'],
+    ['Invalid: removeSequence of the last sequence', { op: 'removeSequence', sequence: SEQ }, 'Invalid'],
+    ['NotFound: setSequence of a missing sequence', { op: 'setSequence', sequence: 'nope', patch: { name: 'X' } }, 'NotFound'],
+    ['Invalid: setSequence without a patch', { op: 'setSequence', sequence: SEQ } as unknown as Op, 'Invalid'],
+    ['Invalid: setSequence that sets nothing', { op: 'setSequence', sequence: SEQ, patch: {} }, 'Invalid'],
+    ['Invalid: setSequence with an empty name', { op: 'setSequence', sequence: SEQ, patch: { name: ' ' } }, 'Invalid'],
+    ['Invalid: setSequence with a field it does not have', { op: 'setSequence', sequence: SEQ, patch: { tracks: [] } } as unknown as Op, 'Invalid'],
   ]
   for (const [name, op, want] of bad) ops(F, name, two, [op], { want })
   ops(F, 'a failing op in a batch of three leaves the state unchanged (all-or-nothing)', two, [
@@ -662,6 +674,10 @@ function context() {
   ops(G, 'addSequence at an index (internal)', r, [{ op: 'addSequence', sequence: emptySeq('qI'), index: 1 }])
   ops(G, 'removeSequence removes an unused sequence', r, [{ op: 'removeSequence', sequence: 'q9' }])
   ops(G, 'removeSequence of a sequence a nested item still uses is Invalid', mixed(), [{ op: 'removeSequence', sequence: 'q-child' }], { want: 'Invalid' })
+  ops(G, 'removeSequence of the main one makes the first of the rest the main one', r, [{ op: 'removeSequence', sequence: SEQ }])
+  ops(G, 'setSequence renames', r, [{ op: 'setSequence', sequence: 'q9', patch: { name: '예고편' } }])
+  ops(G, 'a sequence cannot nest one it lies in', mixed(), [{ op: 'addItem', sequence: 'q-child', track: 'ct1', item: { id: 'loop', type: 'sequence', start: 0, sequence: SEQ, in: 0, out: 10 } }], { want: 'Invalid' })
+  ops(G, 'removeSequence with an item another holds the lock of is Locked', filled(), [{ op: 'removeSequence', sequence: 'q-child' }], { locks: { inner: agent }, want: 'Locked' })
   ops(G, 'dirtySequences lists every touched sequence once, in first-touched order', r, [
     { op: 'addSequence', sequence: emptySeq('qA') },
     { op: 'addMarker', sequence: SEQ, marker: { id: 'mm', at: 1, label: 'x', kind: 'marker' } },
@@ -698,6 +714,14 @@ const inverseTable = (): Array<[string, WireState, Op[]]> => {
     ['setAsset', b, [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }]],
     ['addSequence', b, [{ op: 'addSequence', sequence: nested }]],
     ['removeSequence', b, [{ op: 'removeSequence', sequence: 'q9' }]],
+    ['removeSequence of the main one, with its clips', b, [{ op: 'removeSequence', sequence: SEQ }]],
+    ['removeSequence after its clip was moved, and of the clip that held it', filled(), [
+      { op: 'addItem', sequence: SEQ, track: V1, item: { id: 'n1', type: 'sequence', start: 200, sequence: 'q-child', in: 0, out: 60 } },
+      { op: 'moveItem', sequence: 'q-child', item: 'inner', start: 40 },
+      { op: 'deleteItem', sequence: SEQ, item: 'n1' },
+      { op: 'removeSequence', sequence: 'q-child' },
+    ]],
+    ['setSequence', b, [{ op: 'setSequence', sequence: 'q9', patch: { name: 'Teaser' } }]],
     ['removeTrack', b, [{ op: 'deleteItem', sequence: SEQ, item: 'k' }, { op: 'removeTrack', sequence: SEQ, track: CC }]],
     ['a mixed batch touching one item repeatedly', b, [
       mv('c1', 100),
@@ -1229,6 +1253,26 @@ function history() {
     w.apply([{ op: 'addMarker', sequence: 'qX', marker: { id: 'mx', at: 1, label: 'x', kind: 'marker' } }], human, 'mark qX', null)
     hist(G, 'R35 undoing an added sequence that someone edited afterwards is a conflict (sequence:<id>)', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['sequence:qX']) })
     hist(G, 'R35 force skips the edited sequence', w, { runId: 'r1' }, { force: true })
+  }
+  {
+    // A run that fills a sequence and removes another: its undo brings that one back with its clips.
+    const w = new World()
+    w.apply([{ op: 'addSequence', sequence: { id: 'q2', name: 'Two', tracks: [{ id: 't2', kind: 'video', name: 'V', muted: false, items: [] }], markers: [], comments: [] } }, { op: 'addItem', sequence: 'q2', track: 't2', item: clip('d1', 0, 0, 30) }], human, 'add q2', null)
+    w.beginRun('r1', agent, 'tidy')
+    w.apply([{ op: 'moveItem', sequence: 'q2', item: 'd1', start: 50 }], agent, 'move d1', 'r1')
+    w.apply([{ op: 'removeSequence', sequence: 'q2' }], agent, 'delete Two', 'r1')
+    hist(G, 'a run that changed a sequence and removed it undoes both', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.undo({ runId: 'r1' })
+    hist(G, 'the undo of a removed sequence can be undone', w, { entryId: w.entries.at(-1)!.id }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'rename')
+    w.apply([{ op: 'setSequence', sequence: SEQ, patch: { name: 'Film' } }], agent, 'rename', 'r1')
+    w.apply([mv('c1', 100)], human, 'move c1', null)
+    hist(G, 'undoing a name keeps later edits in that sequence', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setSequence', sequence: SEQ, patch: { name: 'My film' } }], human, 'rename again', null)
+    hist(G, 'R35 a sequence renamed again afterwards is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, [`sequence:${SEQ}`]) })
   }
   {
     const w = new World()
@@ -2495,6 +2539,10 @@ function cuts() {
   ] as const) ops(F, `a transition with ${name} is Invalid`, twoClips(), [set('c1', { transition: t('c2', bad) })], { want: 'Invalid' })
   const both = ops(F, 'fades on a clip', twoClips(), [set('c1', { fadeIn: 5, fadeOut: 8, transition: t('c2') })])
   ops(F, 'null takes one fade off', after(both), [set('c1', { fadeIn: null })])
+  const quiet = ops(F, 'fades of the sound alone', twoClips(), [set('c1', { soundFadeIn: 2, soundFadeOut: 1 })])
+  ops(F, 'a split leaves them with the piece whose end they are on', after(quiet), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 12, rightId: 'r1' }])
+  ops(F, 'null takes one of them off', after(quiet), [set('c1', { soundFadeIn: null })])
+  ops(F, 'a scene has no sound to fade alone', mixed(), [set('s1', { soundFadeIn: 1 })], { want: 'Invalid' })
   ops(F, 'a fade of 0 is Invalid', twoClips(), [set('c1', { fadeIn: 0 })], { want: 'Invalid' })
   ops(F, 'a transition on a caption is Invalid', mixed(), [set('k1', { transition: t('c2') })], { want: 'Invalid' })
   ops(F, 'a fade on a nested sequence is Invalid', mixed(), [set('n1', { fadeIn: 5 })], { want: 'Invalid' })
@@ -2517,6 +2565,7 @@ function cuts() {
   const three = (over: Record<string, unknown> = {}) => [v('a', 0, 40, 60, { transition: t('b', over), fadeIn: 10 }), v('b', 60, 100, 30, { transition: t('c', { length: 31, align: 'end' }) }), v('c', 90, 20, 60, { fadeOut: 12, fadeIn: 5 })]
   res(F, 'three clips with a transition on each cut', project, [mk([T('v', 'video', three())])], all)
   res(F, 'the sound cut hard', project, [mk([T('v', 'video', three({ sound: false }))])], all)
+  res(F, 'fades of the sound alone leave the picture, and wait where the clip has a fade or a transition', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { soundFadeIn: 1, soundFadeOut: 1 }), v('b', 60, 100, 30, { soundFadeIn: 1, soundFadeOut: 1, fadeIn: 9, transition: t('c') }), v('c', 90, 20, 60, { soundFadeIn: 1 })])])], all)
   res(F, 'a range that starts and ends inside transitions', project, [mk([T('v', 'video', three())])], { start: 55, end: 82 })
   res(F, 'no footage past either edge', project, [mk([T('v', 'video', [v('a', 0, 200, 100, { transition: t('b') }), v('b', 100, 0, 100)])])], all)
   res(F, 'a transition that waits resolves as none', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 70, 100, 30)])])], all)
