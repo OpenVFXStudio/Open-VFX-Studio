@@ -50,7 +50,8 @@ pub(crate) struct Media {
     pub card: RecipeCard,
 }
 
-/// An edit a job ends with. It keeps its run: what an agent made in a run that is over is offered, not applied.
+/// An edit a job ends with. It keeps its run: a mask an agent made in a run that is over is offered, not applied; what else
+/// it asked for is done outside the run.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Edit {

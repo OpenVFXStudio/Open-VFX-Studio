@@ -120,7 +120,8 @@ impl New {
     }
 }
 
-/// The clip shows the asset `new`, which starts at second `from_sec` of its old source, as one edit named `label`.
+/// The clip shows the asset `new`, which starts at second `from_sec` of its old source, as one edit named `label`; in its run
+/// while that is open.
 pub(super) fn switch(
     svc: &ProjectService,
     project: &Path,
@@ -160,7 +161,9 @@ pub(super) fn switch(
         }
     }
     ops.push(json!({ "op": "setItem", "sequence": now.sequence, "item": c.id, "patch": patch }));
-    match svc.apply_in(project, &ops, actor, run_id, Some(label)) {
+    // Whoever asked wanted it on the clip: it goes there after its run ended, too.
+    let run = svc.open_run(run_id);
+    match svc.apply_in(project, &ops, actor, run.as_deref(), Some(label)) {
         Ok(_) => Ok(json!({ "applied": true, "asset": new })),
         Err(e) => not(&e.message),
     }

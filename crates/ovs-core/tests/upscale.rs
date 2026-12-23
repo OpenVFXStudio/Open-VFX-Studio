@@ -448,3 +448,39 @@ async fn an_upscaler_that_breaks_the_contract_is_not_taken() {
     }
     assert_eq!(p.asks("upscale", json!({})).await.status, 409);
 }
+
+/// An agent need not wait for the job before it ends its run: the larger file goes on the clip all the same, outside the
+/// run; not on a clip that is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_larger_file_goes_on_its_clip_after_the_run_it_was_asked_in() {
+    let p = setup().await;
+    brings(&p, upscaler("big", None), Way::Right).await;
+    for gone in [false, true] {
+        let run = p.core.run_of(agent()).await;
+        let held = p.core.hold_the_queue();
+        let ask = json!({ "size": "2x", "actor": agent(), "runId": run });
+        let r = p.asks("upscale", ask).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        p.core.end_run(&run).await;
+        if gone {
+            edit(
+                &p,
+                json!([{ "op": "deleteItem", "sequence": p.seq, "item": "c" }]),
+            )
+            .await;
+        }
+        held.let_go();
+        let j = job_done(&p.core, r.json()["id"].as_str().unwrap()).await;
+        assert_eq!(j["state"], "done", "{j}");
+        assert_eq!(j["result"]["applied"], json!(!gone), "{j}");
+        if gone {
+            assert!(j["result"]["reason"].is_string(), "{j}");
+        } else {
+            assert_eq!(clip(&p).await["asset"], j["result"]["asset"]);
+            p.undo().await;
+            assert_eq!(clip(&p).await["asset"], "a");
+            // Another source range, so that it is made anew.
+            edit(&p, json!([{ "op": "trimItem", "sequence": p.seq, "item": "c", "edge": "end", "to": 100 }])).await;
+        }
+    }
+}
