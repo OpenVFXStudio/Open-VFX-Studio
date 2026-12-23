@@ -33,6 +33,16 @@ describe('what each system packs', () => {
     expect(part('mac')).toMatch(/target: dir\n/)
   })
 
+  it('unpacks that Electron first: installing the package does not, since 45', () => {
+    const steps = readFileSync(path.join(here, 'package.mjs'), 'utf8')
+    const at = (s: string) => {
+      expect(steps, s).toContain(s)
+      return steps.indexOf(s)
+    }
+    // Its maker's own installer, which holds the file against the checksums in the package.
+    expect(at("resolve('electron/install.js')")).toBeLessThan(at('run(process.execPath, [builder, ...args], here)'))
+  })
+
   it('each app has its own core and esbuild, and all the rest is shared', () => {
     const r = resolveResources({ packaged: true, resourcesPath: 'R', repoRoot: 'X', platform: 'darwin', arch: 'arm64' })
     const top = (p: string | undefined) => path.relative('R', p!).split(path.sep)[0]!
