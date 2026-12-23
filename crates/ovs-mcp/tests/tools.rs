@@ -63,6 +63,7 @@ const NAMES: [&str; 133] = [
     "set_ducking",
     "mark_beats",
     "measure_loudness",
+    "find_pauses",
     "set_loudness",
     "set_transform",
     "set_keys",
@@ -2413,7 +2414,7 @@ async fn level_audio_sets_clip_volumes_to_one_loudness() {
     assert!(vol("q") > 5.0, "{items:?}");
     assert!(vol("l") < -5.0, "{items:?}");
     assert!(((vol("q") - vol("l")) - 22.0).abs() < 0.8, "{items:?}");
-    assert!(r.text.contains("\"item\": \"q\""), "{}", r.text);
+    assert!(r.text.contains("\"item\":\"q\""), "{}", r.text);
     // Nothing to level: said, not an error.
     let none = s.tool("level_audio", json!({"items": ["nope"]})).await;
     assert!(none.text.contains("nope"), "{}", none.text);

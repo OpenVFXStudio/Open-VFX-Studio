@@ -14,7 +14,7 @@ export const SHAPE_NUMBERS = ['x', 'y', 'w', 'h', 'rotation', 'feather'] as cons
 export type ShapeNumber = (typeof SHAPE_NUMBERS)[number]
 export const numberOf = (s: Shape, k: ShapeNumber): Keyed => s[k] ?? 0
 
-type Place = Pick<FrameValues, 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'anchorX' | 'anchorY'>
+export type Place = Pick<FrameValues, 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'rotation' | 'anchorX' | 'anchorY'>
 const STILL: Place = { x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, anchorX: 0, anchorY: 0 }
 
 /** The item's transform at a timeline frame (an adjustment clip has none). */

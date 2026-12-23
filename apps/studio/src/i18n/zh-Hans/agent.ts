@@ -77,6 +77,7 @@ export const agent: Pick<Messages, Agent> = {
       set_ducking: '说话时压低音乐',
       mark_beats: '标记音乐节拍',
       measure_loudness: '测量响度',
+      find_pauses: '查找说话的停顿',
       set_loudness: '设置导出响度',
       set_transform: '更改位置或大小',
       set_keys: '设置关键帧',

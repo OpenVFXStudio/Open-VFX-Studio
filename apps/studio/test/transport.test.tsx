@@ -255,6 +255,95 @@ describe('the preview, playing a range', () => {
     })
   })
 
+  describe('at a plain cut', () => {
+    const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+    const clip = (id: string, asset: string, start: number, from: number, len: number, more = {}) => ({ id, type: 'clip', start, version: 1, asset, in: from, out: from + len, volumeDb: 0, transform: T, ...more })
+    /** V1: one 0-60, two 60-120, three 120-180. A1: a sound from 60 on. */
+    const cuts = (at: number, more: { muted?: boolean } = {}) => {
+      const fx = buildFixture()
+      const seq = fx.sequences.get(fx.seqId)!
+      const track = (id: string, kind: string, items: unknown[], o = {}) => ({ id, kind, name: id, muted: false, items, ...o })
+      const tracks = [track('v1', 'video', [clip('one', 'a', 0, 0, 60), clip('two', 'b', 60, 90, 60), clip('three', 'a', 120, 300, 60)]), track('a1', 'audio', [clip('wind', 'w', 60, 15, 120)], more)]
+      const w = { ...fx.project.assets.a!, id: 'w', path: 'w.wav', kind: 'audio' }
+      useStudio.setState({ project: { ...fx.project, assets: { ...fx.project.assets, w } }, sequences: new Map([[seq.id, { ...seq, tracks }]]), currentSequence: seq.id, playhead: at, range: null } as never)
+      return render(<Preview />).container
+    }
+    const parked = (box: HTMLElement) => [...box.querySelectorAll<HTMLMediaElement>('video, audio')].filter((e) => e.tagName === 'AUDIO' ? e.muted : e.closest('[data-parked]'))
+    const shown = (box: HTMLElement) => box.querySelector<HTMLVideoElement>('[data-item] video')!
+
+    it('the next clip and the next sound wait on their first frame, start a little before it and go on there without a seek; the old clip lets go of its file', async () => {
+      const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined)
+      const box = cuts(10)
+      await waitFor(() => expect(shown(box)).toBeTruthy())
+      const one = shown(box)
+      fireEvent.click(playButton())
+      tick(100)
+      expect(parked(box).map((e) => [e.tagName, e.paused, e.muted])).toEqual([['VIDEO', true, true], ['AUDIO', true, true]])
+      const [two, wind] = parked(box) as [HTMLMediaElement, HTMLMediaElement]
+      expect([two.currentTime, wind.currentTime].map((t) => Math.round(t * 30))).toEqual([90, 15])
+      expect((two.closest('[data-parked]') as HTMLElement).style.visibility).toBe('hidden')
+      // 20 ms before the cut.
+      tick(1547)
+      expect(playhead()).toBe(59)
+      expect([two.paused, wind.paused, one.paused]).toEqual([false, false, false])
+      const seeks = vi.fn()
+      for (const e of [two, wind]) e.addEventListener('seeking', seeks)
+      const before = [two.currentTime, wind.currentTime]
+      tick(30)
+      expect(playhead()).toBe(60)
+      expect(shown(box)).toBe(two)
+      expect([two.paused, two.muted, wind.paused, wind.muted]).toEqual([false, false, false, false])
+      expect([two.currentTime, wind.currentTime]).toEqual(before)
+      expect(box.contains(one)).toBe(false)
+      expect([one.hasAttribute('src'), load.mock.contexts.includes(one)]).toEqual([false, true])
+    })
+
+    it('one after the other: never more than the timeline needs, none backwards, none of a muted track', async () => {
+      const box = cuts(10, { muted: true })
+      await waitFor(() => expect(shown(box)).toBeTruthy())
+      fireEvent.click(playButton())
+      tick(100)
+      expect(parked(box)).toHaveLength(1)
+      tick(1000)
+      expect(parked(box)).toHaveLength(1)
+      // At twice the speed two seconds reach further.
+      fireEvent.keyDown(screen.getByTestId('preview'), { key: 'l' })
+      expect(parked(box)).toHaveLength(2)
+      fireEvent.keyDown(screen.getByTestId('preview'), { key: 'j' })
+      expect(parked(box)).toHaveLength(0)
+    })
+
+    it('a jump away before the cut stops what had started; a pause keeps it waiting', async () => {
+      const box = cuts(10)
+      await waitFor(() => expect(shown(box)).toBeTruthy())
+      fireEvent.click(playButton())
+      tick(1647)
+      const two = parked(box)[0]!
+      expect(two.paused).toBe(false)
+      fireEvent.click(playButton())
+      expect([two.paused, two.muted, box.contains(two)]).toEqual([true, true, true])
+      act(() => useStudio.getState().setPlayhead(170))
+      expect(box.contains(two)).toBe(false)
+    })
+
+    it('paused, once the playhead rests: a step over the cut shows the clip that waited', async () => {
+      const box = cuts(59)
+      await waitFor(() => expect(parked(box)).toHaveLength(2))
+      const two = parked(box)[0]!
+      act(() => useStudio.getState().setPlayhead(60))
+      expect(shown(box)).toBe(two)
+    })
+
+    it('nothing waits past the end of a range that plays', async () => {
+      const box = cuts(10)
+      act(() => useStudio.setState({ range: { in: 0, out: 60 } }))
+      await waitFor(() => expect(shown(box)).toBeTruthy())
+      fireEvent.click(playButton())
+      tick(1000)
+      expect(parked(box)).toHaveLength(0)
+    })
+  })
+
   it('nothing waits while it does not loop, or is paused', async () => {
     useStudio.setState({ playhead: 20 })
     const { container } = render(<Preview />)

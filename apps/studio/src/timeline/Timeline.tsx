@@ -1,23 +1,25 @@
 // The timeline: a column of track headers (TrackHeaders.tsx) beside a canvas (draw.ts) of the same rows (rows.ts).
 // The pointer on it is usePointer.ts, its commands and keys commands.ts; this file holds them together, and what drops do.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Track } from '@ovs/project'
+import { snapPoints, type Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
 import { agentBusy, useStudio } from '../store'
 import { useCommandKeys } from './commands'
 import { cutName } from './cutPages'
 import { chosenCuts, heldOf, jointAt, putCut, type Joint } from './cuts'
-import { DARK_PALETTE, draw, paletteFrom, speedTag } from './draw'
+import { DARK_PALETTE, draw, paletteFrom, speedTag, type DrawOptions } from './draw'
 import { drifts, selectIds } from './edits'
 import { contentEnd, frameAt, hitTest, RULER_H, rowY, trackAtY, xOf } from './hitTest'
 import { droppedPaths, hasFiles, importDropped } from '../dropFiles'
 import { assetName } from '../media'
-import { markedBeats, useBeats, useMarkedBeats } from '../sound/beats'
+import { markedBeats, useBeats, useMarkedBeats, withBeats } from '../sound/beats'
 import { useDucking } from '../sound/ducking'
 import { CUT_DRAG_TYPE, takeCutDrag } from '../panels/cutDrag'
 import { addText, TEXT_DRAG_TYPE } from '../words/templates'
 import { addAsset, addAssets, ASSET_DRAG_TYPE, draggedIds } from '../panels/MediaPanel'
+import { addEffectToSelected } from '../effectAdd'
+import { carried, EFFECT_DRAG_TYPE, landing, type Coming, type Landing } from './incoming'
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
@@ -25,11 +27,12 @@ import { rowOfTrack } from './rows'
 import { useMarks } from './marks'
 import { RulerMarks } from './RulerMarks'
 import { forgetText } from './text'
+import { shortTime } from './time'
 import { TimelineMenu, type MenuOn } from './TimelineMenu'
 import { Toolbar } from './Toolbar'
 import { TrackHeaders } from './TrackHeaders'
 import { useAssetImages } from './useAssetImages'
-import { useTimelinePointer } from './usePointer'
+import { SNAP_PX, useTimelinePointer } from './usePointer'
 import { useRows } from './useRows'
 import { useKeyboardFocus } from './useKeyboardFocus'
 import { useTimelineView } from './useTimelineView'
@@ -70,6 +73,8 @@ export function Timeline() {
   const chosen = useStudio((s) => s.cuts)
   /** The cut a transition from the library is held over: the item before it. */
   const over = useRef<string | null>(null)
+  /** What is dragged in from the library, where it would lie. */
+  const coming = useRef<DrawOptions['drag'] | null>(null)
   const latest = useRef({ view, tracks, rows, size, fps, selection, palette, blurKind, speedRamp, drift, chosen })
   latest.current = { view, tracks, rows, size, fps, selection, palette, blurKind, speedRamp, drift, chosen }
 
@@ -88,6 +93,7 @@ export function Timeline() {
     if (!el || !ctx) return
     const { view, tracks, rows, size, drift, chosen, ...o } = latest.current
     const { hover, ...shown } = pointer.shown()
+    if (coming.current) shown.drag = coming.current
     const [w, h] = [Math.round(size.w * size.dpr), Math.round(size.h * size.dpr)]
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
@@ -205,8 +211,56 @@ export function Timeline() {
     over.current = id
     schedule()
   }
+  const showComing = (drag: DrawOptions['drag'] | null) => {
+    if (!drag && !coming.current) return
+    coming.current = drag
+    schedule()
+  }
+  /** The frame and the track under the pointer. */
+  const placeOf = (e: React.DragEvent): { at: number; track?: string } => {
+    const { x, y } = local(e)
+    const i = Number.isFinite(y) ? trackAtY(view, rows, y) : null
+    return { at: Number.isFinite(x) ? Math.max(0, Math.round(frameAt(view, x))) : 0, ...(i !== null ? { track: tracks[i]!.id } : {}) }
+  }
+  /** Where what comes from the library lands: its edges catch as a dragged clip's do (Alt: they do not). */
+  const landingOf = (e: React.DragEvent, what: Coming): Landing | null => {
+    const st = useStudio.getState()
+    if (!sequence) return null
+    const none = new Set<string>()
+    const within = st.snapping && !e.altKey ? SNAP_PX * view.framesPerPx : 0
+    return landing(sequence, what, { ...placeOf(e), fps, within, points: within ? withBeats(sequence, snapPoints(sequence, { exclude: none, playhead: st.playhead, range: st.range })) : [] })
+  }
+  const comingOf = (): Coming | null => {
+    const c = carried()
+    if (c?.kind === 'text') return { text: c.name, frames: Math.max(1, Math.round(c.seconds * fps)) }
+    const assets = c?.kind === 'assets' ? c.ids.flatMap((id) => useStudio.getState().project?.assets[id] ?? []) : []
+    return assets.length ? { assets } : null
+  }
+  /** The clip with a picture under the pointer: what an effect is let go on. */
+  const effectClip = (e: React.DragEvent) => {
+    const { x, y } = local(e)
+    const hit = hitTest(view, rows, tracks, x, y)
+    return hit && !hit.folded && hit.item.type === 'clip' && hit.track.kind === 'video' ? hit : null
+  }
+  /** Shows where it would go; false: it cannot go there. */
+  const preview = (e: React.DragEvent): boolean => {
+    if (agentBusy(useStudio.getState())) return showComing(null), false
+    const { x, y } = local(e)
+    const c = carried()
+    if (e.dataTransfer.types.includes(EFFECT_DRAG_TYPE)) {
+      const hit = effectClip(e)
+      // Let go on a locked track, it is told that the track is locked.
+      showComing(hit && !hit.track.locked && c?.kind === 'effect' ? { mode: 'move', ghosts: [], caught: null, tag: { text: c.title, x, y }, newTrack: '', onto: hit.item.id } : null)
+      return hit !== null
+    }
+    const what = comingOf()
+    const to = what && landingOf(e, what)
+    showComing(to ? { mode: 'move', ghosts: to.ghosts, caught: to.caught, tag: { text: shortTime(to.at, fps), x, y }, newTrack: m.timeline.newTrack } : null)
+    return true
+  }
   const onDrop = (e: React.DragEvent) => {
     setDropping(false)
+    showComing(null)
     const choice = takeCutDrag(e.dataTransfer)
     if (choice) {
       e.preventDefault()
@@ -220,16 +274,25 @@ export function Timeline() {
     const id = files ? '' : e.dataTransfer.getData(ASSET_DRAG_TYPE)
     const text = files ? '' : e.dataTransfer.getData(TEXT_DRAG_TYPE)
     const st = useStudio.getState()
-    if ((!files && !id && !text) || agentBusy(st)) return
+    const effect = !files && e.dataTransfer.types.includes(EFFECT_DRAG_TYPE)
+    if ((!files && !id && !text && !effect) || agentBusy(st)) return
     e.preventDefault()
+    if (effect) {
+      const [c, hit] = [carried(), effectClip(e)]
+      if (c?.kind !== 'effect' || !hit) return
+      if (hit.track.locked) return st.showToast(m.cut.locked)
+      st.setSelection(sequence ? selectIds(sequence, [hit.item.id], st.linking) : [hit.item.id])
+      return void addEffectToSelected(c.use)
+    }
     const { x, y } = local(e)
-    const i = Number.isFinite(y) ? trackAtY(view, rows, y) : null
-    const place = { at: Number.isFinite(x) ? Math.max(0, Math.round(frameAt(view, x))) : 0, ...(i !== null ? { track: tracks[i]!.id } : {}) }
+    const place = placeOf(e)
     if (files) return void importDropped(droppedPaths(e.dataTransfer), place)
-    if (text) return void addText(text, place)
+    const c = carried()
+    if (text) return void addText(text, { ...place, at: (c?.kind === 'text' ? landingOf(e, comingOf()!)?.at : undefined) ?? place.at })
     const asset = st.project?.assets[id]
     if (!asset) return
     const several = draggedIds(e.dataTransfer).flatMap((a) => st.project?.assets[a] ?? [])
+    place.at = landingOf(e, { assets: several.length > 1 ? several : [asset] })?.at ?? place.at
     if (several.length > 1) addAssets(several, place)
     else if (Number.isFinite(x) && Number.isFinite(y)) addAsset(asset, place)
     else addAsset(asset)
@@ -272,15 +335,18 @@ export function Timeline() {
             // Let go on a locked track, it is told that the track is locked.
             return holdOver(joint && !joint.track.locked ? joint.from.id : null)
           }
-          if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) && !e.dataTransfer.types.includes(TEXT_DRAG_TYPE) && !hasFiles(e.dataTransfer)) return
+          const own = [ASSET_DRAG_TYPE, TEXT_DRAG_TYPE, EFFECT_DRAG_TYPE].some((type) => e.dataTransfer.types.includes(type))
+          if (!own && !hasFiles(e.dataTransfer)) return
           e.preventDefault()
-          e.dataTransfer.dropEffect = 'copy'
-          setDropping(true)
+          const can = own ? preview(e) : true
+          e.dataTransfer.dropEffect = can ? 'copy' : 'none'
+          setDropping(can)
         }}
         onDragLeave={(e) => {
           if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
           setDropping(false)
           holdOver(null)
+          showComing(null)
         }}
         onDrop={onDrop}
       >

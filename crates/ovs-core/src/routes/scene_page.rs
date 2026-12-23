@@ -217,6 +217,9 @@ fn lit(v: &Value) -> String {
         .replace('<', "\\u003c")
 }
 
+/// `ovsParts`: where the page has something on it.
+const PARTS: &str = include_str!("scene_parts.js");
+
 /// Prepends the preview-page globals to a bundled scene page: absolute asset base, the media-token query suffix (R26),
 /// the scene config (C2: the bundle stub mounts with `globalThis.__OVS_CONFIG__`), and a postMessage bridge so the
 /// studio (the sandboxed iframe's parent) can call `window.__ovs.seek(frame)` (optionally `setProps` first) and learn
@@ -232,6 +235,8 @@ pub fn inject_scene_page(
         "window.addEventListener('message',function(e){var d=e.data;if(e.source!==window.parent||!d)return;",
         // Where the page's own texts are (the elements that name a prop in data-text), for editing them on the picture.
         "if(d.type==='ovs:texts'){window.parent.postMessage({type:'ovs:texts',id:d.id,texts:Array.prototype.map.call(document.querySelectorAll('[data-text]'),function(el){var r=el.getBoundingClientRect();return{name:el.dataset.text,x:r.x,y:r.y,w:r.width,h:r.height}})},'*');return}",
+        // Where it has something at all, for the handles on the picture.
+        "if(d.type==='ovs:parts'){window.parent.postMessage({type:'ovs:parts',id:d.id,parts:ovsParts(document,innerWidth,innerHeight)},'*');return}",
         "if(d.type!=='ovs:seek')return;",
         "var done=function(err){window.parent.postMessage({type:'ovs:seeked',id:d.id,frame:d.frame,error:err?String(err):null,forwardOnly:!!(window.__ovs&&window.__ovs.forwardOnly)},'*')};",
         "Promise.resolve(window.__ovs&&window.__ovs.ready).catch(function(){}).then(function(){return d.props?window.__ovs.setProps(d.props):0}).then(function(){return window.__ovs.seek(d.frame)}).then(function(){done()},done)});",
@@ -240,7 +245,7 @@ pub fn inject_scene_page(
         .map(|c| format!("globalThis.__OVS_CONFIG__={};", lit(c)))
         .unwrap_or_default();
     let inject = format!(
-        "<script>globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{cfg}{bridge}</script>",
+        "<script>globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{cfg}{PARTS}{bridge}</script>",
         lit(&json!(asset_base)),
         lit(&json!(asset_query)),
     );

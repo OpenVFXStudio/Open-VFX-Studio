@@ -50,6 +50,7 @@ export class FakeContext {
   sources: { el: HTMLMediaElement; node: Node }[] = []
   analysers: Analyser[] = []
   resumed = 0
+  suspended = 0
   constructor() {
     if (FakeContext.refuse) throw new Error('no audio device')
     FakeContext.made.push(this)
@@ -72,6 +73,11 @@ export class FakeContext {
     const a = new Analyser('analyser', this)
     this.analysers.push(a)
     return a
+  }
+  /** As in the browser, the state does not say so at once. */
+  suspend() {
+    this.suspended++
+    return Promise.resolve()
   }
   resume() {
     this.resumed++

@@ -18,6 +18,7 @@ async fn lists_the_topics_and_gives_one() {
         "3d-lottie",
         "timeline",
         "captions-text",
+        "shorts",
         "models",
         "bring-models-in",
         "addons",

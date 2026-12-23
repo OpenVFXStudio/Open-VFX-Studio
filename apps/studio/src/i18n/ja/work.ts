@@ -127,6 +127,7 @@ export const workJa: Pick<Messages, Part> = {
       set_ducking: '声に合わせて音楽の音量を下げる',
       mark_beats: '音楽のビートに印を付ける',
       measure_loudness: 'ラウドネスを測定',
+      find_pauses: '話の間を探す',
       set_loudness: '書き出しのラウドネスを設定',
       set_transform: '位置やサイズを変更',
       set_steady: 'クリップの手ブレを補正',
