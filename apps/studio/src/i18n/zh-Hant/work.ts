@@ -594,6 +594,13 @@ export const work: Pick<
   projectSettings: project,
   ...alerts,
   ...collection,
+  chapters: {
+    copy: '複製章節',
+    few: 'YouTube 至少需要 3 個章節。',
+    first: 'YouTube 要求 00:00 處有一個章節。',
+    name: (at: string) => `${at} 的章節需要名稱。`,
+    short: (at: string) => `${at} 的章節不到 10 秒，對 YouTube 來說太短。`,
+  },
   timeline: {
     tracks: '軌道',
     resize: '調整時間軸大小',

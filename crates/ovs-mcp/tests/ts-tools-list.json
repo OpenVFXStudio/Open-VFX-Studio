@@ -14,7 +14,7 @@
     },
     {
       "name": "get_timeline",
-      "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
+      "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. `chapters`: the chapter markers as text for a YouTube description. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
       "inputSchema": {
         "type": "object",
         "properties": {

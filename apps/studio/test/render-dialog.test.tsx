@@ -80,6 +80,26 @@ describe('RenderDialog', () => {
     expect(screen.getByText('Solo is on, and that track is muted: the video will have no sound.')).toBeTruthy()
   })
 
+  it('copies the chapters of what is rendered, and says what YouTube would not take', () => {
+    const items = [{ id: 'c', type: 'clip', start: 0, version: 1, asset: 'a', in: 0, out: 1500, volumeDb: 0 }]
+    const chapter = (id: string, at: number, label: string) => ({ id, at, label, kind: 'chapter' })
+    const main = (markers: object[]) =>
+      useStudio.setState({ project: { name: 'My Intro', width: 1920, height: 1080, fps: 30, mainSequence: 's1' } as never, sequences: new Map([['s1', { id: 's1', tracks: [{ id: 'v', name: 'V', kind: 'video', muted: false, items }], markers }]]) as never })
+    main([])
+    render(<RenderDialog onClose={() => {}} />)
+    const copy = () => screen.queryByRole('button', { name: 'Copy chapters' })
+    expect(copy()).toBeNull()
+    act(() => main([chapter('a', 0, 'A'), chapter('b', 300, 'B'), chapter('c', 1250, 'C')]))
+    expect(copy()).toBeTruthy()
+    expect(screen.getByText('The chapter at 00:41 is under 10 seconds, too short for YouTube.')).toBeTruthy()
+    act(() => main([chapter('a', 0, 'A'), chapter('b', 300, 'B'), chapter('c', 1200, 'C')]))
+    expect(copy()).toBeTruthy()
+    expect(screen.queryByText(/YouTube/)).toBeNull()
+    // A sound file has none.
+    fireEvent.click(screen.getByRole('radio', { name: /WAV/ }))
+    expect(copy()).toBeNull()
+  })
+
   it('offers the selected range when one is on the timeline; the suggested name then says it is a part', async () => {
     const items = [{ id: 'c', type: 'clip', start: 0, in: 0, out: 300 }]
     const at = (range: object | null, over: object = {}) =>

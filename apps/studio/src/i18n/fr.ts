@@ -2019,8 +2019,8 @@ export const fr: Messages = {
     previousFrame: 'Image précédente',
     nextFrame: 'Image suivante',
     loopAll: 'Lire toute la vidéo en boucle',
-    loopRange: 'Lire la plage en boucle',
     speed: 'Vitesse de lecture',
+    loopRange: 'Lire la plage en boucle',
     volume: 'Volume',
     mute: 'Couper le son',
     unmute: 'Rétablir le son',
@@ -2096,6 +2096,13 @@ export const fr: Messages = {
     },
   },
 
+  chapters: {
+    copy: 'Copier les chapitres',
+    few: 'YouTube demande au moins trois chapitres.',
+    first: 'YouTube demande un chapitre à 00:00.',
+    name: (at: string) => `Le chapitre à ${at} a besoin d’un nom.`,
+    short: (at: string) => `Le chapitre à ${at} dure moins de 10 secondes, trop court pour YouTube.`,
+  },
   cuts: cutsFr,
   filters: filtersFr,
   noise: noiseFr,

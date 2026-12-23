@@ -315,6 +315,23 @@ async fn get_timeline_gives_each_track_its_tag() {
     let tags: Vec<(&str, &str)> = t["tracks"]
         .as_array()
         .unwrap()
+#[tokio::test]
+async fn get_timeline_gives_the_chapters_for_youtube() {
+    let w = cut();
+    let t = ok(&agent(), &w, "get_timeline", json!({})).await;
+    assert!(t.get("chapters").is_none(), "no chapters, no word of them");
+    w.user(json!([{"op": "setMarker", "sequence": "s1", "marker": "m2", "patch": {"kind": "chapter", "label": "Two"}},
+        {"op": "setMarker", "sequence": "s1", "marker": "m1", "patch": {"kind": "chapter", "label": "One"}}]));
+    // A part was asked for: the chapters are the whole video's all the same.
+    for part in [json!({}), json!({"startSec": 0, "endSec": 1})] {
+        let t = ok(&agent(), &w, "get_timeline", part).await;
+        assert_eq!(
+            t["chapters"],
+            json!({"text": "00:00 One\n00:03 Two", "problem": "YouTube needs three chapters or more."})
+        );
+    }
+}
+
         .iter()
         .map(|t| (t["tag"].as_str().unwrap(), t["name"].as_str().unwrap()))
         .collect();

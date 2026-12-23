@@ -101,6 +101,8 @@ or the user's words come first.
 
 `add_marker(atSec, label, kind?, color?)` marks a beat or a chapter, `set_marker` changes the fields you give, `delete_marker`
 takes it away. They follow a ripple by themselves: do not move them after one.
+`get_timeline` gives the chapters as the text for a YouTube description (`chapters.text`), and in `chapters.problem` why YouTube
+would not take them.
 
 ## The media library
 
