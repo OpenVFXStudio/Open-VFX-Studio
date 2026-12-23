@@ -1,4 +1,5 @@
-// Paste settings (timeline/PasteDialog.tsx): the command, the dialog's parts and its button, in every language.
+// Paste settings (timeline/PasteDialog.tsx): the command, the dialog's parts and its button; and exchanging a clip's file
+// (timeline/exchange.ts). In every language.
 export const pastedEn = {
   command: 'Paste settings…',
   title: 'Paste settings',
@@ -6,6 +7,24 @@ export const pastedEn = {
   /** Beside Speed. */
   length: 'Changes the length',
   go: 'Paste',
+  exchange: {
+    /** A clip's menu; then a file's menu in Media; then what the edit is called in History. */
+    command: 'Replace with…',
+    use: 'Use in chosen clip',
+    edit: 'Replace clip',
+    /** The dialog: `have` is how long the file is from where it starts, `need` how much the clip shows, both with their unit. */
+    short: 'The file is too short',
+    lengths: (name: string, have: string, need: string) => `“${name}” has ${have}. The clip shows ${need}.`,
+    cut: 'Shorten',
+    slow: 'Slow down',
+    noPicture: 'Sound can’t go in place of a picture.',
+    noSound: 'This file has no sound.',
+    takenOff: (what: readonly string[]) => `Taken off, since it was made for the old file: ${what.join(', ')}.`,
+    taken: { mask: 'mask', cutout: 'cut-out in front', steady: 'steadying', noise: 'noise removal' },
+    /** A drawn mask kept a path made on the old picture. */
+    path: 'The mask still follows its old path.',
+    soundStays: 'The linked sound stays as it was.',
+  },
 }
 type Pasted = typeof pastedEn
 
@@ -15,6 +34,21 @@ export const pastedKo: Pasted = {
   parts: { place: '위치와 크기', opacity: '불투명도와 혼합', crop: '자르기', color: '색', effects: '효과', masks: '마스크와 크로마키', sound: '소리', fades: '페이드', keys: '키프레임', speed: '속도' },
   length: '길이가 바뀌어요',
   go: '붙여넣기',
+  exchange: {
+    command: '다른 파일로 바꾸기…',
+    use: '선택한 클립에 넣기',
+    edit: '클립 바꾸기',
+    short: '파일이 더 짧아요',
+    lengths: (name, have, need) => `“${name}”에는 ${have}가 있고, 클립은 ${need}를 보여 줘요.`,
+    cut: '줄이기',
+    slow: '느리게',
+    noPicture: '영상 자리에는 소리 파일을 넣을 수 없어요.',
+    noSound: '이 파일에는 소리가 없어요.',
+    takenOff: (what) => `전 파일에 맞춘 것이라 뺐어요: ${what.join(', ')}.`,
+    taken: { mask: '마스크', cutout: '맨 위로 올린 피사체', steady: '손떨림 보정', noise: '잡음 제거' },
+    path: '마스크는 아직 전 화면의 경로를 따라가요.',
+    soundStays: '연결된 소리는 그대로예요.',
+  },
 }
 export const pastedDe: Pasted = {
   command: 'Einstellungen einfügen…',
@@ -22,6 +56,21 @@ export const pastedDe: Pasted = {
   parts: { place: 'Position und Größe', opacity: 'Deckkraft und Füllmethode', crop: 'Zuschneiden', color: 'Farbe', effects: 'Effekte', masks: 'Masken und Chroma-Key', sound: 'Ton', fades: 'Ein-/Ausblenden', keys: 'Keyframes', speed: 'Tempo' },
   length: 'Ändert die Länge',
   go: 'Einfügen',
+  exchange: {
+    command: 'Ersetzen durch…',
+    use: 'In gewähltem Clip verwenden',
+    edit: 'Clip ersetzen',
+    short: 'Die Datei ist zu kurz',
+    lengths: (name, have, need) => `„${name}“ hat ${have}. Der Clip zeigt ${need}.`,
+    cut: 'Kürzen',
+    slow: 'Verlangsamen',
+    noPicture: 'Ton kann kein Bild ersetzen.',
+    noSound: 'Diese Datei hat keinen Ton.',
+    takenOff: (what) => `Entfernt, weil es zur alten Datei gehörte: ${what.join(', ')}.`,
+    taken: { mask: 'Maske', cutout: 'freigestelltes Motiv', steady: 'Stabilisierung', noise: 'Rauschentfernung' },
+    path: 'Die Maske folgt noch ihrem alten Pfad.',
+    soundStays: 'Der verknüpfte Ton bleibt, wie er war.',
+  },
 }
 export const pastedEs: Pasted = {
   command: 'Pegar ajustes…',
@@ -29,6 +78,21 @@ export const pastedEs: Pasted = {
   parts: { place: 'Posición y tamaño', opacity: 'Opacidad y fusión', crop: 'Recorte de imagen', color: 'Color', effects: 'Efectos', masks: 'Máscaras y croma', sound: 'Sonido', fades: 'Fundidos', keys: 'Fotogramas clave', speed: 'Velocidad' },
   length: 'Cambia la duración',
   go: 'Pegar',
+  exchange: {
+    command: 'Reemplazar por…',
+    use: 'Usar en el clip elegido',
+    edit: 'Reemplazar clip',
+    short: 'El archivo es demasiado corto',
+    lengths: (name, have, need) => `«${name}» tiene ${have}. El clip muestra ${need}.`,
+    cut: 'Acortar',
+    slow: 'Ralentizar',
+    noPicture: 'Un sonido no puede ocupar el lugar de una imagen.',
+    noSound: 'Este archivo no tiene sonido.',
+    takenOff: (what) => `Se quitó porque era del archivo anterior: ${what.join(', ')}.`,
+    taken: { mask: 'máscara', cutout: 'sujeto delante', steady: 'estabilización', noise: 'reducción de ruido' },
+    path: 'La máscara aún sigue su recorrido anterior.',
+    soundStays: 'El sonido vinculado se queda como estaba.',
+  },
 }
 export const pastedFr: Pasted = {
   command: 'Coller les réglages…',
@@ -36,6 +100,21 @@ export const pastedFr: Pasted = {
   parts: { place: 'Position et taille', opacity: 'Opacité et fusion', crop: 'Recadrage', color: 'Couleur', effects: 'Effets', masks: 'Masques et incrustation', sound: 'Son', fades: 'Fondus', keys: 'Images clés', speed: 'Vitesse' },
   length: 'Change la durée',
   go: 'Coller',
+  exchange: {
+    command: 'Remplacer par…',
+    use: 'Utiliser dans le clip choisi',
+    edit: 'Remplacer le clip',
+    short: 'Le fichier est trop court',
+    lengths: (name, have, need) => `« ${name} » dure ${have}. Le clip montre ${need}.`,
+    cut: 'Raccourcir',
+    slow: 'Ralentir',
+    noPicture: 'Un son ne peut pas remplacer une image.',
+    noSound: 'Ce fichier n’a pas de son.',
+    takenOff: (what) => `Retiré, car lié à l’ancien fichier : ${what.join(', ')}.`,
+    taken: { mask: 'masque', cutout: 'sujet devant', steady: 'stabilisation', noise: 'réduction du bruit' },
+    path: 'Le masque suit encore son ancien tracé.',
+    soundStays: 'Le son lié reste inchangé.',
+  },
 }
 export const pastedJa: Pasted = {
   command: '設定をペースト…',
@@ -43,6 +122,21 @@ export const pastedJa: Pasted = {
   parts: { place: '位置とサイズ', opacity: '不透明度と描画モード', crop: 'クロップ', color: 'カラー', effects: 'エフェクト', masks: 'マスクとクロマキー', sound: 'サウンド', fades: 'フェード', keys: 'キーフレーム', speed: '速度' },
   length: '長さが変わります',
   go: 'ペースト',
+  exchange: {
+    command: '別のファイルに置き換え…',
+    use: '選択中のクリップで使う',
+    edit: 'クリップを置き換え',
+    short: 'ファイルが短すぎます',
+    lengths: (name, have, need) => `「${name}」は${have}、クリップは${need}です。`,
+    cut: '短くする',
+    slow: '遅くする',
+    noPicture: '映像の代わりに音声は使えません。',
+    noSound: 'このファイルには音声がありません。',
+    takenOff: (what) => `元のファイル用のため外しました：${what.join('、')}`,
+    taken: { mask: 'マスク', cutout: '手前の被写体', steady: '手ブレ補正', noise: 'ノイズ除去' },
+    path: 'マスクは元の映像の軌跡のままです。',
+    soundStays: 'リンクした音声はそのままです。',
+  },
 }
 export const pastedPtBR: Pasted = {
   command: 'Colar ajustes…',
@@ -50,6 +144,21 @@ export const pastedPtBR: Pasted = {
   parts: { place: 'Posição e tamanho', opacity: 'Opacidade e mesclagem', crop: 'Recorte', color: 'Cor', effects: 'Efeitos', masks: 'Máscaras e chroma key', sound: 'Áudio', fades: 'Fades', keys: 'Keyframes', speed: 'Velocidade' },
   length: 'Muda a duração',
   go: 'Colar',
+  exchange: {
+    command: 'Substituir por…',
+    use: 'Usar no clipe escolhido',
+    edit: 'Substituir clipe',
+    short: 'O arquivo é curto demais',
+    lengths: (name, have, need) => `“${name}” tem ${have}. O clipe mostra ${need}.`,
+    cut: 'Encurtar',
+    slow: 'Desacelerar',
+    noPicture: 'Um som não pode ocupar o lugar de uma imagem.',
+    noSound: 'Este arquivo não tem som.',
+    takenOff: (what) => `Removido por ser do arquivo antigo: ${what.join(', ')}.`,
+    taken: { mask: 'máscara', cutout: 'objeto na frente', steady: 'estabilização', noise: 'remoção de ruído' },
+    path: 'A máscara ainda segue o trajeto antigo.',
+    soundStays: 'O som vinculado fica como estava.',
+  },
 }
 export const pastedZhHans: Pasted = {
   command: '粘贴设置…',
@@ -57,6 +166,21 @@ export const pastedZhHans: Pasted = {
   parts: { place: '位置和大小', opacity: '不透明度和混合', crop: '裁剪', color: '调色', effects: '效果', masks: '蒙版和色度抠像', sound: '音频', fades: '淡入淡出', keys: '关键帧', speed: '速度' },
   length: '会改变长度',
   go: '粘贴',
+  exchange: {
+    command: '替换为…',
+    use: '用于所选片段',
+    edit: '替换片段',
+    short: '文件太短',
+    lengths: (name, have, need) => `“${name}”有 ${have}，片段显示 ${need}。`,
+    cut: '缩短',
+    slow: '放慢',
+    noPicture: '音频不能代替画面。',
+    noSound: '这个文件没有声音。',
+    takenOff: (what) => `以下内容是为旧文件做的，已移除：${what.join('、')}。`,
+    taken: { mask: '蒙版', cutout: '置顶的主体', steady: '稳定', noise: '降噪' },
+    path: '蒙版仍沿用旧画面的路径。',
+    soundStays: '链接的声音保持不变。',
+  },
 }
 export const pastedZhHant: Pasted = {
   command: '貼上設定…',
@@ -64,4 +188,19 @@ export const pastedZhHant: Pasted = {
   parts: { place: '位置和大小', opacity: '不透明度和混合', crop: '裁切', color: '調色', effects: '特效', masks: '遮罩和色鍵', sound: '聲音', fades: '淡入淡出', keys: '關鍵影格', speed: '速度' },
   length: '會改變長度',
   go: '貼上',
+  exchange: {
+    command: '替換為…',
+    use: '用於所選片段',
+    edit: '替換片段',
+    short: '檔案太短',
+    lengths: (name, have, need) => `「${name}」有 ${have}，片段顯示 ${need}。`,
+    cut: '縮短',
+    slow: '放慢',
+    noPicture: '聲音不能代替畫面。',
+    noSound: '這個檔案沒有聲音。',
+    takenOff: (what) => `以下內容是為舊檔案做的，已移除：${what.join('、')}。`,
+    taken: { mask: '遮罩', cutout: '置頂的主體', steady: '穩定', noise: '降噪' },
+    path: '遮罩仍沿用舊畫面的路徑。',
+    soundStays: '連結的聲音保持不變。',
+  },
 }

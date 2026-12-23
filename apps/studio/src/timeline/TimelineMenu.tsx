@@ -51,7 +51,8 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
       // Only what this kind of thing can do.
       ...(item.type === 'clip'
         ? [
-            entry('detach', s, m, { separatorBefore: true }),
+            ...(command('exchange').enabled(s) ? [entry('exchange', s, m, { separatorBefore: true })] : []),
+            entry('detach', s, m, { separatorBefore: !command('exchange').enabled(s) }),
             ...(item.link !== undefined && !command('link').enabled(s) ? [entry('unlink', s, m)] : [entry('link', s, m)]),
             ...(command('resync').enabled(s) ? [entry('resync', s, m)] : []),
           ]

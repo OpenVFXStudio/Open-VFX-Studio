@@ -31,6 +31,7 @@ import {
   type Row,
 } from '../mediaLibrary'
 import { agentBusy, useStudio } from '../store'
+import { clipFor, exchange } from '../timeline/exchange'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { AssetMenu } from './AssetMenu'
@@ -363,8 +364,10 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         const a = menu.asset
         const ids = act(a.id)
         const one = ids.length === 1
+        const to = one ? clipFor(useStudio.getState(), a) : null
         const mine: MenuItem[] = [
           { id: 'add', label: w.add, disabled: held || (one && a.missing === true), run: () => addAll(ids) },
+          ...(to !== null ? [{ id: 'use', label: m.pasted.exchange.use, disabled: held, run: () => exchange(to, a.id) }] : []),
           { id: 'move', label: w.moveTo, disabled: held, run: () => setMenu({ what: 'move', assets: ids, at: menu.at }) },
           ...(one ? [{ id: 'find', label: a.missing ? w.findFile : w.replace, disabled: held, run: () => void startRelink(a) }] : []),
           ...(one && !a.missing && canReveal() ? [{ id: 'reveal', label: w.showInFolder, run: () => void showFile(a) }] : []),

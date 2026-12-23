@@ -21,6 +21,7 @@ import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
 import { putDefaultCut } from './cuts'
 import type { EditSwitch, Tool } from './tools'
+import { canExchange, exchangeWithFile } from './exchange'
 import { canPasteSettings, openPasteSettings } from './pasteSettings'
 import { timelineView } from './viewHandle'
 
@@ -125,6 +126,7 @@ export const COMMANDS = [
 
   { id: 'split', group: 'clip', timeline: true, title: (m) => m.commands.split, keys: ['s', 'mod+b'], enabled: act.canEdit, idle: (s) => !act.canSplit(s), run: act.split },
   { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
+  { id: 'exchange', group: 'clip', timeline: true, title: (m) => m.pasted.exchange.command, enabled: canExchange, run: () => void exchangeWithFile() },
   { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },
   { id: 'link', group: 'clip', timeline: true, title: (m) => m.commands.link, keys: ['mod+l'], enabled: act.canLink, run: act.link },
   { id: 'unlink', group: 'clip', timeline: true, title: (m) => m.commands.unlink, keys: ['mod+shift+l'], enabled: act.canUnlink, run: act.unlink },
