@@ -106,7 +106,8 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   if (!project || !seq || !found || (found.type !== 'clip' && found.type !== 'scene' && found.type !== 'adjustment')) return <EmptyState icon="sliders" text={m.properties.empty} />
   const item: Item = found
   const asset = item.type === 'clip' ? project.assets[item.asset] : undefined
-  const picture = item.type === 'scene' || (asset !== undefined && asset.kind !== 'audio')
+  // On a sound track a video is only heard.
+  const picture = item.type === 'scene' || (asset !== undefined && asset.kind !== 'audio' && its?.kind !== 'audio')
   const sound = item.type === 'clip' && asset !== undefined && asset.kind !== 'image' && asset.hasAudio
   // An adjustment clip has no picture of its own to place: effects and colour, for what is beneath it.
   const adjusts = item.type === 'adjustment'

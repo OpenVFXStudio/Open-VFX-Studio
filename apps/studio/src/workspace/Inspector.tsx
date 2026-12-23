@@ -168,12 +168,14 @@ function Head({ is }: { is: Inspected }) {
   const end = itemEnd(item)
   // In timeline frames: frames just off a slowed clip round to its end key times.
   const on = useStudio((s: StudioState) => s.playhead >= item.start && s.playhead < end)
-  const kind = item.type === 'clip' ? m.workspace.kind[is.asset?.kind ?? 'video'] : m.workspace.kind[item.type]
+  // A video on a sound track is only heard.
+  const heard = item.type === 'clip' && is.asset !== undefined && !is.picture
+  const kind = item.type === 'clip' ? m.workspace.kind[heard ? 'audio' : (is.asset?.kind ?? 'video')] : m.workspace.kind[item.type]
   const name = shownName(is) ?? kind
   const fps = is.project.fps
   return (
     <header className="insp-head">
-      {is.asset && is.asset.kind !== 'audio' ? <Thumb asset={is.asset} /> : <span className={`insp-swatch kind-${item.type === 'clip' ? 'sound' : item.type}`} aria-hidden="true" />}
+      {is.asset && !heard ? <Thumb asset={is.asset} /> : <span className={`insp-swatch kind-${item.type === 'clip' ? 'sound' : item.type}`} aria-hidden="true" />}
       <div className="insp-what">
         <div className="insp-name">
           <span title={name}>{name}</span>
