@@ -81,7 +81,7 @@ async fn gives_all_a_clip_has_in_one_edit() {
     // Its colour in place of theirs.
     assert_eq!(c["color"], json!({"temperature": -0.4}));
     // A sound clip takes the sound alone.
-    assert_eq!((&t["volumeDb"], t.get("color")), (&json!(-9.0), None));
+    assert_eq!((&t["volumeDb"], t.get("color")), (&json!(-9), None));
 }
 
 #[tokio::test]

@@ -14,6 +14,14 @@ const after = (seq: Sequence, id: string, ...rest: [string[], string[], (readonl
 const fade: Keyed = { keys: [{ f: 105, v: 0 }, { f: 115, v: 1, ease: 'in' }, { f: 120, v: 0.5 }] }
 
 describe('paste settings', () => {
+  it('puts the keys of a ramp at their moments on the timeline; between two of them the curve goes at the pace of the clip it is on now', () => {
+    const a0 = withSpeed(clip('a', 0, 80) as ClipItem, { keys: [{ f: 0, v: 1 }, { f: 20, v: 3 }] }, 40)
+    const a = { ...a0, transform: { ...a0.transform, x: { keys: [a0.in + 4, a0.in + 40, a0.out - 4].map((f, v) => ({ f, v })) } } }
+    const b = after(sequence(V('v1', [a, clip('b', 100, 140)])), 'b', ['a'], ['b'], ['place'])
+    const moments = (c: ClipItem) => (c.transform.x as { keys: { f: number }[] }).keys.map((k) => itemTimelineFrame(c, k.f)! - c.start)
+    expect(moments(b)).toEqual(moments(a))
+  })
+
   it('puts every part on the others in one op each, and only the parts asked for', () => {
     const a = clip('a', 0, 30, { transform: { ...TR, x: 50, scaleX: 2, opacity: 0.5, blend: 'screen', cropLeft: 0.1 }, color: { exposure: 1, lut: 'luts/a.cube' }, volumeDb: -6, sound: { pan: -1, clean: 1 }, chroma: { color: '#00ff00', range: 0.4, edge: 0.2, spill: 0.5 }, fadeIn: 5 })
     const seq = sequence(V('v1', [a, clip('b', 30, 60, { color: { contrast: 1 }, sound: { clean: 0.5, low: 3 }, fadeOut: 4 }), clip('c', 60, 90)]))
@@ -68,7 +76,6 @@ describe('paste settings', () => {
     ['a plain clip onto one that plays backwards', 1, -1],
     ['backwards onto forwards', -2, 1],
     ['backwards onto backwards', -1, -1],
-    ['a ramp', { keys: [{ f: 0, v: 1 }, { f: 20, v: 3 }] }, 1],
   ] as [string, Keyed, Keyed][])
     it(`keeps the motion on the timeline whatever the speeds: ${name}`, () => {
       const at = (id: string, start: number, speed: Keyed) => (speed === 1 ? clip(id, start, start + 40) : withSpeed(clip(id, start, start + 80) as ClipItem, speed, 40)) as ClipItem
