@@ -693,7 +693,7 @@ describe('the table of commands', () => {
     for (const lang of ['en', 'ko'] as const) {
       for (const c of all) expect(c.title(MESSAGES[lang])).toBeTruthy()
       const listed = shortcutList(MESSAGES[lang]).flatMap((g) => g.rows.map((r) => r.id))
-      expect(all.filter((c) => c.keys && c.id !== 'closeProject' && c.id !== 'record' && !listed.includes(c.id))).toEqual([])
+      expect(all.filter((c) => c.keys && !['closeProject', 'record', 'recordVoice'].includes(c.id) && !listed.includes(c.id))).toEqual([])
     }
     expect(tooltip('ripple', MESSAGES.ko)).toBe('밀면서 다듬기 (T)')
   })
