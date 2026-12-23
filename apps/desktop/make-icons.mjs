@@ -8,6 +8,7 @@
 //   icons/icon-16 ... 256.png           assets/icon-drawn.ico    the tile drawn for each size, used as drawn (the folder's own
 //                                       ovs.ico holds its small sizes as bitmaps, which nothing here reads)
 //   icons/clear-20/24/32/40.png         ../studio/src/mark     the title bar's
+//   icons/icon-512.png, site/work.webp  assets/loading.png, loading.webp   the loading screen, still and moving (src/splash.ts)
 // Made from it: app/*-frames.webp, frames.json   ../studio/src/mark     the orb's (mark/player.ts), its pictures half as large
 //   (104 px, for a button of 52: the sheets as they come are 20 MB in memory), and the first one, the mark at rest.
 // Made here: assets/icon.ico (16-256 px), icon-dev.ico (the same with a DEV band), icon.png (256 px), the studio's favicon and
@@ -22,6 +23,8 @@ const SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
 const MARK = '../studio/src/mark/'
 const COPIES = {
   'icons/icon-1024.png': 'assets/icon-master.png',
+  'icons/icon-512.png': 'assets/loading.png',
+  'site/work.webp': 'assets/loading.webp',
   ...Object.fromEntries([20, 24, 32, 40].map((n) => [`icons/clear-${n}.png`, `${MARK}clear-${n}.png`])),
 }
 const DRAWN = [16, 20, 24, 32, 40, 48, 64, 128, 256]
