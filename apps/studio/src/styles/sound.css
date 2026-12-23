@@ -218,11 +218,12 @@
 .snd-loud > .snd-pan-text {
   text-align: left;
 }
-.snd-targets {
+/* (Stronger than the joined rows of styles.css: two and two, never three and one.) */
+.snd-loud .snd-targets {
   flex: none;
+  align-self: stretch;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
 }
 
 .snd-scale {
@@ -254,6 +255,10 @@
 /* Low: the words under the pan sliders go (their tooltips and the strips stay), so the faders keep their travel. */
 @container mixer (max-height: 200px) {
   .snd-strip > .snd-pan-text {
+    display: none;
+  }
+  /* Every other number beside the master's meter, or they lie on each other. */
+  .snd-scale span:nth-child(even) {
     display: none;
   }
 }

@@ -129,18 +129,28 @@
 .transport > .transport-volume {
   justify-self: end;
 }
+/* The volume's slider gives way before anything beside it is cut (its own width is in styles.css). */
+@container viewer (max-width: 760px) {
+  .transport > .transport-volume {
+    padding-right: 0;
+  }
+  .transport > .transport-volume input[type='range'] {
+    width: 64px;
+  }
+}
+@container viewer (max-width: 706px) {
+  .transport > .transport-volume input[type='range'] {
+    display: none;
+  }
+}
 @container viewer (max-width: 680px) {
   .viewer-switch span,
   .timecode-total {
     display: none;
   }
-  .transport-volume input[type='range'] {
-    width: 64px;
-  }
 }
 @container viewer (max-width: 560px) {
-  .transport-group .extra,
-  .transport-volume input[type='range'] {
+  .transport-group .extra {
     display: none;
   }
 }
