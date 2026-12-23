@@ -3,7 +3,7 @@ import type { Actor, ClipItem, Item, Track } from '@ovs/project'
 import { DARK_PALETTE, draw, itemKeyTimes, itemLabel, lightInkOn, paletteFrom, smallPicture, type AssetImages, type DrawOptions } from '../src/timeline/draw'
 import { contentEnd, fitFramesPerPx, hitTest, rowAtY, trackAtY, visibleRange, RULER_H, type View } from '../src/timeline/hitTest'
 import { buildRows, groupId } from '../src/timeline/rows'
-import { DragSession, conflictSummary, deleteOps, planDrag, redoLast, splitOps, undoLast, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
+import { DragSession, conflictSummary, deleteOps, nextStep, planDrag, redoLast, splitOps, undoLast, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
 import { ImageCache, imageKey } from '../src/timeline/imageCache'
 import type { Api } from '../src/api'
 
@@ -558,7 +558,7 @@ describe('draw', () => {
 describe('undo / redo via the human actor history (R31)', () => {
   const human: Actor = { kind: 'human', name: 'user' }
   const agent: Actor = { kind: 'agent', name: 'claude' }
-  type E = { id: string; actor: Actor; runId: null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } }
+  type E = { id: string; actor: Actor; runId: null; description: string; at: string; undone: boolean; undoOf?: { entryId: string }; marks?: string }
   const e = (id: string, actor: Actor, description: string, extra: Partial<E> = {}): E => ({ id, actor, runId: null, description, at: '', undone: false, ...extra })
   /** A stateful fake core: /api/undo marks the target undone and appends an undo entry. */
   const core = (entries: E[], reply: unknown = null) => {
@@ -608,6 +608,33 @@ describe('undo / redo via the human actor history (R31)', () => {
   it('conflicts produce a toast naming the count and never force', async () => {
     const { api, posts } = core([e('h1', human, 'Move')], { undone: 0, conflicts: ['c1', 'c2'] })
     const toast = vi.fn()
+  it('after new work there is nothing to redo, though an older undo is still there', async () => {
+    const { api, posts, entries } = core([e('E', human, 'Move')])
+    await undoLast(api, vi.fn())
+    entries.push(e('N', human, 'Trim'))
+    const toast = vi.fn()
+    await redoLast(api, toast)
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E'])
+    expect(toast).toHaveBeenCalled()
+    expect(nextStep(entries, 1, null)).toBeUndefined()
+    // An agent's work between is no work of the user's.
+    expect(nextStep([...entries.slice(0, 2), e('a1', agent, 'x')], 1, null)?.id).toBe('n1')
+  })
+  it('two undos are redone one after the other', async () => {
+    const { api, posts } = core([e('E1', human, 'Move'), e('E2', human, 'Trim')])
+    for (const f of [undoLast, undoLast, redoLast, redoLast]) await f(api, vi.fn())
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E2', 'E1', 'n2', 'n1'])
+  })
+  it('the marks of a file are undone and redone only while the viewer shows that file', () => {
+    const marked = [e('E', human, 'Move'), e('U', human, 'Undo: Move', { undoOf: { entryId: 'E' } }), e('M', human, 'Mark part of a file', { marks: 'a1' })]
+    marked[0]!.undone = true
+    expect(nextStep(marked, 0, null)).toBeUndefined()
+    expect(nextStep(marked, 0, 'b2')).toBeUndefined()
+    expect(nextStep(marked, 0, 'a1')?.id).toBe('M')
+    // Unseen, it is no new work either.
+    expect(nextStep(marked, 1, null)?.id).toBe('U')
+    expect(nextStep(marked, 1, 'a1')).toBeUndefined()
+  })
     await undoLast(api, toast)
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('2'))
     expect(JSON.stringify(posts)).not.toContain('force')

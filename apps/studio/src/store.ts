@@ -219,7 +219,7 @@ export type AgentWork = {
 export const NO_AGENT_WORK: AgentWork = { editing: [], stopped: null }
 /** An agent is editing: project edits wait (comments, playback and the side panels do not). */
 export const agentBusy = (s: { agentWork: AgentWork }): boolean => s.agentWork.editing.length > 0
-export type HistoryEntry = { id: string; actor: Actor; runId: string | null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } | { runId: string }; /** The file names of the assets it added (an import's files). */ files?: string[] }
+export type HistoryEntry = { id: string; actor: Actor; runId: string | null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } | { runId: string }; /** The file names of the assets it added (an import's files). */ files?: string[]; /** The file whose marked part is all it changed. */ marks?: string }
 export type HistoryRun = { id: string; actor: Actor; description: string; startedAt: string; endedAt: string | null; side?: 'inApp' | 'external' }
 export type History = { entries: HistoryEntry[]; runs: HistoryRun[] }
 export type StudioComment = Comment & { sequence: string }

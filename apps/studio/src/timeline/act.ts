@@ -3,6 +3,7 @@
 import { applyOps, closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, moveItems, newId, pasteItems, rippleDelete, rippleOn, trimItems, unlinkItems, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
 import { HUMAN, agentBusy, useStudio, type HistoryEntry, type StudioState, type ToastAbout } from '../store'
 import { t } from '../i18n'
+import { useSource } from '../source/shown'
 import { allIds, clipAt, clipOnto, deletePlan, drifts, editIds, gapAt, nextCut, placed, selectIds, splitPlan } from './edits'
 import { removeCut } from './cuts'
 import { EDIT_NAMES, type EditName } from './editNames'
@@ -359,12 +360,13 @@ export const inGap = (s: StudioState): boolean => {
   return !!seq && gapAt(seq, s.playhead) !== null
 }
 
-const steps = new WeakMap<readonly HistoryEntry[], [boolean, boolean]>()
+const steps = new WeakMap<readonly HistoryEntry[], { file: string | null; known: [boolean, boolean] }>()
 /** Something of the user's is there to undo (0) or redo (1), as far as this window knows. (The toolbar asks on every
- *  change of the store, so the answer is kept for each history.) */
+ *  change of the store, so the answer is kept for each history and the file the viewer shows.) */
 export function hasStep(entries: readonly HistoryEntry[] | undefined, parity: 0 | 1): boolean {
   if (!entries?.length) return false
-  let known = steps.get(entries)
-  if (!known) steps.set(entries, (known = [nextStep(entries, 0) !== undefined, nextStep(entries, 1) !== undefined]))
-  return known[parity]
+  const file = useSource.getState().asset
+  let kept = steps.get(entries)
+  if (kept?.file !== file) steps.set(entries, (kept = { file, known: [nextStep(entries, 0, file) !== undefined, nextStep(entries, 1, file) !== undefined] }))
+  return kept!.known[parity]
 }
