@@ -57,6 +57,22 @@ async fn add_clip_takes_the_marked_part_and_says_so() {
     assert!(r.get("part").is_none() && r.get("note").is_none(), "{r}");
 }
 
+/// A file put in a clip's place starts where the marked part does, too.
+#[tokio::test]
+async fn replace_clip_starts_at_the_marks() {
+    let (w, s) = (cut(), agent());
+    w.user(json!([{ "op": "setAsset", "asset": "mute", "patch": { "marks": {"in": 4, "out": 5} } }]));
+    let r = ok(
+        &s,
+        &w,
+        "replace_clip",
+        json!({"item": "a", "asset": "mute"}),
+    )
+    .await;
+    assert_eq!(r["fromSec"], json!(4.0));
+    assert_eq!(item(&w, &json!("a"))["in"], json!(120));
+}
+
 #[tokio::test]
 async fn sound_false_is_the_picture_alone() {
     let (w, s) = (cut(), agent());

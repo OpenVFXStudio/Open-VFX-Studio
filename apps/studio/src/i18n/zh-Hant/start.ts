@@ -408,6 +408,7 @@ export const start: Pick<
     tabs: { video: '影片', effects: '特效', colour: '調色', sound: '聲音', speed: '速度' },
     kind: { video: '影片', audio: '音訊', image: '圖片', scene: '動態圖像', caption: '字幕', sequence: '序列', blur: '遮蔽區域', adjustment: '調整圖層' },
     moreSelected: (n) => `另外選取了 ${n} 個`,
+    onlyThis: '只會變更這一個',
     nothingToSet: '這裡沒有可以變更的項目。',
     project: '專案',
     projectName: '名稱',

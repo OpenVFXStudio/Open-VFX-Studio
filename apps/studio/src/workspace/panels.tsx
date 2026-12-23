@@ -62,10 +62,10 @@ export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'transition', tab: 'transition', name: (m) => m.cuts.one, component: CutInspector, bare: true },
   { id: 'caption', tab: 'caption', name: (m) => m.tabs.captions, component: CaptionInspector, bare: true, shows: captionChosen },
   { id: 'textFields', tab: 'video', name: (m) => m.words.texts.fields, component: TextFields, bare: true, first: true, shows: sceneChosen },
-  { id: 'chroma', tab: 'video', name: (m) => m.cut.key, component: KeySection, folded: true, shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)!.picture },
-  { id: 'shapes', tab: 'video', name: (m) => m.cut.shapes, component: ShapesSection, folded: true, shows: (s) => !!inspectedOf(s)?.picture || !!inspectedOf(s)?.looks },
-  { id: 'follow', tab: 'video', name: (m) => m.track.follow.title, component: FollowSection, folded: true, shows: (s) => !!inspectedOf(s)?.picture },
-  { id: 'steady', tab: 'video', name: (m) => m.track.steady.title, component: SteadySection, folded: true, shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)?.asset?.kind === 'video' },
+  { id: 'chroma', tab: 'video', name: (m) => m.cut.key, component: KeySection, folded: true, alone: 'picture', shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)!.picture },
+  { id: 'shapes', tab: 'video', name: (m) => m.cut.shapes, component: ShapesSection, folded: true, alone: 'looks', shows: (s) => !!inspectedOf(s)?.picture || !!inspectedOf(s)?.looks },
+  { id: 'follow', tab: 'video', name: (m) => m.track.follow.title, component: FollowSection, folded: true, alone: 'picture', shows: (s) => !!inspectedOf(s)?.picture },
+  { id: 'steady', tab: 'video', name: (m) => m.track.steady.title, component: SteadySection, folded: true, alone: 'picture', shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)?.asset?.kind === 'video' },
   { id: 'scopes', tab: 'colour', name: (m) => m.colour.scopes, component: Scopes, first: true, shows: graded },
   { id: 'gradeBar', tab: 'colour', name: (m) => m.properties.colour, component: GradeBar, first: true, bare: true, shows: graded },
   { id: 'wheels', tab: 'colour', name: (m) => m.colour.wheels, component: ColourWheels, shows: graded },
@@ -73,8 +73,8 @@ export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'lut', tab: 'colour', name: (m) => m.colour.lut, component: ColourLut, shows: graded },
   { id: 'oneColour', tab: 'colour', name: (m) => m.filters.oneColour.title, component: OneColour, shows: graded },
   // The same two: of a clip that is only heard they stand with its sound.
-  { id: 'fades', tab: 'video', name: (m) => m.cuts.fades, component: FadeRows, shows: (s) => canFade(s) && inspectedOf(s)!.picture },
-  { id: 'fadesSound', tab: 'sound', name: (m) => m.cuts.fades, component: FadeRows, shows: (s) => canFade(s) && !inspectedOf(s)!.picture },
+  { id: 'fades', tab: 'video', name: (m) => m.cuts.fades, component: FadeRows, alone: 'picture', shows: (s) => canFade(s) && inspectedOf(s)!.picture },
+  { id: 'fadesSound', tab: 'sound', name: (m) => m.cuts.fades, component: FadeRows, alone: 'sound', shows: (s) => canFade(s) && !inspectedOf(s)!.picture },
 ]
 
 export const TIMELINE_PANELS: readonly TimelinePanel[] = [

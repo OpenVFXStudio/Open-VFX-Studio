@@ -390,6 +390,7 @@ export const editorEs = {
     tabs: { video: 'Video', effects: 'Efectos', colour: 'Color', sound: 'Sonido', speed: 'Velocidad' },
     kind: { video: 'Video', audio: 'Audio', image: 'Imagen', scene: 'Gráficos', caption: 'Subtítulo', sequence: 'Secuencia', blur: 'Zona oculta', adjustment: 'Clip de ajuste' },
     moreSelected: (n) => `${n} más ${n === 1 ? 'seleccionado' : 'seleccionados'}`,
+    onlyThis: 'Solo cambia este',
     nothingToSet: 'Aquí no hay nada que cambiar.',
     project: 'Proyecto',
     projectName: 'Nombre',

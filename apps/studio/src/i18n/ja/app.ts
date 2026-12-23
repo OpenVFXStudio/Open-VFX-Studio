@@ -378,6 +378,7 @@ export const appJa: Pick<Messages, Part> = {
     tabs: { video: 'ビデオ', effects: 'エフェクト', colour: 'カラー', sound: 'サウンド', speed: '速度' },
     kind: { video: '動画', audio: 'オーディオ', image: '画像', scene: 'グラフィック', caption: '字幕', sequence: 'シーケンス', blur: '隠した範囲', adjustment: '調整クリップ' },
     moreSelected: (n) => `ほか${n}個を選択中`,
+    onlyThis: '変わるのはこのクリップだけ',
     nothingToSet: 'ここで変更できる項目はありません。',
     project: 'プロジェクト',
     projectName: '名前',

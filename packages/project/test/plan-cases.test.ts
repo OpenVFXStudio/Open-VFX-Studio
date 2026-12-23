@@ -11,7 +11,7 @@ const cases = JSON.parse(readFileSync(fileURLToPath(new URL('../../../conformanc
 describe('plan cases', () => {
   it('have unique names and cover every planner two languages share, with and without a stop', () => {
     expect(new Set(cases.map((c) => c.name)).size).toBe(cases.length)
-    expect([...new Set(cases.map((c) => c.call.fn))].sort()).toEqual(['closeGap', 'detachAudio', 'duplicateItems', 'insertGap', 'moveItems', 'placeClip', 'rippleDelete'])
+    expect([...new Set(cases.map((c) => c.call.fn))].sort()).toEqual(['closeGap', 'detachAudio', 'duplicateItems', 'insertGap', 'moveItems', 'pasteSettings', 'placeClip', 'replaceClip', 'rippleDelete'])
     expect([...new Set(cases.map((c) => c.expect.stopped?.why ?? 'none'))].sort()).toEqual(['collision', 'drifted', 'locked', 'noRoom', 'none'])
   })
   for (const { expect: want, ...input } of cases)

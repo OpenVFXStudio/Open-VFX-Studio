@@ -16,9 +16,13 @@ use crate::{ClientError, Core, CoreError};
 
 #[path = "captions.rs"]
 mod captions;
+/// Here and not in lib.rs: these plan as the tools below do.
+#[path = "copy_settings.rs"]
+mod copy_settings;
 #[path = "place.rs"]
 mod place;
-/// Here and not in lib.rs: it plans as the tools below do.
+#[path = "replace_clip.rs"]
+mod replace_clip;
 #[path = "words.rs"]
 mod words;
 

@@ -30,8 +30,8 @@ type Entry = Item | 'separator' | { heading: string }
 type Menu = { name: string; entries: Entry[] }
 
 /** The menus as the table of commands has them. None longer than the smallest window (640 px) is high. */
-const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'chooseHere', 'separator', 'select', 'blade', 'ripple', 'slip', 'separator', 'snapping', 'linking', 'closeGaps']
-const CLIP: readonly (CommandId | 'separator')[] = ['split', 'trimBefore', 'trimAfter', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'pasteSettings', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'chooseHere', 'separator', 'select', 'blade', 'ripple', 'slip', 'separator', 'snapping', 'linking', 'closeGaps']
+const CLIP: readonly (CommandId | 'separator')[] = ['split', 'trimBefore', 'trimAfter', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'exchange', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
 const PLAYBACK: readonly (CommandId | 'separator')[] = ['goStart', 'goEnd', 'prevCut', 'nextCut', 'separator', 'marker', 'prevMarker', 'nextMarker', 'separator', 'rangeIn', 'rangeOut', 'clearRange', 'loop']
 /** What takes the place of a command while a file is in the viewer: the menus have what the keys mean then. */
 const OF_FILE: Partial<Record<CommandId | 'separator', CommandId>> = { rangeIn: 'sourceIn', rangeOut: 'sourceOut', clearRange: 'sourceClear', nudgeBack: 'insert', nudgeOn: 'overwrite' }
