@@ -199,7 +199,10 @@ impl CaptionStack {
         // The look a wide caption without one is wrapped with has its place from us, not from a person.
         let plain = plain_look(size.1 as u32);
         let look = |l| text_of(l).and_then(|(_, k)| k).filter(|k| **k != plain);
-        lines.iter().map(|l| StackLine::of(l, look(l), size)).collect()
+        lines
+            .iter()
+            .map(|l| StackLine::of(l, look(l), size))
+            .collect()
     }
 
     fn at(&self, l: &Layer) -> Option<usize> {

@@ -1779,13 +1779,7 @@ async fn new_captions_of_a_tall_picture_stand_clear_of_its_foot() {
     assert_eq!(t["look"], json!({"size": 80, "dy": -230}));
     // At the top the same distance would push the words off the picture.
     assert_eq!(t["items"][1]["look"], json!({"place": "top", "dy": 0}));
-    ok(
-        &s,
-        &w,
-        "set_captions",
-        json!({"look": {"place": "middle"}}),
-    )
-    .await;
+    ok(&s, &w, "set_captions", json!({"look": {"place": "middle"}})).await;
     let look = w.seq()["tracks"][0]["look"].clone();
     assert_eq!(look, json!({"size": 80, "dy": 0, "place": "middle"}));
 }
