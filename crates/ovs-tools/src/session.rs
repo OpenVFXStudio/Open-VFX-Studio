@@ -1528,7 +1528,7 @@ pub(crate) fn arg_num(a: &Map<String, Value>, k: &str) -> Option<f64> {
     a.get(k).and_then(Value::as_f64)
 }
 
-fn transform() -> Value {
+pub(crate) fn transform() -> Value {
     json!({"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1})
 }
 
@@ -3013,34 +3013,7 @@ impl ToolSession {
                         .await?,
                 ))
             }
-            "add_clip" => {
-                let p = self.project(c).await?;
-                let fps = fps_of(&p);
-                let asset_id = arg_str(a, "asset").unwrap_or_default();
-                let Some(asset) = p["assets"].get(&asset_id) else {
-                    return Ok(fail(format!("NotFound: asset {asset_id} not found")));
-                };
-                let in_f = arg_num(a, "inSec").map(|s| frames(s, fps)).unwrap_or(0);
-                let out = match arg_num(a, "outSec") {
-                    Some(s) => json!(frames(s, fps)),
-                    None => asset["durationFrames"].clone(),
-                };
-                if out.as_f64().unwrap_or(0.0) <= in_f as f64 {
-                    return Ok(fail(
-                        "Invalid: outSec is required (and must be after inSec) for assets without a duration",
-                    ));
-                }
-                let start = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
-                let track = match self.track_of(c, &seq_or(&p), &arg(a, "track")).await? {
-                    Ok(t) => t,
-                    Err(e) => return Ok(e),
-                };
-                let op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track.id, "item": {
-                    "type": "clip", "start": start, "asset": asset_id, "in": in_f, "out": out, "volumeDb": 0,
-                    "transform": transform(),
-                }});
-                self.apply_with(c, a, vec![op], track.extra()).await
-            }
+            "add_clip" => self.add_clip(c, a).await,
             "add_scene" => {
                 let (src, card) = match arg_str(a, "example") {
                     Some(name) => {

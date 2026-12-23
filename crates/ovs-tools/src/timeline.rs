@@ -16,6 +16,8 @@ use crate::{ClientError, Core, CoreError};
 
 #[path = "captions.rs"]
 mod captions;
+#[path = "place.rs"]
+mod place;
 /// Here and not in lib.rs: it plans as the tools below do.
 #[path = "words.rs"]
 mod words;

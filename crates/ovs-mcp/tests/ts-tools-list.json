@@ -102,7 +102,7 @@
     },
     {
       "name": "list_assets",
-      "description": "Imported media assets, with the folder of the media library each is in (none: not in one). show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media).",
+      "description": "Imported media assets, with the folder of the media library each is in (none: not in one). marks ({in, out}, seconds): the part of a file the user marked, which add_clip takes unless told otherwise. show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -422,7 +422,7 @@
     },
     {
       "name": "add_clip",
-      "description": "Adds a media clip to a track at startSec, using inSec..outSec of the asset (default: the whole asset). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Adds a media clip to a track at startSec, using inSec..outSec of the asset (default: the part the user marked, asset.marks, else the whole asset; the answer's part says when it was the marked one). A video on a sound track is its sound only; sound: false is its picture only. Where something lies already, mode says what happens. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created, the clip first; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -444,6 +444,18 @@
           },
           "outSec": {
             "$ref": "#/properties/startSec"
+          },
+          "sound": {
+            "type": "boolean",
+            "description": "false: without the video's own sound (default true)"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overwrite"
+            ],
+            "description": "insert: what follows moves on by its length, on every unlocked track that follows cuts, and what plays there is split. overwrite: it takes the place of what is there on its track, and nothing moves. Default: neither, so the place must be free."
           },
           "sequence": {
             "type": "string",
