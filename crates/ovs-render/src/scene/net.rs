@@ -87,6 +87,7 @@ pub struct ProxyOptions {
     /// (`effects::Transport`, given to `SceneBrowser::launch_with_allow`), and tests. Chrome blocks a page's own
     /// connection to loopback (Local Network Access), so the pump's frames come through here too, with big buffers.
     pub allow: Vec<SocketAddr>,
+    /// How long looking a name up may take, and then connecting.
     pub connect_timeout: Duration,
     /// How long a tunnel may wait for the host's first byte.
     pub first_byte_timeout: Duration,
@@ -207,14 +208,17 @@ async fn serve(mut client: TcpStream, o: &ProxyOptions) -> io::Result<()> {
             if is_private_host(&host, &[]) {
                 return answer(&mut client, "403 Forbidden").await;
             }
-            let found = match &o.resolver {
-                Some(r) => r(host.clone(), port).await,
-                None => tokio::net::lookup_host((host.as_str(), port))
-                    .await
-                    .map(|a| a.collect()),
+            let look = async {
+                match &o.resolver {
+                    Some(r) => r(host.clone(), port).await,
+                    None => tokio::net::lookup_host((host.as_str(), port))
+                        .await
+                        .map(|a| a.collect()),
+                }
             };
-            match found {
-                Ok(a) if !a.is_empty() => a,
+            match tokio::time::timeout(o.connect_timeout, look).await {
+                Err(_) => return answer(&mut client, "504 Gateway Timeout").await,
+                Ok(Ok(a)) if !a.is_empty() => a,
                 _ => return answer(&mut client, "502 Bad Gateway").await,
             }
         }
