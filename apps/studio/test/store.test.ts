@@ -169,6 +169,23 @@ describe('studio store (R29: confirmed + pending)', () => {
     expect(store.getState().toast).toBe(en.store.editFailed(en.errors.unreachable))
   })
 
+  it('a timeline with a size of its own is shown with it, however it came to be the one shown', async () => {
+    fresh()
+    const srv = new FakeServer()
+    srv.commit([{ op: 'addSequence', sequence: { id: 'tall', name: 'Tall', tracks: [], markers: [], comments: [], size: { width: 1080, height: 1920 } } } as unknown as Op], agent)
+    const store = srv.client()
+    await store.getState().load()
+    const size = () => [store.getState().currentSequence, store.getState().project!.width, store.getState().project!.height]
+    expect(size()).toEqual([SEQ, 1920, 1080])
+    store.getState().setCurrentSequence('tall')
+    expect(size()).toEqual(['tall', 1080, 1920])
+    store.getState().handleEvent({ type: 'timeline', sequence: SEQ } as never)
+    expect(size()).toEqual([SEQ, 1920, 1080])
+    store.getState().showSequence('tall')
+    expect(size()).toEqual(['tall', 1080, 1920])
+    expect([srv.state.project.width, srv.state.project.height]).toEqual([1920, 1080])
+  })
+
   it('an edit on a track that is locked says which track, not that something changed meanwhile', async () => {
     fresh()
     const srv = new FakeServer()

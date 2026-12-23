@@ -53,7 +53,7 @@ export function useVoiceTake({ rate, setRate, pos, fps }: { rate: number; setRat
     setRate(0)
     usePreviewPrefs.setState({ hushed: true })
     quietTheRest()
-    useStudio.setState({ currentSequence: seq })
+    if (seq && seq !== s.currentSequence) s.showSequence(seq)
     go(voice.at)
     const onKey = (e: KeyboardEvent) => {
       if (dialogOpen()) return

@@ -469,6 +469,8 @@ export interface StudioState {
   /** Turns one of the timeline's switches over, and keeps it. */
   toggleEdit(what: EditSwitch): void
   setCurrentSequence(id: string): void
+  /** Shows a timeline without making it the open one: while a voice is recorded for it. */
+  showSequence(id: string): void
   setTab(tab: SideTab): void
   setAgentOpen(open: boolean): void
   toggleAgent(): void
@@ -1179,6 +1181,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         keepSwitch(what, on)
         set({ [what]: on } as Pick<StudioState, EditSwitch>)
       },
+      showSequence: open,
       setCurrentSequence: (currentSequence) => {
         if (voiceTake(get())) return
         opened = currentSequence
