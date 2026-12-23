@@ -266,6 +266,38 @@ describe('an agent that begins while something is typed', () => {
 })
 
 describe('the focus', () => {
+  it('goes back to the timeline once Enter has kept a number, so the next key is the timeline\'s', async () => {
+    await show(<div data-panel="inspector"><PropertiesPanel /></div>, 'p')
+    const field = screen.getByTestId('prop-scale-field')
+    type(field, '55')
+    await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }))
+    await act(() => new Promise((r) => setTimeout(r)))
+    expect(item('p').transform.scale).toBe(0.55)
+    expect(edits()).toHaveLength(1)
+    expect(document.activeElement).toBe(screen.getByTestId('timeline'))
+  })
+
+  it('stays with Enter in words, in a dialog, and while a letter is being put together', async () => {
+    render(
+      <>
+        <div data-panel="inspector">
+          <textarea aria-label="words" />
+          <input aria-label="n" inputMode="decimal" />
+        </div>
+        <div role="dialog" data-panel="x">
+          <input aria-label="in a dialog" inputMode="decimal" />
+        </div>
+      </>,
+    )
+    for (const [name, o] of [['words', {}], ['in a dialog', {}], ['n', { isComposing: true }]] as const) {
+      const f = screen.getByLabelText(name)
+      f.focus()
+      fireEvent.keyDown(f, { key: 'Enter', ...o })
+      await new Promise((r) => setTimeout(r))
+      expect(document.activeElement, name).toBe(f)
+    }
+  })
+
   it('stays in the field for a press in it, on a scroll bar, or on a button that works at the text cursor', async () => {
     render(
       <>
