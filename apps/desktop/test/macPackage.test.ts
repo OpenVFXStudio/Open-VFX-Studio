@@ -75,7 +75,7 @@ describe('every program in it', () => {
       put('a b/한글/lib.dylib', [0xca, 0xfe, 0xba, 0xbe])
       put('script.sh', [0x23, 0x21, 0x2f, 0x62])
       put('empty', [])
-      expect((machOs(dir) as string[]).map((f) => path.relative(dir, f)).sort()).toEqual(['a b/한글/lib.dylib', 'ovs'])
+      expect((machOs(dir) as string[]).map((f) => path.relative(dir, f).replaceAll('\\', '/')).sort()).toEqual(['a b/한글/lib.dylib', 'ovs'])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
