@@ -2,12 +2,16 @@
 import {
   applyOps,
   closeGap,
+  copyItems,
   detachAudio,
   duplicateItems,
   insertGap,
   itemEnd,
   moveItems,
+  pasteSettings,
+  replaceClip,
   rippleDelete,
+  settingsFrom,
   type Actor,
   type Asset,
   type Item,
@@ -15,7 +19,9 @@ import {
   type OpState,
   type Plan,
   type Project,
+  type Replaced,
   type Sequence,
+  type Setting,
   type Stop,
   type Track,
 } from '../src/index.js'
@@ -108,6 +114,10 @@ export type PlanCall =
   | { fn: 'insertGap'; at: number; length: number; tracks?: string[] }
   | { fn: 'detachAudio'; items: string[] }
   | { fn: 'duplicateItems'; items: string[] }
+  /** `from` copied and its settings put on `items`; `at`: the playhead then, counted from the first one's start. */
+  | { fn: 'pasteSettings'; from: string[]; items: string[]; what: Setting[]; keys: boolean; at?: number }
+  /** `asset` put in `item`; `said`: what the plan tells beside its ops. */
+  | { fn: 'replaceClip'; item: string; asset: string; linked?: boolean; from?: number; short?: 'cut' | 'slow' }
   | { fn: 'moveItems'; items: string[]; delta: number; trackDelta: number; kind?: Track['kind']; keepTracks?: boolean }
 
 export type PlanCase = {
@@ -115,10 +125,11 @@ export type PlanCase = {
   state: WireState
   sequence: string
   call: PlanCall
-  expect: { state: WireState; stopped: Stop | null; created?: string[] }
+  expect: { state: WireState; stopped: Stop | null; created?: string[]; said?: Said }
 }
 
-function runCall(seq: Sequence, call: PlanCall, assets: Record<string, Asset>): Plan & { created?: string[] } {
+type Said = Omit<Replaced, 'ops' | 'stopped'>
+function runCall(seq: Sequence, call: PlanCall, assets: Record<string, Asset>): Plan & { created?: string[]; said?: Said } {
   const newId = idMaker()
   switch (call.fn) {
     case 'rippleDelete':
@@ -131,6 +142,13 @@ function runCall(seq: Sequence, call: PlanCall, assets: Record<string, Asset>): 
       return detachAudio(seq, call.items, (a) => assets[a]?.kind === 'video' && assets[a]!.hasAudio, { newId })
     case 'duplicateItems':
       return duplicateItems(seq, call.items, { newId })
+    case 'pasteSettings':
+      return pasteSettings(seq, settingsFrom(copyItems(seq, call.from), call.at), call.items, { what: call.what, keys: call.keys, asset: (a) => assets[a] })
+    case 'replaceClip': {
+      const { fn: _fn, item, asset, ...o } = call
+      const { ops, stopped, ...said } = replaceClip(seq, item, assets[asset]!, { ...o, assets: (a) => assets[a] })
+      return { ops, ...(stopped ? { stopped } : {}), said }
+    }
     case 'moveItems': {
       const { fn: _fn, items, ...o } = call
       return moveItems(seq, items, { ...o, newId })
@@ -144,5 +162,5 @@ export function runPlanCase(c: Omit<PlanCase, 'expect'>): PlanCase['expect'] {
   const plan = runCall(state.sequences.get(c.sequence)!, c.call, c.state.project.assets)
   const r = applyOps(state, plan.ops, human, new Map())
   if (!r.ok) throw new Error(`${c.name}: ${r.error.code}: ${r.error.message}`)
-  return { state: toWire(r.state), stopped: plan.stopped ?? null, ...(plan.created ? { created: plan.created } : {}) }
+  return { state: toWire(r.state), stopped: plan.stopped ?? null, ...(plan.created ? { created: plan.created } : {}), ...(plan.said ? { said: plan.said } : {}) }
 }

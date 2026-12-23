@@ -59,6 +59,7 @@ fn heard_lines(segments: &Value) -> Vec<Line> {
             && text_of(&words) == whole.text
             && words.windows(2).all(|w| w[0].start <= w[1].start);
         if split {
+            let words = standing_together(words);
             Some(Line { words, split })
         } else {
             let words = vec![whole];
@@ -67,6 +68,31 @@ fn heard_lines(segments: &Value) -> Vec<Line> {
     };
     let segments = segments.as_array().map(Vec::as_slice).unwrap_or_default();
     segments.iter().filter_map(line).collect()
+}
+
+/// Parts written together are one word (`6` and `.15.`), from where the first is said to where the last ends.
+fn standing_together(words: Vec<Word>) -> Vec<Word> {
+    let mut out: Vec<Word> = vec![];
+    for w in words {
+        let ends = out.last().and_then(|p| p.text.chars().last());
+        let apart = |c: char| c.is_whitespace() || without_spaces(c);
+        match (ends, w.text.chars().next()) {
+            (Some(a), Some(b)) if !apart(a) && !apart(b) => {
+                let before = out.last_mut().expect("it has an end");
+                before.text.push_str(&w.text);
+                before.end = before.end.max(w.end);
+            }
+            _ => out.push(w),
+        }
+    }
+    out
+}
+
+/// A script that writes no spaces between words: Thai, Lao, Burmese, Khmer, Chinese, Japanese.
+fn without_spaces(c: char) -> bool {
+    matches!(c, '\u{0e00}'..='\u{0eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
+        | '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{3ffff}')
 }
 
 fn text_of(words: &[Word]) -> String {
@@ -632,6 +658,33 @@ mod tests {
         let word = |w: CaptionWord| (w.text, w.start, w.end);
         let line = |l: Placed| l.words.unwrap_or_default().into_iter().map(word).collect();
         with_words(segments, clips).into_iter().map(line).collect()
+    }
+
+    /// Whisper gives `6.15.` as two words with their own times; who reads along sees one.
+    #[test]
+    fn parts_that_stand_together_are_one_word() {
+        let w = |t: &str, a: i64, b: i64| (t.to_string(), a, b);
+        let line = |text: &str, words: Value| json!([{"start": 0.0, "end": 2.0, "text": text, "words": words}]);
+        let said = line(
+            "at 6.15. Go",
+            json!([
+                {"start": 0.0, "end": 0.5, "text": " at"}, {"start": 0.5, "end": 1.0, "text": " 6"},
+                {"start": 1.0, "end": 1.5, "text": ".15."}, {"start": 1.5, "end": 2.0, "text": " Go"}]),
+        );
+        assert_eq!(
+            times(&said, &[clip(0, 0, 200)]),
+            [[w("at", 0, 15), w(" 6.15.", 15, 45), w(" Go", 45, 60)]]
+        );
+        // What is written without spaces keeps its words.
+        let said = line(
+            "我们走吧",
+            json!([
+                {"start": 0.0, "end": 1.0, "text": "我们"}, {"start": 1.0, "end": 2.0, "text": "走吧"}]),
+        );
+        assert_eq!(
+            times(&said, &[clip(0, 0, 200)]),
+            [[w("我们", 0, 30), w("走吧", 30, 60)]]
+        );
     }
 
     #[test]

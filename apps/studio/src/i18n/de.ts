@@ -5,6 +5,7 @@ import { agent } from './de/agent'
 import { editing } from './de/editing'
 import { making } from './de/making'
 import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
+import { pastedDe } from './pasted'
 import { f } from './de/say'
 import { storageDe } from './de/storage'
 
@@ -21,6 +22,7 @@ export const de: Messages = {
   track: trackDe,
   words: wordsDe,
   spoken: spokenDe,
+  pasted: pastedDe,
   cuts: cutsDe,
   projectSettings: projectDe,
   filters: filtersDe,

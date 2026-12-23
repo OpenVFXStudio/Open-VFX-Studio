@@ -5066,7 +5066,7 @@ async fn speed_one_into_a_neighbour_cuts_the_linked_copy_too() {
 
 /// The colour tools write `color` patches as the studio's Colour tab does.
 #[tokio::test]
-async fn colour_tools_set_copy_and_match() {
+async fn colour_tools_set_and_match() {
     let core = FakeCore::default();
     let mut clip = clip_json(30, 60);
     clip["color"] = json!({"exposure": {"keys": [{"f": 60, "v": 0.0}, {"f": 80, "v": 1.0}]}, "gainR": 0.2,
@@ -5093,28 +5093,6 @@ async fn colour_tools_set_copy_and_match() {
             "{bad}"
         );
     }
-
-    // A value with keys is copied as it is at the moment asked for: frame 40, footage frame 70.
-    let r = call(
-        "copy_grade",
-        json!({"from": "c1", "to": ["c2", "c1", "c3"], "atSec": 40.0 / 30.0}),
-    )
-    .await;
-    assert_ne!(r.is_error, Some(true), "{r:?}");
-    let ops = core.ops_bodies().last().unwrap()["ops"].clone();
-    assert_eq!(ops.as_array().unwrap().len(), 2);
-    assert_eq!(
-        (&ops[0]["item"], &ops[1]["item"]),
-        (&json!("c2"), &json!("c3"))
-    );
-    let color = &ops[0]["patch"]["color"];
-    assert_eq!(color["exposure"], json!(0.5));
-    assert_eq!(color["gainR"], json!(0.2));
-    assert_eq!(
-        (&color["lut"], &color["lutStrength"]),
-        (&json!("luts/a.cube"), &json!(0.5))
-    );
-    assert!(color.as_object().unwrap()["contrast"].is_null());
 
     // The seconds go to the core as frames.
     call(
