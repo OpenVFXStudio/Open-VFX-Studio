@@ -18,6 +18,7 @@ import { voiceTake } from '../voice/taking'
 import { stopVoice } from '../voice/take'
 import { VoiceButton } from '../voice/VoiceButton'
 import { VoiceOverPicture } from '../voice/VoiceOverPicture'
+import './onePicture'
 import { endPart, partSpan, usePart } from './part'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
@@ -887,6 +888,11 @@ export function Preview() {
   useEffect(() => {
     if (editing || source) setRate(0)
   }, [editing, source])
+  // Playback ends with the timeline (or the project) it was on. A voice being recorded keeps its own (store.ts).
+  const projectId = project?.id
+  useEffect(() => {
+    if (!voiceTake(useStudio.getState())) setRate(0)
+  }, [currentSequence, projectId])
   const locked = () => {
     if (!useStudio.getState().controlEdit) return false
     useStudio.setState({ playLockHint: Date.now() })
