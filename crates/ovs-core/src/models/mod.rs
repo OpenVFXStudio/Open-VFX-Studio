@@ -195,6 +195,12 @@ impl Paths {
             ("HF_HOME".into(), s(self.hf())),
             // Copies of the code of models, which Python runs: in the home, wherever the models are ([`checked`]).
             ("HF_MODULES_CACHE".into(), s(self.engine().join("modules"))),
+            // Python's copies of the code it runs, too, never beside the engine: that lies in the installed app, and a file more
+            // there breaks the app's signature on a Mac.
+            (
+                "PYTHONPYCACHEPREFIX".into(),
+                s(self.engine().join("pycache")),
+            ),
             ("HF_HUB_DISABLE_TELEMETRY".into(), "1".into()),
             // Never a token Hugging Face's own tools saved (OVS reads none): only the download step is handed one.
             ("HF_HUB_DISABLE_IMPLICIT_TOKEN".into(), "1".into()),
