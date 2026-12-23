@@ -49,15 +49,17 @@ export function Timeline() {
   const sequences = useStudio((s) => s.sequences)
   const currentSequence = useStudio((s) => s.currentSequence)
   const selection = useStudio((s) => s.selection)
-  // Dark / light mode: the canvas reads the page's tokens again whenever the theme changes.
+  // The canvas reads the page's tokens again whenever the theme (its colours) or the language (its font) changes.
   const resolvedTheme = useStudio((s) => s.resolvedTheme)
+  const lang = useStudio((s) => s.lang)
   const m = useT()
   const palette = useMemo(() => {
     void resolvedTheme
+    void lang
     if (typeof getComputedStyle !== 'function') return DARK_PALETTE
     const css = getComputedStyle(document.documentElement)
     return paletteFrom((t) => css.getPropertyValue(t))
-  }, [resolvedTheme])
+  }, [resolvedTheme, lang])
   const fps = project?.fps ?? 30
   const sequence = currentSequence ? sequences.get(currentSequence) : undefined
   const seq = sequence?.id ?? ''

@@ -256,7 +256,7 @@ export const editorJa: Pick<Messages, Part> = {
     noBackgrounds: '背景に使える画像や動画がまだありません。',
     removeObject: '物体を消去',
     model: 'モデル',
-    modelIs: (name) => `モデル：${name}`,
+    modelIs: (name) => `モデル: ${name}`,
     removeNone: '先に消したい物体を選択してください。',
     removePicked: '選択した被写体を消去します。',
     removeFound: (n) => `見つかった物体 ${n} を消去します。`,
@@ -293,7 +293,7 @@ export const editorJa: Pick<Messages, Part> = {
     beside: '字幕ファイル (.srt)',
     old: '古いファイルのため、文字コードを推測しました。文字化けしている場合は、ほかのものを選んでください。',
     readAs: '文字コード',
-    letters: { korean: '韓国語', japanese: '日本語', chinese: '中国語（簡体字）', 'chinese-traditional': '中国語（繁体字）', western: '西ヨーロッパ言語' },
+    letters: { korean: '韓国語', japanese: '日本語', chinese: '中国語 (簡体字)', 'chinese-traditional': '中国語 (繁体字)', western: '西ヨーロッパ言語' },
     add: '追加',
   },
   drop: {

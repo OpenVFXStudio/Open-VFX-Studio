@@ -47,7 +47,7 @@ export const pausesKo: typeof pausesEn = {
   title: '쉼과 군말',
   where: '찾을 곳',
   all: '전체 타임라인',
-  clips: '고른 클립',
+  clips: '선택한 클립',
   what: '찾을 것',
   pauses: '쉼',
   ums: '군말',
@@ -79,6 +79,6 @@ export const pausesKo: typeof pausesEn = {
   language: '언어',
   words: '찾을 말',
   wordsHint: '쉼표로 나눠 적어요',
-  reset: '되돌리기',
+  reset: '초기화',
   resetHint: '처음 말들로 되돌려요',
 }

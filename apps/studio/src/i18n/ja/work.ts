@@ -467,7 +467,7 @@ export const workJa: Pick<Messages, Part> = {
     secondsLeft: (n) => `残り${n}秒`,
     about: (n) => (n >= 90 ? `約${Math.round(n / 60)}分` : `約${Math.round(n)}秒`),
     step: { waiting: '待機中', running: '実行中', done: '完了', failed: '失敗', stopped: '停止', notRun: '未実行' },
-    quieter: (db: number) => `選んだ音量より約${db} dB小さめ：大きな音の瞬間があり、これ以上は上げられません`,
+    quieter: (db: number) => `選んだ音量より約${db} dB小さめ: 大きな音の瞬間があり、これ以上は上げられません`,
     cancelled: 'キャンセル済み',
     cancel: 'キャンセル',
     showInFolder: 'フォルダーを開く',

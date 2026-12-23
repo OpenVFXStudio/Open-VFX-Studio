@@ -1233,7 +1233,7 @@ export const ptBR: Messages = {
   usage: {
     group: 'Este PC',
     gpu: 'GPU',
-    vram: 'Memória da GPU',
+    vram: 'VRAM',
     cpu: 'CPU',
     ram: 'RAM',
     gpuBusy: (name, percent) => `GPU: ${name}, ${f.percent(percent)} em uso`,

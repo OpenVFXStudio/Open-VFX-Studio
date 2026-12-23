@@ -279,6 +279,15 @@ describe('draw palette (dark / light mode)', () => {
     expect(drawn([track('t1', [clip('c1', 0, 90)])], { palette: p }).fills).toContain('#010101')
   })
 
+  it('writes names and times in the fonts of the page (--ui, --tc), as every other part of the window', () => {
+    const page: Record<string, string> = { '--ui': "'Segoe UI', 'Yu Gothic UI', sans-serif", '--tc': "'Cascadia Mono', monospace" }
+    const { ctx, log } = stateCtx()
+    drawT(ctx, view(), [track('t1', [clip('c1', 0, 300)])], { width: 400, height: 200, fps: 30, assetName: () => '東京の朝.mp4', palette: paletteFrom((name) => page[name] ?? '') })
+    const written = (text: RegExp) => log.filter((l) => l.k === 'fillText' && text.test(String(l.a[0]))).map((l) => l.font)
+    expect(new Set(written(/東京/))).toEqual(new Set([`11px ${page['--ui']}`]))
+    expect(new Set(written(/^\d\d:\d\d/))).toEqual(new Set([`11px ${page['--tc']}`]))
+  })
+
   it('names read on every kind of strip at 4.5:1', () => {
     for (const k of ['clip', 'sound', 'scene', 'caption', 'sequence', 'blur'] as const) expect(lightInkOn(DARK_PALETTE[k]), k).toBe(true)
   })

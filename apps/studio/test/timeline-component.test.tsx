@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createProject, type Op } from '@ovs/project'
 import { Timeline } from '../src/timeline/Timeline'
 import { useStudio } from '../src/store'
+import { startLanguage } from '../src/i18n'
 
 afterEach(cleanup)
 
@@ -58,6 +61,37 @@ describe('Timeline component keyboard edits', () => {
     fireEvent(screen.getByTestId('timeline-canvas'), new Event('contextrestored'))
     await waitFor(() => expect(asked).toHaveBeenCalledWith('2d'))
     asked.mockRestore()
+  })
+
+  it('the names on the clips take the letters of the language, as the page does, as soon as it changes', async () => {
+    const css = readFileSync(join(__dirname, '../src/styles.css'), 'utf8')
+    const style = document.head.appendChild(document.createElement('style'))
+    style.textContent = [...css.matchAll(/^:root(?::lang\([\w-]+\))? \{\s+--ui: [^;]+;/gm)].map((m) => `${m[0]} }`).join('\n')
+    const fonts: string[] = []
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (o, k: string) => (k in o ? o[k] : () => ({ width: 10 })),
+      set: (o, k: string, v) => ((o[k] = v), k === 'font' && fonts.push(String(v)), true),
+    })
+    HTMLCanvasElement.prototype.getContext = (() => ctx) as never
+    useStudio.setState({ language: 'ko' })
+    const stop = startLanguage(useStudio, ['ko-KR'])
+    try {
+      await useStudio.getState().load()
+      render(<Timeline />)
+      await waitFor(() => expect(fonts.some((f) => f.includes('Malgun Gothic'))).toBe(true))
+      for (const [language, font] of [['ja', 'Yu Gothic UI'], ['zh-Hans', 'Microsoft YaHei UI'], ['zh-Hant', 'Microsoft JhengHei UI']] as const) {
+        fonts.length = 0
+        useStudio.setState({ language })
+        await waitFor(() => expect(fonts.length).toBeGreaterThan(0))
+        expect(fonts.some((f) => f.includes(font)), language).toBe(true)
+        expect(fonts.some((f) => f.includes('Malgun Gothic')), language).toBe(false)
+      }
+    } finally {
+      stop()
+      style.remove()
+      useStudio.setState({ language: 'en', lang: 'en' })
+      document.documentElement.lang = 'en'
+    }
   })
 
   it("a selected clip's speed label is said in words to screen readers, with the clip's name", async () => {
