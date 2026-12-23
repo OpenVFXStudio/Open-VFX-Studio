@@ -31,13 +31,17 @@ describe('the inspector', () => {
     expect(card()).toBe(before)
   })
 
-  it('with several selected it says that only the one shown changes', () => {
+  it('with several selected it says so where only the one shown changes', () => {
     render(<Layout />)
     const said = 'Only this one changes'
     act(() => useStudio.setState({ selection: ['clipB'] }))
+    fireEvent.click(within(card()).getByRole('tab', { name: 'Effects' }))
     expect(within(card()).queryByText(said)).toBeNull()
     act(() => useStudio.setState({ selection: ['clipB', 'clipA'] }))
     expect(within(card()).getByText(said)).toBeTruthy()
+    // Position goes on both.
+    fireEvent.click(within(card()).getByRole('tab', { name: 'Video' }))
+    expect(within(card()).queryByText(said)).toBeNull()
     expect(within(card()).getByText('+1')).toBeTruthy()
   })
 
