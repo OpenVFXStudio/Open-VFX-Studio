@@ -152,7 +152,8 @@ def decode(path: str, folder: Path) -> tuple[list[Path], float]:
     graph, uneven = f"{reader(path)},{_UNLABELLED}", _uneven(path)
     if uneven:
         rate, frames = uneven
-        grid = f"settb=1/30000,fps={rate}:start_time=0,tpad=stop_mode=clone:stop=-1"
+        # (pass: a last picture that ends before half a frame of the grid is over would be left out else.)
+        grid = f"settb=1/30000,fps={rate}:start_time=0:eof_action=pass,tpad=stop_mode=clone:stop=-1"
         _run(["-i", path, "-vf", f"{graph},{grid}", "-frames:v", str(frames), pattern(folder)])
         return sorted(folder.glob("*.png")), _number(rate)
     _run(["-i", path, "-vf", graph, "-vsync", "0", pattern(folder)])
