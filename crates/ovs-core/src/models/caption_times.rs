@@ -7,22 +7,11 @@ use ovs_project::{CaptionWord, Item, Sequence, TrackKind};
 use serde_json::{Value, json};
 
 use super::captions::Said;
-use super::generate::Request;
 use crate::errors::{ApiError, ApiResult};
-use crate::service::ProjectService;
 
-/// Before the job starts: a speech model, and a caption track that may be written on.
-pub(super) fn check(svc: &ProjectService, req: &Request, track: &str) -> ApiResult<()> {
-    if req.recipe.kind != "captions" {
-        return Err(ApiError::invalid(format!(
-            "wordsOf: {} does not hear speech; it needs a captions model",
-            req.recipe.name
-        )));
-    }
-    let (_, state) = svc.require()?;
-    let seq = state.sequences.get(&state.project.main_sequence);
-    let found = seq.and_then(|s| s.tracks.iter().find(|t| t.id == track));
-    match found {
+/// Before the job starts: a caption track that may be written on.
+pub(super) fn check(seq: &Sequence, track: &str) -> ApiResult<()> {
+    match seq.tracks.iter().find(|t| t.id == track) {
         Some(t) if t.kind != TrackKind::Caption => Err(ApiError::invalid(format!(
             "wordsOf: {track} is no caption track"
         ))),
@@ -31,7 +20,7 @@ pub(super) fn check(svc: &ProjectService, req: &Request, track: &str) -> ApiResu
         ))),
         Some(_) => Ok(()),
         None => Err(ApiError::invalid(format!(
-            "wordsOf: there is no caption track {track} on the main sequence"
+            "wordsOf: there is no caption track {track} on the sequence"
         ))),
     }
 }

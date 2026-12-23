@@ -500,6 +500,7 @@ export const ptBR: Messages = {
     places: { project: 'Igual ao projeto', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Post do Instagram' },
     placeSize: (w, h, shape) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Barras à esquerda e à direita.', top: 'Barras em cima e embaixo.' },
+    noBars: (shape) => `Para evitar isso, mude o tamanho do projeto para ${shape}.`,
     alpha: 'Fundo transparente',
     sizeAbout: (size) => `Cerca de ${size}.`,
     sizeMost: (size) => `Até ${size}.`,
@@ -533,7 +534,7 @@ export const ptBR: Messages = {
     doneCaptions: (x) => `${n(x, 'legenda adicionada', 'legendas adicionadas')} à linha do tempo.`,
     keptInProject: (name) => `Criado para o projeto ${name}, que não está aberto. Entra em Mídia quando você abrir esse projeto.`,
     empty: 'Nenhum modelo encontrado.',
-    noneInstalled: 'Ainda não há modelos.',
+    noneInstalled: 'Ainda não há modelos. Com um, você cria imagens, vídeo e som a partir de palavras.',
     why: {
       field: (label) => `Preencha o campo ${label}.`,
       guide: (kind, why) => `${kind}: ${why}`,
@@ -1785,7 +1786,7 @@ export const ptBR: Messages = {
       missing: {
         state: 'Não instalado',
         title: (agent) => `${who(agent)} não está neste computador`,
-        what: 'Instale e envie sua mensagem de novo.',
+        what: 'Este agente edita seu vídeo como você pedir. Instale e depois envie sua mensagem.',
       },
       refused: {
         state: 'Não iniciado',
@@ -1795,11 +1796,12 @@ export const ptBR: Messages = {
       tooOld: {
         state: 'Desatualizado',
         title: (agent) => `Esta versão ${/^(o )?agente$/i.test(agent) ? 'do agente' : `de ${agent}`} é antiga demais para o OVS`,
-        what: 'Atualize e envie sua mensagem de novo.',
+        what: 'Atualize e depois envie sua mensagem.',
       },
       install: 'Instalar',
       update: 'Atualizar',
       page: 'Abre a página do fabricante no navegador',
+      takeOther: (agent) => `Usar ${agent}`,
     },
     stopsWork: (agent) => `${who(agent)} está trabalhando. Essa mudança interrompe o trabalho.`,
     stopAndChange: 'Mudar',

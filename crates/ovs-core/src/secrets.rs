@@ -89,6 +89,20 @@ impl Secrets for MemorySecrets {
     }
 }
 
+/// Where keys and sign-ins go: `memory` (or any word but `keychain`) keeps them in this process only, gone when it ends.
+/// For instances started to check something and for tests: the keychain is one for the whole computer, whatever
+/// `OVS_HOME` says, so without it they read, and can delete, the user's own. Unset, as in every installed OVS: the
+/// keychain.
+pub const PLACE_ENV: &str = "OVS_SECRETS";
+
+/// The store that `place` (what [`PLACE_ENV`] says) names.
+pub fn store(place: Option<&str>) -> std::sync::Arc<dyn Secrets> {
+    match place.map(str::trim) {
+        None | Some("" | "keychain") => std::sync::Arc::new(KeychainSecrets),
+        Some(_) => std::sync::Arc::new(MemorySecrets::default()),
+    }
+}
+
 /// The keychain account of the user's Hugging Face account (a token pasted, or a sign-in's). Kept apart from the agent
 /// [`PROVIDERS`]: it is not an agent key and is not part of the agent settings.
 pub const HF_ACCOUNT: &str = "huggingface";

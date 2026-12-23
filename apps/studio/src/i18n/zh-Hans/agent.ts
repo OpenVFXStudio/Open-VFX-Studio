@@ -213,7 +213,7 @@ export const agent: Pick<Messages, Agent> = {
       missing: {
         state: '未安装',
         title: (agent) => z`这台电脑上没有 ${agent}`,
-        what: '请先安装，再重新发送消息。',
+        what: '这个智能体会按你说的编辑视频。请先安装，再发送消息。',
       },
       refused: {
         state: '未启动',
@@ -223,11 +223,12 @@ export const agent: Pick<Messages, Agent> = {
       tooOld: {
         state: '版本太旧',
         title: (agent) => z`${agent}的版本太旧，OVS 无法使用`,
-        what: '请先更新，再重新发送消息。',
+        what: '请先更新，再发送消息。',
       },
       install: '安装',
       update: '更新',
       page: '在浏览器中打开开发商的页面',
+      takeOther: (agent) => `使用 ${agent}`,
     },
     stopsWork: (agent) => z`${agent}正在工作。更改此项会让它停止。`,
     stopAndChange: '更改',

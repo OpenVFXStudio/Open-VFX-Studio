@@ -239,7 +239,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
                 ) : (
                   <p className="export-note">
                     {r.placeSize(outW, outH, PLACE_SHAPE[place])}
-                    {bars && ` ${r.bars[bars]}`}
+                    {bars && ` ${r.bars[bars]} ${r.noBars(PLACE_SHAPE[place])}`}
                   </p>
                 )}
               </>

@@ -2,6 +2,7 @@
 // decided once for as long as it shows, over the whole timeline, so none jumps while it is read and the preview, a frame
 // and every part of a render agree. Lengths are project pixels. The Rust twin is ovs-render caption_stack.rs;
 // conformance/captions/stack.json pins both.
+import { freshDy } from './caption-fresh.js'
 import type { Layer } from './resolve.js'
 import type { CaptionLook, Sequence } from './schema.js'
 
@@ -92,12 +93,12 @@ export function mayStack(sequences: Iterable<Sequence>): boolean {
   return false
 }
 
-export const stackLine = (l: { start: number; end: number }, look: CaptionLook | undefined): StackLine => ({
-  start: l.start,
-  end: l.end,
-  place: look?.place ?? 'bottom',
-  fixed: !!look && ((look.dx ?? 0) !== 0 || (look.dy ?? 0) !== 0),
-})
+/** `frame`: the project's picture; where a new track's words stand in it is nobody's own choice. */
+export function stackLine(l: { start: number; end: number }, look: CaptionLook | undefined, frame: { width: number; height: number }): StackLine {
+  const place = look?.place ?? 'bottom'
+  const [dx, dy] = [look?.dx ?? 0, look?.dy ?? 0]
+  return { start: l.start, end: l.end, place, fixed: dx !== 0 || (dy !== 0 && dy !== freshDy(place, frame)) }
+}
 
 /** The captions among a whole timeline's layers, in the order they are drawn. */
 export const captionLayers = (layers: readonly Layer[]): Layer[] => layers.filter((l) => l.kind === 'caption')

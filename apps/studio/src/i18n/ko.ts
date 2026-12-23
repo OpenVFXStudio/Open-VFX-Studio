@@ -502,6 +502,7 @@ export const ko: Messages = {
     places: { project: '프로젝트와 같게', youtube: 'YouTube', shorts: '쇼츠 · 릴스 · 틱톡', instagram: 'Instagram 게시물' },
     placeSize: (w: number, h: number, shape: string) => `${w}×${h} · ${shape}`,
     bars: { sides: '· 양옆에 검은 띠', top: '· 위아래에 검은 띠' },
+    noBars: (shape: string) => `(없애려면 프로젝트 화면 크기를 ${shape} 비율로 바꾸세요)`,
     alpha: '투명 배경',
     sizeAbout: (size: string) => `파일 크기: 약 ${size}`,
     sizeMost: (size: string) => `파일 크기: 최대 ${size}`,
@@ -535,7 +536,7 @@ export const ko: Messages = {
     doneCaptions: (n: number) => `자막 ${n}개를 타임라인에 넣었어요.`,
     keptInProject: (name: string) => `${name} 프로젝트용으로 만들었어요. 그 프로젝트를 열면 미디어에 추가돼요.`,
     empty: '모델이 없어요.',
-    noneInstalled: '아직 모델이 없어요.',
+    noneInstalled: '아직 모델이 없어요. 모델이 있으면 글로 이미지, 영상, 소리를 만들 수 있어요.',
     why: {
       field: (label: string) => `${label} 칸이 비어 있어요.`,
       guide: (kind: string, why: string) => `${kind}: ${why}`,
@@ -1790,7 +1791,7 @@ export const ko: Messages = {
       missing: {
         state: '설치 안 됨',
         title: (agent: string) => `${agent} 설치가 필요해요`,
-        what: '설치한 다음 메시지를 다시 보내세요.',
+        what: '말로 부탁하면 영상을 편집해 주는 에이전트예요. 설치한 다음 메시지를 보내세요.',
       },
       refused: {
         state: '시작 안 함',
@@ -1800,11 +1801,12 @@ export const ko: Messages = {
       tooOld: {
         state: '업데이트 필요',
         title: (agent: string) => `${agent} 업데이트가 필요해요`,
-        what: '업데이트한 다음 메시지를 다시 보내세요.',
+        what: '업데이트한 다음 메시지를 보내세요.',
       },
       install: '설치하기',
       update: '업데이트',
       page: '만든 회사의 페이지가 브라우저에서 열려요',
+      takeOther: (agent) => `${agent} 쓰기`,
     },
     stopsWork: (agent: string) => `작업 중인 에이전트: ${agent}. 지금 바꾸면 하던 작업이 멈춰요.`,
     stopAndChange: '바꾸기',

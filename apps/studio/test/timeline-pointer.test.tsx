@@ -577,6 +577,14 @@ describe('the toolbar and the menus', () => {
     fireEvent.click(bar.getByRole('button', { name: 'Delete and close the gap' }))
     expect(at('r')).toEqual(['V1', 200, 300])
   })
+  it('a button splits at the playhead, and says its key', async () => {
+    await show({ playhead: 50 })
+    const split = within(screen.getByRole('toolbar', { name: 'Timeline tools' })).getByRole('button', { name: 'Split at playhead' })
+    expect(split.title).toMatch(/^Split at playhead \(S\b/)
+    const before = now().tracks.flatMap((t) => t.items).length
+    fireEvent.click(split)
+    await waitFor(() => expect(now().tracks.flatMap((t) => t.items).length).toBeGreaterThan(before))
+  })
   it('an empty place: paste there, close the gap, add a marker', async () => {
     await show()
     const menu = () => {

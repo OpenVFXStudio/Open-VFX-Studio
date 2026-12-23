@@ -306,6 +306,7 @@ export const screens: Pick<Messages, Screens> = {
     places: { project: '与项目相同', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram 帖子' },
     placeSize: (w, h, shape) => `${w}×${h}，${shape}。`,
     bars: { sides: '左右有黑边。', top: '上下有黑边。' },
+    noBars: (shape) => `要去掉黑边，请把项目尺寸改为 ${shape}。`,
     alpha: '透明背景',
     sizeAbout: (size) => `约 ${size}。`,
     sizeMost: (size) => `最大 ${size}。`,
