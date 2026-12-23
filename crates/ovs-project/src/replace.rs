@@ -237,9 +237,12 @@ pub fn replace_clip<'a>(
             })
         })
         .collect();
-    let Some(&(track, c)) = all.iter().find(|(_, c)| c.id == id) else {
+    let named = |id: &str| all.iter().copied().find(|(_, c)| c.id == id);
+    let Some(on) = named(id) else {
         return (Plan::default(), said);
     };
+    // On the cut-out in front: the picture it was cut from is meant.
+    let (track, c) = on.1.linked_to.as_deref().and_then(named).unwrap_or(on);
     let old = assets(&c.asset);
     if !fits_clip(track.kind, file, old) {
         said.unfit = true;
@@ -249,7 +252,7 @@ pub fn replace_clip<'a>(
         return (locked(track), said);
     }
     let group = if o.linked {
-        with_linked(seq, &[id.to_string()])
+        with_linked(seq, std::slice::from_ref(&c.id))
     } else {
         vec![]
     };
@@ -257,7 +260,7 @@ pub fn replace_clip<'a>(
         .iter()
         .copied()
         .filter(|(_, p)| {
-            p.id != id && p.linked_to.is_none() && p.asset == c.asset && group.contains(&p.id)
+            p.id != c.id && p.linked_to.is_none() && p.asset == c.asset && group.contains(&p.id)
         })
         .partition(|(t, _)| !t.locked && fits_clip(t.kind, file, old));
     said.stayed = stayed.iter().map(|(_, p)| p.id.clone()).collect();

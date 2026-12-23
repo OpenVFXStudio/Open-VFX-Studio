@@ -329,6 +329,7 @@ function exchanges() {
   go('too short: slowed down', [V('V1', [clip('a', 0, 40, full), clip('b', 40, 60)])], put('a', 'tiny', { short: 'slow' }))
   go('too short by more than a clip can be slowed', [V('V1', [clip('a', 0, 400)])], put('a', 'tiny', { short: 'slow' }))
   go('what belongs to the old picture goes, with the cut-out', [V('V1', [clip('a', 0, 40, tied)]), V('V2', [clip('top', 0, 40, { linkedTo: 'a', mask: tied.mask }), clip('other', 40, 50)])], put('a', 'take2'))
+  go('named by its cut-out', [V('V1', [clip('a', 0, 40)]), V('V2', [clip('top', 0, 40, { linkedTo: 'a' })])], put('top', 'take2'))
   go('a cut-out on a locked track', [V('V1', [clip('a', 0, 40)]), V('V2', [clip('top', 0, 40, { linkedTo: 'a' })], LOCKED)], put('a', 'take2'))
   const pair = (over: object = {}) => [V('V1', [clip('p', 10, 40, { audio: false, link: 'l1' })]), A('A1', [clip('s', 4, 46, { in: 94, link: 'l1', volumeDb: -9, ...over })])]
   go('the linked sound gets the file too, as far from the picture as it was', pair(), put('p', 'take2'))

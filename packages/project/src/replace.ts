@@ -87,13 +87,15 @@ function shown(c: ClipItem, file: Asset, from: number, by: number): ClipItem {
 export function replaceClip(seq: Sequence, id: string, file: Asset, o: { assets: (id: string) => Asset | undefined; linked?: boolean; from?: number; short?: 'cut' | 'slow' }): Replaced {
   const out: Replaced = { ops: [], from: 0, taken: [], paths: false, stayed: [] }
   const all = seq.tracks.flatMap((track) => track.items.flatMap((item) => (item.type === 'clip' ? [{ track, item }] : [])))
-  const lead = all.find((c) => c.item.id === id)
-  if (!lead) return out
+  const on = all.find((c) => c.item.id === id)
+  if (!on) return out
+  // On the cut-out in front: the picture it was cut from is meant.
+  const lead = all.find((c) => c.item.id === on.item.linkedTo) ?? on
   const old = o.assets(lead.item.asset)
   if (!fitsClip(lead.item, lead.track.kind, file, old)) return { ...out, unfit: true }
   if (lead.track.locked) return { ...out, stopped: { why: 'locked', track: lead.track.id } }
-  const group = o.linked === false ? [] : withLinked(seq, [id])
-  const partners = all.filter((c) => c.item.id !== id && c.item.linkedTo === undefined && c.item.asset === lead.item.asset && group.includes(c.item.id))
+  const group = o.linked === false ? [] : withLinked(seq, [lead.item.id])
+  const partners = all.filter((c) => c.item.id !== lead.item.id && c.item.linkedTo === undefined && c.item.asset === lead.item.asset && group.includes(c.item.id))
   const going = partners.filter((c) => !c.track.locked && fitsClip(c.item, c.track.kind, file, old))
   out.stayed = partners.filter((c) => !going.includes(c)).map((c) => c.item.id)
 
