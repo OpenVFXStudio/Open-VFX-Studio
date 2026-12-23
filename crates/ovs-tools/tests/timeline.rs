@@ -182,8 +182,9 @@ impl Core for World {
         }
     }
 
-    async fn bytes(&self, _: &str) -> Result<Vec<u8>, ClientError> {
-        Ok(vec![])
+    /// The path asked for, as the bytes.
+    async fn bytes(&self, path: &str) -> Result<Vec<u8>, ClientError> {
+        Ok(path.as_bytes().to_vec())
     }
 
     async fn frame(&self, _: Option<&str>, _: i64, _: Option<u32>) -> Result<Vec<u8>, ClientError> {
@@ -309,6 +310,53 @@ fn has(text: &Value, parts: &[&str]) {
 
 // Tracks ---------------------------------------------------------------------------------------------------------
 
+/// Several moments come on one picture, with their times in words too.
+#[tokio::test]
+async fn get_frame_puts_several_moments_on_one_sheet() {
+    use base64::Engine;
+    let (w, s) = (cut(), agent());
+    let sheet = async |a: Value| {
+        let r = s.call(&w, "get_frame", args(a)).await;
+        let img = r.content[0].as_image().expect("a picture");
+        assert_eq!(img.mime_type, "image/jpeg");
+        let path = base64::engine::general_purpose::STANDARD
+            .decode(&img.data)
+            .unwrap();
+        let said: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        (String::from_utf8(path).unwrap(), said["atSecs"].clone())
+    };
+    let at = |list: &str| format!("/api/frame/sheet?sequence=s1&at={list}");
+    assert_eq!(
+        sheet(json!({"atSecs": [2, 0.5]})).await,
+        (at("60,15"), json!([2.0, 0.5]))
+    );
+    // Evenly over a part, from its first frame to its last.
+    assert_eq!(
+        sheet(json!({"startSec": 1, "endSec": 2, "count": 3}))
+            .await
+            .0,
+        at("30,45,59")
+    );
+    // The whole sequence (120 frames), nine of them.
+    assert_eq!(sheet(json!({"count": 2})).await.0, at("0,119"));
+    let (path, _) = sheet(json!({"startSec": 0})).await;
+    assert_eq!(path.matches(',').count(), 8, "{path}");
+    // A part shorter than its count has each frame once.
+    let short = json!({"startSec": 0, "endSec": 0.1, "count": 16});
+    assert_eq!(sheet(short).await.0, at("0,1,2"));
+    for (a, says) in [
+        (json!({}), "atSecs (several)"),
+        (json!({"atSecs": [1], "count": 3}), "not both"),
+        (json!({"atSec": 1, "count": 3}), "one moment"),
+        (json!({"atSecs": vec![1; 17]}), "at most 16"),
+        (json!({"startSec": 2, "endSec": 1}), "nothing between"),
+        (json!({"atSecs": [1], "picked": "a"}), "one moment"),
+    ] {
+        let said = refused(&s, &w, "get_frame", a).await;
+        assert!(said.contains(says), "{said}");
+    }
+}
+
 /// The end of a run and a render say where the video is black, as a note: nothing fails or waits for it.
 #[tokio::test]
 async fn the_end_of_a_run_and_a_render_name_the_black_gaps() {
@@ -362,10 +410,16 @@ async fn get_timeline_says_seconds_beside_the_frames() {
             let real: ovs_project::Item = parse_json(it.clone()).unwrap();
             assert_eq!(it["start"], real.start());
             let sec = |f: i64| json!((f as f64 / 30.0 * 1000.0).round() / 1000.0);
-            assert_eq!((&it["startSec"], &it["endSec"]), (&sec(real.start()), &sec(real.end())));
+            assert_eq!(
+                (&it["startSec"], &it["endSec"]),
+                (&sec(real.start()), &sec(real.end()))
+            );
         }
     }
-    assert_eq!((&t["markers"][0]["at"], &t["markers"][0]["atSec"]), (&json!(10), &json!(0.333)));
+    assert_eq!(
+        (&t["markers"][0]["at"], &t["markers"][0]["atSec"]),
+        (&json!(10), &json!(0.333))
+    );
     assert_eq!(t["comments"][0]["atSec"], json!(3.333));
     let r = s.call(&w, "get_timeline", Map::new()).await;
     assert!(!format!("{r:?}").contains("\\n"), "{r:?}");

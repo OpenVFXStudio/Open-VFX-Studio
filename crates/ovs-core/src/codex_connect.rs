@@ -168,7 +168,12 @@ pub fn upsert_codex_block(toml: &str, l: &McpLaunch) -> String {
     if let Some((start, len)) = find_header(toml) {
         let after = start + len;
         if mcp_state(toml, l) == "outdated" {
-            return format!("{}{eol}{}{}", &toml[..after], timeout_line(), &toml[after..]);
+            return format!(
+                "{}{eol}{}{}",
+                &toml[..after],
+                timeout_line(),
+                &toml[after..]
+            );
         }
         // Keep the blank-line/newline separation that follows the old block.
         let end = next_table(&toml[after..]).map_or(toml.len(), |i| after + i);

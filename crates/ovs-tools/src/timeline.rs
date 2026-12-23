@@ -5,9 +5,10 @@ mod cuts;
 
 use std::collections::{HashMap, HashSet};
 
+use base64::Engine;
 use ovs_project::plan::{self, MoveBy, Plan, Stop, Why, new_track_name};
 use ovs_project::{Item, Sequence, TrackKind, parse_json};
-use rmcp::model::CallToolResult;
+use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{Map, Value, json};
 
 use crate::session::{ToolSession, arg, arg_num, arg_str, enc, fail, frames, json_result};
@@ -21,6 +22,9 @@ mod words;
 
 /// How often an edit is planned again when somebody changed the timeline between reading and writing it.
 const PLAN_TRIES: usize = 4;
+
+/// The moments on a sheet of `get_frame` that names no `count`.
+const SHEET_FRAMES: i64 = 9;
 
 /// How many black gaps an answer names one by one.
 const GAPS_TOLD: usize = 5;
@@ -163,7 +167,11 @@ pub(crate) fn add_seconds(seq: &mut Value, fps: f64) {
         // The project's own rule: a clip's length depends on its speed.
         if let Ok(it) = parse_json::<Item>(item.clone()) {
             let (start, end) = (sec(it.start(), fps), sec(it.end(), fps));
-            insert_after(item, "start", [("startSec", json!(start)), ("endSec", json!(end))]);
+            insert_after(
+                item,
+                "start",
+                [("startSec", json!(start)), ("endSec", json!(end))],
+            );
         }
     }
     for list in ["markers", "comments"] {
@@ -670,6 +678,83 @@ impl ToolSession {
     pub(crate) async fn sequence<C: Core>(&self, c: &C, seq: &str) -> Result<Value, ClientError> {
         c.request("GET", &format!("/api/sequence/{}", enc(seq)), None)
             .await
+    }
+
+    /// `get_frame` of several moments: the ones named (`atSecs`), or `count` evenly over a part of the sequence, its first
+    /// and last frame among them. One picture, and the times in words for a reader who cannot make them out on it.
+    pub(crate) async fn frame_sheet<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        seq: &str,
+        fps: f64,
+    ) -> Result<CallToolResult, ClientError> {
+        if a.contains_key("picked") {
+            return Ok(fail("Invalid: picked goes with atSec, one moment."));
+        }
+        let part = ["startSec", "endSec", "count"]
+            .iter()
+            .any(|k| a.contains_key(*k));
+        let at: Vec<i64> = match a.get("atSecs").and_then(Value::as_array) {
+            Some(_) if part => {
+                return Ok(fail(
+                    "Invalid: give atSecs, or startSec, endSec and count, not both.",
+                ));
+            }
+            Some(list) => list
+                .iter()
+                .filter_map(Value::as_f64)
+                .map(|s| frames(s, fps))
+                .collect(),
+            None if part => {
+                let from = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
+                let end = match arg_num(a, "endSec") {
+                    Some(s) => frames(s, fps),
+                    None => {
+                        let s: Sequence = parse_json(self.sequence(c, seq).await?)
+                            .map_err(|e| ClientError::Other(e.to_string()))?;
+                        let items = s.tracks.iter().flat_map(|t| &t.items);
+                        items.map(ovs_project::Item::end).max().unwrap_or(0)
+                    }
+                };
+                let last = end - 1;
+                if last < from {
+                    return Ok(fail(format!(
+                        "Invalid: nothing between {} and {} s.",
+                        sec(from, fps),
+                        sec(end, fps)
+                    )));
+                }
+                let n = arg_num(a, "count").map_or(SHEET_FRAMES, |n| n as i64);
+                let mut at: Vec<i64> = (0..n)
+                    .map(|i| from + ((last - from) * i + (n - 1) / 2) / (n - 1).max(1))
+                    .collect();
+                at.dedup();
+                at
+            }
+            None => {
+                return Ok(fail(
+                    "Invalid: give atSec (one moment), atSecs (several), or startSec, endSec and count (a part).",
+                ));
+            }
+        };
+        let list: Vec<String> = at.iter().map(i64::to_string).collect();
+        let path = format!(
+            "/api/frame/sheet?sequence={}&at={}",
+            enc(seq),
+            list.join(",")
+        );
+        let jpg = c.bytes(&path).await?;
+        let times: Vec<f64> = at.iter().map(|&f| sec(f, fps)).collect();
+        Ok(CallToolResult::success(vec![
+            ContentBlock::image(
+                base64::engine::general_purpose::STANDARD.encode(jpg),
+                "image/jpeg",
+            ),
+            ContentBlock::text(
+                json!({ "atSecs": times, "order": "left to right, then down" }).to_string(),
+            ),
+        ]))
     }
 
     /// Where the finished video would be black because no clip or scene lies there, within `part` seconds: a note for

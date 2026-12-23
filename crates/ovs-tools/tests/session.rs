@@ -2005,7 +2005,14 @@ async fn the_tools_marked_as_reading_only_ask_the_core() {
     for t in ["get_timeline", "get_frame", "get_pending_edits", "get_job"] {
         assert!(marked.contains(&t), "{t}");
     }
-    for t in ["render", "measure_loudness", "find_objects", "export_queue", "export_style", "install_model"] {
+    for t in [
+        "render",
+        "measure_loudness",
+        "find_objects",
+        "export_queue",
+        "export_style",
+        "install_model",
+    ] {
         assert!(!marked.contains(&t), "{t}");
     }
     for t in marked {
@@ -2024,7 +2031,10 @@ async fn the_tools_marked_as_reading_only_ask_the_core() {
             _ => json!({}),
         };
         let r = s.call(&core, t, args(a)).await;
-        assert!(!format!("{r:?}").contains("Invalid arguments"), "{t}: {r:?}");
+        assert!(
+            !format!("{r:?}").contains("Invalid arguments"),
+            "{t}: {r:?}"
+        );
         assert!(ovs_tools::READ_TOOLS.contains(&t), "{t}");
         for (method, path, _) in core.sent() {
             assert_eq!(method, "GET", "{t}: {path}");

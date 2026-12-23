@@ -30,6 +30,7 @@ pub mod errors;
 pub mod events;
 pub mod export_otio;
 pub mod frame;
+pub mod frame_sheet;
 pub mod guide;
 pub mod import;
 pub mod job_records;

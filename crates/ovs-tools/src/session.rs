@@ -2882,7 +2882,13 @@ impl ToolSession {
             }
             "get_frame" => {
                 let p = self.project(c).await?;
-                let at = frames(arg_num(a, "atSec").unwrap_or(0.0), fps_of(&p));
+                let Some(at) = arg_num(a, "atSec") else {
+                    return self.frame_sheet(c, a, &seq_or(&p), fps_of(&p)).await;
+                };
+                if ["atSecs", "startSec", "endSec", "count"].iter().any(|k| a.contains_key(*k)) {
+                    return Ok(fail("Invalid: atSec is one moment. Leave it out for several (atSecs, or startSec, endSec and count)."));
+                }
+                let at = frames(at, fps_of(&p));
                 if let Some(item) = arg_str(a, "picked") {
                     return crate::colour::picked_frame(c, &seq_or(&p), &item, at).await;
                 }

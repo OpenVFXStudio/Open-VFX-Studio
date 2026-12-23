@@ -13,7 +13,7 @@ OVS is a video editor you drive through MCP tools (server name `ovs`). The user 
 1. `get_pending_edits` first. It returns the user's open review comments (pending or already sent, not resolved), each with the frame it points at as an image. If there are any, they are your task unless the user told you something else.
 2. `get_project` (fps, size, assets) and `get_timeline` (tracks, items with `version`, markers) to learn the current state. Never guess ids; copy them from these results. If no project is open (`NoProject`), open the one the user means with `open_project` (`list_projects` shows recent ones) or make one with `new_project`; ask the user which, and where a new one goes, unless they already said.
 3. `begin_run` with a one-line description, e.g. "Tighten intro, add title card". Every edit until `end_run` belongs to this run, so the user can undo all of it with one action (`undo_run`).
-4. Make the edits (below). Look with `get_frame` before and after any visual change.
+4. Make the edits (below). Look with `get_frame` before and after any visual change, and look the finished part over with one sheet (`get_frame(startSec, endSec)`: up to 16 moments on one picture) before you say it is done.
 5. `resolve_pending_edit` for each comment you handled, with a short note on what you did. Leave a comment unresolved if you could not do it, and say why in your reply.
 6. `end_run`.
 7. `get_pending_edits` once more: the user may have added comments while you worked.
@@ -33,7 +33,7 @@ titles go on another, separate review comments on different shots), split it and
    needs (tracks, items, assets), the time range it owns, and these rules: call `begin_run` with its part as the
    description, pass the returned id as `runId` to every edit and to `end_run`, edit only inside its range, check
    its result with `get_frame`, and report what it did.
-3. When they finish, check the whole result with `get_frame`, fix seams between parts yourself (in a run of your
+3. When they finish, check the whole result with a sheet (`get_frame(startSec: 0)`), fix seams between parts yourself (in a run of your
    own), resolve the comments that were done, and tell the user what each part did.
 
 Small or sequential jobs (one trim, a change that depends on the previous one) are faster done yourself. If an edit
@@ -43,7 +43,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 
 - **Ask how to make an animation.** A request for an animation, an intro, a clip or "something moving" does not say how. Unless the user's words say it ("motion graphics", "with code", "a title animation"; "AI video", "realistic", "with a video model") or the project's style does, ask the user and wait for the answer before you make anything: code (a scene), a video model, or both. Do not write a scene or a draft first and ask afterwards, even when you think code fits best: say which you suggest and why in the question. Words to show on screen do not decide it: a video model's clip can carry text written as code on top. No video model installed does not decide it either: say what one would need. See "An animation: code or a video model" below.
 - **Never render unless asked.** Rendering is slow and only needed for a final file; `get_frame` is how you look at the result.
-- **Look before and after.** For a visual change call `get_frame` at a time inside the affected item, change it, call `get_frame` again, and compare. Check the first and last second of a new scene too.
+- **Look before and after.** For a visual change call `get_frame` at a time inside the affected item, change it, call `get_frame` again, and compare. Check the first and last second of a new scene too: one sheet of its time shows both ends and the way between.
 - **Stale or locked items.** If a tool answers "The user changed or is holding this item; call get_timeline and try again.", the user touched that item (the error is `StaleVersion` or `Locked`). Call `get_timeline`, re-read the item, and retry once with the fresh state. If it fails again, leave the item alone, finish the rest, and tell the user. A **locked track** ("Locked: track … is locked") is the user's: never unlock one without asking them, put new items on another track.
 - **Cut time out with `ripple_delete`, make room with `insert_gap`**, never `delete_item` and a `move_item` for every later clip. Music, a long voice or a watermark that should run on over cuts: `set_track(track, ripple: false)` first, else it holds the cut open. When an answer has `stopped` or `note`, something was left undone or out of step: finish it or tell the user. **Few tracks, named for what they hold** (`Dialogue`, `Music`, `Titles`). Use one that is free at that time before `add_track`; captions all go on one caption track. Read `get_guide("timeline")` before a bigger cut.
 - **Stop means stop.** When the user presses Stop in OVS you hear it at once (a channel event) or from your next edit, which answers "The user pressed Stop in OVS…". Stop editing, say what you had done, and wait for the user; do not open a new run to go on. The user lets agents edit again in OVS. While you edit, the user's own edits wait, so end your run (`end_run`) as soon as you are done.
@@ -54,7 +54,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 
 ## Tools
 
-Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec, sequence?)` (PNG), `list_assets(show?: unused | missing, folder?)`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`. `cancel_job(id)` stops a job you started and no longer need, queued or running; never the user's or another agent's. A job belongs to the project it was asked in: done with `waitingFor`, its result waits there and lands when that project is opened again, so do not make it a second time.
+Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec | atSecs[] | startSec?, endSec?, count?, sequence?)` (one moment large, or several on one sheet), `list_assets(show?: unused | missing, folder?)`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`. `cancel_job(id)` stops a job you started and no longer need, queued or running; never the user's or another agent's. A job belongs to the project it was asked in: done with `waitingFor`, its result waits there and lands when that project is opened again, so do not make it a second time.
 
 Projects: `new_project(dir, name, fps?, width?, height?)` makes a project in a new or empty folder (absolute path) and opens it; `open_project(dir)` opens one. Both answer a summary; `get_timeline`, `list_assets` and `get_project` have the rest. The user sees OVS switch, so switch only when no project is open or the user asked. Neither can be a `run_chain` step.
 

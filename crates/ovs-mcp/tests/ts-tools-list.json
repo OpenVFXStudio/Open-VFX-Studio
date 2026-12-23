@@ -45,27 +45,51 @@
     },
     {
       "name": "get_frame",
-      "description": "Renders one frame of the sequence as a PNG image.",
+      "description": "What the video looks like: one moment (`atSec`) as a full-size PNG, or up to 16 on one picture with the time under each, for about the tokens of one full frame. Several: `atSecs`, or `count` moments evenly over `startSec` to `endSec` (default: the whole sequence, 9 moments). After an edit look the part over with one sheet, then take one moment large where something looks off.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "atSec": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "One moment, large."
+          },
+          "atSecs": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "description": "Several moments on one sheet, in this order."
+          },
+          "startSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "A part on one sheet: from here (default 0)…"
+          },
+          "endSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "…to here (default: the end)."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 16,
+            "description": "How many moments of the part (default 9), its first and last frame among them."
           },
           "picked": {
             "type": "string",
             "minLength": 1,
-            "description": "A clip whose colour has a pick (set_grade): shows the picked part as it is and the rest of that clip dark and grey."
+            "description": "A clip whose colour has a pick (set_grade): shows the picked part as it is and the rest of that clip dark and grey. With atSec."
           },
           "sequence": {
             "type": "string",
             "description": "Sequence id (default: the main sequence)"
           }
         },
-        "required": [
-          "atSec"
-        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },

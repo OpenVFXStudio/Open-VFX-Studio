@@ -93,7 +93,10 @@ fn a_tool_call_gets_ten_minutes_unless_the_user_said_otherwise() {
     connect(&setup(home, "ovs-moved")).unwrap();
     let renewed = read(&config_path(home));
     assert!(renewed.contains("command = \"ovs-moved\""), "{renewed}");
-    assert!(renewed.contains("tool_timeout_sec = 1_200 # slow PC\n"), "{renewed}");
+    assert!(
+        renewed.contains("tool_timeout_sec = 1_200 # slow PC\n"),
+        "{renewed}"
+    );
     assert_eq!(renewed.matches("tool_timeout_sec").count(), 1);
 }
 
