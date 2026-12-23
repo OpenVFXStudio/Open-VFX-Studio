@@ -139,10 +139,19 @@ describe('releases (in-app updates)', () => {
   const job = (name: string) => new RegExp(`^  ${name}:\n((?:(?:    .*)?\n)+)`, 'm').exec(wf)?.[1] ?? ''
   const [build, publish] = [job('build'), job('publish')]
 
-  it('a pushed v* tag builds the installer on Windows with rights to read only, and a second job publishes it', () => {
+  it('a pushed v* tag builds for Windows and for the Mac with rights to read only, and a second job publishes both or none', () => {
     expect(wf).toMatch(/tags:\s*\n\s+- 'v\*'/)
     expect(wf).toMatch(/^permissions:\n  contents: read\n/m)
-    expect(build).toMatch(/runs-on: windows-2025\n/)
+    // One job for both: the publish job waits until every system is done, and does not start when one failed.
+    expect([...build.matchAll(/- \{ runs-on: ([\w.-]+), platform: ([\w-]+) \}/g)].map((m) => [m[1], m[2]])).toEqual([
+      ['windows-2025', 'win32-x64'],
+      ['macos-26', 'darwin-arm64'],
+    ])
+    expect(build).toMatch(/runs-on: \$\{\{ matrix\.runs-on \}\}\n/)
+    expect(wf).not.toMatch(/continue-on-error|if: *(always|!cancelled|failure)/)
+    expect(build).toMatch(/release-files\.mjs out "\$\{GITHUB_REF_NAME#v\}" --only "\$\{\{ matrix\.platform \}\}"/)
+    expect(build).toMatch(/name: installer-\$\{\{ matrix\.platform \}\}\n/)
+    expect(publish).toMatch(/pattern: installer-\*\n\s+merge-multiple: true\n\s+path: out\n/)
     expect(build).toMatch(/--publish never/)
     expect(build).not.toMatch(/contents: write|GH_TOKEN|GITHUB_TOKEN|secrets\./)
     expect(publish).toMatch(/permissions:\n      contents: write\n/)
@@ -220,7 +229,7 @@ describe('releases (in-app updates)', () => {
     expect(publish).toMatch(/gh release create .*--draft/)
     expect(at('--draft=false')).toBeGreaterThan(at('gh release create'))
     // Notes are looked for before the long build, too.
-    expect(build).toMatch(/release-notes\/[\s\S]*Build the installer/)
+    expect(build).toMatch(/release-notes\/[\s\S]*Build the installer or the disk image/)
   })
 
   it('the core is built from the locked versions, and the pinned Chrome is what is packed, whatever lay there before', () => {
@@ -238,7 +247,7 @@ describe('releases (in-app updates)', () => {
     }
     // Where package.mjs looks for it, before the installer is made.
     expect(build).toMatch(/needs: ffmpeg\n/)
-    expect(at(build, /name: ffmpeg-win32-x64\n\s+path: \.cache\/ffmpeg\/win32-x64\n/)).toBeLessThan(at(build, /run dist/))
+    expect(at(build, /name: ffmpeg-\$\{\{ matrix\.platform \}\}\n\s+path: \.cache\/ffmpeg\/\$\{\{ matrix\.platform \}\}\n/)).toBeLessThan(at(build, /run dist/))
     // Beside the installer, before the files are checked: a release without the sources stops.
     expect(publish).toMatch(/needs: \[build, ffmpeg\]\n/)
     expect(at(publish, /name: ffmpeg-source\n\s+path: out\n/)).toBeLessThan(at(publish, /release-files\.mjs out "\$version" --with-source/))
