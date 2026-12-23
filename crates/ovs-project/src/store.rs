@@ -19,7 +19,9 @@ use serde_json::{Value, json};
 use crate::error::SchemaError;
 use crate::history::{History, HistoryJson, HistoryRecord};
 use crate::ops::{ApplyOpts, State, apply_json};
-use crate::schema::{CreateProjectOpts, Project, Schema, Sequence, create_project, parse_json};
+use crate::schema::{
+    CreateProjectOpts, Project, SCHEMA_VERSIONS, Schema, Sequence, create_project, parse_json,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -32,6 +34,11 @@ pub enum StoreError {
     /// A history.jsonl line is not valid JSON (and is not the torn last line), or is not a valid record.
     #[error("history.jsonl line {line} is corrupt: {message}")]
     CorruptHistory { line: usize, message: String },
+    /// The project was saved by a later OVS, in a version this one does not read.
+    #[error(
+        "{path} was made with a newer Open VFX Studio (project schema {schema}). Update Open VFX Studio to open it."
+    )]
+    Newer { path: PathBuf, schema: i64 },
     /// A project or sequence file holds nothing (as a power cut leaves it), and the history could not put it back.
     #[error(
         "{path} is damaged: {what}. A power cut can do this. The project's history could not put it back ({why}), so \
@@ -332,7 +339,16 @@ impl Store {
     /// Loads project.json, its sequences and the history. `missing` is derived from whether each asset file
     /// exists (asset paths are absolute or relative to the project folder).
     pub fn load(&self) -> R<LoadedProject> {
-        let mut project: Project = Self::read(&self.dir.join("project.json"))?;
+        let file = self.dir.join("project.json");
+        let json = Self::read_json(&file)?;
+        // Before anything else in it: what a later version added may not even parse here.
+        if let Some(schema) = json["schema"].as_i64()
+            && SCHEMA_VERSIONS.iter().all(|v| schema > *v)
+        {
+            return Err(StoreError::Newer { path: file, schema });
+        }
+        let mut project: Project =
+            parse_json(json).map_err(|source| StoreError::Schema { path: file, source })?;
         let mut sequences: Vec<Sequence> = Vec::with_capacity(project.sequence_ids.len());
         for id in &project.sequence_ids {
             sequences.push(Self::read(&self.seq_file(id))?);

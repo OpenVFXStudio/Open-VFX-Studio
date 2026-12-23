@@ -210,7 +210,7 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
   return (
     <section data-testid="chat-sign-in" className="sign-in" aria-labelledby="sign-in-title">
       <h2 id="sign-in-title">{m.chat.signInTitle(agent)}</h2>
-      {!byKey && <p>{provider === 'openai' ? m.chat.signInCodex : m.chat.signInClaude}</p>}
+      {!byKey && provider && <p>{provider === 'openai' ? m.chat.signInCodex : m.chat.signInClaude}</p>}
       {waiting && <p className="sign-in-wait">{m.chat.finishInBrowser}</p>}
       {status.error && <p className="error-text">{status.error}</p>}
       {first && (

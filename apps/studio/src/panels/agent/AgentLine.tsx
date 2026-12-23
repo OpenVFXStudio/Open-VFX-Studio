@@ -107,7 +107,7 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
                 >
                   <label>
                     {m.agentWindow.command}
-                    <input value={command} spellCheck={false} placeholder="gemini --experimental-acp" onChange={(e) => setCommand(e.target.value)} />
+                    <input value={command} spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
                   </label>
                   <button type="submit" disabled={!command.trim() || command.trim() === settings.customCommand}>
                     {m.chat.save}

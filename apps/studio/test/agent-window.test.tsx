@@ -265,14 +265,31 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     expect(screen.getByRole('textbox', { name: 'Message Claude Code' })).toBeTruthy()
   })
 
+  it('signing in says what the account must have: no free Claude account has Claude Code', async () => {
+    const authMethods = [{ id: 'x', name: 'x', description: null, kind: { type: 'agent' } }] as unknown as ChatStatus['authMethods']
+    useStudio.setState({ chat: { status: status({ state: 'needsSignIn', authMethods }), entries: [] } })
+    render(<ChatPanel />)
+    const card = await screen.findByTestId('chat-sign-in')
+    expect(card.textContent).toContain('Claude Code needs a paid plan.')
+    act(() => useStudio.setState({ chat: { status: status({ state: 'needsSignIn', agent: 'Codex', authMethods }), entries: [] } }))
+    expect(card.textContent).toContain('How much you can use depends on your plan.')
+    // An agent of the person's own: OVS knows nothing of its plans.
+    settings.agent = 'custom'
+    await act(async () => useStudio.getState().loadAgentSettings())
+    act(() => useStudio.setState({ chat: { status: status({ state: 'needsSignIn', agent: 'mine', authMethods }), entries: [] } }))
+    expect(card.textContent).not.toMatch(/plan/)
+  })
+
   it('another agent without its command opens on the field for it', async () => {
     settings.agent = 'custom'
     render(<ChatPanel />)
     const field = (await screen.findByLabelText(en.agentWindow.command)) as HTMLInputElement
     expect(screen.getByTestId('chat-state').textContent).toBe('Needs a command')
-    fireEvent.change(field, { target: { value: 'gemini --experimental-acp' } })
+    // No program is named as an example: which one works for whom changes with its maker's plans.
+    expect(field.placeholder).toBe('')
+    fireEvent.change(field, { target: { value: 'my-agent --acp' } })
     fireEvent.submit(field.closest('form')!)
-    await waitFor(() => expect(puts()).toEqual([{ customCommand: 'gemini --experimental-acp' }]))
+    await waitFor(() => expect(puts()).toEqual([{ customCommand: 'my-agent --acp' }]))
   })
 
   it('changing the agent while it works asks first', async () => {

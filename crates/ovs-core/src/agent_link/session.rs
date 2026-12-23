@@ -775,7 +775,7 @@ impl AgentProblem {
             reason: refused.map(|r| r.0),
             path: refused.map(|r| r.1.display().to_string()),
             agent: maker,
-            install_url: maker.install_url(),
+            install_url: p.page(maker),
         }
     }
 }
