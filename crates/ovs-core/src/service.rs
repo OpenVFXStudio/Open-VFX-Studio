@@ -1421,7 +1421,7 @@ impl ProjectService {
         }
         let of = FrameReq {
             project_dir: dir,
-            state,
+            state: state.shaped(sequence_id),
             sequence_id: sequence_id.to_string(),
             at: 0,
             width: None,
