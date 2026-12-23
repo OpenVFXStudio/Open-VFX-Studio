@@ -773,9 +773,24 @@ impl Core {
         copy
     }
 
-    /// The open project and its sequences, as they are now.
+    /// The open project and its sequences, as they are now. Without what OVS makes by itself of a file for the preview when a
+    /// project opens (`import::make_missing_previews`): that is no result that landed.
     pub async fn contents(&self) -> Value {
-        let p = self.get("/api/project").await.json()["project"].clone();
+        let mut p = self.get("/api/project").await.json()["project"].clone();
+        for a in p["assets"].as_object_mut().unwrap().values_mut() {
+            a["proxy"] = Value::Null;
+            if let Some(meta) = a["meta"].as_object_mut() {
+                for k in [
+                    "thumbs",
+                    "waveform",
+                    "proxyHeight",
+                    "proxyFps",
+                    "proxyColour",
+                ] {
+                    meta.remove(k);
+                }
+            }
+        }
         let main = p["mainSequence"].as_str().unwrap();
         let s = self.get(&format!("/api/sequence/{main}")).await.json();
         json!([p["assets"], s["tracks"]])

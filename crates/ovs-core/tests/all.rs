@@ -50,6 +50,7 @@ mod launch;
 mod licence_notes;
 mod look_generate;
 mod looks;
+mod lost_previews;
 mod media_ffmpeg;
 mod media_library;
 mod model_checked;

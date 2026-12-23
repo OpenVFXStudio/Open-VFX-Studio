@@ -223,6 +223,78 @@ pub fn refresh_stale_proxies(svc: &Arc<ProjectService>) {
     tokio::task::spawn_blocking(move || again(&svc, true));
 }
 
+/// Whether the project's file `made` (a name the project recorded) is gone. One outside the project is not looked for: the
+/// project's file may say anything. A folder that cannot be read just now is not gone.
+fn is_gone(dir: &Path, made: &str) -> bool {
+    let file = resolve(dir, made);
+    is_inside_rel(&relative(dir, &file))
+        && std::fs::metadata(file).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Makes what the preview needs and does not have, once after a project opens: a project copied without its `cache/` names
+/// files that are not there, and one closed while its import still worked names none. A lost file is taken out of the
+/// project first, so the preview plays the source until its proxy is made. Nothing for a source that is not there.
+pub fn make_missing_previews(svc: &Arc<ProjectService>) {
+    let Ok((dir, state)) = svc.require() else {
+        return;
+    };
+    let svc = Arc::downgrade(svc);
+    // A look at the disk for every file, and a project can have hundreds.
+    tokio::task::spawn_blocking(move || {
+        let (fps, height) = (state.project.fps, state.project.height);
+        for a in state.project.assets.values() {
+            if crate::cover_art::is_cover(a) || !resolve(&dir, &a.path).is_file() {
+                continue;
+            }
+            let Some(svc) = (svc.upgrade()).filter(|s| s.dir().as_deref() == Some(dir.as_path()))
+            else {
+                return;
+            };
+            let named = |made: Option<&'_ str>| made.filter(|m| !m.is_empty()).map(str::to_string);
+            let meta = |k: &str| named(a.meta.get(k).and_then(Value::as_str));
+            let (was, sheet, sound) = (named(a.proxy.as_deref()), meta("thumbs"), meta("waveform"));
+            let lost = |made: &Option<String>| made.as_deref().is_some_and(|m| is_gone(&dir, m));
+            // A mask has no previews of its own.
+            let missing = |made: &Option<String>| made.is_none() && a.role.is_none() || lost(made);
+            let pictures = matches!(a.kind, AssetKind::Video | AssetKind::Image);
+            let proxy = a.kind == AssetKind::Video && missing(&was);
+            let thumbs = pictures && missing(&sheet);
+            let waveform = a.has_audio && missing(&sound);
+            if lost(&was) || lost(&sheet) || lost(&sound) {
+                svc.update_asset(&dir, &a.id, |now| without_lost(&dir, now));
+            }
+            if proxy {
+                queue_proxy_job(&svc, &dir, fps, height, a, true);
+            }
+            if thumbs {
+                queue_thumbs_job(&svc, &dir, a);
+            }
+            if waveform {
+                queue_waveform_job(&svc, &dir, a, Source::of(a).made("waveforms", "json"));
+            }
+        }
+    });
+}
+
+/// The patch that takes the names of lost files out of `a`.
+fn without_lost(dir: &Path, a: &Asset) -> Value {
+    let mut meta = a.meta.clone();
+    for k in ["thumbs", "waveform"] {
+        if (meta.get(k).and_then(Value::as_str)).is_some_and(|m| is_gone(dir, m)) {
+            meta.remove(k);
+        }
+    }
+    let mut patch = json!({});
+    if a.proxy.as_deref().is_some_and(|p| is_gone(dir, p)) {
+        for k in ["proxyHeight", "proxyFps", proxy_colour::FIELD] {
+            meta.remove(k);
+        }
+        patch["proxy"] = Value::Null;
+    }
+    patch["meta"] = json!(meta);
+    patch
+}
+
 /// The `meta` field an asset gets when another file takes its place (media_library.rs): the files made of the new one
 /// have it in their names, so those of the old one stay for an undo.
 pub const MADE_OF: &str = "madeOf";
