@@ -723,7 +723,10 @@ async fn captions_from_speech_again_take_the_old_ones_place() {
     assert_eq!(texts(&now), texts(&before));
     assert_eq!(now.iter().flatten().count(), 3);
     assert_ne!(now, before, "they are new lines");
-    let u = s.core.post("/api/undo", json!({"actor": human()})).await;
+    let h = s.core.get("/api/history?summary=1").await.json();
+    let last = h["entries"].as_array().unwrap().last().unwrap()["id"].clone();
+    let undo = json!({"entryId": last, "actor": human()});
+    let u = s.core.post("/api/undo", undo).await;
     assert_eq!(u.status, 200, "{}", u.text());
     assert_eq!(caption_tracks(&s).await, before);
 }
