@@ -64,7 +64,7 @@ describe('the home screen', () => {
     await show()
     expect(onWall()).toBe('OPEN VFX STUDIO')
     expect(page().getByText('Ready for your first video?')).toBeTruthy()
-    for (const name of ['New project', 'Wide 16:9', 'Tall 9:16', 'Square 1:1', 'Open']) expect(page().getByRole('button', { name })).toBeTruthy()
+    for (const name of ['New project', 'Landscape 16:9', 'Vertical 9:16', 'Square 1:1', 'Open']) expect(page().getByRole('button', { name })).toBeTruthy()
     expect(page().queryByRole('button', { name: 'Continue' })).toBeNull()
     expect(page().queryByRole('textbox')).toBeNull()
     expect(document.querySelector('.home-picture')).toBeNull()
