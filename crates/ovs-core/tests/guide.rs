@@ -653,11 +653,7 @@ async fn styles_is_a_guide_topic_and_a_skill() {
         "use the style X",
         "save as a new style",
         "share this style",
-        "스타일로 저장해줘",
-        "스타일 바꿔줘",
-        "이 스타일로 만들자",
-        "스타일 만들어줘",
-        "새 스타일로 저장해줘",
+        "in any language",
     ] {
         assert!(front.contains(ask), "{ask} in the skill's description");
     }
@@ -751,4 +747,33 @@ fn ovs_mcp_instructions() -> &'static str {
             .replace("\\\n", "")
             .into_boxed_str(),
     )
+}
+
+/// What agents read is English, for people of every language: skills, guides and example scenes hold no Korean, Japanese
+/// or Chinese letters. (Words of the app itself are in apps/studio/src/i18n.)
+#[test]
+fn what_agents_read_is_in_english() {
+    fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, found);
+                continue;
+            }
+            // (Pictures and sounds are no text.)
+            let Ok(text) = std::fs::read_to_string(&p) else {
+                continue;
+            };
+            for (n, line) in text.lines().enumerate() {
+                let other = |c: char| matches!(c, '\u{1100}'..='\u{11ff}' | '\u{3040}'..='\u{30ff}' | '\u{3130}'..='\u{318f}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}');
+                if line.contains(other) {
+                    found.push(format!("{}:{}", p.display(), n + 1));
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
+    walk(&root, &mut found);
+    assert!(found.is_empty(), "{found:#?}");
 }

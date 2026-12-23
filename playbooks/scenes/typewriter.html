@@ -1,4 +1,4 @@
-<!-- ovs-example: {"title": "Typewriter", "about": "Text typed letter by letter with a blinking cursor (ovs.typeOn; the cursor blinks from the frame number, so every frame is exact).", "durationSec": 3, "props": {"text": "Hello, world. 안녕하세요!"}} -->
+<!-- ovs-example: {"title": "Typewriter", "about": "Text typed letter by letter with a blinking cursor (ovs.typeOn; the cursor blinks from the frame number, so every frame is exact).", "durationSec": 3, "props": {"text": "Hello, world. Nice to meet you!"}} -->
 <!doctype html>
 <html>
 <head>
@@ -12,7 +12,7 @@
 <div id="box"><span id="text"></span><span id="cursor"></span></div>
 <script>
   ovs.onFrame((frame) => {
-    const text = ovs.props.text ?? 'Hello, world. 안녕하세요!'
+    const text = ovs.props.text ?? 'Hello, world. Nice to meet you!'
     // Type over the first 70% of the scene, then hold.
     const progress = frame / (ovs.durationInFrames * 0.7)
     document.getElementById('text').textContent = ovs.typeOn(text, progress)

@@ -46,7 +46,7 @@ change every field in the studio. `text-plain` (words anywhere), `text-headline`
 A scene of your own gets the same controls when its first line has `fields`: `<!-- ovs-example: {"title": "…", "about": "…",
 "durationSec": 4, "props": {…}, "fields": [{"name": "title", "label": "Title", "kind": "text", "lines": 2}]} -->`; kinds:
 text, number (min, max, step, unit), color, toggle, font, choice (options: value, label), place. Words in other languages go in
-`"i18n": {"ko": {"title": "…", "props": {…}, "labels": {"title": "제목"}, "options": {"<field>": {"<value>": "…"}}}}`. Mark the element that shows a
+`"i18n": {"es": {"title": "…", "props": {…}, "labels": {"title": "Título"}, "options": {"<field>": {"<value>": "…"}}}}`. Mark the element that shows a
 text with `data-text="<prop>"`: a double click on it in the picture edits it there.
 
 **Captions no look can draw** (words flying in, two or three at a time on their own path) are a scene: start from
