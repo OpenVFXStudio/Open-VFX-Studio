@@ -322,6 +322,8 @@ export function onCommandKey(e: KeyboardEvent): void {
     return
   }
   if (c.timeline) {
+    // In a panel the browser would mark every word of the window.
+    if (c.id === 'selectAll') e.preventDefault()
     if (s.project === null || ownKeysHere(e.target, keySpec(e)!) || (c.id === 'back' && !onTimeline(e.target))) return
     // Words marked somewhere on the page are what Copy means.
     if ((c.id === 'copy' || c.id === 'cut') && !(getSelection()?.isCollapsed ?? true)) return
