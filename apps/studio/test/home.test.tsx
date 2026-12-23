@@ -79,7 +79,7 @@ describe('the home screen', () => {
     for (const name of ['New project', 'Landscape 16:9', 'Vertical 9:16', 'Square 1:1', 'Open']) expect(page().getByRole('button', { name })).toBeTruthy()
     expect(page().queryByRole('button', { name: 'Continue' })).toBeNull()
     expect(page().queryByRole('textbox')).toBeNull()
-    expect(document.querySelector('.home-picture')!.getAttribute('src')).toBe(SAMPLE.cover)
+    expect(document.querySelector('.home-picture')!.getAttribute('src')).toBe(SAMPLE.still)
     expect(document.querySelector('.menubar')!.hasAttribute('data-over')).toBe(true)
     // Nobody's project: nothing says it could be opened.
     expect(document.querySelector('.home-card')).toBeNull()

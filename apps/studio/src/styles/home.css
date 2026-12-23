@@ -12,6 +12,7 @@
   --home-over-btn-hi: #2c3834;
   --home-bar-hi: rgba(127, 127, 127, 0.28);
   --home-shade: linear-gradient(rgba(0, 0, 0, 0.5), transparent 14%, transparent 56%, rgba(0, 0, 0, 0.62) 82%, rgba(0, 0, 0, 0.72));
+  --home-shade-first: linear-gradient(rgba(0, 8, 20, 0.62), rgba(0, 8, 20, 0) 84px), radial-gradient(95% 62% at 0 100%, rgba(0, 6, 16, 0.72), rgba(0, 6, 16, 0));
   --home-dark: radial-gradient(circle at 30% 24%, #235392, #122f5e 40%, #091833 75%, #050912);
   --home-film: #000;
   --home-film-faint: #333;
@@ -391,6 +392,14 @@ svg.home-name {
 }
 
 /* Before the first project */
+/* A white whale goes by behind the words: a little shade at the head and the foot keeps them readable. */
+.is-first .home-host::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--home-shade-first);
+}
 .is-first .home-star {
   display: grid;
   justify-items: start;

@@ -1,7 +1,7 @@
 // The way from the home screen into the editor: the picture on the wall becomes the viewer's, the film lies down where the
 // timeline is. It lies over the editor, which can be used from its first moment.
 import { motionOn } from '../ui/motion'
-import type { Stage } from './stage/stage'
+import type { Shown } from './first/open'
 
 /** From the click's answer to the editor alone, in ms. */
 const FLY = 300
@@ -10,7 +10,7 @@ const FADE = 80
 export type OnWall = { image: CanvasImageSource; aspect: number; dim: number }
 
 /** `wall`: the picture as it hung in the page's `box` (null: another project was opened, or none was there). */
-export function enterEditor(wall: OnWall | null, box: DOMRect, stage: Stage | null): void {
+export function enterEditor(wall: OnWall | null, box: DOMRect, stage: Shown | null): void {
   if (!motionOn() || !box.width) return stage?.close()
   const over = document.createElement('div')
   over.className = 'home-enter'

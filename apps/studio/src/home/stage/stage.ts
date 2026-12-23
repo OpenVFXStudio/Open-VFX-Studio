@@ -21,9 +21,6 @@ type Rect = { x: number; y: number; w: number; h: number }
 export type StageOptions = {
   room: Room
   lang: string
-  /** Before the first project: the loop stands in the page's middle and says `word`, one letter to a frame. */
-  first: boolean
-  word: string
   /** `fall`: the film falls in and the picture is keyed in from it. `held`: the picture
    *  and the film stand there, the letters come with begin(). `none`: all is there at once. */
   greet: 'fall' | 'held' | 'none'
@@ -52,8 +49,7 @@ const SPREAD = 760
 const PLAY = 8000
 const SHEET = 24
 const inOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
-/** The frames of the first film: the colours of a leader. */
-const PAIRS = [['#ffd21e', '#0b0b0c'], ['#e6402e', '#f3efe2'], ['#1f49c2', '#f3efe2'], ['#ff8a1f', '#0b0b0c'], ['#0b0b0c', '#f3efe2'], ['#f3efe2', '#0b0b0c']] as const
+
 
 const load = (src: string) =>
   new Promise<HTMLImageElement | null>((ok) => {
@@ -86,7 +82,6 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   }
   const f = made
   const page = host.closest<HTMLElement>('.home') ?? host
-  const { first } = o
   const G: Ground = { go: 1, shadow: 0.34, foot: 0.62, words: 0, from: [0.5, 0.5], now: [0, 1, 0, 0], was: [0, 1, 0, 0], fitNow: [1, 1, 0.5, 0.5], fitWas: [1, 1, 0.5, 0.5], green: GREEN }
   f.look.ground = G
   const film = f.ribbon({ slices: 420, stiff: 26, closed: true, curl: 0.05 })
@@ -146,7 +141,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   function nameOf(text: string): Name {
     const had = names.get(text)
     if (had) return had
-    const set = nameIn(room, first, o.lang, text)
+    const set = nameIn(room, false, o.lang, text)
     const { block } = set
     const size = Math.max(...set.lines.map((l) => l.size))
     const word = f.word({ lines: set.lines.map((l) => ({ size: l.size, y: l.y, mid: block ? 0.5 : 0.36, font, units: signs(l.text), ...(block ? { block: blocks(l.text).letters } : {}) })), deep: size * 0.15, fat: block ? 0 : 0.045 })
@@ -168,7 +163,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   const sag = { now: 0, to: 0 }
   const clear = { now: 0, to: 0 }
   const round = (n: Name) => {
-    const to = roundOf(room, first, H / 2 - n.word.at[1], n.wide)
+    const to = roundOf(room, false, H / 2 - n.word.at[1], n.wide)
     sag.to = to.sag
     clear.to = to.clear
   }
@@ -177,7 +172,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   let breath = 0
   function trace(open: number) {
     const { N, X } = film
-    const way = loopOf(room, first, { sag: sag.now, clear: clear.now })
+    const way = loopOf(room, false, { sag: sag.now, clear: clear.now })
     for (let i = 0; i <= N; i++) {
       const t = (i / N) * Math.PI * 2
       const { at, across } = way(t)
@@ -213,8 +208,8 @@ export function openStage(host: HTMLElement, o: StageOptions) {
       for (let i = 0; i < n; i++) cells.push({ aspect: Math.max(0.1, (len / n - GAP) / PIC), layer: -3, id: -1 })
     }
     // Film may be spliced either way up: every picture is the right way up where it rests. (`from`: where the film begins.)
-    const upright = (from: number) => {
-      let x = from
+    const upright = () => {
+      let x = 0
       for (const c of cells) {
         const mid = x + long(c.aspect) / 2
         x += long(c.aspect)
@@ -236,26 +231,6 @@ export function openStage(host: HTMLElement, o: StageOptions) {
       }
       return { used, list: bag.flatMap((b) => b.got.map((layer) => ({ aspect: b.a, layer, id: b.id }))) }
     }
-    if (first) {
-      // The word before the letters, our pictures at both ends, clear film behind. They are nobody's projects: no id.
-      const word = signs(o.word)
-      const mid = (long(16 / 9) * word.length) / 2
-      word.forEach((_, i) => cells.push({ aspect: 16 / 9, layer: i, id: -1 }))
-      const ours = (space: number, ids: number[]) => {
-        const { used, list } = lobe(space, reel.length ? ids : [])
-        return { used, list: list.map((c) => ({ ...c, id: -1 })) }
-      }
-      const [a, b] = [at(Math.PI - 0.7), at(Math.PI + 0.7)]
-      const right = ours(a - mid, [0, 1])
-      const left = ours(all - mid - b, [2, 3])
-      cells.push(...right.list)
-      free(all - 2 * mid - right.used - left.used)
-      cells.push(...left.list)
-      upright(-mid)
-      f.fill(film, cells)
-      home = feed = mid
-      return
-    }
     // The newest two at the right, the next two at the left; fewer projects go round.
     const n = reel.length
     const r0 = at(near)
@@ -267,24 +242,10 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     free(l1 - left.used - r0 - right.used)
     cells.push(...left.list)
     free(all - l1)
-    upright(0)
+    upright()
     f.fill(film, cells)
     home = 0
   }
-  if (first)
-    signs(o.word).slice(0, SHEET).forEach((sign, i) => {
-      const c = Object.assign(document.createElement('canvas'), { width: 768, height: 432 })
-      const x = c.getContext('2d')!
-      const [ground, ink] = PAIRS[i % PAIRS.length]!
-      x.fillStyle = ground
-      x.fillRect(0, 0, 768, 432)
-      x.fillStyle = ink
-      x.font = `800 300px ${font}`
-      x.textAlign = 'center'
-      const m = x.measureText(sign)
-      x.fillText(sign, 384, 216 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2)
-      f.picture(i, c)
-    })
   /** Where on the page a project is on the film. */
   function cellAt(id: string): Point {
     const c = film.cells.find((k) => reel[k.id]?.id === id)
@@ -302,9 +263,9 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     W = room.width
     H = room.height
     f.resize()
-    ;({ one, loop } = placesIn(room, first))
+    ;({ one, loop } = placesIn(room, false))
     f.look.wall = -2.15 * one
-    f.look.quiet = first ? 0 : one
+    f.look.quiet = one
     f.look.soft = one * 0.11
     G.words = 1 - room.foot / H
     for (const key of [...names.keys()]) forget(key)
@@ -458,11 +419,11 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     if (!pull) {
       // Pulled along, it runs; let go, it comes home.
       for (let k = 0; k < 4; k++) {
-        speed += (((home - feed) * 42 - speed * 7.5) * dt) / 4
+        speed += (((-feed) * 42 - speed * 7.5) * dt) / 4
         feed += (speed * dt) / 4
       }
-      if (Math.abs(speed) < 0.002 && Math.abs(home - feed) < 0.0008) {
-        feed = home
+      if (Math.abs(speed) < 0.002 && Math.abs(-feed) < 0.0008) {
+        feed = 0
         speed = 0
         moves = false
       }
@@ -767,16 +728,14 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     /** What is on the film: the newest four, each with its pictures. */
     async reel(list: OnFilm[]) {
       const four = list.slice(0, 4)
-      // The word's letters have the first places of the sheet.
-      const taken = first ? signs(o.word).length : 0
-      const all = [...new Set(four.flatMap((p) => p.pictures))].slice(0, SHEET - taken)
+      const all = [...new Set(four.flatMap((p) => p.pictures))].slice(0, SHEET)
       const imgs = await Promise.all(all.map(load))
       if (closed) return
       sheet = new Map()
       imgs.forEach((img, i) => {
         if (!img) return
-        f.picture(taken + i, img)
-        sheet.set(all[i]!, taken + i)
+        f.picture(i, img)
+        sheet.set(all[i]!, i)
       })
       reel = four.map((p) => ({ ...p, pictures: p.pictures.filter((x) => sheet.has(x)) }))
       thread()

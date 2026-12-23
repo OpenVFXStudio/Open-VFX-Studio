@@ -1,6 +1,6 @@
 // The home screen (no project open): the website's first screen with the person's own work in it. The wall is the green
 // screen; the project they were in is keyed onto it, its name stands in front in large letters. At the foot their
-// projects, and what a new one starts from. Before the first project a film of ours hangs there (sample/). (Spec: 2026-12-23-home-screen.)
+// projects, and what a new one starts from. Before the first project the sea of our website stands there (first/). (Spec: 2026-12-23-home-screen.)
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { perform, startAction } from '../actions'
 import { useT } from '../i18n'
@@ -20,7 +20,7 @@ import { canFind, findRecent, isGone, shapeOf, useRecent, whenOpened, type Recen
 import { listen } from './pace'
 import { cardsThatFit } from './shelf'
 import { held, onBegin, stands } from './opening'
-import type { Stage } from './stage/stage'
+import type { Shown } from './first/open'
 import type { Room } from './place'
 import { SAMPLE } from './sample'
 import { StillWall } from './Still'
@@ -43,6 +43,8 @@ export function lengthOf(seconds: number): string {
 
 /** Since the app was started: whether the opening was seen, and whether drawing was too slow here. */
 let greeted = false
+/** Since the app was started: whether they have seen the film fall round OPEN VFX STUDIO. */
+let fallen = false
 let gaveUp = false
 /** Our own check of the drawing where no card helps (a headless browser). */
 const weak = () => {
@@ -87,7 +89,7 @@ export function Home() {
   const first = list !== null && list.length === 0
   const wall = list?.find((r) => r.dir === on) ?? list?.[0] ?? null
   const green = fresh || files || !wall
-  const picture = first && !files ? SAMPLE.cover : green ? null : (wall.picture?.cover ?? DARK_WALL)
+  const picture = first ? SAMPLE.still : green ? null : (wall.picture?.cover ?? DARK_WALL)
   const name = list === null ? '' : first ? m.app.name.toUpperCase() : green ? m.home.next : wall!.name
 
   // ---- where everything stands
@@ -111,11 +113,11 @@ export function Home() {
   const [waits, setWaits] = useState<'yes' | 'comes' | undefined>(() => (held() ? 'yes' : undefined))
   const [hung, setHung] = useState(false)
   const host = useRef<HTMLDivElement>(null)
-  const stage = useRef<Stage | null>(null)
+  const stage = useRef<Shown | null>(null)
   /** Where on the page the wall's picture was called from (none: from its place on the film). */
   const called = useRef<Point | null>(null)
   const id = green ? '' : wall!.dir
-  const loop = first && !files ? SAMPLE.loop : green ? null : (wall!.picture?.loop ?? null)
+  const loop = green ? null : (wall!.picture?.loop ?? null)
   const loopFrom = wall?.picture?.loopFrom ?? 0
   const show = useCallback(() => {
     if (name) stage.current?.show({ id, name, cover: picture, loop, loopFrom }, called.current)
@@ -132,7 +134,7 @@ export function Home() {
     const s = stage.current
     const all = now.current.list
     if (!s || !all) return
-    if (!all.length) return void s.reel(SAMPLE.film)
+    if (!all.length) return
     const pictures = ({ picture: p }: Recent) => (p ? [...new Set([p.small ?? p.cover, ...(p.moments ?? [])])] : [DARK_WALL])
     void s.reel(all.slice(0, 4).map((r) => ({ id: r.dir, aspect: shapeOf(r), pictures: pictures(r).filter((p): p is string => !!p) })))
     s.soon([...all.slice(1, 5).map((r) => ({ name: r.name, cover: r.picture?.cover ?? null })), { name: m.home.next, cover: null }])
@@ -149,23 +151,22 @@ export function Home() {
       stage.current = null
       if (live) setForm('still')
     }
-    void import('./stage/stage')
-      .then(({ openStage }) => {
-        if (!live || !host.current) return
-        const s = openStage(host.current, {
-          room: now.current.room,
-          lang,
-          first,
-          word: m.home.film,
-          greet: held() ? 'held' : greeted ? 'none' : 'fall',
-          beat: beat(),
-          weak: weak(),
-          onPoint: setOn,
-          onOpen: (dir) => void perform('open', [dir]),
-          onDress: dress,
-          onReady: () => setForm('moving'),
-          onGiveUp: still,
+    const all = () => ({ room: now.current.room, beat: beat(), weak: weak(), onDress: dress, onReady: () => setForm('moving'), onGiveUp: still })
+    // Before the first project: water with a whale, night, a black hole (first/). Then: the wall with their projects (stage/).
+    const opened: Promise<Shown | null | undefined> = first
+      ? import('./first/open').then(({ openFirst }) => {
+          if (!live || !host.current) return undefined
+          const s = openFirst(host.current, { ...all(), word: m.home.film, film: SAMPLE.film, held: held(), again: fallen })
+          fallen = true
+          return s
         })
+      : import('./stage/stage').then(({ openStage }) => {
+          if (!live || !host.current) return undefined
+          return openStage(host.current, { ...all(), lang, greet: held() ? 'held' : greeted ? 'none' : 'fall', onPoint: setOn, onOpen: (dir) => void perform('open', [dir]) })
+        })
+    void opened
+      .then((s) => {
+        if (s === undefined) return
         if (!s) return still()
         stage.current = s
         greeted = true
