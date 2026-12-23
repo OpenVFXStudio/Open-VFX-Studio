@@ -386,6 +386,7 @@ export const ptBR: Messages = {
     tabs: { video: 'Vídeo', effects: 'Efeitos', colour: 'Cor', sound: 'Áudio', speed: 'Velocidade' },
     kind: { video: 'Vídeo', audio: 'Áudio', image: 'Imagem', scene: 'Gráficos', caption: 'Legenda', sequence: 'Sequência', blur: 'Área oculta', adjustment: 'Clipe de ajuste' },
     moreSelected: (x) => `mais ${n(x, 'selecionado', 'selecionados')}`,
+    onlyThis: 'Só este muda',
     nothingToSet: 'Nada para alterar aqui.',
     project: 'Projeto',
     projectName: 'Nome',

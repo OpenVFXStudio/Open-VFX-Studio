@@ -410,6 +410,8 @@ export const en = {
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
     kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
+    /** Several are selected, and what the inspector changes is this one alone. */
+    onlyThis: 'Only this one changes',
     nothingToSet: 'Nothing to change here.',
     project: 'Project',
     projectName: 'Name',
