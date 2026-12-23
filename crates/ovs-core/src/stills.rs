@@ -297,7 +297,8 @@ async fn hold(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Json<
     if !spans(clip) {
         return Err(no_video(format!("{id} does not play at that frame")));
     }
-    let copies = clips(seq).filter(|(_, c)| c.linked_to.as_deref() == Some(&clip.id) && spans(c));
+    let copies =
+        clips(seq).filter(|(_, c)| c.linked_to.as_deref() == Some(clip.id.as_str()) && spans(c));
     let mut pictures = vec![(track, clip)];
     pictures.extend(copies);
 
