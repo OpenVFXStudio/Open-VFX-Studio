@@ -24,6 +24,7 @@ use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
+use crate::models::download;
 use crate::models::pictures::CUT_OUT;
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
@@ -354,8 +355,10 @@ pub fn pick_model(m: &Models, runner: &str) -> ApiResult<Recipe> {
         Some(r) => (
             r.id.clone(),
             format!(
-                "This needs {} ({:.1} GB download), which is not installed yet. Install it first (install_model {}).",
-                r.name, r.disk_gb, r.id
+                "This needs {} (download: {}), which is not installed yet. Install it first (install_model {}).",
+                r.name,
+                download::now(m, r).text,
+                r.id
             ),
         ),
         None => (
@@ -364,6 +367,9 @@ pub fn pick_model(m: &Models, runner: &str) -> ApiResult<Recipe> {
         ),
     };
     let mut e = ApiError::new(StatusCode::CONFLICT, "NeedsModel", msg);
+    if let Some(r) = want {
+        e = e.with_fields(json!({"modelName": r.name, "download": download::now(m, r)}));
+    }
     e.item = Some(id);
     Err(e)
 }

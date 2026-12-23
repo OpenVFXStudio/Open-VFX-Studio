@@ -4,7 +4,7 @@
 Making media (free local models on the user's GPU, no ComfyUI): `list_models(capability?, installed?, query?)` shows what
 can run here ("text-to-image", "text-to-video", "speech-to-text"), a line each: what it makes, installed or not, whether it
 fits, and whether it has notes. `inspect_model({model})` gives everything about one: inputs, guide, notes, size, speed, licence.
-`install_model(id)` installs one (tell the user the download size; free reviewed models need no extra permission).
+`install_model(id)` installs one (tell the user its `download`, all that comes to this PC; free reviewed models need no extra permission).
 When a model is bigger than this GPU, say in your chat reply that it has quantized versions and that the full one would be very
 slow here, and take the quantized version that fits (`get_guide("bring-models-in")`, step 3).
 Music, voices, sound effects and other kinds come from models brought in with `write_model`; the ones already on this
@@ -176,6 +176,8 @@ so, and they say yes in the studio. Write one yourself only when none there does
    The adapter applies the documentation's recommended settings, defines `generate(inputs, out, report)`, writes its files into `out` (nowhere else) and returns
    `{"kind": ..., "files": [names in out]}`. Load model files with `ovs_engine.util.model_dir(repo)` (runs are
    offline: anything the recipe does not list fails), and use `ovs_engine.util.ffmpeg()`, never an ffmpeg from pip.
+   Read the pictures of a video the user picks with `ovs_engine.frames.decode(path, folder)`: `(PNG files, fps)`, in step with its
+   sound. In a screen recording one picture may stand for many seconds; taken one by one they come out as a far too short video.
    Load the decoder (VAE or vocoder) in float32 (`torch.float32`), never bfloat16 or float16: in half precision it
    adds noise (hiss in audio, banding in pictures). The rest of the model may stay in half precision.
 

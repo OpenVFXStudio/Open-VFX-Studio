@@ -155,9 +155,11 @@ export type AgentModelRequest = {
   model: string
   name: string
   files: { repo: string; path: string; gb: number }[]
-  /** PyTorch for a new environment (0 when it has it). */
+  /** Of `totalGb`, the Python packages that are not here yet, PyTorch among them. */
   envGb?: number
   totalGb: number
+  /** Packages come along whose size is not known: they are not in `totalGb`. */
+  more?: boolean
   packages: string[]
   torch: string
   license: string
@@ -171,7 +173,10 @@ export type ModelApproval = {
   id: string
   repo: string
   name: string
+  /** All that a yes fetches on this PC. */
   sizeGb: number
+  /** Packages come along whose size is not known: they are not in `sizeGb`. */
+  more?: boolean
   remoteCode: boolean
   client: string
   at: number

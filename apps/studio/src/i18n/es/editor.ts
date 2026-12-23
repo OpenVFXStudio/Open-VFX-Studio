@@ -520,9 +520,8 @@ export const editorEs = {
     noGpu: 'No hay ninguna GPU que OVS pueda usar: los modelos funcionan en la CPU, más despacio.',
     kind: { image: 'Imagen', video: 'Video', captions: 'Subtítulos', audio: 'Audio' },
     installed: 'Instalado',
-    notInstalled: (gb) => `Sin instalar · ${f.gb(gb, 2)}`,
+    notInstalled: (size) => `Sin instalar · ${size}`,
     fit: { fits: 'Cabe en esta GPU', tight: 'Más lento en esta GPU', tooBig: 'Demasiado grande para esta GPU', cpu: 'Funciona en la CPU (más lento)', unsupported: 'No compatible con este equipo' },
-    install: (gb) => `Instalar (${f.gb(gb, 2)})`,
     installing: 'Instalando…',
     installingAt: (percent) => `Instalando · ${f.percent(percent)}`,
     summary: {

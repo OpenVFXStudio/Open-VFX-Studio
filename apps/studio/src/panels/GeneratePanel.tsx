@@ -3,6 +3,7 @@
 // fill its form (built from the recipe's inputs) and generate. Results land in Media (captions on the timeline).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
+import { downloadText, type Download } from '../downloadSize'
 import { useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
 import { useFolderChanges } from '../modelsFolder'
@@ -46,6 +47,8 @@ export type ModelInfo = {
   commercial: boolean
   vramGb: number
   diskGb: number
+  /** Not installed: what an install fetches on this PC. */
+  download?: Download
   installed: boolean
   fit: 'fits' | 'tight' | 'tooBig' | 'cpu' | 'unsupported'
   inputs: ModelInput[]
@@ -114,7 +117,6 @@ function runsText(differs: Record<string, string>): string {
 const jobFor = (jobs: Job[], m: ModelInfo): Job | undefined =>
   [...jobs].reverse().find((j) => (j.kind === 'generate' && j.label.startsWith(`${m.name}:`)) || (j.kind === 'install-model' && j.label.startsWith(`Install ${m.name} `)))
 
-const gb = (n: number) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10)
 
 /** A field's label: the dictionary's word for known ids, else the recipe's. */
 export const fieldLabel = (i: ModelInput, m: Messages) => (Object.hasOwn(m.generate.field, i.id) ? m.generate.field[i.id as keyof Messages['generate']['field']] : i.label)
@@ -224,7 +226,7 @@ const KIND_ORDER = ['image', 'video', 'captions', 'audio']
 function modelState(x: ModelInfo, jobs: Job[], m: Messages): string {
   const j = jobFor(jobs, x)
   if (j?.kind === 'install-model' && (j.state === 'queued' || j.state === 'running')) return m.generate.installingAt(Math.round(j.progress * 100))
-  if (!x.installed) return m.generate.notInstalled(gb(x.diskGb))
+  if (!x.installed) return m.generate.notInstalled(downloadText(x))
   return x.fit === 'fits' ? m.generate.installed : m.generate.fit[x.fit]
 }
 

@@ -58,7 +58,7 @@ describe('Needs model', () => {
     show(pick)
     fireEvent.click(await screen.findByRole('button', { name: 'Select subject: needs a model' }))
     expect(await screen.findByText('SAM 2.1 (large)')).toBeTruthy()
-    for (const t of ['Select subject needs a model', '0.9 GB', 'Apache 2.0', 'Runs on this PC']) expect(screen.getByText(t)).toBeTruthy()
+    for (const t of ['Select subject needs a model', '900 MB', 'Apache 2.0', 'Runs on this PC']) expect(screen.getByText(t)).toBeTruthy()
     onlyRead()
     fireEvent.click(screen.getByRole('button', { name: 'Ask agent' }))
     const s = useStudio.getState()
@@ -95,6 +95,27 @@ describe('Needs model', () => {
     const asked = String(useStudio.getState().agentDraft)
     expect(asked).toContain('Real-ESRGAN (fast) (ovs.real-esrgan)')
     expect(asked).not.toContain('Already installed')
+  })
+
+  // It said "0.01 GB" (the weights) for a first install of 3.5 GB (2026-12-23).
+  it('says what an install fetches on this PC, the Python packages that are not here among it', async () => {
+    const own = { ...SAM, id: 'ovs.real-esrgan', name: 'Real-ESRGAN (fast)', capabilities: ['upscale-video'], sizeGb: 0.0098 }
+    const need = { tool: 'Upscale', job: 'upscale-video' }
+    const facts = async (download: unknown) => {
+      cards = [{ ...own, download }]
+      forgetModels()
+      show(need)
+      act(() => openNeedsModel(need))
+      await screen.findByText('Real-ESRGAN (fast)')
+      const said = screen.getByRole('dialog').textContent
+      cleanup()
+      return said
+    }
+    expect(await facts({ gb: 3.5098, packagesGb: 3.5 })).toContain('3.5\u00a0GB')
+    const here = await facts({ gb: 0.0098, packagesGb: 0 })
+    expect(here).toContain('10\u00a0MB')
+    expect(here).not.toContain('0\u00a0GB')
+    expect(await facts({ gb: 0.0098, packagesGb: 0, more: true })).toContain('10\u00a0MB + Python packages of unknown size')
   })
 
   it('has the keyboard at once: Escape puts it away while it still reads, and the main button has it once it is ready', async () => {

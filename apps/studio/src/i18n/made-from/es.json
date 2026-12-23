@@ -805,7 +805,6 @@
  "generate.fit.tooBig": "c5c880a7",
  "generate.fit.cpu": "ffa0453f",
  "generate.fit.unsupported": "aaf681be",
- "generate.install": "dbb4f9a1",
  "generate.installing": "530bcc35",
  "generate.installingAt": "eb5223f6",
  "generate.summary.z-image-turbo": "f6b325fe",
@@ -1252,7 +1251,7 @@
  "approvals.downloads": "ef44a2aa",
  "approvals.packages": "180b84cc",
  "approvals.fileSize": "619505a9",
- "approvals.pytorch": "169b3cc3",
+ "approvals.pytorch": "e5f70ee2",
  "approvals.showCode": "c9eab29c",
  "approvals.allow": "e213c161",
  "approvals.dontAllow": "05a2d733",
@@ -1355,7 +1354,6 @@
  "modelStore.installing": "eb5223f6",
  "modelStore.verifiedBadge": "4f783840",
  "modelStore.downloads": "d34703e2",
- "modelStore.size": "e3b0c442",
  "modelStore.confirmTitle": "65ed62d9",
  "modelStore.confirmBody": "fe0f8949",
  "modelStore.installAnyway": "3f69c929",
@@ -3120,5 +3118,6 @@
  "page:taken.line": "d952eb8c",
  "page:notFound.title": "a469ab4c",
  "page:notFound.line": "d952eb8c",
- "page:with": "d85f3f11"
+ "page:with": "d85f3f11",
+ "modelStore.withPackages": "78f96787"
 }
