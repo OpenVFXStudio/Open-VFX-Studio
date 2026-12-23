@@ -24,7 +24,7 @@ export const wordsFr: typeof wordsEn = {
     chosen: (clips) => (clips <= 1 ? 'Transcrit ce qui est dit dans le clip sélectionné' : `Transcrit ce qui est dit dans les ${clips} clips sélectionnés`),
     silent: 'Aucun clip de la timeline n’a de son',
     writing: 'Création des sous-titres…',
-    nothing: 'Aucune parole trouvée : aucun sous-titre n’a été ajouté.',
+    nothing: 'Aucune parole trouvée : aucun sous-titre n’a été ajouté.',
   },
   emptyTrack: 'Pas encore de lignes sur cette piste.',
   nothingFound: 'Aucune ligne ne contient ces mots.',
