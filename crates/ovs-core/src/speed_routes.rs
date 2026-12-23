@@ -147,7 +147,10 @@ pub async fn prune_caches(svc: &ProjectService) {
         dir.join("cache").join("speed"),
         dir.join("cache").join("reversed"),
     );
+    let cache = dir.join("cache");
     tokio::task::spawn_blocking(move || {
+        // A crash's half-made files, gigabytes of them for a long clip.
+        ovs_media::left::clear_cache(&cache);
         prune(&reversed, "mp4", KEEP, u64::MAX, Duration::ZERO, &names);
         prune(&speed, "wav", KEEP, u64::MAX, MIN_AGE, &names);
         prune(&speed, "mkv", KEEP, KEEP_MKV_BYTES, MIN_AGE, &names);

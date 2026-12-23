@@ -89,8 +89,8 @@ pub use jobs::{Job, JobCtx, JobError, JobSpec, JobState, Jobs, Lane};
 pub use mcp_launch::{McpLaunch, McpLaunchOpts, mcp_launch_command, mcp_launch_command_with};
 pub use process::{SpawnSpec, Spawner, real_spawner};
 pub use server::{
-    AppState, CoreHandle, CoreOpts, DEFAULT_PORT, StartError, WsListener, resolve_resource,
-    resolve_scene_runtime, resolve_studio_dist, start_core,
+    AppState, CoreHandle, CoreOpts, DEFAULT_PORT, StartError, WsListener, before_exit,
+    resolve_resource, resolve_scene_runtime, resolve_studio_dist, start_core,
 };
 pub use service::{ProjectService, ServiceOpts};
 pub use spawn_core::{StartDetachedCoreOpts, core_launch_command, start_detached_core};
