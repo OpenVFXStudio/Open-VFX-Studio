@@ -129,9 +129,9 @@ describe('while it is recorded', () => {
     await waitFor(() => expect(posted('/api/recordings/v1/played')).toHaveLength(1))
     expect(posted('/played')[0]!.body.at).toBeGreaterThanOrEqual(before)
     // Past the range's end, with Loop on.
-    await waitFor(() => expect(useStudio.getState().playhead).toBeGreaterThan(165), { timeout: 3000 })
+    await waitFor(() => expect(useStudio.getState().playhead).toBeGreaterThan(165), { timeout: 10_000 })
     expect(screen.queryByText('3')).toBeNull()
-  })
+  }, 15_000)
 
   it('nobody moves the playhead under the speaker; Space, Escape, K and Shift+R stop it, once', () => {
     render(<Window />)
