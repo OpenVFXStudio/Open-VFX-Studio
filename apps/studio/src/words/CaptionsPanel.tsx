@@ -23,6 +23,7 @@ import { Icon } from './Icon'
 import { LineList } from './LineList'
 import { joinLine, lineAt, linesOf, lineTime, matches, nextLine, replaceIn, type Find, type Line } from './lines'
 import '../styles/words.css'
+import { keyLabel } from '../timeline/commands'
 
 const NONE: Find = { text: '', exact: false }
 /** The track shown, kept while the window is open: leaving the panel and coming back changes nothing. */
@@ -95,7 +96,7 @@ export function CaptionsPanel() {
     if (edit((s) => deletePlan(s, ids))) setEditing(null)
   }
   const removeItems = (ids: readonly string[]): MenuItem[] => [
-    { id: 'only', label: w.removeOnly(ids.length), danger: true, shortcut: 'Del', disabled: held, run: () => removeOnly(ids) },
+    { id: 'only', label: w.removeOnly(ids.length), danger: true, shortcut: keyLabel('delete'), disabled: held, run: () => removeOnly(ids) },
     { id: 'cut', label: w.cutOut, disabled: held, run: () => startCut(ids) },
   ]
   const startCut = (ids: readonly string[]) => {

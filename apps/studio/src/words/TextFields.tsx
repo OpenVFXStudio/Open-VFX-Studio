@@ -145,7 +145,7 @@ function TextRow({ field, label, value, lines, held, onLive, onChange, onLeave }
         onBlur={save}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
-          if (e.key === 'Enter' && (lines === 1 || e.ctrlKey)) {
+          if (e.key === 'Enter' && (lines === 1 || e.ctrlKey || e.metaKey)) {
             e.preventDefault()
             save()
           } else if (e.key === 'Escape' && draft !== null) {
