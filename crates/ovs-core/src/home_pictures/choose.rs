@@ -164,8 +164,8 @@ mod tests {
     fn a_dim_moment_stands_only_where_there_are_no_three_better_ones() {
         // Black with a small light box, as before a title: not empty, and nothing to look at.
         let mut dim = shot(0, 0, 0);
-        for i in 0..200 {
-            dim.px[i] = [255; 3];
+        for p in &mut dim.px[..200] {
+            *p = [255; 3];
         }
         let mut shots = vec![dim];
         shots.extend((1..6).map(|i| shot(i * 10, 60, 100)));
