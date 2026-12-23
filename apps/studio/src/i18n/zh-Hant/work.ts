@@ -16,6 +16,7 @@ export const work: Pick<
   | 'preview'
   | 'overlay'
   | 'sound'
+  | 'chapters'
   | 'cuts'
   | 'filters'
   | 'noise'

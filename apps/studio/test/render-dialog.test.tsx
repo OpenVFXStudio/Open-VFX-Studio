@@ -94,7 +94,7 @@ describe('RenderDialog', () => {
     expect(screen.getByText('The chapter at 00:41 is under 10 seconds, too short for YouTube.')).toBeTruthy()
     act(() => main([chapter('a', 0, 'A'), chapter('b', 300, 'B'), chapter('c', 1200, 'C')]))
     expect(copy()).toBeTruthy()
-    expect(screen.queryByText(/YouTube/)).toBeNull()
+    expect(screen.queryByText(/for YouTube|YouTube needs/)).toBeNull()
     // A sound file has none.
     fireEvent.click(screen.getByRole('radio', { name: /WAV/ }))
     expect(copy()).toBeNull()

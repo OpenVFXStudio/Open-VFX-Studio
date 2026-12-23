@@ -25,7 +25,7 @@ export function CopyChapters({ markers, fps, from, to }: { markers: readonly Mar
       <button type="button" onClick={() => void navigator.clipboard.writeText(found.text).then(() => setCopied(true), (e) => useStudio.getState().showToast(plainError(e, m)))}>
         {copied ? m.agentWindow.own.copied : c.copy}
       </button>
-      {p && <p>{p.why === 'few' ? c.few : p.why === 'first' ? c.first : p.why === 'name' ? c.name(p.at) : c.short(p.at)}</p>}
+      {p && <p>{!('at' in p) ? c[p.why] : c[p.why](p.at)}</p>}
     </div>
   )
 }
