@@ -16,7 +16,7 @@ import { useFollow } from '../track/follow'
 import { useDraft } from '../words/draft'
 import { captionRect } from '../words/TextOnPicture'
 import { onPicture, type Pt } from '../cut/shapes'
-import { aboutOf, cornersOf, guidesOf, isIn, moveTo, nudged, placePatch, scaleTo, turnTo, type Box, type Grab, type Lie } from './hands'
+import { aboutOf, cornersOf, extentOf, guidesOf, isIn, moveTo, nudged, placePatch, scaleTo, turnTo, type Box, type Grab, type Lie } from './hands'
 import { grabOf, isPictured, lieOf, placeable, thingOf, useHand, useParts, useSizes, type Thing } from './inHand'
 import type { PlayerLayer } from './player'
 import { usePreviewPrefs } from './prefs'
@@ -73,9 +73,6 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
   const found = placeable(keyedItem(useStudio.getState(), chosenId))
   const thing = found && seen(found.item.id)
   const shaped = shaping && useCut.getState().chosen?.item === found?.item.id
-  const shows = thing && !playing && !shaped && !typing
-  const open = shows && !found.locked && !busy
-
   // How much of the frame is in sight (zoomed in, the viewer shows a part of it), and how large a pixel of the screen is.
   const [view, setView] = useState<Box & { px: number }>({ l: -W / 2, t: -H / 2, r: W / 2, b: H / 2, px: 1 })
   useLayoutEffect(() => {
@@ -91,6 +88,10 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
     }
     if ((Object.keys(next) as (keyof typeof next)[]).some((n) => Math.abs(next[n] - view[n]) > 1e-3)) setView(next)
   })
+  // Handles held at the edge of the view would stand for nothing when all of it is past that edge.
+  const reach = thing && extentOf(cornersOf(thing.place, thing.box))
+  const shows = thing && reach && !playing && !shaped && !typing && reach.l < view.r && reach.r > view.l && reach.t < view.b && reach.b > view.t
+  const open = shows && !found.locked && !busy
 
   /** The front thing at a place of the frame. A scene is where its page has something. */
   const topAt = (p: Pt, e: { clientX: number; clientY: number }): string | null => {

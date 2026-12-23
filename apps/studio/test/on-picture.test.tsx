@@ -152,6 +152,12 @@ describe('the box', () => {
     act(() => noteSize('clipB', { w: 270, h: 480 }))
     expect(place('ne')[0]! - place('nw')[0]!).toBeCloseTo((303.75 / 1920) * 100, 2)
   })
+  it('is away when nothing of the clip is in sight', () => {
+    put('clipB', { transform: { ...T, scale: 0.2, x: 1500 } })
+    render(<Stage />)
+    expect(screen.queryByTestId('place-se')).toBeNull()
+    expect(screen.queryByTestId('place-body')).toBeNull()
+  })
   it('keeps its handles in sight when the clip goes past the frame', () => {
     put('clipB', { transform: { ...T, scale: 8 } })
     render(<Stage />)
