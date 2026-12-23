@@ -64,7 +64,10 @@ export function SpeedRows({ sequence, item, playhead, onItem, held }: { sequence
       const was = clip.speed ?? 1
       const now = next(was)
       // Each clip keeps its start, so the room of one does not depend on another's new length.
-      ops = [...speedOps(seq, clip, now), ...clipsOf(othersOf(st, clip.id, moving)).flatMap((c) => speedOps(seq, c, theirs(c, now, was)))]
+      ops = [...speedOps(seq, clip, now), ...clipsOf(othersOf(st, clip.id, moving)).flatMap((c) => {
+        const to = theirs(c, now, was)
+        return to === (c.speed ?? 1) ? [] : speedOps(seq, c, to)
+      })]
     } catch (e) {
       st.showToast(m.store.editFailed(plainRefusal({ code: 'Invalid', message: e instanceof Error ? e.message : String(e) }, m)))
       return

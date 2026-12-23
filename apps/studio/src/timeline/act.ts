@@ -124,9 +124,9 @@ function keepOnlyLocked(seq: Sequence, ids: readonly string[]): void {
 export function copy(): boolean {
   const s = useStudio.getState()
   const seq = sequenceShown(s)
-  const ids = seq ? editIds(seq, s.selection, s.linking) : []
-  const clip = seq && copyItems(seq, ids)
-  if (!clip?.items.length) return false
+  if (!seq) return false
+  const clip = copyItems(seq, editIds(seq, s.selection, s.linking))
+  if (!clip.items.length) return false
   const first = Math.min(...placed(seq, clip.items.map((i) => i.id)).map((p) => p.item.start))
   useStudio.setState({ clipboard: clip, clipboardAt: s.playhead - first })
   return true

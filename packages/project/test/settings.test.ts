@@ -1,7 +1,8 @@
 // Paste settings (settings.ts): what each part takes along, where keys land, and what is left alone. The cases Rust runs
-// too are in conformance/plan/settings-cases.json (settings-cases.test.ts).
+// too are in conformance/plan/plan-cases.json (plan-cases.test.ts).
 import { describe, expect, it } from 'vitest'
-import { copyItems, hasKeys, itemTimelineFrame, pasteSettings, settingsFrom, settingsOf, SETTINGS, valueAt, withSpeed, type ClipItem, type Item, type Keyed, type Sequence, type Setting } from '../src/index.js'
+import { copyItems, hasKeys, pasteSettings, settingsFrom, settingsOf, SETTINGS, valueAt, withSpeed, type ClipItem, type Item, type Keyed, type Sequence, type Setting } from '../src/index.js'
+import { itemTimelineFrame } from '../src/resolve.js'
 import { ASSETS, TR, applied, clip, find, scene, sequence, track } from './plan-kit.js'
 
 const asset = (id: string) => ASSETS[id]

@@ -7,7 +7,7 @@ use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
 use super::{ASK_FIRST, View, say, sec};
-use crate::session::{ToolSession, arg_num, arg_str, fail, frames, json_result};
+use crate::session::{ToolSession, arg_num, arg_str, frames, json_result};
 use crate::{ClientError, Core};
 
 /// What was taken off, and how to have it again for the new file.

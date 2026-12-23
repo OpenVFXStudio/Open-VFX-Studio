@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { applyOps, type Item, type Op } from '@ovs/project'
 import { ColourWheels } from '../src/colour/Wheels'
 import { PropertiesPanel } from '../src/panels/PropertiesPanel'
-import { useStudio } from '../src/store'
+import { HUMAN, useStudio } from '../src/store'
 import { chosenOf, spread } from '../src/workspace/together'
 import { buildFixture } from './fixtures'
 
@@ -80,7 +80,7 @@ describe('the inspector with several clips', () => {
     expect(patches()).toEqual({ clipB: { transform: { x: 100 } }, clipA: { transform: { x: 100 } }, scene1: { transform: { x: 100 } } })
     // The core takes it.
     const st = useStudio.getState()
-    expect(() => applyOps({ project: st.project!, sequences: st.sequences }, applied[0]!)).not.toThrow()
+    expect(applyOps({ project: st.project!, sequences: st.sequences }, applied[0]!, HUMAN, new Map()).ok).toBe(true)
   })
 
   it('typing what the one shown has still sets the others', () => {
@@ -133,7 +133,7 @@ describe('the inspector with several clips', () => {
     type('speed', '200')
     expect([patches().clipB!.speed, patches().clipA!.speed]).toEqual([2, -2])
     const st = useStudio.getState()
-    expect(() => applyOps({ project: st.project!, sequences: st.sequences }, applied.at(-1)!)).not.toThrow()
+    expect(applyOps({ project: st.project!, sequences: st.sequences }, applied.at(-1)!, HUMAN, new Map()).ok).toBe(true)
   })
 
   it('Reverse gives all the direction of the one shown', () => {

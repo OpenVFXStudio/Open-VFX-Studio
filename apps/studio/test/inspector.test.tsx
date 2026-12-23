@@ -39,9 +39,12 @@ describe('the inspector', () => {
     expect(within(card()).queryByText(said)).toBeNull()
     act(() => useStudio.setState({ selection: ['clipB', 'clipA'] }))
     expect(within(card()).getByText(said)).toBeTruthy()
-    // Position goes on both.
+    // Position goes on both; a clip's fades are its own.
     fireEvent.click(within(card()).getByRole('tab', { name: 'Video' }))
-    expect(within(card()).queryByText(said)).toBeNull()
+    const section = (el: Element) => el.closest('section')!
+    const own = within(card()).getAllByText(said).map(section)
+    expect(own).not.toContain(section(within(card()).getByTestId('prop-x-field')))
+    expect(own.map((s) => within(s as HTMLElement).queryByText('Fades') !== null)).toEqual([true])
     expect(within(card()).getByText('+1')).toBeTruthy()
   })
 

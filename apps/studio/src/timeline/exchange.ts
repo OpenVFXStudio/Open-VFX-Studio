@@ -36,6 +36,9 @@ function chosen(s: StudioState, seq: Sequence): On[] {
 /** Which of `on` takes the file: null when none can show or play it. */
 const taker = (s: StudioState, on: readonly On[], file: Asset): string | null => on.find((p) => fitsClip(p.track.kind, file, s.project?.assets[p.item.asset]))?.item.id ?? null
 
+/** Whether that clip can show or play the file. */
+export const canTake = (s: StudioState, item: ClipItem, track: Track, file: Asset): boolean => !file.missing && taker(s, [{ item, track }], file) !== null
+
 /** Whether a file can be picked for the chosen clip (the desktop's picker; in a browser it is taken from Media). */
 export const canExchange = (s: StudioState): boolean => {
   const seq = sequenceShown(s)

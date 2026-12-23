@@ -76,7 +76,7 @@ async fn gives_all_a_clip_has_in_one_edit() {
     // The fade comes along from b's own first frame.
     assert_eq!(
         b["transform"]["opacity"],
-        json!({"keys": [{"f": 600, "v": 0.0}, {"f": 615, "v": 1.0}]})
+        json!({"keys": [{"f": 600, "v": 0}, {"f": 615, "v": 1}]})
     );
     // Its colour in place of theirs.
     assert_eq!(c["color"], json!({"temperature": -0.4}));
@@ -117,6 +117,7 @@ async fn says_what_stayed_as_it_was() {
         &r["stopped"],
         &["d on Locked", "locked", "t can have none of these parts"],
     );
+    let (w, s) = (shots(), agent());
     for (a, why) in [
         (json!({"from": "a", "to": ["d"]}), "Locked"),
         (json!({"from": "a", "to": ["a"]}), "other clips"),
@@ -134,5 +135,5 @@ async fn says_what_stayed_as_it_was() {
         let t = refused(&s, &w, "copy_settings", a.clone()).await;
         assert!(t.contains(why), "{a}: {t}");
     }
-    assert_eq!(w.edits().len(), 1);
+    assert!(w.edits().is_empty());
 }

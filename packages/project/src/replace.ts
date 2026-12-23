@@ -78,7 +78,8 @@ function shown(c: ClipItem, file: Asset, from: number, by: number): ClipItem {
     }
   }
   const r = shownRange(map, duration)
-  return { ...plain, asset: file.id, in: r.in, out: r.out, speed: map.speed, speedFrom: map.from, duration }
+  // `+ 0`: never a minus zero.
+  return { ...plain, asset: file.id, in: r.in + 0, out: r.out, speed: map.speed, speedFrom: map.from, duration }
 }
 
 /** Puts `file` in clip `id` and, with `linked`, in the clips linked to it that play the same file. `from`: the frame of the
