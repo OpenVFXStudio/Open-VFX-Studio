@@ -5789,8 +5789,8 @@ async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "the first file").unwrap();
     let ask = async |q: &str| {
-        let r = s.core.api("GET", &format!("/api/media/said?q={q}"), None);
-        let r = r.await;
+        let path = format!("/api/media/said?q={q}");
+        let r = s.core.api("GET", &path, None).await;
         assert_eq!(r.status, 200, "{}", r.text());
         r.json()
     };
