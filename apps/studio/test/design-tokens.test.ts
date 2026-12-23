@@ -167,6 +167,15 @@ describe('design tokens', () => {
     expect(dead).toEqual([])
   })
 
+  it('a step for little room is never beaten: styles.css is read last, so it sets no such thing for the same parts plainly', () => {
+    const list = (s: string) => s.split(/,(?![^(]*\))/).map((x) => x.trim())
+    const beaten = everywhere
+      .filter((r) => r.file !== 'styles.css' && /^@(container|media)/.test(r.context))
+      .flatMap((r) => r.decls.filter((d) => !d.important).flatMap((d) => list(r.selector).map((s) => ({ s, d, r }))))
+      .filter(({ s, d }) => rules.some((r2) => !r2.context && list(r2.selector).includes(s) && r2.decls.some((d2) => d2.prop === d.prop)))
+    expect(beaten.map(({ s, d, r }) => `${r.file} ${r.context} ${s} { ${d.prop}: ${d.value} }`)).toEqual([])
+  })
+
   it('what a toast says can be read while a dialog is open: it lies over dialogs, under menus', () => {
     const layer = (selector: string) => Number(rules.filter((r) => r.selector === selector && !r.context).flatMap((r) => r.decls).find((d) => d.prop === 'z-index')?.value ?? 0)
     const [dialog, backdrop, toast, menu] = ['.dialog', '.dialog-backdrop', '.toast', '.menu'].map(layer) as [number, number, number, number]
