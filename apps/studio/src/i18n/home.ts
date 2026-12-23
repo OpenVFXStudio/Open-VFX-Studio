@@ -153,7 +153,7 @@ export const homeFr: Words = {
   film: 'ACTION',
   nextLine: 'Commence sur un écran vide',
   dropHere: 'Déposez ici pour commencer avec ces fichiers',
-  invite: 'Prêt pour votre première vidéo ?',
+  invite: 'Prêt pour votre première vidéo ?',
   shapes: 'Nouveau projet dans ce format',
   wide: 'Large 16:9',
   tall: 'Haut 9:16',
