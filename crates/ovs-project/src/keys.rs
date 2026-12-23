@@ -176,8 +176,16 @@ pub fn add_key_at(keys: &[Key], f: i64) -> Vec<Key> {
         return out;
     };
     let (a, b) = (keys[i], keys[i + 1]);
-    let Some((from, into)) = handles_of(&a, &b).filter(|_| a.ease.is_some_and(|e| e != Ease::Linear)) else {
-        out.insert(i + 1, Key { ease: a.ease, ..plain });
+    let Some((from, into)) =
+        handles_of(&a, &b).filter(|_| a.ease.is_some_and(|e| e != Ease::Linear))
+    else {
+        out.insert(
+            i + 1,
+            Key {
+                ease: a.ease,
+                ..plain
+            },
+        );
         return out;
     };
     let a = Key {
@@ -216,8 +224,7 @@ fn split_curve(a: &Key, b: &Key, f: i64) -> [Key; 3] {
         }
     }
     let s = (lo + hi) / 2.0;
-    let mix =
-        |g: [f64; 2], h: [f64; 2]| [g[0] + (h[0] - g[0]) * s, g[1] + (h[1] - g[1]) * s];
+    let mix = |g: [f64; 2], h: [f64; 2]| [g[0] + (h[0] - g[0]) * s, g[1] + (h[1] - g[1]) * s];
     let (ab, bc, cd) = (mix(p[0], p[1]), mix(p[1], p[2]), mix(p[2], p[3]));
     let (abc, bcd) = (mix(ab, bc), mix(bc, cd));
     let mid = mix(abc, bcd);

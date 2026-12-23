@@ -24,15 +24,28 @@ def _load(model: dict):
     return torch.jit.load(path, map_location=device()).eval()
 
 
+def grown(mask, by: int):
+    """`mask` grown by `by` pixels to each side; only round its masked part, as a whole frame takes a second."""
+    from PIL import ImageFilter
+
+    box = mask.getbbox()
+    if by <= 0 or box is None:
+        return mask
+    w, h = mask.size
+    box = (max(0, box[0] - by), max(0, box[1] - by), min(w, box[2] + by), min(h, box[3] + by))
+    out = mask.copy()
+    out.paste(mask.crop(box).filter(ImageFilter.MaxFilter(2 * by + 1)), box)
+    return out
+
+
 def paint(net, image, mask, dilate: int = 8):
     """One frame: `image` RGB, `mask` L (white = remove) → RGB."""
     import numpy as np
     import torch
-    from PIL import Image, ImageFilter
+    from PIL import Image
 
-    if dilate > 0:
-        mask = mask.filter(ImageFilter.MaxFilter(2 * dilate + 1))
-    m = np.asarray(mask.convert("L"), dtype=np.float32) / 255.0
+    mask = grown(mask.convert("L"), dilate)
+    m = np.asarray(mask, dtype=np.float32) / 255.0
     if m.max() < 0.5:
         return image
     x = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
