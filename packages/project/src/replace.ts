@@ -104,7 +104,8 @@ export function replaceClip(seq: Sequence, id: string, file: Asset, o: { assets:
   // A linked sound that begins before the picture needs that much of the file before it.
   const before = still ? 0 : Math.max(0, ...going.map((p) => c.in - p.item.in))
   const same = old !== undefined && old.kind !== 'image' && Math.abs(old.durationFrames - total) <= SAME_LENGTH
-  const start = still ? 0 : o.from !== undefined ? Math.min(Math.max(0, o.from), Math.max(0, total - 1)) : Math.min(Math.max(same ? c.in : 0, before), Math.max(0, total - need))
+  const wanted = o.from ?? Math.min(same ? c.in : 0, Math.max(0, total - need))
+  const start = still ? 0 : Math.min(Math.max(wanted, before), Math.max(0, total - 1))
   out.from = start
   const have = still ? need : Math.min(need, total - start)
   let by = 1
@@ -117,9 +118,9 @@ export function replaceClip(seq: Sequence, id: string, file: Asset, o: { assets:
 
   const taken = new Set<Taken>()
   for (const { track, item } of [lead, ...going]) {
-    const its = Math.max(0, start + Math.round((item.in - c.in) * by))
-    // Too late in the file for anything of it.
-    if (!still && its >= total) {
+    const its = start + Math.round((item.in - c.in) * by)
+    // The file has nothing for it as far from the picture as it is.
+    if (!still && (its < 0 || its >= total)) {
       out.stayed.push(item.id)
       continue
     }

@@ -6,6 +6,7 @@ use ovs_project::plan::{
     MoveBy, Plan, Why, close_gap, detach_audio, duplicate_items, insert_gap, move_items,
     ripple_delete, with_linked,
 };
+use ovs_project::replace::{ReplaceOpts, Said, WhenShort, replace_clip};
 use ovs_project::settings::{Setting, SettingsFrom, paste_settings};
 use ovs_project::{Actor, ActorKind, ApplyOpts, AssetKind, State, apply_json};
 use serde_json::{Value, json};
@@ -32,7 +33,7 @@ fn counter() -> impl FnMut(&str) -> String {
     }
 }
 
-fn call(state: &State, sequence: &str, c: &Value) -> Plan {
+fn call(state: &State, sequence: &str, c: &Value, said: &mut Option<Said>) -> Plan {
     let seq = &state.sequences[sequence];
     let mut new_id = counter();
     let int = |k: &str| c[k].as_i64().unwrap_or(0);
@@ -62,21 +63,54 @@ fn call(state: &State, sequence: &str, c: &Value) -> Plan {
             };
             move_items(seq, &ids(&c["items"]), by, &mut new_id)
         }
+        "replaceClip" => {
+            let file = &state.project.assets[c["asset"].as_str().unwrap()];
+            let o = ReplaceOpts {
+                linked: c["linked"] != false,
+                from: c["from"].as_i64(),
+                short: match c["short"].as_str() {
+                    Some("cut") => Some(WhenShort::Cut),
+                    Some("slow") => Some(WhenShort::Slow),
+                    _ => None,
+                },
+            };
+            let assets = |a: &str| state.project.assets.get(a);
+            let (plan, told) = replace_clip(seq, c["item"].as_str().unwrap(), file, o, &assets);
+            *said = Some(told);
+            plan
+        }
         "pasteSettings" => {
             let mut from: Vec<SettingsFrom> = Vec::new();
             for t in &seq.tracks {
-                for it in t.items.iter().filter(|i| ids(&c["from"]).iter().any(|f| f == i.id())) {
-                    from.push(SettingsFrom { item: it.clone(), track: t.kind, at: None });
+                for it in t
+                    .items
+                    .iter()
+                    .filter(|i| ids(&c["from"]).iter().any(|f| f == i.id()))
+                {
+                    from.push(SettingsFrom {
+                        item: it.clone(),
+                        track: t.kind,
+                        at: None,
+                    });
                 }
             }
             let first = from.iter().map(|f| f.item.start()).min().unwrap_or(0);
             for f in &mut from {
-                f.at = c.get("at").map(|a| a.as_i64().unwrap() + first - f.item.start());
+                f.at = c
+                    .get("at")
+                    .map(|a| a.as_i64().unwrap() + first - f.item.start());
             }
             let what = ids(&c["what"]);
             let what: Vec<_> = what.iter().filter_map(|w| Setting::named(w)).collect();
             let asset = |a: &str| state.project.assets.get(a).map(|a| (a.kind, a.has_audio));
-            paste_settings(seq, &from, &ids(&c["items"]), &what, c["keys"] == true, &asset)
+            paste_settings(
+                seq,
+                &from,
+                &ids(&c["items"]),
+                &what,
+                c["keys"] == true,
+                &asset,
+            )
         }
         other => panic!("no planner {other}"),
     }
@@ -84,7 +118,13 @@ fn call(state: &State, sequence: &str, c: &Value) -> Plan {
 
 fn run_case(c: &Value) -> Result<(), String> {
     let mut state = to_state(&c["state"]);
-    let plan = call(&state, c["sequence"].as_str().unwrap(), &c["call"]);
+    let mut said = None;
+    let plan = call(
+        &state,
+        c["sequence"].as_str().unwrap(),
+        &c["call"],
+        &mut said,
+    );
     if !plan.ops.is_empty() {
         apply_json(&mut state, &human(), &plan.ops, ApplyOpts::default())
             .map_err(|e| format!("{e}\n{}", json!(plan.ops)))?;
@@ -92,6 +132,9 @@ fn run_case(c: &Value) -> Result<(), String> {
     let mut got = json!({ "state": to_wire(&state), "stopped": plan.stopped });
     if c["expect"].get("created").is_some() {
         got["created"] = json!(plan.created);
+    }
+    if let Some(said) = said {
+        got["said"] = json!(said);
     }
     diff(&got, &c["expect"], "").map_or(Ok(()), Err)
 }

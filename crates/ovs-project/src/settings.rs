@@ -1,6 +1,6 @@
 //! Paste settings: what one clip has (place, colour, effects, sound, speed) put on others, as one plan of `setItem` ops
 //! (port of `packages/project/src/settings.ts`, where the rules are written down; both are pinned by
-//! `conformance/plan/settings-cases.json`).
+//! `conformance/plan/plan-cases.json`).
 use std::collections::HashSet;
 
 use serde_json::{Map, Value, json};
@@ -10,7 +10,7 @@ use crate::keys::{Ease, Key, Keyed, add_key_at, item_key_frame};
 use crate::ops::room_after;
 use crate::pick::PICK_KEYS;
 use crate::plan::{Plan, Stop, Why};
-use crate::schema::{AssetKind, Item, Sequence, TrackKind};
+use crate::schema::{AssetKind, ClipItem, Item, Sequence, TrackKind};
 use crate::timemap::TimeMap;
 
 /// The parts of a clip's settings, in the order they are shown.
@@ -351,6 +351,48 @@ impl Values<'_> {
 
 fn is_page(e: &Value) -> bool {
     e["effect"].as_str().is_some_and(|n| n.contains('/'))
+}
+
+/// The clip's own keys on `to`, the same clip with another file or speed: a patch of what has keys.
+pub(crate) fn keys_moved(clip: &ClipItem, to: &ClipItem) -> Map<String, Value> {
+    let (from, to) = (Item::Clip(clip.clone()), Item::Clip(to.clone()));
+    let moved = Moved::new(&from, &to);
+    let mut patch = Map::new();
+    if moved.shift == Some(0) {
+        return patch;
+    }
+    let v = Values {
+        moved,
+        k: 0.0,
+        keys: true,
+    };
+    let was = to_json(&from);
+    let keyed = |o: &Value| -> Map<String, Value> {
+        let o = o.as_object().into_iter().flatten();
+        o.filter(|(_, x)| x.get("keys").is_some())
+            .map(|(n, x)| (n.clone(), v.num(x)))
+            .collect()
+    };
+    for block in ["transform", "color"] {
+        let has = keyed(&was[block]);
+        if !has.is_empty() {
+            patch.insert(block.into(), Value::Object(has));
+        }
+    }
+    if was["volumeDb"].get("keys").is_some() {
+        patch.insert("volumeDb".into(), v.num(&was["volumeDb"]));
+    }
+    if let Some(list) = was["effects"].as_array().filter(|l| !l.is_empty()) {
+        let list: Vec<Value> = list.iter().map(|e| v.effect(e)).collect();
+        patch.insert("effects".into(), json!(list));
+    }
+    if let Some(list) = was["shapes"].as_array()
+        && list.iter().any(|s| !keyed(s).is_empty())
+    {
+        let list: Vec<Value> = list.iter().map(|s| v.all(s)).collect();
+        patch.insert("shapes".into(), json!(list));
+    }
+    patch
 }
 
 /// The plan's patch for one item: everything in one `setItem`, so that a Subject-on-top copy follows in the same op.
