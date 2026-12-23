@@ -131,14 +131,9 @@ export function Overlay() {
 
   const down = (e: ReactMouseEvent) => {
     if (draft || picking || e.button !== 0) return
+    // Select is on the things themselves (OnPicture.tsx).
+    if (tool === 'select') return
     const p = pt(e)
-    if (tool === 'select') {
-      const s = size()
-      const r: Region = { x: p.x / s.w, y: p.y / s.h, w: 0, h: 0 }
-      const top = layersAt(playhead).filter((l) => l.type !== 'audio' && l.type !== 'caption' && hits(l.bounds, r)).at(-1)
-      useStudio.getState().setSelection(top ? [top.itemId] : [])
-      return
-    }
     setLive({ a: p, pts: [p], at: playhead })
   }
   const move = (e: ReactMouseEvent) => {

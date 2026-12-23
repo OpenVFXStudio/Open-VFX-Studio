@@ -7,7 +7,8 @@ import { useT, type Lang } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { lessMotion } from '../ui/motion'
 import { Icon } from './Icon'
-import { addText, oneAtATime, restFrame, templates, TEXT_DRAG_TYPE, type Template } from './templates'
+import { carry } from '../timeline/incoming'
+import { addText, oneAtATime, restFrame, templates, TEXT_DRAG_TYPE, TEXT_SECONDS, type Template } from './templates'
 import '../styles/words.css'
 
 export function TextLibrary() {
@@ -47,6 +48,7 @@ function Tile({ t, mt, W, H, fps }: { t: Template; mt: string | null; W: number;
         draggable={!held}
         onDragStart={(e) => {
           e.dataTransfer.setData(TEXT_DRAG_TYPE, t.name)
+          carry({ kind: 'text', name: t.name, seconds: t.durationSec ?? TEXT_SECONDS })
           e.dataTransfer.effectAllowed = 'copy'
         }}
         onFocus={(e) => e.currentTarget.matches(':focus-visible') && start()}

@@ -146,7 +146,7 @@ export function DbField({ label, value, held, onDone }: { label: string; value: 
       onChange={(e) => put(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') done()
-        else if (e.key === 'Escape') {
+        else if (e.key === 'Escape' && typed.current !== null) {
           put(null)
           e.stopPropagation()
         }

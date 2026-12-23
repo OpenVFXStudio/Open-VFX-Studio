@@ -53,6 +53,13 @@ function textsOf(frame: HTMLIFrameElement, id: string): Promise<({ name: string 
   })
 }
 
+/** Where a caption's words are on the screen now. */
+export function captionRect(stage: HTMLElement, id: string): DOMRect | undefined {
+  const el = stage.querySelector(`[data-caption="${id}"]`)
+  // A caption with a look is drawn in a frame of the picture's size: its words are the box inside.
+  return (el?.matches('.caption-frame') ? el.firstElementChild?.firstElementChild : el)?.getBoundingClientRect()
+}
+
 /** The words under a point of the stage, the front ones first. */
 async function wordsAt(stage: HTMLElement, x: number, y: number): Promise<Target | null> {
   const s = useStudio.getState()
@@ -60,9 +67,7 @@ async function wordsAt(stage: HTMLElement, x: number, y: number): Promise<Target
   const o = stage.getBoundingClientRect()
   for (const l of front) {
     if (l.type === 'caption') {
-      const el = stage.querySelector(`[data-caption="${l.itemId}"]`)
-      // A caption with a look is drawn in a frame of the picture's size: its words are the box inside.
-      const r = (el?.matches('.caption-frame') ? el.firstElementChild?.firstElementChild : el)?.getBoundingClientRect()
+      const r = captionRect(stage, l.itemId)
       if (r && x >= r.left - o.left && x <= r.right - o.left && y >= r.top - o.top && y <= r.bottom - o.top)
         return { kind: 'caption', item: l.itemId, box: { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height } }
       continue

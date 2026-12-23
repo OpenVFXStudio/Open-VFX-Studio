@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use ovs_core::McpLaunch;
 use ovs_core::agent_link::program::Program;
 pub use ovs_core::codex_connect::upsert_codex_block;
-use ovs_core::codex_connect::{CodexSetup, codex_block};
+use ovs_core::codex_connect::{CodexSetup, codex_block, own_timeout};
 
 pub type ExecFn<'a> = Box<dyn FnMut(&str, &[String]) -> io::Result<i32> + 'a>;
 /// Finds the `claude` CLI from the user's home.
@@ -187,7 +187,8 @@ pub fn run_connect(agent: &str, yes: bool, d: &mut ConnectDeps) -> Result<(), St
         "  add or update the [mcp_servers.ovs] block in {}:",
         config_path.display()
     ));
-    for line in codex_block(&launch, "\n").split('\n') {
+    let now = std::fs::read_to_string(&config_path).unwrap_or_default();
+    for line in codex_block(&launch, own_timeout(&now), "\n").split('\n') {
         (d.print)(&format!("    {line}"));
     }
     (d.print)(&format!(
