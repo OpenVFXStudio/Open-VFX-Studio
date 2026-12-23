@@ -3,5 +3,5 @@
 import { useStudio } from '../store'
 import { formatsOf, type Formats } from './intl'
 
-export { formatsOf, typedNumber } from './intl'
+export { formatsOf, letters, typedNumber } from './intl'
 export const formats = (): Formats => formatsOf(useStudio.getState().lang)

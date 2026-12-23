@@ -409,16 +409,12 @@ export const appJa: Pick<Messages, Part> = {
     record: '録画',
     openProject: 'プロジェクトを開く',
     newProject: '新規プロジェクト',
-    tagline: 'AI エージェントと一緒に動画を編集。',
-    recent: '最近',
     recentProjects: '最近のプロジェクト',
     missing: '移動または削除済み',
     today: '今日',
     yesterday: '昨日',
     daysAgo: (n) => `${n}日前`,
-    format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: 'すべて表示',
-    showFewer: '表示を減らす',
   },
 
   saves: {

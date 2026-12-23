@@ -165,6 +165,9 @@ pub enum CoreEvent {
         rev: u64,
         problem: Option<crate::saving::SaveProblem>,
     },
+    /// The recent projects changed (one removed or found again), or a drive answered whether its projects are still
+    /// there: the home screen reads `GET /api/recent` again.
+    Recent {},
     /// Another timeline is the open one (`timelines.rs`), by whoever opened it.
     Timeline {
         sequence: String,

@@ -8,6 +8,7 @@ import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
 import { pausesKo } from './pauses'
+import { homeKo } from './home'
 import { timelinesKo } from './timelines'
 import { saidKo } from './said'
 import { voiceKo } from './voice'
@@ -454,16 +455,12 @@ export const ko: Messages = {
     record: '녹화',
     openProject: '프로젝트 열기',
     newProject: '새 프로젝트',
-    tagline: 'AI 에이전트와 함께 영상을 편집하세요.',
-    recent: '최근 프로젝트',
     recentProjects: '최근 프로젝트',
     missing: '옮겨졌거나 삭제됨',
     today: '오늘',
     yesterday: '어제',
     daysAgo: (n: number) => `${n}일 전`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: '모두 보기',
-    showFewer: '접기',
   },
 
   leaving: {
@@ -2165,6 +2162,7 @@ export const ko: Messages = {
   cuts: cutsKo,
   filters: filtersKo,
   noise: noiseKo,
+  home: homeKo,
   timelines: timelinesKo,
   voice: voiceKo,
   said: saidKo,

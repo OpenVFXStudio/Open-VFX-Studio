@@ -10,6 +10,7 @@ import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
 import { pausesEn } from './pauses'
+import { homeEn } from './home'
 import { timelinesEn } from './timelines'
 import { saidEn } from './said'
 import { voiceEn } from './voice'
@@ -468,16 +469,12 @@ export const en = {
     record: 'Record',
     openProject: 'Open project',
     newProject: 'New project',
-    tagline: 'Edit video together with your AI agent.',
-    recent: 'Recent',
     recentProjects: 'Recent projects',
     missing: 'Moved or deleted',
     today: 'Today',
     yesterday: 'Yesterday',
     daysAgo: (n: number) => `${n} days ago`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: 'Show all',
-    showFewer: 'Show fewer',
   },
 
   /** One question before another project is opened or made, or this one closed: all that it would cost. */
@@ -2315,6 +2312,7 @@ export const en = {
   cuts: cutsEn,
   filters: filtersEn,
   noise: noiseEn,
+  home: homeEn,
   timelines: timelinesEn,
   voice: voiceEn,
   said: saidEn,

@@ -114,7 +114,7 @@ async fn copy(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Json<
             media,
         };
         made.make()?;
-        crate::recent::remember(&home, &made.to, &made.state.project.name);
+        crate::recent::remember(&home, &made.to, &made.state.project);
         Ok(Json(
             json!({ "dir": made.to.to_string_lossy(), "name": made.state.project.name }),
         ))

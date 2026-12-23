@@ -134,6 +134,8 @@ pub struct AppState {
     pub playbooks: PathBuf,
     /// Another home for what connecting writes ([`CoreOpts::agents_home`]); `None`: the user's.
     pub agents_home: Option<PathBuf>,
+    /// Whether the recent projects are still in their folders.
+    pub presence: crate::recent::Presence,
     /// The app's own router, once built: chains call tools through it, in process.
     pub router: Arc<std::sync::OnceLock<Router>>,
 }
@@ -397,6 +399,12 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
             .agents_home
             .clone()
             .or_else(crate::claude_connect::agents_home_from_env),
+        presence: {
+            let bus = service.bus().clone();
+            crate::recent::Presence::new(crate::recent::look_at, move || {
+                bus.emit(&crate::events::CoreEvent::Recent {});
+            })
+        },
         router: Arc::new(std::sync::OnceLock::new()),
     };
     let own = state.router.clone();

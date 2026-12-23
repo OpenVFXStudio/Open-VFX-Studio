@@ -257,16 +257,12 @@ export const screens: Pick<Messages, Screens> = {
     record: '录制',
     openProject: '打开项目',
     newProject: '新建项目',
-    tagline: '和你的 AI 智能体一起剪视频。',
-    recent: '最近',
     recentProjects: '最近的项目',
     missing: '已移动或删除',
     today: '今天',
     yesterday: '昨天',
     daysAgo: (n) => `${n} 天前`,
-    format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: '显示全部',
-    showFewer: '收起',
   },
 
   newProject: {
