@@ -65,7 +65,7 @@ impl ToolSession {
                 linked: a.get("linked") != Some(&Value::Bool(false)),
                 from: arg_num(a, "fromSec").map(|s| frames(s, v.fps)).or_else(|| {
                     // As the studio: from where the part the user marked begins.
-                    let (from, _) = file.marks?.frames(v.fps, file.duration_frames?)?;
+                    let (from, _) = file.marks?.frames(v.fps, file.duration_frames)?;
                     Some(from)
                 }),
                 short,
