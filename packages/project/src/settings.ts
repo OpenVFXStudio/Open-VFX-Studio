@@ -159,9 +159,10 @@ class Moved {
     if (this.shift !== null) return list.map((k) => ({ ...k, f: k.f + this.shift! }))
     const [a, b] = [itemKeyFrame(this.from), itemKeyFrame(this.from, this.last)]
     const [lo, hi] = [Math.min(a, b), Math.max(a, b)]
-    // What it shows and no more, so that the curve is the same at both ends.
-    const whole = addKeyAt(addKeyAt({ keys: list.map((k) => ({ ...k })) }, lo), hi) as { keys: Key[] }
-    let shown = whole.keys.filter((k) => k.f >= lo && k.f <= hi).map((k) => ({ ...k, f: this.at(k.f) }))
+    // What it shows and no more: a curve that goes on outside gets a key at that end, so that it is the same up to there.
+    let whole: Keyed = { keys: [...list] }
+    for (const [end, out] of [[lo, list.some((k) => k.f < lo)], [hi, list.some((k) => k.f > hi)]] as const) if (out) whole = addKeyAt(whole, end)
+    let shown = (whole as { keys: Key[] }).keys.filter((k) => k.f >= lo && k.f <= hi).map((k) => ({ ...k, f: this.at(k.f) }))
     if (shown.length > 1 && shown[0]!.f > shown[shown.length - 1]!.f) shown = turned(shown)
     // A slow clip has several frames of the timeline on one of its source: the later key counts.
     return shown.filter((k, i) => i === shown.length - 1 || shown[i + 1]!.f !== k.f)

@@ -17,7 +17,7 @@ conformance/
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
   keys/cuts.json   transitions, fades -> cutLook, rampOpacity, rampGain, sequenceCuts, heldFrames, layerValuesAt
                                                          (TS cuts.ts, Rust cuts.rs)
-  plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, … then applyOps (TS plan.ts, Rust plan.rs)
+  plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, pasteSettings, … then applyOps (TS plan.ts, settings.ts, Rust plan.rs, settings.rs)
   captions/stack.json captions shown together -> stackShifts / stack_shifts (TS caption-stack.ts, Rust ovs-render caption_stack.rs)
   captions/words.json the times of a caption's words -> retext, cutWords, … (TS caption-words.ts, Rust caption_words.rs;
                                                          written by scripts/gen-caption-words.ts)
@@ -234,6 +234,8 @@ lead to, item versions, markers and comments included: a plan names each item it
 - `insertGap { at, length, tracks? }` (`tracks` absent: every track that follows cuts, and the markers and comments)
 - `moveItems { items, delta, trackDelta, kind?, keepTracks? }` (`trackDelta` counts tracks of the item's kind in the
   file's order; `kind` absent: items of every kind change tracks)
+- `pasteSettings { from, items, what, keys, at? }`: `from` copied as `copyItems` does (without what is linked to them), its
+  parts `what` put on `items`; `at`: the playhead then, counted from the first copied one's start (`settings.ts`)
 
 The three ripples (`rippleDelete`, `closeGap`, `insertGap` without `tracks`) leave locked tracks and those with `ripple` false
 as they are, but for a track the edit is made on. A clip on a `ripple: false` track that shares a `link` with one that goes,

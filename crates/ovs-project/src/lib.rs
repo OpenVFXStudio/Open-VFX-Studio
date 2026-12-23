@@ -19,6 +19,7 @@ pub mod plan;
 pub mod presets;
 pub mod refit;
 pub mod schema;
+pub mod settings;
 pub mod sound;
 pub mod store;
 pub mod timemap;

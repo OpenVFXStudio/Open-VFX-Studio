@@ -102,7 +102,7 @@ describe('paste settings', () => {
     const seq = sequence(V('v1', [{ ...a, transform: { ...a.transform, x: { keys: [{ f: 100, v: 0 }, { f: 140, v: 9 }] } } }, clip('b', 40, 100), clip('c', 100, 130)]))
     const b = after(seq, 'b', ['a'], ['b'], ['place', 'speed'])
     expect([b.speed, b.duration]).toEqual([2, 30])
-    expect((b.transform.x as { keys: { f: number; v: number }[] }).keys.map((k) => [k.f, k.v])).toEqual([[100, 0], [140, 9], [158, 9]])
+    expect((b.transform.x as { keys: { f: number; v: number }[] }).keys.map((k) => [k.f, k.v])).toEqual([[100, 0], [140, 9]])
     const slow = sequence(V('v1', [withSpeed(clip('a', 0, 10) as ClipItem, 0.5, null), clip('b', 40, 100), clip('c', 100, 130)]))
     expect(after(slow, 'b', ['a'], ['b'], ['speed'])).toMatchObject({ speed: 0.5, duration: 60, in: 100, out: 130 })
     // And back to plain, when it is asked for and the copied clip has none.

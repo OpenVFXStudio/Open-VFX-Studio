@@ -2,12 +2,15 @@
 import {
   applyOps,
   closeGap,
+  copyItems,
   detachAudio,
   duplicateItems,
   insertGap,
   itemEnd,
   moveItems,
+  pasteSettings,
   rippleDelete,
+  settingsFrom,
   type Actor,
   type Asset,
   type Item,
@@ -16,6 +19,7 @@ import {
   type Plan,
   type Project,
   type Sequence,
+  type Setting,
   type Stop,
   type Track,
 } from '../src/index.js'
@@ -108,6 +112,8 @@ export type PlanCall =
   | { fn: 'insertGap'; at: number; length: number; tracks?: string[] }
   | { fn: 'detachAudio'; items: string[] }
   | { fn: 'duplicateItems'; items: string[] }
+  /** `from` copied and its settings put on `items`; `at`: the playhead then, counted from the first one's start. */
+  | { fn: 'pasteSettings'; from: string[]; items: string[]; what: Setting[]; keys: boolean; at?: number }
   | { fn: 'moveItems'; items: string[]; delta: number; trackDelta: number; kind?: Track['kind']; keepTracks?: boolean }
 
 export type PlanCase = {
@@ -131,6 +137,8 @@ function runCall(seq: Sequence, call: PlanCall, assets: Record<string, Asset>): 
       return detachAudio(seq, call.items, (a) => assets[a]?.kind === 'video' && assets[a]!.hasAudio, { newId })
     case 'duplicateItems':
       return duplicateItems(seq, call.items, { newId })
+    case 'pasteSettings':
+      return pasteSettings(seq, settingsFrom(copyItems(seq, call.from), call.at), call.items, { what: call.what, keys: call.keys, asset: (a) => assets[a] })
     case 'moveItems': {
       const { fn: _fn, items, ...o } = call
       return moveItems(seq, items, { ...o, newId })
