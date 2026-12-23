@@ -103,6 +103,7 @@ export const agent: Pick<Messages, Agent> = {
       set_shape_masks: '绘制蒙版',
       set_steady: '为片段防抖',
       track_object: '跟踪物体',
+      reframe: '让人物留在画面中',
       set_blur: '更改模糊区域',
       add_marker: '添加标记',
       set_marker: '更改标记',

@@ -532,6 +532,8 @@ export const SequenceSchema = z.object({
   comments: z.array(CommentSchema),
   /** The master fader of its mixer, in decibels. Absent at 0. */
   masterDb: faderDb.optional(),
+  /** Its own size, where it is not the project's (a vertical version beside the film). Absent: the project's. */
+  size: z.object({ width: int.min(1), height: int.min(1) }).optional(),
 })
 export type Sequence = z.infer<typeof SequenceSchema>
 
@@ -667,7 +669,7 @@ function proItem(it: Item): boolean {
   return JSON.stringify(it).includes('"ease":"bezier"')
 }
 /** The same for a whole sequence. The Rust `pro_sequence`. */
-const proSequence = (s: Sequence): boolean => usesSound(s) || s.tracks.some((t) => t.look !== undefined || t.items.some(proItem))
+const proSequence = (s: Sequence): boolean => s.size !== undefined || usesSound(s) || s.tracks.some((t) => t.look !== undefined || t.items.some(proItem))
 
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */
 export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {
@@ -686,6 +688,15 @@ export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {
     }
   }
   return 1
+}
+
+/** The size of the picture of a sequence: its own, else the project's. The Rust `frame_of`. */
+export const frameOf = (p: Pick<Project, 'width' | 'height'>, s: Pick<Sequence, 'size'> | undefined): { width: number; height: number } => s?.size ?? { width: p.width, height: p.height }
+
+/** `p` as sequence `s` is shown and exported: with its size for the project's. */
+export function projectAs(p: Project, s: Pick<Sequence, 'size'> | undefined): Project {
+  const { width, height } = frameOf(p, s)
+  return width === p.width && height === p.height ? p : { ...p, width, height }
 }
 
 export function itemEnd(item: Item): number {

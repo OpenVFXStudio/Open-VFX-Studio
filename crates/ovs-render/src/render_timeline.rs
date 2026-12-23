@@ -1139,6 +1139,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     } = req;
     check(&cancel)?;
     let dir_str = project_dir.to_string_lossy().into_owned();
+    let state = state.shaped(&seq_id);
     let fps = state.project.fps;
     let (project_w, project_h) = (state.project.width, state.project.height);
     let sample_rate = state.project.sample_rate;

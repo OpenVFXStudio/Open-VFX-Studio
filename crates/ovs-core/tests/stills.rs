@@ -230,6 +230,27 @@ async fn a_clip_stands_still_as_it_looked_there() {
     );
 }
 
+/// The picture kept of a clip is as big as its file; a frame of the timeline as the timeline is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timeline_with_a_size_of_its_own() {
+    let w = World::new().await;
+    w.ops(json!([
+        clip(&w.seq, &w.v1, "c1", &w.asset, 0, 60),
+        { "op": "setSequence", "sequence": w.seq, "patch": { "size": { "width": 360, "height": 640 } } },
+    ]))
+    .await;
+    let frame = json!({ "at": 20, "actor": human() });
+    let frame = w.core.post("/api/frames/save", frame).await.json();
+    let held = w.hold("c1", 20).await;
+    let p = w.core.get("/api/project").await.json();
+    let size = |id: &Value| {
+        let a = &p["project"]["assets"][id.as_str().unwrap()];
+        (a["width"].as_f64(), a["height"].as_f64())
+    };
+    assert_eq!(size(&frame["asset"]), (Some(360.0), Some(640.0)));
+    assert_eq!(size(&held["asset"]), (Some(320.0), Some(180.0)));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn its_sound_pauses_and_the_rest_follows_the_cuts() {
     let w = World::new().await;

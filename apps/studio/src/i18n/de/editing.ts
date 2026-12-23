@@ -768,7 +768,7 @@ export const editing: Editing = {
     captions: 'Untertitel',
     groupLabel: (name, x) => `Gruppe ${name}: ${n(x, 'Spur', 'Spuren')}`,
     trackCount: (x) => n(x, 'Spur', 'Spuren'),
-    made: { behindSubject: 'Hinter dem Motiv', subject: 'Motiv', background: 'Hintergrund', screen: 'Bildschirm', screenSound: 'Computerton', webcam: 'Webcam', mic: 'Mikrofon' },
+    made: { behindSubject: 'Hinter dem Motiv', subject: 'Motiv', background: 'Hintergrund', backgroundBlur: 'Hintergrundunschärfe', screen: 'Bildschirm', screenSound: 'Computerton', webcam: 'Webcam', mic: 'Mikrofon' },
     openGroup: (name) => `Gruppe ${name} aufklappen`,
     closeGroup: (name) => `Gruppe ${name} zuklappen`,
     open: 'Aufklappen',

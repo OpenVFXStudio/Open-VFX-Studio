@@ -54,5 +54,6 @@ export const trackErrorsFr: typeof trackErrorsEn = {
 export const trackJobsFr: typeof trackJobsEn = {
   steady: (s) => `Stabilisation : ${s}`,
   follow: (s) => `Suivi : ${s}`,
+  reframe: (s) => `Recadrage : ${s}`,
   'steady-preview': (s) => `Préparation pour la lecture : ${s}`,
 }

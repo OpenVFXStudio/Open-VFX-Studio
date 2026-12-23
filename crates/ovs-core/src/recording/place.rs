@@ -131,8 +131,8 @@ pub fn place_ops(st: &State, sequence: &str, placed: &[Placed]) -> Result<PlaceO
         let item = new_id("i");
         let transform = if *kind == SourceKind::Webcam {
             pip_transform(
-                st.project.width as f64,
-                st.project.height as f64,
+                st.frame_of(sequence).width as f64,
+                st.frame_of(sequence).height as f64,
                 p.asset.width.unwrap_or(0.0),
                 p.asset.height.unwrap_or(0.0),
             )

@@ -71,9 +71,10 @@ pub async fn render_frame_rgb(o: FrameReq) -> ApiResult<Vec<[u8; 3]>> {
 }
 
 /// The frame as ffmpeg writes it with these output options.
-async fn render_as(o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8>> {
+async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8>> {
     let quick = view == View::Quick;
     let clear = view == View::Kept { clear: true };
+    o.state = o.state.shaped(&o.sequence_id);
     let project = &o.state.project;
     let fps = project.fps;
     if o.at < 0 {

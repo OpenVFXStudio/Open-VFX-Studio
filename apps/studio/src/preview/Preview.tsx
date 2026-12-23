@@ -29,6 +29,7 @@ import { BlurEditor } from './BlurEditor'
 import { fitted, useShapeMask } from './shapes'
 import { CutTools } from '../cut/CutTools'
 import { FollowPoint } from '../track/FollowPoint'
+import { ReframePoint } from '../track/ReframePoint'
 import { useCut } from '../cut/state'
 import { GradedMedia } from './GradedMedia'
 import { cutProgress, isCutKind } from '@ovs/project/cuts'
@@ -42,6 +43,7 @@ import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState
 import { cutLayers, cutsAhead, effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, steadyRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
 import { onEveryTick, windowHidden } from './ticker'
+import { useSizeQuery } from '../timeline/frame'
 import { playSpan, toggleLoop } from '../timeline/marks'
 import { command, tooltip, withKey, type CommandId } from '../timeline/commands'
 import { dialogOpen } from '../ui/dialogKeys'
@@ -369,7 +371,8 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   const propsQuery = initialProps.current.length <= 8192 ? `&props=${encodeURIComponent(initialProps.current)}` : ''
   // At the scene's own path, the media token in the path: a folder scene's relative files resolve inside it.
   const path = layer.src.split('/').map(encodeURIComponent).join('/')
-  const src = `/media/__ovs__/${encodeURIComponent(mt)}/${path}?scene=1&duration=${layer.duration}${propsQuery}${version ? `&v=${encodeURIComponent(version)}` : ''}${reloads ? `&r=${reloads}` : ''}`
+  const size = useSizeQuery()
+  const src = `/media/__ovs__/${encodeURIComponent(mt)}/${path}?scene=1&duration=${layer.duration}${size}${propsQuery}${version ? `&v=${encodeURIComponent(version)}` : ''}${reloads ? `&r=${reloads}` : ''}`
   // The box is the whole frame on the stage (its scale is in the box's transform): the W×H page is drawn to fit it.
   const k = stageW / W
   const { box, inner } = boxStyle(layer, W, H)
@@ -1005,6 +1008,7 @@ export function Preview() {
           <ControlEditor />
         </div>
         <BeforeBadge />
+        <ReframePoint />
         <VoiceOverPicture />
       </div>
       <div ref={bar} className="transport">

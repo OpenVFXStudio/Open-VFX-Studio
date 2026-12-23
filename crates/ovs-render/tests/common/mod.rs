@@ -107,6 +107,7 @@ pub fn empty_seq(id: &str, items: Vec<Item>) -> Sequence {
         markers: vec![],
         comments: vec![],
         master_db: None,
+        size: None,
     }
 }
 

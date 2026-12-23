@@ -2,6 +2,7 @@
 //! Small grey frames (`frames`), patches followed from one frame to the next (`flow`), and the one shift, turn and size
 //! most patches agree on (`fit`). Steadying a shaky clip stands on it ([`steady`], [`warp_rgba`]). Plan:
 //! Open-VFX-Studio-dev plans/2026-12-23-pro-track.
+mod cuts;
 mod fit;
 mod flow;
 mod follow;
@@ -12,6 +13,7 @@ mod points;
 pub mod steady;
 mod warp;
 
+pub use cuts::cuts_in;
 pub use fit::{Fit, Pair, fit_points};
 pub use flow::Grey;
 pub use follow::{FollowReq, Followed, Step, follow_area};

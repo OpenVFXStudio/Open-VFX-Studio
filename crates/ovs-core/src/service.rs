@@ -79,7 +79,12 @@ pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
             let only = ["asIs", "durations"]
                 .into_iter()
                 .find(|k| o.contains_key(*k));
-            only.filter(|_| name.and_then(Value::as_str) == Some("setProject"))
+            only.filter(|_| {
+                matches!(
+                    name.and_then(Value::as_str),
+                    Some("setProject" | "setSequence")
+                )
+            })
         });
         let internal = internal.or_else(|| {
             let main =
@@ -447,7 +452,16 @@ fn made_as(state: &State, preset_id: &str, opts: &RenderOpts) -> ApiResult<ovs_r
 /// Reads the project in `abs` ([`ProjectService::open`] says what its refusals are).
 async fn read_project(abs: &Path) -> ApiResult<LoadedProject> {
     let d = abs.to_path_buf();
-    match blocking(move || Store::new(d).open()).await? {
+    read(abs, blocking(move || Store::new(d).open()).await?)
+}
+
+/// The project in `dir` as it is on disk; nothing is written there. Blocking.
+pub(crate) fn read_project_file(dir: &Path) -> ApiResult<State> {
+    Ok(read(dir, Store::new(dir).load())?.state)
+}
+
+fn read(abs: &Path, got: Result<LoadedProject, StoreError>) -> ApiResult<LoadedProject> {
+    match got {
         Ok(l) => Ok(l),
         Err(StoreError::Io { path, source })
             if source.kind() == std::io::ErrorKind::NotFound
@@ -1285,6 +1299,7 @@ impl ProjectService {
                 markers: seq.markers.clone(),
                 comments: seq.comments.clone(),
                 master_db: seq.master_db,
+                size: seq.size,
             };
             for t in &seq.tracks {
                 let shown = t.items.iter().filter(|it| it.start() < hi && it.end() > lo);
@@ -1443,7 +1458,7 @@ impl ProjectService {
         }
         let of = FrameReq {
             project_dir: dir,
-            state,
+            state: state.shaped(sequence_id),
             sequence_id: sequence_id.to_string(),
             at: 0,
             width: None,
@@ -1476,9 +1491,15 @@ impl ProjectService {
         })
     }
 
-    /// How large the picture of a render with these options is.
-    pub fn render_size(&self, preset_id: &str, opts: &RenderOpts) -> ApiResult<(u32, u32)> {
-        let preset = made_as(&self.require()?.1, preset_id, opts)?;
+    /// How large the picture of a render of this sequence with these options is.
+    pub fn render_size(
+        &self,
+        sequence_id: &str,
+        preset_id: &str,
+        opts: &RenderOpts,
+    ) -> ApiResult<(u32, u32)> {
+        let state = self.require()?.1.shaped(sequence_id);
+        let preset = made_as(&state, preset_id, opts)?;
         Ok((preset.width, preset.height))
     }
 
@@ -1492,6 +1513,7 @@ impl ProjectService {
         opts: RenderOpts,
     ) -> ApiResult<Job> {
         let (dir, state) = self.require()?;
+        let state = state.shaped(sequence_id);
         let preset = &made_as(&state, preset_id, &opts)?;
         let Some(seq) = state.sequences.get(sequence_id) else {
             return Err(ApiError::not_found(format!(

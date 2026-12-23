@@ -2988,6 +2988,22 @@ impl ToolSession {
                 };
                 Ok(json_result(&v))
             }
+            "new_project" if a.contains_key("copyOf") => {
+                let mut body = json!({"to": arg(a, "dir"), "actor": self.actor()});
+                for k in ["name", "media"] {
+                    if let Some(v) = a.get(k) {
+                        body[k] = v.clone();
+                    }
+                }
+                if let Some(d) = arg_str(a, "copyOf").filter(|d| d != "open") {
+                    body["dir"] = json!(d);
+                }
+                let mut r = c.request("POST", "/api/project/copy", Some(&body)).await?;
+                r["next"] = json!(
+                    "The copy is made and not opened: the open project and your run stay as they are. open_project opens it."
+                );
+                Ok(json_result(&r))
+            }
             "open_project" | "new_project" => {
                 let mut body = json!({"dir": arg(a, "dir"), "actor": self.actor()});
                 let path = if name == "new_project" {
@@ -3225,7 +3241,7 @@ impl ToolSession {
                         match caption_track(&sq, start, start + duration, fps) {
                             Ok(Some(t)) => t,
                             Ok(None) => {
-                                let (new, track) = new_track(&sq, "caption", None, size_of(&p));
+                                let (new, track) = new_track(&sq, "caption", None, size_of(&p, &sq));
                                 ops.extend(new);
                                 track
                             }
@@ -3382,7 +3398,7 @@ impl ToolSession {
             "set_keys" => self.set_keys(c, a).await,
             "set_chroma_key" => self.set_chroma_key(c, a).await,
             "set_shape_masks" => self.set_shape_masks(c, a).await,
-            "set_steady" | "track_object" => self.track_tool(name, c, a).await,
+            "set_steady" | "track_object" | "reframe" => self.track_tool(name, c, a).await,
             "set_speed" => self.set_speed(c, a).await,
             n if crate::colour::TOOLS.contains(&n) => self.colour_tool(n, c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
@@ -3473,7 +3489,7 @@ impl ToolSession {
                         let sq = self.sequence(c, &seq_id).await?;
                         blur_track(&sq, start, start + duration).unwrap_or_else(|| {
                             let called = if blur { "Blur" } else { "Adjustment" };
-                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p));
+                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p, &sq));
                             ops.extend(new);
                             track
                         })
@@ -3535,7 +3551,7 @@ impl ToolSession {
                 let sq = self.sequence(c, &seq_or(&p)).await?;
                 let kind = arg_str(a, "kind").unwrap_or_default();
                 let name = arg_str(a, "name").filter(|s| !s.is_empty());
-                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p));
+                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p, &sq));
                 let r = self.apply(c, a, ops).await?;
                 if r.is_error == Some(true) {
                     return Ok(r);
@@ -4588,9 +4604,16 @@ impl ToolSession {
                 r
             }
             "render" => {
-                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile"), "actor": self.actor()});
+                let mut body = json!({"outFile": arg(a, "outFile"), "actor": self.actor()});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
-                for k in ["size", "quality", "format", "alpha", "subtitles"] {
+                for k in [
+                    "preset",
+                    "size",
+                    "quality",
+                    "format",
+                    "alpha",
+                    "subtitles",
+                ] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
                         body[k] = v.clone();
                     }

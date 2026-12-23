@@ -21,6 +21,7 @@ pub const CONVERSATION_BYTES: usize = 200 * 1024;
 pub fn gather(home: &Path, svc: &ProjectService, chat: &ChatHub) -> ApiResult<Value> {
     let (_, state) = svc.require()?;
     let p = &state.project;
+    let size = state.frame_of(&svc.open_sequence()?);
     let history = svc.history_summary()?;
     let pin = super::routes::pin_view(home, svc);
     let style = if pin.is_null() {
@@ -29,7 +30,7 @@ pub fn gather(home: &Path, svc: &ProjectService, chat: &ChatHub) -> ApiResult<Va
         json!({ "id": pin["id"], "name": pin["name"], "version": pin["version"] })
     };
     Ok(json!({
-        "project": { "name": p.name, "fps": p.fps, "width": p.width, "height": p.height },
+        "project": { "name": p.name, "fps": p.fps, "width": size.width, "height": size.height },
         "made": made(home, state.project.assets.values().map(|a| &a.meta)),
         "timeline": timeline(&state),
         "conversations": conversations(chat.project_conversations()),

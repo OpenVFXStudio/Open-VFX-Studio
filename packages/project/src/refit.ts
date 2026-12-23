@@ -15,6 +15,7 @@
 // Nothing is stretched. Which rule holds is asked at each key, so a clip that goes from full to a corner does so again.
 import { isKeyed, valueAt, type Key, type Keyed } from './keys.js'
 import { itemKeyFrame } from './resolve.js'
+import { freshDy } from './caption-fresh.js'
 import { isPageEffect, itemEnd, type Asset, type BlurRegion, type CaptionLook, type ClipItem, type Item, type PresetEffect, type Sequence, type Shape, type Transform } from './schema.js'
 
 export type FrameSize = { width: number; height: number }
@@ -269,14 +270,20 @@ function lookBy(look: CaptionLook, by: number): CaptionLook {
   return next
 }
 
-/** The caption tracks whose look changes with the frame, as `refitItems` for the items. The Rust `refit_looks`. */
+/** The caption tracks whose look changes with the frame, as `refitItems` for the items. Words that stand where new ones do
+ *  go on doing so when the frame gets tall, or is no longer: above the buttons of the apps. The Rust `refit_looks`. */
 export function refitLooks(sequences: Iterable<Sequence>, from: FrameSize, to: FrameSize): { sequence: string; track: string; look: CaptionLook }[] {
   const by = Math.min(to.width, to.height) / Math.min(from.width, from.height)
+  const [was, now] = [freshDy('bottom', from), freshDy('bottom', to)]
   const out: { sequence: string; track: string; look: CaptionLook }[] = []
   for (const s of sequences)
     for (const t of s.tracks) {
       if (!t.look) continue
       const look = lookBy(t.look, by)
+      if ((was === 0) !== (now === 0) && (t.look.place ?? 'bottom') === 'bottom' && (t.look.dy ?? 0) === was) {
+        if (now) look.dy = now
+        else delete look.dy
+      }
       if (!same(look, t.look)) out.push({ sequence: s.id, track: t.id, look })
     }
   return out
@@ -398,6 +405,15 @@ export const FPS_MAX = 240
 const isObj = (o: unknown): o is Record<string, unknown> => typeof o === 'object' && o !== null && !Array.isArray(o)
 const isSide = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
 
+/** What is wrong with a side of a frame, or null. `asIs`: it had this one, whatever it is. */
+export function sideIssue(k: string, v: unknown, asIs = false): string | null {
+  const [min, max] = asIs ? [1, Number.MAX_SAFE_INTEGER] : [SIDE.min, SIDE.max]
+  return typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max ? `${k} must be a whole number from ${SIDE.min} to ${SIDE.max}` : null
+}
+
+export const picturesIssue = (pictures: unknown): string | null =>
+  pictures !== undefined && (!isObj(pictures) || !Object.values(pictures).every((p) => Array.isArray(p) && p.length === 2 && p.every(isSide))) ? 'pictures must give a width and a height for each asset' : null
+
 /** What is wrong with a `setProject`, or null. */
 export function projectEditIssue(op: Record<string, unknown>): string | null {
   const { patch, pictures, asIs, durations } = op
@@ -407,13 +423,14 @@ export function projectEditIssue(op: Record<string, unknown>): string | null {
   if (asIs !== undefined && typeof asIs !== 'boolean') return 'asIs must be true or false'
   for (const [k, v] of given) {
     if (k === 'width' || k === 'height') {
-      const [min, max] = asIs === true ? [1, Number.MAX_SAFE_INTEGER] : [SIDE.min, SIDE.max]
-      if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) return `${k} must be a whole number from ${SIDE.min} to ${SIDE.max}`
+      const issue = sideIssue(k, v, asIs === true)
+      if (issue) return issue
     } else if (k === 'fps') {
       if (!isSide(v) || (durations === undefined && v > FPS_MAX)) return `fps must be above 0 and at most ${FPS_MAX}`
     } else return `${k} cannot be set on the project`
   }
-  if (pictures !== undefined && (!isObj(pictures) || !Object.values(pictures).every((p) => Array.isArray(p) && p.length === 2 && p.every(isSide)))) return 'pictures must give a width and a height for each asset'
+  const issue = picturesIssue(pictures)
+  if (issue) return issue
   if (durations !== undefined && (!isObj(durations) || !Object.values(durations).every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0))) return 'durations must give a number of frames for each asset'
   return null
 }

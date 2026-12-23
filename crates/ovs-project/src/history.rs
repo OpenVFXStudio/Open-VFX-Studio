@@ -697,19 +697,17 @@ impl History {
                     "moveTrack" => {
                         foreign.insert(format!("{}:index", label(op)));
                     }
-                    "setProject" => {
-                        foreign.extend(patch_keys(op).map(|k| format!("project:{k}")));
-                        // A size takes the looks of caption tracks along: its inverse says which.
+                    "setProject" | "setSequence" => {
+                        let id = label(op);
+                        foreign.extend(patch_keys(op).map(|k| format!("{id}:{k}")));
+                        // A size takes the looks of caption tracks along, and that of nested sequences: its inverse
+                        // says which.
                         for back in &self.list[i].inverse {
-                            if op_name(back) == "setTrack" {
+                            if matches!(op_name(back), "setTrack" | "setSequence") {
                                 let id = label(back);
                                 foreign.extend(patch_keys(back).map(|k| format!("{id}:{k}")));
                             }
                         }
-                    }
-                    "setSequence" => {
-                        let id = label(op);
-                        foreign.extend(patch_keys(op).map(|k| format!("{id}:{k}")));
                     }
                     "setTrack" | "setMarker" | "setComment" => {
                         let id = label(op);

@@ -567,22 +567,26 @@ pub(crate) fn range_of(f: &Fields) -> ApiResult<Option<crate::service::RenderRan
 async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let seq = f.opt_str("sequence")?;
-    let preset = f.opt_str("preset")?.unwrap_or_else(|| "youtube".into());
+    let named = f.opt_str("preset")?;
     let out_file = f.str("outFile")?;
-    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality. The project's own size is
+    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality. The timeline's own size is
     // always one to choose, however small or large.
     let size = f.opt_num("size", Some(1))?.map(|s| s as i64);
     if let Some(s) = size
         && !(240..=4320).contains(&s)
     {
-        let p = &app.svc.require()?.1.project;
+        let p = app
+            .svc
+            .require()?
+            .1
+            .frame_of(&sequence_or_open(&app, seq.clone())?);
         if s != p.width.min(p.height) {
             return Err(ApiError::invalid(
-                "size: the short side, 240 to 4320 (or the project's own)",
+                "size: the short side, 240 to 4320 (or the timeline's own)",
             ));
         }
     }
-    let size = size.map(|s| s as u32);
+    let mut size = size.map(|s| s as u32);
     let quality = match f.opt_str("quality")? {
         None => ovs_render::Quality::default(),
         Some(q) => ovs_render::Quality::parse(&q)
@@ -598,6 +602,12 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         return Err(e.into());
     }
     let seq = sequence_or_open(&app, seq)?;
+    if named.is_none() && size.is_none() && format != ovs_render::Format::Gif {
+        // Nothing said about the picture: the timeline as it is, whatever its shape. (A GIF has a size of its own.)
+        let own = app.svc.require()?.1.frame_of(&seq);
+        size = Some(own.width.min(own.height).max(1) as u32);
+    }
+    let preset = named.unwrap_or_else(|| "youtube".into());
     let opts = crate::service::RenderOpts {
         size,
         quality,
@@ -609,7 +619,7 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     };
     if format == ovs_render::Format::H265 {
         // Said now, not when its turn in the queue comes.
-        let (w, h) = app.svc.render_size(&preset, &opts)?;
+        let (w, h) = app.svc.render_size(&seq, &preset, &opts)?;
         ovs_media::hevc_for(w, h).await?;
     }
     // Only this off the task: the job is made on it, where it is known who asked.

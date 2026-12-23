@@ -124,7 +124,7 @@ pub(crate) async fn write_unique(out: &Path, data: &str) -> io::Result<PathBuf> 
 
 /// Renders the sequence's scenes (one shared Chrome) and writes the `.otio` file. Resolves to the written path.
 pub async fn export_otio(o: ExportOtioOpts) -> Result<PathBuf, ExportError> {
-    let state = o.state.clone();
+    let state = o.state.shaped(&o.sequence_id);
     if !state.sequences.contains_key(&o.sequence_id) {
         return Err(ExportError::Otio(format!(
             "sequence {} not found",

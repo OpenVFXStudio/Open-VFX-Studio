@@ -6,7 +6,7 @@ mod replacing;
 
 use std::sync::{Arc, Mutex};
 
-use ovs_project::{Actor, ApplyOpts, Project, Sequence, State, apply_json, parse_json};
+use ovs_project::{Actor, ApplyOpts, FrameSize, Project, Sequence, State, apply_json, parse_json};
 use ovs_tools::{CallToolResult, ClientError, Core, CoreError, STALE_TEXT, ToolSession};
 use serde_json::{Map, Value, json};
 
@@ -2063,11 +2063,32 @@ async fn set_captions_starts_an_empty_track_and_a_new_one_with_a_look() {
 
 #[tokio::test]
 async fn new_captions_of_a_tall_picture_stand_clear_of_its_foot() {
-    let (w, s) = (World::new(json!([])), agent());
+    let w = World::new(json!([]));
     {
         let mut st = w.state.lock().unwrap();
         (st.project.width, st.project.height) = (1080, 1920);
     }
+    clear_of_its_foot(w).await;
+}
+
+/// A tall timeline of a wide project.
+#[tokio::test]
+async fn new_captions_of_a_tall_timeline_stand_clear_of_its_foot() {
+    let w = World::new(json!([]));
+    {
+        let mut st = w.state.lock().unwrap();
+        for q in st.sequences.values_mut() {
+            q.size = Some(FrameSize {
+                width: 1080,
+                height: 1920,
+            });
+        }
+    }
+    clear_of_its_foot(w).await;
+}
+
+async fn clear_of_its_foot(w: World) {
+    let s = agent();
     let line = json!([{"text": "hi", "startSec": 0, "endSec": 1}, {"text": "up", "startSec": 1, "endSec": 2, "look": {"place": "top"}}]);
     ok(
         &s,

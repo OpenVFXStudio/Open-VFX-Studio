@@ -70,6 +70,22 @@ async fn export(core: &Core, body: Value) -> (String, Value) {
     )
 }
 
+/// In a 9:16 timeline of a wide project the lines stand above the buttons of the apps.
+#[tokio::test]
+async fn in_a_tall_timeline_the_lines_stand_where_new_captions_do() {
+    let core = Core::boot().await;
+    let (dir, _, _) = core.with_project().await;
+    let tall = json!({ "do": "duplicate", "width": 1080, "height": 1920, "actor": human() });
+    let l = ok(core.post("/api/timelines", tall).await);
+    let open = l["timelines"].as_array().unwrap().iter();
+    let open = open.clone().find(|t| t["open"] == true).unwrap()["id"].clone();
+    let path = file(&dir, "a.srt", TWO);
+    let r = import(&core, json!({ "path": path, "actor": human() })).await;
+    let now = tracks(&core, open.as_str().unwrap()).await;
+    let t = now.iter().find(|t| t["id"] == r["tracks"][0]).unwrap();
+    assert_eq!(t["look"]["dy"], -230, "{t}");
+}
+
 #[tokio::test]
 async fn a_file_becomes_captions_in_one_edit_and_goes_out_as_it_came() {
     let core = Core::boot().await;

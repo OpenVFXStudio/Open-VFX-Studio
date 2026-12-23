@@ -298,32 +298,6 @@ export class History {
   private guardNonItem(own: Entry[], inChain: Set<Entry>, before: Op[], restore: Op | null, after: Op[], conflicts: string[], state: OpState): UndoPlan {
     const live = own.filter((e) => !e.undone)
     const from = live.length ? Math.min(...live.map((e) => this.list.indexOf(e))) : this.list.length
-    // What those entries wrote: `<kind>:<id>`, and `<kind>:<id>:<field>` for the fields of tracks, markers and comments.
-    const foreign = new Set<string>()
-    for (const e of this.foreignEntries(from, inChain)) {
-      for (const op of e.ops) {
-        if (op.op === 'removeComment') foreign.add(`comment:${op.comment}`)
-        else if (op.op === 'addComment' && op.comment.id) foreign.add(`comment:${op.comment.id}`)
-        else if (op.op === 'moveTrack') foreign.add(`track:${op.track}:index`)
-        else if (op.op === 'setMaster') foreign.add(`master:${op.sequence}`)
-        else if (op.op === 'setLoudness') foreign.add('loudness')
-        else if (op.op === 'setSequence') for (const k of Object.keys(op.patch)) foreign.add(`sequence:${op.sequence}:${k}`)
-        else if (op.op === 'setProject') {
-          for (const k of Object.keys(op.patch)) foreign.add(`project:${k}`)
-          // A size takes the looks of caption tracks along: its inverse says which.
-          for (const i of e.inverse) if (i.op === 'setTrack') for (const k of Object.keys(i.patch)) foreign.add(`track:${i.track}:${k}`)
-        }
-        else if (op.op === 'setTrack' || op.op === 'setMarker' || op.op === 'setComment') {
-          const id = op.op === 'setTrack' ? `track:${op.track}` : op.op === 'setMarker' ? `marker:${op.marker}` : `comment:${op.comment}`
-          for (const k of Object.keys(op.patch)) {
-            foreign.add(`${id}:${k}`)
-            if (k !== 'height') foreign.add(id)
-          }
-        }
-        if (op.op === 'restoreItems') for (const r of op.items) foreign.add(`sequence:${r.sequence}`)
-        else if ('sequence' in op && typeof op.sequence === 'string') foreign.add(`sequence:${op.sequence}`)
-      }
-    }
     const label = (op: Op): string => {
       switch (op.op) {
         case 'setComment':
@@ -368,6 +342,31 @@ export class History {
           return 'project'
         default:
           return op.op
+      }
+    }
+    // What those entries wrote: `<kind>:<id>`, and `<kind>:<id>:<field>` for the fields of tracks, markers and comments.
+    const foreign = new Set<string>()
+    for (const e of this.foreignEntries(from, inChain)) {
+      for (const op of e.ops) {
+        if (op.op === 'removeComment') foreign.add(`comment:${op.comment}`)
+        else if (op.op === 'addComment' && op.comment.id) foreign.add(`comment:${op.comment.id}`)
+        else if (op.op === 'moveTrack') foreign.add(`track:${op.track}:index`)
+        else if (op.op === 'setMaster') foreign.add(`master:${op.sequence}`)
+        else if (op.op === 'setLoudness') foreign.add('loudness')
+        else if (op.op === 'setProject' || op.op === 'setSequence') {
+          for (const k of Object.keys(op.patch)) foreign.add(`${label(op)}:${k}`)
+          // A size takes the looks of caption tracks along, and that of nested sequences: its inverse says which.
+          for (const i of e.inverse) if (i.op === 'setTrack' || i.op === 'setSequence') for (const k of Object.keys(i.patch)) foreign.add(`${label(i)}:${k}`)
+        }
+        else if (op.op === 'setTrack' || op.op === 'setMarker' || op.op === 'setComment') {
+          const id = op.op === 'setTrack' ? `track:${op.track}` : op.op === 'setMarker' ? `marker:${op.marker}` : `comment:${op.comment}`
+          for (const k of Object.keys(op.patch)) {
+            foreign.add(`${id}:${k}`)
+            if (k !== 'height') foreign.add(id)
+          }
+        }
+        if (op.op === 'restoreItems') for (const r of op.items) foreign.add(`sequence:${r.sequence}`)
+        else if ('sequence' in op && typeof op.sequence === 'string') foreign.add(`sequence:${op.sequence}`)
       }
     }
     const changedSince = (op: Op): boolean => {

@@ -33,6 +33,8 @@ names the `model` that did it. Which one is the user's choice in the VFX tab; `m
   bring one in (`get_guide("models")`, A model for one of OVS's tools). `method: "area"` needs no model: a flat spot with
   a pattern (a sign, a screen, a car door). It stops where it loses the spot: the result's `lost` says the second, and what
   was found stays. Then go on from there by hand (`set_keys`) or with `"object"`. What it writes are plain keys.
+- `reframe(items?, find? | box? | point?, atSec?, method?, whole?)` moves a clip that is larger than the frame (a wide video in an
+  upright or square timeline) so that the person stays in it, each shot by itself: `get_guide("shorts")`.
 - `set_steady(item, amount?, remove?)` takes the shake of a held camera out of a clip, no model needed. All of it is the default;
   0.5 to 0.7 looks more natural for footage meant to feel held. The picture is enlarged a little so no edge shows. Do it before
   `track_object` on the same clip: both know of each other, but a place you read from a frame is of the steadied picture.

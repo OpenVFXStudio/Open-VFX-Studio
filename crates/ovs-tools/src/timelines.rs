@@ -23,7 +23,7 @@ impl ToolSession {
             Err(e) => return Ok(fail(e)),
         };
         let mut body = json!({ "do": action, "actor": self.actor() });
-        for k in ["timeline", "name", "evenIfUsed"] {
+        for k in ["timeline", "name", "width", "height", "evenIfUsed"] {
             if let Some(v) = a.get(k) {
                 body[k] = v.clone();
             }

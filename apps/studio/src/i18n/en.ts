@@ -4,6 +4,7 @@
 
 import { wordsEn } from './words'
 import { pastedEn } from './pasted'
+import { reframeEn } from './reframe'
 import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
@@ -447,6 +448,8 @@ export const en = {
   spoken: spokenEn,
   /** Paste settings (pasted.ts). */
   pasted: pastedEn,
+  /** Reframe (reframe.ts). */
+  reframe: reframeEn,
 
   tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
@@ -1825,6 +1828,7 @@ export const en = {
       set_shape_masks: 'Draw masks',
       set_steady: 'Steady a clip',
       track_object: 'Follow an object',
+      reframe: 'Keep a person in the frame',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',
@@ -2366,7 +2370,7 @@ export const en = {
     groupLabel: (name: string, n: number) => `Group ${name}: ${s(n, 'track', 'tracks')}`,
     trackCount: (n: number) => s(n, 'track', 'tracks'),
     /** Tracks the core makes and names in English (timeline/rows.ts, trackName); their name in the project stays. */
-    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
+    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', backgroundBlur: 'Background blur', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
     openGroup: (name: string) => `Open group ${name}`,
     closeGroup: (name: string) => `Close group ${name}`,
     open: 'Open',

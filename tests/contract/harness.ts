@@ -277,6 +277,11 @@ export function ffmpeg(args: string[]): void {
 }
 
 /** Container duration in seconds via ffprobe (OVS_FFPROBE or PATH). */
+/** The picture's width and height. */
+export function probeSize(file: string): string {
+  return spawnSync(ffprobeBin(), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8', windowsHide: true }).stdout.trim()
+}
+
 export function probeDuration(file: string): number {
   const r = spawnSync(ffprobeBin(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], { windowsHide: true, encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`ffprobe failed: ${r.stderr}`)

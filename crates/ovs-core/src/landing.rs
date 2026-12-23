@@ -23,6 +23,7 @@ use crate::models::recipe_card::RecipeCard;
 use crate::noise::Asked;
 use crate::service::ProjectService;
 use crate::track::follow::Pin;
+use crate::track::reframe::Reframed;
 use crate::vfx::{After, MadeFor, Vfx};
 
 /// The file a result waits in, inside its job's folder.
@@ -97,6 +98,8 @@ pub(crate) enum What {
         path: Followed,
         area: [f64; 4],
     },
+    /// `crate::track::reframe::put`.
+    Reframe(Reframed),
     /// `crate::noise::put`: the cleaned sound is in the project already.
     CleanSound(Asked),
 }
@@ -300,6 +303,16 @@ async fn land(
                 &pin,
                 &path,
                 area,
+                actor,
+                run.as_deref(),
+            ))
+        }
+        What::Reframe(made) => {
+            let run = svc.open_run(run_id);
+            or_gone(crate::track::reframe::put(
+                svc,
+                project,
+                &made,
                 actor,
                 run.as_deref(),
             ))

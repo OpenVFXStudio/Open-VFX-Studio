@@ -166,6 +166,18 @@ pub fn to_output(pt: (f64, f64), p: &Place, out: (f64, f64), src: (f64, f64)) ->
     )
 }
 
+/// The edges on the output frame (0..1, may be outside: left, top, right, bottom) of the kept part of a picture that is
+/// not turned.
+pub fn edges(p: &Place, out: (f64, f64), src: (f64, f64)) -> [f64; 4] {
+    let (l, t, r, b) = p.kept();
+    let corner = |u: f64, v: f64| {
+        let (u, v) = p.flip((u, v));
+        to_output((u * src.0, v * src.1), p, out, src)
+    };
+    let (a, c) = (corner(l, t), corner(r, b));
+    [a.0.min(c.0), a.1.min(c.1), a.0.max(c.0), a.1.max(c.1)]
+}
+
 /// The output box `{x, y, w, h}` (0..1) around a source box `[x0, y0, x1, y1]`.
 pub fn box_to_output(
     b: [f64; 4],

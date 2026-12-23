@@ -1,11 +1,13 @@
 // The project's timelines (sequences in code): their names, which is open, and making, copying, renaming, deleting and
 // opening them. The core does the work (/api/timelines); the store follows what it says is open.
-import type { Sequence } from '@ovs/project'
+import { frameOf, type Sequence } from '@ovs/project'
 import { api, ApiError } from '../api'
 import { plainError } from '../errors'
 import { t, type Messages } from '../i18n'
 import { agentBusy, HUMAN, useStudio, type StudioState } from '../store'
+import { canReframe, findPerson } from '../track/reframe'
 import { askConfirm } from '../ui/ConfirmDialog'
+import { inShape, type Shape } from '../workspace/projectSize'
 
 type Of = Pick<StudioState, 'project' | 'sequences'>
 
@@ -31,25 +33,28 @@ export function freeName(all: readonly Sequence[], m: Messages = t()): string {
 
 /** `Main copy`, `Main copy 2`… */
 export function copyName(all: readonly Sequence[], of: Sequence, m: Messages = t()): string {
-  const name = m.timelines.copyOf(timelineName(of, m))
+  return freeOf(all, m.timelines.copyOf(timelineName(of, m)))
+}
+
+function freeOf(all: readonly Sequence[], name: string): string {
   for (let n = 1; ; n++) {
     const tried = n === 1 ? name : `${name} ${n}`
     if (!all.some((q) => q.name === tried)) return tried
   }
 }
 
-/** The core says which one is open after it (the `timeline` event), so nothing is shown here before that. */
-async function change(body: Record<string, unknown>): Promise<boolean> {
+/** The core says which one is open after it (the `timeline` event), so nothing is shown here before that. Answers the
+ *  timeline it was about, or null when it was refused. */
+async function change(body: Record<string, unknown>): Promise<string | null> {
   const st = useStudio.getState()
   // Edits on their way are of the timeline as it is.
   await st.sendHeld()
   try {
-    await api.post('/api/timelines', { ...body, actor: HUMAN })
-    return true
+    return (await api.post<{ timeline?: string } | null>('/api/timelines', { ...body, actor: HUMAN }))?.timeline ?? ''
   } catch (e) {
     if (e instanceof ApiError && e.error.code === 'AgentWorking') useStudio.getState().refusedNow()
     else useStudio.getState().showToast(plainError(e, t()))
-    return false
+    return null
   }
 }
 
@@ -77,6 +82,20 @@ export async function newTimeline(): Promise<void> {
 export async function duplicateTimeline(of: Sequence): Promise<void> {
   if (useStudio.getState().refusedNow()) return
   await change({ do: 'duplicate', timeline: of.id, name: copyName(timelinesOf(useStudio.getState()), of) })
+}
+
+/** A version of it in another shape, fitted into the new frame, with its short side. */
+export async function duplicateAs(of: Sequence, shape: Shape): Promise<void> {
+  const s = useStudio.getState()
+  if (s.refusedNow() || !s.project) return
+  const all = timelinesOf(s)
+  const name = freeOf(all, `${timelineName(of)} ${shape.id}`)
+  const frame = inShape(shape, frameOf(s.project, of))
+  const made = await change({ do: 'duplicate', timeline: of.id, name, ...frame })
+  // Whoever stands at the side of a clip is outside the new frame now.
+  const project = { ...s.project, ...frame }
+  const cutOff = of.tracks.some((x) => x.kind === 'video' && x.items.some((item) => item.type === 'clip' && canReframe({ item, asset: s.project!.assets[item.asset], project })))
+  if (made && cutOff) useStudio.getState().showToast(t().reframe.made(shape.id), { offer: { label: t().reframe.people, run: () => void findPerson(made) } })
 }
 
 export async function renameTimeline(of: Sequence, name: string): Promise<void> {

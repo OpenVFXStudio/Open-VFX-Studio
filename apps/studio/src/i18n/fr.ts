@@ -13,6 +13,7 @@ import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
 import { spokenFr } from './fr/spoken'
 import { pastedFr } from './pasted'
+import { reframeFr } from './reframe'
 import { storageFr } from './fr/storage'
 import { trackErrorsFr, trackFr, trackJobsFr } from './fr/track'
 import { wordsFr } from './fr/words'
@@ -422,6 +423,7 @@ export const fr: Messages = {
   words: wordsFr,
   spoken: spokenFr,
   pasted: pastedFr,
+  reframe: reframeFr,
 
   tabs: { media: 'Médias', generate: 'Générer', captions: 'Sous-titres', vfx: 'VFX', agent: 'Agent', comments: 'Remarques', history: 'Historique', jobs: 'Tâches' },
 
@@ -1721,6 +1723,7 @@ export const fr: Messages = {
       set_shape_masks: 'Dessiner des masques',
       set_steady: 'Stabiliser un clip',
       track_object: 'Suivre un objet',
+      reframe: 'Garder quelqu’un dans le cadre',
       set_blur: 'Modifier une zone floutée',
       add_marker: 'Ajouter un marqueur',
       set_marker: 'Modifier un marqueur',
@@ -2208,7 +2211,7 @@ export const fr: Messages = {
     captions: 'Sous-titres',
     groupLabel: (name: string, n: number) => `Groupe ${name} : ${s(n, 'piste', 'pistes')}`,
     trackCount: (n: number) => s(n, 'piste', 'pistes'),
-    made: { behindSubject: 'Derrière le sujet', subject: 'Sujet', background: 'Arrière-plan', screen: 'Écran', screenSound: 'Son de l’ordinateur', webcam: 'Webcam', mic: 'Micro' },
+    made: { behindSubject: 'Derrière le sujet', subject: 'Sujet', background: 'Arrière-plan', backgroundBlur: 'Flou d’arrière-plan', screen: 'Écran', screenSound: 'Son de l’ordinateur', webcam: 'Webcam', mic: 'Micro' },
     openGroup: (name: string) => `Ouvrir le groupe ${name}`,
     closeGroup: (name: string) => `Fermer le groupe ${name}`,
     open: 'Ouvrir',

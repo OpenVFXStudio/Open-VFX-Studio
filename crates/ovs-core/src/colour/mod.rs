@@ -141,6 +141,7 @@ async fn picture(
     }
     let main = project.main_sequence.clone();
     let mut seq = s.sequences[&main].clone();
+    seq.size = None;
     seq.tracks.retain(|t| t.kind == TrackKind::Video);
     seq.tracks.truncate(1);
     let Some(track) = seq.tracks.first_mut() else {

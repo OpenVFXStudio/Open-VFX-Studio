@@ -11,6 +11,7 @@ import { checkForUpdates } from '../updates'
 import { t, useT, type Messages } from '../i18n'
 import { NewProjectDialog } from './NewProjectDialog'
 import { RenderDialog } from './RenderDialog'
+import { SaveCopyDialog } from './SaveCopyDialog'
 import { openSaveStyle } from '../styles'
 import { openSettings, SettingsDialog, SHOW_SETTINGS, type Section } from './SettingsDialog'
 import { ModelStore, SHOW_MODEL_STORE, type StoreStart } from './ModelStore'
@@ -61,6 +62,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
         { label: m.menu.newProject, shortcut: shortcutOf('newProject'), enabled: true, run: () => void startAction('new') },
         { label: m.menu.openProject, shortcut: shortcutOf('openProject'), enabled: true, run: () => void startAction('open') },
         ...(others.length ? [{ heading: m.menu.recent } as Entry, ...others.map((r): Entry => ({ label: r.name, enabled: true, run: () => void perform('open', [r.dir]) }))] : []),
+        { label: m.timelines.saveCopy.menu, enabled: open && !!st.dir, run: () => st.setSaveCopyOf({ dir: st.dir!, name: st.project!.name }) },
         // Back to the welcome screen (a running recording goes on and is saved into this project).
         { label: m.menu.closeProject, shortcut: shortcutOf('closeProject'), enabled: open, run: () => void closeProject() },
         'separator',
@@ -117,6 +119,7 @@ export function MenuBar() {
   const [help, setHelp] = useState(false)
   const [settings, setSettings] = useState<{ section?: Section } | null>(null)
   const newProjectOpen = useStudio((s) => s.newProjectOpen)
+  const saveCopyOf = useStudio((s) => s.saveCopyOf)
   const renderOpen = useStudio((s) => s.renderOpen)
   const [store, setStore] = useState<false | { start?: StoreStart }>(false)
   const [record, setRecord] = useState(false)
@@ -249,6 +252,7 @@ export function MenuBar() {
       {/* Each fades out before it goes (ui/Leave.tsx, DESIGN.md §9). */}
       <Leave>{help && <ShortcutsDialog onClose={() => setHelp(false)} />}</Leave>
       <Leave>{newProjectOpen && <NewProjectDialog onClose={() => useStudio.getState().setNewProjectOpen(false)} />}</Leave>
+      <Leave>{saveCopyOf && <SaveCopyDialog of={saveCopyOf} onClose={() => useStudio.getState().setSaveCopyOf(null)} />}</Leave>
       <Leave>{renderOpen && <RenderDialog onClose={() => useStudio.getState().setRenderOpen(false)} />}</Leave>
       <Leave>{store && <ModelStore key={JSON.stringify(store.start ?? null)} start={store.start} onClose={() => setStore(false)} />}</Leave>
       <Leave>{record && <RecordDialog onClose={() => setRecord(false)} />}</Leave>
