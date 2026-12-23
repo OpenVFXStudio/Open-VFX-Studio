@@ -59,7 +59,7 @@
   aspect-ratio: 16 / 9;
   margin-bottom: 6px;
   border-radius: var(--r-small);
-  background: #000;
+  background: var(--stage-bg);
 }
 .said li button {
   display: grid;
