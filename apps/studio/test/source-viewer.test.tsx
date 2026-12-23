@@ -51,13 +51,18 @@ describe('the file and the timeline take turns in the viewer', () => {
     const view = render(
       <>
         <SourceViewer mt="t" moved={0} />
-        <div className="timeline-wrap" data-testid="wrap" />
+        <div className="timeline-wrap" data-testid="timeline" tabIndex={0} />
       </>,
     )
     act(() => void src.showSource('a'))
     expect(view.getByTestId('source-viewer').textContent).toContain('a.mp4')
-    press(view.getByTestId('wrap'))
+    press(view.getByTestId('timeline'))
     expect(view.queryByTestId('source-viewer')).toBeNull()
+
+    act(() => void src.showSource('a'))
+    fireEvent.click(view.getByRole('button', { name: 'Timeline' }))
+    expect(view.queryByTestId('source-viewer')).toBeNull()
+    expect(document.activeElement).toBe(view.getByTestId('timeline'))
   })
 
   it('choosing several in Media shows none, a double click adds and goes back', async () => {

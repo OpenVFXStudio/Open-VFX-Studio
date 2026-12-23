@@ -114,7 +114,7 @@ export const COMMANDS = [
   { id: 'goEnd', group: 'play', timeline: true, title: (m) => m.commands.goEnd, keys: ['end'], enabled: shows, run: () => (fileShown() ? src.seekSource(Infinity) : act.goToEnd()) },
   { id: 'loop', group: 'play', timeline: true, title: (m) => m.commands.loop, enabled: shows, on: (s) => s.loop, run: toggleLoop },
 
-  { id: 'back', group: 'tools', timeline: true, title: (m) => m.commands.back, keys: ['escape'], enabled: shows, run: () => (fileShown() ? src.closeSource() : act.back()) },
+  { id: 'back', group: 'tools', timeline: true, title: (m) => m.commands.back, keys: ['escape'], enabled: shows, run: () => (fileShown() ? src.leaveSource() : act.back()) },
   tool('select', 'v'),
   tool('blade', 'b'),
   tool('ripple', 't'),

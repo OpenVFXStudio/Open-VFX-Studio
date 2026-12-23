@@ -18,7 +18,7 @@ import { useAssetImages } from '../timeline/useAssetImages'
 import { loudest } from '../timeline/wave'
 import { Video } from '../ui/Video'
 import { useOrbBeside } from '../workspace/orbRoom'
-import { closeSource, flipSide, hasTime, moveMark, pauseSource, seekSource, stepSource, toggleSource } from './act'
+import { closeSource, flipSide, hasTime, leaveSource, moveMark, pauseSource, seekSource, stepSource, toggleSource } from './act'
 import { hasBoth, useSource } from './shown'
 import '../styles/source.css'
 
@@ -54,7 +54,7 @@ function ShownFile({ asset, mt, moved }: { asset: Asset; mt: string | null; move
   return (
     <div className="source-viewer" data-testid="source-viewer">
       <div className="viewer-head source-head">
-        <button type="button" className="source-back" title={withKey(m.media.source.back, 'escape')} onClick={closeSource}>
+        <button type="button" className="source-back" title={withKey(m.media.source.back, 'escape')} onClick={leaveSource}>
           <Icon d="M15 5l-7 7 7 7" />
           {m.media.source.timeline}
         </button>

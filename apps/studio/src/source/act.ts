@@ -8,6 +8,7 @@ import { agentBusy, HUMAN, useStudio, type StudioState } from '../store'
 import { applyPlan, canEdit, sequenceShown } from '../timeline/act'
 import { EDIT_NAMES } from '../timeline/editNames'
 import { trackFor } from '../timeline/edits'
+import { focusTimeline } from '../timeline/focus'
 import { whenLetGo } from '../timeline/held'
 import { newTrackName, newTrackOps } from '../timeline/trackEdits'
 import { clearShown, fileShown, useSource } from './shown'
@@ -39,6 +40,12 @@ export function showSource(id: string): boolean {
 }
 export const closeSource = (): void => {
   if (fileShown()) clearShown()
+}
+
+/** Back by the viewer's own button or Escape: the timeline has the keys then. */
+export function leaveSource(): void {
+  closeSource()
+  focusTimeline()
 }
 
 /** An edit made from here moves the playhead and the selection too; that is no way back. */
@@ -80,7 +87,7 @@ export function sourceKey(e: { key: string; shiftKey: boolean }): boolean {
   else if (k === 'j') shuttleSource(-1)
   else if (e.key === 'ArrowLeft') stepSource(e.shiftKey ? -10 : -1)
   else if (e.key === 'ArrowRight') stepSource(e.shiftKey ? 10 : 1)
-  else if (e.key === 'Escape') closeSource()
+  else if (e.key === 'Escape') leaveSource()
   else return false
   return true
 }
