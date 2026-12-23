@@ -27,7 +27,7 @@ const SAID: [(f64, f64); 5] = [
 /// Words of two tones that swell and fade, over the hiss of a room 50 dB under them.
 async fn speech(to: &Path) {
     let word = |&(s, e): &(f64, f64)| {
-        let swell = format!("sin(PI*(t-{s})/({e}-{s}))");
+        let swell = format!("max(0,sin(PI*(t-{s})/({e}-{s})))");
         format!("between(t,{s},{e})*pow({swell},0.3)*(0.4*sin(2*PI*180*t)+0.2*sin(2*PI*900*t))")
     };
     let words: Vec<String> = HEARD.iter().map(word).collect();
