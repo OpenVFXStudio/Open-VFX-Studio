@@ -13,8 +13,12 @@ words ("the one on the left") or ask. You may use these on your own inside a tas
 the speaker, a distracting logo in a key shot): do it in a run, so one undo takes it back, and say plainly what you
 changed, above all anything removed that the user did not mention. A tool that answers "This needs …" names the
 model to install: install it with `install_model` (verified) and say the size. Other models can do it too (`get_guide("models")`,
-A model for one of OVS's tools: `remove-object`, `cut-out`), such as one that knows time when a removal flickers. The job's result
+A model for one of OVS's tools: `remove-object`, `cut-out`, `upscale-video`), such as one that knows time when a removal flickers. The job's result
 names the `model` that did it. Which one is the user's choice in the VFX tab; `model` in the call takes another for that time.
+
+**A clip that looks soft** (a low resolution, or zoomed in): `upscale_clip(item, size?)` draws it larger with an installed model. `size: "project"`
+is as many pixels as it needs where it stands, more only costs time. Compare small faces and letters with the original: it draws
+detail, it does not find it.
 
 ## Chroma key, drawn masks, adjustment clips
 

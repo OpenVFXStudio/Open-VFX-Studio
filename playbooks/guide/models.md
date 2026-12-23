@@ -197,7 +197,7 @@ so, and they say yes in the studio. Write one yourself only when none there does
 
 **A model for one of OVS's tools.** OVS comes with no models: a tool that needs one shows "Needs model" until the user's
 agent brings one in. Such a tool asks for a job by its name (a capability) and takes whichever installed model has it, the
-one installed last (`remove-object` and `cut-out`: the user's pick, then OVS's own recipe, then the one installed last). So any model will do that keeps the job's contract, and the user can change it later. **Look in OVS's own
+one installed last (`remove-object`, `cut-out`, `upscale-video` and `frames-between`: the user's pick, then OVS's own recipe where it has one, then the one installed last). So any model will do that keeps the job's contract, and the user can change it later. **Look in OVS's own
 collection first** (`find_models({capability})` lists it before Hugging Face): what is there was written by OVS's
 makers for this contract. Only when it has none for this PC, or the user wants another, bring one in yourself. The way in is
 `write_model` as above, with the job's name in `capabilities`; OVS then does the try itself, with its own picture or sound, and
@@ -278,6 +278,33 @@ checks what comes back, there and in every later run (`example` can be `{}`).
 - **What to look for:** a *matting* model for video without a first mask or a green screen; the rest as above.
 - **The try** is the same picture. A mask that is black on the subject is refused; when nothing or everything was kept the answer
   has a `note`, as a model that knows only people finds none there: then try it on a clip with a person.
+
+*`upscale-video`: Upscale in the Effects tab (`upscale_clip`).*
+- **It gets** `inputs["video"]["path"]` as above, no mask, and `inputs["width"]` and `inputs["height"]`: the size wanted, even, in the
+  video's own shape, 1.1 to 4 times as large. A model with a fixed factor, or one whose sides must divide by some number, scales
+  and pads in the adapter and undoes it. Parts share some frames, which OVS blends.
+- **It gives back** a video as above of exactly that size. Colour, light and place of everything stay as they were, only finer: a
+  model that shifts colours is set right in the adapter, against the video it got.
+- **The recipe:** inputs `video`, `{id: "width", type: "integer"}` and `{id: "height", type: "integer"}`, all required; `frames` as above.
+  In `capabilities` it is `"upscale-video"`; `"upscale"` alone is a model for pictures from `generate`, which the button does not use.
+- **What to look for:** one made for video, so detail does not flicker from frame to frame; one that also takes compression away
+  when the clips come from the web; the seconds per frame and memory at the size wanted; a licence and weights as above.
+- **The try** is a card before a wall that was made small: made large and small again it must be the same picture, the wall must not
+  flicker, one frame alone and an odd size must work too. Then upscale one of the user's own clips and compare a face, letters and
+  thin lines with the original before you say it is good: models of this kind change small faces.
+
+*`frames-between`: Smooth in the Speed tab (`set_speed` with `smooth: true`).*
+- **It gets** `inputs["video"]["path"]` as above, 2 to 240 real frames of the file, and `inputs["between"]`: JSON text `[[a, t], ...]`: a picture
+  between frame `a` and frame `a + 1` (from 0), `t` of the way (above 0, below 1). Some pairs have none, others many. OVS asks only
+  where the file has no frame of its own, and never across a cut.
+- **It gives back** a video as above of the same size with one frame for each entry, in the order given.
+- **The recipe:** inputs `video` and `{id: "between", type: "text"}`, both required; `frames` as above (2 or more).
+- **What to look for:** one that makes any moment `t`, not only the middle (else halve again until it is nearer than 1/32); hands and thin
+  things that cross; the seconds per frame; a licence and weights as above.
+- **The try** is a card that goes over a wall: in the frames made in between it must be where it was then, within 2 pixels. Then slow
+  one of the user's own clips and look at the frames in between.
+- **Seen on 2026-12-23**, a hint of where to start and not OVS's choice: RIFE 4.26 (code and weights MIT; the weights are a pickle, so
+  `weights_only=True` and the SHA-256).
 
 **Gated models (an account needed).** Some models (FLUX.1 [dev] and others) are gated: Hugging Face lets only a signed-in
 user who accepted the model's terms download them. `find_models` shows `needsAccount`. `install_model`,
