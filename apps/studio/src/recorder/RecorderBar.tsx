@@ -43,7 +43,7 @@ const kindWord = (k: SourceKind, r: Messages['recording']): string =>
   k === 'screen' ? r.screen : k === 'systemSound' ? r.computerSound : k === 'webcam' ? r.webcam : r.mic
 
 /** A failure in the user's language (DESIGN.md §7). */
-function failText(e: BarError, m: Messages): string {
+export function failText(e: BarError, m: Messages): string {
   const r = m.recording
   const device = e.device ?? 'camera'
   switch (e.code) {

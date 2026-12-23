@@ -2,6 +2,8 @@
 // said (spoken.ts), one colour (filters.ts), noise (noise.ts), the public model collection (collection.ts).
 import type { Messages } from '../en'
 import { El, q } from './say'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const needsEs: Messages['needs'] = {
   mark: 'Falta modelo',
@@ -152,4 +154,23 @@ export const collectionEs: Messages['collection'] = {
     NoUpdate: 'Ya está actualizado.',
     RegistryUnavailable: 'No se pudo actualizar la lista. Se mantiene la que hay.',
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voiceEs: typeof voiceEn = {
+  record: 'Grabar voz',
+  which: 'Elegir micrófono',
+  silent: 'El video se reproduce sin sonido mientras hablas.',
+  micGone: 'El micrófono se desconectó. Lo que dijiste está guardado.',
+}
+
+/** said.ts: the search in what is said. */
+export const saidEs: typeof saidEn = {
+  title: 'Lo que se dice',
+  play: 'Reproducir esta parte',
+  stop: 'Detener',
+  noFile: 'Ningún archivo con ese nombre',
+  unheard: (n) => (n === 1 ? '1 archivo sin escuchar' : `${n} archivos sin escuchar`),
+  listen: 'Buscar voz',
+  listening: (n) => (n === 1 ? 'Escuchando 1 archivo…' : `Escuchando ${n} archivos…`),
 }

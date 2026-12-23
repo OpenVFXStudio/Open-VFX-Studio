@@ -4,7 +4,7 @@ import { timelinesDe } from './timelines'
 import { agent } from './de/agent'
 import { editing } from './de/editing'
 import { making } from './de/making'
-import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
+import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, saidDe, voiceDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
 import { pastedDe } from './pasted'
 import { f } from './de/say'
 import { storageDe } from './de/storage'
@@ -35,6 +35,8 @@ export const de: Messages = {
   filters: filtersDe,
   noise: noiseDe,
   timelines: timelinesDe,
+  voice: voiceDe,
+  said: saidDe,
 
   loading: {
     recent: 'Letzte Projekte werden geladen',

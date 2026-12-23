@@ -77,7 +77,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
     },
     { name: m.menu.edit, entries: entriesOf(EDIT, st, m) },
     { name: m.menu.clip, entries: entriesOf(CLIP, st, m) },
-    { name: m.shortcuts.groups.play, entries: [{ label: m.shortcuts.playPause, shortcut: shortcutOf('play'), enabled: open, run: playPause }, 'separator', ...entriesOf(PLAYBACK, st, m)] },
+    { name: m.shortcuts.groups.play, entries: [{ label: m.shortcuts.playPause, shortcut: shortcutOf('play'), enabled: open, run: playPause }, ...entriesOf(canRecord() ? ['recordVoice'] : [], st, m), 'separator', ...entriesOf(PLAYBACK, st, m)] },
     {
       name: m.menu.view,
       entries: [

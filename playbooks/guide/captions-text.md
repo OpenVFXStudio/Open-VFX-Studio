@@ -22,6 +22,11 @@ the texts as they are; or give the times yourself, `lines: [{item, words: [{text
 pieces make the line's text: spaces go with the word after them, and languages without spaces need none); or `words: "even"` shares
 the line's time out by the length of the words, close enough for short lines. Splits, trims, moves and new texts keep the times.
 
+**Finding what somebody said**: `list_assets({said: "open the door"})` finds the words in every file of the project and answers the
+file, when they are said, the sentence, and `inSec`/`outSec` for `add_clip`: the whole sentence, cutting no word. Use it before
+reading transcripts or listening again. One phrase at a time, as it was said; not a topic. Files under `withoutWords` have not been
+listened to: `generate({model, inputs, wordsOf: "file"})` does that and puts nothing on the timeline.
+
 **Titles and texts**: start from a text template, not from an empty file. `add_scene({ example: "text-headline.html", props:
 { title: "…" }, track, startSec, durationSec })` copies it into the project and puts it on the timeline; the user can then
 change every field in the studio. `text-plain` (words anywhere), `text-headline`, `text-lower-third` (name and role),

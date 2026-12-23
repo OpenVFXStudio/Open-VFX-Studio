@@ -50,7 +50,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 
 ## Tools
 
-Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec | atSecs[] | startSec?, endSec?, count?, sequence?)` (one moment large, or several on one sheet), `list_assets(show?: unused | missing, folder?)`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`. `cancel_job(id)` stops a job you started and no longer need, queued or running; never the user's or another agent's. A job belongs to the project it was asked in: done with `waitingFor`, its result waits there and lands when that project is opened again, so do not make it a second time.
+Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(atSec | atSecs[] | startSec?, endSec?, count?, sequence?)` (one moment large, or several on one sheet), `list_assets(show?: unused | missing, folder?, said?: words spoken in the files)`, `get_pending_edits`, `get_recovery`, `get_job(id)`, `list_projects`. `cancel_job(id)` stops a job you started and no longer need, queued or running; never the user's or another agent's. A job belongs to the project it was asked in: done with `waitingFor`, its result waits there and lands when that project is opened again, so do not make it a second time.
 
 Projects: `new_project(dir, name, fps?, width?, height?)` makes a project in a new or empty folder (absolute path) and opens it; `open_project(dir)` opens one. Both answer a summary; `get_timeline`, `list_assets` and `get_project` have the rest. The user sees OVS switch, so switch only when no project is open or the user asked. Neither can be a `run_chain` step.
 
@@ -82,7 +82,7 @@ Making media with local models: `list_models`, `find_models`, `install_model`, `
 VFX on clips: `find_objects`, `make_mask`, `set_mask`, `subject_on_top`, `replace_background`, `remove_object`; `set_chroma_key` (a green or blue screen), `set_shape_masks` (drawn masks); `track_object` (something follows what moves in the picture), `set_steady` (takes camera shake out); `add_adjustment` (one colour or look over everything beneath for a time). Read
 `get_guide("vfx")` before using them.
 
-Recording the user's screen: `list_recording_sources`, `start_recording`, `get_recording`, `stop_recording`. Read
+Recording the user's screen, or their voice while the timeline plays (`voiceAtSec`): `list_recording_sources`, `start_recording`, `get_recording`, `stop_recording`. Read
 `get_guide("recording")` before using them: the user must allow it, and you never stop it before they say they are done.
 
 Output (only when the user asks): `render(preset: "youtube"|"shorts"|"instagram"|"preview", outFile, format?, alpha?, size?, quality?, startSec?, endSec?)` starts a job (`format`: "h264" (default), "h265" (only with a graphics card that can make it), "prores", "gif", or the sound only as "wav" or "m4a"; `alpha`: a transparent background, prores and gif only; `size`: the short side in pixels, e.g. 720, 1080, 2160, in the project's shape; `quality`: "standard", "high" or "small"; `startSec`/`endSec`: only that part, and the file's name gets its times); `get_job(id, waitSec: 120)` answers when it is `done`, with the last 20 log lines (`log: "all"` for every line). Several renders line up: `export_queue()` lists them, `export_queue(job, action: "move", to: 0)` puts one next, `action: "cancel"` takes one out. `export_otio(path)` writes an OpenTimelineIO file for Premiere/Resolve/Final Cut and waits.

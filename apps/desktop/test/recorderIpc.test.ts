@@ -6,6 +6,7 @@ import {
   LinkGate,
   grantRequest,
   isLive,
+  liveOf,
   mediaAllowed,
   needsStop,
   openRequest,
@@ -74,6 +75,12 @@ describe('small checks', () => {
     expect(grantRequest({ screenId: 5 })).toBeNull()
     expect(grantRequest(null)).toBeNull()
   })
+  it('what the page says of a voice: the count and the level, held to their range', () => {
+    expect(liveOf({ count: 3, level: 0.5 })).toEqual({ count: 3, level: 0.5 })
+    expect(liveOf({ count: 0, level: 7, more: 1 })).toEqual({ count: 0, level: 1 })
+    for (const bad of [null, 1, {}, { count: 3 }, { count: 1.5, level: 0 }, { count: -1, level: 0 }, { count: 3, level: NaN }]) expect(liveOf(bad)).toBeNull()
+  })
+
   it('phases and modes', () => {
     expect(phaseOf('recording')).toBe('recording')
     expect(phaseOf('idle')).toBe('idle')

@@ -58,6 +58,8 @@ export type RecorderBridge = {
   sources(): Promise<CaptureSource[]>
   /** POST /api/recordings with this body. */
   start(body: unknown): Promise<CoreReply>
+  /** A voice being recorded: the countdown's number (0: it records) and the mic's level, ten times a second. */
+  onLive?(cb: (v: { count: number; level: number }) => void): () => void
   /** POST /api/recordings/{id}/answer {allow}. */
   answer(id: string, allow: boolean): Promise<CoreReply>
 }

@@ -351,7 +351,8 @@ fn caption_lines(mut said: Vec<Said>, fps: f64) -> Vec<Placed> {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CaptionsAt {
-    /// Only the times of the words, for the captions there are on this track ([`super::caption_times`]).
+    /// Only the times of the words, for the captions there are on this track ([`super::caption_times`]); or
+    /// [`super::said::OF_FILE`]: only the file's words, for the search.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub words_of: Option<String>,
     /// The timeline it goes on: set when it is asked for, so opening another meanwhile changes nothing.
@@ -381,6 +382,10 @@ pub(super) fn check(svc: &ProjectService, req: &mut super::generate::Request) ->
             "{named}: {} does not hear speech; it needs a captions model",
             req.recipe.name
         )));
+    }
+    // Only listened to, for the search: nothing goes on a sequence.
+    if at.words_of.as_deref() == Some(super::said::OF_FILE) {
+        return Ok(());
     }
     let (_, state) = svc.require()?;
     let id = match &at.sequence {
@@ -455,6 +460,23 @@ pub(crate) fn lines_of(segments: &Value) -> Value {
         .map(|l| {
             let (first, last) = (&l.words[0], &l.words[l.words.len() - 1]);
             json!({ "startSec": ms(first.start), "endSec": ms(last.end), "text": text_of(&l.words) })
+        })
+        .collect()
+}
+
+/// The same with each word's time, as [`super::said`] keeps them.
+pub(super) fn for_search(segments: &Value) -> Vec<super::said::Line> {
+    let timed = |w: &Word| (w.start, w.end, w.text.clone());
+    heard_lines(segments)
+        .iter()
+        .map(|l| super::said::Line {
+            start: l.words[0].start,
+            end: l.words[l.words.len() - 1].end,
+            text: text_of(&l.words),
+            words: match l.split {
+                true => l.words.iter().map(timed).collect(),
+                false => vec![],
+            },
         })
         .collect()
 }

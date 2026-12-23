@@ -4704,6 +4704,7 @@ impl ToolSession {
                 &c.request("GET", "/api/recorder/sources", None).await?,
             )),
             "start_recording" => {
+                let voice = arg_num(a, "voiceAtSec");
                 let mut sources = Map::new();
                 for k in ["screen", "systemSound", "webcam", "mic"] {
                     if let Some(v) = a.get(k) {
@@ -4711,6 +4712,13 @@ impl ToolSession {
                     }
                 }
                 let mut body = Map::new();
+                if let Some(sec) = voice {
+                    // The microphone alone: nothing else is recorded unless it was asked for (the core then refuses it).
+                    sources.entry("screen").or_insert_with(|| json!("none"));
+                    sources.entry("mic").or_insert_with(|| json!("default"));
+                    let (fps, _) = self.fps_info(c).await?;
+                    body.insert("voice".into(), json!({ "at": frames(sec, fps) }));
+                }
                 if !sources.is_empty() {
                     body.insert("sources".into(), Value::Object(sources));
                 }
@@ -4727,6 +4735,8 @@ impl ToolSession {
                 let waiting = rec["phase"] == "asking" || r["waitingForUser"] == true;
                 let message = if waiting {
                     "OVS asked the user to allow this recording. Tell them what you will record and why, then wait: get_recording says when they answered and when it runs. Never stop it before the user says they are done."
+                } else if voice.is_some() {
+                    "The timeline plays after a 3-second countdown and the user speaks along. Tell them, and never stop it before they say they are done."
                 } else {
                     "Recording starts after a 3-second countdown. Tell the user, and never stop it before they say they are done."
                 };
