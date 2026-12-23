@@ -56,32 +56,6 @@ afterEach(() => {
 })
 
 describe('welcome screen', () => {
-  it('opens on the logo: its loop plays (muted, looping, hidden from screen readers)', () => {
-    render(<Layout />)
-    const w = screen.getByTestId('welcome')
-    const hero = w.querySelector('.welcome-hero')!
-    const v = hero.querySelector('video')!
-    expect(v.getAttribute('src')).toMatch(/brand-loop/)
-    expect(v.autoplay && v.loop && v.muted).toBe(true)
-    expect(hero.getAttribute('aria-hidden')).toBe('true')
-  })
-
-  it('shows New project, Open project and the recent projects when nothing is open', async () => {
-    recent = [
-      { dir: 'C:/work/Trailer', name: 'Trailer', openedAt: '2026-12-06T10:00:00Z', exists: true },
-      { dir: 'D:/old/Gone', name: 'Gone', openedAt: '2026-12-01T10:00:00Z', exists: false },
-    ]
-    render(<Layout />)
-    const w = screen.getByTestId('welcome')
-    expect(within(w).getByRole('button', { name: 'New project' })).toBeTruthy()
-    expect(within(w).getByRole('button', { name: 'Open project' })).toBeTruthy()
-    const trailer = await within(w).findByRole('button', { name: /Trailer/ })
-    expect((within(w).getByRole('button', { name: /Gone/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect(w.textContent).toContain('Moved or deleted')
-    fireEvent.click(trailer)
-    await waitFor(() => expect(posts('/api/project/open')).toEqual([{ method: 'POST', url: '/api/project/open', body: { dir: 'C:/work/Trailer' } }]))
-  })
-
   it('New project is ready to create; it takes a name, folder, format and frame rate, and Choose… uses the system folder picker', async () => {
     const pick = vi.fn(async () => ['C:/work/My film'])
     ;(window as any).ovsDesktop = { shell: 'electron', pick }
@@ -128,38 +102,10 @@ describe('welcome screen', () => {
     )
   })
 
-  it('lists the five newest projects; Show all opens the rest, Show fewer folds them again', async () => {
-    recent = Array.from({ length: 8 }, (_, i) => ({ dir: `C:/work/P${i + 1}`, name: `P${i + 1}`, openedAt: '2026-12-06T10:00:00Z', exists: true }))
-    render(<Layout />)
-    const w = screen.getByTestId('welcome')
-    await within(w).findByRole('button', { name: /P1/ })
-    const names = () => [...w.querySelectorAll('.recent-name')].map((e) => e.textContent)
-    expect(names()).toEqual(['P1', 'P2', 'P3', 'P4', 'P5'])
-    fireEvent.click(within(w).getByRole('button', { name: 'Show all' }))
-    expect(names()).toHaveLength(8)
-    fireEvent.click(within(w).getByRole('button', { name: 'Show fewer' }))
-    expect(names()).toHaveLength(5)
-  })
-
-  it('five or fewer projects: no Show all', async () => {
-    recent = Array.from({ length: 5 }, (_, i) => ({ dir: `C:/work/P${i + 1}`, name: `P${i + 1}`, openedAt: '2026-12-06T10:00:00Z', exists: true }))
-    render(<Layout />)
-    const w = screen.getByTestId('welcome')
-    await within(w).findByRole('button', { name: /P5/ })
-    expect(within(w).queryByRole('button', { name: /Show all/ })).toBeNull()
-  })
-
-  it('shows the size and frame rate of each recent project', async () => {
-    recent = [{ dir: 'C:/work/Short', name: 'Short', openedAt: '2026-12-06T10:00:00Z', exists: true, fps: 60, width: 1080, height: 1920 }]
-    render(<Layout />)
-    const card = await within(screen.getByTestId('welcome')).findByRole('button', { name: /Short/ })
-    expect(card.textContent).toContain('1080×1920 · 60 fps')
-  })
-
   it('does nothing when the picker is cancelled', async () => {
     ;(window as any).ovsDesktop = { shell: 'electron', pick: async () => [] }
     render(<Layout />)
-    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'Open project' }))
+    fireEvent.click(within(screen.getByTestId('welcome')).getByRole('button', { name: 'Open' }))
     await new Promise((r) => setTimeout(r, 0))
     expect(posts('/api/project/open')).toEqual([])
   })

@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 // The window: the title bar, the notices, then the editor's screen (workspace/Work.tsx) while a project is open or the
-// welcome screen, the agent's orb over both, and the dialogs.
+// home screen, the agent's orb over both, and the dialogs.
 import { perform, startAction } from '../actions'
 import { technicalOf } from '../errors'
 import { useT } from '../i18n'
@@ -33,7 +33,8 @@ import { SaveStrip } from './SaveStrip'
 import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
-import { Welcome } from './Welcome'
+import { Home } from '../home/Home'
+import { stands } from '../home/opening'
 import { Leave } from '../ui/Leave'
 import { withKeyOf } from '../timeline/commands'
 import { useToastTime } from '../ui/toastTime'
@@ -53,7 +54,7 @@ export function ProjectBar() {
       {/* The menus; the project in the middle; what this PC is using, Export and the window buttons. */}
       <div className="bar-start">
         <span className="brand">
-          <AppMark />
+          <AppMark tile={!project} />
           {!project && <span className="wordmark">{m.app.name}</span>}
           {dev && (
             <span className="dev-badge" title={m.settings.developerOnBadge}>
@@ -222,13 +223,16 @@ function Notices() {
 export function Layout() {
   const open = useStudio((s) => s.project !== null)
   useEffect(() => watchNotifications(), [])
+  useEffect(() => {
+    if (open) stands('editor')
+  }, [open])
   if (!open)
     return (
       <div className="studio">
         <ProjectBar />
         <ClosingStrip />
         <Notices />
-        <Welcome />
+        <Home />
         <AgentDock />
         <ClosingAsk />
         <ConfirmDialog />

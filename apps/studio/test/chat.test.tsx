@@ -411,7 +411,7 @@ describe('a conversation handed over from the welcome screen', () => {
     })
     render(<ChatPanel />)
     expect(screen.queryByText('old question')).toBeNull()
-    expect(screen.getByText('Continued from the welcome screen')).toBeTruthy()
+    expect(screen.getByText('Continued from the home screen')).toBeTruthy()
     expect(screen.getByText('new question')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /^Earlier conversation · 2 messages/ }))
     expect(screen.getByText('old question')).toBeTruthy()

@@ -7,7 +7,6 @@ import { at, buttonWords, said } from './button-words'
 
 /** On a button, and longer or with "…" all the same. */
 const EXCEPT: Record<string, string> = {
-  'welcome.format': 'a value: the size and frame rate a new project gets',
   'colour.matching': 'what the button is doing, while it does it',
   'conversations.earlier': 'the heading of a part that folds away, with its counts',
 }

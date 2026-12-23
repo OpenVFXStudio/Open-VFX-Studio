@@ -17,11 +17,12 @@ files:
   - assets/**
   - "!assets/icon-master.png"
   - "!assets/icon-dev.ico"
+  - "!assets/icon-drawn.ico"
   - package.json
 asar: true
-# The loading loop streams as video, so it stays a real file beside the archive (src/splash.ts).
+# The loading screen's page is outside the archive, and so are its pictures (src/splash.ts).
 asarUnpack:
-  - assets/loading.webm
+  - assets/loading.webp
   - assets/loading.png
 extraResources:
   - from: ../../target/release/ovs.exe

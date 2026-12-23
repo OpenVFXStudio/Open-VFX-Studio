@@ -10,6 +10,7 @@ import { failText } from '../recorder/RecorderBar'
 import { useStudio } from '../store'
 import { commandFor } from '../timeline/commands'
 import { dialogOpen } from '../ui/dialogKeys'
+import { inField } from '../ui/field'
 import { stopVoice } from './take'
 import { voiceTake } from './taking'
 
@@ -21,8 +22,7 @@ function quietTheRest(): void {
 /** What a key means while a voice is recorded: `stop`, `hold` (nothing moves the playhead or cuts under the speaker), or
  *  null: it keeps its own meaning. */
 export function voiceKey(e: KeyboardEvent): 'stop' | 'hold' | null {
-  const el = e.target as HTMLElement | null
-  if (el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.tagName === 'SELECT' || el?.isContentEditable) return null
+  if (inField(e.target)) return null
   if (e.key === ' ' || e.key === 'Escape') return 'stop'
   if (e.ctrlKey || e.metaKey || e.altKey) return null
   const c = commandFor(e)

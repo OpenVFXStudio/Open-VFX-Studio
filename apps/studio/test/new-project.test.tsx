@@ -77,7 +77,7 @@ describe('files with no project open', () => {
     create = () => ({ status: 200, body: { refused: [why('a.txt'), why('b.pdf'), why('c.doc'), why('d.zip')] } })
     expect(await projectFromFiles(['C:/clips/해변.mp4', 'C:/clips/a.txt'])).toBe(true)
     expect(creates()).toEqual([{ url: '/api/project/create', body: { files: ['C:/clips/해변.mp4', 'C:/clips/a.txt'], actor: { kind: 'human', name: 'user' } } }])
-    expect(useStudio.getState().toast).toBe('OVS could not use these: a.txt, b.pdf, and c.doc and 1 more.')
+    expect(useStudio.getState().toast).toBe('OVS could not use these: a.txt, b.pdf, c.doc and 1 more.')
   })
 
   it('say it plainly when none can be used, and when a folder was dropped', async () => {

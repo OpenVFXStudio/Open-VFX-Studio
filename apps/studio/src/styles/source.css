@@ -167,3 +167,15 @@
     display: none;
   }
 }
+/* The arrow keys step too. A long time is cut short before a button is. */
+@container viewer (max-width: 450px) {
+  .source-transport {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .source-transport .step {
+    display: none;
+  }
+  .source-transport .transport-time {
+    overflow: hidden;
+  }
+}

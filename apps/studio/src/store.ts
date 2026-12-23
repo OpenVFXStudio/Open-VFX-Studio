@@ -31,6 +31,8 @@ import { voiceTake } from './voice/taking'
 export const TOAST_CONFLICT = en.store.editFailed(en.errors.code.StaleVersion)
 /** Window event carrying an `account` core event to Settings > Accounts and the model store. */
 export const ACCOUNT_EVENT = 'ovs:account'
+/** Sent on `window` when the recent projects changed (home/recent.ts). */
+export const RECENT_EVENT = 'ovs:recent'
 /** Window event: the user's looks changed (a `looks` core event); the Generate tab and Settings read them again. */
 export const LOOKS_EVENT = 'ovs:looks'
 /** Window event: the user's techniques changed (a `techniques` core event); Generate and Settings read them again. */
@@ -222,9 +224,11 @@ export type AgentWork = {
   heardAt?: number
 }
 export const NO_AGENT_WORK: AgentWork = { editing: [], stopped: null }
+/** Another timeline as people know it. */
+export const sequenceNameOf = (id: string): string => useStudio.getState().sequences.get(id)?.name ?? id
 /** An agent is editing: project edits wait (comments, playback and the side panels do not). */
 export const agentBusy = (s: { agentWork: AgentWork }): boolean => s.agentWork.editing.length > 0
-export type HistoryEntry = { id: string; actor: Actor; runId: string | null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } | { runId: string }; /** The file names of the assets it added (an import's files). */ files?: string[] }
+export type HistoryEntry = { id: string; actor: Actor; runId: string | null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } | { runId: string }; /** The file names of the assets it added (an import's files). */ files?: string[]; /** The file whose marked part is all it changed. */ marks?: string }
 export type HistoryRun = { id: string; actor: Actor; description: string; startedAt: string; endedAt: string | null; side?: 'inApp' | 'external' }
 export type History = { entries: HistoryEntry[]; runs: HistoryRun[] }
 export type StudioComment = Comment & { sequence: string }
@@ -259,6 +263,8 @@ export type CoreEvent =
   | ({ type: 'agent_work' } & AgentWork)
   /** Timeline `sequence` was opened (here, in another window, by an agent or an undo). */
   | { type: 'timeline'; sequence: string }
+  /** The recent projects changed, or a drive answered whether its projects are there (home/recent.ts reads them again). */
+  | { type: 'recent' }
   /** The account with another service changed (a sign-in ended: `signIn`; a token saved, a disconnect, a check);
    *  Settings > Accounts and the model store listen (`ovs:account`). */
   | { type: 'account'; provider: string; signIn?: string; account: unknown; error?: { code: string; message: string } }
@@ -402,6 +408,8 @@ export interface StudioState {
   agentSettings: AgentSettings | null
   /** A reply came (live, not a transcript loaded whole) while the agent window was closed: the orb shows a dot. */
   chatUnread: boolean
+  /** The user stopped the turn that runs or ran last: the orb gives no sign of work done. */
+  chatStopped: boolean
   /** The agent's conversations of the open project (or the welcome screen), and the open one. */
   conversations: Conversations
   /** A question waiting for a yes or no (ConfirmDialog). */
@@ -499,7 +507,7 @@ export interface StudioState {
  *  opens that project), or the tracks that held a ripple up (its button leaves them out of it and closes the gap: act.ts;
  *  `by` is the command whose key does it too, pressed again while the playhead is at `at`), or what can be done next (its
  *  button does it). */
-export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void; offer?: { label: string; run: () => void }; by?: 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'; at?: number }
+export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void; offer?: { label: string; run: () => void }; /** The timeline it is about. */ timeline?: string; by?: 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'; at?: number }
 
 /** The toast when an agent changed the styles, in the user's language. */
 export function styleToast(who: string, news: StyleNews, m: (typeof MESSAGES)[Lang]): string {
@@ -532,7 +540,7 @@ export const madeBy = (j: Job): string[] => {
 
 /** Whether the toast about `about` should go between `prev` and `s` (the toast itself unchanged): a job that makes
  *  something started, the Generate or Technique form's choice or values changed, the assets it names left the project
- *  (all of them), or the technique pin it names is no longer at its version. */
+ *  (all of them), the timeline it names was deleted, or the technique pin it names is no longer at its version. */
 export function toastGone(about: ToastAbout, s: StudioState, prev: StudioState): boolean {
   // An agent's change of the styles is not about this project's work: it stays until it is read (or replaced).
   if (about.style || about.open) return false
@@ -541,6 +549,7 @@ export function toastGone(about: ToastAbout, s: StudioState, prev: StudioState):
   if (g.chosen !== pg.chosen || g.values !== pg.values || g.look !== pg.look) return true
   const t = s.techniqueForm, pt = prev.techniqueForm
   if (t.chosen !== pt.chosen || t.values !== pt.values) return true
+  if (about.timeline && prev.sequences.has(about.timeline) && !s.sequences.has(about.timeline)) return true
   if (s.project === prev.project || !s.project) return false
   const assets = about.assets ?? []
   // Gone now, having been there (a result whose import has not reached the project yet is not gone).
@@ -575,6 +584,14 @@ const LEFT_PROJECT = {
   clipboard: null,
   // Effect versions name the left project's effect files.
   effectVersions: {},
+  // What was chosen in the left project, its play and its place.
+  selection: [],
+  cuts: [],
+  playing: false,
+  playhead: 0,
+  vfxPick: null,
+  vfxTarget: null,
+  vfxShow: null,
 } satisfies Partial<StudioState>
 
 /** No project open (the welcome screen). */
@@ -742,6 +759,11 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
               opened = null
               set({ ...noProject(), historyWaiting: false, ...(get().dir !== null ? LEFT_PROJECT : {}) })
               continue
+            }
+            // Edits on their way were made to the project that was left: a copy of it has the same ids, and would take them.
+            if (get().dir !== null && fresh.dir !== get().dir) {
+              pending = []
+              held = null
             }
             confirmed = { project: fresh.project, sequences: fresh.sequences }
             opened = fresh.openSequence ?? null
@@ -913,6 +935,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       handedRequest: null,
       agentSettings: null,
       chatUnread: false,
+      chatStopped: false,
       conversations: NO_CONVERSATIONS,
       confirm: null,
       licenceCheck: null,
@@ -1059,7 +1082,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             const before = get().chat
             const chat = applyChat(before, e)
             const replies = (c: Chat) => c.entries.filter((x) => x.role === 'agent').length
-            set({ chat, ...(!get().agentOpen && replies(chat) > replies(before) ? { chatUnread: true } : {}) })
+            const begins = chat.status.state === 'working' && before.status.state !== 'working'
+            set({ chat, ...(begins ? { chatStopped: false } : {}), ...(!get().agentOpen && replies(chat) > replies(before) ? { chatUnread: true } : {}) })
             return
           }
           case 'chat_conversations': {
@@ -1160,6 +1184,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             )
             return
           }
+          case 'recent':
+            window.dispatchEvent(new CustomEvent(RECENT_EVENT))
+            return
           case 'timeline':
             // While the project is read again, the answer says which one is open; this may be newer.
             opened = e.sequence

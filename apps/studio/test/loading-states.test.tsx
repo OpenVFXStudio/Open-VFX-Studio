@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { ProjectBar } from '../src/panels/Layout'
-import { Welcome } from '../src/panels/Welcome'
+import { Home } from '../src/home/Home'
 import { orbBeside, orbRoom } from '../src/workspace/orbRoom'
 import { useStudio } from '../src/store'
 
@@ -30,11 +30,11 @@ const openSettings = (tab: string) => {
 }
 
 describe('before the core answers', () => {
-  it('the welcome screen shows the recent cards’ shapes, busy, and says what it waits for', () => {
+  it('the home screen’s row of projects is busy, and says what it waits for', () => {
     never()
-    render(<Welcome />)
+    render(<Home />)
     const recent = screen.getByRole('region', { name: 'Recent projects' })
-    expect(recent.querySelector('[aria-busy="true"].skeleton')).toBeTruthy()
+    expect(recent.getAttribute('aria-busy')).toBe('true')
     expect(within(recent).getByRole('status').textContent).toBe('Loading recent projects')
   })
 
@@ -113,7 +113,7 @@ describe('scroll areas', () => {
   })
 
   it('the scrollers use it and set no block padding of their own', () => {
-    const scrollers = ['.tab-body', '.chat-log', '.settings-panel', '.store-main', '.conversation-list', '.whats-new-notes', '.code-view', '.record-sources', '.control-side', '.welcome-recent-list', '.dialog-body']
+    const scrollers = ['.tab-body', '.chat-log', '.settings-panel', '.store-main', '.conversation-list', '.whats-new-notes', '.code-view', '.record-sources', '.control-side', '.home-all-list', '.dialog-body']
     for (const s of scrollers) {
       const r = rules(s)
       expect(r, s).not.toMatch(/(^|[;\s])padding:\s/)

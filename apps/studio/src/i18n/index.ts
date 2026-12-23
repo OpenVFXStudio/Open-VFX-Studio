@@ -26,8 +26,9 @@ export function startLanguage(store: UseBoundStore<StoreApi<StudioState>>, syste
   const apply = () => {
     const pref = store.getState().language
     const lang = resolveLang(pref, systemLangs)
-    if (store.getState().lang !== lang) store.setState({ lang })
+    // The page first: who draws again for the store's change reads the page's font for this language (the timeline).
     if (typeof document !== 'undefined' && document.documentElement.lang !== lang) document.documentElement.lang = lang
+    if (store.getState().lang !== lang) store.setState({ lang })
     if (told === `${lang}|${pref}`) return
     told = `${lang}|${pref}`
     tellShell(lang, pref)

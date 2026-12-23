@@ -7,7 +7,7 @@ import type { SettingSpec } from '@ovs/scene/effect-protocol'
 import { effectWords } from '../cardWords'
 import { useT } from '../i18n'
 import { assetName } from '../media'
-import { agentBusy, useStudio, type StudioState } from '../store'
+import { agentBusy, sequenceNameOf, useStudio, type StudioState } from '../store'
 import { sequenceShown } from '../timeline/act'
 import { changeCut, chosenCuts, edgesOn, heldOf, putCut, jointsOf, removeCut, setFade, settingsOf } from '../timeline/cuts'
 import { cutCardSettings, useCutPages } from '../timeline/cutPages'
@@ -48,7 +48,7 @@ export function CutInspector() {
   const { fps, assets } = s.project
   const { transition: tr } = cut
   const sound = cuts.every((c) => c.track.kind === 'audio')
-  const nameOf = (i: Item) => itemLabel(i, m.timeline.blurKind, (id) => (assets[id] ? assetName(assets[id]!) : id))
+  const nameOf = (i: Item) => itemLabel(i, m.timeline.blurKind, (id) => (assets[id] ? assetName(assets[id]!) : id), sequenceNameOf)
   const still = heldOf(cut)
   const shown = cut.end - cut.start
   const most = Math.max(1, Math.min(itemEnd(cut.from) - cut.from.start, itemEnd(cut.to) - cut.to.start) * (tr.align === undefined ? 2 : 1))

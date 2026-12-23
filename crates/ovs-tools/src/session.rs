@@ -3070,9 +3070,16 @@ impl ToolSession {
                     body["dir"] = json!(d);
                 }
                 let mut r = c.request("POST", "/api/project/copy", Some(&body)).await?;
-                r["next"] = json!(
-                    "The copy is made and not opened: the open project and your run stay as they are. open_project opens it."
-                );
+                let mut next = "The copy is made and not opened: the open project and your run stay as they are. open_project opens it.".to_string();
+                let left: Vec<&str> = ["fps", "width", "height"]
+                    .into_iter()
+                    .filter(|k| a.contains_key(*k))
+                    .collect();
+                if !left.is_empty() {
+                    r["ignored"] = json!(left);
+                    next.push_str(" A copy keeps the original's fps and size: for another shape use edit_timelines (duplicate with width and height).");
+                }
+                r["next"] = json!(next);
                 Ok(json_result(&r))
             }
             "open_project" | "new_project" => {

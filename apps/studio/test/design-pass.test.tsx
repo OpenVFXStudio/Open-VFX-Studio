@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { Welcome } from '../src/panels/Welcome'
 import { coverTile } from '../src/panels/MediaPanel'
 import { describeEdit } from '../src/panels/HistoryPanel'
 import { JobsPanel } from '../src/panels/JobsPanel'
@@ -38,25 +37,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('welcome', () => {
-  it('with no recent projects shows what to start alone, in the middle', async () => {
-    vi.stubGlobal('fetch', () => reply({ projects: [] }))
-    render(<Welcome />)
-    await act(async () => {})
-    expect(screen.queryByRole('region', { name: 'Recent projects' })).toBeNull()
-    expect(rules('.welcome:not(:has(> .welcome-recent))')).toMatch(/grid-template-columns:\s*minmax\(0, 440px\)/)
-  })
-
-  it('starts the first recent project level with the logo, its heading above; Show all grows the list down', () => {
-    expect(rules('.welcome')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\) auto minmax\(0, 1fr\)/)
-    expect(rules('.welcome-start')).toMatch(/grid-row:\s*2/)
-    // The recent column shares the start column's rows: the heading at the end of the one above it, the list from it down.
-    expect(rules('.welcome-recent')).toMatch(/grid-row:\s*1 \/ 4/)
-    expect(rules('.welcome-recent')).toMatch(/grid-template-rows:\s*subgrid/)
-    expect(rules('.welcome-recent > h2')).toMatch(/align-self:\s*end/)
-    expect(rules('.welcome-recent-body')).toMatch(/grid-row:\s*2 \/ 4/)
-  })
-
+describe('notices', () => {
   it('several notices at once have one main button, the topmost one’s', () => {
     expect(rules('.notices > * ~ * button.primary')).toMatch(/background:\s*var\(--btn-bg\)/)
   })

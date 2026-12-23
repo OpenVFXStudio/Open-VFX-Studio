@@ -25,6 +25,7 @@ export function knownCause(text: string, m: Messages, retry = false): string | n
   const w = retry ? { ...m.errors, ...m.errors.byRetry } : m.errors
   if (DISK_FULL.test(text)) return w.diskFull
   if (/out of memory|OutOfMemory/i.test(text)) return w.gpuMemory
+  if (/^run \S+ has ended$/.test(text)) return w.agentLeft
   if (/the noise is not removed yet from/.test(text)) return m.noise.exportNotCleaned
   if (/the frames in between are not made yet/.test(text)) return m.properties.smooth.exportNotYet
   // ffmpeg names the file after what is wrong with it.

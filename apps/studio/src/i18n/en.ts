@@ -10,6 +10,7 @@ import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
 import { pausesEn } from './pauses'
+import { homeEn } from './home'
 import { timelinesEn } from './timelines'
 import { saidEn } from './said'
 import { voiceEn } from './voice'
@@ -183,6 +184,8 @@ export const en = {
     system: 'System',
     dark: 'Dark',
     light: 'Light',
+    /** Film winds into the window when OVS starts; a switch. */
+    openingAnimation: 'Startup animation',
     close: 'Close',
     developer: 'Developer',
     developerMode: 'Developer mode',
@@ -468,16 +471,12 @@ export const en = {
     record: 'Record',
     openProject: 'Open project',
     newProject: 'New project',
-    tagline: 'Edit video together with your AI agent.',
-    recent: 'Recent',
     recentProjects: 'Recent projects',
     missing: 'Moved or deleted',
     today: 'Today',
     yesterday: 'Yesterday',
     daysAgo: (n: number) => `${n} days ago`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: 'Show all',
-    showFewer: 'Show fewer',
   },
 
   /** One question before another project is opened or made, or this one closed: all that it would cost. */
@@ -2107,7 +2106,7 @@ export const en = {
       splitItem: 'Split',
       trimItem: 'Trim',
     },
-    run: (agent: boolean, n: number, who: string, description: string) => `${agent ? 'Agent run' : 'Run'} #${n} (${who}): ${description}`,
+    run: (agent: boolean, n: number, who: string, description: string) => (agent ? `Agent run #${n} (${who}): ${description}` : `${who}: ${description}`),
     edits: (n: number) => s(n, 'edit', 'edits'),
     empty: 'Nothing yet.',
     undo: 'Undo',
@@ -2318,6 +2317,7 @@ export const en = {
   cuts: cutsEn,
   filters: filtersEn,
   noise: noiseEn,
+  home: homeEn,
   timelines: timelinesEn,
   voice: voiceEn,
   said: saidEn,
@@ -2487,7 +2487,7 @@ export const en = {
     otherAgent: 'Another agent',
     messages: (n: number) => (n === 1 ? '1 message' : `${n} messages`),
     earlier: (n: number, when: string) => `Earlier conversation · ${n === 1 ? '1 message' : `${n} messages`} · ${when}`,
-    continued: 'Continued from the welcome screen',
+    continued: 'Continued from the home screen',
     deleteAsk: "Delete this conversation? This can't be undone.",
     delete: 'Delete',
     deleteOne: (title: string) => `Delete “${title}”`,
@@ -2592,6 +2592,8 @@ export const en = {
     details: 'Details',
     unreachable: 'OVS is not answering. Wait a moment and try again; if it keeps happening, close OVS and open it again.',
     agentHolds: 'An agent is changing this right now. Try again when it is done.',
+    /** A job an agent asked for, done after the agent had ended its work (the core: "run r1 has ended"). */
+    agentLeft: 'The agent had finished before this was ready, so your video stayed as it was. Ask the agent to do it again.',
     heldElsewhere: 'This is being changed in another window right now. Try again in a moment.',
     gone: 'This is not there any more: it was removed or moved meanwhile.',
     noProjectThere: (folder: string) => `There is no OVS project in this folder: ${folder}`,

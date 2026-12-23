@@ -8,6 +8,7 @@ import { cutsFr } from './fr/cuts'
 import { filtersFr } from './fr/filters'
 import { needsFr } from './fr/needs'
 import { noiseFr, noiseJobsFr, pausesFr, saidFr, voiceFr } from './fr/noise'
+import { homeFr } from './home'
 import { timelinesFr } from './timelines'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
@@ -173,6 +174,7 @@ export const fr: Messages = {
     system: 'Système',
     dark: 'Sombre',
     light: 'Clair',
+    openingAnimation: 'Animation de démarrage',
     close: 'Fermer',
     developer: 'Développeur',
     developerMode: 'Mode développeur',
@@ -442,16 +444,12 @@ export const fr: Messages = {
     record: 'Capturer',
     openProject: 'Ouvrir un projet',
     newProject: 'Nouveau projet',
-    tagline: 'Montez vos vidéos avec votre agent IA.',
-    recent: 'Récents',
     recentProjects: 'Projets récents',
     missing: 'Déplacé ou supprimé',
     today: 'Aujourd’hui',
     yesterday: 'Hier',
     daysAgo: (n: number) => `Il y a ${s(n, 'jour', 'jours')}`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: 'Tout afficher',
-    showFewer: 'Afficher moins',
   },
 
   saves: {
@@ -756,7 +754,7 @@ export const fr: Messages = {
     reverse: 'À l’envers',
     smooth: {
       title: 'Fluide',
-      hint: 'Crée les images intermédiaires, pour un ralenti sans à-coups.',
+      hint: 'Crée les images intermédiaires : le ralenti ne saccade plus.',
       notYet: 'Les images pour cette vitesse ne sont pas encore créées : le ralenti saccade encore.',
       plain: 'Avec un masque ou une stabilisation, il ne saccade qu’ici. La vidéo exportée est fluide.',
       exportNotYet: 'Il manque encore des images à un clip fluide. Désactivez puis réactivez « Fluide » dans son onglet Vitesse.',
@@ -974,7 +972,7 @@ export const fr: Messages = {
   },
   drop: {
     noProject: 'Ouvrez ou créez d’abord un projet, puis déposez vos fichiers.',
-    leftOut: (names: string, more: number) => `OVS ne peut pas utiliser ces fichiers : ${names}${more ? ` et ${f.num(more)} de plus` : ''}.`,
+    leftOut: (names: string, more: number) => `OVS ne peut pas utiliser ces fichiers\u00a0: ${names}${more ? ` et ${f.num(more)} de plus` : ''}.`,
     folder: 'Déposez les fichiers eux-mêmes, pas leur dossier.',
   },
   modelStore: {
@@ -1246,7 +1244,7 @@ export const fr: Messages = {
   usage: {
     group: 'Ce PC',
     gpu: 'GPU',
-    vram: 'Mémoire GPU',
+    vram: 'VRAM',
     cpu: 'CPU',
     ram: 'RAM',
     gpuBusy: (name: string, percent: number) => `GPU : ${name}, occupé à ${f.percent(percent)}`,
@@ -1990,7 +1988,7 @@ export const fr: Messages = {
       splitItem: 'Scinder',
       trimItem: 'Ajuster la durée',
     },
-    run: (agent: boolean, n: number, who: string, description: string) => `${agent ? 'Exécution de l’agent' : 'Exécution'} n° ${n} (${who}) : ${description}`,
+    run: (agent: boolean, n: number, who: string, description: string) => (agent ? `Exécution de l’agent n° ${n} (${who}) : ${description}` : `${who} : ${description}`),
     edits: (n: number) => s(n, 'modification', 'modifications'),
     empty: 'Rien pour l’instant.',
     undo: 'Annuler',
@@ -2173,6 +2171,7 @@ export const fr: Messages = {
   cuts: cutsFr,
   filters: filtersFr,
   noise: noiseFr,
+  home: homeFr,
   timelines: timelinesFr,
   voice: voiceFr,
   said: saidFr,
@@ -2419,6 +2418,7 @@ export const fr: Messages = {
     details: 'Détails',
     unreachable: 'OVS ne répond pas. Attendez un instant et réessayez ; si cela continue, fermez OVS et rouvrez-le.',
     agentHolds: 'Un agent est en train de modifier ceci. Réessayez quand il aura terminé.',
+    agentLeft: 'L’agent avait terminé avant que ceci soit prêt : votre vidéo est restée telle quelle. Demandez-lui de recommencer.',
     heldElsewhere: 'Ceci est en cours de modification dans une autre fenêtre. Réessayez dans un instant.',
     gone: 'Cet élément n’est plus là : il a été supprimé ou déplacé entre-temps.',
     noProjectThere: (folder: string) => `Il n’y a pas de projet OVS dans ce dossier : ${folder}`,

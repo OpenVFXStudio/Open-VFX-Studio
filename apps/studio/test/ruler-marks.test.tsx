@@ -168,6 +168,36 @@ describe('markers on the ruler', () => {
     expect(sent).toEqual([])
   })
 
+  it('a marker becomes a chapter in its window, and a chapter a marker; Escape gives it up', () => {
+    open([mark('a', 60, 'Two'), mark('b', 0, 'One', { kind: 'chapter' })])
+    vi.stubGlobal('innerHeight', 700)
+    const tall = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
+      return this.querySelector('.copy-chapters') ? 300 : 100
+    })
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 60, right: 70, top: 500, bottom: 513, width: 10, height: 13 } as DOMRect)
+    fireEvent.doubleClick(btn(/Marker Two/))
+    expect(parseFloat(screen.getByRole('dialog').style.top)).toBeGreaterThan(513)
+    const kind = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement
+    expect([kind('Marker').checked, kind('Chapter').checked]).toEqual([true, false])
+    fireEvent.click(kind('Chapter'))
+    // Its flag and its window are a chapter's at once, and the taller window is placed anew.
+    expect(parseFloat(screen.getByRole('dialog').style.top)).toBeLessThan(700 - 300)
+    expect(btn(/Chapter Two/).className).toContain('chapter')
+    expect(btn(/Copy chapters/)).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'Escape' })
+    expect(sent).toEqual([])
+    fireEvent.doubleClick(btn(/Marker Two/))
+    fireEvent.click(kind('Chapter'))
+    fireEvent.click(btn(/^Done$/))
+    expect(sent).toEqual([[{ op: 'setMarker', sequence: seq.id, marker: 'a', patch: { kind: 'chapter' } }]])
+    fireEvent.doubleClick(btn(/Chapter One/))
+    fireEvent.click(kind('Marker'))
+    fireEvent.click(btn(/^Done$/))
+    expect(sent[1]).toEqual([{ op: 'setMarker', sequence: seq.id, marker: 'b', patch: { kind: 'marker' } }])
+    tall.mockRestore()
+    rect.mockRestore()
+  })
+
   it('Escape in it keeps nothing; a click elsewhere keeps what was written; nothing new is no edit', () => {
     open([mark('a', 60, 'Old')])
     const write = (value: string) => {

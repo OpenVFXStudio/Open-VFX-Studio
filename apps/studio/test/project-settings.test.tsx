@@ -88,7 +88,7 @@ describe('ProjectSettings', () => {
     await waitFor(() => expect(sent()).toEqual([[{ op: 'setProject', patch: { fps: 24 } }]]))
     act(() => useStudio.setState({ sequences: new Map([['q', sequence({ markers: [{ id: 'm', at: 0 }] }) as never]]) }))
     expect(rate.getAllByRole('radio').every((r) => (r as HTMLInputElement).disabled)).toBe(true)
-    expect(screen.getByText(/Only while the timeline is empty/)).toBeTruthy()
+    expect(screen.getByText(/Only while every timeline is empty/)).toBeTruthy()
   })
 
   it('a rate that is none of the usual ones stays one to choose', () => {
