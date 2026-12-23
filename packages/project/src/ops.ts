@@ -102,6 +102,9 @@ export type ItemPatch = Partial<{
   duration: number | null
 }>
 
+/** `setAsset` patch; null takes the marks away. */
+export type AssetPatch = Partial<Omit<Asset, 'id' | 'marks'>> & { marks?: Asset['marks'] | null }
+
 /** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
  *  one field; false (`locked`, `solo`), true (`ripple`) and null are stored as absent. */
 export type TrackPatch = Partial<{
@@ -161,7 +164,7 @@ export type Op =
   | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'at' | 'status' | 'resolution'>> }
   | { op: 'addAsset'; asset: Asset }
   /** Merges the patch into the asset. In a field an asset need not have (`missing`, `alpha`, ..) null takes it away. */
-  | { op: 'setAsset'; asset: string; patch: Partial<Omit<Asset, 'id'>> }
+  | { op: 'setAsset'; asset: string; patch: AssetPatch }
   /** Pins (or re-pins) a look's version, family version and variants in this project. */
   | { op: 'setLookPin'; look: string; pin: LookPin }
   /** Drops a look's pin; an unknown look is a no-op. */
@@ -1211,7 +1214,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const r = AssetSchema.safeParse(next)
       if (!r.success) fail('Invalid', `asset: ${zodMessage(r.error)}`)
       d.projectMut().assets[old.id] = r.data
-      return [{ op: 'setAsset', asset: old.id, patch: back as Partial<Omit<Asset, 'id'>> }]
+      return [{ op: 'setAsset', asset: old.id, patch: back as AssetPatch }]
     }
     case 'setLookPin': {
       need(isStr(op.look), 'setLookPin needs a look id')
