@@ -56,7 +56,7 @@ impl World {
         user(&mut self.state.lock().unwrap(), ops);
     }
 
-    fn edits(&self) -> Vec<Value> {
+    pub(crate) fn edits(&self) -> Vec<Value> {
         self.edits.lock().unwrap().clone()
     }
 
@@ -147,6 +147,12 @@ impl Core for World {
                 "encoding": "korean", "sure": false, "first": ["안녕"]}),
             ),
             ("POST", "/api/subtitles/export") => Ok(json!({"path": "C:/x/a.srt", "lines": 3})),
+            ("POST", "/api/frames/save") => Ok(
+                json!({"asset": "a9", "name": "Film 0m01s15.png", "path": "media/frames/Film 0m01s15.png"}),
+            ),
+            ("POST", "/api/frames/hold") => Ok(
+                json!({"asset": "a9", "item": "i9", "right": "i8", "touched": {"i9": 1}, "rev": 4, "entryId": "e4"}),
+            ),
             ("POST", "/api/render") => {
                 Ok(json!({"id": "j1", "kind": "render", "state": "queued", "log": []}))
             }

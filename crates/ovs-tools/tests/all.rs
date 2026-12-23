@@ -6,6 +6,7 @@ mod models;
 mod recording;
 mod session;
 mod sound;
+mod stills;
 mod styles_tools;
 mod subtitles;
 mod timeline;

@@ -57,6 +57,7 @@ export const agent: Pick<Messages, Agent> = {
       move_item: '移动片段',
       trim_item: '修剪片段',
       split_item: '分割片段',
+      save_frame: '将一帧保存为图片',
       delete_item: '删除片段',
       move_items: '一起移动多个片段',
       ripple_delete: '波纹删除片段',

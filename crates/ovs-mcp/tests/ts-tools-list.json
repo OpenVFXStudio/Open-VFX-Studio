@@ -1016,7 +1016,7 @@
     },
     {
       "name": "split_item",
-      "description": "Splits an item in two at atSec on the timeline. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Splits an item in two at atSec on the timeline. With holdSec the picture stands still there (a freeze frame): a video clip is split and the picture at the cut lies between for that long, with the clip's place, crop, colour and effects; the rest of its track, its linked sound and the tracks that follow cuts move on, so its sound pauses. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}); with holdSec also asset (the picture in Media), item (the held clip) and right (the clip's part after it).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1024,6 +1024,43 @@
             "type": "string",
             "minLength": 1
           },
+          "atSec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "holdSec": {
+            "type": "number",
+            "minimum": 0.04,
+            "maximum": 600,
+            "description": "Freeze frame: hold the picture at atSec for so many seconds (2 is usual). Only for a video clip."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Sequence id (default: the main sequence)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item",
+          "atSec"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "save_frame",
+      "description": "Saves the frame at atSec as a picture in Media: at the project's size and as the export shows it, captions and effects included. Answers {asset, name, path}: give the asset id to generate as an input picture (the last frame of a clip as the first picture of the next one), to add_clip, or use the file as a thumbnail. To look at a frame use get_frame, which keeps nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
           "atSec": {
             "type": "number",
             "minimum": 0
@@ -1039,7 +1076,6 @@
           }
         },
         "required": [
-          "item",
           "atSec"
         ],
         "additionalProperties": false,

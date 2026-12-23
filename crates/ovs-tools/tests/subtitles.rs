@@ -3,7 +3,7 @@ use crate::timeline::{World, agent, cut, ok, refused};
 use serde_json::{Value, json};
 
 /// The body of the last request to `path`, without who asked.
-fn asked(w: &World, path: &str) -> Value {
+pub(crate) fn asked(w: &World, path: &str) -> Value {
     let sent = w.sent.lock().unwrap();
     let mut b = sent
         .iter()

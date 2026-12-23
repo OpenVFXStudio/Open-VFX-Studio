@@ -88,6 +88,8 @@ export const appJa: Pick<Messages, Part> = {
     deleteClose: 'リップル削除',
     selectAll: 'すべて選択',
     split: '再生ヘッドの位置で分割',
+    freezeFrame: 'フレームを静止',
+    saveFrame: 'フレームを保存',
     transition: 'デフォルトのトランジションを追加',
     detach: '音声を分離',
     link: 'リンク',

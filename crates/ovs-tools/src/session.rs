@@ -1653,7 +1653,7 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         | "relink_media" | "set_transition" | "remove_transition" | "set_fade" => {
             strict_keys(schema, args, &[])
         }
-        "export_captions" => strict_keys(schema, args, &[]),
+        "export_captions" | "save_frame" => strict_keys(schema, args, &[]),
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
         "remove_noise" | "set_master" | "set_sound" | "set_ducking" | "mark_beats"
@@ -3111,6 +3111,8 @@ impl ToolSession {
                 })
                 .await
             }
+            "split_item" if a.contains_key("holdSec") => self.hold_frame(c, a).await,
+            "save_frame" => self.save_frame(c, a).await,
             "split_item" => {
                 self.item_tool(c, a, |seq, v, fps| {
                     json!({"op": "splitItem", "sequence": seq, "item": arg(a, "item"),

@@ -81,6 +81,7 @@ mod sound;
 mod speed_routes;
 mod status;
 mod steady;
+mod stills;
 mod styles;
 mod styles_share;
 mod styles_sources;

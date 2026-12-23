@@ -77,6 +77,8 @@ export const editing: Editing = {
     deleteClose: 'Löschen und Lücke schließen',
     selectAll: 'Alles auswählen',
     split: 'Am Abspielkopf teilen',
+    freezeFrame: 'Standbild',
+    saveFrame: 'Bild speichern',
     transition: 'Standardübergang hinzufügen',
     detach: 'Ton abtrennen',
     link: 'Verknüpfen',

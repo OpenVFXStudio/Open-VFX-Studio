@@ -20,6 +20,7 @@ import * as act from './act'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
 import { putDefaultCut } from './cuts'
+import { clipToHold, freezeFrame, saveFrame } from './stills'
 import type { EditSwitch, Tool } from './tools'
 import { timelineView } from './viewHandle'
 
@@ -122,6 +123,8 @@ export const COMMANDS = [
   { id: 'selectAll', group: 'edit', timeline: true, title: (m) => m.commands.selectAll, keys: ['mod+a'], enabled: shows, run: act.selectAll },
 
   { id: 'split', group: 'clip', timeline: true, title: (m) => m.commands.split, keys: ['s', 'mod+b'], enabled: act.canEdit, idle: (s) => !act.canSplit(s), run: act.split },
+  { id: 'freezeFrame', group: 'clip', timeline: true, title: (m) => m.commands.freezeFrame, keys: ['alt+f'], enabled: (s) => clipToHold(s) !== undefined, run: () => void freezeFrame() },
+  { id: 'saveFrame', group: 'clip', timeline: true, title: (m) => m.commands.saveFrame, keys: ['alt+s'], enabled: (s) => shows(s) && act.canEdit(s), run: () => void saveFrame() },
   { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
   { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },
   { id: 'link', group: 'clip', timeline: true, title: (m) => m.commands.link, keys: ['mod+l'], enabled: act.canLink, run: act.link },

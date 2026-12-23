@@ -109,6 +109,7 @@ export const agent: Agent = {
       move_item: 'Clip verschieben',
       trim_item: 'Clip trimmen',
       split_item: 'Clip teilen',
+      save_frame: 'Ein Bild aus dem Video speichern',
       delete_item: 'Clip löschen',
       move_items: 'Clips zusammen verschieben',
       ripple_delete: 'Clips löschen und Lücke schließen',

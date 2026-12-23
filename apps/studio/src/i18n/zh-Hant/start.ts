@@ -118,6 +118,8 @@ export const start: Pick<
     deleteClose: '刪除並補上空隙',
     selectAll: '全選',
     split: '在播放磁頭處分割',
+    freezeFrame: '定格畫面',
+    saveFrame: '儲存畫面',
     transition: '加入預設轉場',
     detach: '分離聲音',
     link: '連結',

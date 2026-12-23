@@ -1307,6 +1307,21 @@ pub fn insert_gap(seq: &Sequence, at: i64, length: i64, tracks: Option<&[String]
     b.plan()
 }
 
+/// [`insert_gap`] on every track that follows cuts and on `own` whether they do or not: room for something put there
+/// (a held picture).
+pub fn make_room(seq: &Sequence, at: i64, length: i64, own: &[String]) -> Plan {
+    let mut new_id = crate::new_id;
+    let mut b = Board::new(seq, &mut new_id);
+    for r in &mut b.rows {
+        if own.contains(&r.id) && !r.locked {
+            (r.ripples, r.own) = (true, true);
+        }
+    }
+    b.shift(at, length, None);
+    b.settle(false);
+    b.plan()
+}
+
 // Copies ---------------------------------------------------------------------------------------------------------
 
 /// Copies items, with their Subject-on-top copies, to right after the last of them ends, on their own tracks. Where they

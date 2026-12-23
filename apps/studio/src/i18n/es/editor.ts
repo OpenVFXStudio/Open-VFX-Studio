@@ -99,6 +99,8 @@ export const editorEs = {
     deleteClose: 'Eliminar y cerrar el hueco',
     selectAll: 'Seleccionar todo',
     split: 'Dividir en el cabezal',
+    freezeFrame: 'Congelar fotograma',
+    saveFrame: 'Guardar fotograma',
     transition: 'Añadir la transición predeterminada',
     detach: 'Separar el sonido',
     link: 'Vincular',

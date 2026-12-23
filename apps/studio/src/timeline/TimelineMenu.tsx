@@ -40,6 +40,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
     }
     const items: MenuItem[] = [
       entry('split', s, m),
+      ...(item.type === 'clip' ? [entry('freezeFrame', s, m), entry('saveFrame', s, m)] : []),
       entry('cut', s, m, { separatorBefore: true }),
       entry('copy', s, m),
       entry('duplicate', s, m),
