@@ -77,6 +77,7 @@ mod scene_examples;
 mod scene_packages;
 mod scene_page;
 mod server;
+mod smooth;
 mod sound;
 mod speed_routes;
 mod status;

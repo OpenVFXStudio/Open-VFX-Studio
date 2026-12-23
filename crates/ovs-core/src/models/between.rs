@@ -158,6 +158,12 @@ fn picture(quarters: i32, (w, h): (u32, u32)) -> Vec<u8> {
         .collect()
 }
 
+/// The try's picture, for the scripted models of the tests.
+#[doc(hidden)]
+pub fn tried(quarters: i32, size: (u32, u32)) -> Vec<u8> {
+    picture(quarters, size)
+}
+
 /// How far the pictures of a model are from the true ones.
 #[derive(Default)]
 struct Off {
