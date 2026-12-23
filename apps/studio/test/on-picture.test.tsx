@@ -43,8 +43,7 @@ beforeEach(() => {
   const fx = buildFixture()
   const take = (ops: Op[]) => {
     applied.push(ops)
-    const op = ops[0] as { item: string; patch: { transform: object } }
-    put(op.item, { transform: { ...itemNow(op.item).transform, ...op.patch.transform } })
+    for (const op of ops as unknown as { item: string; patch: { transform: object } }[]) put(op.item, { transform: { ...itemNow(op.item).transform, ...op.patch.transform } })
   }
   useStudio.setState({
     project: { ...fx.project, width: 1920, height: 1080 }, sequences: fx.sequences, currentSequence: fx.seqId, playhead: 120, selection: ['clipB'], playing: false, snapping: false, lang: 'en', toast: null, agentWork: { editing: [], stopped: null },
@@ -283,6 +282,115 @@ describe('dragging', () => {
     go(760, 100)
     drop(760, 100)
     expect(applied).toHaveLength(0)
+  })
+})
+
+describe('several at once', () => {
+  // clipA is a small picture at the lower left: x -720 to -240, y 135 to 405 from the middle. The box round both goes
+  // from -720 to 632 and from -540 to 405: its middle is at -44, -67.5, which is 458, 236 on the screen.
+  beforeEach(() => {
+    put('clipA', { transform: { ...T, scale: 0.25, x: -480, y: 270 } })
+    useStudio.setState({ selection: ['clipB', 'clipA'] })
+  })
+  const lock = (track: string) => {
+    const st = useStudio.getState()
+    const seq = st.sequences.get(st.currentSequence!)!
+    useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks: seq.tracks.map((t) => (t.id === track ? { ...t, locked: true } : t)) }]]) })
+  }
+  const changes = (i = 0) => Object.fromEntries((applied[i] as unknown as { item: string; patch: { transform: object } }[]).map((o) => [o.item, o.patch.transform]))
+  it('Ctrl or Shift on the picture chooses one more, and takes a chosen one out', () => {
+    useStudio.setState({ selection: ['clipB'] })
+    render(<Stage />)
+    fireEvent.pointerDown(on(), at(240, 400, { ctrlKey: true }))
+    expect(useStudio.getState().selection).toEqual(['clipA', 'clipB'])
+    drop(240, 400)
+    fireEvent.pointerDown(on(), at(240, 400, { shiftKey: true }))
+    expect(useStudio.getState().selection).toEqual(['clipA', 'clipB'])
+    drop(240, 400)
+    expect(useStudio.getState().selection).toEqual(['clipB'])
+    fireEvent.pointerDown(on(), at(300, 100, { ctrlKey: true }))
+    drop(300, 100)
+    expect(useStudio.getState().selection).toEqual(['clipB'])
+    expect(applied).toHaveLength(0)
+  })
+  it('one box lies round them; it is taken between them too, and they go as one edit', () => {
+    render(<><Stage /><PropertiesPanel /></>)
+    expect(place('nw')[0]).toBeCloseTo(12.5, 2)
+    expect(place('se')).toEqual([expect.closeTo((1592 / 1920) * 100, 2), 87.5])
+    press(on(), 400, 200)
+    go(420, 200)
+    expect(drawn()[0]).toBe(520)
+    expect((screen.getByTestId('prop-x-field') as HTMLInputElement).value).toBe('520')
+    drop(420, 200)
+    expect(applied).toHaveLength(1)
+    expect(changes()).toEqual({ clipB: { x: 520 }, clipA: { x: -440 } })
+  })
+  it('a click in the box chooses the one that is there alone', () => {
+    render(<Stage />)
+    press(on(), 240, 400)
+    drop(240, 400)
+    expect(useStudio.getState().selection).toEqual(['clipA'])
+  })
+  it('a corner scales them about the middle of the box, places and all', () => {
+    render(<Stage />)
+    press(screen.getByTestId('place-se'), 796, 472.5)
+    go(627, 354.375)
+    drop(627, 354.375)
+    expect(changes()).toEqual({ clipB: { scale: 0.25, x: 218, y: -168.75 }, clipA: { scale: 0.125, x: -262, y: 101.25 } })
+  })
+  it('the handle turns them about it, and the box turns along until it is let go', () => {
+    render(<Stage />)
+    press(screen.getByTestId('place-turn'), 458, 100)
+    go(594.25, 236.25)
+    const [a, b] = [place('nw'), place('ne')]
+    expect(a[0]).toBeCloseTo(b[0]!, 1)
+    drop(594.25, 236.25)
+    // A quarter turn: what was right of the middle is under it.
+    expect(changes()).toEqual({ clipB: { rotation: 90, x: 158.5, y: 456.5 }, clipA: { rotation: 90, x: -381.5, y: -503.5 } })
+    expect(place('nw')[1]).toBe(place('ne')[1])
+  })
+  it('one on a locked track stays, the others go, and it says so', () => {
+    lock('t2')
+    render(<Stage />)
+    expect(place('nw')[0]).toBeCloseTo(12.5, 2)
+    expect(place('ne')[0]).toBeCloseTo(37.5, 2)
+    press(on(), 720, 100)
+    go(740, 100)
+    drop(740, 100)
+    expect(changes()).toEqual({ clipA: { x: -440 } })
+    expect(JSON.stringify(useStudio.getState().toast)).toContain('stayed as it was')
+  })
+  it('all of them locked: nothing goes', () => {
+    lock('t1')
+    lock('t2')
+    render(<Stage />)
+    expect(screen.queryByTestId('place-nw')).toBeNull()
+    press(on(), 240, 400)
+    go(300, 400)
+    drop(300, 400)
+    expect(applied).toHaveLength(0)
+    expect(JSON.stringify(useStudio.getState().toast)).toContain('locked')
+  })
+  it('only those that are seen at the playhead go', () => {
+    act(() => useStudio.setState({ playhead: 60 }))
+    render(<Stage />)
+    press(on(), 240, 400)
+    go(260, 400)
+    drop(260, 400)
+    expect(changes()).toEqual({ clipA: { x: -440 } })
+  })
+  it('Escape puts all of them back; an arrow key moves all of them', () => {
+    render(<Stage />)
+    press(on(), 400, 200)
+    go(460, 200)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(drawn()[0]).toBe(480)
+    drop(460, 200)
+    expect(applied).toHaveLength(0)
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    fireEvent.keyUp(window, { key: 'ArrowRight' })
+    expect(applied).toHaveLength(1)
+    expect(changes()).toEqual({ clipB: { x: 481 }, clipA: { x: -479 } })
   })
 })
 
