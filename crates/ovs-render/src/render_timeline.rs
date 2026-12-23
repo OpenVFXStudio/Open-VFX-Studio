@@ -1856,6 +1856,9 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             wav_list.into_os_string(),
             os("-c"),
             os("copy"),
+            // Over 4 GB (three hours of 32-bit stereo) a WAV cannot say its length.
+            os("-rf64"),
+            os("auto"),
         ];
         let opts = RunOpts {
             cancel: Some(cancel.clone()),
