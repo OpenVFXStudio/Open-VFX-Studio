@@ -15,7 +15,7 @@ import { AgentLogo } from './AgentLogo'
 const toastError = (e: unknown) => useStudio.getState().showToast(plainError(e, t()))
 
 /** What the core says of an app's settings (`GET /api/connect/<app>`). `stale`: they start another copy of OVS. */
-type ConnectState = { mcp: 'ok' | 'missing' | 'stale'; skill: string; found: boolean }
+type ConnectState = { mcp: 'ok' | 'missing' | 'stale' | 'outdated'; skill: string; found: boolean }
 
 export function OwnApp() {
   const m = useT().agentWindow.own
@@ -126,9 +126,9 @@ function AppRow({ app }: { app: 'claude' | 'codex' }) {
       setBusy(false)
     }
   }
-  const setUp = st?.mcp === 'ok'
-  // Set up by an older OVS: its skills are brought up to date by the same request.
-  const update = setUp && st.skill !== 'ok'
+  const setUp = st?.mcp === 'ok' || st?.mcp === 'outdated'
+  // Set up by an older OVS: its skills and its entry are brought up to date by the same request.
+  const update = setUp && (st.skill !== 'ok' || st.mcp !== 'ok')
   const offer = update || (sessions === 0 && ((st && !setUp) || failed))
   return (
     <article data-testid={`app-${app}`} className="app-row" aria-label={name}>

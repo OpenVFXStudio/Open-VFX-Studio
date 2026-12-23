@@ -128,6 +128,7 @@ export const agent: Agent = {
       set_ducking: 'Musik unter Sprache leiser machen',
       mark_beats: 'Beats der Musik markieren',
       measure_loudness: 'Lautheit messen',
+      find_pauses: 'Sprechpausen finden',
       set_loudness: 'Lautheit für den Export festlegen',
       set_transform: 'Position oder Größe ändern',
       set_keys: 'Keyframes setzen',

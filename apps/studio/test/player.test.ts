@@ -3,7 +3,7 @@ import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { withSpeed } from '@ovs/project/timemap'
 import { valueAt, type Keyed } from '@ovs/project/keys'
 import type { ClipItem } from '@ovs/project'
-import { effectCrop, effectStandby, effectTiming, framesPast, layersAt, transportClock, madeMedia, madeMediaChanged, mediaTiming, onMadeMedia, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, shownClocks, shownTime, videoClocks, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
+import { cutsAhead, effectCrop, effectStandby, effectTiming, framesPast, layersAt, transportClock, madeMedia, madeMediaChanged, mediaTiming, onMadeMedia, maskRequest, maskedReady, MAX_EFFECT_HOSTS, mediaStep, needsResync, dbToVolume, followLinked, shownClocks, shownTime, videoClocks, placeStyle, sceneStandby, sequenceEnd, shownPicture, speedKey, speedReady, speedRequest, type LayerSource, type PlayerLayer } from '../src/preview/player'
 import { buildFixture } from './fixtures'
 
 const fx = buildFixture()
@@ -321,6 +321,33 @@ describe('masks in the preview (VFX spec)', () => {
     clip.mask = { asset: 'ki', invert: false, feather: 2, grow: 0 }
     const a = layersAt(150, { project, sequences: seqs, currentSequence: f.seqId }).find((l) => l.itemId === 'clipA')!
     expect(a).toMatchObject({ type: 'image', mask: { assetId: 'ki' } })
+  })
+})
+
+describe('player.cutsAhead', () => {
+  const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+  /** Clips of `len` frames one after the other, on `rows` tracks. */
+  const many = (len: number, rows = 1): LayerSource => {
+    const f = buildFixture()
+    const items = (r: number) => Array.from({ length: 20 }, (_, i) => ({ id: `c${r}-${i}`, type: 'clip', start: i * len, version: 1, asset: 'a', in: 0, out: len, volumeDb: 0, transform: T }))
+    const seq = { ...f.sequences.get(f.seqId)!, tracks: Array.from({ length: rows }, (_, r) => ({ id: `t${r}`, kind: 'video', name: 't', muted: false, items: items(r) })) }
+    return { project: f.project, sequences: new Map([[seq.id, seq]]), currentSequence: seq.id } as never
+  }
+  it('the cuts of the next two seconds, further at a higher speed, never past where playback goes back', () => {
+    expect(cutsAhead(0, 1, 1e9, many(50))).toEqual([50])
+    expect(cutsAhead(50, 1, 1e9, many(50))).toEqual([100])
+    expect(cutsAhead(0, 2, 1e9, many(50))).toEqual([50, 100])
+    expect(cutsAhead(0, 1, 50, many(50))).toEqual([])
+    expect(cutsAhead(0, 1, 1e9, many(100))).toEqual([])
+  })
+  it('as playback goes on none is missed where the resolved window ends', () => {
+    const src = many(50)
+    for (let f = 0; f < 900; f++) expect(cutsAhead(f, 1, 1e9, src)[0], `at ${f}`).toBe((Math.floor(f / 50) + 1) * 50)
+  })
+  it('few of quick cuts; all that the next one needs', () => {
+    expect(cutsAhead(0, 1, 1e9, many(5))).toHaveLength(6)
+    expect(cutsAhead(0, 1, 1e9, many(20, 4))).toEqual([20])
+    expect(cutsAhead(0, 1, 1e9, many(20, 9))).toEqual([20])
   })
 })
 

@@ -24,8 +24,13 @@ fn toml_string(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_default()
 }
 
-/// The `[mcp_servers.ovs]` block text (no trailing newline) using the given line ending.
-pub fn codex_block(l: &McpLaunch, eol: &str) -> String {
+/// How long Codex waits for one of OVS's tools. Its own 60 seconds end a wait for a render, a model or a mask
+/// (`get_job`'s waitSec goes up to 300) while the work goes on.
+pub const TOOL_TIMEOUT_SEC: u32 = 600;
+
+/// The `[mcp_servers.ovs]` block text (no trailing newline) using the given line ending. `own_timeout`: what the user set
+/// for `tool_timeout_sec` ([`own_timeout`]).
+pub fn codex_block(l: &McpLaunch, own_timeout: Option<&str>, eol: &str) -> String {
     let mut lines = vec![
         "[mcp_servers.ovs]".to_string(),
         format!("command = {}", toml_string(&l.command)),
@@ -47,7 +52,42 @@ pub fn codex_block(l: &McpLaunch, eol: &str) -> String {
     if !env.is_empty() {
         lines.push(format!("env = {{ {} }}", env.join(", ")));
     }
+    lines.push(match own_timeout {
+        Some(own) => format!("tool_timeout_sec = {own}"),
+        None => timeout_line(),
+    });
     lines.join(eol)
+}
+
+fn timeout_line() -> String {
+    format!("tool_timeout_sec = {TOOL_TIMEOUT_SEC}")
+}
+
+/// What the `[mcp_servers.ovs]` table of a config.toml text says for `tool_timeout_sec`, as written there.
+pub fn own_timeout(toml: &str) -> Option<&str> {
+    let (start, len) = find_header(toml)?;
+    line_of(table_body(&toml[start + len..]), "tool_timeout_sec").map(str::trim)
+}
+
+/// [`own_timeout`] of the user's Codex settings, in seconds.
+pub fn own_timeout_sec(home: &Path) -> Option<f64> {
+    let toml = std::fs::read_to_string(config_path(home)).ok()?;
+    let own = own_timeout(&toml)?.split('#').next()?;
+    let sec: f64 = own.trim().replace('_', "").parse().ok()?;
+    (sec.is_finite() && sec > 0.0).then_some(sec)
+}
+
+/// What of `rest`, the text after a table's header, belongs to the table.
+fn table_body(rest: &str) -> &str {
+    &rest[..next_table(rest).unwrap_or(rest.len())]
+}
+
+/// What follows `key =` in a table's lines.
+fn line_of<'a>(body: &'a str, key: &str) -> Option<&'a str> {
+    body.lines().find_map(|line| {
+        let (k, v) = line.split_once('=')?;
+        (k.trim() == key).then_some(v)
+    })
 }
 
 /// `^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:ovs|"ovs")[ \t]*\][ \t]*(?:#[^\r\n]*)?$` on one line's text.
@@ -121,18 +161,27 @@ fn trailing_newlines(s: &str) -> &str {
     &s[end..]
 }
 
-/// Adds or replaces the `[mcp_servers.ovs]` table in a config.toml text; everything else is left untouched.
+/// Adds or replaces the `[mcp_servers.ovs]` table in a config.toml text; everything else is left untouched. A table that
+/// starts this OVS and only lacks the time a tool may take gets that line; a time the user set stays in every case.
 pub fn upsert_codex_block(toml: &str, l: &McpLaunch) -> String {
     let eol = if toml.contains("\r\n") { "\r\n" } else { "\n" };
     if let Some((start, len)) = find_header(toml) {
         let after = start + len;
+        if mcp_state(toml, l) == "outdated" {
+            return format!(
+                "{}{eol}{}{}",
+                &toml[..after],
+                timeout_line(),
+                &toml[after..]
+            );
+        }
         // Keep the blank-line/newline separation that follows the old block.
         let end = next_table(&toml[after..]).map_or(toml.len(), |i| after + i);
         let trailing = trailing_newlines(&toml[start..end]);
         return format!(
             "{}{}{}{}",
             &toml[..start],
-            codex_block(l, eol),
+            codex_block(l, own_timeout(toml), eol),
             trailing,
             &toml[end..]
         );
@@ -144,7 +193,7 @@ pub fn upsert_codex_block(toml: &str, l: &McpLaunch) -> String {
     } else {
         format!("{eol}{eol}")
     };
-    format!("{toml}{sep}{}{eol}", codex_block(l, eol))
+    format!("{toml}{sep}{}{eol}", codex_block(l, None, eol))
 }
 
 /// A TOML value of one line as JSON: a basic string or an array of them reads the same; a literal string ('…') is one
@@ -163,19 +212,14 @@ fn toml_value(text: &str) -> Option<serde_json::Value> {
         .ok()
 }
 
-/// `ok` when the `[mcp_servers.ovs]` table starts this OVS, `stale` when it starts another, `missing` without one.
+/// `ok` when the `[mcp_servers.ovs]` table starts this OVS, `outdated` when it does but was written by an older one (no
+/// `tool_timeout_sec`), `stale` when it starts another, `missing` without one.
 fn mcp_state(toml: &str, l: &McpLaunch) -> &'static str {
     let Some((start, len)) = find_header(toml) else {
         return "missing";
     };
-    let body = &toml[start + len..];
-    let body = &body[..next_table(body).unwrap_or(body.len())];
-    let value = |key: &str| {
-        body.lines().find_map(|line| {
-            let (k, v) = line.split_once('=')?;
-            (k.trim() == key).then(|| toml_value(v)).flatten()
-        })
-    };
+    let body = table_body(&toml[start + len..]);
+    let value = |key: &str| line_of(body, key).and_then(toml_value);
     let same_command = value("command")
         .and_then(|v| {
             v.as_str()
@@ -183,10 +227,12 @@ fn mcp_state(toml: &str, l: &McpLaunch) -> &'static str {
         })
         .unwrap_or(false);
     let same_args = value("args").is_some_and(|v| v == serde_json::json!(l.args));
-    if same_command && same_args {
-        "ok"
-    } else {
+    if !(same_command && same_args) {
         "stale"
+    } else if own_timeout(toml).is_none() {
+        "outdated"
+    } else {
+        "ok"
     }
 }
 

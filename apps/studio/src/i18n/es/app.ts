@@ -105,6 +105,7 @@ export const appEs = {
       set_ducking: 'Bajar la música con la voz',
       mark_beats: 'Marcar el ritmo de la música',
       measure_loudness: 'Medir la sonoridad',
+      find_pauses: 'Buscar las pausas al hablar',
       set_loudness: 'Fijar la sonoridad de la exportación',
       set_transform: 'Cambiar la posición o el tamaño',
       set_keys: 'Poner fotogramas clave',
@@ -569,6 +570,8 @@ export const appEs = {
     noPlace: (name) => `No hay más espacio: el clip siguiente de la pista ${name} está justo ahí.`,
     splitNotHere: 'Pon el cabezal sobre el clip seleccionado para dividirlo.',
     splitNothing: 'No hay nada que dividir en el cabezal.',
+    noClipHere: 'No hay ningún clip en el cabezal.',
+    noGapHere: 'Selecciona un clip para eliminarlo o pon el cabezal en un hueco.',
     toolbar: 'Herramientas de la línea de tiempo',
     hint: {
       select: 'Arrastra un clip para moverlo, o su borde para cambiar su duración',
