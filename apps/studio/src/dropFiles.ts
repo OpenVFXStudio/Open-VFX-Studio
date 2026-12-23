@@ -67,6 +67,8 @@ export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at
 export async function importDropped(dropped: string[], place?: { at: number; track?: string }): Promise<void> {
   const st = useStudio.getState()
   if (!st.project) return st.showToast(t().drop.noProject)
+  // The timeline they were dropped on: another may be open by the time they are here.
+  const on = st.currentSequence
   const subtitles = dropped.filter(isSubtitles)
   if (subtitles.length) await bringIn(subtitles, place?.at)
   const paths = dropped.filter((p) => !isSubtitles(p))
@@ -76,7 +78,8 @@ export async function importDropped(dropped: string[], place?: { at: number; tra
     // A clip needs its asset known here first: when the live update has not brought them yet, ask for the project.
     if (place && assets.some((x) => !useStudio.getState().project?.assets[x.id])) await useStudio.getState().resync()
     const now = useStudio.getState()
-    const seq = now.currentSequence ? now.sequences.get(now.currentSequence) : undefined
+    const seq = on ? now.sequences.get(on) : undefined
+    if (now.dir !== st.dir) return
     if (place && seq && now.project) {
       const ops = dropOps(seq, assets, now.project.fps, place)
       if (ops.length) await now.applyLocal(ops)
