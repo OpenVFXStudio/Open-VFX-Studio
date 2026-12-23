@@ -165,6 +165,9 @@ pub enum CoreEvent {
         rev: u64,
         problem: Option<crate::saving::SaveProblem>,
     },
+    /// The recent projects changed (one removed or found again), or a drive answered whether its projects are still
+    /// there: the home screen reads `GET /api/recent` again.
+    Recent {},
     /// A project was opened/created: clients must re-sync (R30).
     Project {
         rev: u64,
