@@ -702,7 +702,7 @@ pub async fn run(
         let mut job = engine_job(&req.recipe, &req.inputs, &out);
         // Whisper alone is asked with a prompt; another model writes what it writes.
         let with_ums = req.captions.words_of.as_deref() == Some(super::said::WITH_UMS);
-        if with_ums && req.recipe.runner == "asr" {
+        if with_ums && req.recipe.runner.as_deref() == Some("asr") {
             let home = m.paths.home.clone();
             let read = move || crate::fillers::for_model(&crate::settings::load_settings(&home));
             job["inputs"]["ums"] = tokio::task::spawn_blocking(read)

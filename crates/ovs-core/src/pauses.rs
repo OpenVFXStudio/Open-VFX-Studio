@@ -45,6 +45,7 @@ const FAR: f64 = 4.0;
 /// Sounds without a word (steps): this much quiet lies between two of them, one is this long at least and at most.
 const APART: i64 = 18;
 const SOUND: (i64, i64) = (10, 150);
+const IN_A_ROW: usize = 2;
 /// How much of the sound a word usually has for each of its letters it needs for certain.
 const NEEDS: f64 = 0.4;
 
@@ -201,15 +202,12 @@ fn wordless(talk: &[(i64, i64)], words: &[Said]) -> Vec<(i64, i64)> {
     }
     let far = FAR * STEPS;
     let spoken = |r: &(i64, i64)| words.iter().any(|w| shared(r, w.0 - far, w.1 + far) > 0.0);
-    // Several in one place are speech that the model left out, not ums.
+    // More in a row are speech that the model left out, not ums.
     let free: Vec<usize> = (0..runs.len()).filter(|i| !taken[*i]).collect();
-    let alone = |i: usize| {
-        let side = |j: Option<usize>| j.is_some_and(|j| j < runs.len() && !taken[j]);
-        !(side(i.checked_sub(1)) || side(Some(i + 1)))
-    };
-    free.into_iter()
-        .filter(|i| alone(*i))
-        .map(|i| runs[i])
+    free.chunk_by(|a, b| b - a == 1)
+        .filter(|row| row.len() <= IN_A_ROW)
+        .flatten()
+        .map(|i| runs[*i])
         .filter(|r| (SOUND.0..=SOUND.1).contains(&(r.1 - r.0)) && spoken(r))
         .collect()
 }
@@ -532,7 +530,7 @@ mod tests {
         // A word that needs all of it, and a number.
         let words = [
             w(0.2, 0.6, "so"),
-            w(1.0, 2.9, " understanding"),
+            w(1.0, 2.9, " misunderstandings"),
             w(3.0, 3.4, " home"),
         ];
         assert_eq!(wordless(&talk, &words), []);
