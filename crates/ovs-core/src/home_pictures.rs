@@ -378,12 +378,14 @@ impl Maker {
         for (name, wide, px) in files {
             let size = (wide as i64, (px.len() / wide) as i64);
             let jpeg = crate::frame_sheet::jpeg(&s.dir, size, px.as_flattened()).await?;
+            // Not flushed: made again when it is not whole.
             tokio::fs::write(set.path().join(name), jpeg)
                 .await
                 .map_err(io)?;
         }
         let key = crate::jobs::hex(&crate::jobs::random_bytes(16).map_err(io)?);
         let to = folder(&self.app.home).join(&key);
+        // Not flushed: as above.
         tokio::fs::rename(set.path(), &to).await.map_err(io)?;
         set.keep();
         Ok(Some(Pictures {
@@ -407,6 +409,7 @@ impl Maker {
         let req = s.frame(&self.app, &self.rig, start, loop_long(p.width, p.height));
         let (_scratch, made) = render_loop(req, n).await?;
         let to = folder(&self.app.home).join(&p.key).join(LOOP_FILE);
+        // Not flushed: as above.
         tokio::fs::rename(&made, &to).await.map_err(io)?;
         Ok(Some(Pictures {
             loop_from: Some((p.at - start) as f64 / fps),

@@ -47,7 +47,8 @@ fn built(tmp: TempDir, file: &std::path::Path, secs: i64, clips: Vec<Item>) -> B
 /// How bright every frame of the render is, 0 to 255.
 async fn frames(b: &Built, chunk_sec: f64) -> Vec<u8> {
     let out = b.project_dir.join("결과 out.mp4");
-    render(b, &out, chunk_sec).await.unwrap();
+    // A second export has a name of its own.
+    let out = render(b, &out, chunk_sec).await.unwrap().out_file;
     let r = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
         .args(["-v", "error", "-i"])
         .arg(&out)

@@ -13,7 +13,7 @@
   "commercial": true,
   "reviewed": true,
   "vramGb": 6,
-  "diskGb": 5,
+  "diskGb": 1.6,
   "platforms": {
     "windows-nvidia": "works",
     "windows-none": "slower",

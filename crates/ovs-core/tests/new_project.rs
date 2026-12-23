@@ -183,7 +183,9 @@ async fn files_make_a_project_in_the_first_ones_shape_and_rate() {
     );
 
     // All of it is one step.
-    let u = core.post("/api/undo", json!({})).await;
+    let h = core.get("/api/history?summary=1").await.json();
+    let last = h["entries"].as_array().unwrap().last().unwrap()["id"].clone();
+    let u = core.post("/api/undo", json!({ "entryId": last })).await;
     assert_eq!(u.status, 200, "{}", u.text());
     let p = core.get("/api/project").await.json()["project"].clone();
     assert_eq!(p["assets"], json!({}));
