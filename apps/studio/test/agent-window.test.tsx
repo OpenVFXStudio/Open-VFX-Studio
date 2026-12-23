@@ -338,6 +338,14 @@ describe('In your own app', () => {
     await waitFor(async () => expect(within(await row('claude')).queryByRole('button')).toBeNull())
   })
 
+  it('an entry an older OVS wrote for Codex is updated with one button', async () => {
+    setups.codex = { mcp: 'outdated', skill: 'ok', cli: false, found: true }
+    render(<ChatPanel />)
+    const codex = await row('codex')
+    fireEvent.click(await within(codex).findByRole('button', { name: 'Update Codex' }))
+    await waitFor(() => expect(within(codex).queryByRole('button')).toBeNull())
+  })
+
   it('connected: how many sessions when more than one, and which one works', async () => {
     useStudio.setState({ agents: [session('a', 'claude-code'), session('b', 'codex-mcp-client'), session('c', 'claude-code', true)] })
     render(<ChatPanel />)

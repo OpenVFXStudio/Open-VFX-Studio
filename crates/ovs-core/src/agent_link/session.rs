@@ -333,7 +333,13 @@ impl<'a> Talk<'a> {
                 let program = self.find(Maker::Codex).await?;
                 let (set, lose) = codex::env(key.as_deref());
                 let args = codex::args(&open.dir);
-                let link = codex::CodexLink::new(open, key.is_some());
+                let own = blocking(|| {
+                    crate::claude_connect::agents_home_from_env()
+                        .or_else(std::env::home_dir)
+                        .and_then(|h| crate::codex_connect::own_timeout_sec(&h))
+                })
+                .await?;
+                let link = codex::CodexLink::new(open, key.is_some()).tool_timeout(own);
                 let mut launch = launch(Maker::Codex, program, args, set, lose);
                 // It is told the project's folder in its own language (see `codex::args`).
                 launch.start_in = Some(deps.home.clone());

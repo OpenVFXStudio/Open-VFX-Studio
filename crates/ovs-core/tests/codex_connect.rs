@@ -3,7 +3,7 @@ use crate::common;
 
 use common::*;
 use ovs_core::McpLaunch;
-use ovs_core::codex_connect::{CodexSetup, config_path, connect, state};
+use ovs_core::codex_connect::{CodexSetup, config_path, connect, own_timeout, state};
 
 fn setup(home: &std::path::Path, command: &str) -> CodexSetup {
     CodexSetup {
@@ -60,6 +60,41 @@ fn another_ovs_is_stale_and_the_users_own_lines_are_not() {
     assert_eq!(state(&s).mcp, if cfg!(windows) { "ok" } else { "stale" });
     std::fs::write(config_path(home), "[mcp_servers.ovs]\ncommand = [broken\n").unwrap();
     assert_eq!(state(&s).mcp, "stale");
+}
+
+/// Codex gives a tool call 60 seconds, a wait for a render or a model takes longer: the table says 600. One an older OVS
+/// wrote, without it, is out of date and gets that line only; a time the user set stays, also when the table is renewed.
+#[test]
+fn a_tool_call_gets_ten_minutes_unless_the_user_said_otherwise() {
+    let tmp = Tmp::new("ovs-codex-home-");
+    let home = tmp.path();
+    let s = setup(home, "ovs");
+    connect(&s).unwrap();
+    assert!(read(&config_path(home)).ends_with("args = [\"mcp\"]\ntool_timeout_sec = 600\n"));
+
+    let old = "a = 1\r\n[mcp_servers.ovs] # mine\r\ncommand = \"ovs\"\r\nargs = [\"mcp\"]\r\nstartup_timeout_sec = 30\r\n\r\n[tui]\r\ntool_timeout_sec = 5\r\n";
+    std::fs::write(config_path(home), old).unwrap();
+    let st = state(&s);
+    assert_eq!(st.mcp, "outdated");
+    assert!(!st.done());
+    assert_eq!(connect(&s).unwrap().len(), 1);
+    assert_eq!(
+        read(&config_path(home)),
+        old.replace("# mine\r\n", "# mine\r\ntool_timeout_sec = 600\r\n")
+    );
+    assert!(state(&s).done());
+
+    let theirs = "[mcp_servers.ovs]\ncommand = \"ovs\"\nargs = [\"mcp\"]\n tool_timeout_sec = 1_200 # slow PC\n";
+    std::fs::write(config_path(home), theirs).unwrap();
+    assert!(state(&s).done());
+    assert_eq!(own_timeout(theirs), Some("1_200 # slow PC"));
+    assert!(connect(&s).unwrap().is_empty());
+    assert_eq!(read(&config_path(home)), theirs);
+    connect(&setup(home, "ovs-moved")).unwrap();
+    let renewed = read(&config_path(home));
+    assert!(renewed.contains("command = \"ovs-moved\""), "{renewed}");
+    assert!(renewed.contains("tool_timeout_sec = 1_200 # slow PC\n"), "{renewed}");
+    assert_eq!(renewed.matches("tool_timeout_sec").count(), 1);
 }
 
 /// An older guide is brought up to date, the old one kept beside it.
