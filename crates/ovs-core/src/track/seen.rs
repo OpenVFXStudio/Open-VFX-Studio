@@ -61,8 +61,8 @@ pub(super) fn at(seen: &[Seen], f: i64) -> Option<Spot> {
 pub(super) enum Who {
     Words {
         words: String,
-        finder: Recipe,
-        outline: Recipe,
+        finder: Box<Recipe>,
+        outline: Box<Recipe>,
     },
     Pointed(Pointed),
 }
@@ -76,7 +76,7 @@ pub(super) struct Pointed {
     /// The file's frame it was pointed at on.
     at: i64,
     /// None: by the picture itself.
-    outline: Option<Recipe>,
+    outline: Option<Box<Recipe>>,
 }
 
 impl Who {
@@ -89,8 +89,8 @@ impl Who {
                 models()?;
                 Ok(Who::Words {
                     words: words.clone(),
-                    finder: pick_model(m, "detect")?,
-                    outline: pick_model(m, "sam-mask")?,
+                    finder: Box::new(pick_model(m, "detect")?),
+                    outline: Box::new(pick_model(m, "sam-mask")?),
                 })
             }
             Keep::At {
@@ -101,7 +101,7 @@ impl Who {
                 let outline = match method {
                     Method::Object => {
                         models()?;
-                        Some(pick_model(m, "sam-mask")?)
+                        Some(Box::new(pick_model(m, "sam-mask")?))
                     }
                     Method::Area => None,
                 };
