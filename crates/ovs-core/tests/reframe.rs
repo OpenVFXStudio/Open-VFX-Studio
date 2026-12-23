@@ -586,3 +586,38 @@ async fn what_cannot_be_done_is_said() {
         (409, "NothingOver".into())
     );
 }
+
+/// Without a timeline named it is the open one, in that one's own shape.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_timeline_is_meant_and_its_own_size_counts() {
+    let p = setup().await;
+    let make = json!({ "do": "duplicate", "timeline": p.seq, "name": "1:1", "width": 1080, "height": 1080, "actor": human() });
+    let r = p.core.post("/api/timelines", make).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let square = r.json()["timeline"].as_str().unwrap().to_string();
+    let open = json!({ "do": "open", "timeline": square });
+    assert_eq!(p.core.post("/api/timelines", open).await.status, 200);
+    let was = p.item("c").await;
+
+    p.models(|_| vec![]);
+    let r = (p.core)
+        .post(
+            "/api/track/reframe",
+            json!({ "find": "person", "actor": human() }),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let j = job_done(&p.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let s = (p.core.get(&format!("/api/sequence/{square}")))
+        .await
+        .json();
+    let c = items_of(&s)
+        .into_iter()
+        .find(|i| i["type"] == "clip")
+        .unwrap();
+    // The picture is 1920 wide there; in the second shot the card stands 660 px from its middle, and 420 can be moved.
+    let x = keyed(&c["transform"]["x"]);
+    assert!((x.at(90.0) + 420.0).abs() < 1.0, "{c}");
+    assert_eq!(p.item("c").await, was, "the other timeline stays");
+}
