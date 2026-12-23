@@ -340,9 +340,12 @@ impl Project {
     }
 
     /// Takes the newest edit back.
+    /// Takes the last edit back; what OVS notes of a new file by itself (its preview is ready) is none.
     pub async fn undo(&self) {
         let h = self.core.get("/api/history").await.json();
-        let e = h["entries"].as_array().unwrap().last().unwrap()["id"].clone();
+        let own = json!(ovs_core::service::system_actor().name);
+        let mut last = h["entries"].as_array().unwrap().iter().rev();
+        let e = last.find(|e| e["actor"]["name"] != own).unwrap()["id"].clone();
         let r = self
             .core
             .post("/api/undo", json!({ "entryId": e, "actor": human() }))

@@ -263,18 +263,25 @@ fn made(p: &Project) -> Vec<PathBuf> {
     all
 }
 
-/// Every frame of a smooth file shows the bar where it was at that moment, `place(speed frame)` of the source.
+/// Every frame of a smooth file shows the bar where it was at that moment, `place(speed frame)` of the source, whose
+/// pictures are 1 apart.
 fn holds(file: &Path, from: i64, place: impl Fn(i64) -> f64) {
+    holds_apart(1.0, file, from, place);
+}
+
+/// The same for a source whose pictures are `gap` apart.
+fn holds_apart(gap: f64, file: &Path, from: i64, place: impl Fn(i64) -> f64) {
+    let (last, half) = (60.0 - gap, 60.0 - gap / 2.0);
     let all = bars(&read(file));
     for (j, (left, other)) in all.iter().enumerate() {
         let k = place(from + j as i64);
         // Halfway, which is nearer is a rounding of the file's times.
-        if (k - 59.5).abs() < 0.01 {
+        if (k - half).abs() < 0.01 {
             continue;
         }
         // Between two shots the nearer one, and the later one from the middle on.
-        let k = if k > 59.0 && k < 60.0 {
-            if k < 59.5 { 59.0 } else { 60.0 }
+        let k = if k > last && k < 60.0 {
+            if k < half { last } else { 60.0 }
         } else {
             k
         };
@@ -449,7 +456,7 @@ async fn a_fast_recording_needs_no_model() {
     let result = done(&p, json!({})).await;
     assert_eq!(result, json!({ "applied": ["c"], "model": null }));
     let from = preview(&p).await["from"].as_i64().unwrap();
-    holds(&made(&p)[0], from, |m| 30.0 + m as f64 / 4.0);
+    holds_apart(0.25, &made(&p)[0], from, |m| 30.0 + m as f64 / 4.0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
