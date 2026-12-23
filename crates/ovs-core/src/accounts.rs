@@ -37,7 +37,7 @@ use crate::events::CoreEvent;
 use crate::routes::{Body, Fields};
 pub use crate::secrets::hf_token;
 use crate::secrets::{
-    HF_ACCOUNT, HfCredential, HfVia, Secrets, hf_entry_lock, hf_forget_unsaved, now_ms,
+    HF_ACCOUNT, HfCredential, HfVia, Secrets, hf_entry_lock, hf_forget_unsaved, keeper, now_ms,
     read_hf_now, write_hf,
 };
 use crate::server::AppState;
@@ -133,7 +133,8 @@ fn keychain(e: impl std::fmt::Display) -> ApiError {
         StatusCode::INTERNAL_SERVER_ERROR,
         "Keychain",
         format!(
-            "Could not save your Hugging Face account in Windows Credential Manager: {e}. Try again; if it keeps failing, connect again."
+            "Could not save your Hugging Face account in {}: {e}. Try again; if it keeps failing, connect again.",
+            keeper()
         ),
     )
 }
@@ -143,7 +144,10 @@ fn keychain_unsaved() -> ApiError {
     ApiError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Keychain",
-        "Could not save your Hugging Face account in Windows Credential Manager. Try again; if it keeps failing, connect again.",
+        format!(
+            "Could not save your Hugging Face account in {}. Try again; if it keeps failing, connect again.",
+            keeper()
+        ),
     )
 }
 
@@ -289,7 +293,7 @@ async fn put_account(State(app): State<AppState>, Body(b): Body) -> ApiResult<Js
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Keychain",
-                format!("Could not save your Hugging Face token in Windows Credential Manager: {e}. Try again; if it keeps failing, paste it again."),
+                format!("Could not save your Hugging Face token in {}: {e}. Try again; if it keeps failing, paste it again.", keeper()),
             )
         })?;
         hf_forget_unsaved(secrets.as_ref());
@@ -315,7 +319,10 @@ async fn delete_account(State(app): State<AppState>) -> ApiResult<Json<Value>> {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Keychain",
-            format!("Could not remove your Hugging Face sign-in from Windows Credential Manager: {e}. Try again."),
+            format!(
+                "Could not remove your Hugging Face sign-in from {}: {e}. Try again.",
+                keeper()
+            ),
         )
     })?;
     let account = not_connected();

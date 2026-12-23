@@ -14,6 +14,8 @@ import {
   phaseOf,
   PhaseWatch,
   recError,
+  screenRefused,
+  systemAllows,
   recorderBounds,
   recorderUrl,
   RECORDER_SIZES,
@@ -171,6 +173,44 @@ describe('mediaAllowed', () => {
   it('other permissions as before (allowed)', () => {
     expect(mediaAllowed('notifications', 'https://example.com/', core)).toBe(true)
     expect(mediaAllowed('display-capture', 'http://127.0.0.1:4100/', core)).toBe(true)
+  })
+})
+
+describe('systemAllows', () => {
+  it('asks macOS for each device a page wants, and one no is a no', async () => {
+    const asked: string[] = []
+    const ask = (no: string) => async (k: string) => {
+      asked.push(k)
+      return k !== no
+    }
+    expect(await systemAllows('media', ['video'], ask(''))).toBe(true)
+    expect(await systemAllows('media', ['audio'], ask('microphone'))).toBe(false)
+    expect(await systemAllows('media', ['video', 'audio'], ask('microphone'))).toBe(false)
+    expect(asked).toEqual(['camera', 'microphone', 'camera', 'microphone'])
+  })
+  it('asks nothing for anything else, or on a system that does not ask for its programs', async () => {
+    const never = async () => {
+      throw new Error('asked')
+    }
+    expect(await systemAllows('notifications', undefined, never)).toBe(true)
+    expect(await systemAllows('media', undefined, never)).toBe(true)
+    expect(await systemAllows('media', ['video'], null)).toBe(true)
+  })
+  it('a question that fails is a no', async () => {
+    expect(await systemAllows('media', ['audio'], async () => Promise.reject(new Error('x')))).toBe(false)
+  })
+})
+
+describe('screenRefused', () => {
+  it('only macOS keeps the screen from a program', () => {
+    expect(screenRefused('darwin', 'denied')).toEqual({ code: 'NoPermission', device: 'screen', message: expect.stringContaining('System Settings') })
+    expect(screenRefused('darwin', 'not-determined')?.code).toBe('NoPermission')
+    expect(screenRefused('darwin', 'granted')).toBeNull()
+    expect(screenRefused('win32', 'denied')).toBeNull()
+    expect(screenRefused('linux', 'unknown')).toBeNull()
+  })
+  it('keeps which device it was on its way to the page', () => {
+    expect(recError(screenRefused('darwin', 'denied'))).toMatchObject({ code: 'NoPermission', device: 'screen' })
   })
 })
 

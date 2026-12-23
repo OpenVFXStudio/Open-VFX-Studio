@@ -9,6 +9,28 @@ pub const SERVICE: &str = "open-vfx-studio";
 /// The accounts (key providers) a key can be stored for.
 pub const PROVIDERS: [&str; 2] = ["anthropic", "openai"];
 
+/// What a user knows the OS keychain as, for messages: "saved in {}".
+pub fn keeper() -> &'static str {
+    keeper_on(std::env::consts::OS)
+}
+
+fn keeper_on(os: &str) -> &'static str {
+    match os {
+        "macos" => "the Mac's keychain",
+        "windows" => "Windows Credential Manager",
+        _ => "this computer's keyring",
+    }
+}
+
+#[cfg(test)]
+mod keeper_test {
+    #[test]
+    fn is_named_as_each_system_names_it() {
+        assert_eq!(super::keeper_on("macos"), "the Mac's keychain");
+        assert_eq!(super::keeper_on("windows"), "Windows Credential Manager");
+    }
+}
+
 /// Where the agents' keys live. All calls may block (the OS keychain).
 pub trait Secrets: Send + Sync {
     /// The stored key, or `None` (also when the keychain cannot be read).

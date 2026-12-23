@@ -2565,6 +2565,8 @@ export const en = {
     coreRestarted: 'OVS restarted. What was recorded is kept.',
     recordingEnded: 'OVS ended the recording. What was recorded is kept.',
     noScreen: 'The screen or window could not be recorded. It may have closed.',
+    /** Only a Mac keeps the screen from a program. */
+    noScreenPermission: 'OVS may not record the screen. Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then open OVS again.',
     screenBusy: 'The screen could not be recorded right now. Try again.',
     nothingToRecord: 'Nothing was chosen to record.',
     busy: 'A recording is already running.',

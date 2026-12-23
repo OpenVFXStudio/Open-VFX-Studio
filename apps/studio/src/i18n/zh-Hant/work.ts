@@ -832,6 +832,7 @@ export const work: Pick<
     coreRestarted: 'OVS 重新啟動了。已錄下的內容會保留。',
     recordingEnded: 'OVS 結束了錄製。已錄下的內容會保留。',
     noScreen: '無法錄製螢幕或視窗。它可能已經關閉。',
+    noScreenPermission: 'OVS 無法錄製螢幕。請到「系統設定」›「隱私權與安全性」›「螢幕與系統錄音」允許，然後重新開啟 OVS。',
     screenBusy: '目前無法錄製螢幕。請再試一次。',
     nothingToRecord: '沒有選擇要錄製的內容。',
     busy: '已經在錄製了。',

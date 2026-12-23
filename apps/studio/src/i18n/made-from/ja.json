@@ -2999,6 +2999,7 @@
  "recording.coreRestarted": "4701c50c",
  "recording.recordingEnded": "28a1dae6",
  "recording.noScreen": "120ffb57",
+ "recording.noScreenPermission": "9e5e7fcf",
  "recording.screenBusy": "a217a5a2",
  "recording.nothingToRecord": "90e86237",
  "recording.busy": "c362c3ea",

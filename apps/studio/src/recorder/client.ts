@@ -7,8 +7,8 @@ import { recError, viewOf, type CoreReply, type OpenSource, type OvsRecorder, ty
 import { Capture, browserCaptureDeps } from './capture'
 import { t } from '../i18n'
 
-/** A failure the bar shows: `code` picks the words in the user's language; `device` for camera or mic problems. */
-export type BarError = RecError & { device?: 'camera' | 'mic' }
+/** A failure the bar shows: `code` picks the words in the user's language; `device` for camera, mic or (on a Mac) screen problems. */
+export type BarError = RecError & { device?: 'camera' | 'mic' | 'screen' }
 
 export type BarState =
   | { mode: 'hidden' }

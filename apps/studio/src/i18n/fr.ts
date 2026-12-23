@@ -2392,6 +2392,7 @@ export const fr: Messages = {
     coreRestarted: 'OVS a redémarré. Ce qui a été capturé est gardé.',
     recordingEnded: 'OVS a mis fin à la capture. Ce qui a été capturé est gardé.',
     noScreen: 'Impossible de capturer l’écran ou la fenêtre. La fenêtre a peut-être été fermée.',
+    noScreenPermission: 'OVS ne peut pas enregistrer l’écran. Autorisez-le dans Réglages Système › Confidentialité et sécurité › Enregistrement de l’écran et des sons du système, puis rouvrez OVS.',
     screenBusy: 'Impossible de capturer l’écran pour le moment. Réessayez.',
     nothingToRecord: 'Rien n’a été choisi pour la capture.',
     busy: 'Une capture est déjà en cours.',

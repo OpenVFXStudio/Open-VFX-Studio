@@ -4862,7 +4862,7 @@ async fn a_renewal_the_keychain_blocks_answers_500_keychain_and_downloads_nothin
         e["message"]
             .as_str()
             .unwrap()
-            .contains("Windows Credential Manager"),
+            .contains(ovs_core::secrets::keeper()),
         "{e}"
     );
     assert!(envs_of(&s, "fetch").is_empty());

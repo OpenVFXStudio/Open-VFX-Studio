@@ -574,6 +574,7 @@ export const workJa: Pick<Messages, Part> = {
     coreRestarted: 'OVS が再起動しました。ここまでの録画は残っています。',
     recordingEnded: 'OVS が録画を終了しました。ここまでの録画は残っています。',
     noScreen: '画面またはウィンドウを録画できませんでした。閉じられた可能性があります。',
+    noScreenPermission: 'OVS に画面の収録が許可されていません。「システム設定 › プライバシーとセキュリティ › 画面収録とシステムオーディオ録音」で許可してから、OVS を開き直してください。',
     screenBusy: '今は画面を録画できませんでした。もう一度お試しください。',
     nothingToRecord: '録画するものが選ばれていません。',
     busy: 'すでに録画中です。',

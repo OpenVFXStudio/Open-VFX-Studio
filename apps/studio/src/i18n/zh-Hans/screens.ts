@@ -1096,6 +1096,7 @@ export const screens: Pick<Messages, Screens> = {
     coreRestarted: 'OVS 已重启。已录制的内容已保留。',
     recordingEnded: 'OVS 结束了录制。已录制的内容已保留。',
     noScreen: '无法录制该屏幕或窗口。它可能已关闭。',
+    noScreenPermission: 'OVS 无权录制屏幕。请在“系统设置 › 隐私与安全 › 录屏与系统录音”中允许，然后重新打开 OVS。',
     screenBusy: '现在无法录制屏幕。请重试。',
     nothingToRecord: '没有选择要录制的内容。',
     busy: '已有录制正在进行。',

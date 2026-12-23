@@ -27,6 +27,8 @@ import {
   settleLostPage,
   recorderBounds,
   recorderUrl,
+  screenRefused,
+  systemAllows,
   REC_CHUNK,
   REC_CORE,
   REC_DISK_ERROR,
@@ -238,7 +240,12 @@ export function startRecorder(deps: RecorderDeps): Recorder {
   // ── Screens and windows ──────────────────────────────────────────────────────────────────────────────────────────
   const primaryId = () => String(screen.getPrimaryDisplay().id)
   async function listSources(thumbnails: boolean) {
-    const found = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: thumbnails ? { width: 320, height: 180 } : { width: 0, height: 0 }, fetchWindowIcons: false })
+    const list = desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: thumbnails ? { width: 320, height: 180 } : { width: 0, height: 0 }, fetchWindowIcons: false })
+    // Asking for the list is what makes macOS ask the user, so its answer is looked at after.
+    await list.catch(() => undefined)
+    const refused = process.platform === 'darwin' ? screenRefused(process.platform, systemPreferences.getMediaAccessStatus('screen')) : null
+    if (refused) throw refused
+    const found = await list
     return { found, ordered: orderSources(found, primaryId()) }
   }
   handle<CaptureSource[]>(REC_SOURCES, fromRecorder, async () => (await listSources(false)).ordered)
@@ -268,7 +275,9 @@ export function startRecorder(deps: RecorderDeps): Recorder {
     callback(streams)
   })
   ses.setPermissionRequestHandler((from, permission, callback, details) => {
-    callback(mediaAllowed(permission, details.requestingUrl, deps.origin(), alive() && from === wc && details.isMainFrame))
+    if (!mediaAllowed(permission, details.requestingUrl, deps.origin(), alive() && from === wc && details.isMainFrame)) return callback(false)
+    const kinds = (details as Electron.MediaAccessPermissionRequest).mediaTypes
+    void systemAllows(permission, kinds, process.platform === 'darwin' ? (device) => systemPreferences.askForMediaAccess(device) : null).then(callback)
   })
 
   // ── Files ────────────────────────────────────────────────────────────────────────────────────────────────────────

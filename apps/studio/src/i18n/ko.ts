@@ -2387,6 +2387,7 @@ export const ko: Messages = {
     coreRestarted: 'OVS가 다시 시작됐어요. 녹화된 부분은 남아 있어요.',
     recordingEnded: 'OVS가 녹화를 끝냈어요. 녹화된 부분은 남아 있어요.',
     noScreen: '화면이나 창을 녹화할 수 없었어요. 창이 닫혔을 수 있어요.',
+    noScreenPermission: 'OVS가 화면을 녹화할 수 없어요. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 허용한 뒤 OVS를 다시 열어 주세요.',
     screenBusy: '지금은 화면을 녹화할 수 없어요. 다시 해 보세요.',
     nothingToRecord: '녹화할 대상을 고르지 않았어요.',
     busy: '이미 녹화하고 있어요.',

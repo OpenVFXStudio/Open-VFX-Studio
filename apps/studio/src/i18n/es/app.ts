@@ -780,6 +780,7 @@ export const appEs = {
     coreRestarted: 'OVS se reinició. Lo que se grabó está guardado.',
     recordingEnded: 'OVS terminó la grabación. Lo que se grabó está guardado.',
     noScreen: 'No se pudo grabar la pantalla o la ventana. Puede que se haya cerrado.',
+    noScreenPermission: 'OVS no tiene permiso para grabar la pantalla. Permítelo en Ajustes del Sistema › Privacidad y seguridad › Grabación de pantalla y del audio del sistema y vuelve a abrir OVS.',
     screenBusy: 'Ahora no se pudo grabar la pantalla. Inténtalo de nuevo.',
     nothingToRecord: 'No se eligió nada para grabar.',
     busy: 'Ya hay una grabación en curso.',

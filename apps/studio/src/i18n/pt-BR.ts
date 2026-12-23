@@ -2377,6 +2377,7 @@ export const ptBR: Messages = {
     coreRestarted: 'O OVS reiniciou. O que foi gravado está guardado.',
     recordingEnded: 'O OVS encerrou a gravação. O que foi gravado está guardado.',
     noScreen: 'Não foi possível gravar a tela ou a janela. Ela pode ter sido fechada.',
+    noScreenPermission: 'O OVS não pode gravar a tela. Permita em Ajustes do Sistema › Privacidade e Segurança › Gravação do Áudio do Sistema e da Tela e abra o OVS de novo.',
     screenBusy: 'Não foi possível gravar a tela agora. Tente de novo.',
     nothingToRecord: 'Nada foi escolhido para gravar.',
     busy: 'Já há uma gravação em andamento.',
