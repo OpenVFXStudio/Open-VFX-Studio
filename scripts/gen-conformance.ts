@@ -457,6 +457,20 @@ function trim() {
   ops(F, 'R2 rejects trimming a nested sequence item start before its in', m, [{ op: 'trimItem', sequence: SEQ, item: 'n1', edge: 'start', to: 180 }], { want: 'Invalid' })
   ops(F, 'rejects an unknown trim edge', two, [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'middle', to: 10 } as unknown as Op], { want: 'Invalid' })
   ops(F, 'rejects a non-integer trim target', two, [{ op: 'trimItem', sequence: SEQ, item: 'c1', edge: 'end', to: 10.5 }], { want: 'Invalid' })
+
+  // A shorter file in the place of the one it was cut from: `c` shows frames 40 to 80 of 60. It can be edited, no further past the end.
+  const over = after(ops(F, 'a file may get shorter than what a clip shows of it', mid, [{ op: 'setAsset', asset: 'a1', patch: { durationFrames: 60 } }]))
+  const trimOver = (edge: 'start' | 'end', to: number): Op => ({ op: 'trimItem', sequence: SEQ, item: 'c', edge, to })
+  const patchOver = (patch: Record<string, unknown>): Op[] => [{ op: 'setItem', sequence: SEQ, item: 'c', patch } as Op]
+  ops(F, 'a clip that reaches past its file can be moved and set', over, [mv('c', 10), ...patchOver({ volumeDb: -6 })])
+  ops(F, 'a clip that reaches past its file can be trimmed back in steps', over, [trimOver('end', 130), trimOver('end', 120)])
+  ops(F, 'a clip that reaches past its file can be split', over, [{ op: 'splitItem', sequence: SEQ, item: 'c', at: 110, rightId: 'r' }])
+  ops(F, 'a clip that reaches past its file goes no further', over, [trimOver('end', 141)], { want: 'Invalid' })
+  ops(F, 'a clip that was trimmed back goes no further than that', over, [trimOver('end', 130), trimOver('end', 135)], { want: 'Invalid' })
+  ops(F, 'a clip that reaches past its file may not do so in another file', build(over, [{ op: 'addAsset', asset: asset('a2', 60) }]), patchOver({ asset: 'a2' }), { want: 'Invalid' })
+  ops(F, 'a new clip may not reach past its file', over, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('n', 300, 40, 80) }], { want: 'Invalid' })
+  const cut = ops(F, 'a clip that reaches past its file is deleted', over, [{ op: 'deleteItem', sequence: SEQ, item: 'c' }])
+  ops(F, 'and the undo of that brings it back as it was', after(cut), inverseOf(cut))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
