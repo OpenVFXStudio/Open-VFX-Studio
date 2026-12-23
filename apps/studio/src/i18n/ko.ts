@@ -2422,7 +2422,7 @@ export const ko: Messages = {
     lutBroken: (file: string) => `3D LUT로 읽을 수 없는 파일이에요: ${file}. 손상됐을 수 있어요.`,
     notFromNpm: (name: string) => `“${name}” 패키지는 빼 두었고, 설치된 것은 없어요. npm이 아니라 Git이나 웹 주소에서 오는데, 그런 패키지는 설치하면서 이 PC에서 프로그램을 실행할 수 있어요.`,
     needsModel: (model: string, gb: string) => `아직 설치하지 않은 모델이 필요해요: ${model} (내려받기 ${gb}).`,
-    noPackage: (list: string) => `이 코드는 OVS에 없는 Python 패키지를 써요: ${list}. 에이전트에게 그 패키지 없이 고쳐 달라고 하세요.`,
+    noPackage: (list: string) => `이 코드는 OVS에 없는 파이썬 패키지를 써요: ${list}. 에이전트에게 그 패키지 없이 고쳐 달라고 하세요.`,
     diskFull: '디스크가 가득 찼어요. 공간을 비운 다음 다시 해 보세요.',
     gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫고 다시 해 보세요.',
     noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',
