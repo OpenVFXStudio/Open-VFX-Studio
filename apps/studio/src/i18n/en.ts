@@ -2230,12 +2230,6 @@ export const en = {
     unmute: 'Unmute',
     /** Said next to the transport when Play, a frame step or a playhead move is refused while the control editor is open. */
     closeEditor: 'Close the editor to play',
-    /** The transport's timecode (minutes:seconds.hundredths and the frame), also each comment's time. */
-    timecode: (frame: number, fps: number) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

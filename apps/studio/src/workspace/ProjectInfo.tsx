@@ -5,6 +5,7 @@ import { canReveal, reveal } from '../desktop'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { ProjectSettings } from './ProjectSettings'
+import { timeCode } from '../timeline/time'
 
 export function ProjectInfo() {
   const m = useT()
@@ -19,7 +20,7 @@ export function ProjectInfo() {
   const files = Object.values(project.assets).filter((a) => a.role !== 'mask').length
   const rows: [string, string][] = [
     [m.workspace.projectName, project.name],
-    [m.workspace.length, m.preview.timecode(made.end, project.fps).split(' (')[0]!],
+    [m.workspace.length, timeCode(made.end, project.fps)],
     [m.workspace.contents, m.workspace.contentsOf(made.tracks, made.items)],
     [m.workspace.files, String(files)],
   ]

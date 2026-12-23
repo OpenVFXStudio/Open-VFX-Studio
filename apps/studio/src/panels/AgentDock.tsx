@@ -103,7 +103,8 @@ export function AgentDock() {
   const shown = clampDock(pos, size(), view())
   // Where the orb is, for the panels it floats over (workspace/orbRoom.ts: nothing ends under it).
   useLayoutEffect(() => useOrb.setState({ at: { right: shown.right, bottom: shown.bottom } }), [shown.right, shown.bottom])
-  useEffect(() => () => useOrb.setState({ at: null }), [])
+  // A layout effect too: when a project opens, another dock takes this one's place, and its place must be the last word.
+  useLayoutEffect(() => () => useOrb.setState({ at: null }), [])
   const drag = useRef<{ x: number; y: number; from: DockPos; to?: DockPos; moved: boolean } | null>(null)
   // Smooth moves: while held, the dock glides toward the pointer by transform only (no re-render of the chat, no
   // re-layout); its place (right/bottom) changes once, on the drop, and the glide settles from there.

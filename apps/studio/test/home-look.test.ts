@@ -241,6 +241,7 @@ describe('the first picture, for the opening of the program', () => {
     expect(said).not.toHaveBeenCalled()
     stands('editor')
     stands('editor')
+    await vi.waitFor(() => expect(said).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r, 20))
     expect(said).toHaveBeenCalledTimes(1)
     seen()

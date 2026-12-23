@@ -326,11 +326,6 @@ export const editorJa: Pick<Messages, Part> = {
     mute: 'ミュート',
     unmute: 'ミュート解除',
     closeEditor: '再生するにはエディターを閉じてください',
-    timecode: (frame, fps) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

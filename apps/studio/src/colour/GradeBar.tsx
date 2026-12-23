@@ -14,6 +14,7 @@ import { anyHas, colourClip, colours, hasPicture, useColourClip, type ColourTool
 import { clearPatch, COLOUR_KEYS, gradeCopy, isPlain, pasteOps, type ColorPatch } from './edit'
 import { showBefore, useColourLive } from './live'
 import '../styles/colour.css'
+import { timeCode } from '../timeline/time'
 
 /** The grade copied last, for this window. */
 export const useCopiedGrade = create<{ color: Color | null }>(() => ({ color: null }))
@@ -100,7 +101,7 @@ export function GradeBar() {
             label={m.colour.match}
             items={
               others.length
-                ? others.map((o) => ({ id: o.id, label: o.name, shortcut: m.preview.timecode(o.start, o.fps), run: () => void match(o.id) }))
+                ? others.map((o) => ({ id: o.id, label: o.name, shortcut: timeCode(o.start, o.fps), run: () => void match(o.id) }))
                 : [{ id: 'none', label: m.colour.noOther, disabled: true, run: () => undefined }]
             }
             onClose={() => setMenu(null)}

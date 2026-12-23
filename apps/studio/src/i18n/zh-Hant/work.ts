@@ -537,11 +537,6 @@ export const work: Pick<
     mute: '靜音',
     unmute: '取消靜音',
     closeEditor: '關閉編輯器才能播放',
-    timecode: (frame, fps) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

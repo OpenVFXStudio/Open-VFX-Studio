@@ -66,6 +66,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   delete (window as any).ovsDesktop
   delete (navigator as any).mediaDevices
@@ -115,6 +116,20 @@ describe('the button', () => {
 
 describe('while it is recorded', () => {
   it('counts down on the still picture, silent, then plays from there past the end and says when', async () => {
+    // The screen's frames and the clock they are read by are turned by hand: how fast this machine is does not matter.
+    let clock = 0
+    let nr = 0
+    const frames = new Map<number, FrameRequestCallback>()
+    vi.stubGlobal('requestAnimationFrame', (on: FrameRequestCallback) => (frames.set(++nr, on), nr))
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => void frames.delete(id))
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    const pass = (ms: number) =>
+      act(() => {
+        clock += ms
+        const due = [...frames.values()]
+        frames.clear()
+        for (const on of due) on(clock)
+      })
     useStudio.setState({ loop: true, range: { start: 0, end: 160 } as any })
     render(<Window />)
     now(view())
@@ -129,9 +144,10 @@ describe('while it is recorded', () => {
     await waitFor(() => expect(posted('/api/recordings/v1/played')).toHaveLength(1))
     expect(posted('/played')[0]!.body.at).toBeGreaterThanOrEqual(before)
     // Past the range's end, with Loop on.
-    await waitFor(() => expect(useStudio.getState().playhead).toBeGreaterThan(165), { timeout: 10_000 })
+    for (let i = 0; i < 10; i++) pass(100)
+    expect(useStudio.getState().playhead).toBe(150 + useStudio.getState().project!.fps)
     expect(screen.queryByText('3')).toBeNull()
-  }, 15_000)
+  })
 
   it('nobody moves the playhead under the speaker; Space, Escape, K and Shift+R stop it, once', () => {
     render(<Window />)

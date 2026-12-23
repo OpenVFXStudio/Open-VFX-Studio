@@ -58,6 +58,7 @@ import { SourceViewer } from '../source/SourceViewer'
 import { useOrbBeside } from '../workspace/orbRoom'
 import { useWorkspace } from '../workspace/state'
 import '../styles/viewer.css'
+import { timeCode } from '../timeline/time'
 
 const MAX_RATE = 8
 
@@ -1026,8 +1027,8 @@ export function Preview() {
       </div>
       <div ref={bar} className="transport">
         <div className="transport-time">
-          <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}</span>
-          <span className="timecode-total">/ {m.preview.timecode(end, fps).split(' (')[0]}</span>
+          <span data-testid="timecode" className="timecode">{timeCode(playhead, fps)}</span>
+          <span className="timecode-total">/ {timeCode(end, fps)}</span>
           <LockHint />
         </div>
         <div role="group" aria-label={m.preview.playback} className="transport-group">

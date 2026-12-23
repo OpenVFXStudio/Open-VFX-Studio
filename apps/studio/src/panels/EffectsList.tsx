@@ -33,6 +33,7 @@ import { isCutCard } from '../timeline/cutPages'
 import { ColourField } from './ColourField'
 import { KeyedRow } from './KeyedRow'
 import { PageEffectSettings } from './PageEffectSettings'
+import { timeCode } from '../timeline/time'
 
 type Kind = PresetEffect['effect']
 type Settings = PresetEffect['settings']
@@ -485,7 +486,7 @@ export function EffectsList(p: EffectsListProps) {
     const lo = minFrames(fx.effect)
     // A clip with speed may never show the effect's start (null): it then says on which side of the clip it is.
     const startFrame = itemTimelineFrame(p.item, s.at)
-    const start = startFrame === null ? null : t.preview.timecode(startFrame, p.fps)
+    const start = startFrame === null ? null : timeCode(startFrame, p.fps)
     const before = reversed ? s.at > p.range.to : s.at < p.range.from
     return (
       <>

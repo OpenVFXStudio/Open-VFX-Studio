@@ -2084,11 +2084,6 @@ export const ko: Messages = {
     mute: '음소거',
     unmute: '음소거 해제',
     closeEditor: '재생하려면 편집기를 닫아 주세요',
-    timecode: (frame: number, fps: number) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

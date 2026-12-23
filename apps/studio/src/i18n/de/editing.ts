@@ -660,11 +660,6 @@ export const editing: Editing = {
     mute: 'Stummschalten',
     unmute: 'Ton einschalten',
     closeEditor: 'Schließen Sie den Editor für die Wiedergabe',
-    timecode: (frame, fps) => {
-      const sec = frame / fps
-      const min = Math.floor(sec / 60)
-      return `${String(min).padStart(2, '0')}:${(sec - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

@@ -2076,11 +2076,6 @@ export const ptBR: Messages = {
     mute: 'Silenciar',
     unmute: 'Ativar som',
     closeEditor: 'Feche o editor para reproduzir',
-    timecode: (frame, fps) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

@@ -486,11 +486,6 @@ export const appEs = {
     mute: 'Silenciar',
     unmute: 'Activar sonido',
     closeEditor: 'Cierra el editor para reproducir',
-    timecode: (frame, fps) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

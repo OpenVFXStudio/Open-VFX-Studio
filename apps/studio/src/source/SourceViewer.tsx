@@ -21,6 +21,7 @@ import { useOrbBeside } from '../workspace/orbRoom'
 import { closeSource, flipSide, hasTime, leaveSource, moveMark, pauseSource, seekSource, stepSource, toggleSource } from './act'
 import { hasBoth, useSource } from './shown'
 import '../styles/source.css'
+import { timeCode } from '../timeline/time'
 
 /** `moved`: what changed the viewer's place in the window. */
 export function SourceViewer({ mt, moved }: { mt: string | null; moved: unknown }) {
@@ -49,7 +50,7 @@ function ShownFile({ asset, mt, moved }: { asset: Asset; mt: string | null; move
   const timed = hasTime(asset)
   const peaks = asset.kind === 'image' ? undefined : images(asset.id)?.peaks
   const url = mt && assetUrl(asset.id, asset.proxy ? 'proxy' : 'original', mt)
-  const time = (f: number) => m.preview.timecode(f, fps)
+  const time = (f: number) => timeCode(f, fps)
   const line = timed && <PlaceBar asset={asset} fps={fps} peaks={peaks} at={at} time={time} />
   return (
     <div className="source-viewer" data-testid="source-viewer">

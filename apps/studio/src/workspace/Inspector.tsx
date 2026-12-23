@@ -15,6 +15,7 @@ import { SHOW_PROPERTIES } from '../panels/showProperties'
 import { useTiles } from '../shownSize'
 import { useStudio, type StudioState } from '../store'
 import { sceneLabel } from '../timeline/draw'
+import { timeCode } from '../timeline/time'
 import { useInspected, type Inspected } from './inspected'
 import { OnlyThis } from './OnlyThis'
 import { useOrbRoom } from './orbRoom'
@@ -149,12 +150,6 @@ function Extras({ of, extras, first = false }: { of: string; extras: InspectorSe
   )
 }
 
-const clock = (frames: number, fps: number): string => {
-  const s = frames / fps
-  const whole = Math.floor(s + 1e-6)
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}.${Math.floor((s - whole) * 10 + 1e-6)}`
-}
-
 const shownName = (is: Inspected): string | null => {
   const { item } = is
   if (item.type === 'clip') return is.asset ? assetName(is.asset) : item.asset
@@ -189,7 +184,7 @@ function Head({ is }: { is: Inspected }) {
         </div>
         <div className="insp-meta">
           <span>
-            {kind} · {clock(item.start, fps)} – {clock(end, fps)}
+            {kind} · {timeCode(item.start, fps)} – {timeCode(end, fps)}
           </span>
           {!on && (
             <span className="props-off" title={m.properties.offItemWhy}>

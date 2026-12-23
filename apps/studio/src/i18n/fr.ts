@@ -2090,11 +2090,6 @@ export const fr: Messages = {
     mute: 'Couper le son',
     unmute: 'Rétablir le son',
     closeEditor: 'Fermez l’éditeur pour lire',
-    timecode: (frame: number, fps: number) => {
-      const sec = frame / fps
-      const min = Math.floor(sec / 60)
-      return `${String(min).padStart(2, '0')}:${(sec - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

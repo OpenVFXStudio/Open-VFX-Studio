@@ -4,12 +4,6 @@ import { formatsOf } from '../intl'
 import { z } from './space'
 
 const f = formatsOf('zh-Hans')
-/** The timecode reads the same in every language. */
-const timecode = (frame: number, fps: number): string => {
-  const s = frame / fps
-  const min = Math.floor(s / 60)
-  return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-}
 
 type Screens =
   | 'app' | 'loading' | 'menu' | 'leaving' | 'saves' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
@@ -841,7 +835,6 @@ export const screens: Pick<Messages, Screens> = {
     mute: '静音',
     unmute: '取消静音',
     closeEditor: '关闭编辑器后才能播放',
-    timecode,
   },
 
   overlay: {
