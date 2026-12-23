@@ -1003,7 +1003,8 @@ async fn captions_go_on_the_sequence_and_the_clips_asked_for() {
     let there = s.core.api("GET", "/api/sequence/other", None).await.json();
     let mut starts = on(there);
     starts.sort();
-    assert_eq!(starts, [15, 15, 120, 120, 315, 315, 420, 420]);
+    // Made again for the same clips, they took the place of the first ones.
+    assert_eq!(starts, [15, 120, 315, 420]);
     let path = format!("/api/sequence/{}", s.seq);
     assert!(on(s.core.api("GET", &path, None).await.json()).is_empty());
 }

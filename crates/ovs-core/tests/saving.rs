@@ -93,7 +93,7 @@ async fn a_project_folder_that_went_away_is_not_begun_anew() {
 }
 
 /// A save was cut off, and a program holds one of its files when the project is opened again: it is there with that save's
-/// edits, says that they are not saved yet, and saves them once it can.
+/// edits. Nothing is written for that alone, and it can be closed; the next edit takes them along, once it can.
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_save_cut_off_that_cannot_be_ended_at_once_is_done_again() {
@@ -122,17 +122,23 @@ async fn a_save_cut_off_that_cannot_be_ended_at_once_is_done_again() {
         .open(seq_file(&dir, &seq))
         .unwrap();
     let mut ws = core.events().await;
-    let r = core.post("/api/project/open", json!({ "dir": dir })).await;
-    assert_eq!(r.status, 200, "{}", r.text());
-    let p = core.get("/api/project").await.json();
-    let there = core.handle().service().require().unwrap().1;
-    assert_eq!(there.sequences[&seq].markers.len(), 1);
-    assert!(p["savedRev"].as_u64() < p["rev"].as_u64(), "{p}");
+    for again in [false, true] {
+        let r = core.post("/api/project/open", json!({ "dir": dir })).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        let there = core.handle().service().require().unwrap().1;
+        assert_eq!(there.sequences[&seq].markers.len(), 1);
+        assert_eq!(waiting_piece(&core).await, None);
+        if !again {
+            core.handle().service().close_project().await.unwrap();
+        }
+    }
+    let rev = mark(&core, &seq, "m2").await;
     ws.wait_for(|v| is_save(v) && !v["problem"].is_null()).await;
+    assert_eq!(marks(&dir, &seq), [""; 0]);
     drop(held);
     let e = ws.wait_for(is_save).await;
-    assert_eq!(e["problem"], Value::Null, "{e}");
-    assert_eq!(marks(&dir, &seq), ["m1"]);
+    assert_eq!((&e["problem"], &e["rev"]), (&Value::Null, &json!(rev)));
+    assert_eq!(marks(&dir, &seq), ["m1", "m2"]);
 }
 
 /// Edits go on while another project is being opened: each one that was taken is in the folder it was made in.

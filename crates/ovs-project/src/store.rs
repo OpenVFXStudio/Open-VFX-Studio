@@ -496,7 +496,7 @@ impl Store {
         let (mut loaded, mend) = self.read_all(over.as_ref())?;
         if let Some(s) = over {
             loaded.unsaved = s.to_save()?;
-        } else if turn.is_some() || !self.saving_file().exists() {
+        } else if turn.is_some() {
             self.mend_history(mend, &loaded.history)?;
         }
         Ok(loaded)
@@ -602,6 +602,28 @@ impl Store {
         let (history, mend) = self.read_history(None)?;
         self.mend_history(mend, &history)?;
         Ok(history)
+    }
+
+    /// Before new lines: the log ends with a whole one. An opening without the lock leaves a torn end as it is.
+    fn mend_log(&self) -> R<()> {
+        let file = self.history_log();
+        let whole = File::open(&file).and_then(|mut f| {
+            let mut last = *b"\n";
+            if f.metadata()?.len() > 0 {
+                f.seek(SeekFrom::End(-1))?;
+                f.read_exact(&mut last)?;
+            }
+            Ok(last == *b"\n")
+        });
+        match whole {
+            Ok(true) => Ok(()),
+            Ok(false) => self.load_history().map(drop),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => match self.legacy_history().exists() {
+                true => self.load_history().map(drop),
+                false => Ok(()),
+            },
+            Err(e) => Err(io_err(&file)(e)),
+        }
     }
 
     fn mend_history(&self, mend: Mend, history: &History) -> R<()> {
@@ -726,6 +748,7 @@ impl Store {
         self.mkdir("history")?;
         let turn = self.turn()?;
         let stuck = self.end_cut_save(&turn)?;
+        self.mend_log()?;
         let mut saving = Saving::default();
         let all = self
             .write_beside(state, dirty_sequences, records, &mut saving)
@@ -901,8 +924,6 @@ impl Store {
             }
             Some(Fit::Not) => {
                 self.set_aside();
-                // A part of its lines may stand at the end of the log.
-                self.load_history()?;
             }
         }
         Ok(None)
@@ -1038,6 +1059,7 @@ impl Store {
         if let Some((_, why)) = self.end_cut_save(&turn)? {
             return Err(io_err(&self.saving_file())(why));
         }
+        self.mend_log()?;
         let (at, text) = new_lines(&self.history_log(), records)?;
         self.write_history_at(at, text.as_bytes())
     }
