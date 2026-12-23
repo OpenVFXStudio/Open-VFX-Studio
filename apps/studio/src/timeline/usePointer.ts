@@ -24,7 +24,7 @@ import type { TimelineView } from './useTimelineView'
 
 const DRAG_THRESHOLD_PX = 3
 /** How near (pixels) an edge catches a cut, a marker or the playhead. */
-const SNAP_PX = 8
+export const SNAP_PX = 8
 /** Within this of a side a drag scrolls the timeline, faster the farther past it. */
 const SCROLL_PX = 24
 /** An agent's edits wait while the user drags, and every op says which version it was made for: the locks only keep the

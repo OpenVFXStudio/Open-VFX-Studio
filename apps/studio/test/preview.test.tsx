@@ -91,7 +91,7 @@ describe('Preview', () => {
     const frame = container.querySelector('iframe')!
     const sent: { frame: number }[] = []
     const win = frame.contentWindow!
-    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    win.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(frame)
     await waitFor(() => expect(sent).toHaveLength(1))
     const first = sent[0]!.frame
@@ -103,7 +103,7 @@ describe('Preview', () => {
     await waitFor(() => expect(container.querySelector('iframe')!.getAttribute('src')).toBe(`${src}&r=1`))
     expect(sent).toHaveLength(1)
     const again = container.querySelector('iframe')!
-    again.contentWindow!.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    again.contentWindow!.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(again)
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]!.frame).toBe(first - 10)
@@ -115,7 +115,7 @@ describe('Preview', () => {
     const frame = container.querySelector('iframe')!
     const sent: { frame: number }[] = []
     const win = frame.contentWindow!
-    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    win.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(frame)
     await waitFor(() => expect(sent).toHaveLength(1))
     const first = sent[0]!.frame
@@ -128,7 +128,7 @@ describe('Preview', () => {
     }
     await waitFor(() => expect(container.querySelector('iframe')!.getAttribute('src')).toBe(`${src}&r=1`))
     const again = container.querySelector('iframe')!
-    again.contentWindow!.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    again.contentWindow!.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(again)
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]!.frame).toBe(first - 5)
@@ -140,7 +140,7 @@ describe('Preview', () => {
     const frame = container.querySelector('iframe')!
     const sent: { frame: number }[] = []
     const win = frame.contentWindow!
-    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    win.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(frame)
     await waitFor(() => expect(sent).toHaveLength(1))
     act(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'ovs:seeked', frame: sent[0]!.frame, forwardOnly: false }, source: win })))
