@@ -33,6 +33,7 @@ mod fillers;
 pub mod frame;
 pub mod frame_sheet;
 pub mod guide;
+pub mod home_pictures;
 pub mod import;
 pub mod job_records;
 pub mod jobs;

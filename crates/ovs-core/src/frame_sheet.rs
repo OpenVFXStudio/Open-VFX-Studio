@@ -150,16 +150,21 @@ pub async fn render_sheet(of: FrameReq, at: &[i64]) -> ApiResult<Vec<u8>> {
         sheet.frame(x, y, w, picture);
         sheet.words(x + 6, y + h + (STRIP - 7 * DOT) / 2, &time(a, fps));
     }
-    jpeg(&of.project_dir, sheet).await
+    jpeg(&of.project_dir, (sheet.w, sheet.h), &sheet.px).await
 }
 
-async fn jpeg(project_dir: &std::path::Path, sheet: Sheet) -> ApiResult<Vec<u8>> {
+/// RGB pixels of a picture `(w, h)` large as a JPEG.
+pub(crate) async fn jpeg(
+    project_dir: &std::path::Path,
+    (w, h): (i64, i64),
+    px: &[u8],
+) -> ApiResult<Vec<u8>> {
     let internal = |e: std::io::Error| ApiError::internal(e.to_string());
     let ffmpeg = tokio::task::spawn_blocking(ovs_media::ffmpeg_path)
         .await
         .map_err(|e| ApiError::internal(e.to_string()))??;
     // Gone with everything in it, also when nobody waits for the sheet any more.
-    let dir = project_dir.join("cache").join("frames");
+    let dir = ovs_media::cache_of(project_dir).join("frames");
     let scratch = ovs_media::TempDir::new_in(&dir, "sheet")
         .await
         .map_err(internal)?;
@@ -168,8 +173,8 @@ async fn jpeg(project_dir: &std::path::Path, sheet: Sheet) -> ApiResult<Vec<u8>>
         scratch.path().join("sheet.jpg"),
     );
     // Not flushed: scratch of one sheet.
-    tokio::fs::write(&raw, &sheet.px).await.map_err(internal)?;
-    let size = format!("{}x{}", sheet.w, sheet.h);
+    tokio::fs::write(&raw, px).await.map_err(internal)?;
+    let size = format!("{w}x{h}");
     let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error", "-f", "rawvideo"]
         .into_iter()
         .chain(["-pix_fmt", "rgb24", "-s", &size, "-i"])

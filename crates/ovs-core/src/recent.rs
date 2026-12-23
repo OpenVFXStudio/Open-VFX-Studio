@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::errors::{ApiError, ApiResult};
+use crate::home_pictures::Pictures;
 
 pub const MAX_RECENT: usize = 100;
 
@@ -30,6 +31,9 @@ pub struct RecentProject {
     pub width: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<i64>,
+    /// Its pictures for the home screen. Their files go when no entry names them any more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<Pictures>,
 }
 
 pub fn recent_file(home: &Path) -> PathBuf {
@@ -69,15 +73,52 @@ fn change<R>(home: &Path, f: impl FnOnce(&mut Vec<RecentProject>) -> R) -> R {
     if list != was
         && let Ok(text) = serde_json::to_string_pretty(&list)
     {
-        let _ = ovs_disk::write_whole(&recent_file(home), text);
+        // Not written: the file still names the old pictures.
+        if ovs_disk::write_whole(&recent_file(home), text).is_ok() {
+            let now: HashSet<&str> = keys(&list).collect();
+            for gone in keys(&was).filter(|k| !now.contains(k)) {
+                crate::home_pictures::forget(home, gone);
+            }
+        }
     }
     r
+}
+
+/// The sets of pictures a list names.
+fn keys(list: &[RecentProject]) -> impl Iterator<Item = &str> {
+    (list.iter()).filter_map(|p| Some(p.pictures.as_ref()?.key.as_str()))
+}
+
+/// Gives the project in `dir` these pictures. The loops of the entries from place `loops` on are given up. Blocking.
+pub(crate) fn pictured(home: &Path, dir: &Path, pictures: Pictures, loops: usize) {
+    let (dir, key) = (dir.to_string_lossy(), pictures.key.clone());
+    let there = change(home, |list| {
+        for p in list
+            .iter_mut()
+            .skip(loops)
+            .filter_map(|p| p.pictures.as_mut())
+        {
+            if p.loop_from.take().is_some() {
+                crate::home_pictures::forget_loop(home, &p.key);
+            }
+        }
+        let entry = list.iter_mut().find(|p| same_dir(&p.dir, &dir));
+        entry.map(|p| p.pictures = Some(pictures)).is_some()
+    });
+    if !there {
+        // Taken off the list meanwhile.
+        crate::home_pictures::forget(home, &key);
+    }
 }
 
 /// Puts the project in `dir` at the top of the list. Blocking.
 pub fn remember(home: &Path, dir: &Path, project: &Project) {
     let dir = dir.to_string_lossy().into_owned();
     change(home, |list| {
+        let id = Some(&project.id);
+        let pictures = (list.iter_mut())
+            .find(|p| same_dir(&p.dir, &dir) && p.id.as_ref() == id)
+            .and_then(|p| p.pictures.take());
         list.retain(|p| !same_dir(&p.dir, &dir));
         list.insert(
             0,
@@ -89,6 +130,7 @@ pub fn remember(home: &Path, dir: &Path, project: &Project) {
                 fps: Some(project.fps),
                 width: Some(project.width),
                 height: Some(project.height),
+                pictures,
             },
         );
     });

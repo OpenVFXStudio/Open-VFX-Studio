@@ -23,6 +23,10 @@ pub fn note_in(file: &Path) {
 
 /// Notes a process this core just started from `program`. Blocking (one short line).
 pub fn note(program: &Path, pid: Option<u32>) {
+    #[cfg(not(windows))]
+    if let Some(pid) = pid {
+        crate::aside::hold_back(pid);
+    }
     let mut notes = NOTES.lock().unwrap_or_else(|e| e.into_inner());
     if let (Some(f), Some(pid)) = (notes.as_mut(), pid) {
         // In one write: whatever happens to the core, a line is whole or missing.

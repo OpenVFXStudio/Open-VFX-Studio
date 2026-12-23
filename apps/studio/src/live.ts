@@ -1,6 +1,7 @@
 // Live sync: connects to WS /api/events, feeds events into the store, reconnects with backoff and
 // reloads the full state after every (re)connect so nothing missed while offline is lost.
 import { eventsUrl } from './api'
+import { tellAtWork } from './atWork'
 import type { CoreEvent, StudioState } from './store'
 import type { StoreApi } from 'zustand'
 
@@ -31,8 +32,12 @@ export function connectLive(store: StoreApi<StudioState>, url: () => string = ev
     }
   }
   open()
+  const quiet = tellAtWork(store, (m) => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(m)
+  })
   return () => {
     stopped = true
+    quiet()
     clearTimeout(timer)
     ws?.close()
   }

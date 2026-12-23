@@ -272,13 +272,13 @@ pub fn read_lut(project_dir: &Path, lut: &str) -> Result<Cube, String> {
 
 async fn prepared_lut(project_dir: &Path, lut: &str) -> Result<String, String> {
     let (dir, lut) = (project_dir.to_path_buf(), lut.to_string());
+    let to = ovs_media::cache_of(project_dir).join("luts");
     tokio::task::spawn_blocking(move || {
         let cube = match pick::table_colour(&lut) {
             Some(color) => pick::table_cube(color),
             None => read_lut(&dir, &lut)?,
         };
         let text = cube.for_ffmpeg();
-        let to = dir.join("cache").join("luts");
         let file = to.join(format!("{}.cube", crate::scene::sha(&[text.as_bytes()])));
         if !file.is_file() {
             ovs_disk::write_whole(&file, text)

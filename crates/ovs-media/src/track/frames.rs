@@ -87,7 +87,7 @@ pub(super) async fn grey_frames<S: Send + 'static>(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    cmd.creation_flags(crate::platform::CREATE_NO_WINDOW);
+    cmd.creation_flags(crate::quiet_flags());
     let mut child = cmd.spawn()?;
     crate::started::note(&bin, child.id());
     let mut stdout = child.stdout.take().expect("piped stdout");

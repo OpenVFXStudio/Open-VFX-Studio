@@ -286,9 +286,7 @@ pub async fn prepare_scene(req: SceneRenderReq) -> Result<PreparedScene, RenderE
         parts.push("opaque".into());
     }
     let key = sha(&parts.iter().map(|s| s.as_bytes()).collect::<Vec<_>>());
-    let cached_file = req
-        .project_dir
-        .join("cache")
+    let cached_file = ovs_media::cache_of(&req.project_dir)
         .join("scenes")
         .join(format!("{key}.mov"));
     Ok(PreparedScene {
@@ -320,7 +318,7 @@ pub async fn render_prepared(p: PreparedScene) -> Result<SceneRenderOutput, Rend
     if cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
         return Err(RenderError::Cancelled);
     }
-    let dir = req.project_dir.join("cache").join("scenes");
+    let dir = ovs_media::cache_of(&req.project_dir).join("scenes");
 
     let lock = {
         let mut map = INFLIGHT.lock().expect("inflight map");
@@ -973,7 +971,7 @@ async fn encode(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    cmd.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
+    cmd.creation_flags(ovs_media::quiet_flags());
     let mut ff = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             RenderError::MissingTool {

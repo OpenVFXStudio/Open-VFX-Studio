@@ -298,7 +298,8 @@ async fn project_suggest(State(app): State<AppState>, uri: Uri) -> J {
 const LOOK: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Recent projects, newest first. `exists`: whether the folder still holds a project; null while its drive has not
-/// answered (a `recent` event follows when it has). `fps`, `width` and `height` are null when they are not known.
+/// answered (a `recent` event follows when it has). `fps`, `width` and `height` are null when they are not known,
+/// `picture` while there is none (see [`crate::home_pictures`]).
 async fn recent(State(app): State<AppState>) -> J {
     let projects = blocking(move || {
         let list = crate::recent::load_recent(&app.home);
@@ -312,6 +313,7 @@ async fn recent(State(app): State<AppState>) -> J {
                     "exists": s.map(|s| s.exists),
                     "fps": p.fps.or(known.fps).map(whole),
                     "width": p.width.or(known.width), "height": p.height.or(known.height),
+                    "picture": crate::home_pictures::wire(&app.home, &app.tokens.media, p.pictures.as_ref()),
                 })
             })
             .collect::<Vec<Value>>()
