@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use ovs_media::{MediaError, MediaKind, ProxyOpts, ThumbOpts};
-use ovs_project::{Actor, Asset, AssetKind, new_id};
+use ovs_project::{Actor, Asset, AssetKind, new_id, validate_id};
 use ovs_render::js::js_round;
 use serde_json::{Map, Value, json};
 
@@ -234,17 +234,22 @@ struct Source {
     tag: Option<String>,
 }
 
+/// The tag names files, and the project's file may say anything: only what looks like an id is one.
+fn tag_of(a: &Asset) -> Option<&str> {
+    let tag = a.meta.get(MADE_OF).and_then(Value::as_str);
+    tag.filter(|t| validate_id(t))
+}
+
 impl Source {
     fn of(a: &Asset) -> Source {
-        let tag = a.meta.get(MADE_OF).and_then(Value::as_str);
         Source {
             id: a.id.clone(),
-            tag: tag.map(str::to_string),
+            tag: tag_of(a).map(str::to_string),
         }
     }
 
     fn is(&self, a: &Asset) -> bool {
-        a.meta.get(MADE_OF).and_then(Value::as_str) == self.tag.as_deref()
+        tag_of(a) == self.tag.as_deref()
     }
 
     /// `cache/<sub>/<asset>.<ext>`, with the tag of a file that took another one's place.
@@ -468,6 +473,9 @@ pub fn refresh_old_waveforms(svc: &Arc<ProjectService>) {
                 continue;
             };
             let file = dir.join(was);
+            if !is_inside_rel(&relative(&dir, &file)) {
+                continue;
+            }
             let old = {
                 let file = file.clone();
                 tokio::task::spawn_blocking(move || ovs_media::is_old_waveform(&file)).await
@@ -622,6 +630,22 @@ mod tests {
         assert_eq!(proxy_height(2160, Some(1440.0)), 1440);
         assert_eq!(proxy_height(1080, None), 1080);
         assert_eq!(proxy_height(1080, Some(481.0)), 482); // even, as H.264 needs
+    }
+
+    /// What is made of an asset lies in the project's cache, whatever the project's file says of it.
+    #[test]
+    fn what_is_made_of_a_file_stays_in_the_cache() {
+        let made = |tag: Value| {
+            let mut a = video("a1", None, None, None);
+            a.meta.insert(MADE_OF.into(), tag);
+            let of = Source::of(&a);
+            assert!(of.is(&a));
+            of.made("proxies", "mp4")
+        };
+        assert_eq!(made(json!("f12ab")), "cache/proxies/a1-f12ab.mp4");
+        for tag in ["x/../../../../out", r"x\..\..\..\out", "a:b", "", "."] {
+            assert_eq!(made(json!(tag)), "cache/proxies/a1.mp4", "{tag}");
+        }
     }
 
     /// Proxies made before (no recorded height, i.e. 540 p) or at another height are made again; ones at the right
