@@ -57,6 +57,7 @@ export const screens: Pick<Messages, Screens> = {
     showProjectFolder: '打开项目文件夹',
     settings: '设置…',
     keyboardShortcuts: '键盘快捷键',
+    report: '报告问题',
   },
 
   saves: {
@@ -988,7 +989,7 @@ export const screens: Pick<Messages, Screens> = {
     devOnlyWith: (v) => `更新仅在安装版应用中可用。当前版本：${v}。`,
     section: '更新',
     auto: '自动检查更新',
-    autoHint: '安装前会先询问你。',
+    autoHint: '新版本会在关闭 OVS 时安装。',
     beta: '接收测试版',
     betaHint: '抢先使用新功能，但可能不够完善。',
     version: (v) => `已安装的版本：${v}`,
@@ -1082,6 +1083,7 @@ export const screens: Pick<Messages, Screens> = {
       StaleVersion: '此内容在此期间已更改。现在显示的是最新状态，请重试。',
       Overlap: '该位置已有内容。请选择空闲的位置。',
       NoProject: '没有打开的项目。请先打开一个。',
+      ProjectNewer: '此项目由较新版本的 OVS 创建。请先更新 OVS 再打开。',
       ProjectChanged: '在此期间打开了另一个项目，因此没有执行任何操作。',
       AgentWorking: '智能体正在工作。请等它完成或将它停止，然后重试。',
       NotInControl: '另一个智能体正在编辑此项目。请先在智能体窗口中回答它的问题。',

@@ -1009,7 +1009,7 @@ async fn a_missing_refused_or_old_program_is_said_with_the_way_out_and_nothing_s
             let path = (kind == "refused").then_some("C:/x.exe");
             assert_eq!(
                 s["problem"],
-                json!({ "kind": kind, "reason": reason, "path": path, "agent": maker.command(), "installUrl": maker.install_url() })
+                json!({ "kind": kind, "reason": reason, "path": path, "agent": maker.command(), "installUrl": problem.page(maker) })
             );
             assert_eq!(c.agent.spawned(), 0);
         }

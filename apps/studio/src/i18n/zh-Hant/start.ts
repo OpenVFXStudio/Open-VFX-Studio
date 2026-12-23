@@ -72,6 +72,7 @@ export const start: Pick<
     showProjectFolder: '顯示專案資料夾',
     settings: '設定…',
     keyboardShortcuts: '鍵盤快速鍵',
+    report: '回報問題',
   },
 
   shortcuts: {

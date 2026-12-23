@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('ovsDesktop', {
   stagePicture: (rect: StageRect): Promise<StagePicture | null> => ipcRenderer.invoke(STAGE_CHANNEL, rect),
   setTheme: (theme: 'dark' | 'light', pref: 'system' | 'dark' | 'light'): void => ipcRenderer.send(THEME_CHANNEL, theme, pref),
   setLanguage: (lang: string, pref: string): void => ipcRenderer.send(LANGUAGE_CHANNEL, lang, pref),
+  /** The system's kind and version, for a problem report (Help). */
+  system: (): { platform: string; version: string } => ({ platform: process.platform, version: process.getSystemVersion() }),
   /** In-app updates: what the shell's updater is doing, and asking it to check, install or change its prefs. */
   updates: {
     get: (): UpdateInfo | null => {
