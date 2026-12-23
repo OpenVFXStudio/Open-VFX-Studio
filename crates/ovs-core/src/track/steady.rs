@@ -157,6 +157,8 @@ pub struct Steadying {
     how: Option<(Moves, steady::Steady)>,
     size: (f64, f64),
     fps: f64,
+    /// The last frame with a picture of its own: after it that one stands still.
+    last: i64,
 }
 
 impl Steadying {
@@ -169,10 +171,14 @@ impl Steadying {
             let (amount, zoom) = (s.amount, s.zoom);
             Some((moves, steady::Steady { amount, zoom }))
         });
+        let end = how
+            .as_ref()
+            .and_then(|_| ovs_media::picture_facts(&f.src_path)?.pictures_end);
         Steadying {
             how,
             size: f.src_size,
             fps: f.fps,
+            last: end.map_or(i64::MAX, |end| ovs_media::last_frame(end, f.fps)),
         }
     }
 
@@ -189,7 +195,9 @@ impl Steadying {
     /// Where source frame `frame`'s content goes.
     pub fn motion(&self, frame: i64) -> Motion {
         match &self.how {
-            Some((moves, s)) => steady::steadied(moves, frame, *s, self.tall(), self.fps),
+            Some((moves, s)) => {
+                steady::steadied(moves, frame.min(self.last), *s, self.tall(), self.fps)
+            }
             None => Motion::STILL,
         }
     }
