@@ -28,19 +28,22 @@ function both(a: object, b: object): object {
   return out
 }
 
-let steps: SetItem | null = null
-/** One more step of a control that a held key moves: `ops` is the edit of an item as it is shown now (values, not
+let steps: SetItem[] = []
+/** One more step of a control that a held key moves: `ops` is the edit of an item (or of several, one each) as it is shown now (values, not
  *  differences). `what`: which control. The steps are sent as one edit once the key is let go. */
 export function holdStep(what: string, ops: readonly Op[], name?: string): void {
-  const op = ops[0]
-  if (op?.op !== 'setItem') return
+  const edits = ops.filter((o): o is SetItem => o.op === 'setItem')
+  if (edits.length === 0) return
   useStudio.getState().holdLocal(
-    `${what} ${op.sequence} ${op.item}`,
+    `${what} ${edits.map((o) => `${o.sequence} ${o.item}`).join(' ')}`,
     (all, going) => {
-      const patch = going && steps ? (both(steps.patch, op.patch) as SetItem['patch']) : op.patch
-      const was = all.get(op.sequence)?.tracks.flatMap((t) => t.items).find((i) => i.id === op.item)
-      steps = { ...op, patch, ...(was ? { expect: was.version } : {}) }
-      return [steps]
+      steps = edits.map((op) => {
+        const before = going ? steps.find((o) => o.item === op.item) : undefined
+        const patch = before ? (both(before.patch, op.patch) as SetItem['patch']) : op.patch
+        const was = all.get(op.sequence)?.tracks.flatMap((t) => t.items).find((i) => i.id === op.item)
+        return { ...op, patch, ...(was ? { expect: was.version } : {}) }
+      })
+      return steps
     },
     name,
   )

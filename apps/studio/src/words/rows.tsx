@@ -26,10 +26,11 @@ export function Choice<T extends string | number>({ label, value, options, held,
   )
 }
 
-export function FontRow({ label, value, held, onChange }: { label: string; value: string; held: boolean; onChange(v: string): void }) {
+export function FontRow({ label, value, mixed = false, held, onChange }: { label: string; value: string; mixed?: boolean; held: boolean; onChange(v: string): void }) {
   return (
     <Row label={label}>
-      <select className="prop-select" aria-label={label} value={value} disabled={held} style={{ fontFamily: `"${value}", sans-serif` }} onChange={(e) => onChange(e.target.value)}>
+      <select className="prop-select" aria-label={label} value={mixed ? '' : value} disabled={held} style={mixed ? undefined : { fontFamily: `"${value}", sans-serif` }} onChange={(e) => e.target.value && onChange(e.target.value)}>
+        {mixed && <option value="">–</option>}
         {[...new Set([value, ...fonts()])].map((f) => (
           <option key={f} style={{ fontFamily: `"${f}"` }}>
             {f}
@@ -51,23 +52,26 @@ type NumberRowProps = {
   fit?(v: number): boolean
   /** While the slider is dragged. */
   onLive?(v: number): void
-  onChange(v: number): void
+  /** Several with different values. */
+  mixed?: boolean
+  /** `by`: how far it was dragged; absent when typed. */
+  onChange(v: number, by?: number): void
 }
 
 /** A slider and its number. Both send once, when they are let go or left: one drag is one undo. */
-export function NumberRow({ label, value, min, max, step = 1, unit, held, fit, onLive, onChange }: NumberRowProps) {
+export function NumberRow({ label, value, min, max, step = 1, unit, held, fit, onLive, mixed = false, onChange }: NumberRowProps) {
   const slider = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState<number | null>(null)
-  const send = useRef<(v: number) => void>(() => {})
-  send.current = (v) => {
+  const send = useRef<(v: number, dragged?: boolean) => void>(() => {})
+  send.current = (v, dragged = false) => {
     const n = Math.min(max, Math.max(min, Number((Math.round(v / step) * step).toFixed(4))))
-    if (n !== value && (!fit || fit(n))) onChange(n)
+    if ((n !== value || (mixed && !dragged)) && (!fit || fit(n))) onChange(n, dragged ? n - value : undefined)
   }
   useEffect(() => {
     const el = slider.current
     const done = () => {
       setDrag(null)
-      send.current(Number(el!.value))
+      send.current(Number(el!.value), true)
     }
     el?.addEventListener('change', done)
     return () => el?.removeEventListener('change', done)
@@ -86,7 +90,7 @@ export function NumberRow({ label, value, min, max, step = 1, unit, held, fit, o
       <span className="prop-label" title={label}>{label}</span>
       <input ref={slider} type="range" aria-label={label} min={min} max={max} step={step} value={drag ?? value} disabled={held} onChange={(e) => e.nativeEvent.type === 'input' && live(Number(e.target.value))} />
       <span className="prop-number">
-        <NumberField label={label} min={min} max={max} step={step} value={drag ?? value} disabled={held} late onChange={(v) => v !== null && send.current(v)} />
+        <NumberField label={label} min={min} max={max} step={step} value={drag ?? value} mixed={mixed && drag === null} disabled={held} late onChange={(v) => v !== null && send.current(v)} />
         <span className="prop-unit">{unit ?? ''}</span>
       </span>
     </div>

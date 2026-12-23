@@ -121,6 +121,19 @@ pub fn local_hm(epoch_ms: i64, utc_offset_min: i32) -> String {
     format!("{:02}:{:02}", s / 3600, s % 3600 / 60)
 }
 
+/// The file a voice take is kept as, `Voice 11-49-16.webm`: several lie on one timeline, and in Media, each by its name.
+/// `file` is the name any other source would get.
+pub fn voice_file(m: &Manifest, file: &str) -> String {
+    let (_, _, _, s) = civil(m.started_at, m.utc_offset_min);
+    let ext = file.rsplit_once('.').map_or("webm", |(_, e)| e);
+    format!(
+        "Voice {:02}-{:02}-{:02}.{ext}",
+        s / 3600,
+        s % 3600 / 60,
+        s % 60
+    )
+}
+
 /// Creates `media/recordings/<name>` (or `<name>-2`, `-3`...) and returns it project-relative.
 pub fn new_folder(project: &Path, name: &str) -> io::Result<String> {
     std::fs::create_dir_all(project.join(RECORDINGS_DIR))?;

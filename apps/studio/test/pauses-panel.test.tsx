@@ -1,7 +1,7 @@
 // Pauses and ums (spec: 2026-12-23-pauses): a list to hear and to tick; only what is ticked is cut, in one step.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { Op, Sequence } from '@ovs/project'
+import type { Op, Range, Sequence } from '@ovs/project'
 import { forgetModels } from '../src/needs/state'
 import { PausesPanel } from '../src/pauses/PausesPanel'
 import { openPauses, through, usePauses } from '../src/pauses/state'
@@ -49,7 +49,7 @@ beforeEach(() => {
       return reply(answer)
     }
     if (url.pathname === '/api/audio/fillers') return reply(init?.method === 'PUT' ? { lists: { ...LISTS.lists, en: sent.at(-1)!.body.words ?? LISTS.lists.en }, changed: sent.at(-1)!.body.words ? ['en'] : [] } : LISTS)
-    if (url.pathname === '/api/audio/cut-edges') return reply({ ranges: [{ start: 64, end: 86 }] })
+    if (url.pathname === '/api/audio/cut-edges') return reply({ ranges: sent.at(-1)!.body.ranges.map((r: Range) => ({ start: r.start + 4, end: r.end - 4 })) })
     if (url.pathname === '/api/models') return reply({ gpu: null, models: [] })
     return reply({})
   })
@@ -106,20 +106,20 @@ describe('the list of pauses', () => {
     await open()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Tick all' }))
     expect(screen.getByText('2 ticked · 4 s')).toBeTruthy()
-    fireEvent.click(boxes()[1]!)
     fireEvent.click(cutButton())
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('so I went … home')
     // Music stays, everything else goes, until the person says otherwise.
     const ticks = Object.fromEntries(within(dialog).getAllByRole<HTMLInputElement>('checkbox').map((b) => [b.parentElement!.textContent!.slice(0, 2), b.checked]))
-    expect(ticks).toMatchObject({ t1: true, t2: false })
+    expect(ticks).toMatchObject({ V1: true, V2: false })
     expect(ops).toHaveLength(0)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cut' }))
     await waitFor(() => expect(ops).toHaveLength(1))
     const asked = sent.filter((s) => s.path === '/api/audio/cut-edges').at(-1)!.body
-    expect(asked).toMatchObject({ ranges: [{ start: 60, end: 90 }], breath: 0.3 })
+    expect(asked).toMatchObject({ ranges: [{ start: 60, end: 90 }, { start: 150, end: 240 }], breath: 0.3 })
     expect(asked.tracks).not.toContain('t2')
     expect(ops[0]).toContainEqual(expect.objectContaining({ op: 'splitItem', item: 'clipA', at: 64 }))
+    expect(ops[0]!.some((o) => 'item' in o && o.item === 'clipB')).toBe(false)
     expect(usePauses.getState().ticked.size).toBe(0)
   })
 

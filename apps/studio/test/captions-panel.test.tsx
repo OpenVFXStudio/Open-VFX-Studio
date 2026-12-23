@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The Captions panel: what a click, a key and a typed word do to the project (through the real store and ops).
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as P from '@ovs/project'
 import type { Op, Track } from '@ovs/project'
@@ -160,7 +160,7 @@ describe('Captions panel', () => {
     expect(edits.map((e) => e.name)).toEqual(['Shift captions'])
   })
 
-  it('cuts a line out of the picture and the sound after saying what goes; music can be left alone', () => {
+  it('cuts a line out of the picture and the sound after saying what goes; music can be left alone', async () => {
     const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
     const clip = (id: string, start: number, length: number) => ({ id, type: 'clip' as const, start, version: 1, asset: 'a', in: 0, out: length, volumeDb: 0, transform: T })
     open(track('V', [clip('v', 0, 90)], { kind: 'video', name: 'Picture' }), track('M', [clip('m', 0, 90)], { kind: 'audio', name: 'Music' }), track('K', [cap('a', 0, 30, 'One'), cap('b', 30, 30, 'Two'), cap('c', 60, 30, 'Three')]))
@@ -174,6 +174,8 @@ describe('Captions panel', () => {
     fireEvent.click(box(/Music/))
     expect(within(dialog).getByText('Stays as it is')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cut' }))
+    // The core is asked for the quietest places first; here nobody answers.
+    await waitFor(() => expect(edits).toHaveLength(1))
     const s = useStudio.getState()
     const items = s.sequences.get(s.currentSequence!)!.tracks.map((t) => t.items.map((i) => `${i.start}-${P.itemEnd(i)}`).join(' '))
     expect(items).toEqual(['0-30 30-60', '0-90', '0-30 30-60'])

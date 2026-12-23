@@ -35,7 +35,8 @@ const LISTS: [(&str, &[&str]); 8] = [
     ("de", &["äh", "ähm", "öh", "öhm", "hm"]),
 ];
 
-/// The commonest short words of the languages that share an alphabet, no word of one language's in another's.
+/// The commonest short words of the languages that share an alphabet, no word of one language's in another's, and none that
+/// is another's um (Portuguese "um" is "a").
 const COMMON: [(&str, &[&str]); 5] = [
     (
         "en",
@@ -52,7 +53,7 @@ const COMMON: [(&str, &[&str]); 5] = [
     (
         "pt",
         &[
-            "não", "uma", "um", "os", "é", "com", "isso", "você", "mas", "eu", "do", "muito",
+            "não", "uma", "está", "os", "é", "com", "isso", "você", "mas", "eu", "do", "muito",
         ],
     ),
     (
@@ -330,6 +331,8 @@ mod tests {
         assert_eq!(is("euh je ne sais pas vous est-ce"), Some("fr"));
         assert_eq!(is("eh pero es muy bueno y lo del coche"), Some("es"));
         assert_eq!(is("hum eu não sei mas você é um"), Some("pt"));
+        // What is said while one thinks tells nothing.
+        assert_eq!(is("um so um yeah uh"), None);
         assert_eq!(is("12 34"), None);
     }
 

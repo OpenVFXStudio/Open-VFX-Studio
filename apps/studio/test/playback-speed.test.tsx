@@ -90,6 +90,7 @@ describe('a part played on its own (part.ts)', () => {
   let tick: (now: number) => void
   beforeEach(() => {
     vi.stubGlobal('requestAnimationFrame', (f: (now: number) => void) => ((tick = f), 1))
+    vi.stubGlobal('cancelAnimationFrame', () => (tick = () => undefined))
     useStudio.setState({ range: { in: 0, out: 20 }, loop: true, playhead: 150 } as never)
   })
   afterEach(() => useStudio.setState({ range: null, loop: false } as never))

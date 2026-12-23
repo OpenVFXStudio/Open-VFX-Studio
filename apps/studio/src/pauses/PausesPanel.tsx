@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Range } from '@ovs/project'
 import { useT } from '../i18n'
+import { formatsOf } from '../i18n/format'
 import { EmptyState } from '../panels/EmptyState'
 import { endPart, playPart, usePart } from '../preview/part'
 import { useStudio } from '../store'
@@ -173,7 +174,7 @@ function Words({ language, lang }: { language: string | null; lang: string }) {
   const { lists, save } = useLists()
   const [typed, setTyped] = useState<string | null>(null)
   if (!lists) return null
-  const names = new Intl.DisplayNames([lang], { type: 'language' })
+  const f = formatsOf(lang)
   const now = language && lists.lists[language] ? language : 'en'
   const list = lists.lists[now] ?? []
   const keep = () => {
@@ -189,7 +190,7 @@ function Words({ language, lang }: { language: string | null; lang: string }) {
         <select className="prop-select" value={now} onChange={(e) => (setTyped(null), set({ language: e.target.value }))}>
           {Object.keys(lists.lists).map((l) => (
             <option key={l} value={l}>
-              {names.of(l)}
+              {f.language(l)}
             </option>
           ))}
         </select>
@@ -199,7 +200,7 @@ function Words({ language, lang }: { language: string | null; lang: string }) {
           type="text"
           aria-label={p.words}
           title={p.wordsHint}
-          value={typed ?? list.join(', ')}
+          value={typed ?? f.list(list)}
           onChange={(e) => setTyped(e.target.value)}
           onBlur={keep}
           onKeyDown={(e) => {

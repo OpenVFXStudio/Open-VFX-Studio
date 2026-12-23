@@ -7,6 +7,7 @@ import { addToTimelineOps } from '../src/media'
 import { forgetModels, useNeeds } from '../src/needs/state'
 import { ASSET_DRAG_TYPE, draggedPart, MediaPanel, PART_DRAG_TYPE } from '../src/panels/MediaPanel'
 import { useStudio } from '../src/store'
+import { carried } from '../src/timeline/incoming'
 import { useMediaFind } from '../src/workspace/find'
 import type { Place, Said } from '../src/workspace/said'
 import { buildFixture } from './fixtures'
@@ -106,6 +107,8 @@ describe('the places in speech', () => {
     fireEvent.dragStart(rows()[0]!, { dataTransfer: { setData: (t: string, v: string) => (data[t] = v) } })
     expect(data[ASSET_DRAG_TYPE]).toBe('v')
     expect(JSON.parse(data[PART_DRAG_TYPE]!)).toEqual({ in: 11.5, out: 14 })
+    // The timeline is told, so that it shows the part where it would lie.
+    expect(carried()).toEqual({ kind: 'assets', ids: ['v'], part: { in: 11.5, out: 14 } })
   })
 
   it('are heard one at a time from their beginning, and fall silent when the video plays', async () => {

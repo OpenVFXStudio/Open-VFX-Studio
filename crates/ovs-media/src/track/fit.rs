@@ -15,26 +15,27 @@ pub struct Fit {
 /// Tries of two points each. Of points three in ten of which are good, 99 in 100 runs try a good two.
 const TRIES: usize = 60;
 
-/// Least squares over the points `keep` lets through; about their own middle, so near and far points weigh alike.
-fn solve(pairs: &[Pair], keep: &[bool], turns: bool) -> Option<Motion> {
-    let kept = || pairs.iter().zip(keep).filter(|(_, k)| **k).map(|(p, _)| p);
-    let n = kept().count() as f64;
-    if n < 1.0 {
+/// Least squares over the points, each with its weight; about their own middle, so near and far points weigh alike.
+fn solve(pairs: &[Pair], weights: &[f64], turns: bool) -> Option<Motion> {
+    let kept = || pairs.iter().zip(weights).filter(|(_, w)| **w > 0.0);
+    let n: f64 = kept().map(|(_, w)| w).sum();
+    if n < 1e-9 {
         return None;
     }
     let (mut mp, mut mq) = ((0.0, 0.0), (0.0, 0.0));
-    for (p, q) in kept() {
-        mp = (mp.0 + p.0 / n, mp.1 + p.1 / n);
-        mq = (mq.0 + q.0 / n, mq.1 + q.1 / n);
+    for ((p, q), w) in kept() {
+        let part = w / n;
+        mp = (mp.0 + p.0 * part, mp.1 + p.1 * part);
+        mq = (mq.0 + q.0 * part, mq.1 + q.1 * part);
     }
     // As complex numbers: q = a·p + b, a = size·e^(i·turn).
     let (mut re, mut im, mut pp) = (0.0, 0.0, 0.0);
-    for (p, q) in kept() {
+    for ((p, q), w) in kept() {
         let (px, py) = (p.0 - mp.0, p.1 - mp.1);
         let (qx, qy) = (q.0 - mq.0, q.1 - mq.1);
-        re += px * qx + py * qy;
-        im += px * qy - py * qx;
-        pp += px * px + py * py;
+        re += w * (px * qx + py * qy);
+        im += w * (px * qy - py * qx);
+        pp += w * (px * px + py * py);
     }
     let (turn, size) = if !turns || pp < 1e-12 {
         (0.0, 1.0)
@@ -65,6 +66,35 @@ pub(super) fn off(m: &Motion, (p, q): &Pair) -> f64 {
     (r.0 - q.0).hypot(r.1 - q.1)
 }
 
+/// The motion near `from` that `pairs` agree on best, every one having its say, the less the farther it is off: next to
+/// none well beyond twice what half of them are off by. That room is between `least` and `most` (shares of the width),
+/// and is given back. `None` when no point is anywhere near.
+pub(super) fn settle(pairs: &[Pair], from: Motion, least: f64, most: f64) -> Option<(Motion, f64)> {
+    let (mut m, mut room) = (from, least);
+    if pairs.is_empty() {
+        return None;
+    }
+    for _ in 0..60 {
+        let far: Vec<f64> = pairs.iter().map(|p| off(&m, p)).collect();
+        let mut sorted = far.clone();
+        sorted.sort_by(f64::total_cmp);
+        room = (2.0 * sorted[sorted.len() / 2]).min(most).max(least);
+        let weights: Vec<f64> = (far.iter())
+            .map(|r| (1.0 + (r / room).powi(2)).powi(-2))
+            .collect();
+        let next = solve(pairs, &weights, pairs.len() > 3)?;
+        let moved = (next.x - m.x).abs()
+            + (next.y - m.y).abs()
+            + (next.turn - m.turn).abs()
+            + (next.size - m.size).abs();
+        m = next;
+        if moved < 1e-7 {
+            break;
+        }
+    }
+    Some((m, room))
+}
+
 /// The motion most of `pairs` agree on to within `near` (a share of the width). With three points or fewer, a shift
 /// alone. None without points. The same points give the same answer every time.
 pub fn fit_points(pairs: &[Pair], near: f64) -> Option<Fit> {
@@ -90,24 +120,28 @@ pub fn fit_points(pairs: &[Pair], near: f64) -> Option<Fit> {
         (seed % below as u64) as usize
     };
     for t in 0..TRIES {
-        let mut keep = vec![false; n];
-        keep[if n <= TRIES { t % n } else { pick(n) }] = true;
+        let mut keep = vec![0.0; n];
+        keep[if n <= TRIES { t % n } else { pick(n) }] = 1.0;
         if turns {
-            keep[pick(n)] = true;
+            keep[pick(n)] = 1.0;
         }
         if let Some(m) = solve(pairs, &keep, turns) {
             consider(m);
         }
     }
+    let these = |keep: &[bool]| {
+        let weights: Vec<f64> = keep.iter().map(|k| f64::from(u8::from(*k))).collect();
+        solve(pairs, &weights, turns && count(keep) > 3)
+    };
     let (_, mut keep) = best?;
-    let mut motion = solve(pairs, &keep, turns && count(&keep) > 3)?;
+    let mut motion = these(&keep)?;
     for _ in 0..3 {
         let next = agree(&motion);
         if next == keep || count(&next) == 0 {
             break;
         }
         keep = next;
-        motion = solve(pairs, &keep, turns && count(&keep) > 3)?;
+        motion = these(&keep)?;
     }
     Some(Fit {
         motion,

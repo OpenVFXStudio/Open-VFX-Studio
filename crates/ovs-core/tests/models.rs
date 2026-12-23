@@ -5838,10 +5838,14 @@ async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
     let s = setup().await;
     let job = s.core.post("/api/models/whisper-test/install", json!({}));
     job_done(&s.core, job.await.json()["id"].as_str().unwrap()).await;
-    place_av(&s, 0, 0).await;
-    let project = s.core.api("GET", "/api/project", None).await.json();
-    let path = project["project"]["assets"]["av"]["path"].as_str().unwrap();
-    let file = s.core.tmp.path().join("proj").join(path);
+    // A file with sound, and one without any, which nobody has to listen to.
+    let mut talk = asset_json();
+    talk["id"] = json!("talk");
+    talk["path"] = json!("media/talk.mp4");
+    talk["hasAudio"] = json!(true);
+    let ops = json!({"actor": human(), "ops": [{"op": "addAsset", "asset": talk}]});
+    assert_eq!(s.core.post("/api/ops", ops).await.status, 200);
+    let file = s.core.tmp.path().join("proj/media/talk.mp4");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "the first file").unwrap();
     let ask = async |q: &str| {
@@ -5853,11 +5857,11 @@ async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
     let r = ask("three").await;
     assert_eq!(
         (&r["found"], &r["withoutWords"]),
-        (&json!([]), &json!(["av"]))
+        (&json!([]), &json!(["talk"]))
     );
 
     let before = s.core.contents().await;
-    let body = json!({"model": "whisper-test", "inputs": {"audio": "av", "language": "en"}, "wordsOf": "file", "actor": human()});
+    let body = json!({"model": "whisper-test", "inputs": {"audio": "talk", "language": "en"}, "wordsOf": "file", "actor": human()});
     let r = s.core.post("/api/generate", body).await;
     assert_eq!(r.status, 200, "{}", r.text());
     let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
@@ -5869,7 +5873,7 @@ async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
     let r = ask("TWO%20three").await;
     let f = &r["found"][0];
     assert_eq!((&r["total"], &r["withoutWords"]), (&json!(1), &json!([])));
-    assert_eq!((&f["asset"], &f["startSec"]), (&json!("av"), &json!(1.0)));
+    assert_eq!((&f["asset"], &f["startSec"]), (&json!("talk"), &json!(1.0)));
     assert_eq!(
         (&f["before"], &f["found"], &f["after"]),
         (&json!("One "), &json!("two three"), &json!(" four."))
@@ -5877,5 +5881,5 @@ async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
     assert_eq!((&f["inSec"], &f["outSec"]), (&json!(0.25), &json!(3.35)));
 
     std::fs::write(&file, "another one").unwrap();
-    assert_eq!(ask("three").await["withoutWords"], json!(["av"]));
+    assert_eq!(ask("three").await["withoutWords"], json!(["talk"]));
 }

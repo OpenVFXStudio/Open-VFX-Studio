@@ -11,6 +11,8 @@ import { openNeedsModel, useHasModel } from '../needs/state'
 import { useModels } from '../panels/GeneratePanel'
 import { addAsset, ASSET_DRAG_TYPE, PART_DRAG_TYPE } from '../panels/MediaPanel'
 import { agentBusy, useStudio } from '../store'
+import { carry } from '../timeline/incoming'
+import { Video } from '../ui/Video'
 import { listenTo, useListeningTo, type Place, type Said } from './said'
 import '../styles/said.css'
 
@@ -43,13 +45,9 @@ function Heard({ place, asset, onEnd }: { place: Place; asset: Asset; onEnd(): v
     void Promise.resolve(v.play()).then(watch, () => end.current())
     return () => {
       cancelAnimationFrame(frame)
-      // Lets go of the file, so that it can be moved or replaced.
-      v.pause()
-      v.removeAttribute('src')
-      v.load()
     }
   }, [src])
-  return <video ref={el} src={src ?? undefined} playsInline hidden={asset.kind !== 'video'} onEnded={onEnd} />
+  return <Video ref={el} src={src ?? undefined} playsInline hidden={asset.kind !== 'video'} onEnded={onEnd} />
 }
 
 export function SaidList({ said, assets, fps }: { said: Said; assets: readonly Asset[]; fps: number }) {
@@ -95,6 +93,7 @@ export function SaidList({ said, assets, fps }: { said: Said; assets: readonly A
                     e.dataTransfer.setData(ASSET_DRAG_TYPE, p.asset)
                     e.dataTransfer.setData(PART_DRAG_TYPE, JSON.stringify(partOf(p)))
                     e.dataTransfer.effectAllowed = 'copy'
+                    carry({ kind: 'assets', ids: [p.asset], part: partOf(p) })
                   }}
                   onDoubleClick={(e) => {
                     if (!(e.target as Element).closest('button')) add(p, asset, useStudio.getState().playhead)

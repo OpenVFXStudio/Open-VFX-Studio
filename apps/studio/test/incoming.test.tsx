@@ -32,6 +32,11 @@ describe('where it would lie', () => {
     expect(lies(landing(seq, { assets: [asset('a', 60)] }, { ...aim, at: 100, track: 'V1' }))).toEqual([['new', 100, 160]])
     expect(lies(landing(seq, { assets: [asset('m', 60, 'audio')] }, { ...aim, at: 100, track: 'V1' }))).toEqual([['A1', 100, 160]])
   })
+  it('a part of a file is as long as that part', () => {
+    const l = landing(seq, { assets: [asset('a', 60)], part: { in: 0.5, out: 1.5 } }, { ...aim, at: 230, track: 'V1' })
+    expect(lies(l)).toEqual([['V1', 230, 260]])
+    expect(l!.ghosts[0]!.item).toMatchObject({ in: 15, out: 45 })
+  })
   it('several lie one after another; the end of the last catches', () => {
     const l = landing(seq, { assets: [asset('a', 30), asset('b', 40)] }, { ...aim, at: 226, track: 'V1' })
     expect(lies(l)).toEqual([['V1', 230, 260], ['V1', 260, 300]])
@@ -77,6 +82,24 @@ describe('the drop', () => {
     send('drop', 205, A)
     send('drop', 205, A, { altKey: true })
     expect(applied.map((o) => (o.at(-1) as { item: { start: number } }).item.start)).toEqual([200, 205])
+  })
+  it('with Alt over a clip it goes in that clip, where the clip can have it', () => {
+    const songs = { a: asset('a', 60), long: asset('long', 900), song: asset('song', 900, 'audio') }
+    useStudio.setState({ project: { ...useStudio.getState().project!, assets: songs } })
+    render(<Timeline />)
+    const over = (id: string) => ({ 'application/x-ovs-asset': id })
+    carry({ kind: 'assets', ids: ['long'] })
+    expect(send('dragOver', 100, over('long'), { altKey: true }).dropEffect).toBe('copy')
+    send('drop', 100, over('long'), { altKey: true })
+    expect(applied.at(-1)).toEqual([{ op: 'setItem', sequence: 's', item: 'p', patch: { asset: 'long', in: 0, out: 200 }, expect: 1 }])
+    expect(useStudio.getState().selection).toEqual(['p'])
+    // A sound can not: it lands under the pointer. So does a file let go without Alt.
+    carry({ kind: 'assets', ids: ['song'] })
+    send('drop', 100, over('song'), { altKey: true })
+    carry({ kind: 'assets', ids: ['long'] })
+    send('drop', 100, over('long'))
+    expect(applied.slice(1).map((o) => o.at(-1)!.op)).toEqual(['addItem', 'addItem'])
+    expect((applied[1]!.at(-1) as { item: { start: number } }).item.start).toBe(100)
   })
   it('an effect goes on the clip it is let go on, and nowhere else', () => {
     const add = vi.spyOn(effects, 'addEffectToSelected').mockResolvedValue()

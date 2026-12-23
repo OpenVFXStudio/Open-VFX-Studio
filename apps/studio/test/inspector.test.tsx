@@ -1,7 +1,7 @@
 // The inspector's head and rows (workspace/Inspector.tsx, PropertiesPanel.tsx): what is shown, whether the playhead is on it,
 // and the sizes its rows are made of. Its tabs, sizes and folding: workspace-layout.test.tsx.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -31,13 +31,20 @@ describe('the inspector', () => {
     expect(card()).toBe(before)
   })
 
-  it('with several selected it says that only the one shown changes', () => {
+  it('with several selected it says so where only the one shown changes', () => {
     render(<Layout />)
     const said = 'Only this one changes'
     act(() => useStudio.setState({ selection: ['clipB'] }))
+    fireEvent.click(within(card()).getByRole('tab', { name: 'Effects' }))
     expect(within(card()).queryByText(said)).toBeNull()
     act(() => useStudio.setState({ selection: ['clipB', 'clipA'] }))
     expect(within(card()).getByText(said)).toBeTruthy()
+    // Position goes on both; a clip's fades are its own.
+    fireEvent.click(within(card()).getByRole('tab', { name: 'Video' }))
+    const section = (el: Element) => el.closest('section')!
+    const own = within(card()).getAllByText(said).map(section)
+    expect(own).not.toContain(section(within(card()).getByTestId('prop-x-field')))
+    expect(own.map((s) => within(s as HTMLElement).queryByText('Fades') !== null)).toEqual([true])
     expect(within(card()).getByText('+1')).toBeTruthy()
   })
 

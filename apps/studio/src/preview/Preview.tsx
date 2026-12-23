@@ -701,7 +701,8 @@ export function Preview() {
   /** What a list plays on its own (part.ts): neither the range nor the loop counts. */
   const part = usePart((s) => s.part)
   // A voice being recorded plays straight on: no loop, no end.
-  const loop = useStudio((s) => s.loop && !voiceTake(s)) && !part
+  const taking = useStudio((s) => voiceTake(s) !== null)
+  const loop = useStudio((s) => s.loop) && !taking && !part
   const second = useTwins((s) => s.second)
   const span = useMemo(() => (part ? partSpan(part, end) : playSpan(range, end)), [part, range, end])
   const near = loop && nearLoop(playhead, rate, span, end, fps)
@@ -716,7 +717,7 @@ export function Preview() {
   // begins to load at its cut leaves the picture black and the sound out for a few frames. Backwards nothing waits.
   const rested = useAtRest(playhead, rate !== 0)
   const readied = useRef<readonly number[]>([])
-  const ahead = editing || rate < 0 ? [] : cutsAhead(playhead, Math.max(1, rate), end > 0 && playhead < span.to ? span.to : end, { project, sequences, currentSequence })
+  const ahead = editing || rate < 0 ? [] : cutsAhead(playhead, Math.max(1, rate), taking ? Infinity : end > 0 && playhead < span.to ? span.to : end, { project, sequences, currentSequence })
   readied.current = rested ? ahead : ahead.filter((f) => readied.current.includes(f))
   const cutFrames = readied.current.join()
   const coming = useMemo(() => {

@@ -14,6 +14,7 @@ const SAM = {
 }
 let calls: { method: string; url: string }[] = []
 let models: unknown[] = []
+let cards: unknown[] = []
 let storage: unknown
 const agent = (talk: 'chat' | 'ownApp') => useStudio.setState({ agentSettings: { talk } as never, agents: [] })
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   calls = []
   models = [{ id: 'sam2-hiera-large', name: 'SAM', installed: false, capabilities: ['segment'] }]
   storage = undefined
+  cards = [SAM]
   forgetModels()
   const fx = buildFixture()
   useStudio.setState({ project: { ...fx.project, name: '바다 영상' }, sequences: fx.sequences, currentSequence: fx.seqId, lang: 'en', jobs: [], agentOpen: false, agentDraft: '' as never })
@@ -29,7 +31,7 @@ beforeEach(() => {
     calls.push({ method: init?.method ?? 'GET', url: String(url) })
     const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
     if (String(url) === '/api/models') return ok({ gpu: { vendor: 'nvidia', name: 'RTX 5080', vramGb: 15.9 }, models, storage })
-    if (String(url).startsWith('/api/models/store')) return ok({ cards: [SAM] })
+    if (String(url).startsWith('/api/models/store')) return ok({ cards })
     if (String(url) === '/api/settings') return ok(useStudio.getState().agentSettings)
     return ok({})
   })
@@ -76,6 +78,29 @@ describe('Needs model', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     act(() => openNeedsModel(pick))
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Connect agent'))
+  })
+
+  // Two of the collection clean a voice: one on the graphics card, one small enough for any processor.
+  const cleaner = (name: string, needGb: number, fit: string, status = 'installable') => ({
+    ...SAM, id: name, name, capabilities: ['denoise'], vramGb: needGb, verdict: { status, reasons: { gpu: { needGb, haveGb: 0, name: '', fit } } },
+  })
+  const offered = async (list: unknown[]) => {
+    cards = list
+    show({ tool: 'Remove noise', job: 'denoise' })
+    act(() => openNeedsModel({ tool: 'Remove noise', job: 'denoise' }))
+    return (await waitFor(() => document.querySelector('.needs-name') ?? Promise.reject(new Error('no card yet'))))?.textContent
+  }
+
+  it('with a graphics card it fits, the one for the card comes first', async () => {
+    expect(await offered([cleaner('Small', 0, 'fits'), cleaner('Large', 4, 'fits')])).toBe('Large')
+  })
+
+  it.each([
+    ['without a graphics card', 'cpu', 'slow'],
+    ['with too small a card', 'tight', 'slow'],
+    ['on a PC it does not run on', 'none', 'unsupportedHere'],
+  ])('%s, the one that needs none comes first', async (_, fit, status) => {
+    expect(await offered([cleaner('Large', 4, fit, status), cleaner('Small', 0, fit === 'tight' ? 'fits' : 'cpu', 'slow')])).toBe('Small')
   })
 
   it('without an agent the button says so', async () => {
