@@ -181,6 +181,7 @@ export const screens: Pick<Messages, Screens> = {
     system: '跟随系统',
     dark: '深色',
     light: '浅色',
+    openingAnimation: '启动动画',
     close: '关闭',
     developer: '开发者',
     developerMode: '开发者模式',

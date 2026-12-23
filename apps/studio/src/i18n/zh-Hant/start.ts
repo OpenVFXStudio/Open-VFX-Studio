@@ -176,6 +176,7 @@ export const start: Pick<
     system: '系統',
     dark: '深色',
     light: '淺色',
+    openingAnimation: '啟動動畫',
     close: '關閉',
     developer: '開發人員',
     developerMode: '開發人員模式',

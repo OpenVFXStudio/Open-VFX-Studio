@@ -34,6 +34,7 @@ import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
 import { Home } from '../home/Home'
+import { stands } from '../home/opening'
 import { Leave } from '../ui/Leave'
 import { withKeyOf } from '../timeline/commands'
 import { useToastTime } from '../ui/toastTime'
@@ -222,6 +223,9 @@ function Notices() {
 export function Layout() {
   const open = useStudio((s) => s.project !== null)
   useEffect(() => watchNotifications(), [])
+  useEffect(() => {
+    if (open) stands('editor')
+  }, [open])
   if (!open)
     return (
       <div className="studio">

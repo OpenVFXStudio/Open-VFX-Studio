@@ -24,8 +24,8 @@ export type StageOptions = {
   /** Before the first project: the loop stands in the page's middle and says `word`, one letter to a frame. */
   first: boolean
   word: string
-  /** `fall`: the film falls in and the picture is keyed in from it. `held`: the green, the film and the letters stand
-   *  there until begin(), then the picture comes. `none`: all is there at once. */
+  /** `fall`: the film falls in and the picture is keyed in from it. `held`: the picture
+   *  and the film stand there, the letters come with begin(). `none`: all is there at once. */
   greet: 'fall' | 'held' | 'none'
   /** How long this screen takes from one picture to the next, in ms (home/pace.ts). */
   beat: number
@@ -350,7 +350,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
       shown = nameOf(to.name)
       shown.word.alpha = 1
       shown.loose.forEach((l) => {
-        l.gone = sudden ? 0 : 1
+        l.gone = sudden && !held ? 0 : 1
         l.way = -1
       })
       old?.loose.forEach((l) => (l.way = 1))
@@ -378,9 +378,11 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   let begun = 0
   /** In this picture all goes to its place at once. */
   let still = false
-  let greeted = o.greet === 'none'
+  let greeted = o.greet !== 'fall'
   let caught = o.greet !== 'fall'
   let held = o.greet === 'held'
+  /** When the letters that waited began to come. */
+  let rose = -Infinity
   let hand: Hand | null = null
   let over: ReturnType<typeof hit> = null
   let pull: { i: number; ox: number; oy: number } | null = null
@@ -408,8 +410,11 @@ export function openStage(host: HTMLElement, o: StageOptions) {
       let left = 0
       for (const l of n.loose) {
         const here = reached({ x: 0.5 + (word.at[0] + l.x0) / W, y: 0.5 + (word.at[1] + l.y0) / H }, mine && old !== shown ? 0.09 : 0)
-        const free = !(l.gone === 1 && taken.some((t) => Math.abs(t.x0 - l.x0) < (t.w + l.w) * 0.42))
-        const to = (here ? mine && free : !mine || old === shown) ? 0 : 1
+        // After the opening they come one after the other.
+        const late = mine && (held || performance.now() - rose < l.body.order * 26)
+        if (late && !held) moves = true
+        const free = !late && !(l.gone === 1 && taken.some((t) => Math.abs(t.x0 - l.x0) < (t.w + l.w) * 0.42))
+        const to = (here ? mine && free : !mine || old === shown) && !late ? 0 : 1
         if (l.gone !== to) {
           l.gone = to > l.gone ? Math.min(1, l.gone + dt * 8) : Math.max(0, l.gone - dt * 5)
           moves = true
@@ -486,7 +491,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
       more = true
       if (k >= 1) land()
     }
-    if (!greeted && !held && time > 0.72) {
+    if (!greeted && time > 0.72) {
       greeted = true
       if (wanted) show(wanted.to, wanted.from ?? cellAt(wanted.to.id))
       more = true
@@ -675,7 +680,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
       shown = nameOf(to.name)
       shown.word.alpha = 1
       shown.loose.forEach((l) => {
-        l.gone = caught ? 0 : 0.6
+        l.gone = held ? 1 : caught ? 0 : 0.6
         l.way = -1
       })
       old = shown
@@ -718,11 +723,13 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     canvas,
     show,
     dress,
-    /** Held so far (`greet: 'held'`), it goes on: the letters ring and the project is keyed in. */
+    /** Held so far (`greet: 'held'`), it goes on: the letters come and the picture plays. */
     begin() {
       if (!held) return
       held = false
+      rose = performance.now()
       land()
+      play(PLAY)
       wake()
     },
     /** The page was measured anew. */

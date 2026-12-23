@@ -160,6 +160,7 @@ export const editorEs = {
     system: 'Sistema',
     dark: 'Oscuro',
     light: 'Claro',
+    openingAnimation: 'Animación de inicio',
     close: 'Cerrar',
     developer: 'Desarrollo',
     developerMode: 'Modo de desarrollo',
