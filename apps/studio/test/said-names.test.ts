@@ -18,7 +18,7 @@ describe('the tracks the core makes', () => {
     expect(['Behind subject', 'Subject', 'Background', 'Webcam', 'Mic', 'Screen sound', 'Interview'].map((n) => trackName(track(n), de))).toEqual(['Hinter dem Motiv', 'Motiv', 'Hintergrund', 'Webcam', 'Mikrofon', 'Computerton', 'Interview'])
     expect(['Captions', 'Captions 2', 'Captions late'].map((n) => trackName(track(n, 'caption'), de))).toEqual(['Untertitel', 'Untertitel 2', 'Captions late'])
     // In English they read as they are stored.
-    for (const n of ['Behind subject', 'Subject', 'Background', 'Screen', 'Screen sound', 'Webcam', 'Mic']) expect(trackName(track(n), MESSAGES.en)).toBe(n)
+    for (const n of ['Behind subject', 'Subject', 'Background', 'Background blur', 'Screen', 'Screen sound', 'Webcam', 'Mic']) expect(trackName(track(n), MESSAGES.en)).toBe(n)
     useStudio.setState({ lang: 'fr' })
     expect(trackCalled([track('V1'), track('Behind subject')], 1)).toBe('V2 Derrière le sujet')
   })

@@ -2334,7 +2334,7 @@ export const en = {
     groupLabel: (name: string, n: number) => `Group ${name}: ${s(n, 'track', 'tracks')}`,
     trackCount: (n: number) => s(n, 'track', 'tracks'),
     /** Tracks the core makes and names in English (timeline/rows.ts, trackName); their name in the project stays. */
-    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
+    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', backgroundBlur: 'Background blur', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
     openGroup: (name: string) => `Open group ${name}`,
     closeGroup: (name: string) => `Close group ${name}`,
     open: 'Open',

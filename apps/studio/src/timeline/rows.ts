@@ -137,7 +137,7 @@ export const nameIsTag = (t: Track): boolean => !t.name.trim() || /^[AVC]\d+$/.t
 
 /** What the core calls the tracks it makes (vfx/effects.rs, recording/place.rs, models/captions.rs): in English, in every
  *  project, so that agents and old projects find them. */
-const MADE = { 'Behind subject': 'behindSubject', Subject: 'subject', Background: 'background', Screen: 'screen', 'Screen sound': 'screenSound', Webcam: 'webcam', Mic: 'mic' } as const
+const MADE = { 'Behind subject': 'behindSubject', Subject: 'subject', Background: 'background', 'Background blur': 'backgroundBlur', Screen: 'screen', 'Screen sound': 'screenSound', Webcam: 'webcam', Mic: 'mic' } as const
 
 /** A track's name as people read it: one the core gave in their language, any other as it is. */
 export function trackName(track: Pick<Track, 'name' | 'kind'>, m: Messages = words()): string {

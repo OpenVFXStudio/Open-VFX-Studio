@@ -926,7 +926,7 @@ export const screens: Pick<Messages, Screens> = {
     captions: '字幕',
     groupLabel: (name, n) => `组“${name}”：${n} 条轨道`,
     trackCount: (n) => `${n} 条轨道`,
-    made: { behindSubject: '主体后面', subject: '主体', background: '背景', screen: '屏幕', screenSound: '电脑声音', webcam: '摄像头', mic: '麦克风' },
+    made: { behindSubject: '主体后面', subject: '主体', background: '背景', backgroundBlur: '背景模糊', screen: '屏幕', screenSound: '电脑声音', webcam: '摄像头', mic: '麦克风' },
     openGroup: (name) => `展开组：${name}`,
     closeGroup: (name) => `收起组：${name}`,
     open: '展开',

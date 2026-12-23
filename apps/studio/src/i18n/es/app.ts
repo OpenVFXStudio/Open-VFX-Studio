@@ -608,7 +608,7 @@ export const appEs = {
     captions: 'Subtítulos',
     groupLabel: (name, n) => `Grupo ${name}: ${q(n, 'pista', 'pistas')}`,
     trackCount: (n) => q(n, 'pista', 'pistas'),
-    made: { behindSubject: 'Detrás del sujeto', subject: 'Sujeto', background: 'Fondo', screen: 'Pantalla', screenSound: 'Sonido del equipo', webcam: 'Cámara web', mic: 'Micrófono' },
+    made: { behindSubject: 'Detrás del sujeto', subject: 'Sujeto', background: 'Fondo', backgroundBlur: 'Desenfoque del fondo', screen: 'Pantalla', screenSound: 'Sonido del equipo', webcam: 'Cámara web', mic: 'Micrófono' },
     openGroup: (name) => `Abrir el grupo ${name}`,
     closeGroup: (name) => `Cerrar el grupo ${name}`,
     open: 'Abrir',

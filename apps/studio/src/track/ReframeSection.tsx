@@ -56,13 +56,12 @@ export function ReframeSection() {
       <p className="cut-hint">{w.hint}</p>
       <div className="cut-row">
         {tool('find', canFind === false || canOutline === false ? () => openNeedsModel(find) : open(() => findPerson(f.seq.id, id, find)))}
+        {tool('point', canOutline === false ? () => openNeedsModel(point) : open(() => pointAt(id, 'object')), on('object'))}
+        {/* For both: neither works without it. */}
         <NeedsModelMark need={find} />
       </div>
       <div className="cut-row">
-        {tool('point', canOutline === false ? () => openNeedsModel(point) : open(() => pointAt(id, 'object')), on('object'))}
         {tool('area', area, on('area'))}
-      </div>
-      <div className="cut-row">
         {tool('bars', open(() => showWhole(f.seq.id, id, 'bars')))}
         {tool('blur', open(() => showWhole(f.seq.id, id, 'blur')))}
       </div>

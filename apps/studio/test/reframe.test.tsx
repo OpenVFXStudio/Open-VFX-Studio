@@ -163,6 +163,8 @@ describe('Reframe', () => {
     const failed = { ...job, state: 'failed', errorCode: 'NobodyFound', error: 'x', result: null } as unknown as Job
     expect(jobFailure(failed, t(), false).say).toBe('Nobody was found. Point at who stays, at a moment they are seen well.')
     expect(reframed({ state: 'done', result: { shots: [{ item: 'a', fromSec: 0, toSec: 1, did: 'whole' }] } } as unknown as Job)).toBeNull()
+    // Followed for a moment only: it is not simply done.
+    expect(reframed({ state: 'done', result: { shots: [{ item: 'a', fromSec: 0, toSec: 10, did: 'followed', unseen: [{ fromSec: 3.2, toSec: 10 }] }] } } as unknown as Job)?.say).toBe('Lost from sight (0:03).')
   })
 
   it('after Duplicate as another shape the toast offers to follow people, in the new timeline', async () => {

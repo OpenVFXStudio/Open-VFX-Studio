@@ -2184,7 +2184,7 @@ export const fr: Messages = {
     captions: 'Sous-titres',
     groupLabel: (name: string, n: number) => `Groupe ${name} : ${s(n, 'piste', 'pistes')}`,
     trackCount: (n: number) => s(n, 'piste', 'pistes'),
-    made: { behindSubject: 'Derrière le sujet', subject: 'Sujet', background: 'Arrière-plan', screen: 'Écran', screenSound: 'Son de l’ordinateur', webcam: 'Webcam', mic: 'Micro' },
+    made: { behindSubject: 'Derrière le sujet', subject: 'Sujet', background: 'Arrière-plan', backgroundBlur: 'Flou d’arrière-plan', screen: 'Écran', screenSound: 'Son de l’ordinateur', webcam: 'Webcam', mic: 'Micro' },
     openGroup: (name: string) => `Ouvrir le groupe ${name}`,
     closeGroup: (name: string) => `Fermer le groupe ${name}`,
     open: 'Ouvrir',

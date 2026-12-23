@@ -92,7 +92,7 @@ export function pointAt(item: string, method: Method): void {
   useReframe.setState({ pointing: { item, method } })
 }
 
-type Shot = { item: string; fromSec: number; toSec: number; did: 'followed' | 'whole' | 'nobody'; apart?: number[] }
+type Shot = { item: string; fromSec: number; toSec: number; did: 'followed' | 'whole' | 'nobody'; apart?: number[]; unseen?: { fromSec: number }[] }
 
 /** What is said of how it ended, or null when nothing need be; and the shots in which two people did not fit. */
 export function reframed(j: Pick<Job, 'state' | 'errorCode' | 'result'>): { say: string; apart: Shot[] } | null {
@@ -106,7 +106,8 @@ export function reframed(j: Pick<Job, 'state' | 'errorCode' | 'result'>): { say:
   const times = (at: number[]) => formats().list(at.slice(0, 3).map((sec) => clock(Math.round(sec * 1000), 1000))) + (at.length > 3 ? '…' : '')
   const apart = shots.filter((x) => x.apart?.length)
   const nobody = shots.filter((x) => x.did === 'nobody')
-  const said = [apart.length > 0 && w.apart(times(apart.map((x) => x.apart![0]!))), nobody.length > 0 && w.nobody(times(nobody.map((x) => x.fromSec)))]
+  const lost = shots.flatMap((x) => x.unseen ?? [])
+  const said = [apart.length > 0 && w.apart(times(apart.map((x) => x.apart![0]!))), nobody.length > 0 && w.nobody(times(nobody.map((x) => x.fromSec))), lost.length > 0 && w.lost(times(lost.map((x) => x.fromSec)))]
   // What was shown whole is seen at once.
   if (!said.some(Boolean)) return shots.every((x) => x.did === 'whole') ? null : { say: w.done, apart }
   return { say: formats().sentences(said), apart }

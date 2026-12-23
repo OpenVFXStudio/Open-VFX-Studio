@@ -420,7 +420,7 @@ export const editorJa: Pick<Messages, Part> = {
     captions: '字幕',
     groupLabel: (name, n) => `グループ「${name}」: トラック${n}本`,
     trackCount: (n) => `${n}本`,
-    made: { behindSubject: '被写体の後ろ', subject: '被写体', background: '背景', screen: '画面', screenSound: 'PC の音声', webcam: 'ウェブカメラ', mic: 'マイク' },
+    made: { behindSubject: '被写体の後ろ', subject: '被写体', background: '背景', backgroundBlur: '背景のぼかし', screen: '画面', screenSound: 'PC の音声', webcam: 'ウェブカメラ', mic: 'マイク' },
     openGroup: (name) => `グループを開く: ${name}`,
     closeGroup: (name) => `グループを閉じる: ${name}`,
     open: '開く',

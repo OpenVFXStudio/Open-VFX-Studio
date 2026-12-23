@@ -662,7 +662,7 @@ export const work: Pick<
     captions: '字幕',
     groupLabel: (name, n) => `群組「${name}」：${n} 條軌道`,
     trackCount: (n) => `${n} 條軌道`,
-    made: { behindSubject: '主體後方', subject: '主體', background: '背景', screen: '螢幕', screenSound: '電腦聲音', webcam: '網路攝影機', mic: '麥克風' },
+    made: { behindSubject: '主體後方', subject: '主體', background: '背景', backgroundBlur: '背景模糊', screen: '螢幕', screenSound: '電腦聲音', webcam: '網路攝影機', mic: '麥克風' },
     openGroup: (name) => `展開群組「${name}」`,
     closeGroup: (name) => `收合群組「${name}」`,
     open: '展開',

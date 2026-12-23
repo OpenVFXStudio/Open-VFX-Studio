@@ -2177,7 +2177,7 @@ export const ko: Messages = {
     captions: '자막',
     groupLabel: (name: string, n: number) => `그룹 ${name}: 트랙 ${n}개`,
     trackCount: (n: number) => `${n}개`,
-    made: { behindSubject: '피사체 뒤', subject: '피사체', background: '배경', screen: '화면', screenSound: '컴퓨터 소리', webcam: '웹캠', mic: '마이크' },
+    made: { behindSubject: '피사체 뒤', subject: '피사체', background: '배경', backgroundBlur: '배경 흐림', screen: '화면', screenSound: '컴퓨터 소리', webcam: '웹캠', mic: '마이크' },
     openGroup: (name: string) => `그룹 펼치기: ${name}`,
     closeGroup: (name: string) => `그룹 접기: ${name}`,
     open: '펼치기',

@@ -2170,7 +2170,7 @@ export const ptBR: Messages = {
     captions: 'Legendas',
     groupLabel: (name, x) => `Grupo ${name}: ${n(x, 'trilha', 'trilhas')}`,
     trackCount: (x) => n(x, 'trilha', 'trilhas'),
-    made: { behindSubject: 'Atrás do assunto', subject: 'Assunto', background: 'Fundo', screen: 'Tela', screenSound: 'Som do computador', webcam: 'Webcam', mic: 'Microfone' },
+    made: { behindSubject: 'Atrás do assunto', subject: 'Assunto', background: 'Fundo', backgroundBlur: 'Desfoque do fundo', screen: 'Tela', screenSound: 'Som do computador', webcam: 'Webcam', mic: 'Microfone' },
     openGroup: (name) => `Abrir o grupo ${name}`,
     closeGroup: (name) => `Fechar o grupo ${name}`,
     open: 'Abrir',
