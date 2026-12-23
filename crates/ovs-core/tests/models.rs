@@ -5981,7 +5981,7 @@ async fn a_queued_generation_is_made_in_the_project_it_was_asked_in() {
         .set_system_for_tests(Some(system(24.0, 64.0, 300.0)));
     install_family(&s, "z-image-turbo").await;
     let first = s.core.tmp.path().join("proj");
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let r = s
         .core
         .post(
@@ -6017,7 +6017,7 @@ async fn queued_captions_go_on_the_clips_of_the_project_they_were_asked_in() {
     job_done(&s.core, job.await.json()["id"].as_str().unwrap()).await;
     place_av(&s, 0, 0).await;
     let first = s.core.tmp.path().join("proj");
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let r = s
         .core
         .post(
@@ -6058,7 +6058,7 @@ async fn queued_word_times_go_on_the_captions_of_the_project_they_were_asked_in(
     let r = s.core.post("/api/ops", ops).await;
     assert_eq!(r.status, 200, "{}", r.text());
     let first = s.core.tmp.path().join("proj");
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let ask = json!({"model": "whisper-test", "inputs": {"audio": "av", "language": "en"}, "wordsOf": "said", "actor": human()});
     let r = s.core.post("/api/generate", ask).await;
     assert_eq!(r.status, 200, "{}", r.text());

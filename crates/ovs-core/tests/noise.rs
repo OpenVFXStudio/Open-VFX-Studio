@@ -349,7 +349,7 @@ async fn a_queued_cleaning_goes_on_the_clip_of_the_project_it_was_asked_in() {
     let (core, _) = core_with(engine.clone(), Arc::new(Hub)).await;
     let (dir, seq) = project(&core, 12).await;
     install(&core).await;
-    let held = core.hold_the_queue();
+    let held = core.hold_the_queue().await;
     let ask = json!({ "sequence": seq, "items": ["c"], "amount": 0.5, "actor": human() });
     let r = core.post("/api/noise", ask).await;
     assert_eq!(r.status, 200, "{}", r.text());
@@ -373,7 +373,7 @@ async fn a_cleaning_goes_on_its_clip_after_the_run_it_was_asked_in() {
     let (_, seq) = project(&core, 12).await;
     install(&core).await;
     let run = core.run_of(agent_actor()).await;
-    let held = core.hold_the_queue();
+    let held = core.hold_the_queue().await;
     let ask = json!({ "sequence": seq, "items": ["c"], "amount": 0.5, "actor": agent_actor(), "runId": run });
     let r = core.post("/api/noise", ask).await;
     assert_eq!(r.status, 200, "{}", r.text());

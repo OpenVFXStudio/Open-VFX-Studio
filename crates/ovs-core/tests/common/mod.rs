@@ -693,7 +693,22 @@ impl Core {
         assert_eq!(r.status, 200, "{}", r.text());
     }
 
-    pub fn hold_the_queue(&self) -> Held {
+    /// What came before is done first: an import's own work that ended while a copy of the project is made would be in one
+    /// of the two only, which looks like a result that landed.
+    pub async fn hold_the_queue(&self) -> Held {
+        let mut left = Vec::new();
+        for _ in 0..3000 {
+            let all = self.get("/api/jobs").await.json()["jobs"].clone();
+            left = (all.as_array().unwrap().iter())
+                .filter(|j| j["state"] == "queued" || j["state"] == "running")
+                .map(|j| j["label"].clone())
+                .collect();
+            if left.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(left.is_empty(), "still at work: {left:?}");
         let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
         for gpu in [true, false, false] {
             let gate = gate.clone();

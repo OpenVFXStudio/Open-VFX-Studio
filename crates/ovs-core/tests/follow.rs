@@ -555,7 +555,7 @@ async fn any_model_that_segments_outlines_an_object() {
 async fn a_queued_following_pins_in_the_project_it_was_asked_in() {
     let p = setup().await;
     let dir = p.core.tmp.path().join("내 영상").join("따라가기 follow");
-    let held = p.core.hold_the_queue();
+    let held = p.core.hold_the_queue().await;
     let r = p
         .follow(json!({ "item": "p", "box": around(10), "method": "area", "atSec": 10.0 / 30.0 }))
         .await;
@@ -575,7 +575,7 @@ async fn a_queued_following_pins_in_the_project_it_was_asked_in() {
 async fn what_is_pinned_gets_its_keys_after_the_run_it_was_asked_in() {
     let p = setup().await;
     let run = p.core.run_of(agent()).await;
-    let held = p.core.hold_the_queue();
+    let held = p.core.hold_the_queue().await;
     let r = p
         .follow(json!({ "item": "p", "box": around(10), "method": "area", "atSec": 10.0 / 30.0, "actor": agent(), "runId": run }))
         .await;

@@ -1167,7 +1167,7 @@ async fn queued_maps_are_made_in_the_project_they_were_asked_in() {
     let s = setup().await;
     let map = pose_map(&s).await;
     let old = s.asset(&map).await;
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let mut ids = Vec::new();
     for (path, body) in [
         (
@@ -1230,7 +1230,7 @@ async fn queued_maps_are_made_in_the_project_they_were_asked_in() {
 async fn a_waiting_edit_of_a_map_that_changed_is_left_out() {
     let s = setup().await;
     let map = pose_map(&s).await;
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let r = s
         .post(
             "/api/controls/pose",

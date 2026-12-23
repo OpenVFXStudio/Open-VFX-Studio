@@ -224,7 +224,7 @@ async fn what_follows_something_in_a_steadied_clip_stands_still_with_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queued_steadying_and_its_preview_belong_to_the_project_they_were_asked_in() {
     let s = setup().await;
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let ask = json!({ "item": "c", "sequence": s.seq, "amount": 1, "actor": human() });
     let r = s.core.post("/api/track/steady", ask).await;
     assert_eq!(r.status, 200, "{}", r.text());
@@ -252,7 +252,7 @@ async fn a_queued_steadying_and_its_preview_belong_to_the_project_they_were_aske
 async fn a_clip_is_steadied_after_the_run_it_was_asked_in() {
     let s = setup().await;
     let run = s.core.run_of(agent()).await;
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let ask =
         json!({ "item": "c", "sequence": s.seq, "amount": 1, "actor": agent(), "runId": run });
     let r = s.core.post("/api/track/steady", ask).await;
