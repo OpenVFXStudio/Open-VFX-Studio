@@ -297,8 +297,8 @@ export const needs: Messages['needs'] = {
 }
 
 export const collection: Messages['collection'] = {
-  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体', 'upscale-video': '视频画质提升', 'frames-between': '流畅慢动作' },
-  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体', 'upscale-video': '放大视频并提升细节', 'frames-between': '画出两帧之间的画面' },
+  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体', 'frames-between': '流畅慢动作' },
+  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体', 'frames-between': '画出两帧之间的画面' },
   untried: '尚未在这类电脑上试过。',
   tried: (work, card, date) => `已试过：${work}（${card}，${date}）`,
   triedTook: (work, seconds, card, date) => `已试过：${work}，${seconds} 秒（${card}，${date}）`,

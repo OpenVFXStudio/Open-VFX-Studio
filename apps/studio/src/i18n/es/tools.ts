@@ -135,9 +135,9 @@ export const noiseEs: Messages['noise'] = {
 }
 
 export const collectionEs: Messages['collection'] = {
-  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos', 'remove-object': 'Quitar objetos', 'upscale-video': 'Más resolución de video', 'frames-between': 'Cámara lenta fluida' },
+  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos', 'remove-object': 'Quitar objetos', 'frames-between': 'Cámara lenta fluida' },
   // Inside modelStore.askAgentFor: "Busca un modelo que …".
-  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video', 'remove-object': 'quite objetos de un video', 'upscale-video': 'amplíe videos', 'frames-between': 'dibuje los fotogramas entre dos fotogramas' },
+  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video', 'remove-object': 'quite objetos de un video', 'frames-between': 'dibuje los fotogramas entre dos fotogramas' },
   untried: 'Aún no se ha probado en este tipo de equipo.',
   tried: (work, card, date) => `Probado: ${work} (${card}, ${date})`,
   triedTook: (work, seconds, card, date) => `Probado: ${work}, ${seconds} s (${card}, ${date})`,

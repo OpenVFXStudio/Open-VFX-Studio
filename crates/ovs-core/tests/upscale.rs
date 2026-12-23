@@ -226,6 +226,12 @@ async fn a_clip_is_drawn_larger_in_parts_and_keeps_what_it_shows() {
         list["jobs"]["upscale-video"],
         json!([{ "id": "big", "name": "Larger big" }])
     );
+    // The library has one row for both: it lists this beside the models that draw a picture larger.
+    for cap in ["upscale", "upscale-video"] {
+        let at = format!("/api/models/store?noHf=1&capability={cap}");
+        let found = p.core.get(&at).await.json();
+        assert_eq!(found["cards"][0]["id"], "big", "{cap}: {found}");
+    }
 
     // The clip stands small, turned, cropped, slowed, with a drawn mask: none of it changes.
     let looks = json!({ "transform": { "x": 40, "y": -10, "scale": { "keys": [{ "f": 0, "v": 0.25 }, { "f": 59, "v": 0.5 }] },

@@ -361,8 +361,8 @@ export const alerts: typeof alertsEn = {
 
 export const collection: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'upscale-video': '影片畫質提升', 'frames-between': '流暢慢動作' },
-    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'upscale-video': '放大影片並提升細節', 'frames-between': '畫出兩個影格之間的畫面' },
+    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'frames-between': '流暢慢動作' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'frames-between': '畫出兩個影格之間的畫面' },
     untried: '還沒有在這類電腦上試過。',
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,

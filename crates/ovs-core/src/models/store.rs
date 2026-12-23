@@ -1212,9 +1212,13 @@ pub async fn store(m: &Models, q: &StoreQuery) -> Value {
             && (!q.verified_only || c.source == Source::Verified)
             // Hugging Face found these by the category's own task (a category without a runner: its cards name none).
             && q.capability.as_ref().is_none_or(|cap| {
-                // What models that make a video smoother were listed under before Smooth had a job of its own.
-                let other = super::pictures::other_name(cap)
-                    .or((cap == super::between::BETWEEN).then_some("interpolate"));
+                let other = super::pictures::other_name(cap).or(match cap.as_str() {
+                    // What models that make a video smoother were listed under before Smooth had a job of its own.
+                    super::between::BETWEEN => Some("interpolate"),
+                    // The library has one row for larger pictures and larger video.
+                    "upscale" => Some(super::pictures::UPSCALE),
+                    _ => None,
+                });
                 let does = |x: &String| x == cap || Some(x.as_str()) == other;
                 c.capabilities.iter().any(does) || &c.kind == cap || searched.contains(&c.id)
             })

@@ -304,12 +304,13 @@ export type StoreStart = { view: 'addons' | 'models'; family?: string; kind?: Ad
 export const openAddonStore = (start: StoreStart) => window.dispatchEvent(new CustomEvent<StoreStart>(SHOW_MODEL_STORE, { detail: start }))
 
 type Section = { id: string; source?: string; capability?: string }
-const SOURCES: Section[] = [{ id: 'all' }, { id: 'installed', source: 'installed' }, { id: 'verified', source: 'verified' }, { id: 'hf', source: 'hf' }]
-/** What models do, grouped as the store's design has them (spec: model store › Studio). */
+const SOURCES: Section[] = [{ id: 'all' }, { id: 'installed', source: 'installed' }, { id: 'hf', source: 'hf' }]
+/** What models do, grouped as the store's design has them (spec: model store › Studio). One row a job: the core lists
+ * under it what Hugging Face calls by another name. */
 const GROUPS = [
   { id: 'generate', caps: ['text-to-image', 'text-to-video', 'text-to-audio'] },
   { id: 'vfx', caps: ['segment', 'matte', 'remove-object', 'depth', 'track-points'] },
-  { id: 'quality', caps: ['upscale', 'upscale-video', 'interpolate', 'frames-between'] },
+  { id: 'quality', caps: ['upscale', 'frames-between'] },
   { id: 'audio', caps: ['speech-to-text', 'text-to-speech', 'music', 'clean-sound'] },
 ] as const
 
@@ -637,6 +638,8 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   const [runsHere, setRunsHere] = useState(false)
   const [commercial, setCommercial] = useState(false)
   const [verifiedOnly, setVerifiedOnly] = useState(false)
+  // Stays on from one section to the next; Hugging Face's own list has nothing verified.
+  const onlyVerified = verifiedOnly && section.source !== 'hf'
   // The order of Hugging Face's results (the core asks Hugging Face in that order; installed and verified come first).
   const [sort, setSort] = useState<Sort>('downloads')
   const [data, setData] = useState<StoreReply | null>(null)
@@ -692,7 +695,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     if (q.trim()) p.set('q', q.trim())
     if (runsHere) p.set('runsHere', '1')
     if (commercial) p.set('commercial', '1')
-    if (verifiedOnly) p.set('verifiedOnly', '1')
+    if (onlyVerified) p.set('verifiedOnly', '1')
     if (sort !== 'downloads') p.set('sort', sort)
     const qs = p.toString()
     lastQs.current = qs
@@ -700,7 +703,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     setDrawn(DRAWN)
     setLoadingMore(false)
     // Hugging Face can take a while: what is installed and verified shows at once, the search results join it.
-    const hf = !verifiedOnly && !!(q.trim() || section.capability) && section.source !== 'installed' && section.source !== 'verified'
+    const hf = !onlyVerified && !!(q.trim() || section.capability) && section.source !== 'installed'
     let full = false
     setSearching(hf)
     setFresh(false)
@@ -736,7 +739,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     return () => {
       live = false
     }
-  }, [section, q, runsHere, commercial, verifiedOnly, sort, ended, tick])
+  }, [section, q, runsHere, commercial, onlyVerified, sort, ended, tick])
 
   // The next page of Hugging Face's models joins the end of the list (the same section and search).
   const loadMore = () => {
@@ -846,6 +849,8 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     </button>
   )
   const showHint = section.source === 'hf' && !q.trim()
+  // The first list is on its way: nothing here yet says nothing about what there is.
+  const loading = data === null || (!!listComing && data.cards.length === 0 && section.source !== 'hf' && !searching)
 
   return (
     <Backdrop onClose={onClose}>
@@ -881,7 +886,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
         ) : (
           <div className="store-body swap-in">
             <div role="tablist" aria-orientation="vertical" aria-label={m.modelStore.sections} className="settings-nav store-nav">
-              {SOURCES.map((s) => tab(s, s.id === 'all' ? m.modelStore.all : m.modelStore[s.id as 'installed' | 'verified' | 'hf']))}
+              {SOURCES.map((s) => tab(s, s.id === 'all' ? m.modelStore.all : m.modelStore[s.id as 'installed' | 'hf']))}
               <p className="store-nav-heading">{m.modelStore.byTask}</p>
               {GROUPS.map((g) => (
                 <div key={g.id} className="store-nav-group">
@@ -899,6 +904,12 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
             <div className="store-main scroll-area">
               <div className="store-tools">
                 <input type="search" aria-label={m.modelStore.search} placeholder={m.modelStore.search} value={typed} onChange={(e) => setTyped(e.target.value)} />
+                {section.source !== 'hf' && (
+                  <label>
+                    <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
+                    {m.modelStore.verified}
+                  </label>
+                )}
                 <label>
                   <input type="checkbox" checked={runsHere} onChange={(e) => setRunsHere(e.target.checked)} />
                   {m.modelStore.runsHere}
@@ -907,10 +918,6 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   <input type="checkbox" checked={commercial} onChange={(e) => setCommercial(e.target.checked)} />
                   {m.modelStore.commercial}
                 </label>
-                <label>
-                  <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
-                  {m.modelStore.verifiedOnly}
-                </label>
                 <Choice<Sort> label={m.modelStore.sort} value={sort} options={SORTS.map((id) => ({ id, name: m.modelStore.sortBy[id] }))} held={false} onChange={setSort} />
               </div>
               {section.source !== 'hf' && <ListNote list={data?.list} />}
@@ -918,14 +925,18 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
               {data?.hfError && <p className="store-error">{m.modelStore.hfError}</p>}
               {!!data?.hfMissing && <p className="store-error">{m.modelStore.hfMissing(data.hfMissing)}</p>}
               {showHint && <p className="muted">{m.modelStore.hfHint}</p>}
-              {data && data.cards.length === 0 && !showHint && !searching && (
+              {data && !loading && data.cards.length === 0 && !showHint && !searching && (
                 // Nothing does this yet: the user's agent can make a model work (write_model). The shared empty state,
                 // with the way to the agent (DESIGN.md §8).
                 <EmptyState
                   icon="sparkle"
-                  text={section.capability ? m.modelStore.askAgent : m.modelStore.empty}
+                  text={onlyVerified ? m.modelStore.noneVerified : section.capability ? m.modelStore.askAgent : m.modelStore.empty}
                   action={
-                    section.capability ? (
+                    onlyVerified ? (
+                      <button type="button" onClick={() => setVerifiedOnly(false)}>
+                        {m.media.showAll}
+                      </button>
+                    ) : section.capability ? (
                       <button type="button" className="primary" onClick={connected ? () => askAgentFor(m.collection.ask[section.capability!] ?? (m.modelStore.capAsk as Record<string, string>)[section.capability!] ?? section.capability!) : connectAgent}>
                         {connected ? m.modelStore.askAgentButton : m.modelStore.connectAgent}
                       </button>
@@ -933,7 +944,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   }
                 />
               )}
-              {data === null && <Skeleton kind="tile" count={6} className="store-cards" label={searching ? m.modelStore.searching : m.loading.library} />}
+              {loading && <Skeleton kind="tile" count={6} className="store-cards" label={searching ? m.modelStore.searching : m.loading.library} />}
               <ul key={section.id} className={fresh ? 'store-cards swap-in' : 'store-cards swap-in is-stale'} aria-busy={!fresh || undefined}>
                 {(data?.cards ?? []).slice(0, drawn).map((c) => (
                   <Card

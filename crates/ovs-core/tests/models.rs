@@ -43,6 +43,8 @@ impl ChildProc for Done {
         })
     }
     fn start_kill(&mut self) -> std::io::Result<()> {
+        // Gone at once, as a real one: also when the kill comes before the first wait.
+        self.0 = None;
         Ok(())
     }
 }

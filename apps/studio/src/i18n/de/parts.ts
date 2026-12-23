@@ -424,8 +424,8 @@ export const needsDe: typeof needsEn = {
 
 export const collectionDe: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen', 'upscale-video': 'Video hochskalieren', 'frames-between': 'Flüssige Zeitlupe' },
-    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt', 'upscale-video': 'Videos größer zeichnet', 'frames-between': 'die Bilder zwischen zwei Bildern zeichnet' },
+    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen', 'frames-between': 'Flüssige Zeitlupe' },
+    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt', 'frames-between': 'die Bilder zwischen zwei Bildern zeichnet' },
     untried: 'Auf dieser Art PC noch nicht ausprobiert.',
     tried: (work, card, date) => `Ausprobiert: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Ausprobiert: ${work}, ${seconds} s (${card}, ${date})`,

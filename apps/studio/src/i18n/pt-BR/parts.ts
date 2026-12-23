@@ -377,9 +377,9 @@ export const filtersPtBR: typeof filtersEn = {
 
 export const collectionPtBR: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos', 'upscale-video': 'Mais resolução de vídeo', 'frames-between': 'Câmera lenta fluida' },
+    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos', 'frames-between': 'Câmera lenta fluida' },
     // After "um modelo que …": the subjunctive.
-    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos', 'upscale-video': 'amplie vídeos', 'frames-between': 'desenhe os quadros entre dois quadros' },
+    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos', 'frames-between': 'desenhe os quadros entre dois quadros' },
     untried: 'Ainda não testado neste tipo de PC.',
     tried: (work, card, date) => `Testado: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Testado: ${work}, ${seconds} s (${card}, ${date})`,
