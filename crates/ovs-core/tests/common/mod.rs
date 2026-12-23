@@ -670,6 +670,19 @@ fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
 }
 
 impl Core {
+    /// A run begun by `actor`.
+    pub async fn run_of(&self, actor: Value) -> String {
+        let ask = json!({ "actor": actor, "description": "a job" });
+        let r = self.post("/api/runs", ask).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        r.json()["id"].as_str().unwrap().to_string()
+    }
+
+    pub async fn end_run(&self, run: &str) {
+        let r = self.post(&format!("/api/runs/{run}/end"), json!({})).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+    }
+
     pub fn hold_the_queue(&self) -> Held {
         let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
         for gpu in [true, false, false] {

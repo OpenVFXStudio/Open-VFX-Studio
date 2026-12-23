@@ -291,7 +291,9 @@ fn start(
             done += long;
         }
         // What was made stays, whatever becomes of the edit: asked again, it is there at once.
-        let done = put(&svc, &project, &asked, &actor, run_id.as_deref())
+        // The run it was asked in may be over by now.
+        let run = svc.open_run(run_id.as_deref());
+        let done = put(&svc, &project, &asked, &actor, run.as_deref())
             .map(|applied| json!({ "applied": applied, "model": r.as_ref().map(|r| &r.id) }));
         if let Err(e) = &done
             && !changed(e)

@@ -621,3 +621,22 @@ async fn the_open_timeline_is_meant_and_its_own_size_counts() {
     assert!((x.at(90.0) + 420.0).abs() < 1.0, "{c}");
     assert_eq!(p.item("c").await, was, "the other timeline stays");
 }
+
+/// An agent need not wait for the job before it ends its run: what was asked is done all the same, outside the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clip_is_reframed_after_the_run_it_was_asked_in() {
+    let p = setup().await;
+    p.models(|_| vec![]);
+    let was = p.item("c").await;
+    let run = p.core.run_of(agent()).await;
+    let held = p.core.hold_the_queue();
+    let r = p
+        .ask(json!({ "find": "person", "actor": agent(), "runId": run }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    p.core.end_run(&run).await;
+    held.let_go();
+    let j = job_done(&p.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert_ne!(p.item("c").await["transform"], was["transform"]);
+}

@@ -30,9 +30,13 @@ pub fn router() -> Router<AppState> {
 /// What a person or an agent writes: each project's own.
 const WRITTEN: [&str; 4] = ["scenes", "effects", "luts", "looks"];
 const PACKAGES: [&str; 3] = ["package.json", "package-lock.json", "pnpm-lock.yaml"];
-/// What models made of a clip's sound and pictures, found by the content of its file and not named in the project: without
-/// it a cleaned or smooth clip of the copy could not be exported.
-const MADE: [&str; 2] = ["media/clean", "media/smooth"];
+/// What models made and the project does not name: a clip's sound and pictures, found by the content of its file, without
+/// which a cleaned or smooth clip of the copy could not be exported, and the words heard in a file, found by its asset.
+const MADE: [&str; 3] = [
+    "media/clean",
+    "media/smooth",
+    crate::models::said::WORDS_DIR,
+];
 /// Everything a copy is made of besides its project file.
 const FOLDERS: [&str; 10] = [
     "sequences",

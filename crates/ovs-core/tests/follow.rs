@@ -569,3 +569,21 @@ async fn a_queued_following_pins_in_the_project_it_was_asked_in() {
     let t = p.item("p").await["transform"].clone();
     goes_with_the_card(&t["x"], &t["y"]);
 }
+
+/// An agent need not wait for the job before it ends its run: what was asked is done all the same, outside the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_pinned_gets_its_keys_after_the_run_it_was_asked_in() {
+    let p = setup().await;
+    let run = p.core.run_of(agent()).await;
+    let held = p.core.hold_the_queue();
+    let r = p
+        .follow(json!({ "item": "p", "box": around(10), "method": "area", "atSec": 10.0 / 30.0, "actor": agent(), "runId": run }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    p.core.end_run(&run).await;
+    held.let_go();
+    let j = job_done(&p.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let t = p.item("p").await["transform"].clone();
+    goes_with_the_card(&t["x"], &t["y"]);
+}

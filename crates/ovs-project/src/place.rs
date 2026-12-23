@@ -298,12 +298,7 @@ pub fn place_clip(
         ..Plan::default()
     };
     let mut s = Steps {
-        state: State {
-            project: state.project.clone(),
-            sequences: [(sequence.to_string(), state.sequences[sequence].clone())]
-                .into_iter()
-                .collect(),
-        },
+        state: state.clone(),
         id: sequence,
         track,
         ops: Vec::new(),
