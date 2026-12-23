@@ -171,6 +171,16 @@ describe('player.placeStyle', () => {
     expect(shownPicture(null, { w: 0, h: 0 })).toBeNull()
   })
 
+  it('takes the shape the media is shown in when its pixels are not square', () => {
+    // HDV: stored 1440x1080, shown 16:9. The preview copy is smaller and keeps that shape.
+    expect(shownPicture({ w: 1440, h: 1080 }, { w: 960, h: 540 })).toEqual({ w: 1920, h: 1080 })
+    // DV: pixels higher than wide. The render makes it higher, never narrower.
+    expect(shownPicture({ w: 720, h: 480 }, { w: 640, h: 480 })).toEqual({ w: 720, h: 540 })
+    expect(shownPicture({ w: 1440, h: 1080 }, { w: 1080, h: 1920 })).toEqual({ w: 1080, h: 1920 })
+    // A small preview copy's rounded side is no other shape.
+    expect(shownPicture({ w: 1918, h: 1080 }, { w: 158, h: 90 })).toEqual({ w: 1918, h: 1080 })
+  })
+
   it('crop is an inset outside the flipped picture (crop after flip, as the render)', () => {
     // flipX with cropLeft: the left of the picture as shown is cut, not the left of the source.
     const { box, inner } = placeStyle(v({ cropLeft: 0.25 }), { flipX: true }, { w: 1920, h: 1080 }, W, H)

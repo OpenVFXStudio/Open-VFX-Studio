@@ -594,6 +594,11 @@ pub(crate) fn source_part(
     // one frame early, so the layer ran out a frame before its window closed and that frame was black.
     let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
     chain.push(setpts.clone());
+    if let LayerSource::File { file: own, .. } = &l.source
+        && o.readings.get(own).is_some_and(|r| r.oblong)
+    {
+        chain.push(ovs_media::SQUARE_PIXELS.into());
+    }
     let read = match &l.source {
         LayerSource::File {
             file: own, proxy, ..

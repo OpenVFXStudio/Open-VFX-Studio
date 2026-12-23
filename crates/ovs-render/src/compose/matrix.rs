@@ -53,6 +53,9 @@ pub struct Reading {
     /// held from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<f64>,
+    /// Its pixels are not square: the picture is made as wide or high as it is shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oblong: bool,
 }
 
 /// How the clips among `layers` are read, by their own file: those that are not in it, with [`READ`]. One that cannot be
@@ -79,12 +82,14 @@ pub async fn readings<'a>(
             (Colours::Hdr(_), Some(p)) => colours(Path::new(p)).await,
             _ => own,
         };
-        (file, own, of_proxy, pictures_until(Path::new(file)).await)
+        let until = pictures_until(Path::new(file)).await;
+        let oblong = (seen(Path::new(file)).await).is_some_and(|p| p.pixel_shape != 1.0);
+        (file, own, of_proxy, until, oblong)
     }))
     .await;
     let mut out = HashMap::new();
-    for (file, own, of_proxy, until) in asked {
-        if own != Colours::Said || until.is_some() {
+    for (file, own, of_proxy, until, oblong) in asked {
+        if own != Colours::Said || until.is_some() || oblong {
             let reading = Reading {
                 own_file: own.read(None)?,
                 proxy: of_proxy.read(None)?,
@@ -95,6 +100,7 @@ pub async fn readings<'a>(
                     READ_AS_709.into()
                 },
                 until,
+                oblong,
             };
             out.insert(file.to_string(), reading);
         }
