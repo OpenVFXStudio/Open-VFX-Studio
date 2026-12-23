@@ -6,7 +6,7 @@ use std::future::Future;
 use tokio::sync::Mutex;
 
 use crate::bin::{ffmpeg_path, os, run};
-use crate::encoders::{listed_encoders, software_only, to_try};
+use crate::encoders::{listed_encoders, makes_size, software_only, to_try};
 use crate::{MediaError, Result, RunOpts};
 
 /// In preference order.
@@ -66,6 +66,21 @@ pub async fn detect_hevc() -> Result<String> {
     Ok(enc)
 }
 
+/// The H.265 encoder for pictures of `width` × `height`. Only a card makes H.265, so a size this one refuses is
+/// `HevcTooSmall`.
+pub async fn hevc_for(width: u32, height: u32) -> Result<String> {
+    let enc = detect_hevc().await?;
+    let makes = makes_size(&enc, width, height).await;
+    if_made(enc, makes, width, height)
+}
+
+fn if_made(enc: String, makes: bool, width: u32, height: u32) -> Result<String> {
+    match makes {
+        true => Ok(enc),
+        false => Err(MediaError::HevcTooSmall { width, height }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +122,17 @@ mod tests {
     async fn software_only_never_tries_the_card() {
         let (got, tried) = picked(&HEVC_CANDIDATES, &HEVC_CANDIDATES, true).await;
         assert_eq!((got, tried.len()), (None, 0));
+    }
+
+    #[test]
+    fn a_size_the_card_refuses_is_said_with_the_way_out() {
+        let enc = || "hevc_nvenc".to_string();
+        assert_eq!(if_made(enc(), true, 1920, 1080).unwrap(), "hevc_nvenc");
+        let no = if_made(enc(), false, 64, 36).unwrap_err().to_string();
+        assert_eq!(
+            no,
+            "64x36 is too small for H.265 on this PC's graphics card; export as h264 instead"
+        );
     }
 
     #[test]

@@ -133,6 +133,9 @@ impl From<ovs_media::MediaError> for ApiError {
             ovs_media::MediaError::NoHevcEncoder => {
                 ApiError::new(StatusCode::CONFLICT, "NoH265", e.to_string())
             }
+            ovs_media::MediaError::HevcTooSmall { .. } => {
+                ApiError::new(StatusCode::CONFLICT, "H265TooSmall", e.to_string())
+            }
             ovs_media::MediaError::NoEncoder => {
                 ApiError::new(StatusCode::CONFLICT, "NoEncoder", e.to_string())
                     .with_link(Some(ovs_media::MEDIA_FEATURE_PACK.into()), None)

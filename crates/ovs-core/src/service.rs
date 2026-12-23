@@ -427,6 +427,23 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
         .map_err(|e| ApiError::internal(e.to_string()))
 }
 
+/// What a render of `state` is made as: its size, format and quality.
+fn made_as(state: &State, preset_id: &str, opts: &RenderOpts) -> ApiResult<ovs_render::Preset> {
+    let Some(base) = ovs_render::preset(preset_id) else {
+        let ids: Vec<&str> = ovs_render::PRESETS.iter().map(|p| p.id).collect();
+        return Err(ApiError::invalid(format!(
+            "unknown preset {preset_id} (use {})",
+            ids.join(", ")
+        )));
+    };
+    let (pw, ph) = (
+        state.project.width.max(1) as u32,
+        state.project.height.max(1) as u32,
+    );
+    let saved = ovs_render::saved_as(base, opts.format, opts.alpha);
+    Ok(ovs_render::sized(&saved, opts.size, pw, ph, opts.quality))
+}
+
 /// Reads the project in `abs` ([`ProjectService::open`] says what its refusals are).
 async fn read_project(abs: &Path) -> ApiResult<LoadedProject> {
     let d = abs.to_path_buf();
@@ -1459,6 +1476,12 @@ impl ProjectService {
         })
     }
 
+    /// How large the picture of a render with these options is.
+    pub fn render_size(&self, preset_id: &str, opts: &RenderOpts) -> ApiResult<(u32, u32)> {
+        let preset = made_as(&self.require()?.1, preset_id, opts)?;
+        Ok((preset.width, preset.height))
+    }
+
     /// Queues a render of a sequence (GPU lane). The job's result is `{ outFile, chunks, resumed }`. Its folder:
     /// [`Self::ready_folder`] first.
     pub fn render(
@@ -1469,20 +1492,7 @@ impl ProjectService {
         opts: RenderOpts,
     ) -> ApiResult<Job> {
         let (dir, state) = self.require()?;
-        let Some(base) = ovs_render::preset(preset_id) else {
-            let ids: Vec<&str> = ovs_render::PRESETS.iter().map(|p| p.id).collect();
-            return Err(ApiError::invalid(format!(
-                "unknown preset {preset_id} (use {})",
-                ids.join(", ")
-            )));
-        };
-        let (pw, ph) = (
-            state.project.width.max(1) as u32,
-            state.project.height.max(1) as u32,
-        );
-        let saved = ovs_render::saved_as(base, opts.format, opts.alpha);
-        let sized = ovs_render::sized(&saved, opts.size, pw, ph, opts.quality);
-        let preset = &sized;
+        let preset = &made_as(&state, preset_id, &opts)?;
         let Some(seq) = state.sequences.get(sequence_id) else {
             return Err(ApiError::not_found(format!(
                 "sequence {sequence_id} not found"

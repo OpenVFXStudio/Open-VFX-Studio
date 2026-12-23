@@ -2437,6 +2437,7 @@ export const fr: Messages = {
       UnknownAsset: 'Ce fichier n’est plus dans ce projet.',
       InUse: 'La vidéo l’utilise encore : rien n’a été retiré. Enlevez-le d’abord de la timeline.',
       NoH265: 'Ce PC n’a pas de carte graphique capable de créer du H.265. Exportez plutôt en MP4 ordinaire (H.264).',
+      H265TooSmall: 'L’image de cette vidéo est trop petite pour le H.265. Exportez plutôt en MP4 ordinaire (H.264).',
       OtherKind: 'Ce fichier est d’un autre type. Choisissez une vidéo pour une vidéo, un son pour un son.',
       Unauthorized: 'Cette fenêtre a perdu sa connexion à OVS. Fermez OVS et rouvrez-le.',
     },

@@ -2421,6 +2421,7 @@ export const ptBR: Messages = {
       UnknownAsset: 'Esse arquivo não está mais neste projeto.',
       InUse: 'O vídeo ainda usa isto, então nada foi removido. Tire-o da linha do tempo primeiro.',
       NoH265: 'Este PC não tem uma placa de vídeo que crie H.265. Exporte como MP4 comum (H.264).',
+      H265TooSmall: 'A imagem deste vídeo é pequena demais para H.265. Exporte como MP4 comum (H.264).',
       OtherKind: 'Esse arquivo é de outro tipo. Escolha um vídeo para um vídeo e um áudio para um áudio.',
       Unauthorized: 'Esta janela perdeu a conexão com o OVS. Feche o OVS e abra de novo.',
       ...trackErrorsPtBR,

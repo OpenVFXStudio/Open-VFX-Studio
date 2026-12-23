@@ -1149,6 +1149,7 @@ export const screens: Pick<Messages, Screens> = {
       UnknownAsset: '该文件已不在此项目中。',
       InUse: '视频仍在使用它，因此没有移除任何内容。请先从时间轴上删除。',
       NoH265: '这台电脑没有能制作 H.265 的显卡。请改为导出普通 MP4（H.264）。',
+      H265TooSmall: '此视频的画面尺寸太小，无法使用 H.265。请改为导出普通 MP4（H.264）。',
       OtherKind: '该文件的类型不同。视频只能换成视频，音频只能换成音频。',
       Unauthorized: '此窗口与 OVS 的连接已断开。请关闭 OVS 后重新打开。',
       NotThere: '播放头所在位置的下方没有视频。请把播放头移到两者都显示的地方。',

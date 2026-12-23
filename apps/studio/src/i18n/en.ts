@@ -2610,6 +2610,7 @@ export const en = {
       UnknownAsset: 'That file is not in this project any more.',
       InUse: 'The video still uses it, so nothing was removed. Take it off the timeline first.',
       NoH265: 'This PC has no graphics card that can make H.265. Export as plain MP4 (H.264) instead.',
+      H265TooSmall: 'The picture is too small for H.265. Export as plain MP4 (H.264) instead.',
       OtherKind: 'That file is of another kind. Choose a video for a video, a sound for a sound.',
       Unauthorized: 'This window lost its connection to OVS. Close OVS and open it again.',
     },

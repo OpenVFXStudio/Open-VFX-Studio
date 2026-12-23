@@ -1169,7 +1169,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     // Its encoder on this PC, where the format has several.
     let enc = match preset.format {
         Format::H264 => ovs_media::h264_for(preset.width, preset.height).await?,
-        Format::H265 => ovs_media::detect_hevc().await?,
+        Format::H265 => ovs_media::hevc_for(preset.width, preset.height).await?,
         _ => String::new(),
     };
     if enc.is_empty() && matches!(preset.format, Format::H264 | Format::H265) {

@@ -42,7 +42,7 @@ pub use encoders::{
     Encoders, H264_CANDIDATES, detect_encoders, h264_encoder, h264_for, makes_size, pick_h264,
     proxy_encoder_args, software_h264,
 };
-pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
+pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc, hevc_for};
 pub use grid::{
     GridRead, grid_lead, grid_read, grid_read_held, grid_read_led, last_frame, lead_of,
 };
@@ -109,6 +109,10 @@ pub enum MediaError {
         "H.265 needs a graphics card that can make it, and this PC has none in use; export as h264 instead"
     )]
     NoHevcEncoder,
+    #[error(
+        "{width}x{height} is too small for H.265 on this PC's graphics card; export as h264 instead"
+    )]
+    HevcTooSmall { width: u32, height: u32 },
     #[error("encoder {0} is not an allowed H.264 encoder")]
     EncoderNotAllowed(String),
     #[error("{0}")]

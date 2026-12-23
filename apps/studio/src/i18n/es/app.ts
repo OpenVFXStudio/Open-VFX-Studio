@@ -848,6 +848,7 @@ export const appEs = {
       UnknownAsset: 'Ese archivo ya no está en este proyecto.',
       InUse: 'El video todavía lo usa, así que no se quitó nada. Quítalo primero de la línea de tiempo.',
       NoH265: 'Este equipo no tiene una tarjeta gráfica que pueda crear H.265. Exporta en MP4 normal (H.264).',
+      H265TooSmall: 'La imagen de este video es demasiado pequeña para H.265. Exporta en MP4 normal (H.264).',
       OtherKind: 'Ese archivo es de otro tipo. Elige un video para un video y un sonido para un sonido.',
       Unauthorized: 'Esta ventana perdió la conexión con OVS. Cierra OVS y vuelve a abrirlo.',
     },
