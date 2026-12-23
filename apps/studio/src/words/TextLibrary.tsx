@@ -5,9 +5,11 @@ import { getMediaToken } from '../api'
 import { textWords } from '../cardWords'
 import { useT, type Lang } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { useSizeQuery } from '../timeline/frame'
 import { lessMotion } from '../ui/motion'
 import { Icon } from './Icon'
-import { addText, oneAtATime, restFrame, templates, TEXT_DRAG_TYPE, type Template } from './templates'
+import { carry } from '../timeline/incoming'
+import { addText, oneAtATime, restFrame, templates, TEXT_DRAG_TYPE, TEXT_SECONDS, type Template } from './templates'
 import '../styles/words.css'
 
 export function TextLibrary() {
@@ -47,6 +49,7 @@ function Tile({ t, mt, W, H, fps }: { t: Template; mt: string | null; W: number;
         draggable={!held}
         onDragStart={(e) => {
           e.dataTransfer.setData(TEXT_DRAG_TYPE, t.name)
+          carry({ kind: 'text', name: t.name, seconds: t.durationSec ?? TEXT_SECONDS })
           e.dataTransfer.effectAllowed = 'copy'
         }}
         onFocus={(e) => e.currentTarget.matches(':focus-visible') && start()}
@@ -78,7 +81,8 @@ function ScenePicture({ t, mt, W, H, fps, lang, play }: { t: Template; mt: strin
   const [round, setRound] = useState(0)
   const [over, setOver] = useState(false)
   const length = Math.max(1, Math.round((t.durationSec ?? 4) * fps))
-  const src = `/media/__ovs__/${encodeURIComponent(mt)}/__examples__/${encodeURIComponent(t.name)}?scene=1&duration=${length}&props=${encodeURIComponent(JSON.stringify(textWords(t, t.name, lang).props()))}`
+  const size = useSizeQuery()
+  const src = `/media/__ovs__/${encodeURIComponent(mt)}/__examples__/${encodeURIComponent(t.name)}?scene=1&duration=${length}${size}&props=${encodeURIComponent(JSON.stringify(textWords(t, t.name, lang).props()))}`
   useEffect(() => {
     if (!box.current || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width))

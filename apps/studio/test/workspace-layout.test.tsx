@@ -186,18 +186,21 @@ describe('keys and panels', () => {
   const applyLocal = useStudio.getState().applyLocal
   afterEach(() => useStudio.setState({ applyLocal }))
 
-  it('Delete, S and the nudge keys in the inspector, the library or on the rail leave the selected clip alone', () => {
+  it('Delete in the inspector, the library or on the rail leaves the selected clip alone; S and the nudge keys, which no panel uses, work', () => {
     const edit = vi.fn(async () => undefined)
     useStudio.setState({ applyLocal: edit } as never)
     render(<Layout />)
     act(() => useStudio.setState({ selection: ['clipB'] }))
     const slider = inspector()!.querySelector<HTMLElement>('input[type=range]')!
     for (const el of [slider, within(inspector()!).getByRole('tab', { name: 'Video' }), library()!.querySelector<HTMLElement>('button')!, screen.getByTestId('tab-media')])
-      for (const key of ['Delete', 's', ',', '.']) {
+      for (const key of ['Delete', 'Backspace']) {
         el.focus()
         fireEvent.keyDown(el, { key })
       }
     expect(edit).not.toHaveBeenCalled()
+    fireEvent.keyDown(slider, { key: 's' })
+    expect(edit).toHaveBeenCalledTimes(1)
+    edit.mockClear()
     // The same key where the timeline's keys work.
     fireEvent.keyDown(document.body, { key: 'Delete' })
     expect(edit).toHaveBeenCalledTimes(1)

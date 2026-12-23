@@ -79,7 +79,17 @@ pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
             let only = ["asIs", "durations"]
                 .into_iter()
                 .find(|k| o.contains_key(*k));
-            only.filter(|_| name.and_then(Value::as_str) == Some("setProject"))
+            only.filter(|_| {
+                matches!(
+                    name.and_then(Value::as_str),
+                    Some("setProject" | "setSequence")
+                )
+            })
+        });
+        let internal = internal.or_else(|| {
+            let main =
+                o.contains_key("main") && name.and_then(Value::as_str) == Some("addSequence");
+            main.then_some("main")
         });
         if let Some(field) = internal {
             let shown = match name {
@@ -194,6 +204,8 @@ impl ServiceOpts {
 struct Inner {
     dir: Option<PathBuf>,
     state: Option<Arc<State>>,
+    /// The timeline a person looks at (`timelines.rs`); it may be gone since: [`ProjectService::open_sequence`].
+    open_seq: Option<String>,
     history: History,
     locks: IndexMap<String, Lock>,
     rev: u64,
@@ -201,6 +213,9 @@ struct Inner {
     dirty_project: bool,
     /// History log lines taken from `history` but not yet appended to history/history.jsonl.
     pending_history: Vec<HistoryRecord>,
+    /// What a save that was cut off holds and the project's files do not yet ([`LoadedProject::unsaved`]): goes with the first
+    /// edit. Not before: an opening alone writes nothing, and another OVS may have ended that save and gone on.
+    owed: (Vec<String>, Vec<HistoryRecord>),
     /// A save is waiting for its time (the delay after an edit, or the longer one after a save that failed).
     timer: bool,
     /// The newest revision that is on the disk, and why the last save failed when it did.
@@ -256,6 +271,8 @@ pub struct RenderOpts {
     /// What it is saved as, and whether the background stays transparent (stage 6 of the pro editor).
     pub format: ovs_render::Format,
     pub alpha: bool,
+    /// Its captions also as a file beside it, with the times of the part that is rendered.
+    pub subtitles: bool,
 }
 
 /// Where a waiting job goes: among those of its kind, or right before another in its lane (`None`: last).
@@ -415,10 +432,36 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
         .map_err(|e| ApiError::internal(e.to_string()))
 }
 
+/// What a render of `state` is made as: its size, format and quality.
+fn made_as(state: &State, preset_id: &str, opts: &RenderOpts) -> ApiResult<ovs_render::Preset> {
+    let Some(base) = ovs_render::preset(preset_id) else {
+        let ids: Vec<&str> = ovs_render::PRESETS.iter().map(|p| p.id).collect();
+        return Err(ApiError::invalid(format!(
+            "unknown preset {preset_id} (use {})",
+            ids.join(", ")
+        )));
+    };
+    let (pw, ph) = (
+        state.project.width.max(1) as u32,
+        state.project.height.max(1) as u32,
+    );
+    let saved = ovs_render::saved_as(base, opts.format, opts.alpha);
+    Ok(ovs_render::sized(&saved, opts.size, pw, ph, opts.quality))
+}
+
 /// Reads the project in `abs` ([`ProjectService::open`] says what its refusals are).
 async fn read_project(abs: &Path) -> ApiResult<LoadedProject> {
     let d = abs.to_path_buf();
-    match blocking(move || Store::new(d).open()).await? {
+    read(abs, blocking(move || Store::new(d).open()).await?)
+}
+
+/// The project in `dir` as it is on disk; nothing is written there. Blocking.
+pub(crate) fn read_project_file(dir: &Path) -> ApiResult<State> {
+    Ok(read(dir, Store::new(dir).load())?.state)
+}
+
+fn read(abs: &Path, got: Result<LoadedProject, StoreError>) -> ApiResult<LoadedProject> {
+    match got {
         Ok(l) => Ok(l),
         Err(StoreError::Io { path, source })
             if source.kind() == std::io::ErrorKind::NotFound
@@ -429,6 +472,11 @@ async fn read_project(abs: &Path) -> ApiResult<LoadedProject> {
                 abs.display()
             )))
         }
+        Err(e @ StoreError::Newer { .. }) => Err(ApiError::new(
+            axum::http::StatusCode::CONFLICT,
+            "ProjectNewer",
+            e.to_string(),
+        )),
         Err(e @ StoreError::Damaged { .. }) => {
             let message = e.to_string();
             let StoreError::Damaged { path, .. } = e else {
@@ -516,6 +564,79 @@ impl ProjectService {
         }
     }
 
+    /// The timeline that is open: what everything works on that names none. The main one while none was opened, or
+    /// when that one is gone.
+    pub fn open_sequence(&self) -> ApiResult<String> {
+        let g = self.lock();
+        let state = g.state.as_ref().ok_or_else(ApiError::no_project)?;
+        Ok(match &g.open_seq {
+            Some(id) if state.sequences.contains_key(id) => id.clone(),
+            _ => state.project.main_sequence.clone(),
+        })
+    }
+
+    /// Opens timeline `id` in every window, and remembers it with the project. No edit: undo does not know of it.
+    pub fn open_timeline(&self, id: &str) -> ApiResult<()> {
+        let mut g = self.lock();
+        let (Some(dir), Some(state)) = (g.dir.clone(), g.state.clone()) else {
+            return Err(ApiError::no_project());
+        };
+        if !state.sequences.contains_key(id) {
+            return Err(ApiError::not_found(format!("timeline {id} not found")));
+        }
+        if g.open_seq.as_deref() == Some(id) {
+            return Ok(());
+        }
+        g.open_seq = Some(id.to_string());
+        // A few bytes, in the order they were opened in.
+        crate::timelines::remember(&dir, id);
+        self.bus.emit(&CoreEvent::Timeline {
+            sequence: id.to_string(),
+        });
+        Ok(())
+    }
+
+    /// What a person takes back or does again is shown: when it is all in other timelines, the first of them opens; one
+    /// that comes back opens in any case.
+    fn show_changed(&self, ops: &[Value]) {
+        let Ok(open) = self.open_sequence() else {
+            return;
+        };
+        let back = (ops.iter())
+            .filter(|o| o["op"] == "addSequence")
+            .find_map(|o| o["sequence"]["id"].as_str());
+        // An op names its timeline, `restoreItems` one for each item.
+        let mut about = (ops.iter()).flat_map(|o| {
+            let items = o["items"].as_array().into_iter().flatten();
+            std::iter::once(o).chain(items)
+        });
+        let of = |o: &Value| o["sequence"].as_str().map(str::to_string);
+        let show = match back {
+            Some(id) => Some(id.to_string()),
+            None if about.clone().filter_map(of).any(|s| s == open) => None,
+            None => about.find_map(of),
+        };
+        if let Some(id) = show {
+            // One that is gone (its making was undone) leaves the main one open.
+            let _ = self.open_timeline(&id);
+        }
+    }
+
+    /// The timeline item `id` lies in (an item's id is unique in a project).
+    pub fn sequence_of(&self, id: &str) -> ApiResult<String> {
+        let (_, state) = self.require()?;
+        let holds = |s: &&ovs_project::Sequence| {
+            s.tracks
+                .iter()
+                .any(|t| t.items.iter().any(|i| i.id() == id))
+        };
+        let found = state.sequences.values().find(holds);
+        Ok(match found {
+            Some(s) => s.id.clone(),
+            None => self.open_sequence()?,
+        })
+    }
+
     /// Like [`require`](Self::require), with the revision of that snapshot.
     pub fn snapshot(&self) -> ApiResult<(PathBuf, Arc<State>, u64)> {
         let g = self.lock();
@@ -536,7 +657,7 @@ impl ProjectService {
 
     /// Opens the project in `dir`. A project or sequence file a power cut emptied is put back from the history
     /// ([`Store::open`]; [`restored`](Self::restored) says so); one that cannot be is 409 `ProjectDamaged` with its
-    /// `file`, and nothing is written.
+    /// `file`, and nothing is written. One saved by a later OVS is 409 `ProjectNewer`.
     pub async fn open(&self, dir: &Path) -> ApiResult<()> {
         let abs = resolve(Path::new("."), dir);
         // The damaged files put back, by whichever turn of the loop read them first.
@@ -545,6 +666,8 @@ impl ProjectService {
             // Write pending changes first: reopening the same folder must see them.
             self.flush().await?;
             let loaded = read_project(&abs).await?;
+            let d = abs.clone();
+            let open_seq = blocking(move || crate::timelines::remembered(&d)).await?;
             restored.extend(loaded.restored);
             // No save under way: one that failed now could not keep what it took any more.
             let _turn = self.save_lock.lock().await;
@@ -557,6 +680,7 @@ impl ProjectService {
             self.jobs.project_is(Some(&abs));
             g.dir = Some(abs);
             g.state = Some(Arc::new(loaded.state));
+            g.open_seq = open_seq;
             g.rev += 1; // a different project state: bump so no client mistakes it for the previous one
             g.history = loaded.history;
             // Runs of this core belong to the project they were begun in: one left there was cut short, not in progress.
@@ -569,6 +693,7 @@ impl ProjectService {
             g.dirty_seqs.clear();
             g.dirty_project = false;
             g.pending_history.clear();
+            g.owed = loaded.unsaved;
             g.saved_rev = g.rev;
             g.save_problem = None;
             let rev = g.rev;
@@ -612,6 +737,8 @@ impl ProjectService {
             self.jobs.project_is(None);
             g.dir = None;
             g.state = None;
+            g.owed = Default::default();
+            g.open_seq = None;
             g.restored.clear();
             g.rev += 1;
             g.saved_rev = g.rev;
@@ -1015,6 +1142,10 @@ impl ProjectService {
             self.emit_comments(&out.ops);
         }
         self.history_changed(inner, out.changed, vec![]);
+        drop(g);
+        if actor.kind == ActorKind::Human {
+            self.show_changed(&out.ops);
+        }
         Ok(UndoResult {
             undone: out.undone,
             conflicts: out.conflicts,
@@ -1168,6 +1299,7 @@ impl ProjectService {
                 markers: seq.markers.clone(),
                 comments: seq.comments.clone(),
                 master_db: seq.master_db,
+                size: seq.size,
             };
             for t in &seq.tracks {
                 let shown = t.items.iter().filter(|it| it.start() < hi && it.end() > lo);
@@ -1278,6 +1410,19 @@ impl ProjectService {
         .await
     }
 
+    /// Frame `at` of a sequence of `state`, to draw.
+    pub(crate) fn frame_of(&self, dir: &Path, state: Arc<State>, seq: &str, at: i64) -> FrameReq {
+        FrameReq {
+            project_dir: dir.to_path_buf(),
+            state,
+            sequence_id: seq.to_string(),
+            at,
+            width: None,
+            scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
+        }
+    }
+
     /// One composited frame as PNG bytes.
     pub async fn frame(
         &self,
@@ -1303,6 +1448,26 @@ impl ProjectService {
         .await
     }
 
+    /// The frames `at` side by side on one JPEG ([`crate::frame_sheet`]).
+    pub async fn frame_sheet(&self, sequence_id: &str, at: &[i64]) -> ApiResult<Vec<u8>> {
+        let (dir, state) = self.require()?;
+        if !state.sequences.contains_key(sequence_id) {
+            return Err(ApiError::not_found(format!(
+                "sequence {sequence_id} not found"
+            )));
+        }
+        let of = FrameReq {
+            project_dir: dir,
+            state: state.shaped(sequence_id),
+            sequence_id: sequence_id.to_string(),
+            at: 0,
+            width: None,
+            scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
+        };
+        crate::frame_sheet::render_sheet(of, at).await
+    }
+
     /// The folder an export goes to: made, and seen to be there, before the work and not when the video is done.
     /// Blocking, for `FOLDER_WAIT` at most.
     pub fn ready_folder(&self, out_file: &str) -> ApiResult<()> {
@@ -1326,6 +1491,18 @@ impl ProjectService {
         })
     }
 
+    /// How large the picture of a render of this sequence with these options is.
+    pub fn render_size(
+        &self,
+        sequence_id: &str,
+        preset_id: &str,
+        opts: &RenderOpts,
+    ) -> ApiResult<(u32, u32)> {
+        let state = self.require()?.1.shaped(sequence_id);
+        let preset = made_as(&state, preset_id, opts)?;
+        Ok((preset.width, preset.height))
+    }
+
     /// Queues a render of a sequence (GPU lane). The job's result is `{ outFile, chunks, resumed }`. Its folder:
     /// [`Self::ready_folder`] first.
     pub fn render(
@@ -1336,20 +1513,8 @@ impl ProjectService {
         opts: RenderOpts,
     ) -> ApiResult<Job> {
         let (dir, state) = self.require()?;
-        let Some(base) = ovs_render::preset(preset_id) else {
-            let ids: Vec<&str> = ovs_render::PRESETS.iter().map(|p| p.id).collect();
-            return Err(ApiError::invalid(format!(
-                "unknown preset {preset_id} (use {})",
-                ids.join(", ")
-            )));
-        };
-        let (pw, ph) = (
-            state.project.width.max(1) as u32,
-            state.project.height.max(1) as u32,
-        );
-        let saved = ovs_render::saved_as(base, opts.format, opts.alpha);
-        let sized = ovs_render::sized(&saved, opts.size, pw, ph, opts.quality);
-        let preset = &sized;
+        let state = state.shaped(sequence_id);
+        let preset = &made_as(&state, preset_id, &opts)?;
         let Some(seq) = state.sequences.get(sequence_id) else {
             return Err(ApiError::not_found(format!(
                 "sequence {sequence_id} not found"
@@ -1374,6 +1539,16 @@ impl ProjectService {
         let seconds = part.map_or(total, |p| p.end - p.start) as f64 / fps.max(1.0);
         if let (Some(p), true) = (part, opts.name_part) {
             out = ovs_render::part_file(&out, p, fps);
+        }
+        // As they are now, like all of the video.
+        let subtitles = if opts.subtitles {
+            let part = part.map(|p| (p.start, p.end));
+            crate::subtitles::of_video(&state, sequence_id, part)?
+        } else {
+            None
+        };
+        if subtitles.is_some() {
+            out = crate::subtitles::free_pair(&out);
         }
         let subject = out
             .file_name()
@@ -1415,6 +1590,7 @@ impl ProjectService {
             }),
             format: (opts.format != ovs_render::Format::H264).then(|| opts.format.id().into()),
             alpha: opts.alpha,
+            subtitles: opts.subtitles,
         };
         let job_dir = jdir.clone();
         let job = self.jobs.add(
@@ -1450,6 +1626,14 @@ impl ProjectService {
                 })
                 .await;
                 let _ = drain.await;
+                // Before the journal lets go of it: a render cut off here is taken up again.
+                let beside = match (&r, subtitles) {
+                    (Ok(o), Some(text)) => {
+                        let file = crate::subtitles::beside_video(&o.out_file);
+                        Some(crate::export_otio::write_unique(&file, &text).await)
+                    }
+                    _ => None,
+                };
                 let (d, i) = (job_dir.clone(), ctx.id().to_string());
                 let cut = matches!(r, Err(ovs_render::RenderError::Cancelled));
                 let _ = tokio::task::spawn_blocking(move || {
@@ -1461,12 +1645,32 @@ impl ProjectService {
                 })
                 .await;
                 match r {
-                    Ok(o) => Ok(json!({
-                        "outFile": o.out_file.to_string_lossy(),
-                        "chunks": o.chunks,
-                        "resumed": o.resumed,
-                        "seconds": seconds,
-                    })),
+                    Ok(o) => {
+                        let mut done = json!({
+                            "outFile": o.out_file.to_string_lossy(),
+                            "chunks": o.chunks,
+                            "resumed": o.resumed,
+                            "seconds": seconds,
+                        });
+                        if let Some(l) = o.loudness {
+                            done["loudness"] = json!(l);
+                            // More than anyone hears: said, never kept quiet.
+                            if l.target - l.lufs >= 0.5 {
+                                done["quieterBy"] = json!(((l.target - l.lufs) * 10.0).round() / 10.0);
+                            }
+                        }
+                        match beside {
+                            Some(Ok(file)) => done["subtitles"] = json!(file.to_string_lossy()),
+                            Some(Err(e)) => {
+                                return Err(JobError::failed(format!(
+                                    "The video is made ({}), but its subtitle file could not be written: {e}",
+                                    o.out_file.display()
+                                )));
+                            }
+                            None => {}
+                        }
+                        Ok(done)
+                    }
                     Err(ovs_render::RenderError::Cancelled) => Err(JobError::Cancelled),
                     Err(ovs_render::RenderError::Media(e)) => Err(e.into()),
                     Err(e) => Err(JobError::failed(e)),
@@ -1529,6 +1733,7 @@ impl ProjectService {
                 .and_then(ovs_render::Format::parse)
                 .unwrap_or_default(),
             alpha: e.alpha,
+            subtitles: e.subtitles,
         };
         self.ready_folder(&e.out_file)?;
         let job = self.render(&e.sequence, &e.preset, &e.out_file, opts)?;
@@ -1650,23 +1855,24 @@ impl ProjectService {
             let (Some(dir), Some(state)) = (g.dir.clone(), g.state.clone()) else {
                 return Ok(());
             };
-            let mut lines = std::mem::take(&mut g.pending_history);
-            lines.extend(g.history.drain());
+            if !has_unsaved(&mut g) {
+                return Ok(());
+            }
+            let (owed, mut lines) = std::mem::take(&mut g.owed);
+            let proj =
+                std::mem::take(&mut g.dirty_project) || !owed.is_empty() || !lines.is_empty();
+            lines.append(&mut g.pending_history);
+            g.dirty_seqs.extend(owed);
             let seqs: Vec<String> = std::mem::take(&mut g.dirty_seqs).into_iter().collect();
-            let proj = std::mem::take(&mut g.dirty_project);
             (dir, state, g.rev, seqs, proj, lines)
         };
-        if !proj && seqs.is_empty() && lines.is_empty() {
-            return Ok(());
-        }
         let (d, s, q, l) = (dir.clone(), state, seqs.clone(), lines.clone());
         let res = blocking(move || {
             folder_there(&d)?;
             let store = Store::new(d);
             if proj || !q.is_empty() {
-                store.save(&s, &q)?;
+                return store.save_with(&s, &q, &l);
             }
-            // Last step: when it fails, none of `l` was kept (append_history cuts a torn write back).
             store.append_history(&l)
         })
         .await;

@@ -51,8 +51,8 @@ pub struct Request {
     pub again: Option<Again>,
     /// A generation with a look's extras (stage 3b, Decisions 3 and 4); none without one.
     pub look: Option<LookRun>,
-    /// The caption track whose lines get the times of their words from what is heard, instead of new captions.
-    pub words_of: Option<String>,
+    /// Where what a speech model hears goes ([`super::captions::check`]).
+    pub captions: super::captions::CaptionsAt,
 }
 
 impl Request {
@@ -469,6 +469,8 @@ fn made_of(r: &Recipe, addons: &[Value], guides: &[Value]) -> Map<String, Value>
     }
     if let Some(repo) = r.repo.as_ref().or_else(|| r.files.first().map(|f| &f.repo)) {
         made["page"] = json!(hf_page(repo));
+    } else if let Some(page) = super::release::page_of(r) {
+        made["page"] = json!(page);
     }
     let mut meta = Map::new();
     meta.insert("made".into(), made);
@@ -535,13 +537,26 @@ fn prepare_with(
             recipe.name
         )));
     }
+    if super::contract::does(&recipe, super::between::BETWEEN) {
+        return Err(ApiError::invalid(format!(
+            "{} makes nothing by itself: it draws the frames in between for a slowed clip (set_speed with smooth).",
+            recipe.name
+        )));
+    }
+    if let Some(job) = super::pictures::job_of(&recipe) {
+        return Err(ApiError::invalid(format!(
+            "{} does a VFX tool's work ({job}) on a clip: use remove_object, make_mask with cutout, or upscale_clip.",
+            recipe.name
+        )));
+    }
     if !m.installed(id) {
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
             "NotInstalled",
             format!(
-                "{} is not installed yet. Install it first (about {:.0} GB).",
-                recipe.name, recipe.disk_gb
+                "{} is not installed yet. Install it first ({}).",
+                recipe.name,
+                super::download::now(m, &recipe).text
             ),
         ));
     }
@@ -549,6 +564,9 @@ fn prepare_with(
     // The card keeps the inputs as given: an asset by its id, never its path.
     let card_inputs = checked.clone();
     let (dir, state) = svc.require()?;
+    // Captions go on the timeline that is open now, whatever is open when they are ready.
+    let speech = recipe.kind == "captions";
+    let sequence = speech.then(|| svc.open_sequence()).transpose()?;
     for i in recipe.inputs.iter().filter(|i| i.kind == "asset") {
         let Some(aid) = checked
             .get(&i.id)
@@ -606,7 +624,10 @@ fn prepare_with(
         project: dir,
         again: None,
         look: None,
-        words_of: None,
+        captions: super::captions::CaptionsAt {
+            sequence,
+            ..Default::default()
+        },
         card,
         meta: made_of(&recipe, &resolved.made, &resolved.guides),
         addons: resolved.entries,
@@ -642,6 +663,14 @@ pub fn engine_job(
             .collect();
         job["offline"] = json!(true);
         job["modelFiles"] = Value::Object(files);
+    }
+    // `util.model_file` finds them beside the cache.
+    if !r.releases.is_empty() {
+        let files = r
+            .releases
+            .iter()
+            .map(|f| (f.name().into(), json!(f.sha256)));
+        job["releaseFiles"] = Value::Object(files.collect());
     }
     // This PC's build of a collection entry: its adapter file, and what it hands to it.
     if let Some(b) = &r.entry.build {
@@ -687,7 +716,17 @@ pub async fn run(
             .run_with(&m, &ctx, &req.recipe, &req.inputs, &out, how)
             .await?
     } else {
-        let job = engine_job(&req.recipe, &req.inputs, &out);
+        let inputs = super::reads::with_read(&req.inputs).await?;
+        let mut job = engine_job(&req.recipe, &inputs, &out);
+        // Whisper alone is asked with a prompt; another model writes what it writes.
+        let with_ums = req.captions.words_of.as_deref() == Some(super::said::WITH_UMS);
+        if with_ums && req.recipe.runner.as_deref() == Some("asr") {
+            let home = m.paths.home.clone();
+            let read = move || crate::fillers::for_model(&crate::settings::load_settings(&home));
+            job["inputs"]["ums"] = tokio::task::spawn_blocking(read)
+                .await
+                .map_err(|e| JobError::failed(e.to_string()))?;
+        }
         gpu_step(
             &m,
             &ctx,
@@ -739,7 +778,20 @@ pub async fn run(
         }
         Some("captions") => {
             let (segments, run_id) = (&result["segments"], req.run_id.as_deref());
-            let what = if req.words_of.is_some() {
+            // What the file says is kept for the search, whatever becomes of the captions.
+            let (to, inputs, name) = (dir.clone(), req.inputs.clone(), req.recipe.name.clone());
+            let lines = super::captions::for_search(segments);
+            let ums = req.captions.words_of.as_deref() == Some(super::said::WITH_UMS);
+            let keep = move || super::said::keep(&to, &inputs, lines, &name, ums);
+            let _ = tokio::task::spawn_blocking(keep).await;
+            if super::said::only_listens(req.captions.words_of.as_deref()) {
+                return Ok(json!({
+                    "captions": 0,
+                    "lines": super::captions::lines_of(segments),
+                    "note": "The file's words can be searched now; nothing went on the timeline. lines is what it says, in seconds from its start.",
+                }));
+            }
+            let what = if req.captions.words_of.is_some() {
                 "Word times"
             } else {
                 "Captions"
@@ -749,7 +801,7 @@ pub async fn run(
                 inputs: &req.inputs,
                 segments,
                 label: &label,
-                words_of: req.words_of.as_deref(),
+                at: &req.captions,
             };
             let pins = pin_ops(&svc, &req);
             let placed = super::captions::place(&svc, &dir, heard, &req.actor, run_id, pins);
@@ -761,7 +813,7 @@ pub async fn run(
                         inputs: req.inputs.clone(),
                         segments: segments.clone(),
                         label: label.clone(),
-                        words_of: req.words_of.clone(),
+                        at: req.captions.clone(),
                     },
                 }))
             })

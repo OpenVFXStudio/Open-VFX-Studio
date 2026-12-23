@@ -5,7 +5,8 @@ use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
 use crate::answers::short_job;
-use crate::session::{ToolSession, arg, arg_num, enc, fail, json_result, refusal};
+use crate::session::{ToolSession, arg, arg_num, arg_str, enc, fail, frames, json_result, refusal};
+use crate::timeline::{ids_of, sec, track_refs};
 use crate::{ClientError, Core};
 
 /// The settings `set_sound` takes: those of `Clip.sound`.
@@ -13,7 +14,125 @@ const SETTINGS: [&str; 8] = [
     "pan", "low", "mid", "high", "even", "clarity", "denoise", "clean",
 ];
 
+/// The shortest pause `find_pauses` lists when nobody says one, in seconds, and how many it lists at a time.
+const PAUSE: f64 = 0.7;
+const PAUSES_TOLD: usize = 150;
+
 impl ToolSession {
+    /// `find_pauses`: where nobody speaks, and the ums. A list only: which go is the user's call.
+    pub(crate) async fn find_pauses<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<CallToolResult, ClientError> {
+        let (fps, _) = self.fps_info(c).await?;
+        let seq = self.sequence_arg(c, a).await?;
+        let min = frames(arg_num(a, "minSec").unwrap_or(PAUSE), fps).max(1);
+        let mut path = format!("/api/audio/pauses?sequence={}&min={min}", enc(&seq));
+        for (key, of) in [("start", "startSec"), ("end", "endSec")] {
+            if let Some(s) = arg_num(a, of) {
+                path += &format!("&{key}={}", frames(s, fps));
+            }
+        }
+        if let Some(names) = a.get("tracks").and_then(Value::as_array) {
+            let mut ids = vec![];
+            for n in names {
+                match self.track_of(c, &seq, n).await? {
+                    Ok(t) => ids.push(enc(&t.id)),
+                    Err(e) => return Ok(e),
+                }
+            }
+            path += &format!("&tracks={}", ids.join(","));
+        }
+        for (key, of) in [("clips", "clips"), ("words", "fillerWords")] {
+            let named: Vec<String> = ids_of(a, of).iter().map(|n| enc(n)).collect();
+            if !named.is_empty() {
+                path += &format!("&{key}={}", named.join(","));
+            }
+        }
+        let fillers = a.get("fillers") == Some(&json!(true)) || a.contains_key("fillerWords");
+        if fillers {
+            path += "&fillers=1";
+        }
+        if let Some(l) = arg_str(a, "language") {
+            path += &format!("&language={}", enc(&l));
+        }
+        let r = match c.request("GET", &path, None).await {
+            Ok(r) => r,
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
+                return Ok(fail(e.message));
+            }
+            Err(e) => return Err(e),
+        };
+        let heard: Vec<Value> = track_refs(&self.sequence(c, &seq).await?)
+            .iter()
+            .filter(|t| {
+                r["tracks"]
+                    .as_array()
+                    .is_some_and(|l| l.contains(&json!(t.id)))
+            })
+            .map(|t| t.json())
+            .collect();
+        let at = |r: &Value, k: &str| r[k].as_i64().unwrap_or(0);
+        let told = |r: &Value| {
+            let (s, e) = (at(r, "start"), at(r, "end"));
+            let mut out =
+                json!({ "startSec": sec(s, fps), "endSec": sec(e, fps), "sec": sec(e - s, fps) });
+            for k in ["text", "before", "after"] {
+                if let Some(t) = r.get(k) {
+                    out[k] = t.clone();
+                }
+            }
+            out
+        };
+        let none = vec![];
+        let all = r["pauses"].as_array().unwrap_or(&none);
+        let list: Vec<Value> = all.iter().take(PAUSES_TOLD).map(told).collect();
+        let total: i64 = all.iter().map(|r| at(r, "end") - at(r, "start")).sum();
+        let mut out = json!({ "tracks": heard, "pauses": list, "totalSec": sec(total, fps) });
+        if let Some(next) = all.get(PAUSES_TOLD) {
+            out["more"] = json!({ "pauses": all.len() - PAUSES_TOLD, "startSec": sec(at(next, "start"), fps) });
+        }
+        // Not listened to at all, or for the words alone.
+        let files: Vec<&Value> = (["unheard", "noUms"].iter())
+            .filter_map(|k| r[*k].as_array())
+            .flatten()
+            .collect();
+        let unheard = (fillers && !files.is_empty()).then_some(files);
+        if fillers {
+            let found = r["fillers"].as_array().unwrap_or(&none);
+            out["fillers"] = found.iter().take(PAUSES_TOLD).map(told).collect();
+            if let Some(next) = found.get(PAUSES_TOLD) {
+                out["moreFillers"] = json!({ "fillers": found.len() - PAUSES_TOLD, "startSec": sec(at(next, "start"), fps) });
+            }
+            let sounds = r["sounds"].as_array().unwrap_or(&none);
+            out["sounds"] = sounds.iter().take(PAUSES_TOLD).map(told).collect();
+            out["language"] = r["language"].clone();
+            out["lookedFor"] = r["words"].clone();
+            let any = !found.is_empty();
+            out["fillersNote"] = json!(if unheard.is_some() {
+                "Nobody has listened to the files in unheard for ums yet: generate with a speech model (inputs: the file; wordsOf: \"ums\"), then call this again."
+            } else if !any {
+                "None of these words are in what the speech model wrote down. Models leave some ums out: say so to the user, and see sounds."
+            } else {
+                "The same sound can be a word that belongs there, and some ums can be missed: sounds are places where somebody makes a sound without a word (an um, a breath, a laugh). The user decides which go."
+            });
+        }
+        if let Some(u) = unheard {
+            out["unheard"] = json!(u);
+        }
+        out["note"] = json!(if heard.is_empty() {
+            "No track with sound there. A track that is off is not listened to."
+        } else if r["speaks"] != json!(true) {
+            "Nobody speaks there."
+        } else if all.is_empty() {
+            "No pause that long. If music or a noise runs all the time, name the track of the voice in tracks; or take a shorter minSec."
+        } else {
+            "Pauses can be there on purpose (a joke, a thought, something to look at). Show the user what you found and let them say which go. Then cut_range with these seconds, all in one call, words: true and breathSec (0.3): a pause cut away whole sounds rushed."
+        });
+        Ok(json_result(&out))
+    }
+
     /// `set_master`: the level of everything a sequence plays.
     pub(crate) async fn set_master<C: Core>(
         &self,
@@ -71,7 +190,7 @@ impl ToolSession {
             .await
     }
 
-    /// `mark_beats`: the beats of a clip's music, marked on it and told as timeline frames.
+    /// `mark_beats`: the beats of a clip's music, marked on it and told in seconds and as timeline frames.
     pub(crate) async fn mark_beats<C: Core>(
         &self,
         c: &C,
@@ -96,6 +215,12 @@ impl ToolSession {
                 )));
             }
             found.insert("bpm".into(), b["bpm"].clone());
+            let (fps, _) = self.fps_info(c).await?;
+            let beats = b["frames"].as_array().into_iter().flatten();
+            let at: Vec<f64> = beats
+                .filter_map(|f| f.as_i64().map(|f| sec(f, fps)))
+                .collect();
+            found.insert("beatsSec".into(), json!(at));
             found.insert("beats".into(), b["frames"].clone());
         }
         let version = self.expected_version(c, &seq, &id).await?;

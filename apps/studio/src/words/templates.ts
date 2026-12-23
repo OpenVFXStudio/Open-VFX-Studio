@@ -14,6 +14,8 @@ import { sequenceNow } from './edit'
 import { cardOf, type SceneCard } from './fields'
 
 export const TEXT_DRAG_TYPE = 'application/x-ovs-text'
+/** How long a text is whose template does not say. */
+export const TEXT_SECONDS = 4
 export type Template = SceneCard & { name: string }
 
 let all: Promise<Template[]> | null = null
@@ -83,7 +85,7 @@ export async function addText(name: string, place: { at?: number; track?: string
     const card = await api.post<SceneCard & { src: string }>(`/api/scene-examples/${encodeURIComponent(name)}/use`, {})
     const seq = sequenceNow()
     if (!seq) return
-    const scene = { src: card.src, props: textWords(card, name, useStudio.getState().lang).props(), start, duration: Math.max(1, Math.round((card.durationSec ?? 4) * fps)) }
+    const scene = { src: card.src, props: textWords(card, name, useStudio.getState().lang).props(), start, duration: Math.max(1, Math.round((card.durationSec ?? TEXT_SECONDS) * fps)) }
     const { ops, id } = addTextOps(seq, scene, newTrackName(seq.tracks, 'video'), place.track)
     await useStudio.getState().applyLocal(ops, EDIT_NAMES.addText)
     if (sequenceNow()?.tracks.some((tr) => tr.items.some((i) => i.id === id))) {

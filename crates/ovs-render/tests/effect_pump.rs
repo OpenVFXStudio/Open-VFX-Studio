@@ -188,6 +188,7 @@ fn asset(id: &str, path: &str, kind: AssetKind, frames: i64, (w, h): (f64, f64))
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: None,
+        marks: None,
     }
 }
 
@@ -215,10 +216,13 @@ fn clip(id: &str, start: i64, asset: &str, (a, b): (i64, i64)) -> ClipItem {
         sound: None,
         beats: None,
         speed_cut: None,
+        smooth: None,
         duration: None,
         transition: None,
         fade_in: None,
         fade_out: None,
+        sound_fade_in: None,
+        sound_fade_out: None,
     }
 }
 
@@ -419,11 +423,12 @@ async fn pump_at(
         speed_files.insert(
             c.id.clone(),
             SpeedFiles {
-                clip: Reversed {
+                clip: Some(Reversed {
                     file: file.to_string_lossy().into_owned(),
                     end: c.out,
-                },
+                }),
                 mask: mask_reversed(p, state, &c).await,
+                smooth: None,
             },
         );
     }

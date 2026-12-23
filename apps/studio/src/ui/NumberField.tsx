@@ -16,6 +16,8 @@ type Props = {
   className?: string
   /** Each number as it is typed, null while there is none; with `late` only on Enter or when the field is left. */
   onChange(v: number | null): void
+  /** Several with different values: a dash stands in it until something is typed. */
+  mixed?: boolean
   late?: boolean
 }
 
@@ -24,7 +26,7 @@ const read = (text: string): number | null => {
   return Number.isFinite(v) ? v : null
 }
 
-export function NumberField({ label, value, min, max, step = 1, disabled, className, onChange, late }: Props) {
+export function NumberField({ label, value, min, max, step = 1, disabled, className, onChange, late, mixed }: Props) {
   const [text, setText] = useState<string | null>(null)
   useDropWhenHeld(
     disabled === true,
@@ -32,7 +34,7 @@ export function NumberField({ label, value, min, max, step = 1, disabled, classN
     () => setText(null),
   )
   // What is typed stays as it is written ("0,50") for as long as it is what the value says.
-  const shown = text !== null && (late || read(text) === value) ? text : value === null ? '' : String(value)
+  const shown = text !== null && (late || read(text) === value) ? text : value === null || mixed ? '' : String(value)
   const put = (typed: string) => {
     setText(typed)
     if (!late) onChange(read(typed))
@@ -43,7 +45,7 @@ export function NumberField({ label, value, min, max, step = 1, disabled, classN
     if (late && v !== null) onChange(v)
   }
   const nudge = (by: number) => {
-    const from = read(shown) ?? min ?? 0
+    const from = read(shown) ?? value ?? min ?? 0
     const to = Number((from + by * step).toFixed(6))
     put(String(Math.min(max ?? to, Math.max(min ?? to, to))))
   }
@@ -59,6 +61,7 @@ export function NumberField({ label, value, min, max, step = 1, disabled, classN
       autoComplete="off"
       className={className}
       value={shown}
+      placeholder={mixed ? '–' : undefined}
       disabled={disabled}
       onChange={(e) => put(e.target.value)}
       onBlur={leave}

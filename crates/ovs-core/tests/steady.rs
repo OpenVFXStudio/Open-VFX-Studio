@@ -246,3 +246,20 @@ async fn a_queued_steadying_and_its_preview_belong_to_the_project_they_were_aske
     s.core.lands_in(&s.dir, &before).await;
     assert_eq!(steady_of(&s).await["amount"], json!(1));
 }
+
+/// An agent need not wait for the job before it ends its run: what was asked is done all the same, outside the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clip_is_steadied_after_the_run_it_was_asked_in() {
+    let s = setup().await;
+    let run = s.core.run_of(agent()).await;
+    let held = s.core.hold_the_queue();
+    let ask =
+        json!({ "item": "c", "sequence": s.seq, "amount": 1, "actor": agent(), "runId": run });
+    let r = s.core.post("/api/track/steady", ask).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    s.core.end_run(&run).await;
+    held.let_go();
+    let j = job_done(&s, r.json()["job"]["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert_eq!(steady_of(&s).await["amount"], json!(1));
+}

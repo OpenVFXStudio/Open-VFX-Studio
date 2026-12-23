@@ -1,22 +1,36 @@
 // Imported media → timeline: which track a file goes on, where, and how it is described in the Media tab.
 import { t } from './i18n'
-import { DEFAULT_TRANSFORM, itemEnd, newId, type Asset, type Op, type Sequence, type Track } from '@ovs/project'
+import { DEFAULT_TRANSFORM, itemEnd, markedPart, newId, type Asset, type Marks, type NewClip, type Op, type Sequence, type Track } from '@ovs/project'
+import { hasBoth, sidesOf } from './source/shown'
 import { newTrackName, newTrackOps } from './timeline/trackEdits'
 
 /** How long a still image lasts when added. */
 export const IMAGE_SECONDS = 5
 
-const trackKindFor = (a: Asset): Track['kind'] => (a.kind === 'audio' ? 'audio' : 'video')
+/** The frames of a file that go on the timeline: its marked part, else all of it. */
+export const partOf = (a: Asset, fps: number, marks = a.marks): { in: number; out: number } => markedPart(marks, fps, a.durationFrames) ?? { in: 0, out: a.durationFrames }
+
+/** A file as a new clip, and the kind of track that takes it: `part` of it, else its marked part (a still: 5 seconds), and of the file in the
+ *  viewer only the picture or only the sound when its switches say so. */
+export function newClipOf(a: Asset, fps: number, part?: Marks): { kind: 'video' | 'audio'; clip: Omit<NewClip, 'start'> & { out: number } } {
+  const { picture, sound } = sidesOf(a)
+  const frames = a.durationFrames > 0 ? partOf(a, fps, part) : { in: 0, out: Math.round(IMAGE_SECONDS * fps) }
+  return {
+    kind: a.kind === 'audio' || !picture ? 'audio' : 'video',
+    clip: { type: 'clip', asset: a.id, ...frames, volumeDb: 0, transform: { ...DEFAULT_TRANSFORM }, ...(hasBoth(a) && !sound ? { audio: false } : {}) },
+  }
+}
 
 /**
  * The ops that put `asset` on the timeline: on `opts.track` at `opts.at` when given and the kinds fit, else on the
- * first track of the right kind (a new one when there is none), after its last item. Empty for a missing file.
+ * first track of the right kind (a new one when there is none), after its last item. `opts.part` of it (seconds of the
+ * file) when given, else its marked part, else all of it. Empty for a missing file.
  */
-export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts: { at?: number; track?: string } = {}): Op[] {
+export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts: { at?: number; track?: string; part?: Marks } = {}): Op[] {
   if (asset.missing) return []
-  const kind = trackKindFor(asset)
+  const { kind, clip } = newClipOf(asset, fps, opts.part)
   const ops: Op[] = []
-  const out = asset.durationFrames > 0 ? asset.durationFrames : Math.round(IMAGE_SECONDS * fps)
+  const length = clip.out - clip.in
   // A locked track takes nothing.
   const fitting = seq.tracks.filter((t) => t.kind === kind && !t.locked)
   let track: Track | undefined
@@ -27,7 +41,7 @@ export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts:
   } else {
     // The asked-for track first, then the others of that kind: the first with room for the whole clip at `at`.
     start = Math.max(0, Math.round(opts.at))
-    const free = (t: Track) => t.items.every((i) => itemEnd(i) <= start || i.start >= start + out)
+    const free = (t: Track) => t.items.every((i) => itemEnd(i) <= start || i.start >= start + length)
     track = [...fitting.filter((t) => t.id === opts.track), ...fitting.filter((t) => t.id !== opts.track)].find(free)
   }
   if (!track) {
@@ -35,12 +49,7 @@ export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts:
     ops.push(...newTrackOps(seq.id, seq.tracks, { kind, name: newTrackName(seq.tracks, kind), id }))
     track = { id, kind, name: '', muted: false, items: [] }
   }
-  ops.push({
-    op: 'addItem',
-    sequence: seq.id,
-    track: track.id,
-    item: { type: 'clip', start, asset: asset.id, in: 0, out, volumeDb: 0, transform: { ...DEFAULT_TRANSFORM } },
-  })
+  ops.push({ op: 'addItem', sequence: seq.id, track: track.id, item: { ...clip, start } })
   return ops
 }
 
@@ -77,11 +86,14 @@ export const clock = (frames: number, fps: number): string => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
-/** "Video · 0:10 · 1920×1080". */
+/** "Video · 0:10 · 1920×1080"; with a marked part "Video · 0:04 / 0:10 · 1920×1080". */
 export function describeAsset(a: Asset, fps: number): string {
   const control = a.role === 'control' ? (a.meta as { control?: { kind?: unknown } }).control?.kind : undefined
   const parts = [typeof control === 'string' ? t().media.controlMap(control) : t().media.kind[a.kind === 'video' || a.kind === 'audio' ? a.kind : 'image']]
-  if (a.kind !== 'image' && a.durationFrames > 0) parts.push(clock(a.durationFrames, fps))
+  if (a.kind !== 'image' && a.durationFrames > 0) {
+    const part = markedPart(a.marks, fps, a.durationFrames)
+    parts.push(`${part ? `${clock(part.out - part.in, fps)} / ` : ''}${clock(a.durationFrames, fps)}`)
+  }
   if (a.width && a.height) parts.push(`${a.width}×${a.height}`)
   return parts.join(' · ')
 }

@@ -135,14 +135,36 @@ describe('Model library', () => {
     reply = () => ({
       system: SYSTEM,
       cards: [
-        card({ id: 'small', name: 'Small', sizeGb: 1, verdict: { status: 'notEnoughDisk', reasons: reasons({ disk: { needGb: 4.5, envGb: 3.5, freeGb: 4, enough: false } }) } }),
+        card({ id: 'small', name: 'Small', sizeGb: 1, download: { gb: 3.8, packagesGb: 2.8 }, verdict: { status: 'notEnoughDisk', reasons: reasons({ disk: { needGb: 4.5, envGb: 3.5, freeGb: 4, enough: false } }) } }),
       ],
     })
     render(<ModelStore onClose={() => {}} />)
     const small = (await screen.findByText('Small')).closest('[data-testid=store-card]') as HTMLElement
     expect(within(small).getByText('Needs 4.5 GB (3.5 GB of it for Python, once), 4 GB is free.')).toBeTruthy()
     fireEvent.click(within(small).getByRole('button', { name: 'Details' }))
-    expect(within(small).getByText('Download: 4.5 GB, 3.5 GB of it for Python, once (4 GB free)')).toBeTruthy()
+    expect(within(small).getByText('Download: 3.8 GB, 2.8 GB of it for Python, once (4 GB free)')).toBeTruthy()
+  })
+
+  it('a card and its details say what an install fetches here; an installed one says its size', async () => {
+    const disk = reasons({ disk: { needGb: 3.52, envGb: 3.5, freeGb: 400, enough: true } })
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'small', name: 'Small', sizeGb: 0.0098, download: { gb: 3.0598, packagesGb: 3.05 }, verdict: { status: 'installable', reasons: disk } }),
+        card({ id: 'unknown', name: 'Unknown', sizeGb: 0.5, download: { gb: 0.5, packagesGb: 0, more: true }, verdict: { status: 'installable', reasons: disk } }),
+        card({ id: 'here', name: 'Here', sizeGb: 0.0098, verdict: { status: 'ready', reasons: reasons() } }),
+      ],
+    })
+    render(<ModelStore onClose={() => {}} />)
+    const of = (name: string) => screen.getByText(name).closest('[data-testid=store-card]') as HTMLElement
+    await screen.findByText('Small')
+    expect(of('Small').querySelector('.store-size')?.textContent).toBe('3.1\u00a0GB')
+    fireEvent.click(within(of('Small')).getByRole('button', { name: 'Details' }))
+    expect(within(of('Small')).getByText('Download: 3.1 GB, 3.1 GB of it for Python, once (400 GB free)')).toBeTruthy()
+    expect(of('Unknown').querySelector('.store-size')?.textContent).toBe('500\u00a0MB + Python packages of unknown size')
+    expect(of('Here').querySelector('.store-size')?.textContent).toBe('10\u00a0MB')
+    fireEvent.click(within(of('Here')).getByRole('button', { name: 'Details' }))
+    expect(of('Here').textContent).not.toContain('Download:')
   })
 
   // "Look at what is new on Hugging Face, not only the most downloaded" (the user, 2026-12-14): the store lists its
@@ -385,7 +407,7 @@ describe('Model library', () => {
     await screen.findAllByTestId('store-card')
     const nav = screen.getByRole('tablist', { name: 'Model library sections' })
     for (const heading of ['Generate', 'VFX', 'Quality', 'Audio']) expect(nav.textContent).toContain(heading)
-    for (const tab of ['Images', 'Video', 'Sound', 'Masks', 'Background removal', 'Depth', 'Upscale', 'Frame interpolation', 'Speech to text', 'Voice', 'Music'])
+    for (const tab of ['Images', 'Video', 'Sound', 'Masks', 'Background removal', 'Depth', 'Upscale', 'Video upscaling', 'Frame interpolation', 'Speech to text', 'Voice', 'Music'])
       expect(within(nav).getByRole('tab', { name: tab })).toBeTruthy()
     reply = () => ({ system: SYSTEM, cards: [] })
     fireEvent.click(within(nav).getByRole('tab', { name: 'Music' }))

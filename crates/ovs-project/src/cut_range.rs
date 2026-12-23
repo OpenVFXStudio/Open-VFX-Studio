@@ -4,7 +4,7 @@
 //! `packages/project/src/cut-range.ts`; `conformance/plan/cut-cases.json` pins both.
 use std::collections::HashSet;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::caption_words::cut_words;
 use crate::error::OpError;
@@ -30,6 +30,22 @@ pub fn merge_ranges(ranges: &[(i64, i64)]) -> Vec<(i64, i64)> {
 /// Whether a cut goes through the track: it is named, or none are and it follows cuts. A locked one never is cut.
 pub fn cut_through(track: &Track, tracks: Option<&[String]>) -> bool {
     !track.locked && tracks.map_or(track.ripple, |ids| ids.contains(&track.id))
+}
+
+/// The fade of a sound at a soft join, in frames.
+const SOFT: i64 = 1;
+/// How far a cut by the words moves an edge away from the words' own times, in seconds (ovs-render `cut_edges.rs`).
+pub const REACH: f64 = 0.15;
+
+/// Whether a cut by the words takes a caption: every word of it by its middle, or with no times of its words all but the
+/// bit that an edge moved by. TS `lineGoes`.
+fn line_goes(c: &CaptionItem, start: i64, end: i64, reach: i64) -> bool {
+    let in_it = |a: i64, b: i64| (2 * start..2 * end).contains(&(a + b));
+    let to = c.start + c.duration;
+    match c.words.as_deref() {
+        Some(w) if !w.is_empty() => w.iter().all(|w| in_it(c.start + w.start, c.start + w.end)),
+        _ => in_it(c.start, to) && start - c.start <= reach && to - end <= reach,
+    }
 }
 
 const VIRTUAL: &str = "ovs:cut";
@@ -74,12 +90,15 @@ impl Work {
 /// Cuts the ranges out of every track the cut goes through ([`cut_through`]). The other tracks stay as they are, as
 /// "Follow cuts" off keeps them; only what belongs to something that moves goes along with it. All or nothing: a clip
 /// whose Subject-on-top copy is on a locked track cannot be cut in two, and stops the whole plan ([`Why::Locked`]).
-/// `created`: the second halves of what was cut in two.
+/// `soft`, for a cut by the words: the sound goes out and comes in over a frame on each side of the join, and a caption
+/// whose words all go goes whole, though the edges lie a little off its own. `created`: the second halves of what was
+/// cut in two.
 pub fn cut_ranges(
     state: &State,
     sequence: &str,
     ranges: &[(i64, i64)],
     tracks: Option<&[String]>,
+    soft: bool,
     new_id: IdMaker,
 ) -> Result<Plan, OpError> {
     let Some(first) = state
@@ -96,6 +115,7 @@ pub fn cut_ranges(
         sequence: sequence.to_string(),
         ops: Vec::new(),
     };
+    let reach = (REACH * state.project.fps).round() as i64;
     let mut out = Plan::default();
     // From the last to the first, so that the frames of the ones before stay true.
     for &(start, end) in merge_ranges(ranges).iter().rev() {
@@ -108,6 +128,9 @@ pub fn cut_ranges(
             Item::Clip(c) => c.linked_to.clone().filter(|o| *o != c.id),
             _ => None,
         };
+        // What loses its end here, and what loses its beginning.
+        let mut out_at: HashSet<String> = across.iter().map(|i| i.id().to_string()).collect();
+        let mut into_at: HashSet<String> = HashSet::new();
         let mut splits = Vec::new();
         for it in &across {
             if copy_of(it).is_some_and(|o| across.iter().any(|a| a.id() == o)) {
@@ -145,6 +168,12 @@ pub fn cut_ranges(
             if it.end() <= start || it.start() >= end {
                 continue;
             }
+            if let (true, Item::Caption(c)) = (soft, it)
+                && line_goes(c, start, end, reach)
+            {
+                trims.push(json!({ "op": "deleteItem", "sequence": sequence, "item": c.id, "expect": c.version }));
+                continue;
+            }
             if it.start() < start {
                 trims.push(w.trim(it, "end", start));
                 if it.end() > end {
@@ -163,7 +192,37 @@ pub fn cut_ranges(
                 inside.push(it.id().to_string());
             }
         }
+        for t in &trims {
+            let of = if t["edge"] == "end" {
+                &mut out_at
+            } else {
+                &mut into_at
+            };
+            of.extend(t["item"].as_str().map(str::to_string));
+        }
         w.apply(trims)?;
+        if soft {
+            let assets = &w.now.project.assets;
+            let mut fades = Vec::new();
+            for it in w.items() {
+                let Item::Clip(c) = it else { continue };
+                let heard = assets.get(&c.asset).is_some_and(|a| a.has_audio);
+                if c.audio == Some(false) || !heard {
+                    continue;
+                }
+                let mut patch = Map::new();
+                if into_at.contains(&c.id) {
+                    patch.insert("soundFadeIn".into(), json!(SOFT));
+                }
+                if out_at.contains(&c.id) {
+                    patch.insert("soundFadeOut".into(), json!(SOFT));
+                }
+                if !patch.is_empty() {
+                    fades.push(json!({ "op": "setItem", "sequence": sequence, "item": c.id, "patch": patch }));
+                }
+            }
+            w.apply(fades)?;
+        }
 
         // A caption that is not there stands in for the range, so the gap is exactly it even where nothing ends at its
         // edges.
@@ -180,6 +239,7 @@ pub fn cut_ranges(
             style: "default".into(),
             look: None,
             words: None,
+            heard: None,
         });
         let mut virt = seq.tracks[0].with_items(vec![cut]);
         virt.id = VIRTUAL.into();

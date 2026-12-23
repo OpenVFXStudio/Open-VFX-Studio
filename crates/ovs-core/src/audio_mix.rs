@@ -24,10 +24,10 @@ pub fn router() -> Router<AppState> {
     Router::new().route("/api/audio/mix", get(read).post(measure))
 }
 
-/// The mix of a sequence (default: the main one; None when it is empty) and the answer about it so far.
+/// The mix of a sequence (default: the open one; None when it is empty) and the answer about it so far.
 async fn ask(app: &AppState, sequence: Option<String>) -> ApiResult<(Option<MixReq>, Value)> {
     let (dir, state) = app.svc.require()?;
-    let id = sequence.unwrap_or_else(|| state.project.main_sequence.clone());
+    let id = sequence.map_or_else(|| app.svc.open_sequence(), Ok)?;
     if !state.sequences.contains_key(&id) {
         return Err(ApiError::not_found(format!("sequence {id} not found")));
     }

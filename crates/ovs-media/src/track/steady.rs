@@ -182,6 +182,23 @@ pub fn steadied(moves: &Moves, frame: i64, s: Steady, tall: f64, fps: f64) -> Mo
     shown(edge(0.0, 1.0, |k| covers(&shown(k), tall)))
 }
 
+/// [`steadied`] for a picture at `at`, between two frames of the source: the way between theirs, where it goes on from the
+/// one to the other.
+pub fn steadied_at(moves: &Moves, at: f64, s: Steady, tall: f64, fps: f64) -> Motion {
+    let (frame, t) = (at.floor() as i64, at - at.floor());
+    if !(0.001..=0.999).contains(&t) || moves.at(frame + 1).sure < SURE {
+        return steadied(moves, at.round() as i64, s, tall, fps);
+    }
+    let [a, b] = [frame, frame + 1].map(|f| steadied(moves, f, s, tall, fps));
+    let way = |a: f64, b: f64| a + (b - a) * t;
+    Motion {
+        x: way(a.x, b.x),
+        y: way(a.y, b.y),
+        turn: way(a.turn, b.turn),
+        size: way(a.size, b.size),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::Move;
@@ -210,6 +227,26 @@ mod tests {
                 .chain((1..n).map(step))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_picture_between_two_frames_is_moved_half_as_each() {
+        let m = camera(60, |k| (shake(k), shake(k + 3), 0.0));
+        let s = Steady {
+            amount: 1.0,
+            zoom: 1.1,
+        };
+        let of = |f| steadied(&m, f, s, TALL, 30.0);
+        let (a, b) = (of(30), of(31));
+        let mid = steadied_at(&m, 30.5, s, TALL, 30.0);
+        assert!((mid.x - (a.x + b.x) / 2.0).abs() < 1e-12, "{mid:?}");
+        assert!((mid.size - 1.1).abs() < 0.01, "{mid:?}");
+        assert_eq!(steadied_at(&m, 30.0, s, TALL, 30.0).x, a.x);
+        // Over a cut it is one of the two.
+        let mut cut = camera(60, |k| (shake(k), 0.0, 0.0));
+        cut.moves[31] = Move::UNKNOWN;
+        let near = steadied_at(&cut, 30.6, s, TALL, 30.0);
+        assert_eq!(near.x, steadied(&cut, 31, s, TALL, 30.0).x);
     }
 
     fn shake(k: i64) -> f64 {

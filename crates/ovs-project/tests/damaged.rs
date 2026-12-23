@@ -142,9 +142,11 @@ fn a_save_flushes_each_file_before_it_gets_its_name_and_the_history_after_them()
     let t = Tmp::new();
     let mut p = Open::new(&t.0);
     let w = Watch::below(&t.0);
+    p.edit(&[json!({ "op": "addSequence", "sequence": { "id": "q_cut", "name": "Cut", "tracks": [], "markers": [], "comments": [] } })]);
+    assert!(w.flushed_then_renamed(&seq_file(&t.0, "q_cut")));
+    assert!(w.flushed_then_renamed(&t.0.join("project.json")));
     p.caption(0, "one");
     assert!(w.flushed_then_renamed(&seq_file(&t.0, &p.main())));
-    assert!(w.flushed_then_renamed(&t.0.join("project.json")));
     let log = t.0.join("history").join("history.jsonl");
     assert_eq!(
         w.steps().last(),

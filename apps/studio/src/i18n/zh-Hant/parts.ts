@@ -12,6 +12,9 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
+import type { pausesEn } from '../pauses'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const F = formatsOf('zh-Hant')
 /** A size the core sends as a plain number, up to two digits after the point. */
@@ -28,7 +31,17 @@ export const words: typeof wordsEn = {
   add: '新增一行',
   addHint: '在播放磁頭處新增一行',
   more: '更多',
-  empty: '還沒有字幕。新增一行，或請 AI 代理聽寫影片裡說的話。',
+  empty: '還沒有字幕。',
+  speech: {
+    name: '從語音產生',
+    needs: '從語音產生（需要模型）',
+    whole: '聽寫時間軸上說的話',
+    chosen: (clips) => (clips === 1 ? '聽寫所選片段裡說的話' : `聽寫所選 ${clips} 個片段裡說的話`),
+    silent: '時間軸上沒有帶聲音的片段',
+    writing: '正在產生字幕…',
+    nothing: '沒有找到語音，所以沒有加入字幕。',
+    typed: (lines) => `這裡有 ${lines} 行手動輸入或改過的字幕。`,
+  },
   emptyTrack: '這條軌道還沒有字幕。',
   nothingFound: '沒有字幕包含這些字。',
   search: '搜尋字幕',
@@ -121,9 +134,11 @@ export const needs: typeof needsEn = {
   title: (tool) => `「${tool}」需要模型`,
   kind: {
     segment: '能描出所指物件的輪廓，並持續追蹤的模型。',
-    matte: '能把影片中的人物去背的模型。',
+    'cut-out': '能把影片中的人物去背的模型。',
     detect: '能依文字描述找出物件的模型。',
-    inpaint: '能抹掉物件並補上背景的模型。',
+    'remove-object': '能抹掉物件並補上背景的模型。',
+    'upscale-video': '能把影片畫得更大、更細緻的模型。',
+    'frames-between': '能畫出兩個影格之間畫面的模型。',
     'speech-to-text': '能把語音轉成文字的模型。',
     depth: '能製作深度圖的模型。',
     pose: '能找出身體關節的模型。',
@@ -141,6 +156,9 @@ export const needs: typeof needsEn = {
     `我想在專案「${project}」使用「${tool}」，需要一個能做「${job}」工作的模型。模型庫裡有 ${name}（${id}）：請安裝它；如果 OVS 收錄的模型中有更適合這台電腦的，也可以改裝那個。安裝前請先告訴我大小和授權。`,
   requestFind: (kind, job, tool, project, pc) =>
     `我想在專案「${project}」使用「${tool}」，需要的是：${kind}工作名稱是「${job}」。請先從 OVS 收錄的模型中尋找（find_models）。如果沒有能在這台電腦（${pc}）上執行的，請另外找一個，告訴我它是什麼、大小和授權，然後用 write_model 讓它能夠運作。它會收到什麼、要傳回什麼，寫在 get_guide("models") 的 "A model for one of OVS's tools"。`,
+  older: (list) => `已有的模型：${list}。這是在此功能推出前連接的，需要先由 AI 代理重新連接。`,
+  requestOlder: (ids, job) =>
+    `已安裝的模型：${ids}。它們是在「${job}」工作有規則之前連接的，所以 OVS 無法在這裡使用。如果其中有適合這台電腦的，請不要另找模型，改用 write_model 以相同的 id 為「${job}」重寫它的連接程式。`,
   noGpu: '沒有 OVS 能用的顯示卡',
 }
 
@@ -341,8 +359,8 @@ export const alerts: typeof alertsEn = {
 
 export const collection: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點' },
-    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點' },
+    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'upscale-video': '影片畫質提升', 'frames-between': '流暢慢動作' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'upscale-video': '把影片畫得更大', 'frames-between': '畫出兩個影格之間的畫面' },
     untried: '還沒有在這類電腦上試過。',
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,
@@ -429,4 +447,64 @@ export const own: typeof ownEn = {
       props: { where: '台北，大稻埕', when: '上午 7:40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voice: typeof voiceEn = {
+  record: '錄製人聲',
+  which: '選擇麥克風',
+  silent: '您說話時，影片播放沒有聲音。',
+  micGone: '麥克風已中斷連線。已說的內容會保留。',
+}
+
+/** said.ts: the search in what is said. */
+export const said: typeof saidEn = {
+  title: '說過的話',
+  play: '播放這一段',
+  stop: '停止',
+  noFile: '沒有這個名稱的檔案',
+  unheard: (n) => `還有 ${n} 個檔案沒有聽過`,
+  listen: '尋找語音',
+  listening: (n) => `正在聽 ${n} 個檔案…`,
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pauses: typeof pausesEn = {
+  title: '停頓和贅詞',
+  where: '範圍',
+  all: '整個時間軸',
+  clips: '所選片段',
+  what: '內容',
+  pauses: '停頓',
+  ums: '贅詞',
+  atLeast: '最短',
+  breath: '保留停頓',
+  unit: '秒',
+  every: '全選',
+  ticked: (n, time) => `已選 ${n} 處 · ${time}`,
+  nothing: '未選擇',
+  pause: '停頓',
+  pauseAt: (at, time) => `停頓：${at}，${time}`,
+  um: (word, at) => `「${word}」：${at}`,
+  play: (name) => `播放：${name}`,
+  stop: (name) => `停止：${name}`,
+  noSound: '這裡沒有聲音。',
+  silent: '這裡沒有人說話。',
+  none: '沒有這麼長的停頓。',
+  noUms: '沒有找到。',
+  sounds: '聲音',
+  sound: '聲音',
+  soundAt: (at, time) => `聲音：${at}，${time}`,
+  noSounds: '沒有找到。',
+  missed: '可能有漏掉的贅詞，也請看看「聲音」。',
+  soundsHint: '沒有對應文字的聲音：贅詞、呼吸或笑聲。',
+  unheard: (n) => `還有 ${n} 個檔案沒有找過贅詞`,
+  listen: '尋找贅詞',
+  allBreath: '沒有可剪的：比保留的停頓還短。',
+  more: (n) => `還有 ${n} 處`,
+  language: '語言',
+  words: '要找的詞',
+  wordsHint: '用逗號隔開',
+  reset: '還原',
+  resetHint: '回到最初的詞',
 }

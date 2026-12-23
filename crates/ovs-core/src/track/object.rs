@@ -4,8 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use ovs_media::TempDir;
 use ovs_media::track::{Followed, follow_points};
-use ovs_media::{TempDir, grid_read};
 use serde_json::{Map, json};
 
 use crate::errors::ApiResult;
@@ -137,8 +137,10 @@ pub async fn follow(
         points: &points,
     };
     let given = points::track(m, ctx, &with.points, &ask, &dir.join("points"), (0.2, 0.98)).await?;
-    let (sx, sy) = (w / f64::from(size.0), h / f64::from(size.1));
-    Ok(follow_points(at, over.0, &given, h / w, over)
+    let (fw, fh) = (f64::from(size.0), f64::from(size.1));
+    let (sx, sy) = (w / fw, h / fh);
+    let area = [l / fw, t / fh, r / fw, b / fh];
+    Ok(follow_points(at, over.0, &given, area, h / w, over)
         .map(|p| (p, [l * sx, t * sy, r * sx, b * sy])))
 }
 
@@ -151,11 +153,12 @@ async fn cut(
     dest: &Path,
 ) -> Result<(), JobError> {
     let n = b - a;
-    let grid = grid_read(a, n + 2, fps);
+    let grid = ovs_media::read_shown(src, a, n + 2, fps)
+        .await
+        .map_err(JobError::failed)?;
     let mut vf = grid.filters;
     vf.push(format!("scale={}:{}:flags=area", size.0, size.1));
     vf.push("format=yuv420p".into());
-    vf.push(format!("tpad=stop_mode=clone:stop={n}"));
     vf.push("setpts=PTS-STARTPTS".into());
     let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
     args.extend([

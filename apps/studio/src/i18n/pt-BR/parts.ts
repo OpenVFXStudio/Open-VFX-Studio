@@ -12,6 +12,9 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import type { wordsEn } from '../words'
+import type { pausesEn } from '../pauses'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 const f = formatsOf('pt-BR')
 /** "1 legenda", "3 legendas", "0 legendas". */
@@ -30,7 +33,17 @@ export const wordsPtBR: typeof wordsEn = {
   add: 'Adicionar linha',
   addHint: 'Adicionar uma linha no indicador de reprodução',
   more: 'Mais',
-  empty: 'Ainda não há legendas. Adicione uma linha ou peça ao agente para transcrever as falas.',
+  empty: 'Ainda não há legendas.',
+  speech: {
+    name: 'Pela fala',
+    needs: 'Pela fala (precisa de um modelo)',
+    whole: 'Transcreve o que é dito na linha do tempo',
+    chosen: (clips) => (clips === 1 ? 'Transcreve o que é dito no clipe selecionado' : `Transcreve o que é dito nos ${clips} clipes selecionados`),
+    silent: 'Nenhum clipe da linha do tempo tem som',
+    writing: 'Criando legendas…',
+    nothing: 'Nenhuma fala encontrada, então nenhuma legenda foi adicionada.',
+    typed: (lines) => `Aqui há ${lines === 1 ? '1 linha escrita ou alterada' : `${lines} linhas escritas ou alteradas`} à mão.`,
+  },
   emptyTrack: 'Ainda não há linhas nesta trilha.',
   nothingFound: 'Nenhuma linha tem essas palavras.',
   search: 'Buscar nas legendas',
@@ -228,9 +241,11 @@ export const needsPtBR: typeof needsEn = {
   title: (tool) => `“${tool}” precisa de um modelo`,
   kind: {
     segment: 'Um modelo que contorna o que você aponta e acompanha o contorno.',
-    matte: 'Um modelo que recorta pessoas de um vídeo.',
+    'cut-out': 'Um modelo que recorta pessoas de um vídeo.',
     detect: 'Um modelo que encontra coisas a partir de palavras.',
-    inpaint: 'Um modelo que apaga um objeto e preenche o lugar dele.',
+    'remove-object': 'Um modelo que apaga um objeto e preenche o lugar dele.',
+    'upscale-video': 'Um modelo que desenha um vídeo maior e com mais detalhes.',
+    'frames-between': 'Um modelo que desenha os quadros entre dois quadros.',
     'speech-to-text': 'Um modelo que transcreve falas.',
     depth: 'Um modelo que cria um mapa de profundidade.',
     pose: 'Um modelo que encontra as articulações do corpo.',
@@ -248,6 +263,9 @@ export const needsPtBR: typeof needsEn = {
     `Para usar “${tool}” no projeto “${project}”, preciso de um modelo para a tarefa “${job}”. A biblioteca de modelos tem ${name} (${id}): instale esse, ou outro da coleção do próprio OVS se rodar melhor neste PC. Antes, me diga o tamanho e a licença.`,
   requestFind: (kind, job, tool, project, pc) =>
     `Para usar “${tool}” no projeto “${project}”, preciso disto: ${kind} O nome da tarefa é “${job}”. Procure primeiro na coleção de modelos do próprio OVS (find_models). Se nenhum de lá rodar neste PC (${pc}), encontre outro, me diga qual é, o tamanho e a licença, e depois faça-o funcionar com write_model. O que ele recebe e o que deve devolver está em get_guide("models"), "A model for one of OVS's tools".`,
+  older: (list) => `Já instalado, mas de antes desta função: ${list}. Seu agente precisa reconectar o modelo para o OVS usá-lo aqui.`,
+  requestOlder: (ids, job) =>
+    `Já instalado: ${ids}. Foi conectado antes de a tarefa “${job}” ter regras, então o OVS não consegue usá-lo aqui. Se algum deles servir para este PC, não procure outro modelo: reescreva a conexão dele para “${job}” com write_model, com o mesmo id.`,
   noGpu: 'sem placa de vídeo que o OVS possa usar',
 }
 
@@ -336,6 +354,7 @@ export const trackErrorsPtBR: typeof trackErrorsEn = {
 export const trackJobsPtBR: typeof trackJobsEn = {
   steady: (s) => `Estabilizar: ${s}`,
   follow: (s) => `Rastrear: ${s}`,
+  reframe: (s) => `Reenquadrar: ${s}`,
   'steady-preview': (s) => `Preparar para reprodução: ${s}`,
 }
 
@@ -356,9 +375,9 @@ export const filtersPtBR: typeof filtersEn = {
 
 export const collectionPtBR: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos' },
+    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos', 'upscale-video': 'Mais resolução de vídeo', 'frames-between': 'Câmera lenta fluida' },
     // After "um modelo que …": the subjunctive.
-    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos' },
+    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos', 'upscale-video': 'desenhe vídeos maiores', 'frames-between': 'desenhe os quadros entre dois quadros' },
     untried: 'Ainda não testado neste tipo de PC.',
     tried: (work, card, date) => `Testado: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Testado: ${work}, ${seconds} s (${card}, ${date})`,
@@ -445,4 +464,64 @@ export const ownPtBR: Messages['own'] = {
       props: { where: 'São Paulo, Brasil', when: '7h40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voicePtBR: typeof voiceEn = {
+  record: 'Gravar voz',
+  which: 'Escolher microfone',
+  silent: 'O vídeo toca sem som enquanto você fala.',
+  micGone: 'O microfone foi desconectado. O que você disse está guardado.',
+}
+
+/** said.ts: the search in what is said. */
+export const saidPtBR: typeof saidEn = {
+  title: 'O que foi dito',
+  play: 'Reproduzir este trecho',
+  stop: 'Parar',
+  noFile: 'Nenhum arquivo com esse nome',
+  unheard: (n) => (n === 1 ? '1 arquivo ainda não ouvido' : `${n} arquivos ainda não ouvidos`),
+  listen: 'Encontrar falas',
+  listening: (n) => (n === 1 ? 'Ouvindo 1 arquivo…' : `Ouvindo ${n} arquivos…`),
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesPtBR: typeof pausesEn = {
+  title: 'Pausas e hesitações',
+  where: 'Onde',
+  all: 'Tudo',
+  clips: 'Clipes escolhidos',
+  what: 'O quê',
+  pauses: 'Pausas',
+  ums: 'Hesitações',
+  atLeast: 'No mínimo',
+  breath: 'Respiro',
+  unit: 's',
+  every: 'Marcar tudo',
+  ticked: (n, time) => `${n} ${n === 1 ? 'marcada' : 'marcadas'} · ${time}`,
+  nothing: 'Nada marcado',
+  pause: 'Pausa',
+  pauseAt: (at, time) => `Pausa em ${at}, ${time}`,
+  um: (word, at) => `“${word}” em ${at}`,
+  play: (name) => `Reproduzir: ${name}`,
+  stop: (name) => `Parar: ${name}`,
+  noSound: 'Nada aqui tem som.',
+  silent: 'Ninguém fala aqui.',
+  none: 'Nenhuma pausa tão longa.',
+  noUms: 'Nenhuma encontrada.',
+  sounds: 'Sons',
+  sound: 'Som',
+  soundAt: (at, time) => `Som em ${at}, ${time}`,
+  noSounds: 'Nenhum encontrado.',
+  missed: 'Algumas hesitações podem faltar. Veja também em Sons.',
+  soundsHint: 'Um som sem palavra: uma hesitação, uma respiração, um riso.',
+  unheard: (n) => (n === 1 ? '1 arquivo ainda sem busca de hesitações' : `${n} arquivos ainda sem busca de hesitações`),
+  listen: 'Encontrar hesitações',
+  allBreath: 'Nada a cortar: o respiro precisa de tudo.',
+  more: (n) => `e mais ${n}`,
+  language: 'Idioma',
+  words: 'Palavras buscadas',
+  wordsHint: 'Separadas por vírgulas',
+  reset: 'Redefinir',
+  resetHint: 'Volta às palavras iniciais',
 }

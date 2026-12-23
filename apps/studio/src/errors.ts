@@ -2,11 +2,12 @@
 // the core's text ("400 Invalid: op 0 …") is for the log, and behind Details where the sentence alone does not say what
 // happened. `test/errors.test.tsx` fails when another file shows an error's own message.
 import { ApiError } from './api'
+import { downloadText, type Download } from './downloadSize'
 import type { Messages } from './i18n'
 import { formats } from './i18n/format'
 
 /** A refusal with the core's code, whatever brought it (an op batch, a request, the recorder). */
-export type Refused = { code: string; message: string; name?: string; needGb?: number; freeGb?: number; python?: boolean; missing?: unknown }
+export type Refused = { code: string; message: string; name?: string; needGb?: number; freeGb?: number; python?: boolean; missing?: unknown; /** `NeedsModel`: the model, and what an install of it fetches. */ modelName?: string; download?: Download }
 
 /** An error whose message is already a sentence for the person. */
 export class Said extends Error {}
@@ -25,6 +26,7 @@ export function knownCause(text: string, m: Messages, retry = false): string | n
   if (DISK_FULL.test(text)) return w.diskFull
   if (/out of memory|OutOfMemory/i.test(text)) return w.gpuMemory
   if (/the noise is not removed yet from/.test(text)) return m.noise.exportNotCleaned
+  if (/the frames in between are not made yet/.test(text)) return m.properties.smooth.exportNotYet
   // ffmpeg names the file after what is wrong with it.
   const file = /Error opening input file ([^\n]+?)\.?\s*(?:\n|Error opening|$)/.exec(text)?.[1]
   if (file) return /No such file/i.test(text) ? w.fileGone(fileName(file)) : /Invalid data found/i.test(text) ? w.fileUnreadable(fileName(file)) : null
@@ -78,10 +80,7 @@ export function known(r: Refused, m: Messages): string | null {
     if (lut) return lut[2] !== ': ' ? w.fileGone(lut[1]!) : /1D LUT/.test(message) ? w.lut1d(lut[1]!) : w.lutBroken(lut[1]!)
     return null
   }
-  if (code === 'NeedsModel') {
-    const model = /^This needs (.+?) \(([\d.]+) GB download\)/.exec(message)
-    if (model) return w.needsModel(model[1]!, formats().gb(Number(model[2]), 2))
-  }
+  if (code === 'NeedsModel' && r.modelName && r.download) return w.needsModel(r.modelName, downloadText(r))
   // A pipeline's, a technique's or a recipe's code: nothing can be installed for it.
   if (code === 'PipelineImports' && Array.isArray(r.missing)) return w.noPackage(formats().list(r.missing.map(String)))
   return Object.hasOwn(w.code, code) ? w.code[code as keyof typeof w.code] : null

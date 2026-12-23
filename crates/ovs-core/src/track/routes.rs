@@ -1,5 +1,5 @@
 //! `/api/track/*`: steadying a clip and following something in it, for the studio's Video tab and the agent's
-//! `set_steady` and `track_object`.
+//! `set_steady`, `track_object` and `reframe`.
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -7,6 +7,7 @@ use ovs_project::{Mask, Steady};
 use serde_json::{Value, json};
 
 use super::follow::{At, Method};
+use super::reframe::Keep;
 use crate::errors::{ApiError, ApiResult};
 use crate::routes::{Body, Fields, Query};
 use crate::server::AppState;
@@ -20,6 +21,11 @@ pub fn router() -> Router<AppState> {
         .route("/api/track/steady", post(steady))
         .route("/api/track/steadied", get(steadied))
         .route("/api/track/follow", post(follow))
+        .route("/api/track/reframe", post(reframe))
+        .route(
+            crate::auth::SOURCE_FRAME_ROUTE,
+            get(super::picture::picture),
+        )
 }
 
 /// `{item, sequence?, amount: 0..1 | null, actor?, runId?}` → the edit, or `{job}` that measures the clip first.
@@ -60,31 +66,7 @@ async fn follow(State(app): State<AppState>, Body(b): Body) -> J {
     app.svc.may_edit(&actor, None, None)?;
     let text = |k: &str| b.get(k).and_then(Value::as_str).map(str::to_string);
     let on = |k: &str| b.get(k).and_then(Value::as_bool).unwrap_or(false);
-    let in_frame = |v: f64| (0.0..=1.0).contains(&v);
-    let target = match (b.get("box"), b.get("point")) {
-        (Some(v), _) if !v.is_null() => serde_json::from_value::<Region>(v.clone())
-            .ok()
-            .filter(|r| {
-                in_frame(r.x) && in_frame(r.y) && r.w > 0.0 && r.h > 0.0 && r.w <= 1.0 && r.h <= 1.0
-            })
-            .map(At::Box)
-            .ok_or_else(|| ApiError::invalid("box: {x, y, w, h}, each 0..1 of the frame"))
-            .map(Some)?,
-        (_, Some(v)) if !v.is_null() => match (v["x"].as_f64(), v["y"].as_f64()) {
-            (Some(x), Some(y)) if in_frame(x) && in_frame(y) => Some(At::Point(x, y)),
-            _ => return Err(ApiError::invalid("point: {x, y}, each 0..1 of the frame")),
-        },
-        _ => None,
-    };
-    let method = match text("method").as_deref() {
-        None | Some("object") => Method::Object,
-        Some("area") => Method::Area,
-        Some(o) => {
-            return Err(ApiError::invalid(format!(
-                "method: \"object\" or \"area\", not {o:?}"
-            )));
-        }
-    };
+    let (target, method) = (target(&b)?, method(&b)?);
     let ask = super::follow::Ask {
         item: f.str("item")?,
         sequence: text("sequence"),
@@ -99,6 +81,85 @@ async fn follow(State(app): State<AppState>, Body(b): Body) -> J {
         run_id: text("runId"),
     };
     let job = super::follow::start(app.models.clone(), app.svc.clone(), ask)?;
+    Ok(Json(json!(job)))
+}
+
+/// `box` or `point`, 0..1.
+fn target(b: &Value) -> ApiResult<Option<At>> {
+    let in_frame = |v: f64| (0.0..=1.0).contains(&v);
+    match (b.get("box"), b.get("point")) {
+        (Some(v), _) if !v.is_null() => serde_json::from_value::<Region>(v.clone())
+            .ok()
+            .filter(|r| {
+                in_frame(r.x) && in_frame(r.y) && r.w > 0.0 && r.h > 0.0 && r.w <= 1.0 && r.h <= 1.0
+            })
+            .map(At::Box)
+            .ok_or_else(|| ApiError::invalid("box: {x, y, w, h}, each 0..1 of the frame"))
+            .map(Some),
+        (_, Some(v)) if !v.is_null() => match (v["x"].as_f64(), v["y"].as_f64()) {
+            (Some(x), Some(y)) if in_frame(x) && in_frame(y) => Ok(Some(At::Point(x, y))),
+            _ => Err(ApiError::invalid("point: {x, y}, each 0..1 of the frame")),
+        },
+        _ => Ok(None),
+    }
+}
+
+fn method(b: &Value) -> ApiResult<Method> {
+    match b.get("method").and_then(Value::as_str) {
+        None | Some("object") => Ok(Method::Object),
+        Some("area") => Ok(Method::Area),
+        Some(o) => Err(ApiError::invalid(format!(
+            "method: \"object\" or \"area\", not {o:?}"
+        ))),
+    }
+}
+
+/// `{items?, sequence?, find? | box? | point? | whole?: "bars" | "blur", onPicture?, method?: "object" | "area", atSec?,
+/// actor?, runId?}` → the job that keeps them in the frame ([`super::reframe::start`]). Without `items`: every clip that
+/// reaches over the frame. `onPicture`: `box` and `point` are shares of the file's picture, not of the frame.
+async fn reframe(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    app.svc.may_edit(&actor, None, None)?;
+    let text = |k: &str| b.get(k).and_then(Value::as_str).map(str::to_string);
+    let items = match b.get("items") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            serde_json::from_value::<Vec<String>>(v.clone())
+                .map_err(|_| ApiError::invalid("items: the ids of the clips"))?,
+        ),
+    };
+    let find = text("find").filter(|w| !w.trim().is_empty());
+    let at = target(&b)?;
+    let whole = match text("whole").as_deref() {
+        None => None,
+        Some("bars") => Some(false),
+        Some("blur") => Some(true),
+        Some(o) => {
+            return Err(ApiError::invalid(format!(
+                "whole: \"bars\" or \"blur\", not {o:?}"
+            )));
+        }
+    };
+    let keep = match (whole, at, find) {
+        (Some(blur), None, None) => Keep::Whole { blur },
+        (None, Some(at), None) => Keep::At {
+            at,
+            picture: b.get("onPicture").and_then(Value::as_bool).unwrap_or(false),
+            method: method(&b)?,
+        },
+        (None, None, find) => Keep::Find(find.unwrap_or_else(|| "person".into())),
+        _ => return Err(ApiError::invalid("give one of find, box, point and whole")),
+    };
+    let ask = super::reframe::Ask {
+        items,
+        sequence: text("sequence"),
+        keep,
+        at_sec: b.get("atSec").and_then(Value::as_f64),
+        actor,
+        run_id: text("runId"),
+    };
+    let job = super::reframe::start(app.models.clone(), app.svc.clone(), ask)?;
     Ok(Json(json!(job)))
 }
 

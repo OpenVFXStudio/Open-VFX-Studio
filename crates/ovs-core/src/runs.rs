@@ -31,12 +31,13 @@ async fn begin(State(app): State<AppState>, Body(b): Body) -> J {
         .and_then(|s| RunSide::parse(&s))
         .filter(|_| actor.kind == ovs_project::ActorKind::Agent);
     let session = f.opt_str("session")?;
-    Ok(Json(json!(app.svc.begin_run_of(
-        &actor,
-        &description,
-        side,
-        session.as_deref()
-    )?)))
+    let run = app
+        .svc
+        .begin_run_of(&actor, &description, side, session.as_deref())?;
+    // What an agent's run works on where a call names no timeline, whatever the user opens meanwhile.
+    let mut run = json!(run);
+    run["timeline"] = json!(app.svc.open_sequence()?);
+    Ok(Json(run))
 }
 
 async fn end(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {

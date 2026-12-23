@@ -3,6 +3,7 @@
 //
 //   node scripts/collection.mjs check <folder>          every entry is complete and honest
 //   node scripts/collection.mjs pages <folder>          writes the front pages and each model's page from the entries
+//   node scripts/collection.mjs sizes <folder> <id>     writes the size of each package into the entry's lists (asks PyPI)
 //   node scripts/collection.mjs tried <folder> <id> <build> <record.json>
 //       writes a run into the entry and its page. The record: {"date", "system", "card", "driver", "work", "seconds"},
 //       and what the run showed of the build: "limits", "vramGb", "note". One that does not run: {"why": "..."}.
@@ -21,17 +22,21 @@ import { buildIndex, entryFiles, inRepository, publicHex, signBytes } from './re
 export const CARDS = ['nvidia', 'amd', 'intel', 'mac', 'cpu']
 const SYSTEMS = ['windows', 'linux', 'macos']
 /** The jobs of OVS a model can do and the version of each contract: the same table as JOBS in models/builds.rs. */
-export const JOBS = { 'clean-sound': 1, 'track-points': 1 }
+export const JOBS = { 'clean-sound': 1, 'track-points': 1, 'remove-object': 1, 'cut-out': 1, 'upscale-video': 1, 'frames-between': 1 }
 
-const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds']
+const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'releases', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds']
 const REQUIRED = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'commercial', 'vramGb', 'diskGb', 'python', 'files', 'inputs', 'output', 'needsOvs', 'builds']
 const BUILD = ['state', 'tried', 'why', 'limits', 'files', 'python', 'adapter', 'vramGb', 'diskGb', 'settings']
 const TRIED = ['date', 'system', 'card', 'driver', 'work', 'seconds', 'note']
 const FILES = ['repo', 'revision', 'allow', 'gated', 'sha256']
+const RELEASE = ['url', 'size', 'sha256']
+/** The same rule as models/release.rs: a file of a GitHub release, and nothing that could be read as another host or path. */
+const RELEASED = /^https:\/\/github\.com\/(?:[A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?\/){2}releases\/download\/[A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?\/([A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?)$/
+const released = (r) => (r.releases ?? []).map((f) => String(f.url).match(RELEASED)?.[1]).filter(Boolean)
 const PYTHON = ['torch', 'packages', 'lock']
+/** In a list of packages, after each: the bytes of its largest wheel. */
+const SIZE = /^\s*# size [1-9][0-9]*\s*$/
 const PICKLES = /\.(bin|pt|pth|ckpt|pkl|pickle|joblib)$/i
-/** Files with code in them that a runner of OVS's engine reads by its own rules: TorchScript, pinned by its hash. */
-const RUNNER_READS = { inpaint: ['lama.pt'] }
 /** Python that unpickles, or that would hide it. */
 const UNPICKLES = /\b(pickle|cPickle|joblib|dill|cloudpickle)\b|allow_pickle\s*=\s*True|torch\.jit\.load|\b(eval|exec|__import__)\s*\(/
 
@@ -53,7 +58,7 @@ function torchLoads(source) {
 }
 
 /** What is wrong with the entry in `dir`, one sentence each. */
-export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
+export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
   const wrong = []
   const say = (what) => wrong.push(what)
   const unknown = (what, o, known) => {
@@ -87,7 +92,7 @@ export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
     if (JOBS[r.job.id] !== r.job.contract) say(`OVS has no job ${r.job.id} by contract ${r.job.contract}`)
     if (!r.capabilities?.includes(r.job.id)) say(`capabilities does not name its job, ${r.job.id}`)
   }
-  if (r.remoteCode && !/^[0-9a-f]{40}$/.test(r.revision ?? '')) say('a model with code of its own is pinned to a commit (revision)')
+  if (r.remoteCode) say('it runs Python out of its download (remoteCode); the collection holds only connections we wrote')
   const own = !r.runner && !r.family
 
   const files = (what, list) => {
@@ -105,15 +110,18 @@ export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
     }
   }
   const adapter = (what, name, list) => {
-    if (!own) return
+    // One a runner runs may bring its model's network in an adapter.
+    if (!own && !entryFiles(dir).includes(name)) return
     const file = path.join(dir, name)
     if (!entryFiles(dir).includes(name)) return say(`${what}: ${name} is missing`)
     const source = readFileSync(file, 'utf8').replace(/^\s*#.*$/gm, '')
     const loads = torchLoads(source)
     if (loads.some((l) => !/weights_only\s*=\s*True/.test(l))) say(`${what}: ${name} has a torch.load without weights_only=True`)
     if (UNPICKLES.test(source)) say(`${what}: ${name} uses ${source.match(UNPICKLES)[0].trim()}, which can run code out of a file`)
-    const pickles = (list ?? []).flatMap((f) => f.allow ?? []).filter((n) => PICKLES.test(n))
-    if (pickles.length && !loads.length) say(`${what}: ${pickles[0]} can hold code; ${name} must open it with torch.load(..., weights_only=True)`)
+    const pickles = [...(list ?? []).flatMap((f) => f.allow ?? []), ...released(r)].filter((n) => PICKLES.test(n))
+    // util.torchscript_weights reads only the numbers of a TorchScript file.
+    const read = loads.length || /\btorchscript_weights\s*\(/.test(source)
+    if (pickles.length && !read) say(`${what}: ${pickles[0]} can hold code; ${name} must open it with torch.load(..., weights_only=True)`)
   }
   const python = (what, p) => {
     unknown(`${what} python`, p, PYTHON)
@@ -121,18 +129,33 @@ export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
     if (!p?.lock) return p?.packages?.length ? say(`${what}: python.lock is missing (each package with its hash)`) : undefined
     if (!entryFiles(dir).includes(p.lock)) return say(`${what}: ${p.lock} is missing`)
     const lines = readFileSync(path.join(dir, p.lock), 'utf8').replace(/\\\n/g, ' ').split('\n')
-    const has = []
-    for (const line of lines.map((l) => l.replace(/(^| )#.*/, '').trim()).filter(Boolean)) {
+    const has = [], sized = new Set()
+    for (const whole of lines) {
+      // The size of the package above (`sizes` writes it): what an install fetches is shown from these.
+      if (SIZE.test(whole)) sized.add(has.at(-1))
+      const line = whole.replace(/(^| )#.*/, '').trim()
+      if (!line) continue
       const m = line.match(/^([A-Za-z0-9._-]+)==[A-Za-z0-9.+!_]+( ?;[^-]*(?:-(?!-)[^-]*)*)?( +--hash=sha256:[0-9a-f]{64})+$/)
       if (!m) say(`${p.lock}: this line is not name==version with its hashes: ${line.slice(0, 60)}`)
       else has.push(plain(m[1]))
     }
+    const unsized = has.filter((n) => !sized.has(n))
+    if (unsized.length) say(`${p.lock} does not say the size of ${unsized[0]}: node scripts/collection.mjs sizes <folder> ${r.id}`)
     for (const want of p.packages ?? []) {
       const name = plain(want.match(/^[A-Za-z0-9._-]+/)?.[0] ?? '')
       if (!has.includes(name)) say(`${p.lock} does not have ${want}`)
     }
     if (p.torch && has.some((n) => n === 'torch' || n === 'torchvision')) say(`${p.lock} names torch, which comes from OVS`)
   }
+
+  for (const f of r.releases ?? []) {
+    unknown('a file of a release', f, RELEASE)
+    if (!RELEASED.test(f.url ?? '')) say(`releases: ${f.url} is not https://github.com/<owner>/<repo>/releases/download/<tag>/<name>`)
+    if (!/^[0-9a-f]{64}$/.test(f.sha256 ?? '')) say(`releases: ${f.url} has no SHA-256`)
+    if (!(Number.isInteger(f.size) && f.size > 0)) say(`releases: ${f.url} does not say its size in bytes`)
+  }
+  if (new Set(released(r)).size !== released(r).length) say('releases: two files have the same name')
+  if (r.builds && !r.files?.length && !r.releases?.length) say('it names no file of a model')
 
   const builds = r.builds ?? {}
   for (const card of CARDS)
@@ -161,7 +184,7 @@ export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
   }
   files('files', r.files)
   python('files', r.python)
-  if (!own && (r.files ?? []).some((f) => f.allow?.some((n) => PICKLES.test(n) && !RUNNER_READS[r.runner]?.includes(n))))
+  if (!own && !entryFiles(dir).some((f) => f.startsWith('adapter')) && [...(r.files ?? []).flatMap((f) => f.allow ?? []), ...released(r)].some((n) => PICKLES.test(n)))
     say('it fetches a file that can hold code, which its runner does not read by weights only')
   return [...new Set(wrong)]
 }
@@ -236,6 +259,44 @@ export function addRecord(root, id, key, record) {
   return wrong
 }
 
+/** `text` (a list of packages with their hashes) with the size of each after it. `ask`: PyPI's words about one version. */
+export async function sizedLock(text, ask = askPyPI) {
+  const nl = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(/\r?\n/).filter((l) => !SIZE.test(l))
+  const out = []
+  let block = []
+  for (const line of lines) {
+    out.push(line)
+    if (!line.trim() || line.trim().startsWith('#')) continue
+    block.push(line)
+    if (line.trimEnd().endsWith('\\')) continue
+    const what = block.join(' ')
+    block = []
+    const [, name, version] = what.match(/^([A-Za-z0-9._-]+)==([A-Za-z0-9.+!_]+)/) ?? []
+    if (!name) throw new Error(`This line is not name==version: ${what.slice(0, 60)}`)
+    const hashes = [...what.matchAll(/--hash=sha256:([0-9a-f]{64})/g)].map((m) => m[1])
+    const size = Math.max(0, ...(await ask(name, version)).filter((u) => u.packagetype === 'bdist_wheel' && hashes.includes(u.digests.sha256)).map((u) => u.size))
+    if (!size) throw new Error(`PyPI has no wheel of ${name} ${version} with one of these hashes.`)
+    out.push(`    # size ${size}`)
+  }
+  return out.join(nl)
+}
+
+async function askPyPI(name, version) {
+  const r = await fetch(`https://pypi.org/pypi/${name}/${version}/json`)
+  if (!r.ok) throw new Error(`PyPI does not know ${name} ${version} (${r.status}).`)
+  return (await r.json()).urls
+}
+
+/** Writes the sizes into the lists of entry `id`. */
+async function writeSizes(root, id) {
+  const dir = path.join(root, 'models', id)
+  const r = json(path.join(dir, 'recipe.json'))
+  const lists = [...new Set([r.python, ...Object.values(r.builds ?? {}).map((b) => b.python)].map((p) => p?.lock).filter(Boolean))]
+  for (const l of lists) writeFileSync(path.join(dir, l), await sizedLock(readFileSync(path.join(dir, l), 'utf8')))
+  return lists
+}
+
 /** The app's public key (hex), read from its source. */
 export function appKey() {
   const rs = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../crates/ovs-core/src/models/registry.rs'), 'utf8')
@@ -296,12 +357,17 @@ const told = (wrong) =>
     .map(([id, w]) => `${id}\n${w.map((s) => `  - ${s}`).join('\n')}`)
     .join('\n')
 
-function main([what, root, ...rest]) {
-  const known = ['check', 'pages', 'tried', 'release', 'verify']
+async function main([what, root, ...rest]) {
+  const known = ['check', 'pages', 'sizes', 'tried', 'release', 'verify']
   if (!known.includes(what) || !root || !existsSync(path.join(root, 'models'))) throw new Error(`usage: node scripts/collection.mjs ${known.join('|')} <the collection's folder>`)
   if (what === 'pages') {
     const changed = writePages(root)
     return console.log(changed.length ? `Written: ${changed.join(', ')}` : 'The pages are up to date.')
+  }
+  if (what === 'sizes') {
+    if (!rest[0]) throw new Error('usage: sizes <folder> <id>')
+    const lists = await writeSizes(root, rest[0])
+    return console.log(lists.length ? `Written: ${lists.join(', ')}` : `${rest[0]} has no list of packages.`)
   }
   if (what === 'tried') {
     const [id, key, record] = rest
@@ -337,7 +403,7 @@ function main([what, root, ...rest]) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
-    main(process.argv.slice(2))
+    await main(process.argv.slice(2))
   } catch (e) {
     console.error(e.message)
     process.exitCode = 1

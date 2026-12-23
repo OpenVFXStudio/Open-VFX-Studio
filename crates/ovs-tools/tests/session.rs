@@ -180,6 +180,9 @@ impl Core for FakeCore {
                 }
                 j
             }
+            "/api/smooth" => {
+                json!({"id": "sm1", "kind": "smooth", "state": "queued", "progress": 0, "log": []})
+            }
             "/api/runs" => json!({"id": "r9"}),
             "/api/chains" => {
                 json!({"job": {"id": "j1", "kind": "chain", "state": "queued"}, "runId": "r5"})
@@ -231,6 +234,7 @@ impl Core for FakeCore {
                     {"id": "hf--a--newer-too-big", "source": "huggingface", "verdict": {"status": "tooBig", "reasons": {}},
                      "downloads": 50, "likes": 40, "createdAt": "2026-12-12T00:00:00.000Z"},
                     {"id": "hf--a--mid", "source": "huggingface", "verdict": {"status": "installable"},
+                     "sizeGb": 0.01, "download": {"gb": 2.9, "packagesGb": 2.89, "text": "2.9 GB"},
                      "downloads": 4000, "likes": 25, "createdAt": "2026-08-01T00:00:00.000Z"}
                 ]})
             }
@@ -787,6 +791,12 @@ async fn find_models_can_list_the_newest_first() {
     );
     assert_eq!(v["models"][0]["createdAt"], "2026-12-10T00:00:00.000Z");
     assert_eq!(v["models"][0]["likes"], 300);
+    // The number to tell the user is what an install fetches here, Python packages included, not the weights' size.
+    assert_eq!(v["models"][1]["download"], "2.9 GB");
+    assert_eq!(
+        v["models"][1]["why"], "fits this PC (download: 2.9 GB)",
+        "{v}"
+    );
     // Judged by its full size, a model too big for this GPU may still have a quantized version that fits: a real agent
     // called two new models slow and left them (2026-12-14).
     let big = v["models"]
@@ -1146,6 +1156,14 @@ async fn render_tool_renders_a_part() {
         .filter(|(m, p, _)| m == "POST" && p == "/api/render")
         .map(|(_, _, b)| b.unwrap())
         .collect();
+    // Nothing said of a preset: the timeline's own shape, which the core knows.
+    s.call(&core, "render", args(json!({"outFile": "C:/out/b.mp4"})))
+        .await;
+    let own = core.sent().into_iter().rev().find(|(m, ..)| m == "POST");
+    assert_eq!(
+        own.unwrap().2.unwrap(),
+        json!({"outFile": "C:/out/b.mp4", "actor": s.actor()})
+    );
     // The job says who asked for it.
     let plain = json!({"preset": "youtube", "outFile": "C:/out/a.mp4", "actor": s.actor()});
     let with = |range: Value| {
@@ -1990,6 +2008,56 @@ async fn cancel_job_cancels_by_id_and_says_what_came_of_it() {
     assert!(ovs_tools::check_args("cancel_job", &args(json!({"id": "a", "all": true}))).is_some());
     assert!(ovs_tools::NOT_IN_A_CHAIN.contains(&"cancel_job"));
     assert!(ovs_tools::READ_TOOLS.contains(&"cancel_job"));
+}
+
+/// A client may run a tool marked `readOnlyHint` without asking the user, and several at once: only those are marked that
+/// ask the core and change nothing. One that starts work (measuring, finding objects), installs, or writes a file is not.
+#[tokio::test]
+async fn the_tools_marked_as_reading_only_ask_the_core() {
+    let marked: Vec<&str> = ovs_tools::TOOLS_JSON
+        .iter()
+        .filter(|t| t["annotations"]["readOnlyHint"] == json!(true))
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(marked.len(), 28, "{marked:?}");
+    for t in ["get_timeline", "get_frame", "get_pending_edits", "get_job"] {
+        assert!(marked.contains(&t), "{t}");
+    }
+    for t in [
+        "render",
+        "measure_loudness",
+        "find_objects",
+        "export_queue",
+        "export_style",
+        "install_model",
+    ] {
+        assert!(!marked.contains(&t), "{t}");
+    }
+    for t in marked {
+        let core = FakeCore::default();
+        let s = ToolSession::new("external");
+        let a = match t {
+            "get_frame" | "read_scopes" => json!({"atSec": 1}),
+            "get_job" => json!({"id": "p1"}),
+            "get_scene_example" => json!({"name": "text-title"}),
+            "get_guide" => json!({"topic": "sound"}),
+            "inspect_model" => json!({"repo": "a/b"}),
+            "find_addons" => json!({"family": "sdxl"}),
+            "get_control_map" => json!({"asset": "m1", "model": "sdxl"}),
+            "get_recipe" => json!({"asset": "a1"}),
+            "list_effects" => json!({"name": "glitch"}),
+            _ => json!({}),
+        };
+        let r = s.call(&core, t, args(a)).await;
+        assert!(
+            !format!("{r:?}").contains("Invalid arguments"),
+            "{t}: {r:?}"
+        );
+        assert!(ovs_tools::READ_TOOLS.contains(&t), "{t}");
+        for (method, path, _) in core.sent() {
+            assert_eq!(method, "GET", "{t}: {path}");
+        }
+    }
 }
 
 /// 3a: strict schemas, and the tools' places in the lists: get_recipe reads, make_again is a chain step.
@@ -4693,6 +4761,62 @@ async fn set_speed_half_doubles_the_length() {
 }
 
 #[tokio::test]
+async fn set_speed_makes_it_smooth_or_says_why_not() {
+    let core = speed_world(vec![video_clip("c1", 0, 0, 30)]);
+    let s = ToolSession::new("external");
+    let call = async |a: Value| s.call(&core, "set_speed", args(a)).await;
+    let r = call(json!({"item": "c1", "speed": 0.25, "smooth": true})).await;
+    assert_eq!(
+        sent_to(&core, "/api/smooth")[0].1,
+        Some(
+            json!({"sequence": "s1", "items": ["c1"], "on": true, "actor": {"kind": "agent", "name": "agent"}})
+        )
+    );
+    let a = answer(&r);
+    assert_eq!(
+        (&a["lengthSec"], &a["smooth"]["kind"]),
+        (&json!(4.0), &json!("smooth"))
+    );
+    // Only the switch: no edit of the speed.
+    let edits = core.ops_bodies().len();
+    let r = call(json!({"item": "c1", "smooth": false})).await;
+    assert_eq!(answer(&r)["kind"], "smooth");
+    assert_eq!(
+        sent_to(&core, "/api/smooth")[1].1.as_ref().unwrap()["on"],
+        false
+    );
+    assert_eq!(core.ops_bodies().len(), edits);
+    // Without a model the speed is set all the same.
+    *core.fail.lock().unwrap() = Some((
+        "/api/smooth".into(),
+        CoreError {
+            status: 409,
+            code: "NeedsModel".into(),
+            message: "No installed model can do this job (frames-between).".into(),
+            item: None,
+            link: None,
+        },
+    ));
+    let r = call(json!({"item": "c1", "speed": 0.5, "smooth": true})).await;
+    let a = answer(&r);
+    assert!(
+        r.is_error != Some(true) && a["lengthSec"] == json!(2.0),
+        "{a}"
+    );
+    assert!(
+        a["smoothError"]
+            .as_str()
+            .unwrap()
+            .contains("frames-between"),
+        "{a}"
+    );
+    let r = call(json!({"item": "c1", "smooth": true})).await;
+    assert_eq!(r.is_error, Some(true));
+    let r = call(json!({"item": "c1"})).await;
+    assert!(text_of(&r).contains("speed is a number"), "{r:?}");
+}
+
+#[tokio::test]
 async fn set_speed_into_a_neighbour_stops_at_it() {
     let core = speed_world(vec![
         video_clip("c1", 0, 0, 30),
@@ -5016,7 +5140,7 @@ async fn speed_one_into_a_neighbour_cuts_the_linked_copy_too() {
 
 /// The colour tools write `color` patches as the studio's Colour tab does.
 #[tokio::test]
-async fn colour_tools_set_copy_and_match() {
+async fn colour_tools_set_and_match() {
     let core = FakeCore::default();
     let mut clip = clip_json(30, 60);
     clip["color"] = json!({"exposure": {"keys": [{"f": 60, "v": 0.0}, {"f": 80, "v": 1.0}]}, "gainR": 0.2,
@@ -5043,28 +5167,6 @@ async fn colour_tools_set_copy_and_match() {
             "{bad}"
         );
     }
-
-    // A value with keys is copied as it is at the moment asked for: frame 40, footage frame 70.
-    let r = call(
-        "copy_grade",
-        json!({"from": "c1", "to": ["c2", "c1", "c3"], "atSec": 40.0 / 30.0}),
-    )
-    .await;
-    assert_ne!(r.is_error, Some(true), "{r:?}");
-    let ops = core.ops_bodies().last().unwrap()["ops"].clone();
-    assert_eq!(ops.as_array().unwrap().len(), 2);
-    assert_eq!(
-        (&ops[0]["item"], &ops[1]["item"]),
-        (&json!("c2"), &json!("c3"))
-    );
-    let color = &ops[0]["patch"]["color"];
-    assert_eq!(color["exposure"], json!(0.5));
-    assert_eq!(color["gainR"], json!(0.2));
-    assert_eq!(
-        (&color["lut"], &color["lutStrength"]),
-        (&json!("luts/a.cube"), &json!(0.5))
-    );
-    assert!(color.as_object().unwrap()["contrast"].is_null());
 
     // The seconds go to the core as frames.
     call(
@@ -5147,6 +5249,31 @@ async fn set_steady_and_track_object_ask_the_core_as_the_studio_does() {
         )
         .await;
     assert_eq!(r.is_error, Some(true), "outside the frame");
+}
+
+#[tokio::test]
+async fn reframe_asks_for_the_clips_named_or_for_the_whole_timeline() {
+    let core = item_core(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    let last = || core.sent().last().cloned().unwrap();
+    let r = s.call(&core, "reframe", args(json!({}))).await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let (_, path, body) = last();
+    let body = body.unwrap();
+    assert_eq!(path, "/api/track/reframe");
+    assert!(body.get("items").is_none(), "{body}");
+    assert_eq!(body["actor"]["kind"], "agent", "{body}");
+    let ask = json!({"items": ["c1"], "whole": "blur", "atSec": 2});
+    s.call(&core, "reframe", args(ask)).await;
+    let body = last().2.unwrap();
+    assert_eq!(
+        (&body["items"], &body["whole"], &body["atSec"]),
+        (&json!(["c1"]), &json!("blur"), &json!(2))
+    );
+    let r = s
+        .call(&core, "reframe", args(json!({"whole": "stretch"})))
+        .await;
+    assert_eq!(r.is_error, Some(true), "no such way");
 }
 
 /// An agent that went on hears once, with its next call, that a job it started failed; an answer that says so itself

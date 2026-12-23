@@ -344,13 +344,69 @@ describe('VFX tab', () => {
   it('a tool without its model opens the card, and installs nothing', async () => {
     reply = (u) =>
       u === '/api/vfx/mask'
-        ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs BiRefNet (0.5 GB download).', item: 'birefnet' } }), { status: 409 })
+        ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs BiRefNet (download: 3.3 GB).', item: 'birefnet' } }), { status: 409 })
         : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Cut out person' }))
-    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Cut out person', job: 'matte', model: 'birefnet' }))
+    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Cut out person', job: 'cut-out', model: 'birefnet' }))
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
     expect(calls.some((c) => /install/.test(c.url))).toBe(false)
+  })
+
+  it('names the model of a tool, and lets the person choose between several', async () => {
+    const LAMA = { id: 'big-lama', name: 'LaMa (big)' }
+    const OTHER = { id: 'svor', name: 'SVOR' }
+    let first = LAMA
+    const jobs = () => ({ jobs: { 'remove-object': first === LAMA ? [LAMA, OTHER] : [OTHER, LAMA], 'cut-out': [{ id: 'birefnet', name: 'BiRefNet' }] } })
+    reply = (u, body) => {
+      if (u !== '/api/vfx/models') return undefined
+      if (body?.model === 'svor') first = OTHER
+      return new Response(JSON.stringify(jobs()), { status: 200 })
+    }
+    render(<VfxPanel />)
+    expect(await screen.findByText('Model: BiRefNet')).toBeTruthy()
+    const choice = screen.getByRole('combobox', { name: 'Remove object: Model' }) as HTMLSelectElement
+    expect(choice.value).toBe('big-lama')
+    fireEvent.change(choice, { target: { value: 'svor' } })
+    await waitFor(() => expect(choice.value).toBe('svor'))
+    expect(posts('/api/vfx/models')).toEqual([{ job: 'remove-object', model: 'svor' }])
+  })
+
+  it('draws a clip larger: the sizes there are, the one chosen, and the card without a model', async () => {
+    let sizes: Record<string, number[] | null> = { project: [1706, 960], '2x': [1920, 1080], '4x': null }
+    let seeThrough = false
+    let made: Response | undefined
+    reply = (u, body) => (u.startsWith('/api/vfx/upscale?') ? ok({ from: [960, 540], sizes, seeThrough }) : u === '/api/vfx/upscale' && body ? made : undefined)
+    const { unmount } = render(<VfxPanel />)
+    const size = screen.getByRole('combobox', { name: 'New size' }) as HTMLSelectElement
+    await waitFor(() => expect([...size.options].map((o) => o.text)).toEqual(['Project size · 1706 x 960', '2x · 1920 x 1080']))
+    const go = screen.getByRole('button', { name: 'Upscale' })
+    made = ok({ id: 'j', kind: 'vfx-upscale', state: 'queued' })
+    fireEvent.click(go)
+    await waitFor(() => expect(posts('/api/vfx/upscale')).toEqual([{ item: 'clipA', sequence: useStudio.getState().currentSequence, size: 'project', actor: { kind: 'human', name: 'user' } }]))
+    await waitFor(() => expect(useStudio.getState().toast).toBe('Started. Follow it in Jobs.'))
+    // Made before: it is there at once, and nothing was started.
+    useStudio.setState({ toast: null })
+    made = ok({ applied: true, asset: 'x' })
+    fireEvent.change(size, { target: { value: '2x' } })
+    fireEvent.click(go)
+    await waitFor(() => expect(posts('/api/vfx/upscale')[1]).toMatchObject({ size: '2x' }))
+    await waitFor(() => expect((go as HTMLButtonElement).disabled).toBe(false))
+    expect(useStudio.getState().toast).toBeNull()
+    made = new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'none' } }), { status: 409 })
+    fireEvent.click(go)
+    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Upscale', job: 'upscale-video' }))
+    unmount()
+
+    sizes = { project: null, '2x': [1920, 1080], '4x': null }
+    const again = render(<VfxPanel />)
+    expect(await screen.findByText(/enough pixels where it stands/)).toBeTruthy()
+    expect((screen.getByRole('combobox', { name: 'New size' }) as HTMLSelectElement).value).toBe('2x')
+    again.unmount()
+    ;[sizes, seeThrough] = [{ project: null, '2x': null, '4x': null }, true]
+    render(<VfxPanel />)
+    expect(await screen.findByText(/see-through parts/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Upscale' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('applies a mask a job could not apply', async () => {
@@ -416,7 +472,7 @@ describe('VFX tab', () => {
 
   it('Select subject without a model opens the card', async () => {
     reply = (u) =>
-      u === '/api/vfx/pick/start' ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs SAM 2.1 (0.9 GB download).', item: 'sam2-hiera-large' } }), { status: 409 }) : undefined
+      u === '/api/vfx/pick/start' ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs SAM 2.1 (download: 3.7 GB).', item: 'sam2-hiera-large' } }), { status: 409 }) : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Select subject' }))
     await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Select subject', job: 'segment', model: 'sam2-hiera-large' }))

@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// A recipe as an agent hands it over (OVS fills licence, commercial, size and revision).
-fn recipe(id: &str) -> Value {
+pub(crate) fn recipe(id: &str) -> Value {
     json!({
         "id": id,
         "name": "MusicGen small",
@@ -29,7 +29,7 @@ fn recipe(id: &str) -> Value {
     })
 }
 
-const ADAPTER: &str =
+pub(crate) const ADAPTER: &str =
     "def generate(inputs, out, report):\n    return {\"kind\": \"audio\", \"files\": []}\n";
 
 fn example() -> Map<String, Value> {
@@ -39,12 +39,20 @@ fn example() -> Map<String, Value> {
         .clone()
 }
 
-fn submitted(recipe: Value, adapter: &str) -> Submitted {
+pub(crate) fn submitted(recipe: Value, adapter: &str) -> Submitted {
     Submitted {
         recipe,
         adapter: adapter.to_string(),
         example: example(),
     }
+}
+
+/// The number the person says yes to: `files` GB of the model and what its packages weigh in OVS's own list for this PC
+/// (from 0.1 GB on a Mac to 4.5 GB on Linux).
+fn fetches(req: &Value, files: f64) {
+    let gb = |k: &str| req[k].as_f64().unwrap();
+    assert!((0.1..5.0).contains(&gb("envGb")), "{req}");
+    assert!((gb("totalGb") - gb("envGb") - files).abs() < 0.01, "{req}");
 }
 
 fn models_in(home: PathBuf) -> Models {
@@ -331,7 +339,8 @@ async fn core_with_account(
 }
 
 pub(crate) async fn job_done(core: &Core, id: &str) -> Value {
-    for _ in 0..1500 {
+    // OVS's own tries draw many pictures, which an unoptimised build does slowly.
+    for _ in 0..12_000 {
         let j = core
             .api("GET", &format!("/api/jobs/{id}"), None)
             .await
@@ -805,11 +814,8 @@ async fn a_new_agent_model_waits_for_the_user_then_installs_and_tries() {
         .map(|f| f["path"].as_str().unwrap())
         .collect();
     assert_eq!(files, ["config.json", "model.safetensors"], "{req}");
-    // The model files (2.0 GB) and PyTorch for its new environment (3.5 GB).
-    assert!(
-        (req["totalGb"].as_f64().unwrap() - 5.5).abs() < 0.01,
-        "{req}"
-    );
+    // The model files (2.0 GB) and the packages for its new environment, PyTorch among them.
+    fetches(req, 2.0);
 
     let j = approve_first(&core).await;
     assert_eq!(j["state"], "done", "{j}");
@@ -899,10 +905,7 @@ async fn a_fix_with_the_same_download_does_not_ask_again_but_a_bigger_one_does()
         .await;
     assert_eq!(r.status, 409, "{}", r.text());
     let a = core.get("/api/models/approvals").await.json();
-    assert!(
-        (a["approvals"][0]["agent"]["totalGb"].as_f64().unwrap() - 12.0).abs() < 0.01,
-        "{a}"
-    );
+    fetches(&a["approvals"][0]["agent"], 12.0);
 }
 
 /// A version that fails its try is "not working yet"; the version that worked stays in use, its code and its
@@ -1325,11 +1328,7 @@ async fn the_approval_counts_pytorch_and_no_repository_means_no_licence() {
     .await;
     let a = core.get("/api/models/approvals").await.json();
     let req = &a["approvals"][0]["agent"];
-    assert!((req["envGb"].as_f64().unwrap() - 3.5).abs() < 0.01, "{req}");
-    assert!(
-        (req["totalGb"].as_f64().unwrap() - 5.5).abs() < 0.01,
-        "{req}"
-    );
+    fetches(req, 2.0);
 
     let mut bare = recipe("pip-bundled");
     bare["files"] = json!([]);

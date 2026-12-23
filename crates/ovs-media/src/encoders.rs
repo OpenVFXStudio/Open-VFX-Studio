@@ -1,6 +1,6 @@
 use crate::bin::{ffmpeg_path, os, run};
 use crate::{MediaError, Result, RunOpts};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use tokio::sync::Mutex;
 
@@ -55,6 +55,50 @@ pub async fn h264_encoder() -> Result<String> {
         e if e.is_empty() => Err(MediaError::NoEncoder),
         e => Ok(e),
     }
+}
+
+/// From this many pixels on a side every encoder works that [`detect_encoders`] found: it tries them at this size.
+const TRIED: u32 = 256;
+
+/// An encoder and a size, and whether it makes pictures of that size.
+type Sizes = HashMap<(String, u32, u32), bool>;
+
+/// Whether `encoder` makes pictures of `width` × `height`. Encoders refuse very small ones (NVIDIA's by the card, Windows'
+/// own from 32 pixels down), so a small one is tried, once for each size.
+pub async fn makes_size(encoder: &str, width: u32, height: u32) -> bool {
+    static KNOWN: Mutex<Option<Sizes>> = Mutex::const_new(None);
+    if width.min(height) >= TRIED {
+        return true;
+    }
+    // Encoders take even sides.
+    let (w, h) = (
+        width.max(1).next_multiple_of(2),
+        height.max(1).next_multiple_of(2),
+    );
+    let mut known = KNOWN.lock().await;
+    let known = known.get_or_insert_default();
+    let key = (encoder.to_string(), w, h);
+    if let Some(k) = known.get(&key) {
+        return *k;
+    }
+    let Ok(ffmpeg) = ffmpeg_path() else {
+        return true;
+    };
+    let makes = makes_one(&ffmpeg, encoder, w, h).await;
+    known.insert(key, makes);
+    makes
+}
+
+/// The H.264 encoder for pictures of `width` × `height`: this computer's ([`h264_encoder`]), or for a very small picture
+/// the next one that makes it (when none does, this computer's, which then says so).
+pub async fn h264_for(width: u32, height: u32) -> Result<String> {
+    let found = detect_encoders().await?;
+    for e in &found.available {
+        if makes_size(e, width, height).await {
+            return Ok(e.clone());
+        }
+    }
+    h264_encoder().await
 }
 
 static CACHE: Mutex<Option<Encoders>> = Mutex::const_new(None);
@@ -123,28 +167,33 @@ pub(crate) async fn listed_encoders(ffmpeg: &std::path::Path) -> Result<HashSet<
         .collect())
 }
 
+/// Whether `encoder` makes one frame of this size here (listed but not usable: no graphics card, no driver).
+async fn makes_one(ffmpeg: &std::path::Path, encoder: &str, width: u32, height: u32) -> bool {
+    let picture = format!("color=c=black:s={width}x{height}:r=30:d=0.2");
+    let args = [
+        "-hide_banner",
+        "-f",
+        "lavfi",
+        "-i",
+        &picture,
+        "-frames:v",
+        "1",
+        "-c:v",
+        encoder,
+        "-f",
+        "null",
+        "-",
+    ]
+    .map(os);
+    run(ffmpeg, &args, RunOpts::default()).await.is_ok()
+}
+
 async fn detect() -> Result<Encoders> {
     let ffmpeg = ffmpeg_path()?;
     let listed = listed_encoders(&ffmpeg).await?;
     let mut available = Vec::new();
     for enc in to_try(&H264_CANDIDATES, |c| listed.contains(c), software_only()) {
-        let probe_args = [
-            "-hide_banner",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=black:s=256x256:r=30:d=0.2",
-            "-frames:v",
-            "1",
-            "-c:v",
-            enc,
-            "-f",
-            "null",
-            "-",
-        ]
-        .map(os);
-        // listed but not usable on this machine (no GPU / driver)
-        if run(&ffmpeg, &probe_args, RunOpts::default()).await.is_ok() {
+        if makes_one(&ffmpeg, enc, TRIED, TRIED).await {
             available.push(enc.to_string());
         }
     }

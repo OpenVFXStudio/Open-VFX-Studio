@@ -13,12 +13,14 @@ pub mod addons;
 pub mod again;
 pub mod agent;
 pub mod agent_family;
+pub mod between;
 pub mod builds;
 mod caption_times;
 pub(crate) mod captions;
 pub mod checked;
 pub mod collection;
 pub mod contract;
+pub mod download;
 pub mod engine;
 pub mod family;
 pub mod family_rules;
@@ -37,18 +39,23 @@ pub mod install;
 pub mod kept;
 pub mod locks;
 pub mod notes;
+pub mod pictures;
 pub mod points;
+pub(crate) mod reads;
 pub mod recipe;
 pub mod recipe_card;
 pub mod registry;
+pub mod release;
 pub mod routes;
 pub mod runners;
+pub mod said;
 mod sha1;
 pub mod speed;
 pub mod storage;
 pub mod store;
 pub mod sysinfo;
 pub mod trial;
+mod upscale_try;
 pub mod variants;
 pub mod verdict;
 pub mod work;
@@ -232,6 +239,9 @@ pub struct ModelStatus {
     /// It is in the models' folder, not checked yet ([`Models::unchecked`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unchecked: bool,
+    /// Not installed: what an install fetches on this PC.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download: Option<download::Download>,
     /// `fits`, `tight`, `tooBig`, `cpu` or `unsupported` (see [`gpu::fit`]).
     pub fit: &'static str,
     /// An agent-made model: `working`, or `notWorkingYet` (with the last try's error).
@@ -535,7 +545,9 @@ impl Models {
         let Some(r) = self.recipe(id) else {
             return self.paths.python().is_file();
         };
-        kept::fits(self, &r) && install::python_for(self, &r).is_file()
+        kept::fits(self, &r)
+            && install::python_for(self, &r).is_file()
+            && release::there(&self.paths, &r)
     }
 
     /// It is in the models' folder, but this home neither put it there nor checked it: Install does.
@@ -662,6 +674,13 @@ impl Models {
             .clone()
     }
 
+    /// The GPU, when it was looked for already (a message has no time to look).
+    pub(crate) fn gpu_seen(&self) -> Option<Gpu> {
+        let fixed = self.system_override.lock().unwrap();
+        let fixed = fixed.as_ref().map(|s| s.gpu.clone());
+        fixed.or_else(|| self.gpu.get().cloned())
+    }
+
     /// The user's settings now (blocking read of the small file, off the async threads).
     pub async fn settings(&self) -> crate::settings::Settings {
         let home = self.paths.home.clone();
@@ -763,8 +782,10 @@ impl Models {
             .map(|r| {
                 let agent = r.source.as_deref() == Some("agent");
                 let notes = notes::read(&self.paths, &r.id);
+                let installed = self.installed(&r.id);
                 ModelStatus {
-                    installed: self.installed(&r.id),
+                    installed,
+                    download: (!installed).then(|| store::download_of(self, &r, &sys, prefs)),
                     unchecked: self.unchecked(&r.id),
                     fit: self.fit_of(&r, &sys, prefs),
                     agent_state: agent.then_some("working"),
@@ -797,6 +818,7 @@ impl Models {
                     let notes = notes::read(&self.paths, &r.id);
                     list.push(ModelStatus {
                         installed: false,
+                        download: None,
                         unchecked: false,
                         fit: gpu::fit(&r, std::env::consts::OS, &gpu),
                         agent_state: Some("notWorkingYet"),

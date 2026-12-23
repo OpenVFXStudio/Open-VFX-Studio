@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::Models;
+use super::download::{self, Download};
 use super::generated::Task;
 use super::hub::{self, HfRepo};
 use super::install;
@@ -60,7 +61,13 @@ pub struct Card {
     pub capabilities: Vec<String>,
     pub runner: Option<String>,
     pub repo: Option<String>,
+    /// Of a model with no Hugging Face repository: the page of the GitHub release its files are in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_page: Option<String>,
     pub size_gb: f64,
+    /// Not installed: what an install fetches on this PC, the packages that are not here among it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download: Option<Download>,
     pub vram_gb: f64,
     pub license: Option<String>,
     pub commercial: Option<bool>,
@@ -118,7 +125,11 @@ pub struct Approval {
     pub agent: Option<super::agent::AgentRequest>,
     pub repo: String,
     pub name: String,
+    /// All that a yes fetches on this PC.
     pub size_gb: f64,
+    /// Python packages come along whose size is not known: they are not in `size_gb`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
     /// The model runs code from its download; approving it also allows that.
     pub remote_code: bool,
     /// The commit the request is for: approving installs this one only.
@@ -165,7 +176,7 @@ fn request_approval(
     let asked = Asked {
         repo,
         name: card.name.clone(),
-        size_gb: card.size_gb,
+        download: card.download.clone(),
         remote_code: card.remote_code,
         version: None,
     };
@@ -176,7 +187,7 @@ fn request_approval(
 struct Asked {
     repo: String,
     name: String,
-    size_gb: f64,
+    download: Option<Download>,
     remote_code: bool,
     version: Option<String>,
 }
@@ -193,10 +204,11 @@ fn ask_user(
     let Asked {
         repo,
         name,
-        size_gb,
+        download,
         remote_code,
         version,
     } = asked;
+    let (size_gb, more) = download.map_or((0.0, false), |d| (d.gb, d.more));
     let added = {
         let mut list = m.approvals.lock().unwrap();
         let hf = |a: &Approval| a.kind == "hf" && a.repo == repo;
@@ -214,6 +226,7 @@ fn ask_user(
                 repo: repo.clone(),
                 name,
                 size_gb,
+                more,
                 remote_code,
                 revision: revision.to_string(),
                 version,
@@ -247,6 +260,7 @@ pub(crate) fn request_untried(
     actor: &Actor,
 ) -> ApiError {
     let kind = super::collection::UNTRIED;
+    let download = download::now(m, r);
     let added = {
         let mut list = m.approvals.lock().unwrap();
         let there = list.iter().any(|a| a.kind == kind && a.repo == r.id);
@@ -257,7 +271,8 @@ pub(crate) fn request_untried(
                 agent: None,
                 repo: r.id.clone(),
                 name: r.name.clone(),
-                size_gb: r.disk_gb,
+                size_gb: download.gb,
+                more: download.more,
                 remote_code: false,
                 revision: String::new(),
                 version: None,
@@ -290,7 +305,12 @@ pub(crate) fn request_agent_approval(
     req: super::agent::AgentRequest,
     actor: &Actor,
 ) -> ApiError {
-    let (model, name, total) = (req.model.clone(), req.name.clone(), req.total_gb);
+    let (model, name) = (req.model.clone(), req.name.clone());
+    let (total, more, text) = (
+        req.download_here.gb,
+        req.download_here.more,
+        req.download_here.text.clone(),
+    );
     {
         let mut list = m.approvals.lock().unwrap();
         list.retain(|a| a.agent.as_ref().is_none_or(|r| r.model != model));
@@ -311,6 +331,7 @@ pub(crate) fn request_agent_approval(
                 .unwrap_or_default(),
             name: name.clone(),
             size_gb: total,
+            more,
             remote_code: false,
             revision: String::new(),
             version: None,
@@ -327,7 +348,7 @@ pub(crate) fn request_agent_approval(
         StatusCode::CONFLICT,
         "NeedsApproval",
         format!(
-            "OVS asked the user to allow {name} ({total:.1} GB to download, and running the code you wrote) in the studio. Tell the user, then wait: once they say yes, OVS installs it and tries it once; the install job appears in get_status, and get_job tells whether it works."
+            "OVS asked the user to allow {name} ({text} to download, and running the code you wrote) in the studio. Tell the user, then wait: once they say yes, OVS installs it and tries it once; the install job appears in get_status, and get_job tells whether it works."
         ),
     )
 }
@@ -360,6 +381,7 @@ pub(crate) fn request_addon_approval(
                 repo: repo.to_string(),
                 name: ask.name.clone(),
                 size_gb: ask.bytes as f64 / 1e9,
+                more: false,
                 remote_code: false,
                 revision: revision.to_string(),
                 version: None,
@@ -418,7 +440,7 @@ pub async fn decide_approval(
             .map(Some);
     }
     if let Some(req) = &a.agent {
-        super::storage::room(&m, &req.name, req.total_gb - req.env_gb, req.env_gb).await?;
+        super::storage::room(&m, &req.name, req.room.0, req.room.1).await?;
     }
     if let Some(req) = a.agent.as_ref().filter(|r| r.code) {
         return super::agent_family::approved(m.clone(), svc, req).map(Some);
@@ -597,8 +619,33 @@ pub fn hf_id(repo: &str) -> String {
     format!("hf--{}", repo.replace('/', "--").to_lowercase())
 }
 
+/// One decimal; below 1 GB to the megabyte (a small model is not "0 GB").
 fn gb(bytes: u64) -> f64 {
-    (bytes as f64 / 1e9 * 10.0).round() / 10.0
+    let gb = bytes as f64 / 1e9;
+    let to = if gb < 1.0 { 1000.0 } else { 10.0 };
+    (gb * to).round() / to
+}
+
+/// What installing `r` fetches on this PC.
+pub(crate) fn download_of(
+    m: &Models,
+    r: &Recipe,
+    sys: &SystemInfo,
+    prefs: super::variants::Prefs,
+) -> Download {
+    let family = r.family.as_deref().and_then(|id| m.family(id));
+    let family = family.as_ref();
+    let disk_gb = super::verdict::needs(r, family, sys, prefs).1;
+    let files_gb = disk_gb - there_gb(m, r, family);
+    download::of(m, r, family, sys.gpu.backend(), files_gb)
+}
+
+/// The live install of `what` (a job named `Install <what> (<size>)`): the size may have become smaller meanwhile.
+pub(crate) fn installing(svc: &ProjectService, what: &str) -> Option<Job> {
+    let start = format!("Install {what} (");
+    let jobs = svc.jobs().list().into_iter();
+    jobs.into_iter()
+        .find(|j| j.kind == "install-model" && j.state.is_live() && j.label.starts_with(&start))
 }
 
 /// Disk the shared PyTorch environment still needs for a model that uses it.
@@ -612,8 +659,11 @@ fn env_gb(m: &Models, torch: bool) -> f64 {
 
 /// Disk recipe `r`'s Python still needs: the shared environment's, or that of its own (an update's lies beside the old
 /// version's until it is in its place).
-fn env_gb_of(m: &Models, r: &Recipe) -> f64 {
-    if !super::agent::own_env(r) {
+fn env_gb_of(m: &Models, r: &Recipe, download: &Download) -> f64 {
+    // What `uv` kept from another model is linked into the new environment, not written again.
+    if download.packages_gb == 0.0 && !download.more {
+        0.0
+    } else if !super::agent::own_env(r) {
         env_gb(m, r.python.torch)
     } else if r.python.torch && !super::install::python_for(m, r).is_file() {
         super::install::ENV_GB
@@ -675,6 +725,7 @@ pub(crate) fn recipe_candidate(
 ) -> Candidate {
     let (vram_gb, disk_gb) = super::verdict::needs(r, family, sys, prefs);
     let gated = !gated_repos(r, family, sys, prefs).is_empty();
+    let download = download::of(m, r, family, sys.gpu.backend(), disk_gb);
     Candidate {
         id: r.id.clone(),
         source: source_of(r),
@@ -690,7 +741,7 @@ pub(crate) fn recipe_candidate(
         there_gb: there_gb(m, r, family),
         supported: true,
         remote_code: r.remote_code,
-        env_gb: env_gb_of(m, r),
+        env_gb: env_gb_of(m, r, &download),
     }
 }
 
@@ -727,7 +778,12 @@ pub(crate) fn recipe_card_with(
             .repo
             .clone()
             .or_else(|| r.files.first().map(|f| f.repo.clone())),
+        release_page: super::release::page_of(r).filter(|_| r.repo.is_none() && r.files.is_empty()),
         size_gb: disk_gb,
+        download: (!c.installed).then(|| {
+            let files_gb = c.disk_gb - c.there_gb;
+            download::of(m, r, family.as_ref(), sys.gpu.backend(), files_gb)
+        }),
         vram_gb,
         license: Some(r.license.clone()),
         commercial: Some(r.commercial),
@@ -839,7 +895,12 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
             .unwrap_or_default(),
         runner: c.runner.clone(),
         repo: Some(p.repo.model.id.clone()),
+        release_page: None,
         size_gb: gb(p.size_bytes),
+        download: p.runner.filter(|_| !c.installed).map(|r| {
+            let files_gb = c.disk_gb - c.there_gb;
+            download::of(m, &hf_recipe(m, p, r), None, sys.gpu.backend(), files_gb)
+        }),
         vram_gb: p.vram_gb,
         license: p.repo.model.license.clone(),
         commercial,
@@ -1167,7 +1228,11 @@ pub async fn store(m: &Models, q: &StoreQuery) -> Value {
             && (!q.verified_only || c.source == Source::Verified)
             // Hugging Face found these by the category's own task (a category without a runner: its cards name none).
             && q.capability.as_ref().is_none_or(|cap| {
-                c.capabilities.iter().any(|x| x == cap) || &c.kind == cap || searched.contains(&c.id)
+                // What models that make a video smoother were listed under before Smooth had a job of its own.
+                let other = super::pictures::other_name(cap)
+                    .or((cap == super::between::BETWEEN).then_some("interpolate"));
+                let does = |x: &String| x == cap || Some(x.as_str()) == other;
+                c.capabilities.iter().any(does) || &c.kind == cap || searched.contains(&c.id)
             })
             && (text.is_empty()
                 || searched.contains(&c.id)
@@ -1238,6 +1303,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
             gated: p.repo.model.gated,
             sha256: BTreeMap::new(),
         }],
+        releases: Vec::new(),
         inputs: r.inputs(),
         output: r.output.to_string(),
         runner: Some(r.id.to_string()),
@@ -1399,14 +1465,13 @@ pub async fn hf_install(
         return Err(request_approval(&m, svc, &card, &sha, actor));
     }
     let recipe = hf_recipe(&m, &plan, runner);
-    let label = format!("Install {} ({:.1} GB)", recipe.name, recipe.disk_gb);
+    let label = format!(
+        "Install {} ({})",
+        recipe.name,
+        download::now(&m, &recipe).text
+    );
     let subject = recipe.name.clone();
-    if let Some(j) = svc
-        .jobs()
-        .list()
-        .into_iter()
-        .find(|j| j.kind == "install-model" && j.state.is_live() && j.label == label)
-    {
+    if let Some(j) = installing(svc, &recipe.name) {
         return Ok(j);
     }
     let deps = Arc::new(InstallDeps {
@@ -1553,23 +1618,16 @@ async fn family_install(
         let asked = Asked {
             repo: repo_id,
             name: g.recipe.name.clone(),
-            size_gb: v.size_gb,
+            download: Some(v.download.clone()),
             remote_code: false,
             version: version.map(str::to_string),
         };
         return Err(ask_user(&m, svc, asked, &sha, actor));
     }
-    let label = format!(
-        "Install {} {} ({:.1} GB)",
-        g.recipe.name, v.label, v.size_gb
-    );
+    let what = format!("{} {}", g.recipe.name, v.label);
+    let label = format!("Install {what} ({})", v.download.text);
     let subject = g.recipe.name.clone();
-    if let Some(j) = svc
-        .jobs()
-        .list()
-        .into_iter()
-        .find(|j| j.kind == "install-model" && j.state.is_live() && j.label == label)
-    {
+    if let Some(j) = installing(svc, &what) {
         return Ok(j);
     }
     let deps = Arc::new(InstallDeps {

@@ -101,7 +101,7 @@ const PIECES: u64 = 512;
 const PIECE: usize = 64 << 10;
 
 /// What is in `src`, as a name: the same for a copy of it, another once it was edited.
-fn content(src: &Path) -> io::Result<String> {
+pub fn content(src: &Path) -> io::Result<String> {
     /// (path, bytes, modified) → its name: a file that did not change is read once.
     type Known = HashMap<String, String>;
     static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
@@ -231,10 +231,14 @@ pub async fn decode(src: &Path, from: i64, len: i64, dest: &Path) -> Result<(), 
     let at = from.div_euclid(rate).max(0);
     let secs = (from + len).div_euclid(rate) + 1 - at;
     let raw = dest.with_extension("read");
-    let mut args: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error", "-ss"]
+    let mut args: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error"]
         .map(OsString::from)
         .into();
-    args.push(at.to_string().into());
+    args.extend(
+        ovs_media::sound_from(at as f64)
+            .into_iter()
+            .map(OsString::from),
+    );
     args.push("-t".into());
     args.push(secs.to_string().into());
     args.push("-i".into());
@@ -242,7 +246,7 @@ pub async fn decode(src: &Path, from: i64, len: i64, dest: &Path) -> Result<(), 
     args.extend(["-map", "0:a:0", "-vn", "-sn", "-dn", "-af"].map(OsString::from));
     args.push(
         format!(
-            "aformat=sample_fmts=flt:sample_rates={RATE}:channel_layouts=stereo,{}",
+            "{},aformat=sample_fmts=flt:sample_rates={RATE}:channel_layouts=stereo",
             ovs_media::KEEP_PLACE
         )
         .into(),

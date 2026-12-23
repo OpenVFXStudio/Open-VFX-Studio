@@ -168,6 +168,10 @@ pub enum CoreEvent {
     /// The recent projects changed (one removed or found again), or a drive answered whether its projects are still
     /// there: the home screen reads `GET /api/recent` again.
     Recent {},
+    /// Another timeline is the open one (`timelines.rs`), by whoever opened it.
+    Timeline {
+        sequence: String,
+    },
     /// A project was opened/created: clients must re-sync (R30).
     Project {
         rev: u64,

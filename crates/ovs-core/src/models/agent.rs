@@ -142,6 +142,9 @@ pub(crate) fn check_recipe(
             .collect();
         check_files("recipe.files", repo, &allow)?;
     }
+    if obj.contains_key("releases") {
+        return Err("recipe.releases: only a model of OVS's own list takes files from a GitHub release; name a Hugging Face repository in recipe.files".into());
+    }
     for p in obj
         .get("python")
         .and_then(|p| p.get("packages"))
@@ -464,10 +467,18 @@ pub struct AgentRequest {
     pub model: String,
     pub name: String,
     pub files: Vec<FileSize>,
-    /// PyTorch for a new environment (0 when its environment has it already).
+    /// The Python packages that are not here yet, PyTorch among them.
     pub env_gb: f64,
-    /// Files plus PyTorch.
+    /// Files plus packages.
     pub total_gb: f64,
+    /// Packages come along whose size is not known: they are not in `total_gb`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
+    #[serde(skip)]
+    pub download_here: super::download::Download,
+    /// The room it needs on the disk: the files, and the environment.
+    #[serde(skip)]
+    pub room: (f64, f64),
     pub packages: Vec<String>,
     pub torch: String,
     /// As Hugging Face states it (several repositories: joined with ", ").
@@ -719,11 +730,17 @@ pub async fn submit(
         0.0
     };
     super::storage::room(&m, &r.name, files_gb, env_gb).await?;
+    let backend = m.gpu().await.backend();
+    let packages = super::download::packages(&m.paths, &next_env, &r, None, backend);
+    let here = super::download::Download::new(files_gb, packages);
     let request = AgentRequest {
         model: r.id.clone(),
         name: r.name.clone(),
-        total_gb: files_gb + env_gb,
-        env_gb,
+        total_gb: here.gb,
+        env_gb: here.packages_gb,
+        more: here.more,
+        download_here: here,
+        room: (files_gb, env_gb),
         files,
         packages: r.python.packages.clone(),
         torch: download.torch.clone(),

@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use ovs_media::{MediaError, MediaKind, ProxyOpts, ThumbOpts};
-use ovs_project::{Actor, Asset, AssetKind, new_id};
+use ovs_project::{Actor, Asset, AssetKind, new_id, validate_id};
 use ovs_render::js::js_round;
 use serde_json::{Map, Value, json};
 
@@ -146,6 +146,7 @@ pub async fn probe_asset(project_dir: &Path, fps: f64, file: &str) -> ApiResult<
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: info.alpha.then_some(true),
+        marks: None,
     })
 }
 
@@ -163,9 +164,29 @@ pub fn proxy_height(project_height: i64, source_height: Option<f64>) -> u32 {
     h + h % 2
 }
 
+/// [`proxy_height`] of asset `a` of the project in `dir`, by the height its picture is shown at: the asset has the stored
+/// size, and a phone's upright video is stored on its side. The file is only asked when that would make a difference.
+pub(crate) fn proxy_height_of(dir: &Path, project_height: i64, a: &Asset) -> u32 {
+    let stored = proxy_height(project_height, a.height);
+    if !turn_matters(project_height, a) {
+        return stored;
+    }
+    ovs_media::shown_size(&resolve(dir, &a.path)).map_or(stored, |(_, h)| {
+        proxy_height(project_height, Some(h.into()))
+    })
+}
+
+/// Whether the proxy of `a` is of another height when it is stored on its side.
+fn turn_matters(project_height: i64, a: &Asset) -> bool {
+    a.kind == AssetKind::Video
+        && a.width.is_some()
+        && proxy_height(project_height, a.width) != proxy_height(project_height, a.height)
+}
+
 /// Video assets whose proxy was made at another height than [`proxy_height`] now wants (or before proxies recorded
 /// their height: 540 p), or at another frame rate (`proxyFps`; without one, the project's). An asset still waiting for its first proxy is not stale: its job is queued already.
 pub fn stale_proxies<'a>(
+    dir: &'a Path,
     assets: impl Iterator<Item = &'a Asset>,
     fps: f64,
     project_height: i64,
@@ -173,7 +194,7 @@ pub fn stale_proxies<'a>(
     assets.filter(move |a| {
         a.kind == AssetKind::Video
             && a.proxy.is_some()
-            && !made_at(a, fps, proxy_height(project_height, a.height))
+            && !made_at(a, fps, proxy_height_of(dir, project_height, a))
     })
 }
 
@@ -189,9 +210,17 @@ pub fn refresh_stale_proxies(svc: &Arc<ProjectService>) {
         return;
     };
     let (fps, height) = (state.project.fps, state.project.height);
-    for a in stale_proxies(state.project.assets.values(), fps, height) {
-        queue_proxy_job(svc, &dir, fps, height, a, true);
-    }
+    let again = move |svc: &Arc<ProjectService>, asked: bool| {
+        let assets = state.project.assets.values();
+        let some = assets.filter(|a| turn_matters(height, a) == asked);
+        for a in stale_proxies(&dir, some, fps, height) {
+            queue_proxy_job(svc, &dir, fps, height, a, true);
+        }
+    };
+    again(svc, false);
+    // A file that has to be looked at takes a moment, and a project can have hundreds.
+    let svc = svc.clone();
+    tokio::task::spawn_blocking(move || again(&svc, true));
 }
 
 /// The `meta` field an asset gets when another file takes its place (media_library.rs): the files made of the new one
@@ -205,17 +234,22 @@ struct Source {
     tag: Option<String>,
 }
 
+/// The tag names files, and the project's file may say anything: only what looks like an id is one.
+fn tag_of(a: &Asset) -> Option<&str> {
+    let tag = a.meta.get(MADE_OF).and_then(Value::as_str);
+    tag.filter(|t| validate_id(t))
+}
+
 impl Source {
     fn of(a: &Asset) -> Source {
-        let tag = a.meta.get(MADE_OF).and_then(Value::as_str);
         Source {
             id: a.id.clone(),
-            tag: tag.map(str::to_string),
+            tag: tag_of(a).map(str::to_string),
         }
     }
 
     fn is(&self, a: &Asset) -> bool {
-        a.meta.get(MADE_OF).and_then(Value::as_str) == self.tag.as_deref()
+        tag_of(a) == self.tag.as_deref()
     }
 
     /// `cache/<sub>/<asset>.<ext>`, with the tag of a file that took another one's place.
@@ -252,7 +286,7 @@ fn wanted(svc: &Weak<ProjectService>, dir: &Path, of: &Source) -> Option<(f64, u
     let a = state.project.assets.get(&of.id);
     let a = a.filter(|a| open == dir && of.is(a))?;
     let (fps, height) = (state.project.fps, state.project.height);
-    let height = proxy_height(height, a.height);
+    let height = proxy_height_of(dir, height, a);
     Some((
         fps,
         height,
@@ -273,7 +307,7 @@ pub(crate) fn queue_proxy_job(
 ) -> Job {
     let name = asset_name(asset);
     let alpha = asset.alpha == Some(true);
-    let height = proxy_height(project_height, asset.height);
+    let height = proxy_height_of(project_dir, project_height, asset);
     let (svc2, src, dir, of) = (
         Arc::downgrade(svc),
         resolve(project_dir, &asset.path),
@@ -439,6 +473,9 @@ pub fn refresh_old_waveforms(svc: &Arc<ProjectService>) {
                 continue;
             };
             let file = dir.join(was);
+            if !is_inside_rel(&relative(&dir, &file)) {
+                continue;
+            }
             let old = {
                 let file = file.clone();
                 tokio::task::spawn_blocking(move || ovs_media::is_old_waveform(&file)).await
@@ -580,6 +617,7 @@ mod tests {
             mask_from_sec: None,
             mask_to_sec: None,
             alpha: None,
+            marks: None,
         }
     }
 
@@ -592,6 +630,22 @@ mod tests {
         assert_eq!(proxy_height(2160, Some(1440.0)), 1440);
         assert_eq!(proxy_height(1080, None), 1080);
         assert_eq!(proxy_height(1080, Some(481.0)), 482); // even, as H.264 needs
+    }
+
+    /// What is made of an asset lies in the project's cache, whatever the project's file says of it.
+    #[test]
+    fn what_is_made_of_a_file_stays_in_the_cache() {
+        let made = |tag: Value| {
+            let mut a = video("a1", None, None, None);
+            a.meta.insert(MADE_OF.into(), tag);
+            let of = Source::of(&a);
+            assert!(of.is(&a));
+            of.made("proxies", "mp4")
+        };
+        assert_eq!(made(json!("f12ab")), "cache/proxies/a1-f12ab.mp4");
+        for tag in ["x/../../../../out", r"x\..\..\..\out", "a:b", "", "."] {
+            assert_eq!(made(json!(tag)), "cache/proxies/a1.mp4", "{tag}");
+        }
     }
 
     /// Proxies made before (no recorded height, i.e. 540 p) or at another height are made again; ones at the right
@@ -615,7 +669,7 @@ mod tests {
             ),
             video("waiting", Some(1440.0), None, None),
         ];
-        let stale: Vec<&str> = stale_proxies(assets.iter(), 30.0, 1080)
+        let stale: Vec<&str> = stale_proxies(Path::new("none"), assets.iter(), 30.0, 1080)
             .map(|a| a.id.as_str())
             .collect();
         assert_eq!(stale, ["old", "low"]);

@@ -31,7 +31,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(reply.body), { status: reply.status })
   })
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (s: string) => void written.push(s) } })
-  useStudio.setState({ lang: 'en', project: { mainSequence: 'seq 1' } as never, renderOpen: false })
+  useStudio.setState({ lang: 'en', project: { mainSequence: 'main' } as never, currentSequence: 'seq 1', renderOpen: false })
 })
 afterEach(() => {
   cleanup()

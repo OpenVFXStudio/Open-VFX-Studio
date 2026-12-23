@@ -329,6 +329,7 @@ pub fn to_otio(state: &State, sequence_id: &str, opts: &OtioOptions) -> Result<V
     let Some(seq) = state.sequences.get(sequence_id) else {
         return err(format!("sequence {sequence_id} not found"));
     };
+    let size = project.frame_of(seq);
     let ctx = Ctx {
         state,
         opts,
@@ -336,6 +337,6 @@ pub fn to_otio(state: &State, sequence_id: &str, opts: &OtioOptions) -> Result<V
     };
     let stack = ctx.stack_of(seq, "tracks", Value::Null, std::slice::from_ref(&seq.id))?;
     Ok(
-        json!({ "OTIO_SCHEMA": "Timeline.1", "name": format!("{} - {}", project.name, seq.name), "global_start_time": rt(0, project.fps), "tracks": stack, "metadata": { "ovs": { "project": project.id, "fps": num(project.fps), "width": project.width, "height": project.height } } }),
+        json!({ "OTIO_SCHEMA": "Timeline.1", "name": format!("{} - {}", project.name, seq.name), "global_start_time": rt(0, project.fps), "tracks": stack, "metadata": { "ovs": { "project": project.id, "fps": num(project.fps), "width": size.width, "height": size.height } } }),
     )
 }

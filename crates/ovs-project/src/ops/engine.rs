@@ -11,8 +11,8 @@ use crate::error::{OpError, codes};
 use crate::ids::new_id;
 use crate::refit;
 use crate::schema::{
-    Asset, AssetKind, ClipItem, Comment, Item, LookPin, Marker, Schema, Sequence, StylePin,
-    TechniquePin, Track, TrackKind, parse_json,
+    Asset, AssetKind, ClipItem, Comment, FrameSize, Item, LookPin, Marker, Schema, Sequence,
+    StylePin, TechniquePin, Track, TrackKind, parse_json,
 };
 
 /// Applies a batch of typed ops all-or-nothing (see [`apply_json`]).
@@ -90,6 +90,10 @@ pub fn apply_json(
                 return Err(e);
             }
         }
+    }
+    if let Err(e) = ctx.settle_heard(ops) {
+        ctx.rollback();
+        return Err(e);
     }
     let inverse = ctx.build_inverse(inverses);
     Ok(ApplyResult {
@@ -177,7 +181,15 @@ fn copy_right_id(right_id: &str, copy: &str) -> String {
 }
 
 /// The fields an asset need not have: a null in a `setAsset` patch takes one away. TS `ASSET_OPTIONAL`.
-const ASSET_OPTIONAL: [&str; 6] = ["missing", "role", "of", "maskFromSec", "maskToSec", "alpha"];
+const ASSET_OPTIONAL: [&str; 7] = [
+    "missing",
+    "role",
+    "of",
+    "maskFromSec",
+    "maskToSec",
+    "alpha",
+    "marks",
+];
 
 fn to_map<T: Serialize>(t: &T) -> Map<String, Value> {
     match serde_json::to_value(t) {
@@ -186,16 +198,22 @@ fn to_map<T: Serialize>(t: &T) -> Map<String, Value> {
     }
 }
 
-/// A clip's speed fields ([`crate::timemap`]): `speed`, `speedFrom` and `duration` together (`speedCut` optional), or
-/// none.
-const SPEED_GROUP: [&str; 4] = ["speed", "speedFrom", "speedCut", "duration"];
+/// A clip's speed fields ([`crate::timemap`]): `speed`, `speedFrom` and `duration` together (`speedCut` and `smooth`
+/// optional), or none.
+const SPEED_GROUP: [&str; 5] = ["speed", "speedFrom", "speedCut", "duration", "smooth"];
 
 /// The look a Subject-on-top copy takes from its original as it is. With [`SPEED_GROUP`], taken by the linked-copy
 /// rule ([`speed_mirrored`]), these are the TS `LINKED_FIELDS`.
 const LOOK_FIELDS: [&str; 3] = ["transform", "color", "effects"];
 
 /// What a clip or scene carries about its edges ([`crate::cuts`]).
-const EDGE_FIELDS: [&str; 3] = ["transition", "fadeIn", "fadeOut"];
+const EDGE_FIELDS: [&str; 5] = [
+    "transition",
+    "fadeIn",
+    "fadeOut",
+    "soundFadeIn",
+    "soundFadeOut",
+];
 
 /// A clip with speed with `in`/`out` set to the range its map shows and a `speedCut` of 0 left out (absent = 0).
 /// Other items, and clips without speed, come back as they are. TS `inStep`: runs before validation, so it takes raw
@@ -312,6 +330,7 @@ fn split_pieces(seq: &Sequence, item: &Item, at: i64, right_id: &str) -> (Item, 
     match (&mut left, &mut right) {
         (Item::Clip(l), Item::Clip(r)) => {
             (l.transition, l.fade_out, r.fade_in) = (None, None, None);
+            (l.sound_fade_out, r.sound_fade_in) = (None, None);
         }
         (Item::Scene(l), Item::Scene(r)) => {
             (l.transition, l.fade_out, r.fade_in) = (None, None, None);
@@ -351,7 +370,7 @@ fn right_link(seq: &Sequence, link: &str, at: i64) -> String {
 
 /// A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
 /// a Subject-on-top copy is a cut-out overlay of its original, so it takes the original's `speed`, `speed_from`,
-/// `speed_cut` and `duration`, shifted by how much later the copy starts (normally 0): `speed_cut + offset`,
+/// `speed_cut`, `duration` and `smooth`, shifted by how much later the copy starts (normally 0): `speed_cut + offset`,
 /// `duration - offset`; `in`/`out` are then set by [`in_step_clip`]. An original without speed gives the copy its range
 /// from the copy's start (`in + offset`, `out`). Either way the copy ends with its original. A copy that starts where
 /// its original has ended cannot follow it: `None`. TS `speedMirrored`.
@@ -362,6 +381,7 @@ fn speed_mirrored(copy: &ClipItem, original: &ClipItem) -> Option<ClipItem> {
         return None;
     }
     let mut c = copy.clone();
+    c.smooth = original.smooth;
     match (&original.speed, original.speed_from) {
         (Some(speed), Some(from)) => {
             c.speed = Some(speed.clone());
@@ -383,6 +403,7 @@ fn same_speed(a: &ClipItem, b: &ClipItem) -> bool {
         &a.speed,
         a.speed_from,
         a.speed_cut,
+        a.smooth,
         a.duration,
         a.r#in,
         a.out,
@@ -390,6 +411,7 @@ fn same_speed(a: &ClipItem, b: &ClipItem) -> bool {
         &b.speed,
         b.speed_from,
         b.speed_cut,
+        b.smooth,
         b.duration,
         b.r#in,
         b.out,
@@ -444,6 +466,65 @@ fn track_place(tracks: &[Track], o: &Map<String, Value>) -> R<usize> {
         .unwrap_or(at))
 }
 
+/// A side of a frame (TS `sideIssue`). `as_is`: it had this one, whatever it is.
+fn side(k: &str, v: Option<&Value>, as_is: bool) -> R<i64> {
+    let (min, max) = if as_is {
+        (1, i64::MAX)
+    } else {
+        (refit::SIDE_MIN, refit::SIDE_MAX)
+    };
+    v.and_then(int_of)
+        .filter(|n| (min..=max).contains(n))
+        .ok_or_else(|| {
+            let (min, max) = (refit::SIDE_MIN, refit::SIDE_MAX);
+            invalid(
+                format!("{k} must be a whole number from {min} to {max}"),
+                None,
+            )
+        })
+}
+
+fn as_is(o: &Map<String, Value>) -> R<bool> {
+    o.get("asIs").map_or(Ok(false), |v| {
+        v.as_bool()
+            .ok_or_else(|| invalid("asIs must be true or false", None))
+    })
+}
+
+fn picture_sizes(o: &Map<String, Value>) -> R<refit::PictureSizes> {
+    o.get("pictures")
+        .map_or(Ok(IndexMap::new()), |v| serde_json::from_value(v.clone()))
+        .ok()
+        .filter(|p: &refit::PictureSizes| p.values().flatten().all(|n| *n > 0.0))
+        .ok_or_else(|| {
+            invalid(
+                "pictures must give a width and a height for each asset",
+                None,
+            )
+        })
+}
+
+/// A sequence with all that lie in it or that it lies in, and so on: they have one size. TS `oneSize`.
+fn one_size(sequences: &IndexMap<String, Sequence>, id: &str) -> IndexMap<String, Sequence> {
+    let mut group = HashSet::from([id]);
+    let mut n = 0;
+    while n != group.len() {
+        n = group.len();
+        for s in sequences.values() {
+            for it in s.tracks.iter().flat_map(|t| &t.items) {
+                if let Item::Sequence(i) = it
+                    && (group.contains(s.id.as_str()) || group.contains(i.sequence.as_str()))
+                {
+                    group.extend([s.id.as_str(), i.sequence.as_str()]);
+                }
+            }
+        }
+    }
+    let of =
+        |(k, s): (&String, &Sequence)| group.contains(k.as_str()).then(|| (k.clone(), s.clone()));
+    sequences.iter().filter_map(of).collect()
+}
+
 /// A `setProject` op, checked (TS `projectEditIssue`).
 struct ProjectEdit {
     patch: ProjectPatch,
@@ -458,34 +539,17 @@ fn project_edit(o: &Map<String, Value>) -> R<ProjectEdit> {
         .and_then(Value::as_object)
         .filter(|p| !p.is_empty())
         .ok_or_else(|| invalid("setProject needs a patch: width, height or fps", None))?;
-    let as_is = match o.get("asIs") {
-        None => false,
-        Some(v) => v
-            .as_bool()
-            .ok_or_else(|| invalid("asIs must be true or false", None))?,
-    };
+    let as_is = as_is(o)?;
     let given = o.get("durations");
     let mut out = ProjectPatch::default();
     for (k, v) in patch {
         match k.as_str() {
             "width" | "height" => {
-                let (min, max) = if as_is {
-                    (1, i64::MAX)
-                } else {
-                    (refit::SIDE_MIN, refit::SIDE_MAX)
-                };
-                let side = int_of(v).filter(|n| (min..=max).contains(n));
-                need!(
-                    side.is_some(),
-                    None,
-                    "{k} must be a whole number from {} to {}",
-                    refit::SIDE_MIN,
-                    refit::SIDE_MAX
-                );
+                let side = side(k, Some(v), as_is)?;
                 if k == "width" {
-                    out.width = side;
+                    out.width = Some(side);
                 } else {
-                    out.height = side;
+                    out.height = Some(side);
                 }
             }
             "fps" => {
@@ -502,17 +566,7 @@ fn project_edit(o: &Map<String, Value>) -> R<ProjectEdit> {
             _ => return Err(invalid(format!("{k} cannot be set on the project"), None)),
         }
     }
-    let pictures: refit::PictureSizes = o
-        .get("pictures")
-        .map_or(Ok(IndexMap::new()), |v| serde_json::from_value(v.clone()))
-        .ok()
-        .filter(|p: &refit::PictureSizes| p.values().flatten().all(|n| *n > 0.0))
-        .ok_or_else(|| {
-            invalid(
-                "pictures must give a width and a height for each asset",
-                None,
-            )
-        })?;
+    let pictures = picture_sizes(o)?;
     let wrong = || {
         invalid(
             "durations must give a number of frames for each asset",
@@ -606,6 +660,26 @@ fn patched_track(track: &Track, patch: Option<&Value>) -> R<(Track, TrackPatch)>
     Ok((next, back))
 }
 
+/// Whether `other` lies in sequence `id`, in it or in one nested in it. TS `holds`.
+pub fn holds(sequences: &IndexMap<String, Sequence>, id: &str, other: &str) -> bool {
+    let (mut seen, mut look) = (HashSet::new(), vec![id]);
+    while let Some(at) = look.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        let tracks = sequences.get(at).map_or(&[][..], |s| &s.tracks);
+        for it in tracks.iter().flat_map(|t| &t.items) {
+            if let Item::Sequence(s) = it {
+                if s.sequence == other {
+                    return true;
+                }
+                look.push(&s.sequence);
+            }
+        }
+    }
+    false
+}
+
 /// First index whose item starts at or after `start` (items sorted by start).
 fn lower_bound(items: &[Item], start: i64) -> usize {
     items.partition_point(|it| it.start() < start)
@@ -672,6 +746,17 @@ enum Undo {
         old: Option<f64>,
     },
     SettingsSet(crate::Settings),
+    SequenceNamed {
+        id: String,
+        old: String,
+    },
+    SequenceSized {
+        id: String,
+        old: Option<FrameSize>,
+    },
+    MainSet {
+        old: String,
+    },
     TrackMoved {
         seq: String,
         from: usize,
@@ -902,6 +987,9 @@ impl Ctx<'_> {
                     st.project.sequence_ids.remove(at);
                 }
                 Undo::SequenceIdRemoved { at, id } => st.project.sequence_ids.insert(at, id),
+                Undo::SequenceNamed { id, old } => st.sequences[&id].name = old,
+                Undo::SequenceSized { id, old } => st.sequences[&id].size = old,
+                Undo::MainSet { old } => st.project.main_sequence = old,
             }
         }
     }
@@ -1122,6 +1210,24 @@ impl Ctx<'_> {
                     "sequence item {id} cannot nest its own sequence"
                 );
                 need!(
+                    !holds(&self.st.sequences, &s.sequence, seq),
+                    Some(id),
+                    "sequence item {id} cannot nest {}: {seq} lies in it",
+                    s.sequence
+                );
+                let size = |id: &str| self.st.project.frame_of(&self.st.sequences[id]);
+                let (a, b) = (size(&s.sequence), size(seq));
+                need!(
+                    a == b,
+                    Some(id),
+                    "sequence item {id} cannot nest {}: it is {}x{}, and {seq} is {}x{}",
+                    s.sequence,
+                    a.width,
+                    a.height,
+                    b.width,
+                    b.height
+                );
+                need!(
                     s.r#in >= 0,
                     Some(id),
                     "sequence item {id} in ({}) is before the start of the source",
@@ -1224,6 +1330,7 @@ impl Ctx<'_> {
             "editBins" => self.edit_bins(o),
             "setProject" => self.set_project(o),
             "addSequence" => self.add_sequence(o),
+            "setSequence" => self.set_sequence(o),
             "removeSequence" => self.remove_sequence(o),
             _ => Err(invalid(format!("unknown op {}", js(o.get("op"))), None)),
         }
@@ -1823,9 +1930,12 @@ impl Ctx<'_> {
                 "speedFrom",
                 "speedCut",
                 "duration",
+                "smooth",
                 "transition",
                 "fadeIn",
                 "fadeOut",
+                "soundFadeIn",
+                "soundFadeOut",
             ],
             Item::Scene(_) => &[
                 "transform",
@@ -1947,6 +2057,14 @@ impl Ctx<'_> {
                 Some(w) => next.insert("words".into(), json!(w)),
                 None => next.remove("words"),
             };
+        }
+        // A line somebody rewrote or gave a look is theirs, no longer what the model wrote.
+        if matches!(item, Item::Caption(_))
+            && ["text", "style", "look"]
+                .iter()
+                .any(|k| patch.contains_key(*k))
+        {
+            next.remove("heard");
         }
         if let Item::Clip(old) = &item {
             // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`), ended at the next
@@ -2608,31 +2726,21 @@ impl Ctx<'_> {
         }
         let resized = to != from;
         let mut looks = vec![];
-        if resized && !e.as_is {
-            for (seq, at, look) in refit::refit_looks(&self.st.sequences, from, to) {
-                let t = &mut self.st.sequences[&seq].tracks[at];
-                let old = t.with_items(vec![]);
-                t.look = Some(look);
-                looks.push(Op::SetTrack {
-                    sequence: seq.clone(),
-                    track: old.id.clone(),
-                    patch: Box::new(TrackPatch {
-                        look: Some(old.look.clone()),
-                        ..Default::default()
-                    }),
-                });
-                self.mark_dirty(&seq);
-                self.journal.push(Undo::TrackSet { seq, at, old });
+        if resized {
+            if !e.as_is {
+                let all = self.st.sequences.iter();
+                let group = all.filter(|(_, s)| s.size.is_none());
+                let group = group.map(|(k, s)| (k.clone(), s.clone())).collect();
+                looks = self.resize(&group, from, to, &e.pictures)?;
             }
-            let assets = &self.st.project.assets;
-            for (seq, next) in refit::refit_items(&self.st.sequences, assets, from, to, &e.pictures)
-            {
-                let Some((ti, ii)) = self.locate(&seq, next.id()) else {
-                    continue;
-                };
-                let old = self.seq(&seq).tracks[ti].items[ii].clone();
-                self.check_access(None, &old)?;
-                self.replace(&seq, ti, old, next, ti)?;
+            // One whose own size is now the project's has none of its own any more.
+            let now = Some(FrameSize {
+                width: to.0,
+                height: to.1,
+            });
+            let same = self.st.sequences.values().filter(|s| s.size == now);
+            for id in same.map(|s| s.id.clone()).collect::<Vec<_>>() {
+                looks.push(self.size_sequence(&id, None));
             }
         }
         self.journal.push(Undo::ProjectSet {
@@ -2650,6 +2758,62 @@ impl Ctx<'_> {
         }];
         inverse.append(&mut looks);
         Ok(inverse)
+    }
+
+    /// Fits what is on `sequences` from one frame into another. Returns what puts the looks of their tracks back; the
+    /// items are noted.
+    fn resize(
+        &mut self,
+        sequences: &IndexMap<String, Sequence>,
+        from: (i64, i64),
+        to: (i64, i64),
+        pictures: &refit::PictureSizes,
+    ) -> R<Vec<Op>> {
+        let mut back = vec![];
+        for (seq, at, look) in refit::refit_looks(sequences, from, to) {
+            let t = &mut self.st.sequences[&seq].tracks[at];
+            let old = t.with_items(vec![]);
+            t.look = Some(look);
+            back.push(Op::SetTrack {
+                sequence: seq.clone(),
+                track: old.id.clone(),
+                patch: Box::new(TrackPatch {
+                    look: Some(old.look.clone()),
+                    ..Default::default()
+                }),
+            });
+            self.mark_dirty(&seq);
+            self.journal.push(Undo::TrackSet { seq, at, old });
+        }
+        let assets = &self.st.project.assets;
+        for (seq, next) in refit::refit_items(sequences, assets, from, to, pictures) {
+            let Some((ti, ii)) = self.locate(&seq, next.id()) else {
+                continue;
+            };
+            let old = self.seq(&seq).tracks[ti].items[ii].clone();
+            self.check_access(None, &old)?;
+            self.replace(&seq, ti, old, next, ti)?;
+        }
+        Ok(back)
+    }
+
+    /// Gives a sequence a size of its own (or none) and nothing else. Returns what puts it back.
+    fn size_sequence(&mut self, id: &str, size: Option<FrameSize>) -> Op {
+        let old = std::mem::replace(&mut self.st.sequences[id].size, size);
+        self.journal.push(Undo::SequenceSized {
+            id: id.to_string(),
+            old,
+        });
+        self.mark_dirty(id);
+        Op::SetSequence {
+            sequence: id.to_string(),
+            patch: SequencePatch {
+                size: Some(old),
+                ..Default::default()
+            },
+            pictures: None,
+            as_is: true,
+        }
     }
 
     fn add_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
@@ -2670,6 +2834,7 @@ impl Ctx<'_> {
         for t in &mut empty.tracks {
             t.items.clear();
         }
+        empty.size = empty.size.filter(|s| *s != self.st.project.size());
         self.st.sequences.insert(id.clone(), empty);
         self.journal.push(Undo::SequenceInserted { id: id.clone() });
         self.index.remove(&id);
@@ -2691,16 +2856,108 @@ impl Ctx<'_> {
         }
         self.st.project.sequence_ids.insert(at, id.clone());
         self.journal.push(Undo::SequenceIdInserted { at });
+        if truthy(o.get("main")) {
+            self.set_main(id.clone());
+        }
         Ok(vec![Op::RemoveSequence { sequence: id }])
+    }
+
+    /// Makes `id` the main sequence.
+    fn set_main(&mut self, id: String) {
+        let old = std::mem::replace(&mut self.st.project.main_sequence, id);
+        self.journal.push(Undo::MainSet { old });
+    }
+
+    fn set_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
+        let id = self.seq_id(o.get("sequence"))?;
+        let Some(patch) = o.get("patch").and_then(Value::as_object) else {
+            return Err(invalid("setSequence needs a patch", None));
+        };
+        need!(
+            !patch.is_empty(),
+            None,
+            "setSequence needs at least one field to set"
+        );
+        let as_is = as_is(o)?;
+        let (mut name, mut size) = (None, None);
+        for (k, v) in patch {
+            match k.as_str() {
+                "name" => {
+                    let given = v.as_str().filter(|n| !n.trim().is_empty());
+                    need!(given.is_some(), None, "a sequence needs a name");
+                    name = given;
+                }
+                "size" if v.is_null() => size = Some(None),
+                "size" => {
+                    let given = v
+                        .as_object()
+                        .filter(|s| s.keys().all(|k| k == "width" || k == "height"))
+                        .ok_or_else(|| {
+                            let want =
+                                "size must be a width and a height, or null for the project's";
+                            invalid(want, None)
+                        })?;
+                    size = Some(Some(FrameSize {
+                        width: side("width", given.get("width"), as_is)?,
+                        height: side("height", given.get("height"), as_is)?,
+                    }));
+                }
+                _ => return Err(invalid(format!("{k} cannot be set on a sequence"), None)),
+            }
+        }
+        let mut inverse = vec![];
+        if let Some(name) = name {
+            let old = std::mem::replace(&mut self.st.sequences[&id].name, name.to_string());
+            self.journal.push(Undo::SequenceNamed {
+                id: id.clone(),
+                old: old.clone(),
+            });
+            self.mark_dirty(&id);
+            inverse.push(Op::SetSequence {
+                sequence: id.clone(),
+                patch: SequencePatch {
+                    name: Some(old),
+                    ..Default::default()
+                },
+                pictures: None,
+                as_is: false,
+            });
+        }
+        let Some(size) = size else {
+            return Ok(inverse);
+        };
+        let pictures = picture_sizes(o)?;
+        let whole = self.st.project.size();
+        let own = size.filter(|s| *s != whole);
+        if as_is {
+            inverse.push(self.size_sequence(&id, own));
+            return Ok(inverse);
+        }
+        let from = self.st.project.frame_of(self.seq(&id));
+        let to = own.unwrap_or(whole);
+        if from == to {
+            return Ok(inverse);
+        }
+        let group = one_size(&self.st.sequences, &id);
+        let sides = |s: FrameSize| (s.width, s.height);
+        let mut looks = self.resize(&group, sides(from), sides(to), &pictures)?;
+        for id in group.keys() {
+            inverse.push(self.size_sequence(id, own));
+        }
+        inverse.append(&mut looks);
+        Ok(inverse)
     }
 
     fn remove_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
         let id = self.seq_id(o.get("sequence"))?;
-        need!(
-            id != self.st.project.main_sequence,
-            None,
-            "the main sequence cannot be removed"
-        );
+        let main = id == self.st.project.main_sequence;
+        let ids = &self.st.project.sequence_ids;
+        let next = ids
+            .iter()
+            .find(|x| **x != id && self.st.sequences.contains_key(*x));
+        let Some(next) = next.cloned() else {
+            return Err(invalid("the last sequence cannot be removed", None));
+        };
         for other in self.st.sequences.values() {
             for t in &other.tracks {
                 for it in &t.items {
@@ -2715,13 +2972,25 @@ impl Ctx<'_> {
                 }
             }
         }
+        for it in self.seq(&id).tracks.iter().flat_map(|t| &t.items) {
+            self.check_access(None, it)?;
+        }
         let Some((at, _, s)) = self.st.sequences.shift_remove_full(&id) else {
             unreachable!("sequence {id} was found above")
         };
+        // Its items go like a removed track's: undo brings them back as items (R14), after the sequence itself.
+        let mut empty = s.clone();
+        for (t, bare) in s.tracks.iter().zip(&mut empty.tracks) {
+            for it in &t.items {
+                self.note(&id, it.id(), Some((t.id.clone(), it.clone())));
+                self.touched.shift_remove(it.id());
+            }
+            bare.items.clear();
+        }
         self.journal.push(Undo::SequenceRemoved {
             at,
             id: id.clone(),
-            seq: s.clone(),
+            seq: s,
         });
         let i = self.st.project.sequence_ids.iter().position(|x| *x == id);
         if let Some(i) = i {
@@ -2731,12 +3000,56 @@ impl Ctx<'_> {
                 id: id.clone(),
             });
         }
+        if main {
+            self.set_main(next);
+        }
         self.mark_dirty(&id);
         self.index.remove(&id);
         Ok(vec![Op::AddSequence {
-            sequence: s,
+            sequence: empty,
             index: i,
+            main,
         }])
+    }
+
+    /// A line from speech is somebody's own once a batch that touches nothing but captions moves, trims or splits it:
+    /// `heard` comes off. Along with clips (a cut, a gap closed, a clip dragged with its captions) it only follows them,
+    /// and an undo brings a line back as it was. TS `settleHeard`.
+    fn settle_heard(&mut self, ops: &[Value]) -> R<()> {
+        if ops.iter().any(|o| op_name(o) == "restoreItems") {
+            return Ok(());
+        }
+        let split = ops.iter().any(|o| op_name(o) == "splitItem");
+        let mut theirs = Vec::new();
+        for (id, e) in &self.log {
+            let before = e.before.as_ref().map(|(_, it)| it);
+            // An item of a sequence that is gone is in no index.
+            let at = item_index(&mut self.index, self.st, &e.sequence).get(id);
+            let now = at.and_then(|&t| {
+                let items = &self.st.sequences.get(&e.sequence)?.tracks.get(t)?.items;
+                Some((t, items.iter().find(|x| x.id() == id)?))
+            });
+            let (track, c) = match (now, before) {
+                (Some((t, Item::Caption(c))), _) => (t, c),
+                (None, None | Some(Item::Caption(_))) => continue,
+                _ => return Ok(()),
+            };
+            let same = match before {
+                Some(Item::Caption(b)) => {
+                    (b.start, b.duration, &b.text) == (c.start, c.duration, &c.text)
+                }
+                _ => !split,
+            };
+            if c.heard.is_some() && !same {
+                theirs.push((e.sequence.clone(), track, c.clone()));
+            }
+        }
+        for (seq, track, mut c) in theirs {
+            c.heard = None;
+            self.remove_item(&seq, track, &c.id, c.start)?;
+            self.insert_item(&seq, track, Item::Caption(c))?;
+        }
+        Ok(())
     }
 
     /// The batch inverse, in three phases:

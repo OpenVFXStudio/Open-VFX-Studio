@@ -1,19 +1,38 @@
-<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (cut_range, ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, transitions and fades (set_transition, set_fade), and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
+<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (cut_range, ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, transitions and fades (set_transition, set_fade), and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers, several timelines in one project."} -->
 # Cutting and tracks
 
 ## Taking time out, making room
 
-- **Take a sentence, a pause or a mistake out:** `cut_range(ranges: [{startSec, endSec}, …])`, with a caption line's times
-  from `get_timeline`. It cuts through every track that follows cuts, trims or splits what lies there and closes the gap, all as one undo. Give every stretch
+- **Take a sentence, a pause or a mistake out:** `cut_range(ranges: [{startSec, endSec}, …], words: true)`, with a caption line's times
+  from `get_timeline`. `words` moves each edge to the quietest place within 0.15 s, so no word is bitten; leave it out when the user gave exact times. It cuts through every track that follows cuts, trims or splits what lies there and closes the gap, all as one undo. Give every stretch
   of the pass in one call, with the times as they are before it. The words of a caption that is only partly cut stay: change them with `apply_ops` (`setItem`, `patch: {text}`).
+- **Pauses and ums:** `find_pauses` lists the pauses from the sound itself, with what is said before and after; `clips` looks only in
+  some clips. `fillers: true` adds the ums, by the user's own list for the language spoken (or `fillerWords`). They need the words of the
+  files: those under `unheard` have none yet, and `generate({model, inputs, wordsOf: "ums"})` with a speech model gets them: it
+  listens for the ums too, which it leaves out of captions. Some can still be missed: `sounds` are places where somebody makes a sound
+  and no word stands for it (an um, a breath, a laugh). It cuts nothing. Tell the user what there is and let them pick, or say that they can hear and tick each one themselves in Clip > Pauses and ums. Then all of the picked ones in one
+  `cut_range` with `words: true` and `breathSec: 0.3`: a cut without a breath sounds chopped. Leave music out with `tracks`.
 - **Take a part out:** `split_item` at both ends of the part (the clip, and its linked sound at the same times), then
   `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every track that
   follows cuts (all but locked ones and those with `ripple: false`), with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
   call: it closes each gap, and it is one undo.
+- **Hold a moment (freeze frame):** `split_item(item, atSec, holdSec: 2)` on a video clip. The picture stands still that long with
+  the clip's place, crop, colour and effects; its sound pauses, and everything after it moves on as with `insert_gap`. The answer's
+  `item` is the held picture, a clip like any other: put a title or an effect over it, or `trim_item` it longer or shorter. Its
+  last moment is the frame the video goes on with, so the cut out of it does not show.
+- **Take a frame as a picture:** `save_frame(atSec)` answers an `asset`. The last frame of a clip saved this way and given to `generate`
+  as the first picture lets a video model go on where the clip ends; it also makes a thumbnail. Take it where nothing is over the
+  picture (no caption or title), or that is in it too.
 - **Close a gap that is there:** `close_gap(track, atSec)`, with any time in the gap. Everything after it moves earlier
   in the same way, as far as the other tracks have room: a title that runs into the gap holds back what follows it there.
 - **Make room:** `insert_gap(atSec, durationSec)` moves everything that starts there or later. An item running through that
   moment stays whole; split it there first if it should open too. With `tracks` only those move, and markers stay.
+- **Put a clip between others:** `add_clip(…, mode: "insert")` at that moment. Everything after it moves on by the clip's length on
+  every track that follows cuts, and what plays through that moment is split, its sound with it: one edit instead of `split_item`,
+  `insert_gap` and `add_clip`. `mode: "overwrite"` moves nothing: the clip takes the place of what is on its track for that time, and
+  the sound linked to it. With `sound: false` the sound that was there plays on under the new picture.
+- **The user marks the part of a file they want** (in the viewer, keys I and O): `list_assets` has it as `marks` in seconds, and
+  `add_clip` without `inSec` and `outSec` takes it. Keep to it unless they ask for something else.
 - Not `delete_item` and then a `move_item` for every later clip: many edits, one of them forgotten, and the markers and
   comments left behind. `delete_item` is for when the gap should stay: something else goes there, or the item only lay on
   top.
@@ -101,6 +120,29 @@ or the user's words come first.
 
 `add_marker(atSec, label, kind?, color?)` marks a beat or a chapter, `set_marker` changes the fields you give, `delete_marker`
 takes it away. They follow a ripple by themselves: do not move them after one.
+`get_timeline` gives the chapters as the text for a YouTube description (`chapters.text`), and in `chapters.problem` why YouTube
+would not take them.
+
+## Several timelines in one project
+
+One project can hold the film, a short made of it, a version for a client. They share the media and the scenes; each has its
+own tracks, captions, markers and length.
+
+- `edit_timelines(action: "duplicate", name: "Short")` when the user wants another version and the first must stay as it is; `"new"`
+  for an empty one. Not a second project, and not a second half on the same timeline behind a gap.
+- Your run works on one timeline: the one that was open when it began, until you open or make another. What the user looks at
+  meanwhile does not move it. `edit_timelines(action: "list")` says which there are, how long and which is open.
+- Editing one item needs no `sequence`: it is found wherever it lies. Adding, cutting, looking (`get_frame`) and rendering
+  happen on your run's timeline: pass `sequence` to reach another without moving the user's view.
+- `render` exports one timeline. When the user asks for "the video" and there are several, name the one you render.
+- One timeline can lie in another as a clip (`apply_ops`: `addItem` with `{type: "sequence", start, sequence, in, out}`, frames): a
+  change in it shows wherever it lies. Never one that holds the other, not through a third either.
+- **Another shape** (a Short of a wide film): `edit_timelines(action: "duplicate", width: 1080, height: 1920)`. Everything is fitted
+  into the new frame, also in the timelines that lie in it (they are copied too), and the wide one stays as it is. Then look at
+  every shot (`get_frame`) and move what the frame cuts off. `"resize"` gives a timeline that is there another size. Only timelines
+  of one size can lie in each other. `setProject` with a size changes every timeline that has none of its own.
+- A copy of the whole project (`new_project` with `copyOf`) is for a separate video, or a version kept before big changes.
+- Rename and delete only your own, or when the user asks.
 
 ## The media library
 

@@ -1,5 +1,5 @@
-// The bar over the timeline: tools, undo and redo, deleting, the three switches, a marker, what the tool in hand does,
-// and the zoom. Every button is a command of the table (commands.ts): its name, its key and when it can run come from
+// The bar over the timeline: tools, undo and redo, splitting and deleting, the three switches, a marker, what the tool in
+// hand does, and the zoom. Every button is a command of the table (commands.ts): its name, its key and when it can run come from
 // there.
 import { useMemo } from 'react'
 import type { Track } from '@ovs/project'
@@ -8,6 +8,7 @@ import { AgentWorkBar } from '../panels/AgentWorkBar'
 import { useStudio } from '../store'
 import { command, tooltip, type CommandId } from './commands'
 import { TimelinePanelButtons } from '../workspace/TimelinePanels'
+import { TimelineSwitch } from './TimelineSwitch'
 import { fitFramesPerPx, zoomAtPart, zoomPart } from './hitTest'
 import type { TimelineView } from './useTimelineView'
 
@@ -17,6 +18,7 @@ const ICON: Partial<Record<CommandId, string>> = {
   blade: 'M6 5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 14a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 9l12 8M8 15l12-8',
   ripple: 'M9 4H5v16h4M15 4h4v16h-4M12 9v6',
   slip: 'M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3',
+  split: 'M12 3v18M9 7H4v10h5M15 7h5v10h-5',
   undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6',
   redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',
   delete: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',
@@ -42,7 +44,7 @@ function Tool({ id }: { id: CommandId }) {
   )
 }
 
-const GROUPS: readonly (readonly CommandId[])[] = [['select', 'blade', 'ripple', 'slip'], ['undo', 'redo'], ['delete', 'deleteClose'], ['snapping', 'linking', 'closeGaps'], ['marker']]
+const GROUPS: readonly (readonly CommandId[])[] = [['select', 'blade', 'ripple', 'slip'], ['undo', 'redo'], ['split', 'delete', 'deleteClose'], ['snapping', 'linking', 'closeGaps'], ['marker']]
 
 export function Toolbar({ tv, tracks, fps, onDone }: { tv: Pick<TimelineView, 'view' | 'size' | 'zoomTo'>; tracks: readonly Track[]; fps: number; /** The pointer let go of the zoom: the keys are the timeline's again. */ onDone(): void }) {
   const m = useT()
@@ -52,6 +54,7 @@ export function Toolbar({ tv, tracks, fps, onDone }: { tv: Pick<TimelineView, 'v
   const part = zoomPart(tv.view.framesPerPx, fitted)
   return (
     <div className="tl-toolbar" role="toolbar" aria-label={m.timeline.toolbar} data-testid="timeline-toolbar">
+      <TimelineSwitch />
       {GROUPS.map((ids) => (
         <div key={ids[0]} className="tl-tools">
           {ids.map((id) => (

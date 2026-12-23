@@ -1,7 +1,7 @@
 // OpenTimelineIO export (pure, browser-safe: no node imports). Schema names follow OTIO's JSON serialization;
 // markers use Marker.2 (current OTIO). Times are RationalTime at the project fps.
 import { isKeyed, plainValue } from './keys.js'
-import { itemEnd, type ClipItem, type Item, type Project, type Sequence, type Track } from './schema.js'
+import { frameOf, itemEnd, type ClipItem, type Item, type Project, type Sequence, type Track } from './schema.js'
 import { clipLength } from './timemap.js'
 
 export type OtioOptions = {
@@ -120,5 +120,5 @@ export function toOtio(project: Project, sequences: Map<string, Sequence>, seque
   const seq = sequences.get(sequenceId)
   if (!seq) throw new Error(`sequence ${sequenceId} not found`)
   const stack = stackOf(project, sequences, seq, opts, 'tracks', null, [seq.id])
-  return { OTIO_SCHEMA: 'Timeline.1', name: `${project.name} - ${seq.name}`, global_start_time: rt(0, project.fps), tracks: stack, metadata: { ovs: { project: project.id, fps: project.fps, width: project.width, height: project.height } } }
+  return { OTIO_SCHEMA: 'Timeline.1', name: `${project.name} - ${seq.name}`, global_start_time: rt(0, project.fps), tracks: stack, metadata: { ovs: { project: project.id, fps: project.fps, ...frameOf(project, seq) } } }
 }

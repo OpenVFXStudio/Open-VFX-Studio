@@ -80,7 +80,7 @@ const inst = path.join(work, '설치 폴더', leaf)
 const home = path.join(work, 'ovs home')
 const ud = path.join(work, 'user data')
 mkdirSync(home, { recursive: true })
-const env = { ...process.env, OVS_HOME: home, OVS_UPDATE_FEED: 'http://127.0.0.1:9/' }
+const env = { ...process.env, OVS_HOME: home, OVS_SECRETS: 'memory', OVS_UPDATE_FEED: 'http://127.0.0.1:9/' }
 const res = (dir) => path.join(dir, 'resources')
 const appExe = (dir) => path.join(dir, 'Open VFX Studio.exe')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

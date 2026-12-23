@@ -66,6 +66,11 @@ describe('formats', () => {
     expect([f.en.percent(45.4), f.ko.percent(45), plain(f.de.percent(45))]).toEqual(['45%', '45%', '45 %'])
   })
 
+  it('a size to decide by: one short number, small ones in MB', () => {
+    expect([33.5, 10, 9.949, 3.514, 1, 0.9996, 0.9, 0.0098, 0.001, 0.0004].map(f.en.size).map(plain)).toEqual(['34 GB', '10 GB', '9.9 GB', '3.5 GB', '1 GB', '1 GB', '900 MB', '10 MB', '1 MB', '< 1 MB'])
+    expect([f.de.size(3.514), f.fr.size(3.514), f.fr.size(0.0098), f.ko.size(3.514)].map(plain)).toEqual(['3,5 GB', '3,5 Go', '10 Mo', '3.5 GB'])
+  })
+
   it('lists', () => {
     expect([f.en.list(['a', 'b', 'c']), f.ko.list(['a', 'b']), f.ja.list(['a', 'b']), f['zh-Hans'].list(['a', 'b']), f.fr.list([])]).toEqual(['a, b, c', 'a, b', 'a、b', 'a、b', ''])
     expect([f.de.and(['a', 'b', 'c']), f.es.and(['a', 'b'])]).toEqual(['a, b und c', 'a y b'])

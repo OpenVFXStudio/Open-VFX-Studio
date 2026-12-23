@@ -346,7 +346,9 @@ fn recipes() -> Tmp {
                 {"id": "audio", "type": "asset", "label": "Audio", "required": true, "accepts": ["audio", "video"]},
                 {"id": "language", "type": "choice", "label": "Language", "options": ["auto", "en", "ko"], "default": "auto"}
             ],
-            "output": "captions"
+            "output": "captions",
+            "runner": "asr",
+            "repo": "openai/whisper-large-v3-turbo"
         })
         .to_string(),
     )
@@ -642,7 +644,7 @@ async fn an_agents_transcript_of_what_is_not_on_the_timeline_stays_off_it() {
     assert!(on.len() <= before.max(1));
 }
 
-/// Captions of one clip twice: an agent is told they are there, instead of getting them again on one more track.
+/// Captions of one clip twice, by an agent: the new ones take the old ones' place, on the same track.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agents_second_captions_of_a_clip_do_not_make_a_track() {
     let s = setup().await;
@@ -656,10 +658,165 @@ async fn an_agents_second_captions_of_a_clip_do_not_make_a_track() {
     let (r, first) = transcribe(&s, agent()).await;
     assert_eq!(r["captions"], 2, "{r}");
     assert_eq!(first.iter().sum::<usize>(), 2);
+    assert!(r.get("replaced").is_none(), "{r}");
     let (r, second) = transcribe(&s, agent()).await;
-    assert_eq!((&r["captions"], &second), (&json!(0), &first));
-    assert!(r["note"].as_str().unwrap().contains("already"), "{r}");
-    assert_eq!(r["lines"][1]["text"], "Bye.");
+    assert_eq!(
+        (&r["captions"], &r["replaced"], &second),
+        (&json!(2), &json!(2), &first)
+    );
+}
+
+/// The caption tracks of the main sequence: each line's id, start and text.
+async fn caption_tracks(s: &Setup) -> Vec<Vec<(String, i64, String)>> {
+    let path = format!("/api/sequence/{}", s.seq);
+    let seq = s.core.api("GET", &path, None).await.json();
+    let tracks = seq["tracks"].as_array().unwrap().iter();
+    let line = |i: &Value| {
+        let text = |k: &str| i[k].as_str().unwrap().to_string();
+        (text("id"), i["start"].as_i64().unwrap(), text("text"))
+    };
+    tracks
+        .filter(|t| t["kind"] == "caption")
+        .map(|t| t["items"].as_array().unwrap().iter().map(line).collect())
+        .collect()
+}
+
+/// "From speech" for `av` with more in the request: the job's result.
+async fn from_speech(s: &Setup, actor: Value, more: Value) -> Value {
+    let mut b = json!({"model": "whisper-test", "inputs": {"audio": "av", "language": "en"}, "actor": actor});
+    b.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    let r = s.core.post("/api/generate", b).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    done["result"].clone()
+}
+
+async fn by_hand(s: &Setup, ops: Value) {
+    let r = s
+        .core
+        .post("/api/ops", json!({"actor": human(), "ops": ops}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
+/// "From speech" again for the same clips: the lines it wrote before make room on their track, and one undo brings
+/// them back. What lies elsewhere stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_from_speech_again_take_the_old_ones_place() {
+    let s = with_clips(&[("video", json!({"start": 300, "in": 0, "out": 200}))]).await;
+    let r = from_speech(&s, human(), json!({})).await;
+    let track = r["track"].clone();
+    by_hand(&s, json!([{"op": "addItem", "sequence": s.seq, "track": track, "item":
+        {"type": "caption", "id": "title", "start": 0, "duration": 60, "text": "Title", "style": "default"}}])).await;
+    let before = caption_tracks(&s).await;
+    let r = from_speech(&s, human(), json!({})).await;
+    assert_eq!(
+        (&r["captions"], &r["replaced"], &r["track"]),
+        (&json!(2), &json!(2), &track)
+    );
+    let now = caption_tracks(&s).await;
+    let texts = |all: &[Vec<(String, i64, String)>]| -> Vec<Vec<(i64, String)>> {
+        let line = |l: &(String, i64, String)| (l.1, l.2.clone());
+        all.iter().map(|t| t.iter().map(line).collect()).collect()
+    };
+    assert_eq!(texts(&now), texts(&before));
+    assert_eq!(now.iter().flatten().count(), 3);
+    assert_ne!(now, before, "they are new lines");
+    let h = s.core.get("/api/history?summary=1").await.json();
+    let last = h["entries"].as_array().unwrap().last().unwrap()["id"].clone();
+    let undo = json!({"entryId": last, "actor": human()});
+    let u = s.core.post("/api/undo", undo).await;
+    assert_eq!(u.status, 200, "{}", u.text());
+    assert_eq!(caption_tracks(&s).await, before);
+}
+
+/// A line somebody changed is theirs: it goes only when the request says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_somebody_changed_go_only_when_asked() {
+    let s = with_clips(&[("video", json!({"start": 300, "in": 0, "out": 200}))]).await;
+    from_speech(&s, human(), json!({})).await;
+    let mine = caption_tracks(&s).await.concat()[0].0.clone();
+    by_hand(
+        &s,
+        json!([{"op": "setItem", "sequence": s.seq, "item": mine, "patch": {"text": "Mine"}}]),
+    )
+    .await;
+    let before = caption_tracks(&s).await;
+    let has = |all: &[Vec<(String, i64, String)>]| all.iter().flatten().any(|l| l.0 == mine);
+
+    // An agent that did not say gets the lines, and is told to ask.
+    let r = from_speech(&s, agent(), json!({})).await;
+    assert_eq!(r["captions"], 0, "{r}");
+    let note = r["note"].as_str().unwrap();
+    assert!(
+        note.contains("1 caption stands") && note.contains("Ask the user"),
+        "{note}"
+    );
+    assert_eq!(r["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(caption_tracks(&s).await, before);
+
+    // Both stay.
+    let r = from_speech(&s, agent(), json!({"typed": "newTrack"})).await;
+    assert_eq!((&r["captions"], r.get("replaced")), (&json!(2), None));
+    let now = caption_tracks(&s).await;
+    assert_eq!(now.len(), before.len() + 1);
+    assert_eq!(now[..before.len()], before[..]);
+
+    // A person whose request says nothing keeps it too.
+    let r = from_speech(&s, human(), json!({})).await;
+    assert_eq!(r["replaced"], 3, "{r}");
+    assert!(has(&caption_tracks(&s).await));
+
+    let r = from_speech(&s, human(), json!({"typed": "replace"})).await;
+    assert_eq!((&r["captions"], &r["replaced"]), (&json!(2), &json!(3)));
+    let now = caption_tracks(&s).await;
+    assert!(!has(&now) && now.iter().flatten().count() == 2, "{now:?}");
+
+    for bad in [
+        json!({"typed": "all"}),
+        json!({"typed": "replace", "wordsOf": "x"}),
+    ] {
+        let mut b = json!({"model": "whisper-test", "inputs": {"audio": "av"}, "actor": human()});
+        b.as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        let r = s.core.post("/api/generate", b).await;
+        assert_eq!(r.status, 400, "{}", r.text());
+        assert!(r.text().contains("typed"), "{}", r.text());
+    }
+}
+
+/// Two files that speak at the same time do not take each other's captions; those of a file nobody hears there any more
+/// (its clip got a cleaned sound) make room.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_of_another_file_that_speaks_there_stay() {
+    for (heard, replaced) in [("av", None), ("gone", Some(1))] {
+        let s = with_clips(&[("video", json!({"start": 0, "in": 0, "out": 200}))]).await;
+        by_hand(&s, json!([
+            {"op": "addTrack", "sequence": s.seq, "kind": "caption", "name": "K", "id": "k"},
+            {"op": "addItem", "sequence": s.seq, "track": "k", "item": {"type": "caption", "id": "theirs", "start": 0,
+                "duration": 200, "text": "Theirs", "style": "default", "heard": "gone"}},
+        ])).await;
+        if heard == "av" {
+            // The other file speaks there too.
+            let r = s.core.api("GET", "/api/project", None).await.json();
+            let mut other = r["project"]["assets"]["av"].clone();
+            other["id"] = json!("gone");
+            by_hand(&s, json!([
+                {"op": "addAsset", "asset": other},
+                {"op": "addTrack", "sequence": s.seq, "kind": "audio", "name": "B", "id": "b"},
+                {"op": "addItem", "sequence": s.seq, "track": "b", "item": {"type": "clip", "asset": "gone", "start": 0,
+                    "in": 0, "out": 200, "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}}},
+            ])).await;
+        }
+        let r = from_speech(&s, human(), json!({})).await;
+        assert_eq!(r.get("replaced").and_then(Value::as_i64), replaced, "{r}");
+        let all = caption_tracks(&s).await.concat();
+        assert_eq!(all.iter().any(|l| l.0 == "theirs"), replaced.is_none());
+    }
 }
 
 /// A project whose main sequence has `clips` of the file `av` (each `[track kind, item fields]`), whisper-test
@@ -778,6 +935,80 @@ async fn a_picture_and_its_detached_sound_are_captioned_once() {
         on,
         said(&[(45, 75, "One two three four."), (150, 30, "Five six.")])
     );
+}
+
+/// The captions land on the sequence asked for, and only on the clips asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_go_on_the_sequence_and_the_clips_asked_for() {
+    let s = with_clips(&[("video", json!({"start": 0, "in": 0, "out": 200}))]).await;
+    let clip = |id: &str, start: i64| {
+        json!({"id": id, "type": "clip", "version": 1, "asset": "av", "start": start, "in": 0, "out": 200, "volumeDb": 0,
+            "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}})
+    };
+    let other = json!({"id": "other", "name": "Other", "markers": [], "comments": [], "tracks": [
+        {"id": "ov", "kind": "video", "name": "V1", "muted": false, "items": [clip("one", 0), clip("two", 300)]},
+        {"id": "ok", "kind": "caption", "name": "C1", "muted": false, "items": []},
+    ]});
+    let ops = json!({"actor": human(), "ops": [{"op": "addSequence", "sequence": other}]});
+    let r = s.core.post("/api/ops", ops).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let ask = |more: Value| {
+        let mut b = json!({"model": "whisper-test", "inputs": {"audio": "av", "language": "en"}, "actor": human()});
+        b.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        s.core.post("/api/generate", b)
+    };
+    for (bad, why) in [
+        (json!({"sequence": "gone"}), "no sequence gone"),
+        (
+            json!({"sequence": "other", "clips": ["clip0"]}),
+            "no clip clip0",
+        ),
+        (json!({"clips": "one"}), "a list of item ids"),
+        (
+            json!({"sequence": "other", "wordsOf": "tk0"}),
+            "no caption track tk0",
+        ),
+    ] {
+        let r = ask(bad).await;
+        assert_eq!(r.status, 400, "{}", r.text());
+        assert!(r.text().contains(why), "{}", r.text());
+    }
+    let r = ask(json!({"sequence": "other", "clips": ["two"]})).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 2, "{done}");
+    let on = |seq: Value| -> Vec<i64> {
+        let tracks = seq["tracks"].as_array().unwrap().clone();
+        let lines = tracks.into_iter().filter(|t| t["kind"] == "caption");
+        lines
+            .flat_map(|t| t["items"].as_array().unwrap().clone())
+            .map(|i| i["start"].as_i64().unwrap())
+            .collect()
+    };
+    let there = s.core.api("GET", "/api/sequence/other", None).await.json();
+    assert_eq!(on(there), [315, 420]);
+    // Clips say where they are. Without them the captions go on the timeline that was open when they were asked for.
+    let r = ask(json!({"clips": ["one"]})).await;
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 2, "{done}");
+    let open = |id: &str| {
+        s.core
+            .post("/api/timelines", json!({"do": "open", "timeline": id}))
+    };
+    assert_eq!(open("other").await.status, 200);
+    let r = ask(json!({})).await;
+    assert_eq!(open(&s.seq).await.status, 200);
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 4, "{done}");
+    let there = s.core.api("GET", "/api/sequence/other", None).await.json();
+    let mut starts = on(there);
+    starts.sort();
+    // Made again for the same clips, they took the place of the first ones.
+    assert_eq!(starts, [15, 120, 315, 420]);
+    let path = format!("/api/sequence/{}", s.seq);
+    assert!(on(s.core.api("GET", &path, None).await.json()).is_empty());
 }
 
 /// When no clip of the file plays a word of it (all backwards, or cut before anyone speaks), nothing is put anywhere:
@@ -1252,7 +1483,7 @@ fn vfx_recipes_ship_and_load() {
             "Apache-2.0",
             false,
         ),
-        ("birefnet", "matte", "remove-background", "MIT", true),
+        ("birefnet", "matte", "remove-background", "MIT", false),
         (
             "grounding-dino-tiny",
             "detect",
@@ -1554,6 +1785,20 @@ async fn a_first_install_needs_disk_for_the_environment() {
         .json();
     assert_eq!(disk(&r)["needGb"], 33.5);
     assert_eq!(disk(&r)["envGb"], 3.5);
+    // The card says what comes: its files and the packages as they weigh, not the room they take.
+    let download = |r: &Value| {
+        let c = (r["cards"].as_array().unwrap().iter())
+            .find(|c| c["id"] == "big-test")
+            .unwrap();
+        c["download"].clone()
+    };
+    let first = download(&r);
+    let packages = first["packagesGb"].as_f64().unwrap();
+    assert!(packages > 0.1, "{first}");
+    assert!(
+        (first["gb"].as_f64().unwrap() - 30.0 - packages).abs() < 0.01,
+        "{first}"
+    );
     let job = s
         .core
         .api("POST", "/api/models/whisper-test/install", None)
@@ -2545,17 +2790,11 @@ async fn agent_cannot_install_unverified_without_approval() {
         .json();
     let a = list["approvals"][0].clone();
     assert_eq!(
-        (
-            a["repo"].as_str(),
-            a["client"].as_str(),
-            a["sizeGb"].as_f64()
-        ),
-        (
-            Some("facebook/sam2.1-hiera-large"),
-            Some("claude"),
-            Some(0.9)
-        )
+        (a["repo"].as_str(), a["client"].as_str(),),
+        (Some("facebook/sam2.1-hiera-large"), Some("claude"))
     );
+    // All that a yes fetches: the model's 0.9 GB and the engine's Python packages, none of which is here.
+    assert!(a["sizeGb"].as_f64().unwrap() > 1.0, "{a}");
     // Asking twice does not stack requests.
     s.core
         .api(
@@ -5773,4 +6012,73 @@ async fn queued_word_times_go_on_the_captions_of_the_project_they_were_asked_in(
     assert_eq!(said["items"].as_array().unwrap().len(), 1, "{said}");
     let words = said["items"][0]["words"].as_array().unwrap();
     assert_eq!(words.len(), 4, "{said}");
+}
+
+/// What a speech model hears is kept with the file and found again; `wordsOf: "file"` only listens; another file under
+/// the same id is one nobody has listened to.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
+    let s = setup().await;
+    let job = s.core.post("/api/models/whisper-test/install", json!({}));
+    job_done(&s.core, job.await.json()["id"].as_str().unwrap()).await;
+    // A file with sound, and one without any, which nobody has to listen to.
+    let mut talk = asset_json();
+    talk["id"] = json!("talk");
+    talk["path"] = json!("media/talk.mp4");
+    talk["hasAudio"] = json!(true);
+    let ops = json!({"actor": human(), "ops": [{"op": "addAsset", "asset": talk}]});
+    assert_eq!(s.core.post("/api/ops", ops).await.status, 200);
+    let file = s.core.tmp.path().join("proj/media/talk.mp4");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "the first file").unwrap();
+    let ask = async |q: &str| {
+        let path = format!("/api/media/said?q={q}");
+        let r = s.core.api("GET", &path, None).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        r.json()
+    };
+    let r = ask("three").await;
+    assert_eq!(
+        (&r["found"], &r["withoutWords"]),
+        (&json!([]), &json!(["talk"]))
+    );
+
+    let before = s.core.contents().await;
+    let body = json!({"model": "whisper-test", "inputs": {"audio": "talk", "language": "en"}, "wordsOf": "file", "actor": human()});
+    let r = s.core.post("/api/generate", body).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["result"]["captions"], 0);
+    assert_eq!(done["result"]["lines"][1]["text"], "Five six.");
+    assert_eq!(s.core.contents().await, before);
+
+    let r = ask("TWO%20three").await;
+    let f = &r["found"][0];
+    assert_eq!((&r["total"], &r["withoutWords"]), (&json!(1), &json!([])));
+    assert_eq!((&f["asset"], &f["startSec"]), (&json!("talk"), &json!(1.0)));
+    assert_eq!(
+        (&f["before"], &f["found"], &f["after"]),
+        (&json!("One "), &json!("two three"), &json!(" four."))
+    );
+    assert_eq!((&f["inSec"], &f["outSec"]), (&json!(0.25), &json!(3.35)));
+
+    // Only who asks for the ums has the model listen for them.
+    let last = || {
+        let calls = s.engine.calls.lock().unwrap();
+        let mut jobs = calls
+            .iter()
+            .filter(|(_, a, _)| a.iter().any(|x| x == "generate"));
+        serde_json::from_str::<Value>(&jobs.next_back().unwrap().2).unwrap()
+    };
+    assert!(last()["inputs"].get("ums").is_none());
+    let body = json!({"model": "whisper-test", "inputs": {"audio": "talk"}, "wordsOf": "ums", "actor": human()});
+    let r = s.core.post("/api/generate", body).await;
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 0, "{done}");
+    assert_eq!(s.core.contents().await, before);
+    assert_eq!(last()["inputs"]["ums"]["ko"]["words"][0], "음");
+
+    std::fs::write(&file, "another one").unwrap();
+    assert_eq!(ask("three").await["withoutWords"], json!(["talk"]));
 }

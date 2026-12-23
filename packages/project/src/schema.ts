@@ -313,7 +313,12 @@ export const ClipItemSchema = z
     speedFrom: frame.max(FRAME_LIMIT).optional(),
     speedCut: int.min(-FRAME_LIMIT).max(FRAME_LIMIT).optional(),
     duration: int.min(1).max(DURATION_MAX).optional(),
+    /** Where it plays slowly it shows the frames in between, not each one again (only with `speed`). */
+    smooth: z.literal(true).optional(),
     ...edges,
+    /** Fades of its sound alone, in frames: a frame at a join made by a cut at words, so that it makes no click. */
+    soundFadeIn: cutLength.optional(),
+    soundFadeOut: cutLength.optional(),
   })
   .refine((c) => c.out > c.in, { message: 'clip out must be greater than in', path: ['out'] })
   .superRefine((c, ctx) => {
@@ -322,6 +327,7 @@ export const ClipItemSchema = z
       for (const k of ['speed', 'speedFrom', 'duration'] as const)
         if (c[k] === undefined) ctx.addIssue({ code: 'custom', path: [k], message: 'speed, speedFrom and duration are set together' })
     if (c.speedCut !== undefined && c.speed === undefined) ctx.addIssue({ code: 'custom', path: ['speedCut'], message: 'speedCut needs speed' })
+    if (c.smooth !== undefined && c.speed === undefined) ctx.addIssue({ code: 'custom', path: ['smooth'], message: 'smooth needs speed' })
   })
 
 export const SceneItemSchema = z.object({
@@ -392,6 +398,8 @@ export const CaptionItemSchema = z
     look: CaptionLookSchema.optional(),
     /** Its words with their times (caption-words.ts): pieces of the text, frames from the caption's start. */
     words: z.array(z.object({ text: z.string(), start: int, end: int })).min(1).max(WORDS_MAX).optional(),
+    /** The file (asset id) a speech model heard this line in; gone once somebody changes the line (ops.ts). */
+    heard: z.string().optional(),
   })
   .superRefine((c, ctx) => {
     const issue = c.words ? wordsIssue(c.words, c.text) : null
@@ -527,8 +535,20 @@ export const SequenceSchema = z.object({
   comments: z.array(CommentSchema),
   /** The master fader of its mixer, in decibels. Absent at 0. */
   masterDb: faderDb.optional(),
+  /** Its own size, where it is not the project's (a vertical version beside the film). Absent: the project's. */
+  size: z.object({ width: int.min(1), height: int.min(1) }).optional(),
 })
 export type Sequence = z.infer<typeof SequenceSchema>
+
+/** From where to where of a file, in seconds: `out` is where the first frame after the part begins. */
+export const MarksSchema = z.object({ in: z.number().min(0), out: z.number().positive() }).refine((m) => m.out > m.in, { message: 'out must be after in', path: ['out'] })
+export type Marks = z.infer<typeof MarksSchema>
+/** The marked part in frames, of a file with `length` of them; null when nothing of it is in the file. */
+export function markedPart(marks: Marks | undefined, fps: number, length: number): { in: number; out: number } | null {
+  if (!marks) return null
+  const [from, to] = [Math.round(marks.in * fps), Math.min(length, Math.round(marks.out * fps))]
+  return to > from ? { in: from, out: to } : null
+}
 
 export const AssetSchema = z.object({
   id: IdSchema,
@@ -550,6 +570,8 @@ export const AssetSchema = z.object({
   maskToSec: z.number().optional(),
   /** The picture carries transparency. */
   alpha: z.boolean().optional(),
+  /** The part of the file that is meant when it is put on a timeline (seconds of it); absent: all of it. */
+  marks: MarksSchema.optional(),
 })
 export type Asset = z.infer<typeof AssetSchema>
 
@@ -642,14 +664,15 @@ function proItem(it: Item): boolean {
   if (it.type === 'adjustment') return true
   if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
   if (it.type === 'clip' && it.color && (hasGrade(it.color) || PICK_KEYS.some((k) => it.color![k] !== undefined))) return true
-  if (it.type === 'clip' && (it.chroma !== undefined || it.steady !== undefined)) return true
+  if (it.type === 'clip' && (it.chroma !== undefined || it.steady !== undefined || it.smooth !== undefined)) return true
+  if (it.type === 'clip' && (it.soundFadeIn !== undefined || it.soundFadeOut !== undefined)) return true
   if ((it.type === 'clip' || it.type === 'scene') && it.shapes !== undefined) return true
-  if (it.type === 'caption' && (it.look !== undefined || it.words !== undefined)) return true
+  if (it.type === 'caption' && (it.look !== undefined || it.words !== undefined || it.heard !== undefined)) return true
   // A curve with handles, wherever the item keeps its keys.
   return JSON.stringify(it).includes('"ease":"bezier"')
 }
 /** The same for a whole sequence. The Rust `pro_sequence`. */
-const proSequence = (s: Sequence): boolean => usesSound(s) || s.tracks.some((t) => t.look !== undefined || t.items.some(proItem))
+const proSequence = (s: Sequence): boolean => s.size !== undefined || usesSound(s) || s.tracks.some((t) => t.look !== undefined || t.items.some(proItem))
 
 /** The version a project with these sequences is written with (see SCHEMA_VERSIONS). The Rust `schema_version`. */
 export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {
@@ -668,6 +691,15 @@ export function schemaVersion(sequences: Iterable<Sequence>): 1 | 2 | 3 {
     }
   }
   return 1
+}
+
+/** The size of the picture of a sequence: its own, else the project's. The Rust `frame_of`. */
+export const frameOf = (p: Pick<Project, 'width' | 'height'>, s: Pick<Sequence, 'size'> | undefined): { width: number; height: number } => s?.size ?? { width: p.width, height: p.height }
+
+/** `p` as sequence `s` is shown and exported: with its size for the project's. */
+export function projectAs(p: Project, s: Pick<Sequence, 'size'> | undefined): Project {
+  const { width, height } = frameOf(p, s)
+  return width === p.width && height === p.height ? p : { ...p, width, height }
 }
 
 export function itemEnd(item: Item): number {

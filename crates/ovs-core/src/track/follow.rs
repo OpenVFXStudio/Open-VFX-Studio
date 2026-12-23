@@ -57,12 +57,23 @@ pub enum At {
 }
 
 /// How large the area about a mere point is, in shares of the frame's width.
-const ABOUT: f64 = 0.12;
+pub(super) const ABOUT: f64 = 0.12;
 /// The most frames the models are given: two minutes at 30 a second.
 const MOST: i64 = 3600;
 
+/// An area this large about a point, moved in from the edges.
+pub(super) fn about(x: f64, y: f64, w: f64, h: f64) -> Region {
+    let from = |v: f64, size: f64| (v - size / 2.0).clamp(0.0, (1.0 - size).max(0.0));
+    Region {
+        x: from(x, w),
+        y: from(y, h),
+        w,
+        h,
+    }
+}
+
 /// The studio says these in the user's language (`errors.code`).
-fn refused(code: &str, message: impl Into<String>) -> JobError {
+pub(super) fn refused(code: &str, message: impl Into<String>) -> JobError {
     JobError::Refused {
         code: code.into(),
         message: message.into(),
@@ -178,19 +189,11 @@ fn plan(svc: &ProjectService, ask: Ask) -> ApiResult<Plan> {
     if !covers(item, at) {
         return Err(apart());
     }
-    let out = (state.project.width as f64, state.project.height as f64);
+    let size = state.frame_of(sid);
+    let out = (size.width as f64, size.height as f64);
     let target = match (ask.target, shape) {
         (Some(At::Box(r)), _) => r,
-        (Some(At::Point(x, y)), _) => {
-            let (w, h) = (ABOUT, ABOUT * out.0 / out.1);
-            let from = |v: f64, size: f64| (v - size / 2.0).clamp(0.0, 1.0 - size);
-            Region {
-                x: from(x, w),
-                y: from(y, h),
-                w,
-                h,
-            }
-        }
+        (Some(At::Point(x, y)), _) => about(x, y, ABOUT, ABOUT * out.0 / out.1),
         (None, Some(s)) => {
             let [x, y, w, h] = shape_box(item, s, at, out);
             Region { x, y, w, h }
@@ -366,7 +369,9 @@ async fn run(
         method: p.ask.method,
     };
     let (actor, run_id) = (p.ask.actor.clone(), p.ask.run_id.clone());
-    let done = put(&svc, &p.dir, &pin, &path, area, &actor, run_id.as_deref());
+    // The run it was asked in may be over by now.
+    let run = svc.open_run(run_id.as_deref());
+    let done = put(&svc, &p.dir, &pin, &path, area, &actor, run.as_deref());
     if let Err(e) = &done
         && e.code == "NotThere"
     {

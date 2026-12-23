@@ -5,6 +5,7 @@
 mod common;
 
 mod caption_words;
+mod chapters;
 mod conformance_cut;
 mod conformance_effect_header;
 mod conformance_grade;
@@ -17,6 +18,7 @@ mod cuts;
 mod damaged;
 mod effect_page;
 mod golden_folder;
+mod half_saved;
 mod history;
 mod ops;
 mod otio;
@@ -25,4 +27,5 @@ mod schema;
 mod smoke;
 mod store;
 mod style_pin;
+mod subtitles;
 mod timemap;

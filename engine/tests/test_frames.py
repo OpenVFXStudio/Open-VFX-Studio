@@ -75,3 +75,75 @@ class Colours(unittest.TestCase):
             {"color_range": "tv", "color_space": "bt709", "color_transfer": "bt709", "color_primaries": "bt709"},
         )
         self.near(frames.frame_at(str(dest), 0.1, self.tmp / "back.png"), "back")
+
+
+@unittest.skipUnless(os.environ.get("OVS_FFMPEG"), "needs OVS's ffmpeg (OVS_FFMPEG)")
+class Slides(unittest.TestCase):
+    """A recording that stands still: the core says where the picture shown at a time begins, and it is read from there."""
+
+    # As the core gives it for the seconds 19 to 23, and for the one picture at 11 s (crates/ovs-core/tests/vfx.rs).
+    PART = {"ss": "0.966667", "t": "22.033333", "filters": ["setpts=PTS+round(0.966667/TB)", "settb=1/30000", "fps=30:start_time=0.966667", "tpad=stop_mode=clone:stop=661", "trim=start_pts=570:end_pts=690"]}
+    ONE = {"ss": "0.966667", "t": "10.066667", "filters": ["setpts=PTS+round(0.966667/TB)", "settb=1/30000", "fps=30:start_time=0.966667", "tpad=stop_mode=clone:stop=302", "trim=start_pts=330:end_pts=331"]}
+
+    def grey(self, picture: Path) -> int:
+        """How bright the picture is, 0 to 255."""
+        args = [ffmpeg(), "-v", "error", "-i", str(picture), "-vf", "scale=1:1:flags=area,format=gray", "-f", "rawvideo", "-"]
+        return subprocess.run(args, check=True, capture_output=True).stdout[0]
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="ovs 슬라이드 ")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def video(self, name: str, *, kept: str = "1", rate: str = "30", sec: float = 23, sound: float = 0, codec: str = "mpeg4") -> str:
+        """Dark for a second, grey for twenty, then bright; of its pictures only the `kept`."""
+        out = str(self.tmp / name)
+        vf = f"drawbox=enable='between(t,0.99,20.99)':color=0x787878:t=fill,drawbox=enable='gte(t,20.99)':color=0xE0E0E0:t=fill,select='{kept}'"
+        args = [ffmpeg(), "-y", "-v", "error", "-f", "lavfi", "-i", f"color=0x202020:s=64x36:r={rate}:d={sec}"]
+        if sound:
+            args += ["-f", "lavfi", "-i", f"sine=d={sound}", "-c:a", "pcm_s16le"]
+        subprocess.run([*args, "-vf", vf, "-fps_mode", "vfr", "-c:v", codec, "-g", "15", out], check=True)
+        return out
+
+    def test_a_whole_recording_keeps_its_length(self) -> None:
+        # 91 pictures in 23 seconds, in a file that says how long each stands and in one that does not.
+        for name in ("slides.mkv", "slides.mp4"):
+            made, fps = frames.decode(self.video(name, kept="lte(n,30)+gte(n,630)"), self.tmp / name[-3:])
+            self.assertEqual((len(made), fps), (690, 30.0), name)
+            # At 0.5, 11 and 22 seconds, and on both sides of the two changes.
+            shown = [self.grey(made[i]) for i in (15, 330, 660, 29, 30, 629, 630, 689)]
+            slides = [0 if v < 70 else 1 if v < 170 else 2 for v in shown]
+            self.assertEqual(slides, [0, 1, 2, 0, 1, 1, 2, 2], f"{name} {shown}")
+
+    def test_the_last_slide_stands_until_the_sound_ends(self) -> None:
+        made, fps = frames.decode(self.video("talk.mkv", kept="lte(n,30)", sound=5), self.tmp / "in")
+        self.assertEqual((len(made), fps), (150, 30.0))
+        self.assertTrue(70 < self.grey(made[149]) < 170)
+
+    def test_an_ordinary_video_is_read_as_it_was(self) -> None:
+        # The same pictures, each once, and the rate its header says: also in Matroska, whose times are whole milliseconds.
+        for name, rate, sound in [("a.mp4", "30", 0), ("b.mkv", "30000/1001", 0), ("c.mkv", "25", 4.05), ("d.mkv", "60", 0), ("e.mp4", "24000/1001", 4.6)]:
+            src = self.video(name, rate=rate, sec=4, sound=sound, codec="ffv1" if name == "d.mkv" else "mpeg4")
+            before = self.tmp / f"{name} before"
+            before.mkdir()
+            graph = f"{frames.reader(src)},{frames._UNLABELLED}"
+            subprocess.run([ffmpeg(), "-v", "error", "-i", src, "-vf", graph, "-vsync", "0", frames.pattern(before)], check=True)
+            made, fps = frames.decode(src, self.tmp / f"{name} now")
+            num, _, den = rate.partition("/")
+            self.assertEqual(fps, float(num) / float(den or 1), name)
+            self.assertEqual([p.read_bytes() for p in made], [p.read_bytes() for p in sorted(before.glob("*.png"))], name)
+
+    def test_a_rate_no_picture_keeps_is_not_taken(self) -> None:
+        # What a browser records says 1000 a second.
+        thirty = [round(k / 30, 3) for k in range(60)]
+        self.assertEqual(frames._even_rate("1000/1", thirty), "30")
+        self.assertEqual(frames._even_rate("30/1", [0.0, 5.0, 10.0]), "30/1")
+        self.assertEqual(frames._even_rate("120/1", [k / 120 for k in range(60)]), "120/1")
+
+    def test_the_slide_that_stands_there_is_read(self) -> None:
+        folder, src = self.tmp, self.video("slides.mkv", kept="lte(n,30)+gte(n,630)")
+        made = frames.decode_range(src, 19, 23, 30, folder / "in", self.PART)
+        self.assertEqual(len(made), 120)
+        shown = [self.grey(made[i]) for i in (0, 30, 59, 60, 119)]
+        self.assertEqual([v > 170 for v in shown], [False, False, False, True, True], shown)
+        self.assertLess(self.grey(frames.frame_at(src, 11, folder / "one.png", self.ONE)), 170)

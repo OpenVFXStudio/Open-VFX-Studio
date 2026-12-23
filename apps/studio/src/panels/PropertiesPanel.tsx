@@ -3,10 +3,13 @@
 // keyframable value a KeyedRow at the playhead. Every
 // change is one setItem through the same ops the agent's tools use; a Subject-on-top copy follows its original there.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { BLEND_MODES, DEFAULT_TRANSFORM, itemEnd, type AdjustmentItem, type Blend, type ClipItem, type Color, type Keyed, type Op, type SceneItem } from '@ovs/project'
+import { BLEND_MODES, DEFAULT_TRANSFORM, itemEnd, type AdjustmentItem, type Blend, type ClipItem, type Color, type Keyed, type SceneItem } from '@ovs/project'
 import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
+import { valueAt } from '@ovs/project/keys'
 import { NEUTRAL } from '@ovs/project/values'
 import { useT } from '../i18n'
+import type { Lie } from '../preview/hands'
+import { useHand } from '../preview/inHand'
 import { agentBusy, useStudio } from '../store'
 import { EffectsList } from './EffectsList'
 import { EmptyState } from './EmptyState'
@@ -15,6 +18,7 @@ import { SHOW_PROPERTIES, takeWantedSection } from './showProperties'
 import { SpeedRows } from './SpeedSection'
 import { readKept, writeKept } from '../kept'
 import type { BaseTab } from '../workspace/registry'
+import { differs, othersOf, togetherOps, useChosen, type Change, type Chosen } from '../workspace/together'
 import { NoiseSection } from '../sound/NoiseSection'
 import { BeatSection, DuckSection, PanSection, ToneSection, VoiceSection } from '../sound/SoundSections'
 
@@ -90,8 +94,11 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   const project = useStudio((s) => s.project)
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const selected = useStudio((s) => s.selection[0] ?? null)
+  // Dragged on the picture, its numbers go along.
+  const hand = useHand((s) => s.drag?.items.find((x) => x.item === selected)?.to)
   const playhead = useStudio((s) => s.playhead)
   const busy = useStudio(agentBusy)
+  const chosen = useChosen()
   const its = seq?.tracks.find((t) => t.items.some((i) => i.id === selected))
   const found = its?.items.find((i) => i.id === selected)
   // Edits wait: an agent works, or the track is locked.
@@ -115,8 +122,11 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   const range = { from: Math.min(...ends), to: Math.max(...ends) }
   // On the item is decided in timeline frames: frames just off a slowed clip round to its end key times.
   const onItem = playhead >= item.start && playhead < itemEnd(item)
-  const send = (patch: Record<string, unknown>) =>
-    void useStudio.getState().applyLocal([{ op: 'setItem', sequence: seq.id, item: item.id, patch, expect: item.version } as Op])
+  // The others chosen that have the field change with it.
+  const others = (takes: (c: Chosen) => boolean) => othersOf(useStudio.getState(), item.id, takes)
+  const [placed, coloured, heard] = [others((c) => c.picture), others((c) => c.looks), others((c) => c.sound)]
+  const send = (patch: Record<string, unknown>, change: Change = { f: keyFrame, how: 'set' }) =>
+    void useStudio.getState().applyLocal(togetherOps(seq.id, item, patch, change, patch.transform ? placed : patch.color ? coloured : heard))
   // A key time the clip never shows (speed) has no frame to jump to.
   const jump = (f: number) => {
     const t = itemTimelineFrame(item, f)
@@ -124,17 +134,18 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   }
   // The rows' handlers act on this item at this version: the token tells a row when they change, so plain rows sit out
   // playback frames (KeyedRow is memoized) and read the playhead when their diamond is clicked.
-  const edits = `${seq.id} ${item.id} ${item.version}`
+  const edits = `${seq.id} ${chosen.map((c) => `${c.item.id} ${c.item.version}`).join(' ')}`
   const keyFrameNow = () => itemKeyFrame(item, useStudio.getState().playhead - item.start)
   const W = project.width
   const H = project.height
 
-  const row = (id: string, label: string, keyed: Keyed, spec: Spec, onChange: (next: Keyed) => void) => (
+  const row = (id: string, label: string, keyed: Keyed, spec: Spec, mixed: boolean, onChange: (next: Keyed, change: Change) => void, live?: number) => (
     <KeyedRow
       key={id}
       id={id}
       label={label}
       keyed={keyed}
+      {...(live !== undefined ? { live } : {})}
       keyFrame={keyFrame}
       range={range}
       onItem={onItem}
@@ -142,6 +153,7 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
       max={spec.max}
       step={spec.step}
       held={held}
+      mixed={mixed}
       onChange={onChange}
       onJump={jump}
       timelineOf={(f) => itemTimelineFrame(item, f)}
@@ -155,9 +167,10 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
     />
   )
   const t = item.type === 'adjustment' ? DEFAULT_TRANSFORM : item.transform
-  const tRow = (k: TransformKey, spec: Spec) => row(k, m.properties[k], t[k] ?? NEUTRAL[k], spec, (next) => send({ transform: { [k]: next } }))
+  const apart = (among: Chosen[], block: 'transform' | 'color' | '', k: string, keyed: Keyed) => among.length > 0 && differs(valueAt(keyed, keyFrame), among, block, k, playhead)
+  const tRow = (k: TransformKey, spec: Spec) => row(k, m.properties[k], t[k] ?? NEUTRAL[k], spec, apart(placed, 'transform', k, t[k] ?? NEUTRAL[k]), (next, change) => send({ transform: { [k]: next } }, change), hand?.[k as keyof Lie])
   const color = item.type === 'scene' ? undefined : item.color
-  const cRow = (k: ColorKey, spec: Spec) => row(k, m.properties[k], color?.[k] ?? NEUTRAL[k], spec, (next) => send({ color: { [k]: next } }))
+  const cRow = (k: ColorKey, spec: Spec) => row(k, m.properties[k], color?.[k] ?? NEUTRAL[k], spec, apart(coloured, 'color', k, color?.[k] ?? NEUTRAL[k]), (next, change) => send({ color: { [k]: next } }, change))
   const px = (n: number): Spec => ({ min: -n, max: n, step: 1, lo: -Infinity, hi: Infinity, unit: 'px' })
   const blend: Blend = t.blend ?? 'normal'
   const flip = (k: 'flipX' | 'flipY') => (
@@ -230,7 +243,7 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
       )}
       {sound && item.type === 'clip' && on('sound') && (
         <Section title={m.properties.sound} bare={tab !== undefined} {...fold('sound')}>
-          {row('volumeDb', m.properties.volume, item.volumeDb, { min: -60, max: 12, step: 0.5, unit: 'db' }, (next) => send({ volumeDb: next }))}
+          {row('volumeDb', m.properties.volume, item.volumeDb, { min: -60, max: 12, step: 0.5, unit: 'db' }, apart(heard, '', 'volumeDb', item.volumeDb), (next, change) => send({ volumeDb: next }, change))}
           <PanSection />
         </Section>
       )}

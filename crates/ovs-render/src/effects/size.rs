@@ -241,6 +241,29 @@ pub fn effect_draw_size(project: (u32, u32), out: (u32, u32), zoom: f64) -> (u32
     (w, h)
 }
 
+/// The longest side a span is drawn at (what the graphics card's encoder takes).
+const LONGEST: f64 = 4096.0;
+
+/// The size the span of a clip without pages (one that is only steadied) is drawn at. As [`effect_draw_size`], and above
+/// the project's size where the output shows it larger and its own picture (`source`) has the detail: a clip read
+/// straight from its file has it too.
+pub fn plain_draw_size(
+    project: (u32, u32),
+    out: (u32, u32),
+    zoom: f64,
+    source: (u32, u32),
+) -> (u32, u32) {
+    let (pw, ph) = (f64::from(project.0.max(1)), f64::from(project.1.max(1)));
+    let fit = (f64::from(out.0) / pw).min(f64::from(out.1) / ph);
+    let own = (f64::from(source.0) / pw).max(f64::from(source.1) / ph);
+    let k = (fit * zoom.max(1.0)).min(own).min(LONGEST / pw.max(ph));
+    if !(k.is_finite() && k > 1.0) {
+        return effect_draw_size(project, out, zoom);
+    }
+    let side = |p: f64| ((p * k / 2.0).round() as u32) * 2;
+    (side(pw), side(ph))
+}
+
 /// Drawn pixels per project pixel for pages drawn `w` wide in a project `project_w` wide.
 pub fn draw_scale(w: u32, project_w: u32) -> f64 {
     (f64::from(w) / f64::from(project_w.max(1))).min(1.0)
@@ -281,6 +304,23 @@ mod tests {
             effect_draw_size((1280, 720), (1920, 1080), 1.0),
             (1280, 720)
         );
+    }
+
+    #[test]
+    fn a_steadied_clip_keeps_the_detail_its_file_has() {
+        let (hd, uhd) = ((1920, 1080), (3840, 2160));
+        assert_eq!(plain_draw_size(hd, uhd, 1.0, uhd), uhd);
+        // Zoomed in, in an output of the project's size.
+        assert_eq!(plain_draw_size(hd, hd, 1.5, uhd), (2880, 1620));
+        // No more than the file has, than is shown, or than the encoder takes.
+        assert_eq!(plain_draw_size(hd, uhd, 1.0, (2560, 1440)), (2560, 1440));
+        assert_eq!(plain_draw_size(hd, uhd, 1.0, hd), hd);
+        assert_eq!(plain_draw_size(hd, hd, 1.0, uhd), hd);
+        assert_eq!(plain_draw_size(hd, uhd, 3.0, (7680, 4320)), (4096, 2304));
+        // An upright file in a wide project is as high as the frame.
+        assert_eq!(plain_draw_size(hd, uhd, 1.0, (2160, 3840)), uhd);
+        // A smaller output: as with pages.
+        assert_eq!(plain_draw_size(hd, (960, 540), 1.0, uhd), (960, 540));
     }
 
     #[test]

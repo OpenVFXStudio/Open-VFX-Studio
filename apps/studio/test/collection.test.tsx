@@ -50,6 +50,14 @@ const open = async (name: string) => {
 }
 const installs = () => calls.filter((c) => c.method === 'POST').map((c) => [c.url, c.body])
 
+it("links to the makers' release where a model has no Hugging Face page", async () => {
+  const page = 'https://github.com/acme/net/releases/tag/v1.2'
+  cards = [{ ...card('Net', 'installable', { build: { state: 'tried', tried: run } }), releasePage: page }]
+  const c = await open('Net')
+  fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
+  expect((within(c).getByRole('link', { name: 'Model page' }) as HTMLAnchorElement).href).toBe(page)
+})
+
 it('installs a tried entry at once and shows the record of its try under Details', async () => {
   const c = await open('Tried')
   expect(within(c).getByText('Verified')).toBeTruthy()
@@ -127,7 +135,7 @@ it('offers Refresh only where there is a list, and says in plain words when it c
 it("an agent's request for an untried one says so", () => {
   useStudio.setState({ modelApprovals: [{ id: 'a', kind: 'untried', repo: 'ovs.x', name: 'X', sizeGb: 1, remoteCode: false, client: 'Agent', at: 1 }] })
   render(<ModelApprovals />)
-  expect(screen.getByText(/wants to install X \(1.0\sGB\)\. Nobody has tried it on this kind of PC yet\./)).toBeTruthy()
+  expect(screen.getByText(/wants to install X \(1\sGB\)\. Nobody has tried it on this kind of PC yet\./)).toBeTruthy()
 })
 
 it('asks before Remove of an entry with a newer version as for every model', async () => {

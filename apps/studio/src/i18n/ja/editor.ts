@@ -3,7 +3,7 @@
 import type { Messages } from '../en'
 import { f, lead } from './say'
 
-type Part = 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'store'
+type Part = 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'store'
 
 export const editorJa: Pick<Messages, Part> = {
   graph: {
@@ -103,6 +103,13 @@ export const editorJa: Pick<Messages, Part> = {
     speedSection: '速度',
     speed: '速度',
     reverse: '逆再生',
+    smooth: {
+      title: 'なめらか',
+      hint: '間のフレームを作り、スローモーションのカクつきをなくします。',
+      notYet: 'この速度のフレームはまだ作られていないため、カクついて見えます。',
+      plain: 'マスクや手ブレ補正があると、ここでだけカクついて見えます。書き出した動画はなめらかです。',
+      exportNotYet: '「なめらか」をオンにしたクリップに、まだ作られていないフレームがあります。「速度」タブで「なめらか」をオフにしてから、もう一度オンにしてください。',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `キーフレームを追加: ${name}`,
     removeKey: (name) => `キーフレームを削除: ${name}`,
@@ -197,7 +204,7 @@ export const editorJa: Pick<Messages, Part> = {
     describeAny: '新しいエフェクトを作ってください: ',
     search: 'エフェクトを検索',
     addOne: (name) => `エフェクトを追加: ${name}`,
-    selectFirst: '先に動画または画像のクリップを選択してください。',
+    selectFirst: '動画か画像のクリップを選択するか、エフェクトをクリップにドラッグしてください。',
     about: { shake: '画面が揺れて、収まります', zoomPunch: '素早く寄って戻ります', pushIn: 'クリップ全体でゆっくり寄ります', flash: '一瞬光ります' },
     pageMissing: 'エフェクトのページが見つかりません',
     pageError: 'エフェクトのページにエラーがあります',
@@ -248,10 +255,22 @@ export const editorJa: Pick<Messages, Part> = {
     replaceBg: '背景を置き換え',
     noBackgrounds: '背景に使える画像や動画がまだありません。',
     removeObject: '物体を消去',
+    model: 'モデル',
+    modelIs: (name) => `モデル：${name}`,
     removeNone: '先に消したい物体を選択してください。',
     removePicked: '選択した被写体を消去します。',
     removeFound: (n) => `見つかった物体 ${n} を消去します。`,
     makeBg: '生成',
+    upscale: {
+      title: '画質',
+      go: '高画質化',
+      size: '新しいサイズ',
+      project: 'プロジェクトのサイズ',
+      hint: '細部をより細かく描き直します。小さな顔は元の映像と見比べてください。',
+      enough: 'このクリップは今の大きさに十分なピクセルがあります。',
+      seeThrough: '透明な部分があるファイルは高画質化できません。',
+      tooLarge: 'この画像は大きすぎて、これ以上拡大できません。',
+    },
     offer: (by) => `${lead(by)}がこのクリップのマスクを用意しました。`,
     applyOffer: 'マスクを適用',
     dismiss: '閉じる',
@@ -266,6 +285,17 @@ export const editorJa: Pick<Messages, Part> = {
     areaHint: '枠の位置とサイズはプレビューで変更できます。',
   },
 
+  subtitles: {
+    bringIn: '字幕ファイルを読み込む…',
+    fromFile: 'ファイルを読み込む',
+    save: '字幕ファイルとして保存…',
+    saved: (name: string) => `${name} を保存しました。`,
+    beside: '字幕ファイル (.srt)',
+    old: '古いファイルのため、文字コードを推測しました。文字化けしている場合は、ほかのものを選んでください。',
+    readAs: '文字コード',
+    letters: { korean: '韓国語', japanese: '日本語', chinese: '中国語（簡体字）', 'chinese-traditional': '中国語（繁体字）', western: '西ヨーロッパ言語' },
+    add: '追加',
+  },
   drop: {
     noProject: '先にプロジェクトを開くか作成してから、ファイルをドロップしてください。',
   },
@@ -288,6 +318,7 @@ export const editorJa: Pick<Messages, Part> = {
     previousFrame: '前のフレーム',
     nextFrame: '次のフレーム',
     loopAll: '動画全体をループ',
+    speed: '再生速度',
     loopRange: '範囲をループ',
     volume: '音量',
     mute: 'ミュート',
@@ -391,6 +422,8 @@ export const editorJa: Pick<Messages, Part> = {
     noPlace: (name) => `これ以上動かせません。トラック「${name}」のすぐ隣に次のクリップがあります。`,
     splitNotHere: '分割するには、再生ヘッドを選択中のクリップの上に移動してください。',
     splitNothing: '再生ヘッドの位置に分割できるものがありません。',
+    noClipHere: '再生ヘッドの位置にクリップがありません。',
+    noGapHere: '削除するクリップを選択するか、再生ヘッドをギャップに移動してください。',
     toolbar: 'タイムラインのツール',
     hint: {
       select: 'クリップをドラッグで移動、端をドラッグで長さを変更',
@@ -415,7 +448,7 @@ export const editorJa: Pick<Messages, Part> = {
     captions: '字幕',
     groupLabel: (name, n) => `グループ「${name}」: トラック${n}本`,
     trackCount: (n) => `${n}本`,
-    made: { behindSubject: '被写体の後ろ', subject: '被写体', background: '背景', screen: '画面', screenSound: 'PC の音声', webcam: 'ウェブカメラ', mic: 'マイク' },
+    made: { behindSubject: '被写体の後ろ', subject: '被写体', background: '背景', backgroundBlur: '背景のぼかし', screen: '画面', screenSound: 'PC の音声', webcam: 'ウェブカメラ', mic: 'マイク' },
     openGroup: (name) => `グループを開く: ${name}`,
     closeGroup: (name) => `グループを閉じる: ${name}`,
     open: '開く',
@@ -477,7 +510,7 @@ export const editorJa: Pick<Messages, Part> = {
       track: (n) => `トラック${n}本`,
       comment: (n) => `コメント${n}件`,
       marker: (n) => `マーカー${n}個`,
-      sequence: (n) => `シーケンス${n}個`,
+      sequence: (n) => `タイムライン${n}個`,
       asset: (n) => `メディア${n}件`,
     },
     list: (parts) => f.list(parts),

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use ovs_project::caption_words::{even_words, retext, shift_words};
 use ovs_project::plan::Plan;
-use ovs_project::{CaptionLook, CaptionWord, Item, TrackKind, new_id, parse_json};
+use ovs_project::{CaptionLook, CaptionPlace, CaptionWord, Item, TrackKind, new_id, parse_json};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
@@ -32,8 +32,16 @@ const LOOK_KEYS: [&str; 17] = [
     "reveal",
 ];
 
-/// `given` over the look that is there: its fields change, the others stay; null takes the look off.
-fn look_over(now: Option<&CaptionLook>, given: &Value, whose: &str) -> Result<Value, String> {
+/// `given` over the look that is there: its fields change, the others stay; null takes the look off. `track`: the look of
+/// the track, for one line's. Another place without a `dy` starts at that place's own height: what raises words at the
+/// bottom of a tall picture would push them off its top.
+fn look_over(
+    track: Option<&CaptionLook>,
+    now: Option<&CaptionLook>,
+    given: &Value,
+    whose: &str,
+    size: (i64, i64),
+) -> Result<Value, String> {
     if given.is_null() {
         return Ok(Value::Null);
     }
@@ -53,10 +61,17 @@ fn look_over(now: Option<&CaptionLook>, given: &Value, whose: &str) -> Result<Va
         _ => Map::new(),
     };
     look.extend(set.clone());
-    let look = Value::Object(look);
-    parse_json::<CaptionLook>(look.clone())
+    let read = parse_json::<CaptionLook>(Value::Object(look.clone()))
         .map_err(|e| format!("Invalid: the look of {whose}: {e}"))?;
-    Ok(look)
+    let shown = CaptionLook::of(track, now).unwrap_or_default();
+    let place = |l: &CaptionLook| l.place.unwrap_or(CaptionPlace::Bottom);
+    if set.contains_key("place") && !set.contains_key("dy") && place(&read) != place(&shown) {
+        let dy = CaptionLook::fresh_dy(place(&read), size.0, size.1);
+        if dy != shown.dy.unwrap_or(0) {
+            look.insert("dy".into(), json!(dy));
+        }
+    }
+    Ok(Value::Object(look))
 }
 
 /// A line that stays or is new, where it ends up.
@@ -68,6 +83,8 @@ struct Placed {
 
 struct Lines<'a> {
     v: &'a View,
+    /// The track new lines go to, and the look it has once this is done.
+    track: (String, Option<CaptionLook>),
     /// Edits of words and looks, and shorter ends: they fit whatever moves after them.
     first: Vec<Value>,
     /// The lines that change place: `(id, new start, its length while it moves)`.
@@ -78,6 +95,15 @@ struct Lines<'a> {
 }
 
 impl Lines<'_> {
+    /// The look of a track once this is done.
+    fn look_of(&self, track: &str) -> Option<&CaptionLook> {
+        if self.track.0 == track {
+            return self.track.1.as_ref();
+        }
+        let t = self.v.seq.tracks.iter().find(|t| t.id == track)?;
+        t.look.as_ref()
+    }
+
     fn op(&self, op: &str, more: Value) -> Value {
         let mut o = Map::new();
         o.insert("op".into(), json!(op));
@@ -144,7 +170,9 @@ impl Lines<'_> {
             patch.insert("text".into(), text.clone());
         }
         if let Some(look) = line.get("look") {
-            patch.insert("look".into(), look_over(c.look.as_ref(), look, id)?);
+            let on = self.look_of(&self.v.seq.tracks[t].id);
+            let look = look_over(on, c.look.as_ref(), look, id, self.v.size)?;
+            patch.insert("look".into(), look);
         }
         let start = self.at(line, "startSec").unwrap_or(c.start);
         // Only the start given: the line keeps its length.
@@ -200,7 +228,8 @@ impl Lines<'_> {
         let id = new_id("i");
         let mut item = json!({"type": "caption", "id": id, "start": start, "duration": end - start, "text": text, "style": "default"});
         if let Some(look) = line.get("look").filter(|l| !l.is_null()) {
-            item["look"] = look_over(None, look, &format!("\"{text}\""))?;
+            let whose = format!("\"{text}\"");
+            item["look"] = look_over(self.look_of(track), None, look, &whose, self.v.size)?;
         }
         if let Some(words) = line.get("words")
             && let Some(words) = self.words(words, &text, start, end)?
@@ -332,7 +361,7 @@ fn plan(v: &View, a: &Map<String, Value>) -> Result<Plan, String> {
     let lines: Vec<&Map<String, Value>> = lines.iter().filter_map(Value::as_object).collect();
     let look = a.get("look");
     if lines.is_empty() && look.is_none() {
-        return Err("Invalid: give lines or look.".to_string());
+        return Err("Invalid: give lines, look or file.".to_string());
     }
     let adds = lines.iter().any(|l| !l.contains_key("item"));
     let mut ops = Vec::new();
@@ -359,19 +388,27 @@ fn plan(v: &View, a: &Map<String, Value>) -> Result<Plan, String> {
             ));
         }
     } else if adds || look.is_some() {
-        let (made, t) = new_track(&v.raw, "caption", None);
+        let (made, t) = new_track(&v.raw, "caption", None, v.size);
         ops.extend(made);
         track = Some(t.id);
     }
+    let fresh_look = CaptionLook::fresh(v.size.0, v.size.1);
+    let mut look_then = None;
     if let Some(id) = &track {
-        let now = there.and_then(|t| t.look.as_ref());
+        let now = match there {
+            Some(t) => t.look.as_ref(),
+            None => Some(&fresh_look),
+        };
+        look_then = now.cloned();
         // The first line of a track gives it a look: drawn the same in the preview and the render.
-        let fresh = adds && now.is_none() && there.is_none_or(|t| t.items.is_empty());
+        let fresh = adds && now.is_none() && there.is_some_and(|t| t.items.is_empty());
+        let now = now.or(fresh.then_some(&fresh_look));
         let set = match look {
-            Some(l) => Some(look_over(now, l, "the track")?),
-            None => fresh.then(|| json!({})),
+            Some(l) => Some(look_over(None, now, l, "the track", v.size)?),
+            None => fresh.then(|| json!(fresh_look)),
         };
         if let Some(l) = set {
+            look_then = parse_json(l.clone()).ok();
             ops.push(
                 json!({"op": "setTrack", "sequence": v.seq.id, "track": id, "patch": {"look": l}}),
             );
@@ -379,6 +416,7 @@ fn plan(v: &View, a: &Map<String, Value>) -> Result<Plan, String> {
     }
     let mut p = Lines {
         v,
+        track: (track.clone().unwrap_or_default(), look_then),
         first: Vec::new(),
         moves: Vec::new(),
         longer: Vec::new(),

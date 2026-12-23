@@ -2234,3 +2234,160 @@ async fn a_queued_chain_does_nothing_in_another_project() {
     let seq = s.core.get(&format!("/api/sequence/{}", s.seq)).await.json();
     assert_eq!(seq["markers"].as_array().map_or(0, Vec::len), 0, "{seq}");
 }
+
+// --- recordings that stand still ---------------------------------------------------------------------------
+
+/// Slides as `a2`: dark for a second, grey and still for twenty, then bright; a tone from 20 s on. The clip `c2` shows its
+/// seconds 20 to 22, so its mask covers 19 to 23.
+async fn slides(s: &Setup) {
+    let dir = s.core.tmp.path().join("내 100% 프로젝트").join("media");
+    std::fs::create_dir_all(&dir).unwrap();
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x202020:s=64x36:r=30:d=23",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=23",
+        "-vf",
+        "drawbox=enable='between(t,0.99,20.99)':color=0x787878:t=fill,drawbox=enable='gte(t,20.99)':color=0xE0E0E0:t=fill,select='lte(n,30)+gte(n,630)'",
+        "-af",
+        "volume='gte(t,20)':eval=frame",
+        "-fps_mode",
+        "vfr",
+        "-c:v",
+        "mpeg4",
+        "-g",
+        "15",
+        "-c:a",
+        "pcm_s16le",
+        dir.join("슬라이드.mkv").to_str().unwrap(),
+    ]);
+    s.ops(json!([
+        {"op": "addAsset", "asset": {"id": "a2", "path": "media/슬라이드.mkv", "kind": "video", "durationFrames": 690, "srcFps": 30,
+            "width": 64, "height": 36, "hasAudio": true, "vfr": true, "proxy": null, "meta": {}}},
+        {"op": "addItem", "sequence": s.seq, "track": s.v1, "item": {"id": "c2", "type": "clip", "asset": "a2", "start": 200, "in": 600, "out": 660,
+            "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}}}
+    ]))
+    .await;
+}
+
+/// What ffmpeg writes to its output for `args`.
+fn piped(args: &[&str]) -> Vec<u8> {
+    let r = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error"])
+        .args(args)
+        .arg("-")
+        .output()
+        .unwrap();
+    assert!(
+        r.status.success(),
+        "{args:?} {}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    r.stdout
+}
+
+/// How bright the frames are, `d`ark, `g`rey or `b`right, as `<count><letter>` for each run. `input` ends with the file.
+fn runs(input: &[&str], filters: &str) -> String {
+    let vf = format!("{filters}scale=1:1:flags=area,format=gray");
+    let raw = ["-vf", &vf, "-fps_mode", "passthrough", "-f", "rawvideo"];
+    let mut out: Vec<(char, usize)> = vec![];
+    for v in piped(&[input, &raw].concat()) {
+        let c = match v {
+            0..=75 => 'd',
+            76..=170 => 'g',
+            _ => 'b',
+        };
+        match out.last_mut() {
+            Some((l, n)) if *l == c => *n += 1,
+            _ => out.push((c, 1)),
+        }
+    }
+    out.iter().map(|(c, n)| format!("{n}{c}")).collect()
+}
+
+/// The core tells the engine where to read: the slide that stands there, not the next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_engine_is_told_where_a_slide_begins() {
+    let s = setup().await;
+    real_source(&s);
+    slides(&s).await;
+    let ask = |item: &str| json!({"item": item, "target": {"points": [{"x": 0.5, "y": 0.5, "keep": true}]}, "method": "select", "actor": human()});
+    mask_job(&s, ask("c2")).await;
+    let cutout = json!({"item": "c2", "method": "cutout", "actor": human()});
+    mask_job(&s, cutout).await;
+    let find = json!({"item": "c2", "query": "cup", "atSec": 7.0});
+    let r = s.api("POST", "/api/vfx/find", Some(find)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    mask_job(&s, ask("c1")).await;
+    let removal = json!({"item": "c2", "target": {"what": "cup"}, "actor": human()});
+    effect(&s, "/api/vfx/remove-object", removal).await;
+    let jobs = s.engine_jobs();
+    let read = |i: usize| {
+        let source = &jobs[i]["inputs"]["source"];
+        let r = &source["read"];
+        let Some(ss) = r["ss"].as_str() else {
+            return "as before".to_string();
+        };
+        let filters: Vec<&str> = (r["filters"].as_array().unwrap().iter())
+            .map(|f| f.as_str().unwrap())
+            .collect();
+        let input = ["-ss", ss, "-t", r["t"].as_str().unwrap(), "-i"];
+        let file = [source["path"].as_str().unwrap()];
+        runs(&[&input[..], &file].concat(), &(filters.join(",") + ","))
+    };
+    let got: Vec<(String, String)> = (0..jobs.len())
+        .map(|i| (jobs[i]["runner"].as_str().unwrap().to_string(), read(i)))
+        .collect();
+    let want = [
+        ("sam-mask", "60g60b"),
+        ("matte", "60g60b"),
+        // Its eleventh frame: still the slide.
+        ("detect", "1g"),
+        // Pictures that come evenly.
+        ("sam-mask", "as before"),
+        // The removal: found (in the middle, where the next slide begins), followed, painted out.
+        ("detect", "1b"),
+        ("sam-mask", "60g60b"),
+        ("inpaint", "60g60b"),
+    ]
+    .map(|(a, b)| (a.to_string(), b.to_string()));
+    assert_eq!(got, want);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_masked_preview_shows_the_slide_that_stands_there() {
+    let s = setup().await;
+    slides(&s).await;
+    mask_job(
+        &s,
+        json!({"item": "c2", "method": "cutout", "actor": human()}),
+    )
+    .await;
+    let mask = s.clip("c2").await["mask"]["asset"].clone();
+    let mask = mask.as_str().unwrap();
+    let url = format!("/api/vfx/preview?asset=a2&mask={mask}&invert=0&feather=0&grow=0");
+    let r = s.api("GET", &url, None).await.json();
+    let j = job_done(&s, r["job"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let dir = s.core.tmp.path().join("내 100% 프로젝트");
+    let file = dir.join(r["path"].as_str().unwrap());
+    let file = file.to_str().unwrap();
+    assert_eq!(runs(&["-i", file], ""), "60g60b");
+    // Its sound is that of the same seconds: the tone comes after one.
+    let pcm = piped(&["-i", file, "-ac", "1", "-ar", "8000", "-f", "s16le"]);
+    let loud: Vec<bool> = (pcm.as_chunks::<2>().0.chunks(800))
+        .map(|c| {
+            c.iter()
+                .any(|b| i16::from_le_bytes(*b).unsigned_abs() > 500)
+        })
+        .collect();
+    assert_eq!(
+        loud.iter().position(|l| *l).map(|n| n / 2),
+        Some(5),
+        "{loud:?}"
+    );
+}

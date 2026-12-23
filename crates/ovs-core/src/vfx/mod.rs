@@ -1,11 +1,15 @@
 //! VFX (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): masks on clips made by jobs (SAM 2.1
 //! tracking, BiRefNet cut-outs), finding objects by words, and the apply rules. People (studio), people through the
 //! agent and the agent on its own all use these same functions.
+pub(crate) mod choice;
 pub mod effects;
 pub mod geometry;
+pub(crate) mod new_file;
+mod parts;
 pub mod pick;
 pub mod preview;
 pub mod routes;
+mod upscale;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -20,6 +24,8 @@ use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
+use crate::models::download;
+use crate::models::pictures::CUT_OUT;
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
 use crate::track::steady::Steadying;
@@ -84,6 +90,20 @@ pub struct Hint {
 }
 
 impl Hint {
+    /// From the picture as it is shown to the pixels a model gets when it decodes `file`: other ones when they are not
+    /// square.
+    fn decoded(mut self, file: &Path) -> Self {
+        if let Some(s) = ovs_media::picture_facts(file).filter(|s| s.shown != s.decoded) {
+            let x = f64::from(s.decoded.0) / f64::from(s.shown.0);
+            let y = f64::from(s.decoded.1) / f64::from(s.shown.1);
+            self.r#box = self.r#box.map(|b| [b[0] * x, b[1] * y, b[2] * x, b[3] * y]);
+            for p in &mut self.points {
+                (p.0, p.1) = (p.0 * x, p.1 * y);
+            }
+        }
+        self
+    }
+
     fn inputs(&self) -> Value {
         let mut v = json!({ "atSec": self.at_sec });
         if let Some(b) = self.r#box {
@@ -109,6 +129,7 @@ pub struct Found {
     pub clip: ClipItem,
     pub fps: f64,
     pub out_size: (f64, f64),
+    /// The picture's size as it is shown (the asset has the stored one).
     pub src_size: (f64, f64),
     pub src_path: PathBuf,
     pub src_kind: AssetKind,
@@ -221,17 +242,22 @@ fn locate(dir: &Path, state: &State, item: &str, sequence: Option<&str>) -> ApiR
                     return Err(ApiError::invalid(format!("{item} is sound, not a picture")));
                 }
                 let p = &state.project;
+                let size = p.frame_of(seq);
+                let (w, h) = (size.width as f64, size.height as f64);
+                let src_path = crate::import::resolve(dir, &a.path);
+                let shown = (a.kind == AssetKind::Video).then_some(&src_path);
+                let shown = shown.and_then(|f| ovs_media::shown_size(f));
                 return Ok(Found {
                     sequence: sid.clone(),
                     track: t.id.clone(),
                     clip: c.clone(),
                     fps: p.fps,
-                    out_size: (p.width as f64, p.height as f64),
-                    src_size: (
-                        a.width.unwrap_or(p.width as f64),
-                        a.height.unwrap_or(p.height as f64),
-                    ),
-                    src_path: crate::import::resolve(dir, &a.path),
+                    out_size: (w, h),
+                    src_size: match shown {
+                        Some((w, h)) => (f64::from(w), f64::from(h)),
+                        None => (a.width.unwrap_or(w), a.height.unwrap_or(h)),
+                    },
+                    src_path,
                     src_kind: a.kind,
                     // Asset lengths are in project frames.
                     src_duration_sec: a.duration_frames as f64 / p.fps,
@@ -251,7 +277,7 @@ fn outside() -> ApiError {
     )
 }
 
-/// Turns a target into a hint in source pixels (words are found later, inside the job).
+/// Turns a target into a hint in the pixels of the decoded source (words are found later, inside the job).
 pub fn resolve_target(
     svc: &ProjectService,
     f: &Found,
@@ -297,7 +323,10 @@ pub fn resolve_target(
             h.r#box = Some(steadying.box_to_file(frame, b.ok_or_else(outside)?));
         }
     }
-    Ok(h)
+    Ok(match f.src_kind {
+        AssetKind::Video => h.decoded(&f.src_path),
+        _ => h,
+    })
 }
 
 /// The installed model for a runner (the shipped one first), or 409 `NeedsModel` naming the one to install.
@@ -326,8 +355,10 @@ pub fn pick_model(m: &Models, runner: &str) -> ApiResult<Recipe> {
         Some(r) => (
             r.id.clone(),
             format!(
-                "This needs {} ({:.1} GB download), which is not installed yet. Install it first (install_model {}).",
-                r.name, r.disk_gb, r.id
+                "This needs {} (download: {}), which is not installed yet. Install it first (install_model {}).",
+                r.name,
+                download::now(m, r).text,
+                r.id
             ),
         ),
         None => (
@@ -336,6 +367,9 @@ pub fn pick_model(m: &Models, runner: &str) -> ApiResult<Recipe> {
         ),
     };
     let mut e = ApiError::new(StatusCode::CONFLICT, "NeedsModel", msg);
+    if let Some(r) = want {
+        e = e.with_fields(json!({"modelName": r.name, "download": download::now(m, r)}));
+    }
     e.item = Some(id);
     Err(e)
 }
@@ -351,6 +385,7 @@ pub(crate) async fn engine(
 ) -> Result<Value, JobError> {
     std::fs::create_dir_all(out).map_err(JobError::failed)?;
     let given = inputs.as_object().cloned().unwrap_or_default();
+    let given = crate::models::reads::with_read(&given).await?;
     let job = crate::models::generate::engine_job(r, &given, out);
     // An agent's model runs in the environment made for it.
     let python = crate::models::install::python_for(m, r);
@@ -605,7 +640,8 @@ pub enum Method {
     Cutout,
 }
 
-/// Starts a mask job for a clip. The result goes on the clip by the apply rules.
+/// Starts a mask job for a clip. The result goes on the clip by the apply rules. `model`: the one to cut out with, for this
+/// time ([`choice`]).
 #[allow(clippy::too_many_arguments)]
 pub fn start_mask(
     m: Arc<Models>,
@@ -616,19 +652,21 @@ pub fn start_mask(
     target: Option<&Target>,
     method: Method,
     at_sec: Option<f64>,
+    model: Option<&str>,
     actor: Actor,
     run_id: Option<String>,
     after: After,
 ) -> ApiResult<Job> {
     let f = find_clip(&svc, item, sequence)?;
-    let recipe = pick_model(
-        &m,
-        if method == Method::Select {
-            "sam-mask"
-        } else {
-            "matte"
-        },
-    )?;
+    let recipe = match (method, model) {
+        (Method::Cutout, _) => choice::choose(&m, CUT_OUT, model)?,
+        (Method::Select, None) => pick_model(&m, "sam-mask")?,
+        (Method::Select, Some(_)) => {
+            return Err(ApiError::invalid(
+                "model is for a cut-out of the main subject: leave it out when a target is given",
+            ));
+        }
+    };
     let finder = match target {
         Some(Target::What { .. }) => Some(pick_model(&m, "detect")?),
         _ => None,
@@ -650,7 +688,7 @@ pub fn start_mask(
         if let (Some(what), Some(finder)) = (hint.what.clone(), finder) {
             ctx.log(format!("Looking for \"{what}\"…"));
             let r = engine(&m, &ctx, &finder, &out.join("find"), json!({
-                "source": { "path": f.src_path.to_string_lossy() }, "query": what, "atSec": hint.at_sec }), (0.0, 0.1)).await?;
+                "source": { "path": f.src_path.to_string_lossy() }, "query": what, "atSec": hint.at_sec, "fps": f.fps }), (0.0, 0.1)).await?;
             let best = r["objects"].as_array().and_then(|o| o.first()).cloned();
             let Some(best) = best else {
                 return Err(JobError::failed(format!("Nothing like \"{what}\" was found on that frame.")));
@@ -660,18 +698,22 @@ pub fn start_mask(
                 hint.r#box = Some([b[0], b[1], b[2], b[3]]);
             }
         }
-        let (from, to) = f.mask_range();
-        let mut inputs = hint.inputs();
-        inputs["source"] = json!({ "path": f.src_path.to_string_lossy() });
-        inputs["fromSec"] = json!(from);
-        inputs["toSec"] = json!(to);
-        inputs["fps"] = json!(f.fps);
-        if method == Method::Cutout {
-            inputs["output"] = json!("mask");
-        }
         ctx.log(format!("Making the mask with {}…", recipe.name));
-        let r = engine(&m, &ctx, &recipe, &out, inputs, (0.1, 0.9)).await?;
-        let asset = unless_cancelled(&ctx, encode_mask(&f, &out, &rel, &r)).await?;
+        let asset = if method == Method::Cutout && !choice::by_runner(&recipe, CUT_OUT) {
+            cut_out_asset(&m, &ctx, &recipe, &f, &out, &rel).await?
+        } else {
+            let (from, to) = f.mask_range();
+            let mut inputs = hint.inputs();
+            inputs["source"] = json!({ "path": f.src_path.to_string_lossy() });
+            inputs["fromSec"] = json!(from);
+            inputs["toSec"] = json!(to);
+            inputs["fps"] = json!(f.fps);
+            if method == Method::Cutout {
+                inputs["output"] = json!("mask");
+            }
+            let r = engine(&m, &ctx, &recipe, &out, inputs, (0.1, 0.9)).await?;
+            unless_cancelled(&ctx, encode_mask(&f, &out, &rel, &r)).await?
+        };
         work.keep();
         let _ = std::fs::remove_dir_all(out.join("find"));
         let clip = f.made_for();
@@ -681,7 +723,61 @@ pub fn start_mask(
             Landing::Edit(Box::new(Edit { actor, run_id, edit: What::Mask { made_for: clip, asset, after } }))
         })
         .await
+        .map(|v| made_with(v, &recipe))
     }).with_size(size).about(subject)))
+}
+
+/// A job's result with the model that did it.
+fn made_with(mut result: Value, r: &Recipe) -> Value {
+    if result.is_object() {
+        result["model"] = choice::named(r);
+    }
+    result
+}
+
+/// The mask asset of a cut-out by a model that keeps the contract ([`parts`]).
+async fn cut_out_asset(
+    m: &Models,
+    ctx: &JobCtx,
+    r: &Recipe,
+    f: &Found,
+    out: &Path,
+    rel: &str,
+) -> Result<Value, JobError> {
+    let image = f.src_kind == AssetKind::Image;
+    let made = out.join("mask.mkv");
+    parts::cut_out(m, ctx, r, f, out, &made, (0.1, 0.95)).await?;
+    let name = if image { "mask.png" } else { "mask.mkv" };
+    if image {
+        parts::still(ctx, &made, &out.join(name)).await?;
+        let _ = std::fs::remove_file(&made);
+    }
+    (crate::import::on_disk(&out.join(name)).await).map_err(JobError::failed)?;
+    let (n, (from, _)) = (parts::range(f).frames, f.mask_range());
+    let over = (from, from + n as f64 / f.fps);
+    Ok(mask_asset(
+        f,
+        format!("{rel}/{name}"),
+        n as i64,
+        f.fps,
+        over,
+    ))
+}
+
+/// The asset JSON of a mask of `f`: `n` frames at `fps`, over these seconds of the source.
+fn mask_asset(f: &Found, path: String, n: i64, fps: f64, (from, to): (f64, f64)) -> Value {
+    let image = f.src_kind == AssetKind::Image;
+    json!({
+        "id": ovs_project::new_id("a"),
+        "path": path,
+        "kind": if image { "image" } else { "video" },
+        "durationFrames": if image { 0 } else { n },
+        "srcFps": if image { Value::Null } else { json!(fps) },
+        "width": f.src_size.0, "height": f.src_size.1,
+        "hasAudio": false, "vfr": false, "proxy": null, "meta": {},
+        "role": "mask", "of": f.clip.asset,
+        "maskFromSec": from, "maskToSec": if image { 0.0 } else { to },
+    })
 }
 
 /// Removes the frames `frames` (a pattern in the job's folder `out`) once they are encoded.
@@ -738,17 +834,7 @@ pub(crate) async fn encode_mask(
         .await?;
     }
     clear_frames(out, frames);
-    Ok(json!({
-        "id": ovs_project::new_id("a"),
-        "path": format!("{rel}/{name}"),
-        "kind": if image { "image" } else { "video" },
-        "durationFrames": if image { 0 } else { n },
-        "srcFps": if image { Value::Null } else { json!(fps) },
-        "width": f.src_size.0, "height": f.src_size.1,
-        "hasAudio": false, "vfr": false, "proxy": null, "meta": {},
-        "role": "mask", "of": f.clip.asset,
-        "maskFromSec": from, "maskToSec": if image { 0.0 } else { to },
-    }))
+    Ok(mask_asset(f, format!("{rel}/{name}"), n, fps, (from, to)))
 }
 
 /// Changes or removes a clip's mask (`setItem`).
@@ -820,7 +906,7 @@ pub async fn find(
                     &recipe,
                     &out,
                     json!({
-            "source": { "path": f2.src_path.to_string_lossy() }, "query": q, "atSec": at }),
+            "source": { "path": f2.src_path.to_string_lossy() }, "query": q, "atSec": at, "fps": f2.fps }),
                     (0.0, 1.0),
                 )
                 .await;

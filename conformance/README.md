@@ -17,7 +17,7 @@ conformance/
   keys/timemap.json a clip speed map -> keyTime, speedLength, … (clip speed stage 2; TS timemap.ts, Rust timemap.rs)
   keys/cuts.json   transitions, fades -> cutLook, rampOpacity, rampGain, sequenceCuts, heldFrames, layerValuesAt
                                                          (TS cuts.ts, Rust cuts.rs)
-  plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, … then applyOps (TS plan.ts, Rust plan.rs)
+  plan/plan-cases.json a planned timeline edit -> rippleDelete, moveItems, pasteSettings, … then applyOps (TS plan.ts, settings.ts, replace.ts, Rust plan.rs, settings.rs, replace.rs)
   captions/stack.json captions shown together -> stackShifts / stack_shifts (TS caption-stack.ts, Rust ovs-render caption_stack.rs)
   captions/words.json the times of a caption's words -> retext, cutWords, … (TS caption-words.ts, Rust caption_words.rs;
                                                          written by scripts/gen-caption-words.ts)
@@ -100,7 +100,8 @@ Case files: `versions` (expect/StaleVersion, R14 ABA, R17, coalesced inverse, re
 `errors` (NotFound/Invalid/malformed, atomic batch), `id-rules` (I5), `tracks-markers-comments`,
 `assets-sequences`, `inverse` (forward + undo case for every op), `inverse-order` (R15/R19 index handling),
 `scale` (5,000 items), `set-track` (a track's off switch), `track-fields` (track fields, `moveTrack`, `removeTrack` with
-its items, locked tracks, clip `link`s, marker colours), `blur` (blur items: R16, checks, trim, split, set), `caption-looks` (the `look` of a caption track and of a line).
+its items, locked tracks, clip `link`s, marker colours), `blur` (blur items: R16, checks, trim, split, set), `caption-looks` (the `look` of a caption track and of a line),
+`caption-heard` (a line a speech model wrote, until somebody changes it).
 
 ## `history/*.json`: undo-plan cases
 
@@ -232,8 +233,13 @@ lead to, item versions, markers and comments included: a plan names each item it
 - `rippleDelete { items }`, `detachAudio { items }`, `duplicateItems { items }`; ids that are not there are passed over
 - `closeGap { track, at }`: the empty place at frame `at` of that track; nothing when an item is there or none follows
 - `insertGap { at, length, tracks? }` (`tracks` absent: every track that follows cuts, and the markers and comments)
+- `placeClip { track, clip, mode: "insert" | "overwrite", linked? }` (`linked` absent: true): `packages/project/src/place.ts`, which has its rules
 - `moveItems { items, delta, trackDelta, kind?, keepTracks? }` (`trackDelta` counts tracks of the item's kind in the
   file's order; `kind` absent: items of every kind change tracks)
+- `pasteSettings { from, items, what, keys, at? }`: `from` copied as `copyItems` does (without what is linked to them), its
+  parts `what` put on `items`; `at`: the playhead then, counted from the first copied one's start (`settings.ts`)
+- `replaceClip { item, asset, linked?, from?, short? }`: the file put in the clip and in what is linked to it with the same
+  file (`linked` false: not there); `said` is what the plan tells beside its ops (`replace.ts`)
 
 The three ripples (`rippleDelete`, `closeGap`, `insertGap` without `tracks`) leave locked tracks and those with `ripple` false
 as they are, but for a track the edit is made on. A clip on a `ripple: false` track that shares a `link` with one that goes,

@@ -8,6 +8,8 @@ import { agentBusy, useStudio } from '../store'
 import { withBeats } from '../sound/beats'
 import { isMenuKey, placeMenu, type Rect } from '../ui/ContextMenu'
 import { Leave, useLeaving } from '../ui/Leave'
+import { CopyChapters } from './CopyChapters'
+import { focusTimeline } from './focus'
 import { contentEnd, frameAt, xOf } from './hitTest'
 import { clearRange, markBeside, marksInSight, nudgeMarker, saveMarker, removeMarker, useMarks, withEdge } from './marks'
 import { timeCode } from './time'
@@ -159,7 +161,13 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
   const tabStop = keep?.id ?? shown[0]?.marker.id
 
   const focusMark = (id: string | null) => requestAnimationFrame(() => (id ? box.current?.querySelector<HTMLElement>(`[data-marker="${id}"]`) : box.current?.closest<HTMLElement>('.timeline-wrap'))?.focus({ preventScroll: true }))
-  const edit = (id: string) => !held && useMarks.setState({ open: id })
+  /** Opened with a key on the marker itself: then the focus goes back there. */
+  const byKey = useRef(false)
+  const edit = (id: string, key = false) => {
+    if (held) return
+    byKey.current = key
+    useMarks.setState({ open: id })
+  }
   const remove = (marker: Marker) => {
     if (held) return
     const next = markBeside(sequence.markers, marker.at, 1) ?? markBeside(sequence.markers, marker.at, -1)
@@ -169,7 +177,7 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
   }
   const onMarkKey = (e: React.KeyboardEvent, marker: Marker) => {
     const step = e.code === 'Comma' ? -1 : e.code === 'Period' ? 1 : 0
-    if (e.key === 'Enter' || isMenuKey(e)) edit(marker.id)
+    if (e.key === 'Enter' || isMenuKey(e)) edit(marker.id, true)
     else if (e.key === 'Delete' || e.key === 'Backspace') {
       // Held down it would go on to the next marker, which has the focus then.
       if (!e.repeat) remove(marker)
@@ -306,6 +314,9 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
           <MarkPopover
             key={openMark.id}
             marker={openMark}
+            markers={sequence.markers}
+            fps={fps}
+            end={contentEnd(sequence.tracks.filter((t) => !t.muted))}
             time={tc(openMark.at)}
             place={() => box.current?.querySelector(`[data-marker="${openMark.id}"]`)?.getBoundingClientRect()}
             onDraft={setDraft}
@@ -319,7 +330,11 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
               setDraft(null)
               remove(openMark)
             }}
-            onBack={() => focusMark(openMark.id)}
+            onBack={() => {
+              if (byKey.current) focusMark(openMark.id)
+              else focusTimeline()
+              byKey.current = false
+            }}
           />
         )}
       </Leave>
@@ -339,7 +354,7 @@ const looks = (k: Marker): Look => ({ label: k.label, color: k.color ?? null })
 type Draft = Partial<Look>
 
 /** A marker's name and colour. Enter or leaving it keeps what was changed (one edit), Escape gives it up. */
-function MarkPopover({ marker, time, place, onDraft, onDone, onRemove, onBack }: { marker: Marker; time: string; place(): DOMRect | undefined; onDraft(d: Draft): void; onDone(d: Draft | null): void; onRemove(): void; onBack(): void }) {
+function MarkPopover({ marker, markers, fps, end, time, place, onDraft, onDone, onRemove, onBack }: { marker: Marker; markers: readonly Marker[]; fps: number; end: number; time: string; place(): DOMRect | undefined; onDraft(d: Draft): void; onDone(d: Draft | null): void; onRemove(): void; onBack(): void }) {
   const m = useT()
   const tl = m.timeline
   const ref = useRef<HTMLDivElement>(null)
@@ -418,6 +433,8 @@ function MarkPopover({ marker, time, place, onDraft, onDone, onRemove, onBack }:
           )
         })}
       </div>
+      {/* With the name as it is being written. */}
+      {marker.kind === 'chapter' && <CopyChapters markers={markers.map((x) => (x.id === marker.id ? { ...x, label: look.label } : x))} fps={fps} from={0} to={end} />}
       <div className="mark-popover-actions">
         <button type="button" className="danger" onClick={onRemove}>
           {tl.markRemove}

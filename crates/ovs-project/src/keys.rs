@@ -142,6 +142,117 @@ pub fn keys_at(keys: &[Key], f: f64) -> f64 {
     k0.v + (k1.v - k0.v) * ease_at(k0.ease.unwrap_or(Ease::Linear), t)
 }
 
+/// The two handles that draw the segment from `a` to `b` as it is now, whatever its ease (`handlesOf` in keys.ts):
+/// `None` for a held one, which no curve is.
+fn handles_of(a: &Key, b: &Key) -> Option<(Handle, Handle)> {
+    let d = b.v - a.v;
+    let h = |x: f64, v: f64| Handle { x, v };
+    Some(match a.ease.unwrap_or(Ease::Linear) {
+        Ease::Bezier => (a.out.unwrap_or(FLAT_HANDLE), b.r#in.unwrap_or(FLAT_HANDLE)),
+        Ease::Linear => (h(1.0 / 3.0, d / 3.0), h(1.0 / 3.0, -d / 3.0)),
+        Ease::In => (h(1.0 / 3.0, 0.0), h(1.0 / 3.0, -d)),
+        Ease::Out => (h(1.0 / 3.0, d), h(1.0 / 3.0, 0.0)),
+        Ease::InOut => (h(0.65, 0.0), h(0.65, 0.0)),
+        Ease::Hold => return None,
+    })
+}
+
+/// `keys` with one more at frame `f` that has the value they have there, the motion left as it is (`addKeyAt` in
+/// keys.ts, operation for operation): a curved segment is cut in two, a held or straight one goes on as it was.
+pub fn add_key_at(keys: &[Key], f: i64) -> Vec<Key> {
+    let mut out = keys.to_vec();
+    if keys.iter().any(|k| k.f == f) {
+        return out;
+    }
+    let v = keys_at(keys, f as f64);
+    let plain = Key {
+        f,
+        v,
+        ..Key::default()
+    };
+    let next = keys.iter().position(|k| k.f > f);
+    let Some(i) = next.filter(|i| *i > 0).map(|i| i - 1) else {
+        out.insert(next.unwrap_or(keys.len()), plain);
+        return out;
+    };
+    let (a, b) = (keys[i], keys[i + 1]);
+    let Some((from, into)) =
+        handles_of(&a, &b).filter(|_| a.ease.is_some_and(|e| e != Ease::Linear))
+    else {
+        out.insert(
+            i + 1,
+            Key {
+                ease: a.ease,
+                ..plain
+            },
+        );
+        return out;
+    };
+    let a = Key {
+        ease: Some(Ease::Bezier),
+        out: Some(from),
+        ..a
+    };
+    let b = Key {
+        r#in: Some(into),
+        ..b
+    };
+    out.splice(i..i + 2, split_curve(&a, &b, f));
+    out
+}
+
+/// A `bezier` segment cut at frame `f`: the three keys that draw the same curve (`splitCurve` in keys.ts).
+fn split_curve(a: &Key, b: &Key, f: i64) -> [Key; 3] {
+    let o = a.out.unwrap_or(FLAT_HANDLE);
+    let n = b.r#in.unwrap_or(FLAT_HANDLE);
+    let span = (b.f - a.f) as f64;
+    let t = (f - a.f) as f64 / span;
+    let p = [
+        [0.0, a.v],
+        [o.x, a.v + o.v],
+        [1.0 - n.x, b.v + n.v],
+        [1.0, b.v],
+    ];
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..HALVINGS {
+        let s = (lo + hi) / 2.0;
+        let u = 1.0 - s;
+        if 3.0 * u * u * s * p[1][0] + 3.0 * u * s * s * p[2][0] + s * s * s < t {
+            lo = s;
+        } else {
+            hi = s;
+        }
+    }
+    let s = (lo + hi) / 2.0;
+    let mix = |g: [f64; 2], h: [f64; 2]| [g[0] + (h[0] - g[0]) * s, g[1] + (h[1] - g[1]) * s];
+    let (ab, bc, cd) = (mix(p[0], p[1]), mix(p[1], p[2]), mix(p[2], p[3]));
+    let (abc, bcd) = (mix(ab, bc), mix(bc, cd));
+    let mid = mix(abc, bcd);
+    let handle = |x: f64, v: f64| {
+        Some(Handle {
+            x: x.clamp(0.0, 1.0),
+            v,
+        })
+    };
+    [
+        Key {
+            out: handle(ab[0] / t, ab[1] - a.v),
+            ..*a
+        },
+        Key {
+            f,
+            v: mid[1],
+            ease: Some(Ease::Bezier),
+            r#in: handle((t - abc[0]) / t, abc[1] - mid[1]),
+            out: handle((bcd[0] - t) / (1.0 - t), bcd[1] - mid[1]),
+        },
+        Key {
+            r#in: handle((1.0 - cd[0]) / (1.0 - t), cd[1] - b.v),
+            ..*b
+        },
+    ]
+}
+
 /// The item's own key time `cut` frames after its start on the timeline: a clip's source frames (through its time map
 /// when it has speed, see [`clip_key_frame`]), a scene's scene frames. The one place this mapping lives in Rust
 /// (`itemKeyFrame` in `packages/project/src/resolve.ts`).

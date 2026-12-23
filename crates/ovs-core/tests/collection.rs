@@ -34,12 +34,22 @@ impl ovs_core::agent_install::Fetch for Site {
             return Ok(serde_json::to_vec(&of).unwrap());
         }
         url.strip_prefix(URL)
+            .or_else(|| url.strip_prefix("https://github.com"))
             .and_then(|p| self.files.lock().unwrap().get(p).cloned())
             .ok_or_else(|| std::io::Error::other("404"))
     }
 }
 
 impl Site {
+    /// The file of a release: `path` is what follows `https://github.com`. After [`publish`](Self::publish), which clears.
+    pub(crate) fn put(&self, path: &str, bytes: &[u8]) {
+        self.files.lock().unwrap().insert(path.into(), bytes.into());
+    }
+
+    pub(crate) fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+
     /// Publishes `entries` (each its files by name) as the list made on `day`, with `more` in the index.
     pub(crate) fn publish(&self, day: &str, entries: &[Vec<(&str, String)>], more: Value) {
         use ed25519_dalek::Signer;
@@ -107,7 +117,7 @@ fn not_tried() -> Value {
     json!({"builds": {"nvidia": {"state": "not-tried"}, "cpu": {"state": "not-tried"}}})
 }
 
-async fn start() -> (Setup, Arc<Site>) {
+pub(crate) async fn start() -> (Setup, Arc<Site>) {
     let site = Arc::new(Site::default());
     let s = setup_with(site.clone()).await;
     s.models
@@ -117,11 +127,11 @@ async fn start() -> (Setup, Arc<Site>) {
     (s, site)
 }
 
-async fn refresh(s: &Setup) -> Result<usize, String> {
+pub(crate) async fn refresh(s: &Setup) -> Result<usize, String> {
     registry::refresh_with_key(&s.models, URL, &test_key().verifying_key().to_bytes()).await
 }
 
-async fn install(s: &Setup, id: &str, body: Value) -> Value {
+pub(crate) async fn install(s: &Setup, id: &str, body: Value) -> Value {
     let r = s
         .core
         .api("POST", &format!("/api/models/{id}/install"), Some(body))
@@ -132,7 +142,7 @@ async fn install(s: &Setup, id: &str, body: Value) -> Value {
     job_done(&s.core, r.json()["id"].as_str().unwrap()).await
 }
 
-async fn remove(s: &Setup, id: &str) {
+pub(crate) async fn remove(s: &Setup, id: &str) {
     let r = s
         .core
         .api("DELETE", &format!("/api/models/{id}"), None)
@@ -140,7 +150,7 @@ async fn remove(s: &Setup, id: &str) {
     assert_eq!(r.status, 200, "{}", r.text());
 }
 
-async fn card(s: &Setup, id: &str) -> Option<Value> {
+pub(crate) async fn card(s: &Setup, id: &str) -> Option<Value> {
     let v = s
         .core
         .api("GET", "/api/models/store?noHf=1", None)

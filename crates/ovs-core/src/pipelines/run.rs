@@ -128,14 +128,16 @@ pub fn random_seed(taken: &[i64]) -> ApiResult<i64> {
     }
 }
 
-fn model_missing(id: &str, r: Option<&Recipe>) -> ApiError {
+fn model_missing(m: &Models, id: &str, r: Option<&Recipe>) -> ApiError {
     match r {
         Some(r) => ApiError::new(
             StatusCode::CONFLICT,
             "ModelNotInstalled",
             format!(
-                "The pipeline declares {}, which is not installed. Install it first (install_model {}, about {:.0} GB).",
-                r.name, r.id, r.disk_gb
+                "The pipeline declares {}, which is not installed. Install it first (install_model {}, download: {}).",
+                r.name,
+                r.id,
+                crate::models::download::now(m, r).text
             ),
         )
         .with_fields(json!({"model": r.id, "modelName": r.name, "whyCode": "modelNotInstalled"})),
@@ -275,7 +277,8 @@ fn made_of(card: &RecipeCard, models: &[Recipe], addons: &[Addon]) -> Map<String
                 .repo
                 .as_ref()
                 .or_else(|| r.files.first().map(|f| &f.repo))
-                .map(|repo| format!("https://huggingface.co/{repo}"));
+                .map(|repo| format!("https://huggingface.co/{repo}"))
+                .or_else(|| crate::models::release::page_of(r));
             (
                 label,
                 made_item(
@@ -376,7 +379,7 @@ pub fn prepare(m: &Models, svc: &ProjectService, ask: Ask) -> ApiResult<Request>
         let r = m.recipe(id);
         match r {
             Some(r) if m.installed(id) => models.push(r),
-            r => return Err(model_missing(id, r.as_ref())),
+            r => return Err(model_missing(m, id, r.as_ref())),
         }
     }
     let show_adult = crate::settings::load_settings(&m.paths.home).show_adult_addons;
@@ -714,6 +717,7 @@ async fn one_shot(
         .cloned()
         .unwrap_or_default();
     ctx.log(format!("Running {} for the pipeline…", r.name));
+    let inputs = crate::models::reads::with_read(&inputs).await?;
     let mut job = engine_job(r, &inputs, &dest);
     job["offline"] = json!(true);
     job["modelFiles"] = Value::Object(

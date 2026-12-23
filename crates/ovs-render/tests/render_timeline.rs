@@ -18,8 +18,8 @@ use ovs_render::scene::{
 };
 use ovs_render::{
     Format, GraphOptions, PreflightError, Preset, Progress, Range, RenderError, RenderOutput,
-    RenderStage, TimelineRenderReq, build_graph, chunk_ranges, parse_loudness, part_file, preset,
-    render_timeline, resolve_timeline, saved_as,
+    RenderStage, TimelineRenderReq, build_graph, chunk_ranges, part_file, preset, render_timeline,
+    resolve_timeline, saved_as,
 };
 use serde_json::Map;
 use std::collections::HashSet;
@@ -114,10 +114,13 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
         sound: None,
         beats: None,
         speed_cut: None,
+        smooth: None,
         duration: None,
         transition: None,
         fade_in: None,
         fade_out: None,
+        sound_fade_in: None,
+        sound_fade_out: None,
     })
 }
 
@@ -141,6 +144,7 @@ fn asset(id: &str, path: &str, kind: AssetKind, frames: i64) -> Asset {
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: None,
+        marks: None,
     }
 }
 
@@ -239,6 +243,7 @@ fn build(o: BuildOpts) -> Built {
         style: "default".into(),
         look: None,
         words: None,
+        heard: None,
     }));
     let seq_id = sequence.id.clone();
     Built {
@@ -307,31 +312,10 @@ async fn duration(file: &Path) -> f64 {
     ovs_media::probe(file).await.unwrap().duration_sec
 }
 
-/// Integrated loudness and true peak of a file's audio, measured with a loudnorm analysis pass.
+/// Integrated loudness and true peak of a file's audio.
 async fn loudness(file: &Path) -> (f64, f64) {
-    let args: Vec<OsString> = [
-        "-hide_banner",
-        "-i",
-        &file.to_string_lossy(),
-        "-vn",
-        "-af",
-        "loudnorm=I=-14:TP=-1:LRA=11:print_format=json",
-        "-f",
-        "null",
-        "-",
-    ]
-    .iter()
-    .map(OsString::from)
-    .collect();
-    let out = ovs_media::run(
-        &ovs_media::ffmpeg_path().unwrap(),
-        &args,
-        Default::default(),
-    )
-    .await
-    .unwrap();
-    let m = parse_loudness(&out.stderr).expect("loudness measured");
-    (m.i, m.tp)
+    let m = ovs_media::measure_loudness(file).await.unwrap();
+    (m.integrated, m.true_peak)
 }
 
 fn mtime(p: &Path) -> SystemTime {
@@ -369,7 +353,7 @@ async fn renders_a_timeline_in_5_chunks() {
 #[ignore = "release: 150 s of video"]
 async fn release_renders_a_150_s_timeline_in_5_chunks() {
     let (_b, r) = renders_in_5_chunks(Some(150), *preset("preview").unwrap()).await;
-    // R22: two-pass loudnorm to -14 LUFS / -1 dBTP.
+    // -14 LUFS / -1 dBTP.
     let (i, tp) = loudness(&r.out_file).await;
     println!("loudness of the 150 s render: I={i} LUFS, TP={tp} dBTP");
     assert!((i + 14.0).abs() < 1.0, "integrated loudness {i}");
@@ -589,6 +573,54 @@ async fn i7_an_edit_in_the_last_chunk_re_renders_only_that_chunk() {
     assert_eq!(&after[..3], &before[..3]);
     assert_ne!(after[3], before[3]);
     assert!((duration(&r2.out_file).await - 2.0).abs() < 0.1);
+}
+
+/// A caption without a look is written in the project's pixels: in a project of another size the same export is another
+/// picture, so the chunks of before are not taken again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_of_another_size_is_rendered_again() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 2,
+        ..Default::default()
+    });
+    let out_file = b.root().join("out.mp4");
+    assert_eq!(render(&b, &out_file, SHOT_SEC).await.unwrap().resumed, 0);
+    b.state.project.width *= 2;
+    b.state.project.height *= 2;
+    assert_eq!(render(&b, &out_file, SHOT_SEC).await.unwrap().resumed, 0);
+}
+
+/// Another mask file at the same path: the chunks that show it are made again, as for another source.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_mask_file_is_seen() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 2,
+        ..Default::default()
+    });
+    let mask = b.project_dir.join("media").join("mask.mp4");
+    std::fs::copy(fixtures().join("bars-5s.mp4"), &mask).unwrap();
+    let mut m = asset("m", "media/mask.mp4", AssetKind::Video, 150);
+    m.role = serde_json::from_value(serde_json::json!("mask")).unwrap();
+    m.of = Some("v".into());
+    b.state.project.assets.insert("m".into(), m);
+    if let Item::Clip(c) = &mut b.seq_mut().tracks[0].items[0] {
+        c.mask = serde_json::from_value(
+            serde_json::json!({ "asset": "m", "invert": false, "feather": 0, "grow": 0 }),
+        )
+        .unwrap();
+    }
+    let out_file = b.root().join("out.mp4");
+    render(&b, &out_file, SHOT_SEC).await.unwrap();
+    let again = render(&b, &out_file, SHOT_SEC).await.unwrap();
+    assert_eq!((again.chunks, again.resumed), (2, 2));
+    // The same pictures, a few bytes more.
+    let mut bytes = std::fs::read(&mask).unwrap();
+    bytes.extend([0, 0, 0, 8, b'f', b'r', b'e', b'e']);
+    std::fs::write(&mask, bytes).unwrap();
+    let r = render(&b, &out_file, SHOT_SEC).await.unwrap();
+    assert_eq!((r.chunks, r.resumed), (2, 1), "the masked one again");
 }
 
 /// What a power cut leaves of a file whose bytes never reached the disk: its name, length and time, and zeros.
@@ -3918,6 +3950,7 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
             style: "default".into(),
             look: None,
             words: None,
+            heard: None,
         })
     };
     let mut captions = video_track("cap", vec![caption("k1", 30, 20), caption("k2", 66, 20)]);
@@ -4034,6 +4067,51 @@ async fn a_range_draws_a_scene_only_as_far_as_it_shows() {
         .collect();
     assert_eq!(mov.len(), 1);
     assert_eq!(ovs_media::frame_count(&mov[0]).await.unwrap(), 9);
+}
+
+/// A scene shown twice as large has the detail its page has at that size: lines half a pixel of the export wide are
+/// lines, not the grey they are at its own size.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_enlarged_scene_is_sharp() {
+    prerequisites().await;
+    let mut b = build(BuildOpts::default());
+    let page = add_scenes(&mut b, &[0]);
+    std::fs::write(
+        page,
+        "<!doctype html><body style=\"margin:0;background:#fff\"><svg width=1920 height=1080 style=\"display:block\"><line x1=0 x2=1920 y1=540 y2=540 stroke=#000 stroke-width=1080 stroke-dasharray=\"3 3\"/></svg></body>",
+    )
+    .unwrap();
+    for t in &mut b.seq_mut().tracks {
+        for i in &mut t.items {
+            if let Item::Scene(s) = i {
+                s.transform.scale = Keyed::Num(2.0);
+            }
+        }
+    }
+    let out = b.root().join("large.mp4");
+    render_part_high(&b, &out, (0, 3)).await;
+    let y = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(&out)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            "extractplanes=y",
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .output()
+        .unwrap()
+        .stdout;
+    assert_eq!(y.len(), 320 * 180);
+    // How much each pixel differs from the one beside it, of what black beside white does.
+    let row = &y[90 * 320..91 * 320];
+    let steps: u32 = row.windows(2).map(|p| u32::from(p[0].abs_diff(p[1]))).sum();
+    let lines = f64::from(steps) / (319.0 * 219.0);
+    println!("lines {lines:.2}: {:?}", &row[..12]);
+    assert!(lines > 0.8, "{lines}: {:?}", &row[..24]);
 }
 
 /// A range past the end stops at the end; one that holds nothing of the video is refused; and only what the part uses

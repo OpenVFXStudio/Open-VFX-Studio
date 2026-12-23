@@ -126,8 +126,8 @@ describe('design tokens', () => {
 
   it('uses a type token for every font size, in every sheet (captions scale with the picture)', () => {
     const size = /^(var\(--fs-[a-z]+\)|inherit|[\d.]+cqw|[\d.]+em)$/
-    // The recorder's clock and countdown are read from afar.
-    const afar = ['.rec-timer', '.rec-count']
+    // The recorder's clock and the countdowns are read from afar.
+    const afar = ['.rec-timer', '.rec-count', '.voice-count']
     const bad = used.filter((d) => !afar.includes(d.selector)).filter((d) => (d.prop === 'font-size' && !size.test(d.value)) || (d.prop === 'font' && d.value !== 'inherit' && !/var\(--fs-[a-z]+\)/.test(d.value)))
     expect(bad.map((d) => `${d.file} ${d.selector} { ${d.value} }`)).toEqual([])
   })

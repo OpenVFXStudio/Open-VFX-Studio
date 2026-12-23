@@ -2,9 +2,9 @@ import { generateKeyPairSync } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error plain .mjs script
-import { addRecord, checkAll, checkEntry, JOBS, release, verifyList, writePages } from './collection.mjs'
+import { addRecord, checkAll, checkEntry, JOBS, release, sizedLock, verifyList, writePages } from './collection.mjs'
 // @ts-expect-error plain .mjs script
 import { buildIndex, inRepository, newKey, publicHex } from './registry-sign.mjs'
 
@@ -16,7 +16,8 @@ const tmp = () => {
 }
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
 
-const LOCK = `numpy==2.4.0 \\\n    --hash=sha256:${'d'.repeat(64)}\ncolorama==0.4.6 ; sys_platform == 'win32' --hash=sha256:${'e'.repeat(64)}\n`
+const BARE = `numpy==2.4.0 \\\n    --hash=sha256:${'d'.repeat(64)}\ncolorama==0.4.6 ; sys_platform == 'win32' --hash=sha256:${'e'.repeat(64)}\n`
+const LOCK = `numpy==2.4.0 \\\n    --hash=sha256:${'d'.repeat(64)}\n    # size 13000000\ncolorama==0.4.6 ; sys_platform == 'win32' --hash=sha256:${'e'.repeat(64)}\n    # size 25000\n`
 const ADAPTER = 'import torch\n\n\ndef generate(inputs, out, report):\n    torch.load(str(out / "x"), map_location="cpu", weights_only=True)\n'
 const ran = { date: '2026-12-20', system: 'windows', card: 'RTX 5090', driver: '621.24', work: '10 s of speech', seconds: 2.5 }
 
@@ -46,8 +47,38 @@ function collection(r = recipe(), files: Record<string, string> = {}) {
 const wrongWith = (over: Record<string, unknown>, files?: Record<string, string>) => checkEntry(collection(recipe(over), files).dir).join('\n')
 const nvidia = (build: Record<string, unknown>) => ({ builds: { ...recipe().builds, nvidia: build } })
 
+describe('the sizes in a list of packages', () => {
+  const wheel = (size: number, h: string) => ({ packagetype: 'bdist_wheel', size, digests: { sha256: h.repeat(64) } })
+  const ask = async (name: string) => (name === 'numpy' ? [wheel(12_000_000, 'd'), wheel(99, 'a'), { ...wheel(5e9, 'd'), packagetype: 'sdist' }] : [wheel(25_000, 'e')])
+
+  it('writes the largest wheel of its hashes after each package, and the same again', async () => {
+    const said = LOCK.replace('13000000', '12000000')
+    expect(await sizedLock(BARE, ask)).toBe(said)
+    expect(await sizedLock(said, ask)).toBe(said)
+  })
+
+  it('stops at a package with no wheel of its hashes', async () => {
+    await expect(sizedLock(BARE, async () => [wheel(1, 'c')])).rejects.toThrow(/numpy 2\.4\.0/)
+  })
+})
+
 describe('checking an entry', () => {
   it('takes a whole one', () => expect(checkEntry(collection().dir)).toEqual([]))
+
+  it('takes one that a runner of the engine runs, with the network in its adapter', () => {
+    const net = 'from ovs_engine.util import torchscript_weights\n\n\ndef network(folder):\n    return torchscript_weights(folder / "model.pth")\n'
+    expect(wrongWith({ runner: 'inpaint' }, { 'adapter.py': net })).toBe('')
+    expect(wrongWith({ runner: 'inpaint' }, { 'adapter.py': 'import torch\n\nnet = torch.jit.load("model.pth")\n' })).toContain('torch.jit.load, which can run code')
+  })
+
+  it('takes a run of this morning where the day began before it did in London', () => {
+    vi.stubEnv('TZ', 'Asia/Seoul')
+    vi.useFakeTimers({ now: new Date('2026-12-22T23:40:00Z') })
+    const wrong = wrongWith(nvidia({ state: 'tried', tried: [{ ...ran, date: '2026-12-23' }] }))
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    expect(wrong).toBe('')
+  })
 
   it.each([
     ['a card it says nothing of', { builds: { nvidia: { state: 'not-tried' } } }, 'it says nothing of mac'],
@@ -58,9 +89,28 @@ describe('checking an entry', () => {
     ['a job OVS does not have', { job: { id: 'clean-sound', contract: 9 } }, 'no job clean-sound by contract 9'],
     ['a file without its hash', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['m.safetensors'] }] }, 'm.safetensors has no SHA-256'],
     ['a pattern for files', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['*.json'] }] }, 'name each file'],
+    ['code out of the download', { remoteCode: true, revision: 'a'.repeat(40) }, 'only connections we wrote'],
     ['a branch for a commit', { files: [{ repo: 'a/b', revision: 'main', allow: [] }] }, 'not pinned to a commit'],
     ['a field nobody reads', { vram: 4 }, 'nobody reads: vram'],
     ['a package outside the lock', { python: { packages: ['scipy'], lock: 'lock.txt' } }, 'does not have scipy'],
+  ])('refuses %s', (_name, over, why) => expect(wrongWith(over)).toContain(why))
+
+  const published = (over = {}) => ({ files: [], releases: [{ url: 'https://github.com/acme/net/releases/download/v1.2/net.pth', size: 9, sha256: 'b'.repeat(64), ...over }] })
+
+  it("takes files from their makers' GitHub release", () => {
+    expect(wrongWith(published())).toBe('')
+    expect(wrongWith(published(), { 'adapter.py': 'load_model()' })).toContain('net.pth can hold code')
+  })
+
+  it.each([
+    ['another host', published({ url: 'https://example.com/acme/net/releases/download/v1.2/net.pth' }), 'is not https://github.com/'],
+    ['no https', published({ url: 'http://github.com/acme/net/releases/download/v1.2/net.pth' }), 'is not https://github.com/'],
+    ['a way out of the folder', published({ url: 'https://github.com/acme/net/releases/download/v1.2/..' }), 'is not https://github.com/'],
+    ['a query', published({ url: 'https://github.com/acme/net/releases/download/v1.2/net.pth?x=1' }), 'is not https://github.com/'],
+    ['a file of a branch', published({ url: 'https://github.com/acme/net/raw/main/net.pth' }), 'is not https://github.com/'],
+    ['a release file without its hash', published({ sha256: undefined }), 'has no SHA-256'],
+    ['a release file without its size', published({ size: 0 }), 'does not say its size'],
+    ['no file at all', { files: [] }, 'names no file'],
   ])('refuses %s', (_name, over, why) => expect(wrongWith(over)).toContain(why))
 
   it.each([
@@ -70,6 +120,7 @@ describe('checking an entry', () => {
     ['pickle itself', { 'adapter.py': `import pickle\n${ADAPTER}` }, 'uses pickle'],
     ['weights in the entry', { 'model.safetensors': 'x' }, 'does not belong'],
     ['a lock with an address in it', { 'lock.txt': `${LOCK}--index-url https://evil.example\n` }, 'not name==version'],
+    ['a lock without the size of its packages', { 'lock.txt': LOCK.replace('    # size 25000\n', '') }, 'does not say the size of colorama'],
     ['a licence under another name', { 'LICENSE.txt': 'MIT' }, 'LICENSE.txt does not belong'],
     ['a notice as long as a program', { NOTICE: 'x'.repeat(65 * 1024) }, 'NOTICE is longer than 64 KB'],
     ['a licence that is no text', { LICENSE: 'MIT\0\x01' }, 'LICENSE is not plain text'],
@@ -109,6 +160,13 @@ describe('the pages', () => {
     const page = readFileSync(path.join(dir, 'README.md'), 'utf8')
     expect(page).toContain('`ovs.cleaner`')
     expect(page).toContain('10 s of speech, 2.5 s (2026-12-20, RTX 5090, Windows, driver 621.24)')
+  })
+
+  it("name the makers' release", () => {
+    const { root, dir } = collection(recipe({ files: [], releases: [{ url: 'https://github.com/acme/net/releases/download/v1.2/net.pth', size: 9, sha256: 'b'.repeat(64) }] }))
+    writePages(root)
+    const text = readFileSync(path.join(dir, 'README.md'), 'utf8')
+    expect(text).toContain("- [acme/net](https://github.com/acme/net/releases/tag/v1.2), its makers' release v1.2: net.pth")
   })
 
   it('says of a model of the program that only its connection is there', () => {

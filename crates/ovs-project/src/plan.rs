@@ -1288,10 +1288,26 @@ pub fn close_gap(seq: &Sequence, track: &str, at: i64) -> Plan {
 /// cuts, and the markers and comments with it; or on `tracks` (ids) only, and those stay. An item spanning `at` stays whole
 /// where it is.
 pub fn insert_gap(seq: &Sequence, at: i64, length: i64, tracks: Option<&[String]>) -> Plan {
+    insert_gap_on(seq, at, length, tracks, None)
+}
+
+/// The same, also on the track `on` when it does not follow cuts: the edit is made on it.
+pub(crate) fn insert_gap_on(
+    seq: &Sequence,
+    at: i64,
+    length: i64,
+    tracks: Option<&[String]>,
+    on: Option<&str>,
+) -> Plan {
     let mut new_id = crate::new_id;
     let mut b = Board::new(seq, &mut new_id);
     if length <= 0 {
         return b.plan();
+    }
+    if let Some(r) = b.rows.iter_mut().find(|r| Some(r.id.as_str()) == on)
+        && !r.locked
+    {
+        (r.ripples, r.own) = (true, true);
     }
     let rows: Option<Vec<usize>> = tracks.map(|t| {
         let named = |r: &usize| t.contains(&b.rows[*r].id);
@@ -1304,6 +1320,21 @@ pub fn insert_gap(seq: &Sequence, at: i64, length: i64, tracks: Option<&[String]
     }
     b.shift(at, length, rows.as_deref());
     b.settle(rows.is_some());
+    b.plan()
+}
+
+/// [`insert_gap`] on every track that follows cuts and on `own` whether they do or not: room for something put there
+/// (a held picture).
+pub fn make_room(seq: &Sequence, at: i64, length: i64, own: &[String]) -> Plan {
+    let mut new_id = crate::new_id;
+    let mut b = Board::new(seq, &mut new_id);
+    for r in &mut b.rows {
+        if own.contains(&r.id) && !r.locked {
+            (r.ripples, r.own) = (true, true);
+        }
+    }
+    b.shift(at, length, None);
+    b.settle(false);
     b.plan()
 }
 
@@ -1477,7 +1508,12 @@ pub fn detach_audio(
         if clip.beats.is_some() {
             sound["beats"] = json!(true);
         }
-        for (k, v) in [("fadeIn", clip.fade_in), ("fadeOut", clip.fade_out)] {
+        for (k, v) in [
+            ("fadeIn", clip.fade_in),
+            ("fadeOut", clip.fade_out),
+            ("soundFadeIn", clip.sound_fade_in),
+            ("soundFadeOut", clip.sound_fade_out),
+        ] {
             if let Some(v) = v {
                 sound[k] = json!(v);
             }

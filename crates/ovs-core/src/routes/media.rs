@@ -211,6 +211,19 @@ pub async fn inside_dir(root: &Path, file: &Path) -> bool {
     rel.is_empty() || is_inside_rel(&rel)
 }
 
+/// Refuses a request from another page than the core's own. Sandboxed scene pages have an opaque origin ("null").
+pub(crate) fn own_page(headers: &HeaderMap) -> ApiResult<()> {
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return Ok(());
+    };
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    let own = format!("http://{}", host.unwrap_or_default());
+    match origin.as_bytes() == own.as_bytes() {
+        true => Ok(()),
+        false => Err(ApiError::forbidden("cross-origin request refused")),
+    }
+}
+
 /// I2: an asset by id, wherever it lives (imports keep absolute paths outside the project). Only paths the project
 /// itself records are served, but that path may be anywhere on disk, so scene code must not read it: no CORS header,
 /// foreign/opaque Origins get 403, and the OVS home dir is refused.
@@ -220,19 +233,7 @@ async fn asset(
     headers: HeaderMap,
     uri: Uri,
 ) -> ApiResult<Response> {
-    // Sandboxed scene pages have an opaque origin ("null"): refuse any Origin that is not the core's own.
-    if let Some(origin) = headers.get(header::ORIGIN) {
-        let own = format!(
-            "http://{}",
-            headers
-                .get(header::HOST)
-                .and_then(|h| h.to_str().ok())
-                .unwrap_or_default()
-        );
-        if origin.as_bytes() != own.as_bytes() {
-            return Err(ApiError::forbidden("cross-origin request refused"));
-        }
-    }
+    own_page(&headers)?;
     let q = Query::of(&uri);
     let variant = match q.get("variant")?.as_deref() {
         None | Some("original") => "original",

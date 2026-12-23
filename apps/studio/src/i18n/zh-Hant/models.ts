@@ -2,7 +2,7 @@
 import type { Messages } from '../en'
 import { F, gb } from './parts'
 
-export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media' | 'usage'> = {
+export const models: Pick<Messages, 'approvals' | 'subtitles' | 'drop' | 'modelStore' | 'media' | 'usage'> = {
   approvals: {
     region: '模型安裝要求',
     asks: (client, name, size) => `${client} 想安裝 ${name}（${size}，未經 OVS 驗證）。`,
@@ -17,7 +17,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     downloads: (n, size) => `下載內容（${n} 個檔案，${size}）`,
     packages: (list) => `Python 套件：${list}`,
     fileSize: (n) => (n >= 1 ? F.gb(n) : n >= 0.001 ? F.mb(Math.round(n * 1000)) : '不到 1 MB'),
-    pytorch: (size) => `適用於你的 GPU 的 PyTorch · ${size}`,
+    pytorch: (size) => `Python 套件 · ${size}`,
     showCode: '顯示程式碼',
     allow: '允許',
     dontAllow: '拒絕',
@@ -27,6 +27,17 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     packageCode: '它的程式碼只會在你的場景中執行。',
   },
 
+  subtitles: {
+    bringIn: '匯入字幕檔…',
+    fromFile: '匯入檔案',
+    save: '另存為字幕檔…',
+    saved: (name: string) => `已儲存 ${name}。`,
+    beside: '字幕檔 (.srt)',
+    old: '這是較舊的檔案，文字編碼是推測的。如果下面的文字不對，請選擇其他編碼。',
+    readAs: '文字編碼',
+    letters: { korean: '韓文', japanese: '日文', chinese: '中文（簡體）', 'chinese-traditional': '中文（繁體）', western: '西歐語言' },
+    add: '加入',
+  },
   drop: {
     noProject: '請先開啟或建立專案，再把檔案拖進來。',
   },
@@ -91,7 +102,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
       cpu: '在 CPU 上執行：沒有 OVS 能用的 GPU。',
       cpuUntested: '還沒有在 CPU 上試過。安裝後 OVS 會試一次。',
       gated: '需要 Hugging Face 帳號並通過申請才能下載。',
-      disk: (need, free, env = 0) => `需要 ${gb(need)}${env > 0 ? `（其中 ${gb(env)} 是 Python，只需一次）` : ''}，目前可用 ${gb(free)}。`,
+      disk: (need, free, env = '') => `需要 ${need}${env ? `（其中 ${env} 是 Python，只需一次）` : ''}，目前可用 ${free}。`,
       tooBig: (need, have) => `需要 ${gb(need)} 顯示記憶體，這台電腦有 ${gb(have)}。`,
       noGpu: '需要 OVS 能用的 GPU。',
       platform: (p) => `尚不支援 ${p}。`,
@@ -100,7 +111,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     reason: {
       gpu: (name, have, need) => `GPU：${name || '無'}，${gb(have)}（大約需要 ${gb(need)}）`,
       ram: (n) => `系統記憶體：${gb(n)}`,
-      disk: (need, free, env = 0) => `下載：${gb(need)}${env > 0 ? `，其中 ${gb(env)} 是 Python，只需一次` : ''}（可用 ${gb(free)}）`,
+      disk: (need, free, env = '') => `下載：${need}${env ? `，其中 ${env} 是 Python，只需一次` : ''}（可用 ${free}）`,
       platform: (p, s) => `這台電腦：${p}（${s}）`,
       runner: (r) => `使用 OVS 的 ${r} 執行器`,
       license: (l, commercial) => `${l || '授權不明'} · ${commercial === true ? '可用於商業用途' : commercial === false ? '不可用於商業用途' : '商業用途不明確'}`,
@@ -116,7 +127,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     installing: (percent) => `安裝中 · ${F.percent(percent)}`,
     verifiedBadge: '已驗證',
     downloads: (n) => `${F.num(n)} 次下載`,
-    size: (n) => gb(n),
+    withPackages: (size) => `${size} + 大小不明的 Python 套件`,
     confirmTitle: '要安裝會執行自己程式碼的模型嗎？',
     confirmBody: (repo) => `${repo} 會在這台電腦上執行自己的 Python 程式碼。OVS 沒有檢查過，信任它才安裝。`,
     installAnyway: '仍要安裝',
@@ -227,6 +238,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     add: '加入時間軸',
     addAtEnd: '加到最後一個片段之後',
     howToAdd: '按兩下：加到播放磁頭處',
+    source: { timeline: '時間軸', back: '返回時間軸', take: '使用的內容', picture: '畫面', sound: '聲音', place: '在檔案中的位置', marks: '標記檔案的一部分', cannotPlay: '無法在這裡播放此檔案。' },
     search: '搜尋媒體',
     show: '顯示',
     all: '全部',

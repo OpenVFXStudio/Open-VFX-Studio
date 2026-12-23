@@ -357,7 +357,7 @@ impl ClipItem {
     /// back). A ramp edited into another ramp in the same direction keeps the map's start (`speed_from`, `speed_cut`),
     /// so editing a ramp key does not move the picture. Anything else (a constant speed before or after, a first speed,
     /// a switch of direction) starts the map again at the range (`speed_from` = `in`, or `out` when reversed), its keys moved by the old `-speed_cut` so they stay on
-    /// their timeline frames. A plain 1 removes all four fields. TS `withSpeed`; see "Calls made in this plan" in
+    /// their timeline frames. A plain 1 removes all of them, `smooth` too. TS `withSpeed`; see "Calls made in this plan" in
     /// Open-VFX-Studio-dev (plans/2026-12-17-clip-speed).
     pub fn try_with_speed(&self, speed: Keyed, room: Option<i64>) -> Result<ClipItem, String> {
         let bad = speed_issues(&speed);
@@ -379,6 +379,7 @@ impl ClipItem {
         let mut c = self.clone();
         (c.speed, c.speed_from, c.speed_cut, c.duration) = (None, None, None, None);
         if speed == Keyed::Num(1.0) {
+            c.smooth = None;
             c.out = c.r#in + fit(frames);
             return Ok(c);
         }

@@ -1,11 +1,14 @@
 [
   {
     "name": "get_project",
-    "description": "Project settings, fps/size, sequences and assets.",
+    "description": "Project settings, fps/size, timelines (sequences; openSequence is the one on the user's screen) and assets.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -13,13 +16,13 @@
   },
   {
     "name": "get_timeline",
-    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
+    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. startSec, endSec and atSec are the seconds every tool takes; the other times (start, in, out, duration, at, words, keys) are frames, fps of them a second. `chapters`: the chapter markers as text for a YouTube description. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
     "inputSchema": {
       "type": "object",
       "properties": {
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "startSec": {
           "type": "number",
@@ -32,32 +35,65 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
   },
   {
-    "name": "get_frame",
-    "description": "Renders one frame of the sequence as a PNG image.",
+    "name": "edit_timelines",
+    "description": "The project's timelines: one project holds as many as the user wants (the whole film, a short made of it, another version). The answer lists them: id, name, size, length, where one lies in another as a clip (usedIn), and which is open on the user's screen. new and duplicate make one, open it and move your run to it; duplicate with width and height makes a version in another shape (1080 x 1920 for a Short): everything is fitted into the new frame, the original stays as it is, and you then look at frames and mend what the new shape cuts; resize gives a timeline a size of its own; open moves the user's view and your run; rename; delete (undo_run or the user's Ctrl+Z brings it back) is refused while the timeline lies in others, unless evenIfUsed takes those clips out too. A tool that takes sequence and gets none works on the timeline your run is on: the one that was open when it began, whatever the user looks at meanwhile; a tool that names an item finds it in any timeline. In parallel runs pass sequence. Make a timeline only when the user wants another version beside the one there is.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "atSec": {
-          "type": "number",
-          "minimum": 0
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "new",
+            "duplicate",
+            "resize",
+            "rename",
+            "delete",
+            "open"
+          ]
         },
-        "picked": {
+        "timeline": {
           "type": "string",
           "minLength": 1,
-          "description": "A clip whose colour has a pick (set_grade): shows the picked part as it is and the rest of that clip dark and grey."
+          "description": "Its id or name (default: the one you work on)"
         },
-        "sequence": {
+        "name": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "The new one's name, or what to rename it to"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 8192,
+          "description": "new, duplicate, resize: its own size in pixels, with height (default: the project's; for duplicate the original's)"
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 8192
+        },
+        "evenIfUsed": {
+          "type": "boolean",
+          "description": "delete: also take out the clips it is in other timelines"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
         }
       },
       "required": [
-        "atSec"
+        "action"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
@@ -67,8 +103,65 @@
     }
   },
   {
+    "name": "get_frame",
+    "description": "What the video looks like: one moment (`atSec`) as a full-size PNG, or up to 16 on one picture with the time under each, for about the tokens of one full frame. Several: `atSecs`, or `count` moments evenly over `startSec` to `endSec` (default: the whole sequence, 9 moments). After an edit look the part over with one sheet, then take one moment large where something looks off.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "atSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "One moment, large."
+        },
+        "atSecs": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "description": "Several moments on one sheet, in this order."
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "A part on one sheet: from here (default 0)…"
+        },
+        "endSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "…to here (default: the end)."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 16,
+          "description": "How many moments of the part (default 9), its first and last frame among them."
+        },
+        "picked": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A clip whose colour has a pick (set_grade): shows the picked part as it is and the rest of that clip dark and grey. With atSec."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "list_assets",
-    "description": "Imported media assets, with the folder of the media library each is in (none: not in one). show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media).",
+    "description": "Imported media assets, with the folder of the media library each is in (none: not in one). marks ({in, out}, seconds): the part of a file the user marked, which add_clip takes unless told otherwise. show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media). said finds words spoken in the files instead: {found: [{asset, name, atSec, text (the sentence), inSec, outSec (that part for add_clip, cutting no word)}], total, withoutWords: files nobody has listened to yet}.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -83,10 +176,18 @@
           "type": "string",
           "minLength": 1,
           "description": "Only the files in this folder (its name or id)"
+        },
+        "said": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Words as they are spoken, one phrase (capitals and punctuation do not count; the last word may be cut short). Goes with folder, not with show"
         }
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -273,6 +374,9 @@
       "type": "object",
       "properties": {}
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -284,6 +388,9 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -337,7 +444,7 @@
   },
   {
     "name": "end_run",
-    "description": "Ends a run: the one named by runId, or the only open one.",
+    "description": "Ends a run: the one named by runId, or the only open one. When its timeline has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -379,7 +486,7 @@
   },
   {
     "name": "add_clip",
-    "description": "Adds a media clip to a track at startSec, using inSec..outSec of the asset (default: the whole asset). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Adds a media clip to a track at startSec, using inSec..outSec of the asset (default: the part the user marked, asset.marks, else the whole asset; the answer's part says when it was the marked one). A video on a sound track is its sound only; sound: false is its picture only. Where something lies already, mode says what happens. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created, the clip first; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -402,9 +509,21 @@
         "outSec": {
           "$ref": "#/properties/startSec"
         },
+        "sound": {
+          "type": "boolean",
+          "description": "false: without the video's own sound (default true)"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "insert",
+            "overwrite"
+          ],
+          "description": "insert: what follows moves on by its length, on every unlocked track that follows cuts, and what plays there is split. overwrite: it takes the place of what is there on its track, and nothing moves. Default: neither, so the place must be free."
+        },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -464,7 +583,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -524,13 +643,16 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
   },
   {
     "name": "get_guide",
-    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), sound (levels and pan of clips, tracks and the master), colour (grading: wheels, curves, LUTs, matching clips, reading the scopes), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, shorts (a vertical video, new or made from a wide one), models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), sound (levels and pan of clips, tracks and the master), colour (grading: wheels, curves, LUTs, matching clips, reading the scopes), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -542,6 +664,9 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -571,7 +696,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -593,7 +718,7 @@
   },
   {
     "name": "set_captions",
-    "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. spoken in a look makes the word being said stand out; it needs the words' times: captions made from speech have them, else give words with a line (even when nobody measured), or generate with wordsOf. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids.",
+    "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. spoken in a look makes the word being said stand out; it needs the words' times: captions made from speech have them, else give words with a line (even when nobody measured), or generate with wordsOf. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids. file instead of lines: brings a subtitle file in (.srt, .vtt; one the user has, or that another program made) as captions on a track of its own, lines at the same time on further ones; answers {tracks, lines, startSec, endSec, encoding, sure, first}. sure false: the file is not Unicode and its letters are a guess; when the lines in first are not real words, undo and bring it in again with encoding.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -889,6 +1014,27 @@
           ],
           "description": "Every line of the track"
         },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A subtitle file (.srt or .vtt, absolute or project-relative) to bring in, instead of lines, look and track"
+        },
+        "atSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "With file: where its time 0 lies on the timeline (default 0)"
+        },
+        "encoding": {
+          "type": "string",
+          "enum": [
+            "korean",
+            "japanese",
+            "chinese",
+            "chinese-traditional",
+            "western"
+          ],
+          "description": "With file: how its letters are written, when the guess was wrong. Unicode is found by itself"
+        },
         "track": {
           "type": "string",
           "minLength": 1,
@@ -896,7 +1042,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -930,7 +1076,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -972,7 +1118,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -994,7 +1140,7 @@
   },
   {
     "name": "split_item",
-    "description": "Splits an item in two at atSec on the timeline. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Splits an item in two at atSec on the timeline. With holdSec the picture stands still there (a freeze frame): a video clip is split and the picture at the cut lies between for that long, with the clip's place, crop, colour and effects; the rest of its track, its linked sound and the tracks that follow cuts move on, so its sound pauses. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}); with holdSec also asset (the picture in Media), item (the held clip) and right (the clip's part after it).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1006,9 +1152,15 @@
           "type": "number",
           "minimum": 0
         },
+        "holdSec": {
+          "type": "number",
+          "minimum": 0.04,
+          "maximum": 600,
+          "description": "Freeze frame: hold the picture at atSec for so many seconds (2 is usual). Only for a video clip."
+        },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1018,6 +1170,36 @@
       },
       "required": [
         "item",
+        "atSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "save_frame",
+    "description": "Saves the frame at atSec as a picture in Media: at the project's size and as the export shows it, captions and effects included. Answers {asset, name, path}: give the asset id to generate as an input picture (the last frame of a clip as the first picture of the next one), to add_clip, or use the file as a thumbnail. To look at a frame use get_frame, which keeps nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "atSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
         "atSec"
       ],
       "additionalProperties": false,
@@ -1039,7 +1221,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1087,7 +1269,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1127,7 +1309,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1146,7 +1328,7 @@
   },
   {
     "name": "cut_range",
-    "description": "Cuts stretches of time out of the whole video and closes the gaps, as one undo: on every unlocked track that follows cuts (not those with ripple false), what lies in a stretch goes, what reaches over its edge is trimmed to it, what lies across it is cut in two (a caption only gets shorter), and everything after moves earlier with the markers and review comments. Use this to take a spoken sentence, a pause or a mistake out: its caption line's startSec and endSec (get_timeline) are the stretch. Give all the stretches of one pass in one call, with the times as they are now. Answers {deleted, shorter, created, closedSec, moved, stopped?, note?}: item ids; stopped and note say what was left as it was: pass both on to the user.",
+    "description": "Cuts stretches of time out of the whole video and closes the gaps, as one undo: on every unlocked track that follows cuts (not those with ripple false), what lies in a stretch goes, what reaches over its edge is trimmed to it, what lies across it is cut in two (a caption only gets shorter), and everything after moves earlier with the markers and review comments. Use this to take a spoken sentence, a pause or a mistake out: its caption line's startSec and endSec (get_timeline) are the stretch, with words: true. Give all the stretches of one pass in one call, with the times as they are now. Answers {deleted, shorter, created, closedSec, cut?, moved, stopped?, note?}: item ids; cut (with words) is where the edges went; stopped and note say what was left as it was: pass both on to the user.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1174,6 +1356,16 @@
           "minItems": 1,
           "description": "The stretches to cut out, in seconds of the sequence"
         },
+        "words": {
+          "type": "boolean",
+          "description": "The stretches are spoken words, lines or pauses: each edge moves to the quietest place within 0.15 s, never into a word that stays, and the sound gets a frame of fade at the join. Without it the seconds are exact"
+        },
+        "breathSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "With words: how much quiet stays between the words at each cut, in seconds (0.3 sounds natural), as far as there is quiet; a stretch that is needed whole for it is left. Without it nothing is left on purpose"
+        },
         "tracks": {
           "type": "array",
           "items": {
@@ -1185,7 +1377,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1221,7 +1413,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1265,7 +1457,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1305,7 +1497,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1340,7 +1532,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1419,7 +1611,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1458,7 +1650,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1507,7 +1699,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1539,7 +1731,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1585,7 +1777,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1615,7 +1807,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1701,7 +1893,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1754,7 +1946,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1805,7 +1997,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1824,7 +2016,7 @@
   },
   {
     "name": "mark_beats",
-    "description": "Finds the beats of the music in a clip, marks them on it for the user (edges and the playhead catch on them) and returns bpm and the beats as timeline frames, to cut and place things on. Sounds without a steady beat (speech, ambience) have none. off: true takes the marks away.",
+    "description": "Finds the beats of the music in a clip, marks them on it for the user (edges and the playhead catch on them) and returns bpm and the beats, in seconds (beatsSec) and as timeline frames (beats), to cut and place things on. Sounds without a steady beat (speech, ambience) have none. off: true takes the marks away.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1839,7 +2031,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1871,10 +2063,91 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "find_pauses",
+    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed), and with fillers the ums and uhs: {tracks: the ones listened to, pauses: [{startSec, endSec, sec, before?, after?}] (before and after: what is said there, when the files' words are known), totalSec, more?, fillers?: [{startSec, endSec, sec, text, before?, after?}], sounds? (a sound nobody wrote a word for: an um, a breath, a laugh), language?, lookedFor?, unheard?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call, with words: true and breathSec. A little room is left around the words; a sound without words (a door, a laugh) counts as speech, so name the track of the voice when others sound too.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "minSec": {
+          "type": "number",
+          "minimum": 0.3,
+          "description": "The shortest pause to list, in seconds (default 0.7)"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "The tracks to listen to: id, tag (A1) or name. Default: every track with sound but music: those that get quieter for others (set_ducking), have their beats marked, or never fall silent while another speaks."
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Only from here on (default: the first clip that speaks)"
+        },
+        "endSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Only up to here (default: the end of the last clip that speaks)"
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Only while these clips play (item ids)"
+        },
+        "fillers": {
+          "type": "boolean",
+          "description": "Also list the ums: the words of the user's own list (lookedFor in the answer) for the language spoken. It needs the words of the files, which a speech model hears once with wordsOf \"ums\" (unheard: the files that still lack them)"
+        },
+        "fillerWords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Look for these instead of the user's list (\"you know\", \"like\"); whole words, capitals aside"
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "ko",
+            "ja",
+            "zh",
+            "es",
+            "pt",
+            "fr",
+            "de"
+          ],
+          "description": "The language whose list is used. Default: guessed from what is said"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -1899,7 +2172,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1989,7 +2262,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -2155,7 +2428,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -2212,7 +2485,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -2827,7 +3100,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -2884,7 +3157,7 @@
   },
   {
     "name": "track_object",
-    "description": "Pins something to what moves in a video: item (a clip, a scene, text) then follows it, with plain keyframes on its place that set_keys can change afterwards. Put the item where it should be at atSec first (set_transform). box, or point, says what to follow at atSec, 0-1 of the frame as get_frame shows it (find_objects gives such a box from words). With shape it is a drawn mask of the item that follows what lies under it (set_shape_masks; no box needed). method \"object\" (the default) takes the models the user has: one that follows points and one that outlines; it finds the thing again after it was hidden. When one is missing the answer names the job: ask the user, then bring one in (get_guide(\"models\"), A model for one of OVS's tools). method \"area\" needs no model: it keeps to the pattern in that spot (a sign, a car door, a label), and stops where that is lost. size and turn also take over how it grows and turns. clip: the video to follow it in, when several lie under the item. A job (wait with get_job); its result: fromSec and toSec (what is keyed), keys (how many), lost {beforeSec?, afterSec?} where it was not found: tell the user that second. Keys outside fromSec-toSec stay as they were. Check with get_frame at the start, the middle and the end.",
+    "description": "Pins something to what moves in a video: item (a clip, a scene, text) then follows it, with plain keyframes on its place that set_keys can change afterwards. Put the item where it should be at atSec first (set_transform). box, or point, says what to follow at atSec, 0-1 of the frame as get_frame shows it (find_objects gives such a box from words). With shape it is a drawn mask of the item that follows what lies under it (set_shape_masks; no box needed). method \"object\" (the default) takes the models the user has: one that follows points and one that outlines; it finds the thing again after it was hidden. When one is missing the answer names the job: ask the user, then bring one in (get_guide(\"models\"), A model for one of OVS's tools). method \"area\" needs no model: it keeps to the pattern in that spot (a sign, a car door, a label), and stops where that is lost. Either way, what leaves the picture takes the item out with it. size and turn also take over how it grows and turns. clip: the video to follow it in, when several lie under the item. A job (wait with get_job); its result: fromSec and toSec (what is keyed), keys (how many), lost {beforeSec?, afterSec?} where it was not found: tell the user that second. Keys outside fromSec-toSec stay as they were. Check with get_frame at the start, the middle and the end.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2992,8 +3265,116 @@
     }
   },
   {
+    "name": "reframe",
+    "description": "Keeps the person in the frame of a clip whose picture is larger than the frame, as a wide video is in a 9:16 or square timeline (edit_timelines duplicate with width and height makes one): plain position keyframes that set_keys can change afterwards. Every shot inside a clip is done by itself, a cut in the picture is a cut in the frame, the frame rests while they stay near its middle, and no edge shows. Without items: every clip of the timeline that reaches over the frame, in one job and one undo. find: whom or what to keep, in words (default \"person\"), looked for in every shot; or box or point: on it, at atSec, 0-1 of the frame as get_frame shows it, for that shot alone. The user's own models do the seeing (one that finds by words, one that outlines): when one is missing the answer names it, so ask the user before installing it. method \"area\" with box or point needs no model: it keeps to the pattern in that spot. whole: \"bars\" shows the whole picture instead, \"blur\" the same with itself blurred beside it; with atSec only the shot at that time. That is for a shot that only works wide, such as two people far apart: ask the user, or say that you did it. Position keys the clip had in those shots are replaced; one that does not fill the frame is enlarged until it does. A job (wait with get_job); its result: shots [{item, fromSec, toSec, did: followed, whole or nobody, keys, apart? (seconds at which another one stood too far away to fit in), unseen? [{fromSec, toSec}]}]. Then look at every shot with get_frame, at its start, middle and end.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 200,
+          "description": "The clips (default: every one that reaches over the frame)."
+        },
+        "find": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Whom or what to keep, in English words: \"the dog\", \"woman in red\"."
+        },
+        "box": {
+          "type": "object",
+          "description": "Around what to keep, instead of find. One clip only.",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "w": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "h": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "additionalProperties": false
+        },
+        "point": {
+          "type": "object",
+          "description": "On what to keep, instead of box.",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        },
+        "atSec": {
+          "type": "number",
+          "description": "Seconds on the timeline: where box or point was read, or the shot that whole is for."
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "object",
+            "area"
+          ]
+        },
+        "whole": {
+          "type": "string",
+          "enum": [
+            "bars",
+            "blur"
+          ]
+        },
+        "sequence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_speed",
-    "description": "Sets how fast a video or audio clip plays. speed is a ratio of its footage: 1 is normal, 0.5 half speed (slow motion), 2 double speed, from 0.1 to 16 in size; a negative number plays the clip backwards (-1 is normal speed in reverse). Or give keys {atSec, value, ease?} for a ramp: atSec is a moment on the timeline, the speed moves between keys with the ease of the earlier key and holds before the first and after the last, and a ramp cannot cross 0 (it stays forward or stays backwards). Slower than the footage repeats frames; the clip's sound follows with its pitch kept. The clip keeps the footage it shows (frames a fast speed never shows drop out of its range and do not come back), so its length changes (half speed doubles it, double speed halves it) and no other item moves: a longer clip that would run into the next item on its track stops there and shows less of its footage. Keys you set on the clip (position, opacity, colour, effects) stay on the same frame of its footage. A linked copy made by subject_on_top follows the same timing. Speed 1 takes the speed away. Scenes, captions, blurs and still images have no speed. Check the result with get_frame at several times. One edit (one undo). It also answers lengthSec, the clip's new length in seconds, and shortened: true when it ran into the next item; speed 1 on a clip that has no speed changes nothing and answers unchanged: true. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Sets how fast a video or audio clip plays. speed is a ratio of its footage: 1 is normal, 0.5 half speed (slow motion), 2 double speed, from 0.1 to 16 in size; a negative number plays the clip backwards (-1 is normal speed in reverse). Or give keys {atSec, value, ease?} for a ramp: atSec is a moment on the timeline, the speed moves between keys with the ease of the earlier key and holds before the first and after the last, and a ramp cannot cross 0 (it stays forward or stays backwards). Slower than the footage repeats frames unless smooth is on; the clip's sound follows with its pitch kept. The clip keeps the footage it shows (frames a fast speed never shows drop out of its range and do not come back), so its length changes (half speed doubles it, double speed halves it) and no other item moves: a longer clip that would run into the next item on its track stops there and shows less of its footage. Keys you set on the clip (position, opacity, colour, effects) stay on the same frame of its footage. A linked copy made by subject_on_top follows the same timing. Speed 1 takes the speed away. Scenes, captions, blurs and still images have no speed. Check the result with get_frame at several times. One edit (one undo). It also answers lengthSec, the clip's new length in seconds, and shortened: true when it ran into the next item; speed 1 on a clip that has no speed changes nothing and answers unchanged: true. With smooth: true the frames in between are made for slow motion (from the file's own frames when it was filmed at a high frame rate, else by an installed frames-between model): the answer has smooth, a job, and the clip switches over when that is done; smooth: false goes back to repeated frames and keeps what was made. When it cannot be done the speed is set all the same and smoothError says why. Leave speed out to change only smooth. Set the speed first and the length as wanted, then smooth: every other speed is made anew. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3088,11 +3469,15 @@
               }
             }
           ],
-          "description": "A ratio, or a list of keys {atSec, value, ease?} for a speed ramp."
+          "description": "A ratio, or a list of keys {atSec, value, ease?} for a speed ramp. Leave it out only to change smooth."
+        },
+        "smooth": {
+          "type": "boolean",
+          "description": "Slow motion without a stutter: the frames in between are made (true), or the footage's frames are repeated (false). Left out, it stays as it is."
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3101,8 +3486,7 @@
         }
       },
       "required": [
-        "item",
-        "speed"
+        "item"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
@@ -3420,7 +3804,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3439,15 +3823,15 @@
     }
   },
   {
-    "name": "copy_grade",
-    "description": "Gives other clips the whole colour of one clip (its values, wheels, curves and LUT), in place of theirs, in one edit (one undo). Keys are not copied: a value that changes over time is copied as it is at atSec. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "name": "copy_settings",
+    "description": "Gives other clips what one clip has, in one edit (one undo): its place and size, opacity and blend, crop, colour (values, wheels, curves, LUT, pick), effects, masks (shapes and chroma key), sound (volume, tone, pan), fades and speed. Use it to make many clips alike once one of them is right. what names the parts to give; left out, all that the clip has but its speed, which changes how long a clip is. A part you name that the clip has nothing of is taken off the others. A clip takes only what it can have (a sound no colour). Keyframes come along, placed from each clip's start; with keys: false a value that changes over time goes on as it is at atSec. The sound clip linked to a clip gives and takes its part too. Answers {rev, entryId, parts, changed}: the parts given and the clips changed; stopped says what stayed as it was and why.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "from": {
           "type": "string",
           "minLength": 1,
-          "description": "The clip whose colour to copy."
+          "description": "The clip, scene or adjustment clip to copy from."
         },
         "to": {
           "type": "array",
@@ -3458,14 +3842,37 @@
           },
           "description": "The clips to give it to."
         },
+        "what": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "place",
+              "opacity",
+              "crop",
+              "color",
+              "effects",
+              "masks",
+              "sound",
+              "fades",
+              "speed"
+            ]
+          },
+          "description": "The parts to give (default: all that the clip has but speed). place: position, size, rotation, flip; opacity: with the blend mode."
+        },
+        "keys": {
+          "type": "boolean",
+          "description": "Whether keyframes come along (default true); false: values as they are at atSec."
+        },
         "atSec": {
           "type": "number",
           "minimum": 0,
-          "description": "Where on the timeline to read values that change over time (default: the middle of the clip)."
+          "description": "With keys false: where on the timeline to read values that change over time (default: the middle of the clip)."
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3476,6 +3883,60 @@
       "required": [
         "from",
         "to"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "replace_clip",
+    "description": "Puts another file in a clip's place, in one edit (one undo): the clip keeps its place, length, size, colour, effects, keyframes, volume, fades and transitions. Use it for a new version of a shot (generated again, upscaled, repaired, a better take) instead of deleting the clip and adding one. A file as long as the old one goes on at the same moment; another starts at its beginning. fromSec says where instead; so do the marks of a file the user marked a part of. The sound clip linked to it gets the file too when it played the same one (linked: false: this clip alone). What was made for the old picture is taken off and named in takenOff: a found mask, its Subject-on-top copy, steadying, removed noise. A file shorter than what the clip shows is refused until short says what to do. To swap a file everywhere it is used, relink_media. Look at the result with get_frame. Answers {rev, entryId, changed, fromSec, takenOff?, note?}.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip."
+        },
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The file to put in it (an asset id: list_assets, import_media, or what a job made)."
+        },
+        "fromSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Where in the new file the clip starts (default: the same moment in a file as long as the old one, else its beginning)."
+        },
+        "short": {
+          "type": "string",
+          "enum": [
+            "cut",
+            "slow"
+          ],
+          "description": "When the file is shorter than what the clip shows: cut (the clip ends with the file; what follows stays where it is) or slow (played slower, over the clip's length)."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Whether the clips linked to it that play the same file get the new one too (default true)."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "asset"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
@@ -3512,7 +3973,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3566,6 +4027,9 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -3583,7 +4047,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "required": [
@@ -3591,6 +4055,9 @@
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -3717,7 +4184,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3865,7 +4332,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3901,7 +4368,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3962,6 +4429,9 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -4063,7 +4533,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4098,7 +4568,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4134,7 +4604,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4213,7 +4683,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4285,7 +4755,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4356,7 +4826,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4400,7 +4870,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4459,7 +4929,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4490,7 +4960,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4528,7 +4998,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4577,14 +5047,14 @@
   },
   {
     "name": "render",
-    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item.",
+    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item. `loudness` is how loud it came out (lufs) beside what the project asks for (target); `quieterBy` (dB) is there when short loud moments left no room to reach it: tell the user, and that turning those moments down lets the whole be louder. `black` ({gaps: [{startSec, endSec}], more?, note}) names the places where the video is black because no clip lies there; the render goes on all the same.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "preset": {
           "type": "string",
           "minLength": 1,
-          "description": "The shape and size: youtube (16:9, 1920x1080), shorts (9:16, 1080x1920, also for Reels and TikTok), instagram (4:5, 1080x1350) or preview (small). With size, the project's own shape is kept instead."
+          "description": "Leave it out for the timeline's own shape and size, which is nearly always right. Else the shape and size: youtube (16:9, 1920x1080), shorts (9:16, 1080x1920, also for Reels and TikTok), instagram (4:5, 1080x1350) or preview (small). With size, the project's own shape is kept instead."
         },
         "outFile": {
           "type": "string",
@@ -4610,7 +5080,7 @@
           "type": "integer",
           "minimum": 240,
           "maximum": 4320,
-          "description": "The output's short side in pixels (e.g. 720, 1080, 1440, 2160); the long side follows the project's shape. Default: the preset's size."
+          "description": "The output's short side in pixels (e.g. 720, 1080, 1440, 2160); the long side follows the timeline's shape. Default: the preset's size."
         },
         "quality": {
           "type": "string",
@@ -4629,13 +5099,16 @@
         "endSec": {
           "$ref": "#/properties/startSec"
         },
+        "subtitles": {
+          "type": "boolean",
+          "description": "Also writes the captions as an .srt file with the video's name beside it (for YouTube and players), with the times of the rendered part. The captions stay in the picture too, unless their track is hidden."
+        },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "required": [
-        "preset",
         "outFile"
       ],
       "additionalProperties": false,
@@ -4712,6 +5185,9 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -4751,7 +5227,46 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "export_captions",
+    "description": "Writes the captions as a subtitle file, without a render: .vtt (WebVTT) by the path's ending, else .srt. An existing file is never overwritten (-2, -3 appended). Without track: the captions the video shows, or the hidden ones when all are hidden. Answers {path, lines}. For a file beside a rendered video: render with subtitles.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Output .srt or .vtt path (absolute or project-relative)"
+        },
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only this caption track: tag (C1), name or id"
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Only the part from this second (default: the start) to endSec (default: the end); the file's times count from it."
+        },
+        "endSec": {
+          "$ref": "#/properties/startSec"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "required": [
@@ -4786,13 +5301,16 @@
       },
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
   },
   {
     "name": "find_models",
-    "description": "Finds models for this PC: the ones OVS verified (its model collection too: ready connections, one build for each kind of PC; tried says whether it ran on this kind) and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) and its size, licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). When nothing found can run, note says so and what to do (write_model).",
+    "description": "Finds models for this PC: the ones OVS verified (its model collection too: ready connections, one build for each kind of PC; tried says whether it ran on this kind) and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) its size, its download (all that comes to this PC, the Python packages that are not here included), licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). When nothing found can run, note says so and what to do (write_model).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4822,13 +5340,16 @@
       },
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
   },
   {
     "name": "install_model",
-    "description": "Installs a model OVS verified (downloads its files and Python packages, once; of a model collection entry, this PC's build only; one nobody tried on this kind of PC waits for the user's yes in the studio). Returns the job; wait with get_job (waitSec). Say the download size to the user. OVS refuses a model this PC cannot run, and says why. A gated model answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
+    "description": "Installs a model OVS verified (downloads its files and Python packages, once; of a model collection entry, this PC's build only; one nobody tried on this kind of PC waits for the user's yes in the studio). Returns the job; wait with get_job (waitSec). Say its download (find_models: all that comes to this PC, Python packages included) to the user. OVS refuses a model this PC cannot run, and says why. A gated model answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4849,7 +5370,7 @@
   },
   {
     "name": "inspect_model",
-    "description": "With model (an id from list_models): everything about that model: its inputs, how to use it, the notes from its makers' documents (how to prompt it, whole example inputs, what each setting does, weaknesses, how to pick a take), its speed here, size, licence and links. Read it before generate. With repo: looks at a Hugging Face image or video model (repo \"org/name\") for this PC before anything downloads (metadata only, no weights); read get_guide(\"bring-models-in\") first. Answers connect: \"ready\" (a standard diffusers repository: OVS wires it itself; install it with install_hf_model and the version the user agreed to), \"agent\" (you wire it with write_family; why says what is different) or \"cantRun\" (stop: why says what the smallest version needs); task; versions, each smaller version OVS found on Hugging Face (FP8 from its own files, GGUF Q8 to Q4 from the one repository quantized from it that holds this model's denoiser): id (what install_hf_model takes), label, sizeGb (the whole download), vramGb and verdict for this PC (installable, slow, tooBig, notEnoughDisk, ...); best, the version this PC and the user's Quality setting would take; license, commercial and gated. Tell the user in plain words what runs and how well, the version you suggest with its download size, and the licence, then wait for their yes. A gated repository answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
+    "description": "With model (an id from list_models): everything about that model: its inputs, how to use it, the notes from its makers' documents (how to prompt it, whole example inputs, what each setting does, weaknesses, how to pick a take), its speed here, size, licence and links. Read it before generate. With repo: looks at a Hugging Face image or video model (repo \"org/name\") for this PC before anything downloads (metadata only, no weights); read get_guide(\"bring-models-in\") first. Answers connect: \"ready\" (a standard diffusers repository: OVS wires it itself; install it with install_hf_model and the version the user agreed to), \"agent\" (you wire it with write_family; why says what is different) or \"cantRun\" (stop: why says what the smallest version needs); task; versions, each smaller version OVS found on Hugging Face (FP8 from its own files, GGUF Q8 to Q4 from the one repository quantized from it that holds this model's denoiser): id (what install_hf_model takes), label, sizeGb (its files), download (all that comes to this PC, in text; Python packages that are not here included), vramGb and verdict for this PC (installable, slow, tooBig, notEnoughDisk, ...); best, the version this PC and the user's Quality setting would take; license, commercial and gated. Tell the user in plain words what runs and how well, the version you suggest with its download size, and the licence, then wait for their yes. A gated repository answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4866,6 +5387,9 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -4928,6 +5452,9 @@
       ],
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -4983,6 +5510,9 @@
         }
       },
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5205,7 +5735,7 @@
   },
   {
     "name": "generate",
-    "description": "Makes media with an installed model: inputs as the model lists them (an asset input takes an asset id). An input marked ask (quality or speed: a Turbo LoRA, fewer steps) is the user's to pick: before the first run with the model in a project, ask them, telling them exactly what each option is from its hint (what it does, who made it, what gets worse, how long each takes here); with no one to ask, keep its default. Write the prompt and inputs the way the model's notes say (inspect_model). The first generate in a session with a model whose notes you have not read starts nothing and answers started: false with the notes: this is on purpose, not an error (results made without the makers' advice were clearly worse). Read them, change your inputs to follow them, call again; it comes once per model. A model with no notes yet runs, but first read its makers' documents and save them with set_model_guide. takes: 2 to 4 makes that many at once with different seeds, to pick the best from (speech above all): jobs has their ids, get_job({ids}) answers with all of them together. Returns the job; when get_job says done, its result names the new asset ids (images, videos) or how many captions were added under its clips on the timeline (speech in a file that is not there, that no clip plays, or captioned already: nothing is added, the result has the lines; its note says what was left out and why). Results also appear in the Media tab. Optional addons: LoRAs (a style or subject, up to 5), one ControlNet (image: an image asset id, the control map, fitted to the run's size with its aspect kept (letterboxed); mode: required for a union ControlNet, one of its modes from list_addons) and one IP-Adapter (image: the reference picture's asset id), each by id from list_addons. Only add-ons that fit the model and are installed work; get_guide(\"addons\"). With look: a look's id (list_looks): generate with its model, add-ons, style text, reference pictures and defaults; inputs are yours (the prompt is joined with the look's style; your inputs and add-ons win over the look's), model may be left out (a different model is refused: a look belongs to one model). The first generation with a look in a project pins that look version for the project (update_look moves it). The answer's look says what the look did, and tell lists what to tell the user (a pinned version that is gone, add-ons left out, parts not exact, the model changed since the project started using the look, defaults dropped). A look add-on that is missing is refused (LookAddonMissing): install it, or with withoutMissing: true (only after the user agreed) generate without it.",
+    "description": "Makes media with an installed model: inputs as the model lists them (an asset input takes an asset id). An input marked ask (quality or speed: a Turbo LoRA, fewer steps) is the user's to pick: before the first run with the model in a project, ask them, telling them exactly what each option is from its hint (what it does, who made it, what gets worse, how long each takes here); with no one to ask, keep its default. Write the prompt and inputs the way the model's notes say (inspect_model). The first generate in a session with a model whose notes you have not read starts nothing and answers started: false with the notes: this is on purpose, not an error (results made without the makers' advice were clearly worse). Read them, change your inputs to follow them, call again; it comes once per model. A model with no notes yet runs, but first read its makers' documents and save them with set_model_guide. takes: 2 to 4 makes that many at once with different seeds, to pick the best from (speech above all): jobs has their ids, get_job({ids}) answers with all of them together. Returns the job; when get_job says done, its result names the new asset ids (images, videos) or how many captions were added under its clips on the timeline (captions made from speech there before are replaced: replaced says how many; speech in a file that is not there, that no clip plays, or where somebody typed captions: nothing is added, the result has the lines; its note says why, and what to ask the user). Results also appear in the Media tab. Optional addons: LoRAs (a style or subject, up to 5), one ControlNet (image: an image asset id, the control map, fitted to the run's size with its aspect kept (letterboxed); mode: required for a union ControlNet, one of its modes from list_addons) and one IP-Adapter (image: the reference picture's asset id), each by id from list_addons. Only add-ons that fit the model and are installed work; get_guide(\"addons\"). With look: a look's id (list_looks): generate with its model, add-ons, style text, reference pictures and defaults; inputs are yours (the prompt is joined with the look's style; your inputs and add-ons win over the look's), model may be left out (a different model is refused: a look belongs to one model). The first generation with a look in a project pins that look version for the project (update_look moves it). The answer's look says what the look did, and tell lists what to tell the user (a pinned version that is gone, add-ons left out, parts not exact, the model changed since the project started using the look, defaults dropped). A look add-on that is missing is refused (LookAddonMissing): install it, or with withoutMissing: true (only after the user agreed) generate without it.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5228,7 +5758,29 @@
         "wordsOf": {
           "type": "string",
           "minLength": 1,
-          "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay."
+          "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay. Or \"file\": only listens, so that list_assets(said) finds the words of the file; nothing goes on the timeline. \"ums\": the same, and it listens for the ums too, which it leaves out otherwise (twice the time; for find_pauses)."
+        },
+        "sequence": {
+          "type": "string",
+          "minLength": 1,
+          "description": "For a speech model: the id of the timeline its captions go on, or that has the caption track of wordsOf (default: the one you work on, see edit_timelines)"
+        },
+        "typed": {
+          "type": "string",
+          "enum": [
+            "replace",
+            "newTrack"
+          ],
+          "description": "For a speech model: what the user said to do with captions somebody typed or changed there: replace them, or newTrack to keep both. Ask first; never pick it yourself."
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "For a speech model: captions only under these clips of the file (item ids; default: every clip that plays it)"
         },
         "addons": {
           "type": "array",
@@ -5334,7 +5886,7 @@
   },
   {
     "name": "make_mask",
-    "description": "Makes a mask for a clip, followed through the whole clip, and puts it on the clip (a job; wait with get_job (waitSec)). method \"select\" (SAM 2.1) masks the target; \"cutout\" (BiRefNet) keeps people / the main subject and needs no target. Say to the user what was masked.",
+    "description": "Makes a mask for a clip, followed through the whole clip, and puts it on the clip (a job; wait with get_job (waitSec)). method \"select\" masks the target; \"cutout\" keeps people / the main subject and needs no target (the result names the model that cut it out). Say to the user what was masked.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5359,6 +5911,11 @@
         "atSec": {
           "type": "number",
           "description": "Seconds on the timeline to look at (default: the middle of the clip)."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The installed model (id) that cuts out, this time only (\"cutout\"). Default: the user's own choice."
         },
         "runId": {
           "type": "string"
@@ -5432,6 +5989,11 @@
           "description": "What to act on, one of: {\"what\": \"trash can\"} (found by words: English), {\"box\": {x, y, w, h}} or {\"points\": [{x, y, keep}]} (0..1 of the frame, as get_frame shows it), or {\"comment\": \"<comment id>\"} (the box the user drew on a review comment).",
           "additionalProperties": {}
         },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The installed model (id) that cuts out when the clip has no mask yet, this time only. Default: the user's own choice."
+        },
         "runId": {
           "type": "string"
         }
@@ -5466,6 +6028,11 @@
           "description": "What to act on, one of: {\"what\": \"trash can\"} (found by words: English), {\"box\": {x, y, w, h}} or {\"points\": [{x, y, keep}]} (0..1 of the frame, as get_frame shows it), or {\"comment\": \"<comment id>\"} (the box the user drew on a review comment).",
           "additionalProperties": {}
         },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The installed model (id) that cuts out when the clip has no mask yet, this time only. Default: the user's own choice."
+        },
         "runId": {
           "type": "string"
         }
@@ -5482,7 +6049,7 @@
   },
   {
     "name": "remove_object",
-    "description": "Paints the target out of every frame of the clip (SAM 2.1 follows it, LaMa fills it in) and switches the clip to the cleaned video; one undo switches back. A job; wait with get_job (waitSec). Busy backgrounds may flicker. Tell the user what you removed and where, especially when they did not ask for it.",
+    "description": "Paints the target out of every frame of the clip (one installed model follows it, another fills it in: the result names that one) and switches the clip to the cleaned video; one undo switches back. A job; wait with get_job (waitSec). Busy backgrounds may flicker. Tell the user what you removed and where, especially when they did not ask for it.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5501,6 +6068,11 @@
           "type": "number",
           "description": "Seconds on the timeline to look at (default: the middle of the clip)."
         },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The installed model (id) that fills it in, this time only. Default: the user's own choice."
+        },
         "runId": {
           "type": "string"
         }
@@ -5508,6 +6080,45 @@
       "required": [
         "item",
         "target"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "upscale_clip",
+    "description": "Draws a clip (video or still) larger with an installed model, so a low-resolution clip or one that is zoomed in is not just stretched; the clip then shows the new file and looks as large as before; one undo switches back. A job; wait with get_job (waitSec); at once when the same was made before. size: \"project\" (default) = as many pixels as the clip needs where it stands, \"2x\", \"4x\" (no side over 4096). NeedsModel: no installed model has the job \"upscale-video\" (get_guide(\"models\"), \"A model for one of OVS's tools\"). It draws detail, it does not find it: compare small faces with the original.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "project",
+            "2x",
+            "4x"
+          ],
+          "description": "How large (default \"project\")."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The installed model (id) that draws it, this time only. Default: the user's own choice."
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
       ],
       "additionalProperties": false
     },
@@ -5582,6 +6193,9 @@
         "asset"
       ],
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5682,6 +6296,9 @@
       "properties": {},
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -5694,6 +6311,9 @@
       "type": "object",
       "properties": {},
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5723,7 +6343,7 @@
   },
   {
     "name": "new_project",
-    "description": "Makes a new project and opens it in OVS (the user sees it). dir: absolute path of a new or empty folder; ask the user where, or when they leave it to you use a folder named after the project in their Videos folder. fps defaults to 30, size to 1920x1080.",
+    "description": "Makes a new project and opens it in OVS (the user sees it). dir: absolute path of a new or empty folder; ask the user where, or when they leave it to you use a folder named after the project in their Videos folder. fps defaults to 30, size to 1920x1080. With copyOf it saves a copy of a project instead, to keep a version before big changes or to start another video from this one: a project of its own that is not opened (open_project does); fps and size stay the original's. For the same film in another shape use edit_timelines duplicate, not a copy.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5735,6 +6355,15 @@
         "name": {
           "type": "string",
           "minLength": 1
+        },
+        "copyOf": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Save a copy of this project into dir: open for the one that is open now, or another project's folder (list_projects)"
+        },
+        "media": {
+          "type": "boolean",
+          "description": "With copyOf: also copy the media files, for a folder to move to another drive or computer (default: they are not doubled)"
         },
         "fps": {
           "type": "number",
@@ -5750,8 +6379,7 @@
         }
       },
       "required": [
-        "dir",
-        "name"
+        "dir"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
@@ -5768,6 +6396,9 @@
       "properties": {},
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5798,6 +6429,11 @@
           "minLength": 1,
           "description": "\"default\", \"none\", or a microphone id"
         },
+        "voiceAtSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "A voice over the video: the timeline plays from this second (its sound off) and only the microphone is recorded, then placed there"
+        },
         "note": {
           "type": "string",
           "description": "Why you record, shown to the user when they are asked"
@@ -5809,7 +6445,7 @@
         "sequence": {
           "type": "string",
           "minLength": 1,
-          "description": "Sequence to place it on (default: the main sequence)"
+          "description": "Timeline to place it on (default: the one you work on)"
         }
       },
       "additionalProperties": false,
@@ -5833,6 +6469,9 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5874,6 +6513,9 @@
         "asset"
       ],
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5937,6 +6579,9 @@
       "type": "object",
       "properties": {},
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -6342,6 +6987,9 @@
       },
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -6451,6 +7099,9 @@
         }
       },
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -7182,6 +7833,9 @@
       "type": "object",
       "properties": {},
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"

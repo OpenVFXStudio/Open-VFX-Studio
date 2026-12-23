@@ -35,8 +35,11 @@ it('text marked with the mouse and let go outside the dialog does not close it',
 
 it('every dialog has this one backdrop', () => {
   const src = join(import.meta.dirname, '../src')
-  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx'))
-  const having = (text: string | RegExp) => files.filter((f) => readFileSync(join(src, f), 'utf8').match(text)).map((f) => f.replace(/\\/g, '/'))
+  // Each file is read once: on a busy PC the reading is what takes time.
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.tsx'))
+    .map((f) => ({ name: f.replace(/\\/g, '/'), text: readFileSync(join(src, f), 'utf8') }))
+  const having = (text: string | RegExp) => files.filter((f) => f.text.match(text)).map((f) => f.name)
   expect(having('"dialog-backdrop"')).toEqual(['ui/Backdrop.tsx'])
   // The control editor fills the viewer: nothing of it is beside it.
   expect(having(/ aria-modal="true"/).filter((f) => !having('<Backdrop ').includes(f))).toEqual(['preview/ControlEditor.tsx'])

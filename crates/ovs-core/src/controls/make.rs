@@ -59,11 +59,13 @@ pub enum Edit {
     Settings(Map<String, Value>),
 }
 
-fn not_installed(r: Option<&Recipe>, id: &str) -> ApiError {
+fn not_installed(m: &Models, r: Option<&Recipe>, id: &str) -> ApiError {
     let msg = match r {
         Some(r) => format!(
-            "This needs {} ({:.1} GB download), which is not installed yet. Install it first (install_model {}).",
-            r.name, r.disk_gb, r.id
+            "This needs {} (download: {}), which is not installed yet. Install it first (install_model {}).",
+            r.name,
+            crate::models::download::now(m, r).text,
+            r.id
         ),
         None => format!("This needs the model {id}, which is not installed (install_model {id})."),
     };
@@ -103,7 +105,7 @@ fn detector_for(m: &Models, kind: ControlKind, asked: Option<&str>) -> ApiResult
     };
     let r = m.recipe(id);
     if r.is_none() || !m.installed(id) {
-        return Err(not_installed(r.as_ref(), id));
+        return Err(not_installed(m, r.as_ref(), id));
     }
     Ok(r)
 }
@@ -254,20 +256,28 @@ async fn grab_reference(
 ) -> Result<Asset, JobError> {
     std::fs::create_dir_all(out).map_err(JobError::failed)?;
     let file = out.join("reference.png");
-    let mut args: Vec<std::ffi::OsString> = vec![
+    // The picture shown at that frame, which in a still stretch is an earlier one.
+    let grid = ovs_media::read_shown(&f.src_path, (src_sec * f.fps).round() as i64, 1, f.fps)
+        .await
+        .map_err(JobError::failed)?;
+    let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
+    args.extend([
         "-ss".into(),
-        format!("{src_sec:.6}").into(),
+        grid.ss.into(),
+        "-t".into(),
+        grid.t.into(),
         "-i".into(),
         f.src_path.clone().into_os_string(),
         "-frames:v".into(),
         "1".into(),
-    ];
+    ]);
     let read = ovs_media::probe(&f.src_path)
         .await
         .map_or(ovs_media::Colours::Said, |p| p.colours())
         .read_picture()
         .map_err(JobError::failed)?;
-    args.extend(["-vf", &read].map(Into::into));
+    let vf = format!("{},{read}", grid.filters.join(","));
+    args.extend(["-vf", &vf].map(Into::into));
     crate::vfx::ffmpeg(&args, &file).await.map_err(|e| {
         JobError::failed(format!(
             "no frame at {src_sec:.2} s of the clip's source ({})",

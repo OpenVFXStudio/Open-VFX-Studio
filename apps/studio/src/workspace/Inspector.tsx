@@ -14,6 +14,7 @@ import { PropertiesPanel, Section, useFolds } from '../panels/PropertiesPanel'
 import { SHOW_PROPERTIES } from '../panels/showProperties'
 import { useStudio, type StudioState } from '../store'
 import { useInspected, type Inspected } from './inspected'
+import { OnlyThis } from './OnlyThis'
 import { useOrbRoom } from './orbRoom'
 import { INSPECTOR, INSPECTOR_TABS } from './panels'
 import { ProjectInfo } from './ProjectInfo'
@@ -112,6 +113,7 @@ function Body({ tab, is, extras }: { tab: string; is: Inspected; extras: Inspect
   return (
     <>
       <Extras of={tab} extras={extras} first />
+      {base === 'effects' && <OnlyThis of="looks" />}
       {base === 'video' && is.item.type === 'blur' ? <BlurSettings item={is.item} sequence={is.sequence.id} /> : base && <PropertiesPanel tab={base} />}
       {base === 'effects' && is.item.type === 'clip' && <VfxPanel />}
       <Extras of={tab} extras={extras} />
@@ -134,6 +136,7 @@ function Extras({ of, extras, first = false }: { of: string; extras: InspectorSe
           </section>
         ) : (
           <Section key={x.id} title={x.name(m)} {...folds.of(x.id, x.folded ?? false)}>
+            {x.alone && <OnlyThis of={x.alone} />}
             <x.component />
           </Section>
         ),

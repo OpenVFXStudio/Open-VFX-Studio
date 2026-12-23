@@ -2,12 +2,12 @@
 use std::collections::BTreeSet;
 
 use ovs_project::cut_range::{cut_ranges, cut_through, merge_ranges};
-use ovs_project::{Project, State, parse_json};
+use ovs_project::{Project, parse_json};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
-use super::{ASK_FIRST, View, find_track, ids_of, say, sec, str_at};
-use crate::session::{ToolSession, arg_num, frames, json_result};
+use super::{ASK_FIRST, Tool, View, find_track, ids_of, say, sec, str_at};
+use crate::session::{ToolSession, arg_num, fail, frames, json_result};
 use crate::{ClientError, Core};
 
 /// `ranges` in frames, in order, touching ones as one.
@@ -40,6 +40,44 @@ fn tracks_of(a: &Map<String, Value>, v: &View) -> Result<Option<Vec<String>>, St
 }
 
 impl ToolSession {
+    /// The ranges of a cut by the words: each edge at the quietest place near it, as the core hears it. `None` when the
+    /// call gives exact seconds.
+    async fn word_edges<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Tool<Option<Vec<(i64, i64)>>> {
+        let breath = arg_num(a, "breathSec");
+        if a.get("words") != Some(&json!(true)) {
+            if breath.is_some() {
+                return Ok(Err(fail(
+                    "Invalid: breathSec is for a cut by the words: add words: true.",
+                )));
+            }
+            return Ok(Ok(None));
+        }
+        let v = self.view(c, a).await?;
+        let tracks = match tracks_of(a, &v) {
+            Ok(t) => t,
+            Err(e) => return Ok(Err(fail(e))),
+        };
+        let ranges = ranges_of(a, v.fps);
+        let ranges = ranges.iter().map(|r| json!({"start": r.0, "end": r.1}));
+        let mut body = json!({"sequence": v.seq.id, "ranges": ranges.collect::<Vec<_>>()});
+        if let Some(t) = tracks {
+            body["tracks"] = json!(t);
+        }
+        if let Some(b) = breath {
+            body["breath"] = json!(b);
+        }
+        let got = c
+            .request("POST", "/api/audio/cut-edges", Some(&body))
+            .await?;
+        let list = got["ranges"].as_array().into_iter().flatten();
+        let pair = |r: &Value| Some((r["start"].as_i64()?, r["end"].as_i64()?));
+        Ok(Ok(Some(list.filter_map(pair).collect())))
+    }
+
     pub(crate) async fn cut_range<C: Core>(
         &self,
         c: &C,
@@ -47,16 +85,25 @@ impl ToolSession {
     ) -> Result<CallToolResult, ClientError> {
         let project: Project = parse_json(self.project(c).await?)
             .map_err(|e| ClientError::Other(format!("the project cannot be read: {e:?}")))?;
+        let words = match self.word_edges(c, a).await? {
+            Ok(w) => w,
+            Err(e) => return Ok(e),
+        };
+        let cut_at = |v: &View| words.clone().unwrap_or_else(|| ranges_of(a, v.fps));
         let made = self.planned(c, a, &[], |v| {
-            let ranges = ranges_of(a, v.fps);
+            let ranges = cut_at(v);
             if ranges.is_empty() {
-                return Err("Invalid: no range is a frame long: endSec must be after startSec."
-                    .to_string());
+                return Err(if words.is_some() && a.contains_key("breathSec") {
+                    "Invalid: nothing to cut: all of that quiet is needed for the breath. Take a smaller breathSec."
+                } else {
+                    "Invalid: no range is a frame long: endSec must be after startSec."
+                }
+                .to_string());
             }
             let tracks = tracks_of(a, v)?;
-            let state = State::new(project.clone(), vec![v.seq.clone()]);
+            let state = v.state(&project);
             let mut new_id = ovs_project::new_id;
-            let plan = cut_ranges(&state, &v.seq.id, &ranges, tracks.as_deref(), &mut new_id)
+            let plan = cut_ranges(&state, &v.seq.id, &ranges, tracks.as_deref(), words.is_some(), &mut new_id)
                 .map_err(|e| format!("{}: {}", e.code, e.message))?;
             if let (true, Some(stop)) = (plan.ops.is_empty(), &plan.stopped) {
                 let label = stop.track.as_deref().and_then(|t| v.track(t));
@@ -97,9 +144,14 @@ impl ToolSession {
         out.insert("shorter".into(), json!(shorter));
         out.insert("created".into(), json!(done.created()));
         out.insert("closedSec".into(), json!(sec(-done.plan.shifted, v.fps)));
+        if let Some(words) = &words {
+            let at =
+                |r: &(i64, i64)| json!({"startSec": sec(r.0, v.fps), "endSec": sec(r.1, v.fps)});
+            out.insert("cut".into(), words.iter().map(at).collect());
+        }
         out.insert("moved".into(), done.moved());
         say(&mut out, "stopped", v.ripple_stopped(&done.plan));
-        let ranges = ranges_of(a, v.fps);
+        let ranges = cut_at(v);
         let tracks = tracks_of(a, v).ok().flatten();
         let kept: Vec<String> = v
             .seq

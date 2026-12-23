@@ -84,6 +84,8 @@ export interface DragShown {
   tag: { text: string; x: number; y: number }
   /** What the place of a track that would be made reads. */
   newTrack: string
+  /** The clip that would get what is dragged (an effect). */
+  onto?: string
 }
 
 /** The strip that holds a clip's name, above its pictures or its waveform. */
@@ -460,7 +462,9 @@ function drawRow(f: Frame, row: Row): void {
       const ghost = f.moved.get(item.id)
       // What moves is drawn where it would land (drawDrag); a clip that is held also leaves a trace where it was.
       if (ghost && !(ghost.held && opts.drag?.mode === 'move')) continue
-      if (ghost) ctx.globalAlpha = alpha * LEFT_ALPHA
+      // A sound clip that is off by itself (an older take of a voice) is faded as one on a muted track.
+      const off = track.kind === 'audio' && item.type === 'clip' && item.audio === false
+      if (ghost || off) ctx.globalAlpha = (off ? Math.min(alpha, OFF_ALPHA) : alpha) * (ghost ? LEFT_ALPHA : 1)
       drawItem(f, opts.drag?.shown?.get(item.id) ?? item, track, y, h, strip, row.height, silenced)
       ctx.globalAlpha = alpha
     }
@@ -504,8 +508,23 @@ function drawDrag(f: Frame, rows: readonly Row[], drag: DragShown): void {
       const row = i === undefined ? null : rowOfTrack(rows, i)
       const track = i === undefined ? ({ id: g.track, kind: g.fresh ?? 'video', name: '', muted: false, items: [] } as Track) : tracks[i]!
       const box = row ? lane(f, row) : g.fresh ? { ...freshBand(f, rows, g.fresh, fresh.indexOf(g.track)), strip: false } : null
-      if (box) drawItem(f, g.item, track, box.y, box.h, box.strip, row?.height ?? FRESH_H, false, g)
+      if (!box) continue
+      drawItem(f, g.item, track, box.y, box.h, box.strip, row?.height ?? FRESH_H, false, g)
+      if (g.open) drawOpenEnd(f, box, xOf(view, g.start), xOf(view, g.end), g.fresh ? pal.laneGroup : pal.lane)
     }
+  if (drag.onto !== undefined) {
+    const i = tracks.findIndex((t) => t.items.some((x) => x.id === drag.onto))
+    const row = i < 0 ? null : rowOfTrack(rows, i)
+    const item = tracks[i]?.items.find((x) => x.id === drag.onto)
+    if (row && item) {
+      const { y, h } = lane(f, row)
+      const [x0, x1] = [f.snap(xOf(view, item.start)), f.snap(xOf(view, itemEnd(item)))]
+      ctx.strokeStyle = pal.key
+      ctx.lineWidth = 2
+      rounded(ctx, x0 + 1, y + 1, Math.max(2, x1 - x0 - 2), h - 2, CORNER)
+      ctx.stroke()
+    }
+  }
   if (drag.limit) drawLimit(f, rows, drag.limit)
   if (drag.caught !== null) {
     const x = f.snap(xOf(view, drag.caught))
@@ -513,6 +532,21 @@ function drawDrag(f: Frame, rows: readonly Row[], drag: DragShown): void {
     ctx.fillRect(x - hair, RULER_H, 2 * hair, opts.height - RULER_H)
   }
   drawTag(f, drag.tag)
+}
+
+/** A clip whose length is not known yet runs out into its lane. */
+function drawOpenEnd(f: Frame, box: { y: number; h: number }, x0: number, x1: number, lane: string): void {
+  const { ctx, snap } = f
+  const from = x0 + (x1 - x0) / 3
+  const alpha = ctx.globalAlpha
+  ctx.fillStyle = lane
+  const n = Math.min(128, Math.max(1, Math.round((x1 - from) / 2)))
+  const at = (i: number) => snap(from + ((x1 - from) * i) / n)
+  for (let i = 0; i < n; i++) {
+    ctx.globalAlpha = (alpha * (i + 1)) / n
+    ctx.fillRect(at(i), box.y, at(i + 1) - at(i), box.h)
+  }
+  ctx.globalAlpha = alpha
 }
 
 /** An amber bar inside the edge of a clip whose source ends there. */

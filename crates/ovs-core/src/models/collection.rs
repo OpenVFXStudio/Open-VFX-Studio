@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::builds::{self, Here, JobOf, LeftOut, State};
 use super::recipe::{self, Recipe};
-use super::{Models, agent, install, kept, registry, store};
+use super::{Models, agent, download, install, kept, registry, store};
 use crate::agent_install::InstallDeps;
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec, LANE_INSTALL};
@@ -237,7 +237,7 @@ fn material(dir: &Path, key: Option<&str>) -> Option<Value> {
         .filter(|l| registry::plain(l))
         .and_then(file);
     Some(json!({
-        "files": r.files, "python": r.python, "lock": lock, "adapter": file(builds::adapter_file(&r)),
+        "files": r.files, "releases": r.releases, "python": r.python, "lock": lock, "adapter": file(builds::adapter_file(&r)),
         "settings": r.entry.build.as_ref().and_then(|b| b.settings.clone()), "job": r.entry.job,
         "state": r.entry.build.as_ref().is_some_and(|b| b.state == State::DoesNotRun),
         "inputs": r.inputs, "output": r.output, "runner": r.runner, "family": r.family, "repo": r.repo,
@@ -307,14 +307,9 @@ pub async fn approved(m: Arc<Models>, svc: &ProjectService, id: &str) -> ApiResu
 
 /// The install job of `r`, or the one that runs already.
 pub fn start_install(m: Arc<Models>, svc: &ProjectService, r: Recipe) -> Job {
-    let label = format!("Install {} ({:.0} GB)", r.name, r.disk_gb);
+    let label = format!("Install {} ({})", r.name, download::now(&m, &r).text);
     let subject = r.name.clone();
-    if let Some(j) = svc
-        .jobs()
-        .list()
-        .into_iter()
-        .find(|j| j.kind == "install-model" && j.state.is_live() && j.label == label)
-    {
+    if let Some(j) = store::installing(svc, &r.name) {
         return j;
     }
     let deps = Arc::new(InstallDeps {
@@ -384,9 +379,9 @@ async fn room_for_update(m: &Models, r: &Recipe) -> ApiResult<()> {
     let here = std::fs::read(m.paths.marker(&r.id))
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .map(|marker| marker["files"].clone())
         .unwrap_or_default();
-    let files_gb = if json!(files) == here {
+    let releases = here["releases"].as_array().cloned().unwrap_or_default();
+    let files_gb = if json!(files) == here["files"] && json!(r.releases) == json!(releases) {
         0.0
     } else {
         needs.need_gb - needs.env_gb
@@ -469,12 +464,9 @@ async fn put_in_place(m: &Models, r: &Recipe, ready: install::Ready) -> Result<(
     let _ = std::fs::remove_dir_all(&aside);
     // Repositories only the old version used.
     if let Some(old) = old {
-        let gone = old
-            .files
-            .iter()
-            .map(|f| f.repo.clone())
-            .filter(|repo| !r.files.iter().any(|f| &f.repo == repo))
-            .collect();
+        let now = install::repos_with(r, None);
+        let mut gone = install::repos_with(&old, None);
+        gone.retain(|of| !now.contains(of));
         install::drop_unused(m, r, gone);
     }
     Ok(())

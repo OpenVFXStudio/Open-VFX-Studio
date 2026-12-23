@@ -11,6 +11,8 @@
 //! - `POST /api/recordings/{id}/answer {allow}` (key: the user's answer in the recording bar), `/started` (key),
 //!   `/failed {code, message}` (key), `/resume` (key: only the bar resumes), `/pause`, `/stop` (anyone) → the view; `/saved` (key, Saving: the
 //!   files are written) → the Saving view, then Done with the result or Failed (`save.rs`).
+//! - A voice while the timeline plays: a start with `voice: {at}` (a frame) and the mic alone. The studio plays from there
+//!   once it records and says when it began: `/played {at}` (epoch ms, anyone) → the view.
 
 use std::path::PathBuf;
 
@@ -22,7 +24,7 @@ use ovs_project::Actor;
 use serde_json::{Value, json};
 
 use super::manifest::{RECORDINGS_DIR, folder_name, new_folder};
-use super::state::{Recording, Source, Sources};
+use super::state::{Recording, Source, Sources, Voice};
 use super::{Action, RecorderHub, SaveJob};
 use crate::errors::{ApiError, ApiResult};
 use crate::routes::{Body, Fields, type_name};
@@ -47,6 +49,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/recordings/{id}/pause", post(pause))
         .route("/api/recordings/{id}/resume", post(resume))
         .route("/api/recordings/{id}/stop", post(stop))
+        .route("/api/recordings/{id}/played", post(played))
         .route("/api/recordings/{id}/saved", post(saved))
 }
 
@@ -206,8 +209,12 @@ async fn start(State(app): State<AppState>, headers: HeaderMap, Body(b): Body) -
         webcam: s.opt_str("webcam")?,
         mic: s.opt_str("mic")?,
     };
+    let voice = match f.raw("voice") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(voice_of(v, &picks, timeline)?),
+    };
     let (project, state) = app.svc.require()?;
-    let sequence = sequence.unwrap_or_else(|| state.project.main_sequence.clone());
+    let sequence = sequence.map_or_else(|| app.svc.open_sequence(), Ok)?;
     if !state.sequences.contains_key(&sequence) {
         return Err(ApiError::invalid(format!(
             "sequence: no sequence '{sequence}' in this project"
@@ -244,7 +251,8 @@ async fn start(State(app): State<AppState>, headers: HeaderMap, Body(b): Body) -
         utc_offset_min,
         now,
         asks,
-    );
+    )
+    .with_voice(voice);
     let svc = app.svc.clone();
     let open = project.clone();
     match app.recording.begin(rec, project.clone(), move || {
@@ -257,6 +265,48 @@ async fn start(State(app): State<AppState>, headers: HeaderMap, Body(b): Body) -
             Err(e)
         }
     }
+}
+
+/// `voice` of a start: the frame it plays from. The mic alone, and always on the timeline.
+fn voice_of(v: &Value, picks: &Picks, timeline: bool) -> ApiResult<Voice> {
+    let f = Fields::at(v, "voice")?;
+    let at = f
+        .raw("at")
+        .and_then(Value::as_i64)
+        .filter(|at| *at >= 0)
+        .ok_or_else(|| {
+            ApiError::invalid("voice.at: Expected a frame of the timeline (0 or more)")
+        })?;
+    let none = |s: &Option<String>| matches!(s.as_deref(), None | Some("none"));
+    if picks.screen.as_deref() != Some("none")
+        || picks.system_sound
+        || !none(&picks.webcam)
+        || none(&picks.mic)
+    {
+        return Err(ApiError::invalid(
+            "voice: a voice recorded while the timeline plays is the mic alone (screen \"none\", a mic, nothing else)",
+        ));
+    }
+    if !timeline {
+        return Err(ApiError::invalid(
+            "voice: a voice recorded while the timeline plays goes on the timeline",
+        ));
+    }
+    Ok(Voice {
+        at,
+        played_at: None,
+    })
+}
+
+/// The studio began to play for a voice.
+async fn played(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let at = f
+        .raw("at")
+        .and_then(Value::as_f64)
+        .filter(|at| at.is_finite() && *at > 0.0)
+        .ok_or_else(|| f.required("at"))?;
+    Ok(Json(app.recording.act(&id, Action::Played(at))?))
 }
 
 async fn answer(
@@ -384,6 +434,10 @@ fn adopted(hub: &RecorderHub, v: &Value) -> ApiResult<Recording> {
         utc_offset_min,
         int("askedAt")?.unwrap_or(started_at),
         false,
+    )
+    .with_voice(
+        f.raw("voice")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
     );
     Ok(rec.adopted(started_at, paused, elapsed, now))
 }

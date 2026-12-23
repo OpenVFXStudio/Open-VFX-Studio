@@ -2,6 +2,9 @@
 // said (spoken.ts), one colour (filters.ts), noise (noise.ts), the public model collection (collection.ts).
 import type { Messages } from '../en'
 import { El, q } from './say'
+import type { pausesEn } from '../pauses'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const needsEs: Messages['needs'] = {
   mark: 'Falta modelo',
@@ -9,9 +12,11 @@ export const needsEs: Messages['needs'] = {
   title: (tool) => `“${tool}” necesita un modelo`,
   kind: {
     segment: 'Un modelo que traza el contorno de lo que señalas y lo sigue.',
-    matte: 'Un modelo que recorta a las personas de un video.',
+    'cut-out': 'Un modelo que recorta a las personas de un video.',
     detect: 'Un modelo que busca objetos a partir de palabras.',
-    inpaint: 'Un modelo que borra un objeto de la imagen.',
+    'remove-object': 'Un modelo que borra un objeto de la imagen.',
+    'upscale-video': 'Un modelo que dibuja un video más grande y con más detalle.',
+    'frames-between': 'Un modelo que dibuja los fotogramas entre dos fotogramas.',
     'speech-to-text': 'Un modelo que pasa la voz a texto.',
     depth: 'Un modelo que crea un mapa de profundidad.',
     pose: 'Un modelo que encuentra las articulaciones del cuerpo.',
@@ -30,6 +35,9 @@ export const needsEs: Messages['needs'] = {
   // The kind is a sentence of its own on the card; here it goes on after a colon.
   requestFind: (kind, job, tool, project, pc) =>
     `Para usar “${tool}” en el proyecto “${project}” necesito esto: ${kind.charAt(0).toLowerCase()}${kind.slice(1)} La tarea es “${job}”. Busca primero en la colección de modelos de OVS (find_models). Si no tiene ninguno que funcione en este equipo (${pc}), busca otro, dime cuál es, cuánto ocupa y qué licencia tiene, y luego haz que funcione con write_model. Lo que recibe y lo que debe devolver está en get_guide("models"), "A model for one of OVS's tools".`,
+  older: (list) => `Ya instalado, pero de antes de esta función: ${list}. Tu agente tiene que volver a conectar el modelo para que OVS pueda usarlo aquí.`,
+  requestOlder: (ids, job) =>
+    `Ya instalado: ${ids}. Se conectó antes de que la tarea “${job}” tuviera reglas, así que OVS no puede usarlo aquí. Si alguno va bien en este equipo, no busques otro modelo: reescribe su conexión para “${job}” con write_model, con el mismo id.`,
   noGpu: 'sin tarjeta gráfica que OVS pueda usar',
 }
 
@@ -127,9 +135,9 @@ export const noiseEs: Messages['noise'] = {
 }
 
 export const collectionEs: Messages['collection'] = {
-  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos' },
+  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos', 'remove-object': 'Quitar objetos', 'upscale-video': 'Más resolución de video', 'frames-between': 'Cámara lenta fluida' },
   // Inside modelStore.askAgentFor: "Busca un modelo que …".
-  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video' },
+  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video', 'remove-object': 'quite objetos de un video', 'upscale-video': 'dibuje videos más grandes', 'frames-between': 'dibuje los fotogramas entre dos fotogramas' },
   untried: 'Aún no se ha probado en este tipo de equipo.',
   tried: (work, card, date) => `Probado: ${work} (${card}, ${date})`,
   triedTook: (work, seconds, card, date) => `Probado: ${work}, ${seconds} s (${card}, ${date})`,
@@ -152,4 +160,64 @@ export const collectionEs: Messages['collection'] = {
     NoUpdate: 'Ya está actualizado.',
     RegistryUnavailable: 'No se pudo actualizar la lista. Se mantiene la que hay.',
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voiceEs: typeof voiceEn = {
+  record: 'Grabar voz',
+  which: 'Elegir micrófono',
+  silent: 'El video se reproduce sin sonido mientras hablas.',
+  micGone: 'El micrófono se desconectó. Lo que dijiste está guardado.',
+}
+
+/** said.ts: the search in what is said. */
+export const saidEs: typeof saidEn = {
+  title: 'Lo que se dice',
+  play: 'Reproducir esta parte',
+  stop: 'Detener',
+  noFile: 'Ningún archivo con ese nombre',
+  unheard: (n) => (n === 1 ? '1 archivo sin escuchar' : `${n} archivos sin escuchar`),
+  listen: 'Buscar voz',
+  listening: (n) => (n === 1 ? 'Escuchando 1 archivo…' : `Escuchando ${n} archivos…`),
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesEs: typeof pausesEn = {
+  title: 'Pausas y muletillas',
+  where: 'Dónde',
+  all: 'Todo el vídeo',
+  clips: 'Clips elegidos',
+  what: 'Qué',
+  pauses: 'Pausas',
+  ums: 'Muletillas',
+  atLeast: 'Mínimo',
+  breath: 'Respiro',
+  unit: 's',
+  every: 'Marcar todo',
+  ticked: (n, time) => `${n} ${n === 1 ? 'marcada' : 'marcadas'} · ${time}`,
+  nothing: 'Nada marcado',
+  pause: 'Pausa',
+  pauseAt: (at, time) => `Pausa en ${at}, ${time}`,
+  um: (word, at) => `«${word}» en ${at}`,
+  play: (name) => `Reproducir: ${name}`,
+  stop: (name) => `Detener: ${name}`,
+  noSound: 'Aquí no hay sonido.',
+  silent: 'Aquí no habla nadie.',
+  none: 'Ninguna pausa tan larga.',
+  noUms: 'No hay ninguna.',
+  sounds: 'Sonidos',
+  sound: 'Sonido',
+  soundAt: (at, time) => `Sonido en ${at}, ${time}`,
+  noSounds: 'No hay ninguno.',
+  missed: 'Puede faltar alguna muletilla. Mira también en Sonidos.',
+  soundsHint: 'Un sonido sin palabra: una muletilla, una respiración, una risa.',
+  unheard: (n) => (n === 1 ? '1 archivo sin buscar muletillas' : `${n} archivos sin buscar muletillas`),
+  listen: 'Buscar muletillas',
+  allBreath: 'No hay nada que cortar: el respiro lo necesita todo.',
+  more: (n) => `y ${n} más`,
+  language: 'Idioma',
+  words: 'Palabras buscadas',
+  wordsHint: 'Separadas por comas',
+  reset: 'Restablecer',
+  resetHint: 'Vuelve a las palabras iniciales',
 }

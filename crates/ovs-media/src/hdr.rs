@@ -7,8 +7,8 @@
 //! and B is rolled off and the other two follow in step, so no colour turns into another on its way to white. A colour
 //! that BT.709 does not hold goes straight towards the grey of its own brightness until it is held.
 use crate::Result;
-use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 /// The HDR signal a file says it holds.
@@ -202,7 +202,7 @@ pub(crate) fn table(hdr: Hdr) -> Result<PathBuf> {
         file.is_file()
     };
     if !there {
-        ovs_disk::write_whole(file, text)?;
+        put(file, text)?;
     } else if first && let Ok(f) = std::fs::OpenOptions::new().write(true).open(file) {
         // Used now, so whoever clears old temporary files leaves it.
         let _ = f.set_modified(SystemTime::now());
@@ -210,9 +210,49 @@ pub(crate) fn table(hdr: Hdr) -> Result<PathBuf> {
     Ok(file.clone())
 }
 
+/// Writes the table. Several parts of a render, and two OVS at once, may want it in the same moment: on Windows a file that
+/// is being read cannot be replaced, and need not be when it says the same.
+fn put(file: &Path, text: &str) -> Result<()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let there = || std::fs::read(file).is_ok_and(|b| b == text.as_bytes());
+    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
+    if there() {
+        return Ok(());
+    }
+    match ovs_disk::write_whole(file, text) {
+        Err(e) if !there() => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_table_that_is_being_read_need_not_be_written_again() {
+        let tmp = crate::TempDir::new_in(&std::env::temp_dir(), "hdr 표")
+            .await
+            .unwrap();
+        let (file, text) = (tmp.path().join("pq.cube"), cube(Hdr::Pq));
+        put(&file, &text).unwrap();
+        // As ffmpeg has it open: others may read and write it, not replace it.
+        let mut how = std::fs::OpenOptions::new();
+        how.read(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut how, 3);
+        let read = how.open(&file).unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| put(&file, &text).unwrap());
+            }
+        });
+        drop(read);
+        // Another text there is replaced.
+        std::fs::write(&file, "somebody's").unwrap();
+        put(&file, &text).unwrap();
+        assert!(std::fs::read(&file).unwrap() == text.as_bytes());
+    }
 
     #[test]
     fn the_matrix_is_the_one_of_bt2087() {

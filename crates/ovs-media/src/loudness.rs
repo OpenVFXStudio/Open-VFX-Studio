@@ -23,6 +23,18 @@ fn summary_value(stderr: &str, heading: &str, label: &str) -> Option<f64> {
         .ok()
 }
 
+/// The filter that measures the loudness of a sound; [`read_loudness`] reads what it says at its end. (loudnorm measures
+/// too, but reads up to half a unit low: -33.3 where two tones make -33.0.)
+pub const READ_LOUDNESS: &str = "ebur128=framelog=quiet:peak=true";
+
+/// What [`READ_LOUDNESS`] found, from ffmpeg's messages.
+pub fn read_loudness(stderr: &str) -> Option<Loudness> {
+    Some(Loudness {
+        integrated: summary_value(stderr, "Integrated loudness:", "I:")?,
+        true_peak: summary_value(stderr, "True peak:", "Peak:").unwrap_or(-70.0),
+    })
+}
+
 /// Measures all of `src` with ffmpeg's ebur128 filter.
 pub async fn measure_loudness(src: &Path) -> Result<Loudness> {
     measure_loudness_span(src, None).await
@@ -56,25 +68,10 @@ async fn measure(before: Vec<OsString>, src: &Path) -> Result<Loudness> {
     args.extend(before);
     args.push("-i".into());
     args.push(src.as_os_str().to_owned());
-    args.extend(
-        [
-            "-vn",
-            "-af",
-            "ebur128=framelog=quiet:peak=true",
-            "-f",
-            "null",
-            "-",
-        ]
-        .map(OsString::from),
-    );
+    args.extend(["-vn", "-af", READ_LOUDNESS, "-f", "null", "-"].map(OsString::from));
     let out = run(&ffmpeg_path()?, &args, RunOpts::default()).await?;
-    let integrated = summary_value(&out.stderr, "Integrated loudness:", "I:")
-        .ok_or_else(|| crate::MediaError::Parse(format!("no loudness for {}", src.display())))?;
-    let true_peak = summary_value(&out.stderr, "True peak:", "Peak:").unwrap_or(-70.0);
-    Ok(Loudness {
-        integrated,
-        true_peak,
-    })
+    read_loudness(&out.stderr)
+        .ok_or_else(|| crate::MediaError::Parse(format!("no loudness for {}", src.display())))
 }
 
 #[cfg(test)]

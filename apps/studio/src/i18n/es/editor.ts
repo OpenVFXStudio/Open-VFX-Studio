@@ -2,7 +2,7 @@
 import type { Messages } from '../en'
 import { cutsEs, ownEs, projectEs, wordsEs } from './parts'
 import { bytes, El, el, f, joint, q } from './say'
-import { filtersEs, needsEs, noiseEs, spokenEs, trackEs } from './tools'
+import { filtersEs, needsEs, noiseEs, pausesEs, saidEs, voiceEs, spokenEs, trackEs } from './tools'
 
 export const editorEs = {
   app: { name: 'Open VFX Studio' },
@@ -14,6 +14,9 @@ export const editorEs = {
   cuts: cutsEs,
   filters: filtersEs,
   noise: noiseEs,
+  voice: voiceEs,
+  said: saidEs,
+  pauses: pausesEs,
   projectSettings: projectEs,
 
   loading: {
@@ -53,6 +56,7 @@ export const editorEs = {
     showProjectFolder: 'Mostrar carpeta del proyecto',
     settings: 'Ajustes…',
     keyboardShortcuts: 'Atajos de teclado',
+    report: 'Informar de un problema',
   },
 
   shortcuts: {
@@ -76,7 +80,7 @@ export const editorEs = {
     noneFound: 'No hay resultados.',
     zoomKeys: (mod) => `${mod}rueda`,
     close: 'Cerrar',
-    groups: { app: 'App', play: 'Reproducción', tools: 'Herramientas', edit: 'Editar', clip: 'Clip', marks: 'Marcadores y rango', view: 'Ver' },
+    groups: { app: 'App', play: 'Reproducción', tools: 'Herramientas', edit: 'Editar', clip: 'Clip', marks: 'Marcadores y rango', source: 'Archivo en el visor', view: 'Ver' },
   },
 
   commands: {
@@ -90,6 +94,9 @@ export const editorEs = {
     closeGaps: 'Cerrar huecos automáticamente',
     prevCut: 'Corte anterior',
     nextCut: 'Corte siguiente',
+    goStart: 'Ir al principio',
+    goEnd: 'Ir al final',
+    chooseHere: 'Seleccionar el clip en el cabezal',
     loop: 'Repetir',
     cut: 'Cortar',
     copy: 'Copiar',
@@ -99,6 +106,10 @@ export const editorEs = {
     deleteClose: 'Eliminar y cerrar el hueco',
     selectAll: 'Seleccionar todo',
     split: 'Dividir en el cabezal',
+    trimBefore: 'Recortar el inicio hasta el cabezal',
+    trimAfter: 'Recortar el final hasta el cabezal',
+    freezeFrame: 'Congelar fotograma',
+    saveFrame: 'Guardar fotograma',
     transition: 'Añadir la transición predeterminada',
     detach: 'Separar el sonido',
     link: 'Vincular',
@@ -114,6 +125,11 @@ export const editorEs = {
     rangeIn: 'Fijar punto de entrada',
     rangeOut: 'Fijar punto de salida',
     clearRange: 'Borrar entrada y salida',
+    sourceIn: 'Marcar entrada',
+    sourceOut: 'Marcar salida',
+    sourceClear: 'Borrar marcas',
+    insert: 'Insertar',
+    overwrite: 'Sobrescribir',
     mixer: 'Mezclador',
     graph: 'Gráfico de fotogramas clave',
     adjustment: 'Añadir un clip de ajuste encima',
@@ -377,8 +393,9 @@ export const editorEs = {
     saving: 'Guardando…',
     closePanel: (name) => `Cerrar: ${name}`,
     tabs: { video: 'Video', effects: 'Efectos', colour: 'Color', sound: 'Sonido', speed: 'Velocidad' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Imagen', scene: 'Gráficos', caption: 'Subtítulo', sequence: 'Secuencia', blur: 'Zona oculta', adjustment: 'Clip de ajuste' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Imagen', scene: 'Gráficos', caption: 'Subtítulo', sequence: 'Línea de tiempo', blur: 'Zona oculta', adjustment: 'Clip de ajuste' },
     moreSelected: (n) => `${n} más ${n === 1 ? 'seleccionado' : 'seleccionados'}`,
+    onlyThis: 'Solo cambia este',
     nothingToSet: 'Aquí no hay nada que cambiar.',
     project: 'Proyecto',
     projectName: 'Nombre',
@@ -490,6 +507,7 @@ export const editorEs = {
     places: { project: 'Igual que el proyecto', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Publicación de Instagram' },
     placeSize: (w, h, shape) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Con franjas a los lados.', top: 'Con franjas arriba y abajo.' },
+    noBars: (shape) => `Para evitarlas, pon el tamaño del proyecto en ${shape}.`,
     alpha: 'Fondo transparente',
     sizeAbout: (size) => `Aprox. ${size}.`,
     sizeMost: (size) => `Hasta ${size}.`,
@@ -502,9 +520,8 @@ export const editorEs = {
     noGpu: 'No hay ninguna GPU que OVS pueda usar: los modelos funcionan en la CPU, más despacio.',
     kind: { image: 'Imagen', video: 'Video', captions: 'Subtítulos', audio: 'Audio' },
     installed: 'Instalado',
-    notInstalled: (gb) => `Sin instalar · ${f.gb(gb, 2)}`,
+    notInstalled: (size) => `Sin instalar · ${size}`,
     fit: { fits: 'Cabe en esta GPU', tight: 'Más lento en esta GPU', tooBig: 'Demasiado grande para esta GPU', cpu: 'Funciona en la CPU (más lento)', unsupported: 'No compatible con este equipo' },
-    install: (gb) => `Instalar (${f.gb(gb, 2)})`,
     installing: 'Instalando…',
     installingAt: (percent) => `Instalando · ${f.percent(percent)}`,
     summary: {
@@ -523,7 +540,7 @@ export const editorEs = {
     doneCaptions: (n) => `Se ${f.count(n, { one: 'añadió', other: 'añadieron' })} ${q(n, 'subtítulo', 'subtítulos')} a la línea de tiempo.`,
     keptInProject: (name) => `Se creó para el proyecto ${name}, que no está abierto: se añadirá a sus medios cuando lo abras.`,
     empty: 'No se encontraron modelos.',
-    noneInstalled: 'Aún no hay modelos.',
+    noneInstalled: 'Aún no hay modelos. Con uno, creas imágenes, video y sonido a partir de palabras.',
     why: {
       field: (label) => `Falta completar: ${label}.`,
       guide: (kind, why) => `${kind}: ${why}`,
@@ -716,6 +733,13 @@ export const editorEs = {
     speedSection: 'Velocidad',
     speed: 'Velocidad',
     reverse: 'Al revés',
+    smooth: {
+      title: 'Fluido',
+      hint: 'Crea los fotogramas intermedios para que la cámara lenta no vaya a tirones.',
+      notYet: 'Aún no están creados los fotogramas para esta velocidad, así que todavía va a tirones.',
+      plain: 'Con una máscara o estabilización, solo va a tirones aquí. El video exportado es fluido.',
+      exportNotYet: 'A un clip fluido aún le faltan fotogramas. Desactiva y vuelve a activar Fluido en su pestaña Velocidad.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `Añadir fotograma clave: ${name}`,
     removeKey: (name) => `Eliminar fotograma clave: ${name}`,
@@ -810,7 +834,7 @@ export const editorEs = {
     describeAny: 'Haz un nuevo efecto: ',
     search: 'Buscar efectos',
     addOne: (name) => `Añadir efecto: ${name}`,
-    selectFirst: 'Primero selecciona un clip de video o de imagen.',
+    selectFirst: 'Selecciona un clip de video o imagen, o arrastra un efecto hasta él.',
     about: { shake: 'La imagen tiembla y se calma', zoomPunch: 'Un zoom rápido de ida y vuelta', pushIn: 'Un zoom lento durante el clip', flash: 'Un destello de luz' },
     pageMissing: 'No se encontró la página del efecto',
     pageError: 'La página del efecto tiene un error',
@@ -861,10 +885,22 @@ export const editorEs = {
     replaceBg: 'Reemplazar fondo',
     noBackgrounds: 'Aún no hay imágenes ni videos para poner detrás.',
     removeObject: 'Quitar objeto',
+    model: 'Modelo',
+    modelIs: (name) => `Modelo: ${name}`,
     removeNone: 'Primero selecciona el objeto.',
     removePicked: 'Quita el sujeto que seleccionaste.',
     removeFound: (n) => `Quita el objeto encontrado ${n}.`,
     makeBg: 'Generar',
+    upscale: {
+      title: 'Calidad de imagen',
+      go: 'Aumentar resolución',
+      size: 'Tamaño nuevo',
+      project: 'Tamaño del proyecto',
+      hint: 'Dibuja detalles más finos. Compara las caras pequeñas con el original.',
+      enough: 'Este clip ya tiene píxeles suficientes para su tamaño.',
+      seeThrough: 'No se puede aumentar la resolución de un archivo con partes transparentes.',
+      tooLarge: 'Esta imagen es demasiado grande para ampliarla más.',
+    },
     offer: (by) => `Hay una máscara lista para este clip. La hizo ${el(by)}.`,
     applyOffer: 'Aplicar máscara',
     dismiss: 'Cerrar',

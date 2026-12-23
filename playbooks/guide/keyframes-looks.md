@@ -40,6 +40,10 @@ takes the speed away. It works on clips of video or audio, not on scenes, captio
 - The clip keeps the stretch of footage it showed, so its **length changes**: half speed doubles it, double speed halves
   it. The answer's `lengthSec` says the new length. Slower than the footage repeats frames; the sound follows with its
   pitch kept (reversed sound plays reversed).
+- `smooth: true` makes the frames in between, so slow motion does not stutter: the file's own when it was filmed at a high
+  frame rate, else from an installed `frames-between` model. The answer has the job as `smooth` (`get_job`), or `smoothError` when it
+  cannot be done (the speed is set all the same). Decide the speed and length first: another speed is made anew. Look at a few
+  frames in between (hands, thin things); `smooth: false` goes back to repeated frames.
 - Nothing else moves. If a longer clip would run into the next item on its track, it **stops there** and shows less of
   its footage; the answer then has `shortened: true`. To keep all of it, make room first (`move_item` the items after
   it) and then set the speed.

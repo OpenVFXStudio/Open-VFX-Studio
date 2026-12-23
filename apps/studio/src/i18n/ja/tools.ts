@@ -7,11 +7,14 @@ import type { noiseEn, noiseJobsEn } from '../noise'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import { lead, mid } from './say'
+import type { pausesEn } from '../pauses'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const collectionJa: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング' },
-    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする' },
+    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング', 'remove-object': '物体の消去', 'upscale-video': '動画の高画質化', 'frames-between': 'なめらかなスローモーション' },
+    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする', 'remove-object': '動画から物体を消す', 'upscale-video': '動画をより大きく描き直す', 'frames-between': '2つのフレームの間のフレームを描く' },
     untried: 'この種類の PC では、まだ動作確認されていません。',
     tried: (work, card, date) => `動作確認済み: ${work} (${card}、${date})`,
     triedTook: (work, seconds, card, date) => `動作確認済み: ${work}、${seconds}秒 (${card}、${date})`,
@@ -58,9 +61,11 @@ export const needsJa: typeof needsEn = {
   title: (tool) => `「${tool}」にはモデルが必要です`,
   kind: {
     segment: '指定した被写体の輪郭を捉え、動きに合わせてトラッキングするモデルです。',
-    matte: '動画から人物を切り抜くモデルです。',
+    'cut-out': '動画から人物を切り抜くモデルです。',
     detect: '言葉で指定した物体を探すモデルです。',
-    inpaint: '物体を消して、跡を自然に埋めるモデルです。',
+    'remove-object': '物体を消して、跡を自然に埋めるモデルです。',
+    'upscale-video': '動画をより大きく細かく描き直すモデルです。',
+    'frames-between': '2つのフレームの間のフレームを描くモデルです。',
     'speech-to-text': '話し声を文字に起こすモデルです。',
     depth: '深度マップを作るモデルです。',
     pose: '体の関節を検出するモデルです。',
@@ -78,6 +83,9 @@ export const needsJa: typeof needsEn = {
     `プロジェクト「${project}」で「${tool}」を使うために、「${job}」の処理ができるモデルが必要です。モデルライブラリに${mid(name)}(${id}) があるので、それをインストールしてください。OVS のモデルコレクションに、この PC でもっと快適に動くモデルがあれば、そちらでもかまいません。インストールする前に、サイズとライセンスを教えてください。`,
   requestFind: (kind, job, tool, project, pc) =>
     `プロジェクト「${project}」で「${tool}」を使いたいです。必要なもの: ${kind}処理の名前は「${job}」です。まず、OVS のモデルコレクションで探してください (find_models)。この PC (${pc}) で動くものがなければ、ほかで探して、どんなモデルか、サイズとライセンスを教えてください。そのうえで、write_model で使えるようにしてください。モデルが受け取るものと返すものは、get_guide("models") の "A model for one of OVS's tools" に書かれています。`,
+  older: (list) => `すでにあるモデル: ${list}。この機能ができる前に接続したモデルなので、先にエージェントが接続し直す必要があります。`,
+  requestOlder: (ids, job) =>
+    `インストール済みのモデル: ${ids}。「${job}」のルールができる前に接続したため、OVS はここでは使えません。この PC に合うものがあれば、別のモデルは探さずに、同じ id のまま write_model で「${job}」用に接続を書き直してください。`,
   noGpu: 'OVS で使える GPU なし',
 }
 
@@ -166,5 +174,66 @@ export const trackErrorsJa: typeof trackErrorsEn = {
 export const trackJobsJa: typeof trackJobsEn = {
   steady: (s) => `手ブレ補正: ${s}`,
   follow: (s) => `トラッキング: ${s}`,
+  reframe: (s) => `リフレーム: ${s}`,
   'steady-preview': (s) => `再生の準備: ${s}`,
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voiceJa: typeof voiceEn = {
+  record: '声を録音',
+  which: 'マイクを選択',
+  silent: '話している間、動画の音は出ません。',
+  micGone: 'マイクの接続が切れました。そこまでに話した内容は残っています。',
+}
+
+/** said.ts: the search in what is said. */
+export const saidJa: typeof saidEn = {
+  title: '話した内容',
+  play: 'この部分を再生',
+  stop: '停止',
+  noFile: 'その名前のファイルはありません',
+  unheard: (n) => `まだ聞き取っていないファイル：${n}件`,
+  listen: '声を探す',
+  listening: (n) => `${n}件のファイルを聞き取っています…`,
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesJa: typeof pausesEn = {
+  title: '間とフィラー',
+  where: '探す範囲',
+  all: 'タイムライン全体',
+  clips: '選んだクリップ',
+  what: '探すもの',
+  pauses: '間',
+  ums: 'フィラー',
+  atLeast: '最短の長さ',
+  breath: '残す間',
+  unit: '秒',
+  every: 'すべて選択',
+  ticked: (n, time) => `${n}件を選択 · ${time}`,
+  nothing: '選択なし',
+  pause: '間',
+  pauseAt: (at, time) => `間：${at}、${time}`,
+  um: (word, at) => `「${word}」：${at}`,
+  play: (name) => `再生：${name}`,
+  stop: (name) => `停止：${name}`,
+  noSound: 'ここには音声がありません。',
+  silent: 'ここでは誰も話していません。',
+  none: 'この長さの間はありません。',
+  noUms: '見つかりませんでした。',
+  sounds: '音',
+  sound: '音',
+  soundAt: (at, time) => `音：${at}、${time}`,
+  noSounds: '見つかりませんでした。',
+  missed: '見落としたフィラーがあるかもしれません。「音」も確認してください。',
+  soundsHint: '言葉になっていない音です。フィラー、息、笑い声など。',
+  unheard: (n) => `まだフィラーを探していないファイル：${n}件`,
+  listen: 'フィラーを探す',
+  allBreath: '残す間より短いため、カットする部分がありません。',
+  more: (n) => `ほか${n}件`,
+  language: '言語',
+  words: '探す言葉',
+  wordsHint: '読点かコンマで区切ります',
+  reset: '元に戻す',
+  resetHint: '最初の言葉に戻します',
 }

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'
+import { systemName } from '../src/report'
 import { useStudio } from '../src/store'
 import { EMPTY_CHAT } from '../src/chat'
 import { existsSync, readFileSync } from 'node:fs'
@@ -152,6 +153,46 @@ describe('Help › Check for updates', () => {
   })
 })
 
+describe('Help › Report a problem', () => {
+  const FORM = 'https://github.com/OpenVFXStudio/Open-VFX-Studio/issues/new'
+  const report = () => {
+    const open = vi.fn()
+    vi.stubGlobal('open', open)
+    render(<Layout />)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Help' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Report a problem' }))
+    expect(open).toHaveBeenCalledWith(expect.any(String), '_blank', 'noopener,noreferrer')
+    const url = new URL(open.mock.calls[0]![0])
+    return { page: url.origin + url.pathname, filled: Object.fromEntries(url.searchParams) }
+  }
+
+  it('opens the form with the two versions filled in and nothing else, and sends nothing itself', () => {
+    bridge({ version: '0.2.0' })
+    ;(window as any).ovsDesktop.system = () => ({ platform: 'win32', version: '10.0.26100' })
+    useStudio.setState({ dir: 'C:/work/내 프로젝트' })
+    expect(report()).toEqual({ page: FORM, filled: { template: 'bug_report.yml', version: '0.2.0', os: 'Windows 11 (10.0.26100)' } })
+    expect(posts).toEqual([])
+  })
+
+  it('opens the same form in a browser, where neither is known', () => {
+    expect(report()).toEqual({ page: FORM, filled: { template: 'bug_report.yml' } })
+  })
+
+  it('the form has the fields that are filled in', () => {
+    let dir = process.cwd()
+    while (!existsSync(join(dir, '.github')) && dirname(dir) !== dir) dir = dirname(dir)
+    const form = readFileSync(join(dir, '.github/ISSUE_TEMPLATE/bug_report.yml'), 'utf8')
+    for (const id of ['version', 'os']) expect(form).toMatch(new RegExp(`^ +id: ${id}\\r?$`, 'm'))
+  })
+
+  it('names Windows as people know it', () => {
+    expect(systemName({ platform: 'win32', version: '10.0.22000' })).toBe('Windows 11 (10.0.22000)')
+    expect(systemName({ platform: 'win32', version: '10.0.19045' })).toBe('Windows 10 (10.0.19045)')
+    expect(systemName({ platform: 'darwin', version: '15.1' })).toBe('macOS 15.1')
+    expect(systemName({ platform: 'linux', version: '6.8.0' })).toBe('Linux 6.8.0')
+  })
+})
+
 describe('Settings › Updates', () => {
   it('turns automatic checks and betas on and off, and shows the version', () => {
     const u = bridge({ prefs: { auto: true, beta: false }, version: '0.1.0' })
@@ -167,6 +208,8 @@ describe('Settings › Updates', () => {
     fireEvent.click(auto)
     expect(u.setPrefs).toHaveBeenLastCalledWith({ auto: false })
     expect(screen.getByText('Installed version: 0.1.0')).toBeTruthy()
+    // The updater installs what it downloaded on quit, without asking (updater.ts: autoInstallOnAppQuit).
+    expect(screen.getByText('A new version is installed when you close OVS.')).toBeTruthy()
   })
 })
 

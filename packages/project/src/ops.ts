@@ -35,13 +35,14 @@ import {
   type Steady,
   type Shape,
 } from './schema.js'
+import { frameOf } from './schema.js'
 import { cutSettingsIssue } from './cuts.js'
 import type { Keyed } from './keys.js'
 import { withShownRange } from './timemap.js'
 import { exportLoudness, FADER_DB, LOUDNESS, withSound, type ClipSound, type Duck } from './sound.js'
 import { BinEditSchema, editBins, type BinEdit } from './bins.js'
 import { retext, shiftWords, splitWords, type CaptionWord } from './caption-words.js'
-import { nothingPlaced, projectEditIssue, recount, refitItems, refitLooks, type ProjectEdit, type ProjectPatch } from './refit.js'
+import { nothingPlaced, picturesIssue, projectEditIssue, recount, refitItems, refitLooks, sideIssue, type FrameSize, type PictureSizes, type ProjectEdit, type ProjectPatch } from './refit.js'
 
 export type Actor = { kind: 'human' | 'agent'; name: string }
 
@@ -91,6 +92,9 @@ export type ItemPatch = Partial<{
   /** A clip's or scene's fades, in frames; null removes one. */
   fadeIn: number | null
   fadeOut: number | null
+  /** Fades of a clip's sound alone, in frames; null removes one. */
+  soundFadeIn: number | null
+  soundFadeOut: number | null
   /** A blur item's rectangle (project pixels), kind and strength. */
   region: BlurRegion
   kind: BlurItem['kind']
@@ -100,7 +104,14 @@ export type ItemPatch = Partial<{
   speedFrom: number | null
   speedCut: number | null
   duration: number | null
+  smooth: true | null
 }>
+
+/** `setAsset` patch; null takes the marks away. */
+export type AssetPatch = Partial<Omit<Asset, 'id' | 'marks'>> & { marks?: Asset['marks'] | null }
+/** What `setSequence` sets: its name, and its own size (null: the project's again). A size fits what is on it into the
+ *  new frame as `setProject` does, on every sequence that lies in it or holds it: they have one size. */
+export type SequencePatch = { name?: string; size?: { width: number; height: number } | null }
 
 /** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
  *  one field; false (`locked`, `solo`), true (`ripple`) and null are stored as absent. */
@@ -161,7 +172,7 @@ export type Op =
   | { op: 'setComment'; sequence: string; comment: string; patch: Partial<Pick<Comment, 'at' | 'status' | 'resolution'>> }
   | { op: 'addAsset'; asset: Asset }
   /** Merges the patch into the asset. In a field an asset need not have (`missing`, `alpha`, ..) null takes it away. */
-  | { op: 'setAsset'; asset: string; patch: Partial<Omit<Asset, 'id'>> }
+  | { op: 'setAsset'; asset: string; patch: AssetPatch }
   /** Pins (or re-pins) a look's version, family version and variants in this project. */
   | { op: 'setLookPin'; look: string; pin: LookPin }
   /** Drops a look's pin; an unknown look is a no-op. */
@@ -179,7 +190,11 @@ export type Op =
   /** Changes the project's size (what is placed goes on filling the frame as it did, refit.ts) or, while nothing stands
    *  at a frame, its frame rate. */
   | ({ op: 'setProject' } & ProjectEdit)
-  | ({ op: 'addSequence'; sequence: Sequence } & At)
+  /** `main` is written by inverses: the sequence was the main one, and is again. */
+  | ({ op: 'addSequence'; sequence: Sequence; main?: true } & At)
+  /** Renames a sequence. */
+  /** `pictures` as in `setProject`. `asIs` is internal (inverses only): this sequence's size and nothing else. */
+  | { op: 'setSequence'; sequence: string; patch: SequencePatch; pictures?: PictureSizes; asIs?: true }
   // The ops below exist so every op has an exact inverse; `inverse` arrays use them (R15: internal only).
   /**
    * Atomically sets several items back to snapshots: every entry's current item (if any) is
@@ -231,7 +246,7 @@ const isStr = (s: unknown): s is string => typeof s === 'string' && s.length > 0
 const isObj = (o: unknown): o is Record<string, unknown> => typeof o === 'object' && o !== null && !Array.isArray(o)
 
 /** The fields an asset need not have. */
-const ASSET_OPTIONAL: readonly string[] = ['missing', 'role', 'of', 'maskFromSec', 'maskToSec', 'alpha']
+const ASSET_OPTIONAL: readonly string[] = ['missing', 'role', 'of', 'maskFromSec', 'maskToSec', 'alpha', 'marks']
 
 /** The id of a linked copy's right half when its original is split: `<rightId>-<copy id>`, which grows with every cut; one
  *  past the 64 characters an id may have ends in a hash of the whole (FNV-1a, 32 bits). Rust `copy_right_id` is its twin. */
@@ -411,6 +426,13 @@ class Draft {
     return t!
   }
 
+  removeSequence(seqId: string) {
+    this.sequences.delete(seqId)
+    this.index.delete(seqId)
+    this.copiedSeqs.delete(seqId)
+    this.markDirty(seqId)
+  }
+
   removeItem(seqId: string, trackId: string, item: Item) {
     const t = this.trackMut(seqId, trackId)
     t.items.splice(indexOfItem(t.items, item.id, item.start), 1)
@@ -530,6 +552,38 @@ function validItem(raw: unknown, id: string): Item {
   return r.data
 }
 
+/** Whether `other` lies in sequence `id`, in it or in one nested in it. */
+export function holds(sequences: ReadonlyMap<string, Sequence>, id: string, other: string): boolean {
+  const seen = new Set<string>()
+  const look = [id]
+  for (let at = look.pop(); at !== undefined; at = look.pop()) {
+    if (seen.has(at)) continue
+    seen.add(at)
+    for (const t of sequences.get(at)?.tracks ?? [])
+      for (const it of t.items)
+        if (it.type === 'sequence') {
+          if (it.sequence === other) return true
+          look.push(it.sequence)
+        }
+  }
+  return false
+}
+
+const sameSize = (a: FrameSize, b: FrameSize): boolean => a.width === b.width && a.height === b.height
+
+/** A sequence with all that lie in it or that it lies in, and so on: they have one size. In the project's order of them. */
+function oneSize(sequences: ReadonlyMap<string, Sequence>, id: string): Map<string, Sequence> {
+  const group = new Set([id])
+  for (let n = 0; n !== group.size; ) {
+    n = group.size
+    for (const s of sequences.values())
+      for (const t of s.tracks)
+        for (const it of t.items)
+          if (it.type === 'sequence' && (group.has(s.id) || group.has(it.sequence))) group.add(s.id).add(it.sequence)
+  }
+  return new Map([...sequences].filter(([k]) => group.has(k)))
+}
+
 /** Source-range rules for clips and sequence items (media must stay inside the source). */
 function checkSource(d: Draft, seqId: string, item: Item) {
   if (item.type === 'clip') {
@@ -552,6 +606,9 @@ function checkSource(d: Draft, seqId: string, item: Item) {
   } else if (item.type === 'sequence') {
     if (!d.sequences.has(item.sequence)) fail('NotFound', `sequence ${item.sequence} not found`, item.id)
     need(item.sequence !== seqId, `sequence item ${item.id} cannot nest its own sequence`, item.id)
+    need(!holds(d.sequences, item.sequence, seqId), `sequence item ${item.id} cannot nest ${item.sequence}: ${seqId} lies in it`, item.id)
+    const [a, b] = [frameOf(d.project, d.sequences.get(item.sequence)), frameOf(d.project, d.sequences.get(seqId))]
+    need(sameSize(a, b), `sequence item ${item.id} cannot nest ${item.sequence}: it is ${a.width}x${a.height}, and ${seqId} is ${b.width}x${b.height}`, item.id)
     need(item.in >= 0, `sequence item ${item.id} in (${item.in}) is before the start of the source`, item.id)
   }
 }
@@ -579,12 +636,14 @@ function checkKind(item: Item, track: Track) {
   need(TRACK_KINDS[item.type].includes(track.kind), `a ${item.type} item cannot go on ${track.kind} track ${track.id}`, item.id)
 }
 
-/** A clip's speed fields (timemap.ts): `speed`, `speedFrom` and `duration` together (`speedCut` optional), or none. */
-const SPEED_GROUP = ['speed', 'speedFrom', 'speedCut', 'duration'] as const
+/** A clip's speed fields (timemap.ts): `speed`, `speedFrom` and `duration` together (`speedCut` and `smooth` optional), or none. */
+const SPEED_GROUP = ['speed', 'speedFrom', 'speedCut', 'duration', 'smooth'] as const
 
 const LOOK_FIELDS = ['transform', 'color', 'effects'] as const
 /** What a clip or scene carries about its edges (cuts.ts). */
 const EDGE_FIELDS = ['transition', 'fadeIn', 'fadeOut'] as const
+/** The fades of a clip's sound alone. */
+const SOUND_FADES = ['soundFadeIn', 'soundFadeOut'] as const
 
 /** Clip fields a Subject-on-top copy takes from its original: the look as it is, and the speed group by the
  *  linked-copy rule (`speedMirrored`). */
@@ -619,8 +678,8 @@ function withKeyIn(item: AdjustmentItem, inFrames: number): AdjustmentItem {
  *  piece of a clip with `link` gets a link of its own (`rightLink`): both halves of a pair split at one frame make two pairs. */
 function splitPieces(seq: Sequence, item: Item, at: number, rightId: string): [Item, Item] {
   const pieces = cutPieces(item, at, rightId)
-  const left = withoutEdge(pieces[0], ['fadeOut', 'transition'])
-  const right = withoutEdge(pieces[1], ['fadeIn'])
+  const left = withoutEdge(pieces[0], ['fadeOut', 'soundFadeOut', 'transition'])
+  const right = withoutEdge(pieces[1], ['fadeIn', 'soundFadeIn'])
   return [left, right.type === 'clip' && right.link !== undefined ? { ...right, link: rightLink(seq, right.link, at) } : right]
 }
 
@@ -636,11 +695,12 @@ function rightLink(seq: Sequence, link: string, at: number): string {
 }
 
 /** A split leaves each fade, and the transition, with the piece whose edge it is on. */
-function withoutEdge(item: Item, fields: ReadonlyArray<(typeof EDGE_FIELDS)[number]>): Item {
-  if ((item.type !== 'clip' && item.type !== 'scene') || fields.every((k) => item[k] === undefined)) return item
-  const next = { ...item }
+function withoutEdge(item: Item, fields: ReadonlyArray<(typeof EDGE_FIELDS | typeof SOUND_FADES)[number]>): Item {
+  if (item.type !== 'clip' && item.type !== 'scene') return item
+  const next: Partial<ClipItem> = { ...item } as ClipItem
+  if (fields.every((k) => next[k] === undefined)) return item
   for (const k of fields) delete next[k]
-  return next
+  return next as Item
 }
 
 function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
@@ -664,12 +724,13 @@ function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
 
 /** A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
  *  a Subject-on-top copy is a cut-out overlay of its original, so it takes the original's `speed`, `speedFrom`,
- *  `speedCut` and `duration`, shifted by how much later the copy starts (normally 0): `speedCut + offset`,
+ *  `speedCut`, `duration` and `smooth`, shifted by how much later the copy starts (normally 0): `speedCut + offset`,
  *  `duration - offset`; `in`/`out` are then set by `inStep`. An original without speed gives the copy its range from
  *  the copy's start (`in + offset`, `out`). Either way the copy ends with its original. A copy that starts where its
  *  original has ended cannot follow it: null. */
 function speedMirrored(copy: ClipItem, original: ClipItem): ClipItem | null {
-  const { speed: _s, speedFrom: _f, speedCut: _c, duration: _d, ...plain } = copy
+  const { speed: _s, speedFrom: _f, speedCut: _c, duration: _d, smooth: _m, ...rest } = copy
+  const plain = original.smooth ? { ...rest, smooth: original.smooth } : rest
   const offset = copy.start - original.start
   const len = (original.duration ?? original.out - original.in) - offset
   if (len < 1) return null
@@ -679,7 +740,7 @@ function speedMirrored(copy: ClipItem, original: ClipItem): ClipItem | null {
 
 /** Whether two clips agree on every field the speed rule writes. */
 const sameSpeed = (a: ClipItem, b: ClipItem): boolean =>
-  JSON.stringify([a.speed, a.speedFrom, a.speedCut, a.duration, a.in, a.out]) === JSON.stringify([b.speed, b.speedFrom, b.speedCut, b.duration, b.in, b.out])
+  JSON.stringify([a.speed, a.speedFrom, a.speedCut, a.smooth, a.duration, a.in, a.out]) === JSON.stringify([b.speed, b.speedFrom, b.speedCut, b.smooth, b.duration, b.in, b.out])
 
 /** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields. `look`: the look
  *  fields as they are (absent stays absent), every copy replaced. `speed`: the original's timing by `speedMirrored`
@@ -770,6 +831,24 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
     d.insertItem(seqId, toTrack, item)
     touched[item.id] = item.version
     return item
+  }
+
+  /** Fits what is on `sequences` from one frame into another. Returns what puts the looks of their tracks back; the items
+   *  are noted. */
+  const resize = (sequences: ReadonlyMap<string, Sequence>, from: FrameSize, to: FrameSize, pictures?: PictureSizes): Op[] => {
+    const back: Op[] = []
+    for (const { sequence, track, look } of refitLooks([...sequences.values()], from, to)) {
+      const t = d.track(sequence, track)
+      const sm = d.seqMut(sequence)
+      sm.tracks[sm.tracks.indexOf(t)] = { ...t, look }
+      back.push({ op: 'setTrack', sequence, track, patch: { look: t.look! } })
+    }
+    for (const { sequence, item } of refitItems(sequences, d.project.assets, from, to, pictures)) {
+      const found = d.locate(sequence, item.id)!
+      checkAccess({}, found.item, actor, locks)
+      replace(sequence, found.track, found.item, item)
+    }
+    return back
   }
 
   switch (op.op) {
@@ -1001,7 +1080,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'steady', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'steady', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SOUND_FADES, ...SPEED_GROUP],
         scene: ['transform', 'props', 'in', 'shapes', ...EDGE_FIELDS],
         caption: ['text', 'style', 'look', 'words'],
         sequence: [],
@@ -1035,7 +1114,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           else next.sound = sound
         } else if (k === 'beats' && (v === null || v === false)) delete next.beats
         else if (k === 'shapes' && Array.isArray(v) && v.length === 0) delete next[k]
-        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'steady' || k === 'shapes' || k === 'look' || k === 'words' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'steady' || k === 'shapes' || k === 'look' || k === 'words' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SOUND_FADES as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v
@@ -1045,6 +1124,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         if (words) next.words = words
         else delete next.words
       }
+      // A line somebody rewrote or gave a look is theirs, no longer what the model wrote.
+      if (item.type === 'caption' && ['text', 'style', 'look'].some((k) => k in op.patch)) delete next.heard
       if (isObj(op.patch.transition)) {
         const t = op.patch.transition as Transition
         need(t.to !== item.id, 'a transition leads to another item', item.id)
@@ -1211,7 +1292,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const r = AssetSchema.safeParse(next)
       if (!r.success) fail('Invalid', `asset: ${zodMessage(r.error)}`)
       d.projectMut().assets[old.id] = r.data
-      return [{ op: 'setAsset', asset: old.id, patch: back as Partial<Omit<Asset, 'id'>> }]
+      return [{ op: 'setAsset', asset: old.id, patch: back as AssetPatch }]
     }
     case 'setLookPin': {
       need(isStr(op.look), 'setLookPin needs a look id')
@@ -1291,18 +1372,14 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       }
       const resized = to.width !== old.width || to.height !== old.height
       const looks: Op[] = []
-      if (resized && !op.asIs) {
-        for (const { sequence, track, look } of refitLooks([...d.sequences.values()], old, to)) {
-          const t = d.track(sequence, track)
-          const sm = d.seqMut(sequence)
-          sm.tracks[sm.tracks.indexOf(t)] = { ...t, look }
-          looks.push({ op: 'setTrack', sequence, track, patch: { look: t.look! } })
-        }
-        for (const { sequence, item } of refitItems(d.sequences, old.assets, old, to, op.pictures)) {
-          const found = d.locate(sequence, item.id)!
-          checkAccess({}, found.item, actor, locks)
-          replace(sequence, found.track, found.item, item)
-        }
+      if (resized) {
+        if (!op.asIs) looks.push(...resize(new Map([...d.sequences].filter(([, s]) => !s.size)), old, to, op.pictures))
+        // One whose own size is now the project's has none of its own any more.
+        for (const s of [...d.sequences.values()])
+          if (s.size && sameSize(s.size, to)) {
+            delete d.seqMut(s.id).size
+            looks.push({ op: 'setSequence', sequence: s.id, patch: { size: s.size }, asIs: true })
+          }
       }
       Object.assign(d.projectMut(), to, { fps })
       return [{ op: 'setProject', patch: back, ...(resized ? { asIs: true as const } : {}), ...(Object.keys(durations).length > 0 ? { durations } : {}) }, ...looks]
@@ -1319,6 +1396,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       if (!r.success) fail('Invalid', `sequence: ${zodMessage(r.error)}`)
       const seq = r.data
       need(!d.sequences.has(seq.id), `sequence ${seq.id} already exists`)
+      if (seq.size && sameSize(seq.size, d.project)) delete seq.size
       const at = insertAt(op.index, d.project.sequenceIds.length)
       d.sequences.set(seq.id, { ...seq, tracks: seq.tracks.map((t) => ({ ...t, items: [] })) })
       d.markDirty(seq.id)
@@ -1330,19 +1408,75 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         d.insertItem(seq.id, t.id, it)
       }
       d.projectMut().sequenceIds.splice(at, 0, seq.id)
+      if (op.main) d.projectMut().mainSequence = seq.id
       return [{ op: 'removeSequence', sequence: seq.id }]
+    }
+    case 'setSequence': {
+      const s = d.seq(op.sequence)
+      need(isObj(op.patch), 'setSequence needs a patch')
+      const given = Object.entries(op.patch).filter(([, v]) => v !== undefined)
+      need(given.length > 0, 'setSequence needs at least one field to set')
+      need(op.asIs === undefined || typeof op.asIs === 'boolean', 'asIs must be true or false')
+      for (const [k, v] of given) {
+        need(k === 'name' || k === 'size', `${k} cannot be set on a sequence`)
+        if (k === 'name') need(typeof v === 'string' && v.trim() !== '', 'a sequence needs a name')
+        else if (v !== null) {
+          need(isObj(v) && Object.keys(v).every((x) => x === 'width' || x === 'height'), 'size must be a width and a height, or null for the project\'s')
+          for (const side of ['width', 'height'] as const) {
+            const issue = sideIssue(side, v[side], op.asIs === true)
+            if (issue) fail('Invalid', issue)
+          }
+        }
+      }
+      const inverse: Op[] = []
+      if (op.patch.name !== undefined) {
+        inverse.push({ op: 'setSequence', sequence: s.id, patch: { name: s.name } })
+        d.seqMut(s.id).name = op.patch.name
+      }
+      if (op.patch.size === undefined) return inverse
+      const issue = picturesIssue(op.pictures)
+      if (issue) fail('Invalid', issue)
+      const own = (size: FrameSize | null | undefined) => (size && !sameSize(size, d.project) ? { width: size.width, height: size.height } : undefined)
+      const setSize = (id: string, size: FrameSize | undefined) => {
+        const sm = d.seqMut(id)
+        const was = sm.size
+        if (size) sm.size = size
+        else delete sm.size
+        inverse.push({ op: 'setSequence', sequence: id, patch: { size: was ?? null }, asIs: true })
+      }
+      if (op.asIs) {
+        setSize(s.id, own(op.patch.size))
+        return inverse
+      }
+      const from = frameOf(d.project, s)
+      const to = own(op.patch.size)
+      const next = frameOf(d.project, { size: to })
+      if (sameSize(from, next)) return inverse
+      const group = oneSize(d.sequences, s.id)
+      const looks = resize(group, from, next, op.pictures)
+      for (const id of group.keys()) setSize(id, to)
+      return [...inverse, ...looks]
     }
     case 'removeSequence': {
       const s = d.seq(op.sequence)
-      need(s.id !== d.project.mainSequence, 'the main sequence cannot be removed')
+      const main = s.id === d.project.mainSequence
+      const next = d.project.sequenceIds.find((id) => id !== s.id && d.sequences.has(id))
+      need(next !== undefined, 'the last sequence cannot be removed')
       const i = d.project.sequenceIds.indexOf(s.id)
       for (const other of d.sequences.values())
         for (const t of other.tracks)
           for (const it of t.items) need(!(it.type === 'sequence' && it.sequence === s.id), `sequence ${s.id} is used by item ${it.id}`, it.id)
-      d.sequences.delete(s.id)
+      for (const t of s.tracks) for (const it of t.items) checkAccess({}, it, actor, locks)
+      // Its items go like a removed track's: undo brings them back as items (R14), after the sequence itself.
+      for (const t of s.tracks)
+        for (const it of t.items) {
+          note(s.id, it.id, { track: t.id, item: it })
+          delete touched[it.id]
+        }
+      d.removeSequence(s.id)
       d.projectMut().sequenceIds.splice(i, 1)
-      d.markDirty(s.id)
-      return [{ op: 'addSequence', sequence: s, index: i }]
+      if (main) d.projectMut().mainSequence = next
+      return [{ op: 'addSequence', sequence: { ...s, tracks: s.tracks.map((t) => ({ ...t, items: [] })) }, index: i, ...(main ? { main: true as const } : {}) }]
     }
     default:
       fail('Invalid', `unknown op ${String((op as { op?: unknown }).op)}`)
@@ -1393,8 +1527,27 @@ export function applyOps(state: OpState, ops: Op[], actor: Actor, locks: Locks):
       return { ok: false, error: { code: 'Invalid', message: `op ${i} (${opName(ops[i])}): ${e instanceof Error ? e.message : String(e)}` } }
     }
   }
+  settleHeard(ctx, ops)
   const { d, touched } = ctx
   return { ok: true, state: { project: d.project, sequences: d.sequences }, inverse: buildInverse(ctx, inverses), touched, dirtySequences: d.dirty }
+}
+
+/** A line from speech is somebody's own once a batch that touches nothing but captions moves, trims or splits it: `heard`
+ *  comes off. Along with clips (a cut, a gap closed, a clip dragged with its captions) it only follows them, and an undo
+ *  brings a line back as it was. Rust `settle_heard`. */
+function settleHeard({ d, log }: Ctx, ops: readonly Op[]): void {
+  if (ops.some((o) => o.op === 'restoreItems')) return
+  const now = [...log].map(([id, e]) => ({ sequence: e.sequence, before: e.before?.item, at: d.sequences.has(e.sequence) ? d.locate(e.sequence, id) : undefined }))
+  if (now.some(({ before, at }) => (at?.item ?? before ?? { type: 'caption' }).type !== 'caption')) return
+  const split = ops.some((o) => o.op === 'splitItem')
+  for (const { sequence, before, at } of now) {
+    if (at?.item.type !== 'caption' || at.item.heard === undefined) continue
+    const c = at.item
+    if (before?.type === 'caption' ? before.start === c.start && before.duration === c.duration && before.text === c.text : !split) continue
+    const { heard: _, ...own } = c
+    d.removeItem(sequence, at.track.id, c)
+    d.insertItem(sequence, at.track.id, own)
+  }
 }
 
 /** Inverses that take away context items may depend on; they must run after items are restored. */

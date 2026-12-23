@@ -8,7 +8,9 @@ import { agentBusy, useStudio } from '../store'
 import { setDraft } from './draft'
 import { PLACES, type Field } from './fields'
 import { Choice, FontRow, NumberRow, Row } from './rows'
-import { sceneIn, setSceneProps, useSceneCard } from './sceneText'
+import type { SceneItem } from '@ovs/project'
+import { othersOf, useChosen } from '../workspace/together'
+import { sceneIn, setSceneProps, useSceneCard, useSceneCards } from './sceneText'
 import '../styles/words.css'
 
 export { forgetHeaders } from './sceneText'
@@ -25,6 +27,9 @@ export function TextFields() {
   const busy = useStudio(agentBusy)
   const on = sceneIn(seq, id)
   const card = useSceneCard(on?.item.src)
+  useChosen()
+  const others = id === undefined ? [] : othersOf(useStudio.getState(), id, (c) => c.item.type === 'scene').map((c) => c.item as SceneItem)
+  const cards = useSceneCards([...new Set(others.map((o) => o.src))])
   // What was typed for another item is not shown over this one.
   useEffect(() => () => setDraft(null), [id])
   if (!on || !card?.fields?.length) return null
@@ -32,9 +37,28 @@ export function TextFields() {
   const words = textWords(card, item.src, lang)
   const held = busy || on.track.locked === true
   const value = (f: Field): unknown => item.props[f.name] ?? card.props[f.name]
-  const set = (f: Field, v: unknown) => {
+  /** The other chosen texts that have the same setting, with its value there. The words are each text's own. */
+  const same = (f: Field): { item: SceneItem; f: Field; v: unknown }[] =>
+    f.kind === 'text'
+      ? []
+      : others.flatMap((o) => {
+          const of = cards.get(o.src)
+          const mine = of?.fields?.find((x) => x.name === f.name && x.kind === f.kind)
+          return of && mine ? [{ item: o, f: mine, v: o.props[f.name] ?? of.props[f.name] }] : []
+        })
+  const mixed = (f: Field): boolean => same(f).some((o) => o.v !== value(f))
+  /** `by`: how far a number was dragged: the others go as far, each from its own. */
+  const set = (f: Field, v: unknown, by?: number) => {
     setDraft(null)
-    setSceneProps(item.id, { [f.name]: v })
+    const also = same(f).flatMap((o): [string, Record<string, unknown>][] => {
+      if (o.f.kind === 'number') {
+        const to = by !== undefined && typeof o.v === 'number' ? o.v + by : (v as number)
+        return [[o.item.id, { [f.name]: Math.min(o.f.max, Math.max(o.f.min, Number(to.toFixed(4)))) }]]
+      }
+      if (o.f.kind === 'choice' && !o.f.options.some((x) => x.value === v)) return []
+      return [[o.item.id, { [f.name]: v }]]
+    })
+    setSceneProps(item.id, { [f.name]: v }, new Map(also))
   }
   const live = (f: Field, v: unknown) => setDraft({ item: item.id, props: { [f.name]: v } })
   const control = (f: Field) => {
@@ -45,9 +69,9 @@ export function TextFields() {
       case 'text':
         return <TextRow key={`${item.id} ${f.name}`} label={label} value={text} lines={f.lines ?? 1} held={held} onLive={(t) => live(f, t)} onChange={(t) => set(f, t)} onLeave={() => setDraft(null)} />
       case 'number':
-        return <NumberRow key={`${item.id} ${f.name}`} label={label} value={typeof v === 'number' ? v : f.min} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit === 's' ? m.seconds : f.unit} held={held} onLive={(n) => live(f, n)} onChange={(n) => set(f, n)} />
+        return <NumberRow key={`${item.id} ${f.name}`} label={label} value={typeof v === 'number' ? v : f.min} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit === 's' ? m.seconds : f.unit} held={held} mixed={mixed(f)} onLive={(n) => live(f, n)} onChange={(n, by) => set(f, n, by)} />
       case 'font':
-        return <FontRow key={f.name} label={label} value={text} held={held} onChange={(t) => set(f, t)} />
+        return <FontRow key={f.name} label={label} value={text} mixed={mixed(f)} held={held} onChange={(t) => set(f, t)} />
       case 'color':
         return (
           <Row key={f.name} label={label}>
@@ -71,7 +95,9 @@ export function TextFields() {
           <Row key={f.name} label={label}>
             <span role="radiogroup" aria-label={label} className="words-place">
               {PLACES.map((p) => (
-                <input key={p} type="radio" name={`place-${item.id}-${f.name}`} aria-label={m.places[p]} title={m.places[p]} checked={v === p} disabled={held} onChange={() => set(f, p)} />
+                <label key={p} title={m.places[p]} className={v === p ? 'on' : undefined}>
+                  <input type="radio" name={`place-${item.id}-${f.name}`} aria-label={m.places[p]} checked={v === p} disabled={held} onChange={() => set(f, p)} />
+                </label>
               ))}
             </span>
           </Row>

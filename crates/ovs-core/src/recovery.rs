@@ -4,11 +4,12 @@
 //!   project's recordings that never finished (`[{id, dir, startedAt, sources, bytes}]`, newest first; not the live
 //!   one, nor one being saved, nor one a recorder may still be writing: `RecorderHub::may_be_capturing`);
 //!   `restored`: the project files found damaged as the open project was opened and put back from its history
-//!   (`[{file, kept, to}]`: `kept` the damaged file, `to` `lastSave` or `lastOpened`), until
+//!   (`[{file, kept, to}]`: `kept` the damaged file, `to` `lastSave` or `lastOpened`; `asItIs`: a save that was cut off could not be
+//!   finished, nothing was put back, `kept` is its list), until
 //!   `POST /api/recovery/restored/seen`;
 //! - `POST /api/crashes/{id}/seen`, `POST /api/recovery/renders/{id}/resume` and `.../dismiss`;
 //! - `POST /api/recovery/recordings/{id}/place {sequence?}` (remux what was saved, import it and put it on the
-//!   sequence asked for, else the one it was started for, else the main sequence, as saving does: the result) and `.../delete` (removes that folder). `id` is the folder's name; anything that is not
+//!   sequence asked for, else the one it was started for, else the open one, as saving does: the result) and `.../delete` (removes that folder). `id` is the folder's name; anything that is not
 //!   such a recording of the open project is 404.
 //!
 //! An interrupted run is settled with the existing routes: `POST /api/runs/{id}/end` (keep its steps) or
@@ -161,7 +162,7 @@ async fn interrupted_one(app: &AppState, id: &str) -> ApiResult<(PathBuf, String
 }
 
 /// `{sequence?}`: the sequence to place it on (the studio sends the one it shows). Else the one the manifest says it
-/// was started for, while that still exists; else the main sequence. 400 for a requested sequence that is not there.
+/// was started for, while that still exists; else the open one. 400 for a requested sequence that is not there.
 async fn place(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Body(b): Body) -> J {
     let asked = Fields::of(&b)?.opt_str("sequence")?;
     let (project, dir) = interrupted_one(&app, &id).await?;
@@ -178,9 +179,10 @@ async fn place(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Body(b
             )));
         }
         Some(s) => s,
-        None => recorded_for
-            .filter(|s| state.sequences.contains_key(s))
-            .unwrap_or_else(|| state.project.main_sequence.clone()),
+        None => match recorded_for.filter(|s| state.sequences.contains_key(s)) {
+            Some(s) => s,
+            None => app.svc.open_sequence()?,
+        },
     };
     let result =
         crate::recording::save::finish(&app, &project, &dir, &default_actor(), true, &sequence)

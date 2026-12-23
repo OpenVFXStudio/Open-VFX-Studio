@@ -40,6 +40,7 @@
   --mark-saved: rgba(255, 255, 255, 0.8);
   --mark-fill: rgba(255, 255, 255, 0.08);
   --mark-edge: rgba(0, 0, 0, 0.6);
+  --mark-snap: #35e0a1;
   /* The agent's orb: a black tile like the app icon. */
   --orb-bg: #111213;
   /* The window's close button turns red on hover, as on every Windows window (DESIGN.md §4). */
@@ -583,6 +584,37 @@ textarea {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* The open timeline (TimelineSwitch.tsx): its name beside the icon when the project has several. */
+.tl-tool.tl-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: 160px;
+  padding: 0 8px 0 6px;
+  color: var(--tl-header-ink);
+  font-size: var(--fs-small);
+}
+.tl-open svg {
+  flex: none;
+}
+.tl-open-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-name-field {
+  flex: none;
+  width: 160px;
+  height: 24px;
+}
+.comments-of {
+  margin: 14px 0 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
 .tl-tool:hover:not([aria-disabled='true'], :disabled) {
   background: var(--tl-header-hover);
   color: var(--tl-header-ink);
@@ -895,6 +927,28 @@ textarea {
   align-items: center;
   font-size: var(--fs-ui);
   color: var(--ink-2);
+}
+/* The chapters for YouTube: the button, and beside it what is still missing. */
+.copy-chapters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.copy-chapters button {
+  flex: none;
+}
+.copy-chapters p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.mark-popover .copy-chapters {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.render-dialog .copy-chapters {
+  margin-top: 12px;
 }
 .mark-popover-time {
   font-family: var(--tc);
@@ -2750,6 +2804,11 @@ button.danger:hover:not(:disabled) {
 }
 
 /* The playhead is not on the item: its keyed rows are greyed; said once here, never as a line under each row. */
+.only-this {
+  margin: 0 0 var(--sp-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
 .props-off {
   flex: none;
   padding: 1px var(--sp-2);

@@ -7,7 +7,8 @@ Each module has:
 `model` is {"repo", "revision", "remoteCode", "files"}: the model always loads at its pinned revision, and runs its own
 code only when `remoteCode` is true (the user allowed it for this revision). `files` is the job's `modelFiles`
 ({repo: revision}, the recipe's files): a recipe bundling a second repository (the pose recipe's person detector) finds
-it there at its pin. A runner without a model (`controlmap`) gets `repo` None.
+it there at its pin. A runner without a model (`controlmap`) gets `repo` None. `recipe` is the recipe's folder, `adapter`
+the name of this PC's build's adapter file: a recipe may bring its model's network in it (`own_network`).
 
 A MODULES value "module:name" is a runner object `name` inside the module (one module holding several runners).
 """
@@ -41,6 +42,21 @@ def load(runner_id: str):
     module, _, attr = name.partition(":")
     found = importlib.import_module(f"ovs_engine.runners.{module}")
     return getattr(found, attr) if attr else found
+
+
+def own_network(model: dict):
+    """The model as its recipe's own `adapter.py` builds it: `network(folder of its files)` gives a torch module with its
+    weights, on the processor. None for a recipe without one."""
+    from pathlib import Path
+
+    from ovs_engine.util import python_file, snapshot
+
+    if not model.get("recipe"):
+        return None
+    file = Path(model["recipe"]) / (model.get("adapter") or "adapter.py")
+    if not file.is_file():
+        return None
+    return python_file(file, model["repo"]).network(snapshot(model["repo"], model.get("revision")))
 
 
 def loading_args(model: dict) -> dict:

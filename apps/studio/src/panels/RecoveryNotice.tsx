@@ -19,8 +19,9 @@ type Render = { jobId: string; outFile: string; progress: number }
 type Run = { id: string; description: string; steps: string[] }
 /** A recording of the open project that never finished (`id`: its folder; `startedAt`: epoch ms). */
 type Recording = { id: string; dir: string; startedAt: number; sources: string[]; bytes: number }
-/** A project file that was damaged and put back as the project opened (`kept`: the damaged one, beside it). */
-type Restored = { file: string; kept: string; to: 'lastSave' | 'lastOpened' }
+/** A project file that was damaged and put back as the project opened (`kept`: the damaged one, beside it), or the list
+ *  of a save that was cut off and could not be finished (`asItIs`). */
+type Restored = { file: string; kept: string; to: 'lastSave' | 'lastOpened' | 'asItIs' }
 type Recovery = { crashes: Crash[]; renders: Render[]; runs: Run[]; recordings: Recording[]; restored: Restored[] }
 
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).at(-1) ?? p
@@ -104,7 +105,7 @@ export function RecoveryNotice() {
       <NoticeCard
         label={m.recovery.region}
         tone="error"
-        text={<strong>{r.restored.length > 0 ? m.recovery.restored : report ? m.recovery.crashed : m.recovery.unfinished}</strong>}
+        text={<strong>{r.restored.some((x) => x.to !== 'asItIs') ? m.recovery.restored : r.restored.length > 0 ? m.recovery.cutSave : report ? m.recovery.crashed : m.recovery.unfinished}</strong>}
         defaultOpen={rows > 0}
         actions={
           <>
@@ -123,8 +124,8 @@ export function RecoveryNotice() {
           <ul>
             {r.restored.map((x) => (
               <li key={x.kept}>
-                <span>{(x.to === 'lastSave' ? m.recovery.restoredLastSave : m.recovery.restoredLastOpened)(fileName(x.file))}</span>
-                {canReveal() && (
+                <span>{x.to === 'asItIs' ? m.recovery.cutSaveCheck : (x.to === 'lastSave' ? m.recovery.restoredLastSave : m.recovery.restoredLastOpened)(fileName(x.file))}</span>
+                {x.to !== 'asItIs' && canReveal() && (
                   <button type="button" onClick={() => void reveal(x.kept)}>
                     {m.recovery.showDamaged}
                   </button>

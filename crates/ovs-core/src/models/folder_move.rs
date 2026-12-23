@@ -345,6 +345,8 @@ fn ours(rel: &[&str], path: &Path, dir: bool) -> bool {
         ["hf", "hub", repo, n] if repo != ".locks" => {
             dir && matches!(n, "blobs" | "refs" | "snapshots" | "trees" | ".no_exist")
         }
+        ["files", n] => dir && super::release::is_sha256(n),
+        ["files", _, _] => !dir,
         ["installed", n] if dir => kept::is_folder(n),
         ["installed", n] => unaside(n).ends_with(".json"),
         ["installed", _, n] => !dir && kept::is_file(unaside(n)),

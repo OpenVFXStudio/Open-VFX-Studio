@@ -21,8 +21,16 @@ fn run_case(c: &Value) -> Result<(), String> {
         format!("{prefix}-{n}")
     };
     let sequence = c["sequence"].as_str().unwrap();
-    let plan = cut_ranges(&state, sequence, &ranges, tracks.as_deref(), &mut new_id)
-        .map_err(|e| format!("the plan: {e}"))?;
+    let soft = c["soft"] == true;
+    let plan = cut_ranges(
+        &state,
+        sequence,
+        &ranges,
+        tracks.as_deref(),
+        soft,
+        &mut new_id,
+    )
+    .map_err(|e| format!("the plan: {e}"))?;
     if !plan.ops.is_empty() {
         let human = Actor {
             kind: ActorKind::Human,

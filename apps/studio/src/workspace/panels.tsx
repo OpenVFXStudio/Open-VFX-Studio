@@ -6,6 +6,8 @@ import { canFade, cutChosen, CutInspector, FadeRows } from '../panels/CutInspect
 import { KeySection } from '../cut/KeySection'
 import { ShapesSection } from '../cut/ShapesSection'
 import { FollowSection } from '../track/FollowTools'
+import { ReframeSection } from '../track/ReframeSection'
+import { canReframe } from '../track/reframe'
 import { SteadySection } from '../track/SteadySection'
 import { EditsPanel } from '../panels/EditsPanel'
 import { GeneratePanel } from '../panels/GeneratePanel'
@@ -30,6 +32,7 @@ import { ColourLut } from '../colour/LutSection'
 import { OneColour } from '../colour/OneColour'
 import { Scopes } from '../colour/Scopes'
 import { ColourWheels } from '../colour/Wheels'
+import { PausesPanel } from '../pauses/PausesPanel'
 import type { StudioState } from '../store'
 import { inspectedOf } from './inspected'
 import { EffectsLibrary } from './EffectsLibrary'
@@ -46,6 +49,7 @@ export const LIBRARY: readonly LibrarySection[] = [
   { id: 'sound', name: (m) => m.workspace.tabs.sound, component: SoundLibrary, icon: 'M9 18a2.5 2.5 0 1 1-2.5-2.5H9V5l10-2v13a2.5 2.5 0 1 1-2.5-2.5H19' },
   { id: 'edits', name: (m) => m.tabs.comments, component: EditsPanel, icon: 'M4 5h16v11H10l-4 4v-4H4z' },
   { id: 'history', name: (m) => m.tabs.history, component: HistoryPanel, icon: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4.5l3 1.8', rail: false },
+  { id: 'pauses', name: (m) => m.pauses.title, component: PausesPanel, fills: true, icon: 'M4 9v6M8 6v12M12 11.5v1M16 6v12M20 9v6', rail: false },
   { id: 'jobs', name: (m) => m.tabs.jobs, component: JobsPanel, icon: 'M4 7h16M4 12h10M4 17h13', rail: 'end', mark: JobsMark, useCalled: useJobsCalled, head: NotifyBell },
 ]
 
@@ -62,10 +66,11 @@ export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'transition', tab: 'transition', name: (m) => m.cuts.one, component: CutInspector, bare: true },
   { id: 'caption', tab: 'caption', name: (m) => m.tabs.captions, component: CaptionInspector, bare: true, shows: captionChosen },
   { id: 'textFields', tab: 'video', name: (m) => m.words.texts.fields, component: TextFields, bare: true, first: true, shows: sceneChosen },
-  { id: 'chroma', tab: 'video', name: (m) => m.cut.key, component: KeySection, folded: true, shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)!.picture },
-  { id: 'shapes', tab: 'video', name: (m) => m.cut.shapes, component: ShapesSection, folded: true, shows: (s) => !!inspectedOf(s)?.picture || !!inspectedOf(s)?.looks },
-  { id: 'follow', tab: 'video', name: (m) => m.track.follow.title, component: FollowSection, folded: true, shows: (s) => !!inspectedOf(s)?.picture },
-  { id: 'steady', tab: 'video', name: (m) => m.track.steady.title, component: SteadySection, folded: true, shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)?.asset?.kind === 'video' },
+  { id: 'chroma', tab: 'video', name: (m) => m.cut.key, component: KeySection, folded: true, alone: 'picture', shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)!.picture },
+  { id: 'shapes', tab: 'video', name: (m) => m.cut.shapes, component: ShapesSection, folded: true, alone: 'looks', shows: (s) => !!inspectedOf(s)?.picture || !!inspectedOf(s)?.looks },
+  { id: 'reframe', tab: 'video', name: (m) => m.reframe.title, component: ReframeSection, folded: true, alone: 'picture', shows: (s) => !!inspectedOf(s) && canReframe(inspectedOf(s)!) },
+  { id: 'follow', tab: 'video', name: (m) => m.track.follow.title, component: FollowSection, folded: true, alone: 'picture', shows: (s) => !!inspectedOf(s)?.picture },
+  { id: 'steady', tab: 'video', name: (m) => m.track.steady.title, component: SteadySection, folded: true, alone: 'picture', shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)?.asset?.kind === 'video' },
   { id: 'scopes', tab: 'colour', name: (m) => m.colour.scopes, component: Scopes, first: true, shows: graded },
   { id: 'gradeBar', tab: 'colour', name: (m) => m.properties.colour, component: GradeBar, first: true, bare: true, shows: graded },
   { id: 'wheels', tab: 'colour', name: (m) => m.colour.wheels, component: ColourWheels, shows: graded },
@@ -73,8 +78,8 @@ export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'lut', tab: 'colour', name: (m) => m.colour.lut, component: ColourLut, shows: graded },
   { id: 'oneColour', tab: 'colour', name: (m) => m.filters.oneColour.title, component: OneColour, shows: graded },
   // The same two: of a clip that is only heard they stand with its sound.
-  { id: 'fades', tab: 'video', name: (m) => m.cuts.fades, component: FadeRows, shows: (s) => canFade(s) && inspectedOf(s)!.picture },
-  { id: 'fadesSound', tab: 'sound', name: (m) => m.cuts.fades, component: FadeRows, shows: (s) => canFade(s) && !inspectedOf(s)!.picture },
+  { id: 'fades', tab: 'video', name: (m) => m.cuts.fades, component: FadeRows, alone: 'picture', shows: (s) => canFade(s) && inspectedOf(s)!.picture },
+  { id: 'fadesSound', tab: 'sound', name: (m) => m.cuts.fades, component: FadeRows, alone: 'sound', shows: (s) => canFade(s) && !inspectedOf(s)!.picture },
 ]
 
 export const TIMELINE_PANELS: readonly TimelinePanel[] = [

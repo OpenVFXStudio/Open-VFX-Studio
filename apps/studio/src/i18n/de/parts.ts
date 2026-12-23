@@ -12,6 +12,9 @@ import type { spokenEn } from '../spoken'
 import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
 import { Der, f, n } from './say'
+import type { pausesEn } from '../pauses'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const wordsDe: typeof wordsEn = {
   captions: 'Untertitel',
@@ -24,7 +27,17 @@ export const wordsDe: typeof wordsEn = {
   add: 'Neue Zeile',
   addHint: 'Neue Zeile am Abspielkopf',
   more: 'Mehr',
-  empty: 'Noch keine Untertitel. Fügen Sie eine Zeile hinzu oder lassen Sie den Agenten mitschreiben, was gesagt wird.',
+  empty: 'Noch keine Untertitel.',
+  speech: {
+    name: 'Aus Sprache',
+    needs: 'Aus Sprache (Modell nötig)',
+    whole: 'Schreibt mit, was auf der Timeline gesagt wird',
+    chosen: (clips) => (clips === 1 ? 'Schreibt mit, was im ausgewählten Clip gesagt wird' : `Schreibt mit, was in ${clips} ausgewählten Clips gesagt wird`),
+    silent: 'Kein Clip auf der Timeline hat Ton',
+    writing: 'Untertitel werden erstellt…',
+    nothing: 'Keine Sprache gefunden, daher keine Untertitel hinzugefügt.',
+    typed: (lines) => `Hier ${lines === 1 ? 'wurde 1 Zeile' : `wurden ${lines} Zeilen`} von Hand geschrieben oder geändert.`,
+  },
   emptyTrack: 'Auf dieser Spur gibt es noch keine Zeilen.',
   nothingFound: 'Diese Wörter kommen in keiner Zeile vor.',
   search: 'Untertitel durchsuchen',
@@ -379,9 +392,11 @@ export const needsDe: typeof needsEn = {
   // Also said to the agent in the person's name: no "Sie".
   kind: {
     segment: 'Ein Modell, das den Umriss eines angeklickten Objekts findet und verfolgt.',
-    matte: 'Ein Modell, das Personen in einem Video freistellt.',
+    'cut-out': 'Ein Modell, das Personen in einem Video freistellt.',
     detect: 'Ein Modell, das Dinge anhand von Wörtern findet.',
-    inpaint: 'Ein Modell, das ein Objekt wegretuschiert.',
+    'remove-object': 'Ein Modell, das ein Objekt wegretuschiert.',
+    'upscale-video': 'Ein Modell, das ein Video größer und feiner zeichnet.',
+    'frames-between': 'Ein Modell, das die Bilder zwischen zwei Bildern zeichnet.',
     'speech-to-text': 'Ein Modell, das Sprache in Text umwandelt.',
     depth: 'Ein Modell, das ein Tiefenbild erstellt.',
     pose: 'Ein Modell, das die Gelenke des Körpers findet.',
@@ -399,13 +414,16 @@ export const needsDe: typeof needsEn = {
     `Für „${tool}“ im Projekt „${project}“ brauche ich ein Modell für die Aufgabe „${job}“. In der Modellbibliothek gibt es ${name} (${id}): Installier dieses oder ein anderes aus der eigenen Sammlung von OVS, wenn das auf diesem PC besser läuft. Nenn mir vorher Größe und Lizenz.`,
   requestFind: (kind, job, tool, project, pc) =>
     `Für „${tool}“ im Projekt „${project}“ brauche ich Folgendes: ${kind} Die Aufgabe heißt „${job}“. Such zuerst in der eigenen Modellsammlung von OVS (find_models). Wenn dort keines auf diesem PC läuft (${pc}), such ein anderes, sag mir, was es ist, wie groß es ist und welche Lizenz es hat, und bring es dann mit write_model zum Laufen. Was es bekommt und zurückgeben muss, steht in get_guide("models") unter "A model for one of OVS's tools".`,
+  older: (list) => `Schon installiert, aber älter als diese Funktion: ${list}. Dein Agent muss das Modell neu verbinden, damit OVS es hier nutzen kann.`,
+  requestOlder: (ids, job) =>
+    `Schon installiert: ${ids}. Verbunden, bevor es Regeln für die Aufgabe „${job}“ gab, daher kann OVS es hier nicht nutzen. Wenn eines davon zu diesem PC passt, such kein anderes Modell, sondern schreib seine Verbindung mit write_model unter derselben id für „${job}“ neu.`,
   noGpu: 'keine Grafikkarte, die OVS nutzen kann',
 }
 
 export const collectionDe: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen' },
-    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt' },
+    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen', 'upscale-video': 'Video hochskalieren', 'frames-between': 'Flüssige Zeitlupe' },
+    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt', 'upscale-video': 'Videos größer zeichnet', 'frames-between': 'die Bilder zwischen zwei Bildern zeichnet' },
     untried: 'Auf dieser Art PC noch nicht ausprobiert.',
     tried: (work, card, date) => `Ausprobiert: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Ausprobiert: ${work}, ${seconds} s (${card}, ${date})`,
@@ -430,4 +448,64 @@ export const collectionDe: typeof collectionEn = {
       RegistryUnavailable: 'Die Liste konnte nicht aktualisiert werden. Die bisherige bleibt.',
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voiceDe: typeof voiceEn = {
+  record: 'Stimme aufnehmen',
+  which: 'Mikrofon wählen',
+  silent: 'Das Video läuft ohne Ton, während Sie sprechen.',
+  micGone: 'Das Mikrofon wurde getrennt. Was Sie gesagt haben, bleibt erhalten.',
+}
+
+/** said.ts: the search in what is said. */
+export const saidDe: typeof saidEn = {
+  title: 'Gesagt',
+  play: 'Diesen Teil abspielen',
+  stop: 'Stoppen',
+  noFile: 'Keine Datei mit diesem Namen',
+  unheard: (n) => (n === 1 ? '1 Datei noch nicht angehört' : `${n} Dateien noch nicht angehört`),
+  listen: 'Sprache finden',
+  listening: (n) => (n === 1 ? '1 Datei wird angehört…' : `${n} Dateien werden angehört…`),
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesDe: typeof pausesEn = {
+  title: 'Pausen und Ähs',
+  where: 'Wo',
+  all: 'Ganze Timeline',
+  clips: 'Gewählte Clips',
+  what: 'Was',
+  pauses: 'Pausen',
+  ums: 'Ähs',
+  atLeast: 'Mindestens',
+  breath: 'Atempause',
+  unit: 's',
+  every: 'Alle wählen',
+  ticked: (n, time) => `${n} gewählt · ${time}`,
+  nothing: 'Nichts gewählt',
+  pause: 'Pause',
+  pauseAt: (at, time) => `Pause bei ${at}, ${time}`,
+  um: (word, at) => `„${word}“ bei ${at}`,
+  play: (name) => `Abspielen: ${name}`,
+  stop: (name) => `Stoppen: ${name}`,
+  noSound: 'Hier gibt es keinen Ton.',
+  silent: 'Hier spricht niemand.',
+  none: 'Keine so lange Pause.',
+  noUms: 'Keine gefunden.',
+  sounds: 'Laute',
+  sound: 'Laut',
+  soundAt: (at, time) => `Laut bei ${at}, ${time}`,
+  noSounds: 'Keine gefunden.',
+  missed: 'Manche Ähs können fehlen. Sehen Sie auch unter Laute nach.',
+  soundsHint: 'Ein Laut ohne Wort: ein Äh, ein Atemzug, ein Lachen.',
+  unheard: (n) => (n === 1 ? '1 Datei noch nicht nach Ähs durchsucht' : `${n} Dateien noch nicht nach Ähs durchsucht`),
+  listen: 'Ähs finden',
+  allBreath: 'Nichts zu schneiden: Die Atempause braucht alles.',
+  more: (n) => `und ${n} weitere`,
+  language: 'Sprache',
+  words: 'Gesuchte Wörter',
+  wordsHint: 'Mit Komma getrennt',
+  reset: 'Zurücksetzen',
+  resetHint: 'Zurück zu den ersten Wörtern',
 }

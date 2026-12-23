@@ -74,10 +74,20 @@ describe('Effects', () => {
     expect(posts.filter((p) => p.url === '/api/effects/use')).toHaveLength(1)
   })
 
+  it('a double click adds it once', async () => {
+    useStudio.setState({ selection: ['clipA'] })
+    render(<EffectsLibrary />)
+    await waitFor(() => expect(tile('Glow')).toBeTruthy())
+    fireEvent.click(tile('Glow'), { detail: 1 })
+    fireEvent.click(tile('Glow'), { detail: 2 })
+    await waitFor(() => expect(ops).toHaveLength(1))
+    expect(posts.filter((p) => p.url === '/api/effects/use')).toHaveLength(1)
+  })
+
   it('with no clip selected it says what to do and adds nothing', async () => {
     render(<EffectsLibrary />)
     fireEvent.click(tile('Shake'))
-    expect(useStudio.getState().toast).toBe('Select a video or image clip first.')
+    expect(useStudio.getState().toast).toBe('Select a video or image clip, or drag an effect onto one.')
     expect(ops).toEqual([])
   })
 })

@@ -9,9 +9,12 @@ import { modelsJa } from './ja/models'
 import { ownJa } from './ja/own'
 import { projectJa } from './ja/project'
 import { storageJa } from './ja/storage'
-import { collectionJa, filtersJa, needsJa, noiseJa, spokenJa, trackJa } from './ja/tools'
+import { collectionJa, filtersJa, needsJa, noiseJa, pausesJa, saidJa, voiceJa, spokenJa, trackJa } from './ja/tools'
+import { pastedJa } from './pasted'
+import { reframeJa } from './reframe'
 import { wordsJa } from './ja/words'
 import { workJa } from './ja/work'
+import { timelinesJa } from './timelines'
 
 export const ja: Messages = {
   app: { name: 'Open VFX Studio' },
@@ -21,12 +24,25 @@ export const ja: Messages = {
   ...appJa,
   words: wordsJa,
   spoken: spokenJa,
+  pasted: pastedJa,
+  reframe: reframeJa,
   ...modelsJa,
   ...editorJa,
   ...workJa,
+  chapters: {
+    copy: 'チャプターをコピー',
+    few: 'YouTube にはチャプターが 3 つ以上必要です。',
+    first: 'YouTube には 00:00 のチャプターが必要です。',
+    name: (at: string) => `${at} のチャプターに名前が必要です。`,
+    short: (at: string) => `${at} のチャプターは 10 秒未満で、YouTube には短すぎます。`,
+  },
   cuts: cutsJa,
   filters: filtersJa,
   noise: noiseJa,
+  timelines: timelinesJa,
+  voice: voiceJa,
+  said: saidJa,
+  pauses: pausesJa,
   projectSettings: projectJa,
   ...alertsJa,
   ...collectionJa,
