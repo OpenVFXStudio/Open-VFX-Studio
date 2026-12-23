@@ -16,6 +16,7 @@ pub mod keys;
 pub mod ops;
 pub mod otio;
 pub mod pick;
+pub mod place;
 pub mod plan;
 pub mod presets;
 pub mod refit;
@@ -48,7 +49,7 @@ pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
     AdjustmentItem, Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels,
     ClipEffect, ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM,
-    Item, LookPin, Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings,
+    Item, LookPin, Marker, MarkerKind, Marks, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings,
     Project, Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,

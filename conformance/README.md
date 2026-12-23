@@ -232,6 +232,7 @@ lead to, item versions, markers and comments included: a plan names each item it
 - `rippleDelete { items }`, `detachAudio { items }`, `duplicateItems { items }`; ids that are not there are passed over
 - `closeGap { track, at }`: the empty place at frame `at` of that track; nothing when an item is there or none follows
 - `insertGap { at, length, tracks? }` (`tracks` absent: every track that follows cuts, and the markers and comments)
+- `placeClip { track, clip, mode: "insert" | "overwrite", linked? }` (`linked` absent: true): `packages/project/src/place.ts`, which has its rules
 - `moveItems { items, delta, trackDelta, kind?, keepTracks? }` (`trackDelta` counts tracks of the item's kind in the
   file's order; `kind` absent: items of every kind change tracks)
 

@@ -2162,12 +2162,42 @@ pub struct Asset {
         deserialize_with = "present"
     )]
     pub alpha: Option<bool>,
+    /// The part of the file that is meant when it is put on a timeline; none: all of it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub marks: Option<Marks>,
+}
+
+/// From where to where of a file, in seconds: `out` is where the first frame after the part begins.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Marks {
+    #[serde(serialize_with = "num::ser")]
+    pub r#in: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub out: f64,
+}
+
+impl Marks {
+    /// The part in frames, of a file with `length` of them; none when nothing of it is in the file. TS `markedPart`.
+    pub fn frames(self, fps: f64, length: i64) -> Option<(i64, i64)> {
+        let frame = |s: f64| (s * fps).round() as i64;
+        let (from, to) = (frame(self.r#in), frame(self.out).min(length));
+        (to > from).then_some((from, to))
+    }
 }
 
 impl Schema for Asset {
     fn check(&self, is: &mut Issues, path: &str) {
         is.id(&self.id, &join(path, "id"));
         is.min(self.duration_frames, 0, &join(path, "durationFrames"));
+        if let Some(m) = self.marks {
+            let at = join(path, "marks");
+            is.check(m.r#in >= 0.0, &join(&at, "in"), "must not be below 0");
+            is.check(m.out > m.r#in, &join(&at, "out"), "out must be after in");
+        }
     }
 }
 

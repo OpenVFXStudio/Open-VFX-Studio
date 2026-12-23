@@ -177,7 +177,15 @@ fn copy_right_id(right_id: &str, copy: &str) -> String {
 }
 
 /// The fields an asset need not have: a null in a `setAsset` patch takes one away. TS `ASSET_OPTIONAL`.
-const ASSET_OPTIONAL: [&str; 6] = ["missing", "role", "of", "maskFromSec", "maskToSec", "alpha"];
+const ASSET_OPTIONAL: [&str; 7] = [
+    "missing",
+    "role",
+    "of",
+    "maskFromSec",
+    "maskToSec",
+    "alpha",
+    "marks",
+];
 
 fn to_map<T: Serialize>(t: &T) -> Map<String, Value> {
     match serde_json::to_value(t) {

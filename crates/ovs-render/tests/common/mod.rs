@@ -67,6 +67,7 @@ pub fn asset(id: &str, path: &str, kind: AssetKind, has_audio: bool, proxy: Opti
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: None,
+        marks: None,
     }
 }
 

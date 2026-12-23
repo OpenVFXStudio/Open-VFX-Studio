@@ -231,7 +231,7 @@ const isStr = (s: unknown): s is string => typeof s === 'string' && s.length > 0
 const isObj = (o: unknown): o is Record<string, unknown> => typeof o === 'object' && o !== null && !Array.isArray(o)
 
 /** The fields an asset need not have. */
-const ASSET_OPTIONAL: readonly string[] = ['missing', 'role', 'of', 'maskFromSec', 'maskToSec', 'alpha']
+const ASSET_OPTIONAL: readonly string[] = ['missing', 'role', 'of', 'maskFromSec', 'maskToSec', 'alpha', 'marks']
 
 /** The id of a linked copy's right half when its original is split: `<rightId>-<copy id>`, which grows with every cut; one
  *  past the 64 characters an id may have ends in a hash of the whole (FNV-1a, 32 bits). Rust `copy_right_id` is its twin. */

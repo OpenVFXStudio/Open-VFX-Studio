@@ -188,6 +188,7 @@ fn asset(id: &str, path: &str, kind: AssetKind, frames: i64, (w, h): (f64, f64))
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: None,
+        marks: None,
     }
 }
 
