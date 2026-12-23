@@ -63,6 +63,17 @@ describe('Timeline component keyboard edits', () => {
     asked.mockRestore()
   })
 
+  it('is drawn again when the pictures of a file arrive after its clip was placed', async () => {
+    await useStudio.getState().load()
+    render(<Timeline />)
+    await new Promise((r) => setTimeout(r, 60))
+    const asked = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    const project = useStudio.getState().project!
+    useStudio.setState({ project: { ...project, assets: { a: { ...project.assets.a!, meta: { thumbs: 'cache/thumbs/a.jpg' } } } } })
+    await waitFor(() => expect(asked).toHaveBeenCalledWith('2d'))
+    asked.mockRestore()
+  })
+
   it('the names on the clips take the letters of the language, as the page does, as soon as it changes', async () => {
     const css = readFileSync(join(__dirname, '../src/styles.css'), 'utf8')
     const style = document.head.appendChild(document.createElement('style'))

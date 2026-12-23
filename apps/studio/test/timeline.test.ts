@@ -717,6 +717,38 @@ describe('a picture or waveform that did not load', () => {
     expect(get()?.peaks).toEqual([1])
     vi.useRealTimers()
   })
+
+  it('asks for a drawing by itself when it may be asked for again, once', async () => {
+    vi.useFakeTimers()
+    const cache = new ImageCache()
+    const load = vi.fn(async () => Promise.reject(new Error('404')))
+    const draw = vi.fn(() => void cache.get('a', 'k', load, draw))
+    draw()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(load).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(load).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(load).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
+  })
+
+  it('is asked for at once when the project took its name out and wrote it again', async () => {
+    const cache = new ImageCache()
+    let there = false
+    const load = vi.fn(async (into: AssetImages) => {
+      if (!there) throw new Error('404')
+      into.peaks = [1]
+    })
+    const get = (meta: Record<string, unknown>) => cache.get('a', imageKey(meta), load, () => undefined)
+    get({ waveform: 'w.json' })
+    await new Promise((r) => setTimeout(r, 0))
+    get({})
+    there = true
+    get({ waveform: 'w.json' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(get({ waveform: 'w.json' })?.peaks).toEqual([1])
+  })
 })
 
 describe('broken thumbnails', () => {

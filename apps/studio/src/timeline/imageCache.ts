@@ -8,7 +8,11 @@ export class ImageCache {
 
   /** Returns the images once loaded; starts `load` when the key (thumbs|waveform paths) is new or changed. */
   get(assetId: string, key: string, load: (into: AssetImages) => Promise<void>, onDone: () => void): AssetImages | undefined {
-    if (key === '|') return undefined // nothing generated yet; look again when the asset changes
+    if (key === '|') {
+      // Nothing made yet, or what was made is gone: the same name later is another file.
+      this.m.delete(assetId)
+      return undefined
+    }
     const have = this.m.get(assetId)
     // One that did not load (the core was busy or restarting) is asked for again; what there is of it shows meanwhile.
     const again = have?.key === key && have.failedAt !== undefined && Date.now() - have.failedAt > RETRY_MS
@@ -16,7 +20,11 @@ export class ImageCache {
     const entry: { key: string; ready: boolean; value: AssetImages; failedAt?: number } = { key, ready: again, value: again ? have.value : {} }
     this.m.set(assetId, entry)
     void load(entry.value)
-      .catch(() => void (entry.failedAt = Date.now()))
+      .catch(() => {
+        entry.failedAt = Date.now()
+        // Nothing else may draw meanwhile. Once: a file that stays away is asked for at a later drawing only.
+        if (!again) setTimeout(() => this.m.get(assetId) === entry && onDone(), RETRY_MS + 1)
+      })
       .then(() => {
         if (this.m.get(assetId) !== entry) return // superseded by a newer key
         entry.ready = true
