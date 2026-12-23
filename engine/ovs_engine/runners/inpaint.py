@@ -36,7 +36,8 @@ def grown(mask, by: int):
 
 
 def paint(net, image, mask, dilate: int = 8):
-    """One frame: `image` RGB, `mask` L (white = remove) → RGB."""
+    """One frame: `image` RGB, `mask` L (white = remove) → RGB. The network draws the whole picture anew; only its masked
+    part is taken, so the rest stays as it was."""
     import numpy as np
     import torch
     from PIL import Image
@@ -45,7 +46,8 @@ def paint(net, image, mask, dilate: int = 8):
     m = np.asarray(mask, dtype=np.float32) / 255.0
     if m.max() < 0.5:
         return image
-    x = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
+    was = np.asarray(image.convert("RGB"))
+    x = was.astype(np.float32) / 255.0
     h, w = m.shape
     ph, pw = (8 - h % 8) % 8, (8 - w % 8) % 8
     xt = torch.from_numpy(x.transpose(2, 0, 1)).unsqueeze(0)
@@ -54,7 +56,8 @@ def paint(net, image, mask, dilate: int = 8):
     mt = torch.nn.functional.pad(mt, (0, pw, 0, ph)).to(device())
     with torch.no_grad():
         y = net(xt, mt)[0, :, :h, :w].clamp(0, 1).cpu().numpy().transpose(1, 2, 0)
-    return Image.fromarray((y * 255).round().astype(np.uint8), mode="RGB")
+    y = (y * 255).round().astype(np.uint8)
+    return Image.fromarray(np.where((m > 0.5)[..., None], y, was), mode="RGB")
 
 
 def generate(model: dict, inputs: dict, out: Path, report) -> dict:
