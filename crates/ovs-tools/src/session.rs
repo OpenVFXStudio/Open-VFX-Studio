@@ -1679,6 +1679,36 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
     })
 }
 
+/// The arguments of a call that its tool does not know, and those it does. Most tools go on without them ([`validate`]
+/// leaves them alone); the answer then says so, for `in` instead of `inSec` changes what the edit does.
+fn left_out(name: &str, args: &Map<String, Value>) -> Option<(Vec<String>, Vec<String>)> {
+    let known = schema_of(name)?.get("properties")?.as_object()?;
+    let left: Vec<String> = args
+        .keys()
+        .filter(|k| !known.contains_key(*k))
+        .cloned()
+        .collect();
+    (!left.is_empty()).then(|| (left, known.keys().cloned().collect()))
+}
+
+/// `r` with `ignored` and `takes` in its JSON, or beside it where it has none.
+fn with_left_out(name: &str, args: &Map<String, Value>, mut r: CallToolResult) -> CallToolResult {
+    let Some((left, known)) = left_out(name, args) else {
+        return r;
+    };
+    let said = json!({ "ignored": left, "takes": known });
+    for c in &mut r.content {
+        let Some(text) = c.as_text() else { continue };
+        if let Ok(Value::Object(mut o)) = serde_json::from_str(&text.text) {
+            o.extend(said.as_object().cloned().unwrap_or_default());
+            *c = ContentBlock::text(compact(&Value::Object(o)));
+            return r;
+        }
+    }
+    r.content.push(ContentBlock::text(compact(&said)));
+    r
+}
+
 /// The look, technique and style tools refuse a key their schema does not name (top level, and inside the objects
 /// `nested` names): a dropped `references` or a misspelt `overwrite` or `withoutMissing` would do something else
 /// than the agent meant.
@@ -2031,7 +2061,7 @@ impl ToolSession {
             Ok(r) => r,
             Err(e) => error_result(&e),
         };
-        self.with_failures(c, r).await
+        self.with_failures(c, with_left_out(name, &args, r)).await
     }
 
     /// `r`, and under it each job this connection started that failed since: an agent that went on with something else

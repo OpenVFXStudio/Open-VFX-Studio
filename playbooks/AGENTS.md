@@ -45,6 +45,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 - Do not undo or overwrite the user's own edits. Items they changed after your run began are theirs; `undo_run` without `force` already skips them.
 - When `get_status` shows a style, read it with `list_styles` before making anything.
 - Prefer several small edits over one big rewrite. Keep scene files small and focused.
+- **Read `ignored`.** An answer that has it names arguments the tool does not know and left out: the edit was made without them. Mend it with the names under `takes`.
 - Times in tools are **seconds** (`startSec`, `endSec`, `atSec`, `inSec`, `outSec`, `toSec`, `durationSec`). `get_timeline` gives them for items, markers and comments, beside the same times in frames. Only `apply_ops` takes **frames**.
 
 ## Tools
@@ -118,6 +119,7 @@ Read the guide for a kind of work before doing it, with `get_guide(topic)` (once
 - `3d-lottie`: three.js and Lottie scenes.
 - `timeline`: cutting (ripple, gaps, linked sound, copies), tracks (tags, names, order, locks, how few), markers, the media library (folders, missing files).
 - `captions-text`: caption items, social-style caption scenes, text in motion, fitting text, fonts.
+- `shorts`: a vertical video (Shorts, Reels, TikTok), new or made from a wide one.
 - `models`: making images, video and captions with local models, and making a new model work.
 - `bring-models-in`: bringing a Hugging Face image or video model into OVS on this PC (inspect, install, wire, try).
 - `addons`: LoRAs, ControlNets and IP-Adapters for an image model (find, install, use in `generate`).

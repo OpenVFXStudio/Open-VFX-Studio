@@ -310,6 +310,36 @@ fn has(text: &Value, parts: &[&str]) {
 
 // Tracks ---------------------------------------------------------------------------------------------------------
 
+/// A misspelt argument is left out, and the answer says so with the names there are.
+#[tokio::test]
+async fn an_argument_the_tool_does_not_know_is_named() {
+    let (w, s) = (cut(), agent());
+    let r = ok(&s, &w, "delete_item", json!({"item": "a", "ripple": true})).await;
+    assert_eq!(r["ignored"], json!(["ripple"]));
+    let takes = r["takes"].as_array().unwrap();
+    assert!(
+        takes.contains(&json!("item")) && !takes.contains(&json!("ripple")),
+        "{takes:?}"
+    );
+    assert!(
+        r.get("touched").is_some() || r.get("rev").is_some(),
+        "the answer is there too: {r}"
+    );
+    let r = ok(&s, &w, "delete_item", json!({"item": "b"})).await;
+    assert_eq!(r.get("ignored"), None);
+    // Beside a picture, and under an error.
+    let r = s
+        .call(&w, "get_frame", args(json!({"atSec": 1, "width": 640})))
+        .await;
+    assert!(r.content[0].as_image().is_some());
+    has(&json!(text_of(&r)), &["\"ignored\":[\"width\"]", "atSecs"]);
+    let said = refused(&s, &w, "get_frame", json!({"at": 1})).await;
+    has(
+        &json!(said),
+        &["atSec (one moment)", "\"ignored\":[\"at\"]"],
+    );
+}
+
 /// Several moments come on one picture, with their times in words too.
 #[tokio::test]
 async fn get_frame_puts_several_moments_on_one_sheet() {
