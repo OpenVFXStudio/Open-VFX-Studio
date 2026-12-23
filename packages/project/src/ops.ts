@@ -1120,6 +1120,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         if (words) next.words = words
         else delete next.words
       }
+      // A line somebody rewrote or gave a look is theirs, no longer what the model wrote.
+      if (item.type === 'caption' && ['text', 'style', 'look'].some((k) => k in op.patch)) delete next.heard
       if (isObj(op.patch.transition)) {
         const t = op.patch.transition as Transition
         need(t.to !== item.id, 'a transition leads to another item', item.id)
@@ -1521,8 +1523,27 @@ export function applyOps(state: OpState, ops: Op[], actor: Actor, locks: Locks):
       return { ok: false, error: { code: 'Invalid', message: `op ${i} (${opName(ops[i])}): ${e instanceof Error ? e.message : String(e)}` } }
     }
   }
+  settleHeard(ctx, ops)
   const { d, touched } = ctx
   return { ok: true, state: { project: d.project, sequences: d.sequences }, inverse: buildInverse(ctx, inverses), touched, dirtySequences: d.dirty }
+}
+
+/** A line from speech is somebody's own once a batch that touches nothing but captions moves, trims or splits it: `heard`
+ *  comes off. Along with clips (a cut, a gap closed, a clip dragged with its captions) it only follows them, and an undo
+ *  brings a line back as it was. Rust `settle_heard`. */
+function settleHeard({ d, log }: Ctx, ops: readonly Op[]): void {
+  if (ops.some((o) => o.op === 'restoreItems')) return
+  const now = [...log].map(([id, e]) => ({ sequence: e.sequence, before: e.before?.item, at: d.sequences.has(e.sequence) ? d.locate(e.sequence, id) : undefined }))
+  if (now.some(({ before, at }) => (at?.item ?? before ?? { type: 'caption' }).type !== 'caption')) return
+  const split = ops.some((o) => o.op === 'splitItem')
+  for (const { sequence, before, at } of now) {
+    if (at?.item.type !== 'caption' || at.item.heard === undefined) continue
+    const c = at.item
+    if (before?.type === 'caption' ? before.start === c.start && before.duration === c.duration && before.text === c.text : !split) continue
+    const { heard: _, ...own } = c
+    d.removeItem(sequence, at.track.id, c)
+    d.insertItem(sequence, at.track.id, own)
+  }
 }
 
 /** Inverses that take away context items may depend on; they must run after items are restored. */

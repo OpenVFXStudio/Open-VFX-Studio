@@ -241,6 +241,7 @@ fn build(o: BuildOpts) -> Built {
         style: "default".into(),
         look: None,
         words: None,
+        heard: None,
     }));
     let seq_id = sequence.id.clone();
     Built {
@@ -3899,6 +3900,7 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
             style: "default".into(),
             look: None,
             words: None,
+            heard: None,
         })
     };
     let mut captions = video_track("cap", vec![caption("k1", 30, 20), caption("k2", 66, 20)]);
