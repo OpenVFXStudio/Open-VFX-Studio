@@ -31,6 +31,16 @@ describe('the inspector', () => {
     expect(card()).toBe(before)
   })
 
+  it('with several selected it says that only the one shown changes', () => {
+    render(<Layout />)
+    const said = 'Only this one changes'
+    act(() => useStudio.setState({ selection: ['clipB'] }))
+    expect(within(card()).queryByText(said)).toBeNull()
+    act(() => useStudio.setState({ selection: ['clipB', 'clipA'] }))
+    expect(within(card()).getByText(said)).toBeTruthy()
+    expect(within(card()).getByText('+1')).toBeTruthy()
+  })
+
   it('a reversed clip is "on" all along it (its key times run backwards)', () => {
     // clipB reversed: start 100, source 329 down to 30 over 300 frames.
     const st = useStudio.getState()

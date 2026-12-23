@@ -392,6 +392,7 @@ export const fr: Messages = {
     tabs: { video: 'Vidéo', effects: 'Effets', colour: 'Couleur', sound: 'Son', speed: 'Vitesse' },
     kind: { video: 'Vidéo', audio: 'Audio', image: 'Image', scene: 'Graphisme', caption: 'Sous-titre', sequence: 'Séquence', blur: 'Zone masquée', adjustment: 'Clip d’effets' },
     moreSelected: (n: number) => s(n, 'autre sélectionné', 'autres sélectionnés'),
+    onlyThis: 'Seul celui-ci change',
     nothingToSet: 'Rien à modifier ici.',
     project: 'Projet',
     projectName: 'Nom',
