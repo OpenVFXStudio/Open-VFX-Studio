@@ -122,5 +122,33 @@ async fn windows_encoder_makes_proxies_and_pieces_that_join() {
         seen.windows(2).all(|w| (w[0] - w[1] - 7.0).abs() < 3.0),
         "{seen:?}"
     );
+
+    // The render's own reversed file is a Matroska file; its last piece can be a few frames, and is where it belongs in time
+    // all the same. (Not from the file's first frame: a piece from there starts at nought by itself.)
+    for (ext, from, n) in [
+        ("mkv", 8, 11),
+        ("mkv", 8, 22),
+        ("mkv", 5, 25),
+        ("mp4", 8, 22),
+    ] {
+        let joined = dir.join(format!("거꾸로 {n}.{ext}"));
+        let mut opts = ReverseOpts::new(30.0);
+        (opts.encoder, opts.piece_frames) = (Some(MF.into()), Some(10));
+        opts.quality_args = ["-b:v", "2M"].map(String::from).into();
+        reverse_range(&src, from, n, &joined, opts).await.unwrap();
+        let read = ["-y", "-i", joined.to_str().unwrap(), "-vf", "fps=30"];
+        let to = ["-f", "rawvideo", "-pix_fmt", "gray", raw.to_str().unwrap()];
+        ff(&[read, to].concat()).await.unwrap();
+        let seen = std::fs::read(&raw).unwrap();
+        // (Level 16 is frame 0's, and each has seven more.)
+        let seen: Vec<i64> = (seen.chunks(320 * 180))
+            .map(|f| ((level(f) - 16.0) / 7.0).round() as i64)
+            .collect();
+        assert_eq!(seen.len() as i64, n, "{ext} {n}: {:?}", &seen[..n as usize]);
+        assert!(
+            seen.iter().copied().eq((from..from + n).rev()),
+            "{ext} {n}: {seen:?}"
+        );
+    }
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }

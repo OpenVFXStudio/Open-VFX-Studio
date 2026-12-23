@@ -223,6 +223,8 @@ fn piece_args(
     vf.push(format!("tpad=stop_mode=clone:stop={n}"));
     vf.push(format!("trim=end_frame={n}"));
     vf.push("reverse".into());
+    // From nought: a Matroska piece of a few frames does not say when it starts, and is then joined that much too late.
+    vf.push("setpts=PTS-STARTPTS".into());
     args.push(os(vf.join(",")));
     args.extend([os("-frames:v"), os(n.to_string()), os("-c:v"), os(encoder)]);
     args.extend(opts.quality_args.iter().map(os));
@@ -288,7 +290,7 @@ mod tests {
             "{s}"
         );
         assert!(
-            s.contains("-vf setpts=PTS+round(0.866667/TB),settb=1/30000,fps=30:start_time=0.866667,trim=start_pts=34,scale=-2:540,format=yuv420p,tpad=stop_mode=clone:stop=7,trim=end_frame=7,reverse -frames:v 7 -c:v h264_nvenc -cq 16 p.mp4"),
+            s.contains("-vf setpts=PTS+round(0.866667/TB),settb=1/30000,fps=30:start_time=0.866667,trim=start_pts=34,scale=-2:540,format=yuv420p,tpad=stop_mode=clone:stop=7,trim=end_frame=7,reverse,setpts=PTS-STARTPTS -frames:v 7 -c:v h264_nvenc -cq 16 p.mp4"),
             "{s}"
         );
     }

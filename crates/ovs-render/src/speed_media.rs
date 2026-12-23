@@ -98,6 +98,10 @@ async fn reversed_dest(
         // Those made before kept the HDR signal, in eight bits; one with transparency was not read exactly.
         parts.push(b"709".into());
     }
+    if nvenc {
+        // In those made before, a last piece of a few frames stood too late: the frame before it was held.
+        parts.push(b"joined".into());
+    }
     let hash = sha(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let dest = project_dir
         .join("cache")
