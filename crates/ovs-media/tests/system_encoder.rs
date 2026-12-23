@@ -1,10 +1,15 @@
-//! `h264_mf`, Windows' own H.264 encoder in software: what a computer without a usable graphics card makes proxies,
-//! reversed previews and renders with. Needs ffmpeg (`OVS_FFMPEG`) and Media Foundation; without either the test prints
-//! a skip reason and returns.
+//! The system's own H.264 encoder: `h264_mf` (Windows, in software), what a computer without a usable graphics card makes
+//! proxies, reversed previews and renders with, and `h264_videotoolbox`, what every Mac makes them with. Needs ffmpeg
+//! (`OVS_FFMPEG`), and on Windows Media Foundation; without either the test prints a skip reason and returns. On a Mac it is
+//! never skipped.
 use ovs_media::*;
 use std::path::Path;
 
-const MF: &str = "h264_mf";
+pub(crate) const SYSTEM_H264: &str = if cfg!(target_os = "macos") {
+    "h264_videotoolbox"
+} else {
+    "h264_mf"
+};
 
 async fn ff(args: &[&str]) -> Result<RunOutput> {
     let args: Vec<_> = args.iter().map(std::ffi::OsString::from).collect();
@@ -43,25 +48,35 @@ async fn frames(file: &Path) -> (String, String) {
 }
 
 #[tokio::test]
-async fn windows_encoder_makes_proxies_and_pieces_that_join() {
+async fn the_systems_encoder_is_found() {
+    if !cfg!(target_os = "macos") {
+        return; // Windows N has none, and a graphics card's comes first
+    }
+    assert_eq!(h264_encoder().await.unwrap(), "h264_videotoolbox");
+    assert_eq!(software_h264().await.unwrap(), "h264_videotoolbox");
+    assert_eq!(hevc_for(64, 36).await.unwrap(), "hevc_videotoolbox");
+}
+
+#[tokio::test]
+async fn the_systems_encoder_makes_proxies_and_pieces_that_join() {
     let can = [
         "-f",
         "lavfi",
         "-i",
         "color=s=64x36:d=0.1",
         "-c:v",
-        MF,
+        SYSTEM_H264,
         "-f",
         "null",
         "-",
     ];
-    if ff(&can).await.is_err() {
+    if !cfg!(target_os = "macos") && ff(&can).await.is_err() {
         eprintln!("SKIP: no h264_mf here (ffmpeg missing, or a Windows without Media Foundation)");
         return;
     }
     let dir = std::env::temp_dir()
-        .join(format!("ovs-media-mf-{}", std::process::id()))
-        .join("윈도우 인코더");
+        .join(format!("ovs-media-own-{}", std::process::id()))
+        .join("시스템 인코더");
     std::fs::create_dir_all(&dir).unwrap();
     // Each frame has a level of its own, so a joined file shows which frame is where.
     let src = dir.join("원본.mkv");
@@ -84,7 +99,7 @@ async fn windows_encoder_makes_proxies_and_pieces_that_join() {
     // A proxy: a keyframe every 15 frames and no B-frames (the preview seeks and plays it), 4:2:0.
     let proxy = dir.join("프록시.mp4");
     let mut opts = ProxyOpts::new(30.0);
-    (opts.height, opts.encoder) = (Some(180), Some(MF.into()));
+    (opts.height, opts.encoder) = (Some(180), Some(SYSTEM_H264.into()));
     make_proxy(&src, &proxy, opts).await.unwrap();
     let run14 = "P".repeat(14);
     let (types, kept) = frames(&proxy).await;
@@ -95,8 +110,10 @@ async fn windows_encoder_makes_proxies_and_pieces_that_join() {
     // Pieces of 10 frames, joined without encoding again: every frame there, once, in its place.
     let joined = dir.join("거꾸로.mp4");
     let mut opts = ReverseOpts::new(30.0);
-    (opts.encoder, opts.piece_frames) = (Some(MF.into()), Some(10));
-    opts.quality_args = proxy_encoder_args(MF, 320, 180).unwrap().split_off(2);
+    (opts.encoder, opts.piece_frames) = (Some(SYSTEM_H264.into()), Some(10));
+    opts.quality_args = proxy_encoder_args(SYSTEM_H264, 320, 180)
+        .unwrap()
+        .split_off(2);
     reverse_range(&src, 0, 30, &joined, opts).await.unwrap();
     let raw = dir.join("거꾸로.gray");
     let read = [
@@ -133,7 +150,7 @@ async fn windows_encoder_makes_proxies_and_pieces_that_join() {
     ] {
         let joined = dir.join(format!("거꾸로 {n}.{ext}"));
         let mut opts = ReverseOpts::new(30.0);
-        (opts.encoder, opts.piece_frames) = (Some(MF.into()), Some(10));
+        (opts.encoder, opts.piece_frames) = (Some(SYSTEM_H264.into()), Some(10));
         opts.quality_args = ["-b:v", "2M"].map(String::from).into();
         reverse_range(&src, from, n, &joined, opts).await.unwrap();
         let read = ["-y", "-i", joined.to_str().unwrap(), "-vf", "fps=30"];

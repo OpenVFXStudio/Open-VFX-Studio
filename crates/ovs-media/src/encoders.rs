@@ -4,10 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use tokio::sync::Mutex;
 
-/// Allowed H.264 encoders, in preference order: the graphics card's, then Windows' own in software (`h264_mf`, Media
-/// Foundation; missing on Windows N and KN until Microsoft's Media Feature Pack is added). The ffmpeg OVS ships has no
-/// `libopenh264`: that is for a source build with another ffmpeg. Never libx264/libx265 (LGPL build).
-pub const H264_CANDIDATES: [&str; 5] = [
+/// Allowed H.264 encoders, in preference order: a Mac's own (`h264_videotoolbox`; ffmpeg lists it only there, and there
+/// none of the next four), the graphics card's, then Windows' own in software (`h264_mf`, Media Foundation; missing on
+/// Windows N and KN until Microsoft's Media Feature Pack is added). The ffmpeg OVS ships has no `libopenh264`: that is for
+/// a source build with another ffmpeg. Never libx264/libx265 (LGPL build).
+pub const H264_CANDIDATES: [&str; 6] = [
+    "h264_videotoolbox",
     "h264_nvenc",
     "h264_qsv",
     "h264_amf",
@@ -15,9 +17,9 @@ pub const H264_CANDIDATES: [&str; 5] = [
     "libopenh264",
 ];
 
-/// Whether an encoder needs no graphics card.
+/// Whether an encoder needs no graphics card. (A Mac's own takes a part of the chip made for it, not the graphics cores.)
 pub(crate) fn is_software(encoder: &str) -> bool {
-    encoder.starts_with("lib") || encoder == "h264_mf"
+    encoder.starts_with("lib") || encoder == "h264_mf" || encoder.ends_with("_videotoolbox")
 }
 
 /// `OVS_ENCODERS=software`: leave the graphics card alone (a driver that fails, tests).
@@ -220,8 +222,9 @@ pub fn proxy_encoder_args(enc: &str, width: u32, height: u32) -> Result<Vec<Stri
         "h264_amf" => &[
             "-quality", "balanced", "-rc", "cqp", "-qp_i", "28", "-qp_p", "28",
         ],
-        // Bit rates: the quality mode of `h264_mf` gives sizes nobody can foresee.
-        "h264_mf" | "libopenh264" => &["-b:v", &bitrate],
+        // Bit rates: the quality mode of `h264_mf` gives sizes nobody can foresee; a Mac's shifts soft colours in small
+        // pictures under 75, and matching colours measures them in a proxy.
+        "h264_mf" | "libopenh264" | "h264_videotoolbox" => &["-b:v", &bitrate],
         _ => return Err(MediaError::EncoderNotAllowed(enc.to_string())),
     };
     Ok(["-c:v", enc]
@@ -262,8 +265,9 @@ mod tests {
             ["-c:v", "h264_mf", "-b:v", "2000k"]
         );
         assert_eq!(
-            H264_CANDIDATES,
+            H264_CANDIDATES.as_slice(),
             [
+                "h264_videotoolbox",
                 "h264_nvenc",
                 "h264_qsv",
                 "h264_amf",
@@ -294,7 +298,8 @@ mod tests {
     /// `OVS_ENCODERS=software` keeps Windows' own encoder.
     #[test]
     fn software_only_leaves_the_cards_out() {
-        let ours = |c: &str| c != "libopenh264" && c != "h264_qsv";
+        // (A Windows ffmpeg lists no VideoToolbox.)
+        let ours = |c: &str| !["libopenh264", "h264_qsv", "h264_videotoolbox"].contains(&c);
         assert_eq!(
             to_try(&H264_CANDIDATES, ours, false),
             ["h264_nvenc", "h264_amf", "h264_mf"]
@@ -302,8 +307,27 @@ mod tests {
         assert_eq!(to_try(&H264_CANDIDATES, ours, true), ["h264_mf"]);
         assert_eq!(
             to_try(&H264_CANDIDATES, |_| true, true),
-            ["h264_mf", "libopenh264"]
+            ["h264_videotoolbox", "h264_mf", "libopenh264"]
         );
+    }
+
+    /// A Mac has one encoder, the system's own: it is no graphics card's, so it is there with those left alone too. Its
+    /// proxies are as big as Windows' own encoder's.
+    #[test]
+    fn a_mac_has_the_systems_own_encoder() {
+        let mac = |c: &str| c.ends_with("_videotoolbox");
+        for software in [false, true] {
+            assert_eq!(
+                to_try(&H264_CANDIDATES, mac, software),
+                ["h264_videotoolbox"]
+            );
+        }
+        for (w, h, rate) in [(960, 540, "2000k"), (1920, 1080, "8000k")] {
+            assert_eq!(
+                proxy_encoder_args("h264_videotoolbox", w, h).unwrap(),
+                ["-c:v", "h264_videotoolbox", "-b:v", rate]
+            );
+        }
     }
 
     #[tokio::test]

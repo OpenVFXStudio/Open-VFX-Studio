@@ -54,6 +54,14 @@ impl Quality {
             Quality::Small => "25",
         }
     }
+    /// Constant quality of a Mac's encoder, up to 100: more is better. Under 68 a flat colour comes back a level off.
+    fn mac(self) -> &'static str {
+        match self {
+            Quality::Standard => "70",
+            Quality::High => "75",
+            Quality::Small => "50",
+        }
+    }
     /// Mbit/s up to 1080p, for the encoders in software: none has a constant quality that can be relied on.
     fn bitrate(self) -> u64 {
         match self {
@@ -154,6 +162,10 @@ impl Preset {
         let b = self.quality.bitrate() * 1000 * pixels.max(1920 * 1080) / (1920 * 1080);
         let b = format!("{b}k");
         let args: Vec<&str> = match enc {
+            "h264_videotoolbox" => {
+                let q = self.quality.mac();
+                vec!["-q:v", q, "-g", "60", "-pix_fmt", "yuv420p"]
+            }
             "h264_nvenc" => vec![
                 "-preset", "p5", "-rc", "vbr", "-cq", q, "-b:v", "0", "-pix_fmt", "yuv420p",
             ],

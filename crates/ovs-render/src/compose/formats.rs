@@ -120,9 +120,22 @@ fn h265_quality(q: Quality) -> &'static str {
     }
 }
 
+/// The same for a Mac's encoder, up to 100: more is better.
+fn h265_quality_mac(q: Quality) -> &'static str {
+    match q {
+        Quality::Standard => "60",
+        Quality::High => "70",
+        Quality::Small => "45",
+    }
+}
+
 fn h265(p: &Preset, enc: &str) -> Result<VideoCode, PresetError> {
     let q = h265_quality(p.quality);
     let args: Vec<String> = match enc {
+        "hevc_videotoolbox" => {
+            let q = h265_quality_mac(p.quality);
+            format!("-q:v {q} -g 60 -pix_fmt yuv420p")
+        }
         "hevc_nvenc" => {
             format!("-preset p5 -rc vbr -cq {q} -b:v 0 -pix_fmt yuv420p")
         }
