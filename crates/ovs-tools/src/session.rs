@@ -3834,6 +3834,12 @@ impl ToolSession {
                     }
                     body["wordsOf"] = t.clone();
                 }
+                if let Some(t) = a.get("typed").filter(|t| !t.is_null()) {
+                    if takes.is_some() || look.is_some() {
+                        return Ok(fail("typed goes with a speech model alone: leave takes and look out."));
+                    }
+                    body["typed"] = t.clone();
+                }
                 if let Some(r) = run {
                     body["runId"] = json!(r);
                 }

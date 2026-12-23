@@ -1440,6 +1440,23 @@ function trackFields() {
   for (const [name, bad] of [['there is not', { spoken: 'glow' }], ['in no colour', { spokenColor: 'red' }], ['neither true nor false', { reveal: 1 }]] as const) ops(W, `such a look ${name} is Invalid`, said, [li({ look: bad })], { want: 'Invalid' })
   ops(W, 'words on a clip are Invalid', two, [li({ words }, 'c1')], { want: 'Invalid' })
 
+  // A line a speech model wrote (`heard`), until somebody changes it.
+  const H = 'caption-heard'
+  const wrote = (id: string, start: number) => ({ op: 'addItem', sequence: SEQ, track: CC, item: { type: 'caption', id, start, duration: 30, text: 'One two three', style: 'default', words, heard: 'a1' } }) as Op
+  const heard = after(ops(H, 'addItem takes captions with the file they were heard in', two, [wrote('line', 0), wrote('next', 100)]))
+  const own = ops(H, 'a new text makes the line somebody\'s own', heard, [li({ text: 'One, three!' })])
+  ops(H, 'and its inverse makes it the model\'s again', after(own), inverseOf(own))
+  ops(H, 'so does a look', heard, [li({ look: { size: 40 } })])
+  ops(H, 'the times of its words do not', heard, [li({ words: null })])
+  ops(H, 'a caption moved alone is somebody\'s own', heard, [onLine({ op: 'moveItem', start: 40 })])
+  const cutEnd = ops(H, 'and one trimmed alone', heard, [onLine({ op: 'trimItem', edge: 'end', to: 20 })])
+  ops(H, 'the inverse of that', after(cutEnd), inverseOf(cutEnd))
+  ops(H, 'and both halves of one split alone', heard, [onLine({ op: 'splitItem', at: 13, rightId: 'half' })])
+  ops(H, 'captions that move along with a clip stay the model\'s', heard, [mv('c2', 200), onLine({ op: 'moveItem', start: 40 })])
+  ops(H, 'and those split along with one', heard, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 13, rightId: 'c1b' }, onLine({ op: 'splitItem', at: 13, rightId: 'half' })])
+  ops(H, 'a line taken out leaves the others the model\'s', heard, [onLine({ op: 'deleteItem' })])
+  ops(H, 'a file that is not text is Invalid', heard, [li({ heard: 3 })], { want: 'Invalid' })
+
   const move = (track: string, index: number, extra: Record<string, unknown> = {}): Op => ({ op: 'moveTrack', sequence: SEQ, track, index, ...extra }) as Op
   const down = ops(F, 'moveTrack puts a track at its index after the move', two, [move(V1, 1)])
   ops(F, 'the inverse of moveTrack', after(down), inverseOf(down))

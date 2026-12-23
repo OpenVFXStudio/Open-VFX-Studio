@@ -626,6 +626,7 @@ async fn generate_media(State(app): State<AppState>, Body(b): Body) -> J {
         words_of: f.opt_str("wordsOf")?,
         sequence: f.opt_str("sequence")?,
         clips,
+        typed: super::captions::Typed::of(f.opt_str("typed")?)?,
     };
     super::captions::check(&app.svc, &req)?;
     Ok(Json(json!(start_generate(&app, req))))
