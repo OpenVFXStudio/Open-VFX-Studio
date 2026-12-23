@@ -860,6 +860,19 @@ async fn agent_verified_installs_without_asking() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_unverified_one_installs_at_once_when_the_user_lets_agents_install() {
+    let s = setup().await;
+    let_agents_install(&s.core).await;
+    let j = installed(
+        &s,
+        json!({"repo": "acme/style-lora", "family": FAMILY, "actor": agent()}),
+    )
+    .await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert!(approvals(&s).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn agent_unverified_asks_with_preview_licence_size_page() {
     let s = setup().await;
     let r = install(

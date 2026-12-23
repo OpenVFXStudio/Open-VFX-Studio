@@ -270,6 +270,8 @@ export const start: Pick<
     busy: '正在生成。',
     refreshing: '正在重新啟動引擎。',
     saveFailed: '無法儲存這項設定。',
+    installWithoutAsking: '允許 AI 代理直接安裝，不先詢問',
+    installWithoutAskingHint: '包括 OVS 未檢查過的模型和程式碼。',
     adult: '顯示成人附加元件',
     parts: { text_encoder: '文字編碼器', transformer: '圖片模型', vae: '解碼器' },
   },

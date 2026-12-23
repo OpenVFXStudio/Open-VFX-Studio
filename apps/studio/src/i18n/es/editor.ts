@@ -255,6 +255,8 @@ export const editorEs = {
     busy: 'Hay una generación en curso.',
     refreshing: 'Reiniciando el motor.',
     saveFailed: 'No se pudo guardar ese ajuste.',
+    installWithoutAsking: 'Permitir que los agentes instalen sin preguntar',
+    installWithoutAskingHint: 'Incluye modelos y código que OVS no ha comprobado.',
     adult: 'Mostrar complementos para adultos',
     parts: { text_encoder: 'Codificador de texto', transformer: 'Modelo de imagen', vae: 'Decodificador' },
   },
@@ -803,7 +805,7 @@ export const editorEs = {
 
   effects: {
     describeHint: 'Dile al agente qué debe hacer',
-    describeNew: 'Nuevo efecto',
+    describeNew: 'Crear con el agente',
     moveToPlayheadHint: 'Mover al cabezal',
     title: 'Efectos',
     add: 'Añadir efecto',
@@ -827,7 +829,6 @@ export const editorEs = {
     inProject: 'En este proyecto',
     loadingList: 'Cargando los efectos…',
     listFailed: 'No se pudieron leer los efectos',
-    describe: 'Describir un nuevo efecto…',
     describeDraft: (clip) => `Haz un nuevo efecto para el clip “${clip}”: `,
     describeAny: 'Haz un nuevo efecto: ',
     search: 'Buscar efectos',

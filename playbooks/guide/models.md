@@ -62,7 +62,8 @@ different loudness (20 dB apart): after adding narration, or when the user says 
 `level_audio` on the narration track (or the clips) to set every line to one loudness. `find_models(capability?, query?)` also searches Hugging Face (masks/SAM, depth, background removal, more) and gives
 each model's status on this PC; install only `installable` or `slow` ones, and never try to get around a refusal.
 A model OVS has not verified goes through `install_hf_model(repo)`: OVS asks the user in the studio, so tell them what
-you asked for and why, and check `list_models` once they answered. For a Hugging Face image or video model (or
+you asked for and why, and check `list_models` once they answered. (With "Let agents install without asking" on in
+Settings, nothing waits: the answer is the install job. Say what you installed.) For a Hugging Face image or video model (or
 whether one runs on this PC), follow `get_guide("bring-models-in")` first: `inspect_model` says how it runs here and
 which version to take before anything downloads. For a LoRA, ControlNet or IP-Adapter, follow
 `get_guide("addons")`; `generate(model, inputs, addons?)`
@@ -193,7 +194,8 @@ so, and they say yes in the studio. Write one yourself only when none there does
    generator it draws from, after loading, and leaves nothing behind that changes the next call (a cache is emptied or
    keyed by its input; nothing patched or set per call stays). Check it once: a pipeline that makes line A, line B and A
    again with the same seed gives the same file for both A. Without `keepLoaded` nothing changes.
-4. OVS asks the user (`waitingForUser`): tell them and wait. Then `get_status` / `get_job` on the install job:
+4. OVS asks the user (`waitingForUser`): tell them and wait; when they let agents install without asking, the answer is
+   the job itself. Then `get_status` / `get_job` on the install job:
    `works: true` with what the try made, or the error and `logTail`. While it is being made, fix and call
    `write_model` again with the same id: a fix that downloads nothing new goes straight to a try; one that downloads
    more asks the user again. If the answer has a `note` saying your version was not taken, the previous one is still being

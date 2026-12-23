@@ -226,6 +226,17 @@ async fn a_pc_installs_its_own_build_and_nothing_of_the_others() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_untried_entry_installs_at_once_when_the_user_lets_agents_install() {
+    let (s, site) = start().await;
+    site.publish("20", &[entry("cleaner", not_tried())], json!({}));
+    refresh(&s).await.unwrap();
+    crate::common::let_agents_install(&s.core).await;
+    let agent = json!({"actor": {"kind": "agent", "name": "Agent"}});
+    let job = install(&s, "ovs.cleaner", agent).await;
+    assert!(job["error"].is_null() && job["id"].is_string(), "{job}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_untried_entry_installs_only_when_the_user_says_so() {
     let (s, site) = start().await;
     site.publish("20", &[entry("cleaner", not_tried())], json!({}));

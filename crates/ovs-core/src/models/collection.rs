@@ -259,13 +259,7 @@ pub const UNTRIED: &str = "untried";
 /// What the collection adds to the rules of an install ([`store::check_install`] comes first): a withdrawn entry is not
 /// installed, and one nobody tried on this kind of PC only when the user, told so, says yes (`untried`; an agent's
 /// request goes to the user as a card).
-pub fn check_install(
-    m: &Models,
-    svc: &ProjectService,
-    r: &Recipe,
-    actor: &Actor,
-    untried: bool,
-) -> ApiResult<()> {
+pub fn check_install(m: &Models, r: &Recipe, actor: &Actor, untried: bool) -> ApiResult<()> {
     let conflict = |code: &str, msg: String| Err(ApiError::new(StatusCode::CONFLICT, code, msg));
     if let Some(w) = withdrawn(m, r) {
         return conflict(
@@ -282,7 +276,7 @@ pub fn check_install(
         return Ok(());
     }
     if actor.kind == ActorKind::Agent {
-        return Err(store::request_untried(m, svc, r, actor));
+        return Err(store::request_untried(m, r, actor));
     }
     if untried {
         return Ok(());
@@ -300,8 +294,8 @@ pub async fn approved(m: Arc<Models>, svc: &ProjectService, id: &str) -> ApiResu
         .recipe(id)
         .ok_or_else(|| ApiError::not_found(format!("model {id} not found")))?;
     let user = crate::service::default_actor();
-    store::check_install(&m, svc, &r, &user).await?;
-    check_install(&m, svc, &r, &user, true)?;
+    store::check_install(&m, &r, &user).await?;
+    check_install(&m, &r, &user, true)?;
     Ok(start_install(m, svc, r))
 }
 
@@ -363,7 +357,7 @@ pub async fn take_update(
             format!("The newer version does not run on this kind of PC. {why}"),
         ));
     }
-    store::check_install(&m, svc, &r, actor).await?;
+    store::check_install(&m, &r, actor).await?;
     room_for_update(&m, &r).await?;
     Ok(start_install(m, svc, r))
 }

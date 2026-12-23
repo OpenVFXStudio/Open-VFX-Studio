@@ -240,6 +240,8 @@ export const appJa: Pick<Messages, Part> = {
     busy: '生成中です。',
     refreshing: 'エンジンを再起動しています。',
     saveFailed: 'この設定を保存できませんでした。',
+    installWithoutAsking: 'エージェントに確認なしのインストールを許可',
+    installWithoutAskingHint: 'OVSが確認していないモデルやコードもすぐにインストールされます。',
     adult: '成人向けアドオンを表示',
     parts: { text_encoder: 'テキストエンコーダー', transformer: '画像モデル', vae: 'デコーダー' },
   },

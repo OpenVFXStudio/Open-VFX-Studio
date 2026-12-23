@@ -162,7 +162,7 @@ export const cuts: Messages['cuts'] = {
   addTo: (count) => (count === 1 ? '添加到剪辑点' : `添加到选中的 ${count} 个剪辑点`),
   add: (name) => `添加：${name}`,
   pages: '为你制作',
-  describe: '新建转场',
+  describe: '让智能体制作',
   describeDraft: '制作一个新的转场页面，放到播放头处的剪辑点上：',
   edit: { transition: '转场', transitionOff: '删除转场', fade: '淡入淡出' },
 }

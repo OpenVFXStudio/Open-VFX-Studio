@@ -186,7 +186,7 @@ export const cutsDe: typeof cutsEn = {
   addTo: (count) => (count === 1 ? 'Zum Schnitt hinzufügen' : `Zu ${f.num(count)} ausgewählten Schnitten hinzufügen`),
   add: (name) => `Hinzufügen: ${name}`,
   pages: 'Für Sie erstellt',
-  describe: 'Neuer Übergang',
+  describe: 'Vom Agenten erstellen',
   describeDraft: 'Erstell eine neue Übergangsseite und setz sie auf den Schnitt am Abspielkopf: ',
   edit: { transition: 'Übergang', transitionOff: 'Übergang entfernen', fade: 'Ein-/Ausblenden' },
 }

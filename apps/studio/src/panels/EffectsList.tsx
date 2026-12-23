@@ -475,7 +475,7 @@ export function EffectsList(p: EffectsListProps) {
       ...(catalog ? [] : [{ id: 'catalog', label: catalogError ? m.listFailed : m.loadingList, disabled: true, run: () => undefined }]),
       ...head(kept, m.kept),
       ...head(mine, m.inProject),
-      { id: 'describe', label: m.describe, separatorBefore: true, run: describe },
+      { id: 'describe', label: m.describeNew, separatorBefore: true, run: describe },
     ]
   }
 

@@ -774,6 +774,27 @@ async fn a_model_is_written_with_its_notes() {
     assert_eq!(saved, notes, "{m}");
 }
 
+/// With "install without asking" on, a written model installs and is tried at once, its notes kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_agent_model_installs_at_once_when_the_user_lets_agents_install() {
+    let engine = ScriptedEngine::new();
+    makes_a_tone(&engine);
+    let (core, _models) = core_with(engine.clone(), Arc::new(Hub)).await;
+    let_agents_install(&core).await;
+    let mut body = write_model_body(recipe("musicgen-small"), ADAPTER);
+    body["notes"] = json!({ "weaknesses": ["No singing."] });
+    let r = core.post("/api/models/agent", body).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let j = job_done(&core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    let none = core.get("/api/models/approvals").await.json();
+    assert_eq!(none["approvals"], json!([]));
+    let all = core.get("/api/models").await.json();
+    let list = all["models"].as_array().unwrap();
+    let m = list.iter().find(|m| m["id"] == "musicgen-small").unwrap();
+    assert_eq!(m["notes"]["weaknesses"], json!(["No singing."]), "{m}");
+}
+
 /// From write_model to a model like any other: the user is asked first, with what will download; then OVS
 /// installs it, tries it once and lists it.
 #[tokio::test(flavor = "multi_thread")]

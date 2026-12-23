@@ -160,7 +160,7 @@ export const cutsEs: Messages['cuts'] = {
   addTo: (count) => (count === 1 ? 'Añadir al corte' : `Añadir a ${count} cortes seleccionados`),
   add: (name) => `Añadir: ${name}`,
   pages: 'Hechas para ti',
-  describe: 'Nueva transición',
+  describe: 'Crear con el agente',
   describeDraft: 'Haz una nueva página de transición y ponla en el corte del cabezal: ',
   edit: { transition: 'Transición', transitionOff: 'Eliminar transición', fade: 'Fundido' },
 }

@@ -269,6 +269,8 @@ export const fr: Messages = {
     busy: 'Une génération est en cours.',
     refreshing: 'Redémarrage du moteur.',
     saveFailed: 'Impossible d’enregistrer ce paramètre.',
+    installWithoutAsking: 'Laisser les agents installer sans demander',
+    installWithoutAskingHint: 'Y compris les modèles et le code qu’OVS n’a pas vérifiés.',
     adult: 'Afficher les extensions pour adultes',
     parts: { text_encoder: 'Encodeur de texte', transformer: 'Modèle d’image', vae: 'Décodeur' },
   },
@@ -824,7 +826,7 @@ export const fr: Messages = {
 
   effects: {
     describeHint: 'Décrivez-le à l’agent',
-    describeNew: 'Nouvel effet',
+    describeNew: 'Créer avec l’agent',
     moveToPlayheadHint: 'Déplacer à la tête de lecture',
     title: 'Effets',
     add: 'Ajouter un effet',
@@ -848,7 +850,6 @@ export const fr: Messages = {
     inProject: 'Dans ce projet',
     loadingList: 'Chargement des effets…',
     listFailed: 'Impossible de lire les effets',
-    describe: 'Décrire un nouvel effet…',
     describeDraft: (clip: string) => `Créer un nouvel effet pour le clip « ${clip} » : `,
     describeAny: 'Créer un nouvel effet : ',
     search: 'Rechercher un effet',
@@ -952,6 +953,7 @@ export const fr: Messages = {
     pytorch: (size: string) => `Paquets Python · ${size}`,
     showCode: 'Afficher le code',
     allow: 'Autoriser',
+    always: 'Toujours autoriser',
     dontAllow: 'Refuser',
     scenePackage: (client: string, name: string) => `${client} veut installer le paquet npm ${name} pour les scènes de ce projet.`,
     packageBy: (publisher: string) => `Publié par ${publisher}.`,

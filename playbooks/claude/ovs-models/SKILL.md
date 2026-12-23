@@ -57,7 +57,8 @@ downloads. Music, voice and other kinds that are not image or video go through `
      with `write_family` (see "Writing a family").
    - `"cantRun"` (**Can't run here**): stop; see "When to stop".
 5. **Try it small.** Either tool may answer `waitingForUser`: OVS is asking the user in the studio; tell them what you
-   asked for and why, and wait. Then follow the install job (`get_status` lists jobs; `get_job(id, waitSec: 120)`).
+   asked for and why, and wait. Without `waitingForUser` it has started already (a yes was not needed, or the user lets
+   agents install without asking). Then follow the install job (`get_status` lists jobs; `get_job(id, waitSec: 120)`).
    Every install of a family OVS did not ship ends with a trial, one small run (256×256, 2 steps; a video 9 frames).
    The job's result says `trial`: `"ok"` or `"failed: <why>"`; for a family OVS made, `"skipped"` when the user
    stopped the trial (the install is kept). Your own family's job also says `works`; stopping its trial cancels the

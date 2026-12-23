@@ -62,9 +62,14 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 function Handed() {
   const text = useStudio((s) => s.handedRequest)
   const m = useT().agentWindow.own
+  // The message box that had the focus went with the other tab: the focus goes on to Copy.
+  const card = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (text && document.activeElement === document.body) card.current?.querySelector('button')?.focus({ preventScroll: true })
+  }, [text])
   if (!text) return null
   return (
-    <section aria-label={m.yourRequest} className="handed-request">
+    <section ref={card} aria-label={m.yourRequest} className="handed-request">
       <p className="hint">{m.pasteRequest}</p>
       <p className="handed-text">{text}</p>
       <div className="actions">

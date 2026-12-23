@@ -263,6 +263,8 @@ export const ptBR: Messages = {
     busy: 'Há uma geração em andamento.',
     refreshing: 'Reiniciando o mecanismo.',
     saveFailed: 'Não foi possível salvar essa configuração.',
+    installWithoutAsking: 'Permitir que agentes instalem sem perguntar',
+    installWithoutAskingHint: 'Inclui modelos e código que o OVS não verificou.',
     adult: 'Mostrar complementos adultos',
     parts: { text_encoder: 'Codificador de texto', transformer: 'Modelo de imagem', vae: 'Decodificador' },
   },
@@ -815,7 +817,7 @@ export const ptBR: Messages = {
 
   effects: {
     describeHint: 'Diga ao agente o que ele deve fazer',
-    describeNew: 'Novo efeito',
+    describeNew: 'Criar com o agente',
     moveToPlayheadHint: 'Mover para o indicador de reprodução',
     title: 'Efeitos',
     add: 'Adicionar efeito',
@@ -839,7 +841,6 @@ export const ptBR: Messages = {
     inProject: 'Neste projeto',
     loadingList: 'Carregando efeitos…',
     listFailed: 'Não foi possível ler os efeitos',
-    describe: 'Descrever um novo efeito…',
     describeDraft: (clip) => `Crie um novo efeito para o clipe “${clip}”: `,
     describeAny: 'Crie um novo efeito: ',
     search: 'Buscar efeitos',
@@ -942,6 +943,7 @@ export const ptBR: Messages = {
     pytorch: (size) => `Pacotes Python · ${size}`,
     showCode: 'Mostrar código',
     allow: 'Permitir',
+    always: 'Permitir sempre',
     dontAllow: 'Negar',
     scenePackage: (client, name) => `${who(client)} quer instalar o pacote npm ${name} para as cenas deste projeto.`,
     packageBy: (publisher) => `Publicado por ${publisher}.`,

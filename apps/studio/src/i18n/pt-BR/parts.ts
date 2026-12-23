@@ -178,7 +178,7 @@ export const cutsPtBR: typeof cutsEn = {
   addTo: (count) => (count === 1 ? 'Adicionar ao corte' : `Adicionar a ${n(count, 'corte selecionado', 'cortes selecionados')}`),
   add: (name) => `Adicionar: ${name}`,
   pages: 'Feitas para você',
-  describe: 'Nova transição',
+  describe: 'Criar com o agente',
   describeDraft: 'Crie uma nova página de transição e coloque no corte que está no indicador de reprodução: ',
   edit: { transition: 'Transição', transitionOff: 'Remover transição', fade: 'Fade' },
 }

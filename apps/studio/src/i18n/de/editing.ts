@@ -439,7 +439,7 @@ export const editing: Editing = {
 
   effects: {
     describeHint: 'Sagen Sie dem Agenten, was der Effekt tun soll',
-    describeNew: 'Neuer Effekt',
+    describeNew: 'Vom Agenten erstellen',
     moveToPlayheadHint: 'Zum Abspielkopf verschieben',
     title: 'Effekte',
     add: 'Effekt hinzufügen',
@@ -463,7 +463,6 @@ export const editing: Editing = {
     inProject: 'In diesem Projekt',
     loadingList: 'Effekte werden geladen…',
     listFailed: 'Die Effekte konnten nicht gelesen werden',
-    describe: 'Neuen Effekt beschreiben…',
     describeDraft: (clip) => `Erstell einen neuen Effekt für den Clip „${clip}“: `,
     describeAny: 'Erstell einen neuen Effekt: ',
     search: 'Effekte suchen',

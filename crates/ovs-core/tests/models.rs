@@ -2008,6 +2008,22 @@ async fn hf_unavailable_message() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_code_model_installs_at_once_when_the_user_lets_agents_install() {
+    let s = setup_with(Arc::new(hub())).await;
+    s.models
+        .set_system_for_tests(Some(system(32.0, 64.0, 300.0)));
+    let_agents_install(&s.core).await;
+    let body = json!({"repo": "ZhengPeng7/BiRefNet", "actor": agent()});
+    let r = s
+        .core
+        .api("POST", "/api/models/hf/install", Some(body))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn code_model_needs_the_users_allowance() {
     let s = setup_with(Arc::new(hub())).await;
     s.models

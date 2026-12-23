@@ -165,13 +165,7 @@ pub(crate) fn announce_approvals(m: &Models, svc: &ProjectService) {
 }
 
 /// Records (once per repository) an agent's request and answers the agent that the user was asked.
-fn request_approval(
-    m: &Models,
-    svc: &ProjectService,
-    card: &Card,
-    revision: &str,
-    actor: &Actor,
-) -> ApiError {
+fn request_approval(m: &Models, card: &Card, revision: &str, actor: &Actor) -> ApiError {
     let repo = card.repo.clone().unwrap_or_else(|| card.id.clone());
     let asked = Asked {
         repo,
@@ -180,7 +174,7 @@ fn request_approval(
         remote_code: card.remote_code,
         version: None,
     };
-    ask_user(m, svc, asked, revision, actor)
+    ask_user(m, asked, revision, actor)
 }
 
 /// What an agent asked to install, as the user is asked about it.
@@ -194,13 +188,7 @@ struct Asked {
 
 /// [`request_approval`] for what `asked` names: one request per repository; asking for another version or commit
 /// replaces the earlier request.
-fn ask_user(
-    m: &Models,
-    svc: &ProjectService,
-    asked: Asked,
-    revision: &str,
-    actor: &Actor,
-) -> ApiError {
+fn ask_user(m: &Models, asked: Asked, revision: &str, actor: &Actor) -> ApiError {
     let Asked {
         repo,
         name,
@@ -209,18 +197,19 @@ fn ask_user(
         version,
     } = asked;
     let (size_gb, more) = download.map_or((0.0, false), |d| (d.gb, d.more));
-    let added = {
+    let (id, new) = {
         let mut list = m.approvals.lock().unwrap();
         let hf = |a: &Approval| a.kind == "hf" && a.repo == repo;
-        if list
+        if let Some(a) = list
             .iter()
-            .any(|a| hf(a) && a.version == version && a.revision == revision)
+            .find(|a| hf(a) && a.version == version && a.revision == revision)
         {
-            false
+            (a.id.clone(), false)
         } else {
             list.retain(|a| !hf(a));
+            let id = crate::jobs::random_uuid();
             list.push(Approval {
-                id: crate::jobs::random_uuid(),
+                id: id.clone(),
                 kind: "hf".into(),
                 agent: None,
                 repo: repo.clone(),
@@ -236,15 +225,12 @@ fn ask_user(
                 addon: None,
                 package: None,
             });
-            true
+            (id, true)
         }
     };
-    if added {
-        announce_approvals(m, svc);
-    }
-    ApiError::new(
-        StatusCode::CONFLICT,
-        "NeedsApproval",
+    super::allowed::asked(
+        id,
+        new,
         format!(
             "OVS has not verified {repo}, so it asked the user to allow the install in the studio. Tell the user, and check list_models later: it appears there once they said yes."
         ),
@@ -253,20 +239,18 @@ fn ask_user(
 
 /// Asks the user about an entry of the collection that nobody tried on this kind of PC (one request per model) and
 /// answers the agent.
-pub(crate) fn request_untried(
-    m: &Models,
-    svc: &ProjectService,
-    r: &Recipe,
-    actor: &Actor,
-) -> ApiError {
+pub(crate) fn request_untried(m: &Models, r: &Recipe, actor: &Actor) -> ApiError {
     let kind = super::collection::UNTRIED;
     let download = download::now(m, r);
-    let added = {
+    let (id, new) = {
         let mut list = m.approvals.lock().unwrap();
-        let there = list.iter().any(|a| a.kind == kind && a.repo == r.id);
-        if !there {
+        let there = list.iter().find(|a| a.kind == kind && a.repo == r.id);
+        if let Some(a) = there {
+            (a.id.clone(), false)
+        } else {
+            let id = crate::jobs::random_uuid();
             list.push(Approval {
-                id: crate::jobs::random_uuid(),
+                id: id.clone(),
                 kind: kind.into(),
                 agent: None,
                 repo: r.id.clone(),
@@ -282,15 +266,12 @@ pub(crate) fn request_untried(
                 addon: None,
                 package: None,
             });
+            (id, true)
         }
-        !there
     };
-    if added {
-        announce_approvals(m, svc);
-    }
-    ApiError::new(
-        StatusCode::CONFLICT,
-        "NeedsApproval",
+    super::allowed::asked(
+        id,
+        new,
         format!(
             "Nobody has tried {} on this kind of PC yet, so OVS asked the user to allow the install in the studio. Tell the user that it may not run here, and check list_models later: it appears there once they said yes.",
             r.name
@@ -301,7 +282,6 @@ pub(crate) fn request_untried(
 /// Asks the user about an agent-made model (one request per model: a newer one replaces it) and answers the agent.
 pub(crate) fn request_agent_approval(
     m: &Models,
-    svc: &ProjectService,
     req: super::agent::AgentRequest,
     actor: &Actor,
 ) -> ApiError {
@@ -311,11 +291,12 @@ pub(crate) fn request_agent_approval(
         req.download_here.more,
         req.download_here.text.clone(),
     );
+    let id = crate::jobs::random_uuid();
     {
         let mut list = m.approvals.lock().unwrap();
         list.retain(|a| a.agent.as_ref().is_none_or(|r| r.model != model));
         list.push(Approval {
-            id: crate::jobs::random_uuid(),
+            id: id.clone(),
             kind: if req.code {
                 "agentFamily"
             } else {
@@ -343,10 +324,9 @@ pub(crate) fn request_agent_approval(
             agent: Some(req),
         });
     }
-    announce_approvals(m, svc);
-    ApiError::new(
-        StatusCode::CONFLICT,
-        "NeedsApproval",
+    super::allowed::asked(
+        id,
+        true,
         format!(
             "OVS asked the user to allow {name} ({text} to download, and running the code you wrote) in the studio. Tell the user, then wait: once they say yes, OVS installs it and tries it once; the install job appears in get_status, and get_job tells whether it works."
         ),
@@ -357,25 +337,25 @@ pub(crate) fn request_agent_approval(
 /// answers the agent.
 pub(crate) fn request_addon_approval(
     m: &Models,
-    svc: &ProjectService,
     ask: super::addon_install::AddonAsk,
     repo: &str,
     revision: &str,
     actor: &Actor,
 ) -> ApiError {
     let name = ask.name.clone();
-    let added = {
+    let (id, new) = {
         let mut list = m.approvals.lock().unwrap();
         let same = |a: &Approval| a.addon.as_ref().is_some_and(|x| x.id == ask.id);
-        if list
+        if let Some(a) = list
             .iter()
-            .any(|a| same(a) && a.revision == revision && a.addon.as_ref() == Some(&ask))
+            .find(|a| same(a) && a.revision == revision && a.addon.as_ref() == Some(&ask))
         {
-            false
+            (a.id.clone(), false)
         } else {
             list.retain(|a| !same(a));
+            let id = crate::jobs::random_uuid();
             list.push(Approval {
-                id: crate::jobs::random_uuid(),
+                id: id.clone(),
                 kind: "addon".into(),
                 agent: None,
                 repo: repo.to_string(),
@@ -391,15 +371,12 @@ pub(crate) fn request_addon_approval(
                 addon: Some(ask),
                 package: None,
             });
-            true
+            (id, true)
         }
     };
-    if added {
-        announce_approvals(m, svc);
-    }
-    ApiError::new(
-        StatusCode::CONFLICT,
-        "NeedsApproval",
+    super::allowed::asked(
+        id,
+        new,
         format!(
             "OVS asked the user to allow the add-on {name} ({repo}) in the studio. Tell the user, and check list_addons later: it appears there once they said yes."
         ),
@@ -528,12 +505,7 @@ async fn room_for(m: &Models, name: &str, v: &Verdict) -> ApiResult<()> {
 
 /// The install rules for a model in the list: the verdict decides for everyone; an agent may install only what
 /// OVS verified, and its request for anything else goes to the user.
-pub async fn check_install(
-    m: &Models,
-    svc: &ProjectService,
-    r: &Recipe,
-    actor: &Actor,
-) -> ApiResult<()> {
+pub async fn check_install(m: &Models, r: &Recipe, actor: &Actor) -> ApiResult<()> {
     let (sys, prefs) = (m.system().await, m.prefs().await);
     let card = recipe_card(m, r, &sys, prefs);
     refuse_by_verdict(&card)?;
@@ -572,7 +544,7 @@ pub async fn check_install(
             ));
         }
         let rev = r.revision.clone().unwrap_or_default();
-        return Err(request_approval(m, svc, &card, &rev, actor));
+        return Err(request_approval(m, &card, &rev, actor));
     }
     Ok(())
 }
@@ -1462,7 +1434,7 @@ pub async fn hf_install(
         if installed_at.as_deref() == Some(sha.as_str()) {
             return Err(already_installed(&card.name, &card.id));
         }
-        return Err(request_approval(&m, svc, &card, &sha, actor));
+        return Err(request_approval(&m, &card, &sha, actor));
     }
     let recipe = hf_recipe(&m, &plan, runner);
     let label = format!(
@@ -1622,7 +1594,7 @@ async fn family_install(
             remote_code: false,
             version: version.map(str::to_string),
         };
-        return Err(ask_user(&m, svc, asked, &sha, actor));
+        return Err(ask_user(&m, asked, &sha, actor));
     }
     let what = format!("{} {}", g.recipe.name, v.label);
     let label = format!("Install {what} ({})", v.download.text);

@@ -267,7 +267,7 @@ export const cuts: typeof cutsEn = {
   addTo: (count) => (count === 1 ? '加到剪接點' : `加到選取的 ${count} 個剪接點`),
   add: (name) => `加入「${name}」`,
   pages: '為你製作',
-  describe: '新轉場',
+  describe: '請 AI 代理製作',
   describeDraft: '製作一個新的轉場頁面，放到播放磁頭處的剪接點上：',
   edit: { transition: '轉場', transitionOff: '移除轉場', fade: '淡入淡出' },
 }

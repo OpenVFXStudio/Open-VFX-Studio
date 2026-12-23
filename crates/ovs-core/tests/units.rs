@@ -336,7 +336,7 @@ fn settings_fall_back_to_defaults_field_by_field() {
     assert_eq!(
         v,
         json!({ "agent": "codex", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "developerMode": false,
-                "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5, "recordWithoutAsking": false, "showAdultAddons": false })
+                "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5, "recordWithoutAsking": false, "installWithoutAsking": false, "showAdultAddons": false })
     );
 }
 

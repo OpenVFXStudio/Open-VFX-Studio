@@ -487,7 +487,7 @@ export const screens: Pick<Messages, Screens> = {
 
   effects: {
     describeHint: '告诉智能体你想要什么效果',
-    describeNew: '新建效果',
+    describeNew: '让智能体制作',
     moveToPlayheadHint: '移到播放头处',
     title: '效果',
     add: '添加效果',
@@ -511,7 +511,6 @@ export const screens: Pick<Messages, Screens> = {
     inProject: '此项目中',
     loadingList: '正在加载效果…',
     listFailed: '无法读取效果',
-    describe: '描述一个新效果…',
     describeDraft: (clip) => `为片段“${clip}”制作一个新效果：`,
     describeAny: '制作一个新效果：',
     search: '搜索效果',

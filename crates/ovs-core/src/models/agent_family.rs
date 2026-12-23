@@ -674,9 +674,12 @@ pub async fn submit(
         download,
         code: true,
     };
-    let mut err = store::request_agent_approval(&m, svc, request, actor);
+    let mut err = store::request_agent_approval(&m, request, actor);
     if let Some(n) = note {
         err.message = format!("{} Note: {n}", err.message);
+        if let Some(f) = err.fields.as_deref_mut() {
+            f.insert("note".into(), json!(n));
+        }
     }
     Err(err)
 }

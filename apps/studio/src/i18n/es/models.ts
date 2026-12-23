@@ -26,6 +26,7 @@ export const modelsEs = {
     pytorch: (size) => `Paquetes de Python · ${size}`,
     showCode: 'Ver código',
     allow: 'Permitir',
+    always: 'Permitir siempre',
     dontAllow: 'Denegar',
     scenePackage: (client, name) => `${El(client)} quiere instalar el paquete npm ${name} para las escenas de este proyecto.`,
     packageBy: (publisher) => `Publicado por ${publisher}.`,

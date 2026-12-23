@@ -194,7 +194,7 @@ async fn settings_round_trip_and_changing_the_agent_stops_the_session() {
         d.json(),
         json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "developerMode": false,
                 "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5,
-                "recordWithoutAsking": false, "showAdultAddons": false, "keys": { "anthropic": false, "openai": false } })
+                "recordWithoutAsking": false, "installWithoutAsking": false, "showAdultAddons": false, "keys": { "anthropic": false, "openai": false } })
     );
     e.agent.turn(vec![Step::Chunk("hi")]);
     e.core

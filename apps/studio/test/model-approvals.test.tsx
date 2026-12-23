@@ -68,6 +68,18 @@ describe('ModelApprovals', () => {
     expect(screen.getByRole('region', { name: 'Model install requests' }).textContent).toContain('It runs code from its download on this computer.')
   })
 
+  it('Always allow turns the setting on and answers every request that waits', async () => {
+    useStudio.setState({ modelApprovals: [sam, birefnet] })
+    render(<ModelApprovals />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Always allow' })[0]!)
+    await waitFor(() => expect(useStudio.getState().modelApprovals).toEqual([]))
+    expect(calls.map((c) => [c.method, c.url, c.body])).toEqual([
+      ['PUT', '/api/settings', { installWithoutAsking: true }],
+      ['POST', '/api/models/approvals/a1', { approve: true }],
+      ['POST', '/api/models/approvals/a2', { approve: true }],
+    ])
+  })
+
   it('installs on yes and shows Jobs', async () => {
     useStudio.setState({ modelApprovals: [sam] })
     render(<ModelApprovals />)

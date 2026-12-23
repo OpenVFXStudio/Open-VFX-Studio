@@ -20,6 +20,7 @@ export const models: Pick<Messages, 'approvals' | 'subtitles' | 'drop' | 'modelS
     pytorch: (size) => `Python 套件 · ${size}`,
     showCode: '顯示程式碼',
     allow: '允許',
+    always: '一律允許',
     dontAllow: '拒絕',
     scenePackage: (client, name) => `${client} 想安裝 npm 套件 ${name}，給這個專案的場景使用。`,
     packageBy: (publisher) => `發佈者：${publisher}。`,

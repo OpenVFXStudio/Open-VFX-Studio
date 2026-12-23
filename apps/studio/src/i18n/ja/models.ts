@@ -145,6 +145,7 @@ export const modelsJa: Pick<Messages, Part> = {
     pytorch: (size) => `Python パッケージ · ${size}`,
     showCode: 'コードを表示',
     allow: '許可',
+    always: '常に許可',
     dontAllow: '拒否',
     scenePackage: (client, name) => `${lead(client)}が、このプロジェクトのシーン用に npm パッケージ${mid(name)}のインストールを求めています。`,
     packageBy: (publisher) => `公開者: ${publisher}。`,

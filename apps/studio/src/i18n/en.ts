@@ -286,6 +286,8 @@ export const en = {
     busy: 'A generation is running.',
     refreshing: 'Starting the engine again.',
     saveFailed: 'Could not save that setting.',
+    installWithoutAsking: 'Let agents install without asking',
+    installWithoutAskingHint: 'This includes models and code OVS has not checked.',
     adult: 'Show adult add-ons',
     parts: { text_encoder: 'Text encoder', transformer: 'Image model', vae: 'Decoder' } as Record<string, string>,
   },
@@ -864,7 +866,8 @@ export const en = {
   /** The Effects part of the Properties section: the built-in effects of a clip, in order. */
   effects: {
     describeHint: 'Tell the agent what it should do',
-    describeNew: 'New effect',
+    /** The library's button and the last item of Add effect: the agent gets a draft (it does not make one by itself). */
+    describeNew: 'Make with agent',
     moveToPlayheadHint: 'Move to the playhead',
     title: 'Effects',
     add: 'Add effect',
@@ -892,8 +895,7 @@ export const en = {
     /** While the effects to choose from are read, and when they could not be. */
     loadingList: 'Loading effects…',
     listFailed: 'Could not read the effects',
-    /** The last item of Add effect: opens the agent with a draft naming the clip, for the user to finish. */
-    describe: 'Describe a new effect…',
+    /** What the agent gets, for the user to finish. */
     describeDraft: (clip: string) => `Make a new effect for the clip "${clip}": `,
     /** The library's Effects. */
     describeAny: 'Make a new effect: ',
@@ -1003,6 +1005,7 @@ export const en = {
     pytorch: (size: string) => `Python packages · ${size}`,
     showCode: 'Show code',
     allow: 'Allow',
+    always: 'Always allow',
     dontAllow: 'Deny',
     scenePackage: (client: string, name: string) => `${client} wants to install the npm package ${name} for this project's scenes.`,
     packageBy: (publisher: string) => `Published by ${publisher}.`,

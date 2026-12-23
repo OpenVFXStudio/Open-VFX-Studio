@@ -576,7 +576,6 @@ async fn install_checked(
     {
         return Err(store::request_addon_approval(
             &m,
-            svc,
             ask_of(&plan),
             &plan.found.repo,
             &plan.found.revision,

@@ -4,6 +4,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
+use super::allowed::or_ask;
 use super::{again, generate, install, status_json};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::JobSpec;
@@ -198,9 +199,8 @@ async fn addons_install(State(app): State<AppState>, Body(b): Body) -> J {
         family: f.str("family")?,
     };
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
-    let job =
-        super::addon_install::install_addon(app.models.clone(), &app.svc, req, &actor).await?;
-    Ok(Json(json!(job)))
+    let done = super::addon_install::install_addon(app.models.clone(), &app.svc, req, &actor).await;
+    Ok(Json(json!(or_ask(&app, done).await?)))
 }
 
 /// Only the user adds or removes add-ons themselves: an agent asks to install one instead.
@@ -293,7 +293,7 @@ async fn hf_install(State(app): State<AppState>, Body(b): Body) -> J {
     let version = f.opt_str("version")?;
     let allow = f.opt_bool("allowCode")?.unwrap_or(false);
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
-    let job = super::store::hf_install(
+    let done = super::store::hf_install(
         app.models.clone(),
         &app.svc,
         &repo,
@@ -302,8 +302,8 @@ async fn hf_install(State(app): State<AppState>, Body(b): Body) -> J {
         None,
         version.as_deref(),
     )
-    .await?;
-    Ok(Json(json!(job)))
+    .await;
+    Ok(Json(json!(or_ask(&app, done).await?)))
 }
 
 /// `?repo=org/name` → the repository inspected for this PC: `{repo, connect, why, task, versions, best, license,
@@ -376,26 +376,7 @@ async fn approvals(State(app): State<AppState>) -> J {
 /// `{approve}` → the install job when approved, else `{declined: true}`.
 async fn decide(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
     let approve = Fields::of(&b)?.opt_bool("approve")?.unwrap_or(false);
-    let package = app
-        .models
-        .approvals
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|a| a.id == id && a.kind == "scenePackage")
-        .cloned();
-    if let Some(a) = package {
-        // A yes that cannot start yet (no project) keeps the request, so the user can answer it again.
-        let answer = if approve {
-            json!(crate::scene_packages::approved(&app, &a)?)
-        } else {
-            json!({ "declined": true })
-        };
-        app.models.approvals.lock().unwrap().retain(|x| x.id != id);
-        super::store::announce_approvals(&app.models, &app.svc);
-        return Ok(Json(answer));
-    }
-    match super::store::decide_approval(app.models.clone(), &app.svc, &id, approve).await? {
+    match super::allowed::answer(&app, &id, approve).await? {
         Some(job) => Ok(Json(json!(job))),
         None => Ok(Json(json!({ "declined": true }))),
     }
@@ -441,6 +422,25 @@ fn save_notes<T>(
     }
 }
 
+/// What a model being written answers: its job, with the `note` to pass on.
+async fn submitted(
+    app: &AppState,
+    done: Result<(crate::jobs::Job, Option<String>), ApiError>,
+) -> J {
+    let (done, note) = match done {
+        Ok((job, note)) => (Ok(job), note.map(Value::String)),
+        Err(e) => {
+            let note = e.fields.as_deref().and_then(|f| f.get("note")).cloned();
+            (Err(e), note)
+        }
+    };
+    let mut v = json!(or_ask(app, done).await?);
+    if let Some(n) = note {
+        v["note"] = n;
+    }
+    Ok(Json(v))
+}
+
 /// `write_model`: `{recipe, adapter, example, notes?, actor}` → the install-and-try job, or 409 `NeedsApproval` (the user is
 /// asked first), `Stopped`, `NeedsAccount`; 400 `Invalid` with what to fix.
 async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
@@ -461,12 +461,7 @@ async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
     };
     let done = super::agent::submit(app.models.clone(), &app.svc, s, &actor).await;
     save_notes(&app, notes, &done)?;
-    let done = done?;
-    let mut v = json!(done.job);
-    if let Some(n) = done.note {
-        v["note"] = json!(n);
-    }
-    Ok(Json(v))
+    submitted(&app, done.map(|d| (d.job, d.note))).await
 }
 
 /// `write_family`: `{family, familyPy, recipe, example, notes?, actor}` → the install-and-trial job, or 409 `NeedsApproval`
@@ -489,12 +484,7 @@ async fn write_family(State(app): State<AppState>, Body(b): Body) -> J {
     };
     let done = super::agent_family::submit(app.models.clone(), &app.svc, s, &actor).await;
     save_notes(&app, notes, &done)?;
-    let done = done?;
-    let mut v = json!(done.job);
-    if let Some(n) = done.note {
-        v["note"] = json!(n);
-    }
-    Ok(Json(v))
+    submitted(&app, done.map(|d| (d.job, d.note))).await
 }
 
 async fn list(State(app): State<AppState>) -> J {
@@ -557,10 +547,12 @@ async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body
     let r = m
         .recipe(&id)
         .ok_or_else(|| crate::errors::ApiError::not_found(format!("model {id} not found")))?;
-    super::store::check_install(&m, &app.svc, &r, &actor).await?;
-    super::collection::check_install(&m, &app.svc, &r, &actor, untried == Some(true))?;
-    let job = super::collection::start_install(m, &app.svc, r);
-    Ok(Json(json!(job)))
+    let checked = match super::store::check_install(&m, &r, &actor).await {
+        Ok(()) => super::collection::check_install(&m, &r, &actor, untried == Some(true)),
+        no => no,
+    };
+    let done = checked.map(|()| super::collection::start_install(m, &app.svc, r));
+    Ok(Json(json!(or_ask(&app, done).await?)))
 }
 
 async fn remove_model(State(app): State<AppState>, Path(id): Path<String>) -> J {

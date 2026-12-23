@@ -34,6 +34,16 @@ export function ModelApprovals() {
     }
   }
 
+  /** Agents install without asking from now on (Settings › Models), what waits here too. */
+  const always = async () => {
+    try {
+      await api.put('/api/settings', { installWithoutAsking: true })
+    } catch (e) {
+      return useStudio.getState().showToast(plainError(e, m))
+    }
+    for (const a of list) await answer(a, true)
+  }
+
   const buttons = (a: ModelApproval, yes: string, no: string) => (
     <>
       <button type="button" className="primary" onClick={() => void answer(a, true)}>
@@ -41,6 +51,9 @@ export function ModelApprovals() {
       </button>
       <button type="button" onClick={() => void answer(a, false)}>
         {no}
+      </button>
+      <button type="button" title={m.modelSettings.installWithoutAsking} onClick={() => void always()}>
+        {m.approvals.always}
       </button>
     </>
   )

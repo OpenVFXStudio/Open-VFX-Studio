@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { knownCause, plainError, storeRefusal } from '../errors'
-import { inOwnApp, lacks } from '../agents'
+import { asksOwnApp, inOwnApp, lacks } from '../agents'
 import { downloadText, sizeText, type Download } from '../downloadSize'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
@@ -141,7 +141,7 @@ export function useAgentConnected(): boolean {
   useEffect(() => void useStudio.getState().loadAgentSettings().catch(() => undefined), [])
   return useStudio((s) => {
     const set = s.agentSettings
-    if (!set || set.talk === 'ownApp') return s.agents.some(inOwnApp)
+    if (!set || asksOwnApp(s)) return s.agents.some(inOwnApp)
     return lacks(set) === null && s.chat.status.state !== 'needsSignIn' && s.chat.status.state !== 'error'
   })
 }

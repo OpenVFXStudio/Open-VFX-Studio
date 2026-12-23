@@ -175,7 +175,7 @@ export const editorJa: Pick<Messages, Part> = {
 
   effects: {
     describeHint: 'どんな効果にするかをエージェントに伝えます',
-    describeNew: '新規エフェクト',
+    describeNew: 'エージェントで作成',
     moveToPlayheadHint: '再生ヘッドの位置に移動',
     title: 'エフェクト',
     add: 'エフェクトを追加',
@@ -199,7 +199,6 @@ export const editorJa: Pick<Messages, Part> = {
     inProject: 'このプロジェクト',
     loadingList: 'エフェクトを読み込み中…',
     listFailed: 'エフェクトを読み込めませんでした',
-    describe: '新しいエフェクトを説明…',
     describeDraft: (clip) => `クリップ「${clip}」に新しいエフェクトを作ってください: `,
     describeAny: '新しいエフェクトを作ってください: ',
     search: 'エフェクトを検索',

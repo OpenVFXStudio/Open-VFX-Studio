@@ -38,6 +38,13 @@ impl Drop for Tmp {
     }
 }
 
+/// The user lets agents install without asking (Settings › Models).
+pub async fn let_agents_install(core: &Core) {
+    let on = json!({ "installWithoutAsking": true });
+    let r = core.api("PUT", "/api/settings", Some(on)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()

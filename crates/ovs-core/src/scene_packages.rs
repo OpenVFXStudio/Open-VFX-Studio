@@ -13,7 +13,6 @@
 use std::path::{Path, PathBuf};
 
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 use ovs_media::CancellationToken;
@@ -24,7 +23,8 @@ use serde_json::{Value, json};
 use crate::agent_install::{InstallDeps, ensure_node, npm_cli_for};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobError, JobSpec, LANE_INSTALL};
-use crate::models::store::{Approval, announce_approvals};
+use crate::models::allowed;
+use crate::models::store::Approval;
 use crate::process::{Ended, SpawnSpec, Stream, run_to_end, spawn_with};
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
@@ -125,7 +125,8 @@ async fn install_route(State(app): State<AppState>, Body(b): Body) -> ApiResult<
             .look(&spec, &CancellationToken::new(), &|_| {})
             .await
             .map_err(|e| ApiError::invalid(format!("OVS did not find {spec} on npm: {e}")))?;
-        return Err(ask_user(&app, dir, &name, found, &actor));
+        let asked = Err(ask_user(&app, dir, &name, found, &actor));
+        return Ok(Json(json!(allowed::or_ask(&app, asked).await?)));
     }
     Ok(Json(json!(start_install(&app, dir, &name, &spec, false))))
 }
@@ -134,7 +135,8 @@ async fn install_route(State(app): State<AppState>, Body(b): Body) -> ApiResult<
 fn ask_user(app: &AppState, dir: PathBuf, name: &str, found: Found, actor: &Actor) -> ApiError {
     let m = &app.models;
     let spec = format!("{name}@{}", found.version);
-    let waiting = needs_approval(&spec, &found.ask);
+    let message = waiting(&spec, &found.ask);
+    let id = crate::jobs::random_uuid();
     {
         let mut list = m.approvals.lock().unwrap();
         let mine = |a: &Approval| {
@@ -143,12 +145,12 @@ fn ask_user(app: &AppState, dir: PathBuf, name: &str, found: Found, actor: &Acto
                 && a.project.as_deref() == Some(dir.as_path())
         };
         // The same request again: the user is already being asked.
-        if list.iter().any(|a| mine(a) && a.revision == spec) {
-            return waiting;
+        if let Some(a) = list.iter().find(|a| mine(a) && a.revision == spec) {
+            return allowed::asked(a.id.clone(), false, message);
         }
         list.retain(|a| !mine(a));
         list.push(Approval {
-            id: crate::jobs::random_uuid(),
+            id: id.clone(),
             kind: "scenePackage".into(),
             agent: None,
             repo: name.to_string(),
@@ -165,20 +167,15 @@ fn ask_user(app: &AppState, dir: PathBuf, name: &str, found: Found, actor: &Acto
             package: Some(found.ask),
         });
     }
-    announce_approvals(m, &app.svc);
-    waiting
+    allowed::asked(id, true, message)
 }
 
-fn needs_approval(spec: &str, ask: &PackageAsk) -> ApiError {
+fn waiting(spec: &str, ask: &PackageAsk) -> String {
     let by = ask.publisher.as_deref().unwrap_or("an unnamed account");
-    ApiError::new(
-        StatusCode::CONFLICT,
-        "NeedsApproval",
-        format!(
-            "OVS asked the user to allow installing the npm package {spec} (published by {by}, {} more packages come along) into this project for its scenes. Tell the user, then wait: once they say yes, OVS installs it (a job in get_status). Until then, use the libraries OVS has ({}) or load the package from a CDN over https.",
-            ask.along,
-            SHIPPED.map(|x| x.0).join(", ")
-        ),
+    format!(
+        "OVS asked the user to allow installing the npm package {spec} (published by {by}, {} more packages come along) into this project for its scenes. Tell the user, then wait: once they say yes, OVS installs it (a job in get_status). Until then, use the libraries OVS has ({}) or load the package from a CDN over https.",
+        ask.along,
+        SHIPPED.map(|x| x.0).join(", ")
     )
 }
 

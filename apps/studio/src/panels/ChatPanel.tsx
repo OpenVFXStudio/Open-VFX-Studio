@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { api } from '../api'
 import { plainError } from '../errors'
-import { lacks, type Talk } from '../agents'
+import { asksOwnApp, lacks, type Talk } from '../agents'
 import { chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentProblem as Problem, type AgentSettings, type AuthMethod, type ChatEntry, type ChatStatus } from '../chat'
 import { t, useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
@@ -264,7 +264,8 @@ export function ChatPanel() {
   const box = useRef<HTMLTextAreaElement>(null)
   const m = useT()
   // The tab is the user's, kept in the settings; a click shows it at once, before the core has written it down.
-  const [picked, setPicked] = useState<Talk | null>(null)
+  // A request that waits to be copied opens the other tab, without changing what the settings say.
+  const [picked, setPicked] = useState<Talk | null>(() => (useStudio.getState().handedRequest ? 'ownApp' : null))
   const talk: Talk = picked ?? settings?.talk ?? 'here'
   const [read, setRead] = useState(settings !== null)
   useEffect(() => {
@@ -278,7 +279,8 @@ export function ChatPanel() {
   }, [loadAgentSettings])
 
   // A request handed over (the model library's Ask the agent), once: here the message box gets it, under anything typed
-  // and not sent yet; for the agent's own app it is shown to copy. It follows the user to the other tab.
+  // and not sent yet; for the agent's own app it is shown to copy (asksOwnApp says which; something typed here means
+  // here). It follows the user to the other tab.
   const draft = useStudio((s) => s.agentDraft)
   const asked = useRef<string | null>(null)
   const type = (request: string) => {
@@ -288,7 +290,8 @@ export function ChatPanel() {
   useEffect(() => {
     if (draft == null || !read) return
     useStudio.setState({ agentDraft: null })
-    if (talk === 'ownApp') {
+    if (talk === 'ownApp' || (!text.trim() && asksOwnApp(useStudio.getState()))) {
+      setPicked('ownApp')
       useStudio.setState({ handedRequest: draft })
       return
     }

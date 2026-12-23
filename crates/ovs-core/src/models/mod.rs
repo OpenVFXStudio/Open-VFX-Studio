@@ -13,6 +13,7 @@ pub mod addons;
 pub mod again;
 pub mod agent;
 pub mod agent_family;
+pub(crate) mod allowed;
 pub mod between;
 pub mod builds;
 mod caption_times;

@@ -53,7 +53,7 @@ export const cutsFr: typeof cutsEn = {
   addTo: (count) => (count === 1 ? 'Ajouter à la coupe' : `Ajouter aux ${f.num(count)} coupes sélectionnées`),
   add: (name) => `Ajouter : ${name}`,
   pages: 'Créées pour vous',
-  describe: 'Nouvelle transition',
+  describe: 'Créer avec l’agent',
   describeDraft: 'Créer une nouvelle page de transition et la placer sur la coupe à la tête de lecture : ',
   edit: { transition: 'Transition', transitionOff: 'Supprimer la transition', fade: 'Fondu' },
 }

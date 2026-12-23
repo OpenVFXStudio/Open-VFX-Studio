@@ -281,6 +281,8 @@ export const ko: Messages = {
     busy: '생성 중이에요.',
     refreshing: '엔진을 다시 시작하는 중이에요.',
     saveFailed: '설정을 저장하지 못했어요.',
+    installWithoutAsking: '에이전트가 묻지 않고 설치하기',
+    installWithoutAskingHint: 'OVS가 확인하지 않은 모델과 코드도 바로 설치돼요.',
     adult: '성인용 애드온 표시',
     parts: { text_encoder: '텍스트 인코더', transformer: '이미지 모델', vae: '디코더' } as Record<string, string>,
   },
@@ -820,7 +822,7 @@ export const ko: Messages = {
 
   effects: {
     describeHint: '어떤 효과인지 에이전트에게 말해요',
-    describeNew: '새 효과',
+    describeNew: '에이전트로 만들기',
     moveToPlayheadHint: '재생 헤드로 옮겨요',
     title: '효과',
     add: '효과 추가',
@@ -844,7 +846,6 @@ export const ko: Messages = {
     inProject: '이 프로젝트',
     loadingList: '효과를 불러오는 중…',
     listFailed: '효과 목록을 읽지 못했어요',
-    describe: '새 효과 설명하기…',
     describeDraft: (clip: string) => `클립 "${clip}"에 쓸 새 효과를 만들어 주세요: `,
     describeAny: '새 효과를 만들어 주세요: ',
     search: '효과 검색',
@@ -948,6 +949,7 @@ export const ko: Messages = {
     pytorch: (size: string) => `파이썬 패키지 · ${size}`,
     showCode: '코드 보기',
     allow: '허락',
+    always: '항상 허용',
     dontAllow: '거부',
     scenePackage: (client: string, name: string) => `${client}의 설치 요청: npm 패키지 ${name} (이 프로젝트의 씬에 쓸 패키지)`,
     packageBy: (publisher: string) => `올린 사람: ${publisher}.`,

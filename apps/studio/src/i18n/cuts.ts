@@ -56,7 +56,7 @@ export const cutsEn = {
   add: (name: string) => `Add ${name}`,
   /** The transitions an agent wrote. */
   pages: 'Made for you',
-  describe: 'New transition',
+  describe: 'Make with agent',
   describeDraft: 'Make a new transition page and put it on the cut at the playhead: ',
   /** What History calls the edits. */
   edit: { transition: 'Transition', transitionOff: 'Remove transition', fade: 'Fade' },
@@ -107,7 +107,7 @@ export const cutsKo: typeof cutsEn = {
   addTo: (count) => (count === 1 ? '컷에 추가' : `선택한 컷 ${count}곳에 추가`),
   add: (name) => `추가: ${name}`,
   pages: '직접 만든 전환',
-  describe: '새 전환',
+  describe: '에이전트로 만들기',
   describeDraft: '새 전환 페이지를 만들어서 재생 헤드 자리의 컷에 넣어 주세요: ',
   edit: { transition: '전환', transitionOff: '전환 삭제', fade: '페이드' },
 }
