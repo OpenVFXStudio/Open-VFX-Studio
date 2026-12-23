@@ -254,6 +254,23 @@ async fn detect_encoders_picks_an_allowed_encoder() {
     );
 }
 
+/// A graphics card's encoder refuses very small pictures ("Frame Dimension less than the minimum supported value").
+#[tokio::test]
+async fn a_picture_of_any_size_has_an_encoder_that_makes_it() {
+    require_ffmpeg!();
+    for (w, h) in [(64, 36), (100, 100), (640, 32), (640, 360)] {
+        let enc = ovs_media::h264_for(w, h).await.unwrap();
+        let size = format!("color=c=red:s={w}x{h}:r=30:d=0.2");
+        let made = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+            .args(["-v", "error", "-f", "lavfi", "-i", &size, "-c:v", &enc])
+            .args(["-f", "null", "-"])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&made.stderr);
+        assert!(made.status.success(), "{w}x{h} with {enc}: {said}");
+    }
+}
+
 #[tokio::test]
 async fn makes_a_540p_cfr_proxy_from_a_korean_space_path() {
     require_ffmpeg!();

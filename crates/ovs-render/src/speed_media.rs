@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use ovs_media::{ReverseOpts, detect_encoders, reverse_range};
+use ovs_media::{ReverseOpts, detect_encoders, makes_size, reverse_range};
 
 use crate::js::js_num;
 use crate::scene::{RenderError, sha};
@@ -59,12 +59,15 @@ async fn reversed_dest(
             "a reversed clip needs a range with in < out and fps above 0, not {range:?} at {fps}"
         )));
     }
+    let info = ovs_media::probe(src).await?;
+    let (width, height) = (info.width.unwrap_or(256), info.height.unwrap_or(256));
     let nvenc = !alpha
         && detect_encoders()
             .await?
             .available
             .iter()
-            .any(|e| e == "h264_nvenc");
+            .any(|e| e == "h264_nvenc")
+        && makes_size("h264_nvenc", width, height).await;
     let (encoder, quality): (&str, &[&str]) = if nvenc {
         (
             "h264_nvenc",
@@ -90,7 +93,7 @@ async fn reversed_dest(
         // Those made before left out what comes after the last picture.
         parts.push(b"held".into());
     }
-    if ovs_media::probe(src).await?.sparse {
+    if info.sparse {
         // Those made before have the picture after a still stretch too early.
         parts.push(b"sparse".into());
     }

@@ -872,7 +872,8 @@ async fn plan(req: &EffectSpanReq) -> Result<SpanPlan, RenderError> {
             .await?
             .available
             .iter()
-            .any(|e| e == "h264_nvenc");
+            .any(|e| e == "h264_nvenc")
+        && ovs_media::makes_size("h264_nvenc", req.w, req.h).await;
     let encoder = if nvenc { "h264_nvenc" } else { "utvideo" };
     key.encoder = encoder.into();
     let paths: Vec<(&String, &String)> = key.pages.iter().map(|(p, h, _)| (p, h)).collect();

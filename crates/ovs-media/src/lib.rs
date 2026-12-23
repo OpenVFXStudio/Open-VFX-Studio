@@ -39,8 +39,8 @@ pub use colour::{
     Colours, READ, READ_AS_709, TAG_709, UNLABELLED, escape_filter_text, picture_to_709, rgb_to_709,
 };
 pub use encoders::{
-    Encoders, H264_CANDIDATES, detect_encoders, h264_encoder, pick_h264, proxy_encoder_args,
-    software_h264,
+    Encoders, H264_CANDIDATES, detect_encoders, h264_encoder, h264_for, makes_size, pick_h264,
+    proxy_encoder_args, software_h264,
 };
 pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
 pub use grid::{
