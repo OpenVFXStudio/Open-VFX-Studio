@@ -84,6 +84,22 @@ def mask_of(model: dict, image, box=None, points=None, labels=None, loaded=None)
     return Image.fromarray((best > 0).astype(np.uint8) * 255, mode="L")
 
 
+# Frames made ready on the graphics card at once.
+AT_ONCE = 8
+
+
+def session_of(proc, images: list, size: tuple[int, int], where: str, dtype):
+    """A session over `images` whose frames, and what is found on each, wait in the PC's memory: on the card they took
+    about 0.7 GB for every second of a clip."""
+    session = proc.init_video_session(inference_device=where, video_storage_device="cpu", inference_state_device="cpu", dtype=dtype)
+    session.video_width, session.video_height = size
+    for i in range(0, len(images), AT_ONCE):
+        ready = proc.video_processor(videos=images[i : i + AT_ONCE], device=where, return_tensors="pt").pixel_values_videos[0]
+        for k, pixels in enumerate(ready):
+            session.add_new_frame(pixels, i + k)
+    return session
+
+
 def track(model: dict, inputs: dict, out: Path, report) -> dict:
     import numpy as np
     import torch
@@ -113,7 +129,7 @@ def track(model: dict, inputs: dict, out: Path, report) -> dict:
     dtype = torch.bfloat16 if device() == "cuda" else torch.float32
     proc = Sam2VideoProcessor.from_pretrained(model["repo"], **args)
     net = Sam2VideoModel.from_pretrained(model["repo"], **args).to(device(), dtype=dtype)
-    session = proc.init_video_session(video=images, inference_device=device(), dtype=dtype)
+    session = session_of(proc, images, (w, h), device(), dtype)
     at = min(len(images) - 1, max(0, round((float(inputs.get("atSec", a)) - a) * fps)))
     box, points, labels = _hints(inputs)
     if box is not None:
