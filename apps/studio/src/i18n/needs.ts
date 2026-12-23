@@ -9,9 +9,9 @@ export const needsEn = {
   /** No model for it is known to the library: what kind of model it is, in one line. */
   kind: {
     segment: 'A model that outlines what you point at, and follows the outline.',
-    matte: 'A model that cuts people out of a video.',
+    'cut-out': 'A model that cuts people out of a video.',
     detect: 'A model that finds things by words.',
-    inpaint: 'A model that paints an object out.',
+    'remove-object': 'A model that paints an object out.',
     'speech-to-text': 'A model that writes down speech.',
     depth: 'A model that makes a depth picture.',
     pose: 'A model that finds body joints.',
@@ -39,9 +39,9 @@ export const needsKo: typeof needsEn = {
   title: (tool) => `${tool}: 모델이 필요해요`,
   kind: {
     segment: '가리킨 물체의 윤곽을 따서 따라가는 모델이에요.',
-    matte: '영상에서 사람을 오려내는 모델이에요.',
+    'cut-out': '영상에서 사람을 오려내는 모델이에요.',
     detect: '말로 물체를 찾는 모델이에요.',
-    inpaint: '물체를 지우고 그 자리를 메우는 모델이에요.',
+    'remove-object': '물체를 지우고 그 자리를 메우는 모델이에요.',
     'speech-to-text': '말을 글로 옮기는 모델이에요.',
     depth: '깊이 그림을 만드는 모델이에요.',
     pose: '몸의 관절을 찾는 모델이에요.',

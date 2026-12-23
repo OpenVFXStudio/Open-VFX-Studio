@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { mayStack, plainBox, stackLine, stackShifts, stackUnder, type Sequence, type StackBox, type StackLine } from '../src/index.js'
+import { freshLook, mayStack, plainBox, stackLine, stackShifts, stackUnder, type Sequence, type StackBox, type StackLine } from '../src/index.js'
 
 type Case = { name: string; height: number; lines: (StackLine & { box: StackBox | null })[]; shifts: number[] }
 const cases = JSON.parse(readFileSync(new URL('../../../conformance/captions/stack.json', import.meta.url), 'utf8')) as Case[]
@@ -23,9 +23,13 @@ describe('captions at the same time stand over each other', () => {
   })
 
   it('takes a caption as put by hand only when it was moved from its place', () => {
-    const of = (look?: Parameters<typeof stackLine>[1]) => stackLine({ start: 0, end: 1 }, look)
+    const of = (look?: Parameters<typeof stackLine>[1], frame = { width: 1920, height: 1080 }) => stackLine({ start: 0, end: 1 }, look, frame)
     expect(of()).toEqual({ start: 0, end: 1, place: 'bottom', fixed: false })
     expect([of({ dx: 0, dy: 0 }).fixed, of({ dy: -40 }).fixed, of({ dx: 1 }).fixed, of({ place: 'top' })]).toEqual([false, true, true, { start: 0, end: 1, place: 'top', fixed: false }])
+    // A new track of a tall picture stands higher by itself.
+    const tall = { width: 1080, height: 1920 }
+    expect(freshLook(tall)).toEqual({ dy: -230 })
+    expect([of(freshLook(tall), tall).fixed, of({ dy: -229 }, tall).fixed, of({ place: 'top', dy: -230 }, tall).fixed]).toEqual([false, true, true])
   })
 
   it('is asked for only with two caption tracks in use', () => {

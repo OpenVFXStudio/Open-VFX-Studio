@@ -71,7 +71,9 @@ export function TextFields() {
           <Row key={f.name} label={label}>
             <span role="radiogroup" aria-label={label} className="words-place">
               {PLACES.map((p) => (
-                <input key={p} type="radio" name={`place-${item.id}-${f.name}`} aria-label={m.places[p]} title={m.places[p]} checked={v === p} disabled={held} onChange={() => set(f, p)} />
+                <label key={p} title={m.places[p]} className={v === p ? 'on' : undefined}>
+                  <input type="radio" name={`place-${item.id}-${f.name}`} aria-label={m.places[p]} checked={v === p} disabled={held} onChange={() => set(f, p)} />
+                </label>
               ))}
             </span>
           </Row>

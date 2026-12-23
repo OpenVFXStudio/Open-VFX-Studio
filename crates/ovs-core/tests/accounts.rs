@@ -302,6 +302,20 @@ async fn disconnect_forgets_it() {
     assert_eq!(got.json()["connected"], false);
 }
 
+/// The keychain is one for the whole computer: a check or a test of OVS must not read or delete its owner's sign-ins.
+#[test]
+fn a_check_or_a_test_keeps_out_of_the_keychain() {
+    use ovs_core::secrets::{PLACE_ENV, store};
+    // From .cargo/config.toml; a test binary started by hand needs it too.
+    let place = std::env::var(PLACE_ENV).ok();
+    assert_eq!(place.as_deref(), Some("memory"), "{PLACE_ENV}");
+    let one = store(place.as_deref());
+    one.set("ovs-test", "kept here only").unwrap();
+    assert_eq!(one.get("ovs-test").as_deref(), Some("kept here only"));
+    // Another instance on the same computer sees nothing of it.
+    assert_eq!(store(Some("memory")).get("ovs-test"), None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_token_from_an_older_build_is_read_as_a_pasted_one() {
     let s = MemorySecrets::default();

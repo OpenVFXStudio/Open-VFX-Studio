@@ -2,3 +2,8 @@
 # test binaries. It links the release build too.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld.exe"
+
+# `cargo test` and `cargo run` keep keys and sign-ins in memory: the keychain is one for the whole computer, so they
+# would read, and could delete, those of the OVS its owner works with (crates/ovs-core/src/secrets.rs).
+[env]
+OVS_SECRETS = "memory"

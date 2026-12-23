@@ -99,7 +99,7 @@ describe('the word being said', () => {
     const sound = { id: 's', type: 'clip', start: 0, version: 1, asset: 'talk', in: 0, out: 300 } as never
     await open(['a'], track([cap('a', 0)], { look: { spoken: 'color' } }), { id: 'A', kind: 'audio', name: 'A', muted: false, items: [sound] })
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'From sound' })))
-    expect(post.mock.calls).toEqual([['/api/generate', { model: 'hears', inputs: { sound: 'talk' }, wordsOf: 'K', actor: HUMAN }]])
+    expect(post.mock.calls).toEqual([['/api/generate', { model: 'hears', inputs: { sound: 'talk' }, sequence: useStudio.getState().currentSequence, wordsOf: 'K', actor: HUMAN }]])
     expect(edits).toEqual([])
   })
 })

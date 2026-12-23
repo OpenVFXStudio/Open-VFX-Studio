@@ -12,7 +12,9 @@ remove), `subject_on_top` (it adds an empty "Behind subject" track: put titles o
 words ("the one on the left") or ask. You may use these on your own inside a task the user gave you (a title behind
 the speaker, a distracting logo in a key shot): do it in a run, so one undo takes it back, and say plainly what you
 changed, above all anything removed that the user did not mention. A tool that answers "This needs …" names the
-model to install: install it with `install_model` (verified) and say the size.
+model to install: install it with `install_model` (verified) and say the size. Other models can do it too (`get_guide("models")`,
+A model for one of OVS's tools: `remove-object`, `cut-out`), such as one that knows time when a removal flickers. The job's result
+names the `model` that did it. Which one is the user's choice in the VFX tab; `model` in the call takes another for that time.
 
 ## Chroma key, drawn masks, adjustment clips
 
