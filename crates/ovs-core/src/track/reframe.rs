@@ -15,7 +15,7 @@ use ovs_render::effects::steady_moves;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::camera::{self, Shot};
+use super::camera::{self, Shot, Speeds};
 use super::follow::{At, Method, refused};
 use super::pin::{Samples, fewest};
 use super::seen::{self, Seen, Who};
@@ -58,11 +58,15 @@ pub struct Ask {
 /// The person may be this share of the frame away from its middle before it moves: they stay in the middle quarter.
 const ZONE: f64 = 1.0 / 8.0;
 /// Out of it and back within this many seconds, they are not followed as long as they are this share of the frame from
-/// its middle at the most.
+/// its middle at the most: the first, up to the second for someone who goes out too fast.
 const BRIEF: f64 = 1.0;
-const KEEP: f64 = 0.425;
-/// Its speeds in frame widths a second: it need not be slower than the first, and is never faster than the second.
-const SPEED: (f64, f64) = (0.35, 1.25);
+const KEEP: (f64, f64) = (0.3, 0.425);
+/// Its speeds in frame widths a second.
+const SPEED: Speeds = Speeds {
+    slow: 0.35,
+    easy: 0.75,
+    fast: 1.25,
+};
 /// Seconds a change of its speed is spread over.
 const SOFT: f64 = 2.0 / 3.0;
 /// Who is taller than this share of the frame has their head kept, this far from its top.
@@ -462,9 +466,13 @@ fn moved(f: &Found, r: &Run, steadying: &Steadying, whole: bool) -> Moved {
             person,
             reach,
             zone: side * ZONE,
-            keep: side * KEEP,
+            keep: (side * KEEP.0, side * KEEP.1),
             brief: (f.fps * BRIEF).round() as usize,
-            speed: (side * SPEED.0 / f.fps, side * SPEED.1 / f.fps),
+            speed: Speeds {
+                slow: side * SPEED.slow / f.fps,
+                easy: side * SPEED.easy / f.fps,
+                fast: side * SPEED.fast / f.fps,
+            },
             soft: (f.fps * SOFT).round() as usize,
         };
         // Shown whole, or not seen in the part the clip shows now: the middle.

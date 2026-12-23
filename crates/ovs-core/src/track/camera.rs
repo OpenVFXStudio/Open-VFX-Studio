@@ -15,14 +15,23 @@ pub struct Shot<'a> {
     pub reach: &'a [(f64, f64)],
     /// How far from the frame's middle the person may be before it moves.
     pub zone: f64,
-    /// How far from it they may be while they are out of the zone for a moment: still inside the frame.
-    pub keep: f64,
+    /// How far from it they may be while they are out of the zone for a moment: a whole face is still in the frame at the
+    /// first, its middle at the second, which is for one that goes out too fast.
+    pub keep: (f64, f64),
     /// Up to how many frames such a moment lasts.
     pub brief: usize,
-    /// The speeds, in pixels a frame: it need not be slower than the first, and is never faster than the second.
-    pub speed: (f64, f64),
+    /// In pixels a frame: it need not be slower than `slow`, goes after such a moment no faster than `easy` if the frame
+    /// has room for it, and is never faster than `fast`.
+    pub speed: Speeds,
     /// Over how many frames a change of speed is spread.
     pub soft: usize,
+}
+
+#[derive(Clone, Copy)]
+pub struct Speeds {
+    pub slow: f64,
+    pub easy: f64,
+    pub fast: f64,
 }
 
 /// Where the picture's middle lies on each frame, from the frame's; `None` when nobody was seen at all.
@@ -39,12 +48,28 @@ pub fn way(s: &Shot) -> Option<Vec<f64>> {
             .unzip()
     };
     let zone = about(&lasting, s.zone);
-    let frame = about(&person, s.keep);
+    let frame = {
+        let (mut near, mut far) = s.keep;
+        let fits = |keep: f64| open(&about(&person, keep), s.speed.easy).1;
+        if fits(near) {
+            far = near;
+        } else if fits(far) {
+            for _ in 0..14 {
+                let half = (near + far) / 2.0;
+                if fits(half) {
+                    far = half;
+                } else {
+                    near = half;
+                }
+            }
+        }
+        about(&person, far)
+    };
     let mut inside = frame.clone();
     let mut out = vec![];
     for _ in 0..TURNS {
-        let speed = (needed(&zone, s.speed.1).max(needed(&inside, s.speed.1))).max(s.speed.0);
-        let speed = speed.min(s.speed.1);
+        let speed = |c: &Corridor| needed(c, s.speed.fast);
+        let speed = speed(&zone).max(speed(&inside)).max(s.speed.slow);
         let (mut lo, mut hi) = open(&zone, speed).0;
         let bounds = open(&inside, speed).0;
         let narrow = |v: &mut [f64]| {
@@ -271,11 +296,15 @@ mod tests {
             zone: ZONE,
             keep: KEEP,
             brief: 24,
-            speed: (16.0, FAST),
+            speed: Speeds {
+                slow: 16.0,
+                easy: 34.0,
+                fast: FAST,
+            },
             soft: 16,
         }
     }
-    const KEEP: f64 = 460.0;
+    const KEEP: (f64, f64) = (324.0, 460.0);
     const FAST: f64 = 56.0;
     fn goes(person: &[Option<f64>]) -> Vec<f64> {
         way(&shot(person, &vec![(-REACH, REACH); person.len()])).unwrap()
@@ -344,14 +373,14 @@ mod tests {
         assert!(fastest(&x) < 46.0, "{}", fastest(&x));
         assert!(jolt(&x) < 11.0, "{}", jolt(&x));
         // The face stays inside the frame, half of which is 540.
-        assert!(off(&p, &x) < KEEP + 10.0, "{}", off(&p, &x));
+        assert!(off(&p, &x) < KEEP.1 + 10.0, "{}", off(&p, &x));
     }
 
     #[test]
     fn out_and_back_inside_the_frame_moves_nothing_and_a_move_that_lasts_is_followed() {
         let out = |frames: f64| {
             seen(200, move |i| {
-                400.0 * f64::from(i >= 80.0 && i < 80.0 + frames)
+                320.0 * f64::from(i >= 80.0 && i < 80.0 + frames)
             })
         };
         let x = goes(&out(16.0));
@@ -361,6 +390,18 @@ mod tests {
         assert!(off(&p[100..], &x[100..]) < ZONE + 1.0);
         // At the very end nobody knows whether they come back: it goes along, and evenly.
         assert!(fastest(&x) < FAST);
+    }
+
+    #[test]
+    fn a_sway_out_and_back_does_not_cut_the_face() {
+        let p = seen(120, |i| {
+            430.0 * (((i - 40.0) / 20.0).clamp(0.0, 1.0) * std::f64::consts::PI).sin()
+        });
+        let x = goes(&p);
+        // It gives way by what is too much, at the edge of the frame, and no more.
+        assert!(off(&p, &x) < KEEP.0 + 10.0, "{}", off(&p, &x));
+        let most = x.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
+        assert!(most < 130.0, "{most}");
     }
 
     #[test]
