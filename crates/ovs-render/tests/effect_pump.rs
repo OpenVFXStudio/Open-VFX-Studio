@@ -420,11 +420,12 @@ async fn pump_at(
         speed_files.insert(
             c.id.clone(),
             SpeedFiles {
-                clip: Reversed {
+                clip: Some(Reversed {
                     file: file.to_string_lossy().into_owned(),
                     end: c.out,
-                },
+                }),
                 mask: mask_reversed(p, state, &c).await,
+                smooth: None,
             },
         );
     }

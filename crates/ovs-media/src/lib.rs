@@ -9,6 +9,7 @@ mod colour;
 mod encoders;
 mod encoders_hevc;
 pub mod fft;
+mod frames;
 pub mod grid;
 mod hdr;
 mod hwdecode;
@@ -43,6 +44,7 @@ pub use encoders::{
     software_h264,
 };
 pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
+pub use frames::{own_pictures, picture_times, seen_size};
 pub use grid::{GridRead, grid_lead, grid_read};
 pub use hdr::Hdr;
 pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};

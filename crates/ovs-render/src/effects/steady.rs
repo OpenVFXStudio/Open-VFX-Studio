@@ -54,25 +54,27 @@ pub fn steady_kept(project_dir: &Path, src: &Path, range: (i64, i64), fps: f64) 
     track_dir(project_dir, src, fps).is_ok_and(|d| moves_kept(&d, steady::needs(range, fps)))
 }
 
-/// The source frame each of the `n` frames of `l` from its frame `from` on shows, as the graph reads them.
-fn shown_frames(l: &Layer, fps: f64, from: i64, n: i64) -> Vec<i64> {
+/// The source frame each of the `n` frames of `l` from its frame `from` on shows, as the graph reads them; of a `smooth` clip
+/// with its fraction, for a picture between two.
+fn shown_frames(l: &Layer, fps: f64, from: i64, n: i64, smooth: bool) -> Vec<f64> {
     let first = match &l.source {
         LayerSource::File { in_sec, .. } => js_round(in_sec * fps) as i64,
         _ => 0,
     };
     (from..from + n)
         .map(|t| match l.time_map() {
-            Some(tm) => tm.shown_frame(t as f64),
-            None => first + t,
+            Some(tm) if smooth => crate::smooth::place(&tm, t as f64),
+            Some(tm) => tm.shown_frame(t as f64) as f64,
+            None => (first + t) as f64,
         })
-        .map(|f| l.hold.map_or(f, |h| f.clamp(h.from, h.to - 1)))
+        .map(|f| l.hold.map_or(f, |h| f.clamp(h.from as f64, (h.to - 1) as f64)))
         .collect()
 }
 
 /// What moves the pictures of one span.
 pub(super) struct Steadying {
     moves: Moves,
-    shown: Vec<i64>,
+    shown: Vec<f64>,
     steady: steady::Steady,
     fps: f64,
     /// The clip's picture in the frame, and its height over its width.
@@ -93,17 +95,21 @@ impl Steadying {
         picture: (f64, f64),
         rect: [u32; 4],
         width: u32,
+        smooth: bool,
         cancel: &CancellationToken,
         progress: Option<Progress>,
     ) -> Result<Option<Arc<Steadying>>, RenderError> {
         let (Some(s), LayerSource::File { file, .. }) = (l.steady, &l.source) else {
             return Ok(None);
         };
-        let shown = shown_frames(l, fps, from, n);
-        let (Some(a), Some(b)) = (shown.iter().min(), shown.iter().max()) else {
+        let shown = shown_frames(l, fps, from, n, smooth);
+        let (Some(a), Some(b)) = (
+            shown.iter().copied().reduce(f64::min),
+            shown.iter().copied().reduce(f64::max),
+        ) else {
             return Ok(None);
         };
-        let range = (*a, *b + 1);
+        let range = (a.floor() as i64, b.ceil() as i64 + 1);
         let moves =
             steady_moves(project_dir, Path::new(file), range, fps, cancel, progress).await?;
         Ok(Some(Arc::new(Steadying {
@@ -122,7 +128,7 @@ impl Steadying {
 
     /// Frame `k` of the span, steadied. Blocking.
     pub(super) fn frame(&self, k: usize, rgba: Vec<u8>) -> Vec<u8> {
-        let m = steady::steadied(&self.moves, self.shown[k], self.steady, self.tall, self.fps);
+        let m = steady::steadied_at(&self.moves, self.shown[k], self.steady, self.tall, self.fps);
         let mut out = Vec::with_capacity(rgba.len());
         warp_rgba(&rgba, &mut out, self.width, self.rect, &m);
         out

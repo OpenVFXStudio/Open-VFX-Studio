@@ -124,14 +124,18 @@ pub struct Reversed {
     pub end: i64,
 }
 
-/// A reversed clip's intermediates: its picture's (its shown range `in..out`) and its mask's (the part of that range
-/// the mask covers; absent when the clip has no mask or the mask does not reach the range).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The files a clip with speed is read from. A reversed clip's intermediates: its picture's (its shown range `in..out`;
+/// not where there is a smooth one) and its mask's (the part of that range the mask covers; absent when the clip has no
+/// mask or the mask does not reach the range). And a smooth clip's picture, slowed and turned round already.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeedFiles {
-    pub clip: Reversed,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Reversed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<Reversed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smooth: Option<Smoothed>,
 }
 
 /// `inputs` are the FFmpeg argument groups (one per `-i`), `filter` the `-/filter_complex` text, and the two
@@ -516,6 +520,11 @@ pub(crate) fn source_part(
                 .collect()
         }),
     };
+    // A smooth clip has a picture of its own for every frame.
+    let smooth = match (&l.speed, o.speed_files.get(&l.item_id)) {
+        (Some(s), Some(f)) if !image => f.smooth.as_ref().map(|m| (m, s.cut + t0 - m.from)),
+        _ => None,
+    };
     let reverse = l.time_map().is_some_and(|tm| tm.reverse());
     let files = if reverse && shown.as_ref().is_some_and(|s| s.len() > 1) {
         Some(
@@ -530,10 +539,20 @@ pub(crate) fn source_part(
         None
     };
     let mapped = match (&shown, files) {
-        (Some(s), Some(f)) => Some(Mapped::new(
-            &f.clip.file,
-            &s.iter().map(|&n| f.clip.end - 1 - n).collect::<Vec<_>>(),
-        )),
+        _ if smooth.is_some() => None,
+        (Some(s), Some(f)) => {
+            let r = f
+                .clip
+                .as_ref()
+                .ok_or_else(|| GraphError::MissingSpeedFile {
+                    item: l.item_id.clone(),
+                    what: "",
+                })?;
+            Some(Mapped::new(
+                &r.file,
+                &s.iter().map(|&n| r.end - 1 - n).collect::<Vec<_>>(),
+            ))
+        }
         (Some(s), None) if s.len() > 1 => Some(Mapped::new(&file, s)),
         _ => None,
     };
@@ -542,12 +561,14 @@ pub(crate) fn source_part(
         (None, Some(s)) => (file, s[0] as f64 / fps),
         (None, None) => (file, in_sec),
     };
+    let file = smooth.map_or(file, |(m, _)| m.file.clone());
+    let first = smooth.map_or_else(|| js_round(in_sec * fps) as i64, |(_, first)| first);
     // A file read straight (no time map, not a scene movie, not a picture): on the frame grid from the file's start, so
     // a read from a chunk's start picks the source frames a read from the clip's in point does (`ovs_media::grid`).
     // Two frames past the window: a variable-frame-rate recording read for exactly the window's length can end a hair
     // before its last frame; `enable` cuts what is extra.
     let straight = (mapped.is_none() && !image && !scene)
-        .then(|| grid_read(js_round(in_sec * fps) as i64, end - start + 2, fps));
+        .then(|| grid_read(first, end - start + 2, fps));
     let mut inputs: Vec<Vec<String>> = vec![];
     let mut args: Vec<String> = if o.alpha_files.contains(&file) {
         vec!["-c:v".into(), "libvpx-vp9".into()]
@@ -590,6 +611,8 @@ pub(crate) fn source_part(
         LayerSource::File {
             file: own, proxy, ..
         } => match o.readings.get(own) {
+            // It is written so.
+            _ if smooth.is_some() => matrix::READ_AS_709,
             None => matrix::READ,
             Some(r) if files.is_some() => &r.reversed,
             Some(r) if o.use_proxies && proxy.as_ref().is_some_and(|p| !p.is_empty()) => &r.proxy,
@@ -613,7 +636,7 @@ pub(crate) fn source_part(
     chain.clear();
     let mi = idx + inputs.len();
     let (dur_s, d) = ((end - start) as f64 / fps, &dur);
-    if let (Some(_), Some(s)) = (&mapped, &shown) {
+    if let Some(s) = shown.as_ref().filter(|s| mapped.is_some() || smooth.is_some() && s.len() > 1) {
         // The mask through the same map: mask frame `n - from` for source frame `n` (a reversed clip's from its own
         // reversed intermediate), black where the mask does not reach. Source frames shown never go back, so the frames
         // the mask reaches are one run `ka..kb`.

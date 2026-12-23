@@ -684,27 +684,39 @@ impl ReverseJob {
 /// A reversed clip's intermediates: its shown range `in..out`, and the part of it its mask covers, reversed with it.
 struct SpeedJob {
     item: String,
-    clip: ReverseJob,
+    /// Not of a smooth clip, which is turned round in its own file.
+    clip: Option<ReverseJob>,
     mask: Option<ReverseJob>,
+    smooth: Option<Smoothed>,
 }
 
 impl SpeedJob {
     fn reverses(&self) -> impl Iterator<Item = &ReverseJob> {
-        std::iter::once(&self.clip).chain(&self.mask)
+        self.clip.iter().chain(&self.mask)
     }
 }
 
 /// Speed media to make ([`GraphOptions::speed_files`]): for each reversed clip that shows more than one frame in some
-/// chunk (one frame is read from the source directly). A reversed layer whose clip cannot be found, or that has no
-/// media file, is refused here rather than later as a missing intermediate.
-fn speed_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SpeedJob>, RenderError> {
+/// chunk (one frame is read from the source directly); and where that of a smooth clip is. A reversed layer whose clip
+/// cannot be found, or that has no media file, is refused here rather than later as a missing intermediate. Blocking.
+fn speed_jobs(
+    chunks: &[ChunkPlan],
+    state: &State,
+    project_dir: &Path,
+) -> Result<Vec<SpeedJob>, RenderError> {
     let fps = state.project.fps;
+    let reversed =
+        |l: &Layer| l.end - l.start > 1 && l.time_map().is_some_and(|tm| tm.reverse());
+    let smooth = |l: &Layer| {
+        l.speed.is_some() && find_clip(state, &l.item_id).is_some_and(|c| c.smooth.is_some())
+    };
     let mut layers: Vec<&Layer> = chunks
         .iter()
         .flat_map(|c| &c.video)
-        .filter(|l| l.end - l.start > 1 && l.time_map().is_some_and(|tm| tm.reverse()))
+        .filter(|l| reversed(l) || smooth(l))
         .collect();
-    layers.sort_by(|a, b| a.item_id.cmp(&b.item_id));
+    // Of a clip's layers one that is read backwards, if any is.
+    layers.sort_by_key(|l| (&l.item_id, !reversed(l)));
     layers.dedup_by(|a, b| a.item_id == b.item_id);
     layers
         .into_iter()
@@ -726,16 +738,32 @@ fn speed_jobs(chunks: &[ChunkPlan], state: &State) -> Result<Vec<SpeedJob>, Rend
                 .assets
                 .get(asset_id)
                 .is_some_and(|a| a.alpha == Some(true));
-            let (clip, mask) = clip_reverses(
-                ovs_project::cuts::picture_reach(state, c),
-                file,
-                alpha,
-                l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
-            );
+            let wanted = SmoothReq::on(state, c, &project_dir.to_string_lossy());
+            let smooth = match wanted {
+                Some(r) => Some(r.find(project_dir)?.ok_or_else(|| {
+                    RenderError::BadRequest(format!(
+                        "the pictures between those of the smooth clip {} are not made",
+                        l.item_id
+                    ))
+                })?),
+                None => None,
+            };
+            let (clip, mask) = if reversed(l) {
+                let (clip, mask) = clip_reverses(
+                    ovs_project::cuts::picture_reach(state, c),
+                    file,
+                    alpha,
+                    l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
+                );
+                (Some(clip).filter(|_| smooth.is_none()), mask)
+            } else {
+                (None, None)
+            };
             Ok(SpeedJob {
                 item: l.item_id.clone(),
                 clip,
                 mask,
+                smooth,
             })
         })
         .collect()
@@ -772,12 +800,13 @@ async fn speed_files(
             });
         }
         let mut made = made.into_iter();
-        let clip = made.next().expect("a job reverses its clip");
+        let clip = job.clip.as_ref().and_then(|_| made.next());
         out.insert(
             job.item.clone(),
             SpeedFiles {
                 clip,
                 mask: made.next(),
+                smooth: job.smooth.clone(),
             },
         );
     }
@@ -1216,10 +1245,13 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     let clips: Vec<_> = plan.chunks.iter().flat_map(|c| &c.video).collect();
     let readings = crate::compose::matrix::readings(clips).await?;
     // Speed media to make, and which of it the cache already holds (no work).
-    let speed = speed_jobs(&plan.chunks, &state)?;
+    let speed = speed_jobs(&plan.chunks, &state, &project_dir)?;
     // The speed media this render reads, held in use from before it is first looked up until the render ends (dropped
     // with it): pruning leaves it alone.
     let mut speed_held = MediaHold::default();
+    for s in speed.iter().filter_map(|j| j.smooth.as_ref()) {
+        speed_held.hold(Path::new(&s.file));
+    }
     let mut speed_cached = vec![];
     for r in speed.iter().flat_map(SpeedJob::reverses) {
         let src = Path::new(&r.src);
@@ -1578,8 +1610,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             .video
             .iter()
             .filter_map(|l| speed_files.get(&l.item_id))
-            .flat_map(|f| std::iter::once(&f.clip).chain(&f.mask))
-            .map(|r| (r.file.clone(), cached_size(Path::new(&r.file))))
+            .flat_map(|f| {
+                let reversed = f.clip.iter().chain(&f.mask).map(|r| &r.file);
+                reversed.chain(f.smooth.iter().map(|s| &s.file))
+            })
+            .map(|file| (file.clone(), cached_size(Path::new(file))))
             .collect();
         let range_s = format!("{}-{}", c.range.start, c.range.end);
         let (args_s, scenes_s) = (
@@ -2091,6 +2126,9 @@ pub async fn speed_media_in_use(
             used.extend(clip_sound_files(&req, project_dir).unwrap_or_default());
         }
         let Some(map) = c.speed_map() else { continue };
+        if let Some(s) = crate::smooth::smoothed(state, c, project_dir) {
+            used.insert(PathBuf::from(s.file));
+        }
         if !map.try_prepare().is_ok_and(|tm| tm.reverse()) || c.out <= c.r#in {
             continue;
         }
@@ -2309,7 +2347,7 @@ mod tests {
             audio: vec![],
             audio_hash: String::new(),
         };
-        let Err(e) = speed_jobs(&[chunk], &state) else {
+        let Err(e) = speed_jobs(&[chunk], &state, Path::new("")) else {
             panic!("refused")
         };
         assert_eq!(

@@ -146,6 +146,12 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     )
     .await?;
 
+    let smooth = {
+        let (state, of, dir) = (o.state.clone(), layers.clone(), o.project_dir.clone());
+        tokio::task::spawn_blocking(move || ovs_render::smooth::files_of(&state, &of, &dir))
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
+    };
     stack.shifts(&caption_files).apply(&mut layers);
     let g = build_graph(
         &layers,
@@ -162,7 +168,7 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
             font_file: None,
             only: Some(Only::Video),
             alpha_files: ovs_render::compose::resolve::alpha_files(&o.state.project, &dir_str),
-            speed_files: Default::default(),
+            speed_files: smooth,
             speed_sounds: Default::default(),
             effect_files,
             readings: ovs_render::compose::matrix::readings(&layers).await?,

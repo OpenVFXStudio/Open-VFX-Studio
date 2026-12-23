@@ -105,6 +105,7 @@ pub async fn steadied_proxy(req: SteadiedProxy) -> Result<(), RenderError> {
         (f64::from(pw), f64::from(ph)),
         [0, 0, w, h],
         w,
+        false,
         &req.cancel,
         Some(hear),
     );

@@ -1745,8 +1745,8 @@ fn a_reversed_layer_reads_its_reversed_intermediate() {
     o.speed_files.insert(
         "sp".into(),
         ovs_render::compose::graph::SpeedFiles {
-            clip: reversed("거꾸로 rev.mkv", 50),
-            mask: None,
+            clip: Some(reversed("거꾸로 rev.mkv", 50)),
+            ..Default::default()
         },
     );
     let g = build_graph(&[l], &o).unwrap();
@@ -1760,6 +1760,44 @@ fn a_reversed_layer_reads_its_reversed_intermediate() {
         "{}",
         g.filter
     );
+}
+
+#[test]
+fn a_smooth_layer_reads_its_file_straight_and_its_mask_as_before() {
+    // Backwards at half speed from 20; the smooth file begins two frames before the clip.
+    let mut l = sped(Keyed::Num(-0.5), 20, 0, 6);
+    l.mask = Some(ovs_render::compose::resolve::LayerMask {
+        file: "mask.mkv".into(),
+        asset_id: "k1".into(),
+        from_sec: 0.0,
+        to_sec: 10.0,
+        invert: false,
+        feather: 0.0,
+        grow: 0.0,
+    });
+    let mut o = opts();
+    let smooth = Some(ovs_render::smooth::Smoothed {
+        file: "부드럽게.mkv".into(),
+        from: -2,
+    });
+    let mask = Some(reversed("rev mask.mkv", 20));
+    o.speed_files.insert(
+        "sp".into(),
+        ovs_render::compose::graph::SpeedFiles {
+            clip: None,
+            mask,
+            smooth,
+        },
+    );
+    let g = build_graph(&[l], &o).unwrap();
+    let straight = ovs_media::grid_read(2, 8, 30.0);
+    assert_eq!(
+        g.inputs[0],
+        ["-ss", &straight.ss, "-t", &straight.t, "-i", "부드럽게.mkv"]
+    );
+    assert_eq!(arg_after(&g.inputs[1], "-i"), "rev mask.mkv");
+    assert!(!g.filter.contains("setpts@p0"), "{}", g.filter);
+    assert!(g.filter.contains("setpts@q0"), "{}", g.filter);
 }
 
 #[test]
@@ -1832,8 +1870,8 @@ fn a_masked_speed_layer_reads_its_mask_through_the_same_map() {
     o.speed_files.insert(
         "sp".into(),
         ovs_render::compose::graph::SpeedFiles {
-            clip: reversed("rev.mkv", 20),
-            mask: None,
+            clip: Some(reversed("rev.mkv", 20)),
+            ..Default::default()
         },
     );
     assert!(build_graph(std::slice::from_ref(&r), &o).is_err());
