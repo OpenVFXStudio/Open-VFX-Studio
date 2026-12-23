@@ -1,12 +1,13 @@
 // The timeline's editing commands, as the keys, the toolbar, the menus and the clip menu all run them: each plans one
 // batch of ops on the sequence shown, applies it (one undo step) and says in plain words when something was left.
-import { applyOps, closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, moveItems, newId, pasteItems, rippleDelete, rippleOn, unlinkItems, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
+import { applyOps, closeGap, copyItems, detachAudio, duplicateItems, itemEnd, linkItems, moveItems, newId, pasteItems, rippleDelete, rippleOn, trimItems, unlinkItems, type Op, type Plan, type Sequence, type Stop, type Track } from '@ovs/project'
 import { HUMAN, agentBusy, useStudio, type HistoryEntry, type StudioState, type ToastAbout } from '../store'
 import { t } from '../i18n'
-import { allIds, clipOnto, deletePlan, drifts, editIds, nextCut, placed, splitPlan } from './edits'
+import { allIds, clipAt, clipOnto, deletePlan, drifts, editIds, gapAt, nextCut, placed, selectIds, splitPlan } from './edits'
 import { removeCut } from './cuts'
 import { EDIT_NAMES, type EditName } from './editNames'
 import { whenLetGo } from './held'
+import { contentEnd } from './hitTest'
 import { nextStep } from './interactions'
 import { trackCalled } from './rows'
 import { setTracks } from './trackEdits'
@@ -41,15 +42,18 @@ function stoppedText(seq: Sequence, stop: Stop, done: boolean, what: 'gap' | 'pl
   return null
 }
 
+/** The commands whose key, pressed again, takes the offer of the message they brought. */
+export type Offering = 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'
+
 /** Applies a plan as one edit, called `name` in History. `again` plans the same edit anew, for a ripple that other tracks may
- *  hold up. False: nothing to do. */
-export function applyPlan(seq: Sequence, plan: Plan, what: 'gap' | 'place' = 'gap', name?: EditName, again?: (seq: Sequence) => Plan): boolean {
+ *  hold up; `by` is the command that asked for it. False: nothing to do. */
+export function applyPlan(seq: Sequence, plan: Plan, what: 'gap' | 'place' = 'gap', name?: EditName, again?: (seq: Sequence) => Plan, by?: Offering): boolean {
   const s = useStudio.getState()
   const done = plan.ops.length > 0
   const leaveOut = again && withoutTracks(seq, plan, again)
   const text = plan.stopped && stoppedText(seq, plan.stopped, done, what, leaveOut !== undefined)
   if (done) void s.applyLocal(plan.ops, name && EDIT_NAMES[name])
-  if (text) note(text, leaveOut && { leaveOut })
+  if (text) note(text, leaveOut && { leaveOut, ...(by ? { by, at: s.playhead } : {}) })
   return done
 }
 
@@ -104,14 +108,67 @@ export function cutAt(at: number, id: string | null): void {
   if (n) applyPlan(n.seq, splitPlan(n.seq, id === null ? null : editIds(n.seq, [id], n.s.linking), at))
 }
 
+/** Takes the offer of the message on screen (its button), when `by` brought it and the playhead is where it was. */
+function takeOffer(by: Offering): boolean {
+  const { toastAbout: about, playhead, dismissToast } = useStudio.getState()
+  if (!about?.leaveOut || about.by !== by || about.at !== playhead) return false
+  dismissToast()
+  about.leaveOut()
+  return true
+}
+
+/** Chooses the clip at the playhead. */
+export function chooseHere(): void {
+  const s = useStudio.getState()
+  const seq = sequenceShown(s)
+  const item = seq && clipAt(seq, s.playhead, s.selection)
+  if (!seq) return
+  if (item) s.setSelection(selectIds(seq, [item.id], s.linking))
+  else note(t().timeline.noClipHere)
+}
+
+/** Takes off what of the clip at the playhead lies before it (`start`) or after it (`end`) and closes the gap. The playhead
+ *  is at the cut then. */
+export function trimHere(edge: 'start' | 'end'): void {
+  const n = now()
+  if (!n) return
+  const by = edge === 'start' ? 'trimBefore' : 'trimAfter'
+  if (takeOffer(by)) return
+  const at = n.s.playhead
+  const item = clipAt(n.seq, at, n.s.selection)
+  if (!item || at === item.start) return note(t().timeline.noClipHere)
+  const ids = editIds(n.seq, [item.id], n.s.linking)
+  const sourceFrames = (id: string) => {
+    const a = n.s.project?.assets[id]
+    return a && a.kind !== 'image' ? a.durationFrames : undefined
+  }
+  const make = (seq: Sequence) => trimItems(seq, ids, edge, edge === 'start' ? at - item.start : at - itemEnd(item), { ripple: true, sourceFrames })
+  const plan = make(n.seq)
+  if (plan.ops.length && edge === 'start') n.s.setPlayhead(item.start)
+  applyPlan(n.seq, plan, 'gap', by, make, by)
+}
+
+/** Closes the gap the playhead is in, and leaves it at the cut. */
+function closeHere(): void {
+  const n = now()
+  if (!n || takeOffer('deleteClose')) return
+  const gap = gapAt(n.seq, n.s.playhead)
+  if (!gap) return note(t().timeline.noGapHere)
+  const make = (seq: Sequence) => closeGap(seq, gap.track, gap.start)
+  const plan = make(n.seq)
+  if (plan.ops.length) n.s.setPlayhead(gap.start)
+  applyPlan(n.seq, plan, 'gap', 'closeGap', make, 'deleteClose')
+}
+
 export function remove(close = false): void {
   const n = now()
   // With transitions chosen it is they that go.
   if (n?.s.cuts.length) return removeCut()
-  if (!n || !n.ids.length) return
+  if (!n) return
+  if (!n.ids.length) return close ? closeHere() : void takeOffer('delete')
   const closes = close || n.s.closeGaps
   const plan = closes ? rippleDelete(n.seq, n.ids) : deletePlan(n.seq, n.ids)
-  if (applyPlan(n.seq, plan, 'gap', closes ? 'deleteClose' : undefined, closes ? (x) => rippleDelete(x, n.ids) : undefined)) keepOnlyLocked(n.seq, n.ids)
+  if (applyPlan(n.seq, plan, 'gap', closes ? 'deleteClose' : undefined, closes ? (x) => rippleDelete(x, n.ids) : undefined, close ? 'deleteClose' : 'delete')) keepOnlyLocked(n.seq, n.ids)
 }
 /** After a delete what is left of the selection is what a locked track kept. */
 function keepOnlyLocked(seq: Sequence, ids: readonly string[]): void {
@@ -211,6 +268,14 @@ export function goToCut(dir: -1 | 1): void {
   if (to !== null) s.setPlayhead(to)
 }
 
+export const goToStart = (): void => useStudio.getState().setPlayhead(0)
+/** The end of the last clip, where the next one would go. */
+export function goToEnd(): void {
+  const s = useStudio.getState()
+  const seq = sequenceShown(s)
+  if (seq) s.setPlayhead(contentEnd(seq.tracks))
+}
+
 // Pictures and their sound -----------------------------------------------------------------------------------------
 
 const clipsOf = (seq: Sequence, ids: readonly string[]) => placed(seq, ids).flatMap((p) => (p.item.type === 'clip' ? [{ ...p, item: p.item }] : []))
@@ -280,6 +345,18 @@ export const canSplit = (s: StudioState): boolean => {
   if (!seq || !canEdit(s)) return false
   const under = (i: { start: number }) => s.playhead > i.start && s.playhead < itemEnd(i as Parameters<typeof itemEnd>[0])
   return s.selection.length ? placed(seq, editIds(seq, s.selection, s.linking)).some((p) => under(p.item)) : seq.tracks.some((x) => !x.locked && x.items.some(under))
+}
+
+/** Whether the playhead is inside a clip Q and W would trim. */
+export const overClip = (s: StudioState): boolean => {
+  const seq = sequenceShown(s)
+  const item = seq && clipAt(seq, s.playhead, s.selection)
+  return !!item && s.playhead > item.start
+}
+/** Whether it is in a gap that can be closed. */
+export const inGap = (s: StudioState): boolean => {
+  const seq = sequenceShown(s)
+  return !!seq && gapAt(seq, s.playhead) !== null
 }
 
 const steps = new WeakMap<readonly HistoryEntry[], [boolean, boolean]>()

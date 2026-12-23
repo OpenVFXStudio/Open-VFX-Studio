@@ -242,11 +242,14 @@ describe('project: ops, conflicts, locks, events', () => {
     const { dir, seqId, v1 } = await fresh()
     await core.api('POST', '/api/ops', { actor: human, ops: [clipOp(seqId, v1, 's1', 0)] })
     const seqFile = path.join(dir, 'sequences', `${seqId}.json`)
-    await until('the sequence file to contain s1', () => existsSync(seqFile) && readFileSync(seqFile, 'utf8').includes('"s1"'), 10_000)
-    const hist = readFileSync(path.join(dir, 'history', 'history.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    // The files of one save are written one after the other: the last of them ends it.
+    const says = (file: string, text: string) => existsSync(file) && readFileSync(file, 'utf8').includes(text)
+    const [project, log] = [path.join(dir, 'project.json'), path.join(dir, 'history', 'history.jsonl')]
+    await until('the project\'s files to hold the clip', () => says(seqFile, '"s1"') && says(project, '"av"') && says(log, '"s1"'), 10_000)
+    const hist = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
     expect(hist.length).toBeGreaterThanOrEqual(2)
     expect(JSON.stringify(hist.at(-1))).toContain('"s1"')
-    expect(JSON.parse(readFileSync(path.join(dir, 'project.json'), 'utf8')).assets.av.id).toBe('av')
+    expect(JSON.parse(readFileSync(project, 'utf8')).assets.av.id).toBe('av')
   })
 
   it('writes scene files only under scenes/', async () => {

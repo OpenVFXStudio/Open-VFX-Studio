@@ -290,7 +290,8 @@ describe('the host and its pages', () => {
   })
 
   it('waits for every page to answer before it says it is ready', async () => {
-    const h = host({ effects: [{ url: 'u0', specs: [] }, { url: 'u1', specs: [] }] })
+    // A long hold: on a busy PC the usual one is over before the 30 ms are.
+    const h = host({ effects: [{ url: 'u0', specs: [] }, { url: 'u1', specs: [] }], holdTimeoutMs: 60_000 })
     h.load()
     h.post(1, { type: 'ovs:fx-ready', index: 1 })
     await sleep(30)

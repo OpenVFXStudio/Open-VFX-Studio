@@ -248,7 +248,7 @@ function NumberField({ channel, label, testid, value, mixed, disabled, onChange 
         onBlur={done}
         onKeyDown={(e) => {
           if (e.key === 'Enter') done()
-          else if (e.key === 'Escape') {
+          else if (e.key === 'Escape' && text !== null) {
             set(null)
             e.stopPropagation()
           }
