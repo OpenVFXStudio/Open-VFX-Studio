@@ -19,7 +19,7 @@ use ovs_project::subtitles::{
     Cue, SubtitleFormat, SubtitleLine, read_subtitles, subtitle_lines, subtitle_tracks,
     write_subtitles,
 };
-use ovs_project::{CaptionLook, Item, Sequence, State, Track, TrackKind, new_id};
+use ovs_project::{CaptionLook, CaptionPlace, Item, Sequence, State, Track, TrackKind, new_id};
 use ovs_render::{LayerKind, LayerSource, Range};
 use serde_json::{Value, json};
 
@@ -133,11 +133,14 @@ fn sequence_of(state: &State, given: Option<String>) -> ApiResult<&Sequence> {
     seq.ok_or_else(|| ApiError::not_found(format!("sequence {id} not found")))
 }
 
-/// The look for lines that lie over others: without a place set by hand, so that they step aside.
-fn beside(look: &CaptionLook) -> CaptionLook {
+/// The look for lines that lie over others: without a place set by hand, so that they step aside. `size`: the project's
+/// picture.
+fn beside(look: &CaptionLook, size: (i64, i64)) -> CaptionLook {
+    let place = look.place.unwrap_or(CaptionPlace::Bottom);
+    let dy = CaptionLook::fresh_dy(place, size.0, size.1);
     CaptionLook {
         dx: None,
-        dy: None,
+        dy: (dy != 0).then_some(dy),
         ..look.clone()
     }
 }
@@ -148,17 +151,18 @@ fn import_ops(
     seq: &Sequence,
     lanes: &[Vec<SubtitleLine>],
     name: &str,
+    size: (i64, i64),
 ) -> (Vec<Value>, Vec<String>) {
     let captions = || seq.tracks.iter().filter(|t| t.kind == TrackKind::Caption);
     let look = captions()
         .filter(|t| !t.items.is_empty())
         .find_map(|t| t.look.clone())
-        .unwrap_or_default();
+        .unwrap_or_else(|| CaptionLook::fresh(size.0, size.1));
     let mut empty = captions().filter(|t| t.items.is_empty() && !t.locked && !t.muted);
     let mut ops = vec![];
     let mut tracks = vec![];
     for (n, lane) in lanes.iter().enumerate() {
-        let look = if n == 0 { look.clone() } else { beside(&look) };
+        let look = if n == 0 { look.clone() } else { beside(&look, size) };
         let track = match empty.next() {
             Some(t) => {
                 if t.look.is_none() {
@@ -226,7 +230,8 @@ async fn import(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Jso
         ));
     }
     let seq = sequence_of(&state, f.opt_str("sequence")?)?;
-    let (ops, tracks) = import_ops(seq, &lanes, &stem);
+    let size = (state.project.width, state.project.height);
+    let (ops, tracks) = import_ops(seq, &lanes, &stem, size);
     let run = app.svc.open_run(run_id.as_deref());
     let what = format!("Import {file}");
     let applied = app

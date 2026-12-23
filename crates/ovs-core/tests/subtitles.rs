@@ -186,6 +186,24 @@ async fn lines_at_one_time_stand_on_tracks_of_their_own() {
     assert_eq!(r["lines"], 3);
 }
 
+/// A new caption track of a tall picture stands clear of its foot, and lines at one time still step aside there.
+#[tokio::test]
+async fn captions_of_a_tall_picture_begin_at_its_own_height() {
+    let core = Core::boot().await;
+    let dir = core.tmp.path().join("tall");
+    let made = json!({ "dir": dir, "name": "Tall", "fps": 30, "width": 1080, "height": 1920 });
+    let p = ok(core.post("/api/project/create", made).await);
+    let seq = p["project"]["mainSequence"].as_str().unwrap().to_string();
+    let both = "00:01.000 --> 00:03.000\nOne\n\n00:02.000 --> 00:04.000\nTwo\n";
+    let path = file(&dir, "tall.vtt", format!("WEBVTT\n\n{both}"));
+    let r = import(&core, json!({ "path": path })).await;
+    let now = tracks(&core, &seq).await;
+    for id in r["tracks"].as_array().unwrap() {
+        let t = now.iter().find(|t| t["id"] == *id).unwrap();
+        assert_eq!(t["look"], json!({ "dy": -230 }), "{t}");
+    }
+}
+
 #[cfg(windows)]
 #[tokio::test]
 async fn an_old_korean_file_is_a_guess_that_can_be_changed() {
