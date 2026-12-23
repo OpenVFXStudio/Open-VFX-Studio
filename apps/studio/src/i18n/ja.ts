@@ -9,7 +9,7 @@ import { modelsJa } from './ja/models'
 import { ownJa } from './ja/own'
 import { projectJa } from './ja/project'
 import { storageJa } from './ja/storage'
-import { collectionJa, filtersJa, needsJa, noiseJa, saidJa, voiceJa, spokenJa, trackJa } from './ja/tools'
+import { collectionJa, filtersJa, needsJa, noiseJa, pausesJa, saidJa, voiceJa, spokenJa, trackJa } from './ja/tools'
 import { wordsJa } from './ja/words'
 import { workJa } from './ja/work'
 
@@ -36,6 +36,7 @@ export const ja: Messages = {
   noise: noiseJa,
   voice: voiceJa,
   said: saidJa,
+  pauses: pausesJa,
   projectSettings: projectJa,
   ...alertsJa,
   ...collectionJa,

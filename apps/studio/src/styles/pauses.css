@@ -1,0 +1,122 @@
+/* Pauses and ums (pauses/PausesPanel.tsx): the choices above, the rows between, the breath and Cut below. */
+.pauses-top {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.pauses-top .gen-pills {
+  display: flex;
+}
+.pauses-top .gen-pill {
+  flex: 1;
+  justify-content: center;
+}
+.pauses-words {
+  display: grid;
+  gap: 6px;
+}
+.pauses-list {
+  display: flex;
+  gap: 6px;
+}
+.pauses-list input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+}
+.pauses .media-note {
+  margin: 0 0 8px;
+}
+.pauses-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+.pauses-rows {
+  flex: 1 1 0;
+  min-height: 60px;
+  margin: 0 -12px;
+  padding: 0 12px;
+  overflow: hidden auto;
+  list-style: none;
+}
+.pauses-rows li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  content-visibility: auto;
+  contain-intrinsic-height: 30px;
+}
+.pauses-rows li > button {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-small);
+  background: none;
+  color: var(--ink-2);
+  font-weight: 400;
+  text-align: left;
+}
+.pauses-rows li > button:hover {
+  background: var(--g2);
+}
+.pauses-rows li.on > button {
+  background: var(--chosen);
+  color: var(--ink);
+}
+.pauses-rows .before,
+.pauses-rows .after {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The words next to the pause are the ones that count: what is too long is cut at its beginning. */
+.pauses-rows .before {
+  direction: rtl;
+  text-align: right;
+}
+.pauses-rows i {
+  width: 14px;
+  height: 2px;
+  background: var(--ink-3);
+}
+.pauses-rows mark {
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.pauses-rows .when,
+.pauses-rows .long {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.pauses-none {
+  flex: 1 1 0;
+  min-height: 60px;
+}
+.pauses-end {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0 var(--scroll-end, 0px);
+  border-top: 1px solid var(--line);
+}
+.pauses-go {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}

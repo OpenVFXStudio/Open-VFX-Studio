@@ -24,6 +24,7 @@ import type { EditSwitch, Tool } from './tools'
 import { timelineView } from './viewHandle'
 import { canVoice, toggleVoice } from '../voice/take'
 import { voiceTake } from '../voice/taking'
+import { openPauses } from '../pauses/state'
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 /** The MenuBar opens the list of shortcuts on it. */
@@ -130,6 +131,7 @@ export const COMMANDS = [
   { id: 'link', group: 'clip', timeline: true, title: (m) => m.commands.link, keys: ['mod+l'], enabled: act.canLink, run: act.link },
   { id: 'unlink', group: 'clip', timeline: true, title: (m) => m.commands.unlink, keys: ['mod+shift+l'], enabled: act.canUnlink, run: act.unlink },
   { id: 'resync', group: 'clip', timeline: true, title: (m) => m.commands.resync, enabled: (s) => act.canEdit(s) && act.outOfStep(s) !== null, run: act.resync },
+  { id: 'pauses', group: 'clip', title: (m) => m.pauses.title, enabled: shows, run: openPauses },
   nudge('nudgeBack', -1, 'comma'),
   nudge('nudgeOn', 1, 'period'),
   nudge('nudgeBack10', -10, 'shift+comma'),

@@ -2,6 +2,7 @@
 // filters.ts, noise.ts, track.ts, needs.ts, collection.ts, project.ts, alerts.ts, own.ts).
 import type { Messages } from '../en'
 import { z } from './space'
+import type { pausesEn } from '../pauses'
 import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
@@ -446,4 +447,37 @@ export const said: typeof saidEn = {
   unheard: (n) => `还有 ${n} 个文件没有听过`,
   listen: '查找语音',
   listening: (n) => `正在听 ${n} 个文件…`,
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pauses: typeof pausesEn = {
+  title: '停顿和口头语',
+  where: '范围',
+  all: '整个时间轴',
+  clips: '所选片段',
+  what: '内容',
+  pauses: '停顿',
+  ums: '口头语',
+  atLeast: '最短',
+  breath: '保留停顿',
+  unit: '秒',
+  every: '全选',
+  ticked: (n, time) => `已选 ${n} 处 · ${time}`,
+  nothing: '未选择',
+  pause: '停顿',
+  pauseAt: (at, time) => `停顿：${at}，${time}`,
+  um: (word, at) => `“${word}”：${at}`,
+  play: (name) => `播放：${name}`,
+  stop: (name) => `停止：${name}`,
+  noSound: '这里没有声音。',
+  silent: '这里没有人说话。',
+  none: '没有这么长的停顿。',
+  noUms: '没有找到。有些语音模型会略去口头语。',
+  allBreath: '没有可剪的：比保留的停顿还短。',
+  more: (n) => `还有 ${n} 处`,
+  language: '语言',
+  words: '要找的词',
+  wordsHint: '用逗号隔开',
+  reset: '还原',
+  resetHint: '恢复最初的词',
 }

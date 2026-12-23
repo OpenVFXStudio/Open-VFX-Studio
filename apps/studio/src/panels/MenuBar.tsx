@@ -30,7 +30,7 @@ type Menu = { name: string; entries: Entry[] }
 
 /** The menus as the table of commands has them. None longer than the smallest window (640 px) is high. */
 const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'separator', 'select', 'blade', 'ripple', 'slip', 'separator', 'snapping', 'linking', 'closeGaps']
-const CLIP: readonly (CommandId | 'separator')[] = ['split', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+const CLIP: readonly (CommandId | 'separator')[] = ['split', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'pauses', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
 const PLAYBACK: readonly (CommandId | 'separator')[] = ['prevCut', 'nextCut', 'separator', 'marker', 'prevMarker', 'nextMarker', 'separator', 'rangeIn', 'rangeOut', 'clearRange', 'loop']
 /** View: the panels, then the timeline's zoom. The timeline's own panels are put between (buildMenus). */
 const PANELS: readonly CommandId[] = ['library', 'inspector']

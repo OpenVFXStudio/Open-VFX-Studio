@@ -139,7 +139,7 @@ export function SaidList({ said, assets, fps }: { said: Said; assets: readonly A
   )
 }
 
-function Unheard({ files }: { files: string[] }) {
+export function Unheard({ files }: { files: string[] }) {
   const w = useT().said
   const { models } = useModels()
   const has = useHasModel('speech-to-text')

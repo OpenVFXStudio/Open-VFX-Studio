@@ -12,6 +12,7 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import type { wordsEn } from '../words'
+import type { pausesEn } from '../pauses'
 import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
@@ -475,4 +476,37 @@ export const saidPtBR: typeof saidEn = {
   unheard: (n) => (n === 1 ? '1 arquivo ainda não ouvido' : `${n} arquivos ainda não ouvidos`),
   listen: 'Encontrar falas',
   listening: (n) => (n === 1 ? 'Ouvindo 1 arquivo…' : `Ouvindo ${n} arquivos…`),
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesPtBR: typeof pausesEn = {
+  title: 'Pausas e hesitações',
+  where: 'Onde',
+  all: 'Tudo',
+  clips: 'Clipes escolhidos',
+  what: 'O quê',
+  pauses: 'Pausas',
+  ums: 'Hesitações',
+  atLeast: 'No mínimo',
+  breath: 'Respiro',
+  unit: 's',
+  every: 'Marcar tudo',
+  ticked: (n, time) => `${n} ${n === 1 ? 'marcada' : 'marcadas'} · ${time}`,
+  nothing: 'Nada marcado',
+  pause: 'Pausa',
+  pauseAt: (at, time) => `Pausa em ${at}, ${time}`,
+  um: (word, at) => `“${word}” em ${at}`,
+  play: (name) => `Reproduzir: ${name}`,
+  stop: (name) => `Parar: ${name}`,
+  noSound: 'Nada aqui tem som.',
+  silent: 'Ninguém fala aqui.',
+  none: 'Nenhuma pausa tão longa.',
+  noUms: 'Nenhuma encontrada. Alguns modelos de fala as deixam de fora.',
+  allBreath: 'Nada a cortar: o respiro precisa de tudo.',
+  more: (n) => `e mais ${n}`,
+  language: 'Idioma',
+  words: 'Palavras buscadas',
+  wordsHint: 'Separadas por vírgulas',
+  reset: 'Redefinir',
+  resetHint: 'Volta às palavras iniciais',
 }

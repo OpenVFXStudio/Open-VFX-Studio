@@ -12,6 +12,7 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
+import type { pausesEn } from '../pauses'
 import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
@@ -459,4 +460,37 @@ export const said: typeof saidEn = {
   unheard: (n) => `還有 ${n} 個檔案沒有聽過`,
   listen: '尋找語音',
   listening: (n) => `正在聽 ${n} 個檔案…`,
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pauses: typeof pausesEn = {
+  title: '停頓和贅詞',
+  where: '範圍',
+  all: '整個時間軸',
+  clips: '所選片段',
+  what: '內容',
+  pauses: '停頓',
+  ums: '贅詞',
+  atLeast: '最短',
+  breath: '保留停頓',
+  unit: '秒',
+  every: '全選',
+  ticked: (n, time) => `已選 ${n} 處 · ${time}`,
+  nothing: '未選擇',
+  pause: '停頓',
+  pauseAt: (at, time) => `停頓：${at}，${time}`,
+  um: (word, at) => `「${word}」：${at}`,
+  play: (name) => `播放：${name}`,
+  stop: (name) => `停止：${name}`,
+  noSound: '這裡沒有聲音。',
+  silent: '這裡沒有人說話。',
+  none: '沒有這麼長的停頓。',
+  noUms: '沒有找到。有些語音模型會略去贅詞。',
+  allBreath: '沒有可剪的：比保留的停頓還短。',
+  more: (n) => `還有 ${n} 處`,
+  language: '語言',
+  words: '要找的詞',
+  wordsHint: '用逗號隔開',
+  reset: '還原',
+  resetHint: '回到最初的詞',
 }
