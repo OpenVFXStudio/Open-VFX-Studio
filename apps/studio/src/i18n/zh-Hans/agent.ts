@@ -153,6 +153,7 @@ export const agent: Pick<Messages, Agent> = {
       subject_on_top: '将主体置顶',
       replace_background: '替换背景',
       remove_object: '去除物体',
+      upscale_clip: '提升片段画质',
       run_chain: '按顺序执行多个步骤',
       get_status: '查看 OVS 正在做什么',
       list_projects: '列出最近的项目',

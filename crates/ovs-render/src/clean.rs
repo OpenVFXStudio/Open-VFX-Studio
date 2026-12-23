@@ -101,7 +101,7 @@ const PIECES: u64 = 512;
 const PIECE: usize = 64 << 10;
 
 /// What is in `src`, as a name: the same for a copy of it, another once it was edited.
-fn content(src: &Path) -> io::Result<String> {
+pub fn content(src: &Path) -> io::Result<String> {
     /// (path, bytes, modified) → its name: a file that did not change is read once.
     type Known = HashMap<String, String>;
     static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);

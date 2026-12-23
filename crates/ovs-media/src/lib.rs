@@ -9,6 +9,7 @@ mod colour;
 mod encoders;
 mod encoders_hevc;
 pub mod fft;
+mod frames;
 pub mod grid;
 mod hdr;
 mod hwdecode;
@@ -43,6 +44,7 @@ pub use encoders::{
     proxy_encoder_args, software_h264,
 };
 pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc, hevc_for};
+pub use frames::{own_pictures, picture_times, seen_size};
 pub use grid::{
     GridRead, grid_lead, grid_read, grid_read_held, grid_read_led, last_frame, lead_of,
 };

@@ -58,6 +58,8 @@ export type StoreCard = {
   capabilities: string[]
   runner: string | null
   repo: string | null
+  /** Of a model with no Hugging Face repository: the page of the GitHub release its files are in. */
+  releasePage?: string
   sizeGb: number
   vramGb: number
   license: string | null
@@ -306,7 +308,7 @@ const SOURCES: Section[] = [{ id: 'all' }, { id: 'installed', source: 'installed
 const GROUPS = [
   { id: 'generate', caps: ['text-to-image', 'text-to-video', 'text-to-audio'] },
   { id: 'vfx', caps: ['segment', 'matte', 'remove-object', 'depth', 'track-points'] },
-  { id: 'quality', caps: ['upscale', 'interpolate'] },
+  { id: 'quality', caps: ['upscale', 'upscale-video', 'interpolate', 'frames-between'] },
   { id: 'audio', caps: ['speech-to-text', 'text-to-speech', 'music', 'clean-sound'] },
 ] as const
 
@@ -551,12 +553,12 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
               ))}
             </ul>
           )}
-          {c.repo && (
+          {(c.repo || c.releasePage) && (
             <p className="store-meta">
               {c.createdAt && <span>{m.modelStore.published(daysSince(c.createdAt))}</span>}
               {c.downloads != null && <span>{m.modelStore.downloads(c.downloads)}</span>}
               {c.likes != null && <span>{m.modelStore.likes(c.likes)}</span>}
-              <a href={`https://huggingface.co/${c.repo}`} target="_blank" rel="noopener noreferrer">
+              <a href={c.repo ? `https://huggingface.co/${c.repo}` : c.releasePage} target="_blank" rel="noopener noreferrer">
                 {m.modelStore.page}
               </a>
             </p>

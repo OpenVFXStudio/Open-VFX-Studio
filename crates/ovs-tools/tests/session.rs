@@ -180,6 +180,9 @@ impl Core for FakeCore {
                 }
                 j
             }
+            "/api/smooth" => {
+                json!({"id": "sm1", "kind": "smooth", "state": "queued", "progress": 0, "log": []})
+            }
             "/api/runs" => json!({"id": "r9"}),
             "/api/chains" => {
                 json!({"job": {"id": "j1", "kind": "chain", "state": "queued"}, "runId": "r5"})
@@ -4748,6 +4751,62 @@ async fn set_speed_half_doubles_the_length() {
     assert_eq!(a["lengthSec"], json!(2.0));
     assert!(a.get("shortened").is_none(), "{a}");
     assert!(a.get("rev").is_some());
+}
+
+#[tokio::test]
+async fn set_speed_makes_it_smooth_or_says_why_not() {
+    let core = speed_world(vec![video_clip("c1", 0, 0, 30)]);
+    let s = ToolSession::new("external");
+    let call = async |a: Value| s.call(&core, "set_speed", args(a)).await;
+    let r = call(json!({"item": "c1", "speed": 0.25, "smooth": true})).await;
+    assert_eq!(
+        sent_to(&core, "/api/smooth")[0].1,
+        Some(
+            json!({"sequence": "s1", "items": ["c1"], "on": true, "actor": {"kind": "agent", "name": "agent"}})
+        )
+    );
+    let a = answer(&r);
+    assert_eq!(
+        (&a["lengthSec"], &a["smooth"]["kind"]),
+        (&json!(4.0), &json!("smooth"))
+    );
+    // Only the switch: no edit of the speed.
+    let edits = core.ops_bodies().len();
+    let r = call(json!({"item": "c1", "smooth": false})).await;
+    assert_eq!(answer(&r)["kind"], "smooth");
+    assert_eq!(
+        sent_to(&core, "/api/smooth")[1].1.as_ref().unwrap()["on"],
+        false
+    );
+    assert_eq!(core.ops_bodies().len(), edits);
+    // Without a model the speed is set all the same.
+    *core.fail.lock().unwrap() = Some((
+        "/api/smooth".into(),
+        CoreError {
+            status: 409,
+            code: "NeedsModel".into(),
+            message: "No installed model can do this job (frames-between).".into(),
+            item: None,
+            link: None,
+        },
+    ));
+    let r = call(json!({"item": "c1", "speed": 0.5, "smooth": true})).await;
+    let a = answer(&r);
+    assert!(
+        r.is_error != Some(true) && a["lengthSec"] == json!(2.0),
+        "{a}"
+    );
+    assert!(
+        a["smoothError"]
+            .as_str()
+            .unwrap()
+            .contains("frames-between"),
+        "{a}"
+    );
+    let r = call(json!({"item": "c1", "smooth": true})).await;
+    assert_eq!(r.is_error, Some(true));
+    let r = call(json!({"item": "c1"})).await;
+    assert!(text_of(&r).contains("speed is a number"), "{r:?}");
 }
 
 #[tokio::test]

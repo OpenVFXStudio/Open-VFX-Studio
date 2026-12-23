@@ -68,6 +68,7 @@ pub mod server;
 pub mod service;
 pub mod session;
 pub mod settings;
+pub mod smooth;
 pub mod spawn_core;
 pub mod speed_routes;
 pub mod status;

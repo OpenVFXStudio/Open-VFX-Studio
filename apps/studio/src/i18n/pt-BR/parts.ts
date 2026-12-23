@@ -244,6 +244,8 @@ export const needsPtBR: typeof needsEn = {
     'cut-out': 'Um modelo que recorta pessoas de um vídeo.',
     detect: 'Um modelo que encontra coisas a partir de palavras.',
     'remove-object': 'Um modelo que apaga um objeto e preenche o lugar dele.',
+    'upscale-video': 'Um modelo que desenha um vídeo maior e com mais detalhes.',
+    'frames-between': 'Um modelo que desenha os quadros entre dois quadros.',
     'speech-to-text': 'Um modelo que transcreve falas.',
     depth: 'Um modelo que cria um mapa de profundidade.',
     pose: 'Um modelo que encontra as articulações do corpo.',
@@ -261,6 +263,9 @@ export const needsPtBR: typeof needsEn = {
     `Para usar “${tool}” no projeto “${project}”, preciso de um modelo para a tarefa “${job}”. A biblioteca de modelos tem ${name} (${id}): instale esse, ou outro da coleção do próprio OVS se rodar melhor neste PC. Antes, me diga o tamanho e a licença.`,
   requestFind: (kind, job, tool, project, pc) =>
     `Para usar “${tool}” no projeto “${project}”, preciso disto: ${kind} O nome da tarefa é “${job}”. Procure primeiro na coleção de modelos do próprio OVS (find_models). Se nenhum de lá rodar neste PC (${pc}), encontre outro, me diga qual é, o tamanho e a licença, e depois faça-o funcionar com write_model. O que ele recebe e o que deve devolver está em get_guide("models"), "A model for one of OVS's tools".`,
+  older: (list) => `Já instalado, mas de antes desta função: ${list}. Seu agente precisa reconectar o modelo para o OVS usá-lo aqui.`,
+  requestOlder: (ids, job) =>
+    `Já instalado: ${ids}. Foi conectado antes de a tarefa “${job}” ter regras, então o OVS não consegue usá-lo aqui. Se algum deles servir para este PC, não procure outro modelo: reescreva a conexão dele para “${job}” com write_model, com o mesmo id.`,
   noGpu: 'sem placa de vídeo que o OVS possa usar',
 }
 
@@ -370,9 +375,9 @@ export const filtersPtBR: typeof filtersEn = {
 
 export const collectionPtBR: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos' },
+    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos', 'upscale-video': 'Mais resolução de vídeo', 'frames-between': 'Câmera lenta fluida' },
     // After "um modelo que …": the subjunctive.
-    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos' },
+    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos', 'upscale-video': 'desenhe vídeos maiores', 'frames-between': 'desenhe os quadros entre dois quadros' },
     untried: 'Ainda não testado neste tipo de PC.',
     tried: (work, card, date) => `Testado: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Testado: ${work}, ${seconds} s (${card}, ${date})`,

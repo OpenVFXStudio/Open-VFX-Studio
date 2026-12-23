@@ -1481,7 +1481,7 @@ fn vfx_recipes_ship_and_load() {
             "Apache-2.0",
             false,
         ),
-        ("birefnet", "matte", "remove-background", "MIT", true),
+        ("birefnet", "matte", "remove-background", "MIT", false),
         (
             "grounding-dino-tiny",
             "detect",

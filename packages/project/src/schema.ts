@@ -313,6 +313,8 @@ export const ClipItemSchema = z
     speedFrom: frame.max(FRAME_LIMIT).optional(),
     speedCut: int.min(-FRAME_LIMIT).max(FRAME_LIMIT).optional(),
     duration: int.min(1).max(DURATION_MAX).optional(),
+    /** Where it plays slowly it shows the frames in between, not each one again (only with `speed`). */
+    smooth: z.literal(true).optional(),
     ...edges,
     /** Fades of its sound alone, in frames: a frame at a join made by a cut at words, so that it makes no click. */
     soundFadeIn: cutLength.optional(),
@@ -325,6 +327,7 @@ export const ClipItemSchema = z
       for (const k of ['speed', 'speedFrom', 'duration'] as const)
         if (c[k] === undefined) ctx.addIssue({ code: 'custom', path: [k], message: 'speed, speedFrom and duration are set together' })
     if (c.speedCut !== undefined && c.speed === undefined) ctx.addIssue({ code: 'custom', path: ['speedCut'], message: 'speedCut needs speed' })
+    if (c.smooth !== undefined && c.speed === undefined) ctx.addIssue({ code: 'custom', path: ['smooth'], message: 'smooth needs speed' })
   })
 
 export const SceneItemSchema = z.object({
@@ -661,7 +664,7 @@ function proItem(it: Item): boolean {
   if (it.type === 'adjustment') return true
   if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
   if (it.type === 'clip' && it.color && (hasGrade(it.color) || PICK_KEYS.some((k) => it.color![k] !== undefined))) return true
-  if (it.type === 'clip' && (it.chroma !== undefined || it.steady !== undefined)) return true
+  if (it.type === 'clip' && (it.chroma !== undefined || it.steady !== undefined || it.smooth !== undefined)) return true
   if (it.type === 'clip' && (it.soundFadeIn !== undefined || it.soundFadeOut !== undefined)) return true
   if ((it.type === 'clip' || it.type === 'scene') && it.shapes !== undefined) return true
   if (it.type === 'caption' && (it.look !== undefined || it.words !== undefined || it.heard !== undefined)) return true

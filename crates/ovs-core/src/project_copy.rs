@@ -30,6 +30,9 @@ pub fn router() -> Router<AppState> {
 /// What a person or an agent writes: each project's own.
 const WRITTEN: [&str; 4] = ["scenes", "effects", "luts", "looks"];
 const PACKAGES: [&str; 3] = ["package.json", "package-lock.json", "pnpm-lock.yaml"];
+/// What models made of a clip's sound and pictures, found by the content of its file and not named in the project: without
+/// it a cleaned or smooth clip of the copy could not be exported.
+const MADE: [&str; 2] = ["media/clean", "media/smooth"];
 /// Everything a copy is made of besides its project file.
 const FOLDERS: [&str; 10] = [
     "sequences",
@@ -162,6 +165,15 @@ impl Copy {
         }
         for d in WRITTEN {
             tree(&self.from.join(d), &self.to.join(d), &copy_file)?;
+        }
+        for d in MADE {
+            tree(&self.from.join(d), &self.to.join(d), &|a, b| {
+                match same_file(a, b).or_else(|_| copy_file(a, b)) {
+                    // Tidied away meanwhile.
+                    Err(_) if !a.exists() => Ok(()),
+                    r => r,
+                }
+            })?;
         }
         for f in PACKAGES {
             let from = self.from.join(f);

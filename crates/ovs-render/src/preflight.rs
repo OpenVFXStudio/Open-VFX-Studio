@@ -24,6 +24,9 @@ pub enum PreflightError {
     /// "Remove noise" is on, and the model has not cleaned all that these clips play.
     #[error("the noise is not removed yet from all of clip {}: do Remove noise again, or turn it off", items.join(", "))]
     NotCleaned { items: Vec<String> },
+    /// These clips are smooth, and not all the pictures they show in between are made.
+    #[error("the frames in between are not made yet for all of clip {}: switch Smooth on again in the Speed tab, or take it off", items.join(", "))]
+    NotSmooth { items: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,11 +65,19 @@ struct Used<'a> {
     cuts: Vec<&'a str>,
     /// Its clips that are heard with their noise removed.
     cleaned: Vec<&'a ovs_project::ClipItem>,
+    /// Its clips that are seen and smooth.
+    smooth: Vec<&'a ovs_project::ClipItem>,
 }
 
 impl<'a> Used<'a> {
-    fn clip(&mut self, c: &'a ovs_project::ClipItem, heard: bool) {
+    fn clip(&mut self, c: &'a ovs_project::ClipItem, kind: TrackKind, heard: bool) {
         self.assets.insert(c.asset.clone());
+        if c.smooth.is_some()
+            && kind == TrackKind::Video
+            && self.smooth.iter().all(|o| o.id != c.id)
+        {
+            self.smooth.push(c);
+        }
         let clean = c.sound.is_some_and(|s| s.tone.clean.is_some());
         if heard && clean && c.audio != Some(false) && self.cleaned.iter().all(|o| o.id != c.id) {
             self.cleaned.push(c);
@@ -93,7 +104,7 @@ fn visit<'a>(state: &'a State, id: &str, part: Option<Range>, u: &mut Used<'a>) 
             // Both its clips show in it, past their own ends too.
             for it in [c.from, c.to] {
                 if let Item::Clip(c) = it {
-                    u.clip(c, seq.heard(t));
+                    u.clip(c, t.kind, seq.heard(t));
                 }
             }
             if t.kind == TrackKind::Video && !ovs_project::cuts::is_cut_kind(&c.transition.kind) {
@@ -103,7 +114,7 @@ fn visit<'a>(state: &'a State, id: &str, part: Option<Range>, u: &mut Used<'a>) 
         for it in t.items.iter().filter(shows) {
             match it {
                 Item::Clip(c) => {
-                    u.clip(c, seq.heard(t));
+                    u.clip(c, t.kind, seq.heard(t));
                     if c.effects
                         .iter()
                         .flatten()
@@ -221,6 +232,14 @@ pub fn preflight_part(
         .collect();
     if !not_cleaned.is_empty() {
         errors.push(PreflightError::NotCleaned { items: not_cleaned });
+    }
+    let not_smooth: Vec<String> = (used.smooth.iter())
+        .filter_map(|c| crate::smooth::SmoothReq::on(state, c, project_dir).map(|r| (c, r)))
+        .filter(|(_, r)| r.src.exists() && !matches!(r.find(Path::new(project_dir)), Ok(Some(_))))
+        .map(|(c, _)| c.id.clone())
+        .collect();
+    if !not_smooth.is_empty() {
+        errors.push(PreflightError::NotSmooth { items: not_smooth });
     }
 
     if total == 0 {

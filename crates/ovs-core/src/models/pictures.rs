@@ -1,11 +1,12 @@
-//! `remove-object` and `cut-out`: the jobs the VFX tools ask a model for (`crate::vfx::parts`), two of [`super::contract`]'s
-//! (spec: Open-VFX-Studio-dev specs/2026-12-23-jobs-for-vfx-tools.md). OVS ships a model for each (LaMa, BiRefNet), run by
-//! its own runner; any other that keeps this contract does as well, checked when the recipe comes in, at its try run and at
-//! every run after. The words an agent reads are in `playbooks/guide/models.md`, "A model for one of OVS's tools": keep
-//! the two alike.
+//! `remove-object`, `cut-out` and `upscale-video`: the jobs the VFX tools ask a model for (`crate::vfx::parts`), three of
+//! [`super::contract`]'s (specs: Open-VFX-Studio-dev specs/2026-12-23-jobs-for-vfx-tools.md, 2026-12-23-job-upscale.md). OVS
+//! ships a model for the first two (LaMa, BiRefNet), run by its own runner; any other that keeps this contract does as well,
+//! checked when the recipe comes in, at its try run and at every run after. The words an agent reads are in
+//! `playbooks/guide/models.md`, "A model for one of OVS's tools": keep the two alike.
 //!
-//! In: `video` (exactly the frames to work on, RGB without loss) and, for `remove-object`, `mask` (white: what goes). Out: one
-//! video of the same size and frames: the picture without it, or a grey one in which the subject is white.
+//! In: `video` (exactly the frames to work on, RGB without loss) and, for `remove-object`, `mask` (white: what goes), for
+//! `upscale-video` the `width` and `height` wanted. Out: one video of the same frames: the picture without it, a grey one in
+//! which the subject is white, or the same picture in that size.
 use std::path::{Path, PathBuf};
 
 use ovs_media::{PicturesIn, PicturesOut, Pixels};
@@ -19,11 +20,17 @@ use crate::vfx::unless_cancelled;
 
 pub const REMOVE_OBJECT: &str = "remove-object";
 pub const CUT_OUT: &str = "cut-out";
-pub const JOBS: [&str; 2] = [REMOVE_OBJECT, CUT_OUT];
-const VIDEO: &str = "video";
+/// Not `upscale`: that is what models for single pictures are listed under in the library.
+pub const UPSCALE: &str = "upscale-video";
+pub const JOBS: [&str; 3] = [REMOVE_OBJECT, CUT_OUT, UPSCALE];
+pub(super) const VIDEO: &str = "video";
 const MASK: &str = "mask";
+/// The size wanted, for `upscale-video`.
+const SIDES: [&str; 2] = ["width", "height"];
+/// The longest side a picture is made.
+pub const LONGEST: u32 = 4096;
 /// How many frames `video` has; its `max` is the most the model takes at once.
-const FRAMES: &str = "frames";
+pub(super) const FRAMES: &str = "frames";
 /// The least a model must take at once: fewer leaves nothing for two parts to share.
 const FEWEST: f64 = 5.0;
 
@@ -64,14 +71,7 @@ fn check_as(r: &Recipe, job: &str) -> Result<(), String> {
     } else {
         &[VIDEO]
     };
-    let has = |id: &str| {
-        (r.inputs.iter()).any(|i| {
-            i.id == id
-                && i.kind == "asset"
-                && (i.accepts.is_empty() || i.accepts.iter().any(|a| a == "video"))
-        })
-    };
-    if let Some(id) = ours.iter().find(|id| !has(id)) {
+    if let Some(id) = ours.iter().find(|id| !takes_video(r, id)) {
         return Err(format!(
             "has an input {{id: {id:?}, type: \"asset\"}} that accepts video"
         ));
@@ -87,16 +87,44 @@ fn check_as(r: &Recipe, job: &str) -> Result<(), String> {
                 .into(),
         );
     }
+    let sides: &[&str] = if job == UPSCALE { &SIDES } else { &[] };
+    for side in sides {
+        let any = |i: &Input| {
+            i.id == *side
+                && i.kind == "integer"
+                && i.min.is_none_or(|m| m <= 64.0)
+                && i.max.is_none_or(|m| m >= f64::from(LONGEST))
+        };
+        if !r.inputs.iter().any(any) {
+            return Err(format!(
+                "has an input {{id: {side:?}, type: \"integer\"}}, the {side} of the picture wanted, up to {LONGEST} (a model with \
+                 sizes of its own scales to it in the adapter)"
+            ));
+        }
+    }
+    needs_more(r, &[ours, sides].concat()).map_or(Ok(()), Err)
+}
+
+/// Whether `r` takes a video as its input `id`.
+pub(super) fn takes_video(r: &Recipe, id: &str) -> bool {
+    r.inputs.iter().any(|i| {
+        i.id == id
+            && i.kind == "asset"
+            && (i.accepts.is_empty() || i.accepts.iter().any(|a| a == "video"))
+    })
+}
+
+/// What is wrong with an input besides `ours` that OVS would not know what to give.
+pub(super) fn needs_more(r: &Recipe, ours: &[&str]) -> Option<String> {
     let other = |i: &&Input| {
         i.required && i.default.is_none() && i.id != FRAMES && !ours.contains(&i.id.as_str())
     };
-    if let Some(i) = r.inputs.iter().find(other) {
-        return Err(format!(
+    r.inputs.iter().find(other).map(|i| {
+        format!(
             "needs no other input that has no default, as OVS runs it by itself: {:?}",
             i.id
-        ));
-    }
-    Ok(())
+        )
+    })
 }
 
 /// The example of a recipe whose try run is OVS's own: what the agent gave, with OVS's inputs named.
@@ -110,6 +138,11 @@ pub fn example(recipe: &Value, given: &Map<String, Value>) -> Map<String, Value>
         e.insert(VIDEO.into(), json!("made by OVS"));
         if names(REMOVE_OBJECT) {
             e.insert(MASK.into(), json!("made by OVS"));
+        }
+        if names(UPSCALE) {
+            for (side, n) in SIDES.into_iter().zip([960, 640]) {
+                e.insert(side.into(), json!(n));
+            }
         }
         if form(FRAMES) {
             e.insert(FRAMES.into(), json!(1));
@@ -132,12 +165,14 @@ pub struct Ask<'a> {
     /// For `remove-object`.
     pub mask: Option<&'a Path>,
     pub size: (u32, u32),
+    /// The size of what comes back: `size`, but for `upscale-video`.
+    pub wanted: (u32, u32),
     /// Every frame of `video`.
     pub frames: usize,
 }
 
-/// Has `r` do the job: the video it made, of the size and frames it was given. Its files go to `out`, an empty folder of the
-/// caller's.
+/// Has `r` do the job: the video it made, of the size wanted and the frames it was given. Its files go to `out`, an empty
+/// folder of the caller's.
 pub(crate) async fn run(
     m: &Models,
     ctx: &JobCtx,
@@ -146,20 +181,51 @@ pub(crate) async fn run(
     out: &Path,
     span: (f64, f64),
 ) -> Result<PathBuf, JobError> {
-    std::fs::create_dir_all(out).map_err(JobError::failed)?;
-    let mut given = Map::from_iter([(VIDEO.into(), json!("frames"))]);
-    if ask.mask.is_some() {
-        given.insert(MASK.into(), json!("mask"));
+    let mut given = Map::new();
+    if ask.job == UPSCALE {
+        given.insert(SIDES[0].into(), json!(ask.wanted.0));
+        given.insert(SIDES[1].into(), json!(ask.wanted.1));
     }
     if r.inputs.iter().any(|i| i.id == FRAMES) {
         given.insert(FRAMES.into(), json!(ask.frames));
     }
+    let files: Vec<(&str, &Path)> = std::iter::once((VIDEO, ask.video))
+        .chain(ask.mask.map(|m| (MASK, m)))
+        .collect();
+    let wants = Wants {
+        job: ask.job,
+        size: ask.wanted,
+        frames: ask.frames,
+    };
+    run_job(m, ctx, r, &wants, given, &files, out, span).await
+}
+
+/// The video that must come back.
+pub(super) struct Wants {
+    pub job: &'static str,
+    pub size: (u32, u32),
+    pub frames: usize,
+}
+
+/// Runs `r` on `given` and `files`: the one video it made, as `wants` says it must be. `out` is an empty folder of the
+/// caller's.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_job(
+    m: &Models,
+    ctx: &JobCtx,
+    r: &Recipe,
+    wants: &Wants,
+    mut given: Map<String, Value>,
+    files: &[(&str, &Path)],
+    out: &Path,
+    span: (f64, f64),
+) -> Result<PathBuf, JobError> {
+    std::fs::create_dir_all(out).map_err(JobError::failed)?;
+    given.extend(files.iter().map(|(id, _)| (id.to_string(), json!(id))));
     let mut inputs = check_inputs(r, &given).map_err(JobError::failed)?;
     // As every asset input reaches an adapter.
-    let asset = |p: &Path| json!({ "asset": "", "path": p.to_string_lossy() });
-    inputs[VIDEO] = asset(ask.video);
-    if let Some(mask) = ask.mask {
-        inputs[MASK] = asset(mask);
+    for (id, file) in files {
+        inputs[*id] = json!({ "asset": "", "path": file.to_string_lossy() });
     }
     let spec = |runs| install::engine_spec_with(m, &install::python_for(m, r), "generate", runs);
     let job = super::generate::engine_job(r, &inputs, out).to_string();
@@ -169,11 +235,11 @@ pub(crate) async fn run(
     let unfit = |what: String| {
         JobError::failed(format!(
             "What {} made does not fit the job {}: {what}.",
-            r.name, ask.job
+            r.name, wants.job
         ))
     };
     let made = one_video(&result, out).map_err(unfit)?;
-    unless_cancelled(ctx, async { fits(&made, ask).await.map_err(unfit) }).await?;
+    unless_cancelled(ctx, async { fits(&made, wants).await.map_err(unfit) }).await?;
     Ok(made)
 }
 
@@ -195,21 +261,31 @@ fn one_video(result: &Value, out: &Path) -> Result<PathBuf, String> {
 }
 
 /// Whether `file` has the size and the frames of what was asked.
-async fn fits(file: &Path, ask: &Ask<'_>) -> Result<(), String> {
+async fn fits(file: &Path, wants: &Wants) -> Result<(), String> {
     let read = |e: ovs_media::MediaError| format!("its video does not read ({e})");
     let p = ovs_media::probe(file).await.map_err(read)?;
     let (w, h) = (p.width.unwrap_or(0), p.height.unwrap_or(0));
-    if (w, h) != ask.size {
+    if (w, h) != wants.size {
+        let what = if wants.job == UPSCALE {
+            "the size asked for (width, height)"
+        } else {
+            "the one it was given"
+        };
         return Err(format!(
-            "its video is {w} x {h}, and the one it was given is {} x {}",
-            ask.size.0, ask.size.1
+            "its video is {w} x {h}, and {what} is {} x {}",
+            wants.size.0, wants.size.1
         ));
     }
     let n = ovs_media::frame_count(file).await.map_err(read)?;
-    if n != ask.frames as u64 {
+    if n != wants.frames as u64 {
+        let what = if wants.job == super::between::BETWEEN {
+            "the pictures asked for are"
+        } else {
+            "the one it was given has"
+        };
         return Err(format!(
-            "its video has {n} frames, and the one it was given has {}",
-            ask.frames
+            "its video has {n} frames, and {what} {}",
+            wants.frames
         ));
     }
     Ok(())
@@ -227,17 +303,17 @@ pub(crate) async fn pictures_of(file: &Path, size: (u32, u32)) -> Result<Picture
 }
 
 /// The try run's picture: a patterned card and a ball go over a wall whose colour runs.
-const TRY_SIZE: (u32, u32) = (480, 320);
-const TRY_FRAMES: usize = 30;
+pub(super) const TRY_SIZE: (u32, u32) = (480, 320);
+pub(super) const TRY_FRAMES: usize = 30;
 /// The frame the second try, of a single one, shows.
-const TRY_ONE: usize = 12;
-const CARD: (i32, i32) = (110, 80);
+pub(super) const TRY_ONE: usize = 12;
+pub(super) const CARD: (i32, i32) = (110, 80);
 const BALL: i32 = 24;
 /// The mask reaches this far over the card.
 const GROWN: i32 = 8;
 
 /// The card's left top, and the ball's middle, on a frame.
-fn places(frame: usize) -> ((i32, i32), (i32, i32)) {
+pub(super) fn places(frame: usize) -> ((i32, i32), (i32, i32)) {
     let k = frame as i32;
     ((60 + 4 * k, 60 + 2 * k), (430 - 4 * k, 275))
 }
@@ -268,7 +344,7 @@ fn on(frame: usize, x: i32, y: i32) -> On {
 }
 
 /// Far from grey everywhere, so that a hole filled with grey is told from a wall that was painted.
-fn wall(x: i32, y: i32) -> [u8; 3] {
+pub(super) fn wall(x: i32, y: i32) -> [u8; 3] {
     let (u, v) = (x as f32 / TRY_SIZE.0 as f32, y as f32 / TRY_SIZE.1 as f32);
     [235.0 - 60.0 * u, 20.0 + 70.0 * v, 15.0 + 35.0 * (u + v)].map(|c| c as u8)
 }
@@ -423,6 +499,9 @@ pub(crate) async fn try_out(
     job: &'static str,
     dir: &Path,
 ) -> Result<Value, JobError> {
+    if job == UPSCALE {
+        return super::upscale_try::try_out(m, ctx, r, dir).await;
+    }
     let most = most_frames(r).unwrap_or(TRY_FRAMES).min(TRY_FRAMES);
     let mut told = json!(null);
     for (i, frames) in [(0..most).collect(), vec![TRY_ONE]].iter().enumerate() {
@@ -436,6 +515,7 @@ pub(crate) async fn try_out(
             video: &video,
             mask,
             size: TRY_SIZE,
+            wanted: TRY_SIZE,
             frames: frames.len(),
         };
         let at = 0.98 + 0.01 * i as f64;

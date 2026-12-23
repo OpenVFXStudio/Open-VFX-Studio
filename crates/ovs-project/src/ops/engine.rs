@@ -198,9 +198,9 @@ fn to_map<T: Serialize>(t: &T) -> Map<String, Value> {
     }
 }
 
-/// A clip's speed fields ([`crate::timemap`]): `speed`, `speedFrom` and `duration` together (`speedCut` optional), or
-/// none.
-const SPEED_GROUP: [&str; 4] = ["speed", "speedFrom", "speedCut", "duration"];
+/// A clip's speed fields ([`crate::timemap`]): `speed`, `speedFrom` and `duration` together (`speedCut` and `smooth`
+/// optional), or none.
+const SPEED_GROUP: [&str; 5] = ["speed", "speedFrom", "speedCut", "duration", "smooth"];
 
 /// The look a Subject-on-top copy takes from its original as it is. With [`SPEED_GROUP`], taken by the linked-copy
 /// rule ([`speed_mirrored`]), these are the TS `LINKED_FIELDS`.
@@ -370,7 +370,7 @@ fn right_link(seq: &Sequence, link: &str, at: i64) -> String {
 
 /// A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
 /// a Subject-on-top copy is a cut-out overlay of its original, so it takes the original's `speed`, `speed_from`,
-/// `speed_cut` and `duration`, shifted by how much later the copy starts (normally 0): `speed_cut + offset`,
+/// `speed_cut`, `duration` and `smooth`, shifted by how much later the copy starts (normally 0): `speed_cut + offset`,
 /// `duration - offset`; `in`/`out` are then set by [`in_step_clip`]. An original without speed gives the copy its range
 /// from the copy's start (`in + offset`, `out`). Either way the copy ends with its original. A copy that starts where
 /// its original has ended cannot follow it: `None`. TS `speedMirrored`.
@@ -381,6 +381,7 @@ fn speed_mirrored(copy: &ClipItem, original: &ClipItem) -> Option<ClipItem> {
         return None;
     }
     let mut c = copy.clone();
+    c.smooth = original.smooth;
     match (&original.speed, original.speed_from) {
         (Some(speed), Some(from)) => {
             c.speed = Some(speed.clone());
@@ -402,6 +403,7 @@ fn same_speed(a: &ClipItem, b: &ClipItem) -> bool {
         &a.speed,
         a.speed_from,
         a.speed_cut,
+        a.smooth,
         a.duration,
         a.r#in,
         a.out,
@@ -409,6 +411,7 @@ fn same_speed(a: &ClipItem, b: &ClipItem) -> bool {
         &b.speed,
         b.speed_from,
         b.speed_cut,
+        b.smooth,
         b.duration,
         b.r#in,
         b.out,
@@ -1927,6 +1930,7 @@ impl Ctx<'_> {
                 "speedFrom",
                 "speedCut",
                 "duration",
+                "smooth",
                 "transition",
                 "fadeIn",
                 "fadeOut",

@@ -3374,7 +3374,7 @@
   },
   {
     "name": "set_speed",
-    "description": "Sets how fast a video or audio clip plays. speed is a ratio of its footage: 1 is normal, 0.5 half speed (slow motion), 2 double speed, from 0.1 to 16 in size; a negative number plays the clip backwards (-1 is normal speed in reverse). Or give keys {atSec, value, ease?} for a ramp: atSec is a moment on the timeline, the speed moves between keys with the ease of the earlier key and holds before the first and after the last, and a ramp cannot cross 0 (it stays forward or stays backwards). Slower than the footage repeats frames; the clip's sound follows with its pitch kept. The clip keeps the footage it shows (frames a fast speed never shows drop out of its range and do not come back), so its length changes (half speed doubles it, double speed halves it) and no other item moves: a longer clip that would run into the next item on its track stops there and shows less of its footage. Keys you set on the clip (position, opacity, colour, effects) stay on the same frame of its footage. A linked copy made by subject_on_top follows the same timing. Speed 1 takes the speed away. Scenes, captions, blurs and still images have no speed. Check the result with get_frame at several times. One edit (one undo). It also answers lengthSec, the clip's new length in seconds, and shortened: true when it ran into the next item; speed 1 on a clip that has no speed changes nothing and answers unchanged: true. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Sets how fast a video or audio clip plays. speed is a ratio of its footage: 1 is normal, 0.5 half speed (slow motion), 2 double speed, from 0.1 to 16 in size; a negative number plays the clip backwards (-1 is normal speed in reverse). Or give keys {atSec, value, ease?} for a ramp: atSec is a moment on the timeline, the speed moves between keys with the ease of the earlier key and holds before the first and after the last, and a ramp cannot cross 0 (it stays forward or stays backwards). Slower than the footage repeats frames unless smooth is on; the clip's sound follows with its pitch kept. The clip keeps the footage it shows (frames a fast speed never shows drop out of its range and do not come back), so its length changes (half speed doubles it, double speed halves it) and no other item moves: a longer clip that would run into the next item on its track stops there and shows less of its footage. Keys you set on the clip (position, opacity, colour, effects) stay on the same frame of its footage. A linked copy made by subject_on_top follows the same timing. Speed 1 takes the speed away. Scenes, captions, blurs and still images have no speed. Check the result with get_frame at several times. One edit (one undo). It also answers lengthSec, the clip's new length in seconds, and shortened: true when it ran into the next item; speed 1 on a clip that has no speed changes nothing and answers unchanged: true. With smooth: true the frames in between are made for slow motion (from the file's own frames when it was filmed at a high frame rate, else by an installed frames-between model): the answer has smooth, a job, and the clip switches over when that is done; smooth: false goes back to repeated frames and keeps what was made. When it cannot be done the speed is set all the same and smoothError says why. Leave speed out to change only smooth. Set the speed first and the length as wanted, then smooth: every other speed is made anew. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3469,7 +3469,11 @@
               }
             }
           ],
-          "description": "A ratio, or a list of keys {atSec, value, ease?} for a speed ramp."
+          "description": "A ratio, or a list of keys {atSec, value, ease?} for a speed ramp. Leave it out only to change smooth."
+        },
+        "smooth": {
+          "type": "boolean",
+          "description": "Slow motion without a stutter: the frames in between are made (true), or the footage's frames are repeated (false). Left out, it stays as it is."
         },
         "sequence": {
           "type": "string",
@@ -3482,8 +3486,7 @@
         }
       },
       "required": [
-        "item",
-        "speed"
+        "item"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
@@ -6077,6 +6080,45 @@
       "required": [
         "item",
         "target"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "upscale_clip",
+    "description": "Draws a clip (video or still) larger with an installed model, so a low-resolution clip or one that is zoomed in is not just stretched; the clip then shows the new file and looks as large as before; one undo switches back. A job; wait with get_job (waitSec); at once when the same was made before. size: \"project\" (default) = as many pixels as the clip needs where it stands, \"2x\", \"4x\" (no side over 4096). NeedsModel: no installed model has the job \"upscale-video\" (get_guide(\"models\"), \"A model for one of OVS's tools\"). It draws detail, it does not find it: compare small faces with the original.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "project",
+            "2x",
+            "4x"
+          ],
+          "description": "How large (default \"project\")."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The installed model (id) that draws it, this time only. Default: the user's own choice."
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
       ],
       "additionalProperties": false
     },

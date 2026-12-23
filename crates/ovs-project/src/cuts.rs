@@ -622,6 +622,21 @@ pub fn picture_reach(state: &State, clip: &ClipItem) -> (i64, i64) {
     .unwrap_or(own)
 }
 
+/// The frames a clip's picture is shown on, its transitions included, counted from the clip's start: `(0, len)` without
+/// one, and wider with one.
+pub fn picture_span(state: &State, clip: &ClipItem) -> (i64, i64) {
+    let own = (0, clip.len());
+    edges_in(state, clip, |item, e| {
+        let parts = picture_parts(item, e);
+        let (Some(a), Some(z)) = (parts.first(), parts.last()) else {
+            return own;
+        };
+        let at = item.start();
+        (own.0.min(a.start - at), own.1.max(z.end - at))
+    })
+    .unwrap_or(own)
+}
+
 /// A clip as its sound is made (through its time map, with its tone): its map, length and source frames, with what
 /// transitions play past its edges. TS `soundReach`.
 #[derive(Debug, Clone, PartialEq)]

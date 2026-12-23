@@ -395,6 +395,8 @@ export const needsDe: typeof needsEn = {
     'cut-out': 'Ein Modell, das Personen in einem Video freistellt.',
     detect: 'Ein Modell, das Dinge anhand von Wörtern findet.',
     'remove-object': 'Ein Modell, das ein Objekt wegretuschiert.',
+    'upscale-video': 'Ein Modell, das ein Video größer und feiner zeichnet.',
+    'frames-between': 'Ein Modell, das die Bilder zwischen zwei Bildern zeichnet.',
     'speech-to-text': 'Ein Modell, das Sprache in Text umwandelt.',
     depth: 'Ein Modell, das ein Tiefenbild erstellt.',
     pose: 'Ein Modell, das die Gelenke des Körpers findet.',
@@ -412,13 +414,16 @@ export const needsDe: typeof needsEn = {
     `Für „${tool}“ im Projekt „${project}“ brauche ich ein Modell für die Aufgabe „${job}“. In der Modellbibliothek gibt es ${name} (${id}): Installier dieses oder ein anderes aus der eigenen Sammlung von OVS, wenn das auf diesem PC besser läuft. Nenn mir vorher Größe und Lizenz.`,
   requestFind: (kind, job, tool, project, pc) =>
     `Für „${tool}“ im Projekt „${project}“ brauche ich Folgendes: ${kind} Die Aufgabe heißt „${job}“. Such zuerst in der eigenen Modellsammlung von OVS (find_models). Wenn dort keines auf diesem PC läuft (${pc}), such ein anderes, sag mir, was es ist, wie groß es ist und welche Lizenz es hat, und bring es dann mit write_model zum Laufen. Was es bekommt und zurückgeben muss, steht in get_guide("models") unter "A model for one of OVS's tools".`,
+  older: (list) => `Schon installiert, aber älter als diese Funktion: ${list}. Dein Agent muss das Modell neu verbinden, damit OVS es hier nutzen kann.`,
+  requestOlder: (ids, job) =>
+    `Schon installiert: ${ids}. Verbunden, bevor es Regeln für die Aufgabe „${job}“ gab, daher kann OVS es hier nicht nutzen. Wenn eines davon zu diesem PC passt, such kein anderes Modell, sondern schreib seine Verbindung mit write_model unter derselben id für „${job}“ neu.`,
   noGpu: 'keine Grafikkarte, die OVS nutzen kann',
 }
 
 export const collectionDe: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen' },
-    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt' },
+    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen', 'upscale-video': 'Video hochskalieren', 'frames-between': 'Flüssige Zeitlupe' },
+    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt', 'upscale-video': 'Videos größer zeichnet', 'frames-between': 'die Bilder zwischen zwei Bildern zeichnet' },
     untried: 'Auf dieser Art PC noch nicht ausprobiert.',
     tried: (work, card, date) => `Ausprobiert: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Ausprobiert: ${work}, ${seconds} s (${card}, ${date})`,

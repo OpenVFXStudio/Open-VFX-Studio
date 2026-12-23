@@ -372,6 +372,43 @@ describe('VFX tab', () => {
     expect(posts('/api/vfx/models')).toEqual([{ job: 'remove-object', model: 'svor' }])
   })
 
+  it('draws a clip larger: the sizes there are, the one chosen, and the card without a model', async () => {
+    let sizes: Record<string, number[] | null> = { project: [1706, 960], '2x': [1920, 1080], '4x': null }
+    let seeThrough = false
+    let made: Response | undefined
+    reply = (u, body) => (u.startsWith('/api/vfx/upscale?') ? ok({ from: [960, 540], sizes, seeThrough }) : u === '/api/vfx/upscale' && body ? made : undefined)
+    const { unmount } = render(<VfxPanel />)
+    const size = screen.getByRole('combobox', { name: 'New size' }) as HTMLSelectElement
+    await waitFor(() => expect([...size.options].map((o) => o.text)).toEqual(['Project size · 1706 x 960', '2x · 1920 x 1080']))
+    const go = screen.getByRole('button', { name: 'Upscale' })
+    made = ok({ id: 'j', kind: 'vfx-upscale', state: 'queued' })
+    fireEvent.click(go)
+    await waitFor(() => expect(posts('/api/vfx/upscale')).toEqual([{ item: 'clipA', sequence: useStudio.getState().currentSequence, size: 'project', actor: { kind: 'human', name: 'user' } }]))
+    await waitFor(() => expect(useStudio.getState().toast).toBe('Started. Follow it in Jobs.'))
+    // Made before: it is there at once, and nothing was started.
+    useStudio.setState({ toast: null })
+    made = ok({ applied: true, asset: 'x' })
+    fireEvent.change(size, { target: { value: '2x' } })
+    fireEvent.click(go)
+    await waitFor(() => expect(posts('/api/vfx/upscale')[1]).toMatchObject({ size: '2x' }))
+    await waitFor(() => expect((go as HTMLButtonElement).disabled).toBe(false))
+    expect(useStudio.getState().toast).toBeNull()
+    made = new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'none' } }), { status: 409 })
+    fireEvent.click(go)
+    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Upscale', job: 'upscale-video' }))
+    unmount()
+
+    sizes = { project: null, '2x': [1920, 1080], '4x': null }
+    const again = render(<VfxPanel />)
+    expect(await screen.findByText(/enough pixels where it stands/)).toBeTruthy()
+    expect((screen.getByRole('combobox', { name: 'New size' }) as HTMLSelectElement).value).toBe('2x')
+    again.unmount()
+    ;[sizes, seeThrough] = [{ project: null, '2x': null, '4x': null }, true]
+    render(<VfxPanel />)
+    expect(await screen.findByText(/see-through parts/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Upscale' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('applies a mask a job could not apply', async () => {
     reply = (u) => (u.startsWith('/api/vfx/offers/') ? ok({ item: 'clipA' }) : undefined)
     useStudio.setState({ vfxOffers: [{ id: 'o1', item: 'clipA', sequence: 'q', asset: {}, by: 'claude-code', at: 0 }] })

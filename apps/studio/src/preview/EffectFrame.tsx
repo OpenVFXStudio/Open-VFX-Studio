@@ -683,7 +683,7 @@ function HostFrame({
       const orig = playing && seekTo === null && l.type === 'video' && l.linkedTo ? shownTime(l.linkedTo) : undefined
       if (orig !== undefined) {
         const follow = followLinked(t.clock.base + t.clock.sign * cur, orig, fps)
-        if (follow !== null) seekTo = t.clock.sign * (follow - t.clock.base)
+        if (follow !== null) seekTo = (follow - t.clock.base) / t.clock.sign
       }
       const seek = seekTo !== null ? { seek: seekTo } : {}
       if (playing) {

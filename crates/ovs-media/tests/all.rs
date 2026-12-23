@@ -5,6 +5,7 @@
 mod colour;
 mod cuts;
 mod follow;
+mod frames;
 mod hdr;
 mod loudness;
 mod media;

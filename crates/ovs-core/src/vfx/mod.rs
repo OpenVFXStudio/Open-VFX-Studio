@@ -1,13 +1,15 @@
 //! VFX (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): masks on clips made by jobs (SAM 2.1
 //! tracking, BiRefNet cut-outs), finding objects by words, and the apply rules. People (studio), people through the
 //! agent and the agent on its own all use these same functions.
-mod choice;
+pub(crate) mod choice;
 pub mod effects;
 pub mod geometry;
+pub(crate) mod new_file;
 mod parts;
 pub mod pick;
 pub mod preview;
 pub mod routes;
+mod upscale;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};

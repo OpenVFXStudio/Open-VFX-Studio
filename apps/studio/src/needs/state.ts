@@ -18,7 +18,7 @@ export type Need = {
   other?: { name: string; run: () => void }
 }
 
-type Known = Pick<ModelInfo, 'id' | 'name' | 'installed'> & { capabilities?: string[]; agentState?: string }
+type Known = Pick<ModelInfo, 'id' | 'name' | 'installed' | 'output'> & { capabilities?: string[]; agentState?: string }
 type NeedsState = { need: Need | null; models: Known[] | null; gpu: Gpu | null; /** What it was read after: the installs that had ended, and how often the models' folder changed. */ at: string }
 export const useNeeds = create<NeedsState>(() => ({ need: null, models: null, gpu: null, at: '' }))
 
@@ -59,6 +59,16 @@ const SHIPPED: Record<string, string> = { 'remove-object': 'inpaint', 'cut-out':
 export const doesJob = (capabilities: readonly string[] | undefined, job: string): boolean => !!capabilities && (capabilities.includes(job) || capabilities.includes(SHIPPED[job] ?? job))
 
 const does = (models: Known[] | null, job: string) => (models ? models.some((m) => m.installed && m.agentState !== 'notWorkingYet' && doesJob(m.capabilities, job)) : null)
+
+/** What an agent called such a model before the job had a name and rules (contract.rs, `older`). */
+const ALIKE: Record<string, RegExp> = { 'upscale-video': /upscal|super-?res/i, 'frames-between': /interpol/i }
+
+/** Installed models that do this kind of work and were connected before `job` was there: OVS cannot call them for it. */
+export const olderFor = (models: readonly Known[] | null, job: string): Known[] => {
+  const alike = ALIKE[job]
+  if (!alike || !models) return []
+  return models.filter((m) => m.installed && m.output === 'video' && !doesJob(m.capabilities, job) && !!m.capabilities?.some((c) => alike.test(c)))
+}
 
 /** Changes when a model came or went: for what else the core knows of them. */
 export const useModelsAt = (): string => {

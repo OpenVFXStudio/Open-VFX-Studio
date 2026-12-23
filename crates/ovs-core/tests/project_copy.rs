@@ -38,6 +38,10 @@ async fn filled(core: &Core, tmp: &Tmp) -> (PathBuf, PathBuf) {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
+    for made in ["media/clean/k/m/0.wav", "media/smooth/k/m/0_30.mkv"] {
+        std::fs::create_dir_all(dir.join(made).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(made), made).unwrap();
+    }
     (dir, outside)
 }
 
@@ -78,6 +82,14 @@ async fn a_copy_is_a_project_of_its_own_and_doubles_no_media() {
     ] {
         let it = to.join("cache/thumbs").join(file);
         assert_eq!(it.exists(), there, "{file}");
+    }
+    // What models made of a clip's sound and pictures: without it the copy could not be exported.
+    for made in ["media/clean/k/m/0.wav", "media/smooth/k/m/0_30.mkv"] {
+        assert_eq!(
+            std::fs::read_to_string(to.join(made)).unwrap(),
+            made,
+            "{made}"
+        );
     }
     let recent = core.get("/api/recent").await.json();
     assert_eq!(recent["projects"][0]["dir"], json!(to));

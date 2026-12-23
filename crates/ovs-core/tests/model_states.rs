@@ -369,7 +369,7 @@ mod judge {
             }
         };
         let part = rel.split('/').next()?;
-        ["hf", "installed", "addons"]
+        ["hf", "files", "installed", "addons"]
             .contains(&part)
             .then_some((p, rel))
     }

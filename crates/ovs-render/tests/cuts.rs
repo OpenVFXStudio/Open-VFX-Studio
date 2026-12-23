@@ -125,6 +125,7 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, (from, to): (i64, i64)) ->
         speed: None,
         speed_from: None,
         speed_cut: None,
+        smooth: None,
         duration: None,
         transition: None,
         fade_in: None,
@@ -596,12 +597,15 @@ async fn clips_with_speed_and_reversed_ones_run_on_through_their_map() {
             .await
             .unwrap();
     let mut o = options(0, 30, Only::Video);
-    let clip = Reversed {
+    let clip = Some(Reversed {
         file: file.to_string_lossy().into_owned(),
         end: 34,
+    });
+    let files = SpeedFiles {
+        clip,
+        ..SpeedFiles::default()
     };
-    o.speed_files
-        .insert("b".into(), SpeedFiles { clip, mask: None });
+    o.speed_files.insert("b".into(), files);
     let film = film_of(&dir, &state, &seq, &o).await;
     for n in 0..30i64 {
         let (fa, fb) = (level(4 + 2 * n), level(29 - (n - 10)));
@@ -615,6 +619,81 @@ async fn clips_with_speed_and_reversed_ones_run_on_through_their_map() {
         };
         let got = film.grey(n);
         assert!((got - want).abs() <= 4.0, "frame {n} is {got}, not {want}");
+    }
+}
+
+/// A smooth clip shows its file's pictures one by one, also where it runs on under a transition; until there is one it is
+/// refused, and read as any other in a preview.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_smooth_clip_reads_the_file_made_for_it() {
+    let dir = Dir::new();
+    let long = counting(&dir, "long.mkv", 40).await;
+    let mut a = clip("a", 0, "v", (10, 20));
+    a.speed = Some(Keyed::Num(0.5));
+    (a.speed_from, a.speed_cut) = (Some(10), Some(0));
+    a.duration = Some(20);
+    a.smooth = Some(true);
+    a.transition = Some(into("b", "dissolve", 8, &json!(null)));
+    let b = clip("b", 20, "v", (10, 30));
+    let (state, seq) = project(
+        vec![asset("v", &long, AssetKind::Video, 40)],
+        vec![Item::Clip(a.clone()), Item::Clip(b)],
+        vec![],
+    );
+    assert_eq!(ovs_project::cuts::picture_span(&state, &a), (0, 24));
+    let dir_s = dir.0.to_string_lossy().into_owned();
+    let req = ovs_render::smooth::SmoothReq::on(&state, &a, &dir_s).unwrap();
+    assert_eq!(req.needed, (0, 24));
+    let refused = ovs_render::preflight(&state, &seq, &dir_s).errors;
+    assert_eq!(
+        refused,
+        [ovs_render::PreflightError::NotSmooth {
+            items: vec!["a".into()]
+        }]
+    );
+
+    let layers = resolve_timeline(&state, &seq, Range { start: 0, end: 40 }, &dir_s).unwrap();
+    let files = || ovs_render::smooth::files_of(&state, &layers, &dir.0);
+    assert!(files().is_empty());
+    let film = film_of(&dir, &state, &seq, &options(0, 40, Only::Video)).await;
+    assert!((film.grey(5) - level(12)).abs() <= 2.4, "{}", film.grey(5));
+
+    let folder = req.folder(&dir.0).unwrap().join("own");
+    std::fs::create_dir_all(&folder).unwrap();
+    // One that does not reach far enough is not taken.
+    std::fs::copy(&long, folder.join("0_23.mkv")).unwrap();
+    assert!(files().is_empty());
+    // Speed frame -5 is its first picture.
+    std::fs::copy(&long, folder.join("-5_35.mkv")).unwrap();
+    assert_eq!(ovs_render::preflight(&state, &seq, &dir_s).errors, []);
+    let mut o = options(0, 40, Only::Video);
+    o.speed_files = files();
+    assert_eq!(o.speed_files["a"].smooth.as_ref().unwrap().from, -5);
+    let film = film_of(&dir, &state, &seq, &o).await;
+    for n in 0..40i64 {
+        let (fa, fb) = (level(n + 5), level(10 + n - 20));
+        let want = match n {
+            ..16 => fa,
+            24.. => fb,
+            _ => {
+                let p = cut_progress(16, 24, n as f64);
+                fa * (1.0 - p) + fb * p
+            }
+        };
+        let got = film.grey(n);
+        assert!((got - want).abs() <= 4.0, "frame {n} is {got}, not {want}");
+    }
+    // From the middle, as a chunk reads it, and one frame alone.
+    for (from, to) in [(9, 15), (11, 12)] {
+        o.range = Range {
+            start: from,
+            end: to,
+        };
+        let part = film_of(&dir, &state, &seq, &o).await;
+        for n in 0..to - from {
+            let (got, want) = (part.grey(n), level(from + n + 5));
+            assert!((got - want).abs() <= 4.0, "{from}+{n} is {got}, not {want}");
+        }
     }
 }
 

@@ -217,6 +217,7 @@ fn job_kind(tool: &str) -> Option<&'static str> {
     Some(match tool {
         "make_mask" | "subject_on_top" | "replace_background" => "vfx-mask",
         "remove_object" => "vfx-remove",
+        "upscale_clip" => "vfx-upscale",
         "remove_noise" => crate::noise::KIND,
         "make_control_map" => "control-make",
         "set_pose" => "control-pose",
@@ -379,10 +380,17 @@ async fn run_chain(
             failure = Some((i, msg));
             break;
         }
-        let output = match job_id(&answer) {
+        // `set_speed` answers what it did and, beside it, the job that makes the clip smooth.
+        let beside = answer["smooth"].is_object();
+        let output = match job_id(if beside { &answer["smooth"] } else { &answer }) {
             Some(jid) => {
                 p.states[i]["jobId"] = json!(jid);
                 match wait_job(&jobs, &jid, &mut p).await {
+                    Ok(v) if beside => {
+                        let mut all = answer;
+                        all["smooth"] = v;
+                        all
+                    }
                     Ok(v) => v,
                     Err(None) => {
                         cancelled = true;
