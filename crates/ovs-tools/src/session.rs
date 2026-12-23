@@ -3052,12 +3052,12 @@ impl ToolSession {
             "new_project" if a.contains_key("copyOf") => {
                 if !a.contains_key("dir") {
                     return Ok(fail(
-                        "Invalid: a copy needs dir, the new or empty folder it goes into.".into(),
+                        "Invalid: a copy needs dir, the new or empty folder it goes into.".to_string(),
                     ));
                 }
                 if a.contains_key("files") {
                     return Ok(fail(
-                        "Invalid: files are for a new project, not for a copy (copyOf).".into(),
+                        "Invalid: files are for a new project, not for a copy (copyOf).".to_string(),
                     ));
                 }
                 let mut body = json!({"to": arg(a, "dir"), "actor": self.actor()});
@@ -3083,7 +3083,7 @@ impl ToolSession {
                 let path = if name == "new_project" {
                     if !["dir", "name", "files"].iter().any(|k| a.contains_key(*k)) {
                         return Ok(fail(
-                            "Invalid: give the project a name, or files to make it of.".into(),
+                            "Invalid: give the project a name, or files to make it of.".to_string(),
                         ));
                     }
                     for k in ["name", "fps", "width", "height", "files"] {

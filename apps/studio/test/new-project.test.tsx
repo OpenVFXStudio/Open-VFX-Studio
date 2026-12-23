@@ -10,6 +10,7 @@ import { buildFixture } from './fixtures'
 
 let posts: { url: string; body: any }[] = []
 let gets: string[] = []
+const creates = () => posts.filter((p) => p.url === '/api/project/create')
 let create: () => { status: number; body: unknown }
 const open = () => {
   const fx = buildFixture()
@@ -51,7 +52,7 @@ afterEach(() => {
 describe('a click on a shape', () => {
   it('makes the project at once; the core finds its name and folder', async () => {
     expect(await startProject({ width: 1080, height: 1920 })).toBe(true)
-    expect(posts).toEqual([{ url: '/api/project/create', body: { name: 'New video', fps: 30, width: 1080, height: 1920 } }])
+    expect(creates()).toEqual([{ url: '/api/project/create', body: { name: 'New video', fps: 30, width: 1080, height: 1920 } }])
     expect(useStudio.getState().toast).toBeNull()
   })
 
@@ -59,14 +60,14 @@ describe('a click on a shape', () => {
     useStudio.setState({ lang: 'ko' })
     create = () => ({ status: 500, body: { error: { code: 'Internal', message: 'os error 112' } } })
     expect(await startProject({ width: 1920, height: 1080 })).toBe(false)
-    expect(posts[0]!.body.name).toBe('새 영상')
+    expect(creates()[0]!.body.name).toBe('새 영상')
     expect(useStudio.getState().toast).toBeTruthy()
   })
 
   it('makes one project however fast it is clicked', async () => {
     const both = await Promise.all([startProject({ width: 1080, height: 1080 }), startProject({ width: 1080, height: 1080 })])
     expect(both).toEqual([true, false])
-    expect(posts).toHaveLength(1)
+    expect(creates()).toHaveLength(1)
   })
 })
 
@@ -75,7 +76,7 @@ describe('files with no project open', () => {
     const why = (name: string) => ({ path: `C:\\clips\\${name}`, why: 'unreadable' })
     create = () => ({ status: 200, body: { refused: [why('a.txt'), why('b.pdf'), why('c.doc'), why('d.zip')] } })
     expect(await projectFromFiles(['C:/clips/해변.mp4', 'C:/clips/a.txt'])).toBe(true)
-    expect(posts).toEqual([{ url: '/api/project/create', body: { files: ['C:/clips/해변.mp4', 'C:/clips/a.txt'], actor: { kind: 'human', name: 'user' } } }])
+    expect(creates()).toEqual([{ url: '/api/project/create', body: { files: ['C:/clips/해변.mp4', 'C:/clips/a.txt'], actor: { kind: 'human', name: 'user' } } }])
     expect(useStudio.getState().toast).toBe('OVS could not use these: a.txt, b.pdf, and c.doc and 1 more.')
   })
 
@@ -93,9 +94,11 @@ describe('files with no project open', () => {
     expect(await projectFromFiles(['C:/clips/a.srt'])).toBe(false)
     expect(posts).toEqual([])
     expect(useStudio.getState().toast).toBe('Open or make a project first, then drop your files in.')
-    await projectFromFiles(['C:/clips/a.srt', 'C:/clips/a.mp4'])
-    expect(posts[0]!.body.files).toEqual(['C:/clips/a.mp4'])
-    await waitFor(() => expect(posts.some((p) => p.url.startsWith('/api/subtitles'))).toBe(true))
+    // How its letters are written is asked about; that keeps no other project waiting.
+    void projectFromFiles(['C:/clips/a.srt', 'C:/clips/a.mp4'])
+    await waitFor(() => expect(posts.some((p) => p.url === '/api/subtitles/read')).toBe(true))
+    expect(creates()[0]!.body.files).toEqual(['C:/clips/a.mp4'])
+    expect(await startProject({ width: 1080, height: 1080 })).toBe(true)
   })
 
   const files = (...names: string[]) => ({ types: ['Files'], files: names.map((name) => ({ name })), getData: () => '', dropEffect: 'none' })
@@ -107,13 +110,16 @@ describe('files with no project open', () => {
   it('can be dropped anywhere in the window; with a project open they go into it', async () => {
     render(<Page />)
     fireEvent.drop(document.body, { dataTransfer: files('a.mp4') })
-    await waitFor(() => expect(posts.map((p) => p.url)).toEqual(['/api/project/create']))
+    await waitFor(() => expect(creates()).toHaveLength(1))
     posts = []
     open()
     fireEvent.drop(document.body, { dataTransfer: files('b.mp4') })
-    await waitFor(() => expect(posts.map((p) => p.url)).toEqual(['/api/import']))
+    await waitFor(() => expect(posts.some((p) => p.url === '/api/import')).toBe(true))
+    expect(creates()).toEqual([])
   })
 
+  // jsdom has no DragEvent, and with it no relatedTarget.
+  const leave = (to: Element | null) => fireEvent(document.body, new MouseEvent('dragleave', { bubbles: true, relatedTarget: to }))
   it('are seen while they are held over the window, and only files', async () => {
     render(<Page />)
     fireEvent.dragOver(document.body, { dataTransfer: { types: ['text/plain'] } })
@@ -121,9 +127,9 @@ describe('files with no project open', () => {
     fireEvent.dragOver(document.body, { dataTransfer: files('a.mp4') })
     expect(screen.getByText('over')).toBeTruthy()
     // From one part of the page to the next.
-    fireEvent.dragLeave(document.body, { relatedTarget: document.body })
+    leave(document.body)
     expect(screen.getByText('over')).toBeTruthy()
-    fireEvent.dragLeave(document.body, { relatedTarget: null })
+    leave(null)
     expect(screen.getByText('away')).toBeTruthy()
     fireEvent.dragOver(document.body, { dataTransfer: files('a.mp4') })
     fireEvent.drop(document.body, { dataTransfer: files('a.mp4') })

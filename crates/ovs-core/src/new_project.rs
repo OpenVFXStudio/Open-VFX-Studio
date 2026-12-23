@@ -112,7 +112,10 @@ fn free(parent: &Path, name: &str) -> Suggested {
         // The number is kept when a long name is cut.
         let dir = parent.join(match n {
             1 => folder_name(&name),
-            _ => format!("{} {n}", folder_name(name.trim_end_matches(&format!(" {n}")))),
+            _ => format!(
+                "{} {n}",
+                folder_name(name.trim_end_matches(&format!(" {n}")))
+            ),
         });
         if dir.symlink_metadata().is_err() {
             return Suggested { name, dir };
@@ -248,11 +251,7 @@ fn shape_of((w, h): (u32, u32)) -> (u32, u32) {
 /// (phones, screen recordings). A slow-motion rate is halved until a screen shows every frame; a very low one is
 /// doubled, so titles and moves do not stutter.
 fn rate_of(fps: Option<f64>, vfr: bool) -> f64 {
-    const NTSC: [f64; 3] = [
-        24000.0 / 1001.0,
-        30000.0 / 1001.0,
-        60000.0 / 1001.0,
-    ];
+    const NTSC: [f64; 3] = [24000.0 / 1001.0, 30000.0 / 1001.0, 60000.0 / 1001.0];
     let Some(mut f) = fps.filter(|f| f.is_finite() && *f >= 5.0) else {
         return 30.0;
     };
@@ -397,10 +396,16 @@ mod tests {
         assert_eq!(steady(120000.0 / 1001.0), 60000.0 / 1001.0);
         assert_eq!(steady(240.0), 60.0);
         assert_eq!(steady(100.0), 50.0);
-        assert_eq!((steady(15.0), steady(12.0), steady(10.0)), (30.0, 24.0, 30.0));
+        assert_eq!(
+            (steady(15.0), steady(12.0), steady(10.0)),
+            (30.0, 24.0, 30.0)
+        );
         let uneven = |f: f64| rate_of(Some(f), true);
         assert_eq!((uneven(29.83), uneven(30.02)), (30.0, 30.0));
-        assert_eq!((uneven(27.1), uneven(56.0), uneven(118.4)), (30.0, 60.0, 60.0));
+        assert_eq!(
+            (uneven(27.1), uneven(56.0), uneven(118.4)),
+            (30.0, 60.0, 60.0)
+        );
         assert_eq!((uneven(7.5), uneven(24.1)), (30.0, 24.0));
         assert_eq!((rate_of(None, false), steady(1.0)), (30.0, 30.0));
     }

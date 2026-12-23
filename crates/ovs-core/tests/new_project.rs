@@ -74,8 +74,7 @@ async fn a_new_project_gets_a_free_name_beside_the_others() {
     assert!(!home.join("새 영상").exists(), "asking makes nothing");
 
     // Without `dir` it is made there, and the next one finds that name taken.
-    let one =
-        json!({ "name": "새 영상", "fps": 30, "width": 1080, "height": 1920 });
+    let one = json!({ "name": "새 영상", "fps": 30, "width": 1080, "height": 1920 });
     let r = core.post("/api/project/create", one.clone()).await;
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(r.json()["dir"], s["dir"]);
@@ -138,10 +137,7 @@ async fn files_make_a_project_in_the_first_ones_shape_and_rate() {
     // The sound first and a file twice: the shape is the first video's all the same.
     let files = [&song, &phone, &notes, &wide, &gone, &at, &photo, &phone];
     let r = core
-        .post(
-            "/api/project/create",
-            json!({ "files": files }),
-        )
+        .post("/api/project/create", json!({ "files": files }))
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
     let r = r.json();

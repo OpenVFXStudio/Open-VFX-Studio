@@ -46,21 +46,20 @@ function sayLeftOut(refused: Refused[]): void {
 
 /** Makes and opens a project of these files: the name, shape and rate of the first video, one after another on the
  *  timeline; subtitles among them become captions. False (and a toast) when none can be used. */
-export const projectFromFiles = (paths: string[]): Promise<boolean> =>
-  once(async () => {
-    const say = useStudio.getState().showToast
-    const subtitles = paths.filter(isSubtitles)
-    const files = paths.filter((p) => !isSubtitles(p))
-    if (!files.length) {
-      if (subtitles.length) say(t().drop.noProject)
-      return false
-    }
+export async function projectFromFiles(paths: string[]): Promise<boolean> {
+  const say = useStudio.getState().showToast
+  const subtitles = paths.filter(isSubtitles)
+  const files = paths.filter((p) => !isSubtitles(p))
+  if (!files.length) {
+    if (subtitles.length) say(t().drop.noProject)
+    return false
+  }
+  const made = await once(async () => {
     if (!(await mayLeave('create'))) return false
     try {
       const { refused } = await api.post<{ refused?: Refused[] }>('/api/project/create', { files, actor: HUMAN })
       await showOpened()
       sayLeftOut(refused ?? [])
-      if (subtitles.length) await bringIn(subtitles, 0)
       return true
     } catch (err) {
       const refused = err instanceof ApiError && err.error.code === 'NoUsableFiles' ? (err.error as { refused?: Refused[] }).refused : undefined
@@ -68,6 +67,10 @@ export const projectFromFiles = (paths: string[]): Promise<boolean> =>
       return false
     }
   })
+  // They may ask how their letters are written: the project is made whatever the answer.
+  if (made && subtitles.length) await bringIn(subtitles, 0)
+  return made
+}
 
 /** Whether files from Explorer or Finder are held over the window. */
 export function useFilesOver(): boolean {

@@ -1866,13 +1866,15 @@ async fn an_agent_starts_from_files_and_tidies_the_list() {
     let s = setup("claude-test").await;
     let photo = s.root.path().join("해변.png");
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-    std::fs::write(&photo, base64::engine::general_purpose::STANDARD
-        .decode(png)
-        .unwrap()).unwrap();
+    std::fs::write(
+        &photo,
+        base64::engine::general_purpose::STANDARD
+            .decode(png)
+            .unwrap(),
+    )
+    .unwrap();
     let gone = s.root.path().join("gone.mp4");
-    let r = s
-        .tool("new_project", json!({"files": [photo, gone]}))
-        .await;
+    let r = s.tool("new_project", json!({"files": [photo, gone]})).await;
     assert!(!r.is_error, "{}", r.text);
     let made = r.json();
     let beside = s.dir.parent().unwrap().join("해변");
@@ -1904,7 +1906,11 @@ async fn an_agent_starts_from_files_and_tidies_the_list() {
     assert!(!dirs(&r.json()).contains(&json!(moved)), "{}", r.text);
     assert!(moved.join("project.json").exists(), "its files stay");
     let r = s.tool("list_projects", json!({"remove": moved})).await;
-    assert!(r.is_error && r.text.contains("not in the list"), "{}", r.text);
+    assert!(
+        r.is_error && r.text.contains("not in the list"),
+        "{}",
+        r.text
+    );
     s.close().await;
 }
 
