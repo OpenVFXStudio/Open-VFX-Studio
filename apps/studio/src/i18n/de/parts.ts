@@ -381,9 +381,9 @@ export const needsDe: Partly<typeof needsEn> = {
   // Also said to the agent in the person's name: no "Sie".
   kind: {
     segment: 'Ein Modell, das den Umriss eines angeklickten Objekts findet und verfolgt.',
-    matte: 'Ein Modell, das Personen in einem Video freistellt.',
+    'cut-out': 'Ein Modell, das Personen in einem Video freistellt.',
     detect: 'Ein Modell, das Dinge anhand von Wörtern findet.',
-    inpaint: 'Ein Modell, das ein Objekt wegretuschiert.',
+    'remove-object': 'Ein Modell, das ein Objekt wegretuschiert.',
     'speech-to-text': 'Ein Modell, das Sprache in Text umwandelt.',
     depth: 'Ein Modell, das ein Tiefenbild erstellt.',
     pose: 'Ein Modell, das die Gelenke des Körpers findet.',
@@ -406,8 +406,8 @@ export const needsDe: Partly<typeof needsEn> = {
 
 export const collectionDe: Partly<typeof collectionEn> = {
   collection: {
-    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen' },
-    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt' },
+    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen' },
+    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt' },
     untried: 'Auf dieser Art PC noch nicht ausprobiert.',
     tried: (work, card, date) => `Ausprobiert: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Ausprobiert: ${work}, ${seconds} s (${card}, ${date})`,

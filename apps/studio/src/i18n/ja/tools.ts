@@ -11,8 +11,8 @@ import { lead, mid } from './say'
 
 export const collectionJa: Partly<typeof collectionEn> = {
   collection: {
-    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング' },
-    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする' },
+    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング', 'remove-object': '物体の消去' },
+    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする', 'remove-object': '動画から物体を消す' },
     untried: 'この種類の PC では、まだ動作確認されていません。',
     tried: (work, card, date) => `動作確認済み: ${work} (${card}、${date})`,
     triedTook: (work, seconds, card, date) => `動作確認済み: ${work}、${seconds}秒 (${card}、${date})`,
@@ -59,9 +59,9 @@ export const needsJa: Partly<typeof needsEn> = {
   title: (tool) => `「${tool}」にはモデルが必要です`,
   kind: {
     segment: '指定した被写体の輪郭を捉え、動きに合わせてトラッキングするモデルです。',
-    matte: '動画から人物を切り抜くモデルです。',
+    'cut-out': '動画から人物を切り抜くモデルです。',
     detect: '言葉で指定した物体を探すモデルです。',
-    inpaint: '物体を消して、跡を自然に埋めるモデルです。',
+    'remove-object': '物体を消して、跡を自然に埋めるモデルです。',
     'speech-to-text': '話し声を文字に起こすモデルです。',
     depth: '深度マップを作るモデルです。',
     pose: '体の関節を検出するモデルです。',

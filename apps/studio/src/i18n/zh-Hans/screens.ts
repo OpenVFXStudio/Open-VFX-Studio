@@ -553,6 +553,8 @@ export const screens: Pick<Messages, Screens> = {
     replaceBg: '替换背景',
     noBackgrounds: '还没有可放在后面的图片或视频。',
     removeObject: '去除物体',
+    model: '模型',
+    modelIs: (name) => `模型：${name}`,
     removeNone: '请先选择物体。',
     removePicked: '去除你选中的主体。',
     removeFound: (n) => `去除找到的物体 ${n}。`,

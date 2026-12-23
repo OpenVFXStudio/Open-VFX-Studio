@@ -873,6 +873,8 @@ export const ptBR: Messages = {
     replaceBg: 'Trocar fundo',
     noBackgrounds: 'Ainda não há imagens nem vídeos para colocar atrás.',
     removeObject: 'Remover objeto',
+    model: 'Modelo',
+    modelIs: (name) => `Modelo: ${name}`,
     removeNone: 'Selecione o objeto primeiro.',
     removePicked: 'Remove o assunto que você selecionou.',
     removeFound: (x) => `Remove o objeto encontrado ${x}.`,

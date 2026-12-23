@@ -16,6 +16,7 @@ import { addBlurOps, middleRegion } from '../blur'
 import { clipLength, type BlurItem } from '@ovs/project'
 import { openLibrary } from '../workspace/state'
 import { EmptyState } from './EmptyState'
+import { JobModel, useJobModels } from './JobModel'
 import { KeyedRow } from './KeyedRow'
 import { Thumb } from './MediaPanel'
 
@@ -44,6 +45,7 @@ export function VfxPanel() {
   const [bg, setBg] = useState('')
   const selected = s.selection[0] ?? null
   const canPick = useHasModel('segment')
+  const [models, pickModel] = useJobModels()
 
   // Leaving the clip (or the tab) takes its found object's mark off the preview, and what Remove object would act on.
   useEffect(
@@ -64,11 +66,11 @@ export function VfxPanel() {
   // What each tool asks a model for (`need`): the mark beside it, and the card when it is pressed without one.
   const needs = {
     pick: { tool: m.vfx.tool, job: 'segment' },
-    cutout: { tool: m.vfx.cutout, job: 'matte' },
+    cutout: { tool: m.vfx.cutout, job: 'cut-out' },
     find: { tool: m.vfx.find, job: 'detect' },
-    onTop: { tool: m.vfx.subjectOnTop, job: 'matte' },
-    replace: { tool: m.vfx.replaceBg, job: 'matte' },
-    remove: { tool: m.vfx.removeObject, job: canPick === false ? 'segment' : 'inpaint' },
+    onTop: { tool: m.vfx.subjectOnTop, job: 'cut-out' },
+    replace: { tool: m.vfx.replaceBg, job: 'cut-out' },
+    remove: { tool: m.vfx.removeObject, job: canPick === false ? 'segment' : 'remove-object' },
   } satisfies Record<string, Need>
 
   const run = async (fn: () => Promise<unknown>, started = true, need?: Need) => {
@@ -155,6 +157,7 @@ export function VfxPanel() {
           </button>
           <NeedsModelMark need={needs.cutout} />
         </div>
+        <JobModel tool={m.vfx.cutout} models={models['cut-out']} held={busy} onPick={(id) => pickModel('cut-out', id)} />
         <form
           className="vfx-find"
           onSubmit={(e) => {
@@ -199,7 +202,8 @@ export function VfxPanel() {
                 )
               })}
             </ul>
-            <p className="muted">{m.vfx.flicker}</p>
+            {/* LaMa paints each frame by itself. */}
+            {(models['remove-object']?.[0]?.id ?? 'big-lama') === 'big-lama' && <p className="muted">{m.vfx.flicker}</p>}
           </div>
         )}
       </section>
@@ -237,6 +241,7 @@ export function VfxPanel() {
           </button>
           <NeedsModelMark need={needs.remove} />
         </div>
+        <JobModel tool={m.vfx.removeObject} models={models['remove-object']} held={busy} onPick={(id) => pickModel('remove-object', id)} />
         <p className="muted">{!target ? m.vfx.removeNone : target.from === 'pick' ? m.vfx.removePicked : m.vfx.removeFound(target.n ?? 0)}</p>
       </section>
 

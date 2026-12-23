@@ -122,9 +122,9 @@ export const needs: Partly<typeof needsEn> = {
   title: (tool) => `「${tool}」需要模型`,
   kind: {
     segment: '能描出所指物件的輪廓，並持續追蹤的模型。',
-    matte: '能把影片中的人物去背的模型。',
+    'cut-out': '能把影片中的人物去背的模型。',
     detect: '能依文字描述找出物件的模型。',
-    inpaint: '能抹掉物件並補上背景的模型。',
+    'remove-object': '能抹掉物件並補上背景的模型。',
     'speech-to-text': '能把語音轉成文字的模型。',
     depth: '能製作深度圖的模型。',
     pose: '能找出身體關節的模型。',
@@ -343,8 +343,8 @@ export const alerts: Partly<typeof alertsEn> = {
 
 export const collection: Partly<typeof collectionEn> = {
   collection: {
-    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點' },
-    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點' },
+    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件' },
     untried: '還沒有在這類電腦上試過。',
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,

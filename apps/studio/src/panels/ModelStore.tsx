@@ -301,7 +301,7 @@ const SOURCES: Section[] = [{ id: 'all' }, { id: 'installed', source: 'installed
 /** What models do, grouped as the store's design has them (spec: model store › Studio). */
 const GROUPS = [
   { id: 'generate', caps: ['text-to-image', 'text-to-video', 'text-to-audio'] },
-  { id: 'vfx', caps: ['segment', 'matte', 'depth', 'track-points'] },
+  { id: 'vfx', caps: ['segment', 'matte', 'remove-object', 'depth', 'track-points'] },
   { id: 'quality', caps: ['upscale', 'interpolate'] },
   { id: 'audio', caps: ['speech-to-text', 'text-to-speech', 'music', 'clean-sound'] },
 ] as const

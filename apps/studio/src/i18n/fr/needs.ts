@@ -12,9 +12,9 @@ export const needsFr: Partly<typeof needsEn> = {
   // Each begins with "Un modèle qui": requestFind goes on with it after "il me faut".
   kind: {
     segment: 'Un modèle qui détoure ce qu’on lui désigne et suit ce contour.',
-    matte: 'Un modèle qui détoure les personnes dans une vidéo.',
+    'cut-out': 'Un modèle qui détoure les personnes dans une vidéo.',
     detect: 'Un modèle qui trouve des objets d’après des mots.',
-    inpaint: 'Un modèle qui efface un objet de l’image.',
+    'remove-object': 'Un modèle qui efface un objet de l’image.',
     'speech-to-text': 'Un modèle qui transcrit la parole.',
     depth: 'Un modèle qui crée une carte de profondeur.',
     pose: 'Un modèle qui trouve les articulations du corps.',

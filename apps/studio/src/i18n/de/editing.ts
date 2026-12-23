@@ -500,6 +500,8 @@ export const editing: Editing = {
     replaceBg: 'Hintergrund ersetzen',
     noBackgrounds: 'Noch keine Bilder oder Videos für den Hintergrund.',
     removeObject: 'Objekt entfernen',
+    model: 'Modell',
+    modelIs: (name) => `Modell: ${name}`,
     removeNone: 'Wählen Sie zuerst das Objekt aus.',
     removePicked: 'Entfernt das ausgewählte Motiv.',
     removeFound: (x) => `Entfernt das gefundene Objekt ${x}.`,
