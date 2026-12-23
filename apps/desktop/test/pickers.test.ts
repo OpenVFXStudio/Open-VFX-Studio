@@ -42,6 +42,17 @@ describe('dialogPlan', () => {
     expect(dialogPlan({ kind: 'styleTo', lang: 'ko' })).toMatchObject({ options: { title: '스타일 내보내기', filters: [{ name: 'OVS 스타일 (.ovsstyle)' }] } })
   })
 
+  it('opens and saves subtitle files, and lets them in with the media', () => {
+    const open = dialogPlan({ kind: 'subtitleFile' })
+    expect(open).toMatchObject({ type: 'open', options: { title: 'Import subtitles', properties: ['openFile'], filters: [{ extensions: ['srt', 'vtt'] }, { name: 'All files' }] } })
+    expect(dialogPlan({ kind: 'subtitlesTo', defaultPath: 'C:/p/영상.srt', lang: 'ko' })).toMatchObject({
+      type: 'save',
+      options: { title: '자막 파일로 저장', defaultPath: 'C:/p/영상.srt', filters: [{ extensions: ['srt'] }, { extensions: ['vtt'] }] },
+    })
+    const media = dialogPlan({ kind: 'importMedia' })
+    expect(media?.type === 'open' && media.options.filters?.[0]?.extensions).toEqual(expect.arrayContaining(['mp4', 'srt', 'vtt']))
+  })
+
   it('refuses anything else', () => {
     expect(dialogPlan({ kind: 'readFile', path: 'C:/secret' })).toBeNull()
     expect(dialogPlan(null)).toBeNull()
