@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Layout } from '../src/panels/Layout'
 import { systemName } from '../src/report'
 import { useStudio } from '../src/store'
+import { checkForUpdates } from '../src/updates'
 import { EMPTY_CHAT } from '../src/chat'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -13,15 +14,16 @@ type State = { kind: string; version?: string; percent?: number; message?: strin
 let emit: (s: State) => void = () => {}
 let posts: { url: string; body: unknown }[] = []
 
-function bridge(info: Partial<{ state: State; prefs: { auto: boolean; beta: boolean }; version: string; whatsNew: { version: string; notes: string } | null; reopen: string | null }> = {}) {
+function bridge(info: Partial<{ state: State; prefs: { auto: boolean; beta: boolean }; version: string; whatsNew: { version: string; notes: string } | null; reopen: string | null; installs: boolean }> = {}) {
   const updates = {
-    get: vi.fn(() => ({ state: { kind: 'idle' }, prefs: { auto: true, beta: false }, version: '0.1.0', whatsNew: null, reopen: null, ...info })),
+    get: vi.fn(() => ({ state: { kind: 'idle' }, prefs: { auto: true, beta: false }, version: '0.1.0', whatsNew: null, reopen: null, installs: true, ...info })),
     onState: vi.fn((cb: (s: State) => void) => {
       emit = (s) => act(() => cb(s))
       return () => {}
     }),
     check: vi.fn(),
     install: vi.fn(),
+    openPage: vi.fn(),
     setPrefs: vi.fn(),
     seenWhatsNew: vi.fn(),
   }
@@ -46,6 +48,33 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   delete (window as unknown as { ovsDesktop?: unknown }).ovsDesktop
+})
+
+// A Mac: OVS cannot replace itself there.
+describe('a newer version OVS cannot install by itself', () => {
+  it('is told with a button to its page; Later puts it away, asking brings it back', () => {
+    const b = bridge({ installs: false })
+    render(<Layout />)
+    emit({ kind: 'available', version: '0.3.0' })
+    expect(screen.getByText('OVS 0.3.0 is out.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Update' })).toBe(null)
+    fireEvent.click(screen.getByRole('button', { name: 'Download page' }))
+    expect(b.openPage).toHaveBeenCalledTimes(1)
+    expect(b.install).not.toHaveBeenCalled()
+    act(() => useStudio.setState({ updateLater: true }))
+    act(() => checkForUpdates())
+    expect(useStudio.getState().updateLater).toBe(false)
+  })
+
+  it('found by an asked check, is told by the strip alone', () => {
+    const b = bridge({ installs: false })
+    render(<Layout />)
+    act(() => checkForUpdates())
+    expect(b.check).toHaveBeenCalledTimes(1)
+    act(() => useStudio.setState({ updateLater: true }))
+    emit({ kind: 'available', version: '0.3.0' })
+    expect(useStudio.getState()).toMatchObject({ updateLater: false, updateAsked: false, toast: null })
+  })
 })
 
 describe('the update strip', () => {
@@ -210,6 +239,16 @@ describe('Settings › Updates', () => {
     expect(screen.getByText('Installed version: 0.1.0')).toBeTruthy()
     // The updater installs what it downloaded on quit, without asking (updater.ts: autoInstallOnAppQuit).
     expect(screen.getByText('A new version is installed when you close OVS.')).toBeTruthy()
+  })
+
+  it('says that a new version is yours to install where OVS cannot do it', () => {
+    bridge({ installs: false })
+    render(<Layout />)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'File' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Settings/ }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Updates' }))
+    expect(screen.getByText('OVS tells you when a new version is out. You download and install it yourself.')).toBeTruthy()
+    expect(screen.queryByText('A new version is installed when you close OVS.')).toBe(null)
   })
 })
 

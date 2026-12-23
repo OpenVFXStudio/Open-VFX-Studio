@@ -346,7 +346,7 @@ function Updates() {
         <input type="checkbox" checked={prefs.auto} onChange={(e) => change({ auto: e.target.checked })} />
         <span>{m.auto}</span>
       </label>
-      <p className="settings-hint">{m.autoHint}</p>
+      <p className="settings-hint">{info.installs ? m.autoHint : m.autoHintTells}</p>
       <label className="settings-check">
         <input type="checkbox" checked={prefs.beta} onChange={(e) => change({ beta: e.target.checked })} />
         <span>{m.beta}</span>

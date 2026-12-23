@@ -36,7 +36,9 @@ export function watchUpdates(): () => void {
   return b.onState((s) => {
     const st = useStudio.getState()
     useStudio.setState({ update: s })
-    if (st.updateAsked) {
+    // The strip itself is the answer, also when it was put away before.
+    if (st.updateAsked && s.kind === 'available') useStudio.setState({ updateAsked: false, updateLater: false })
+    else if (st.updateAsked) {
       const line = outcome(s)
       if (line) {
         useStudio.setState({ updateAsked: false })
@@ -58,7 +60,7 @@ export function checkForUpdates(): void {
     st.showToast(t().updates.readyToast(st.update.version))
     return
   }
-  useStudio.setState({ updateAsked: true })
+  useStudio.setState(st.update.kind === 'available' ? { updateLater: false } : { updateAsked: true })
   b.check()
 }
 
@@ -67,6 +69,8 @@ export function checkForUpdates(): void {
 export function installUpdate(): void {
   updatesBridge()?.install(useStudio.getState().dir ?? null)
 }
+
+export const openDownloadPage = (): void => updatesBridge()?.openPage()
 
 export function closeWhatsNew(): void {
   updatesBridge()?.seenWhatsNew()
