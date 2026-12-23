@@ -68,7 +68,7 @@ describe('RenderDialog', () => {
 
   it('says which tracks are heard while one is solo, from the video that is rendered', () => {
     const track = (id: string, name: string, on: object = {}) => ({ id, name, kind: 'audio', muted: false, items: [], ...on })
-    const main = (...tracks: object[]) => useStudio.setState({ project: { name: 'My Intro', width: 1920, height: 1080, fps: 30, mainSequence: 's1' } as never, sequences: new Map([['s1', { id: 's1', tracks }]]) as never })
+    const main = (...tracks: object[]) => useStudio.setState({ project: { name: 'My Intro', width: 1920, height: 1080, fps: 30, mainSequence: 's1' } as never, currentSequence: 's1', sequences: new Map([['s1', { id: 's1', tracks }]]) as never })
     main(track('a', 'Voice'), track('b', 'Music'))
     render(<RenderDialog onClose={() => {}} />)
     expect(screen.queryByText(/solo/i)).toBeNull()

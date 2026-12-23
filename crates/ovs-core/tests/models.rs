@@ -832,6 +832,23 @@ async fn captions_go_on_the_sequence_and_the_clips_asked_for() {
     };
     let there = s.core.api("GET", "/api/sequence/other", None).await.json();
     assert_eq!(on(there), [315, 420]);
+    // Clips say where they are. Without them the captions go on the timeline that was open when they were asked for.
+    let r = ask(json!({"clips": ["one"]})).await;
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 2, "{done}");
+    let open = |id: &str| {
+        s.core
+            .post("/api/timelines", json!({"do": "open", "timeline": id}))
+    };
+    assert_eq!(open("other").await.status, 200);
+    let r = ask(json!({})).await;
+    assert_eq!(open(&s.seq).await.status, 200);
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 4, "{done}");
+    let there = s.core.api("GET", "/api/sequence/other", None).await.json();
+    let mut starts = on(there);
+    starts.sort();
+    assert_eq!(starts, [15, 15, 120, 120, 315, 315, 420, 420]);
     let path = format!("/api/sequence/{}", s.seq);
     assert!(on(s.core.api("GET", &path, None).await.json()).is_empty());
 }

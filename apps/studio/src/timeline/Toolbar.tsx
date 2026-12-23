@@ -8,6 +8,7 @@ import { AgentWorkBar } from '../panels/AgentWorkBar'
 import { useStudio } from '../store'
 import { command, tooltip, type CommandId } from './commands'
 import { TimelinePanelButtons } from '../workspace/TimelinePanels'
+import { TimelineSwitch } from './TimelineSwitch'
 import { fitFramesPerPx, zoomAtPart, zoomPart } from './hitTest'
 import type { TimelineView } from './useTimelineView'
 
@@ -53,6 +54,7 @@ export function Toolbar({ tv, tracks, fps, onDone }: { tv: Pick<TimelineView, 'v
   const part = zoomPart(tv.view.framesPerPx, fitted)
   return (
     <div className="tl-toolbar" role="toolbar" aria-label={m.timeline.toolbar} data-testid="timeline-toolbar">
+      <TimelineSwitch />
       {GROUPS.map((ids) => (
         <div key={ids[0]} className="tl-tools">
           {ids.map((id) => (

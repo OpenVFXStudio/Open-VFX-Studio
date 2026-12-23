@@ -134,6 +134,13 @@ const rich = (): WireState =>
     { op: 'addMarker', sequence: SEQ, marker: { id: 'mk0', at: 3, label: 'start', kind: 'marker' } },
   ])
 
+/** twoClips + a child sequence that holds a clip. */
+const filled = (): WireState =>
+  build(twoClips(), [
+    { op: 'addSequence', sequence: { id: 'q-child', name: 'Child', tracks: [{ id: 'ct1', kind: 'video', name: 'V1', muted: false, items: [] }], markers: [], comments: [comment('mc')] } },
+    { op: 'addItem', sequence: 'q-child', track: 'ct1', item: clip('inner', 0, 0, 60) },
+  ])
+
 /** twoClips + a child sequence and one item of every type (scene, caption, nested sequence). */
 const mixed = (): WireState =>
   build(twoClips(), [
@@ -565,7 +572,12 @@ function errors() {
     ['Invalid: addAsset with a negative duration', { op: 'addAsset', asset: asset('a5', -1) }, 'Invalid'],
     ['Invalid: setAsset that tries to change the id', { op: 'setAsset', asset: 'a1', patch: { id: 'a2' } } as unknown as Op, 'Invalid'],
     ['Invalid: addSequence with an id that exists', { op: 'addSequence', sequence: emptySeq(SEQ) }, 'Invalid'],
-    ['Invalid: removeSequence of the main sequence', { op: 'removeSequence', sequence: SEQ }, 'Invalid'],
+    ['Invalid: removeSequence of the last sequence', { op: 'removeSequence', sequence: SEQ }, 'Invalid'],
+    ['NotFound: setSequence of a missing sequence', { op: 'setSequence', sequence: 'nope', patch: { name: 'X' } }, 'NotFound'],
+    ['Invalid: setSequence without a patch', { op: 'setSequence', sequence: SEQ } as unknown as Op, 'Invalid'],
+    ['Invalid: setSequence that sets nothing', { op: 'setSequence', sequence: SEQ, patch: {} }, 'Invalid'],
+    ['Invalid: setSequence with an empty name', { op: 'setSequence', sequence: SEQ, patch: { name: ' ' } }, 'Invalid'],
+    ['Invalid: setSequence with a field it does not have', { op: 'setSequence', sequence: SEQ, patch: { tracks: [] } } as unknown as Op, 'Invalid'],
   ]
   for (const [name, op, want] of bad) ops(F, name, two, [op], { want })
   ops(F, 'a failing op in a batch of three leaves the state unchanged (all-or-nothing)', two, [
@@ -659,6 +671,10 @@ function context() {
   ops(G, 'addSequence at an index (internal)', r, [{ op: 'addSequence', sequence: emptySeq('qI'), index: 1 }])
   ops(G, 'removeSequence removes an unused sequence', r, [{ op: 'removeSequence', sequence: 'q9' }])
   ops(G, 'removeSequence of a sequence a nested item still uses is Invalid', mixed(), [{ op: 'removeSequence', sequence: 'q-child' }], { want: 'Invalid' })
+  ops(G, 'removeSequence of the main one makes the first of the rest the main one', r, [{ op: 'removeSequence', sequence: SEQ }])
+  ops(G, 'setSequence renames', r, [{ op: 'setSequence', sequence: 'q9', patch: { name: '예고편' } }])
+  ops(G, 'a sequence cannot nest one it lies in', mixed(), [{ op: 'addItem', sequence: 'q-child', track: 'ct1', item: { id: 'loop', type: 'sequence', start: 0, sequence: SEQ, in: 0, out: 10 } }], { want: 'Invalid' })
+  ops(G, 'removeSequence with an item another holds the lock of is Locked', filled(), [{ op: 'removeSequence', sequence: 'q-child' }], { locks: { inner: agent }, want: 'Locked' })
   ops(G, 'dirtySequences lists every touched sequence once, in first-touched order', r, [
     { op: 'addSequence', sequence: emptySeq('qA') },
     { op: 'addMarker', sequence: SEQ, marker: { id: 'mm', at: 1, label: 'x', kind: 'marker' } },
@@ -695,6 +711,14 @@ const inverseTable = (): Array<[string, WireState, Op[]]> => {
     ['setAsset', b, [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }]],
     ['addSequence', b, [{ op: 'addSequence', sequence: nested }]],
     ['removeSequence', b, [{ op: 'removeSequence', sequence: 'q9' }]],
+    ['removeSequence of the main one, with its clips', b, [{ op: 'removeSequence', sequence: SEQ }]],
+    ['removeSequence after its clip was moved, and of the clip that held it', filled(), [
+      { op: 'addItem', sequence: SEQ, track: V1, item: { id: 'n1', type: 'sequence', start: 200, sequence: 'q-child', in: 0, out: 60 } },
+      { op: 'moveItem', sequence: 'q-child', item: 'inner', start: 40 },
+      { op: 'deleteItem', sequence: SEQ, item: 'n1' },
+      { op: 'removeSequence', sequence: 'q-child' },
+    ]],
+    ['setSequence', b, [{ op: 'setSequence', sequence: 'q9', patch: { name: 'Teaser' } }]],
     ['removeTrack', b, [{ op: 'deleteItem', sequence: SEQ, item: 'k' }, { op: 'removeTrack', sequence: SEQ, track: CC }]],
     ['a mixed batch touching one item repeatedly', b, [
       mv('c1', 100),
@@ -1226,6 +1250,26 @@ function history() {
     w.apply([{ op: 'addMarker', sequence: 'qX', marker: { id: 'mx', at: 1, label: 'x', kind: 'marker' } }], human, 'mark qX', null)
     hist(G, 'R35 undoing an added sequence that someone edited afterwards is a conflict (sequence:<id>)', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['sequence:qX']) })
     hist(G, 'R35 force skips the edited sequence', w, { runId: 'r1' }, { force: true })
+  }
+  {
+    // A run that fills a sequence and removes another: its undo brings that one back with its clips.
+    const w = new World()
+    w.apply([{ op: 'addSequence', sequence: { id: 'q2', name: 'Two', tracks: [{ id: 't2', kind: 'video', name: 'V', muted: false, items: [] }], markers: [], comments: [] } }, { op: 'addItem', sequence: 'q2', track: 't2', item: clip('d1', 0, 0, 30) }], human, 'add q2', null)
+    w.beginRun('r1', agent, 'tidy')
+    w.apply([{ op: 'moveItem', sequence: 'q2', item: 'd1', start: 50 }], agent, 'move d1', 'r1')
+    w.apply([{ op: 'removeSequence', sequence: 'q2' }], agent, 'delete Two', 'r1')
+    hist(G, 'a run that changed a sequence and removed it undoes both', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.undo({ runId: 'r1' })
+    hist(G, 'the undo of a removed sequence can be undone', w, { entryId: w.entries.at(-1)!.id }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'rename')
+    w.apply([{ op: 'setSequence', sequence: SEQ, patch: { name: 'Film' } }], agent, 'rename', 'r1')
+    w.apply([mv('c1', 100)], human, 'move c1', null)
+    hist(G, 'undoing a name keeps later edits in that sequence', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setSequence', sequence: SEQ, patch: { name: 'My film' } }], human, 'rename again', null)
+    hist(G, 'R35 a sequence renamed again afterwards is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, [`sequence:${SEQ}`]) })
   }
   {
     const w = new World()

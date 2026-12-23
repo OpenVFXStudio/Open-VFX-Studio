@@ -219,7 +219,7 @@ export const screens: Pick<Messages, Screens> = {
     saving: '正在保存…',
     closePanel: (name) => z`关闭${name}`,
     tabs: { video: '视频', effects: '效果', colour: '调色', sound: '音频', speed: '速度' },
-    kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '序列', blur: '遮挡区域', adjustment: '调整片段' },
+    kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '时间轴', blur: '遮挡区域', adjustment: '调整片段' },
     moreSelected: (n) => `另选中 ${n} 个`,
     onlyThis: '只会更改这一个',
     nothingToSet: '这里没有可更改的内容。',
@@ -987,7 +987,7 @@ export const screens: Pick<Messages, Screens> = {
       track: (n) => `${n} 条轨道`,
       comment: (n) => `${n} 条批注`,
       marker: (n) => `${n} 个标记`,
-      sequence: (n) => `${n} 个序列`,
+      sequence: (n) => `${n} 个时间轴`,
       asset: (n) => `${n} 个媒体文件`,
     },
     // "2 项内容和 1 条轨道": every part begins with its number

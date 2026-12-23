@@ -335,9 +335,9 @@ async fn ensure_core() -> R<CoreClient> {
     })
 }
 
-async fn main_sequence_id(c: &CoreClient) -> R<String> {
+async fn open_sequence_id(c: &CoreClient) -> R<String> {
     let p = c.request("GET", "/api/project", None).await?;
-    Ok(js_str(&p["project"]["mainSequence"]))
+    Ok(js_str(&p["openSequence"]))
 }
 
 fn open_url(url: &str) {
@@ -730,7 +730,7 @@ pub async fn run(cli: Cli) -> R<()> {
             let c = need_core().await?;
             let id = match sequence {
                 Some(s) => s,
-                None => main_sequence_id(&c).await?,
+                None => open_sequence_id(&c).await?,
             };
             let seq = c
                 .request("GET", &format!("/api/sequence/{id}"), None)

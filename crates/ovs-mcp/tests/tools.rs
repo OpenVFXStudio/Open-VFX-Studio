@@ -17,9 +17,10 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 134] = [
+const NAMES: [&str; 135] = [
     "get_project",
     "get_timeline",
+    "edit_timelines",
     "get_frame",
     "list_assets",
     "import_media",

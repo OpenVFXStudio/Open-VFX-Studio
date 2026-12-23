@@ -79,12 +79,9 @@ async fn points(State(app): State<AppState>, uri: Uri) -> J {
     Ok(Json(out))
 }
 
-/// The sequence named, or the main one.
+/// The sequence named, or the open one.
 fn sequence(app: &AppState, given: Option<String>) -> ApiResult<String> {
-    match given {
-        Some(s) => Ok(s),
-        None => Ok(app.svc.require()?.1.project.main_sequence.clone()),
-    }
+    given.map_or_else(|| app.svc.open_sequence(), Ok)
 }
 
 /// The key time of clip `c`, `t` frames after its start.

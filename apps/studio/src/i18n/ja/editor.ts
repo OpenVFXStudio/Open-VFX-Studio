@@ -482,7 +482,7 @@ export const editorJa: Pick<Messages, Part> = {
       track: (n) => `トラック${n}本`,
       comment: (n) => `コメント${n}件`,
       marker: (n) => `マーカー${n}個`,
-      sequence: (n) => `シーケンス${n}個`,
+      sequence: (n) => `タイムライン${n}個`,
       asset: (n) => `メディア${n}件`,
     },
     list: (parts) => f.list(parts),

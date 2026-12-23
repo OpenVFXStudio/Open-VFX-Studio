@@ -81,6 +81,11 @@ pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
                 .find(|k| o.contains_key(*k));
             only.filter(|_| name.and_then(Value::as_str) == Some("setProject"))
         });
+        let internal = internal.or_else(|| {
+            let main =
+                o.contains_key("main") && name.and_then(Value::as_str) == Some("addSequence");
+            main.then_some("main")
+        });
         if let Some(field) = internal {
             let shown = match name {
                 Some(Value::String(s)) => s.clone(),
@@ -194,6 +199,8 @@ impl ServiceOpts {
 struct Inner {
     dir: Option<PathBuf>,
     state: Option<Arc<State>>,
+    /// The timeline a person looks at (`timelines.rs`); it may be gone since: [`ProjectService::open_sequence`].
+    open_seq: Option<String>,
     history: History,
     locks: IndexMap<String, Lock>,
     rev: u64,
@@ -521,6 +528,79 @@ impl ProjectService {
         }
     }
 
+    /// The timeline that is open: what everything works on that names none. The main one while none was opened, or
+    /// when that one is gone.
+    pub fn open_sequence(&self) -> ApiResult<String> {
+        let g = self.lock();
+        let state = g.state.as_ref().ok_or_else(ApiError::no_project)?;
+        Ok(match &g.open_seq {
+            Some(id) if state.sequences.contains_key(id) => id.clone(),
+            _ => state.project.main_sequence.clone(),
+        })
+    }
+
+    /// Opens timeline `id` in every window, and remembers it with the project. No edit: undo does not know of it.
+    pub fn open_timeline(&self, id: &str) -> ApiResult<()> {
+        let mut g = self.lock();
+        let (Some(dir), Some(state)) = (g.dir.clone(), g.state.clone()) else {
+            return Err(ApiError::no_project());
+        };
+        if !state.sequences.contains_key(id) {
+            return Err(ApiError::not_found(format!("timeline {id} not found")));
+        }
+        if g.open_seq.as_deref() == Some(id) {
+            return Ok(());
+        }
+        g.open_seq = Some(id.to_string());
+        // A few bytes, in the order they were opened in.
+        crate::timelines::remember(&dir, id);
+        self.bus.emit(&CoreEvent::Timeline {
+            sequence: id.to_string(),
+        });
+        Ok(())
+    }
+
+    /// What a person takes back or does again is shown: when it is all in other timelines, the first of them opens; one
+    /// that comes back opens in any case.
+    fn show_changed(&self, ops: &[Value]) {
+        let Ok(open) = self.open_sequence() else {
+            return;
+        };
+        let back = (ops.iter())
+            .filter(|o| o["op"] == "addSequence")
+            .find_map(|o| o["sequence"]["id"].as_str());
+        // An op names its timeline, `restoreItems` one for each item.
+        let mut about = (ops.iter()).flat_map(|o| {
+            let items = o["items"].as_array().into_iter().flatten();
+            std::iter::once(o).chain(items)
+        });
+        let of = |o: &Value| o["sequence"].as_str().map(str::to_string);
+        let show = match back {
+            Some(id) => Some(id.to_string()),
+            None if about.clone().filter_map(of).any(|s| s == open) => None,
+            None => about.find_map(of),
+        };
+        if let Some(id) = show {
+            // One that is gone (its making was undone) leaves the main one open.
+            let _ = self.open_timeline(&id);
+        }
+    }
+
+    /// The timeline item `id` lies in (an item's id is unique in a project).
+    pub fn sequence_of(&self, id: &str) -> ApiResult<String> {
+        let (_, state) = self.require()?;
+        let holds = |s: &&ovs_project::Sequence| {
+            s.tracks
+                .iter()
+                .any(|t| t.items.iter().any(|i| i.id() == id))
+        };
+        let found = state.sequences.values().find(holds);
+        Ok(match found {
+            Some(s) => s.id.clone(),
+            None => self.open_sequence()?,
+        })
+    }
+
     /// Like [`require`](Self::require), with the revision of that snapshot.
     pub fn snapshot(&self) -> ApiResult<(PathBuf, Arc<State>, u64)> {
         let g = self.lock();
@@ -550,6 +630,8 @@ impl ProjectService {
             // Write pending changes first: reopening the same folder must see them.
             self.flush().await?;
             let loaded = read_project(&abs).await?;
+            let d = abs.clone();
+            let open_seq = blocking(move || crate::timelines::remembered(&d)).await?;
             restored.extend(loaded.restored);
             // No save under way: one that failed now could not keep what it took any more.
             let _turn = self.save_lock.lock().await;
@@ -562,6 +644,7 @@ impl ProjectService {
             self.jobs.project_is(Some(&abs));
             g.dir = Some(abs);
             g.state = Some(Arc::new(loaded.state));
+            g.open_seq = open_seq;
             g.rev += 1; // a different project state: bump so no client mistakes it for the previous one
             g.history = loaded.history;
             // Runs of this core belong to the project they were begun in: one left there was cut short, not in progress.
@@ -617,6 +700,7 @@ impl ProjectService {
             self.jobs.project_is(None);
             g.dir = None;
             g.state = None;
+            g.open_seq = None;
             g.restored.clear();
             g.rev += 1;
             g.saved_rev = g.rev;
@@ -1020,6 +1104,10 @@ impl ProjectService {
             self.emit_comments(&out.ops);
         }
         self.history_changed(inner, out.changed, vec![]);
+        drop(g);
+        if actor.kind == ActorKind::Human {
+            self.show_changed(&out.ops);
+        }
         Ok(UndoResult {
             undone: out.undone,
             conflicts: out.conflicts,

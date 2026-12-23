@@ -8,6 +8,7 @@ import { cutsFr } from './fr/cuts'
 import { filtersFr } from './fr/filters'
 import { needsFr } from './fr/needs'
 import { noiseFr, noiseJobsFr } from './fr/noise'
+import { timelinesFr } from './timelines'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
 import { spokenFr } from './fr/spoken'
@@ -397,7 +398,7 @@ export const fr: Messages = {
     saving: 'Enregistrement…',
     closePanel: (name: string) => `Fermer : ${name}`,
     tabs: { video: 'Vidéo', effects: 'Effets', colour: 'Couleur', sound: 'Son', speed: 'Vitesse' },
-    kind: { video: 'Vidéo', audio: 'Audio', image: 'Image', scene: 'Graphisme', caption: 'Sous-titre', sequence: 'Séquence', blur: 'Zone masquée', adjustment: 'Clip d’effets' },
+    kind: { video: 'Vidéo', audio: 'Audio', image: 'Image', scene: 'Graphisme', caption: 'Sous-titre', sequence: 'Timeline', blur: 'Zone masquée', adjustment: 'Clip d’effets' },
     moreSelected: (n: number) => s(n, 'autre sélectionné', 'autres sélectionnés'),
     onlyThis: 'Seul celui-ci change',
     nothingToSet: 'Rien à modifier ici.',
@@ -1669,6 +1670,7 @@ export const fr: Messages = {
       set_master: 'Modifier le niveau du master',
       set_sound: 'Modifier le son des clips',
       remove_noise: 'Retirer le bruit',
+      edit_timelines: 'Gérer les timelines',
       set_ducking: 'Baisser la musique sous la voix',
       mark_beats: 'Marquer les temps de la musique',
       measure_loudness: 'Mesurer le volume perçu',
@@ -1912,14 +1914,15 @@ export const fr: Messages = {
       addComment: 'Ajouter une remarque',
       addItem: 'Ajouter à la timeline',
       addMarker: 'Ajouter un marqueur',
-      addSequence: 'Ajouter une séquence',
+      addSequence: 'Nouvelle timeline',
       addTrack: 'Ajouter une piste',
       deleteItem: 'Supprimer',
       moveItem: 'Déplacer',
       removeAsset: 'Retirer un média',
       removeComment: 'Supprimer une remarque',
       removeMarker: 'Supprimer un marqueur',
-      removeSequence: 'Supprimer une séquence',
+      removeSequence: 'Supprimer une timeline',
+      setSequence: 'Renommer une timeline',
       removeTrack: 'Supprimer une piste',
       moveTrack: 'Déplacer une piste',
       setMarker: 'Modifier un marqueur',
@@ -2120,6 +2123,7 @@ export const fr: Messages = {
   cuts: cutsFr,
   filters: filtersFr,
   noise: noiseFr,
+  timelines: timelinesFr,
   projectSettings: projectFr,
   ...alertsFr,
   ...collectionFr,
@@ -2240,7 +2244,7 @@ export const fr: Messages = {
       track: (n: number) => s(n, 'piste', 'pistes'),
       comment: (n: number) => s(n, 'remarque', 'remarques'),
       marker: (n: number) => s(n, 'marqueur', 'marqueurs'),
-      sequence: (n: number) => s(n, 'séquence', 'séquences'),
+      sequence: (n: number) => s(n, 'timeline', 'timelines'),
       asset: (n: number) => s(n, 'média', 'médias'),
     },
     list: (parts: readonly string[]) => f.and(parts),

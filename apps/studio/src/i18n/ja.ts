@@ -13,6 +13,7 @@ import { collectionJa, filtersJa, needsJa, noiseJa, spokenJa, trackJa } from './
 import { pastedJa } from './pasted'
 import { wordsJa } from './ja/words'
 import { workJa } from './ja/work'
+import { timelinesJa } from './timelines'
 
 export const ja: Messages = {
   app: { name: 'Open VFX Studio' },
@@ -36,6 +37,7 @@ export const ja: Messages = {
   cuts: cutsJa,
   filters: filtersJa,
   noise: noiseJa,
+  timelines: timelinesJa,
   projectSettings: projectJa,
   ...alertsJa,
   ...collectionJa,

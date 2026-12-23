@@ -7,6 +7,7 @@ import { useFocusBack } from '../ui/Leave'
 import { api } from '../api'
 import { plainError } from '../errors'
 import { suggestedRenderPath } from '../actions'
+import { severalNamed } from '../timeline/timelines'
 import { hasPickers, pick } from '../desktop'
 import { t as words, useT } from '../i18n'
 import { useStudio } from '../store'
@@ -69,12 +70,15 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   const lang = useStudio((s) => s.lang)
   const project = useStudio((s) => s.project)
   const dir = useStudio((s) => s.dir)
-  const tracks = useStudio((s) => (s.project ? s.sequences.get(s.project.mainSequence)?.tracks : undefined))
+  const tracks = useStudio((s) => s.sequences.get(s.currentSequence ?? '')?.tracks)
   // Solo is kept in the project and holds in the render, so a track left on solo is said here.
   const solo = tracks?.some((t) => t.solo) ? tracks.flatMap((t, i) => (t.solo && !t.muted ? [trackCalled(tracks, i)] : [])) : null
-  // The in / out range, when it is on the video that is rendered (another sequence may be shown) and holds some of it.
-  const range = useStudio((s) => (s.project && s.currentSequence === s.project.mainSequence ? s.range : null))
-  const markers = useStudio((s) => (s.project ? s.sequences.get(s.project.mainSequence)?.markers : undefined))
+  // The in / out range, when it holds some of the video.
+  const range = useStudio((s) => s.range)
+  // The timeline that is open is the one exported: with several, the file's name says which.
+  const timeline = useStudio(severalNamed)
+  const sequence = useStudio((s) => s.currentSequence)
+  const markers = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence)?.markers : undefined))
   const end = contentEnd((tracks ?? []).filter((t) => !t.muted))
   const span = playSpan(range, end)
   const part = range && range.in < end && (span.from > 0 || span.to < end) ? span : null
@@ -104,7 +108,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   }, [])
   const [alphaOn, setAlpha] = useState(false)
   const alpha = alphaOn && takesAlpha(format)
-  const suggested = withExt(suggestedRenderPath(dir, project?.name) ?? '', format)
+  const suggested = withExt(suggestedRenderPath(dir, project?.name, timeline) ?? '', format)
   // Lined up for several places, each file says which it is for.
   const forPlace = place !== 'project' && hasPicture(format) ? suggested.replace(/(\.[^./\\]*)$/, `-${place}$1`) : suggested
   const path = given ?? (chosen && suggested ? partFile(forPlace, chosen.from, chosen.to, fps) : forPlace)
@@ -141,6 +145,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
     try {
       await api.post('/api/render', {
         outFile: path.trim(),
+        ...(timeline ? { sequence } : {}),
         ...(!hasPicture(format) ? {} : place === 'project' ? { size: shownSize || projectShort } : { preset: place }),
         ...(hasQuality(format) ? { quality } : {}),
         ...(format === 'h264' ? {} : { format }),

@@ -8,3 +8,4 @@ mod session;
 mod sound;
 mod styles_tools;
 mod timeline;
+mod timelines;

@@ -251,6 +251,8 @@ export type CoreEvent =
   /** A save ended: every edit up to `rev` is in the project's folder, or (`problem`) the ones after it are not. */
   | { type: 'save'; rev: number; problem: SaveProblem | null }
   | ({ type: 'agent_work' } & AgentWork)
+  /** Timeline `sequence` was opened (here, in another window, by an agent or an undo). */
+  | { type: 'timeline'; sequence: string }
   /** The account with another service changed (a sign-in ended: `signIn`; a token saved, a disconnect, a check);
    *  Settings > Accounts and the model store listen (`ovs:account`). */
   | { type: 'account'; provider: string; signIn?: string; account: unknown; error?: { code: string; message: string } }
@@ -584,6 +586,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
   /** The newest revision in the project's folder; and the last `save` event since a snapshot was asked for. */
   let savedRev = 0
   let heardSave: Extract<CoreEvent, { type: 'save' }> | null = null
+  /** The timeline that is open, as the core last said. It can be one whose making is still on its way here. */
+  let opened: string | null = null
   let pending: Pending[] = []
   /** The batch in `pending` that is still being made, and which edit it is. */
   let held: { of: string; batch: Pending; name: string | undefined } | null = null
@@ -642,11 +646,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       pending = pending.filter((p) => p.rev === null || p.rev > confirmedRev)
       const { state: cur, kept, refused } = replay(confirmed, pending)
       pending = kept
-      const cs = get().currentSequence
+      const has = (id: string | null) => id !== null && cur.sequences.has(id)
+      const cs = has(opened) ? opened : has(get().currentSequence) ? get().currentSequence : cur.project.mainSequence
       set({
         project: cur.project,
         sequences: cur.sequences,
-        currentSequence: cs && cur.sequences.has(cs) ? cs : cur.project.mainSequence,
+        currentSequence: cs,
         unsaved: unsaved(),
         ...(refused && !quiet ? editRefused(refused) : {}),
       })
@@ -669,9 +674,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
     }
 
     /** A consistent snapshot: the project and every sequence must carry the same revision, else refetch. */
-    const fetchServerState = async (): Promise<OpState & { dir: string; rev: number; savedRev?: number; saveProblem?: SaveProblem }> => {
+    const fetchServerState = async (): Promise<OpState & { dir: string; rev: number; savedRev?: number; saveProblem?: SaveProblem; openSequence?: string }> => {
       for (;;) {
-        const { dir, project, rev, savedRev, saveProblem } = await api.get<{ dir: string; project: Project; rev: number; savedRev?: number; saveProblem?: SaveProblem }>('/api/project')
+        const { dir, project, rev, savedRev, saveProblem, openSequence } = await api.get<{ dir: string; project: Project; rev: number; savedRev?: number; saveProblem?: SaveProblem; openSequence?: string }>('/api/project')
         const sequences = new Map<string, Sequence>()
         let consistent = true
         await Promise.all(
@@ -681,7 +686,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             sequences.set(id, seq as Sequence)
           }),
         )
-        if (consistent) return { dir, project, sequences, rev, savedRev, saveProblem }
+        if (consistent) return { dir, project, sequences, rev, savedRev, saveProblem, openSequence }
       }
     }
 
@@ -705,10 +710,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
               confirmedRev = 0
               pending = []
               buffered = []
+              opened = null
               set({ ...noProject(), historyWaiting: false, ...(get().dir !== null ? LEFT_PROJECT : {}) })
               continue
             }
             confirmed = { project: fresh.project, sequences: fresh.sequences }
+            opened = fresh.openSequence ?? null
             confirmedRev = fresh.rev
             // A save that ended during the fetch is newer than what the snapshot says of it.
             const heard = heardSave as Extract<CoreEvent, { type: 'save' }> | null
@@ -1123,6 +1130,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             )
             return
           }
+          case 'timeline':
+            // While the project is read again, the answer says which one is open; this may be newer.
+            opened = e.sequence
+            if (syncing) syncAgain = true
+            else if (get().sequences.has(e.sequence)) set({ currentSequence: e.sequence })
+            return
           case 'agent_work':
             set({ agentWork: { editing: e.editing, stopped: e.stopped, heardAt: Date.now() } })
             return
@@ -1143,7 +1156,10 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         keepSwitch(what, on)
         set({ [what]: on } as Pick<StudioState, EditSwitch>)
       },
-      setCurrentSequence: (currentSequence) => set({ currentSequence }),
+      setCurrentSequence: (currentSequence) => {
+        opened = currentSequence
+        set({ currentSequence })
+      },
       setTab: (tab) => set({ tab }),
       setAgentOpen: (agentOpen) => set({ agentOpen, ...(agentOpen ? { chatUnread: false } : {}) }),
       toggleAgent: () => get().setAgentOpen(!get().agentOpen),
@@ -1176,13 +1192,18 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       showToast: (toast, about) => set({ toast, toastAbout: about ?? null }),
     }
   })
-  // The range is the sequence's it was set on: another sequence (or project) shows its own, or none.
+  // The range and the playhead are the timeline's they were set on: another one (or another project) shows its own. What
+  // was chosen, and a play that runs, end with the timeline they were on.
   const ranges = new Map<string, TimelineRange | null>()
+  const playheads = new Map<string, number>()
   const shown = (s: StudioState) => `${s.project?.id ?? ''}|${s.currentSequence ?? ''}`
   store.subscribe((s, prev) => {
     if (shown(s) === shown(prev)) return
     ranges.set(shown(prev), prev.range)
     if (s.range === prev.range) store.setState({ range: ranges.get(shown(s)) ?? null })
+    if (!s.project || s.project.id !== prev.project?.id) return
+    playheads.set(shown(prev), prev.playhead)
+    store.setState({ selection: [], cuts: [], vfxPick: null, playing: false, ...(s.playhead === prev.playhead ? { playhead: playheads.get(shown(s)) ?? 0 } : {}) })
   })
   store.subscribe((s, prev) => {
     if (!s.toastAbout) return

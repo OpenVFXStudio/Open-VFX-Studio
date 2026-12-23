@@ -542,7 +542,7 @@ async fn remove_model(State(app): State<AppState>, Path(id): Path<String>) -> J 
 }
 
 /// `{model, inputs, addons?: [{id, strength?, image?, mode?, start?, end?}], actor?, runId?}` → the generate job (its result names the new assets, or the captions added).
-/// For a speech model: `sequence` (an id) puts the captions there and not on the main one, `clips` (item ids) only on
+/// For a speech model: `sequence` (an id) puts the captions there and not on the open one, `clips` (item ids) only on
 /// those clips; `wordsOf` (a caption track): no new captions, the lines there get the times of their words.
 ///
 /// With a look (stage 3b): `{look, model? (the look's), inputs, addons?, withoutMissing?, actor?, runId?}` → the job
@@ -627,7 +627,7 @@ async fn generate_media(State(app): State<AppState>, Body(b): Body) -> J {
         sequence: f.opt_str("sequence")?,
         clips,
     };
-    super::captions::check(&app.svc, &req)?;
+    super::captions::check(&app.svc, &mut req)?;
     Ok(Json(json!(start_generate(&app, req))))
 }
 
