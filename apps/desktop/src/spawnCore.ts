@@ -117,7 +117,7 @@ export async function waitUntilReady<T>(
       await settlesWithin(c.exited, 5000)
       throw new ChildStartError(`${opts.name} did not become ready within ${opts.timeoutMs / 1000} s`, c.stderrTail())
     }
-    await Promise.race([new Promise((r) => setTimeout(r, opts.intervalMs ?? 100)), c.exited])
+    await Promise.race([new Promise((r) => setTimeout(r, opts.intervalMs ?? 15)), c.exited])
   }
 }
 

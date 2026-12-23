@@ -22,7 +22,7 @@ import { LANGUAGE_CHANNEL, LANGUAGE_PREF_CHANNEL, langFromPage, parseSavedLangua
 import { blockLocalWeb } from './net.js'
 import { resolveResources } from './resources.js'
 import { parseUiPrefs, UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL, withUiPref, type UiPrefs } from './uiPrefs.js'
-import { splashHold, splashMedia, splashOptions, splashPage } from './splash.js'
+import { SPLASH_RISE, splashHold, splashMedia, splashOptions, splashPage, splashWait } from './splash.js'
 import { devUserDataDir, onSecondInstance, projectArg } from './instance.js'
 import { ChildStartError, coreHealth, startCoreChild, type CoreChild } from './spawnCore.js'
 import { staleCore } from './staleCore.js'
@@ -47,7 +47,7 @@ let session: CoreSession | null = null
 let win: BrowserWindow | null = null
 /** The loading screen, from start until the studio window is ready. */
 let splash: BrowserWindow | null = null
-let splashShownAt: number | null = null
+let splashSeenAt: number | null = null
 /** The studio's origin (http://127.0.0.1:<port>): a restarted core listens on a new port. */
 let origin = ''
 /** When this shell restarted a core that died (crash-loop guard, recovery.ts). */
@@ -281,14 +281,23 @@ function guard(wc: Electron.WebContents): void {
   wc.on('did-create-window', (child) => guard(child.webContents))
 }
 
-/** Shows the loading screen at once (the core can take seconds to start). */
+/** Makes the loading screen; it comes up when the start takes a while (the core can take seconds). */
 function openSplash(): void {
   const assets = path.join(__dirname, '..', 'assets')
   try {
-    splash = new BrowserWindow({ ...splashOptions(assets), ...devIcon(assets) })
+    const madeAt = Date.now()
+    const made = new BrowserWindow({ ...splashOptions(assets), ...devIcon(assets) })
+    splash = made
     splash.setMenuBarVisibility(false)
-    splashShownAt = Date.now()
     splash.on('closed', () => (splash = null))
+    splash.once('ready-to-show', () =>
+      setTimeout(() => {
+        if (splash !== made || made.isDestroyed()) return // the studio was there first
+        void made.webContents.insertCSS(SPLASH_RISE).catch(() => undefined)
+        made.show()
+        splashSeenAt = Date.now()
+      }, splashWait(madeAt, Date.now())),
+    )
     // A file page (not a data: URL) so it may play the loop from the app's files; removed when the window closes.
     const page = path.join(app.getPath('temp'), `ovs-splash-${process.pid}.html`)
     writeFileSync(page, splashPage(splashMedia(assets, isPackaged())))
@@ -358,6 +367,16 @@ function openRecorder(): void {
   })
 }
 
+/** The window is ready to show with its first paint, which may be the bare ground: this waits for the studio itself, at most
+ *  0.3 s. */
+const studioPainted = (wc: Electron.WebContents): Promise<unknown> =>
+  Promise.race([
+    wc
+      .executeJavaScript("new Promise((r) => new PerformanceObserver((l) => l.getEntriesByName('first-contentful-paint').length && r()).observe({ type: 'paint', buffered: true }))")
+      .catch(() => undefined),
+    new Promise((r) => setTimeout(r, 300)),
+  ])
+
 function openWindow(url: string): void {
   win = new BrowserWindow({
     width: 1440,
@@ -381,10 +400,12 @@ function openWindow(url: string): void {
   guard(wc)
   watchWindow(wc)
   win.once('ready-to-show', () => {
-    setTimeout(() => {
-      if (!smoke) win?.show()
-      closeSplash()
-    }, splashHold(splashShownAt, Date.now()))
+    void studioPainted(wc).then(() =>
+      setTimeout(() => {
+        if (!smoke) win?.show()
+        closeSplash()
+      }, splashHold(splashSeenAt, Date.now())),
+    )
   })
   wc.once('did-finish-load', () => {
     if (smoke) {
