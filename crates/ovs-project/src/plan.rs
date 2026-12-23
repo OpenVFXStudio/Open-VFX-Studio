@@ -1477,7 +1477,12 @@ pub fn detach_audio(
         if clip.beats.is_some() {
             sound["beats"] = json!(true);
         }
-        for (k, v) in [("fadeIn", clip.fade_in), ("fadeOut", clip.fade_out)] {
+        for (k, v) in [
+            ("fadeIn", clip.fade_in),
+            ("fadeOut", clip.fade_out),
+            ("soundFadeIn", clip.sound_fade_in),
+            ("soundFadeOut", clip.sound_fade_out),
+        ] {
             if let Some(v) = v {
                 sound[k] = json!(v);
             }

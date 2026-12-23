@@ -92,6 +92,9 @@ export type ItemPatch = Partial<{
   /** A clip's or scene's fades, in frames; null removes one. */
   fadeIn: number | null
   fadeOut: number | null
+  /** Fades of a clip's sound alone, in frames; null removes one. */
+  soundFadeIn: number | null
+  soundFadeOut: number | null
   /** A blur item's rectangle (project pixels), kind and strength. */
   region: BlurRegion
   kind: BlurItem['kind']
@@ -636,6 +639,8 @@ const SPEED_GROUP = ['speed', 'speedFrom', 'speedCut', 'duration'] as const
 const LOOK_FIELDS = ['transform', 'color', 'effects'] as const
 /** What a clip or scene carries about its edges (cuts.ts). */
 const EDGE_FIELDS = ['transition', 'fadeIn', 'fadeOut'] as const
+/** The fades of a clip's sound alone. */
+const SOUND_FADES = ['soundFadeIn', 'soundFadeOut'] as const
 
 /** Clip fields a Subject-on-top copy takes from its original: the look as it is, and the speed group by the
  *  linked-copy rule (`speedMirrored`). */
@@ -670,8 +675,8 @@ function withKeyIn(item: AdjustmentItem, inFrames: number): AdjustmentItem {
  *  piece of a clip with `link` gets a link of its own (`rightLink`): both halves of a pair split at one frame make two pairs. */
 function splitPieces(seq: Sequence, item: Item, at: number, rightId: string): [Item, Item] {
   const pieces = cutPieces(item, at, rightId)
-  const left = withoutEdge(pieces[0], ['fadeOut', 'transition'])
-  const right = withoutEdge(pieces[1], ['fadeIn'])
+  const left = withoutEdge(pieces[0], ['fadeOut', 'soundFadeOut', 'transition'])
+  const right = withoutEdge(pieces[1], ['fadeIn', 'soundFadeIn'])
   return [left, right.type === 'clip' && right.link !== undefined ? { ...right, link: rightLink(seq, right.link, at) } : right]
 }
 
@@ -687,11 +692,12 @@ function rightLink(seq: Sequence, link: string, at: number): string {
 }
 
 /** A split leaves each fade, and the transition, with the piece whose edge it is on. */
-function withoutEdge(item: Item, fields: ReadonlyArray<(typeof EDGE_FIELDS)[number]>): Item {
-  if ((item.type !== 'clip' && item.type !== 'scene') || fields.every((k) => item[k] === undefined)) return item
-  const next = { ...item }
+function withoutEdge(item: Item, fields: ReadonlyArray<(typeof EDGE_FIELDS | typeof SOUND_FADES)[number]>): Item {
+  if (item.type !== 'clip' && item.type !== 'scene') return item
+  const next: Partial<ClipItem> = { ...item } as ClipItem
+  if (fields.every((k) => next[k] === undefined)) return item
   for (const k of fields) delete next[k]
-  return next
+  return next as Item
 }
 
 function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
@@ -1070,7 +1076,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
       const { track, item } = itemOp(d, op, actor, locks)
       need(isObj(op.patch), 'setItem needs a patch', item.id)
       const allowed: Record<Item['type'], readonly string[]> = {
-        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'steady', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SPEED_GROUP],
+        clip: ['volumeDb', 'transform', 'color', 'effects', 'mask', 'chroma', 'steady', 'shapes', 'asset', 'in', 'out', 'audio', 'linkedTo', 'link', 'sound', 'beats', ...EDGE_FIELDS, ...SOUND_FADES, ...SPEED_GROUP],
         scene: ['transform', 'props', 'in', 'shapes', ...EDGE_FIELDS],
         caption: ['text', 'style', 'look', 'words'],
         sequence: [],
@@ -1104,7 +1110,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           else next.sound = sound
         } else if (k === 'beats' && (v === null || v === false)) delete next.beats
         else if (k === 'shapes' && Array.isArray(v) && v.length === 0) delete next[k]
-        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'steady' || k === 'shapes' || k === 'look' || k === 'words' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
+        else if (v === null && (k === 'mask' || k === 'chroma' || k === 'steady' || k === 'shapes' || k === 'look' || k === 'words' || k === 'linkedTo' || k === 'link' || (EDGE_FIELDS as readonly string[]).includes(k) || (SOUND_FADES as readonly string[]).includes(k) || (SPEED_GROUP as readonly string[]).includes(k))) delete next[k]
         // A scene's in point at its beginning is no in point (absent = 0).
         else if (item.type === 'scene' && k === 'in' && (v === 0 || v === null)) delete next[k]
         else next[k] = v

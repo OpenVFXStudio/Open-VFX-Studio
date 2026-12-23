@@ -619,6 +619,7 @@ export const editing: Editing = {
     previousFrame: 'Voriger Frame',
     nextFrame: 'Nächster Frame',
     loopAll: 'Ganzes Video in Schleife',
+    speed: 'Wiedergabetempo',
     loopRange: 'Bereich in Schleife',
     volume: 'Lautstärke',
     mute: 'Stummschalten',

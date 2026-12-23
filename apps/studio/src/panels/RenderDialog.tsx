@@ -11,6 +11,7 @@ import { severalNamed } from '../timeline/timelines'
 import { hasPickers, pick } from '../desktop'
 import { t as words, useT } from '../i18n'
 import { useStudio } from '../store'
+import { CopyChapters } from '../timeline/CopyChapters'
 import { contentEnd } from '../timeline/hitTest'
 import { playSpan } from '../timeline/marks'
 import { trackCalled } from '../timeline/rows'
@@ -77,6 +78,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   // The timeline that is open is the one exported: with several, the file's name says which.
   const timeline = useStudio(severalNamed)
   const sequence = useStudio((s) => s.currentSequence)
+  const markers = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence)?.markers : undefined))
   const end = contentEnd((tracks ?? []).filter((t) => !t.muted))
   const span = playSpan(range, end)
   const part = range && range.in < end && (span.from > 0 || span.to < end) ? span : null
@@ -279,6 +281,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
             </div>
             {about && <p className="export-note">{about.most ? r.sizeMost(roughBytes(about.bytes)) : r.sizeAbout(roughBytes(about.bytes))}</p>}
             {solo && format !== 'gif' && <p className="render-solo">{r.solo(solo)}</p>}
+            {markers && hasPicture(format) && !gone && <CopyChapters markers={markers} fps={fps} from={chosen?.from ?? 0} to={chosen?.to ?? end} />}
             <ExportsLine onOpen={onClose} />
           </div>
           <div className="np-actions">

@@ -928,6 +928,28 @@ textarea {
   font-size: var(--fs-ui);
   color: var(--ink-2);
 }
+/* The chapters for YouTube: the button, and beside it what is still missing. */
+.copy-chapters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.copy-chapters button {
+  flex: none;
+}
+.copy-chapters p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+.mark-popover .copy-chapters {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.render-dialog .copy-chapters {
+  margin-top: 12px;
+}
 .mark-popover-time {
   font-family: var(--tc);
   font-variant-numeric: tabular-nums;

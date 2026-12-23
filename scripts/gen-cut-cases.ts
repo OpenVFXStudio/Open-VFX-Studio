@@ -11,13 +11,14 @@ import { ASSETS, cap, capWords, clip, commented, marked, projectOf, scene, seque
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'conformance', 'plan')
 const cases: CutCase[] = []
-function add(name: string, tracks: Track[], ranges: [number, number][], o: { tracks?: string[]; markers?: number[]; comments?: number[] } = {}) {
+function add(name: string, tracks: Track[], ranges: [number, number][], o: { tracks?: string[]; markers?: number[]; comments?: number[]; soft?: true } = {}) {
   const input = {
     name,
     state: { project: projectOf(ASSETS), sequences: [commented(marked(sequence(...tracks), ...(o.markers ?? [])), ...(o.comments ?? []))] },
     sequence: 'q1',
     ranges: ranges.map(([start, end]) => ({ start, end })),
     ...(o.tracks ? { tracks: o.tracks } : {}),
+    ...(o.soft ? { soft: o.soft } : {}),
   }
   cases.push({ ...input, expect: runCutCase(structuredClone(input)) })
 }
@@ -50,6 +51,11 @@ add('past the end of everything', [V('V1', abc())], [[80, 200]])
 add('an empty range', [V('V1', abc())], [[20, 20]])
 add('a caption across loses the time of its words with the frames', [V('V1', [clip('a', 0, 100)]), C('C1', [capWords('x', 10, 90, [['One', 0, 20], [' two', 20, 45], [' three', 50, 80]])])], [[40, 60]])
 add('and one the range begins or ends in keeps them where they are said', [V('V1', [clip('a', 0, 100)]), C('C1', [capWords('x', 10, 45, [['One', 0, 20], [' two', 20, 35]]), capWords('y', 50, 90, [['Three', 0, 20], [' four', 20, 40]])])], [[40, 60]])
+add('soft joins: each sound that is cut fades a frame, what has none or is whole does not', [V('V1', [pair('1', 0, 60).v, clip('b', 60, 90), clip('q', 90, 120, { audio: false })]), A('A1', [pair('1', 0, 60).a]), A('A2', [clip('m', 0, 40), clip('n', 40, 120)])], [[20, 40], [80, 100]], { soft: true })
+add('soft joins twice in one clip, and one beside its own fade', [V('V1', [clip('a', 0, 100, { fadeOut: 6 })])], [[20, 30], [50, 60]], { soft: true })
+add('a cut by the words takes the captions whose words go, whole', [V('V1', [clip('a', 0, 120)]), C('C1', [capWords('x', 10, 39, [['One', 0, 28]]), capWords('y', 39, 82, [['Two', 1, 20], [' three', 20, 42]]), capWords('z', 82, 110, [['Four', 2, 25]])]), C('C2', [cap('l', 38, 81), cap('n', 90, 110)]), C('C3', [cap('long', 20, 100)])], [[41, 80]], { soft: true })
+add('and leaves one with a word that stays', [V('V1', [clip('a', 0, 120)]), C('C1', [capWords('x', 10, 70, [['I', 0, 4], [' said', 5, 30], [' so', 31, 58]])])], [[15, 72]], { soft: true })
+add('a soft join cut in two again keeps each fade at its end', [V('V1', [clip('a', 0, 100, { soundFadeIn: 1, soundFadeOut: 1 })])], [[40, 60]])
 
 mkdirSync(OUT, { recursive: true })
 const block = (c: object) => `  {\n${Object.entries(c).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n  }`

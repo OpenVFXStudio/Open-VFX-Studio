@@ -118,6 +118,8 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, out: i64) -> Item {
         transition: None,
         fade_in: None,
         fade_out: None,
+        sound_fade_in: None,
+        sound_fade_out: None,
     })
 }
 
