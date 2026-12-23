@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 
 use ovs_project::cut_range::{cut_ranges, cut_through, merge_ranges};
-use ovs_project::{Project, State, parse_json};
+use ovs_project::{Project, parse_json};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
@@ -101,7 +101,7 @@ impl ToolSession {
                 .to_string());
             }
             let tracks = tracks_of(a, v)?;
-            let state = State::new(project.clone(), vec![v.seq.clone()]);
+            let state = v.state(&project);
             let mut new_id = ovs_project::new_id;
             let plan = cut_ranges(&state, &v.seq.id, &ranges, tracks.as_deref(), words.is_some(), &mut new_id)
                 .map_err(|e| format!("{}: {}", e.code, e.message))?;

@@ -1,5 +1,7 @@
 // A file of Media in the viewer: showing it and going back, its keys, its marks, and Insert and Overwrite at the playhead.
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Asset, ClipItem, Track } from '@ovs/project'
@@ -34,6 +36,14 @@ afterEach(() => {
   cleanup()
   act(clearShown)
   vi.unstubAllGlobals()
+})
+
+it('in a narrow viewer the frame steps make room for Insert and Overwrite', () => {
+  act(() => void src.showSource('a'))
+  render(<SourceViewer mt="t" moved={0} />)
+  expect([...document.querySelectorAll('.source-transport .step')].map((e) => e.getAttribute('aria-label'))).toEqual(['Previous frame', 'Next frame'])
+  const narrow = /@container viewer \(max-width: 450px\) \{([\s\S]*?)\n\}/.exec(readFileSync(join(__dirname, '../src/styles/source.css'), 'utf8').replace(/\r/g, ''))
+  expect(narrow?.[1]).toMatch(/\.source-transport \.step \{\s*display: none;/)
 })
 
 describe('the file and the timeline take turns in the viewer', () => {

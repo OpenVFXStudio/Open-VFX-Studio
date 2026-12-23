@@ -205,7 +205,8 @@ export class History {
     // even if versions happen to line up again (an id deleted and re-added restarts at version 1).
     // Except a cancelled pair: an edit E that is undone together with the entry U that undid it (Ctrl+Z twice on one
     // clip), when E found the item where we expect it and U put it back at the version E left (or, when E deleted it,
-    // brought it back). Pairs nest (E2, E3, U3, U2); the version we expect moves on to the version U left.
+    // brought it back). Pairs nest (E2, E3, U3, U2); the version we expect moves on to the version U left. An undo that
+    // was undone (a redo) has closed its pair; the redo is a pair with what undid it, or an edit in effect.
     const inChain = new Set(chain)
     const from = Math.min(...[...trails.values()].map((t) => t.firstIndex))
     const pairs = new Map<string, { cur: number | undefined; open: { undoer: Entry }[] }>()
@@ -223,12 +224,12 @@ export class History {
         t.maxVersion = Math.max(t.maxVersion, left ?? 0)
         const top = p.open.at(-1)
         const undoer = e.undone ? this.undoerOf(e, i) : undefined
-        if (ok && undoer && !undoer.undone) {
-          p.open.push({ undoer })
-          p.cur = left
-        } else if (ok && top && top.undoer === e) {
+        if (ok && top && top.undoer === e) {
           while (p.open.at(-1)?.undoer === e) p.open.pop()
           if (p.open.some((o) => o.undoer === e)) t.interfered = true
+          p.cur = left
+        } else if (ok && undoer) {
+          p.open.push({ undoer })
           p.cur = left
         } else t.interfered = true
       }

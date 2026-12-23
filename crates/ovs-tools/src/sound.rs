@@ -93,22 +93,29 @@ impl ToolSession {
         if let Some(next) = all.get(PAUSES_TOLD) {
             out["more"] = json!({ "pauses": all.len() - PAUSES_TOLD, "startSec": sec(at(next, "start"), fps) });
         }
-        let unheard = r["unheard"].as_array().filter(|u| fillers && !u.is_empty());
+        // Not listened to at all, or for the words alone.
+        let files: Vec<&Value> = (["unheard", "noUms"].iter())
+            .filter_map(|k| r[*k].as_array())
+            .flatten()
+            .collect();
+        let unheard = (fillers && !files.is_empty()).then_some(files);
         if fillers {
             let found = r["fillers"].as_array().unwrap_or(&none);
             out["fillers"] = found.iter().take(PAUSES_TOLD).map(told).collect();
             if let Some(next) = found.get(PAUSES_TOLD) {
                 out["moreFillers"] = json!({ "fillers": found.len() - PAUSES_TOLD, "startSec": sec(at(next, "start"), fps) });
             }
+            let sounds = r["sounds"].as_array().unwrap_or(&none);
+            out["sounds"] = sounds.iter().take(PAUSES_TOLD).map(told).collect();
             out["language"] = r["language"].clone();
             out["lookedFor"] = r["words"].clone();
-            let (n, any) = (unheard.map_or(0, Vec::len), !found.is_empty());
-            out["fillersNote"] = json!(if n > 0 {
-                "Nobody has listened to the files in unheard yet: generate with a speech model (inputs: the file; wordsOf: \"file\"), then call this again."
+            let any = !found.is_empty();
+            out["fillersNote"] = json!(if unheard.is_some() {
+                "Nobody has listened to the files in unheard for ums yet: generate with a speech model (inputs: the file; wordsOf: \"ums\"), then call this again."
             } else if !any {
-                "None of these words are in what the speech model wrote down. Some models leave ums out, so there may be some all the same: say so to the user."
+                "None of these words are in what the speech model wrote down. Models leave some ums out: say so to the user, and see sounds."
             } else {
-                "Listen to the words round each: the same sound can be a word that belongs there. The user decides which go."
+                "The same sound can be a word that belongs there, and some ums can be missed: sounds are places where somebody makes a sound without a word (an um, a breath, a laugh). The user decides which go."
             });
         }
         if let Some(u) = unheard {

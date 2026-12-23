@@ -346,7 +346,9 @@ fn recipes() -> Tmp {
                 {"id": "audio", "type": "asset", "label": "Audio", "required": true, "accepts": ["audio", "video"]},
                 {"id": "language", "type": "choice", "label": "Language", "options": ["auto", "en", "ko"], "default": "auto"}
             ],
-            "output": "captions"
+            "output": "captions",
+            "runner": "asr",
+            "repo": "openai/whisper-large-v3-turbo"
         })
         .to_string(),
     )
@@ -1783,6 +1785,20 @@ async fn a_first_install_needs_disk_for_the_environment() {
         .json();
     assert_eq!(disk(&r)["needGb"], 33.5);
     assert_eq!(disk(&r)["envGb"], 3.5);
+    // The card says what comes: its files and the packages as they weigh, not the room they take.
+    let download = |r: &Value| {
+        let c = (r["cards"].as_array().unwrap().iter())
+            .find(|c| c["id"] == "big-test")
+            .unwrap();
+        c["download"].clone()
+    };
+    let first = download(&r);
+    let packages = first["packagesGb"].as_f64().unwrap();
+    assert!(packages > 0.1, "{first}");
+    assert!(
+        (first["gb"].as_f64().unwrap() - 30.0 - packages).abs() < 0.01,
+        "{first}"
+    );
     let job = s
         .core
         .api("POST", "/api/models/whisper-test/install", None)
@@ -2774,17 +2790,11 @@ async fn agent_cannot_install_unverified_without_approval() {
         .json();
     let a = list["approvals"][0].clone();
     assert_eq!(
-        (
-            a["repo"].as_str(),
-            a["client"].as_str(),
-            a["sizeGb"].as_f64()
-        ),
-        (
-            Some("facebook/sam2.1-hiera-large"),
-            Some("claude"),
-            Some(0.9)
-        )
+        (a["repo"].as_str(), a["client"].as_str(),),
+        (Some("facebook/sam2.1-hiera-large"), Some("claude"))
     );
+    // All that a yes fetches: the model's 0.9 GB and the engine's Python packages, none of which is here.
+    assert!(a["sizeGb"].as_f64().unwrap() > 1.0, "{a}");
     // Asking twice does not stack requests.
     s.core
         .api(
@@ -6052,6 +6062,22 @@ async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
         (&json!("One "), &json!("two three"), &json!(" four."))
     );
     assert_eq!((&f["inSec"], &f["outSec"]), (&json!(0.25), &json!(3.35)));
+
+    // Only who asks for the ums has the model listen for them.
+    let last = || {
+        let calls = s.engine.calls.lock().unwrap();
+        let mut jobs = calls
+            .iter()
+            .filter(|(_, a, _)| a.iter().any(|x| x == "generate"));
+        serde_json::from_str::<Value>(&jobs.next_back().unwrap().2).unwrap()
+    };
+    assert!(last()["inputs"].get("ums").is_none());
+    let body = json!({"model": "whisper-test", "inputs": {"audio": "talk"}, "wordsOf": "ums", "actor": human()});
+    let r = s.core.post("/api/generate", body).await;
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 0, "{done}");
+    assert_eq!(s.core.contents().await, before);
+    assert_eq!(last()["inputs"]["ums"]["ko"]["words"][0], "음");
 
     std::fs::write(&file, "another one").unwrap();
     assert_eq!(ask("three").await["withoutWords"], json!(["talk"]));

@@ -1,5 +1,5 @@
 // What is said in the files (GET /api/media/said): the places a search finds, and listening to the files nobody has
-// heard yet with a speech model that is installed (POST /api/generate with `wordsOf: "file"`).
+// heard yet with a speech model that is installed (POST /api/generate with `wordsOf: "file"`, or `"ums"`: with the ums).
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { api } from '../api'
@@ -50,13 +50,13 @@ export function useListeningTo(): number {
   return useStudio((s) => s.jobs.filter((j) => mine.includes(j.id) && !ended(j)).length)
 }
 
-/** Has `model` listen to each of `files`; nothing goes on the timeline. */
-export async function listenTo(files: readonly string[], model: ModelInfo): Promise<void> {
+/** Has `model` listen to each of `files`, for the ums too (`'ums'`) or not; nothing goes on the timeline. */
+export async function listenTo(files: readonly string[], model: ModelInfo, wordsOf: 'file' | 'ums' = 'file'): Promise<void> {
   const input = model.inputs.find((i) => i.type === 'asset')
   if (!input) return
   try {
     for (const file of files) {
-      const job = await api.post<Job>('/api/generate', { model: model.id, inputs: { [input.id]: file }, wordsOf: 'file', actor: HUMAN })
+      const job = await api.post<Job>('/api/generate', { model: model.id, inputs: { [input.id]: file }, wordsOf, actor: HUMAN })
       useListening.setState((s) => ({ jobs: [...s.jobs, job.id] }))
       useStudio.setState((s) => ({ jobs: s.jobs.some((x) => x.id === job.id) ? s.jobs : [...s.jobs, job] }))
     }

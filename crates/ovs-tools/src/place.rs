@@ -2,7 +2,7 @@
 //! ([`ovs_project::place`], as the studio's Insert and Overwrite).
 use ovs_project::place::{PlaceMode, place_clip};
 use ovs_project::plan::{Plan, Why};
-use ovs_project::{Marks, Project, State, parse_json};
+use ovs_project::{Marks, Project, parse_json};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
@@ -92,7 +92,7 @@ impl ToolSession {
         let want = arg_str(a, "track").unwrap_or_default();
         let made = self.planned(c, a, &[], |v| {
             let track = find_track(&v.raw, &want)?;
-            let state = State::new(project.clone(), vec![v.seq.clone()]);
+            let state = v.state(&project);
             let mut new_id = ovs_project::new_id;
             let plan = place_clip(&state, &v.seq.id, &track.id, &item, mode, true, &mut new_id);
             if plan.ops.is_empty() {

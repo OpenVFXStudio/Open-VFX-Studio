@@ -22,6 +22,13 @@ use crate::server::AppState;
 pub const WORDS_DIR: &str = "media/words";
 /// `wordsOf` with this instead of a caption track: only what the file says, for the search.
 pub const OF_FILE: &str = "file";
+/// The same, and the model listens a second time for the ums that it leaves out (`ovs_engine/runners/ums.py`).
+pub const WITH_UMS: &str = "ums";
+
+/// Whether a request only listens: nothing goes on the timeline.
+pub fn only_listens(words_of: Option<&str>) -> bool {
+    matches!(words_of, Some(OF_FILE | WITH_UMS))
+}
 
 const VERSION: u32 = 1;
 /// How much of each end of a file is read to know it again.
@@ -51,6 +58,9 @@ struct Kept {
     modified: u64,
     edges: String,
     model: String,
+    /// It listened for the ums too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ums: bool,
     lines: Vec<Line>,
 }
 
@@ -93,9 +103,9 @@ fn words_file(dir: &Path, asset: &str) -> Option<PathBuf> {
     plain.then(|| dir.join(WORDS_DIR).join(format!("{asset}.json")))
 }
 
-/// Keeps what a model heard in the file its request named (`inputs`). Blocking. Words that cannot be kept are no reason
-/// to lose the captions they were heard for: it says so in the log.
-pub fn keep(dir: &Path, inputs: &Map<String, Value>, lines: Vec<Line>, model: &str) {
+/// Keeps what a model heard in the file its request named (`inputs`), `ums` when it listened for those too. Blocking.
+/// Words that cannot be kept are no reason to lose the captions they were heard for: it says so in the log.
+pub fn keep(dir: &Path, inputs: &Map<String, Value>, lines: Vec<Line>, model: &str, ums: bool) {
     let named = |v: &Value| {
         Some((
             v["asset"].as_str()?.to_string(),
@@ -105,7 +115,7 @@ pub fn keep(dir: &Path, inputs: &Map<String, Value>, lines: Vec<Line>, model: &s
     let Some((asset, path)) = inputs.values().find_map(named) else {
         return;
     };
-    if let Err(e) = write(dir, &asset, &resolve(dir, &path), lines, model) {
+    if let Err(e) = write(dir, &asset, &resolve(dir, &path), lines, model, ums) {
         eprintln!("warning: the words of {asset} are not kept for the search: {e}");
     }
 }
@@ -116,6 +126,7 @@ fn write(
     file: &Path,
     lines: Vec<Line>,
     model: &str,
+    ums: bool,
 ) -> std::io::Result<()> {
     let to = words_file(dir, asset).ok_or_else(|| std::io::Error::other("no asset id"))?;
     let meta = std::fs::metadata(file)?;
@@ -125,8 +136,22 @@ fn write(
         modified: modified(&meta),
         edges: edges(file, meta.len())?,
         model: model.to_string(),
+        ums,
         lines,
     };
+    // Captions made afterwards by the same model, in the same language, know nothing new and lack the ums.
+    let has_more = |old: &Kept| {
+        let language = |k: &Kept| crate::fillers::language_of(&Flow::of(&k.lines).timed());
+        (old.ums && !ums)
+            && (old.version, old.size, &old.edges, &old.model)
+                == (kept.version, kept.size, &kept.edges, &kept.model)
+            && language(old) == language(&kept)
+    };
+    let old = std::fs::read(&to).ok();
+    let old = old.and_then(|b| serde_json::from_slice::<Kept>(&b).ok());
+    if old.as_ref().is_some_and(has_more) {
+        return Ok(());
+    }
     ovs_disk::write_whole(&to, serde_json::to_vec(&kept)?)
 }
 
@@ -152,7 +177,12 @@ fn flow_of(dir: &Path, asset: &Asset) -> Option<Arc<Flow>> {
         .filter(|k| k.version == VERSION && k.size == size)
         // A copied project has other times, and the same files.
         .filter(|k| k.modified == at || edges(&file, size).is_ok_and(|e| e == k.edges))
-        .map(|k| Arc::new(Flow::of(&k.lines)));
+        .map(|k| {
+            Arc::new(Flow {
+                ums: k.ums,
+                ..Flow::of(&k.lines)
+            })
+        });
     let mut read = READ.lock().unwrap();
     // Only what is open now: files of projects closed long ago are read again if need be.
     if read.len() > 2000 {
@@ -162,12 +192,14 @@ fn flow_of(dir: &Path, asset: &Asset) -> Option<Arc<Flow>> {
     flow
 }
 
-/// Each word of `asset` as `(start, end, text)`, in seconds of the file and in order; lines whose words have no times are
-/// left out. None when nobody has listened to the file it is now. Blocking.
-pub fn words_of(dir: &Path, asset: &Asset) -> Option<Vec<(f64, f64, String)>> {
+/// Words as `(start, end, text)`, in seconds of their file.
+pub type Timed = Vec<(f64, f64, String)>;
+
+/// Each word of `asset`, in order; lines whose words have no times are
+/// left out. And whether it was listened to for its ums. None when nobody has listened to the file it is now. Blocking.
+pub fn words_of(dir: &Path, asset: &Asset) -> Option<(Timed, bool)> {
     let flow = flow_of(dir, asset)?;
-    let timed = flow.units.iter().filter(|u| !u.whole);
-    Some(timed.map(|u| (u.start, u.end, u.text.clone())).collect())
+    Some((flow.timed(), flow.ums))
 }
 
 // --- finding ----------------------------------------------------------------------------------------------------------
@@ -201,6 +233,8 @@ pub struct Flow {
     units: Vec<Unit>,
     letters: Vec<Letter>,
     punctuated: bool,
+    /// It was listened to for the ums too.
+    ums: bool,
 }
 
 /// A place where the words are said: the sentence in three parts, and seconds of the file.
@@ -289,7 +323,14 @@ impl Flow {
             units,
             letters: all,
             punctuated,
+            ums: false,
         }
+    }
+
+    /// The words that have times of their own.
+    fn timed(&self) -> Vec<(f64, f64, String)> {
+        let timed = self.units.iter().filter(|u| !u.whole);
+        timed.map(|u| (u.start, u.end, u.text.clone())).collect()
     }
 
     /// Every place the words are said, in order.
@@ -586,13 +627,26 @@ mod tests {
         assert!(flow_of(dir, &a).is_none());
         let inputs = json!({ "audio": { "asset": "a-1", "path": file } });
         let lines = vec![line(0.0, "Hello there.")];
-        keep(dir, inputs.as_object().unwrap(), lines, "Whisper");
+        keep(dir, inputs.as_object().unwrap(), lines, "Whisper", false);
         assert_eq!(flow_of(dir, &a).unwrap().find("there").len(), 1);
         let words = vec![
             (0.0, 0.4, "Hello".to_string()),
             (0.5, 0.9, " there.".into()),
         ];
-        assert_eq!(words_of(dir, &a), Some(words));
+        assert_eq!(words_of(dir, &a), Some((words, false)));
+        // Once it was heard for the ums, captions by the same model take them away no more; another model's words, or
+        // another language's, do.
+        let say = |text: &str, model: &str, ums: bool| {
+            let lines = vec![line(0.0, text)];
+            keep(dir, inputs.as_object().unwrap(), lines, model, ums);
+            let (words, ums) = words_of(dir, &a).unwrap();
+            (words.len(), ums)
+        };
+        assert_eq!(say("Um this is the one.", "Whisper", true), (5, true));
+        assert_eq!(say("This is the one.", "Whisper", false), (5, true));
+        assert_eq!(say("이것은 하나예요.", "Whisper", false), (2, false));
+        assert_eq!(say("음 이것은 하나예요.", "Whisper", true), (3, true));
+        assert_eq!(say("이것은 하나예요.", "Other", false), (2, false));
         // The same file at another time (a copied project).
         std::fs::write(&file, vec![7u8; 200_000]).unwrap();
         std::fs::File::options()

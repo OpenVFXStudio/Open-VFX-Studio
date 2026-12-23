@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
 use crate::frame::render_still;
-use crate::import::{probe_asset, queue_media_jobs};
+use crate::import::{probe_asset, queue_media_jobs, resolve};
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
 use crate::service::default_actor;
@@ -147,13 +147,25 @@ fn settled(v: &Value, k: f64) -> Value {
     }
 }
 
-/// The project as big as the clip's file, with nothing in it but what the clip shows of that file: cut out and steadied,
+/// The project as big as the clip's file is shown (a phone's upright video is stored on its side), with nothing in it but what the clip shows of that file: cut out and steadied,
 /// not yet coloured, cropped or placed.
-fn bare(state: &State, seq: &Sequence, track: usize, clip: &ClipItem, asset: &Asset) -> State {
+fn bare(
+    dir: &Path,
+    state: &State,
+    seq: &Sequence,
+    track: usize,
+    clip: &ClipItem,
+    asset: &Asset,
+) -> State {
     let mut st = state.clone();
     let even = |v: Option<f64>, or: i64| v.map_or(or, |v| ((v / 2.0).round() as i64 * 2).max(2));
-    st.project.width = even(asset.width, st.project.width);
-    st.project.height = even(asset.height, st.project.height);
+    let shown = ovs_media::shown_size(&resolve(dir, &asset.path));
+    let (w, h) = match shown {
+        Some((w, h)) => (Some(w.into()), Some(h.into())),
+        None => (asset.width, asset.height),
+    };
+    st.project.width = even(w, st.project.width);
+    st.project.height = even(h, st.project.height);
     let mut c = clip.clone();
     let plain = json!({ "x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1 });
     c.transform = serde_json::from_value(plain).expect("a transform that does nothing");
@@ -305,7 +317,7 @@ async fn hold(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Json<
             return Err(no_video(format!("{} stands still already", c.id)));
         };
         let cut_out = c.mask.is_some() || c.chroma.is_some() || asset.alpha == Some(true);
-        let one = Arc::new(bare(&state, seq, *track, c, asset));
+        let one = Arc::new(bare(&dir, &state, seq, *track, c, asset));
         let of = Path::new(&asset.path).file_stem().unwrap_or_default();
         let name = file_name(&of.to_string_lossy(), at, fps);
         let made = async {

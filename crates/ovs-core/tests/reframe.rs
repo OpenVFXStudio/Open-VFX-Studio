@@ -440,6 +440,22 @@ async fn the_whole_picture_of_a_moment_can_be_looked_at() {
     let n = |i: usize| u16::from_be_bytes([b[sof + i], b[sof + i + 1]]);
     assert_eq!((n(7), n(5)), (320, 180));
     assert_eq!(ask("item=nobody&at=0".into()).await.status, 404);
+    // As the file itself (`/media/asset`): it may lie anywhere, so only the studio's own page reads it.
+    let core = &p.core;
+    let url = format!("/media/source-frame?item=c&at=70&mt={}", core.media_token);
+    let own = format!("http://127.0.0.1:{}", core.port);
+    for (origin, status) in [
+        (own.as_str(), 200),
+        ("null", 403),
+        ("http://a.localhost", 403),
+    ] {
+        let r = core.raw("GET", &url, &[("origin", origin)], None).await;
+        assert_eq!(r.status, status, "{origin}");
+        assert!(
+            r.header("access-control-allow-origin").is_none(),
+            "{origin}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -620,4 +636,23 @@ async fn the_open_timeline_is_meant_and_its_own_size_counts() {
     let x = keyed(&c["transform"]["x"]);
     assert!((x.at(90.0) + 420.0).abs() < 1.0, "{c}");
     assert_eq!(p.item("c").await, was, "the other timeline stays");
+}
+
+/// An agent need not wait for the job before it ends its run: what was asked is done all the same, outside the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clip_is_reframed_after_the_run_it_was_asked_in() {
+    let p = setup().await;
+    p.models(|_| vec![]);
+    let was = p.item("c").await;
+    let run = p.core.run_of(agent()).await;
+    let held = p.core.hold_the_queue();
+    let r = p
+        .ask(json!({ "find": "person", "actor": agent(), "runId": run }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    p.core.end_run(&run).await;
+    held.let_go();
+    let j = job_done(&p.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert_ne!(p.item("c").await["transform"], was["transform"]);
 }

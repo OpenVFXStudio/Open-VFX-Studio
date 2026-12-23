@@ -192,7 +192,7 @@ export const projectPtBR: typeof projectEn = {
   apply: 'Aplicar',
   range: 'Números inteiros de 16 a 8192.',
   frameRate: 'Taxa de quadros',
-  rateFixed: 'Só enquanto a linha do tempo está vazia.',
+  rateFixed: 'Só enquanto todas as linhas do tempo estão vazias.',
 }
 
 export const alertsPtBR: typeof alertsEn = {
@@ -244,7 +244,7 @@ export const needsPtBR: typeof needsEn = {
     'cut-out': 'Um modelo que recorta pessoas de um vídeo.',
     detect: 'Um modelo que encontra coisas a partir de palavras.',
     'remove-object': 'Um modelo que apaga um objeto e preenche o lugar dele.',
-    'upscale-video': 'Um modelo que desenha um vídeo maior e com mais detalhes.',
+    'upscale-video': 'Um modelo que amplia um vídeo e dá mais detalhes a ele.',
     'frames-between': 'Um modelo que desenha os quadros entre dois quadros.',
     'speech-to-text': 'Um modelo que transcreve falas.',
     depth: 'Um modelo que cria um mapa de profundidade.',
@@ -377,7 +377,7 @@ export const collectionPtBR: typeof collectionEn = {
   collection: {
     cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos', 'upscale-video': 'Mais resolução de vídeo', 'frames-between': 'Câmera lenta fluida' },
     // After "um modelo que …": the subjunctive.
-    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos', 'upscale-video': 'desenhe vídeos maiores', 'frames-between': 'desenhe os quadros entre dois quadros' },
+    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos', 'upscale-video': 'amplie vídeos', 'frames-between': 'desenhe os quadros entre dois quadros' },
     untried: 'Ainda não testado neste tipo de PC.',
     tried: (work, card, date) => `Testado: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Testado: ${work}, ${seconds} s (${card}, ${date})`,
@@ -490,7 +490,7 @@ export const pausesPtBR: typeof pausesEn = {
   title: 'Pausas e hesitações',
   where: 'Onde',
   all: 'Tudo',
-  clips: 'Clipes escolhidos',
+  clips: 'Clipes selecionados',
   what: 'O quê',
   pauses: 'Pausas',
   ums: 'Hesitações',
@@ -508,7 +508,15 @@ export const pausesPtBR: typeof pausesEn = {
   noSound: 'Nada aqui tem som.',
   silent: 'Ninguém fala aqui.',
   none: 'Nenhuma pausa tão longa.',
-  noUms: 'Nenhuma encontrada. Alguns modelos de fala as deixam de fora.',
+  noUms: 'Nenhuma encontrada.',
+  sounds: 'Sons',
+  sound: 'Som',
+  soundAt: (at, time) => `Som em ${at}, ${time}`,
+  noSounds: 'Nenhum encontrado.',
+  missed: 'Algumas hesitações podem faltar. Veja também em Sons.',
+  soundsHint: 'Um som sem palavra: uma hesitação, uma respiração, um riso.',
+  unheard: (n) => (n === 1 ? '1 arquivo a analisar' : `${n} arquivos a analisar`),
+  listen: 'Encontrar hesitações',
   allBreath: 'Nada a cortar: o respiro precisa de tudo.',
   more: (n) => `e mais ${n}`,
   language: 'Idioma',

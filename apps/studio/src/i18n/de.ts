@@ -133,7 +133,7 @@ export const de: Messages = {
   usage: {
     group: 'Dieser PC',
     gpu: 'GPU',
-    vram: 'GPU-Speicher',
+    vram: 'VRAM',
     cpu: 'CPU',
     ram: 'RAM',
     gpuBusy: (name, percent) => `GPU: ${name}, zu ${f.percent(percent)} ausgelastet`,
@@ -187,6 +187,7 @@ export const de: Messages = {
     details: 'Details',
     unreachable: 'OVS antwortet nicht. Warten Sie einen Moment und versuchen Sie es erneut; hilft das nicht, schließen Sie OVS und öffnen Sie es wieder.',
     agentHolds: 'Ein Agent ändert dies gerade. Versuchen Sie es danach erneut.',
+    agentLeft: 'Der Agent war fertig, bevor dies bereit war. Ihr Video blieb daher unverändert. Bitten Sie den Agenten, es noch einmal zu machen.',
     heldElsewhere: 'Dies wird gerade in einem anderen Fenster geändert. Versuchen Sie es gleich noch einmal.',
     gone: 'Das gibt es hier nicht mehr: Es wurde inzwischen entfernt oder verschoben.',
     noProjectThere: (folder) => `In diesem Ordner liegt kein OVS-Projekt: ${folder}`,

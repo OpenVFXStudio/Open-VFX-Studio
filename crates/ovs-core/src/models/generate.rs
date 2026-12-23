@@ -554,8 +554,9 @@ fn prepare_with(
             axum::http::StatusCode::CONFLICT,
             "NotInstalled",
             format!(
-                "{} is not installed yet. Install it first (about {:.0} GB).",
-                recipe.name, recipe.disk_gb
+                "{} is not installed yet. Install it first ({}).",
+                recipe.name,
+                super::download::now(m, &recipe).text
             ),
         ));
     }
@@ -715,7 +716,17 @@ pub async fn run(
             .run_with(&m, &ctx, &req.recipe, &req.inputs, &out, how)
             .await?
     } else {
-        let job = engine_job(&req.recipe, &req.inputs, &out);
+        let inputs = super::reads::with_read(&req.inputs).await?;
+        let mut job = engine_job(&req.recipe, &inputs, &out);
+        // Whisper alone is asked with a prompt; another model writes what it writes.
+        let with_ums = req.captions.words_of.as_deref() == Some(super::said::WITH_UMS);
+        if with_ums && req.recipe.runner.as_deref() == Some("asr") {
+            let home = m.paths.home.clone();
+            let read = move || crate::fillers::for_model(&crate::settings::load_settings(&home));
+            job["inputs"]["ums"] = tokio::task::spawn_blocking(read)
+                .await
+                .map_err(|e| JobError::failed(e.to_string()))?;
+        }
         gpu_step(
             &m,
             &ctx,
@@ -770,9 +781,10 @@ pub async fn run(
             // What the file says is kept for the search, whatever becomes of the captions.
             let (to, inputs, name) = (dir.clone(), req.inputs.clone(), req.recipe.name.clone());
             let lines = super::captions::for_search(segments);
-            let keep = move || super::said::keep(&to, &inputs, lines, &name);
+            let ums = req.captions.words_of.as_deref() == Some(super::said::WITH_UMS);
+            let keep = move || super::said::keep(&to, &inputs, lines, &name, ums);
             let _ = tokio::task::spawn_blocking(keep).await;
-            if req.captions.words_of.as_deref() == Some(super::said::OF_FILE) {
+            if super::said::only_listens(req.captions.words_of.as_deref()) {
                 return Ok(json!({
                     "captions": 0,
                     "lines": super::captions::lines_of(segments),

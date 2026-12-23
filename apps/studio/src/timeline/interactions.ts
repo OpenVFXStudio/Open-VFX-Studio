@@ -5,6 +5,7 @@ import { plainError } from '../errors'
 import type { HistoryEntry } from '../store'
 import { HISTORY_URL, HUMAN, useStudio } from '../store'
 import { t, type Messages } from '../i18n'
+import { useSource } from '../source/shown'
 import type { Zone } from './hitTest'
 
 export { endTrimUpper, startTrimLower }
@@ -175,12 +176,16 @@ const serialized = (fn: () => Promise<void>): Promise<void> => {
   return run
 }
 
-/** The user's latest edit that Undo (0) or Redo (1) would take back. */
-export function nextStep(entries: readonly HistoryEntry[], parity: 0 | 1): HistoryEntry | undefined {
+/** The user's latest edit that Undo (0) or Redo (1) would take back. The marks of a file count only while the viewer
+ *  shows that `file`: elsewhere a press would change nothing one sees. After new work there is nothing to redo. */
+export function nextStep(entries: readonly HistoryEntry[], parity: 0 | 1, file: string | null): HistoryEntry | undefined {
   const byId = new Map(entries.map((x) => [x.id, x]))
   for (let i = entries.length - 1; i >= 0; i--) {
     const x = entries[i]!
-    if (isHuman(x) && !x.undone && depthOf(x, byId) % 2 === parity) return x
+    if (!isHuman(x) || (x.marks && x.marks !== file)) continue
+    const depth = depthOf(x, byId)
+    if (!x.undone && depth % 2 === parity) return x
+    if (parity === 1 && depth === 0) return undefined
   }
   return undefined
 }
@@ -188,7 +193,7 @@ export function nextStep(entries: readonly HistoryEntry[], parity: 0 | 1): Histo
 async function pick(api: Api, toast: (m: string) => void, parity: 0 | 1, none: string): Promise<void> {
   await useStudio.getState().sendHeld()
   const { entries } = await api.get<{ entries: HistoryEntry[] }>(HISTORY_URL)
-  const e = nextStep(entries, parity)
+  const e = nextStep(entries, parity, useSource.getState().asset)
   if (!e) return toast(none)
   try {
     const r = await api.post<{ undone: number; conflicts: string[] }>('/api/undo', { entryId: e.id, actor: HUMAN })

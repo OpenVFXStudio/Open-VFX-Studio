@@ -311,7 +311,7 @@ pub fn remove_object(
         let src = json!({ "path": f.src_path.to_string_lossy() });
         if let (Some(what), Some(finder)) = (hint.what.clone(), finder) {
             ctx.log(format!("Looking for \"{what}\"…"));
-            let r = engine(&m, &ctx, &finder, &out.join("find"), json!({ "source": src, "query": what, "atSec": hint.at_sec }), (0.0, 0.05)).await?;
+            let r = engine(&m, &ctx, &finder, &out.join("find"), json!({ "source": src, "query": what, "atSec": hint.at_sec, "fps": f.fps }), (0.0, 0.05)).await?;
             let b: Vec<f64> = r["objects"][0]["box"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
             if b.len() != 4 {
                 return Err(JobError::failed(format!("Nothing like \"{what}\" was found on that frame.")));

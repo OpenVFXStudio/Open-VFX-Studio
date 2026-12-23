@@ -1037,7 +1037,10 @@ fn model_card(m: &Value) -> Value {
     let status = v["status"].as_str().unwrap_or("");
     let why = match status {
         "ready" => "installed".to_string(),
-        "installable" => format!("fits this PC ({} GB download)", m["sizeGb"]),
+        "installable" => match m["download"]["text"].as_str() {
+            Some(d) => format!("fits this PC (download: {d})"),
+            None => "fits this PC".to_string(),
+        },
         "slow" => "runs here, but slowly (the GPU is small for it)".to_string(),
         "tooBig" => format!(
             "needs {} GB of graphics memory; this PC has {} GB",
@@ -1066,6 +1069,10 @@ fn model_card(m: &Value) -> Value {
         "sizeGb": m["sizeGb"], "vramGb": m["vramGb"], "license": m["license"], "commercial": m["commercial"],
         "downloads": m["downloads"], "remoteCode": m["remoteCode"],
     });
+    // All an install fetches on this PC, the Python packages that are not here among it: the number to tell the user.
+    if let Some(d) = m["download"]["text"].as_str() {
+        out["download"] = json!(d);
+    }
     if let Some(n) = m["likes"].as_u64() {
         out["likes"] = json!(n);
     }
@@ -3040,9 +3047,16 @@ impl ToolSession {
                     body["dir"] = json!(d);
                 }
                 let mut r = c.request("POST", "/api/project/copy", Some(&body)).await?;
-                r["next"] = json!(
-                    "The copy is made and not opened: the open project and your run stay as they are. open_project opens it."
-                );
+                let mut next = "The copy is made and not opened: the open project and your run stay as they are. open_project opens it.".to_string();
+                let left: Vec<&str> = ["fps", "width", "height"]
+                    .into_iter()
+                    .filter(|k| a.contains_key(*k))
+                    .collect();
+                if !left.is_empty() {
+                    r["ignored"] = json!(left);
+                    next.push_str(" A copy keeps the original's fps and size: for another shape use edit_timelines (duplicate with width and height).");
+                }
+                r["next"] = json!(next);
                 Ok(json_result(&r))
             }
             "open_project" | "new_project" => {

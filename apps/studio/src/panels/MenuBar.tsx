@@ -61,7 +61,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
       entries: [
         { label: m.menu.newProject, shortcut: shortcutOf('newProject'), enabled: true, run: () => void startAction('new') },
         { label: m.menu.openProject, shortcut: shortcutOf('openProject'), enabled: true, run: () => void startAction('open') },
-        ...(others.length ? [{ heading: m.menu.recent } as Entry, ...others.map((r): Entry => ({ label: r.name, enabled: true, run: () => void perform('open', [r.dir]) }))] : []),
+        ...(others.length ? [{ heading: m.menu.recent } as Entry, ...others.map((r): Entry => ({ label: r.name, enabled: true, run: () => void perform('open', [r.dir]) })), 'separator' as const] : []),
         { label: m.timelines.saveCopy.menu, enabled: open && !!st.dir, run: () => st.setSaveCopyOf({ dir: st.dir!, name: st.project!.name }) },
         // Back to the welcome screen (a running recording goes on and is saved into this project).
         { label: m.menu.closeProject, shortcut: shortcutOf('closeProject'), enabled: open, run: () => void closeProject() },

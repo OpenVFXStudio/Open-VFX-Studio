@@ -22,7 +22,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/track/steadied", get(steadied))
         .route("/api/track/follow", post(follow))
         .route("/api/track/reframe", post(reframe))
-        .route("/media/source-frame", get(super::picture::picture))
+        .route(
+            crate::auth::SOURCE_FRAME_ROUTE,
+            get(super::picture::picture),
+        )
 }
 
 /// `{item, sequence?, amount: 0..1 | null, actor?, runId?}` → the edit, or `{job}` that measures the clip first.

@@ -59,6 +59,12 @@ export function CutDialog({ lines = [], cut: other, onClose }: { lines?: readonl
       live = false
     }
   }, [sequence, through])
+  // The times are of the timeline it was opened on: with another one open they would cut something else.
+  const on = useRef(sequence)
+  const gone = sequence !== on.current
+  useEffect(() => {
+    if (gone) onClose()
+  }, [gone])
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null

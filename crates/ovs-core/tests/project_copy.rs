@@ -3,6 +3,14 @@ use crate::common::{Core, Tmp, clip_op, human};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+/// What models made of a clip's sound and pictures, without which the copy could not be exported, and the words they
+/// heard in its file.
+const MADE: [&str; 3] = [
+    "media/clean/k/m/0.wav",
+    "media/smooth/k/m/0_30.mkv",
+    "media/words/made.json",
+];
+
 fn write(file: &Path, text: &str) {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, text).unwrap();
@@ -38,7 +46,7 @@ async fn filled(core: &Core, tmp: &Tmp) -> (PathBuf, PathBuf) {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
-    for made in ["media/clean/k/m/0.wav", "media/smooth/k/m/0_30.mkv"] {
+    for made in MADE {
         std::fs::create_dir_all(dir.join(made).parent().unwrap()).unwrap();
         std::fs::write(dir.join(made), made).unwrap();
     }
@@ -83,8 +91,7 @@ async fn a_copy_is_a_project_of_its_own_and_doubles_no_media() {
         let it = to.join("cache/thumbs").join(file);
         assert_eq!(it.exists(), there, "{file}");
     }
-    // What models made of a clip's sound and pictures: without it the copy could not be exported.
-    for made in ["media/clean/k/m/0.wav", "media/smooth/k/m/0_30.mkv"] {
+    for made in MADE {
         assert_eq!(
             std::fs::read_to_string(to.join(made)).unwrap(),
             made,

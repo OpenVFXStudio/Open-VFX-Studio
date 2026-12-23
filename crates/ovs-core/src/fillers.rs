@@ -35,6 +35,43 @@ const LISTS: [(&str, &[&str]); 8] = [
     ("de", &["äh", "ähm", "öh", "öhm", "hm"]),
 ];
 
+/// What Whisper is told was said just before, so that it writes the ums: a sentence with some in it (`{a}`, `{b}`, `{c}`: the
+/// first of the list), each followed by dots. Tried in English and Korean against four other wordings.
+const PROMPTS: [(&str, &str); 8] = [
+    (
+        "en",
+        "{a}... so, {b}... I was, {a}... thinking, {b}... and then, {c}... yes.",
+    ),
+    (
+        "ko",
+        "{a}... 그러니까, {b}... 제가, {a}... 생각을 좀, {b}... 해 봤는데요, {c}... 네.",
+    ),
+    (
+        "ja",
+        "{a}… それで、{b}… 私は、{a}… 考えて、{b}… みたんですけど、{c}… はい。",
+    ),
+    (
+        "zh",
+        "{a}…… 那个，{b}…… 我，{a}…… 想了一下，{b}…… 然后，{c}…… 对。",
+    ),
+    (
+        "es",
+        "{a}... pues, {b}... yo estaba, {a}... pensando, {b}... y luego, {c}... sí.",
+    ),
+    (
+        "pt",
+        "{a}... então, {b}... eu estava, {a}... pensando, {b}... e depois, {c}... sim.",
+    ),
+    (
+        "fr",
+        "{a}... alors, {b}... j'étais, {a}... en train de penser, {b}... et puis, {c}... oui.",
+    ),
+    (
+        "de",
+        "{a}... also, {b}... ich habe, {a}... nachgedacht, {b}... und dann, {c}... ja.",
+    ),
+];
+
 /// The commonest short words of the languages that share an alphabet, no word of one language's in another's, and none that
 /// is another's um (Portuguese "um" is "a").
 const COMMON: [(&str, &[&str]); 5] = [
@@ -88,6 +125,24 @@ pub fn lists(s: &Settings) -> BTreeMap<String, Vec<String>> {
         None => (l, w),
     })
     .collect()
+}
+
+/// For each language what the model listens for: `{language: {words, prompt}}`. None for a language whose list is empty.
+pub fn for_model(s: &Settings) -> Value {
+    let lists = lists(s);
+    let with = |(l, prompt): &(&str, &str)| {
+        let words = lists.get(*l).filter(|w| !w.is_empty())?;
+        let nth = |i: usize| words[i % words.len()].as_str();
+        let mut said = prompt
+            .replace("{a}", nth(0))
+            .replace("{b}", nth(1))
+            .replace("{c}", nth(2));
+        if let Some(first) = said.chars().next() {
+            said.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
+        }
+        Some((l.to_string(), json!({ "words": words, "prompt": said })))
+    };
+    Value::Object(PROMPTS.iter().filter_map(with).collect())
 }
 
 /// A word as it is compared: its letters in small ones, a drawn-out one once ("Ummm," is "um", "えーーと" is "えーと").
@@ -351,5 +406,15 @@ mod tests {
         );
         assert_eq!(lists(&s)["en"], ["you know", "um"]);
         assert_eq!(lists(&s)["ko"][0], "음");
+        // And in what the model is told.
+        let told = for_model(&s);
+        assert_eq!(
+            told["en"]["prompt"],
+            "You know... so, um... I was, you know... thinking, um... and then, you know... yes."
+        );
+        assert_eq!(told["en"]["words"], json!(["you know", "um"]));
+        assert_eq!(told.as_object().unwrap().len(), LISTS.len());
+        s.fillers.insert("ko".into(), vec![]);
+        assert!(for_model(&s).get("ko").is_none());
     }
 }

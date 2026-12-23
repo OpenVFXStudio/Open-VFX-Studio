@@ -29,11 +29,12 @@ export function addMarkerAtPlayhead(): void {
 }
 
 /** Changes a marker by what of `to` is new (a null colour: the usual one); nothing new is no edit. */
-export function saveMarker(sequence: string, marker: Marker, to: { at?: number; label?: string; color?: string | null }): void {
+export function saveMarker(sequence: string, marker: Marker, to: { at?: number; label?: string; color?: string | null; kind?: Marker['kind'] }): void {
   const patch: MarkerPatch = {}
   if (to.at !== undefined && to.at !== marker.at) patch.at = to.at
   if (to.label !== undefined && to.label.trim() !== marker.label) patch.label = to.label.trim()
   if (to.color !== undefined && to.color !== (marker.color ?? null)) patch.color = to.color
+  if (to.kind !== undefined && to.kind !== marker.kind) patch.kind = to.kind
   if (Object.keys(patch).length) void useStudio.getState().applyLocal([{ op: 'setMarker', sequence, marker: marker.id, patch }])
 }
 /** Puts a marker at `at` with a key: all that it does while it is held is one edit. */

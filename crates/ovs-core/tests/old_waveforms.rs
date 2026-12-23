@@ -45,7 +45,16 @@ async fn only_the_waveform_of_a_late_sound_is_made_again() {
             "width": null, "height": null, "hasAudio": true, "vfr": false, "proxy": null,
             "meta": { "waveform": format!("cache/waveforms/{id}.json") } } })
     };
-    let ops = [add("on", "media/on.mp4"), add("late", "media/late.mkv")];
+    // One the project's file names beside the project is not the project's to change.
+    let beside = dir.with_file_name("beside.json");
+    std::fs::write(&beside, old).unwrap();
+    let mut other = add("a", "media/late.mkv");
+    other["asset"]["meta"]["waveform"] = json!("../beside.json");
+    let ops = [
+        other,
+        add("on", "media/on.mp4"),
+        add("late", "media/late.mkv"),
+    ];
     let r = core
         .post("/api/ops", json!({ "actor": human(), "ops": ops }))
         .await;
@@ -53,8 +62,16 @@ async fn only_the_waveform_of_a_late_sound_is_made_again() {
     let mut ws = core.events().await;
     let r = core.post("/api/project/open", json!({ "dir": dir })).await;
     assert_eq!(r.status, 200, "{}", r.text());
-    ws.wait_for(|v| v["type"] == "ops").await;
-    let assets = core.get("/api/project").await.json()["project"]["assets"].clone();
+    let mut assets = Value::Null;
+    for _ in 0..100 {
+        assets = core.get("/api/project").await.json()["project"]["assets"].clone();
+        if assets["late"]["meta"]["waveform"] != "cache/waveforms/late.json" {
+            break;
+        }
+        ws.wait_for(|v| v["type"] == "ops").await;
+    }
+    assert_eq!(assets["a"]["meta"]["waveform"], "../beside.json");
+    assert!(!dir.with_file_name("beside-2.json").exists());
     assert_eq!(
         assets["late"]["meta"]["waveform"],
         "cache/waveforms/late-2.json"

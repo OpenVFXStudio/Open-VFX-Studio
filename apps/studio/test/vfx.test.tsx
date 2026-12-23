@@ -344,7 +344,7 @@ describe('VFX tab', () => {
   it('a tool without its model opens the card, and installs nothing', async () => {
     reply = (u) =>
       u === '/api/vfx/mask'
-        ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs BiRefNet (0.5 GB download).', item: 'birefnet' } }), { status: 409 })
+        ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs BiRefNet (download: 3.3 GB).', item: 'birefnet' } }), { status: 409 })
         : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Cut out person' }))
@@ -472,7 +472,7 @@ describe('VFX tab', () => {
 
   it('Select subject without a model opens the card', async () => {
     reply = (u) =>
-      u === '/api/vfx/pick/start' ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs SAM 2.1 (0.9 GB download).', item: 'sam2-hiera-large' } }), { status: 409 }) : undefined
+      u === '/api/vfx/pick/start' ? new Response(JSON.stringify({ error: { code: 'NeedsModel', message: 'This needs SAM 2.1 (download: 3.7 GB).', item: 'sam2-hiera-large' } }), { status: 409 }) : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Select subject' }))
     await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Select subject', job: 'segment', model: 'sam2-hiera-large' }))

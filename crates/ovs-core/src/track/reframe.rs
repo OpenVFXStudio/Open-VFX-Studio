@@ -346,7 +346,9 @@ async fn run(
         },
     };
     let (actor, run_id) = (w.ask.actor, w.ask.run_id);
-    let done = put(&svc, &w.dir, &made, &actor, run_id.as_deref());
+    // The run it was asked in may be over by now.
+    let run = svc.open_run(run_id.as_deref());
+    let done = put(&svc, &w.dir, &made, &actor, run.as_deref());
     if let Err(e) = &done
         && e.code == "NotThere"
     {
