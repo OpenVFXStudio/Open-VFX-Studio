@@ -1,4 +1,8 @@
 import { defineConfig } from 'vitest/config'
+import { useTestTemp } from './scripts/test-temp.mjs'
+
+// Every project's tests, and what they start, leave nothing in the temporary folder.
+useTestTemp()
 
 // Vitest 5 replaced vitest.workspace.ts with `test.projects`.
 // Workspace packages export their TypeScript sources directly, so no build step is needed.
