@@ -25,10 +25,12 @@ pub(crate) struct Site {
 impl ovs_core::agent_install::Fetch for Site {
     fn get(&self, url: &str) -> std::io::Result<Vec<u8>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        // Hugging Face, for the check of a folder: the fake engine downloads nothing, so there is nothing to compare.
+        // Hugging Face, for the check of a folder: the fake engine downloads this one file or nothing.
         if let Some(rev) = url.strip_prefix("https://huggingface.co/api/models/") {
             let rev = rev.split("/revision/").nth(1).unwrap_or_default();
-            let of = json!({"sha": rev.split('?').next(), "siblings": []});
+            let of = json!({"sha": rev.split('?').next(), "siblings": [
+                {"rfilename": "config.json", "size": 2, "blobId": "9e26dfeeb6e641a33dae4961196235bdb965b21b"}
+            ]});
             return Ok(serde_json::to_vec(&of).unwrap());
         }
         url.strip_prefix(URL)
@@ -617,6 +619,7 @@ async fn a_folder_somebody_hands_over_brings_in_no_unchecked_code() {
         "withdrawn",
         "older than the list here",
         "of a list that is here in a newer version",
+        "newer than the version here",
     ] {
         let (b, theirs) = start().await;
         let to = t.path().join(case.replace(' ', "-"));
@@ -697,6 +700,7 @@ async fn a_folder_somebody_hands_over_brings_in_no_unchecked_code() {
             "of a list that is here in a newer version" => {
                 cleaner(&theirs, "21", "two", "acme/big")
             }
+            "newer than the version here" => cleaner(&theirs, "19", "two", "acme/big"),
             _ => theirs.publish("19", &[], json!({})),
         }
         if case != "as it was" {
@@ -733,8 +737,8 @@ async fn a_folder_somebody_hands_over_brings_in_no_unchecked_code() {
             let done = install(&b, "ovs.cleaner", json!({})).await;
             assert_eq!(done["state"], "done", "{done}");
             assert!(b.models.installed("ovs.cleaner"));
-        } else if case == "of a list that is here in a newer version" {
-            // The version here stays and is offered; the older one is never a step on the way.
+        } else if case.contains("version") {
+            // The version here stays and is offered, whichever is older; the other is never a step on the way.
             assert_eq!(adapter(), "two");
             assert!(!b.models.installed("ovs.cleaner"));
             cleaner(&theirs, "22", "three", "acme/big");
@@ -857,6 +861,81 @@ async fn what_a_crash_left_is_put_right_at_the_start() {
     std::fs::remove_file(env.join(note)).unwrap();
     ovs_core::models::kept::bring_back(m);
     assert!(!m.installed(id));
+
+    // What is in the list is not what the marker names, and that is nowhere: it is not kept in the list's way.
+    std::fs::write(list.join("adapter.py"), "other").unwrap();
+    for k in kept().keys() {
+        std::fs::remove_file(installed.join(k)).unwrap();
+    }
+    cleaner(&site, "22", "three", "acme/big");
+    refresh(&s).await.unwrap();
+    let now = std::fs::read_to_string(list.join("adapter.py")).unwrap();
+    assert_eq!(now, "three");
+}
+
+/// The list changes while a model of it is being installed or updated: the packages of one version never become those
+/// of another. What was downloaded is known and stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_that_comes_during_an_install_does_not_mix_two_versions() {
+    let (s, site) = start().await;
+    let (id, paths) = ("ovs.cleaner", &s.models.paths);
+    cleaner(&site, "20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    let t = Tmp::new("ovs-drive-");
+    let to = t.path().join("models");
+    moved(&paths.home, &to);
+    let config = format!(
+        "hf/hub/models--acme--big/snapshots/{}/config.json",
+        "a".repeat(40)
+    );
+    let adapter = || {
+        let p = paths.registry_recipes().join("cleaner/adapter.py");
+        std::fs::read_to_string(p).unwrap()
+    };
+    for (body, day, next, here) in [
+        (json!({}), "21", "two", "two"),
+        (json!({"update": true}), "23", "four", "two"),
+    ] {
+        let (began, begins) = std::sync::mpsc::channel();
+        let (go, goes) = std::sync::mpsc::channel::<()>();
+        let goes = Mutex::new(goes);
+        *s.engine.download.lock().unwrap() = Some(Box::new(move |_, hf| {
+            put(
+                &hf.join("hub/models--acme--big/snapshots")
+                    .join("a".repeat(40))
+                    .join("config.json"),
+                b"{}",
+            );
+            let _ = began.send(());
+            let _ = goes.lock().unwrap().recv();
+        }));
+        let list_comes = async {
+            tokio::task::spawn_blocking(move || begins.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            cleaner(&site, day, next, "acme/big");
+            refresh(&s).await.unwrap();
+            drop(go);
+        };
+        let (done, ()) = tokio::join!(install(&s, id, body.clone()), list_comes);
+        assert_eq!(done["errorCode"], "ModelListChanged", "{done}");
+        let was = body == json!({"update": true});
+        assert_eq!((s.models.installed(id), adapter().as_str()), (was, here));
+        let known = std::fs::read(paths.home.join("registry/model-files.json")).unwrap();
+        let known: Value = serde_json::from_slice(&known).unwrap();
+        let of = known.as_object().unwrap().values().next().unwrap();
+        assert!(of["files"].get(&config).is_some(), "{known}");
+        *s.engine.download.lock().unwrap() = None;
+        let done = install(&s, id, body).await;
+        assert_eq!(done["state"], "done", "{done}");
+        assert!(s.models.installed(id));
+        assert_eq!(adapter(), next);
+        if !was {
+            cleaner(&site, "22", "three", "acme/big");
+            refresh(&s).await.unwrap();
+        }
+    }
 }
 
 /// A model an older OVS installed from the list has no files kept beside it: they are, before a drive can go away.

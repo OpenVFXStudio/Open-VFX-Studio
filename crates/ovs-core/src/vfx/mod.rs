@@ -20,7 +20,6 @@ use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
-use crate::models::install::Runs;
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
 use crate::track::steady::Steadying;
@@ -361,11 +360,11 @@ pub(crate) async fn engine(
         "remoteCode": r.remote_code,
         "out": out.to_string_lossy(),
     });
-    let runs = Runs::Model(crate::models::checked::before_run(m, r, None).await?);
     crate::models::install::gpu_step(
         m,
         ctx,
-        crate::models::install::engine_spec(m, "generate", runs),
+        r,
+        |runs| crate::models::install::engine_spec(m, "generate", runs),
         Some(job.to_string()),
         span,
     )

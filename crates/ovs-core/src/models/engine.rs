@@ -915,14 +915,14 @@ impl Engines {
                 &read
             }
         };
-        let ids = how.addons.iter().filter_map(|a| a["id"].as_str());
-        super::checked::before_addons(m, ids.map(str::to_string).collect()).await?;
         let installed = installed_for(m, r, how.only, how.force)?;
         let sys = m.system().await;
         // The user's settings, read now: a change applies to this run without a restart.
         let settings = m.settings().await;
         let ram_gb = sys.ram_gb * settings.engine_ram_share;
         let (mut slot, _run) = self.lock_run(ctx).await?;
+        let ids = how.addons.iter().filter_map(|a| a["id"].as_str());
+        super::checked::before_addons(m, ids.map(str::to_string).collect()).await?;
         let held = self
             .ready(m, ctx, &mut slot, ram_gb, how.fresh, &[(r, family)])
             .await?;
@@ -993,7 +993,6 @@ impl Engines {
                 families.push((r, f));
             }
         }
-        super::checked::before_addons(m, run.addons.keys().cloned().collect()).await?;
         let mut installed = Vec::new();
         for (r, _) in &families {
             installed.push(installed_for(m, r, None, run.force.get(&r.id))?);
@@ -1002,6 +1001,7 @@ impl Engines {
         let settings = m.settings().await;
         let ram_gb = sys.ram_gb * settings.engine_ram_share;
         let (mut slot, _run) = self.lock_run(ctx).await?;
+        super::checked::before_addons(m, run.addons.keys().cloned().collect()).await?;
         let refs: Vec<(&Recipe, &Family)> = families.iter().map(|(r, f)| (*r, f)).collect();
         let held = self.ready(m, ctx, &mut slot, ram_gb, false, &refs).await?;
         // Each family is picked for the whole budget: the engine's memory manager moves parts between steps.

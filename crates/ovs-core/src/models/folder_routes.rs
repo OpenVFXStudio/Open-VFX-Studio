@@ -137,7 +137,14 @@ fn at_usual(state: &str, j: &folder_move::Journal) -> bool {
 }
 
 async fn status(State(app): State<AppState>) -> J {
-    Ok(Json(blocking(move || status_of(&app.home)).await?))
+    let look = move || {
+        let v = status_of(&app.home);
+        if v["there"] == false {
+            checked::seen_away(&app.models);
+        }
+        v
+    };
+    Ok(Json(blocking(look).await?))
 }
 
 /// `{folder?}` (none: the usual place) → [`Look`], or 409 with why not.
@@ -448,6 +455,7 @@ async fn usual(State(app): State<AppState>, Body(b): Body) -> J {
         }
         folder_move::go_usual(home, &alone).map_err(internal)?;
         kept::bring_back(&models);
+        checked::look_again(&models);
         Ok(())
     })
     .await

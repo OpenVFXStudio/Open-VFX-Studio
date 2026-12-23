@@ -16,8 +16,10 @@
 //!
 //! The marker is written last and names the digest, so that a crash leaves the old version or the new one, never a mix:
 //! [`bring_back`] makes the rest fit what the marker says. The same digest is in the environment of a model with its own
-//! (they stay in the home), and comes off it before anything is installed there. A model of the list counts as installed
-//! only when the marker, the files in the home's list and the environment name the same version ([`fits`]).
+//! (they stay in the home), and comes off it before anything is installed there. An install during which a list came with
+//! another version of the entry ends without a marker ([`version`], asked at its start and at its end), or the packages
+//! of one version would get the name of the other. A model of the list counts as installed only when the marker, the
+//! files in the home's list and the environment name the same version ([`fits`]).
 //!
 //! Whatever else is there stays where it is and is never read as a recipe. What an agent made is not kept here at all: it
 //! has no signature, so it never comes in from a folder.
@@ -173,6 +175,15 @@ pub(super) fn prepare(m: &Models, id: &str) -> io::Result<Kept> {
         ovs_disk::write_whole(&env.join(ENV), &digest)?;
     }
     Ok(Kept(digest))
+}
+
+/// The version in `dir`, a folder of the list or of the updates that wait; `None`: another folder, or it does not read.
+pub(super) fn version(m: &Models, id: &str, dir: &Path) -> Option<String> {
+    let of_the_list = [m.paths.registry_recipes(), m.paths.registry_newer()];
+    if !of_the_list.iter().any(|l| dir.starts_with(l)) {
+        return None;
+    }
+    read(dir).map(|f| digest(entry_id(id), &f))
 }
 
 /// The files of entry `id` in the home's list, and their digest.

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::Models;
 use super::generated::Task;
 use super::hub::{self, HfRepo};
-use super::install::{self, Runs};
+use super::install;
 use super::recipe::{ModelFiles, PythonNeeds, Recipe};
 use super::runners::{self, Runner};
 use super::sysinfo::SystemInfo;
@@ -1428,12 +1428,8 @@ pub async fn hf_install(
             let probe = std::env::temp_dir().join(format!("ovs-smoke-{}", crate::jobs::random_uuid()));
             let _ = std::fs::create_dir_all(&probe);
             let job = json!({ "runner": runner_id, "repo": repo, "revision": revision, "remoteCode": remote_code, "out": probe.to_string_lossy() });
-            let smoke = async {
-                let checked = super::checked::before_run(&m, &installed, None).await?;
-                let runs = Runs::Model(checked);
-                let spec = install::engine_spec(&m, "smoke", runs);
-                install::gpu_step(&m, &ctx, spec, Some(job.to_string()), (0.99, 1.0)).await
-            };
+            let spec = |runs| install::engine_spec(&m, "smoke", runs);
+            let smoke = install::gpu_step(&m, &ctx, &installed, spec, Some(job.to_string()), (0.99, 1.0));
             let smoke = match smoke.await {
                 Ok(_) => "ok".to_string(),
                 // The model is installed; only its trial was stopped.

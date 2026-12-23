@@ -7,10 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ovs_core::models::checked;
+use ovs_core::models::folder_move::Step;
 use serde_json::{Value, json};
 
 use crate::common::*;
-use crate::model_move::{files, junction, moved, moved_home, put};
+use crate::model_move::{self, files, junction, moved, moved_home, put};
 use crate::models::{Setup, job_done, setup_in, sha, system};
 
 const REV: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -31,6 +32,9 @@ const ELSEWHERE: (&str, &str) = (
 );
 const EXTRA: (&str, &str) = ("extra = 1", "302f956dabf95ef809ed2177879512b22f335d0c");
 const BAD: &str = r#"import os; os.system("bad")"#;
+/// A commit Hugging Face knows that nobody took in: a stranger's pull request.
+const STRANGERS: &str = "dddddddddddddddddddddddddddddddddddddddd";
+const THEIRS: (&str, &str) = ("extra = 2", "b9ed97279125a1aec8b89de12421860a248e1ffc");
 
 /// A file as Hugging Face has it: small ones by their name in git, large ones by their SHA-256.
 struct Up {
@@ -85,11 +89,16 @@ impl Hub {
             let repo = f["repo"].as_str().unwrap();
             let repos = self.repos.lock().unwrap();
             let (sha, files) = &repos[repo];
-            let dir = hf
+            let root = hf
                 .join("hub")
-                .join(format!("models--{}", repo.replace('/', "--")))
-                .join("snapshots")
-                .join(sha);
+                .join(format!("models--{}", repo.replace('/', "--")));
+            let dir = root.join("snapshots").join(sha);
+            // A branch is noted with its commit; that the note cannot be written is no error there.
+            let rev = f["revision"].as_str().unwrap_or("main");
+            if rev.len() < 40 {
+                let _ = std::fs::create_dir_all(root.join("refs"));
+                let _ = std::fs::write(root.join("refs").join(rev), sha);
+            }
             for (name, up) in files {
                 let to = dir.join(name);
                 if !to.exists() {
@@ -111,6 +120,10 @@ impl ovs_core::agent_install::Fetch for Hub {
         self.asked.lock().unwrap().push(url.into());
         if self.down.load(Ordering::SeqCst) {
             return Err(std::io::Error::other("no internet"));
+        }
+        if url.contains(STRANGERS) {
+            let file = json!({"rfilename": "extra.py", "size": THEIRS.0.len(), "blobId": THEIRS.1});
+            return Ok(serde_json::to_vec(&json!({"sha": STRANGERS, "siblings": [file]})).unwrap());
         }
         let repos = self.repos.lock().unwrap();
         let of = |(repo, (sha, _)): &(&String, &(String, BTreeMap<String, Up>))| {
@@ -471,6 +484,56 @@ async fn the_files_of_a_branch_are_looked_at_too() {
         std::fs::read(made(&to).join("code/net.py")).unwrap(),
         CODE.0.as_bytes()
     );
+    // What the branch is said to be was changed.
+    let main = to.join("hf/hub/models--acme--made/refs/main");
+    std::fs::write(&main, STRANGERS).unwrap();
+    assert_eq!(run(&s).await.unwrap()["code"], "ModelNotChecked");
+    assert_eq!(install(&s, "made").await["state"], "done");
+    assert_eq!(std::fs::read_to_string(&main).unwrap(), REV);
+    assert_eq!(run(&s).await, None);
+}
+
+/// Of a repository without a commit only the one its branch is now is right, not every commit Hugging Face knows: a
+/// stranger's pull request is one too. Also when the recipe has another commit of that repository.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_strangers_commit_does_not_count() {
+    for pinned in [false, true] {
+        let (t, hub) = (Tmp::new("ovs-given-"), Hub::made());
+        let config = Up {
+            bytes: ELSEWHERE.0.into(),
+            git: Some(ELSEWHERE.1),
+        };
+        hub.has("acme/made", REV, "config.json", config);
+        let to = given(t.path(), &hub).await;
+        let helper = to.join("hf/hub/models--helper--code");
+        let theirs = helper.join(format!("snapshots/{STRANGERS}/extra.py"));
+        put(&theirs, THEIRS.0.as_bytes());
+        put(&theirs.with_file_name("w.safetensors"), &[7; 9]);
+        let main = helper.join("refs/main");
+        put(&main, STRANGERS.as_bytes());
+        // The download library cannot write what the branch is now.
+        let mut only_read = std::fs::metadata(&main).unwrap().permissions();
+        only_read.set_readonly(true);
+        std::fs::set_permissions(&main, only_read).unwrap();
+        let mut loads = vec![json!({"repo": "acme/made", "revision": REV})];
+        if pinned {
+            loads.push(json!({"repo": "helper/code", "revision": HELPER}));
+        }
+        let b = ovs(&hub, json!({ "files": loads })).await;
+        button(&b, "use", json!({ "folder": to })).await;
+        let done = install(&b, "made").await;
+        assert_eq!(done["state"], "done", "{pinned}: {done}");
+        assert_eq!(std::fs::read_to_string(&main).unwrap(), HELPER, "{pinned}");
+        assert!(!theirs.exists(), "{pinned}");
+        assert!(
+            theirs.with_file_name("w.safetensors").exists(),
+            "weights stay"
+        );
+        assert_eq!(run(&b).await, None, "{pinned}");
+        std::fs::write(&main, STRANGERS).unwrap();
+        let e = run(&b).await.unwrap_or_else(|| panic!("{pinned}: it ran"));
+        assert_eq!(e["code"], "ModelNotChecked", "{pinned}: {e}");
+    }
 }
 
 /// What changed while OVS was closed or the drive away is seen when the folder comes into use.
@@ -496,6 +559,102 @@ async fn a_folder_that_comes_into_use_is_looked_at() {
     std::fs::rename(&away, &to).unwrap();
     button(&s, "use", json!({ "folder": to })).await;
     assert!(s.models.unchecked("made") && s.models.unchecked("other"));
+}
+
+/// Length and time are the choice of who has the drive, also while OVS stays open.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_that_keeps_length_and_time_is_seen() {
+    let (t, hub) = (Tmp::new("ovs-own-"), Hub::made());
+    let large = Up {
+        bytes: vec![1; 5 << 20],
+        git: None,
+    };
+    hub.has("acme/made", REV, "large.pt", large);
+    let (to, away) = (t.path().join("own"), t.path().join("away"));
+    let s = ovs(&hub, json!({})).await;
+    install(&s, "made").await;
+    moved(&s.models.paths.home, &to);
+    for (name, looked) in [("code/net.py", false), ("large.pt", true)] {
+        assert_eq!(run(&s).await, None, "{name}");
+        std::fs::rename(&to, &away).unwrap();
+        let p = made(&away).join(name);
+        let at = std::fs::metadata(&p).unwrap().modified().unwrap();
+        let mut bytes = std::fs::read(&p).unwrap();
+        bytes[0] = b'#';
+        std::fs::write(&p, bytes).unwrap();
+        let f = std::fs::File::options().write(true).open(&p).unwrap();
+        f.set_modified(at).unwrap();
+        drop(f);
+        if looked {
+            let r = s.core.api("GET", "/api/models/folder", None).await.json();
+            assert_eq!(r["there"], false, "{r}");
+        }
+        std::fs::rename(&away, &to).unwrap();
+        let e = run(&s).await.unwrap_or_else(|| panic!("{name}: it ran"));
+        assert_eq!(e["code"], "ModelNotChecked", "{name}: {e}");
+        assert_eq!(install(&s, "made").await["state"], "done", "{name}");
+    }
+}
+
+/// A run may wait long for another one: the files are looked at after the wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_looks_after_it_waited() {
+    let (t, hub) = (Tmp::new("ovs-own-"), Hub::made());
+    let to = t.path().join("own");
+    let s = ovs(&hub, json!({})).await;
+    install(&s, "made").await;
+    moved(&s.models.paths.home, &to);
+    let other = s.models.engines.try_hold_stopped(|| {}).await.unwrap();
+    let ask = json!({"model": "made", "inputs": {"audio": "av"}, "actor": human()});
+    let r = s.core.api("POST", "/api/generate", Some(ask)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let path = format!("/api/jobs/{id}");
+    for n in 0.. {
+        let j = s.core.api("GET", &path, None).await.json();
+        if j["log"].to_string().contains("Waiting") {
+            break;
+        }
+        assert!(n < 500, "it does not wait: {j}");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    std::fs::write(made(&to).join("code/net.py"), &BAD[..20]).unwrap();
+    drop(other);
+    let j = job_done(&s.core, &id).await;
+    assert_eq!(j["errorCode"], "ModelNotChecked", "{j}");
+    assert_eq!(ran(&s), 0);
+}
+
+/// A move into the home that stops has copied files nobody checked: they are not the home's own when the person goes
+/// back to the usual place.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_stopped_move_brought_home_is_not_known() {
+    let (t, hub) = (Tmp::new("ovs-given-"), Hub::made());
+    let to = given(t.path(), &hub).await;
+    std::fs::write(made(&to).join("code/net.py"), &BAD[..20]).unwrap();
+    for whole in [false, true] {
+        let b = ovs(&hub, json!({})).await;
+        let home = &b.models.paths.home;
+        button(&b, "use", json!({ "folder": to })).await;
+        // The code is there, or the markers too.
+        let stop = |s: Step<'_>| match s {
+            Step::Named(f) if !whole && f.ends_with("net.py") => Err(std::io::Error::other("x")),
+            Step::Compared if whole => Err(std::io::Error::other("x")),
+            _ => Ok(()),
+        };
+        model_move::run(home, None, Some(&stop)).unwrap_err();
+        let code = made(&home.join("models")).join("code/net.py");
+        assert!(code.is_file(), "{whole}");
+        let away = t.path().join("away");
+        std::fs::rename(&to, &away).unwrap();
+        button(&b, "usual", json!({})).await;
+        assert!(!b.models.installed("made"), "{whole}");
+        let done = install(&b, "made").await;
+        assert_eq!(done["state"], "done", "{whole}: {done}");
+        assert_eq!(std::fs::read(&code).unwrap(), CODE.0.as_bytes(), "{whole}");
+        assert_eq!(run(&b).await, None, "{whole}");
+        std::fs::rename(&away, &to).unwrap();
+    }
 }
 
 /// A move makes nothing known that was not, into a folder and back into the home.

@@ -7,16 +7,18 @@
 //!
 //! `<home>/registry/model-files.json` ([`Record`]), which never leaves the home, says for each such folder (by the id in
 //! its mark) which models this home put there or checked, and the SHA-256 of their files. The usual place has no entry
-//! and is not checked, unless a chosen folder was moved into it: then that folder's comes along, so that a move makes
-//! nothing known that was not.
+//! and is not checked, unless a chosen folder is moved into it: then that folder's comes along before the first file does
+//! ([`comes_home`]), so that no move, whole or stopped, makes known what was not.
 //!
 //! - **Known** ([`knows`]): a model whose marker is in such a folder counts as installed only when the record names it. In
 //!   a folder of another home none is: it is there, not checked, and Install checks it.
 //! - **Install** ([`fetch`]): each file is compared with the recipe's SHA-256 where it has one, else with what Hugging Face
-//!   says of that commit (the SHA-256 of a large file, git's name of a small one). Equal files stay, so nothing is
-//!   downloaded again; others are put aside and fetched. Without an answer nothing is touched and it stays unchecked.
-//! - **Before a run** ([`before_run`]): the code files of the model are the recorded ones, read once in a session and again
-//!   when their size or time changed, and no other lies beside them. The run then downloads nothing.
+//!   says of that commit (the SHA-256 of a large file, git's name of a small one). Where no commit is named only the one
+//!   the branch is now counts ([`branch`]), not any that Hugging Face knows. Equal files stay, so nothing is downloaded
+//!   again; others are put aside and fetched. Without an answer nothing is touched and it stays unchecked.
+//! - **Before a run** ([`before_run`], after it waited for its turn): the code files of the model are the recorded ones,
+//!   a branch is the recorded commit, and no other file lies beside them. Large files are read once while the folder
+//!   stays there, the others each time. The run then downloads nothing.
 //! - **When a folder comes into use** ([`look_again`]): the same for every known model, the large files by their size only.
 //!
 //! Python's own copies of the code (`__pycache__`) go before each look, and transformers' copies are kept in the home
@@ -43,7 +45,7 @@ use crate::process::BoxFuture;
 
 /// The key of the usual place in the [`Record`]; a folder's is its id.
 const USUAL: &str = "usual";
-/// Up to this size a file is read when a folder comes into use.
+/// Up to this size a file is read each time it is looked at, larger ones once ([`Hashes`]).
 const SMALL: u64 = 4 << 20;
 /// The largest config that is looked at for code in another repository.
 const CONFIG: u64 = 4 << 20;
@@ -140,6 +142,15 @@ pub(super) fn forget(home: &Path, id: &str) {
     }
 }
 
+/// A move is about to copy the downloads of the folder `from` into the usual place, which is empty. Should it stop, what
+/// came is there and no more known than it was; without an entry it would be taken for this home's own.
+pub(super) fn comes_home(home: &Path, from: Option<&str>) -> io::Result<()> {
+    change(home, |r| {
+        let known = from.and_then(|f| r.get(f)).cloned().unwrap_or_default();
+        r.insert(USUAL.to_string(), known);
+    })
+}
+
 /// The downloads of `home` are about to be used in the place `to` (a folder's id; `None`: the usual one), copied out of
 /// `from`. What was known of the old place is known of the new one, and no more; of a usual place without a record all is
 /// this home's own: `copied`, each file with its size and the SHA-256 it was copied with.
@@ -161,7 +172,9 @@ pub(super) fn moved(
                 for (rel, size, sha) in copied {
                     if let Some(id) = marker_id(&rel) {
                         k.models.insert(id.to_string());
-                    } else if rel.starts_with("hf/hub/") && rel.contains("/snapshots/") {
+                    } else if rel.starts_with("hf/hub/")
+                        && (rel.contains("/snapshots/") || rel.contains("/refs/"))
+                    {
                         let sha256 = registry::hex(&sha);
                         k.files.insert(rel, Of { size, sha256 });
                     }
@@ -216,7 +229,7 @@ fn not_there(p: &Path) -> bool {
     matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == io::ErrorKind::NotFound)
 }
 
-/// The commits of `repo` that are there: `rev`, or all when it names none (a branch leads to any of them).
+/// The commits of `repo` that are there: `rev`, or all when it names none ([`branch`] says which one is loaded).
 fn commits(paths: &Paths, repo: &str, rev: Option<&str>) -> io::Result<Vec<String>> {
     if let Some(r) = rev.filter(|r| is_commit(r)) {
         return Ok(vec![r.to_string()]);
@@ -231,6 +244,39 @@ fn commits(paths: &Paths, repo: &str, rev: Option<&str>) -> io::Result<Vec<Strin
     }
     out.sort();
     Ok(out)
+}
+
+/// The file that says which commit the branch `rev` of `repo` is (`None`: `main`), when there is one: what is loaded by
+/// the name of a branch, or by none, is that commit. Nothing is loaded by a branch without it.
+fn branch(paths: &Paths, repo: &str, rev: Option<&str>) -> io::Result<Option<Found>> {
+    let rev = rev.filter(|r| !r.is_empty()).unwrap_or("main");
+    if is_commit(rev) {
+        return Ok(None);
+    }
+    let root = paths.repo_dir(repo);
+    let name = root.file_name().unwrap_or_default().to_string_lossy();
+    let rel = format!("hf/hub/{name}/refs/{rev}");
+    let mut path = root.clone();
+    for part in ["", "refs"].into_iter().chain(rev.split('/')) {
+        if !part.is_empty() {
+            path.push(part);
+        }
+        if not_there(&path) {
+            return Ok(None);
+        }
+        if !is_dir(&path) {
+            break;
+        }
+    }
+    let m = std::fs::symlink_metadata(&path)?;
+    Ok(Some(Found {
+        odd: !m.is_file() || path != root.join("refs").join(rev),
+        path,
+        name: String::new(),
+        rel,
+        size: m.len(),
+        at: written_at(&m),
+    }))
 }
 
 /// The files of a commit. Python's own copies of code are removed on the way: it makes them again.
@@ -315,7 +361,8 @@ fn walk(
     Ok(())
 }
 
-/// The SHA-256 of files read in this session, by path with the size and time they had.
+/// The SHA-256 of large files read in this session, by path with the size and time they had. Both are the choice of who
+/// has the drive, so nothing is remembered of a folder that was away ([`seen_away`]).
 pub(crate) type Hashes = Arc<Mutex<HashMap<PathBuf, (u64, u64, String)>>>;
 
 type Stopped<'a> = &'a (dyn Fn() -> bool + Sync);
@@ -340,7 +387,15 @@ fn both(path: &Path, size: u64, stopped: Stopped<'_>) -> io::Result<(String, Str
     }
 }
 
+/// The folder was not there, or another one comes into use.
+pub(super) fn seen_away(m: &Models) {
+    m.hashes.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 fn sha_of(hashes: &Hashes, f: &Found, stopped: Stopped<'_>) -> io::Result<String> {
+    if f.size <= SMALL {
+        return Ok(both(&f.path, f.size, stopped)?.0);
+    }
     let lock = || hashes.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((size, at, sha)) = lock().get(&f.path)
         && (*size, *at) == (f.size, f.at)
@@ -448,7 +503,17 @@ impl Looking {
     fn wrong(&self, quick: bool) -> io::Result<Option<PathBuf>> {
         let mut todo: Vec<(String, Option<String>)> = self.used.iter().cloned().collect();
         let mut seen: BTreeSet<String> = BTreeSet::new();
+        let known = |f: &Found| self.known.files.get(&f.rel).filter(|of| of.size == f.size);
         while let Some((repo, rev)) = todo.pop() {
+            if let Some(b) = branch(&self.paths, &repo, rev.as_deref())? {
+                let right = match known(&b).filter(|_| !b.odd) {
+                    Some(of) => sha_of(&self.hashes, &b, &|| false)? == of.sha256,
+                    None => false,
+                };
+                if !right {
+                    return Ok(Some(b.path));
+                }
+            }
             for rev in commits(&self.paths, &repo, rev.as_deref())? {
                 for f in files_of(&self.paths, &repo, &rev)? {
                     if f.odd {
@@ -457,12 +522,12 @@ impl Looking {
                     if is_weights(&f.name) {
                         continue;
                     }
-                    let right = match self.known.files.get(&f.rel) {
-                        Some(of) if of.size == f.size => {
+                    let right = match known(&f) {
+                        Some(of) => {
                             quick && f.size > SMALL
                                 || sha_of(&self.hashes, &f, &|| false)? == of.sha256
                         }
-                        _ => false,
+                        None => false,
                     };
                     if !right {
                         return Ok(Some(f.path));
@@ -494,27 +559,32 @@ pub async fn before_run(
     family: Option<&Family>,
 ) -> Result<Checked, JobError> {
     let home = &m.paths.home;
-    let Some(known) = known_here(home) else {
-        return Ok(Checked { offline: false });
-    };
-    let look = Looking::at(m, r, family, known);
-    let wrong = tokio::task::spawn_blocking(move || look.wrong(false))
-        .await
-        .map_err(JobError::failed)?
-        .map_err(|e| JobError::failed(format!("The files of {} do not read: {e}", r.name)))?;
-    let Some(path) = wrong else {
-        return Ok(Checked { offline: true });
-    };
-    // Another model that has the same repository is being installed: its files are compared when they are all there.
-    let coming = m.fetching.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if coming.iter().any(|d| path.starts_with(d)) {
-        return Err(refused(
-            "ModelsInUse",
-            format!(
-                "{} was not started: files it loads too are being downloaded. Try again when that is done.",
-                r.name
-            ),
-        ));
+    let mut path = PathBuf::new();
+    // Twice: an install may have been putting files there, and have recorded them, while the first look went on.
+    for _ in 0..2 {
+        let Some(known) = known_here(home) else {
+            return Ok(Checked { offline: false });
+        };
+        let look = Looking::at(m, r, family, known);
+        let wrong = tokio::task::spawn_blocking(move || look.wrong(false))
+            .await
+            .map_err(JobError::failed)?
+            .map_err(|e| JobError::failed(format!("The files of {} do not read: {e}", r.name)))?;
+        let Some(p) = wrong else {
+            return Ok(Checked { offline: true });
+        };
+        path = p;
+        // Another model that has the same repository is being installed: its files are compared when they are all there.
+        let coming = m.fetching.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if coming.iter().any(|d| path.starts_with(d)) {
+            return Err(refused(
+                "ModelsInUse",
+                format!(
+                    "{} was not started: files it loads too are being downloaded. Try again when that is done.",
+                    r.name
+                ),
+            ));
+        }
     }
     forget(home, &r.id);
     Err(refused(
@@ -540,6 +610,7 @@ fn refused(code: &str, message: String) -> JobError {
 /// The folder came into use (at the start, or its drive is back): the known models whose code is not what it was are not
 /// known any more. Large files are asked for their size only; [`before_run`] reads them. Blocking.
 pub fn look_again(m: &Models) {
+    seen_away(m);
     let home = &m.paths.home;
     if known_here(home).is_none() || !folder::place(home).there() {
         return;
@@ -596,6 +667,22 @@ pub async fn before_addons(m: &Models, ids: Vec<String>) -> Result<(), JobError>
             let mut found = Vec::new();
             if is_dir(&dir) {
                 walk(&dir, "", "", None, &mut found)?;
+            } else if !not_there(&dir) {
+                return Ok(Some((a.name, "its folder is a link".into())));
+            }
+            // What the engine is told to load is among the files that are looked at.
+            let there = |what: &str, folder: bool| {
+                let what = what.replace('\\', "/");
+                let within = format!("/{}/", what.trim_end_matches('/'));
+                found.iter().any(|f| match folder {
+                    true => format!("/{}", f.name).contains(&within),
+                    false => f.name == what,
+                })
+            };
+            for (what, folder) in [(&a.weight, false), (&a.encoder, true)] {
+                if let Some(p) = what.as_ref().filter(|p| !there(p, folder)) {
+                    return Ok(Some((a.name, format!("{p} is not one of its files"))));
+                }
             }
             for f in found {
                 let of = a.files.iter().find(|x| x.path == f.name);
@@ -719,16 +806,20 @@ where
                 return Err(e);
             }
         };
-        // Code the model takes from another repository belongs to it.
+        // As above, and before the files are no longer said to be coming: this model's marker is written later.
+        found_right(&m.paths.home, check.right.clone()).map_err(JobError::failed)?;
+        // Code the model takes from another repository belongs to it: as that one's `main` is now, whatever commit the
+        // recipe itself has of it.
+        let pinned = |f: &ModelFiles| f.revision.as_deref().is_some_and(is_commit);
         let more: Vec<ModelFiles> = std::mem::take(&mut check.elsewhere)
             .into_iter()
-            .filter(|e| !files.iter().any(|f| &f.repo == e))
+            .filter(|e| files.iter().all(|f| &f.repo != e || pinned(f)))
             .map(|repo| ModelFiles {
-                repo,
                 allow: vec!["*.py".into(), "*.json".into()],
                 revision: None,
-                gated: false,
+                gated: files.iter().any(|f| f.repo == repo && f.gated),
                 sha256: BTreeMap::new(),
+                repo,
             })
             .collect();
         if check.aside.is_empty() && more.is_empty() {
@@ -755,7 +846,8 @@ pub(super) async fn can_ask(m: &Models, r: &Recipe) -> Result<(), JobError> {
     ask(m, r, &first, &mut Answers::new()).await
 }
 
-/// Asks for each commit of `files` that is not in `answers`.
+/// Asks for the commit of each of `files` that is not in `answers`: the one it names, or what its branch is now. Of
+/// other commits that are there nothing is asked, for Hugging Face answers for a stranger's pull request too.
 async fn ask(
     m: &Models,
     r: &Recipe,
@@ -776,25 +868,18 @@ async fn ask(
         .await
         .map_err(|e| no(e.message().unwrap_or_default().to_string()))?;
     for f in files {
-        let mut want = vec![f.revision.clone().unwrap_or_default()];
-        if !f.revision.as_deref().is_some_and(is_commit) {
-            let there = commits(&m.paths, &f.repo, None).map_err(JobError::failed)?;
-            want.extend(there.into_iter().filter(|c| is_commit(c)));
+        let of = (f.repo.clone(), f.revision.clone().unwrap_or_default());
+        if answers.contains_key(&of) {
+            continue;
         }
-        for rev in want {
-            let of = (f.repo.clone(), rev);
-            if answers.contains_key(&of) {
-                continue;
-            }
-            let rev = Some(of.1.as_str())
-                .filter(|r| !r.is_empty())
-                .unwrap_or("main");
-            let got = hub::listed(m.fetch.clone(), token.clone(), &f.repo, rev)
-                .await
-                .map_err(no)?;
-            answers.insert((f.repo.clone(), got.sha.clone()), got.clone());
-            answers.insert(of, got);
-        }
+        let rev = Some(of.1.as_str())
+            .filter(|r| !r.is_empty())
+            .unwrap_or("main");
+        let got = hub::listed(m.fetch.clone(), token.clone(), &f.repo, rev)
+            .await
+            .map_err(no)?;
+        answers.insert((f.repo.clone(), got.sha.clone()), got.clone());
+        answers.insert(of, got);
     }
     Ok(())
 }
@@ -851,11 +936,7 @@ impl Check {
             for f in &files {
                 self.repo(f, &answers, false, &|| false)?;
             }
-            let place = folder::place(&home);
-            change(&home, |r| {
-                let k = r.entry(key(&place).to_string()).or_default();
-                k.files.extend(self.right);
-            })
+            found_right(&home, self.right)
         });
         if let Err(e) = done.await.unwrap_or_else(|e| Err(io::Error::other(e))) {
             eprintln!("warning: what was downloaded was not checked: {e}");
@@ -875,10 +956,34 @@ impl Check {
                 self.file(f, x, listed, before, stopped)?;
             }
         }
+        if let Some(b) = branch(&self.paths, &f.repo, f.revision.as_deref())? {
+            let now = answers.get(&(f.repo.clone(), f.revision.clone().unwrap_or_default()));
+            self.branch(b, now)?;
+        }
         if before && !self.doubt {
             self.doubt = self.loose(&f.repo)?;
         }
         Ok(())
+    }
+
+    /// What a branch is said to be: the commit Hugging Face says it is `now`, or the one recorded before.
+    fn branch(&mut self, b: Found, now: Option<&Listed>) -> io::Result<()> {
+        if !b.odd && b.size <= SMALL {
+            let (sha256, _) = both(&b.path, b.size, &|| false)?;
+            let of = Of {
+                size: b.size,
+                sha256,
+            };
+            let is_now = now.is_some_and(|l| {
+                of.sha256 == registry::hex(&Sha256::digest(&l.sha)) && of.size == l.sha.len() as u64
+            });
+            if is_now || self.known.get(&b.rel) == Some(&of) {
+                self.right.insert(b.rel, of);
+                return Ok(());
+            }
+        }
+        self.aside.push(b.path.clone());
+        put_aside(&b.path)
     }
 
     fn file(
@@ -898,7 +1003,8 @@ impl Check {
             self.elsewhere.extend(named_elsewhere(&x));
             return Ok(());
         }
-        if weights && !x.odd && !before && !self.doubt {
+        // (Weights of a commit nothing is known of hold no code either, and are too large to fetch again.)
+        if weights && !x.odd && (listed.is_none() || !before && !self.doubt) {
             return Ok(());
         }
         // Only a file of the right size is read.
@@ -975,6 +1081,15 @@ fn put_aside(path: &Path) -> io::Result<()> {
         aside(&to)?;
     }
     std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path))
+}
+
+/// These files of the folder in use are right, whichever model loads them.
+fn found_right(home: &Path, files: BTreeMap<String, Of>) -> io::Result<()> {
+    let place = folder::place(home);
+    change(home, |r| {
+        let k = r.entry(key(&place).to_string()).or_default();
+        k.files.extend(files);
+    })
 }
 
 /// The files of `id` in the folder in use are right: it is known from now on.

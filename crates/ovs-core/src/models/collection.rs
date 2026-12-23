@@ -202,7 +202,7 @@ fn withdrawn(m: &Models, r: &Recipe) -> Option<Withdrawn> {
 }
 
 /// The version of installed entry `id` that waits for the user, as this PC's build.
-fn newer(m: &Models, id: &str) -> Option<Recipe> {
+pub(super) fn newer(m: &Models, id: &str) -> Option<Recipe> {
     if !m.paths.marker(id).is_file() {
         return None;
     }
@@ -399,6 +399,7 @@ async fn put_in_place(m: &Models, r: &Recipe, ready: install::Ready) -> Result<(
     let _one_at_a_time = m.registry_lock.lock().await;
     // So that the marker names the old version, also one an older OVS installed.
     kept::heal(m, &r.id).map_err(JobError::failed)?;
+    ready.still_listed(m, &r.dir)?;
     let old = m.recipe(&r.id);
     let (env, next) = (
         m.paths.model_env(&r.id),

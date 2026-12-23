@@ -247,7 +247,8 @@ pub fn keep_left(home: &Path) -> io::Result<()> {
 
 /// Back to the usual place without moving anything (the drive is not there, and the person does not wait for it). What
 /// the last move left is forgotten first: it was said from the folder that is given up here. Its files stay; those a
-/// stopped move had copied to the usual place are found by a download.
+/// stopped move had copied to the usual place are found by a download, and are no better known than in that folder
+/// ([`checked`]).
 pub fn go_usual(home: &Path, _alone: &Alone) -> io::Result<()> {
     drop_journal(home)?;
     folder::point(home, None)
@@ -769,6 +770,10 @@ impl Move<'_> {
     fn begin(&self, j: &Journal) -> Result<(), Stop> {
         write_journal(self.home, j)
             .map_err(|e| Stop::Write(self.home.join(JOURNAL), e.to_string()))?;
+        if self.to.is_none() {
+            checked::comes_home(self.home, j.from_id.as_deref())
+                .map_err(|e| Stop::Write(self.home.to_path_buf(), e.to_string()))?;
+        }
         self.mark(j, false)
             .map_err(|e| self.write_stop(j, self.to.unwrap_or(self.home), e))
     }

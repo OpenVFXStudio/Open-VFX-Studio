@@ -335,10 +335,13 @@ pub(crate) async fn download_token(
 
 /// [`run_step`] for GPU work outside the engine (a per-job generate, a trial, a VFX job): the engine parks its parts
 /// in RAM first, so only one process holds GPU memory.
+///
+/// It runs the files of `r`, which are looked at when it has its turn and not before: the wait may be long.
 pub(crate) async fn gpu_step(
     m: &Models,
     ctx: &JobCtx,
-    spec: SpawnSpec,
+    r: &Recipe,
+    spec: impl FnOnce(Runs) -> SpawnSpec,
     stdin: Option<String>,
     span: (f64, f64),
 ) -> Result<Option<Value>, JobError> {
@@ -349,7 +352,8 @@ pub(crate) async fn gpu_step(
     {
         return Err(JobError::Cancelled);
     }
-    run_step(m, ctx, spec, stdin, span).await
+    let runs = Runs::Model(checked::before_run(m, r, None).await?);
+    run_step(m, ctx, spec(runs), stdin, span).await
 }
 
 /// `r`'s install marker (a JSON object) and the packages it records; `None` when there is none.
@@ -1118,6 +1122,7 @@ pub async fn install_with(
     let done = ready.done();
     if from_list {
         let _one_at_a_time = m.registry_lock.lock().await;
+        ready.still_listed(&m, &ready.r.dir)?;
         ready.write_as_listed(&m)?;
     } else {
         ready.write(&m)?;
@@ -1128,6 +1133,8 @@ pub async fn install_with(
 /// Everything of an install is there but its marker, which says so and is written last.
 pub(super) struct Ready {
     r: Recipe,
+    /// Of an entry of the list: the version it was installed from ([`super::kept::version`]).
+    version: Option<String>,
     marker: Value,
     right: checked::Right,
 }
@@ -1136,6 +1143,12 @@ impl Ready {
     /// What the job answers.
     pub fn done(&self) -> Value {
         json!({ "model": self.r.id, "installed": true })
+    }
+
+    /// The files in `dir` are the ones this was installed from: a list may have come meanwhile. The caller holds the
+    /// list.
+    pub fn still_listed(&self, m: &Models, dir: &Path) -> Result<(), JobError> {
+        still_listed(m, &self.r, dir, &self.version)
     }
 
     /// Of an entry of the list in the home: with the files it was installed with beside the marker ([`super::kept`]).
@@ -1156,6 +1169,31 @@ impl Ready {
             .and_then(|()| std::fs::create_dir_all(marker.parent().unwrap_or(Path::new("."))))
             .and_then(|()| ovs_disk::write_whole(&marker, serde_json::to_vec_pretty(&self.marker)?))
             .map_err(JobError::failed)
+    }
+}
+
+fn still_listed(
+    m: &Models,
+    r: &Recipe,
+    dir: &Path,
+    version: &Option<String>,
+) -> Result<(), JobError> {
+    if super::kept::version(m, &r.id, dir) == *version {
+        return Ok(());
+    }
+    Err(list_changed(r))
+}
+
+fn list_changed(r: &Recipe) -> JobError {
+    JobError::Refused {
+        code: "ModelListChanged".into(),
+        message: format!(
+            "{} was not installed: a new list of models came with another version of it. Install it again; what was \
+             downloaded is used.",
+            r.name
+        ),
+        url: None,
+        settings: None,
     }
 }
 
@@ -1202,6 +1240,22 @@ pub(super) async fn make_ready(
     let gpu = m.gpu().await;
     // An entry of the collection: only this PC's build of it (when the listing did not know the card yet).
     let r = super::collection::here(&m, r);
+    let updates = r.dir.starts_with(m.paths.registry_newer());
+    let version = if updates || r.dir.starts_with(m.paths.registry_recipes()) {
+        let _one_at_a_time = m.registry_lock.lock().await;
+        let version = super::kept::version(&m, &r.id, &r.dir);
+        // It may have waited long for its turn: what the list says now is what it was asked for.
+        let now = match updates {
+            true => super::collection::newer(&m, &r.id),
+            false => m.recipe(&r.id),
+        };
+        if version.is_some() && now.map(|n| super::collection::here(&m, n)).as_ref() != Some(&r) {
+            return Err(list_changed(&r));
+        }
+        version
+    } else {
+        None
+    };
     if m.unchecked(&r.id) {
         checked::can_ask(&m, &r).await?;
     }
@@ -1289,6 +1343,10 @@ pub(super) async fn make_ready(
         let (m, ctx, python) = (m.clone(), ctx.clone(), python.clone());
         Box::pin(async move { download(&m, &ctx, &python, files).await })
     };
+    // Sooner than after the download, when it can be seen now.
+    if let Ok(_one_at_a_time) = m.registry_lock.try_lock() {
+        still_listed(&m, &r, &r.dir, &version)?;
+    }
     let right = match checked::fetch(&m, ctx, &r, files.clone(), get).await {
         Ok(right) => right,
         Err(e) => {
@@ -1324,6 +1382,7 @@ pub(super) async fn make_ready(
     ctx.log(format!("{} is installed.", r.name));
     Ok(Ready {
         r,
+        version,
         marker: body,
         right,
     })

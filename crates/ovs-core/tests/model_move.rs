@@ -85,7 +85,7 @@ pub fn moved_home(home: &Path) {
     run(home, None, None).unwrap();
 }
 
-type Hook<'a> = &'a (dyn Fn(Step<'_>) -> io::Result<()> + Sync);
+pub type Hook<'a> = &'a (dyn Fn(Step<'_>) -> io::Result<()> + Sync);
 
 fn alone(home: &Path) -> Alone {
     folder::alone(home)
@@ -93,7 +93,7 @@ fn alone(home: &Path) -> Alone {
         .expect("nobody uses the models")
 }
 
-fn run(home: &Path, to: Option<&Path>, hook: Option<Hook<'_>>) -> Result<Moved, Stop> {
+pub fn run(home: &Path, to: Option<&Path>, hook: Option<Hook<'_>>) -> Result<Moved, Stop> {
     Move {
         home,
         to,

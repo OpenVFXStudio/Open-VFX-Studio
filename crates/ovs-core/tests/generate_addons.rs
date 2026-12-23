@@ -1237,6 +1237,27 @@ async fn in_a_folder_an_addon_and_a_family_are_known_by_their_bytes() {
     std::fs::write(at.join("a.py"), "x").unwrap();
     assert_eq!(error().await["code"], "AddonNotUsed");
     std::fs::remove_file(at.join("a.py")).unwrap();
+    // Its weight or its picture encoder is no file that was looked at; its folder is a link to another.
+    for over in [
+        json!({"weight": "../../a.safetensors"}),
+        json!({"encoder": "../encoder"}),
+    ] {
+        let mut v = file(sha(&good));
+        for (k, x) in over.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        put_addon(&b.m, "style", "lora", Z_BASE, v);
+        assert_eq!(error().await["code"], "AddonNotUsed", "{over}");
+    }
+    put_addon(&b.m, "style", "lora", Z_BASE, file(sha(&good)));
+    let elsewhere = t.path().join("elsewhere");
+    std::fs::rename(&at, &elsewhere).unwrap();
+    crate::model_move::junction(&elsewhere, &at.components().collect::<PathBuf>());
+    assert_eq!(error().await["code"], "AddonNotUsed");
+    std::fs::remove_dir(&at)
+        .or_else(|_| std::fs::remove_file(&at))
+        .unwrap();
+    std::fs::rename(&elsewhere, &at).unwrap();
     b.done("z-image-turbo", style.clone()).await;
     let list = json!([{"sha256": sha(&good), "why": "malware"}]).to_string();
     crate::model_move::put(
