@@ -192,8 +192,11 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
     else if (e.key === 'Home') step(0)
     else if (e.key === 'End') step(rows.length - 1)
     else if (ctrl && e.key.toLowerCase() === 'a') useLibrary.setState({ chosen: files })
-    else if (e.key === 'Escape' && fileShown()) closeSource()
-    else if (e.key === 'Escape' && picked.length) useLibrary.setState({ chosen: [] })
+    else if (e.key === 'Escape' && (picked.length || fileShown())) {
+      // A click chose it and showed it; this takes both back.
+      if (picked.length) useLibrary.setState({ chosen: [] })
+      closeSource()
+    }
     else if (e.key === 'Delete' && r) {
       if (!held && 'bin' in r) removeFolder(r.id)
       else if (!held) void removeMedia(act(r.id), rows)
