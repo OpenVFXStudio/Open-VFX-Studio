@@ -206,9 +206,13 @@ impl Copy {
         let all = json!({ "project": state.project, "sequences": state.sequences });
         strings(&all, &mut named);
         for n in named {
-            let (from, to) = (self.from.join(n), self.to.join(n));
-            if !to.exists() && from.is_file() {
-                same_file(&from, &to).or_else(|_| copy_file(&from, &to))?;
+            let n = Path::new(n);
+            let made = n.starts_with("cache").then(|| beside(&self.from.join(n)));
+            for from in made.unwrap_or_else(|| vec![self.from.join(n)]) {
+                let to = self.to.join(relative(&self.from, &from));
+                if !to.exists() && from.is_file() {
+                    same_file(&from, &to).or_else(|_| copy_file(&from, &to))?;
+                }
             }
         }
         crate::timelines::remember(&self.to, &self.open);
@@ -225,6 +229,22 @@ fn refused(at: &Path, e: &io::Error) -> ApiError {
         io::ErrorKind::NotFound => ApiError::not_found(said),
         _ => ApiError::invalid(said),
     }
+}
+
+/// A file OVS made and those that belong to it, which the project does not name: of the strips of small pictures
+/// (`<id>.jpg`) also `<id>-1.jpg` and on, and `<id>.json`, which says what is on them.
+fn beside(file: &Path) -> Vec<PathBuf> {
+    let (Some(folder), Some(stem)) = (file.parent(), file.file_stem()) else {
+        return vec![];
+    };
+    let stem = stem.to_string_lossy();
+    let own = |f: &PathBuf| {
+        let name = f.file_name().unwrap_or_default().to_string_lossy();
+        let rest = name.strip_prefix(&*stem);
+        rest.is_some_and(|r| r.starts_with(['.', '-']))
+    };
+    let all = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    all.map(|e| e.path()).filter(own).collect()
 }
 
 fn folder_of(file: &Path) -> ApiResult<()> {

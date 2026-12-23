@@ -60,11 +60,14 @@ pub async fn h264_encoder() -> Result<String> {
 /// From this many pixels on a side every encoder works that [`detect_encoders`] found: it tries them at this size.
 const TRIED: u32 = 256;
 
-/// Whether `encoder` makes pictures of `width` × `height`. A graphics card's encoder refuses very small ones, each card
-/// from another size on, so a small one is tried (once for each size).
+/// An encoder and a size, and whether it makes pictures of that size.
+type Sizes = HashMap<(String, u32, u32), bool>;
+
+/// Whether `encoder` makes pictures of `width` × `height`. Encoders refuse very small ones (NVIDIA's by the card, Windows'
+/// own from 32 pixels down), so a small one is tried, once for each size.
 pub async fn makes_size(encoder: &str, width: u32, height: u32) -> bool {
-    static KNOWN: Mutex<Option<HashMap<(String, u32, u32), bool>>> = Mutex::const_new(None);
-    if is_software(encoder) || width.min(height) >= TRIED {
+    static KNOWN: Mutex<Option<Sizes>> = Mutex::const_new(None);
+    if width.min(height) >= TRIED {
         return true;
     }
     // Encoders take even sides.
@@ -87,7 +90,7 @@ pub async fn makes_size(encoder: &str, width: u32, height: u32) -> bool {
 }
 
 /// The H.264 encoder for pictures of `width` × `height`: this computer's ([`h264_encoder`]), or for a very small picture
-/// the next one that makes it.
+/// the next one that makes it (when none does, this computer's, which then says so).
 pub async fn h264_for(width: u32, height: u32) -> Result<String> {
     let found = detect_encoders().await?;
     for e in &found.available {

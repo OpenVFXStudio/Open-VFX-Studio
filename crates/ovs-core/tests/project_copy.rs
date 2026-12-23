@@ -23,9 +23,14 @@ async fn filled(core: &Core, tmp: &Tmp) -> (PathBuf, PathBuf) {
     write(&outside, "outside");
     write(&dir.join("generated/j1/made.mp4"), "made");
     write(&dir.join("cache/proxies/made.mp4"), "small");
+    write(&dir.join("cache/thumbs/made.jpg"), "strip");
+    write(&dir.join("cache/thumbs/made-1.jpg"), "more");
+    write(&dir.join("cache/thumbs/made.json"), "{}");
+    write(&dir.join("cache/thumbs/madeup.jpg"), "of another");
     write(&dir.join("scenes/title.html"), "<p>one</p>");
     let mut made = asset("made", "generated/j1/made.mp4");
     made["asset"]["proxy"] = json!("cache/proxies/made.mp4");
+    made["asset"]["meta"] = json!({ "thumbs": "cache/thumbs/made.jpg" });
     let r = core
         .post(
             "/api/ops",
@@ -64,6 +69,16 @@ async fn a_copy_is_a_project_of_its_own_and_doubles_no_media() {
         std::fs::read_to_string(to.join("cache/proxies/made.mp4")).unwrap(),
         "small"
     );
+    // Of the strips of small pictures the project names only the first: the others and their list belong to it.
+    for (file, there) in [
+        ("made.jpg", true),
+        ("made-1.jpg", true),
+        ("made.json", true),
+        ("madeup.jpg", false),
+    ] {
+        let it = to.join("cache/thumbs").join(file);
+        assert_eq!(it.exists(), there, "{file}");
+    }
     let recent = core.get("/api/recent").await.json();
     assert_eq!(recent["projects"][0]["dir"], json!(to));
 

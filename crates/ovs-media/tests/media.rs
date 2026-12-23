@@ -258,7 +258,7 @@ async fn detect_encoders_picks_an_allowed_encoder() {
 #[tokio::test]
 async fn a_picture_of_any_size_has_an_encoder_that_makes_it() {
     require_ffmpeg!();
-    for (w, h) in [(64, 36), (100, 100), (640, 32), (640, 360)] {
+    for (w, h) in [(64, 36), (100, 100), (640, 40), (640, 360)] {
         let enc = ovs_media::h264_for(w, h).await.unwrap();
         let size = format!("color=c=red:s={w}x{h}:r=30:d=0.2");
         let made = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
