@@ -340,6 +340,8 @@ export function openFirst(host: HTMLElement, o: FirstOptions): Shown | null {
       if (!thing || dead) return
       now = thing
       await thing.start({ x: view.w / 2, y: view.h })
+      // (A page that closes ends what comes: nothing is begun after that.)
+      if (dead) return
       ;[there, pace] = [true, new Pace(o.beat)]
       // The others are made ready while this one stands.
       for (const other of Object.keys(STANDS) as What[]) void get(other)
@@ -349,6 +351,7 @@ export function openFirst(host: HTMLElement, o: FirstOptions): Shown | null {
       if (dead) return
       there = false
       await thing.undo(1)
+      if (dead) return
       now = null
     }
   }
