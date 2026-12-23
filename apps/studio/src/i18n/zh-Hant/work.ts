@@ -152,6 +152,7 @@ export const work: Pick<
       set_ducking: '說話時降低音樂音量',
       mark_beats: '標記音樂的節拍',
       measure_loudness: '測量響度',
+      find_pauses: '尋找說話的停頓',
       set_loudness: '設定匯出響度',
       set_transform: '變更位置或大小',
       set_keys: '設定關鍵影格',

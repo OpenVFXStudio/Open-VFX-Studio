@@ -45,10 +45,10 @@ another editor.
 
 ## Cuts on the beat
 
-`mark_beats(item)` finds the beats of the music in a clip and returns them as timeline frames (with `bpm`), for as long as the
-clip is where it is: read them again after you move, trim or speed it up. The marks show on the clip, and the user's own
-drags catch on them. Put cuts and entrances **on** a beat frame, never a few frames after it; for calm pieces every fourth or
-eighth beat, for montages every one or two. `bpm` may be half or twice what a musician would say; the frames are right either way.
+`mark_beats(item)` finds the beats of the music in a clip and returns them in seconds (`beatsSec`, as the tools take them) and
+as timeline frames (`beats`), with `bpm`, for as long as the clip is where it is: read them again after you move, trim or speed it up. The marks show on the clip, and the user's own
+drags catch on them. Put cuts and entrances **on** a beat, never a few frames after it; for calm pieces every fourth or
+eighth beat, for montages every one or two. `bpm` may be half or twice what a musician would say; the beats are right either way.
 
 ## A clearer voice, less noise
 

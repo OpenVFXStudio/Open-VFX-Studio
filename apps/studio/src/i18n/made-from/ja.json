@@ -1840,6 +1840,7 @@
  "chat.ovsTool.set_ducking": "88d79621",
  "chat.ovsTool.mark_beats": "9e043a04",
  "chat.ovsTool.measure_loudness": "0a8b5c2f",
+ "chat.ovsTool.find_pauses": "d7923f8e",
  "chat.ovsTool.set_loudness": "9a0668a1",
  "chat.ovsTool.set_transform": "323bfd06",
  "chat.ovsTool.set_keys": "0d2ea874",

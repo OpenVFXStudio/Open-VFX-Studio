@@ -1664,6 +1664,7 @@ export const fr: Messages = {
       set_ducking: 'Baisser la musique sous la voix',
       mark_beats: 'Marquer les temps de la musique',
       measure_loudness: 'Mesurer le volume perçu',
+      find_pauses: 'Trouver les pauses dans la parole',
       set_loudness: 'Régler le volume perçu de l’export',
       set_transform: 'Modifier la position ou la taille',
       set_keys: 'Placer des images clés',
