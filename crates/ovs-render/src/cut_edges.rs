@@ -9,7 +9,7 @@ use ovs_project::{Item, Sequence, Track, TrackKind};
 
 use crate::compose::resolve::Range;
 use crate::scene::RenderError;
-use crate::speech::{STEPS, TrackSound, WORD, joined, runs, sound_of};
+use crate::speech::{STEPS, TrackSound, WORD, joined, never_silent, runs, sound_of};
 
 /// What the whole way costs: a place that far off must be this much quieter (dB).
 const FAR_DB: f64 = 8.0;
@@ -32,7 +32,8 @@ pub struct Around {
     pub end: i64,
 }
 
-fn listened(t: &Track) -> bool {
+/// Whether a track may hold speech, as far as its own settings tell.
+pub fn listened(t: &Track) -> bool {
     // Music has no words: it steps back under them, or its beats are marked.
     let music = |i: &Item| matches!(i, Item::Clip(c) if c.beats == Some(true));
     t.kind != TrackKind::Caption && t.duck.is_none() && !t.items.iter().any(music)
@@ -84,13 +85,22 @@ pub async fn word_edges(
         .map(|t| t.id.clone())
         .collect();
     let fps = state.project.fps;
-    let room = reach(fps).max((breath.unwrap_or(0.0) * fps).ceil() as i64) + 2;
+    let room = reach(fps) + 2;
     let around = Around::of(seq, tracks);
-    let heard = Range {
-        start: (first.0 - room).max(0),
-        end: (last.1 + room).min(around.end.max(1)),
+    let end = around.end.max(1);
+    // A breath waits for quiet: what never falls silent (music) is not asked, and that shows in the whole.
+    let heard = match breath {
+        Some(_) => Range { start: 0, end },
+        None => Range {
+            start: (first.0 - room).max(0),
+            end: (last.1 + room).min(end),
+        },
     };
-    let sounds = sound_of(state, sequence, Some(&ear), heard, dir).await?;
+    let mut sounds = sound_of(state, sequence, Some(&ear), heard, dir).await?;
+    if breath.is_some() {
+        let music = never_silent(&sounds);
+        sounds.retain(|s| !music.contains(&s.track));
+    }
     let edges = quiet_edges(&ranges, &around, &sounds, fps);
     Ok(match breath {
         Some(b) => leave_breath(&edges, &sounds, fps, b),

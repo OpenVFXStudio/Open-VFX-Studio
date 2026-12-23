@@ -12,6 +12,8 @@
 //! `POST /api/audio/cut-edges {sequence, ranges: [{start, end}], tracks?, breath?}`: the same ranges (frames; touching ones
 //! as one) with each edge at the quietest place near it, for a cut by the words, and `breath` seconds of quiet left at each
 //! (ovs-render `cut_edges.rs`). Changes nothing.
+//!
+//! `GET /api/audio/pauses` and `GET|PUT /api/audio/fillers`: see `pauses.rs` and `fillers.rs`.
 use axum::extract::State;
 use axum::http::Uri;
 use axum::routing::{get, post};
@@ -29,6 +31,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/audio/ducking", get(ducking))
         .route("/api/audio/beats", get(beats))
         .route("/api/audio/pauses", get(crate::pauses::pauses))
+        .route(
+            "/api/audio/fillers",
+            get(crate::fillers::get).put(crate::fillers::put),
+        )
         .route("/api/audio/cut-edges", post(cut_edges))
         .merge(crate::audio_mix::router())
 }

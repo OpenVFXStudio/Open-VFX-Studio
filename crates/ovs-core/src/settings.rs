@@ -63,6 +63,9 @@ pub struct Settings {
     /// The model the person picked for a tool's job (`remove-object`, `cut-out`), when several can do it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub job_models: BTreeMap<String, String>,
+    /// The ums to look for, only for the languages the person changed ([`crate::fillers`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fillers: BTreeMap<String, Vec<String>>,
 }
 
 /// Minutes the engine idles before it stops, by default.
@@ -97,6 +100,7 @@ impl Default for Settings {
             record_without_asking: false,
             show_adult_addons: false,
             job_models: BTreeMap::new(),
+            fillers: BTreeMap::new(),
         }
     }
 }
@@ -172,6 +176,10 @@ pub fn load_settings(home: &Path) -> Settings {
         .flatten())
     .filter_map(|(job, id)| Some((job.clone(), id.as_str()?.to_string())))
     .collect();
+    let fillers = v
+        .get("fillers")
+        .and_then(|f| serde_json::from_value(f.clone()).ok())
+        .unwrap_or_default();
     Settings {
         agent,
         talk,
@@ -185,6 +193,7 @@ pub fn load_settings(home: &Path) -> Settings {
         record_without_asking,
         show_adult_addons,
         job_models,
+        fillers,
     }
 }
 

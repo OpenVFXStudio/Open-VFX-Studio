@@ -10,14 +10,24 @@ use crate::errors::{ApiError, ApiResult};
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
 use crate::settings::{Settings, load_settings, save_settings};
-use crate::validate::blocking;
 
 /// The words that are only a sound while one thinks. What is a word too ("like", "그", "este") is left to the person: a
 /// list full of words that belong there helps nobody.
 const LISTS: [(&str, &[&str]); 8] = [
     ("en", &["um", "uh", "uhm", "erm", "er", "hmm", "mm"]),
     ("ko", &["음", "어", "엄", "으음", "흠", "에"]),
-    ("ja", &["えー", "えーと", "えっと", "ええと", "あのー", "うーん", "んー"]),
+    (
+        "ja",
+        &[
+            "えー",
+            "えーと",
+            "えっと",
+            "ええと",
+            "あのー",
+            "うーん",
+            "んー",
+        ],
+    ),
     ("zh", &["嗯", "呃"]),
     ("es", &["eh", "em", "ehm", "mmm"]),
     ("pt", &["hum", "hm", "ahn", "hã"]),
@@ -27,11 +37,36 @@ const LISTS: [(&str, &[&str]); 8] = [
 
 /// The commonest short words of the languages that share an alphabet, no word of one language's in another's.
 const COMMON: [(&str, &[&str]); 5] = [
-    ("en", &["the", "and", "is", "of", "to", "that", "you", "it", "this", "with", "are", "was"]),
-    ("es", &["el", "los", "y", "es", "pero", "una", "con", "muy", "lo", "del", "porque", "esto"]),
-    ("pt", &["não", "uma", "um", "os", "é", "com", "isso", "você", "mas", "eu", "do", "muito"]),
-    ("fr", &["le", "les", "et", "est", "je", "vous", "pas", "une", "dans", "ce", "qui", "des"]),
-    ("de", &["der", "und", "ist", "das", "ich", "nicht", "ein", "wir", "sie", "auf", "mit", "zu"]),
+    (
+        "en",
+        &[
+            "the", "and", "is", "of", "to", "that", "you", "it", "this", "with", "are", "was",
+        ],
+    ),
+    (
+        "es",
+        &[
+            "el", "los", "y", "es", "pero", "una", "con", "muy", "lo", "del", "porque", "esto",
+        ],
+    ),
+    (
+        "pt",
+        &[
+            "não", "uma", "um", "os", "é", "com", "isso", "você", "mas", "eu", "do", "muito",
+        ],
+    ),
+    (
+        "fr",
+        &[
+            "le", "les", "et", "est", "je", "vous", "pas", "une", "dans", "ce", "qui", "des",
+        ],
+    ),
+    (
+        "de",
+        &[
+            "der", "und", "ist", "das", "ich", "nicht", "ein", "wir", "sie", "auf", "mit", "zu",
+        ],
+    ),
 ];
 
 /// A place on the timeline where one of the list is said: the words `from..=to` of what was given.
@@ -93,7 +128,9 @@ pub fn find(words: &[(f64, f64, String)], list: &[String]) -> Vec<Found> {
                 break;
             }
             // Not the first part of a word: the next one has no space before it.
-            let part = words.get(to + 1).is_some_and(|n| goes_with(&words[to].2, &n.2));
+            let part = words
+                .get(to + 1)
+                .is_some_and(|n| goes_with(&words[to].2, &n.2));
             if !said[to].is_empty() && !part && list.contains(&have) {
                 hit = Some(to);
             }
@@ -152,6 +189,12 @@ pub fn language_of(words: &[(f64, f64, String)]) -> Option<&'static str> {
     (best.0 > 0).then_some(best.1)
 }
 
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
 /// `GET /api/audio/fillers` → `{lists: {language: [word]}, changed: [language]}`.
 pub(crate) async fn get(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let home = app.home.clone();
@@ -174,7 +217,9 @@ pub(crate) async fn put(State(app): State<AppState>, Body(b): Body) -> ApiResult
     }
     let language = f.str("language")?;
     if !LISTS.iter().any(|(l, _)| *l == language) {
-        return Err(ApiError::invalid(format!("language: {language} has no list")));
+        return Err(ApiError::invalid(format!(
+            "language: {language} has no list"
+        )));
     }
     let words = match f.raw("words") {
         None | Some(Value::Null) => None,
@@ -245,7 +290,10 @@ mod tests {
         assert_eq!(hits(&w, &ours("en")), [(0, 0), (6, 6), (7, 7), (9, 9)]);
         // "uh-huh" is a yes.
         assert_eq!(hits(&said("uh-huh I'm here"), &ours("en")), []);
-        assert_eq!(hits(&said("음, 어 어제 으음 그거"), &ours("ko")), [(0, 0), (1, 1), (3, 3)]);
+        assert_eq!(
+            hits(&said("음, 어 어제 으음 그거"), &ours("ko")),
+            [(0, 0), (1, 1), (3, 3)]
+        );
     }
 
     #[test]
@@ -262,7 +310,10 @@ mod tests {
             let part = |(i, w): (usize, &&str)| (at(i), at(i + 1), w.to_string());
             p.iter().enumerate().map(part).collect()
         };
-        assert_eq!(hits(&parts(&["え", "ー", "と", "、", "今日", "は"]), &ours("ja")), [(0, 2)]);
+        assert_eq!(
+            hits(&parts(&["え", "ー", "と", "、", "今日", "は"]), &ours("ja")),
+            [(0, 2)]
+        );
         // The first half of "umbrella", and the last one of "hum".
         assert_eq!(hits(&parts(&[" um", "brella"]), &ours("en")), []);
         assert_eq!(hits(&parts(&[" alb", "um"]), &ours("en")), []);
@@ -286,7 +337,15 @@ mod tests {
     fn the_persons_list_takes_the_place_of_ours() {
         let mut s = Settings::default();
         assert_eq!(lists(&s)["en"][0], "um");
-        s.fillers.insert("en".into(), tidy(vec![" you  know ".into(), "um".into(), "um".into(), " , ".into()]));
+        s.fillers.insert(
+            "en".into(),
+            tidy(vec![
+                " you  know ".into(),
+                "um".into(),
+                "um".into(),
+                " , ".into(),
+            ]),
+        );
         assert_eq!(lists(&s)["en"], ["you know", "um"]);
         assert_eq!(lists(&s)["ko"][0], "음");
     }

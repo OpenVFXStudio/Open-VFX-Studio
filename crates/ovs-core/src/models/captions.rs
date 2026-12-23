@@ -75,7 +75,7 @@ fn text_of(words: &[Word]) -> String {
 }
 
 /// A clip as the captions see it: source frames `[from, to)` shown from timeline frame `start`, `len` frames long.
-struct Shown {
+pub(crate) struct Shown {
     start: i64,
     len: i64,
     from: i64,
@@ -85,7 +85,7 @@ struct Shown {
 
 impl Shown {
     /// `None` for a clip that plays backwards (its words cannot be followed).
-    fn of(c: &ClipItem) -> Option<Shown> {
+    pub(crate) fn of(c: &ClipItem) -> Option<Shown> {
         let (start, len) = (c.start, c.len());
         let speed = match c.speed_map() {
             Some(m) => Some(m.try_prepare().ok()?),
@@ -105,12 +105,17 @@ impl Shown {
         })
     }
 
+    /// Whether it plays source frame `f`.
+    pub(crate) fn shows(&self, f: i64) -> bool {
+        (self.from..self.to).contains(&f)
+    }
+
     fn end(&self) -> i64 {
         self.start + self.len
     }
 
     /// The timeline frame that plays source frame `f`; the clip's start or end for one before or after its part.
-    fn at(&self, f: i64) -> i64 {
+    pub(crate) fn at(&self, f: i64) -> i64 {
         let t = if f <= self.from {
             0
         } else if f >= self.to {
