@@ -45,7 +45,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 - Do not undo or overwrite the user's own edits. Items they changed after your run began are theirs; `undo_run` without `force` already skips them.
 - When `get_status` shows a style, read it with `list_styles` before making anything.
 - Prefer several small edits over one big rewrite. Keep scene files small and focused.
-- Times in tools are **seconds** (`startSec`, `endSec`, `atSec`, `inSec`, `outSec`, `toSec`, `durationSec`) and are converted at the project fps. Only `apply_ops` takes **frames**.
+- Times in tools are **seconds** (`startSec`, `endSec`, `atSec`, `inSec`, `outSec`, `toSec`, `durationSec`). `get_timeline` gives them for items, markers and comments, beside the same times in frames. Only `apply_ops` takes **frames**.
 
 ## Tools
 

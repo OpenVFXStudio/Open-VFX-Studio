@@ -14,7 +14,9 @@ use serde_json::{Map, Value, json};
 use crate::answers::{project_summary, short_job};
 use crate::models::{Unread, told};
 use crate::schema::validate;
-use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track};
+use crate::timeline::{
+    add_seconds, add_tags, at_sec, blur_track, caption_track, locked_track_text, new_track,
+};
 use crate::{ClientError, Core, CoreError};
 
 /// What an agent is told when the user has pressed Stop in OVS.
@@ -186,13 +188,19 @@ fn text(t: impl Into<String>) -> CallToolResult {
     ok_result(vec![ContentBlock::text(t)])
 }
 
-/// `JSON.stringify(v, null, 2)`.
+/// JSON for a person to read, as the terminal's `--json` prints it (`JSON.stringify(v, null, 2)`).
 pub fn pretty(v: &Value) -> String {
     serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
+/// JSON in an agent's answer, without line breaks and indents: they made more than half of a long timeline's characters
+/// (200 clips: 82,800 with them, 38,900 without), which the agent pays for and its app cuts off.
+pub(crate) fn compact(v: &Value) -> String {
+    v.to_string()
+}
+
 pub(crate) fn json_result(v: &Value) -> CallToolResult {
-    text(pretty(v))
+    text(compact(v))
 }
 
 /// A scene path as write_scene and add_scene take it: a bare name ("title.tsx") is the file under scenes/. Absolute
@@ -2652,7 +2660,7 @@ impl ToolSession {
         let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"effects": list}, "expect": version});
         let mut r = self.apply(c, a, vec![op]).await?;
         if r.is_error != Some(true) {
-            r.content.push(ContentBlock::text(pretty(&extra)));
+            r.content.push(ContentBlock::text(compact(&extra)));
         }
         Ok(r)
     }
@@ -2869,6 +2877,7 @@ impl ToolSession {
                 let mut seq = c.request("GET", &path, None).await?;
                 self.note_items(&seq);
                 add_tags(&mut seq);
+                add_seconds(&mut seq, fps_of(&p));
                 Ok(json_result(&seq))
             }
             "get_frame" => {
@@ -3192,7 +3201,7 @@ impl ToolSession {
                 }
                 let mut r = self.apply(c, a, ops).await?;
                 if r.is_error != Some(true) {
-                    r.content.insert(0, ContentBlock::text(pretty(&summary)));
+                    r.content.insert(0, ContentBlock::text(compact(&summary)));
                 }
                 Ok(r)
             }
@@ -3456,7 +3465,7 @@ impl ToolSession {
                 let body = json!({ "item": arg(a, "item"), "query": arg(a, "query"), "atSec": a.get("atSec") });
                 match c.request("POST", "/api/vfx/find", Some(&body)).await {
                     Ok(v) => {
-                        let mut blocks = vec![ContentBlock::text(pretty(&json!({ "objects": v["objects"] })))];
+                        let mut blocks = vec![ContentBlock::text(compact(&json!({ "objects": v["objects"] })))];
                         if let Some(img) = v["image"].as_str().filter(|s| !s.is_empty()) {
                             blocks.push(ContentBlock::image(img.to_string(), "image/png"));
                         }
@@ -4685,7 +4694,7 @@ impl ToolSession {
         if !next.is_empty() {
             s["next"] = json!(next.join(" "));
         }
-        let mut blocks = vec![ContentBlock::text(pretty(&s))];
+        let mut blocks = vec![ContentBlock::text(compact(&s))];
         for (i, r) in refs.iter().enumerate() {
             let file = r["file"].as_str().unwrap_or_default();
             let kind = r["kind"].as_str().unwrap_or("other");
@@ -4765,14 +4774,18 @@ impl ToolSession {
 
     async fn pending_edits<C: Core>(&self, c: &C) -> Result<CallToolResult, ClientError> {
         let r = c.request("GET", "/api/comments", None).await?;
-        let open: Vec<Value> = r["comments"]
+        let mut open: Vec<Value> = r["comments"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|x| x["status"] == "pending" || x["status"] == "sent")
             .cloned()
             .collect();
-        let mut content = vec![ContentBlock::text(pretty(&Value::Array(open.clone())))];
+        if !open.is_empty() {
+            let (fps, _) = self.fps_info(c).await?;
+            open.iter_mut().for_each(|cm| at_sec(cm, fps));
+        }
+        let mut content = vec![ContentBlock::text(compact(&Value::Array(open.clone())))];
         if r["stopped"].is_object() {
             content.insert(0, ContentBlock::text(STOPPED_TEXT));
         }

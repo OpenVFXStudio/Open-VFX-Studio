@@ -306,6 +306,29 @@ fn has(text: &Value, parts: &[&str]) {
 
 // Tracks ---------------------------------------------------------------------------------------------------------
 
+/// The tools take seconds, so the timeline says them: of a slowed clip where it really ends, of markers and comments, with
+/// the fps for what stays in frames. And without indents, which cost the agent more than the content.
+#[tokio::test]
+async fn get_timeline_says_seconds_beside_the_frames() {
+    let w = cut();
+    let s = agent();
+    ok(&s, &w, "set_speed", json!({"item": "c", "speed": 2})).await;
+    let t = ok(&s, &w, "get_timeline", json!({})).await;
+    assert_eq!(t["fps"], json!(30));
+    for track in t["tracks"].as_array().unwrap() {
+        for it in track["items"].as_array().unwrap() {
+            let real: ovs_project::Item = parse_json(it.clone()).unwrap();
+            assert_eq!(it["start"], real.start());
+            let sec = |f: i64| json!((f as f64 / 30.0 * 1000.0).round() / 1000.0);
+            assert_eq!((&it["startSec"], &it["endSec"]), (&sec(real.start()), &sec(real.end())));
+        }
+    }
+    assert_eq!((&t["markers"][0]["at"], &t["markers"][0]["atSec"]), (&json!(10), &json!(0.333)));
+    assert_eq!(t["comments"][0]["atSec"], json!(3.333));
+    let r = s.call(&w, "get_timeline", Map::new()).await;
+    assert!(!format!("{r:?}").contains("\\n"), "{r:?}");
+}
+
 #[tokio::test]
 async fn get_timeline_gives_each_track_its_tag() {
     let w = cut();

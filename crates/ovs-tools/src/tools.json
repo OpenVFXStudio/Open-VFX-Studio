@@ -16,7 +16,7 @@
   },
   {
     "name": "get_timeline",
-    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
+    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. startSec, endSec and atSec are the seconds every tool takes; the other times (start, in, out, duration, at, words, keys) are frames, fps of them a second. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1848,7 +1848,7 @@
   },
   {
     "name": "mark_beats",
-    "description": "Finds the beats of the music in a clip, marks them on it for the user (edges and the playhead catch on them) and returns bpm and the beats as timeline frames, to cut and place things on. Sounds without a steady beat (speech, ambience) have none. off: true takes the marks away.",
+    "description": "Finds the beats of the music in a clip, marks them on it for the user (edges and the playhead catch on them) and returns bpm and the beats, in seconds (beatsSec) and as timeline frames (beats), to cut and place things on. Sounds without a steady beat (speech, ambience) have none. off: true takes the marks away.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

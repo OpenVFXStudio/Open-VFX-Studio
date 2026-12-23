@@ -126,6 +126,49 @@ pub(crate) fn add_tags(seq: &mut Value) {
     }
 }
 
+/// Puts `atSec` after the `at` of a marker or a comment.
+pub(crate) fn at_sec(v: &mut Value, fps: f64) {
+    if let Some(at) = v["at"].as_i64() {
+        insert_after(v, "at", [("atSec", json!(sec(at, fps)))]);
+    }
+}
+
+fn insert_after<const N: usize>(v: &mut Value, key: &str, new: [(&str, Value); N]) {
+    let Value::Object(old) = v.take() else {
+        return;
+    };
+    let mut out = Map::new();
+    let mut new = Some(new);
+    for (k, x) in old {
+        let here = k == key;
+        out.insert(k, x);
+        if here && let Some(new) = new.take() {
+            out.extend(new.map(|(k, x)| (k.to_string(), x)));
+        }
+    }
+    *v = Value::Object(out);
+}
+
+/// What a sequence says in frames, in seconds too, as every tool but `apply_ops` takes them: `startSec` and `endSec` of
+/// every item, `atSec` of markers and comments, and `fps` for the rest (keys, words).
+pub(crate) fn add_seconds(seq: &mut Value, fps: f64) {
+    let whole = fps.fract() == 0.0;
+    let rate = if whole { json!(fps as i64) } else { json!(fps) };
+    insert_after(seq, "name", [("fps", rate)]);
+    let tracks = seq["tracks"].as_array_mut().into_iter().flatten();
+    for item in tracks.flat_map(|t| t["items"].as_array_mut().into_iter().flatten()) {
+        // The project's own rule: a clip's length depends on its speed.
+        if let Ok(it) = parse_json::<Item>(item.clone()) {
+            let (start, end) = (sec(it.start(), fps), sec(it.end(), fps));
+            insert_after(item, "start", [("startSec", json!(start)), ("endSec", json!(end))]);
+        }
+    }
+    for list in ["markers", "comments"] {
+        let list = seq[list].as_array_mut().into_iter().flatten();
+        list.for_each(|m| at_sec(m, fps));
+    }
+}
+
 /// The track `want` names: its id, else its tag, else its name when no other track has it (tags and names in any
 /// case). `Err`: a refusal that lists the tracks, so an agent that guessed wrong can pick a real one.
 pub(crate) fn find_track(seq: &Value, want: &str) -> Result<TrackRef, String> {
@@ -264,7 +307,7 @@ pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Val
 }
 
 /// Frames as seconds, to the thousandth (enough to come back to the same frame).
-fn sec(f: i64, fps: f64) -> f64 {
+pub(crate) fn sec(f: i64, fps: f64) -> f64 {
     (f as f64 / fps * 1000.0).round() / 1000.0
 }
 

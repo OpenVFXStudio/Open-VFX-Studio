@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 
 use crate::answers::short_job;
 use crate::session::{ToolSession, arg, arg_num, enc, fail, json_result, refusal};
+use crate::timeline::sec;
 use crate::{ClientError, Core};
 
 /// The settings `set_sound` takes: those of `Clip.sound`.
@@ -71,7 +72,7 @@ impl ToolSession {
             .await
     }
 
-    /// `mark_beats`: the beats of a clip's music, marked on it and told as timeline frames.
+    /// `mark_beats`: the beats of a clip's music, marked on it and told in seconds and as timeline frames.
     pub(crate) async fn mark_beats<C: Core>(
         &self,
         c: &C,
@@ -96,6 +97,12 @@ impl ToolSession {
                 )));
             }
             found.insert("bpm".into(), b["bpm"].clone());
+            let (fps, _) = self.fps_info(c).await?;
+            let beats = b["frames"].as_array().into_iter().flatten();
+            let at: Vec<f64> = beats
+                .filter_map(|f| f.as_i64().map(|f| sec(f, fps)))
+                .collect();
+            found.insert("beatsSec".into(), json!(at));
             found.insert("beats".into(), b["frames"].clone());
         }
         let version = self.expected_version(c, &seq, &id).await?;

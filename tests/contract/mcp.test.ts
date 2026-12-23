@@ -239,7 +239,7 @@ describe('mcp: tracks and edits of many items', () => {
     await ok('set_fade', { items: [f], outSec: 1 })
     expect(await humanItem(f)).toMatchObject({ fadeOut: 30 })
     await ok('set_marker', { marker: m, label: 'the end', color: null })
-    expect((await at()).markers.find((x: any) => x.id === m)).toEqual({ id: m, at: 1003 * 30, label: 'the end', kind: 'marker' })
+    expect((await at()).markers.find((x: any) => x.id === m)).toEqual({ id: m, at: 1003 * 30, atSec: 1003, label: 'the end', kind: 'marker' })
     await ok('delete_marker', { marker: m })
     expect((await ok('move_track', { track: 'Takes', position: 1 })).json().track).toEqual({ id: sound.id, tag: 'A1', name: 'Takes' })
     expect((await call('delete_track', { track: 'Cut' })).text).toContain('withItems')
