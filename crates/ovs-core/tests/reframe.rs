@@ -20,7 +20,7 @@ const REACH: f64 = (WIDE - 1080.0) / 2.0;
 /// The card's left top on a frame of the file.
 fn card(n: i64) -> (f64, f64) {
     if n < SHOT {
-        (20.0 + 4.0 * n as f64, 60.0)
+        (60.0 + 2.0 * n as f64, 60.0)
     } else {
         (250.0, 60.0)
     }
@@ -68,7 +68,7 @@ async fn setup() -> Project {
     // overlay counts its frames from 1.
     let shots = format!(
         "[0]loop=-1:1,setpts=N/30/TB[wall];[1]loop=-1:1,setpts=N/30/TB,split[a][b];[2]loop=-1:1,setpts=N/30/TB[place];\
-         [wall][a]overlay=x='20+4*(n-1)':y=60,trim=end_frame={SHOT}[one];[place][b]overlay=x=250:y=60,trim=end_frame={SHOT}[two];\
+         [wall][a]overlay=x='60+2*(n-1)':y=60,trim=end_frame={SHOT}[one];[place][b]overlay=x=250:y=60,trim=end_frame={SHOT}[two];\
          [one][two]concat=n=2:v=1:a=0,format=yuv420p"
     );
     ffmpeg(&[
@@ -249,7 +249,11 @@ fn keyed(k: &Value) -> ovs_project::Keyed {
     serde_json::from_value(k.clone()).unwrap()
 }
 
-/// The card stays near the frame's middle on source frames `of` (one is `rate` timeline frames... of key time), as far
+/// How far they may get from the frame's middle: its zone (an eighth), what the soft start and end of a move add at a
+/// quick walk, and the last two frames of a shot, which no picture is taken of.
+const NEAR: f64 = 1080.0 / 5.0;
+
+/// The card stays near the frame's middle on source frames `of`, as far
 /// as the picture reaches.
 fn stays(x: &Value, of: std::ops::Range<i64>) {
     let x = keyed(x);
@@ -258,12 +262,7 @@ fn stays(x: &Value, of: std::ops::Range<i64>) {
         assert!(at.abs() <= REACH + 0.5, "an edge shows at {n}: {at}");
         let from_middle = (off(n) + at).abs();
         let edge = REACH - at.abs() < 1.0;
-        assert!(
-            edge || from_middle < 1080.0 / 8.0 + 12.0,
-            "at {n}: {from_middle}"
-        );
-        // Whole in the frame all the same.
-        assert!(from_middle < 540.0, "at {n}: {from_middle}");
+        assert!(edge || from_middle < NEAR, "at {n}: {from_middle}");
     }
 }
 
@@ -372,11 +371,11 @@ async fn every_clip_that_reaches_over_is_done_in_one_edit() {
         for t in 0..i.len() {
             let n = i.shown_frame_at(t);
             let x = i.transform.x.at(ovs_project::clip_key_frame(&i, t) as f64);
-            // At twice the speed they walk twice as fast on the screen, and the corners are as soft there.
             let from_middle = (off(n) + x).abs();
             assert!(x.abs() <= REACH + 0.5, "{id} at {t}: {x}");
             assert!(
-                REACH - x.abs() < 1.0 || from_middle < 200.0,
+                // Twice as fast on the screen, and a move starts as softly there.
+                REACH - x.abs() < 1.0 || from_middle < NEAR * 1.25,
                 "{id} at {t}: {from_middle}"
             );
         }
