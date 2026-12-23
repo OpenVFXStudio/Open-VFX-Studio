@@ -1,6 +1,6 @@
 // What a speech model that is installed can hear on the timeline, and asking it (POST /api/generate): new captions
 // ("From speech" in the Captions panel) or the times of the words of the lines there are ("From sound").
-import { itemEnd, trackHeard, type ClipItem, type Project, type Sequence } from '@ovs/project'
+import { itemEnd, trackHeard, type CaptionItem, type ClipItem, type Project, type Sequence } from '@ovs/project'
 import { create } from 'zustand'
 import { api } from '../api'
 import { plainError } from '../errors'
@@ -30,6 +30,13 @@ export function filesOf(clips: readonly ClipItem[], spans?: readonly { start: nu
     if (frames > 0) heard.set(c.asset, (heard.get(c.asset) ?? 0) + frames)
   }
   return [...heard].sort((a, b) => b[1] - a[1]).map(([id]) => id)
+}
+
+/** The lines over `clips` that a speech model did not write, or that somebody changed since: "From speech" asks before
+ *  they go. Its own make room by themselves (the core's `captions.rs`), and a locked or hidden track is left alone. */
+export function typedOver(seq: Sequence, clips: readonly ClipItem[]): CaptionItem[] {
+  const lines = seq.tracks.flatMap((x) => (x.kind === 'caption' && !x.locked && !x.muted ? x.items : []))
+  return lines.filter((l): l is CaptionItem => l.type === 'caption' && l.heard === undefined && clips.some((c) => l.start < itemEnd(c) && itemEnd(l) > c.start))
 }
 
 export type Speech = { id: string; name: string; input: string }
@@ -63,7 +70,7 @@ function watch(): void {
 }
 
 /** One job for each of `files`. */
-export async function listen(model: Speech, files: readonly string[], where: { sequence: string; clips?: readonly string[]; wordsOf?: string }): Promise<void> {
+export async function listen(model: Speech, files: readonly string[], where: { sequence: string; clips?: readonly string[]; wordsOf?: string; typed?: 'replace' | 'newTrack' }): Promise<void> {
   watch()
   try {
     for (const file of files) {

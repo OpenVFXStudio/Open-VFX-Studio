@@ -6,6 +6,7 @@ mod cuts;
 use std::collections::{HashMap, HashSet};
 
 use base64::Engine;
+use ovs_project::chapters::{ChapterProblem, chapters_of};
 use ovs_project::plan::{self, MoveBy, Plan, Stop, Why, new_track_name};
 use ovs_project::{CaptionLook, Item, Sequence, TrackKind, parse_json};
 use rmcp::model::{CallToolResult, ContentBlock};
@@ -182,6 +183,26 @@ pub(crate) fn add_seconds(seq: &mut Value, fps: f64) {
         let list = seq[list].as_array_mut().into_iter().flatten();
         list.for_each(|m| at_sec(m, fps));
     }
+}
+
+/// The chapter markers of a whole sequence as the text for a YouTube description, and why YouTube would show none of
+/// them; `None` when it has no chapters.
+pub(crate) fn chapters_told(seq: &Value, fps: f64) -> Option<Value> {
+    let seq: Sequence = parse_json(seq.clone()).ok()?;
+    let tracks = seq.tracks.iter().filter(|t| !t.muted);
+    let end = tracks.flat_map(|t| &t.items).map(Item::end).max()?;
+    let found = chapters_of(&seq.markers, fps, 0, end)?;
+    let mut out = json!({ "text": found.text });
+    if let Some(p) = found.problem {
+        out["problem"] = json!(match p {
+            ChapterProblem::Few => "YouTube needs three chapters or more.".to_string(),
+            ChapterProblem::First => "YouTube needs a chapter at 00:00.".into(),
+            ChapterProblem::Name { at } => format!("The chapter at {at} needs a name."),
+            ChapterProblem::Short { at } =>
+                format!("The chapter at {at} is under 10 seconds, too short for YouTube."),
+        });
+    }
+    Some(out)
 }
 
 /// The track `want` names: its id, else its tag, else its name when no other track has it (tags and names in any
@@ -777,7 +798,7 @@ impl ToolSession {
 
     /// Where the finished video would be black because no clip or scene lies there, within `part` seconds: a note for
     /// the end of an answer, or `None` when there is nothing to say (or the sequence could not be read: a note never
-    /// makes a call fail). `seq`: a sequence id, else the main one.
+    /// makes a call fail). `seq`: a timeline's id, else the open one.
     pub(crate) async fn black_gaps<C: Core>(
         &self,
         c: &C,

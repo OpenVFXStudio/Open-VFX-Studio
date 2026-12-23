@@ -307,6 +307,7 @@ export class History {
         else if (op.op === 'moveTrack') foreign.add(`track:${op.track}:index`)
         else if (op.op === 'setMaster') foreign.add(`master:${op.sequence}`)
         else if (op.op === 'setLoudness') foreign.add('loudness')
+        else if (op.op === 'setSequence') for (const k of Object.keys(op.patch)) foreign.add(`sequence:${op.sequence}:${k}`)
         else if (op.op === 'setProject') {
           for (const k of Object.keys(op.patch)) foreign.add(`project:${k}`)
           // A size takes the looks of caption tracks along: its inverse says which.
@@ -348,6 +349,7 @@ export class History {
         case 'addSequence':
           return `sequence:${op.sequence.id}`
         case 'removeSequence':
+        case 'setSequence':
           return `sequence:${op.sequence}`
         case 'addAsset':
           return `asset:${op.asset.id}`
@@ -378,6 +380,7 @@ export class History {
         case 'setLoudness':
           return foreign.has(label(op))
         case 'setProject':
+        case 'setSequence':
         case 'setTrack':
         case 'setMarker':
         case 'setComment':

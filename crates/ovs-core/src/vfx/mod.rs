@@ -89,6 +89,20 @@ pub struct Hint {
 }
 
 impl Hint {
+    /// From the picture as it is shown to the pixels a model gets when it decodes `file`: other ones when they are not
+    /// square.
+    fn decoded(mut self, file: &Path) -> Self {
+        if let Some(s) = ovs_media::picture_facts(file).filter(|s| s.shown != s.decoded) {
+            let x = f64::from(s.decoded.0) / f64::from(s.shown.0);
+            let y = f64::from(s.decoded.1) / f64::from(s.shown.1);
+            self.r#box = self.r#box.map(|b| [b[0] * x, b[1] * y, b[2] * x, b[3] * y]);
+            for p in &mut self.points {
+                (p.0, p.1) = (p.0 * x, p.1 * y);
+            }
+        }
+        self
+    }
+
     fn inputs(&self) -> Value {
         let mut v = json!({ "atSec": self.at_sec });
         if let Some(b) = self.r#box {
@@ -114,6 +128,7 @@ pub struct Found {
     pub clip: ClipItem,
     pub fps: f64,
     pub out_size: (f64, f64),
+    /// The picture's size as it is shown (the asset has the stored one).
     pub src_size: (f64, f64),
     pub src_path: PathBuf,
     pub src_kind: AssetKind,
@@ -226,17 +241,23 @@ fn locate(dir: &Path, state: &State, item: &str, sequence: Option<&str>) -> ApiR
                     return Err(ApiError::invalid(format!("{item} is sound, not a picture")));
                 }
                 let p = &state.project;
+                let src_path = crate::import::resolve(dir, &a.path);
+                let shown = (a.kind == AssetKind::Video).then_some(&src_path);
+                let shown = shown.and_then(|f| ovs_media::shown_size(f));
                 return Ok(Found {
                     sequence: sid.clone(),
                     track: t.id.clone(),
                     clip: c.clone(),
                     fps: p.fps,
                     out_size: (p.width as f64, p.height as f64),
-                    src_size: (
-                        a.width.unwrap_or(p.width as f64),
-                        a.height.unwrap_or(p.height as f64),
-                    ),
-                    src_path: crate::import::resolve(dir, &a.path),
+                    src_size: match shown {
+                        Some((w, h)) => (f64::from(w), f64::from(h)),
+                        None => (
+                            a.width.unwrap_or(p.width as f64),
+                            a.height.unwrap_or(p.height as f64),
+                        ),
+                    },
+                    src_path,
                     src_kind: a.kind,
                     // Asset lengths are in project frames.
                     src_duration_sec: a.duration_frames as f64 / p.fps,
@@ -256,7 +277,7 @@ fn outside() -> ApiError {
     )
 }
 
-/// Turns a target into a hint in source pixels (words are found later, inside the job).
+/// Turns a target into a hint in the pixels of the decoded source (words are found later, inside the job).
 pub fn resolve_target(
     svc: &ProjectService,
     f: &Found,
@@ -302,7 +323,10 @@ pub fn resolve_target(
             h.r#box = Some(steadying.box_to_file(frame, b.ok_or_else(outside)?));
         }
     }
-    Ok(h)
+    Ok(match f.src_kind {
+        AssetKind::Video => h.decoded(&f.src_path),
+        _ => h,
+    })
 }
 
 /// The installed model for a runner (the shipped one first), or 409 `NeedsModel` naming the one to install.

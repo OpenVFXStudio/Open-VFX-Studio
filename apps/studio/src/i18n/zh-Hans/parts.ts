@@ -2,6 +2,8 @@
 // filters.ts, noise.ts, track.ts, needs.ts, collection.ts, project.ts, alerts.ts, own.ts).
 import type { Messages } from '../en'
 import { z } from './space'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const words: Messages['words'] = {
   captions: '字幕',
@@ -23,6 +25,7 @@ export const words: Messages['words'] = {
     silent: '时间线上没有带声音的片段',
     writing: '正在生成字幕…',
     nothing: '没有找到语音，所以没有添加字幕。',
+    typed: (lines) => `这里有 ${lines} 行手动输入或改过的字幕。`,
   },
   emptyTrack: '此轨道还没有字幕。',
   nothingFound: '没有字幕包含这些文字。',
@@ -430,4 +433,23 @@ export const own: Messages['own'] = {
       props: { where: '上海·武康路', when: '早上 7:40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voice: typeof voiceEn = {
+  record: '录制人声',
+  which: '选择麦克风',
+  silent: '您说话时，视频播放不出声。',
+  micGone: '麦克风已断开。已说的内容已保留。',
+}
+
+/** said.ts: the search in what is said. */
+export const said: typeof saidEn = {
+  title: '说过的话',
+  play: '播放这一段',
+  stop: '停止',
+  noFile: '没有这个名称的文件',
+  unheard: (n) => `还有 ${n} 个文件没有听过`,
+  listen: '查找语音',
+  listening: (n) => `正在听 ${n} 个文件…`,
 }

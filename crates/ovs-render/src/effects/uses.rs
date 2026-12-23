@@ -16,7 +16,7 @@ use ovs_project::{ClipItem, Item, State};
 use super::EffectFile;
 use super::cache::SpanHold;
 use super::pump::{EffectRig, EffectSpanReq, effect_span, effect_span_key, effect_use_key_of};
-use super::size::{draw_scale, effect_draw_size, page_draws_smaller};
+use super::size::{draw_scale, effect_draw_size, page_draws_smaller, plain_draw_size};
 use crate::compose::graph::{Reversed, SpeedFiles, effect_use};
 use crate::compose::resolve::{
     Layer, LayerKind, LayerSource, Range, alpha_files, resolve_timeline,
@@ -198,7 +198,7 @@ fn largest_zoom(u: &EffectUse, (a, b): (i64, i64)) -> f64 {
 
 /// The size and scale the pages of `u` draw span `span` at: for a render to an output of `out`, the size the clip
 /// shows at there when every page is written for it (`super::effect_draw_size`); else (a frame preview, `out`
-/// `None`, or a page that gives lengths in pixels) the project size.
+/// `None`, or a page that gives lengths in pixels) the project size. A clip without pages: [`plain_draw_size`].
 pub(crate) async fn draw_size(
     state: &State,
     project_dir: &Path,
@@ -210,8 +210,12 @@ pub(crate) async fn draw_size(
         state.project.width.max(1) as u32,
         state.project.height.max(1) as u32,
     );
-    let (w, h) = match out {
-        Some(out) if effect_draw_size(project, out, 1.0) != project => {
+    let (w, h) = match (out, &u.layer.source) {
+        (Some(out), LayerSource::File { file, .. }) if u.layer.pages.is_empty() => {
+            let shown = ovs_media::picture_facts(Path::new(file)).map_or(project, |f| f.shown);
+            plain_draw_size(project, out, largest_zoom(u, span), shown)
+        }
+        (Some(out), _) if effect_draw_size(project, out, 1.0) != project => {
             if chain_scales(project_dir, &u.layer).await {
                 effect_draw_size(project, out, largest_zoom(u, span))
             } else {

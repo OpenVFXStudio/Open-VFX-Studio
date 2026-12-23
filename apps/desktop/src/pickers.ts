@@ -7,10 +7,11 @@ export const PICK_CHANNEL = 'ovs:pick'
 /** Shows a file in Explorer / Finder (a finished render). */
 export const REVEAL_CHANNEL = 'ovs:reveal'
 
-export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'modelsFolder' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
+export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'subtitleFile' } | { kind: 'subtitlesTo'; defaultPath?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'modelsFolder' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
 
 /** Video, audio and image types ffmpeg reads; "All files" stays available. */
 export const MEDIA_EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mxf', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'tif', 'tiff', 'bmp']
+export const SUBTITLE_EXTENSIONS = ['srt', 'vtt']
 
 /** The file type of an export format; H.264 and H.265 are MP4. */
 const EXPORT_TYPES: Record<string, string> = { prores: 'mov', gif: 'gif', wav: 'wav', m4a: 'm4a' }
@@ -34,7 +35,8 @@ export function dialogPlan(req: unknown): DialogPlan | null {
         options: {
           title: s.importMedia,
           properties: ['openFile', 'multiSelections'],
-          filters: [{ name: s.mediaFilter, extensions: MEDIA_EXTENSIONS }, { name: s.allFiles, extensions: ['*'] }],
+          // A subtitle file becomes captions; the filter's name stays about media.
+          filters: [{ name: s.mediaFilter, extensions: [...MEDIA_EXTENSIONS, ...SUBTITLE_EXTENSIONS] }, { name: s.allFiles, extensions: ['*'] }],
         },
       }
     case 'findMedia': {
@@ -47,6 +49,15 @@ export function dialogPlan(req: unknown): DialogPlan | null {
           filters: [{ name: s.mediaFilter, extensions: MEDIA_EXTENSIONS }, { name: s.allFiles, extensions: ['*'] }],
         },
       }
+    }
+    case 'subtitleFile':
+      return {
+        type: 'open',
+        options: { title: s.subtitleFile, properties: ['openFile'], filters: [{ name: s.subtitleFilter, extensions: SUBTITLE_EXTENSIONS }, { name: s.allFiles, extensions: ['*'] }] },
+      }
+    case 'subtitlesTo': {
+      const d = (r as { defaultPath?: unknown }).defaultPath
+      return { type: 'save', options: { title: s.subtitlesTo, ...(typeof d === 'string' && d ? { defaultPath: d } : {}), filters: [{ name: 'SubRip (.srt)', extensions: ['srt'] }, { name: 'WebVTT (.vtt)', extensions: ['vtt'] }] } }
     }
     case 'addonFile':
       return {

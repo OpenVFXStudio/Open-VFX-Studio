@@ -1,6 +1,6 @@
 //! Placing the recorded sources on the timeline: pure, it only builds the ops (applied by the caller).
 use super::state::SourceKind;
-use ovs_project::{Asset, Item, State, TrackKind, Transform, new_id};
+use ovs_project::{Asset, ClipItem, Item, State, Track, TrackKind, Transform, new_id};
 use ovs_render::js::js_round;
 use serde_json::{Value, json};
 
@@ -20,6 +20,8 @@ pub struct PlaceOps {
     pub tracks: Vec<(SourceKind, String)>,
     /// The item id made for each source.
     pub clips: Vec<(SourceKind, String)>,
+    /// A voice: the older takes (or the parts of them) it silenced.
+    pub muted: Vec<String>,
 }
 
 pub const TRACK_NAMES: [(SourceKind, &str); 4] = [
@@ -107,6 +109,7 @@ pub fn place_ops(st: &State, sequence: &str, placed: &[Placed]) -> Result<PlaceO
         ops: vec![],
         tracks: vec![],
         clips: vec![],
+        muted: vec![],
     };
     for (kind, _) in TRACK_NAMES
         .iter()
@@ -153,6 +156,117 @@ pub fn place_ops(st: &State, sequence: &str, placed: &[Placed]) -> Result<PlaceO
         out.tracks.push((*kind, track));
         out.clips.push((*kind, item));
     }
+    Ok(out)
+}
+
+/// Whether a clip is a voice recorded while the timeline played ([`voice_ops`]'s mark on its file).
+fn is_take(st: &State, c: &ClipItem) -> bool {
+    st.project
+        .assets
+        .get(&c.asset)
+        .is_some_and(|a| a.meta.get("voice") == Some(&Value::Bool(true)))
+}
+
+/// The ops that put a voice where it began: `at` on the timeline is `before_ms` into its file. An older take that begins
+/// there falls silent; one from before or after it only for the part the new one covers (it is cut at the edges).
+/// Nothing is deleted. The new one goes on a track of nothing but takes with room there, else on an empty one, else on a
+/// new one named Voice.
+pub fn voice_ops(
+    st: &State,
+    sequence: &str,
+    asset: &Asset,
+    at: i64,
+    before_ms: f64,
+) -> Result<PlaceOps, String> {
+    let seq = st
+        .sequences
+        .get(sequence)
+        .ok_or_else(|| format!("sequence {sequence} not found"))?;
+    let fps = st.project.fps;
+    let length = asset.duration_frames.max(1);
+    let from = (js_round(before_ms * fps / 1000.0) as i64).clamp(0, length - 1);
+    let end = at + length - from;
+    // Closer than this to an edge is the same place: no sliver of an old take stays.
+    let near = (js_round(fps / 4.0) as i64).max(1);
+    let mut out = PlaceOps {
+        ops: vec![],
+        tracks: vec![],
+        clips: vec![],
+        muted: vec![],
+    };
+    for t in &seq.tracks {
+        if t.kind != TrackKind::Audio || t.locked {
+            continue;
+        }
+        for it in &t.items {
+            let Item::Clip(c) = it else { continue };
+            let (start, stop) = (c.start, c.start + c.len());
+            if !is_take(st, c) || c.audio == Some(false) || start >= end || stop <= at {
+                continue;
+            }
+            let mut cut = |item: &str, frame: i64| {
+                let right = new_id("i");
+                out.ops.push(json!({
+                    "op": "splitItem", "sequence": sequence, "item": item, "at": frame, "rightId": right,
+                }));
+                right
+            };
+            let same = (start - at).abs() <= near;
+            // The part that falls silent: the whole take, or what is left of it between the two cuts.
+            let covered = if start < at && !same {
+                cut(&c.id, at)
+            } else {
+                c.id.clone()
+            };
+            if !same && stop - end > near {
+                cut(&covered, end);
+            }
+            out.ops.push(json!({
+                "op": "setItem", "sequence": sequence, "item": covered, "patch": { "audio": false },
+            }));
+            out.muted.push(covered);
+        }
+    }
+    let free = |t: &&Track| {
+        t.kind == TrackKind::Audio
+            && !t.locked
+            && !t.muted
+            && t.items.iter().all(|i| i.end() <= at || i.start() >= end)
+    };
+    let takes_only = |t: &&Track| {
+        !t.items.is_empty()
+            && t.items
+                .iter()
+                .all(|i| matches!(i, Item::Clip(c) if is_take(st, c)))
+    };
+    let home = seq
+        .tracks
+        .iter()
+        .filter(free)
+        .find(takes_only)
+        .or_else(|| seq.tracks.iter().filter(free).find(|t| t.items.is_empty()));
+    let track = match home {
+        Some(t) => t.id.clone(),
+        None => {
+            let id = new_id("t");
+            out.ops.push(json!({
+                "op": "addTrack", "sequence": sequence, "id": id, "index": seq.tracks.len(),
+                "kind": "audio", "name": "Voice",
+            }));
+            id
+        }
+    };
+    let item = new_id("i");
+    out.ops.push(json!({
+        "op": "addItem", "sequence": sequence, "track": track,
+        "item": {
+            "type": "clip", "id": item, "start": at, "asset": asset.id,
+            "in": from, "out": length, "volumeDb": 0,
+            "transform": serde_json::to_value(ovs_project::DEFAULT_TRANSFORM).map_err(|e| e.to_string())?,
+        },
+    }));
+    out.tracks.push((SourceKind::Mic, track));
+    out.clips.push((SourceKind::Mic, item));
     Ok(out)
 }
 
@@ -336,6 +450,140 @@ mod tests {
             .map(|t| t.name.as_str())
             .collect();
         assert_eq!(names, ["V1", "A1", "CC", "Mic"]);
+    }
+
+    /// A take of `frames` frames placed at `at`, its first `before` frames recorded before the timeline played.
+    fn take(st: &mut State, id: &str, name: &str, at: i64, frames: i64, before: i64) -> PlaceOps {
+        let mut a = asset(name, "audio", frames, None);
+        a.meta.insert("voice".into(), json!(true));
+        let ops = voice_ops(st, id, &a, at, before as f64 * 1000.0 / st.project.fps).unwrap();
+        let p = Placed {
+            kind: SourceKind::Mic,
+            asset: a,
+            start_ms: 0.0,
+        };
+        apply(st, &[p], &ops);
+        ops
+    }
+
+    /// (track name, file, start, end, heard) of every clip.
+    fn sounds(st: &State, id: &str) -> Vec<(String, String, i64, i64, bool)> {
+        seq(st, id)
+            .tracks
+            .iter()
+            .flat_map(|t| {
+                t.items.iter().filter_map(|i| match i {
+                    Item::Clip(c) => Some((
+                        t.name.clone(),
+                        c.asset.clone(),
+                        c.start,
+                        c.start + c.len(),
+                        c.audio != Some(false),
+                    )),
+                    _ => None,
+                })
+            })
+            .collect()
+    }
+
+    fn row(t: &str, a: &str, from: i64, to: i64, heard: bool) -> (String, String, i64, i64, bool) {
+        (t.into(), a.into(), from, to, heard)
+    }
+
+    #[test]
+    fn a_voice_lies_where_it_began_and_the_next_take_there_silences_it() {
+        let (mut st, id) = state(30.0);
+        let one = take(&mut st, &id, "one", 90, 160, 10);
+        assert_eq!(sounds(&st, &id), [row("A1", "one", 90, 240, true)]);
+        let Item::Clip(c) = &seq(&st, &id).tracks[1].items[0] else {
+            panic!("clip")
+        };
+        assert_eq!((c.r#in, c.out), (10, 160));
+        assert!(one.muted.is_empty());
+        // Again from (nearly) the same place, shorter: all of the older one is silent, on its own track.
+        let two = take(&mut st, &id, "two", 92, 60, 0);
+        assert_eq!(two.muted.len(), 1);
+        assert_eq!(
+            sounds(&st, &id),
+            [
+                row("A1", "one", 90, 240, false),
+                row("Voice", "two", 92, 152, true)
+            ]
+        );
+        // One further on goes behind the first take, where there is room.
+        take(&mut st, &id, "three", 300, 30, 0);
+        assert_eq!(sounds(&st, &id)[1], row("A1", "three", 300, 330, true));
+    }
+
+    #[test]
+    fn a_slip_said_again_silences_only_what_it_covers() {
+        let (mut st, id) = state(30.0);
+        take(&mut st, &id, "one", 0, 300, 0);
+        let two = take(&mut st, &id, "two", 100, 50, 0);
+        assert_eq!(two.muted.len(), 1);
+        assert_eq!(
+            sounds(&st, &id),
+            [
+                row("A1", "one", 0, 100, true),
+                row("A1", "one", 100, 150, false),
+                row("A1", "one", 150, 300, true),
+                row("Voice", "two", 100, 150, true)
+            ]
+        );
+        // One that ends just before the older one leaves no sliver of it, and one that begins inside the new one goes.
+        take(&mut st, &id, "three", 140, 157, 0);
+        let all = sounds(&st, &id);
+        assert!(all.contains(&row("A1", "one", 150, 300, false)), "{all:?}");
+        assert!(
+            all.contains(&row("Voice", "two", 100, 140, true)),
+            "{all:?}"
+        );
+        assert!(
+            all.contains(&row("Voice", "two", 140, 150, false)),
+            "{all:?}"
+        );
+        let heard: Vec<_> = all.iter().filter(|r| r.4).map(|r| (r.2, r.3)).collect();
+        assert_eq!(heard, [(0, 100), (100, 140), (140, 297)]);
+    }
+
+    #[test]
+    fn a_voice_keeps_off_music_and_locked_tracks() {
+        let (mut st, id) = state(30.0);
+        let music = placed(SourceKind::Mic, 0.0);
+        let ops = json!([{ "op": "addItem", "sequence": id, "track": seq(&st, &id).tracks[1].id, "item": {
+            "type": "clip", "id": "i-music", "start": 0, "asset": music.asset.id, "in": 0, "out": 50, "volumeDb": 0,
+            "transform": serde_json::to_value(ovs_project::DEFAULT_TRANSFORM).unwrap() } }]);
+        let ops = PlaceOps {
+            ops: ops.as_array().unwrap().clone(),
+            tracks: vec![],
+            clips: vec![],
+            muted: vec![],
+        };
+        apply(&mut st, &[music], &ops);
+        let one = take(&mut st, &id, "one", 200, 60, 0);
+        assert!(one.muted.is_empty());
+        assert_eq!(sounds(&st, &id)[1], row("Voice", "one", 200, 260, true));
+        let voice = one.tracks[0].1.clone();
+        let who = Actor {
+            kind: ActorKind::Human,
+            name: "test".into(),
+        };
+        let lock = [
+            json!({ "op": "setTrack", "sequence": id, "track": voice, "patch": { "locked": true } }),
+        ];
+        apply_json(&mut st, &who, &lock, ApplyOpts::default()).unwrap();
+        // Locked: neither silenced nor written on.
+        let two = take(&mut st, &id, "two", 200, 60, 0);
+        assert!(two.muted.is_empty());
+        assert_ne!(two.tracks[0].1, voice);
+        assert_eq!(sounds(&st, &id)[1], row("Voice", "one", 200, 260, true));
+    }
+
+    #[test]
+    fn a_voice_stopped_at_once_is_a_frame_long() {
+        let (mut st, id) = state(30.0);
+        take(&mut st, &id, "one", 5, 10, 40);
+        assert_eq!(sounds(&st, &id), [row("A1", "one", 5, 6, true)]);
     }
 
     #[test]

@@ -361,7 +361,7 @@ fn plan(v: &View, a: &Map<String, Value>) -> Result<Plan, String> {
     let lines: Vec<&Map<String, Value>> = lines.iter().filter_map(Value::as_object).collect();
     let look = a.get("look");
     if lines.is_empty() && look.is_none() {
-        return Err("Invalid: give lines or look.".to_string());
+        return Err("Invalid: give lines, look or file.".to_string());
     }
     let adds = lines.iter().any(|l| !l.contains_key("item"));
     let mut ops = Vec::new();

@@ -203,6 +203,19 @@ pub struct ItemPatch {
         deserialize_with = "some_or_null"
     )]
     pub fade_out: Option<Option<i64>>,
+    /// Fades of a clip's sound alone, in frames; null removes one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub sound_fade_in: Option<Option<i64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub sound_fade_out: Option<Option<i64>>,
 }
 
 /// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
@@ -568,6 +581,14 @@ pub enum Op {
         sequence: Sequence,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         index: Option<usize>,
+        /// Written by inverses: the sequence was the main one, and is again.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        main: bool,
+    },
+    /// Renames a sequence.
+    SetSequence {
+        sequence: String,
+        patch: SequencePatch,
     },
     /// Atomically sets several items back to snapshots (see [`RestoreEntry`]). Versions are never taken from
     /// the op (R14/R17): an existing item gets current+1, a re-created one snapshot+1.
@@ -584,6 +605,13 @@ pub enum Op {
     RemoveSequence {
         sequence: String,
     },
+}
+
+/// `setSequence` patch: at least one field.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SequencePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// `setProject` patch: at least one field.

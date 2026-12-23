@@ -85,8 +85,8 @@ fn request(svc: &ProjectService, clip: &ClipItem) -> ApiResult<Option<(PathBuf, 
 
 /// Of a clip: whether making it asks for a model, and the pixels that are made. Looked up once for the same clip and file.
 async fn known(dir: &Path, r: SmoothReq) -> ApiResult<(bool, f64)> {
-    static KNOWN: LazyLock<Mutex<HashMap<(PathBuf, (i64, i64)), (bool, f64)>>> =
-        LazyLock::new(Default::default);
+    type Known = HashMap<(PathBuf, (i64, i64)), (bool, f64)>;
+    static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
     let of = (r.clone(), dir.to_path_buf());
     let folder = blocking(move || of.0.folder(&of.1))
         .await?

@@ -8,6 +8,7 @@ import { agentBusy, useStudio } from '../store'
 import { withBeats } from '../sound/beats'
 import { isMenuKey, placeMenu, type Rect } from '../ui/ContextMenu'
 import { Leave, useLeaving } from '../ui/Leave'
+import { CopyChapters } from './CopyChapters'
 import { focusTimeline } from './focus'
 import { contentEnd, frameAt, xOf } from './hitTest'
 import { clearRange, markBeside, marksInSight, nudgeMarker, saveMarker, removeMarker, useMarks, withEdge } from './marks'
@@ -313,6 +314,9 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
           <MarkPopover
             key={openMark.id}
             marker={openMark}
+            markers={sequence.markers}
+            fps={fps}
+            end={contentEnd(sequence.tracks.filter((t) => !t.muted))}
             time={tc(openMark.at)}
             place={() => box.current?.querySelector(`[data-marker="${openMark.id}"]`)?.getBoundingClientRect()}
             onDraft={setDraft}
@@ -350,7 +354,7 @@ const looks = (k: Marker): Look => ({ label: k.label, color: k.color ?? null })
 type Draft = Partial<Look>
 
 /** A marker's name and colour. Enter or leaving it keeps what was changed (one edit), Escape gives it up. */
-function MarkPopover({ marker, time, place, onDraft, onDone, onRemove, onBack }: { marker: Marker; time: string; place(): DOMRect | undefined; onDraft(d: Draft): void; onDone(d: Draft | null): void; onRemove(): void; onBack(): void }) {
+function MarkPopover({ marker, markers, fps, end, time, place, onDraft, onDone, onRemove, onBack }: { marker: Marker; markers: readonly Marker[]; fps: number; end: number; time: string; place(): DOMRect | undefined; onDraft(d: Draft): void; onDone(d: Draft | null): void; onRemove(): void; onBack(): void }) {
   const m = useT()
   const tl = m.timeline
   const ref = useRef<HTMLDivElement>(null)
@@ -429,6 +433,8 @@ function MarkPopover({ marker, time, place, onDraft, onDone, onRemove, onBack }:
           )
         })}
       </div>
+      {/* With the name as it is being written. */}
+      {marker.kind === 'chapter' && <CopyChapters markers={markers.map((x) => (x.id === marker.id ? { ...x, label: look.label } : x))} fps={fps} from={0} to={end} />}
       <div className="mark-popover-actions">
         <button type="button" className="danger" onClick={onRemove}>
           {tl.markRemove}

@@ -8,15 +8,18 @@
 //!
 //! `GET /api/audio/channels?asset=`: how many channels a file's sound has, for the preview's levels. The render spreads
 //! one channel over left and right at -3 dB each; a browser plays it at full level on both sides.
+//!
+//! `POST /api/audio/cut-edges {sequence, ranges: [{start, end}], tracks?}`: the same ranges (frames; touching ones as one)
+//! with each edge at the quietest place near it, for a cut by the words (ovs-render `cut_edges.rs`). Changes nothing.
 use axum::extract::State;
 use axum::http::Uri;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use ovs_project::Item;
 use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
-use crate::routes::Query;
+use crate::routes::{Body, Fields, Query};
 use crate::server::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -25,6 +28,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/audio/ducking", get(ducking))
         .route("/api/audio/beats", get(beats))
         .route("/api/audio/pauses", get(crate::pauses::pauses))
+        .route("/api/audio/cut-edges", post(cut_edges))
         .merge(crate::audio_mix::router())
 }
 
@@ -46,9 +50,10 @@ async fn beats(State(app): State<AppState>, uri: Uri) -> ApiResult<Json<Value>> 
     let (dir, state) = app.svc.require()?;
     let clip = match q.opt_str("item")? {
         Some(id) => {
-            let seq = q
-                .opt_str("sequence")?
-                .unwrap_or_else(|| state.project.main_sequence.clone());
+            let seq = match q.opt_str("sequence")? {
+                Some(s) => s,
+                None => app.svc.sequence_of(&id)?,
+            };
             let item = (state.sequences.get(&seq).into_iter())
                 .flat_map(|s| &s.tracks)
                 .flat_map(|t| &t.items)
@@ -83,6 +88,35 @@ async fn beats(State(app): State<AppState>, uri: Uri) -> ApiResult<Json<Value>> 
         }
         None => json!(found),
     }))
+}
+
+async fn cut_edges(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<Value>> {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Part {
+        start: i64,
+        end: i64,
+    }
+    let f = Fields::of(&b)?;
+    let id = f
+        .opt_str("sequence")?
+        .ok_or_else(|| ApiError::invalid("sequence: the sequence to cut is required."))?;
+    let bad = |what: &str| ApiError::invalid(format!("{what}: cannot be read"));
+    let parts = f.raw("ranges").cloned().unwrap_or_default();
+    let parts: Vec<Part> = serde_json::from_value(parts).map_err(|_| bad("ranges"))?;
+    let tracks = f.raw("tracks").filter(|t| !t.is_null()).cloned();
+    let tracks: Option<Vec<String>> = tracks
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| bad("tracks"))?;
+    let (dir, state) = app.svc.require()?;
+    if !state.sequences.contains_key(&id) {
+        return Err(ApiError::not_found(format!("sequence {id} not found")));
+    }
+    let ranges: Vec<(i64, i64)> = parts.iter().map(|p| (p.start, p.end)).collect();
+    let tracks = tracks.as_deref();
+    let got = ovs_render::cut_edges::word_edges(&state, &id, &ranges, tracks, &dir).await?;
+    let got = got.into_iter().map(|(start, end)| Part { start, end });
+    Ok(Json(json!({ "ranges": got.collect::<Vec<_>>() })))
 }
 
 async fn channels(State(app): State<AppState>, uri: Uri) -> ApiResult<Json<Value>> {

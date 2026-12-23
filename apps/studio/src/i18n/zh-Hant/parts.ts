@@ -12,6 +12,8 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const F = formatsOf('zh-Hant')
 /** A size the core sends as a plain number, up to two digits after the point. */
@@ -37,6 +39,7 @@ export const words: typeof wordsEn = {
     silent: '時間軸上沒有帶聲音的片段',
     writing: '正在產生字幕…',
     nothing: '沒有找到語音，所以沒有加入字幕。',
+    typed: (lines) => `這裡有 ${lines} 行手動輸入或改過的字幕。`,
   },
   emptyTrack: '這條軌道還沒有字幕。',
   nothingFound: '沒有字幕包含這些字。',
@@ -443,4 +446,23 @@ export const own: typeof ownEn = {
       props: { where: '台北，大稻埕', when: '上午 7:40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voice: typeof voiceEn = {
+  record: '錄製人聲',
+  which: '選擇麥克風',
+  silent: '您說話時，影片播放沒有聲音。',
+  micGone: '麥克風已中斷連線。已說的內容會保留。',
+}
+
+/** said.ts: the search in what is said. */
+export const said: typeof saidEn = {
+  title: '說過的話',
+  play: '播放這一段',
+  stop: '停止',
+  noFile: '沒有這個名稱的檔案',
+  unheard: (n) => `還有 ${n} 個檔案沒有聽過`,
+  listen: '尋找語音',
+  listening: (n) => `正在聽 ${n} 個檔案…`,
 }

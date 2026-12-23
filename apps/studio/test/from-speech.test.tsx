@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // "From speech" in the Captions panel: a speech model that is here writes captions for the clips selected or the whole
 // timeline that is open; without one the button says what it needs, and nothing is downloaded.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as P from '@ovs/project'
 import { api } from '../src/api'
@@ -76,10 +76,32 @@ describe('From speech', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
-  it('is in the menu once there are lines', async () => {
-    await open([speech], [clip('a', 'talk', 0, 90)], [{ id: 'k', type: 'caption', start: 0, version: 1, duration: 30, text: 'Hi', style: 'default' }])
+  const line = (id: string, start: number, o: Partial<P.CaptionItem> = {}): P.CaptionItem => ({ id, type: 'caption', start, version: 1, duration: 30, text: 'Hi', style: 'default', ...o })
+  const again = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'More' }))
     await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: 'From speech' })))
-    expect(post).toHaveBeenCalledTimes(1)
+  }
+
+  it('is in the menu once there are lines; those a model wrote make room without a question', async () => {
+    await open([speech], [clip('a', 'talk', 0, 90)], [line('k', 0, { heard: 'talk' }), line('title', 200)])
+    await again()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(post.mock.calls).toEqual([['/api/generate', { model: 'hears', inputs: { sound: 'talk' }, sequence: 'open', actor: HUMAN }]])
+  })
+
+  it('asks before lines somebody typed or changed go: Replace, New track, or nothing', async () => {
+    await open([speech], [clip('a', 'talk', 0, 90)], [line('k', 0), line('l', 40, { heard: 'talk' }), line('title', 200)])
+    const box = () => screen.queryByRole('alertdialog', { name: 'From speech' })
+    await again()
+    expect(box()!.textContent).toContain('1 line here was typed or changed by hand.')
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(post).not.toHaveBeenCalled()
+    for (const [name, typed] of [['Replace', 'replace'], ['New track', 'newTrack']] as const) {
+      post.mockClear()
+      act(() => useWriting.setState({ jobs: [] }))
+      await again()
+      await act(async () => void fireEvent.click(within(box()!).getByRole('button', { name })))
+      expect(post.mock.calls).toEqual([['/api/generate', { model: 'hears', inputs: { sound: 'talk' }, sequence: 'open', typed, actor: HUMAN }]])
+    }
   })
 })

@@ -90,6 +90,9 @@ pub fn own_pictures(file: &Path, info: &Probe, times: &[f64], first: usize) -> R
     if early > 0.0 {
         args.extend([os("-ss"), os(format!("{early:.6}"))]);
     }
+    if info.pixel_shape != 1.0 {
+        filters = format!("{},{filters}", crate::SQUARE_PIXELS);
+    }
     if ss > 0.0 {
         filters = format!("select=gte(t\\,{:.6}),{filters}", ss - early);
     }
@@ -99,10 +102,9 @@ pub fn own_pictures(file: &Path, info: &Probe, times: &[f64], first: usize) -> R
     PicturesIn::open(args, seen_size(info), Pixels::Rgb)
 }
 
-/// How large `info`'s pictures are as they are seen: turned as the file says.
+/// How large `info`'s pictures are as they are seen: turned as the file says, their pixels made square.
 pub fn seen_size(info: &Probe) -> (u32, u32) {
-    let (w, h) = (info.width.unwrap_or(2), info.height.unwrap_or(2));
-    if info.turned { (h, w) } else { (w, h) }
+    info.shown().unwrap_or((2, 2))
 }
 
 #[cfg(test)]

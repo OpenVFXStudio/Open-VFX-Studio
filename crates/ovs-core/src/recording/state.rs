@@ -72,6 +72,17 @@ pub struct Sources {
     pub mic: Option<Source>,
 }
 
+/// A voice recorded while the timeline plays: the microphone alone, put where it began.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Voice {
+    /// The frame of the sequence it plays from.
+    pub at: i64,
+    /// Epoch ms at which the timeline began to play (the studio says it); none until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub played_at: Option<f64>,
+}
+
 /// A transition that the current phase does not allow; the text names the phase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransitionError(pub String);
@@ -110,6 +121,8 @@ pub struct Recording {
     /// The absolute folder of the project it records into (set by the hub): the recorder opens its files there, and
     /// a recorder adopting it after a restart says it again.
     pub project: Option<String>,
+    /// A voice recorded while the timeline plays.
+    pub voice: Option<Voice>,
 }
 
 impl Recording {
@@ -148,6 +161,26 @@ impl Recording {
             utc_offset_min,
             result: None,
             project: None,
+            voice: None,
+        }
+    }
+
+    pub fn with_voice(mut self, voice: Option<Voice>) -> Recording {
+        self.voice = voice;
+        self
+    }
+
+    /// The studio began to play for this voice, at `at` (epoch ms). The first word counts.
+    pub fn played(&mut self, at: f64) -> Result<(), TransitionError> {
+        match (&mut self.voice, self.phase) {
+            (Some(v), Phase::Recording | Phase::Saving) => {
+                v.played_at.get_or_insert(at);
+                Ok(())
+            }
+            (Some(_), _) => Err(self.wrong("play")),
+            (None, _) => Err(TransitionError(
+                "this recording is not a voice recorded while the timeline plays".into(),
+            )),
         }
     }
 
@@ -201,6 +234,11 @@ impl Recording {
     pub fn pause(&mut self, now: i64) -> Result<(), TransitionError> {
         if self.phase != Phase::Recording {
             return Err(self.wrong("pause"));
+        }
+        if self.voice.is_some() {
+            return Err(TransitionError(
+                "a voice recorded while the timeline plays has no pause: the picture goes on. Stop it instead.".into(),
+            ));
         }
         self.phase = Phase::Paused;
         self.since = Some(now);
@@ -303,6 +341,7 @@ impl Recording {
             "utcOffsetMin": self.utc_offset_min,
             "result": self.result,
             "project": self.project,
+            "voice": self.voice,
             "elapsedMs": self.elapsed_ms(now),
             "at": now,
         })

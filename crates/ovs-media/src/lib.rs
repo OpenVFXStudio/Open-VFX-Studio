@@ -45,15 +45,22 @@ pub use encoders::{
 };
 pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
 pub use frames::{own_pictures, picture_times, seen_size};
-pub use grid::{GridRead, grid_lead, grid_read};
+pub use grid::{
+    GridRead, grid_lead, grid_read, grid_read_held, grid_read_led, last_frame, lead_of,
+};
 pub use hdr::Hdr;
-pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
+pub use loudness::{
+    Loudness, READ_LOUDNESS, measure_joined, measure_loudness, measure_loudness_span, read_loudness,
+};
 pub use pipes::{PicturesIn, PicturesOut, Pixels};
-pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
+pub use probe::{
+    MediaKind, PictureFacts, Probe, SQUARE_PIXELS, frame_count, picture_facts, probe, shown_size,
+    sound_seconds,
+};
 pub use proxy::{OPUS_ARGS, ProxyOpts, alpha_decoder_args, make_proxy, processor_share, proxy_ext};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
-pub use sound_place::{KEEP_PLACE, sound_starts_late};
+pub use sound_place::{KEEP_PLACE, SOUND_LEAD, sound_from, sound_starts_late};
 pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
 

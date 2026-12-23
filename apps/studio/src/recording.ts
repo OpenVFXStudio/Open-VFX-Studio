@@ -113,15 +113,15 @@ function unknownDevice(reply: CoreReply): 'webcam' | 'mic' | null {
 
 /** The user's own Record: the chosen sources onto the sequence open in the studio. A chosen webcam or mic the recorder
  *  does not know is tried once more as the default one (a toast says so). Resolves to the choices it started with;
- *  throws an Error to show. */
-export async function startRecording(c: RecordChoices): Promise<RecordChoices> {
+ *  throws an Error to show. `voice`: the mic alone, while the timeline plays from that frame (voice/). */
+export async function startRecording(c: RecordChoices, voice?: { at: number }): Promise<RecordChoices> {
   const b = studioRecorder()
   if (!b) return c // Record is only offered in the desktop app (canRecord)
   const body = (u: RecordChoices) => {
     const sources: Record<string, unknown> = { screen: u.screen, systemSound: u.systemSound }
     if (u.webcam) sources.webcam = u.webcam
     if (u.mic) sources.mic = u.mic
-    const out: Record<string, unknown> = { sources, timeline: u.timeline, actor: HUMAN }
+    const out: Record<string, unknown> = { sources, timeline: u.timeline, actor: HUMAN, ...(voice ? { voice } : {}) }
     const seq = useStudio.getState().currentSequence
     if (seq) out.sequence = seq
     return out

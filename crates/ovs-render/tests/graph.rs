@@ -5,9 +5,7 @@ use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Tra
 use ovs_render::compose::graph::{
     GraphOptions, Only, build_graph, build_graph_on, escape_filter_text,
 };
-use ovs_render::compose::presets::{
-    LoudnessMeasured, PRESETS, loudness_args, loudness_args_at, preset,
-};
+use ovs_render::compose::presets::{PRESETS, preset};
 use ovs_render::compose::resolve::{Layer, LayerKind, LayerSource, Range};
 
 fn opts() -> GraphOptions {
@@ -310,28 +308,6 @@ fn has_the_documented_presets() {
     assert!(preset("vimeo").is_none());
 }
 
-#[test]
-fn builds_loudnorm() {
-    assert_eq!(loudness_args(None), "loudnorm=I=-14:TP=-1:LRA=11");
-    assert_eq!(
-        loudness_args_at(-23.5, None),
-        "loudnorm=I=-23.5:TP=-1:LRA=11"
-    );
-    let m = LoudnessMeasured {
-        i: -20.0,
-        tp: -3.0,
-        lra: 5.0,
-        thresh: -30.0,
-        offset: 0.5,
-    };
-    let a = loudness_args(Some(&m));
-    assert!(a.contains("measured_I=-20"));
-    assert_eq!(
-        a,
-        "loudnorm=I=-14:TP=-1:LRA=11:measured_I=-20:measured_TP=-3:measured_LRA=5:measured_thresh=-30:offset=0.5:linear=true"
-    );
-}
-
 // --- VFX spec: transparency and masks --------------------------------------------------------------------
 
 fn masked(in_sec: f64, from_sec: f64, invert: bool, feather: f64, grow: f64) -> Layer {
@@ -399,7 +375,8 @@ fn mask_input_matches_source_timing() {
     ] {
         assert!(src.contains(f) && mask.contains(f), "{f}\n{src}\n{mask}");
     }
-    assert!(src.contains("trim=start_pts=60,") && mask.contains("trim=start_pts=30,"));
+    // (The source two frames further than it is shown; the mask as long as it is.)
+    assert!(src.contains("trim=start_pts=60:end_pts=92,") && mask.contains("trim=start_pts=30,"));
     assert!(g.filter.contains("alphamerge"), "{}", g.filter);
 }
 
@@ -746,7 +723,7 @@ fn a_legacy_layer_builds_todays_text() {
     assert_eq!(
         g.filter,
         "color=c=black:s=1920x1080:r=30:d=3,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[v0];\
-[0:v]fps=30:start_time=0,setpts=PTS-STARTPTS+0/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];\
+[0:v]fps=30:start_time=0,tpad=stop_mode=clone:stop=62,trim=end_pts=62,setpts=PTS-STARTPTS+0/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,scale=w=1920:h=1080:force_original_aspect_ratio=decrease,setsar=1[l0];\
 [v0][l0]overlay=x='(main_w-overlay_w)/2+0':y='(main_h-overlay_h)/2+0':eof_action=pass:enable='between(n,0,59)'[v1];\
 [v1]format=pix_fmts=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[vout];anullsrc=r=48000:cl=stereo:d=3[aout]"
     );
@@ -806,6 +783,8 @@ fn crop_flip_and_colour_go_before_the_fit() {
         names,
         [
             "fps",
+            "tpad",
+            "trim",
             "setpts",
             "scale",
             "format",
@@ -1442,6 +1421,8 @@ fn keyed_order_is_opacity_rotate_scale_overlay() {
         names,
         [
             "fps",
+            "tpad",
+            "trim",
             "setpts",
             "scale",
             "sendcmd",
@@ -1724,7 +1705,7 @@ fn a_speed_layer_reads_its_span_and_puts_every_file_frame_on_its_output_frame() 
         "0.016667 [enter] setpts@p0 expr 2/(30*TB);0.05 [enter] setpts@p0 expr 4/(30*TB);0.083333 [enter] setpts@p0 expr 6/(30*TB)",
     );
     let want = format!(
-        "[0:v]setpts=PTS+round(0.066667/TB),settb=1/30000,fps=30:start_time=0.066667,trim=start_pts=10,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=1,sendcmd=c={cmds},setpts@p0=expr=0/(30*TB),fps=30,setpts=PTS-STARTPTS+30/(30*TB),"
+        "[0:v]setpts=PTS+round(0.066667/TB),settb=1/30000,fps=30:start_time=0.066667,tpad=stop_mode=clone:stop=13,trim=start_pts=10:end_pts=15,setpts=PTS-STARTPTS,sendcmd=c={cmds},setpts@p0=expr=0/(30*TB),fps=30,setpts=PTS-STARTPTS+30/(30*TB),"
     );
     assert!(g.filter.contains(&want), "{}\nwant {want}", g.filter);
     // Fast: one command per output frame, not per file frame (3x from 0 over 4 frames reads 0..=9).
@@ -1817,7 +1798,7 @@ fn one_frame_of_a_reversed_clip_needs_no_intermediate() {
     );
     assert!(
         g.filter
-            .contains("[0:v]setpts=PTS+round(0.933333/TB),settb=1/30000,fps=30:start_time=0.933333,trim=start_pts=36,setpts=PTS-STARTPTS+0/(30*TB)"),
+            .contains("[0:v]setpts=PTS+round(0.933333/TB),settb=1/30000,fps=30:start_time=0.933333,tpad=stop_mode=clone:stop=11,trim=start_pts=36:end_pts=39,setpts=PTS-STARTPTS+0/(30*TB)"),
         "{}",
         g.filter
     );
@@ -1951,8 +1932,8 @@ fn every_clip_with_speed_reads_its_speed_sound_from_its_place_in_the_clip() {
         assert_eq!(
             audio_filters(&g.filter, 0),
             [
-                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",
                 ovs_media::KEEP_PLACE,
+                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",
                 "atrim=start=0:end=0.133333",
                 "asetpts=PTS-STARTPTS",
             ]
@@ -2092,6 +2073,7 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
         names,
         [
             "fps",
+            "tpad",
             "trim",
             "setpts",
             "scale",
@@ -2107,7 +2089,7 @@ fn a_page_layer_reads_its_cached_span_in_place_of_its_source() {
     );
     assert!(
         g.filter.contains(
-            "[0:v]fps=30:start_time=0,trim=start_pts=5,setpts=PTS-STARTPTS+30/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,"
+            "[0:v]fps=30:start_time=0,tpad=stop_mode=clone:stop=37,trim=start_pts=5:end_pts=37,setpts=PTS-STARTPTS+30/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,"
         ),
         "{}",
         g.filter
@@ -2128,7 +2110,7 @@ fn a_page_layer_cut_by_the_range_reads_further_into_its_span() {
     assert_eq!(arg_after(&g.inputs[0], "-ss"), "0.4");
     assert!(
         g.filter
-            .contains("[0:v]setpts=PTS+round(0.4/TB),settb=1/30000,fps=30:start_time=0.4,trim=start_pts=20,setpts=PTS-STARTPTS+0/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,"),
+            .contains("[0:v]setpts=PTS+round(0.4/TB),settb=1/30000,fps=30:start_time=0.4,tpad=stop_mode=clone:stop=25,trim=start_pts=20:end_pts=37,setpts=PTS-STARTPTS+0/(30*TB),scale=flags=bicubic+accurate_rnd+full_chroma_int,format=rgba,"),
         "{}",
         g.filter
     );

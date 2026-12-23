@@ -23,6 +23,7 @@ export const wordsEs: Messages['words'] = {
     silent: 'Ningún clip de la línea de tiempo tiene sonido',
     writing: 'Creando subtítulos…',
     nothing: 'No se encontró voz, así que no se añadieron subtítulos.',
+    typed: (lines) => `Aquí hay ${lines === 1 ? '1 línea escrita o cambiada' : `${lines} líneas escritas o cambiadas`} a mano.`,
   },
   emptyTrack: 'Aún no hay líneas en esta pista.',
   nothingFound: 'Ninguna línea contiene estas palabras.',

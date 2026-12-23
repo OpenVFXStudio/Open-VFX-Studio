@@ -123,6 +123,85 @@ async fn a_shaken_clip_stands_still_once_it_is_steadied() {
     let _ = std::fs::remove_dir_all(tmp.parent().unwrap());
 }
 
+/// How much neighbouring pixels of a file's first picture differ, on average.
+async fn detail(file: &Path) -> f64 {
+    let raw = file.with_extension("detail");
+    let mut a: Vec<OsString> = ["-y", "-v", "error", "-i"].map(OsString::from).into();
+    a.push(file.into());
+    a.extend(["-frames:v", "1", "-vf", "extractplanes=y", "-f", "rawvideo"].map(OsString::from));
+    a.push(raw.clone().into());
+    ovs_media::run(&ovs_media::ffmpeg_path().unwrap(), &a, Default::default())
+        .await
+        .unwrap();
+    let y = std::fs::read(raw).unwrap();
+    let sum: u64 = y.windows(2).map(|p| u64::from(p[0].abs_diff(p[1]))).sum();
+    sum as f64 / y.len() as f64
+}
+
+/// An export larger than the project shows a steadied clip as sharp as any other clip of its file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steadied_clip_keeps_its_detail_in_a_larger_export() {
+    let tmp = std::env::temp_dir().join(format!("ovs-steady-large-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let src = tmp.join("fine.mkv");
+    let fine = "color=gray:s=640x360:r=30:d=0.5,format=gray,geq=lum='128+80*sin(X*2)*cos(Y*1.7)'";
+    let mut a: Vec<OsString> = [
+        "-y", "-v", "error", "-f", "lavfi", "-i", fine, "-c:v", "ffv1",
+    ]
+    .map(OsString::from)
+    .into();
+    a.push(src.clone().into());
+    ovs_media::run(&ovs_media::ffmpeg_path().unwrap(), &a, Default::default())
+        .await
+        .unwrap();
+    let mut made = vec![];
+    for steadied in [false, true] {
+        let (mut project, mut seq) = create_project(
+            "t",
+            CreateProjectOpts {
+                fps: Some(FPS),
+                width: Some(320),
+                height: Some(180),
+            },
+        );
+        let mut asset = common::asset("v", "fine.mkv", ovs_project::AssetKind::Video, false, None);
+        (asset.duration_frames, asset.width, asset.height) = (15, Some(640.0), Some(360.0));
+        project.assets.insert("v".into(), asset);
+        let Item::Clip(mut c) = common::clip("c", 0, 6, "v") else {
+            unreachable!()
+        };
+        c.steady = steadied.then_some(Steady {
+            amount: 1.0,
+            zoom: 1.0,
+        });
+        seq.tracks[0].items = vec![Item::Clip(c)];
+        let out = tmp.join(format!("{steadied}.mp4"));
+        let (tx, rx) = mpsc::channel(4096);
+        drop(rx);
+        let mut preset = small();
+        (preset.width, preset.height) = (640, 360);
+        render_timeline(TimelineRenderReq {
+            project_dir: tmp.clone(),
+            seq_id: seq.id.clone(),
+            state: Arc::new(State::new(project, vec![seq])),
+            preset,
+            out_file: out.clone(),
+            chunk_sec: Some(60.0),
+            cancel: CancellationToken::new(),
+            progress: tx,
+            runtime_js: ovs_render::scene::scene_runtime_path(),
+            range: None,
+        })
+        .await
+        .unwrap();
+        made.push(detail(&out).await);
+    }
+    println!("detail as filmed {:.1}, steadied {:.1}", made[0], made[1]);
+    assert!(made[0] > 10.0 && made[1] > 0.85 * made[0], "{made:?}");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 /// 60 pictures of 320x180 of a still pattern, shaken a whole number of pixels each, with its number in two grey patches in
 /// the middle; with a sound that starts at 0. The pictures start `late` (seconds), and `uneven` filters give them other times.
 async fn numbered(out: &Path, late: &str, uneven: &str) {
@@ -310,8 +389,12 @@ async fn a_steadied_clip_stands_still_whatever_its_file_and_speed() {
         );
         project.assets.insert(name.into(), a);
     }
+    // Its sound goes on for 18 frames after its last picture, which stands still there where it was steadied to.
+    let mut long = project.assets["even"].clone();
+    (long.id, long.duration_frames) = ("long".into(), 78);
+    project.assets.insert("long".into(), long);
     // The file, the source frames of the clip, and its speed.
-    let cases: [(&str, (i64, i64), Option<f64>); 8] = [
+    let cases: [(&str, (i64, i64), Option<f64>); 10] = [
         ("even", (0, 24), None),
         ("even", (36, 60), None),
         ("late", (4, 32), None),
@@ -320,6 +403,8 @@ async fn a_steadied_clip_stands_still_whatever_its_file_and_speed() {
         ("late", (13, 53), Some(2.0)),
         ("uneven", (8, 48), Some(-2.0)),
         ("even", (10, 26), Some(0.5)),
+        ("long", (44, 74), None),
+        ("long", (44, 74), Some(-1.0)),
     ];
     let steady = Steady {
         amount: 1.0,
@@ -404,7 +489,8 @@ async fn a_steadied_clip_stands_still_whatever_its_file_and_speed() {
             ));
         }
         // The even file's numbers are its frames.
-        if name == "even" && a != (0..n).map(|t| c.shown_frame_at(t)).collect::<Vec<_>>() {
+        let own = (0..n).map(|t| c.shown_frame_at(t).min(59));
+        if matches!(name, "even" | "long") && a != own.collect::<Vec<_>>() {
             faults.push(format!("{name} {speed:?}: shows {a:?}"));
         }
         // The late file's first picture stands for half a second, off the middle of the shake: from there it goes slowly.

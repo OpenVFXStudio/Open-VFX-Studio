@@ -386,6 +386,8 @@ describe('draw', () => {
     const a2 = track('a2', [clip('c2', 0, 90)], 'audio')
     expect(look([a1, a2])).toEqual({ faded: false, hatched: false })
     expect(look([{ ...a1, muted: true }, a2]).faded).toBe(true)
+    // One clip that is off by itself, as an older take of a voice.
+    expect(look([{ ...a1, items: a1.items.map((i: object) => ({ ...i, audio: false })) }, a2] as never).faded).toBe(true)
     expect(look([a1, { ...a2, solo: true }]).faded).toBe(true)
     expect(look([{ ...a1, locked: true }, a2])).toEqual({ faded: false, hatched: true })
   })
@@ -620,7 +622,7 @@ describe('undo / redo via the human actor history (R31)', () => {
     await undoLast(one.api, toast1)
     expect(toast1).toHaveBeenCalledWith('Not undone: 1 comment was changed since.')
     expect(conflictSummary(['a', 'b'])).toBe('2 items')
-    expect(conflictSummary(['sequence:q', 'marker:m', 'asset:x'])).toBe('1 marker, 1 sequence and 1 asset')
+    expect(conflictSummary(['sequence:q', 'marker:m', 'asset:x'])).toBe('1 marker, 1 timeline and 1 asset')
   })
   it('nothing to undo -> toast, no POST', async () => {
     const { api, posts } = core([e('a1', agent, 'x')])

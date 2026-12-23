@@ -324,7 +324,7 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     describeAny: '製作一個新特效：',
     search: '搜尋特效',
     addOne: (name) => `加入特效：${name}`,
-    selectFirst: '請先選取影片或圖片片段。',
+    selectFirst: '請選取影片或圖片片段，或將效果拖曳到片段上。',
     about: { shake: '畫面晃動後恢復穩定', zoomPunch: '快速推近再彈回', pushIn: '在整個片段中慢慢推近', flash: '一道閃光' },
     pageMissing: '找不到特效頁面',
     pageError: '特效頁面有錯誤',

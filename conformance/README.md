@@ -100,7 +100,8 @@ Case files: `versions` (expect/StaleVersion, R14 ABA, R17, coalesced inverse, re
 `errors` (NotFound/Invalid/malformed, atomic batch), `id-rules` (I5), `tracks-markers-comments`,
 `assets-sequences`, `inverse` (forward + undo case for every op), `inverse-order` (R15/R19 index handling),
 `scale` (5,000 items), `set-track` (a track's off switch), `track-fields` (track fields, `moveTrack`, `removeTrack` with
-its items, locked tracks, clip `link`s, marker colours), `blur` (blur items: R16, checks, trim, split, set), `caption-looks` (the `look` of a caption track and of a line).
+its items, locked tracks, clip `link`s, marker colours), `blur` (blur items: R16, checks, trim, split, set), `caption-looks` (the `look` of a caption track and of a line),
+`caption-heard` (a line a speech model wrote, until somebody changes it).
 
 ## `history/*.json`: undo-plan cases
 

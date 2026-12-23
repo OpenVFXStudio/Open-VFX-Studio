@@ -228,7 +228,7 @@ async fn a_clip_is_drawn_larger_in_parts_and_keeps_what_it_shows() {
     );
 
     // The clip stands small, turned, cropped, slowed, with a drawn mask: none of it changes.
-    let looks = json!({ "transform": { "x": 40, "y": -10, "scale": { "keys": [{ "t": 30, "v": 0.25 }, { "t": 89, "v": 0.5 }] },
+    let looks = json!({ "transform": { "x": 40, "y": -10, "scale": { "keys": [{ "f": 0, "v": 0.25 }, { "f": 59, "v": 0.5 }] },
         "rotation": 5, "opacity": 1, "crop": { "left": 0.1, "top": 0, "right": 0, "bottom": 0.2 } } });
     patch(&p, looks).await;
     patch(
@@ -297,7 +297,8 @@ async fn the_same_is_made_once() {
     assert_eq!(calls.lock().unwrap().len(), 1);
     p.undo().await;
     // Shorter now, and asked again: the file it has serves.
-    patch(&p, json!({ "in": 50 })).await;
+    let trim = |edge: &str, to: i64| json!([{ "op": "trimItem", "sequence": p.seq, "item": "c", "edge": edge, "to": to }]);
+    edit(&p, trim("start", 20)).await;
     let r = p.asks("upscale", json!({ "size": "2x" })).await;
     let again = r.json();
     assert_eq!(
@@ -313,7 +314,7 @@ async fn the_same_is_made_once() {
     // Another size, more of the source, or another model: made anew.
     done(&p, json!({ "size": "4x" })).await;
     p.undo().await;
-    patch(&p, json!({ "in": 30, "out": 140 })).await;
+    edit(&p, trim("end", 110)).await;
     done(&p, json!({ "size": "2x" })).await;
     p.undo().await;
     assert_eq!(calls.lock().unwrap().len(), 3);
@@ -396,7 +397,7 @@ async fn what_cannot_be_larger_is_said() {
     );
     assert_eq!(lights(&file), [100]);
 
-    patch(&p, json!({ "asset": "t" })).await;
+    patch(&p, json!({ "asset": "t", "in": 0, "out": 60 })).await;
     let said = sizes(&p).await;
     assert_eq!(
         (&said["seeThrough"], &said["sizes"]["2x"]),
@@ -438,7 +439,7 @@ async fn an_upscaler_that_breaks_the_contract_is_not_taken() {
         (Way::Swapped, "colours"),
         (Way::Backwards, "order of frames"),
         (Way::Flickers, "flickers"),
-        (Way::Short, "29 frames"),
+        (Way::Short, "11 frames"),
     ] {
         let j = brings(&p, upscaler("bad", None), way).await;
         assert_eq!(j["result"]["works"], false, "{way:?}: {j}");

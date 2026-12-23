@@ -42,3 +42,39 @@ async fn a_fast_files_pictures_are_read_from_any_of_them_on() {
         assert_eq!(k, N, "from {first}");
     }
 }
+
+/// Pixels that are wider than high: the pictures come out as they are seen, a square one square.
+#[tokio::test]
+async fn pictures_come_out_with_square_pixels() {
+    let dir = TempDir::new_in(&std::env::temp_dir(), "square pixels")
+        .await
+        .unwrap();
+    let file = dir.path().join("wide.mkv");
+    let code = ["-vf", "setsar=4/3", "-c:v", "mpeg4", "-q:v", "2"];
+    let mut to = PicturesOut::coded(&file, (48, 48), Pixels::Rgb, 30.0, &code).unwrap();
+    // The left half white.
+    let picture: Vec<u8> = (0..48 * 48)
+        .flat_map(|i| [if i % 48 < 24 { 255 } else { 0 }; 3])
+        .collect();
+    for _ in 0..3 {
+        to.write(&picture).await.unwrap();
+    }
+    to.finish().await.unwrap();
+
+    let info = probe(&file).await.unwrap();
+    assert_eq!(seen_size(&info), (64, 48));
+    let all = picture_times(&file, &info, (0.0, 1.0)).await.unwrap();
+    let mut from = own_pictures(&file, &info, &all, 1).unwrap();
+    let mut n = 0;
+    while let Some(p) = from.next().await.unwrap() {
+        assert_eq!(p.len(), 64 * 48 * 3);
+        let row = &p[64 * 3 * 24..];
+        assert!(
+            row[28 * 3] > 230 && row[36 * 3] < 25,
+            "{:?}",
+            &row[..64 * 3]
+        );
+        n += 1;
+    }
+    assert_eq!(n, 2);
+}

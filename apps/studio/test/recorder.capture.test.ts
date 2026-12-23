@@ -2,7 +2,7 @@
 // in order, pause/resume together, a source that ends early, and the camera or mic refused.
 import { describe, expect, it, vi } from 'vitest'
 import { AUDIO, AUDIO_BPS, pickVideo, rawFile, screenBitrate, WEBCAM_BPS } from '../src/recorder/codecs'
-import { Capture, type CaptureDeps, type ChunkData, type RecorderLike, type StreamLike, type TrackLike } from '../src/recorder/capture'
+import { Capture, micDelay, type CaptureDeps, type ChunkData, type RecorderLike, type StreamLike, type TrackLike } from '../src/recorder/capture'
 import type { RecSources } from '../src/recorder/bridge'
 
 describe('codecs', () => {
@@ -44,7 +44,7 @@ class FakeTrack implements TrackLike {
   constructor(
     readonly kind: 'audio' | 'video',
     readonly label: string,
-    private readonly settings: { width?: number; height?: number } = {},
+    readonly settings: { width?: number; height?: number; latency?: number } = {},
   ) {}
   stop() {
     this.stopped = true
@@ -106,7 +106,7 @@ const chunk = (text: string, delay = 0): ChunkData => ({
 })
 const text = (b: ArrayBuffer) => new TextDecoder().decode(b)
 
-function setup(opts: { refuse?: 'webcam' | 'mic'; supported?: (m: string) => boolean } = {}) {
+function setup(opts: { refuse?: 'webcam' | 'mic'; busy?: boolean; windowsRefuses?: boolean; supported?: (m: string) => boolean } = {}) {
   const log: string[] = []
   const recorders: FakeRecorder[] = []
   const chunks: [string, string][] = []
@@ -128,6 +128,7 @@ function setup(opts: { refuse?: 'webcam' | 'mic'; supported?: (m: string) => boo
       chunks.push([kind, text(data)])
     }),
     started: vi.fn(),
+    micRefused: vi.fn(async () => opts.windowsRefuses === true),
   }
   const deny = () => Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' })
   const deps: CaptureDeps = {
@@ -141,6 +142,7 @@ function setup(opts: { refuse?: 'webcam' | 'mic'; supported?: (m: string) => boo
         return stream([camTrack])
       }
       if (opts.refuse === 'mic') throw deny()
+      if (opts.busy) throw Object.assign(new Error('Could not start audio source'), { name: 'NotReadableError' })
       return stream([micTrack])
     }),
     makeStream: (tracks) => stream(tracks),
@@ -152,6 +154,7 @@ function setup(opts: { refuse?: 'webcam' | 'mic'; supported?: (m: string) => boo
     makeMeter: vi.fn(() => meter),
     isTypeSupported: opts.supported ?? ((m) => m !== 'video/x-matroska;codecs=avc1'),
     now: () => clock++,
+    epoch: () => 1_796_000_000_000,
     bridge,
   }
   const cap = new Capture(deps)
@@ -233,6 +236,53 @@ describe('Capture', () => {
       ['mic', 100],
       ['screen', 100],
     ])
+  })
+
+  const VOICE: RecSources = { screen: null, systemSound: false, webcam: null, mic: { id: 'mic1', name: 'USB Mic' } }
+
+  it('a voice: the mic as it is, open and metered through the countdown, its files only after it', async () => {
+    const { cap, deps, log, recorders, meter, tracks } = setup()
+    tracks.micTrack.settings.latency = 0.01
+    let go!: () => void
+    const ready = new Promise<void>((r) => (go = r))
+    const open = vi.fn(async () => void log.push('open'))
+    const started = cap.start(VOICE, open, { ready: () => ready })
+    await vi.waitFor(() => expect(cap.micLevel()).toBe(0.5))
+    expect(deps.getUserMedia).toHaveBeenCalledWith({ audio: { deviceId: { exact: 'mic1' }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+    expect(open).not.toHaveBeenCalled()
+    expect(recorders).toEqual([])
+    go()
+    await started
+    expect(log).toEqual(['open', 'start audio/webm;codecs=opus'])
+    expect(deps.makeMeter).toHaveBeenCalledTimes(1)
+    expect(meter.close).not.toHaveBeenCalled()
+    // When its first sound was made: 10 ms before it got here.
+    recorders[0]!.onstart?.()
+    expect(vi.mocked(deps.bridge.started)).toHaveBeenCalledWith('mic', 100, 1_796_000_000_000 - 10)
+  })
+
+  it('a voice called off in the countdown lets the mic go and opens no file', async () => {
+    const { cap, tracks, meter } = setup()
+    const open = vi.fn(async () => undefined)
+    await expect(cap.start(VOICE, open, { ready: () => Promise.reject({ code: 'NothingRecorded', message: 'x' }) })).rejects.toMatchObject({ code: 'NothingRecorded' })
+    expect(tracks.micTrack.stopped).toBe(true)
+    expect(meter.close).toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('the way in: measured since the mic was opened, else what the device says, else nothing', () => {
+    const track = (over: Partial<TrackLike>): TrackLike => ({ kind: 'audio', label: '', stop: () => undefined, addEventListener: () => undefined, ...over }) as TrackLike
+    expect(micDelay(track({ stats: { averageLatency: 23.5 }, getSettings: () => ({ latency: 0.01 }) }))).toBe(23.5)
+    expect(micDelay(track({ stats: { averageLatency: 0 }, getSettings: () => ({ latency: 0.01 }) }))).toBe(10)
+    expect(micDelay(track({ getSettings: () => ({}) }))).toBe(0)
+    // Not a delay anybody has: a driver that counts in another unit.
+    expect(micDelay(track({ getSettings: () => ({ latency: 12 }) }))).toBe(0)
+    expect(micDelay(undefined)).toBe(0)
+  })
+
+  it('a mic that Windows refuses is said to be refused, though the driver calls it busy', async () => {
+    await expect(setup({ busy: true, windowsRefuses: true }).cap.start(VOICE)).rejects.toMatchObject({ code: 'NoPermission', device: 'mic' })
+    await expect(setup({ busy: true }).cap.start(VOICE)).rejects.toMatchObject({ code: 'DeviceBusy', device: 'mic' })
   })
 
   it('forwards chunks in order per source, even when one is slow to read', async () => {

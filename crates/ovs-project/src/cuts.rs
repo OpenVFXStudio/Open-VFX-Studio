@@ -113,7 +113,13 @@ pub(crate) fn check_edges(item: &Item, is: &mut Issues, path: &str) {
         t.check(is, &join(path, "transition"));
     }
     let (fade_in, fade_out) = item.fades();
-    for (name, v) in [("fadeIn", fade_in), ("fadeOut", fade_out)] {
+    let (sound_in, sound_out) = item.sound_fades();
+    for (name, v) in [
+        ("fadeIn", fade_in),
+        ("fadeOut", fade_out),
+        ("soundFadeIn", sound_in),
+        ("soundFadeOut", sound_out),
+    ] {
         if let Some(v) = v {
             check_length(v, is, &join(path, name));
         }
@@ -323,6 +329,9 @@ pub struct Edges<'a> {
     pub out: Option<Cut<'a>>,
     pub fade_in: Option<i64>,
     pub fade_out: Option<i64>,
+    /// Fades of its sound alone.
+    pub sound_in: Option<i64>,
+    pub sound_out: Option<i64>,
 }
 
 impl Item {
@@ -340,6 +349,14 @@ impl Item {
         match self {
             Item::Clip(c) => (c.fade_in, c.fade_out),
             Item::Scene(s) => (s.fade_in, s.fade_out),
+            _ => (None, None),
+        }
+    }
+
+    /// The fades (in, out) of a clip's sound alone, in frames.
+    pub fn sound_fades(&self) -> (Option<i64>, Option<i64>) {
+        match self {
+            Item::Clip(c) => (c.sound_fade_in, c.sound_fade_out),
             _ => (None, None),
         }
     }
@@ -451,6 +468,12 @@ pub fn sequence_edges(seq: &Sequence) -> HashMap<&str, Edges<'_>> {
                 && out.get(it.id()).is_none_or(|e| e.out.is_none())
             {
                 out.entry(it.id()).or_default().fade_out = Some(f.min(len));
+            }
+            let (sound_in, sound_out) = it.sound_fades();
+            if sound_in.or(sound_out).is_some() {
+                let e = out.entry(it.id()).or_default();
+                e.sound_in = sound_in.map(|f| f.min(len));
+                e.sound_out = sound_out.map(|f| f.min(len));
             }
             if let Item::Clip(c) = it
                 && c.linked_to.as_ref().is_some_and(|o| *o != c.id)
@@ -795,7 +818,8 @@ pub fn sound_part(project: &Project, item: &Item, e: &Edges) -> (i64, i64, Vec<R
         if c.end > start {
             ramps.push(Ramp::new(start, c.end, RampDir::In, true));
         }
-    } else if let Some(f) = e.fade_in {
+    } else if let Some(f) = e.fade_in.or(e.sound_in) {
+        // Its own fade, with the picture, goes before one of the sound alone.
         ramps.push(Ramp::new(start, start + f, RampDir::In, false));
     }
     if let Some(c) = e.out.filter(crosses) {
@@ -803,7 +827,7 @@ pub fn sound_part(project: &Project, item: &Item, e: &Edges) -> (i64, i64, Vec<R
         if end > c.start {
             ramps.push(Ramp::new(c.start, end, RampDir::Out, true));
         }
-    } else if let Some(f) = e.fade_out {
+    } else if let Some(f) = e.fade_out.or(e.sound_out) {
         ramps.push(Ramp::new(end - f, end, RampDir::Out, false));
     }
     (start, end, ramps)

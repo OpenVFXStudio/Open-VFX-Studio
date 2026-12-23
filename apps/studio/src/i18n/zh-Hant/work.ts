@@ -1,6 +1,6 @@
 // 繁體中文（台灣）: recording, recovery, the agent, comments, history, jobs, the preview, sound, the timeline, updates, errors.
 import type { Messages } from '../en'
-import { alerts, collection, cuts, F, filters, noise, project } from './parts'
+import { alerts, collection, cuts, F, filters, noise, project, said, voice } from './parts'
 
 export const work: Pick<
   Messages,
@@ -16,9 +16,12 @@ export const work: Pick<
   | 'preview'
   | 'overlay'
   | 'sound'
+  | 'chapters'
   | 'cuts'
   | 'filters'
   | 'noise'
+  | 'voice'
+  | 'said'
   | 'projectSettings'
   | 'closing'
   | 'notify'
@@ -133,6 +136,7 @@ export const work: Pick<
       move_item: '移動片段',
       trim_item: '修剪片段',
       split_item: '分割片段',
+      save_frame: '將一格畫面存成圖片',
       delete_item: '刪除片段',
       move_items: '一起移動片段',
       ripple_delete: '刪除片段並補上空隙',
@@ -149,6 +153,7 @@ export const work: Pick<
       set_master: '變更主輸出音量',
       set_sound: '變更片段的音色',
       remove_noise: '去除雜訊',
+      edit_timelines: '編輯時間軸',
       set_ducking: '說話時降低音樂音量',
       mark_beats: '標記音樂的節拍',
       measure_loudness: '測量響度',
@@ -190,6 +195,7 @@ export const work: Pick<
       cancel_job: '取消自己的工作',
       export_queue: '管理匯出佇列',
       export_otio: '匯出給其他剪輯軟體',
+      export_captions: '將字幕存成檔案',
       list_models: '查看模型',
       find_models: '尋找模型',
       install_model: '安裝模型',
@@ -393,14 +399,15 @@ export const work: Pick<
       addComment: '新增留言',
       addItem: '加入時間軸',
       addMarker: '加入標記',
-      addSequence: '新增序列',
+      addSequence: '新增時間軸',
       addTrack: '新增軌道',
       deleteItem: '刪除',
       moveItem: '移動',
       removeAsset: '移除媒體',
       removeComment: '移除留言',
       removeMarker: '移除標記',
-      removeSequence: '移除序列',
+      removeSequence: '刪除時間軸',
+      setSequence: '重新命名時間軸',
       removeTrack: '移除軌道',
       moveTrack: '移動軌道',
       setMarker: '變更標記',
@@ -488,6 +495,7 @@ export const work: Pick<
     secondsLeft: (n) => `剩 ${n} 秒`,
     about: (n) => (n >= 90 ? `約 ${Math.round(n / 60)} 分鐘` : `約 ${Math.round(n)} 秒`),
     step: { waiting: '等待中', running: '執行中', done: '完成', failed: '失敗', stopped: '已停止', notRun: '未執行' },
+    quieter: (db: number) => `比所選響度低約 ${db} dB：有瞬間的大聲，無法再提高`,
     cancelled: '已取消',
     cancel: '取消',
     showInFolder: '開啟資料夾',
@@ -518,6 +526,7 @@ export const work: Pick<
     previousFrame: '上一個影格',
     nextFrame: '下一個影格',
     loopAll: '循環播放整部影片',
+    speed: '播放速度',
     loopRange: '循環播放範圍',
     volume: '音量',
     mute: '靜音',
@@ -597,9 +606,18 @@ export const work: Pick<
   cuts,
   filters,
   noise,
+  voice,
+  said,
   projectSettings: project,
   ...alerts,
   ...collection,
+  chapters: {
+    copy: '複製章節',
+    few: 'YouTube 至少需要 3 個章節。',
+    first: 'YouTube 要求 00:00 處有一個章節。',
+    name: (at: string) => `${at} 的章節需要名稱。`,
+    short: (at: string) => `${at} 的章節不到 10 秒，對 YouTube 來說太短。`,
+  },
   timeline: {
     tracks: '軌道',
     resize: '調整時間軸大小',
@@ -715,7 +733,7 @@ export const work: Pick<
       track: (n) => `${n} 條軌道`,
       comment: (n) => `${n} 則留言`,
       marker: (n) => `${n} 個標記`,
-      sequence: (n) => `${n} 個序列`,
+      sequence: (n) => `${n} 個時間軸`,
       asset: (n) => `${n} 個媒體`,
     },
     /** Counts, each starting with a number: "2 個片段、3 則留言和 1 條軌道". */
@@ -866,6 +884,11 @@ export const work: Pick<
       NothingRecorded: '沒有錄到任何內容。',
       Exists: '已經有相同名稱的項目。請換一個名稱。',
       MissingTool: '這台電腦上的 OVS 缺少一部分。請重新安裝 Open VFX Studio。',
+      NoSubtitles: '這個檔案沒有 OVS 能讀取的字幕。支援 SRT 和 WebVTT。',
+      NothingThere: '該位置沒有畫面：影片在此之前已結束。',
+      NothingToHold: '只能定格播放磁頭處的影片片段。',
+      OldLetters: '這個檔案不是 Unicode 編碼。請另存為 UTF-8 後再匯入一次。',
+      NoCaptions: '那裡沒有字幕。',
       NoEncoder: '這個 Windows 無法製作 MP4 影片。請到 Windows「設定」›「選用功能」加入 Microsoft 免費的 Media Feature Pack，然後重新啟動電腦。',
       NeedsModel: '這需要一個尚未安裝的模型。請到模型庫安裝。',
       ModelNotInstalled: '這需要一個尚未安裝的模型。請到模型庫安裝。',

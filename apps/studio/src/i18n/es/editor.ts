@@ -2,7 +2,7 @@
 import type { Messages } from '../en'
 import { cutsEs, ownEs, projectEs, wordsEs } from './parts'
 import { bytes, El, el, f, joint, q } from './say'
-import { filtersEs, needsEs, noiseEs, spokenEs, trackEs } from './tools'
+import { filtersEs, needsEs, noiseEs, saidEs, voiceEs, spokenEs, trackEs } from './tools'
 
 export const editorEs = {
   app: { name: 'Open VFX Studio' },
@@ -14,6 +14,8 @@ export const editorEs = {
   cuts: cutsEs,
   filters: filtersEs,
   noise: noiseEs,
+  voice: voiceEs,
+  said: saidEs,
   projectSettings: projectEs,
 
   loading: {
@@ -105,6 +107,8 @@ export const editorEs = {
     split: 'Dividir en el cabezal',
     trimBefore: 'Recortar el inicio hasta el cabezal',
     trimAfter: 'Recortar el final hasta el cabezal',
+    freezeFrame: 'Congelar fotograma',
+    saveFrame: 'Guardar fotograma',
     transition: 'Añadir la transición predeterminada',
     detach: 'Separar el sonido',
     link: 'Vincular',
@@ -383,7 +387,7 @@ export const editorEs = {
     saving: 'Guardando…',
     closePanel: (name) => `Cerrar: ${name}`,
     tabs: { video: 'Video', effects: 'Efectos', colour: 'Color', sound: 'Sonido', speed: 'Velocidad' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Imagen', scene: 'Gráficos', caption: 'Subtítulo', sequence: 'Secuencia', blur: 'Zona oculta', adjustment: 'Clip de ajuste' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Imagen', scene: 'Gráficos', caption: 'Subtítulo', sequence: 'Línea de tiempo', blur: 'Zona oculta', adjustment: 'Clip de ajuste' },
     moreSelected: (n) => `${n} más ${n === 1 ? 'seleccionado' : 'seleccionados'}`,
     onlyThis: 'Solo cambia este',
     nothingToSet: 'Aquí no hay nada que cambiar.',
@@ -825,7 +829,7 @@ export const editorEs = {
     describeAny: 'Haz un nuevo efecto: ',
     search: 'Buscar efectos',
     addOne: (name) => `Añadir efecto: ${name}`,
-    selectFirst: 'Primero selecciona un clip de video o de imagen.',
+    selectFirst: 'Selecciona un clip de video o imagen, o arrastra un efecto hasta él.',
     about: { shake: 'La imagen tiembla y se calma', zoomPunch: 'Un zoom rápido de ida y vuelta', pushIn: 'Un zoom lento durante el clip', flash: 'Un destello de luz' },
     pageMissing: 'No se encontró la página del efecto',
     pageError: 'La página del efecto tiene un error',

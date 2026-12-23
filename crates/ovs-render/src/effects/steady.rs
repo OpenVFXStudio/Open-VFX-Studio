@@ -4,10 +4,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ovs_media::CancellationToken;
 use ovs_media::track::{
     Moves, MovesReq, Progress, moves_dir, moves_kept, moves_of, moves_read, steady, warp_rgba,
 };
+use ovs_media::{CancellationToken, last_frame, picture_facts};
 
 use crate::compose::resolve::{Layer, LayerSource};
 use crate::js::{js_num, js_round};
@@ -16,7 +16,14 @@ use crate::speed_media::stamp;
 
 /// Where the project keeps how `src`'s picture moves at `fps`, as long as the file is the same.
 pub fn track_dir(project_dir: &Path, src: &Path, fps: f64) -> io::Result<PathBuf> {
-    let key = sha(&[b"moves-1", stamp(src)?.as_bytes(), js_num(fps).as_bytes()]);
+    let stamp = stamp(src)?;
+    let fps = js_num(fps);
+    let mut of = vec![&b"moves-1"[..], stamp.as_bytes(), fps.as_bytes()];
+    if picture_facts(src).is_some_and(|f| f.sparse) {
+        // Read with a longer lead than those measured before had.
+        of.push(b"sparse");
+    }
+    let key = sha(&of);
     Ok(moves_dir(project_dir, &key))
 }
 
@@ -105,7 +112,12 @@ impl Steadying {
         let (Some(s), LayerSource::File { file, .. }) = (l.steady, &l.source) else {
             return Ok(None);
         };
-        let shown = shown_frames(l, fps, from, n, smooth);
+        let mut shown = shown_frames(l, fps, from, n, smooth);
+        // After the last picture that one stands still, moved as it was.
+        if let Some(end) = picture_facts(Path::new(file)).and_then(|f| f.pictures_end) {
+            let last = last_frame(end, fps) as f64;
+            shown.iter_mut().for_each(|f| *f = f.min(last));
+        }
         let (Some(a), Some(b)) = (
             shown.iter().copied().reduce(f64::min),
             shown.iter().copied().reduce(f64::max),

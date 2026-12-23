@@ -391,7 +391,8 @@ mod tests {
                 q => Between(j / 4, q as f64 / 4.0),
             })
             .collect();
-        assert_eq!(parts(&shows, 240, 960, usize::MAX), [0..100]);
+        let whole = 0..100;
+        assert_eq!(parts(&shows, 240, 960, usize::MAX), [whole]);
         for (own, asked, frames) in [(2, 960, 99), (9, 960, 99), (240, 7, 99), (240, 960, 11)] {
             let all = parts(&shows, own, asked, frames);
             let mut at = 0;
