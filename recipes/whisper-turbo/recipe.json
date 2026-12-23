@@ -8,7 +8,7 @@
   ],
   "summary": "Captions from speech, timed to each word. About 100 languages, Korean and English included.",
   "summaryKo": "말소리로 자막을 만들고, 단어마다 시간을 맞춰요. 한국어와 영어를 포함해 약 100개 언어를 알아들어요.",
-  "guide": "Input: an audio or video asset. Set the language when you know it; otherwise it detects it (per the card). OVS times each word. As the card warns, it can invent or repeat text over silence or music: read the captions back and fix them. Source: https://huggingface.co/openai/whisper-large-v3-turbo",
+  "guide": "Input: an audio or video asset. Set the language when you know it; otherwise it detects it (per the card). OVS times each word. As the card warns, it can invent or repeat text over silence or music: read the captions back and fix them. Take it first for Korean, for a language you do not know and for all that Cohere Transcribe 2 does not have; for Japanese and English Cohere made fewer mistakes in our tries. Source: https://huggingface.co/openai/whisper-large-v3-turbo",
   "license": "MIT",
   "commercial": true,
   "reviewed": true,
