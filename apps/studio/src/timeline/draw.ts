@@ -462,7 +462,9 @@ function drawRow(f: Frame, row: Row): void {
       const ghost = f.moved.get(item.id)
       // What moves is drawn where it would land (drawDrag); a clip that is held also leaves a trace where it was.
       if (ghost && !(ghost.held && opts.drag?.mode === 'move')) continue
-      if (ghost) ctx.globalAlpha = alpha * LEFT_ALPHA
+      // A sound clip that is off by itself (an older take of a voice) is faded as one on a muted track.
+      const off = track.kind === 'audio' && item.type === 'clip' && item.audio === false
+      if (ghost || off) ctx.globalAlpha = (off ? Math.min(alpha, OFF_ALPHA) : alpha) * (ghost ? LEFT_ALPHA : 1)
       drawItem(f, opts.drag?.shown?.get(item.id) ?? item, track, y, h, strip, row.height, silenced)
       ctx.globalAlpha = alpha
     }

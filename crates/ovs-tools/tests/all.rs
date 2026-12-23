@@ -4,6 +4,7 @@
 
 mod models;
 mod recording;
+mod said;
 mod session;
 mod sound;
 mod styles_tools;

@@ -3,7 +3,7 @@
 import type { Messages, WhyParams } from './en'
 import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
-import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
+import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, saidPtBR, voicePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
 import { pastedPtBR } from './pasted'
 import { reframePtBR } from './reframe'
 import { storagePtBR } from './pt-BR/storage'
@@ -1995,6 +1995,7 @@ export const ptBR: Messages = {
     secondsLeft: (x) => `${f.count(x, { one: 'falta', other: 'faltam' })} ${int(x)} s`,
     about: (x) => (x >= 90 ? `cerca de ${Math.round(x / 60)} min` : `cerca de ${Math.round(x)} s`),
     step: { waiting: 'Na fila', running: 'Em andamento', done: 'Concluída', failed: 'Falhou', stopped: 'Interrompida', notRun: 'Não executada' },
+    quieter: (db: number) => `Cerca de ${db} dB mais baixo que o escolhido: os momentos altos não deixam mais margem`,
     cancelled: 'Cancelada',
     cancel: 'Cancelar',
     showInFolder: 'Abrir pasta',
@@ -2113,6 +2114,8 @@ export const ptBR: Messages = {
   filters: filtersPtBR,
   noise: noisePtBR,
   timelines: timelinesPtBR,
+  voice: voicePtBR,
+  said: saidPtBR,
   projectSettings: projectPtBR,
   ...alertsPtBR,
   ...collectionPtBR,

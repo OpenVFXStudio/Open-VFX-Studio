@@ -140,7 +140,7 @@ fn clips(svc: &ProjectService, ask: &Ask) -> ApiResult<Vec<Found>> {
         }
         return Ok(out);
     }
-    let sid = (ask.sequence.clone()).unwrap_or_else(|| state.project.main_sequence.clone());
+    let sid = (ask.sequence.clone()).map_or_else(|| svc.open_sequence(), Ok)?;
     let seq = (state.sequences.get(&sid))
         .ok_or_else(|| ApiError::not_found(format!("sequence {sid} not found")))?;
     let out: Vec<Found> = (seq.tracks.iter())

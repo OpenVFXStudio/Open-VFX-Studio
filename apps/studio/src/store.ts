@@ -25,6 +25,7 @@ import { loadLangPref, MESSAGES, saveLangPref, type Lang, type LangPref } from '
 import { viewOf, type RecordingView } from './recorder/bridge'
 import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type AgentSettings, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
 import { agentName, type ConnectedAgent } from './agents'
+import { voiceTake } from './voice/taking'
 
 /** The conflict toast in English (tests); the store shows it in the current language. */
 export const TOAST_CONFLICT = en.store.editFailed(en.errors.code.StaleVersion)
@@ -468,6 +469,8 @@ export interface StudioState {
   /** Turns one of the timeline's switches over, and keeps it. */
   toggleEdit(what: EditSwitch): void
   setCurrentSequence(id: string): void
+  /** Shows a timeline without making it the open one: while a voice is recorded for it. */
+  showSequence(id: string): void
   setTab(tab: SideTab): void
   setAgentOpen(open: boolean): void
   toggleAgent(): void
@@ -665,7 +668,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       const { state: cur, kept, refused } = replay(confirmed, pending)
       pending = kept
       const has = (id: string | null) => id !== null && cur.sequences.has(id)
-      const cs = has(opened) ? opened : has(get().currentSequence) ? get().currentSequence : cur.project.mainSequence
+      // A voice is being recorded: it is said to the timeline that plays, whatever an agent opens meanwhile.
+      const said = voiceTake(get()) ? get().currentSequence : null
+      const cs = has(said) ? said : has(opened) ? opened : has(get().currentSequence) ? get().currentSequence : cur.project.mainSequence
       whole = cur.project
       set({
         project: shownAs(cur.sequences, cs),
@@ -1154,7 +1159,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             // While the project is read again, the answer says which one is open; this may be newer.
             opened = e.sequence
             if (syncing) syncAgain = true
-            else if (get().sequences.has(e.sequence)) open(e.sequence)
+            else if (get().sequences.has(e.sequence) && !voiceTake(get())) open(e.sequence)
             return
           case 'agent_work':
             set({ agentWork: { editing: e.editing, stopped: e.stopped, heardAt: Date.now() } })
@@ -1167,7 +1172,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       whenIdle: () => idle,
       // The control editor shows one still picture: while it is open nothing moves the playhead (the timeline, the
       // transport, an edit request's row); the refusal is said next to the transport.
-      setPlayhead: (playhead) => (get().controlEdit ? set({ playLockHint: Date.now() }) : set({ playhead: Math.max(0, Math.round(playhead)) })),
+      // Nor while a voice is recorded: it is said to what plays (the viewer moves it, voice/useVoiceTake.ts).
+      setPlayhead: (playhead) => (voiceTake(get()) ? undefined : get().controlEdit ? set({ playLockHint: Date.now() }) : set({ playhead: Math.max(0, Math.round(playhead)) })),
       setSelection: (selection) => set({ selection, cuts: [] }),
       setCuts: (cuts) => set({ cuts, selection: [] }),
       setTool: (tool) => set({ tool }),
@@ -1176,7 +1182,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         keepSwitch(what, on)
         set({ [what]: on } as Pick<StudioState, EditSwitch>)
       },
+      showSequence: open,
       setCurrentSequence: (currentSequence) => {
+        if (voiceTake(get())) return
         opened = currentSequence
         open(currentSequence)
       },

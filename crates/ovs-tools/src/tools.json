@@ -161,7 +161,7 @@
   },
   {
     "name": "list_assets",
-    "description": "Imported media assets, with the folder of the media library each is in (none: not in one). show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media).",
+    "description": "Imported media assets, with the folder of the media library each is in (none: not in one). show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media). said finds words spoken in the files instead: {found: [{asset, name, atSec, text (the sentence), inSec, outSec (that part for add_clip, cutting no word)}], total, withoutWords: files nobody has listened to yet}.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -176,6 +176,11 @@
           "type": "string",
           "minLength": 1,
           "description": "Only the files in this folder (its name or id)"
+        },
+        "said": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Words as they are spoken, one phrase (capitals and punctuation do not count; the last word may be cut short). Goes with folder, not with show"
         }
       },
       "additionalProperties": false,
@@ -4928,7 +4933,7 @@
   },
   {
     "name": "render",
-    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item. `black` ({gaps: [{startSec, endSec}], more?, note}) names the places where the video is black because no clip lies there; the render goes on all the same.",
+    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item. `loudness` is how loud it came out (lufs) beside what the project asks for (target); `quieterBy` (dB) is there when short loud moments left no room to reach it: tell the user, and that turning those moments down lets the whole be louder. `black` ({gaps: [{startSec, endSec}], more?, note}) names the places where the video is black because no clip lies there; the render goes on all the same.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5596,7 +5601,7 @@
         "wordsOf": {
           "type": "string",
           "minLength": 1,
-          "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay."
+          "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay. Or \"file\": only listens, so that list_assets(said) finds the words of the file; nothing goes on the timeline."
         },
         "sequence": {
           "type": "string",
@@ -6209,6 +6214,11 @@
           "type": "string",
           "minLength": 1,
           "description": "\"default\", \"none\", or a microphone id"
+        },
+        "voiceAtSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "A voice over the video: the timeline plays from this second (its sound off) and only the microphone is recorded, then placed there"
         },
         "note": {
           "type": "string",

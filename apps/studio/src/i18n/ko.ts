@@ -8,6 +8,8 @@ import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
 import { timelinesKo } from './timelines'
+import { saidKo } from './said'
+import { voiceKo } from './voice'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { collectionKo } from './collection'
@@ -2000,6 +2002,7 @@ export const ko: Messages = {
     secondsLeft: (n: number) => `${n}초 남음`,
     about: (n: number) => (n >= 90 ? `약 ${Math.round(n / 60)}분` : `약 ${Math.round(n)}초`),
     step: { waiting: '대기', running: '실행 중', done: '완료', failed: '실패', stopped: '정지됨', notRun: '실행 안 함' },
+    quieter: (db: number) => `고른 크기보다 약 ${db} dB 작아요. 순간적으로 큰 소리가 있어 더 키울 수 없었어요.`,
     cancelled: '취소됨',
     cancel: '취소',
     showInFolder: '폴더 열기',
@@ -2119,6 +2122,8 @@ export const ko: Messages = {
   filters: filtersKo,
   noise: noiseKo,
   timelines: timelinesKo,
+  voice: voiceKo,
+  said: saidKo,
   projectSettings: projectKo,
   ...alertsKo,
   ...collectionKo,

@@ -40,8 +40,13 @@
 //     open(o: { rel: string; recordingId: string; startedAt: number; utcOffsetMin: number; sources: { kind: SourceKind; file: string; mime: string }[] }): Promise<void>
 //     /** Appends one chunk to its source's file (in order per source); rejects on a write error (onDiskError fires too). */
 //     chunk(kind: SourceKind, data: ArrayBuffer): Promise<void>
-//     /** The source's MediaRecorder started at this time (performance.now() ms). */
-//     started(kind: SourceKind, startMs: number): void
+//     /** The source's MediaRecorder started at this time (performance.now() ms); `capturedAt`: the epoch ms at which its
+//      * first sound was made (a voice). */
+//     started(kind: SourceKind, startMs: number, capturedAt?: number): void
+//     /** A voice being recorded: the countdown's number (0: recording) and the mic's level, for the studio. */
+//     live(v: { count: number; level: number }): void
+//     /** The system refuses the microphone to every app like OVS. */
+//     micRefused(): Promise<boolean>
 //     /** After the last chunk: the manifest says `stopped` (then POST /api/recordings/{id}/saved). */
 //     finish(f: { endedEarly: Partial<Record<SourceKind, boolean>> }): Promise<void>
 //     /** The window: hidden, asking (560×220, flashes the studio in the taskbar) or bar (480×72), top centre. */
@@ -52,7 +57,7 @@
 //     onDiskError(cb: (e: RecError) => void): () => void
 //   }
 import { contextBridge, ipcRenderer } from 'electron'
-import { REC_CHUNK, REC_CORE, REC_DISK_ERROR, REC_EVENT, REC_FINISH, REC_GRANT, REC_OPEN, REC_PHASE, REC_SOURCES, REC_STARTED, REC_UI, unwrap } from './recorderIpc.js' // bundled in by build.mjs
+import { REC_CHUNK, REC_CORE, REC_DISK_ERROR, REC_EVENT, REC_FINISH, REC_GRANT, REC_LIVE, REC_MIC_REFUSED, REC_OPEN, REC_PHASE, REC_SOURCES, REC_STARTED, REC_UI, unwrap } from './recorderIpc.js' // bundled in by build.mjs
 import { LANGUAGE_PREF_CHANNEL, RECORDER_LANGUAGE_CHANNEL } from './language.js'
 
 /** The language choice the shell kept for the studio, read once before the page paints (as preload.ts does). */
@@ -79,7 +84,9 @@ contextBridge.exposeInMainWorld('ovsRecorder', {
   grant: (g: unknown) => call<void>(REC_GRANT, g),
   open: (o: unknown) => call<void>(REC_OPEN, o),
   chunk: (kind: string, data: ArrayBuffer) => call<void>(REC_CHUNK, kind, data),
-  started: (kind: string, startMs: number): void => ipcRenderer.send(REC_STARTED, kind, startMs),
+  started: (kind: string, startMs: number, capturedAt?: number): void => ipcRenderer.send(REC_STARTED, kind, startMs, capturedAt),
+  live: (v: unknown): void => ipcRenderer.send(REC_LIVE, v),
+  micRefused: () => call<boolean>(REC_MIC_REFUSED),
   finish: (f: unknown) => call<void>(REC_FINISH, f),
   ui: (mode: string): void => ipcRenderer.send(REC_UI, mode),
   phase: (phase: string): void => ipcRenderer.send(REC_PHASE, phase),

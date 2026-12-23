@@ -5,7 +5,7 @@
 // recording after a core restart), makes the studio's start and answer with the recorder's key, and stops and saves a
 // recording on close or quit. The checks are pure in recorderIpc.ts; this file only wires them to Electron.
 import path from 'node:path'
-import { BrowserWindow, desktopCapturer, ipcMain, screen, session as sessions, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { BrowserWindow, desktopCapturer, ipcMain, screen, session as sessions, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { CoreSession } from './chooseCore.js'
 import { RECORDER_LANGUAGE_CHANNEL } from './language.js'
 import {
@@ -14,6 +14,7 @@ import {
   grantRequest,
   isLive,
   isSourceKind,
+  liveOf,
   mediaAllowed,
   needsStop,
   openMatchesView,
@@ -32,6 +33,8 @@ import {
   REC_EVENT,
   REC_FINISH,
   REC_GRANT,
+  REC_LIVE,
+  REC_MIC_REFUSED,
   REC_OPEN,
   REC_PHASE,
   REC_SOURCES,
@@ -41,6 +44,7 @@ import {
   RECORDER_NOT_RUNNING,
   RECORDER_SIZES,
   STUDIO_REC_ANSWER,
+  STUDIO_REC_LIVE,
   STUDIO_REC_SOURCES,
   STUDIO_REC_START,
   toBytes,
@@ -55,7 +59,7 @@ import {
   thumbnailUrl,
 } from './recorderIpc.js'
 import { RecorderLink, type CoreReply, type LinkSocket } from './recorderLink.js'
-import { placementOf, recordingDir, SourceFiles } from './recordingFiles.js'
+import { placementOf, recordingDir, SourceFiles, voiceOf } from './recordingFiles.js'
 import { restartAllowed } from './recovery.js'
 
 export type RecorderDeps = {
@@ -150,6 +154,9 @@ export function startRecorder(deps: RecorderDeps): Recorder {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
     onEvent: (ev) => {
+      // When a voice's timeline began to play goes into its manifest at once.
+      const view = ev.type === 'recording' ? (ev.recording as Record<string, unknown> | null) : null
+      if (files && view?.id === files.id) files.played(voiceOf(view))
       if (loaded && alive()) return wc.send(REC_EVENT, ev)
       // No page to act on it (reloading after a crash, or not reloaded after repeated crashes): fail the recording
       // rather than drop the command, so the core does not wait for it (recorderIpc.ts `undeliverable`).
@@ -300,10 +307,17 @@ export function startRecorder(deps: RecorderDeps): Recorder {
       throw err
     }
   })
-  ipcMain.on(REC_STARTED, (e, kind: unknown, startMs: unknown) => {
+  ipcMain.on(REC_STARTED, (e, kind: unknown, startMs: unknown, capturedAt: unknown) => {
     if (!fromRecorder(e) || !files || !isSourceKind(kind) || typeof startMs !== 'number') return
-    files.started(kind, startMs)
+    files.started(kind, startMs, typeof capturedAt === 'number' ? capturedAt : undefined)
   })
+  ipcMain.on(REC_LIVE, (e, v: unknown) => {
+    const live = liveOf(v)
+    const studio = deps.studio()
+    if (live && fromRecorder(e) && studio && !studio.isDestroyed()) studio.webContents.send(STUDIO_REC_LIVE, live)
+  })
+  // Asked before the device is opened: some drivers report a refused microphone as a busy one.
+  handle<boolean>(REC_MIC_REFUSED, fromRecorder, () => (process.platform === 'win32' || process.platform === 'darwin') && ['denied', 'restricted'].includes(systemPreferences.getMediaAccessStatus('microphone')))
   handle<void>(REC_FINISH, fromRecorder, async (v) => {
     const f = files
     if (!f) throw { code: 'Invalid', message: 'No open recording.' } satisfies RecError

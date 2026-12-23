@@ -10,6 +10,8 @@ import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
 import { timelinesEn } from './timelines'
+import { saidEn } from './said'
+import { voiceEn } from './voice'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { collectionEn } from './collection'
@@ -2123,6 +2125,8 @@ export const en = {
     secondsLeft: (n: number) => `${n}s left`,
     about: (n: number) => (n >= 90 ? `about ${Math.round(n / 60)} min` : `about ${Math.round(n)} s`),
     step: { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped', notRun: 'Not run' },
+    /** An export that could not be made as loud as chosen. */
+    quieter: (db: number): string => `About ${db} dB quieter than chosen: loud moments leave no more room`,
     cancelled: 'Cancelled',
     cancel: 'Cancel',
     showInFolder: 'Open folder',
@@ -2260,6 +2264,8 @@ export const en = {
   filters: filtersEn,
   noise: noiseEn,
   timelines: timelinesEn,
+  voice: voiceEn,
+  said: saidEn,
   projectSettings: projectEn,
   ...alertsEn,
   ...collectionEn,

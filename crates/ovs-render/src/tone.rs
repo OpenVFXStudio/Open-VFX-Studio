@@ -113,7 +113,7 @@ pub fn clip_sound_path(req: &ClipSoundReq, project_dir: &Path) -> Result<PathBuf
         None => req.range.0.to_string(),
     };
     let mut parts = vec![
-        "clip-tone-2".to_string(),
+        "clip-tone-3".to_string(),
         stamp(&req.src)?,
         from,
         serde_json::to_string(tone).map_err(|e| bad(e.to_string()))?,
@@ -305,11 +305,11 @@ pub async fn clip_sound_run(
         }
     };
     let (filters, late) = tone_filters(tone, profile.as_ref(), req.sample_rate);
-    let mut chain = vec![format!(
+    let mut chain = vec![ovs_media::KEEP_PLACE.to_string()];
+    chain.push(format!(
         "aformat=sample_fmts=fltp:sample_rates={}:channel_layouts=stereo",
         req.sample_rate
-    )];
-    chain.push(ovs_media::KEEP_PLACE.into());
+    ));
     chain.push(format!("atrim=end_sample={}", lead + total));
     chain.push("asetpts=PTS-STARTPTS".into());
     if late > 0 {
@@ -322,10 +322,10 @@ pub async fn clip_sound_run(
     chain.push(format!("apad=whole_len={total}"));
     chain.push(format!("atrim=end_sample={total}"));
     let sec = |v: f64| js_num((v * 1e6).round() / 1e6);
-    let mut args: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error", "-ss"]
+    let mut args: Vec<OsString> = ["-y", "-hide_banner", "-loglevel", "error"]
         .map(OsString::from)
         .into();
-    args.push(sec(start).into());
+    args.extend(ovs_media::sound_from(start).into_iter().map(OsString::from));
     args.push("-t".into());
     args.push(sec((lead + total) as f64 / sr + 0.1).into());
     args.push("-i".into());

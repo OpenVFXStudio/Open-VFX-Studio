@@ -6,7 +6,7 @@ import { itemEnd, type Asset, type Op, type Sequence } from '@ovs/project'
 import { api } from './api'
 import { plainError } from './errors'
 import { t } from './i18n'
-import { addToTimelineOps } from './media'
+import { addToTimelineOps, type Part } from './media'
 import { HUMAN, useStudio } from './store'
 import { showAllMedia } from './workspace/find'
 import { openLibrary } from './workspace/state'
@@ -33,12 +33,12 @@ export function droppedPaths(dt: DataTransfer): string[] {
 
 /** The ops that put `assets` one after another from `at`, on `track` when it has room (else the next that fits, or a
  *  new one): each clip starts where the one before ends. */
-export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at: number; track?: string }): Op[] {
+export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at: number; track?: string; part?: Part }): Op[] {
   let cur: Sequence = seq
   let at = Math.max(0, Math.round(place.at))
   const all: Op[] = []
   for (const asset of assets) {
-    const ops = addToTimelineOps(cur, asset, fps, { at, ...(place.track ? { track: place.track } : {}) })
+    const ops = addToTimelineOps(cur, asset, fps, { at, ...(place.track ? { track: place.track } : {}), ...(place.part ? { part: place.part } : {}) })
     if (!ops.length) continue
     all.push(...ops)
     // What the next clip sees: this one's track (new or not) with this clip on it.

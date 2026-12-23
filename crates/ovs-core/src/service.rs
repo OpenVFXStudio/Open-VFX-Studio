@@ -1590,12 +1590,22 @@ impl ProjectService {
                 })
                 .await;
                 match r {
-                    Ok(o) => Ok(json!({
-                        "outFile": o.out_file.to_string_lossy(),
-                        "chunks": o.chunks,
-                        "resumed": o.resumed,
-                        "seconds": seconds,
-                    })),
+                    Ok(o) => {
+                        let mut r = json!({
+                            "outFile": o.out_file.to_string_lossy(),
+                            "chunks": o.chunks,
+                            "resumed": o.resumed,
+                            "seconds": seconds,
+                        });
+                        if let Some(l) = o.loudness {
+                            r["loudness"] = json!(l);
+                            // More than anyone hears: said, never kept quiet.
+                            if l.target - l.lufs >= 0.5 {
+                                r["quieterBy"] = json!(((l.target - l.lufs) * 10.0).round() / 10.0);
+                            }
+                        }
+                        Ok(r)
+                    }
                     Err(ovs_render::RenderError::Cancelled) => Err(JobError::Cancelled),
                     Err(ovs_render::RenderError::Media(e)) => Err(e.into()),
                     Err(e) => Err(JobError::failed(e)),

@@ -18,7 +18,7 @@ import { markedBeats, useBeats, useMarkedBeats, withBeats } from '../sound/beats
 import { useDucking } from '../sound/ducking'
 import { CUT_DRAG_TYPE, takeCutDrag } from '../panels/cutDrag'
 import { addText, TEXT_DRAG_TYPE } from '../words/templates'
-import { addAsset, addAssets, ASSET_DRAG_TYPE, draggedIds } from '../panels/MediaPanel'
+import { addAsset, addAssets, ASSET_DRAG_TYPE, draggedIds, draggedPart } from '../panels/MediaPanel'
 import { addEffectToSelected } from '../effectAdd'
 import { carried, EFFECT_DRAG_TYPE, landing, type Coming, type Landing } from './incoming'
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
@@ -235,7 +235,7 @@ export function Timeline() {
     const c = carried()
     if (c?.kind === 'text') return { text: c.name, frames: Math.max(1, Math.round(c.seconds * fps)) }
     const assets = c?.kind === 'assets' ? c.ids.flatMap((id) => useStudio.getState().project?.assets[id] ?? []) : []
-    return assets.length ? { assets } : null
+    return assets.length ? { assets, ...(c?.kind === 'assets' && c.part ? { part: c.part } : {}) } : null
   }
   /** The clip with a picture under the pointer: what an effect is let go on. */
   const effectClip = (e: React.DragEvent) => {
@@ -263,7 +263,7 @@ export function Timeline() {
       return hit !== null
     }
     const what = comingOf()
-    const on = what && 'assets' in what ? exchangeOn(e, what.assets) : null
+    const on = what && 'assets' in what && !what.part ? exchangeOn(e, what.assets) : null
     if (on) {
       showComing({ mode: 'move', ghosts: [], caught: null, tag: { text: m.pasted.exchange.edit, x, y }, newTrack: '', ...(on.track.locked ? {} : { onto: on.item.id }) })
       return true
@@ -305,16 +305,17 @@ export function Timeline() {
     if (text) return void addText(text, { ...place, at: (c?.kind === 'text' ? landingOf(e, comingOf()!)?.at : undefined) ?? place.at })
     const asset = st.project?.assets[id]
     if (!asset) return
+    const part = draggedPart(e.dataTransfer)
     const several = draggedIds(e.dataTransfer).flatMap((a) => st.project?.assets[a] ?? [])
-    const on = exchangeOn(e, several.length > 1 ? several : [asset])
+    const on = part ? null : exchangeOn(e, several.length > 1 ? several : [asset])
     if (on) {
       st.setSelection(sequence ? selectIds(sequence, [on.item.id], st.linking) : [on.item.id])
       return exchange(on.item.id, asset.id)
     }
-    place.at = landingOf(e, { assets: several.length > 1 ? several : [asset] })?.at ?? place.at
+    place.at = landingOf(e, { assets: several.length > 1 ? several : [asset], ...(part ? { part } : {}) })?.at ?? place.at
     if (several.length > 1) addAssets(several, place)
-    else if (Number.isFinite(x) && Number.isFinite(y)) addAsset(asset, place)
-    else addAsset(asset)
+    else if (Number.isFinite(x) && Number.isFinite(y)) addAsset(asset, { ...place, ...(part ? { part } : {}) })
+    else addAsset(asset, part ? { part } : {})
   }
 
   // The canvas's speed labels for screen readers: each selected clip with a speed, named, its speed in words

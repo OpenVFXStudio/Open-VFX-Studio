@@ -129,7 +129,7 @@ pub async fn prune_caches(svc: &ProjectService) {
             && let Some(a) = state.project.assets.get(&c.asset)
         {
             let src = source_of(&dir, &a.path);
-            let height = crate::import::proxy_height(state.project.height, a.height);
+            let height = crate::import::proxy_height_of(&dir, state.project.height, a);
             used.insert(dir.join(proxy_rel(
                 &c.asset,
                 &src,
@@ -283,7 +283,7 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
     }
     let fps = state.project.fps;
     let src = source_of(&dir, &a.path);
-    let height = crate::import::proxy_height(state.project.height, a.height);
+    let height = crate::import::proxy_height_of(&dir, state.project.height, a);
     let rel = proxy_rel(id, &src, (from, to), fps, height);
     let dest = dir.join(&rel);
     if dest.is_file() {
@@ -312,7 +312,9 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
         };
         return Ok(json!({ "state": "unavailable", "message": why }));
     }
-    let shape = a.width.unwrap_or(16.0) / a.height.unwrap_or(9.0).max(1.0);
+    let stored = (a.width.unwrap_or(16.0), a.height.unwrap_or(9.0));
+    let shown = ovs_media::shown_size(&src).map_or(stored, |(w, h)| (w.into(), h.into()));
+    let shape = shown.0 / shown.1.max(1.0);
     let width = (f64::from(height) * shape).round() as u32;
     let quality: Vec<String> =
         without_codec(proxy_encoder_args(&encoder, width, height).map_err(|e| {
