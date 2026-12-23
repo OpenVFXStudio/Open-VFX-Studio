@@ -20,7 +20,8 @@ use crate::models::Models;
 use crate::models::recipe::Recipe;
 use crate::vfx::{Found, engine, geometry, pick_model, unless_cancelled};
 
-/// Where they are on a frame of the file: the middle of what is seen of them, their upper and lower end.
+/// Where they are on a frame of the file: across, the middle of their upper half; up and down, the middle of all that is
+/// seen of them, and their upper and lower end.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Spot {
     pub x: f64,
@@ -602,22 +603,50 @@ async fn outlines(
 }
 
 fn outline(mask: &[u8], w: usize, (kx, ky): (f64, f64)) -> Option<Outline> {
-    let (mut sum, mut sx, mut sy) = (0.0, 0.0, 0.0);
+    let (mut sum, mut sy) = (0.0, 0.0);
     let (mut l, mut t, mut r, mut b) = (usize::MAX, usize::MAX, 0, 0);
     for (i, v) in mask.iter().enumerate().filter(|(_, v)| **v > 0) {
         let (x, y, v) = (i % w, i / w, f64::from(*v) / 255.0);
         sum += v;
-        sx += v * (x as f64 + 0.5);
         sy += v * (y as f64 + 0.5);
         if v >= 0.5 {
             (l, t, r, b) = (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1));
         }
     }
     (r > l && b > t).then(|| Outline {
-        middle: (sx / sum * kx, sy / sum * ky),
+        middle: (upper_middle(mask, w, sum) * kx, sy / sum * ky),
         around: [l as f64 * kx, t as f64 * ky, r as f64 * kx, b as f64 * ky],
         area: sum * kx * ky,
     })
+}
+
+/// The line that has as much of their upper half on its left as on its right: near the face, whichever way the body
+/// leans, and a stretched arm hardly moves it. In the mask's pixels; `sum` is all of it.
+fn upper_middle(mask: &[u8], w: usize, sum: f64) -> f64 {
+    let mut columns = vec![0.0; w];
+    let mut left = sum / 2.0;
+    for row in mask.chunks_exact(w) {
+        let all = row.iter().map(|v| f64::from(*v) / 255.0).sum::<f64>();
+        if all <= 0.0 {
+            continue;
+        }
+        let share = (left / all).min(1.0);
+        for (c, v) in columns.iter_mut().zip(row) {
+            *c += share * f64::from(*v) / 255.0;
+        }
+        left -= share * all;
+        if left <= 0.0 {
+            break;
+        }
+    }
+    let mut half = columns.iter().sum::<f64>() / 2.0;
+    for (x, c) in columns.iter().enumerate() {
+        if *c > 0.0 && half <= *c {
+            return x as f64 + half / c;
+        }
+        half -= c;
+    }
+    w as f64 / 2.0
 }
 
 fn drop_scraps(all: &mut [Option<Outline>]) {
@@ -684,6 +713,21 @@ mod tests {
         // The box's middle went 24 px, this one 8.
         assert!(with.middle.0 - body.middle.0 < 8.0, "{:?}", with.middle);
         assert!(outline(&vec![0; 800], 40, (4.0, 4.0)).is_none());
+    }
+
+    #[test]
+    fn who_leans_is_where_their_head_is() {
+        // A head of 4 by 4 to the right, over a body of 12 by 10.
+        let mut mask = vec![0u8; 40 * 20];
+        for (rows, columns) in [(2..6, 14..18), (6..16, 4..16)] {
+            for y in rows {
+                mask[y * 40 + columns.start..y * 40 + columns.end].fill(255);
+            }
+        }
+        let o = outline(&mask, 40, (1.0, 1.0)).unwrap();
+        // All of them has its middle at 10.7, the head at 16.
+        assert!(o.middle.0 > 11.4, "{:?}", o.middle);
+        assert_eq!(o.around, [4.0, 2.0, 18.0, 16.0]);
     }
 
     #[test]
