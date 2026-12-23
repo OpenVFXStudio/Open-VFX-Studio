@@ -67,6 +67,8 @@ const NEAR: f64 = 0.5;
 const NEAR_SIZE: f64 = 0.001;
 /// Two people whose middles are farther apart than this share of the frame do not fit into it.
 const FAR: f64 = 0.8;
+/// A frame that was looked at counts for one the clip shows this many of the file's frames away.
+const NEXT: i64 = 8;
 /// Unseen for longer than this (seconds) is said.
 const UNSEEN: f64 = 1.0;
 /// The background behind a whole picture is this much larger than it has to be: its blurred edge is outside.
@@ -596,15 +598,24 @@ fn told(f: &Found, r: &Run, steadying: &Steadying, did: &str, keys: usize) -> Va
         return out;
     }
     let k = larger(f, r, false);
-    let mut apart: Vec<f64> = vec![];
     let mut unseen: Vec<(i64, i64)> = vec![];
     for t in r.from..r.to {
-        let source = source_at(f, t);
+        if seen::at(&r.shot.seen, source_at(f, t)).is_some() {
+            continue;
+        }
+        match unseen.last_mut() {
+            Some(u) if u.1 == t => u.1 = t + 1,
+            _ => unseen.push((t, t + 1)),
+        }
+    }
+    // Sped up, the clip may skip the very frame that was looked at: the nearest one it shows stands for it.
+    let mut apart: Vec<i64> = vec![];
+    for &(source, x, y) in &r.shot.others {
+        let off = |t: &i64| (source_at(f, *t) - source).abs();
+        let Some(t) = (r.from..r.to).min_by_key(off).filter(|t| off(t) <= NEXT) else {
+            continue;
+        };
         let Some(here) = seen::at(&r.shot.seen, source) else {
-            match unseen.last_mut() {
-                Some(u) if u.1 == t => u.1 = t + 1,
-                _ => unseen.push((t, t + 1)),
-            }
             continue;
         };
         let place = unmoved(f, t, k);
@@ -612,17 +623,16 @@ fn told(f: &Found, r: &Run, steadying: &Steadying, did: &str, keys: usize) -> Va
             let p = steadying.to_shown(source, (x, y));
             to_output(p, &place, f.out_size, f.src_size)
         };
-        let far = (r.shot.others.iter().filter(|o| o.0 == source)).any(|o| {
-            let (p, q) = (on(here.x, here.y), on(o.1, o.2));
-            (p.0 - q.0).abs() > FAR || (p.1 - q.1).abs() > FAR
-        });
-        if far {
-            apart.push(sec(t));
+        let (p, q) = (on(here.x, here.y), on(x, y));
+        if (p.0 - q.0).abs() > FAR || (p.1 - q.1).abs() > FAR {
+            apart.push(t);
         }
     }
+    apart.sort_unstable();
+    apart.dedup();
     unseen.retain(|(a, b)| (b - a) as f64 >= UNSEEN * f.fps);
     if !apart.is_empty() {
-        out["apart"] = json!(apart);
+        out["apart"] = apart.iter().map(|t| sec(*t)).collect();
     }
     if !unseen.is_empty() {
         out["unseen"] = (unseen.iter())
