@@ -570,6 +570,14 @@ const LEFT_PROJECT = {
   clipboard: null,
   // Effect versions name the left project's effect files.
   effectVersions: {},
+  // What was chosen in the left project, its play and its place.
+  selection: [],
+  cuts: [],
+  playing: false,
+  playhead: 0,
+  vfxPick: null,
+  vfxTarget: null,
+  vfxShow: null,
 } satisfies Partial<StudioState>
 
 /** No project open (the welcome screen). */
@@ -737,6 +745,11 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
               opened = null
               set({ ...noProject(), historyWaiting: false, ...(get().dir !== null ? LEFT_PROJECT : {}) })
               continue
+            }
+            // Edits on their way were made to the project that was left: a copy of it has the same ids, and would take them.
+            if (get().dir !== null && fresh.dir !== get().dir) {
+              pending = []
+              held = null
             }
             confirmed = { project: fresh.project, sequences: fresh.sequences }
             opened = fresh.openSequence ?? null
