@@ -3,6 +3,7 @@
 //!
 //! Following something in a clip, for what is pinned to it (`follow`, `pin`): by the picture itself, or by the person's
 //! own models (`object`).
+mod camera;
 pub mod follow;
 mod object;
 mod pin;
