@@ -9,6 +9,7 @@ import { addToTimelineOps, type Part } from '../media'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
 import { lessMotion } from '../ui/motion'
+import { Video } from '../ui/Video'
 import { isBusy, openRecord, useCanRecord } from '../recording'
 import { EmptyState } from './EmptyState'
 import { MediaList } from './MediaList'
@@ -299,5 +300,5 @@ export function HoverVideo({ asset }: { asset: Asset }) {
     // React sets `muted` as a property only; a video that is not silent may not start by itself.
     if (src && el.current) void Promise.resolve(el.current.play()).catch(() => undefined)
   }, [src])
-  return src ? <video ref={el} src={src} muted loop playsInline className={ready ? 'ready' : undefined} onPlaying={() => setReady(true)} /> : null
+  return src ? <Video ref={el} src={src} muted loop playsInline className={ready ? 'ready' : undefined} onPlaying={() => setReady(true)} /> : null
 }

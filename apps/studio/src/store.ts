@@ -481,8 +481,9 @@ export interface StudioState {
 
 /** A toast's subject: the assets it says are made, the technique pin it says moved, the style an agent changed (its
  *  Open shows Settings › Styles at that style; `id` null: at the list), or the project a recording waits for (its Open
- *  opens that project), or the tracks that held a ripple up (its button leaves them out of it and closes the gap: act.ts). */
-export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void }
+ *  opens that project), or the tracks that held a ripple up (its button leaves them out of it and closes the gap: act.ts;
+ *  `by` is the command whose key does it too, pressed again while the playhead is at `at`). */
+export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void; by?: 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'; at?: number }
 
 /** The toast when an agent changed the styles, in the user's language. */
 export function styleToast(who: string, news: StyleNews, m: (typeof MESSAGES)[Lang]): string {

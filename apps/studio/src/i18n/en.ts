@@ -114,6 +114,9 @@ export const en = {
     closeGaps: 'Close gaps automatically',
     prevCut: 'Previous cut',
     nextCut: 'Next cut',
+    goStart: 'Go to the start',
+    goEnd: 'Go to the end',
+    chooseHere: 'Select the clip at the playhead',
     loop: 'Loop',
     cut: 'Cut',
     copy: 'Copy',
@@ -123,6 +126,8 @@ export const en = {
     deleteClose: 'Delete and close the gap',
     selectAll: 'Select all',
     split: 'Split at playhead',
+    trimBefore: 'Trim start to playhead',
+    trimAfter: 'Trim end to playhead',
     transition: 'Add the default transition',
     detach: 'Detach sound',
     link: 'Link',
@@ -2291,6 +2296,8 @@ export const en = {
     noPlace: (name: string) => `No more room: the next clip on track ${name} is right there.`,
     splitNotHere: 'Put the playhead on the selected clip to split it.',
     splitNothing: 'There is nothing to split at the playhead.',
+    noClipHere: 'There is no clip at the playhead.',
+    noGapHere: 'Choose a clip to delete, or put the playhead in a gap.',
     /** The bar over the timeline: what the tool in hand does, and the zoom. */
     toolbar: 'Timeline tools',
     hint: {

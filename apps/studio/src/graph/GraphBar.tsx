@@ -119,7 +119,7 @@ export function Readings({ line, picks, fps, held, within, put }: { line: Line; 
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()
-            else if (e.key === 'Escape') set(null)
+            else if (e.key === 'Escape' && text !== null) set(null)
             else return
             e.preventDefault()
             e.stopPropagation()
