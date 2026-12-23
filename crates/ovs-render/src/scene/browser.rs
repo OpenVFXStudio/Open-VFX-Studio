@@ -304,7 +304,7 @@ impl SceneBrowser {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         #[cfg(windows)]
-        cmd.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
+        cmd.creation_flags(ovs_media::quiet_flags());
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {

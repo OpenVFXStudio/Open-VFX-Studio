@@ -41,6 +41,7 @@ mod fresh_engine;
 mod generate_addons;
 mod generated_family;
 mod guide;
+mod home_pictures;
 mod import_run;
 mod inspect;
 mod job_records;

@@ -203,7 +203,7 @@ pub async fn run(bin: &Path, args: &[OsString], mut opts: RunOpts) -> Result<Run
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    cmd.creation_flags(crate::platform::CREATE_NO_WINDOW);
+    cmd.creation_flags(crate::quiet_flags());
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             MediaError::MissingTool {

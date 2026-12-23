@@ -314,7 +314,7 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
     keys
 }
 
-/// The spans a one-frame preview of `layers` (resolved at frame `at` of sequence `seq_id`) places: one frame of each
+/// The spans a preview of `layers` (resolved for one frame, or a few, of sequence `seq_id`) places: those frames of each
 /// clip with page effects, read through its proxy as the preview decodes it, from the cache or drawn now in `rigs`'
 /// shared rig (its browser launched only when a frame is not cached, and closed when the frames have been idle a
 /// while). `cancel` stops the wait for a permit, the launch and the drawing. The spans are held in use (pruning leaves
@@ -341,11 +341,18 @@ pub async fn frame_effect_files(
     let hold = rigs.take(project_dir, cancel).await?;
     let (rig, token) = (hold.rig.clone(), hold.token.clone());
     let mut result = Ok(());
+    let mut wanted: Vec<(String, &Layer, i64, i64)> = vec![];
     for l in layers
         .iter()
         .filter(|l| l.kind == LayerKind::Video && l.made_first())
     {
         let key = effect_use(l);
+        match wanted.iter_mut().find(|w| w.0 == key) {
+            Some(w) => (w.2, w.3) = (w.2.min(l.start), w.3.max(l.end)),
+            None => wanted.push((key, l, l.start, l.end)),
+        }
+    }
+    for (key, l, start, end) in wanted {
         let Some(u) = uses.get(&key) else {
             result = Err(RenderError::BadRequest(format!(
                 "the clip {} with page effects is not on the sequence",
@@ -353,14 +360,13 @@ pub async fn frame_effect_files(
             )));
             break;
         };
-        let first = l.start - u.clip_start;
         // Drawn with the rig's token (its pages outlive this frame); this frame's cancel drops the drawing.
         let made = match span_req(
             &rig,
             state,
             project_dir,
             u,
-            (first, first + 1),
+            (start - u.clip_start, end - u.clip_start),
             use_proxies,
             None,
             1,

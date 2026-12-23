@@ -179,10 +179,7 @@ pub fn picture_facts(file: &Path) -> Option<PictureFacts> {
     }
     let mut c = std::process::Command::new(ffprobe_path().ok()?);
     #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(
-        &mut c,
-        crate::platform::CREATE_NO_WINDOW,
-    );
+    std::os::windows::process::CommandExt::creation_flags(&mut c, crate::quiet_flags());
     let out = c.args(PROBE_ARGS).arg(file).stdin(Stdio::null()).output();
     let said = String::from_utf8_lossy(&out.ok()?.stdout).into_owned();
     let sizes = parse_probe(&said).ok().and_then(|p| {
