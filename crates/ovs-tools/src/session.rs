@@ -1660,7 +1660,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         | "insert_gap" | "move_items" | "duplicate_items" | "copy_settings" | "replace_clip"
         | "detach_audio" | "set_marker" | "delete_marker" | "export_queue" | "move_to_folder"
         | "edit_folder" | "remove_media" | "relink_media" | "set_transition"
-        | "remove_transition" | "set_fade" | "export_captions" | "save_frame" => strict_keys(schema, args, &[]),
+        | "remove_transition" | "set_fade" | "export_captions" | "save_frame" => {
+            strict_keys(schema, args, &[])
+        }
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
         "remove_noise" | "set_master" | "set_sound" | "set_ducking" | "mark_beats"
