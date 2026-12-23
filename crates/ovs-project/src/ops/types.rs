@@ -562,6 +562,14 @@ pub enum Op {
         sequence: Sequence,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         index: Option<usize>,
+        /// Written by inverses: the sequence was the main one, and is again.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        main: bool,
+    },
+    /// Renames a sequence.
+    SetSequence {
+        sequence: String,
+        patch: SequencePatch,
     },
     /// Atomically sets several items back to snapshots (see [`RestoreEntry`]). Versions are never taken from
     /// the op (R14/R17): an existing item gets current+1, a re-created one snapshot+1.
@@ -578,6 +586,13 @@ pub enum Op {
     RemoveSequence {
         sequence: String,
     },
+}
+
+/// `setSequence` patch: at least one field.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SequencePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// `setProject` patch: at least one field.
