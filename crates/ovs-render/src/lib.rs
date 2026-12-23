@@ -28,7 +28,8 @@ pub use scene::{RenderError, SceneRenderOutput, SceneRenderReq, render_scene};
 
 pub use compose::formats::{Format, GIF_SHORT};
 pub use compose::graph::{
-    Graph, GraphError, GraphOptions, Only, build_graph, build_graph_on, escape_filter_text,
+    Graph, GraphError, GraphOptions, Only, build_graph, build_graph_on, default_font,
+    escape_filter_text,
 };
 pub use compose::presets::{PRESETS, Preset, PresetError, Quality, preset, saved_as, sized};
 pub use compose::resolve::{

@@ -291,11 +291,24 @@ fn even(n: f64) -> f64 {
     js_round(n).max(2.0)
 }
 
-pub(crate) fn default_font() -> String {
+/// The systems' own fonts with Korean and Latin letters: Windows', a Mac's.
+const FONTS: [&str; 2] = [
+    "C:/Windows/Fonts/malgun.ttf",
+    "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+];
+
+/// The font file for letters without a look: `OVS_FONT`, else the first of the systems' own that is there.
+pub fn default_font() -> String {
     match std::env::var("OVS_FONT") {
         Ok(f) if !f.is_empty() => f,
-        _ => "C:/Windows/Fonts/malgun.ttf".to_string(),
+        _ => first_there(&FONTS, |f| std::path::Path::new(f).is_file()).to_string(),
     }
+}
+
+/// The first of `files` that is there; the first of all when none is, so that what fails names it.
+fn first_there<'a>(files: &[&'a str], there: impl Fn(&str) -> bool) -> &'a str {
+    let found = files.iter().copied().find(|f| there(f));
+    found.unwrap_or(files[0])
 }
 
 struct Clipped<'a> {
@@ -1513,4 +1526,23 @@ pub fn build_graph_on(
         ));
     }
     Ok(done(inputs, parts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_letters_come_from_a_font_that_is_there() {
+        let f = default_font();
+        assert!(std::path::Path::new(&f).is_file(), "{f}");
+    }
+
+    #[test]
+    fn each_system_takes_its_own_font() {
+        let on = |root: &'static str| first_there(&FONTS, move |f| f.starts_with(root));
+        assert_eq!(on("C:/"), "C:/Windows/Fonts/malgun.ttf");
+        assert_eq!(on("/System/"), "/System/Library/Fonts/AppleSDGothicNeo.ttc");
+        assert_eq!(on("nowhere"), FONTS[0]);
+    }
 }
