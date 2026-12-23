@@ -19,7 +19,13 @@ export function EditsPanel() {
 
   // The open timeline's first, then the others' under their timeline's name.
   const all = timelinesOf({ project, sequences })
-  const lists = [...all.filter((q) => q.id === sequence), ...all.filter((q) => q.id !== sequence)].map((q) => ({ q, rows: comments.filter((c) => c.sequence === q.id).sort((a, b) => a.at - b.at) })).filter((l) => l.rows.length)
+  const others = all.filter((q) => q.id !== sequence)
+  const inOthers = (c: StudioComment) => others.some((q) => q.id === c.sequence)
+  const byTime = (rows: StudioComment[]) => [...rows].sort((a, b) => a.at - b.at)
+  const lists = [
+    { q: null, rows: byTime(comments.filter((c) => !inOthers(c))) },
+    ...others.map((q) => ({ q, rows: byTime(comments.filter((c) => c.sequence === q.id)) })),
+  ].filter((l) => l.rows.length)
   const go = (c: StudioComment) => {
     openTimeline(c.sequence)
     useStudio.getState().setPlayhead(c.at)
@@ -38,8 +44,8 @@ export function EditsPanel() {
       )}
       {lists.length === 0 && <EmptyState icon="comment" text={m.comments.empty} />}
       {lists.map(({ q, rows }) => (
-      <Fragment key={q.id}>
-      {q.id !== sequence && <h3 className="comments-of">{timelineName(q, m)}</h3>}
+      <Fragment key={q?.id ?? 'open'}>
+      {q && <h3 className="comments-of">{timelineName(q, m)}</h3>}
       <ul className="rows">
         {rows.map((c) => (
           <li key={c.id} data-testid="edit-row" className={`row status-${c.status}`} onClick={() => go(c)}>
