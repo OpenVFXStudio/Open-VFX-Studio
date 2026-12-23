@@ -1160,6 +1160,25 @@ const CHOOSING: &str = "OVS has no default model: do not take one because it is 
     first, then sort: \"newest\"; judge by createdAt, likes and downloads; inspect_model for two or three), then ask the user in your chat reply which one to use, \
     with your suggestion and why, before anything downloads. get_guide(\"models\"), Choosing a model.";
 
+/// How many models `find_models` answers with at once: an agent reads every one of them.
+const FOUND_AT_ONCE: usize = 10;
+
+/// How many of the store's `cards` there are for each capability, and how many of them run on this PC.
+fn by_job(cards: &[Value]) -> Value {
+    let mut jobs = std::collections::BTreeMap::<&str, (usize, usize)>::new();
+    for m in cards {
+        let status = m["verdict"]["status"].as_str();
+        let runs = matches!(status, Some("ready" | "installable" | "slow"));
+        for c in m["capabilities"].as_array().into_iter().flatten() {
+            let of = jobs.entry(c.as_str().unwrap_or_default()).or_default();
+            of.0 += 1;
+            of.1 += usize::from(runs);
+        }
+    }
+    let of = |(job, (all, here))| json!({ "capability": job, "models": all, "runHere": here });
+    jobs.into_iter().map(of).collect()
+}
+
 /// The note `find_models` adds when none of the models it found can run in OVS (or it found none).
 fn find_note(models: &[Value]) -> Option<String> {
     let runs = |m: &Value| matches!(m["status"].as_str(), Some("ready" | "installable" | "slow"));
@@ -3720,9 +3739,33 @@ impl ToolSession {
                         (verified, fit(m) == 3, untried, fit(m), std::cmp::Reverse(m["downloads"].as_u64().unwrap_or(0)))
                     }),
                 }
-                let models: Vec<Value> = cards.iter().map(model_card).collect();
+                // Asked for nothing in particular: what is installed, and how many there are for each job.
+                let asked = ["capability", "query", "source", "sort"]
+                    .iter()
+                    .any(|k| arg_str(a, k).is_some_and(|v| !v.is_empty()));
+                let jobs = (!asked).then(|| by_job(&cards));
+                if !asked {
+                    cards.retain(|m| fit(m) == 0);
+                }
+                let page = a.get("page").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
+                let from = (page - 1).saturating_mul(FOUND_AT_ONCE);
+                let models: Vec<Value> =
+                    cards.iter().skip(from).take(FOUND_AT_ONCE).map(model_card).collect();
                 let mut out = json!({ "system": r["system"], "models": models });
-                if let Some(n) = find_note(&models) {
+                let more = cards.len().saturating_sub(from.saturating_add(FOUND_AT_ONCE));
+                if more > 0 {
+                    out["more"] = json!(more);
+                    out["next"] = json!(format!("page: {} has the next ones; narrower words find it sooner.", page + 1));
+                }
+                if let Some(jobs) = jobs {
+                    out["jobs"] = jobs;
+                    out["next"] = json!("Ask again with the capability of one of these jobs, or words (query), for its models.");
+                }
+                if let Some(names) = r.get("capabilities") {
+                    out["capabilities"] = names.clone();
+                }
+                // What runs here comes first, so the first page tells.
+                if let Some(n) = find_note(&models).filter(|_| asked && page == 1) {
                     out["note"] = json!(n);
                 }
                 if let Some(n) = collection_note(&r["list"]) {

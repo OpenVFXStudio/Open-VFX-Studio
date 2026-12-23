@@ -607,6 +607,9 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
 }
 
 /** The end of the list while Hugging Face has more: scrolled into view it asks for the next page; a button too. */
+/** How many cards the list draws at first, and adds at its end. */
+const DRAWN = 48
+
 function LoadMore({ busy, label, onLoad }: { busy: boolean; label: string; onLoad: () => void }) {
   const ref = useRef<HTMLButtonElement>(null)
   const load = useRef(onLoad)
@@ -663,6 +666,8 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   // Hugging Face's later pages (page 1, 2, ...), asked for at the end of the list.
   const [page, setPage] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
+  // The collection may have thousands: drawn a part at a time.
+  const [drawn, setDrawn] = useState(DRAWN)
   const lastQs = useRef('')
   const ended = useStudio((s) => s.jobs.filter((j) => j.kind === 'install-model' && (j.state === 'done' || j.state === 'failed')).length) + useFolderChanges()
   const ref = useRef<HTMLDivElement>(null)
@@ -692,6 +697,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     const qs = p.toString()
     lastQs.current = qs
     setPage(0)
+    setDrawn(DRAWN)
     setLoadingMore(false)
     // Hugging Face can take a while: what is installed and verified shows at once, the search results join it.
     const hf = !verifiedOnly && !!(q.trim() || section.capability) && section.source !== 'installed' && section.source !== 'verified'
@@ -929,7 +935,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
               )}
               {data === null && <Skeleton kind="tile" count={6} className="store-cards" label={searching ? m.modelStore.searching : m.loading.library} />}
               <ul key={section.id} className={fresh ? 'store-cards swap-in' : 'store-cards swap-in is-stale'} aria-busy={!fresh || undefined}>
-                {(data?.cards ?? []).map((c) => (
+                {(data?.cards ?? []).slice(0, drawn).map((c) => (
                   <Card
                     key={c.id}
                     c={c}
@@ -948,7 +954,11 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   />
                 ))}
               </ul>
-              {data?.hfMore && fresh && <LoadMore key={page} busy={loadingMore} label={loadingMore ? m.modelStore.loadingMore : m.modelStore.more} onLoad={loadMore} />}
+              {fresh && data && data.cards.length > drawn ? (
+                <LoadMore key={`drawn-${drawn}`} busy={false} label={m.notices.more} onLoad={() => setDrawn((n) => n + DRAWN)} />
+              ) : (
+                data?.hfMore && fresh && <LoadMore key={page} busy={loadingMore} label={loadingMore ? m.modelStore.loadingMore : m.modelStore.more} onLoad={loadMore} />
+              )}
               {/* Hugging Face's results join the list: their cards' shapes wait after what is here. */}
               {searching && data !== null && <Skeleton kind="tile" count={3} className="store-cards" label={m.modelStore.searching} />}
             </div>

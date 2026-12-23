@@ -2,7 +2,7 @@
 // specs/2026-12-23-model-connections-design.md): one folder a model, `models/<id>/`.
 //
 //   node scripts/collection.mjs check <folder>          every entry is complete and honest
-//   node scripts/collection.mjs pages <folder>          writes the front pages and each model's page from the entries
+//   node scripts/collection.mjs pages <folder>          writes the front pages, one a job and one a model from the entries
 //   node scripts/collection.mjs sizes <folder> <id>     writes the size of each package into the entry's lists (asks PyPI)
 //   node scripts/collection.mjs tried <folder> <id> <build> <record.json>
 //       writes a run into the entry and its page. The record: {"date", "system", "card", "driver", "work", "seconds"},
@@ -13,15 +13,22 @@
 //   node scripts/collection.mjs verify <folder>         what the collection's workflow runs: entries, pages, list, signature
 import { execFileSync } from 'node:child_process'
 import { createPublicKey, verify } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { pages } from './collection-pages.mjs'
 import { lacking } from './ffmpeg-names.mjs'
-import { buildIndex, entryFiles, inRepository, publicHex, signBytes } from './registry-sign.mjs'
+import { buildIndex, entryFiles, indexBytes, inRepository, publicHex, signBytes, usedBy } from './registry-sign.mjs'
 
-export const CARDS = ['nvidia', 'amd', 'intel', 'mac', 'cpu']
+/** What models run on, by PyTorch's names: NVIDIA, AMD, Intel, Apple, and no card. A build is one of these, or one on one
+ *  system (`linux-rocm`). The same as RUNS_ON in models/builds.rs. */
+export const RUNS_ON = ['cuda', 'rocm', 'xpu', 'mps', 'cpu']
 const SYSTEMS = ['windows', 'linux', 'macos']
+/** `linux-rocm` → `['linux', 'rocm']`, `rocm` → `['', 'rocm']`, `linux` → `['linux', '']`. */
+const parts = (key) => {
+  const [a, b] = key.includes('-') ? [key.slice(0, key.indexOf('-')), key.slice(key.indexOf('-') + 1)] : SYSTEMS.includes(key) ? [key, ''] : ['', key]
+  return [a, b]
+}
 /** The jobs of OVS a model can do and the version of each contract: the same table as JOBS in models/builds.rs. */
 export const JOBS = { 'clean-sound': 1, 'track-points': 1, 'remove-object': 1, 'cut-out': 1, 'upscale-video': 1, 'frames-between': 1 }
 
@@ -160,11 +167,10 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
   if (r.builds && !r.files?.length && !r.releases?.length) say('it names no file of a model')
 
   const builds = r.builds ?? {}
-  for (const card of CARDS)
-    if (!Object.keys(builds).some((k) => k === card || k.endsWith(`-${card}`))) say(`it says nothing of ${card}`)
+  for (const on of RUNS_ON) if (!Object.keys(builds).some((k) => parts(k)[1] === on)) say(`it says nothing of ${on}`)
   for (const [key, b] of Object.entries(builds)) {
-    const [system, card] = key.includes('-') ? key.split('-') : [undefined, key]
-    if (!CARDS.includes(card) || (system && !SYSTEMS.includes(system))) say(`builds: ${key} is no kind of PC`)
+    const [system, on] = parts(key)
+    if (!RUNS_ON.includes(on) || (system && !SYSTEMS.includes(system))) say(`builds: ${key} is no kind of PC`)
     unknown(`the ${key} build`, b, BUILD)
     if (b.state === 'does-not-run') {
       if (!text(b.why)) say(`the ${key} build does not say why it does not run`)
@@ -183,6 +189,22 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     if (b.files) files(`the ${key} build`, b.files)
     if (b.python) python(`the ${key} build`, b.python)
     adapter(`the ${key} build`, b.adapter ?? 'adapter.py', b.files ?? r.files)
+  }
+  // A file says in its name who it is for: `adapter-cuda.py`, `adapter-linux-rocm.py`, `lock-windows.txt`.
+  const used = usedBy(r, names)
+  for (const name of entryFiles(dir)) {
+    const [, stem, who, ext] = name.match(/^(adapter|lock)(?:-(.+))?(\.\w+)$/) ?? []
+    if (!stem) continue
+    const by = used[name] ?? []
+    if (!by.length) say(`no build uses ${name}`)
+    else if (who) {
+      const [system, on] = parts(who)
+      const other = by.find((k) => (system && parts(k)[0] !== system) || (on && parts(k)[1] !== on))
+      if (other) say(`${name} is used by ${other}, which its name does not say`)
+    } else if (new Set(by.map((k) => parts(k)[1])).size === 1) {
+      const only = by.length === 1 ? by[0] : parts(by[0])[1]
+      say(`only ${only} uses ${name}: call it ${stem}-${only}${ext}`)
+    }
   }
   files('files', r.files)
   python('files', r.python)
@@ -220,15 +242,31 @@ export function checkAll(root, today) {
 
 const lf = (s) => s.replace(/\r\n/g, '\n')
 
-/** Writes the pages; returns the paths that changed. With `look`, only says which would. */
+/** What was written by hand into a page that is made: it stays where it is, before the first heading below the title. */
+const NOTICE = /<!-- notice -->[\s\S]*?<!-- \/notice -->\n/
+
+/** Writes the pages, and removes those of a job that has no model any more; returns the paths that changed. With `look`,
+ *  only says which would. */
 export function writePages(root, look = false) {
   const all = ids(root).map((id) => json(path.join(root, 'models', id, 'recipe.json')))
   const changed = []
-  for (const [name, body] of Object.entries(pages(all, withdrawn(root)))) {
+  const made = pages(all, withdrawn(root))
+  for (const [name, page] of Object.entries(made)) {
     const file = path.join(root, name)
-    if (existsSync(file) && lf(readFileSync(file, 'utf8')) === body) continue
+    const now = existsSync(file) ? lf(readFileSync(file, 'utf8')) : undefined
+    const [notice] = now?.match(NOTICE) ?? []
+    const body = notice ? page.replace('\n## ', () => `\n${notice}\n## `) : page
+    if (now === body) continue
     changed.push(name)
-    if (!look) writeFileSync(file, body)
+    if (look) continue
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, body)
+  }
+  const jobs = path.join(root, 'jobs')
+  for (const f of existsSync(jobs) ? readdirSync(jobs).filter((f) => f.endsWith('.md')) : []) {
+    if (made[`jobs/${f}`]) continue
+    changed.push(`jobs/${f}`)
+    if (!look) rmSync(path.join(jobs, f))
   }
   return changed
 }
@@ -310,7 +348,7 @@ const fits = (bytes, sig, hex) =>
   /^[0-9a-f]{128}$/.test(sig) &&
   verify(null, bytes, createPublicKey({ key: Buffer.from(`302a300506032b6570032100${hex}`, 'hex'), format: 'der', type: 'spki' }), Buffer.from(sig, 'hex'))
 
-const listed = (root, generated) => ({ ...buildIndex(path.join(root, 'models'), generated), version: 2, withdrawn: withdrawn(root) })
+const listed = (root, generated) => ({ ...buildIndex(path.join(root, 'models'), generated), withdrawn: withdrawn(root) })
 
 /** Why the signed list in `root` is not the one of its entries (or not signed for `hex`); empty when it is. */
 export function verifyList(root, hex = appKey()) {
@@ -344,7 +382,7 @@ export function release(root, keyFile, { hex = appKey(), now = new Date() } = {}
     const last = existsSync(file) ? json(file).generated : ''
     const generated = now.toISOString()
     if (generated <= last) throw new Error(`The list here is from ${last}, later than this PC's clock. Set the clock, or OVS would refuse the new list as an old one.`)
-    const bytes = Buffer.from(JSON.stringify(listed(root, generated), null, 2) + '\n')
+    const bytes = indexBytes(listed(root, generated))
     writeFileSync(file, bytes)
     writeFileSync(`${file}.sig`, signBytes(bytes, pem) + '\n')
     changed.push('models/index.json', 'models/index.json.sig')

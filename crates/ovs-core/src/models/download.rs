@@ -123,6 +123,7 @@ pub fn packages(
         lock,
         there: &there,
         fetch: BTreeMap::new(),
+        unnamed: 0,
         more: false,
     };
     match install::torch_of(r) {
@@ -146,7 +147,7 @@ pub fn packages(
         }
     }
     let mut out = Packages {
-        bytes: 0,
+        bytes: need.unnamed,
         more: need.more,
     };
     let kept = Kept::of(paths);
@@ -173,6 +174,8 @@ struct Need<'a> {
     there: &'a BTreeMap<String, String>,
     /// Name and version → its size and hashes.
     fetch: BTreeMap<(String, String), (Option<u64>, Vec<String>)>,
+    /// What the list says of packages whose names are not here yet.
+    unnamed: u64,
     more: bool,
 }
 
@@ -228,7 +231,14 @@ impl Need<'_> {
             self.more |= !r.python.packages.is_empty();
             return;
         };
-        let text = std::fs::read_to_string(r.dir.join(file)).unwrap_or_default();
+        let Ok(text) = std::fs::read_to_string(r.dir.join(file)) else {
+            // Not here before the install: the list says what all of them weigh.
+            match r.python.lock_bytes.get(std::env::consts::OS) {
+                Some(n) => self.unnamed += n,
+                None => self.more = true,
+            }
+            return;
+        };
         let list = locks::pinned(&text);
         self.more |= list.is_empty();
         for Pinned {

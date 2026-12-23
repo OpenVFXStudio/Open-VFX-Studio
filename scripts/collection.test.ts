@@ -29,8 +29,8 @@ const recipe = (over: Record<string, any> = {}): any => ({
   files: [{ repo: 'acme/cleaner', revision: 'a'.repeat(40), allow: ['model.pth'], sha256: { 'model.pth': 'b'.repeat(64) } }],
   inputs: [], output: 'audio', needsOvs: '0.2.0', job: { id: 'clean-sound', contract: 1 },
   builds: {
-    nvidia: { state: 'tried', tried: [ran] }, cpu: { state: 'not-tried' }, mac: { state: 'not-tried' },
-    amd: { state: 'does-not-run', why: 'Runs on the processor.' }, intel: { state: 'does-not-run', why: 'Runs on the processor.' },
+    cuda: { state: 'tried', tried: [ran] }, cpu: { state: 'not-tried' }, mps: { state: 'not-tried' },
+    rocm: { state: 'does-not-run', why: 'Runs on the processor.' }, xpu: { state: 'does-not-run', why: 'Runs on the processor.' },
   },
   ...over,
 })
@@ -45,7 +45,7 @@ function collection(r = recipe(), files: Record<string, string> = {}) {
 }
 
 const wrongWith = (over: Record<string, unknown>, files?: Record<string, string>) => checkEntry(collection(recipe(over), files).dir).join('\n')
-const nvidia = (build: Record<string, unknown>) => ({ builds: { ...recipe().builds, nvidia: build } })
+const cuda = (build: Record<string, unknown>) => ({ builds: { ...recipe().builds, cuda: build } })
 
 describe('what an adapter asks ffmpeg for', () => {
   const asking = (args: string) => wrongWith({}, { 'adapter.py': `${ADAPTER}\n\ndef size(path):\n    from ovs_engine.util import ffmpeg\n    return run([ffmpeg(), ${args}])\n` })
@@ -82,24 +82,25 @@ describe('checking an entry', () => {
   it('takes a run of this morning where the day began before it did in London', () => {
     vi.stubEnv('TZ', 'Asia/Seoul')
     vi.useFakeTimers({ now: new Date('2026-12-22T23:40:00Z') })
-    const wrong = wrongWith(nvidia({ state: 'tried', tried: [{ ...ran, date: '2026-12-23' }] }))
+    const wrong = wrongWith(cuda({ state: 'tried', tried: [{ ...ran, date: '2026-12-23' }] }))
     vi.useRealTimers()
     vi.unstubAllEnvs()
     expect(wrong).toBe('')
   })
 
   it.each([
-    ['a card it says nothing of', { builds: { nvidia: { state: 'not-tried' } } }, 'it says nothing of mac'],
-    ['tried without its record', nvidia({ state: 'tried' }), 'says tried and has no record'],
-    ['a record without a driver', nvidia({ state: 'tried', tried: [{ ...ran, driver: undefined }] }), 'no driver or seconds'],
-    ['a run of tomorrow', nvidia({ state: 'tried', tried: [{ ...ran, date: '2999-01-01' }] }), 'no real date'],
-    ['a build that does not run and does not say why', nvidia({ state: 'does-not-run' }), 'does not say why'],
+    ['a card it says nothing of', { builds: { cuda: { state: 'not-tried' } } }, 'it says nothing of mps'],
+    ['tried without its record', cuda({ state: 'tried' }), 'says tried and has no record'],
+    ['a record without a driver', cuda({ state: 'tried', tried: [{ ...ran, driver: undefined }] }), 'no driver or seconds'],
+    ['a run of tomorrow', cuda({ state: 'tried', tried: [{ ...ran, date: '2999-01-01' }] }), 'no real date'],
+    ['a build that does not run and does not say why', cuda({ state: 'does-not-run' }), 'does not say why'],
     ['a job OVS does not have', { job: { id: 'clean-sound', contract: 9 } }, 'no job clean-sound by contract 9'],
     ['a file without its hash', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['m.safetensors'] }] }, 'm.safetensors has no SHA-256'],
     ['a pattern for files', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['*.json'] }] }, 'name each file'],
     ['code out of the download', { remoteCode: true, revision: 'a'.repeat(40) }, 'only connections we wrote'],
     ['a branch for a commit', { files: [{ repo: 'a/b', revision: 'main', allow: [] }] }, 'not pinned to a commit'],
     ['a field nobody reads', { vram: 4 }, 'nobody reads: vram'],
+    ['a file of one kind of PC with the name for all', { builds: { cuda: { state: 'not-tried' }, ...Object.fromEntries(['cpu', 'mps', 'rocm', 'xpu'].map((k) => [k, { state: 'does-not-run', why: 'No.' }])) } }, 'only cuda uses adapter.py: call it adapter-cuda.py'],
     ['a package outside the lock', { python: { packages: ['scipy'], lock: 'lock.txt' } }, 'does not have scipy'],
   ])('refuses %s', (_name, over, why) => expect(wrongWith(over)).toContain(why))
 
@@ -157,17 +158,68 @@ describe('checking an entry', () => {
   })
 })
 
+describe('files for some kinds of PC', () => {
+  const mac = (over = {}) => ({ builds: { ...recipe().builds, mps: { state: 'not-tried', adapter: 'adapter-mps.py', ...over } } })
+  it('are named after them', () => {
+    expect(wrongWith(mac(), { 'adapter-mps.py': ADAPTER })).toBe('')
+    expect(wrongWith(mac({ adapter: 'adapter-cuda.py' }), { 'adapter-cuda.py': ADAPTER })).toContain('adapter-cuda.py is used by mps')
+    const amd = (win: string, linux: string) => ({ builds: { ...recipe().builds, rocm: undefined, 'windows-rocm': { state: 'not-tried', adapter: win }, 'linux-rocm': { state: 'not-tried', adapter: linux } } })
+    expect(wrongWith(amd('adapter-rocm.py', 'adapter-rocm.py'), { 'adapter-rocm.py': ADAPTER })).toBe('')
+    expect(wrongWith(amd('adapter-windows-rocm.py', 'adapter-linux-rocm.py'), { 'adapter-windows-rocm.py': ADAPTER, 'adapter-linux-rocm.py': ADAPTER })).toBe('')
+    expect(wrongWith(amd('adapter-linux-rocm.py', 'adapter-linux-rocm.py'), { 'adapter-linux-rocm.py': ADAPTER })).toContain('adapter-linux-rocm.py is used by windows-rocm')
+  })
+  it('are refused when nobody uses them', () => expect(wrongWith({}, { 'adapter-cuda.py': ADAPTER })).toContain('no build uses adapter-cuda.py'))
+
+  it('stand in the list with who they are for, beside a card that says what a person chooses by', () => {
+    const r = recipe({ ...mac(), inputs: [{ id: 'keep', type: 'choice', label: 'Keep', hint: 'A long hint.', options: ['a'] }] })
+    r.builds.cuda.tried = [{ ...ran, date: '2026-12-01' }, ran, { ...ran, system: 'linux', date: '2026-11-01' }]
+    r.builds.cuda.settings = { tile: 256 }
+    const { root } = collection(r, { 'adapter-mps.py': ADAPTER, LICENSE: 'MIT' })
+    const index = buildIndex(path.join(root, 'models'), '2026-12-24T00:00:00Z')
+    expect(index.version).toBe(3)
+    const [e] = index.recipes
+    expect(e.files.map((f: { path: string; for?: string[] }) => [f.path, f.for])).toEqual([
+      ['recipe.json', undefined], ['LICENSE', undefined], ['adapter-mps.py', ['mps']], ['adapter.py', ['cuda', 'cpu']], ['lock.txt', undefined],
+    ])
+    expect(e.card).toMatchObject({ id: 'cleaner', name: 'Cleaner', summaryKo: '잡음을 지워요. 목소리는 남겨요.', job: { id: 'clean-sound', contract: 1 } })
+    expect(e.card.guide).toBeUndefined()
+    expect(e.card.inputs).toEqual([{ id: 'keep', type: 'choice', label: 'Keep', options: ['a'] }])
+    expect(e.card.files).toEqual([{ repo: 'acme/cleaner', revision: 'a'.repeat(40), allow: ['model.pth'] }])
+    // The newest run of each system.
+    expect(e.card.builds.cuda).toEqual({ state: 'tried', tried: [ran, { ...ran, system: 'linux', date: '2026-11-01' }] })
+    // colorama is for Windows only.
+    expect(e.card.python.lockBytes).toEqual({ windows: 13025000, linux: 13000000, macos: 13000000 })
+  })
+})
+
 describe('the pages', () => {
   it('say what the entry says', () => {
     const { root, dir } = collection()
-    expect(writePages(root)).toHaveLength(3)
+    expect(writePages(root)).toEqual(['README.md', 'README.ko.md', 'jobs/clean-up-sound.md', 'jobs/clean-up-sound.ko.md', 'models/cleaner/README.md'])
     expect(writePages(root)).toEqual([])
-    const front = readFileSync(path.join(root, 'README.md'), 'utf8')
-    expect(front).toContain('| Clean up sound | [Cleaner](models/cleaner/README.md)<br><sub>Takes noise out.</sub> | ✓ | CPU | CPU | ○ | ○ | MIT |')
-    expect(readFileSync(path.join(root, 'README.ko.md'), 'utf8')).toContain('<sub>잡음을 지워요.</sub>')
+    expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toContain('| [Clean up sound](jobs/clean-up-sound.md) | 1 | Cleaner |')
+    expect(readFileSync(path.join(root, 'README.ko.md'), 'utf8')).toContain('| [소리 깨끗하게](jobs/clean-up-sound.ko.md) | 1 | Cleaner |')
+    const job = readFileSync(path.join(root, 'jobs', 'clean-up-sound.md'), 'utf8')
+    expect(job).toContain('| [Cleaner](../models/cleaner/README.md)<br><sub>Takes noise out.</sub> | ✓ | CPU | CPU | ○ | ○ | MIT |')
+    expect(readFileSync(path.join(root, 'jobs', 'clean-up-sound.ko.md'), 'utf8')).toContain('<sub>잡음을 지워요.</sub>')
     const page = readFileSync(path.join(dir, 'README.md'), 'utf8')
     expect(page).toContain('`ovs.cleaner`')
     expect(page).toContain('10 s of speech, 2.5 s (2026-12-20, RTX 5090, Windows, driver 621.24)')
+  })
+
+  it('go away with the last model of their job, and keep a notice written by hand', () => {
+    const { root, dir } = collection()
+    writePages(root)
+    const front = path.join(root, 'README.md')
+    const notice = '<!-- notice -->\n> **Not out yet.**\n<!-- /notice -->'
+    writeFileSync(front, readFileSync(front, 'utf8').replace('\n## Install', `\n${notice}\n\n## Install`))
+    expect(writePages(root, true)).toEqual([])
+    writeFileSync(path.join(dir, 'recipe.json'), JSON.stringify(recipe({ job: undefined, capabilities: ['depth'] })))
+    expect(writePages(root, true)).toContain('jobs/clean-up-sound.md')
+    writePages(root)
+    expect(existsSync(path.join(root, 'jobs', 'clean-up-sound.md'))).toBe(false)
+    expect(readFileSync(front, 'utf8')).toContain(notice)
+    expect(readFileSync(front, 'utf8')).toContain('[Depth and pose](jobs/depth-and-pose.md)')
   })
 
   it("name the makers' release", () => {
@@ -180,7 +232,7 @@ describe('the pages', () => {
   it('says of a model of the program that only its connection is there', () => {
     const { root, dir } = collection(recipe({ shipped: true }))
     writePages(root)
-    const [en, ko, page] = [path.join(root, 'README.md'), path.join(root, 'README.ko.md'), path.join(dir, 'README.md')].map((f) => readFileSync(f, 'utf8'))
+    const [en, ko, page] = [path.join(root, 'jobs', 'clean-up-sound.md'), path.join(root, 'jobs', 'clean-up-sound.ko.md'), path.join(dir, 'README.md')].map((f) => readFileSync(f, 'utf8'))
     expect(en).toContain('Takes noise out. OVS has the connection; the model is downloaded.</sub>')
     expect(ko).toContain('잡음을 지워요. 연결부만 OVS에 있고, 모델은 설치할 때 받아요.</sub>')
     expect(page).toContain('OVS has the connection already; the model is downloaded when you install it.')
@@ -204,9 +256,9 @@ describe('the pages', () => {
     expect(addRecord(root, 'cleaner', 'cpu', { ...ran, card: 'Some CPU', limits: 'Slow.', vramGb: 3 })).toEqual([])
     const cpu = JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8')).builds.cpu
     expect(cpu).toEqual({ state: 'tried', tried: [{ ...ran, card: 'Some CPU' }], limits: 'Slow.', vramGb: 3 })
-    expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toContain('| ✓ | CPU | CPU | ○ | ✓ |')
-    expect(addRecord(root, 'cleaner', 'mac', { why: 'It needs CUDA.' })).toEqual([])
-    expect(JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8')).builds.mac).toEqual({ state: 'does-not-run', why: 'It needs CUDA.' })
+    expect(readFileSync(path.join(root, 'jobs', 'clean-up-sound.md'), 'utf8')).toContain('| ✓ | CPU | CPU | ○ | ✓ |')
+    expect(addRecord(root, 'cleaner', 'mps', { why: 'It needs CUDA.' })).toEqual([])
+    expect(JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8')).builds.mps).toEqual({ state: 'does-not-run', why: 'It needs CUDA.' })
   })
 })
 
@@ -226,7 +278,7 @@ describe('a release', () => {
     expect(first.changed).toContain('models/index.json.sig')
     expect(verifyList(root, hex)).toEqual([])
     const index = JSON.parse(readFileSync(path.join(root, 'models', 'index.json'), 'utf8'))
-    expect([index.version, index.withdrawn, index.recipes[0].needsOvs]).toEqual([2, [], '0.2.0'])
+    expect([index.version, index.withdrawn, index.recipes[0].needsOvs]).toEqual([3, [], '0.2.0'])
     expect(index.recipes[0].files.map((f: { path: string }) => f.path)).toEqual(['recipe.json', 'adapter.py', 'lock.txt'])
     // Again with nothing new: the same list.
     expect(release(root, key, { hex, now: at('2026-12-24T00:00:00Z') })).toEqual({ changed: [], generated: first.generated })

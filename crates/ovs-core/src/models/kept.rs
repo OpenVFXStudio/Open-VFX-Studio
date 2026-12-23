@@ -11,7 +11,7 @@
 //!   leaves the home; or
 //! - when they stand the test a fetched list stands ([`may_come`]): the maintainers' signature over a list that names each
 //!   of the files with its SHA-256, no other file, this OVS can run it, it was not withdrawn, and the list is not older
-//!   than the one here, which does not have the entry. An old list brings no old version over a newer one, as an old list
+//!   than the one here, which does not have the entry, or has it in just this version. An old list brings no old version over a newer one, as an old list
 //!   is not taken from the site either. A home without a list fetches one first; until then the entry waits.
 //!
 //! The marker is written last and names the digest, so that a crash leaves the old version or the new one, never a mix:
@@ -33,7 +33,7 @@ use sha2::{Digest, Sha256};
 use super::collection::{self, entry_id};
 use super::folder;
 use super::recipe::Recipe;
-use super::{Models, builds, checked, registry, store};
+use super::{Models, builds, checked, list, registry, store};
 
 /// The marker's field with the digest of the files.
 const FIELD: &str = "list";
@@ -79,7 +79,7 @@ fn read_file(p: &Path, max: u64) -> Option<Vec<u8>> {
 }
 
 /// The files of the entry in `dir`; `None`: there is no recipe, or something in it is not a plain file.
-fn read(dir: &Path) -> Option<Files> {
+pub(super) fn read(dir: &Path) -> Option<Files> {
     if !std::fs::symlink_metadata(dir).ok()?.is_dir() {
         return None;
     }
@@ -95,6 +95,15 @@ fn read(dir: &Path) -> Option<Files> {
         }
     }
     out.contains_key("recipe.json").then_some(out)
+}
+
+/// Writes `files` into the new folder `dir`. Flushed: with it, as it is put in place ([`registry::swap_in`]).
+pub(super) fn write_all(dir: &Path, files: &Files) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for (name, bytes) in files {
+        std::fs::write(dir.join(name), bytes)?;
+    }
+    Ok(())
 }
 
 /// Names entry `id` with just these files.
@@ -127,8 +136,13 @@ fn own(m: &Models) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
+/// Where the list in the home is.
+pub(super) fn list_file(m: &Models) -> PathBuf {
+    m.paths.home.join("registry").join(INDEX)
+}
+
 /// The list in the home with its signature.
-fn home_list(m: &Models) -> Option<(Vec<u8>, Vec<u8>)> {
+pub(super) fn home_list(m: &Models) -> Option<(Vec<u8>, Vec<u8>)> {
     list_in(&m.paths.home.join("registry"))
 }
 
@@ -139,11 +153,11 @@ fn list_in(dir: &Path) -> Option<(Vec<u8>, Vec<u8>)> {
     ))
 }
 
-/// Remembers the list as fetched and checked.
+/// Remembers the list as fetched and checked. Its signature goes first: whoever sees the new list finds that beside it.
 pub(super) fn keep_list(m: &Models, index: &[u8], sig: &[u8]) -> io::Result<()> {
     let dir = m.paths.home.join("registry");
-    ovs_disk::write_whole(&dir.join(INDEX), index)?;
-    ovs_disk::write_whole(&dir.join(SIG), sig)
+    ovs_disk::write_whole(&dir.join(SIG), sig)?;
+    ovs_disk::write_whole(&dir.join(INDEX), index)
 }
 
 /// What `id` was installed with, all on the disk: the marker that is written next names it ([`Kept::name_in`]).
@@ -205,7 +219,7 @@ fn write_beside(m: &Models, id: &str, files: &Files, digest: &str) -> io::Result
         }
     }
     if let Some((index, sig)) = home_list(m)
-        && registry::lists(m, &index, &sig, entry_id(id), files)
+        && list::lists(m, &index, &sig, entry_id(id), files)
     {
         ovs_disk::write_whole(&dir.join(INDEX), index)?;
         ovs_disk::write_whole(&dir.join(SIG), sig)?;
@@ -242,7 +256,7 @@ pub(super) fn fits(m: &Models, r: &Recipe) -> bool {
     }
     let own_env = builds::own_env(r);
     match named(m, &r.id) {
-        None => !own_env,
+        None => !own_env && r.dir.join("recipe.json").is_file(),
         Some(d) => {
             here(m, &r.id).is_some_and(|(_, h)| h == d)
                 && (!own_env || made_for(&m.paths.model_env(&r.id)).as_ref() == Some(&d))
@@ -382,25 +396,28 @@ fn bring(m: &Models, id: &str, own: &BTreeSet<String>) -> Result<(), String> {
     let put = || -> Result<(), String> {
         // The bytes that were checked, not the files once more.
         let new = staging.join(entry);
-        std::fs::create_dir_all(&new).map_err(|e| e.to_string())?;
-        for (name, bytes) in &files {
-            // Flushed: with their folder, as they are put in place (`swap_in`).
-            std::fs::write(new.join(name), bytes).map_err(|e| e.to_string())?;
-        }
+        write_all(&new, &files).map_err(|e| e.to_string())?;
         if collection::id_here(&new) != id {
             return Err("they are of another model".into());
         }
         let newer = m.paths.registry_newer().join(entry);
         let listed = |f: &Files| {
-            home_list(m).is_some_and(|(index, sig)| registry::lists(m, &index, &sig, entry, f))
+            home_list(m).is_some_and(|(index, sig)| list::lists(m, &index, &sig, entry, f))
         };
-        if here.as_ref().is_some_and(listed) {
+        if let Some(f) = here.as_ref().filter(|f| listed(f)) {
             let waits = staging.join("newer");
-            registry::copy_dir(&target, &waits).map_err(|e| e.to_string())?;
+            write_all(&waits, f).map_err(|e| e.to_string())?;
             registry::swap_in(&waits, &newer)?;
         }
         if newer.is_dir() && !collection::is_update(m, id, &new, &newer) {
             std::fs::remove_dir_all(&newer).map_err(|e| e.to_string())?;
+        }
+        let of_the_list = list::here(m);
+        let other = of_the_list.entries.get(entry).is_some_and(|e| !e.is_just(&files));
+        if other && !newer.is_dir() {
+            let mut seen = collection::seen(m);
+            seen.again = true;
+            registry::write_seen(m, &seen);
         }
         // A home that has not fetched a list yet has no folder for one.
         std::fs::create_dir_all(m.paths.registry_recipes()).map_err(|e| e.to_string())?;
@@ -415,23 +432,27 @@ fn bring(m: &Models, id: &str, own: &BTreeSet<String>) -> Result<(), String> {
 /// list from the site may.
 fn may_come(m: &Models, from: &Path, entry: &str, files: &Files) -> Result<(), String> {
     let seen = collection::seen(m);
-    let (Some(last), Some((mine, _))) = (&seen.generated, home_list(m)) else {
+    let (Some(last), Some((mine, sig))) = (&seen.generated, home_list(m)) else {
         return Err("this home has no list of the collection to compare with yet".into());
     };
-    let theirs = list_in(from).filter(|(i, s)| registry::lists(m, i, s, entry, files));
+    if seen.withdrawn.iter().any(|w| w.id == entry) {
+        return Err("it was withdrawn from the collection".into());
+    }
+    // Just what the list here offers.
+    if list::lists(m, &mine, &sig, entry, files) {
+        return Ok(());
+    }
+    let theirs = list_in(from).filter(|(i, s)| list::lists(m, i, s, entry, files));
     let Some((theirs, _)) = theirs else {
         return Err("they are not signed by the collection".into());
     };
     if registry::about(&mine).1.iter().any(|id| id == entry) {
         return Err("the list here has a version of its own".into());
     }
-    if let Some(why) = registry::too_old(registry::about(&theirs).0.as_deref(), last) {
-        return Err(why);
+    match registry::too_old(registry::about(&theirs).0.as_deref(), last) {
+        Some(why) => Err(why),
+        None => Ok(()),
     }
-    if seen.withdrawn.iter().any(|w| w.id == entry) {
-        return Err("it was withdrawn from the collection".into());
-    }
-    Ok(())
 }
 
 /// The environment of `id` is the one made for `wanted`; else the model does not count as installed ([`fits`]) and never

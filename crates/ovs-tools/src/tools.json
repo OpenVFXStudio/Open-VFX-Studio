@@ -5310,7 +5310,7 @@
   },
   {
     "name": "find_models",
-    "description": "Finds models for this PC: the ones OVS verified (its model collection too: ready connections, one build for each kind of PC; tried says whether it ran on this kind) and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) its size, its download (all that comes to this PC, the Python packages that are not here included), licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). When nothing found can run, note says so and what to do (write_model).",
+    "description": "Finds models for this PC: the ones OVS verified (its model collection too: ready connections, one build for each kind of PC; tried says whether it ran on this kind) and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) its size, its download (all that comes to this PC, the Python packages that are not here included), licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). Ten at a time, those that run here first: more says how many are left, page gives the next. Without capability, query or source it answers with what is installed and the jobs there are models for (jobs), each with how many. When nothing found can run, note says so and what to do (write_model).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5336,6 +5336,11 @@
             "newest",
             "trending"
           ]
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1 (default): the first ten."
         }
       },
       "additionalProperties": false

@@ -1,15 +1,15 @@
-//! The verified model list, online (spec: model store). `index.json` lists each recipe's files with SHA-256 and is
-//! signed with Ed25519 (`index.json.sig`, hex); the app trusts only [`REGISTRY_PUBLIC_KEY`]. A list is used only when
-//! the signature and every file check out; it then replaces `<home>/registry/recipes` in one move. Recipes a user has
-//! installed stay even when a new list drops them; those of models on a drive that is away come back with it
-//! ([`super::kept`]).
+//! The verified model list, online (spec: model store). `index.json` says of each entry what the library shows and names
+//! its files with SHA-256 ([`super::list`]); it is signed with Ed25519 (`index.json.sig`, hex), and the app trusts only
+//! [`REGISTRY_PUBLIC_KEY`]. A refresh asks for the signature, and for the list when that is another one. Of the entries'
+//! files it fetches only a newer version of what is installed, for this kind of PC; it is taken only when all of it
+//! checks out. Recipes a user has installed stay even when a new list drops them; those of models on a drive that is
+//! away come back with it ([`super::kept`]).
 //!
 //! The same signed index may also carry verified add-ons (`addons`: entries whose files are `addons/<file>` on the
 //! site) and blocked file hashes (`blocked: [{sha256, why}]`). They are checked in the same pass: one bad file ignores
 //! the whole list. They land in `<home>/registry/addons` (`<id>.json` each, and `blocked.json`). `addons` present
 //! replaces the add-on entries; `blocked` present replaces `blocked.json`; a field that is absent leaves its part
-//! of that folder as it is (a list made before add-ons changes nothing there). `scripts/registry-sign.mjs` makes and
-//! signs lists.
+//! of that folder as it is. `scripts/registry-sign.mjs` makes and signs lists.
 //!
 //! The list is that of the public model collection ([`COLLECTION`]). It is fetched when a person or an agent looks at
 //! the library and the one here is a day old ([`refresh_when_due`]), never at start; the request says nothing of the
@@ -24,13 +24,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
-use futures::StreamExt;
-
-use super::collection::{Seen, Withdrawn};
-use super::{Models, folder, kept};
+use super::collection::Seen;
+use super::list::{self, Index};
+use super::{Models, builds, folder, kept};
 
 /// The public collection's repository on GitHub (`OpenVFXStudio/ovs-models`); empty until it is online: OVS then
 /// fetches nothing. This is the one place that names it.
@@ -65,52 +62,12 @@ pub(super) fn page(id: &str) -> Option<String> {
         .then(|| format!("https://github.com/{COLLECTION}/tree/main/models/{id}"))
 }
 
-/// What a list may weigh: the index, its signature, one file, and how many entries. A real one is far below.
-pub(super) const MAX_INDEX: u64 = 8 << 20;
+/// What a list may weigh: the index (about 2 KB an entry), its signature, one file, and how many entries. A real one
+/// is far below.
+pub(super) const MAX_INDEX: u64 = 24 << 20;
 pub(super) const MAX_SIG: u64 = 4 << 10;
 pub(super) const MAX_FILE: u64 = 4 << 20;
 const MAX_ENTRIES: usize = 5000;
-
-#[derive(Debug, Deserialize)]
-struct Index {
-    version: u32,
-    /// When the list was made (ISO 8601 UTC, so later sorts after).
-    #[serde(default)]
-    generated: Option<String>,
-    recipes: Vec<Entry>,
-    /// Verified add-ons: each entry's files are `<base>/addons/<path>`.
-    #[serde(default)]
-    addons: Option<Vec<Entry>>,
-    /// Files no add-on may use.
-    #[serde(default)]
-    blocked: Option<Vec<Blocked>>,
-    /// Entries taken back: all of them, each time (absent: a list from before, which changes nothing).
-    #[serde(default)]
-    withdrawn: Option<Vec<Withdrawn>>,
-}
-
-#[derive(Debug, Deserialize, serde::Serialize)]
-struct Blocked {
-    sha256: String,
-    #[serde(default)]
-    why: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Entry {
-    id: String,
-    /// The oldest OVS that reads its files.
-    #[serde(default)]
-    needs_ovs: Option<String>,
-    files: Vec<FileEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-struct FileEntry {
-    path: String,
-    sha256: String,
-}
 
 pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -147,56 +104,20 @@ pub(super) fn entry_file(s: &str) -> bool {
 }
 
 /// Whether `sig` (hex) is the signature of `index` by `key`.
-fn signed(index: &[u8], sig: &[u8], key: &VerifyingKey) -> Result<bool, String> {
+pub(super) fn signed(index: &[u8], sig: &[u8], key: &VerifyingKey) -> Result<bool, String> {
     let sig = unhex(&String::from_utf8_lossy(sig))
         .and_then(|b| Signature::from_slice(&b).ok())
         .ok_or("the model list's signature is unreadable")?;
     Ok(key.verify(index, &sig).is_ok())
 }
 
-/// Whether `index` is a list of the collection (signed with `sig`) that this OVS would take, whose entry `id` is just
-/// these files and one this OVS can run.
-pub(super) fn lists(m: &Models, index: &[u8], sig: &[u8], id: &str, files: &kept::Files) -> bool {
-    let Ok(key) = VerifyingKey::from_bytes(m.registry_key()) else {
-        return false;
-    };
-    if signed(index, sig, &key) != Ok(true) {
-        return false;
-    }
-    let Ok(index) = serde_json::from_slice::<Index>(index) else {
-        return false;
-    };
-    if !matches!(index.version, 1 | 2)
-        || too_old(index.generated.as_deref(), REGISTRY_FLOOR).is_some()
-    {
-        return false;
-    }
-    let Some(e) = index.recipes.iter().find(|e| e.id == id) else {
-        return false;
-    };
-    let named: std::collections::BTreeMap<&str, String> = e
-        .files
-        .iter()
-        .map(|f| (f.path.as_str(), f.sha256.to_lowercase()))
-        .collect();
-    let here: std::collections::BTreeMap<&str, String> = files
-        .iter()
-        .map(|(n, b)| (n.as_str(), hex(&Sha256::digest(b))))
-        .collect();
-    let version = env!("CARGO_PKG_VERSION");
-    named == here
-        && super::builds::left_out(id, e.needs_ovs.as_deref(), None, version).is_none()
-        && files
-            .get("recipe.json")
-            .is_some_and(|r| super::collection::left_out_file(id, r).is_none())
-}
-
-async fn get(m: &Models, url: String, max: u64) -> Result<Vec<u8>, String> {
+/// `url`; `what` it is, for the person when it does not come.
+pub(super) async fn get(m: &Models, url: String, max: u64, what: &str) -> Result<Vec<u8>, String> {
     let f = m.fetch.clone();
     tokio::task::spawn_blocking(move || f.get_capped(&url, max))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| format!("could not download the model list: {e}"))
+        .map_err(|e| format!("could not download {what}: {e}"))
 }
 
 /// Fetches, checks and installs the list at `base`; returns how many recipes it has.
@@ -206,31 +127,42 @@ pub async fn refresh(m: &Models, base: &str) -> Result<usize, String> {
 
 pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<usize, String> {
     let base = base.trim_end_matches('/');
-    let index_bytes = get(m, format!("{base}/index.json"), MAX_INDEX).await?;
-    let sig_text = get(m, format!("{base}/index.json.sig"), MAX_SIG).await?;
     let key = VerifyingKey::from_bytes(key).map_err(|e| e.to_string())?;
+    let what = "the model list";
+    let sig_text = get(m, format!("{base}/index.json.sig"), MAX_SIG, what).await?;
+    // The same signature: the same list, which is here.
+    let had = kept::home_list(m)
+        .filter(|(index, sig)| *sig == sig_text && signed(index, sig, &key) == Ok(true));
+    let index_bytes = match had {
+        Some((index, _)) => index,
+        None => get(m, format!("{base}/index.json"), MAX_INDEX, what).await?,
+    };
     if !signed(&index_bytes, &sig_text, &key)? {
         for_a_newer_ovs(m);
         return Err("the model list's signature does not match: ignored".into());
     }
-    let index: Index = serde_json::from_slice(&index_bytes)
+    let mut index: Index = serde_json::from_slice(&index_bytes)
         .map_err(|e| format!("the model list is unreadable: {e}"))?;
-    // 2: entries of the collection (`builds`), which an OVS from before them must not read as plain recipes.
-    if !matches!(index.version, 1 | 2) {
-        for_a_newer_ovs(m);
+    if index.version != list::VERSION {
+        if index.version > list::VERSION {
+            for_a_newer_ovs(m);
+        }
         return Err(format!(
             "the model list is version {}, which this OVS does not read",
             index.version
         ));
     }
-    if index.recipes.len() > MAX_ENTRIES {
+    let count = index.recipes.len();
+    if count > MAX_ENTRIES {
         return Err("the model list is too long: ignored".into());
     }
     if let Some(why) = too_old(index.generated.as_deref(), REGISTRY_FLOOR) {
         return Err(why);
     }
-    let _one_at_a_time = m.registry_lock.lock().await;
     let target = m.paths.registry_recipes();
+    let new = list::check(&mut index, &target)?;
+    let gpu = m.gpu().await;
+    let _one_at_a_time = m.registry_lock.lock().await;
     let root = target.parent().unwrap_or(Path::new(".")).to_path_buf();
     // A list older than the one already accepted could bring back a recipe the maintainer withdrew.
     // Only among lists of one key: a new key (the old one was lost or stolen) starts anew, or a thief's list dated far
@@ -252,70 +184,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
     let addons_staging = root.join(format!(".incoming-addons-{}", crate::jobs::random_uuid()));
     let result = async {
         std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-        let mut left_out = Vec::new();
-        let mut wanted = Vec::new();
-        for e in &index.recipes {
-            if !plain(&e.id) {
-                return Err(format!("the model list has a bad id {:?}", e.id));
-            }
-            // Made for a newer OVS: nothing of it is fetched (its files may be of a kind this one does not know).
-            if let Some(l) = super::builds::left_out(
-                &e.id,
-                e.needs_ovs.as_deref(),
-                None,
-                env!("CARGO_PKG_VERSION"),
-            ) {
-                left_out.push(l);
-                continue;
-            }
-            std::fs::create_dir_all(staging.join(&e.id)).map_err(|e| e.to_string())?;
-            for f in &e.files {
-                if !entry_file(&f.path) {
-                    return Err(format!("the model list has a bad file {:?}", f.path));
-                }
-                wanted.push((e.id.clone(), f.path.clone(), f.sha256.to_lowercase()));
-            }
-        }
-        let had = [target.clone(), newer_target.clone()];
-        let mut files = futures::stream::iter(wanted.into_iter().map(|(id, path, sha256)| {
-            let (url, had) = (format!("{base}/{id}/{path}"), &had);
-            async move {
-                let good = |b: &Vec<u8>| hex(&Sha256::digest(b)) == sha256;
-                // Unchanged since the last list: it is here.
-                let here = had
-                    .iter()
-                    .find_map(|d| std::fs::read(d.join(&id).join(&path)).ok().filter(good));
-                let bytes = match here {
-                    Some(b) => b,
-                    None => get(m, url, MAX_FILE).await?,
-                };
-                if good(&bytes) {
-                    Ok((id, path, bytes))
-                } else {
-                    Err(format!(
-                        "{id}/{path} does not match the signed list: ignored"
-                    ))
-                }
-            }
-        }))
-        .buffered(6);
-        while let Some(file) = files.next().await {
-            let (id, path, bytes) = file?;
-            if path == "recipe.json"
-                && let Some(l) = super::collection::left_out_file(&id, &bytes)
-            {
-                left_out.push(l);
-            }
-            // Flushed: with its folder, as the list is put in place (`swap_in`).
-            std::fs::write(staging.join(&id).join(path), bytes).map_err(|e| e.to_string())?;
-        }
-        drop(files);
-        for l in &left_out {
-            let dir = staging.join(&l.id);
-            if dir.exists() {
-                std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
-            }
-        }
+        std::fs::create_dir_all(&newer_staging).map_err(|e| e.to_string())?;
         if index.addons.is_some() || index.blocked.is_some() {
             std::fs::create_dir_all(&addons_staging).map_err(|e| e.to_string())?;
             // What the list does not mention stays: the old entries when it has no `addons`, the old blocked
@@ -341,14 +210,12 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
                 if f.path != format!("{}.json", e.id) {
                     return Err(format!("the model list has a bad file {:?}", f.path));
                 }
-                let bytes = get(m, format!("{base}/addons/{}", f.path), MAX_FILE).await?;
-                if hex(&Sha256::digest(&bytes)) != f.sha256.to_lowercase() {
-                    return Err(format!(
-                        "addons/{} does not match the signed list: ignored",
-                        f.path
-                    ));
-                }
-                // Flushed: as above.
+                let here = std::fs::read(addons_target.join(&f.path)).ok();
+                let bytes = match here.filter(|b| f.is(b)) {
+                    Some(b) => b,
+                    None => list::get_file(m, Some(base), "addons", f).await?,
+                };
+                // Flushed: with its folder, as the list is put in place (`swap_in`).
                 std::fs::write(addons_staging.join(&f.path), bytes).map_err(|e| e.to_string())?;
             }
         }
@@ -369,57 +236,77 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
             .map_err(|e| e.to_string())?;
         }
         // Installed models keep the recipe they were installed with (its files and packages are what is on disk),
-        // whether the new list changed their entry or dropped it. A new entry reaches them on a fresh install, or when
-        // the user takes the update: it waits in `newer` until then.
-        std::fs::create_dir_all(&newer_staging).map_err(|e| e.to_string())?;
+        // whether the new list changed their entry or dropped it. A new version reaches them when the user takes the
+        // update: it waits in `newer` until then.
         // Which are installed is not known while their drive is away: the list is fetched another time.
         let _held = folder::use_in(&m.paths.home).map_err(|c| c.to_string())?;
-        if let Ok(rd) = std::fs::read_dir(&target) {
-            for old in rd.flatten() {
-                let id = old.file_name().to_string_lossy().to_string();
-                let here = super::collection::id_here(&old.path());
-                // (What is not checked, or of another version than the one here, is not installed.)
-                if m.paths.marked(&here)
-                    && super::checked::knows(&m.paths.home, &here)
-                    && kept::is_of(m, &here, &old.path())
-                {
-                    let to = staging.join(&id);
-                    if to.exists() {
-                        if super::collection::is_update(m, &here, &old.path(), &to) {
-                            copy_dir(&to, &newer_staging.join(&id)).map_err(|e| e.to_string())?;
-                        }
-                        std::fs::remove_dir_all(&to).map_err(|e| e.to_string())?;
-                    }
-                    copy_dir(&old.path(), &to).map_err(|e| e.to_string())?;
+        for old in std::fs::read_dir(&target).into_iter().flatten().flatten() {
+            let id = old.file_name().to_string_lossy().to_string();
+            let Some(files) = kept::read(&old.path()).filter(|_| plain(&id)) else {
+                continue;
+            };
+            let here = super::collection::id_here(&old.path());
+            let entry = new.entries.get(&id);
+            // (What is not checked, or of another version than the one here, is not installed.)
+            let installed = m.paths.marked(&here)
+                && super::checked::knows(&m.paths.home, &here)
+                && kept::is_of(m, &here, &old.path());
+            // One whose install is under way stays too, when this list has just that version of it.
+            if installed || entry.is_some_and(|e| e.is_just(&files)) {
+                kept::write_all(&staging.join(&id), &files).map_err(|e| e.to_string())?;
+            }
+            let Some(entry) = entry.filter(|_| installed) else {
+                continue;
+            };
+            let now = builds::for_pc(entry.card.clone(), std::env::consts::OS, &gpu);
+            let waits = newer_target.join(&id);
+            let mut latest = kept::Files::new();
+            for f in entry.files_for(now.entry.build.as_ref().map(|b| b.key.as_str())) {
+                let had = files.get(&f.path).filter(|b| f.is(b)).cloned();
+                let had = had.or_else(|| {
+                    let b = std::fs::read(waits.join(&f.path)).ok();
+                    b.filter(|b| f.is(b))
+                });
+                let bytes = match had {
+                    Some(b) => b,
+                    None => list::get_file(m, Some(base), &id, f).await?,
+                };
+                latest.insert(f.path.clone(), bytes);
+            }
+            let to = newer_staging.join(&id);
+            if latest != files {
+                kept::write_all(&to, &latest).map_err(|e| e.to_string())?;
+                if !super::collection::is_update(m, &here, &old.path(), &to) {
+                    std::fs::remove_dir_all(&to).map_err(|e| e.to_string())?;
                 }
             }
         }
-        // The add-ons go in first: should a move fail, the recipes (what installed models depend on) are as they
-        // were, and an add-on list a little ahead of them harms nothing.
+        // The list goes in first, then the add-ons: should a move fail, the recipes (what installed models depend on)
+        // are as they were, and the next refresh puts the rest in order.
+        kept::keep_list(m, &index_bytes, &sig_text)
+            .map_err(|e| format!("the model list could not be kept: {e}"))?;
         if addons_staging.exists() {
             swap_in(&addons_staging, &addons_target)?;
         }
         swap_in(&newer_staging, &newer_target)?;
         swap_in(&staging, &target)?;
-        // For what is installed from it ([`kept::keep`]); without it only this home can bring such a model back.
-        if let Err(e) = kept::keep_list(m, &index_bytes, &sig_text) {
-            eprintln!("warning: the signed model list was not kept: {e}");
-        }
         write_seen(
             m,
             &Seen {
                 at: crate::jobs::now_ms(),
                 failed_at: None,
-                count: index.recipes.len(),
+                again: false,
+                count,
                 generated: index.generated.clone(),
+                from: Some(base.to_string()),
                 key: Some(signed_with),
                 needs_newer: false,
-                left_out,
+                left_out: new.left_out,
                 withdrawn: index.withdrawn.clone().unwrap_or(last.withdrawn),
             },
         );
         kept::bring_waiting(m);
-        Ok(index.recipes.len())
+        Ok(count)
     }
     .await;
     if result.is_err() {
@@ -467,7 +354,7 @@ pub(super) fn fetched_file(m: &Models) -> PathBuf {
     m.paths.home.join("registry").join("fetched.json")
 }
 
-fn write_seen(m: &Models, s: &Seen) {
+pub(super) fn write_seen(m: &Models, s: &Seen) {
     let file = fetched_file(m);
     let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
     let _ = ovs_disk::write_whole(&file, serde_json::to_vec(s).unwrap_or_default());
@@ -517,12 +404,13 @@ pub async fn refresh_when_due_from(
     !wait || tokio::time::timeout(WAIT, coming).await.is_err()
 }
 
-/// The list here is a day old and no fetch failed within the hour. A time in the future (the PC's clock was wrong)
-/// counts as long ago.
+/// No fetch failed within the hour, and the list here is a day old, does not read, or lacks files an update needs
+/// ([`Seen::again`]). A time in the future (the PC's clock was wrong) counts as long ago.
 fn due(m: &Models) -> bool {
     let (s, now) = (super::collection::seen(m), crate::jobs::now_ms());
     let within = |at: i64, for_: i64| (0..for_).contains(&(now - at));
-    !within(s.at, 24 * HOUR) && !s.failed_at.is_some_and(|at| within(at, HOUR))
+    let good = within(s.at, 24 * HOUR) && !s.again && list::here(m).reads;
+    !good && !s.failed_at.is_some_and(|at| within(at, HOUR))
 }
 
 const OLD: &str = ".old-";
@@ -577,16 +465,6 @@ pub fn put_back(m: &Models) {
             }
         }
     }
-}
-
-pub(super) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for e in std::fs::read_dir(from)?.flatten() {
-        if e.path().is_file() {
-            std::fs::copy(e.path(), to.join(e.file_name()))?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

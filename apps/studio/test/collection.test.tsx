@@ -58,6 +58,18 @@ it("links to the makers' release where a model has no Hugging Face page", async 
   expect((within(c).getByRole('link', { name: 'Model page' }) as HTMLAnchorElement).href).toBe(page)
 })
 
+it('draws a long list a part at a time', async () => {
+  cards = Array.from({ length: 100 }, (_, n) => card(`Model ${n}`, 'installable', { build: { state: 'tried', tried: run } }))
+  await open('Model 0')
+  const drawn = () => screen.getAllByTestId('store-card').length
+  expect(drawn()).toBe(48)
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+  expect(drawn()).toBe(96)
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+  expect(drawn()).toBe(100)
+  expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+})
+
 it('installs a tried entry at once and shows the record of its try under Details', async () => {
   const c = await open('Tried')
   expect(within(c).getByText('Verified')).toBeTruthy()

@@ -2572,7 +2572,8 @@ fn publish_full(site: &FakeSite, ids: &[&str], tamper: bool, version: &str, gene
     for id in ids {
         let body = json!({"id": id, "name": format!("{id}{version}"), "kind": "image", "license": "MIT", "commercial": true, "reviewed": true, "vramGb": 4, "diskGb": 1,
             "python": {"torch": true}, "inputs": [], "output": "image"}).to_string().into_bytes();
-        recipes.push(json!({"id": id, "files": [{"path": "recipe.json", "sha256": sha(&body)}]}));
+        let card: Value = serde_json::from_slice(&body).unwrap();
+        recipes.push(json!({"id": id, "card": card, "files": [{"path": "recipe.json", "sha256": sha(&body)}]}));
         let served = if tamper {
             b"{\"id\":\"evil\"}".to_vec()
         } else {
@@ -2581,7 +2582,7 @@ fn publish_full(site: &FakeSite, ids: &[&str], tamper: bool, version: &str, gene
         files.insert(format!("/{id}/recipe.json"), served);
     }
     let index =
-        serde_json::to_vec(&json!({"version": 1, "generated": generated, "recipes": recipes}))
+        serde_json::to_vec(&json!({"version": 3, "generated": generated, "recipes": recipes}))
             .unwrap();
     let sig: String = test_key()
         .sign(&index)
@@ -2595,7 +2596,10 @@ fn publish_full(site: &FakeSite, ids: &[&str], tamper: bool, version: &str, gene
 
 async fn registry_setup() -> (Setup, Arc<FakeSite>) {
     let site = Arc::new(FakeSite(std::sync::Mutex::new(Default::default())));
-    (setup_with(site.clone()).await, site)
+    let s = setup_with(site.clone()).await;
+    s.models
+        .use_registry_key(test_key().verifying_key().to_bytes());
+    (s, site)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2635,15 +2639,21 @@ async fn registry_rejects_bad_signature() {
 async fn registry_rejects_a_changed_file() {
     let (s, site) = registry_setup().await;
     publish(&site, &["reg-a"], true);
-    let e = ovs_core::models::registry::refresh_with_key(
-        &s.models,
-        "https://reg.test",
-        &test_key().verifying_key().to_bytes(),
-    )
-    .await
-    .unwrap_err();
-    assert!(e.contains("does not match"), "{e}");
-    assert!(!s.models.paths.registry_recipes().exists());
+    let key = test_key().verifying_key().to_bytes();
+    ovs_core::models::registry::refresh_with_key(&s.models, "https://reg.test", &key)
+        .await
+        .unwrap();
+    let job = s
+        .core
+        .api("POST", "/api/models/reg-a/install", None)
+        .await
+        .json();
+    let done = job_done(&s.core, job["id"].as_str().unwrap()).await;
+    assert!(
+        done["error"].as_str().unwrap().contains("does not match"),
+        "{done}"
+    );
+    assert!(!s.models.paths.registry_recipes().join("reg-a").exists());
 }
 
 /// A list older than the one already accepted (a replayed old list) is refused; the newer list stays.
@@ -3560,6 +3570,18 @@ async fn unreadable_results_are_reported() {
         .collect();
     assert_eq!(ids, vec!["hf--facebook--sam2.1-hiera-large"]);
     assert_eq!(r["hfMissing"], 1, "{r}");
+}
+
+/// A capability nothing has: the answer names those there are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_capability_nobody_has_answers_with_the_names() {
+    let s = setup().await;
+    let of = |cap: &str| format!("/api/models/store?capability={cap}&noHf=1");
+    let none = s.core.api("GET", &of("nothing-like-it"), None).await.json();
+    let names = none["capabilities"].as_array().unwrap();
+    assert!(names.contains(&json!("depth")) && names.contains(&json!("clean-sound")), "{none}");
+    let some = s.core.api("GET", &of("speech-to-text"), None).await.json();
+    assert!(some.get("capabilities").is_none(), "{some}");
 }
 
 /// `noHf=1`: only what is here and verified, at once (the studio shows these while Hugging Face is searched).

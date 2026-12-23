@@ -39,8 +39,10 @@ pub mod hub;
 pub mod inspect;
 pub mod install;
 pub mod kept;
+pub mod list;
 pub mod locks;
 pub mod notes;
+mod once;
 pub mod pictures;
 pub mod points;
 pub(crate) mod reads;
@@ -321,6 +323,9 @@ pub struct Models {
     pub(crate) approvals: std::sync::Mutex<Vec<store::Approval>>,
     /// One refresh of the verified list at a time (the startup check and the store button can overlap).
     pub(crate) registry_lock: tokio::sync::Mutex<()>,
+    /// The list here, and what is known of it ([`list::here`], [`collection::seen`]).
+    list: once::Once<list::List>,
+    seen: once::Once<collection::Seen>,
     /// One look at the online list when it is due ([`registry::refresh_when_due`]): a second waits and finds it done.
     pub(crate) registry_due: tokio::sync::Mutex<()>,
     /// Agent-made model id → its last install-and-try job.
@@ -388,6 +393,8 @@ impl Models {
             hashes: Default::default(),
             fetching: Default::default(),
             shelf: Default::default(),
+            list: Default::default(),
+            seen: Default::default(),
             registry_key: std::sync::OnceLock::new(),
             secrets: std::sync::OnceLock::new(),
         }

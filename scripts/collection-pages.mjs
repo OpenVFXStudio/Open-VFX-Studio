@@ -22,7 +22,9 @@ const USES = {
 const OTHER = { en: 'Other', ko: '그 밖에', ask: 'use it on my video' }
 const use = (r) => USES[r.job?.id] ?? USES[r.capabilities.find((c) => USES[c])] ?? OTHER
 
-const CARDS = { nvidia: 'NVIDIA', amd: 'AMD', intel: 'Intel', mac: 'Mac', cpu: ['No card', '그래픽카드 없음'] }
+/** What a build runs on, as a person calls it, and as those who write connections do. */
+const CARDS = { cuda: 'NVIDIA', rocm: 'AMD', xpu: 'Intel', mps: 'Mac', cpu: ['No card', '그래픽카드 없음'] }
+const BY = { cuda: 'CUDA', rocm: 'ROCm', xpu: 'XPU', mps: 'MPS' }
 const SYSTEMS = { windows: 'Windows', linux: 'Linux', macos: 'macOS' }
 const title = (card, ko) => (Array.isArray(CARDS[card]) ? CARDS[card][ko ? 1 : 0] : CARDS[card])
 
@@ -34,7 +36,7 @@ function sign(r, card) {
   const builds = buildsOf(r, card)
   if (builds.some(([, b]) => b.state === 'tried')) return '✓'
   if (runs(r, card)) return '○'
-  return ['amd', 'intel'].includes(card) && runs(r, 'cpu') ? 'CPU' : '–'
+  return ['rocm', 'xpu'].includes(card) && runs(r, 'cpu') ? 'CPU' : '–'
 }
 
 const esc = (s) => String(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()
@@ -58,11 +60,14 @@ small connection between OVS and a model. The model itself comes from the people
 ## Install
 
 1. In OVS, open the model library, pick a model and press **Install**. OVS takes the files for your graphics card and leaves the rest.
-2. Or open the model's page below and give your agent the one sentence on it.
+2. Or find the model below and give your agent the one sentence on its page.
 3. Nothing here fits? Ask your agent for the model you want. It connects it on your PC.
 `,
     legend: '✓ tried on a real PC (its page says which) · ○ made for it, not tried yet: OVS asks before it installs · CPU: works without the card, slower · – does not run',
-    cols: ['For', 'Model', 'Licence'],
+    cols: ['Model', 'Licence'],
+    jobs: ['For', 'Models', ''],
+    back: 'All models',
+    more: (n) => `and ${n} more`,
     shipped: 'OVS has the connection; the model is downloaded.',
     withdrawn: 'Taken back',
     foot: `## How this list is kept
@@ -90,7 +95,10 @@ keeps the licence of its makers, named above.
 3. 맞는 모델이 없으면 에이전트에게 원하는 모델을 말하세요. 내 PC에서 직접 연결해 줘요.
 `,
     legend: '✓ 실제 PC에서 써 봤어요(어떤 PC인지는 모델 페이지에) · ○ 맞게 만들었지만 아직 써 보지 않았어요(설치하기 전에 OVS가 물어봐요) · CPU: 그래픽카드 없이 돌아가요(느려요) · – 안 돌아가요',
-    cols: ['하는 일', '모델', '라이선스'],
+    cols: ['모델', '라이선스'],
+    jobs: ['하는 일', '모델 수', ''],
+    back: '모델 전체',
+    more: (n) => `외 ${n}개`,
     shipped: '연결부만 OVS에 있고, 모델은 설치할 때 받아요.',
     withdrawn: '내린 모델',
     foot: `## 이 목록은 이렇게 관리해요
@@ -105,22 +113,46 @@ keeps the licence of its makers, named above.
   },
 }
 
+/** The models of each job, in the order of the jobs: `[[{en, ko}, [entry, …]], …]`. Two abilities with one name are one. */
+function jobs(all) {
+  const by = new Map([...Object.values(USES), OTHER].map((u) => [u.en, [u, []]]))
+  for (const r of all) by.get(use(r).en)[1].push(r)
+  return [...by.values()].filter(([, list]) => list.length)
+}
+const pageOf = (job, lang) => `jobs/${job.en.toLowerCase().replace(/[^a-z0-9]+/g, '-')}${lang === 'ko' ? '.ko' : ''}.md`
+/** How many names stand beside a job on the front page. */
+const NAMES = 3
+
 function front(all, gone, lang) {
   const w = WORDS[lang]
-  const ko = lang === 'ko'
-  const cards = Object.keys(CARDS)
-  const order = [...Object.values(USES), OTHER]
-  const out = [MADE, w.head, ko ? '## 모델' : '## Models', '', w.legend, '']
-  out.push(`| ${w.cols[0]} | ${w.cols[1]} | ${cards.map((c) => title(c, ko)).join(' | ')} | ${w.cols[2]} |`)
-  out.push(`| --- | --- | ${cards.map(() => ':-:').join(' | ')} | --- |`)
-  for (const r of [...all].sort((a, b) => order.indexOf(use(a)) - order.indexOf(use(b)))) {
-    const terms = licence(r.licenseName ?? r.license) + (r.commercial ? '' : ko ? ' (상업적으로 쓸 수 없어요)' : ' (not for commercial use)')
-    const about = `${first(ko ? r.summaryKo : r.summary)}${r.shipped ? ` ${w.shipped}` : ''}`
-    out.push(`| ${use(r)[lang]} | [${esc(r.name)}](models/${r.id}/README.md)<br><sub>${about}</sub> | ${cards.map((c) => sign(r, c)).join(' | ')} | ${terms} |`)
+  const out = [MADE, w.head, lang === 'ko' ? '## 모델' : '## Models', '']
+  out.push(`| ${w.jobs.join(' | ')} |`, '| --- | --: | --- |')
+  for (const [job, list] of jobs(all)) {
+    const names = list.slice(0, NAMES).map((r) => esc(r.name)).join(', ')
+    const more = list.length > NAMES ? ` ${w.more(list.length - NAMES)}` : ''
+    out.push(`| [${job[lang]}](${pageOf(job, lang)}) | ${list.length} | ${names}${more} |`)
   }
   out.push('')
   if (gone.length) out.push(`### ${w.withdrawn}`, '', ...gone.map((g) => `- ${g.id} (${g.date}): ${esc(g.why)}`), '')
   out.push(w.foot)
+  return out.join('\n')
+}
+
+/** The models of one job. */
+function jobPage(job, list, lang) {
+  const w = WORDS[lang]
+  const ko = lang === 'ko'
+  const cards = Object.keys(CARDS)
+  const other = pageOf(job, ko ? 'en' : 'ko').slice('jobs/'.length)
+  const out = [MADE, `# ${job[lang]}`, '', `[${w.back}](../README${ko ? '.ko' : ''}.md) · [${ko ? 'English' : '한국어'}](${other})`, '', w.legend, '']
+  out.push(`| ${w.cols[0]} | ${cards.map((c) => title(c, ko)).join(' | ')} | ${w.cols[1]} |`)
+  out.push(`| --- | ${cards.map(() => ':-:').join(' | ')} | --- |`)
+  for (const r of list) {
+    const terms = licence(r.licenseName ?? r.license) + (r.commercial ? '' : ko ? ' (상업적으로 쓸 수 없어요)' : ' (not for commercial use)')
+    const about = `${first(ko ? r.summaryKo : r.summary)}${r.shipped ? ` ${w.shipped}` : ''}`
+    out.push(`| [${esc(r.name)}](../models/${r.id}/README.md)<br><sub>${about}</sub> | ${cards.map((c) => sign(r, c)).join(' | ')} | ${terms} |`)
+  }
+  out.push('')
   return out.join('\n')
 }
 
@@ -132,13 +164,13 @@ function run(t) {
 
 function stateRow(r, key, b) {
   const [system, card] = key.includes('-') ? key.split('-') : ['', key]
-  const pc = `${title(card)}${system ? ` on ${SYSTEMS[system]}` : ''}`
+  const pc = `${title(card)}${BY[card] ? ` (${BY[card]})` : ''}${system ? ` on ${SYSTEMS[system]}` : ''}`
   if (b.state === 'does-not-run') {
-    const instead = ['amd', 'intel'].includes(card) && runs(r, 'cpu')
+    const instead = ['rocm', 'xpu'].includes(card) && runs(r, 'cpu')
     return `| ${pc} | ${instead ? 'Without the card' : 'Does not run'} | ${esc(b.why)} |`
   }
   const more = [...(b.tried ?? []).map(run), b.limits && esc(b.limits)].filter(Boolean)
-  const memory = `${b.vramGb ?? r.vramGb} GB of ${card === 'nvidia' ? 'graphics ' : ''}memory.`
+  const memory = `${b.vramGb ?? r.vramGb} GB of ${card === 'cuda' ? 'graphics ' : ''}memory.`
   return `| ${pc} | ${b.state === 'tried' ? 'Tried' : 'Not tried yet'} | ${[...more, memory].join('<br>')} |`
 }
 
@@ -186,9 +218,10 @@ function page(r) {
   ].join('\n')
 }
 
-/** Every page by its path: the front page in both languages and one a model. */
+/** Every page by its path: the front page and one a job, both in two languages, and one a model. */
 export function pages(all, gone) {
   const out = { 'README.md': front(all, gone, 'en'), 'README.ko.md': front(all, gone, 'ko') }
+  for (const [job, list] of jobs(all)) for (const lang of ['en', 'ko']) out[pageOf(job, lang)] = jobPage(job, list, lang)
   for (const r of all) out[`models/${r.id}/README.md`] = page(r)
   return out
 }

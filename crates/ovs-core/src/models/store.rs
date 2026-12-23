@@ -1135,6 +1135,18 @@ async fn hf_cards(
     Ok((cards, failed, more))
 }
 
+/// Every name for what a model does that a search here can find something by.
+fn capabilities(recipes: &[Recipe]) -> std::collections::BTreeSet<&str> {
+    let of_runners = runners::RUNNERS.iter().flat_map(|r| r.capabilities);
+    let jobs = super::builds::JOBS.iter().map(|(job, _)| *job);
+    let of_recipes = recipes.iter().flat_map(|r| &r.capabilities);
+    of_recipes
+        .map(String::as_str)
+        .chain(of_runners.copied())
+        .chain(jobs)
+        .collect()
+}
+
 pub async fn store(m: &Models, q: &StoreQuery) -> Value {
     let sys = m.system().await;
     let prefs = m.prefs().await;
@@ -1215,7 +1227,11 @@ pub async fn store(m: &Models, q: &StoreQuery) -> Value {
                 || c.summary_ko.as_deref().is_some_and(|s| s.contains(&text))
                 || c.capabilities.iter().any(|x| x.contains(&text)))
     });
+    let nothing_for = q.capability.is_some() && cards.is_empty();
     let mut out = json!({ "system": sys, "cards": cards });
+    if nothing_for {
+        out["capabilities"] = json!(capabilities(&recipes));
+    }
     if let Some(e) = hf_error {
         out["hfError"] = json!(e);
     }
@@ -1266,6 +1282,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
             torch: true,
             torch_version: None,
             lock: None,
+            lock_bytes: Default::default(),
         },
         files: vec![ModelFiles {
             repo: p.repo.model.id.clone(),

@@ -104,6 +104,9 @@ pub struct PythonNeeds {
     /// A collection entry with its own environment: the file beside it with every package and its SHA-256.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock: Option<String>,
+    /// What the packages of that file weigh on each system (`windows`): in the list only, where the file is not there yet.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lock_bytes: BTreeMap<String, u64>,
 }
 
 /// Files from one Hugging Face repository (`allow`: glob patterns; empty = all).
@@ -153,12 +156,32 @@ pub struct Input {
     pub ask: bool,
 }
 
-/// Every `recipes/<id>/recipe.json` under `dir`, by id; a recipe that does not read is reported, not fatal.
 /// A full commit id (40 hex digits): what a model's own code is pinned to.
 pub fn is_commit(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// What a recipe must fit to be used at all.
+pub(super) fn check(r: &Recipe) -> Result<(), String> {
+    if r.remote_code && !r.revision.as_deref().is_some_and(is_commit) {
+        return Err("runs its own code but has no pinned commit (revision)".into());
+    }
+    super::release::check(&r.releases)
+}
+
+/// The recipe in the folder `dir`, which is named after it.
+pub(super) fn load(dir: &Path) -> Result<Recipe, String> {
+    let text = std::fs::read_to_string(dir.join("recipe.json")).map_err(|e| e.to_string())?;
+    let mut r: Recipe = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    if dir.file_name().is_none_or(|n| n.to_string_lossy() != r.id) {
+        return Err(format!("id {} does not match its folder", r.id));
+    }
+    check(&r)?;
+    r.dir = dir.to_path_buf();
+    Ok(r)
+}
+
+/// Every `recipes/<id>/recipe.json` under `dir`, by id; a recipe that does not read is reported, not fatal.
 pub fn load_recipes(dir: &Path) -> (Vec<Recipe>, Vec<String>) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
@@ -176,37 +199,8 @@ pub fn load_recipes(dir: &Path) -> (Vec<Recipe>, Vec<String>) {
         if !file.is_file() {
             continue;
         }
-        let parsed = std::fs::read_to_string(&file)
-            .map_err(|e| e.to_string())
-            .and_then(|t| serde_json::from_str::<Recipe>(&t).map_err(|e| e.to_string()));
-        match parsed {
-            Ok(mut r) => {
-                let folder = d
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                if r.id != folder {
-                    errors.push(format!(
-                        "{}: id {} does not match its folder",
-                        file.display(),
-                        r.id
-                    ));
-                    continue;
-                }
-                if r.remote_code && !r.revision.as_deref().is_some_and(is_commit) {
-                    errors.push(format!(
-                        "{}: runs its own code but has no pinned commit (revision)",
-                        file.display()
-                    ));
-                    continue;
-                }
-                if let Err(e) = super::release::check(&r.releases) {
-                    errors.push(format!("{}: {e}", file.display()));
-                    continue;
-                }
-                r.dir = d.clone();
-                out.push(r);
-            }
+        match load(&d) {
+            Ok(r) => out.push(r),
             Err(e) => errors.push(format!("{}: {e}", file.display())),
         }
     }

@@ -24,7 +24,7 @@ use ovs_core::models::folder_look::look;
 use ovs_core::models::folder_move::{self, Left, Move, NotDeleted, Step};
 use ovs_core::models::folder_remove::delete_all;
 use ovs_core::models::gpu::Gpu;
-use ovs_core::models::{Models, kept, registry};
+use ovs_core::models::{Models, kept, list, registry};
 use serde_json::json;
 
 type Files = BTreeMap<String, Vec<u8>>;
@@ -132,6 +132,9 @@ impl World {
     /// This home's entry, in the version its list has, where the models are now.
     fn install_entry(&mut self) {
         let (m, id) = (&self.ovs[self.me], HOMES[self.me].1);
+        if let Some(r) = m.recipe(&format!("ovs.{id}")) {
+            self.run.block_on(list::bring(m, r)).ok().unwrap();
+        }
         let adapter = m.paths.registry_recipes().join(id).join("adapter.py");
         let Ok(v) = std::fs::read_to_string(adapter) else {
             return; // no list yet
