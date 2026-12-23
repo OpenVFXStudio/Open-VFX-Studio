@@ -40,7 +40,11 @@ mkdirSync(path.join(here, 'build'), { recursive: true })
 copyFileSync(esbuildExe, path.join(here, 'build', pack.packed))
 // 5. The shell, then the installer or the app.
 run('node', ['build.mjs'], here)
-const builder = createRequire(path.join(here, 'package.json')).resolve('electron-builder/cli.js')
+const own = createRequire(path.join(here, 'package.json'))
+// The Mac app is made from the Electron that is installed (args.mjs), and the package brings only its installer: that one fetches
+// Electron when it is not there yet and holds it against the checksums in the package.
+if (process.platform === 'darwin') run(process.execPath, [own.resolve('electron/install.js')], here)
+const builder = own.resolve('electron-builder/cli.js')
 run(process.execPath, [builder, ...args], here)
 if (process.platform === 'darwin') {
   const { version } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'))
