@@ -33,6 +33,20 @@ async fn pictures_come_back_as_they_were() {
     }
 }
 
+/// ffmpeg ends while pictures are still written into it (a full disk, a folder gone): what it said, not that its pipe closed.
+#[tokio::test]
+async fn a_file_that_cannot_be_written_says_why() {
+    let file = std::env::temp_dir().join("ovs-pipes-no-folder/그림.mkv");
+    let mut to = PicturesOut::create(&file, (640, 360), Pixels::Rgb, 30.0).unwrap();
+    let one = picture(0, Pixels::Rgb.bytes((640, 360)));
+    let e = loop {
+        if let Err(e) = to.write(&one).await {
+            break e.to_string();
+        }
+    };
+    assert!(e.contains("No such file"), "{e}");
+}
+
 #[tokio::test]
 async fn a_file_that_does_not_read_says_why() {
     let file = std::env::temp_dir().join("ovs-pipes-not-there.mkv");

@@ -174,6 +174,37 @@ async fn a_frame_becomes_a_picture_of_the_project() {
     );
 }
 
+/// Someone asks for a frame and goes away while it is made: nothing of it stays in the project's cache.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frame_nobody_waits_for_leaves_nothing() {
+    let w = World::new().await;
+    w.ops(json!([clip(&w.seq, &w.v1, "c1", &w.asset, 0, 60)]))
+        .await;
+    let folder = w.dir.join("cache/frames");
+    let left = || -> Vec<_> {
+        let all = std::fs::read_dir(&folder).into_iter().flatten().flatten();
+        all.map(|e| e.file_name()).collect()
+    };
+    for at in 0..5 {
+        let url = format!("/api/frame?at={at}");
+        let asked = w.core.get(&url);
+        let begun = async {
+            while left().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        };
+        tokio::select! { _ = asked => {}, _ = begun => {} }
+        // A folder ffmpeg still holds is tried again for a while.
+        for _ in 0..100 {
+            if left().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(left().is_empty(), "{:?}", left());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_clip_stands_still_as_it_looked_there() {
     let w = World::new().await;
@@ -249,6 +280,40 @@ async fn a_timeline_with_a_size_of_its_own() {
     };
     assert_eq!(size(&frame["asset"]), (Some(360.0), Some(640.0)));
     assert_eq!(size(&held["asset"]), (Some(320.0), Some(180.0)));
+}
+
+/// A phone's upright video is stored lying down: the held picture is as large as the clip was, not a small one between bars.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_video_stands_still_as_large_as_it_was() {
+    let w = World::new().await;
+    let phone = w.core.tmp.path().join("세로 phone.mp4");
+    let ok = Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-nostdin", "-v", "error", "-display_rotation", "90", "-i"])
+        .arg(w.core.tmp.path().join("내 영상.mp4"))
+        .args(["-c", "copy"])
+        .arg(&phone)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let r = w
+        .core
+        .post("/api/import", json!({ "paths": [phone] }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let asset = r.json()["assets"][0]["id"].as_str().unwrap().to_string();
+    w.ops(json!([clip(&w.seq, &w.v1, "c1", &asset, 0, 60)]))
+        .await;
+    let was = w.save(20).await;
+    let held = w.hold("c1", 20).await;
+    let p = w.core.get("/api/project").await.json();
+    let a = &p["project"]["assets"][held["asset"].as_str().unwrap()];
+    assert_eq!(
+        (a["width"].as_f64(), a["height"].as_f64()),
+        (Some(180.0), Some(320.0)),
+        "the size it is shown at"
+    );
+    let d = apart(&was, &w.save(50).await);
+    assert!(d < 1.0, "{d} away from the frame held");
 }
 
 #[tokio::test(flavor = "multi_thread")]
