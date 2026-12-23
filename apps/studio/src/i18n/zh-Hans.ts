@@ -5,7 +5,8 @@ import { timelinesZhHans as timelines } from './timelines'
 import { agent } from './zh-Hans/agent'
 import { models } from './zh-Hans/models'
 import { alerts, collection, cuts, filters, needs, noise, own, projectSettings, spoken, track, words } from './zh-Hans/parts'
+import { pastedZhHans as pasted } from './pasted'
 import { screens } from './zh-Hans/screens'
 import { storage } from './zh-Hans/storage'
 
-export const zhHans: Messages = { ...screens, ...models, ...agent, ...alerts, own, words, spoken, cuts, filters, noise, track, needs, collection, storage, projectSettings, timelines }
+export const zhHans: Messages = { ...screens, ...models, ...agent, ...alerts, own, words, spoken, pasted, cuts, filters, noise, track, needs, collection, storage, projectSettings, timelines }

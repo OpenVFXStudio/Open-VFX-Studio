@@ -6,7 +6,10 @@ import { plainError } from '../errors'
 import { useT } from '../i18n'
 import { KeyedRow } from '../panels/KeyedRow'
 import { useStudio } from '../store'
-import { useColourClip } from './clip'
+import { valueAt } from '@ovs/project/keys'
+import { differs } from '../workspace/together'
+import { anyHas, colours, useColourClip } from './clip'
+import { clearPatch } from './edit'
 import { reloadLut, useLut } from './lut'
 import { fitLut } from './lutFit'
 import { ResetButton } from './ResetButton'
@@ -14,6 +17,9 @@ import '../styles/colour.css'
 
 type Card = { path: string; title?: string; size?: number; error?: string }
 const nameOf = (path: string) => baseName(path).replace(/\.cube$/i, '')
+
+/** The choice shown while the chosen clips have different ones. */
+const MIXED = '\n'
 
 /** Off by this much on average (8-bit levels), a LUT's fit still looks like it. */
 const LUT_NEAR = 3
@@ -40,7 +46,9 @@ export function ColourLut() {
   const unread = useMemo(() => (broken === null ? null : m.colour.lutUnread(plainError(broken, m))), [broken, m])
   if (!c) return null
   const color = c.item.color
-  const choose = (to: string) => c.send(to ? { lut: to } : { lut: null, ...(color?.lutStrength !== undefined ? { lutStrength: null } : {}) })
+  const choose = (to: string) => (to ? c.send({ lut: to }) : c.send({ lut: null, ...clearPatch(color, ['lutStrength'], colours(c)) }, { how: 'clear' }))
+  const strength = color?.lutStrength ?? 1
+  const mixed = colours(c).some((v) => v?.lut !== path)
   const add = async () => {
     const files = await pick({ kind: 'lutFile', lang })
     if (!files.length) return
@@ -66,7 +74,8 @@ export function ColourLut() {
   return (
     <div className="colour-lut">
       <div className="colour-lut-row">
-        <select aria-label={m.colour.lut} data-testid="lut-choice" value={path ?? ''} disabled={c.held} onFocus={() => void read()} onChange={(e) => choose(e.target.value)}>
+        <select aria-label={m.colour.lut} data-testid="lut-choice" value={mixed ? MIXED : (path ?? '')} disabled={c.held} onFocus={() => void read()} onChange={(e) => e.target.value !== MIXED && choose(e.target.value)}>
+          {mixed && <option value={MIXED}>–</option>}
           <option value="">{m.colour.noLut}</option>
           {path !== undefined && !usable.some((k) => k.path === path) && <option value={path}>{nameOf(path)}</option>}
           {usable.map((k) => (
@@ -80,7 +89,7 @@ export function ColourLut() {
             {m.colour.addLut}
           </button>
         )}
-        <ResetButton label={m.colour.resetOne(m.colour.lut)} disabled={c.held || path === undefined} onClick={() => choose('')} />
+        <ResetButton label={m.colour.resetOne(m.colour.lut)} disabled={c.held || !anyHas(c, ['lut'])} onClick={() => choose('')} />
       </div>
       {bad && (
         <p role="alert" className="colour-bad">
@@ -94,7 +103,8 @@ export function ColourLut() {
           key={c.item.id}
           id="lutStrength"
           label={m.colour.strength}
-          keyed={color?.lutStrength ?? 1}
+          keyed={strength}
+          mixed={differs(valueAt(strength, c.keyFrame), c.others, 'color', 'lutStrength', c.playhead)}
           keyFrame={c.keyFrame}
           range={c.range}
           onItem={c.onItem}
@@ -107,7 +117,7 @@ export function ColourLut() {
           timelineOf={c.timelineOf}
           playhead={c.playhead}
           onJump={c.jump}
-          onChange={(next) => c.send({ lutStrength: next === 1 ? null : next })}
+          onChange={(next, change) => c.send({ lutStrength: next === 1 ? null : next }, change)}
         />
       )}
     </div>

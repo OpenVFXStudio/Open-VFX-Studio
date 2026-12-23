@@ -12,7 +12,7 @@ import { useSoundClip, type SoundClip } from './inspected'
 import { useHasModel } from '../needs/state'
 import { hearBefore, useNoiseStatus } from './noise'
 import { RemoveNoise, removeNoise } from './RemoveNoise'
-import { Making, patchSound, Row } from './SoundSections'
+import { clearSound, Making, Row } from './SoundSections'
 
 export function NoiseSection() {
   const clip = useSoundClip()
@@ -48,7 +48,7 @@ function Noise({ clip }: { clip: SoundClip }) {
           <button type="button" className={before ? 'prop-toggle on' : 'prop-toggle'} aria-pressed={before} title={m.noise.beforeHint} onClick={() => hearBefore(before ? null : clip.item.id)}>
             {m.noise.before}
           </button>
-          <button type="button" className="snd-reset" disabled={held} onClick={() => patchSound(clip, { ...(denoise ? { denoise: 0 } : {}), ...(clean ? { clean: 0, oneVoice: null } : {}) })}>
+          <button type="button" className="snd-reset" disabled={held} onClick={() => clearSound(clip, ['denoise', 'clean'])}>
             {m.sound.reset}
           </button>
           {!!clean && others.length > 0 && (

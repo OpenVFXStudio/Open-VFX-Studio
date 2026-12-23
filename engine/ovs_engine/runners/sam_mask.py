@@ -84,6 +84,29 @@ def mask_of(model: dict, image, box=None, points=None, labels=None, loaded=None)
     return Image.fromarray((best > 0).astype(np.uint8) * 255, mode="L")
 
 
+class Frames:
+    """The pictures of a clip as the model wants them, each made ready when it is asked for: all of them ready at once
+    took 6 MB a frame, and on the graphics card a clip of 10 seconds did not fit on 8 GB."""
+
+    def __init__(self, proc, images: list, where: str, dtype):
+        self.proc, self.images, self.where, self.dtype = proc, images, where, dtype
+
+    def __len__(self) -> int:
+        return len(self.images)
+
+    def __getitem__(self, i: int):
+        ready = self.proc.video_processor(videos=[self.images[i]], device=self.where, return_tensors="pt")
+        return ready.pixel_values_videos[0][0].to(dtype=self.dtype)
+
+
+def session_of(proc, images: list, size: tuple[int, int], where: str, dtype):
+    """A session over `images`; what is found on each frame waits in the PC's memory, not on the card."""
+    session = proc.init_video_session(inference_device=where, inference_state_device="cpu", dtype=dtype)
+    session.video_width, session.video_height = size
+    session.processed_frames = Frames(proc, images, where, dtype)
+    return session
+
+
 def track(model: dict, inputs: dict, out: Path, report) -> dict:
     import numpy as np
     import torch
@@ -113,7 +136,7 @@ def track(model: dict, inputs: dict, out: Path, report) -> dict:
     dtype = torch.bfloat16 if device() == "cuda" else torch.float32
     proc = Sam2VideoProcessor.from_pretrained(model["repo"], **args)
     net = Sam2VideoModel.from_pretrained(model["repo"], **args).to(device(), dtype=dtype)
-    session = proc.init_video_session(video=images, inference_device=device(), dtype=dtype)
+    session = session_of(proc, images, (w, h), device(), dtype)
     at = min(len(images) - 1, max(0, round((float(inputs.get("atSec", a)) - a) * fps)))
     box, points, labels = _hints(inputs)
     if box is not None:
@@ -137,6 +160,9 @@ def track(model: dict, inputs: dict, out: Path, report) -> dict:
             for o in net.propagate_in_video_iterator(session, start_frame_idx=at, reverse=reverse):
                 m = proc.post_process_masks([o.pred_masks], original_sizes=[[h, w]], binarize=True)[0]
                 masks[int(o.frame_idx)] = m.reshape(-1, h, w)[0].float().cpu().numpy() > 0
+                # Only this frame's own memory was made from it.
+                for found in session.output_dict_per_obj[0].values():
+                    found.get(o.frame_idx, {}).pop("high_res_masks", None)
                 report.progress(0.1 + 0.85 * min(1.0, len(masks) / len(images)))
     (out / "mask").mkdir(exist_ok=True)
     empty = np.zeros((h, w), dtype=bool)

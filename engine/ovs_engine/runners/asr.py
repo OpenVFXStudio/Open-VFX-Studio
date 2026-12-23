@@ -5,7 +5,10 @@ Words are grouped into caption lines: a line ends at a sentence end, a pause, or
 Speech longer than whisper's 30 s is heard in windows that overlap by 10 s. transformers joins them where both heard the
 same words, but only when the second window's times are not before the first's. Whisper often times a window's first word
 from the window's start, so the match is refused and the overlap comes twice, the second time going back in time.
-`joined` puts that right."""
+`joined` puts that right.
+
+Whisper has no time for a pause: the word after it starts where the one before ends. `from_their_sound` listens where that
+word is really said, so that it does not light up early and a long pause ends the line."""
 
 from __future__ import annotations
 
@@ -23,6 +26,12 @@ PAUSE = 0.6
 STEP_BACK = 1.0
 # The same word heard by two windows is timed this close by both (seconds, its start's and end's difference together).
 SAME_WORD = 3.0
+# Loudness is heard in steps of 10 ms.
+RATE, HOP = 16000, 160
+# Quiet for less than this inside a word belongs to it (a "t" closes the mouth that long).
+LEAST_PAUSE = 0.08
+# A word starts a little before it is loud; and this much of it always stays.
+LEAD, LEAST_WORD = 0.03, 0.06
 
 
 def _seam(left: list[dict], right: list[dict]) -> tuple[int, int, int] | None:
@@ -78,6 +87,27 @@ def joined(words: list[dict]) -> list[dict]:
     return out
 
 
+def from_their_sound(words: list[dict], audio) -> list[dict]:
+    """Each word from where it is heard, not from the pause before it. Left as it is where the sound does not tell the
+    two apart: a noise or music as loud as the word."""
+    import numpy as np
+
+    for w in words:
+        a, b = round(w["start"] * RATE), round(w["end"] * RATE)
+        x = np.asarray(audio[a:b], dtype=np.float64)
+        n = len(x) // HOP
+        if n * HOP < (LEAST_PAUSE + LEAST_WORD) * RATE:
+            continue
+        db = 10 * np.log10((x[: n * HOP].reshape(n, HOP) ** 2).mean(axis=1) + 1e-10)
+        loudest, quietest = db.max(), db.min()
+        # Heard: within 30 dB of its loudest, and clearly over what is there without it.
+        heard = np.flatnonzero(db > max(loudest - 30, quietest + 6))
+        if loudest < -60 or loudest - quietest < 20 or not len(heard) or heard[0] * HOP < LEAST_PAUSE * RATE:
+            continue
+        w["start"] = min(w["start"] + float(heard[0]) * HOP / RATE - LEAD, w["end"] - LEAST_WORD)
+    return words
+
+
 def lines(words: list[dict]) -> list[dict]:
     out: list[dict] = []
     cur: list[dict] = []
@@ -119,7 +149,8 @@ def transcribe(asr, audio, language: str = "auto") -> list[dict]:
         if a is None:
             continue
         words.append({"start": float(a), "end": float(a + 0.3 if b is None else b), "text": c["text"]})
-    return joined(words)
+    words = joined(words)
+    return words if audio is None else from_their_sound(words, audio)
 
 
 def generate(model: dict, inputs: dict, out: Path, report) -> dict:  # noqa: ARG001 - writes no files
