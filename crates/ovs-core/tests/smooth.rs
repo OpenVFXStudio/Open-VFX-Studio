@@ -35,7 +35,7 @@ fn drawn(left: f64, other: bool) -> Vec<u8> {
 /// Where the bar begins on every picture, and whether it is the other shot.
 fn bars(rgb: &[u8]) -> Vec<(f64, bool)> {
     let row = SIZE.1 / 2 * SIZE.0 * 3;
-    (rgb.chunks_exact(SIZE.0 * SIZE.1 * 3))
+    (rgb.as_chunks::<{ SIZE.0 * SIZE.1 * 3 }>().0.iter())
         .map(|p| {
             let line = &p[row..row + SIZE.0 * 3];
             // What it covers, in pixels, so that a soft edge counts for a part.
