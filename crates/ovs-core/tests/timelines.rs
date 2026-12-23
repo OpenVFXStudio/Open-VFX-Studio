@@ -97,7 +97,7 @@ async fn a_copy_has_ids_of_its_own_and_ties_its_own_parts() {
         json!([
             linked,
             { "op": "addMarker", "sequence": main, "marker": { "id": "mk", "at": 3, "label": "x", "kind": "marker" } },
-            { "op": "addComment", "sequence": main, "comment": { "id": "cm", "at": 3, "itemIds": ["c1"], "text": "Shorter", "author": "me", "status": "pending", "createdAt": "2026-12-23T00:00:00Z" } },
+            { "op": "addComment", "sequence": main, "comment": { "id": "cm", "at": 3, "region": null, "drawing": null, "itemIds": ["c1"], "text": "Shorter", "screenshot": null, "author": "me", "status": "pending", "resolution": null, "createdAt": "2026-12-23T00:00:00Z" } },
             { "op": "setItem", "sequence": main, "item": "c1", "patch": { "transition": { "kind": "dissolve", "to": "c2", "duration": 10 } } },
         ]),
     )
