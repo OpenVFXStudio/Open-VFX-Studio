@@ -38,7 +38,7 @@ export const saidFr: typeof saidEn = {
   play: 'Lire cette partie',
   stop: 'Arrêter',
   noFile: 'Aucun fichier de ce nom',
-  unheard: (n) => (n < 2 ? `${n} fichier pas encore écouté` : `${n} fichiers pas encore écoutés`),
+  unheard: (n) => (n < 2 ? `${n} fichier non écouté` : `${n} fichiers non écoutés`),
   listen: 'Trouver les paroles',
   listening: (n) => (n < 2 ? `Écoute de ${n} fichier…` : `Écoute de ${n} fichiers…`),
 }

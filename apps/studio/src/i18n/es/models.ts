@@ -317,7 +317,7 @@ export const modelsEs = {
   usage: {
     group: 'Este equipo',
     gpu: 'GPU',
-    vram: 'Memoria GPU',
+    vram: 'VRAM',
     cpu: 'CPU',
     ram: 'RAM',
     gpuBusy: (name, percent) => `GPU: ${name}, uso ${f.percent(percent)}`,

@@ -756,7 +756,7 @@ export const fr: Messages = {
     reverse: 'À l’envers',
     smooth: {
       title: 'Fluide',
-      hint: 'Crée les images intermédiaires, pour un ralenti sans à-coups.',
+      hint: 'Crée les images intermédiaires : le ralenti ne saccade plus.',
       notYet: 'Les images pour cette vitesse ne sont pas encore créées : le ralenti saccade encore.',
       plain: 'Avec un masque ou une stabilisation, il ne saccade qu’ici. La vidéo exportée est fluide.',
       exportNotYet: 'Il manque encore des images à un clip fluide. Désactivez puis réactivez « Fluide » dans son onglet Vitesse.',
@@ -1244,7 +1244,7 @@ export const fr: Messages = {
   usage: {
     group: 'Ce PC',
     gpu: 'GPU',
-    vram: 'Mémoire GPU',
+    vram: 'VRAM',
     cpu: 'CPU',
     ram: 'RAM',
     gpuBusy: (name: string, percent: number) => `GPU : ${name}, occupé à ${f.percent(percent)}`,

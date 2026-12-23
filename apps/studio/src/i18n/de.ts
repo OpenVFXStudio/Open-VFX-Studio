@@ -133,7 +133,7 @@ export const de: Messages = {
   usage: {
     group: 'Dieser PC',
     gpu: 'GPU',
-    vram: 'GPU-Speicher',
+    vram: 'VRAM',
     cpu: 'CPU',
     ram: 'RAM',
     gpuBusy: (name, percent) => `GPU: ${name}, zu ${f.percent(percent)} ausgelastet`,
