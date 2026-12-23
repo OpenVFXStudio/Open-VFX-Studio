@@ -1,0 +1,17 @@
+/* Select on the preview's picture (preview/OnPicture.tsx): the chosen thing's box and handles look as the masks' do
+ * (cut.css). It lies over the review marks and under the blur box and the cutting-out tools. */
+.on-picture {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  touch-action: none;
+  user-select: none;
+}
+/* Where it catches: the colour of the timeline's line for the same. */
+.place-guides .cut-over {
+  stroke: var(--brand);
+  stroke-width: 1;
+}
+.place-guides .cut-under {
+  stroke-width: 2.5;
+}
