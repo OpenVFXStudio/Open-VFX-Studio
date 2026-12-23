@@ -131,7 +131,9 @@ pub async fn set_steady(
                 r => r.map_err(JobError::failed)?,
             };
             let made_for = f.made_for();
-            let done = land(&svc2, &dir, &made_for, s, &actor, run_id.as_deref());
+            // The run it was asked in may be over by now.
+            let run = svc2.open_run(run_id.as_deref());
+            let done = land(&svc2, &dir, &made_for, s, &actor, run.as_deref());
             let out = dir.join("generated").join(ctx.id());
             or_wait(done, &dir, &out, &[], || {
                 Landing::Edit(Box::new(Edit {

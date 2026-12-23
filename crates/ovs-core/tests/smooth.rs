@@ -484,3 +484,23 @@ async fn one_that_breaks_the_contract_is_not_taken() {
         assert!(e.contains(says), "{way:?}: {e}");
     }
 }
+
+/// An agent need not wait for the job before it ends its run: what was asked is done all the same, outside the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clip_is_smooth_after_the_run_it_was_asked_in() {
+    let p = with_bar(120).await;
+    patch(
+        &p,
+        json!({ "speed": 0.5, "speedFrom": 30, "duration": 120 }),
+    )
+    .await;
+    let run = p.core.run_of(agent()).await;
+    let held = p.core.hold_the_queue();
+    let r = asks(&p, json!({ "actor": agent(), "runId": run })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    p.core.end_run(&run).await;
+    held.let_go();
+    let j = job_done(&p.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert_eq!(clip(&p).await["smooth"], json!(true));
+}
