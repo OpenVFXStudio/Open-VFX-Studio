@@ -30,6 +30,7 @@ import {
   useLibrary,
   type Row,
 } from '../mediaLibrary'
+import { useTiles } from '../shownSize'
 import { agentBusy, useStudio } from '../store'
 import { clipFor, exchange } from '../timeline/exchange'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
@@ -94,6 +95,8 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
     return () => window.removeEventListener('focus', again)
   }, [])
 
+  // The sizes it says are told by the thumbnails.
+  useTiles()
   const missing = assets.filter((a) => a.missing).length
   const kept = useMemo(() => assets.filter((a) => shows(a, show, checked)), [assets, show, checked])
   // A search, and the unused or missing ones, look through all folders.

@@ -10,6 +10,7 @@ import { clipValuesAt } from '@ovs/project/values'
 import { clipLength } from '@ovs/project/timemap'
 import { clipPoint, cancelPick, pickAt, trackPick, type PickPoint, type PickTarget } from '../vfx'
 import { placeStyle } from './player'
+import { shownSize } from '../shownSize'
 
 const r4 = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4
 const pct = (n: number) => `${Math.round(n * 1e6) / 1e4}%`
@@ -54,8 +55,9 @@ export function SubjectPicker() {
   const W = project.width
   const H = project.height
   // The picture's shape: the frame SAM got once it has loaded (a phone video's turn is in it), else the file's.
-  const aw = frameSize?.w ?? asset?.width ?? W
-  const ah = frameSize?.h ?? asset?.height ?? H
+  const file = shownSize(asset)
+  const aw = frameSize?.w ?? file?.w ?? W
+  const ah = frameSize?.h ?? file?.h ?? H
   // Where the clip is on the frame it picks on (its values there, at the frame the core takes: clamped to the clip),
   // with its flips: the frame shown is placed as the preview draws the clip and where a click lands, as the core's
   // vfx::geometry maps it, so what is clicked is what is picked. Shown whole (no fade) and unblended.

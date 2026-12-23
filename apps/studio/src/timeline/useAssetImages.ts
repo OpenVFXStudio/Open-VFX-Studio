@@ -2,6 +2,7 @@
 // time something more has arrived, so the canvas draws again.
 import { useCallback, useRef, useState } from 'react'
 import { assetUrl, getMediaToken, mediaUrl } from '../api'
+import { noteTile } from '../shownSize'
 import { useStudio } from '../store'
 import { smallPicture, type AssetImages, type ThumbMeta } from './draw'
 import { ImageCache, imageKey } from './imageCache'
@@ -50,6 +51,7 @@ export function useAssetImages(): { images: (assetId: string) => AssetImages | u
             (async () => {
               const jsonPath = thumbs.replace(/\.[^./]+$/, '.json')
               const meta = (await read(mediaUrl(jsonPath, mt))) as ThumbMeta
+              noteTile(thumbs, meta.tileWidth, meta.tileHeight)
               const sheets = meta.sheets.map((name) => {
                 const img = new Image()
                 img.onload = arrived

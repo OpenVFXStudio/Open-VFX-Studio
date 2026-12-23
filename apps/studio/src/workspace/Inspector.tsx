@@ -12,6 +12,7 @@ import { Thumb } from '../panels/MediaPanel'
 import { BlurSettings, VfxPanel } from '../panels/VfxPanel'
 import { PropertiesPanel, Section, useFolds } from '../panels/PropertiesPanel'
 import { SHOW_PROPERTIES } from '../panels/showProperties'
+import { useTiles } from '../shownSize'
 import { useStudio, type StudioState } from '../store'
 import { useInspected, type Inspected } from './inspected'
 import { OnlyThis } from './OnlyThis'
@@ -37,6 +38,8 @@ function fits(tab: BaseTab, is: Inspected): boolean {
 
 /** The parts' sections there are now, made again only when one comes or goes. */
 function useExtras(): InspectorSection[] {
+  // Some go by the size a file is shown at.
+  useTiles()
   const ids = useStudio((s) => shownIn(INSPECTOR, s).map((x) => x.id).join(' ')).split(' ')
   return INSPECTOR.filter((x) => ids.includes(x.id))
 }

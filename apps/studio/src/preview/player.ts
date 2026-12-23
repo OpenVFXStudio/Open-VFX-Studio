@@ -14,6 +14,7 @@ import type { Ducking } from '../sound/ducking'
 import { firstOf } from '../smooth/made'
 import { useBefore } from '../sound/before'
 import { useStudio } from '../store'
+import { shownPicture, shownSize, type Picture } from '../shownSize'
 import { captionShift } from '../words/stack'
 import { withAdjustments } from './adjust'
 
@@ -22,7 +23,7 @@ export type Bounds = { x: number; y: number; w: number; h: number }
 /** version: the proxy's height and colours when it was made, so a proxy made again loads under a new URL. */
 type AssetRef = { assetId: string; variant: 'original' | 'proxy'; version: string }
 /** A layer's picture size in its own pixels (an asset's width × height, a scene's the project's), null when unknown. */
-export type Picture = { w: number; h: number }
+export { shownPicture, type Picture }
 /** How a layer is flipped and blended: the transform's fields that are not numbers. */
 export type Look = { flipX?: boolean; flipY?: boolean; blend?: Blend }
 type Common = Look & {
@@ -44,7 +45,7 @@ type Common = Look & {
   chroma?: Chroma
 }
 /** A clip's mask (the preview plays a masked proxy made by the core) and the clip this one is a linked copy of. */
-type Masked = { mask?: LayerMask; chroma?: Chroma; steady?: LayerSteady; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
+type Masked = { mask?: LayerMask; /** Which files the masked picture is made of, when others took their places. */ maskOf?: string; chroma?: Chroma; steady?: LayerSteady; linkedTo?: string; /** The clip's sound is not heard (\`audio: false\`, or another track's solo): its video plays muted. */ silent?: boolean }
 /** A steadied clip: the stretch of its source (frames, `to` not included) the core makes steadied for the preview, and
  *  what that is made from besides its request. */
 export type LayerSteady = Steady & { from: number; to: number; version: string }
@@ -412,7 +413,7 @@ export function maskRequest(l: PlayerLayer): string {
   if (l.type !== 'video' && l.type !== 'image') return ''
   const mask = l.mask
   if (!mask) return ''
-  return `asset=${encodeURIComponent(l.assetId)}&mask=${encodeURIComponent(mask.assetId)}&invert=${mask.invert ? 1 : 0}&feather=${mask.feather}&grow=${mask.grow}`
+  return `asset=${encodeURIComponent(l.assetId)}&mask=${encodeURIComponent(mask.assetId)}&invert=${mask.invert ? 1 : 0}&feather=${mask.feather}&grow=${mask.grow}${l.maskOf ? `&of=${encodeURIComponent(l.maskOf)}` : ''}`
 }
 
 /** What the preview asks the core for a steadied clip's file (masked as the clip is); null for any other layer. */
@@ -515,25 +516,6 @@ export function placeStyle(v: FrameValues, t: Look, picture: Picture | null, W: 
   const inner: CSSProperties = { width: '100%', height: '100%' }
   if (t.flipX || t.flipY) inner.transform = `scale(${t.flipX ? -1 : 1}, ${t.flipY ? -1 : 1})`
   return { box, inner }
-}
-
-/**
- * The picture as shown, in the source pixels the render crops: the asset's size, the other way round when the loaded
- * media is (a phone video keeps its coded size on the asset, ffprobe's width/height with only a `rotated` flag, while
- * the browser and the render show it autorotated; a proxy is smaller but turned the same), and wider or higher when its
- * pixels are not square (HDV: stored 1440x1080, shown 1920x1080), which the media's shape tells. No media size yet, or a
- * square on either side: the asset's. No asset size: the media's own.
- */
-export function shownPicture(asset: Picture | null, media: Picture | null): Picture | null {
-  const loaded = media && media.w > 0 && media.h > 0 ? media : null
-  if (!asset) return loaded
-  if (!loaded || asset.w === asset.h || loaded.w === loaded.h) return asset
-  const { w, h } = asset.w > asset.h !== loaded.w > loaded.h ? { w: asset.h, h: asset.w } : asset
-  const wider = loaded.w / loaded.h / (w / h)
-  // A small preview copy's sides are rounded.
-  if (Math.abs(wider - 1) < 0.02) return { w, h }
-  const even = (v: number) => Math.floor(v / 2 + 0.5) * 2
-  return wider > 1 ? { w: even(w * wider), h } : { w, h: even(h / wider) }
 }
 
 /** The picture's on-screen box (0..1 of the frame), not turned: its centre where the render puts it (anchor included)
@@ -712,10 +694,13 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   }
   const asset = project.assets[s.assetId]
   const picture = asset?.width && asset.height ? { w: asset.width, h: asset.height } : null
-  const bounds = boundsOf(base.values, picture?.w ?? W, picture?.h ?? H, W, H)
+  const seen = shownSize(asset)
+  const bounds = boundsOf(base.values, seen?.w ?? W, seen?.h ?? H, W, H)
   // Outside its mask's range a masked clip keeps nothing (as in the render).
   if (l.mask && s.assetKind !== 'image' && (sourceSec < l.mask.fromSec || sourceSec >= l.mask.toSec)) return null
   const extra: Masked = { ...(l.mask ? { mask: l.mask } : {}) }
+  const maskOf = l.mask ? [asset, project.assets[l.mask.assetId]].map((a) => (typeof a?.meta.madeOf === 'string' ? a.meta.madeOf : '')).join('.') : '.'
+  if (maskOf !== '.') extra.maskOf = maskOf
   const original = linkedTo(sequences.get(currentSequence), l.itemId)
   if (original) extra.linkedTo = original
   if (l.chroma) extra.chroma = l.chroma

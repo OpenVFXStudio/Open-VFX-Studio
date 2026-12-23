@@ -223,6 +223,13 @@ impl MaskWindow {
         n >= self.from && self.to.is_none_or(|e| n < e)
     }
 
+    /// The same where the source's pictures end with frame `last`, which stands still from there: a mask that covers that
+    /// one goes on covering it, however long it stands.
+    pub fn held(self, last: i64) -> MaskWindow {
+        let to = self.to.filter(|_| !self.reaches(last));
+        MaskWindow { to, ..self }
+    }
+
     /// The part of the source range `[a, b)` the mask covers, if any.
     pub fn within(&self, (a, b): (i64, i64)) -> Option<(i64, i64)> {
         let (lo, hi) = (a.max(self.from), self.to.map_or(b, |t| b.min(t)));

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Asset, Marks } from '@ovs/project'
 import { assetUrl, getMediaToken, mediaUrl } from '../api'
 import { startAction } from '../actions'
+import { noteTile } from '../shownSize'
 import { dropOps } from '../dropFiles'
 import { addToTimelineOps } from '../media'
 import { useT } from '../i18n'
@@ -121,6 +122,7 @@ function useFirstTile(asset: Asset): { tile: Tile | null; waiting: boolean } {
       try {
         const mt = await getMediaToken()
         const meta = (await (await fetch(mediaUrl(thumbs.replace(/\.[^./]+$/, '.json'), mt))).json()) as { sheets: string[]; tileWidth: number; tileHeight: number; cols: number }
+        noteTile(thumbs, meta.tileWidth, meta.tileHeight)
         const sheet = meta.sheets[0]
         if (!live) return
         if (!sheet) return setDone(thumbs)

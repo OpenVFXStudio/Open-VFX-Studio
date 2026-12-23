@@ -147,7 +147,10 @@ pub(crate) async fn speed_file_paths(
         ovs_project::cuts::picture_reach(state, c),
         file,
         alpha,
-        l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
+        l.mask.as_ref().map(|m| {
+            let w = crate::render_timeline::held_window(m.window(fps), file, fps);
+            (m.file.as_str(), w)
+        }),
     );
     let made = |r: crate::render_timeline::ReverseJob| async move {
         let p = crate::speed_media::reversed_path(
