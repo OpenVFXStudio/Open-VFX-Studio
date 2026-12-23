@@ -7,6 +7,8 @@ import { useT } from '../i18n'
 import { useStudio } from '../store'
 import { useGraded } from '../colour/live'
 import { Overlay } from './Overlay'
+import { OnPicture } from './OnPicture'
+import { noteSize, useHand, usePartsOf, withHand } from './inHand'
 import { BeforeBadge, SafeAreas, useFullScreenEnds, ViewerHead } from './ViewerHead'
 import { clampPan, fitZoom, plainLooks, useViewer, zoomTo, type Pan } from './viewer'
 import { usePreviewPrefs } from './prefs'
@@ -297,6 +299,7 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   useEffect(() => () => {
     if (backTimer.current) clearTimeout(backTimer.current.id)
   }, [])
+  usePartsOf(ref, layer.itemId)
   const wanted = useRef({ frame: layer.sceneFrame, props: JSON.stringify(layer.props) })
   wanted.current = { frame: layer.sceneFrame, props: JSON.stringify(layer.props) }
 
@@ -399,6 +402,7 @@ function VideoLayer({ layer, mt, W, H, frame, fps, rate, effect, parked }: { lay
   const { at, play, clock, stepped } = mediaTiming(layer, steadied.path ? 'steadied' : reversed ? 'reversed' : path ? 'masked' : 'asset', fps)
   // The size the video plays at (autorotated): a phone video's asset keeps its coded size, turned the other way.
   const [media, setMedia] = useState<Picture | null>(null)
+  useEffect(() => noteSize(layer.itemId, media), [layer.itemId, media])
   const { box: place, inner } = boxStyle(layer, W, H, media)
   const shapes = useShapeMask(layer, fitted(shownPicture(layer.picture, media), W, H))
   const box = { ...place, ...shapes.style }
@@ -485,6 +489,7 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
   }, [onElement, layer.itemId, path])
   // The size the picture shows at (an image's orientation applied): the asset may hold it the other way round.
   const [media, setMedia] = useState<Picture | null>(null)
+  useEffect(() => noteSize(layer.itemId, media), [layer.itemId, media])
   const { box: place, inner } = boxStyle(layer, W, H, media)
   const shapes = useShapeMask(layer, fitted(shownPicture(layer.picture, media), W, H))
   const box = { ...place, ...shapes.style }
@@ -620,7 +625,10 @@ export function Preview() {
   const made = useSyncExternalStore(onMadeMedia, madeMedia)
   // `made` is read through the maps layersAt looks in.
   const ducking = useFollowDucking()
-  const layers = useMemo(() => layersAt(playhead, { project, sequences, currentSequence, ducking }), [playhead, project, sequences, currentSequence, made, ducking])
+  const still = useMemo(() => layersAt(playhead, { project, sequences, currentSequence, ducking }), [playhead, project, sequences, currentSequence, made, ducking])
+  // What is dragged on the picture is where the hand has it.
+  const hand = useHand((s) => s.drag)
+  const layers = useMemo(() => withHand(still, hand, playhead), [still, hand, playhead])
   const cuts = useMemo(() => cutGroups(layers, playhead), [layers, playhead])
   // Effect frames (clips with page effects) on screen and on standby, within the context budget, in one list in a
   // fixed order as scenes are: a frame keeps its iframe when it comes on screen.
@@ -867,6 +875,7 @@ export function Preview() {
           ))}
           {safe && <SafeAreas />}
           <Overlay />
+          <OnPicture layers={layers} />
           <FoundBox />
           {!editing && <BlurEditor />}
           <TextOnPicture onOpen={() => setRate(0)} />

@@ -8,6 +8,8 @@ import { itemKeyFrame, itemTimelineFrame } from '@ovs/project/resolve'
 import { valueAt } from '@ovs/project/keys'
 import { NEUTRAL } from '@ovs/project/values'
 import { useT } from '../i18n'
+import type { Lie } from '../preview/hands'
+import { useHand } from '../preview/inHand'
 import { agentBusy, useStudio } from '../store'
 import { EffectsList } from './EffectsList'
 import { EmptyState } from './EmptyState'
@@ -92,6 +94,8 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   const project = useStudio((s) => s.project)
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const selected = useStudio((s) => s.selection[0] ?? null)
+  // Dragged on the picture, its numbers go along.
+  const hand = useHand((s) => (s.drag && s.drag.item === selected ? s.drag.to : undefined))
   const playhead = useStudio((s) => s.playhead)
   const busy = useStudio(agentBusy)
   const chosen = useChosen()
@@ -135,12 +139,13 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   const W = project.width
   const H = project.height
 
-  const row = (id: string, label: string, keyed: Keyed, spec: Spec, mixed: boolean, onChange: (next: Keyed, change: Change) => void) => (
+  const row = (id: string, label: string, keyed: Keyed, spec: Spec, mixed: boolean, onChange: (next: Keyed, change: Change) => void, live?: number) => (
     <KeyedRow
       key={id}
       id={id}
       label={label}
       keyed={keyed}
+      {...(live !== undefined ? { live } : {})}
       keyFrame={keyFrame}
       range={range}
       onItem={onItem}
@@ -163,7 +168,7 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   )
   const t = item.type === 'adjustment' ? DEFAULT_TRANSFORM : item.transform
   const apart = (among: Chosen[], block: 'transform' | 'color' | '', k: string, keyed: Keyed) => among.length > 0 && differs(valueAt(keyed, keyFrame), among, block, k, playhead)
-  const tRow = (k: TransformKey, spec: Spec) => row(k, m.properties[k], t[k] ?? NEUTRAL[k], spec, apart(placed, 'transform', k, t[k] ?? NEUTRAL[k]), (next, change) => send({ transform: { [k]: next } }, change))
+  const tRow = (k: TransformKey, spec: Spec) => row(k, m.properties[k], t[k] ?? NEUTRAL[k], spec, apart(placed, 'transform', k, t[k] ?? NEUTRAL[k]), (next, change) => send({ transform: { [k]: next } }, change), hand?.[k as keyof Lie])
   const color = item.type === 'scene' ? undefined : item.color
   const cRow = (k: ColorKey, spec: Spec) => row(k, m.properties[k], color?.[k] ?? NEUTRAL[k], spec, apart(coloured, 'color', k, color?.[k] ?? NEUTRAL[k]), (next, change) => send({ color: { [k]: next } }, change))
   const px = (n: number): Spec => ({ min: -n, max: n, step: 1, lo: -Infinity, hi: Infinity, unit: 'px' })
