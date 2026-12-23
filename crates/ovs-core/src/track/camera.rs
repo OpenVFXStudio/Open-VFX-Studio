@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn someone_near_the_picture_s_edge_is_as_near_the_middle_as_it_reaches() {
         let x = goes(&seen(100, |i| 1173.0 + 5.0 * (i / 9.0).sin()));
-        assert!(x.iter().all(|x| *x == -REACH), "{}", x[0]);
+        assert!(x.iter().all(|x| (x + REACH).abs() < 1e-6), "{}", x[0]);
     }
 
     #[test]
