@@ -60,8 +60,8 @@ pub(crate) fn state(fps: f64, with_words: bool) -> State {
     let track = |id: &str, kind: &str, items: Value| json!({"id": id, "kind": kind, "name": id, "muted": false, "items": items});
     let project = json!({"schema": 3, "id": "p1", "name": "T", "fps": fps, "width": 64, "height": 36, "sampleRate": 48000,
         "mainSequence": "s1", "sequenceIds": ["s1"], "settings": {"loudnessLufs": -14},
-        "assets": {"a": {"id": "a", "name": "a", "path": "media/a.wav", "kind": "audio", "durationFrames": end, "fps": null,
-            "width": null, "height": null, "hasAudio": true, "hash": "0", "meta": {}, "createdBy": {"kind": "human", "name": "x"}}}});
+        "assets": {"a": {"id": "a", "path": "media/a.wav", "kind": "audio", "durationFrames": end, "srcFps": null,
+            "width": null, "height": null, "hasAudio": true, "vfr": false, "proxy": null, "meta": {}}}});
     let seq = json!({"id": "s1", "name": "S", "tracks": [
         track("A1", "audio", json!([clip])),
         track("C1", "caption", json!([line("one", &SAID[..2]), line("two", &SAID[2..4]), line("three", &SAID[4..])]))],
