@@ -15,7 +15,6 @@ use crate::jobs::{JobError, JobSpec};
 use crate::landing::still_there;
 use crate::models::Models;
 use crate::models::contract::version;
-use crate::models::folder_look::{drives, free_at};
 use crate::models::pictures::{LONGEST, UPSCALE};
 use crate::service::ProjectService;
 
@@ -129,25 +128,6 @@ fn refused(f: &Found, size: Size, alpha: bool) -> ApiError {
     })
 }
 
-/// 409 `NoRoom` when the drive does not hold what the work needs: the whole result without loss, and a part of it twice.
-fn room(dir: &Path, size: (u32, u32), frames: usize) -> ApiResult<()> {
-    let raw = megapixels(size, frames) * 3e6;
-    let need = raw * 0.6 + raw.min(1.5e9);
-    let free = free_at(dir, &drives()) as f64;
-    if free >= need {
-        return Ok(());
-    }
-    Err(ApiError::new(
-        axum::http::StatusCode::CONFLICT,
-        "NoRoom",
-        format!(
-            "Upscaling this clip needs about {:.0} GB free on the project's drive while it works, and {:.0} GB are.",
-            (need / 1e9).ceil(),
-            free / 1e9
-        ),
-    ))
-}
-
 /// Upscale: the job, or at once `{applied, asset, model}` when the same model made the same before. Blocking.
 #[allow(clippy::too_many_arguments)]
 pub fn start(
@@ -180,7 +160,10 @@ pub fn start(
         return Ok(made_with(done, &r));
     }
     let over = parts::range(&f);
-    room(&dir, to, over.frames)?;
+    // The whole result without loss, and a part of it twice.
+    let raw = megapixels(to, over.frames) * 3e6;
+    let need = raw * 0.6 + raw.min(1.5e9);
+    new_file::room(&dir, need, "Upscaling this clip")?;
     let subject = (f.src_path.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();

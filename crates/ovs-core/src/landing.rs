@@ -96,6 +96,8 @@ pub(crate) enum What {
     },
     /// `crate::noise::put`: the cleaned sound is in the project already.
     CleanSound(Asked),
+    /// `crate::smooth::put`: the smooth pictures are in the project already.
+    Smooth(crate::smooth::Asked),
 }
 
 /// Checked as a job starts: the project it was asked in may have been deleted, or be on a drive that is gone, while the
@@ -295,6 +297,11 @@ async fn land(
         What::CleanSound(asked) => {
             let run = svc.open_run(run_id);
             crate::noise::put(svc, project, &asked, actor, run.as_deref())
+                .map(|items| json!({ "applied": items }))
+        }
+        What::Smooth(asked) => {
+            let run = svc.open_run(run_id);
+            crate::smooth::put(svc, project, &asked, actor, run.as_deref())
                 .map(|items| json!({ "applied": items }))
         }
     };

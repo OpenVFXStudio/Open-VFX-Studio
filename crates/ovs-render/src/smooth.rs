@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ovs_project::{AssetKind, ClipItem, SpeedMap, State, TimeMap};
+use ovs_project::{Asset, AssetKind, ClipItem, SpeedMap, State, TimeMap};
 use serde::{Deserialize, Serialize};
 
 use crate::compose::graph::SpeedFiles;
@@ -61,14 +61,27 @@ impl SmoothReq {
     /// with see-through parts, one that is nowhere slower than its footage.
     pub fn of(state: &State, clip: &ClipItem, project_dir: &str) -> Option<SmoothReq> {
         let a = state.project.assets.get(&clip.asset)?;
-        if a.kind != AssetKind::Video || a.alpha == Some(true) {
+        let shown = ovs_project::cuts::picture_span(state, clip);
+        let end = a.duration_frames.max(clip.out);
+        SmoothReq::over(a, state, clip.speed_map()?, shown, end, project_dir)
+    }
+
+    /// The same for a clip of `a` with `map` that shows its frames `shown`, counted from its start; `end`: the frames there are
+    /// of `a`.
+    pub fn over(
+        a: &Asset,
+        state: &State,
+        map: SpeedMap,
+        shown: (i64, i64),
+        end: i64,
+        project_dir: &str,
+    ) -> Option<SmoothReq> {
+        if a.kind != AssetKind::Video || a.alpha == Some(true) || shown.1 <= shown.0 {
             return None;
         }
-        let map = clip.speed_map()?;
-        let (before, after) = ovs_project::cuts::picture_span(state, clip);
         let needed = (
-            map.cut.checked_add(before)?,
-            map.cut.checked_add(after)?,
+            map.cut.checked_add(shown.0)?,
+            map.cut.checked_add(shown.1)?,
         );
         let map = SpeedMap { cut: 0, ..map };
         let tm = map.try_prepare().ok()?;
@@ -77,10 +90,15 @@ impl SmoothReq {
             map,
             tm,
             fps: state.project.fps,
-            end: a.duration_frames.max(clip.out),
+            end,
             needed,
         };
         r.slow().then_some(r)
+    }
+
+    /// Whether `other` is the same file at the same speed: what is made for the one is good for the other.
+    pub fn same_map(&self, other: &SmoothReq) -> bool {
+        self.src == other.src && self.map == other.map && self.end == other.end
     }
 
     /// [`SmoothReq::of`] a clip that is smooth.

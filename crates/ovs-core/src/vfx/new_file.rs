@@ -11,6 +11,7 @@ use super::{Found, MadeFor, ffmpeg_within};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::JobError;
 use crate::landing::{Edit, Landing, What, or_wait};
+use crate::models::folder_look::{drives, free_at};
 use crate::service::ProjectService;
 
 /// A file ready to take the place of a clip's source.
@@ -28,6 +29,23 @@ pub(crate) struct New {
     /// What is kept with the file in Media.
     #[serde(default)]
     pub meta: Map<String, Value>,
+}
+
+/// 409 `NoRoom` when the project's drive does not hold the `need` bytes that `what` takes while it works.
+pub(crate) fn room(dir: &Path, need: f64, what: &str) -> ApiResult<()> {
+    let free = free_at(dir, &drives()) as f64;
+    if free >= need {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        axum::http::StatusCode::CONFLICT,
+        "NoRoom",
+        format!(
+            "{what} needs about {:.0} GB free on the project's drive while it works, and {:.0} GB are.",
+            (need / 1e9).ceil(),
+            free / 1e9
+        ),
+    ))
 }
 
 /// What a landing.json written before other tools made files means.
