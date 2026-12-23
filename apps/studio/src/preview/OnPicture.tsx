@@ -60,7 +60,7 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
   const playhead = useStudio((s) => s.playhead)
   const playing = useStudio((s) => s.playing)
   const busy = useStudio(agentBusy)
-  const selection = useStudio((s) => s.selection)
+  useStudio((s) => s.selection)
   useStudio((s) => s.sequences)
   useSizes()
   useParts()
