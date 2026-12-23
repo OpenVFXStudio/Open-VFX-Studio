@@ -466,7 +466,9 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
 
   // ---- socket mode: the render's pump -------------------------------------------------------------------------
   let ws: WebSocket | null = null
-  const connect = () => {
+  /** The first connection goes through Chrome and the scenes' proxy: one that never opened is tried again, or a whole render
+   *  would wait out its time and fail for it. The pump gives nobody else the token. */
+  const connect = (more = 3) => {
     const url = cfg.socketUrl ?? ''
     let sock: WebSocket
     try {
@@ -476,10 +478,15 @@ export function startEffectHost(win: Win, given: HostConfig, options: HostOption
     }
     ws = sock
     sock.binaryType = 'arraybuffer'
+    let opened = false
+    sock.onopen = () => {
+      opened = true
+    }
     sock.onerror = () => console.error(`effect host: the pump's socket ${url} failed`)
     sock.onclose = (e: CloseEvent) => {
       if (!disposed && e.code !== 1000) {
         console.error(`effect host: the pump's socket closed (code ${e.code}${e.reason ? `: ${e.reason}` : ''})`)
+        if (!opened && more > 0) later(() => connect(more - 1), 250)
       }
     }
     const refuse = (effect: number | null, error: string) => sock.send(JSON.stringify({ error, effect } satisfies SocketError))
