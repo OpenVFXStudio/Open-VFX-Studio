@@ -212,6 +212,7 @@ fn clip(id: &str, asset: &str, scale: f64) -> ClipItem {
         speed: None,
         speed_from: None,
         speed_cut: None,
+        smooth: None,
         duration: None,
         transition: None,
         fade_in: None,

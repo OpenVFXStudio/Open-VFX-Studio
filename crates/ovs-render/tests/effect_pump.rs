@@ -215,6 +215,7 @@ fn clip(id: &str, start: i64, asset: &str, (a, b): (i64, i64)) -> ClipItem {
         sound: None,
         beats: None,
         speed_cut: None,
+        smooth: None,
         duration: None,
         transition: None,
         fade_in: None,

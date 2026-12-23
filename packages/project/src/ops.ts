@@ -100,6 +100,7 @@ export type ItemPatch = Partial<{
   speedFrom: number | null
   speedCut: number | null
   duration: number | null
+  smooth: true | null
 }>
 
 /** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
@@ -579,8 +580,8 @@ function checkKind(item: Item, track: Track) {
   need(TRACK_KINDS[item.type].includes(track.kind), `a ${item.type} item cannot go on ${track.kind} track ${track.id}`, item.id)
 }
 
-/** A clip's speed fields (timemap.ts): `speed`, `speedFrom` and `duration` together (`speedCut` optional), or none. */
-const SPEED_GROUP = ['speed', 'speedFrom', 'speedCut', 'duration'] as const
+/** A clip's speed fields (timemap.ts): `speed`, `speedFrom` and `duration` together (`speedCut` and `smooth` optional), or none. */
+const SPEED_GROUP = ['speed', 'speedFrom', 'speedCut', 'duration', 'smooth'] as const
 
 const LOOK_FIELDS = ['transform', 'color', 'effects'] as const
 /** What a clip or scene carries about its edges (cuts.ts). */
@@ -664,12 +665,13 @@ function cutPieces(item: Item, at: number, rightId: string): [Item, Item] {
 
 /** A linked copy with its original's timing (see "Linked copies" in Open-VFX-Studio-dev plans/2026-12-17-clip-speed):
  *  a Subject-on-top copy is a cut-out overlay of its original, so it takes the original's `speed`, `speedFrom`,
- *  `speedCut` and `duration`, shifted by how much later the copy starts (normally 0): `speedCut + offset`,
+ *  `speedCut`, `duration` and `smooth`, shifted by how much later the copy starts (normally 0): `speedCut + offset`,
  *  `duration - offset`; `in`/`out` are then set by `inStep`. An original without speed gives the copy its range from
  *  the copy's start (`in + offset`, `out`). Either way the copy ends with its original. A copy that starts where its
  *  original has ended cannot follow it: null. */
 function speedMirrored(copy: ClipItem, original: ClipItem): ClipItem | null {
-  const { speed: _s, speedFrom: _f, speedCut: _c, duration: _d, ...plain } = copy
+  const { speed: _s, speedFrom: _f, speedCut: _c, duration: _d, smooth: _m, ...rest } = copy
+  const plain = original.smooth ? { ...rest, smooth: original.smooth } : rest
   const offset = copy.start - original.start
   const len = (original.duration ?? original.out - original.in) - offset
   if (len < 1) return null
@@ -679,7 +681,7 @@ function speedMirrored(copy: ClipItem, original: ClipItem): ClipItem | null {
 
 /** Whether two clips agree on every field the speed rule writes. */
 const sameSpeed = (a: ClipItem, b: ClipItem): boolean =>
-  JSON.stringify([a.speed, a.speedFrom, a.speedCut, a.duration, a.in, a.out]) === JSON.stringify([b.speed, b.speedFrom, b.speedCut, b.duration, b.in, b.out])
+  JSON.stringify([a.speed, a.speedFrom, a.speedCut, a.smooth, a.duration, a.in, a.out]) === JSON.stringify([b.speed, b.speedFrom, b.speedCut, b.smooth, b.duration, b.in, b.out])
 
 /** Gives every clip of the sequence that is `linkedTo` the original the original's linked fields. `look`: the look
  *  fields as they are (absent stays absent), every copy replaced. `speed`: the original's timing by `speedMirrored`

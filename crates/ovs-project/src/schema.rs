@@ -1144,6 +1144,13 @@ pub struct ClipItem {
         deserialize_with = "present_int"
     )]
     pub duration: Option<i64>,
+    /// `Some(true)`: where it plays slowly it shows the frames in between, not each one again (only with `speed`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub smooth: Option<bool>,
     /// The transition on the cut at its end ([`crate::cuts`]).
     #[serde(
         default,
@@ -1669,6 +1676,16 @@ impl Schema for Item {
                     c.speed_cut.is_none() || c.speed.is_some(),
                     &join(path, "speedCut"),
                     "speedCut needs speed",
+                );
+                is.check(
+                    c.smooth != Some(false),
+                    &join(path, "smooth"),
+                    "Invalid literal value, expected true",
+                );
+                is.check(
+                    c.smooth.is_none() || c.speed.is_some(),
+                    &join(path, "smooth"),
+                    "smooth needs speed",
                 );
             }
             Item::Scene(s) => {
@@ -2375,7 +2392,7 @@ fn pro_item(it: &Item) -> bool {
         || it.transition().is_some()
         || it.fades() != (None, None)
         || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(|c| c.has_grade() || c.has_pick()))
-        || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some())
+        || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some() || c.smooth.is_some())
         || matches!(it, Item::Scene(s) if s.shapes.is_some())
         || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some())
         // A curve with handles, wherever the item keeps its keys.

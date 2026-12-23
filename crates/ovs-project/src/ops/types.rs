@@ -177,6 +177,12 @@ pub struct ItemPatch {
         deserialize_with = "some_or_null"
     )]
     pub duration: Option<Option<i64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub smooth: Option<Option<bool>>,
     /// The transition on the cut at a clip's or scene's end, replaced as a whole; null removes it.
     #[serde(
         default,
