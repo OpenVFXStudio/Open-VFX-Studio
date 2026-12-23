@@ -348,7 +348,7 @@ impl Flow {
             let x = &u[l.unit];
             let whole = x.text.split_whitespace().nth(1).is_some();
             let part = at as f64 / x.text.len().max(1) as f64;
-            whole.then(|| x.start + (x.end - x.start) * part)
+            whole.then_some(x.start + (x.end - x.start) * part)
         };
         let ms = |s: f64| (s * 1000.0).round() / 1000.0;
         // Another word may begin before the last one has ended: the part then holds to its own.
@@ -561,7 +561,8 @@ mod tests {
 
     fn asset(id: &str, path: &str) -> Asset {
         serde_json::from_value(json!({
-            "id": id, "path": path, "kind": "audio", "durationFrames": 300, "meta": {}
+            "id": id, "path": path, "kind": "audio", "durationFrames": 300, "srcFps": null, "width": null,
+            "height": null, "hasAudio": true, "vfr": false, "proxy": null, "meta": {}
         }))
         .unwrap()
     }

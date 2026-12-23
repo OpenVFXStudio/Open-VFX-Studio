@@ -172,7 +172,10 @@ pub enum Action {
     Pause,
     Resume,
     Stop,
-    Fail { code: String, message: String },
+    Fail {
+        code: String,
+        message: String,
+    },
     /// A voice: the timeline began to play at this time (epoch ms).
     Played(f64),
 }
