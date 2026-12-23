@@ -200,9 +200,20 @@ impl From<Closed> for ApiError {
     }
 }
 
+/// The lock file, locked. Let go of by name, not by closing it: on macOS and Linux a program that is being started has the file
+/// open too for a moment, and the lock would stay as long.
+#[derive(Debug)]
+struct Locked(File);
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// The models are in use while this lives: nobody moves them.
 #[derive(Debug)]
-pub struct InUse(#[allow(dead_code)] Option<File>);
+pub struct InUse(#[allow(dead_code)] Option<Locked>);
 
 impl InUse {
     /// Who has the models alone may also use them.
@@ -213,7 +224,7 @@ impl InUse {
 
 /// Nobody uses the models, in any OVS on this home, while this lives.
 #[derive(Debug)]
-pub struct Alone(#[allow(dead_code)] File);
+pub struct Alone(#[allow(dead_code)] Locked);
 
 fn lock_file(home: &Path) -> io::Result<File> {
     File::options()
@@ -229,7 +240,7 @@ pub fn use_in(home: &Path) -> Result<(InUse, Layout), Closed> {
     // A home that takes no lock file cannot have its models moved either.
     let lock = match lock_file(home) {
         Ok(f) => match f.try_lock_shared() {
-            Ok(()) => Some(f),
+            Ok(()) => Some(Locked(f)),
             Err(TryLockError::WouldBlock) => return Err(Closed::Moving),
             Err(TryLockError::Error(_)) => None,
         },
@@ -246,7 +257,7 @@ pub fn use_in(home: &Path) -> Result<(InUse, Layout), Closed> {
 pub fn alone(home: &Path) -> io::Result<Option<Alone>> {
     let f = lock_file(home)?;
     match f.try_lock() {
-        Ok(()) => Ok(Some(Alone(f))),
+        Ok(()) => Ok(Some(Alone(Locked(f)))),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(e),
     }
@@ -254,7 +265,13 @@ pub fn alone(home: &Path) -> io::Result<Option<Alone>> {
 
 /// Whether a move holds the models now.
 pub fn moving(home: &Path) -> bool {
-    lock_file(home).is_ok_and(|f| matches!(f.try_lock_shared(), Err(TryLockError::WouldBlock)))
+    lock_file(home).is_ok_and(|f| match f.try_lock_shared() {
+        Ok(()) => {
+            drop(Locked(f));
+            false
+        }
+        Err(e) => matches!(e, TryLockError::WouldBlock),
+    })
 }
 
 #[cfg(test)]
@@ -294,6 +311,23 @@ mod tests {
         point(&h.0, None).unwrap();
         assert_eq!(place(&h.0), Place::Usual);
         point(&h.0, None).unwrap();
+    }
+
+    /// A program started at that moment has the lock's file open too, until it runs (not on Windows): what was let go of
+    /// is free all the same.
+    #[test]
+    fn a_lock_let_go_of_is_free_whoever_still_has_its_file_open() {
+        let h = home();
+        let alone_now = alone(&h.0).unwrap().unwrap();
+        let of_a_child = alone_now.0.0.try_clone().unwrap();
+        drop(alone_now);
+        let (used, _) = use_in(&h.0).expect("no move holds the models any more");
+        drop(of_a_child);
+
+        let of_a_child = used.0.as_ref().unwrap().0.try_clone().unwrap();
+        drop(used);
+        assert!(alone(&h.0).unwrap().is_some(), "nobody uses them any more");
+        drop(of_a_child);
     }
 
     #[test]
