@@ -271,7 +271,11 @@ pub(crate) fn new_track(
 
 /// The picture of timeline `seq`, in pixels: its own size, else the project's.
 pub(crate) fn size_of(project: &Value, seq: &Value) -> (i64, i64) {
-    let of = if seq["size"].is_object() { &seq["size"] } else { project };
+    let of = if seq["size"].is_object() {
+        &seq["size"]
+    } else {
+        project
+    };
     let side = |k: &str| of[k].as_i64().unwrap_or_default();
     (side("width"), side("height"))
 }

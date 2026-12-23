@@ -260,7 +260,8 @@ async fn a_version_in_another_shape_leaves_the_film_alone() {
     let core = Core::boot().await;
     let (dir, main, v1) = with_clip(&core).await;
     // A timeline that lies in the film goes along as a copy, and keeps the film's shape itself.
-    let intro = done(&core, json!({ "do": "duplicate", "name": "Intro" })).await["timeline"].clone();
+    let intro =
+        done(&core, json!({ "do": "duplicate", "name": "Intro" })).await["timeline"].clone();
     ops(
         &core,
         json!([{ "op": "addItem", "sequence": main, "track": v1, "item": { "id": "n1", "type": "sequence", "start": 100, "sequence": intro, "in": 0, "out": 30 } }]),
@@ -295,8 +296,12 @@ async fn a_version_in_another_shape_leaves_the_film_alone() {
 
     // Read again it is the same, and written as a project older versions do not take for one of theirs.
     core.open(&dir).await;
-    assert_eq!(core.get(&format!("/api/sequence/{short}")).await.json()["size"], made["size"]);
-    let file: Value = serde_json::from_slice(&std::fs::read(dir.join("project.json")).unwrap()).unwrap();
+    assert_eq!(
+        core.get(&format!("/api/sequence/{short}")).await.json()["size"],
+        made["size"]
+    );
+    let file: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("project.json")).unwrap()).unwrap();
     assert_eq!(file["schema"], 3);
 
     // The film cannot take one of another shape in.
@@ -313,7 +318,11 @@ async fn a_version_in_another_shape_leaves_the_film_alone() {
 async fn a_size_of_its_own_and_back() {
     let core = Core::boot().await;
     let (_, main, _) = with_clip(&core).await;
-    done(&core, json!({ "do": "new", "name": "Short", "actor": human() })).await;
+    done(
+        &core,
+        json!({ "do": "new", "name": "Short", "actor": human() }),
+    )
+    .await;
     let r = done(
         &core,
         json!({ "do": "resize", "width": 1080, "height": 1080, "actor": human() }),

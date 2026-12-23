@@ -455,7 +455,10 @@ fn side(k: &str, v: Option<&Value>, as_is: bool) -> R<i64> {
         .filter(|n| (min..=max).contains(n))
         .ok_or_else(|| {
             let (min, max) = (refit::SIDE_MIN, refit::SIDE_MAX);
-            invalid(format!("{k} must be a whole number from {min} to {max}"), None)
+            invalid(
+                format!("{k} must be a whole number from {min} to {max}"),
+                None,
+            )
         })
 }
 
@@ -495,11 +498,8 @@ fn one_size(sequences: &IndexMap<String, Sequence>, id: &str) -> IndexMap<String
             }
         }
     }
-    let of = |(k, s): (&String, &Sequence)| {
-        group
-            .contains(k.as_str())
-            .then(|| (k.clone(), s.clone()))
-    };
+    let of =
+        |(k, s): (&String, &Sequence)| group.contains(k.as_str()).then(|| (k.clone(), s.clone()));
     sequences.iter().filter_map(of).collect()
 }
 
@@ -2860,7 +2860,8 @@ impl Ctx<'_> {
                         .as_object()
                         .filter(|s| s.keys().all(|k| k == "width" || k == "height"))
                         .ok_or_else(|| {
-                            let want = "size must be a width and a height, or null for the project's";
+                            let want =
+                                "size must be a width and a height, or null for the project's";
                             invalid(want, None)
                         })?;
                     size = Some(Some(FrameSize {

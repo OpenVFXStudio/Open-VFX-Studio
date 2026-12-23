@@ -547,7 +547,11 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     if let Some(s) = size
         && !(240..=4320).contains(&s)
     {
-        let p = app.svc.require()?.1.frame_of(&sequence_or_open(&app, seq.clone())?);
+        let p = app
+            .svc
+            .require()?
+            .1
+            .frame_of(&sequence_or_open(&app, seq.clone())?);
         if s != p.width.min(p.height) {
             return Err(ApiError::invalid(
                 "size: the short side, 240 to 4320 (or the timeline's own)",

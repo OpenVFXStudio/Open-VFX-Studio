@@ -168,7 +168,9 @@ async fn change(AxState(app): AxState<AppState>, Body(b): Body) -> J {
         svc.apply(ops, &actor, run.as_deref(), Some(&words), None)?;
         Ok(())
     };
-    let sized = |id: &str| size.map(|to| json!({ "op": "setSequence", "sequence": id, "patch": { "size": to } }));
+    let sized = |id: &str| {
+        size.map(|to| json!({ "op": "setSequence", "sequence": id, "patch": { "size": to } }))
+    };
     // The one it is about, and the one to be open after it.
     let (about, show) = match what.as_str() {
         "open" => (id.clone(), id),

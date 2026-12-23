@@ -79,7 +79,12 @@ pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
             let only = ["asIs", "durations"]
                 .into_iter()
                 .find(|k| o.contains_key(*k));
-            only.filter(|_| matches!(name.and_then(Value::as_str), Some("setProject" | "setSequence")))
+            only.filter(|_| {
+                matches!(
+                    name.and_then(Value::as_str),
+                    Some("setProject" | "setSequence")
+                )
+            })
         });
         let internal = internal.or_else(|| {
             let main =

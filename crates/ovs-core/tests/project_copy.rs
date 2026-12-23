@@ -121,16 +121,28 @@ async fn one_that_is_not_open_and_what_is_refused() {
     let ask = |to: &Path| json!({ "dir": dir, "to": to, "name": "Again" });
     let r = core.post("/api/project/copy", ask(&to)).await;
     assert_eq!(r.status, 200, "{}", r.text());
-    assert_eq!(read(&to.join("project.json"))["assets"].as_object().unwrap().len(), 3);
+    assert_eq!(
+        read(&to.join("project.json"))["assets"]
+            .as_object()
+            .unwrap()
+            .len(),
+        3
+    );
     assert_eq!(core.get("/api/project").await.json()["dir"], json!(other));
 
     let r = core.post("/api/project/copy", ask(&to)).await;
-    assert_eq!((r.status, r.json()["error"]["code"].clone()), (409, json!("NotEmpty")));
+    assert_eq!(
+        (r.status, r.json()["error"]["code"].clone()),
+        (409, json!("NotEmpty"))
+    );
     assert_eq!(read(&to.join("project.json"))["name"], "Again");
     for (body, status) in [
         (ask(&dir.join("inside")), 400),
         (ask(Path::new("somewhere")), 400),
-        (json!({ "dir": tmp.path().join("none"), "to": tmp.path().join("x") }), 404),
+        (
+            json!({ "dir": tmp.path().join("none"), "to": tmp.path().join("x") }),
+            404,
+        ),
         (json!({ "dir": dir }), 400),
     ] {
         let r = core.post("/api/project/copy", body.clone()).await;
