@@ -11,6 +11,7 @@ import { noiseFr, noiseJobsFr } from './fr/noise'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
 import { spokenFr } from './fr/spoken'
+import { pastedFr } from './pasted'
 import { storageFr } from './fr/storage'
 import { trackErrorsFr, trackFr, trackJobsFr } from './fr/track'
 import { wordsFr } from './fr/words'
@@ -400,6 +401,7 @@ export const fr: Messages = {
     tabs: { video: 'Vidéo', effects: 'Effets', colour: 'Couleur', sound: 'Son', speed: 'Vitesse' },
     kind: { video: 'Vidéo', audio: 'Audio', image: 'Image', scene: 'Graphisme', caption: 'Sous-titre', sequence: 'Séquence', blur: 'Zone masquée', adjustment: 'Clip d’effets' },
     moreSelected: (n: number) => s(n, 'autre sélectionné', 'autres sélectionnés'),
+    onlyThis: 'Seul celui-ci change',
     nothingToSet: 'Rien à modifier ici.',
     project: 'Projet',
     projectName: 'Nom',
@@ -413,6 +415,7 @@ export const fr: Messages = {
 
   words: wordsFr,
   spoken: spokenFr,
+  pasted: pastedFr,
 
   tabs: { media: 'Médias', generate: 'Générer', captions: 'Sous-titres', vfx: 'VFX', agent: 'Agent', comments: 'Remarques', history: 'Historique', jobs: 'Tâches' },
 
@@ -1689,7 +1692,8 @@ export const fr: Messages = {
       set_keys: 'Placer des images clés',
       set_speed: 'Modifier la vitesse',
       set_grade: 'Modifier la couleur',
-      copy_grade: 'Copier la couleur sur des clips',
+      copy_settings: 'Copier les réglages sur des clips',
+      replace_clip: 'Remplacer le fichier d’un clip',
       match_grade: 'Harmoniser la couleur',
       add_lut: 'Ajouter une LUT',
       list_luts: 'Lister les LUT',

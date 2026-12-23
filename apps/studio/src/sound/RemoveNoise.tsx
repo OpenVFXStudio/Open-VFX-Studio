@@ -9,6 +9,7 @@ import { formats } from '../i18n/format'
 import { NeedsModelMark } from '../needs/NeedsModel'
 import { askedForModel, openNeedsModel, useHasModel, type Need } from '../needs/state'
 import { HUMAN, useStudio } from '../store'
+import { OnlyThis } from '../workspace/OnlyThis'
 import type { SoundClip } from './inspected'
 import { cleaningOf, type NoiseStatus } from './noise'
 import { patchSound, Row } from './SoundSections'
@@ -39,6 +40,7 @@ export function RemoveNoise({ clip, status, held }: { clip: SoundClip; status: N
   }
   return (
     <div className="noise-tool">
+      <OnlyThis of="sound" />
       {clean ? (
         <Row clip={clip} field="clean" label={m.noise.remove} held={held} />
       ) : (

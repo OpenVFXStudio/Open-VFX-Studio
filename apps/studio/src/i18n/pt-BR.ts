@@ -3,6 +3,7 @@
 import type { Messages, WhyParams } from './en'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
+import { pastedPtBR } from './pasted'
 import { storagePtBR } from './pt-BR/storage'
 
 const f = formatsOf('pt-BR')
@@ -394,6 +395,7 @@ export const ptBR: Messages = {
     tabs: { video: 'Vídeo', effects: 'Efeitos', colour: 'Cor', sound: 'Áudio', speed: 'Velocidade' },
     kind: { video: 'Vídeo', audio: 'Áudio', image: 'Imagem', scene: 'Gráficos', caption: 'Legenda', sequence: 'Sequência', blur: 'Área oculta', adjustment: 'Clipe de ajuste' },
     moreSelected: (x) => `mais ${n(x, 'selecionado', 'selecionados')}`,
+    onlyThis: 'Só este muda',
     nothingToSet: 'Nada para alterar aqui.',
     project: 'Projeto',
     projectName: 'Nome',
@@ -407,6 +409,7 @@ export const ptBR: Messages = {
 
   words: wordsPtBR,
   spoken: spokenPtBR,
+  pasted: pastedPtBR,
 
   tabs: { media: 'Mídia', generate: 'Gerar', captions: 'Legendas', vfx: 'VFX', agent: 'Agente', comments: 'Comentários', history: 'Histórico', jobs: 'Tarefas' },
 
@@ -1676,7 +1679,8 @@ export const ptBR: Messages = {
       set_keys: 'Definir keyframes',
       set_speed: 'Alterar a velocidade',
       set_grade: 'Alterar a cor',
-      copy_grade: 'Copiar a cor para clipes',
+      copy_settings: 'Copiar os ajustes para clipes',
+      replace_clip: 'Substituir o arquivo de um clipe',
       match_grade: 'Igualar a cor',
       add_lut: 'Adicionar um LUT',
       list_luts: 'Listar os LUTs',

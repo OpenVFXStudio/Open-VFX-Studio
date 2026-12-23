@@ -27,6 +27,8 @@ import { LicenceCheckDialog } from './LicenceCheckDialog'
 import { ReadAsDialog } from '../subtitles/ReadAsDialog'
 import { MakeAgainDialog } from './MakeAgainDialog'
 import { NeedsModelCard } from '../needs/NeedsModel'
+import { ExchangeDialog } from '../timeline/ExchangeDialog'
+import { PasteDialog } from '../timeline/PasteDialog'
 import { SaveStrip } from './SaveStrip'
 import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
@@ -238,6 +240,8 @@ export function Layout() {
         <ReadAsDialog />
       <MakeAgainDialog />
       <NeedsModelCard />
+      <PasteDialog />
+      <ExchangeDialog />
       <Toast />
     </div>
   )

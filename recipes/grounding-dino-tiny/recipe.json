@@ -11,7 +11,7 @@
   "license": "Apache-2.0",
   "commercial": true,
   "reviewed": true,
-  "vramGb": 2,
+  "vramGb": 3,
   "diskGb": 0.7,
   "platforms": {
     "windows-nvidia": "works",

@@ -1,6 +1,7 @@
 // 한국어. Style and terms: DESIGN.md (Open-VFX-Studio-dev) §7 (해요체 for messages, short nouns for buttons and menus).
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
+import { pastedKo } from './pasted'
 import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
@@ -409,6 +410,7 @@ export const ko: Messages = {
     tabs: { video: '영상', effects: '효과', colour: '색', sound: '소리', speed: '속도' },
     kind: { video: '영상', audio: '오디오', image: '이미지', scene: '그래픽', caption: '자막', sequence: '시퀀스', blur: '가린 부분', adjustment: '조정 클립' },
     moreSelected: (n: number) => `${n}개 더 선택됨`,
+    onlyThis: '이 클립만 바뀌어요',
     nothingToSet: '여기서 바꿀 것이 없어요.',
     project: '프로젝트',
     projectName: '이름',
@@ -422,6 +424,7 @@ export const ko: Messages = {
 
   words: wordsKo,
   spoken: spokenKo,
+  pasted: pastedKo,
 
   tabs: { media: '미디어', generate: '생성', captions: '자막', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
@@ -1681,7 +1684,8 @@ export const ko: Messages = {
       set_keys: '키프레임 설정',
       set_speed: '속도 변경',
       set_grade: '색 보정',
-      copy_grade: '색 보정 복사',
+      copy_settings: '클립 설정 복사',
+      replace_clip: '클립 파일 바꾸기',
       match_grade: '색 맞춤',
       add_lut: 'LUT 추가',
       list_luts: 'LUT 목록 확인',

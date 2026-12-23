@@ -13,14 +13,28 @@ import { lightInkOn } from '../timeline/draw'
 import { nameIsTag, trackName, trackTag } from '../timeline/rows'
 import { beatsOf, markedBeats, useBeats } from './beats'
 import { duckedBy, duckOps, switchDuck } from './ducking'
+import { OnlyThis } from '../workspace/OnlyThis'
+import { differs, othersOf, setItemOp, togetherOps, type Change } from '../workspace/together'
 import { useSoundClip, type SoundClip } from './inspected'
 
 type Field = Exclude<keyof ClipSound, 'oneVoice'>
 const BANDS = ['low', 'mid', 'high'] as const
 const VOICE = ['even', 'clarity'] as const
 
-export const patchSound = ({ sequence, item }: SoundClip, sound: (Partial<Record<Field, number>> & { oneVoice?: true | null }) | null) =>
-  void useStudio.getState().applyLocal([{ op: 'setItem', sequence: sequence.id, item: item.id, patch: { sound }, expect: item.version } as Op])
+type SoundPatch = Partial<Record<Field, number>> & { oneVoice?: true | null }
+export const patchSound = ({ sequence, item }: SoundClip, sound: SoundPatch | null) => void useStudio.getState().applyLocal([setItemOp(sequence.id, item, { sound })])
+
+const othersHeard = (id: string) => othersOf(useStudio.getState(), id, (c) => c.sound)
+/** One of its numbers, on the other chosen clips that are heard too. */
+const turnSound = ({ sequence, item }: SoundClip, sound: SoundPatch, change: Change) => void useStudio.getState().applyLocal(togetherOps(sequence.id, item, { sound }, change, othersHeard(item.id)))
+/** Takes these off it and off the other chosen ones, where they are set. */
+export const clearSound = ({ sequence, item }: SoundClip, fields: readonly Field[]) =>
+  void useStudio.getState().applyLocal(
+    [item, ...othersHeard(item.id).map((c) => c.item)].flatMap((i) => {
+      const had = i.type === 'clip' ? fields.filter((k) => i.sound?.[k]) : []
+      return had.length ? [setItemOp(sequence.id, i, { sound: { ...Object.fromEntries(had.map((k) => [k, 0])), ...(had.includes('clean') ? { oneVoice: null } : {}) } })] : []
+    }),
+  )
 
 /** The ops that give every other clip of the track with sound the tone of `item`, off settings too; each keeps its pan. */
 export function toneOnTrackOps({ project, sequence, track, item }: SoundClip): Op[] {
@@ -36,19 +50,23 @@ export function toneOnTrackOps({ project, sequence, track, item }: SoundClip): O
 
 export function Row({ clip, field, label, held }: { clip: SoundClip; field: Field; label: string; held: boolean }) {
   const m = useT()
+  // Remove noise is one clip's: its sound is made by a model first.
+  const others = field === 'clean' ? [] : othersHeard(clip.item.id)
+  const value = clip.item.sound?.[field] ?? 0
   const shape =
     field === 'pan' ? { min: -100, max: 100, step: 1, factor: 100 } : field === 'low' || field === 'mid' || field === 'high' ? { min: -12, max: 12, step: 0.5, unit: m.properties.unit.db } : { min: 0, max: 100, step: 1, factor: 100, unit: m.properties.unit.percent }
   return (
     <KeyedRow
       id={field}
       label={label}
-      keyed={clip.item.sound?.[field] ?? 0}
+      keyed={value}
+      mixed={others.length > 0 && differs(value, others, 'sound', field, 0)}
       keyFrame={0}
       range={{ from: 0, to: 0 }}
       onItem
       keys={false}
       held={held}
-      onChange={(v) => typeof v === 'number' && patchSound(clip, { [field]: v })}
+      onChange={(v, change) => typeof v === 'number' && (field === 'clean' ? patchSound(clip, { [field]: v }) : turnSound(clip, { [field]: v }, change))}
       onJump={() => {}}
       {...shape}
     />
@@ -82,14 +100,14 @@ function Tools({ fields, making, children }: { fields: readonly (typeof TONE_FIE
   const held = useStudio(agentBusy)
   if (!clip) return null
   const tone = toneOf(clip.item.sound) ?? {}
-  const set = fields.some((k) => tone[k])
+  const set = fields.some((k) => tone[k] || othersHeard(clip.item.id).some((c) => c.item.type === 'clip' && c.item.sound?.[k]))
   return (
     <div className="snd-tools" key={clip.item.id}>
       {fields.map((k) => (
         <Row key={k} clip={clip} field={k} label={m.sound.field[k]} held={held} />
       ))}
       {set && (
-        <button type="button" className="snd-reset" disabled={held} onClick={() => patchSound(clip, Object.fromEntries(fields.map((k) => [k, 0])))}>
+        <button type="button" className="snd-reset" disabled={held} onClick={() => clearSound(clip, fields)}>
           {m.sound.reset}
         </button>
       )}
@@ -157,6 +175,7 @@ export function BeatSection() {
   const text = !item.beats ? m.sound.beatsHint : found === undefined || found === 'finding' ? m.sound.findingBeats : found?.beats.length ? m.sound.beatsFound(Math.round(found.bpm), markedBeats(item).length) : m.sound.noBeats
   return (
     <div className="snd-tools" key={item.id}>
+      <OnlyThis of="sound" />
       <label className="snd-check">
         <input
           type="checkbox"

@@ -55,6 +55,8 @@ export interface InspectorSection extends Part {
   folded?: true
   /** Without a heading: the first thing in a tab, that needs no name of its own (scopes, wheels). */
   bare?: true
+  /** Its settings go on the clip shown alone: said while more are chosen that have them. */
+  alone?: 'picture' | 'looks' | 'sound'
   /** Before the tab's own rows rather than after them. */
   first?: true
 }

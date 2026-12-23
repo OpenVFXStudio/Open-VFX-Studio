@@ -43,6 +43,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
       ...(item.type === 'clip' ? [entry('freezeFrame', s, m), entry('saveFrame', s, m)] : []),
       entry('cut', s, m, { separatorBefore: true }),
       entry('copy', s, m),
+      ...(command('pasteSettings').enabled(s) ? [entry('pasteSettings', s, m)] : []),
       entry('duplicate', s, m),
       ...(item.type === 'clip' || item.type === 'scene' ? [entry('adjustment', s, m)] : []),
       ...(command('copyKeys').enabled(s) || command('pasteKeys').enabled(s) ? [entry('copyKeys', s, m, { separatorBefore: true }), entry('pasteKeys', s, m)] : []),
@@ -51,7 +52,8 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
       // Only what this kind of thing can do.
       ...(item.type === 'clip'
         ? [
-            entry('detach', s, m, { separatorBefore: true }),
+            ...(command('exchange').enabled(s) ? [entry('exchange', s, m, { separatorBefore: true })] : []),
+            entry('detach', s, m, { separatorBefore: !command('exchange').enabled(s) }),
             ...(item.link !== undefined && !command('link').enabled(s) ? [entry('unlink', s, m)] : [entry('link', s, m)]),
             ...(command('resync').enabled(s) ? [entry('resync', s, m)] : []),
           ]

@@ -2751,6 +2751,11 @@ button.danger:hover:not(:disabled) {
 }
 
 /* The playhead is not on the item: its keyed rows are greyed; said once here, never as a line under each row. */
+.only-this {
+  margin: 0 0 var(--sp-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
 .props-off {
   flex: none;
   padding: 1px var(--sp-2);
