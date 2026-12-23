@@ -13,7 +13,7 @@ use common::*;
 use futures::{SinkExt, StreamExt};
 use ovs_core::recording::Clock;
 use ovs_core::recording::manifest::{self, Manifest, ManifestSource};
-use ovs_core::recording::state::SourceKind;
+use ovs_core::recording::state::{SourceKind, Voice};
 use ovs_core::settings::{Settings, save_settings};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
@@ -1034,6 +1034,7 @@ fn write_recording(
                     "audio/webm".into()
                 },
                 start_ms: Some(*start_ms),
+                captured_at: None,
                 bytes: data.len() as u64,
                 ended_early: false,
             }
@@ -1050,6 +1051,7 @@ fn write_recording(
             sources,
             sequence: None,
             timeline: None,
+            voice: None,
         },
     )
     .unwrap();
@@ -1222,6 +1224,150 @@ async fn recovery_recordings(core: &Core) -> Vec<Value> {
         .as_array()
         .unwrap_or_else(|| panic!("recordings in {}", r.text()))
         .clone()
+}
+
+// --- a voice while the timeline plays -----------------------------------------------------------------------------
+
+fn voice_body(at: i64) -> Value {
+    json!({
+        "sources": { "screen": "none", "mic": "default" },
+        "voice": { "at": at },
+        "actor": { "kind": "human", "name": "user" }
+    })
+}
+
+/// The mic's file and a manifest that says when it began and when the timeline did, as the shell leaves them.
+fn write_voice(folder: &Path, id: &str, at: i64, before_ms: f64) {
+    write_recording(
+        folder,
+        id,
+        1_796_778_000_000,
+        "stopped",
+        &[(SourceKind::Mic, 1.0, audio())],
+    );
+    let mut m = manifest::read(folder).unwrap();
+    m.sources[0].captured_at = Some(1_796_778_000_000.0);
+    m.voice = Some(Voice {
+        at,
+        played_at: Some(1_796_778_000_000.0 + before_ms),
+    });
+    manifest::write(folder, &m).unwrap();
+}
+
+/// (track, start, in, heard) of every clip of the sequence.
+async fn clips_of(core: &Core, seq: &str) -> Vec<(String, i64, i64, bool)> {
+    let s = core.get(&format!("/api/sequence/{seq}")).await.json();
+    let mut out = vec![];
+    for t in s["tracks"].as_array().unwrap() {
+        for i in t["items"].as_array().unwrap() {
+            out.push((
+                t["name"].as_str().unwrap().to_string(),
+                i["start"].as_i64().unwrap(),
+                i["in"].as_i64().unwrap(),
+                i["audio"] != json!(false),
+            ));
+        }
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_is_the_mic_alone_and_has_no_pause() {
+    let core = Core::boot().await;
+    let _ = rec_project(&core).await;
+    let mut rec = FakeRecorder::start(&core).await;
+    for bad in [
+        json!({ "sources": { "mic": "default" }, "voice": { "at": 0 } }),
+        json!({ "sources": { "screen": "none" }, "voice": { "at": 0 } }),
+        json!({ "sources": { "screen": "none", "mic": "default", "webcam": "cam-1" }, "voice": { "at": 0 } }),
+        json!({ "sources": { "screen": "none", "mic": "default" }, "voice": { "at": -1 } }),
+        json!({ "sources": { "screen": "none", "mic": "default" }, "voice": { "at": 0 }, "timeline": false }),
+    ] {
+        let mut b = bad.clone();
+        b["actor"] = json!({ "kind": "human", "name": "user" });
+        let r = as_recorder(&core, &rec.key, "/api/recordings", b).await;
+        assert_eq!(r.status, 400, "{bad}: {}", r.text());
+    }
+    let (id, _, _) = recording_now(&core, &mut rec, voice_body(45)).await;
+    let v = view(&core, &id).await;
+    assert_eq!(v["voice"], json!({ "at": 45 }));
+    let p = core
+        .post(&format!("/api/recordings/{id}/pause"), json!({}))
+        .await;
+    assert_eq!(p.status, 409, "{}", p.text());
+    // The studio says when it began to play; its first word counts.
+    for at in [5000.5, 9000.0] {
+        let r = core
+            .post(&format!("/api/recordings/{id}/played"), json!({ "at": at }))
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        assert_eq!(r.json()["voice"], json!({ "at": 45, "playedAt": 5000.5 }));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_lands_where_it_began_and_the_next_one_silences_it() {
+    let core = Core::boot().await;
+    let (project, seq, fps) = rec_project(&core).await;
+    let mut rec = FakeRecorder::start(&core).await;
+    let mut takes = vec![];
+    for early in [false, true] {
+        let (id, dir, _) = recording_now(&core, &mut rec, voice_body(60)).await;
+        let folder = project.join(&dir);
+        write_voice(&folder, &id, 60, 500.0);
+        // The second time the microphone is pulled out: what was said is there all the same.
+        let mut m = manifest::read(&folder).unwrap();
+        m.sources[0].ended_early = early;
+        manifest::write(&folder, &m).unwrap();
+        stop_and_save(&core, &mut rec, &id).await;
+        let v = settled(&core, &id).await;
+        assert_eq!(v["phase"], "done", "{v}");
+        takes.push(v["result"].clone());
+    }
+    let from = (fps / 2.0) as i64;
+    assert_eq!(
+        clips_of(&core, &seq).await,
+        [
+            ("A1".into(), 60, from, false),
+            ("Voice".into(), 60, from, true)
+        ]
+    );
+    assert_eq!(takes[0]["endedEarly"], Value::Null);
+    assert_eq!(takes[1]["endedEarly"], json!(["mic"]));
+    assert_eq!(takes[0]["muted"], Value::Null);
+    assert_eq!(takes[1]["muted"], json!([takes[0]["clips"][0]["clip"]]));
+    // One step: the older take is heard again (the new one's file stays in the media library).
+    let h = core.get("/api/history").await.json();
+    let last = h["entries"].as_array().unwrap().last().unwrap()["id"].clone();
+    let u = core
+        .post(
+            "/api/undo",
+            json!({ "entryId": last, "actor": { "kind": "human", "name": "user" } }),
+        )
+        .await;
+    assert_eq!(u.status, 200, "{}", u.text());
+    assert_eq!(clips_of(&core, &seq).await, [("A1".into(), 60, from, true)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_cut_off_by_a_crash_is_placed_where_it_began() {
+    let core = Core::boot().await;
+    let (project, seq, fps) = rec_project(&core).await;
+    let leaf = "2026-12-23_10-00-00";
+    write_voice(
+        &project.join("media/recordings").join(leaf),
+        "v-1",
+        75,
+        200.0,
+    );
+    let p = core
+        .post(&format!("/api/recovery/recordings/{leaf}/place"), json!({}))
+        .await;
+    assert_eq!(p.status, 200, "{}", p.text());
+    assert_eq!(
+        clips_of(&core, &seq).await,
+        [("A1".into(), 75, (fps / 5.0).round() as i64, true)]
+    );
 }
 
 // --- saving -------------------------------------------------------------------------------------------------

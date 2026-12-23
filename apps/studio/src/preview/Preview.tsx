@@ -10,6 +10,11 @@ import { Overlay } from './Overlay'
 import { BeforeBadge, SafeAreas, useFullScreenEnds, ViewerHead } from './ViewerHead'
 import { clampPan, fitZoom, plainLooks, useViewer, zoomTo, type Pan } from './viewer'
 import { usePreviewPrefs } from './prefs'
+import { useVoiceTake } from '../voice/useVoiceTake'
+import { voiceTake } from '../voice/taking'
+import { stopVoice } from '../voice/take'
+import { VoiceButton } from '../voice/VoiceButton'
+import { VoiceOverPicture } from '../voice/VoiceOverPicture'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { AdjustmentLayer } from './Adjustment'
@@ -184,7 +189,7 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
   }, [onElement, layer.itemId, layer.type])
   // Rendered again when they change: an element that no audio context carries is told here (soundGraph.ts).
   usePreviewPrefs((s) => s.volume)
-  usePreviewPrefs((s) => s.muted)
+  usePreviewPrefs((s) => s.muted || s.hushed)
   // A sound the core has made is stereo, as the render reads it; a file of one channel is a little quieter there than a browser plays it.
   const spread = channelGain(useChannels(layer.type === 'audio' && layer.speedSound && !layer.meanwhile ? null : layer.assetId))
   useEffect(() => {
@@ -659,7 +664,8 @@ export function Preview() {
   const fps = project?.fps ?? 30
   // Near the end of a loop, its first frame's sound, videos and scenes wait in elements of their own (transport.ts).
   const range = useStudio((s) => s.range)
-  const loop = useStudio((s) => s.loop)
+  // A voice being recorded plays straight on: no loop, no end.
+  const loop = useStudio((s) => s.loop && !voiceTake(s))
   const second = useTwins((s) => s.second)
   const span = useMemo(() => playSpan(range, end), [range, end])
   const near = loop && nearLoop(playhead, rate, span, end, fps)
@@ -704,17 +710,22 @@ export function Preview() {
     useStudio.setState({ playing: rate !== 0 })
     return () => useStudio.setState({ playing: false })
   }, [rate])
+  const voice = useVoiceTake({ rate, setRate, pos, fps })
   useEffect(() => {
     if (rate === 0) return
     let last = performance.now()
+    voice.began()
     /** Calls off the early start of what waits at the loop's start. */
     let early: ((back: boolean) => void) | null = null
     const tick = (now: number) => {
       // A frame's timestamp is when it began, which can be just before `last`: never run the clock backwards.
       const by = (Math.max(0, now - last) / 1000) * fps * rate
       last = Math.max(last, now)
-      const { range, loop } = useStudio.getState()
-      const to = advance(pos.current, by, playSpan(range, end), end, loop)
+      const st = useStudio.getState()
+      const { range } = st
+      const taking = voiceTake(st) !== null
+      const loop = st.loop && !taking
+      const to = taking ? advance(pos.current, by, { from: 0, to: 0 }, 0, false) : advance(pos.current, by, playSpan(range, end), end, loop)
       pos.current = to.pos
       if (to.stop) {
         useStudio.getState().setPlayhead(pos.current)
@@ -740,7 +751,9 @@ export function Preview() {
       if (!early && left < (lead ? 2 : 1.5) * LEAD_SEC) early = startWaiting(() => waiting.current, rate, lead)
       // Before the playhead moves: the media of the frame it moves to is kept to this.
       transportClock.pos = pos.current
-      useStudio.getState().setPlayhead(Math.floor(pos.current))
+      // The store refuses everybody else's moves meanwhile.
+      if (taking) useStudio.setState({ playhead: Math.floor(pos.current) })
+      else useStudio.getState().setPlayhead(Math.floor(pos.current))
     }
     const endTicks = onEveryTick(tick)
     return () => {
@@ -768,13 +781,14 @@ export function Preview() {
   }
   /** Play/pause. */
   const toggle = () => {
+    if (stopVoice()) return
     if (locked()) return setRate(0)
     if (rate !== 0) return setRate(0)
     toStart()
     setRate(1)
   }
   const step = (d: number) => {
-    if (locked()) return
+    if (locked() || voiceTake(useStudio.getState())) return
     setRate(0)
     useStudio.getState().setPlayhead(playhead + d)
   }
@@ -876,6 +890,7 @@ export function Preview() {
           <ControlEditor />
         </div>
         <BeforeBadge />
+        <VoiceOverPicture />
       </div>
       <div ref={bar} className="transport">
         <div className="transport-time">
@@ -906,6 +921,7 @@ export function Preview() {
           <button className="icon loop" aria-label={range ? m.preview.loopRange : m.preview.loopAll} title={range ? m.preview.loopRange : m.preview.loopAll} aria-pressed={loop} onClick={toggleLoop}>
             <Icon d="M17 2.5l3.5 3.5L17 9.5M3.5 11V9.5A3.5 3.5 0 0 1 7 6h13.5M7 21.5L3.5 18 7 14.5M20.5 13v1.5A3.5 3.5 0 0 1 17 18H3.5" />
           </button>
+          <VoiceButton />
         </div>
         <PreviewVolume />
       </div>

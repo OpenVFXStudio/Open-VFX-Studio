@@ -1,5 +1,6 @@
 // French: the Noise section of the Sound tab (noise.ts).
 import type { noiseEn, noiseJobsEn } from '../noise'
+import type { voiceEn } from '../voice'
 
 export const noiseFr: typeof noiseEn = {
   title: 'Bruit',
@@ -20,3 +21,11 @@ export const noiseFr: typeof noiseEn = {
 }
 
 export const noiseJobsFr: typeof noiseJobsEn = { 'clean-sound': (s) => `Débruitage : ${s}` }
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voiceFr: typeof voiceEn = {
+  record: 'Capturer la voix',
+  which: 'Choisir le micro',
+  silent: 'La vidéo est lue sans le son pendant que vous parlez.',
+  micGone: 'Le microphone a été débranché. Ce que vous avez dit est gardé.',
+}

@@ -7,6 +7,7 @@ import type { noiseEn, noiseJobsEn } from '../noise'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import { lead, mid } from './say'
+import type { voiceEn } from '../voice'
 
 export const collectionJa: typeof collectionEn = {
   collection: {
@@ -167,4 +168,12 @@ export const trackJobsJa: typeof trackJobsEn = {
   steady: (s) => `手ブレ補正: ${s}`,
   follow: (s) => `トラッキング: ${s}`,
   'steady-preview': (s) => `再生の準備: ${s}`,
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voiceJa: typeof voiceEn = {
+  record: '声を録音',
+  which: 'マイクを選択',
+  silent: '話している間、動画の音は出ません。',
+  micGone: 'マイクの接続が切れました。そこまでに話した内容は残っています。',
 }

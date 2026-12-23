@@ -3,7 +3,7 @@ import type { Messages } from './en'
 import { agent } from './de/agent'
 import { editing } from './de/editing'
 import { making } from './de/making'
-import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
+import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, voiceDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
 import { f } from './de/say'
 import { storageDe } from './de/storage'
 
@@ -24,6 +24,7 @@ export const de: Messages = {
   projectSettings: projectDe,
   filters: filtersDe,
   noise: noiseDe,
+  voice: voiceDe,
 
   loading: {
     recent: 'Letzte Projekte werden geladen',

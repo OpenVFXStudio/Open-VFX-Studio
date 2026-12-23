@@ -173,6 +173,8 @@ pub enum Action {
     Resume,
     Stop,
     Fail { code: String, message: String },
+    /// A voice: the timeline began to play at this time (epoch ms).
+    Played(f64),
 }
 
 struct Registration {
@@ -665,6 +667,7 @@ impl RecorderHub {
                 r.stop(now).map_err(wrong)?;
                 (r.phase == Phase::Saving).then_some("stop")
             }
+            Action::Played(at) => r.played(*at).map(|_| None).map_err(wrong)?,
             Action::Fail { code, message } => {
                 r.fail(code, message, now).map(|_| None).map_err(wrong)?
             }

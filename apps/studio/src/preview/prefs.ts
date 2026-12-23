@@ -24,6 +24,8 @@ type PreviewPrefs = {
   toolsOpen: boolean
   volume: number
   muted: boolean
+  /** Silent for the time of a voice's recording (voice/), so that the microphone does not hear the project. */
+  hushed: boolean
   setTool(tool: Tool): void
   setToolsOpen(open: boolean): void
   setVolume(volume: number): void
@@ -35,6 +37,7 @@ export const usePreviewPrefs = create<PreviewPrefs>((set) => ({
   toolsOpen: read(TOOLS_KEY) !== 'closed',
   volume: savedVolume(),
   muted: false,
+  hushed: false,
   setTool: (tool) => set({ tool }),
   setToolsOpen: (toolsOpen) => {
     write(TOOLS_KEY, toolsOpen ? 'open' : 'closed')

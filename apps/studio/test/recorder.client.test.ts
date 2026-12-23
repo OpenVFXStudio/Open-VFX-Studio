@@ -66,6 +66,7 @@ function setup(opts: { reply?: (method: string, path: string, body: unknown) => 
       log.push(`ui ${m}`)
     }),
     phase: vi.fn(),
+    live: vi.fn(),
     onDiskError: (cb) => {
       diskListener = cb
       return () => {
@@ -74,8 +75,9 @@ function setup(opts: { reply?: (method: string, path: string, body: unknown) => 
     },
   }
   const capture: CaptureLike = {
-    start: vi.fn(async (_s, open?: (files: { kind: 'screen' | 'systemSound' | 'webcam' | 'mic'; file: string; mime: string }[]) => Promise<void>) => {
+    start: vi.fn(async (_s, open?: (files: { kind: 'screen' | 'systemSound' | 'webcam' | 'mic'; file: string; mime: string }[]) => Promise<void>, voice?: { ready(): Promise<void> }) => {
       log.push('capture.start')
+      await voice?.ready()
       await open?.([{ kind: 'screen', file: 'screen.rec.mkv', mime: 'video/x-matroska;codecs=avc1' }])
     }),
     pause: vi.fn(() => {
@@ -93,6 +95,7 @@ function setup(opts: { reply?: (method: string, path: string, body: unknown) => 
   const waits: number[] = []
   let release: (() => void) | null = null
   let holdCountdown = false
+  let beat: (() => void) | null = null
   const deps: RecorderDeps = {
     bridge,
     capture,
@@ -111,6 +114,12 @@ function setup(opts: { reply?: (method: string, path: string, body: unknown) => 
       })
     },
     now: () => 5_000,
+    every: (_ms, fn) => {
+      beat = fn
+      return () => {
+        beat = null
+      }
+    },
   }
   const client = runRecorder(deps)
   const emit = (ev: Ev) => listener!(ev)
@@ -131,6 +140,8 @@ function setup(opts: { reply?: (method: string, path: string, body: unknown) => 
       holdCountdown = true
     },
     tick: () => release?.(),
+    beat: () => beat?.(),
+    beats: () => beat !== null,
     gateFinish: () => {
       let open!: () => void
       finishGate = new Promise((r) => (open = r))
@@ -209,6 +220,56 @@ describe('runRecorder', () => {
     expect(t.log.indexOf('open')).toBeLessThan(t.log.indexOf('POST /api/recordings/r1/started'))
     expect(t.client.getState()).toMatchObject({ mode: 'recording', paused: false })
     expect(t.bridge.phase).toHaveBeenLastCalledWith('recording')
+  })
+
+  const VOICE = view({ by: { kind: 'human', name: 'user' }, voice: { at: 90 }, sources: { screen: null, systemSound: false, webcam: null, mic: { id: 'mic1', name: 'USB Mic' } } })
+
+  it('a voice: the mic first, then 3-2-1 told to the studio, which shows it; no bar of its own', async () => {
+    const t = setup()
+    t.hold()
+    t.command({ do: 'start', recording: VOICE })
+    await vi.waitFor(() => expect(t.bridge.live).toHaveBeenLastCalledWith({ count: 3, level: 0.25 }))
+    expect(t.capture.start).toHaveBeenCalledTimes(1)
+    expect(t.bridge.open).not.toHaveBeenCalled()
+    t.tick()
+    await settle()
+    t.beat()
+    expect(t.bridge.live).toHaveBeenLastCalledWith({ count: 2, level: 0.25 })
+    t.tick()
+    await settle()
+    t.tick()
+    await vi.waitFor(() => expect(t.posts().some((p) => p.path === '/api/recordings/r1/started')).toBe(true))
+    t.beat()
+    expect(t.bridge.live).toHaveBeenLastCalledWith({ count: 0, level: 0.25 })
+    t.command({ do: 'stop', recording: { ...VOICE, phase: 'saving' } })
+    await vi.waitFor(() => expect(t.client.getState()).toEqual({ mode: 'hidden' }))
+    t.beat()
+    expect(t.beats()).toBe(false)
+    expect(vi.mocked(t.bridge.ui).mock.calls.flat()).not.toContain('bar')
+  })
+
+  it('a voice stopped in the countdown ends it there and then, with nothing opened', async () => {
+    const t = setup()
+    t.hold()
+    t.command({ do: 'start', recording: VOICE })
+    await vi.waitFor(() => expect(t.bridge.live).toHaveBeenCalled())
+    t.command({ do: 'stop', recording: { ...VOICE, phase: 'saving' } })
+    await vi.waitFor(() => expect(t.posts().at(-1)).toMatchObject({ path: '/api/recordings/r1/failed', body: { code: 'NothingRecorded' } }))
+    await settle()
+    expect(t.posts().filter((p) => p.path.endsWith('/failed'))).toHaveLength(1)
+    expect(t.bridge.open).not.toHaveBeenCalled()
+    expect(t.client.getState()).toEqual({ mode: 'hidden' })
+    // The next one begins as ever.
+    t.command({ do: 'start', recording: { ...VOICE, id: 'r2' } })
+    await vi.waitFor(() => expect(t.capture.start).toHaveBeenCalledTimes(2))
+  })
+
+  it('a voice whose mic is refused leaves the word to the studio', async () => {
+    const t = setup()
+    vi.mocked(t.capture.start).mockRejectedValueOnce({ code: 'NoPermission', message: 'no', device: 'mic' })
+    t.command({ do: 'start', recording: VOICE })
+    await vi.waitFor(() => expect(t.posts().at(-1)).toMatchObject({ path: '/api/recordings/r1/failed', body: { code: 'NoPermission' } }))
+    await vi.waitFor(() => expect(t.client.getState()).toEqual({ mode: 'hidden' }))
   })
 
   it('pause and resume commands drive the capture; the bar’s buttons ask the core', async () => {

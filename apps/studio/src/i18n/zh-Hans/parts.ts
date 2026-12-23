@@ -2,6 +2,7 @@
 // filters.ts, noise.ts, track.ts, needs.ts, collection.ts, project.ts, alerts.ts, own.ts).
 import type { Messages } from '../en'
 import { z } from './space'
+import type { voiceEn } from '../voice'
 
 export const words: Messages['words'] = {
   captions: '字幕',
@@ -416,4 +417,12 @@ export const own: Messages['own'] = {
       props: { where: '上海·武康路', when: '早上 7:40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voice: typeof voiceEn = {
+  record: '录制人声',
+  which: '选择麦克风',
+  silent: '您说话时，视频播放不出声。',
+  micGone: '麦克风已断开。已说的内容已保留。',
 }

@@ -59,6 +59,25 @@ describe('SourceFiles', () => {
     return dir
   }
 
+  it('a voice: the manifest says from which frame, when its first sound was made and when the timeline began', () => {
+    const dir = folder()
+    const f = new SourceFiles(dir, { ...INFO, ...placementOf({ sequence: 's1', timeline: true, voice: { at: 90 } }) })
+    f.open('mic', 'mic.rec.webm', 'audio/webm;codecs=opus')
+    expect(manifest(dir).voice).toEqual({ at: 90 })
+    f.started('mic', 12.5, 5_000.5)
+    expect(manifest(dir).sources[0]).toMatchObject({ startMs: 12.5, capturedAt: 5_000.5 })
+    f.played({ at: 90, playedAt: 5_250 })
+    expect(manifest(dir).voice).toEqual({ at: 90, playedAt: 5_250 })
+    // Not a voice: nothing of it.
+    const other = folder()
+    const g = new SourceFiles(other, { ...INFO, ...placementOf({ timeline: true, voice: null }) })
+    g.open('mic', 'mic.rec.webm', 'audio/webm;codecs=opus')
+    g.started('mic', 1)
+    g.played({ at: 1, playedAt: 2 })
+    expect(manifest(other)).not.toHaveProperty('voice')
+    expect(manifest(other).sources[0]).not.toHaveProperty('capturedAt')
+  })
+
   it('writes the manifest in the core shape from the first open', () => {
     const dir = folder()
     const f = new SourceFiles(dir, INFO)

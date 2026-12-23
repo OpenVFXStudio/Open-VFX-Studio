@@ -12,6 +12,7 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import type { wordsEn } from '../words'
+import type { voiceEn } from '../voice'
 
 const f = formatsOf('pt-BR')
 /** "1 legenda", "3 legendas", "0 legendas". */
@@ -445,4 +446,12 @@ export const ownPtBR: Messages['own'] = {
       props: { where: 'São Paulo, Brasil', when: '7h40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voicePtBR: typeof voiceEn = {
+  record: 'Gravar voz',
+  which: 'Escolher microfone',
+  silent: 'O vídeo toca sem som enquanto você fala.',
+  micGone: 'O microfone foi desconectado. O que você disse está guardado.',
 }

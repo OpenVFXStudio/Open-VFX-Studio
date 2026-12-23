@@ -5799,6 +5799,11 @@
             "minLength": 1,
             "description": "\"default\", \"none\", or a microphone id"
           },
+          "voiceAtSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "A voice over the video: the timeline plays from this second (its sound off) and only the microphone is recorded, then placed there"
+          },
           "note": {
             "type": "string",
             "description": "Why you record, shown to the user when they are asked"

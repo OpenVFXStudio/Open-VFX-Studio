@@ -12,6 +12,7 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
+import type { voiceEn } from '../voice'
 
 export const F = formatsOf('zh-Hant')
 /** A size the core sends as a plain number, up to two digits after the point. */
@@ -429,4 +430,12 @@ export const own: typeof ownEn = {
       props: { where: '台北，大稻埕', when: '上午 7:40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voice: typeof voiceEn = {
+  record: '錄製人聲',
+  which: '選擇麥克風',
+  silent: '您說話時，影片播放沒有聲音。',
+  micGone: '麥克風已中斷連線。已說的內容會保留。',
 }
