@@ -27,7 +27,7 @@ import { channelGain } from '@ovs/project/levels'
 import { useFollowDucking } from '../sound/ducking'
 import { useLiveSound } from '../sound/live'
 import { useChannels } from './channels'
-import { dropSound, IDENTITY, playSound, silence } from './soundGraph'
+import { dropSound, IDENTITY, playSound, restAudio, silence } from './soundGraph'
 import { cutGroups, CutStage, Placed } from './CutStage'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
 import { effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, steadyRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
@@ -36,6 +36,8 @@ import { onEveryTick, windowHidden } from './ticker'
 import { playSpan, toggleLoop } from '../timeline/marks'
 import { command, tooltip, withKey, type CommandId } from '../timeline/commands'
 import { dialogOpen } from '../ui/dialogKeys'
+import { letGo } from '../ui/letGo'
+import { Video } from '../ui/Video'
 import { useOrbBeside } from '../workspace/orbRoom'
 import { useWorkspace } from '../workspace/state'
 import '../styles/viewer.css'
@@ -189,7 +191,12 @@ function Media({ layer, url, at, play = at, frame, fps, rate, clock = { base: 0,
   const spread = channelGain(useChannels(layer.type === 'audio' && layer.speedSound && !layer.meanwhile ? null : layer.assetId))
   useEffect(() => {
     const el = ref.current
-    return () => void (el && dropSound(el))
+    return () => {
+      // Off the page for good, not only moved on it or its effects run again.
+      if (!el || el.isConnected) return
+      dropSound(el)
+      letGo(el)
+    }
   }, [])
   useEffect(() => {
     const el = ref.current
@@ -496,7 +503,7 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
       {/* Always this box, graded or not: a first colour edit keeps the same element (no reload). */}
       <GradedMedia style={inner} enabled={graded && !effect?.shown} values={layer.values} chroma={uncut || effect?.shown ? undefined : layer.chroma} source={url} id={layer.itemId}>
         {path ? (
-          <video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          <Video src={url} muted playsInline preload="auto" onLoadedMetadata={(e) => setMedia(sizeOf(e.currentTarget.videoWidth, e.currentTarget.videoHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         ) : (
           <img src={url} alt="" onLoad={(e) => setMedia(sizeOf(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         )}
@@ -508,6 +515,9 @@ function ImageLayer({ layer, mt, W, H, effect }: { layer: Extract<PlayerLayer, {
 }
 
 type SceneLayer = Extract<PlayerLayer, { type: 'scene' }>
+/** How long after playback ends the audio context rests (soundGraph.ts): the meters have fallen by then. */
+const AUDIO_REST_MS = 2000
+
 /** What waits at a loop's start (transport.ts). */
 type ParkedLayer = Extract<PlayerLayer, { type: 'video' | 'audio' | 'scene' }>
 
@@ -736,6 +746,12 @@ export function Preview() {
         early = null
       }
       // (A hidden window's timers are late: there the beat before does it.)
+  useEffect(() => {
+    if (rate !== 0) return
+    const t = setTimeout(restAudio, AUDIO_REST_MS)
+    return () => clearTimeout(t)
+  }, [rate])
+  useEffect(() => restAudio, [])
       const lead = windowHidden() ? 0 : left - LEAD_SEC
       if (!early && left < (lead ? 2 : 1.5) * LEAD_SEC) early = startWaiting(() => waiting.current, rate, lead)
       // Before the playhead moves: the media of the frame it moves to is kept to this.
