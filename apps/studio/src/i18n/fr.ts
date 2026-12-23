@@ -392,7 +392,7 @@ export const fr: Messages = {
     saving: 'Enregistrement…',
     closePanel: (name: string) => `Fermer : ${name}`,
     tabs: { video: 'Vidéo', effects: 'Effets', colour: 'Couleur', sound: 'Son', speed: 'Vitesse' },
-    kind: { video: 'Vidéo', audio: 'Audio', image: 'Image', scene: 'Graphisme', caption: 'Sous-titre', sequence: 'Séquence', blur: 'Zone masquée', adjustment: 'Clip d’effets' },
+    kind: { video: 'Vidéo', audio: 'Audio', image: 'Image', scene: 'Graphisme', caption: 'Sous-titre', sequence: 'Timeline', blur: 'Zone masquée', adjustment: 'Clip d’effets' },
     moreSelected: (n: number) => s(n, 'autre sélectionné', 'autres sélectionnés'),
     nothingToSet: 'Rien à modifier ici.',
     project: 'Projet',

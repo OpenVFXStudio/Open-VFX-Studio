@@ -386,7 +386,7 @@ export const ptBR: Messages = {
     saving: 'Salvando…',
     closePanel: (name) => `Fechar: ${name}`,
     tabs: { video: 'Vídeo', effects: 'Efeitos', colour: 'Cor', sound: 'Áudio', speed: 'Velocidade' },
-    kind: { video: 'Vídeo', audio: 'Áudio', image: 'Imagem', scene: 'Gráficos', caption: 'Legenda', sequence: 'Sequência', blur: 'Área oculta', adjustment: 'Clipe de ajuste' },
+    kind: { video: 'Vídeo', audio: 'Áudio', image: 'Imagem', scene: 'Gráficos', caption: 'Legenda', sequence: 'Linha do tempo', blur: 'Área oculta', adjustment: 'Clipe de ajuste' },
     moreSelected: (x) => `mais ${n(x, 'selecionado', 'selecionados')}`,
     nothingToSet: 'Nada para alterar aqui.',
     project: 'Projeto',

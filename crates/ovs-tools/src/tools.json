@@ -5278,6 +5278,10 @@
           "minLength": 1,
           "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay."
         },
+        "sequence": {
+          "type": "string",
+          "description": "For a speech model: the id of the timeline its captions go on (default: the one you work on, see edit_timelines)."
+        },
         "addons": {
           "type": "array",
           "maxItems": 7,

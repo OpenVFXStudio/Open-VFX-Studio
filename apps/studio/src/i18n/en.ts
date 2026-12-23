@@ -410,7 +410,7 @@ export const en = {
     saving: 'Saving…',
     closePanel: (name: string) => `Close ${name}`,
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Timeline', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
     nothingToSet: 'Nothing to change here.',
     project: 'Project',

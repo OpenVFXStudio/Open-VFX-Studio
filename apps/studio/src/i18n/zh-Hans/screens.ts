@@ -214,7 +214,7 @@ export const screens: Pick<Messages, Screens> = {
     saving: '正在保存…',
     closePanel: (name) => z`关闭${name}`,
     tabs: { video: '视频', effects: '效果', colour: '调色', sound: '音频', speed: '速度' },
-    kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '序列', blur: '遮挡区域', adjustment: '调整片段' },
+    kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '时间轴', blur: '遮挡区域', adjustment: '调整片段' },
     moreSelected: (n) => `另选中 ${n} 个`,
     nothingToSet: '这里没有可更改的内容。',
     project: '项目',

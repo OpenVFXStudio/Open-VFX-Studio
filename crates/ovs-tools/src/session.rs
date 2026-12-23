@@ -1855,7 +1855,9 @@ impl ToolSession {
     ) -> Result<Map<String, Value>, ClientError> {
         let takes = schema_of(name).is_some_and(|s| s["properties"]["sequence"].is_object());
         let named = arg_str(&a, "sequence").is_some_and(|s| !s.is_empty());
-        if !takes || named || FIND_THEIR_ITEM.contains(&name) {
+        // The caption track named says where it is.
+        let by_track = name == "generate" && arg_str(&a, "wordsOf").is_some();
+        if !takes || named || by_track || FIND_THEIR_ITEM.contains(&name) {
             return Ok(a);
         }
         if self.look(c).await?.timelines.len() < 2 {
@@ -3886,6 +3888,9 @@ impl ToolSession {
                         return Ok(fail("wordsOf goes with a speech model alone: leave takes and look out."));
                     }
                     body["wordsOf"] = t.clone();
+                }
+                if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
+                    body["sequence"] = json!(s);
                 }
                 if let Some(r) = run {
                     body["runId"] = json!(r);

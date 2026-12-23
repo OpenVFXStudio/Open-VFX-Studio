@@ -401,7 +401,7 @@ export const ko: Messages = {
     saving: '저장 중…',
     closePanel: (name: string) => `${name} 닫기`,
     tabs: { video: '영상', effects: '효과', colour: '색', sound: '소리', speed: '속도' },
-    kind: { video: '영상', audio: '오디오', image: '이미지', scene: '그래픽', caption: '자막', sequence: '시퀀스', blur: '가린 부분', adjustment: '조정 클립' },
+    kind: { video: '영상', audio: '오디오', image: '이미지', scene: '그래픽', caption: '자막', sequence: '타임라인', blur: '가린 부분', adjustment: '조정 클립' },
     moreSelected: (n: number) => `${n}개 더 선택됨`,
     nothingToSet: '여기서 바꿀 것이 없어요.',
     project: '프로젝트',

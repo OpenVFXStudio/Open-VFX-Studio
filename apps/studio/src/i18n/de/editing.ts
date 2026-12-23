@@ -140,7 +140,7 @@ export const editing: Editing = {
     saving: 'Wird gespeichert…',
     closePanel: (name) => `Schließen: ${name}`,
     tabs: { video: 'Video', effects: 'Effekte', colour: 'Farbe', sound: 'Ton', speed: 'Tempo' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Bild', scene: 'Grafik', caption: 'Untertitel', sequence: 'Sequenz', blur: 'Verdeckter Bereich', adjustment: 'Anpassungsclip' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Bild', scene: 'Grafik', caption: 'Untertitel', sequence: 'Timeline', blur: 'Verdeckter Bereich', adjustment: 'Anpassungsclip' },
     moreSelected: (x) => `${f.num(x)} weitere ausgewählt`,
     nothingToSet: 'Hier gibt es nichts einzustellen.',
     project: 'Projekt',
