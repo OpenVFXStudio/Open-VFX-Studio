@@ -633,6 +633,8 @@ pub async fn submit(
         install::ENV_GB
     };
     super::storage::room(&m, &r.name, r.disk_gb, env_gb).await?;
+    let backend = m.gpu().await.backend();
+    let here = super::download::of(&m, &r, Some(&f), backend, r.disk_gb);
     // From here to the job or the question, one version at a time: a job that started meanwhile (the user's yes to
     // an earlier version) keeps its `next/`, and what the user is asked about is what is on disk.
     let _one = m.family_lock.lock().unwrap();
@@ -658,8 +660,11 @@ pub async fn submit(
         digest: digest(&m.paths, &id),
         model: id,
         name: r.name.clone(),
-        total_gb: r.disk_gb + env_gb,
-        env_gb,
+        total_gb: here.gb,
+        env_gb: here.packages_gb,
+        more: here.more,
+        download_here: here,
+        room: (r.disk_gb, env_gb),
         files,
         packages: download.packages.clone(),
         torch: download.torch.clone(),

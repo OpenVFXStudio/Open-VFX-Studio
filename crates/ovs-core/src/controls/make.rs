@@ -59,11 +59,13 @@ pub enum Edit {
     Settings(Map<String, Value>),
 }
 
-fn not_installed(r: Option<&Recipe>, id: &str) -> ApiError {
+fn not_installed(m: &Models, r: Option<&Recipe>, id: &str) -> ApiError {
     let msg = match r {
         Some(r) => format!(
-            "This needs {} ({:.1} GB download), which is not installed yet. Install it first (install_model {}).",
-            r.name, r.disk_gb, r.id
+            "This needs {} (download: {}), which is not installed yet. Install it first (install_model {}).",
+            r.name,
+            crate::models::download::now(m, r).text,
+            r.id
         ),
         None => format!("This needs the model {id}, which is not installed (install_model {id})."),
     };
@@ -103,7 +105,7 @@ fn detector_for(m: &Models, kind: ControlKind, asked: Option<&str>) -> ApiResult
     };
     let r = m.recipe(id);
     if r.is_none() || !m.installed(id) {
-        return Err(not_installed(r.as_ref(), id));
+        return Err(not_installed(m, r.as_ref(), id));
     }
     Ok(r)
 }

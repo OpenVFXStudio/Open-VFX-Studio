@@ -20,6 +20,7 @@ pub(crate) mod captions;
 pub mod checked;
 pub mod collection;
 pub mod contract;
+pub mod download;
 pub mod engine;
 pub mod family;
 pub mod family_rules;
@@ -237,6 +238,9 @@ pub struct ModelStatus {
     /// It is in the models' folder, not checked yet ([`Models::unchecked`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unchecked: bool,
+    /// Not installed: what an install fetches on this PC.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download: Option<download::Download>,
     /// `fits`, `tight`, `tooBig`, `cpu` or `unsupported` (see [`gpu::fit`]).
     pub fit: &'static str,
     /// An agent-made model: `working`, or `notWorkingYet` (with the last try's error).
@@ -669,6 +673,13 @@ impl Models {
             .clone()
     }
 
+    /// The GPU, when it was looked for already (a message has no time to look).
+    pub(crate) fn gpu_seen(&self) -> Option<Gpu> {
+        let fixed = self.system_override.lock().unwrap();
+        let fixed = fixed.as_ref().map(|s| s.gpu.clone());
+        fixed.or_else(|| self.gpu.get().cloned())
+    }
+
     /// The user's settings now (blocking read of the small file, off the async threads).
     pub async fn settings(&self) -> crate::settings::Settings {
         let home = self.paths.home.clone();
@@ -770,8 +781,10 @@ impl Models {
             .map(|r| {
                 let agent = r.source.as_deref() == Some("agent");
                 let notes = notes::read(&self.paths, &r.id);
+                let installed = self.installed(&r.id);
                 ModelStatus {
-                    installed: self.installed(&r.id),
+                    installed,
+                    download: (!installed).then(|| store::download_of(self, &r, &sys, prefs)),
                     unchecked: self.unchecked(&r.id),
                     fit: self.fit_of(&r, &sys, prefs),
                     agent_state: agent.then_some("working"),
@@ -804,6 +817,7 @@ impl Models {
                     let notes = notes::read(&self.paths, &r.id);
                     list.push(ModelStatus {
                         installed: false,
+                        download: None,
                         unchecked: false,
                         fit: gpu::fit(&r, std::env::consts::OS, &gpu),
                         agent_state: Some("notWorkingYet"),

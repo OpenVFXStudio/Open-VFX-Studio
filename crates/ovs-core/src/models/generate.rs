@@ -554,8 +554,9 @@ fn prepare_with(
             axum::http::StatusCode::CONFLICT,
             "NotInstalled",
             format!(
-                "{} is not installed yet. Install it first (about {:.0} GB).",
-                recipe.name, recipe.disk_gb
+                "{} is not installed yet. Install it first ({}).",
+                recipe.name,
+                super::download::now(m, &recipe).text
             ),
         ));
     }

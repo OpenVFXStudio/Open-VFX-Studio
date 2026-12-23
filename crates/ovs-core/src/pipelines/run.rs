@@ -128,14 +128,16 @@ pub fn random_seed(taken: &[i64]) -> ApiResult<i64> {
     }
 }
 
-fn model_missing(id: &str, r: Option<&Recipe>) -> ApiError {
+fn model_missing(m: &Models, id: &str, r: Option<&Recipe>) -> ApiError {
     match r {
         Some(r) => ApiError::new(
             StatusCode::CONFLICT,
             "ModelNotInstalled",
             format!(
-                "The pipeline declares {}, which is not installed. Install it first (install_model {}, about {:.0} GB).",
-                r.name, r.id, r.disk_gb
+                "The pipeline declares {}, which is not installed. Install it first (install_model {}, download: {}).",
+                r.name,
+                r.id,
+                crate::models::download::now(m, r).text
             ),
         )
         .with_fields(json!({"model": r.id, "modelName": r.name, "whyCode": "modelNotInstalled"})),
@@ -377,7 +379,7 @@ pub fn prepare(m: &Models, svc: &ProjectService, ask: Ask) -> ApiResult<Request>
         let r = m.recipe(id);
         match r {
             Some(r) if m.installed(id) => models.push(r),
-            r => return Err(model_missing(id, r.as_ref())),
+            r => return Err(model_missing(m, id, r.as_ref())),
         }
     }
     let show_adult = crate::settings::load_settings(&m.paths.home).show_adult_addons;

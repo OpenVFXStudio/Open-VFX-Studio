@@ -14,6 +14,8 @@ pub struct Locked {
     pub version: String,
     /// Of the wheels this system takes (never a source package's).
     pub sha256: Vec<String>,
+    /// The bytes of the wheel (the largest, where this system may take one of several).
+    pub size: u64,
     /// The packages it needs, by name; each is in the lock too.
     pub needs: Vec<String>,
     /// It comes from [`Lock::torch_index`], not PyPI.
@@ -105,6 +107,51 @@ impl Lock {
         out
     }
 
+    /// What of `reqs` (each one [`Lock::name_of`] knows) and what they need is not in an environment that has `there`
+    /// (name → version). `None`: a package there is older than `reqs` ask for, and all of OVS's move ([`Lock::moving`]).
+    /// `again`: `reqs` themselves move to the lock even when they are there.
+    pub fn missing(
+        &self,
+        there: &BTreeMap<String, &str>,
+        reqs: &[String],
+        again: bool,
+    ) -> Option<BTreeSet<String>> {
+        let old = reqs.iter().any(|r| {
+            there
+                .get(&super::install::requirement_name(r))
+                .is_some_and(|v| !v.is_empty() && !meets(v, r))
+        });
+        if old {
+            return None;
+        }
+        let named: Vec<String> = reqs.iter().filter_map(|r| self.name_of(r)).collect();
+        let mut names = self.with_needs(named.iter().cloned());
+        names.retain(|n| {
+            !there.contains_key(n) || (again && named.contains(n) && !self.is_at(there, n))
+        });
+        Some(names)
+    }
+
+    /// `reqs`, what they need, and every other package of the lock that is `there` at another version.
+    pub fn moving(&self, there: &BTreeMap<String, &str>, reqs: &[String]) -> BTreeSet<String> {
+        let mut names = self.with_needs(reqs.iter().filter_map(|r| self.name_of(r)));
+        names.extend(
+            there
+                .keys()
+                .filter(|n| self.packages.contains_key(*n))
+                .cloned(),
+        );
+        names.retain(|n| !self.is_at(there, n));
+        names
+    }
+
+    /// `name` is `there` at the lock's version.
+    pub fn is_at(&self, there: &BTreeMap<String, &str>, name: &str) -> bool {
+        there
+            .get(name)
+            .is_some_and(|v| *v == self.packages[name].version)
+    }
+
     /// A requirement file of exactly `names`: the version and the hashes of each.
     pub fn requirements<'a>(&self, names: impl IntoIterator<Item = &'a String>) -> String {
         let mut out = String::new();
@@ -157,6 +204,64 @@ pub fn plain_lock(text: &str) -> Result<String, String> {
         out += &format!("{what} {}\n", hashed.join(" "));
     }
     Ok(out)
+}
+
+/// One package of a collection entry's list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pinned {
+    /// Its PEP 503 name.
+    pub name: String,
+    pub version: String,
+    pub sha256: Vec<String>,
+    /// The bytes of its largest wheel, when the list says so (a line `# size <bytes>` after it).
+    pub size: Option<u64>,
+}
+
+/// What a collection entry's list ([`plain_lock`]) names for this system.
+pub fn pinned(text: &str) -> Vec<Pinned> {
+    let system = match std::env::consts::OS {
+        "windows" => "win32",
+        "macos" => "darwin",
+        os => os,
+    };
+    let mut out: Vec<Option<Pinned>> = Vec::new();
+    for line in text.replace("\r\n", "\n").replace("\\\n", " ").lines() {
+        if let Some(n) = line.trim().strip_prefix("# size ") {
+            if let Some(Some(p)) = out.last_mut() {
+                p.size = n.trim().parse().ok();
+            }
+            continue;
+        }
+        let Ok(plain) = plain_lock(line) else {
+            continue;
+        };
+        let Some((what, sums)) = plain.trim().split_once(" --hash=") else {
+            continue;
+        };
+        let (named, only) = what.split_once(';').unwrap_or((what, ""));
+        let Some((name, version)) = named.trim().split_once("==") else {
+            continue;
+        };
+        // `sys_platform == 'win32'` and `!=` alone; what is written another way counts as taken.
+        let words: Vec<&str> = only.split_whitespace().collect();
+        let taken = match words[..] {
+            ["sys_platform", "==", s] => s.trim_matches(['\'', '"']) == system,
+            ["sys_platform", "!=", s] => s.trim_matches(['\'', '"']) != system,
+            _ => true,
+        };
+        out.push(taken.then(|| {
+            Pinned {
+                name: pep503(name),
+                version: version.to_string(),
+                sha256: sums
+                    .split(" --hash=")
+                    .filter_map(|h| h.trim().strip_prefix("sha256:").map(String::from))
+                    .collect(),
+                size: None,
+            }
+        }));
+    }
+    out.into_iter().flatten().collect()
 }
 
 /// The leading number of each dot-separated part of a version, without its local part (`2.11.0+cu128` → 2, 11, 0) and
@@ -266,6 +371,7 @@ mod tests {
             for (p, at) in &lock.packages {
                 assert_eq!(&pep503(p), p, "{name}");
                 assert!(!at.sha256.is_empty(), "{name}: {p}");
+                assert!(at.size > 0, "{name}: {p}");
                 assert!(at.sha256.iter().all(|h| h.len() == 64), "{name}: {p}");
                 for n in &at.needs {
                     assert!(lock.packages.contains_key(n), "{name}: {p} needs {n}");
