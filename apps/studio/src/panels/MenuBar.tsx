@@ -125,7 +125,8 @@ export function MenuBar() {
   useEffect(() => (openName === null ? undefined : useStudio.subscribe((s, prev) => (s.playhead === prev.playhead ? look() : undefined))), [openName])
 
   const showHelp = useRef(() => setHelp(true)).current
-  const showSettings = useRef((e?: Event) => setSettings({ section: (e as CustomEvent<Section | undefined> | undefined)?.detail })).current
+  // An event without a section has `null` for its detail: then Settings opens where it always does.
+  const showSettings = useRef((e?: Event) => setSettings({ section: (e as CustomEvent<Section | null> | undefined)?.detail ?? undefined })).current
   useCommandKeys()
   useEffect(() => {
     window.addEventListener(SHOW_SHORTCUTS, showHelp)

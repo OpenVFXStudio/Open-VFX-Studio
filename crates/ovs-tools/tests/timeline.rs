@@ -1763,6 +1763,30 @@ async fn set_captions_starts_an_empty_track_and_a_new_one_with_a_look() {
 }
 
 #[tokio::test]
+async fn new_captions_of_a_tall_picture_stand_clear_of_its_foot() {
+    let (w, s) = (World::new(json!([])), agent());
+    {
+        let mut st = w.state.lock().unwrap();
+        (st.project.width, st.project.height) = (1080, 1920);
+    }
+    let line = json!([{"text": "hi", "startSec": 0, "endSec": 1}, {"text": "up", "startSec": 1, "endSec": 2, "look": {"place": "top"}}]);
+    ok(
+        &s,
+        &w,
+        "set_captions",
+        json!({"lines": line, "look": {"size": 80}}),
+    )
+    .await;
+    let t = &w.seq()["tracks"][0];
+    assert_eq!(t["look"], json!({"size": 80, "dy": -230}));
+    // At the top the same distance would push the words off the picture.
+    assert_eq!(t["items"][1]["look"], json!({"place": "top", "dy": 0}));
+    ok(&s, &w, "set_captions", json!({"look": {"place": "middle"}})).await;
+    let look = w.seq()["tracks"][0]["look"].clone();
+    assert_eq!(look, json!({"size": 80, "dy": 0, "place": "middle"}));
+}
+
+#[tokio::test]
 async fn set_captions_gives_words_their_times() {
     let (w, s) = (lines(), agent());
     let said = |w: &World, i: usize| -> Vec<Value> {

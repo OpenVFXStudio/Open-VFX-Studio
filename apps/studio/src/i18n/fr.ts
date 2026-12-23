@@ -512,6 +512,7 @@ export const fr: Messages = {
     places: { project: 'Comme le projet', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Publication Instagram' },
     placeSize: (w: number, h: number, shape: string) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Bandes à gauche et à droite.', top: 'Bandes en haut et en bas.' },
+    noBars: (shape: string) => `Pour les éviter, réglez la taille du projet sur ${shape}.`,
     alpha: 'Fond transparent',
     sizeAbout: (size: string) => `Environ ${size}.`,
     sizeMost: (size: string) => `Jusqu’à ${size}.`,
@@ -545,7 +546,7 @@ export const fr: Messages = {
     doneCaptions: (n: number) => `${s(n, 'sous-titre ajouté', 'sous-titres ajoutés')} à la timeline.`,
     keptInProject: (name: string) => `Créé pour le projet ${name}, qui n’est pas ouvert. Vous le trouverez dans ses médias à la prochaine ouverture.`,
     empty: 'Aucun modèle trouvé.',
-    noneInstalled: 'Pas encore de modèles.',
+    noneInstalled: 'Pas encore de modèles. Avec un modèle, vous créez des images, des vidéos et des sons à partir de mots.',
     why: {
       field: (label: string) => `« ${label} » est vide.`,
       guide: (kind: string, why: string) => `${kind} : ${why}`,
@@ -883,6 +884,8 @@ export const fr: Messages = {
     replaceBg: 'Remplacer l’arrière-plan',
     noBackgrounds: 'Pas encore d’image ni de vidéo à mettre derrière.',
     removeObject: 'Effacer l’objet',
+    model: 'Modèle',
+    modelIs: (name) => `Modèle : ${name}`,
     removeNone: 'Sélectionnez d’abord l’objet.',
     removePicked: 'Efface le sujet que vous avez sélectionné.',
     removeFound: (n: number) => `Efface l’objet trouvé n° ${n}.`,
@@ -1802,7 +1805,7 @@ export const fr: Messages = {
       missing: {
         state: 'Non installé',
         title: (agent: string) => `${agent} n’est pas sur cet ordinateur`,
-        what: 'Installez-le, puis renvoyez votre message.',
+        what: 'Cet agent monte votre vidéo comme vous le lui demandez. Installez-le, puis envoyez votre message.',
       },
       refused: {
         state: 'Non démarré',
@@ -1812,11 +1815,12 @@ export const fr: Messages = {
       tooOld: {
         state: 'Trop ancien',
         title: (agent: string) => `Cette version est trop ancienne pour OVS : ${agent}`,
-        what: 'Mettez-le à jour, puis renvoyez votre message.',
+        what: 'Mettez-le à jour, puis envoyez votre message.',
       },
       install: 'Installer',
       update: 'Mettre à jour',
       page: 'Ouvre la page de l’éditeur dans votre navigateur',
+      takeOther: (agent) => `Utiliser ${agent}`,
     },
     stopsWork: (agent: string) => `${first(agent)} est au travail. Ce changement l’arrête.`,
     stopAndChange: 'Changer',

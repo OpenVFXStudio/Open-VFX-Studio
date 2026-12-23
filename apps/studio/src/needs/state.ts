@@ -53,7 +53,18 @@ function read(at: string): void {
     })
 }
 
-const does = (models: Known[] | null, job: string) => (models ? models.some((m) => m.installed && m.agentState !== 'notWorkingYet' && !!m.capabilities?.includes(job)) : null)
+/** What the recipe OVS ships for a job calls it (vfx/choice.rs). */
+const SHIPPED: Record<string, string> = { 'remove-object': 'inpaint', 'cut-out': 'matte' }
+/** Whether a model with these `capabilities` does `job`. */
+export const doesJob = (capabilities: readonly string[] | undefined, job: string): boolean => !!capabilities && (capabilities.includes(job) || capabilities.includes(SHIPPED[job] ?? job))
+
+const does = (models: Known[] | null, job: string) => (models ? models.some((m) => m.installed && m.agentState !== 'notWorkingYet' && doesJob(m.capabilities, job)) : null)
+
+/** Changes when a model came or went: for what else the core knows of them. */
+export const useModelsAt = (): string => {
+  const installs = useStudio((s) => ended(s.jobs))
+  return useNeeds((s) => `${installs} ${s.at}`)
+}
 
 /** Whether an installed model does `job`; null while that is not known. */
 export function useHasModel(job: string): boolean | null {

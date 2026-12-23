@@ -290,7 +290,7 @@ export const work: Pick<
       missing: {
         state: '未安裝',
         title: (agent) => `這台電腦上沒有 ${agent}`,
-        what: '安裝後再傳送一次訊息。',
+        what: '這個 AI 代理會照你說的剪輯影片。安裝後再傳送訊息。',
       },
       refused: {
         state: '未啟動',
@@ -300,11 +300,12 @@ export const work: Pick<
       tooOld: {
         state: '版本太舊',
         title: (agent) => `${agent} 的版本太舊，OVS 無法使用`,
-        what: '更新後再傳送一次訊息。',
+        what: '更新後再傳送訊息。',
       },
       install: '安裝',
       update: '更新',
       page: '在瀏覽器中開啟原廠網頁',
+      takeOther: (agent) => `使用 ${agent}`,
     },
     stopsWork: (agent) => `${agent} 正在工作。變更後會停止它。`,
     stopAndChange: '變更',

@@ -33,7 +33,7 @@ export const modelsJa: Pick<Messages, Part> = {
     doneCaptions: (n) => `字幕${n}件をタイムラインに追加しました。`,
     keptInProject: (name) => `「${name}」用に生成しました。このプロジェクトは今開いていないため、次に開いたときにメディアに追加されます。`,
     empty: 'モデルが見つかりませんでした。',
-    noneInstalled: 'モデルはまだありません。',
+    noneInstalled: 'モデルはまだありません。モデルがあれば、言葉から画像、動画、音を作れます。',
     why: {
       field: (label) => `「${label}」が空です。`,
       guide: (kind, why) => `${kind}: ${why}`,

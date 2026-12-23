@@ -102,7 +102,7 @@ describe('the export dialog', () => {
     pick('YouTube')
     expect(screen.getByText('1920×1080, 16:9.')).toBeTruthy()
     pick('Shorts · Reels · TikTok')
-    expect(screen.getByText('1080×1920, 9:16. Bars above and below.')).toBeTruthy()
+    expect(screen.getByText("1080×1920, 9:16. Bars above and below. To avoid them, set the project's size to 9:16.")).toBeTruthy()
     expect(await go()).toEqual({ outFile: 'C:/v/Film-shorts.mp4', preset: 'shorts', quality: 'standard' })
   })
 

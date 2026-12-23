@@ -6,7 +6,7 @@ mod cuts;
 use std::collections::{HashMap, HashSet};
 
 use ovs_project::plan::{self, MoveBy, Plan, Stop, Why, new_track_name};
-use ovs_project::{Item, Sequence, TrackKind, parse_json};
+use ovs_project::{CaptionLook, Item, Sequence, TrackKind, parse_json};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
@@ -239,7 +239,13 @@ pub(crate) fn caption_track(
 
 /// A new track: `(the ops that make it, the track)`. A video track goes right after the last video track in the file, so it is
 /// in front of every picture and does not cover the captions (as the planned edits put theirs); the others to the end.
-pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Value>, TrackRef) {
+/// `size`: the project's picture (`size_of`).
+pub(crate) fn new_track(
+    seq: &Value,
+    kind: &str,
+    name: Option<&str>,
+    size: (i64, i64),
+) -> (Vec<Value>, TrackRef) {
     let n = 1 + tracks_of(seq).iter().filter(|t| t["kind"] == kind).count();
     let parsed = serde_json::from_value(json!(kind)).unwrap_or(ovs_project::TrackKind::Video);
     let track = TrackRef {
@@ -252,7 +258,7 @@ pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Val
     ];
     if kind == "caption" {
         // As the studio's: a look, so its lines are drawn alike in the preview and the export.
-        ops[0]["patch"] = json!({ "look": {} });
+        ops[0]["patch"] = json!({ "look": CaptionLook::fresh(size.0, size.1) });
     }
     if kind == "video" {
         let tracks = tracks_of(seq);
@@ -265,6 +271,12 @@ pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Val
         }
     }
     (ops, track)
+}
+
+/// The project's picture, in pixels.
+pub(crate) fn size_of(project: &Value) -> (i64, i64) {
+    let side = |k: &str| project[k].as_i64().unwrap_or_default();
+    (side("width"), side("height"))
 }
 
 /// Frames as seconds, to the thousandth (enough to come back to the same frame).
@@ -281,6 +293,8 @@ struct View {
     raw: Value,
     seq: Sequence,
     fps: f64,
+    /// The project's picture.
+    size: (i64, i64),
     assets: Value,
     tracks: Vec<TrackRef>,
 }
@@ -658,6 +672,7 @@ impl ToolSession {
         Ok(View {
             tracks: track_refs(&raw),
             fps: p["fps"].as_f64().unwrap_or(30.0),
+            size: size_of(&p),
             assets: p["assets"].take(),
             raw,
             seq,

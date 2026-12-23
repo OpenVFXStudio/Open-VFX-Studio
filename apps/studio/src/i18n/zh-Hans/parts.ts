@@ -14,7 +14,16 @@ export const words: Messages['words'] = {
   add: '添加字幕',
   addHint: '在播放头处添加一条字幕',
   more: '更多',
-  empty: '还没有字幕。添加一条，或让智能体听写。',
+  empty: '还没有字幕。',
+  speech: {
+    name: '从语音生成',
+    needs: '从语音生成（需要模型）',
+    whole: '听写时间线上说的话',
+    chosen: (clips) => (clips === 1 ? '听写所选片段里说的话' : `听写所选 ${clips} 个片段里说的话`),
+    silent: '时间线上没有带声音的片段',
+    writing: '正在生成字幕…',
+    nothing: '没有找到语音，所以没有添加字幕。',
+  },
   emptyTrack: '此轨道还没有字幕。',
   nothingFound: '没有字幕包含这些文字。',
   search: '搜索字幕',
@@ -253,9 +262,9 @@ export const needs: Messages['needs'] = {
   title: (tool) => `“${tool}”需要模型`,
   kind: {
     segment: '能描出你所指物体的轮廓，并持续跟踪的模型。',
-    matte: '能从视频中抠出人物的模型。',
+    'cut-out': '能从视频中抠出人物的模型。',
     detect: '能按文字描述查找物体的模型。',
-    inpaint: '能去除物体并补全画面的模型。',
+    'remove-object': '能去除物体并补全画面的模型。',
     'speech-to-text': '能把语音转成文字的模型。',
     depth: '能生成深度图的模型。',
     pose: '能识别人体关节的模型。',
@@ -277,8 +286,8 @@ export const needs: Messages['needs'] = {
 }
 
 export const collection: Messages['collection'] = {
-  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪' },
-  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点' },
+  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体' },
+  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体' },
   untried: '尚未在这类电脑上试过。',
   tried: (work, card, date) => `已试过：${work}（${card}，${date}）`,
   triedTook: (work, seconds, card, date) => `已试过：${work}，${seconds} 秒（${card}，${date}）`,
