@@ -478,7 +478,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           {!unfinished && blocked && !c.collection?.build?.why && <p className="store-because">{mainReason(c, m)}</p>}
         </>
       )}
-      {c.unchecked && !job && <p className="store-because">{m.storage.notCheckedHint}</p>}
+      {c.unchecked && !job && !c.collection?.withdrawn && <p className="store-because">{m.storage.notCheckedHint}</p>}
       {c.collection && <EntryLines entry={c.collection} installed={st === 'ready'} />}
       {st === 'needsAccount' && (!i || i.connect === 'ready') && !refusal && !job && (
         <p className="store-refusal">

@@ -68,6 +68,15 @@ describe('Model library', () => {
     expect(other!.textContent).not.toContain(line)
   })
 
+  it('does not promise that check for a model the collection took back: it is not installed again', async () => {
+    const collection = { withdrawn: { id: 'lama', why: 'It breaks files.' } }
+    reply = () => ({ system: SYSTEM, cards: [card({ id: 'lama', name: 'LaMa', unchecked: true, collection })] })
+    render(<ModelStore onClose={() => {}} />)
+    const one = await screen.findByTestId('store-card')
+    expect(one.textContent).toContain('It breaks files.')
+    expect(one.textContent).not.toContain('Install checks them')
+  })
+
   it('opens from File › Model library… and from the Generate tab', async () => {
     render(<ProjectBar />)
     fireEvent.click(screen.getByRole('menuitem', { name: 'File' }))
