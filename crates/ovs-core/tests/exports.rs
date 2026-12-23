@@ -62,7 +62,7 @@ async fn a_format_names_the_file_and_is_kept_for_a_render_taken_up_again() {
     let _held = hold(&core);
     let j = render(
         &core,
-        json!({ "outFile": "a.mp4", "format": "prores", "alpha": true, "quality": "high" }),
+        json!({ "outFile": "a.mp4", "format": "prores", "alpha": true, "quality": "high", "subtitles": true }),
     )
     .await;
     assert!(
@@ -76,7 +76,9 @@ async fn a_format_names_the_file_and_is_kept_for_a_render_taken_up_again() {
         (&list[0]["format"], &list[0]["alpha"]),
         (&json!("prores"), &json!(true))
     );
+    assert_eq!(list[0]["subtitles"], true);
     let plain = list[1].as_object().unwrap();
+    assert!(!plain.contains_key("subtitles"));
     assert!(
         !plain.contains_key("format") && !plain.contains_key("alpha"),
         "written as before: {plain:?}"

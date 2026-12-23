@@ -266,6 +266,17 @@ export const editorJa: Pick<Messages, Part> = {
     areaHint: '枠の位置とサイズはプレビューで変更できます。',
   },
 
+  subtitles: {
+    bringIn: '字幕ファイルを読み込む…',
+    fromFile: 'ファイルを読み込む',
+    save: '字幕ファイルとして保存…',
+    saved: (name: string) => `${name} を保存しました。`,
+    beside: '字幕ファイル (.srt)',
+    old: '古いファイルのため、文字コードを推測しました。文字化けしている場合は、ほかのものを選んでください。',
+    readAs: '文字コード',
+    letters: { korean: '韓国語', japanese: '日本語', chinese: '中国語（簡体字）', 'chinese-traditional': '中国語（繁体字）', western: '西ヨーロッパ言語' },
+    add: '追加',
+  },
   drop: {
     noProject: '先にプロジェクトを開くか作成してから、ファイルをドロップしてください。',
   },

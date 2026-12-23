@@ -86,6 +86,7 @@ mod styles_share;
 mod styles_sources;
 mod styles_store;
 mod styles_tools_e2e;
+mod subtitles;
 mod techniques;
 mod undo_guard;
 mod units;

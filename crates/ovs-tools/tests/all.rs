@@ -7,4 +7,5 @@ mod recording;
 mod session;
 mod sound;
 mod styles_tools;
+mod subtitles;
 mod timeline;

@@ -518,6 +518,17 @@ export const editing: Editing = {
     areaHint: 'Verschieben und skalieren Sie den Rahmen in der Vorschau.',
   },
 
+  subtitles: {
+    bringIn: 'Untertitel importieren…',
+    fromFile: 'Datei importieren',
+    save: 'Als Untertitel speichern…',
+    saved: (name: string) => `${name} ist gespeichert.`,
+    beside: 'Untertiteldatei (.srt)',
+    old: 'Die Datei ist älter, OVS hat ihre Buchstaben erraten. Wenn diese Zeilen falsch aussehen, wählen Sie etwas anderes.',
+    readAs: 'Lesen als',
+    letters: { korean: 'Koreanisch', japanese: 'Japanisch', chinese: 'Chinesisch (vereinfacht)', 'chinese-traditional': 'Chinesisch (traditionell)', western: 'Westeuropäisch' },
+    add: 'Hinzufügen',
+  },
   drop: {
     noProject: 'Öffnen oder erstellen Sie zuerst ein Projekt und ziehen Sie dann Ihre Dateien hinein.',
   },

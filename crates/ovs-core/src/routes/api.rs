@@ -532,6 +532,18 @@ async fn jobs_move(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Bo
     Ok(Json(json!(job)))
 }
 
+/// `range {in?, out?}`: only frames [in, out) of the video; without one of them, from its start or to its end.
+pub(crate) fn range_of(f: &Fields) -> ApiResult<Option<crate::service::RenderRange>> {
+    let Some(v) = f.raw("range").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let r = Fields::at(v, "range")?;
+    Ok(Some(crate::service::RenderRange {
+        r#in: r.opt_num("in", Some(0))?.unwrap_or(0.0) as i64,
+        out: r.opt_num("out", Some(0))?.map_or(i64::MAX, |x| x as i64),
+    }))
+}
+
 async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let seq = f.opt_str("sequence")?;
@@ -556,17 +568,7 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         Some(q) => ovs_render::Quality::parse(&q)
             .ok_or_else(|| ApiError::invalid("quality: standard, high or small"))?,
     };
-    // Only frames [in, out) of the video; without one of them, from its start or to its end.
-    let range = match f.raw("range") {
-        None | Some(Value::Null) => None,
-        Some(v) => {
-            let r = Fields::at(v, "range")?;
-            Some(crate::service::RenderRange {
-                r#in: r.opt_num("in", Some(0))?.unwrap_or(0.0) as i64,
-                out: r.opt_num("out", Some(0))?.map_or(i64::MAX, |x| x as i64),
-            })
-        }
-    };
+    let range = range_of(&f)?;
     let name_part = f.opt_bool("namePart")?.unwrap_or(false);
     let (format, alpha) = export_format(&f)?;
     if format == ovs_render::Format::H265 {
@@ -587,6 +589,7 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         name_part,
         format,
         alpha,
+        subtitles: f.opt_bool("subtitles")?.unwrap_or(false),
     };
     // Only this off the task: the job is made on it, where it is known who asked.
     let (svc, file) = (app.svc.clone(), out_file.clone());

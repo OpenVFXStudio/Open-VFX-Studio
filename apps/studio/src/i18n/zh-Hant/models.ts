@@ -27,6 +27,17 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     packageCode: '它的程式碼只會在你的場景中執行。',
   },
 
+  subtitles: {
+    bringIn: '匯入字幕檔…',
+    fromFile: '匯入檔案',
+    save: '另存為字幕檔…',
+    saved: (name: string) => `已儲存 ${name}。`,
+    beside: '字幕檔 (.srt)',
+    old: '這是較舊的檔案，文字編碼是推測的。如果下面的文字不對，請選擇其他編碼。',
+    readAs: '文字編碼',
+    letters: { korean: '韓文', japanese: '日文', chinese: '中文（簡體）', 'chinese-traditional': '中文（繁體）', western: '西歐語言' },
+    add: '加入',
+  },
   drop: {
     noProject: '請先開啟或建立專案，再把檔案拖進來。',
   },

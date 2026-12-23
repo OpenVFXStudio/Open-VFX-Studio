@@ -112,6 +112,7 @@ export const agent: Pick<Messages, Agent> = {
       cancel_job: '取消自己的任务',
       export_queue: '管理导出队列',
       export_otio: '为其他剪辑软件导出',
+      export_captions: '将字幕保存为文件',
       list_models: '查看模型',
       find_models: '查找模型',
       install_model: '安装模型',

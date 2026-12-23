@@ -563,3 +563,9 @@
   flex-wrap: wrap;
   gap: var(--sp-1);
 }
+.words-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}

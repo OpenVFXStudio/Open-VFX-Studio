@@ -25,4 +25,5 @@ mod schema;
 mod smoke;
 mod store;
 mod style_pin;
+mod subtitles;
 mod timemap;

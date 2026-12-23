@@ -8,6 +8,7 @@ import { useT } from '../i18n'
 import { typedNumber } from '../i18n/format'
 import { EmptyState } from '../panels/EmptyState'
 import { agentBusy, useStudio } from '../store'
+import { chooseSubtitles, saveSubtitles } from '../subtitles/files'
 import { applyPlan, note } from '../timeline/act'
 import { deletePlan } from '../timeline/edits'
 import { trackCalled } from '../timeline/rows'
@@ -120,7 +121,12 @@ export function CaptionsPanel() {
     })
   }
   const more = (e: MouseEvent<HTMLElement>) =>
-    setMenu({ at: menuAtAnchor(e.currentTarget), label: w.more, items: [{ id: 'shift', label: w.shift, disabled: held || !lines.length, run: () => setShifting(true) }] })
+    setMenu({ at: menuAtAnchor(e.currentTarget), label: w.more, items: [
+        { id: 'shift', label: w.shift, disabled: held || !lines.length, run: () => setShifting(true) },
+        { id: 'bringIn', label: m.subtitles.bringIn, separatorBefore: true, disabled: held, run: () => void chooseSubtitles() },
+        { id: 'save', label: m.subtitles.save, disabled: !all.length, run: () => void saveSubtitles(track) },
+      ],
+    })
   const replaceAll = (to: string) => {
     let n = 0
     const done = edit((s) => {
@@ -181,9 +187,14 @@ export function CaptionsPanel() {
           text={find.text ? w.nothingFound : captionTracks.length > 1 && track !== null ? w.emptyTrack : w.empty}
           action={
             find.text ? undefined : (
-              <button type="button" className="primary" disabled={held} onClick={addLine}>
-                {w.add}
-              </button>
+              <div className="words-empty-actions">
+                <button type="button" className="primary" disabled={held} onClick={addLine}>
+                  {w.add}
+                </button>
+                <button type="button" disabled={held} onClick={() => void chooseSubtitles()}>
+                  {m.subtitles.fromFile}
+                </button>
+              </div>
             )
           }
         />

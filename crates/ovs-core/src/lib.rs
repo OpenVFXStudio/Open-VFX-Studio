@@ -68,6 +68,7 @@ pub mod spawn_core;
 pub mod speed_routes;
 pub mod status;
 pub mod styles;
+pub mod subtitles;
 pub mod techniques;
 pub mod track;
 pub mod usage;

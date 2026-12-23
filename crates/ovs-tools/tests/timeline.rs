@@ -142,6 +142,14 @@ impl Core for World {
             ("POST", "/api/audio/loudness") => {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }
+            ("POST", "/api/subtitles/import") => Ok(
+                json!({"tracks": ["t9"], "lines": 2, "start": 45, "end": 100,
+                "encoding": "korean", "sure": false, "first": ["안녕"]}),
+            ),
+            ("POST", "/api/subtitles/export") => Ok(json!({"path": "C:/x/a.srt", "lines": 3})),
+            ("POST", "/api/render") => {
+                Ok(json!({"id": "j1", "kind": "render", "state": "queued", "log": []}))
+            }
             ("POST", "/api/control/claim") => Ok(json!({})),
             // Two kept pages: a transition (`kept:ink`) and an effect.
             ("GET", "/api/effects/source") => {

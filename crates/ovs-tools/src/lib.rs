@@ -7,6 +7,7 @@ mod models;
 pub mod schema;
 mod session;
 mod sound;
+mod subtitles;
 mod timeline;
 mod track;
 

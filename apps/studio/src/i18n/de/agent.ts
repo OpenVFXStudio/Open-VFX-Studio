@@ -164,6 +164,7 @@ export const agent: Agent = {
       cancel_job: 'Eigenen Auftrag abbrechen',
       export_queue: 'Warteschlange der Exporte verwalten',
       export_otio: 'Für ein anderes Schnittprogramm exportieren',
+      export_captions: 'Untertitel als Datei speichern',
       list_models: 'Modelle ansehen',
       find_models: 'Modelle suchen',
       install_model: 'Modell installieren',

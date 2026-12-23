@@ -33,6 +33,9 @@ pub struct PendingRender {
     pub format: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alpha: bool,
+    /// Whether its captions are also written as a file beside it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subtitles: bool,
 }
 
 pub fn journal_file(project_dir: &Path) -> PathBuf {

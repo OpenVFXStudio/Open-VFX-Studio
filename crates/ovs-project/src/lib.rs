@@ -21,6 +21,7 @@ pub mod refit;
 pub mod schema;
 pub mod sound;
 pub mod store;
+pub mod subtitles;
 pub mod timemap;
 
 pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
