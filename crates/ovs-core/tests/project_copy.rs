@@ -19,7 +19,7 @@ fn asset(id: &str, path: &str) -> Value {
 /// The open project with a clip made in its folder, one from elsewhere and a scene, all as edits not saved yet.
 async fn filled(core: &Core, tmp: &Tmp) -> (PathBuf, PathBuf) {
     let (dir, seq, v1) = core.with_project().await;
-    let outside = tmp.path().join("내 영상/shot one.mp4");
+    let outside = tmp.path().join("내 영상").join("shot one.mp4");
     write(&outside, "outside");
     write(&dir.join("generated/j1/made.mp4"), "made");
     write(&dir.join("cache/proxies/made.mp4"), "small");
