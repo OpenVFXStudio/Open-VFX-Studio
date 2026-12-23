@@ -48,7 +48,7 @@ const STANDS = { flood: 13, night: 9, hole: 9 } as const
 type What = keyof typeof STANDS
 /** Between one gone and the next, in seconds. */
 const BETWEEN = 1.1
-/** Each once a round, in a new order; it goes on where the last such screen stopped. */
+/** Their order is by chance, a new one each time the app starts; it goes on where the last such screen stopped. */
 const next = inTurn(Object.keys(STANDS) as What[])
 const IDLE = 0.3
 /** So long after the window lost the person's eye it still moves, in ms: then it stands, and costs nothing. */

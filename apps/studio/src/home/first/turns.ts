@@ -1,24 +1,14 @@
 // Which of the first screen's effects comes next, and for how long it stays.
 
-/** At random, all of them before one comes again, and none twice in a row. */
+/** All of them, over and over, in an order that chance gives once: none comes again before all the others have. */
 export function inTurn<T>(all: readonly T[], random: () => number = Math.random): () => T {
-  let bag: T[] = []
-  let last: T | undefined
-  return () => {
-    if (!bag.length) {
-      bag = [...all]
-      for (let i = bag.length - 1; i > 0; i--) {
-        const k = Math.floor(random() * (i + 1))
-        ;[bag[i], bag[k]] = [bag[k]!, bag[i]!]
-      }
-      // (Taken from the end: the first of this round is not the last of the one before.)
-      if (bag.length > 1 && bag.at(-1) === last) {
-        const k = Math.floor(random() * (bag.length - 1))
-        ;[bag[bag.length - 1], bag[k]] = [bag[k]!, bag[bag.length - 1]!]
-      }
-    }
-    return (last = bag.pop()!)
+  const order = [...all]
+  for (let i = order.length - 1; i > 0; i--) {
+    const k = Math.floor(random() * (i + 1))
+    ;[order[i], order[k]] = [order[k]!, order[i]!]
   }
+  let at = 0
+  return () => order[at++ % order.length]!
 }
 
 /** A hand has played with it when it moved less than this ago, in seconds; such a one stays so much longer at most. */
