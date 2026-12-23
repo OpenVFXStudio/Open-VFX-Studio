@@ -123,7 +123,9 @@ class LaMa(nn.Module):
         x = torch.cat(both, 1)
         del both
         for i in (24, 27, 30):
-            x = F.relu(self.model[str(i + 1)](self.model[str(i)](x)), inplace=True)
+            # One at a time: here the picture is at its largest, and what is not needed any more goes first.
+            x = self.model[str(i)](x)
+            x = F.relu(self.model[str(i + 1)](x), inplace=True)
         return self.model["34"](F.pad(x, (3, 3, 3, 3), mode="reflect")).sigmoid()
 
 
