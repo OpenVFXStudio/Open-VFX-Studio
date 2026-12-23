@@ -154,13 +154,16 @@ pub fn shown_size(file: &Path) -> Option<(u32, u32)> {
     picture_facts(file).map(|s| s.shown)
 }
 
-/// What is asked of a video's picture again and again: [`Probe::shown`], [`Probe::decoded`] and [`Probe::sparse`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What is asked of a video's picture again and again: [`Probe::shown`], [`Probe::decoded`], [`Probe::sparse`] and
+/// [`Probe::pictures_end`].
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PictureFacts {
     pub shown: (u32, u32),
     pub decoded: (u32, u32),
     /// [`Probe::sparse`].
     pub sparse: bool,
+    /// [`Probe::pictures_end`].
+    pub pictures_end: Option<f64>,
 }
 
 /// The facts of the video `file`. Waits for ffprobe the first time (a few hundredths of a second); the answer is kept
@@ -187,6 +190,7 @@ pub fn picture_facts(file: &Path) -> Option<PictureFacts> {
             shown: p.shown()?,
             decoded: p.decoded()?,
             sparse: p.sparse,
+            pictures_end: p.pictures_end,
         })
     });
     known().get_or_insert_default().insert(key, sizes);

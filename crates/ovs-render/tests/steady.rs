@@ -310,8 +310,12 @@ async fn a_steadied_clip_stands_still_whatever_its_file_and_speed() {
         );
         project.assets.insert(name.into(), a);
     }
+    // Its sound goes on for 18 frames after its last picture, which stands still there where it was steadied to.
+    let mut long = project.assets["even"].clone();
+    (long.id, long.duration_frames) = ("long".into(), 78);
+    project.assets.insert("long".into(), long);
     // The file, the source frames of the clip, and its speed.
-    let cases: [(&str, (i64, i64), Option<f64>); 8] = [
+    let cases: [(&str, (i64, i64), Option<f64>); 10] = [
         ("even", (0, 24), None),
         ("even", (36, 60), None),
         ("late", (4, 32), None),
@@ -320,6 +324,8 @@ async fn a_steadied_clip_stands_still_whatever_its_file_and_speed() {
         ("late", (13, 53), Some(2.0)),
         ("uneven", (8, 48), Some(-2.0)),
         ("even", (10, 26), Some(0.5)),
+        ("long", (44, 74), None),
+        ("long", (44, 74), Some(-1.0)),
     ];
     let steady = Steady {
         amount: 1.0,
@@ -404,7 +410,8 @@ async fn a_steadied_clip_stands_still_whatever_its_file_and_speed() {
             ));
         }
         // The even file's numbers are its frames.
-        if name == "even" && a != (0..n).map(|t| c.shown_frame_at(t)).collect::<Vec<_>>() {
+        let own = (0..n).map(|t| c.shown_frame_at(t).min(59));
+        if matches!(name, "even" | "long") && a != own.collect::<Vec<_>>() {
             faults.push(format!("{name} {speed:?}: shows {a:?}"));
         }
         // The late file's first picture stands for half a second, off the middle of the shake: from there it goes slowly.
