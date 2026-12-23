@@ -103,7 +103,7 @@ export function reframed(j: Pick<Job, 'state' | 'errorCode' | 'result'>): { say:
   // It waits for its project: Jobs says so.
   if (!shots.length) return null
   // Three times say enough: the rest is found in the same way.
-  const times = (at: number[]) => at.slice(0, 3).map((sec) => clock(Math.round(sec * 1000), 1000)).join(', ') + (at.length > 3 ? '…' : '')
+  const times = (at: number[]) => formats().list(at.slice(0, 3).map((sec) => clock(Math.round(sec * 1000), 1000))) + (at.length > 3 ? '…' : '')
   const apart = shots.filter((x) => x.apart?.length)
   const nobody = shots.filter((x) => x.did === 'nobody')
   const said = [apart.length > 0 && w.apart(times(apart.map((x) => x.apart![0]!))), nobody.length > 0 && w.nobody(times(nobody.map((x) => x.fromSec)))]

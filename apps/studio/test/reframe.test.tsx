@@ -50,7 +50,7 @@ beforeEach(() => {
     return answer({ cards: [] })
   })
   const fx = buildFixture()
-  useStudio.setState({ project: { ...fx.project, width: 1080, height: 1920 }, sequences: fx.sequences, currentSequence: fx.seqId, playhead: 110, selection: ['clipB'], jobs: [], lang: 'en', toast: null, toastAbout: null, agentWork: { editing: [], stopped: null } })
+  useStudio.setState({ project: { ...fx.project, width: 1080, height: 1920, assets: { ...fx.project.assets, b: { ...fx.project.assets.b!, width: 1920, height: 1080 } } }, sequences: fx.sequences, currentSequence: fx.seqId, playhead: 110, selection: ['clipB'], jobs: [], lang: 'en', toast: null, toastAbout: null, agentWork: { editing: [], stopped: null } })
 })
 afterEach(() => {
   cleanup()
@@ -83,14 +83,14 @@ describe('Reframe', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Reframing, 25%'))
     const shots = [
       { item: 'clipB', fromSec: 0, toSec: 2, did: 'followed', keys: 4 },
-      { item: 'clipB', fromSec: 2, toSec: 4, did: 'followed', keys: 4, apart: [2.5, 3] },
+      { item: 'clipB', fromSec: 2, toSec: 4, did: 'followed', keys: 4, apart: [2.2, 3] },
       { item: 'clipB', fromSec: 4, toSec: 6, did: 'nobody', keys: 0 },
     ]
     act(() => useStudio.setState({ jobs: [{ ...job, state: 'done', result: { shots } }] }))
     expect(toast()).toBe('Two people are too far apart for this frame (0:02). Nobody was found, so nothing was changed there (0:04).')
     fireEvent.click([...screen.getByTestId('toast').querySelectorAll('button')].find((b) => b.textContent === 'Show whole')!)
     await waitFor(() => expect(asked).toHaveLength(2))
-    expect(asked[1]!.body).toMatchObject({ items: ['clipB'], whole: 'bars', atSec: 2.5 })
+    expect(asked[1]!.body).toMatchObject({ items: ['clipB'], whole: 'bars', atSec: 2.2 })
   })
 
   it('Point: the whole picture of the file is shown, and a box on it says who stays', async () => {
