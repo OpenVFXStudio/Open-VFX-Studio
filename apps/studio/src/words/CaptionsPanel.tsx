@@ -3,8 +3,7 @@
 // as ten do. Everything it does is a plan of lines.ts, applied as one edit; the lines chosen here are the ones chosen on
 // the timeline.
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { moveItems, newId } from '@ovs/project'
-import { freshLook } from '@ovs/scene/caption'
+import { freshLook, moveItems, newId } from '@ovs/project'
 import { useT } from '../i18n'
 import { typedNumber } from '../i18n/format'
 import { EmptyState } from '../panels/EmptyState'

@@ -100,7 +100,7 @@ pub struct CaptionLook {
 impl CaptionLook {
     /// How far from its place's own line the words of a fresh look stand. On a tall picture (9:16) the apps that show it
     /// lay their buttons and the title over its foot, so words at the bottom begin a fifth of the height up, not 8 %.
-    /// `freshDy` in `packages/scene/src/caption.ts` is the same.
+    /// `packages/project/src/caption-fresh.ts` is the same.
     pub fn fresh_dy(place: CaptionPlace, width: i64, height: i64) -> i64 {
         if place != CaptionPlace::Bottom || height * 2 < width * 3 {
             return 0;

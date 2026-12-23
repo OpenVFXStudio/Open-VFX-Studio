@@ -1,8 +1,8 @@
 // The inspector's part for captions: the words of the line chosen and how they look, set for the whole track or only for
 // the lines chosen. It takes no props and shows nothing when no caption is chosen.
 import { useEffect, useRef, useState } from 'react'
-import { CaptionLookSchema, followsWords, lookOf, wordPieces, type CaptionLook } from '@ovs/project'
-import { drawCaption, freshDy, shownLook, type ShownLook } from '@ovs/scene/caption'
+import { CaptionLookSchema, followsWords, freshDy, lookOf, wordPieces, type CaptionLook } from '@ovs/project'
+import { drawCaption, shownLook, type ShownLook } from '@ovs/scene/caption'
 import { useT } from '../i18n'
 import { ColourField } from '../panels/ColourField'
 import { agentBusy, useStudio } from '../store'

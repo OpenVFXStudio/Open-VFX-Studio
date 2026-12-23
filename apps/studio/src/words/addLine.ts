@@ -1,6 +1,6 @@
 // A new caption line: on the track chosen, else the first caption track that takes edits, else a new one.
-import { newId, type CaptionItem, type Op, type Sequence, type Track } from '@ovs/project'
-import { freshLook } from '@ovs/scene/caption'
+import { freshLook, newId, type CaptionItem, type Op, type Sequence, type Track } from '@ovs/project'
+
 import { newTrackName, newTrackOps } from '../timeline/trackEdits'
 import { placeFor } from './lines'
 
