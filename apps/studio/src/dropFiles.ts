@@ -2,11 +2,11 @@
 // timeline, also placed there, one after another from the drop point. The desktop shell says each file's path
 // (webUtils.getPathForFile); a browser has none, so a drop there does nothing.
 import { useEffect } from 'react'
-import { itemEnd, type Asset, type Op, type Sequence } from '@ovs/project'
+import { itemEnd, type Asset, type Marks, type Op, type Sequence } from '@ovs/project'
 import { api } from './api'
 import { plainError } from './errors'
 import { t } from './i18n'
-import { addToTimelineOps, type Part } from './media'
+import { addToTimelineOps } from './media'
 import { HUMAN, useStudio } from './store'
 import { bringIn, isSubtitles } from './subtitles/files'
 import { showAllMedia } from './workspace/find'
@@ -34,7 +34,7 @@ export function droppedPaths(dt: DataTransfer): string[] {
 
 /** The ops that put `assets` one after another from `at`, on `track` when it has room (else the next that fits, or a
  *  new one): each clip starts where the one before ends. */
-export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at: number; track?: string; part?: Part }): Op[] {
+export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at: number; track?: string; part?: Marks }): Op[] {
   let cur: Sequence = seq
   let at = Math.max(0, Math.round(place.at))
   const all: Op[] = []

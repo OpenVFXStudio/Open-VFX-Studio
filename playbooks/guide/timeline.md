@@ -21,6 +21,12 @@
   in the same way, as far as the other tracks have room: a title that runs into the gap holds back what follows it there.
 - **Make room:** `insert_gap(atSec, durationSec)` moves everything that starts there or later. An item running through that
   moment stays whole; split it there first if it should open too. With `tracks` only those move, and markers stay.
+- **Put a clip between others:** `add_clip(…, mode: "insert")` at that moment. Everything after it moves on by the clip's length on
+  every track that follows cuts, and what plays through that moment is split, its sound with it: one edit instead of `split_item`,
+  `insert_gap` and `add_clip`. `mode: "overwrite"` moves nothing: the clip takes the place of what is on its track for that time, and
+  the sound linked to it. With `sound: false` the sound that was there plays on under the new picture.
+- **The user marks the part of a file they want** (in the viewer, keys I and O): `list_assets` has it as `marks` in seconds, and
+  `add_clip` without `inSec` and `outSec` takes it. Keep to it unless they ask for something else.
 - Not `delete_item` and then a `move_item` for every later clip: many edits, one of them forgotten, and the markers and
   comments left behind. `delete_item` is for when the gap should stay: something else goes there, or the item only lay on
   top.

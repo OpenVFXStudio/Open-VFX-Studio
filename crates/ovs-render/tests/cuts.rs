@@ -99,6 +99,7 @@ pub(crate) fn asset(id: &str, path: &str, kind: AssetKind, frames: i64) -> Asset
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: None,
+        marks: None,
     }
 }
 

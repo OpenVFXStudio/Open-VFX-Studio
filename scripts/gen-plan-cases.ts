@@ -7,8 +7,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { itemEnd, withShownRange, withSpeed, type ClipItem, type Item, type Keyed, type Setting, type Track } from '../packages/project/src/index.js'
-import { ASSETS, asset, cap, capWords, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
+import { itemEnd, withShownRange, withSpeed, type ClipItem, type Item, type Keyed, type NewClip, type PlaceMode, type Setting, type Track } from '../packages/project/src/index.js'
+import { ASSETS, TR, asset, cap, capWords, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'conformance', 'plan')
 
@@ -230,6 +230,40 @@ function duplicates() {
   add('duplicate of nothing', [V('V1', [clip('a', 0, 10)])], { fn: 'duplicateItems', items: ['gone'] })
 }
 
+function places() {
+  const place = (mode: PlaceMode, track: string, start: number, over: Partial<NewClip> = {}, linked?: boolean): PlanCall => ({
+    fn: 'placeClip', track, mode, clip: { type: 'clip', asset: 'a1', start, in: 40, out: 60, volumeDb: 0, transform: { ...TR }, ...over }, ...(linked === undefined ? {} : { linked }),
+  })
+  const talk = (a = 0, over: Partial<Track> = {}) => {
+    const p = pair('1', 0, 100)
+    return [V('V1', [p.v, clip('n', 100, 130)]), V('V2', [scene('t', 20, 90)]), A('A1', [clip('a1', a, 100, { link: 'l1', in: 100 + a })], over), A('A2', [clip('m', 0, 200, { asset: 'song' })]), C('C1', [cap('x', 40, 60), cap('y', 70, 90)])]
+  }
+  add('insert at a cut', talk(), place('insert', 'V1', 100), [99, 100], [99, 100])
+  add('insert in the middle: all but captions is split', talk(), place('insert', 'V1', 50), [50], [49])
+  add('insert: tracks that do not follow cuts, but for what is linked', [...talk(0, STAYS), V('V3', [clip('w', 0, 200)], STAYS)], place('insert', 'V1', 50))
+  add('insert on a track that does not follow cuts', [V('V1', [clip('a', 0, 100), clip('b', 100, 200)], STAYS), V('V2', [clip('t', 100, 120)])], place('insert', 'V1', 100))
+  add('insert: a sound that begins later goes with the second half', talk(60), place('insert', 'V1', 50))
+  add('insert: a sound that begins before its picture is not cut', [V('V1', [clip('v', 60, 100, { link: 'l' })]), A('A1', [clip('s', 40, 100, { link: 'l' })])], place('insert', 'V1', 50))
+  add('insert of a sound', talk(), place('insert', 'A2', 50, { asset: 'song' }))
+  add('insert: locked tracks stay', [...talk(0, LOCKED), V('V3', [clip('w', 0, 200)], LOCKED)], place('insert', 'V1', 50))
+  add('insert on a locked track', [V('V1', [clip('a', 0, 100)], LOCKED)], place('insert', 'V1', 50))
+  add('insert: a cut-out on a locked track holds its clip together', [V('V1', [clip('a', 0, 100)]), V('V2', [clip('top', 0, 100, { linkedTo: 'a' })], LOCKED)], place('insert', 'V1', 50))
+  add('insert: the same on another track leaves it whole', [V('V1', [clip('a', 0, 100)]), V('V2', [clip('top', 0, 100, { linkedTo: 'a' })], LOCKED), V('V3')], place('insert', 'V3', 50))
+  add('insert: a cut-out is split with its clip', [V('V1', [sped(clip('a', 0, 100), 2)]), V('V2', [sped(clip('top', 0, 50, { out: 200, linkedTo: 'a' }), 2)])], place('insert', 'V1', 30))
+  add('overwrite: over the ends of two clips and all of a third', [V('V1', [clip('a', 0, 100), clip('b', 100, 110), clip('c', 110, 200)]), V('V2', [clip('t', 0, 200)])], place('overwrite', 'V1', 95), [100], [150])
+  add('overwrite inside one clip', [V('V1', [clip('a', 0, 100, { audio: false })])], place('overwrite', 'V1', 40))
+  add('overwrite: picture and sound', talk(), place('overwrite', 'V1', 40))
+  add('overwrite with linking off', talk(), place('overwrite', 'V1', 40, {}, false))
+  add('overwrite: the picture only', talk(), place('overwrite', 'V1', 40, { audio: false }))
+  add('overwrite: the picture only, over a clip with its own sound', [V('V1', [clip('a', 0, 100)]), A('A1', [clip('m', 0, 50, { asset: 'song' })])], place('overwrite', 'V1', 40, { audio: false }))
+  add('overwrite with a still', [V('V1', [clip('a', 0, 50), clip('b', 50, 100)])], place('overwrite', 'V1', 40, { asset: 'still', in: 0, out: 20 }))
+  add('overwrite: a sound never touches the picture', talk(), place('overwrite', 'A1', 40))
+  add('overwrite: a linked sound on a locked track stays', talk(0, LOCKED), place('overwrite', 'V1', 40))
+  add('overwrite: a sound that ends later is cut where the place ends', [V('V1', [clip('v', 40, 60, { link: 'l', audio: false })]), A('A1', [clip('s', 30, 70, { link: 'l' })])], place('overwrite', 'V1', 40))
+  add('overwrite a clip with a cut-out, and its transition', [V('V1', [clip('a', 0, 40, { transition: { to: 'b', kind: 'dissolve', length: 6 } }), clip('b', 40, 60), clip('c', 60, 90)]), V('V2', [clip('top', 40, 60, { linkedTo: 'b' })])], place('overwrite', 'V1', 40))
+  add('overwrite in an empty place', [V('V1', [clip('a', 0, 40)])], place('overwrite', 'V1', 40))
+}
+
 function moves() {
   const abc = [clip('a', 10, 20), clip('b', 20, 30), clip('c', 30, 40)]
   const move = (items: string[], delta: number, trackDelta = 0, over: { kind?: Track['kind']; keepTracks?: boolean } = {}): PlanCall => ({ fn: 'moveItems', items, delta, trackDelta, ...over })
@@ -372,6 +406,7 @@ try {
   splitCuts()
   detaches()
   duplicates()
+  places()
   moves()
   settings()
   exchanges()

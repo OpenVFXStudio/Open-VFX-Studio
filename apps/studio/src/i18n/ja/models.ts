@@ -350,6 +350,7 @@ export const modelsJa: Pick<Messages, Part> = {
     add: 'タイムラインに追加',
     addAtEnd: '最後のクリップの後に追加',
     howToAdd: 'ダブルクリック: 再生ヘッドの位置に追加',
+    source: { timeline: 'タイムライン', back: 'タイムラインに戻る', take: '使うもの', picture: '映像', sound: '音声', place: 'ファイル内の位置', marks: 'ファイルの使う部分を指定', cannotPlay: 'このファイルはここでは再生できません。' },
     search: 'メディアを検索',
     show: '表示',
     all: 'すべて',

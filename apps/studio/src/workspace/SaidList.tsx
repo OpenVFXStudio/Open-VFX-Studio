@@ -11,6 +11,7 @@ import { openNeedsModel, useHasModel } from '../needs/state'
 import { useModels } from '../panels/GeneratePanel'
 import { addAsset, ASSET_DRAG_TYPE, PART_DRAG_TYPE } from '../panels/MediaPanel'
 import { agentBusy, useStudio } from '../store'
+import { useSource } from '../source/shown'
 import { carry } from '../timeline/incoming'
 import { Video } from '../ui/Video'
 import { listenTo, useListeningTo, type Place, type Said } from './said'
@@ -55,8 +56,9 @@ export function SaidList({ said, assets, fps }: { said: Said; assets: readonly A
   const w = m.said
   const held = useStudio(agentBusy)
   const [on, setOn] = useState<string | null>(null)
-  // The video plays: this falls silent.
-  const playing = useStudio((s) => s.playing)
+  // The video plays, or the file in the viewer: this falls silent.
+  const fileOn = useSource((s) => s.rate !== 0)
+  const playing = useStudio((s) => s.playing) || fileOn
   useEffect(() => {
     if (playing) setOn(null)
   }, [playing])

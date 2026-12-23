@@ -1,7 +1,7 @@
 // The media library's files, as tiles or as lines: folders, order, what to show, choosing several. Only those in sight
 // are on the page (a project may have hundreds). It fills the panel and scrolls itself.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import type { Asset, Bin } from '@ovs/project'
+import { markedPart, type Asset, type Bin } from '@ovs/project'
 import { canReveal, reveal } from '../desktop'
 import { t as words, useT } from '../i18n'
 import { assetName, clock, describeAsset, displayName, promptOf } from '../media'
@@ -36,6 +36,8 @@ import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type 
 import { Leave } from '../ui/Leave'
 import { AssetMenu } from './AssetMenu'
 import { carry } from '../timeline/incoming'
+import { closeSource, showSource, toggleSource } from '../source/act'
+import { fileShown } from '../source/shown'
 import { addAsset, addAssets, ASSET_DRAG_TYPE, ASSETS_DRAG_TYPE, draggedIds, HoverVideo, Thumb } from './MediaPanel'
 import { RelinkDialog } from './RelinkDialog'
 import '../styles/media.css'
@@ -174,8 +176,10 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
       if (!rows.length) return
       const n = Math.max(0, Math.min(rows.length - 1, to))
       const next = rows[n]!
-      if ('asset' in next) choose(files, next.id, { range: e.shiftKey })
-      else useLibrary.setState({ cursor: next.id })
+      if ('asset' in next) {
+        choose(files, next.id, { range: e.shiftKey })
+        if (!e.shiftKey) showSource(next.id)
+      } else useLibrary.setState({ cursor: next.id })
       go(n)
     }
     if (r && isMenuKey(e)) openMenu(r, menuAtElement(el ?? e.currentTarget))
@@ -189,7 +193,11 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
     else if (e.key === 'Home') step(0)
     else if (e.key === 'End') step(rows.length - 1)
     else if (ctrl && e.key.toLowerCase() === 'a') useLibrary.setState({ chosen: files })
-    else if (e.key === 'Escape' && picked.length) useLibrary.setState({ chosen: [] })
+    else if (e.key === 'Escape' && (picked.length || fileShown())) {
+      // A click chose it and showed it; this takes both back.
+      if (picked.length) useLibrary.setState({ chosen: [] })
+      closeSource()
+    }
     else if (e.key === 'Delete' && r) {
       if (!held && 'bin' in r) removeFolder(r.id)
       else if (!held) void removeMedia(act(r.id), rows)
@@ -203,7 +211,12 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
       else if (e.key === 'F2' && !held) useLibrary.setState({ naming: r.id })
       else return
     } else if (e.key === 'Enter') addAll(act(r.id))
-    else if (e.key === ' ') choose(files, r.id, { toggle: true })
+    else if (e.key === ' ' && ctrl) choose(files, r.id, { toggle: true })
+    // Plays it in the viewer.
+    else if (e.key === ' ') {
+      if (!picked.includes(r.id)) choose(files, r.id, {})
+      if (showSource(r.id)) toggleSource()
+    }
     else return
     // The timeline has keys of its own for these (Delete, Ctrl+A, the arrows).
     e.preventDefault()
@@ -252,6 +265,9 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
   }
   const file = (r: Row & { asset: Asset; inside: boolean }) => {
     const a = r.asset
+    const part = a.missing || a.kind === 'image' ? null : markedPart(a.marks, fps, a.durationFrames)
+    /** The marked part, as a line along the bottom of its picture. */
+    const marked = part && <i className="media-part" data-testid="media-part" style={{ left: `${(part.in / a.durationFrames) * 100}%`, width: `${((part.out - part.in) / a.durationFrames) * 100}%` }} />
     const button = a.missing ? (
       <button
         type="button"
@@ -292,8 +308,16 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         onPointerEnter: () => setNear(a.id),
         onPointerLeave: () => setNear((o) => (o === a.id ? null : o)),
         draggable: true,
-        onClick: (e: MouseEvent) => choose(files, a.id, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }),
-        onDoubleClick: () => void (!a.missing && addAsset(a, { at: useStudio.getState().playhead })),
+        onClick: (e: MouseEvent) => {
+          const how = { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }
+          choose(files, a.id, how)
+          if (!how.toggle && !how.range) showSource(a.id)
+        },
+        onDoubleClick: () => {
+          if (a.missing) return
+          addAsset(a, { at: useStudio.getState().playhead })
+          closeSource()
+        },
         onDragStart: (e: DragEvent) => {
           setNear(null)
           if (!picked.includes(a.id)) choose(files, a.id, {})
@@ -308,14 +332,18 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
           <span className="media-picture">
             <Thumb asset={a} fill />
             {near === a.id && a.kind === 'video' && !a.missing && <HoverVideo asset={a} />}
-            {a.missing ? <span className="media-gone">{w.missing}</span> : a.kind !== 'image' && a.durationFrames > 0 && <span className="media-length">{clock(a.durationFrames, fps)}</span>}
+            {a.missing ? <span className="media-gone">{w.missing}</span> : a.kind !== 'image' && a.durationFrames > 0 && <span className="media-length">{clock(part ? part.out - part.in : a.durationFrames, fps)}</span>}
+            {marked}
             {button}
           </span>
           <span className="media-name">{displayName(a)}</span>
         </>
       ) : (
         <>
-          <Thumb asset={a} />
+          <span className="media-marked">
+            <Thumb asset={a} />
+            {marked}
+          </span>
           <span className="media-text">
             {/* A generated picture by its prompt; its file name leads the second line (and the tooltip has the path). */}
             <span className="media-name">{displayName(a)}</span>

@@ -101,7 +101,7 @@ export const screens: Pick<Messages, Screens> = {
     noneFound: '没有匹配的快捷键。',
     zoomKeys: (mod) => `${mod}滚轮`,
     close: '关闭',
-    groups: { app: '应用', play: '播放', tools: '工具', edit: '编辑', clip: '片段', marks: '标记与范围', view: '视图' },
+    groups: { app: '应用', play: '播放', tools: '工具', edit: '编辑', clip: '片段', marks: '标记与范围', source: '窗口中的文件', view: '视图' },
   },
 
   commands: {
@@ -146,6 +146,11 @@ export const screens: Pick<Messages, Screens> = {
     rangeIn: '设置入点',
     rangeOut: '设置出点',
     clearRange: '清除入点和出点',
+    sourceIn: '标记入点',
+    sourceOut: '标记出点',
+    sourceClear: '清除标记的部分',
+    insert: '插入',
+    overwrite: '覆盖',
     mixer: '调音台',
     graph: '关键帧曲线',
     adjustment: '在上方添加调整片段',
@@ -608,6 +613,7 @@ export const screens: Pick<Messages, Screens> = {
     add: '添加到时间轴',
     addAtEnd: '添加到最后一个片段之后',
     howToAdd: '双击：添加到播放头处',
+    source: { timeline: '时间轴', back: '返回时间轴', take: '使用的内容', picture: '画面', sound: '声音', place: '在文件中的位置', marks: '标记文件的一部分', cannotPlay: '无法在这里播放此文件。' },
     search: '搜索媒体',
     show: '显示',
     all: '全部',

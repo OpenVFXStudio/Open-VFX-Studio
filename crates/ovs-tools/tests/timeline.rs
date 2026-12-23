@@ -1,6 +1,7 @@
 //! The track and timeline tools against a core that holds a real sequence: the project engine applies what they send.
 mod copying;
 mod cuts;
+mod place;
 mod replacing;
 
 use std::sync::{Arc, Mutex};

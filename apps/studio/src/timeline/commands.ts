@@ -16,6 +16,8 @@ import { libraryShown, openLibrary, resetWorkspace, toggleLibrary, toggleTimelin
 import { addAdjustment } from '../adjustment'
 import { canCopyKeys, canPasteKeys, copyKeysNow, pasteKeysNow } from '../graph/state'
 import { fitViewer, toggleBefore, toggleFullScreen, toggleSafeAreas, useViewer } from '../preview/viewer'
+import * as src from '../source/act'
+import { fileShown } from '../source/shown'
 import * as act from './act'
 import { focusTimeline } from './focus'
 import { redoLast, undoLast } from './interactions'
@@ -34,7 +36,7 @@ export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(
 /** The MenuBar opens the list of shortcuts on it. */
 export const SHOW_SHORTCUTS = 'ovs:show-shortcuts'
 
-export type Group = 'app' | 'play' | 'tools' | 'edit' | 'clip' | 'marks' | 'view'
+export type Group = 'app' | 'play' | 'tools' | 'edit' | 'clip' | 'marks' | 'source' | 'view'
 export interface Command {
   id: string
   group: Group
@@ -43,6 +45,8 @@ export interface Command {
   keys?: readonly string[]
   /** What the list of shortcuts shows in place of the keys (several at once, the wheel). */
   shown?(m: Messages): string
+  /** Its keys mean this only now; else they are those of the command without a `when`. */
+  when?(): boolean
   enabled(s: StudioState): boolean
   /** Greyed in the menus and the toolbar, though the key still answers (Undo says that there is nothing to undo). */
   idle?(s: StudioState): boolean
@@ -85,6 +89,8 @@ function toPreview(spec = ''): void {
 /** Play or pause, from a menu. */
 export const playPause = (): void => toPreview('space')
 
+/** Of a file in the viewer: only while one is there. */
+const ofFile = <K extends 'sourceIn' | 'sourceOut' | 'sourceClear' | 'insert' | 'overwrite'>(id: K, key: string, enabled: Command['enabled'], run: () => void): Command & { id: K } => ({ id, group: 'source', timeline: true, when: fileShown, title: (m) => m.commands[id], keys: [key], enabled, run })
 const tool = <K extends Tool>(id: K, key: string): Command & { id: K } => ({ id, group: 'tools', timeline: true, title: (m) => m.commands[id], keys: [key], enabled: shows, on: (s) => s.tool === id, run: () => useStudio.getState().setTool(id) })
 const flip = <K extends EditSwitch>(id: K, key?: string): Command & { id: K } => ({ id, group: 'tools', timeline: true, title: (m) => m.commands[id], ...(key ? { keys: [key] } : {}), enabled: shows, on: (s) => s[id], run: () => useStudio.getState().toggleEdit(id) })
 const nudge = <K extends 'nudgeBack' | 'nudgeOn' | 'nudgeBack10' | 'nudgeOn10'>(id: K, by: number, key: string): Command & { id: K } => ({ id, group: 'clip', timeline: true, repeats: true, title: (m) => m.commands[id], keys: [key], enabled: chosen, run: () => act.nudge(by) })
@@ -110,11 +116,11 @@ export const COMMANDS = [
   { id: 'tenFrames', group: 'play', title: (m) => m.shortcuts.tenFrames, keys: ['shift+arrowleft', 'shift+arrowright'], shown: () => 'Shift+← / Shift+→', enabled: open, timeline: true, repeats: true, run: toPreview },
   { id: 'prevCut', group: 'play', timeline: true, repeats: true, title: (m) => m.commands.prevCut, keys: ['arrowup'], enabled: shows, run: () => act.goToCut(-1) },
   { id: 'nextCut', group: 'play', timeline: true, repeats: true, title: (m) => m.commands.nextCut, keys: ['arrowdown'], enabled: shows, run: () => act.goToCut(1) },
-  { id: 'goStart', group: 'play', timeline: true, title: (m) => m.commands.goStart, keys: ['home'], enabled: shows, run: act.goToStart },
-  { id: 'goEnd', group: 'play', timeline: true, title: (m) => m.commands.goEnd, keys: ['end'], enabled: shows, run: act.goToEnd },
+  { id: 'goStart', group: 'play', timeline: true, title: (m) => m.commands.goStart, keys: ['home'], enabled: shows, run: () => (fileShown() ? src.seekSource(0) : act.goToStart()) },
+  { id: 'goEnd', group: 'play', timeline: true, title: (m) => m.commands.goEnd, keys: ['end'], enabled: shows, run: () => (fileShown() ? src.seekSource(Infinity) : act.goToEnd()) },
   { id: 'loop', group: 'play', timeline: true, title: (m) => m.commands.loop, enabled: shows, on: (s) => s.loop, run: toggleLoop },
 
-  { id: 'back', group: 'tools', timeline: true, title: (m) => m.commands.back, keys: ['escape'], enabled: shows, run: act.back },
+  { id: 'back', group: 'tools', timeline: true, title: (m) => m.commands.back, keys: ['escape'], enabled: shows, run: () => (fileShown() ? src.leaveSource() : act.back()) },
   tool('select', 'v'),
   tool('blade', 'b'),
   tool('ripple', 't'),
@@ -157,6 +163,12 @@ export const COMMANDS = [
   { id: 'rangeIn', group: 'marks', timeline: true, title: (m) => m.commands.rangeIn, keys: ['i'], enabled: shows, run: setRangeIn },
   { id: 'rangeOut', group: 'marks', timeline: true, title: (m) => m.commands.rangeOut, keys: ['o'], enabled: shows, run: setRangeOut },
   { id: 'clearRange', group: 'marks', timeline: true, title: (m) => m.commands.clearRange, keys: ['alt+x'], enabled: (s) => shows(s) && s.range !== null, run: clearRange },
+
+  ofFile('sourceIn', 'i', src.canMark, src.markIn),
+  ofFile('sourceOut', 'o', src.canMark, src.markOut),
+  ofFile('sourceClear', 'alt+x', (s) => src.canMark(s) && src.shownFile(s)?.marks !== undefined, src.clearMarks),
+  ofFile('insert', 'comma', src.canPlace, () => src.placeSource('insert')),
+  ofFile('overwrite', 'period', src.canPlace, () => src.placeSource('overwrite')),
 
   { id: 'newTimeline', group: 'view', title: (m) => m.timelines.add, enabled: canChangeTimelines, run: () => void newTimeline() },
   { id: 'previousTimeline', group: 'view', screen: true, title: (m) => m.timelines.previous, keys: ['mod+pageup'], enabled: several, run: () => stepTimeline(-1) },
@@ -255,8 +267,10 @@ export function keySpec(e: KeyPress, mac = isMac): string | null {
   return `${(mac ? e.metaKey : e.ctrlKey) ? 'mod+' : ''}${shift ? 'shift+' : ''}${e.altKey ? 'alt+' : ''}${key}`
 }
 
-const BY_KEY = new Map<string, Command>((COMMANDS as readonly Command[]).flatMap((c) => (c.run ? (c.keys ?? []).map((k) => [k, c] as const) : [])))
-export const commandFor = (e: KeyPress): Command | undefined => BY_KEY.get(keySpec(e) ?? '')
+/** By key, those with a `when` before the one that has the key otherwise. */
+const BY_KEY = new Map<string, Command[]>()
+for (const c of COMMANDS as readonly Command[]) if (c.run) for (const k of c.keys ?? []) BY_KEY.set(k, c.when ? [c, ...(BY_KEY.get(k) ?? [])] : [...(BY_KEY.get(k) ?? []), c])
+export const commandFor = (e: KeyPress): Command | undefined => BY_KEY.get(keySpec(e) ?? '')?.find((c) => c.when?.() ?? true)
 
 /** What a slider, a checkbox and a radio button do with keys themselves. */
 const OWN_KEYS = /^(arrow|home|end|page|enter| $)/i

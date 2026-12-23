@@ -24,6 +24,11 @@ describe('where it would lie', () => {
     expect(lies(l)).toEqual([['V1', 230, 290]])
     expect(l).toMatchObject({ at: 230, caught: null })
   })
+  it('of a file with a marked part, only as long as that', () => {
+    expect(lies(landing(seq, { assets: [{ ...asset('a', 60), marks: { in: 0.5, out: 1.5 } }] }, { ...aim, at: 230, track: 'V1' }))).toEqual([['V1', 230, 260]])
+    // A part that is named, as a found line's, goes before the marks.
+    expect(lies(landing(seq, { assets: [{ ...asset('a', 60), marks: { in: 0.5, out: 1.5 } }], part: { in: 0, out: 0.5 } }, { ...aim, at: 230, track: 'V1' }))).toEqual([['V1', 230, 245]])
+  })
   it('its start catches, and so does its end; not when that is off', () => {
     expect(landing(seq, { assets: [asset('a', 60)] }, { ...aim, at: 205, track: 'V1' })).toMatchObject({ at: 200, caught: 200 })
     expect(landing(seq, { assets: [asset('a', 60)] }, { ...aim, at: 243, track: 'V1' })).toMatchObject({ at: 240, caught: 300 })

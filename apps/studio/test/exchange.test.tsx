@@ -67,6 +67,11 @@ describe('Exchange a clip’s file', () => {
     expect(showToast).not.toHaveBeenCalled()
   })
 
+  it('starts where the file’s marked part does', () => {
+    file('marked', { durationFrames: 9999, marks: { in: 4, out: 5 } })
+    exchange('clipA', 'marked')
+    expect(patch()).toMatchObject({ asset: 'marked', in: 4 * useStudio.getState().project!.fps })
+  })
   it('says what was made for the old picture and is gone', () => {
     file('long', { durationFrames: 9999 })
     put('clipA', { steady: { amount: 0.5, zoom: 1.1 }, sound: { clean: 1 } })

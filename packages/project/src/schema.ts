@@ -535,6 +535,16 @@ export const SequenceSchema = z.object({
 })
 export type Sequence = z.infer<typeof SequenceSchema>
 
+/** From where to where of a file, in seconds: `out` is where the first frame after the part begins. */
+export const MarksSchema = z.object({ in: z.number().min(0), out: z.number().positive() }).refine((m) => m.out > m.in, { message: 'out must be after in', path: ['out'] })
+export type Marks = z.infer<typeof MarksSchema>
+/** The marked part in frames, of a file with `length` of them; null when nothing of it is in the file. */
+export function markedPart(marks: Marks | undefined, fps: number, length: number): { in: number; out: number } | null {
+  if (!marks) return null
+  const [from, to] = [Math.round(marks.in * fps), Math.min(length, Math.round(marks.out * fps))]
+  return to > from ? { in: from, out: to } : null
+}
+
 export const AssetSchema = z.object({
   id: IdSchema,
   path: z.string(),
@@ -555,6 +565,8 @@ export const AssetSchema = z.object({
   maskToSec: z.number().optional(),
   /** The picture carries transparency. */
   alpha: z.boolean().optional(),
+  /** The part of the file that is meant when it is put on a timeline (seconds of it); absent: all of it. */
+  marks: MarksSchema.optional(),
 })
 export type Asset = z.infer<typeof AssetSchema>
 

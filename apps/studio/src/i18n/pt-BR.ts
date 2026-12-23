@@ -87,7 +87,7 @@ export const ptBR: Messages = {
     noneFound: 'Nenhum resultado.',
     zoomKeys: (mod) => `${mod}rolagem`,
     close: 'Fechar',
-    groups: { app: 'Aplicativo', play: 'Reprodução', tools: 'Ferramentas', edit: 'Edição', clip: 'Clipe', marks: 'Marcadores e intervalo', view: 'Exibição' },
+    groups: { app: 'Aplicativo', play: 'Reprodução', tools: 'Ferramentas', edit: 'Edição', clip: 'Clipe', marks: 'Marcadores e intervalo', source: 'Arquivo no visualizador', view: 'Exibição' },
   },
 
   commands: {
@@ -132,6 +132,11 @@ export const ptBR: Messages = {
     rangeIn: 'Marcar entrada',
     rangeOut: 'Marcar saída',
     clearRange: 'Limpar entrada e saída',
+    sourceIn: 'Início do trecho',
+    sourceOut: 'Fim do trecho',
+    sourceClear: 'Limpar trecho',
+    insert: 'Inserir',
+    overwrite: 'Sobrescrever',
     mixer: 'Mixer',
     graph: 'Gráfico de keyframes',
     adjustment: 'Adicionar um clipe de ajuste acima',
@@ -1147,6 +1152,7 @@ export const ptBR: Messages = {
     add: 'Adicionar à linha do tempo',
     addAtEnd: 'Adicionar depois do último clipe',
     howToAdd: 'Clique duplo: adicionar no indicador de reprodução',
+    source: { timeline: 'Linha do tempo', back: 'Voltar à linha do tempo', take: 'O que usar', picture: 'Imagem', sound: 'Áudio', place: 'Posição no arquivo', marks: 'Marcar um trecho de um arquivo', cannotPlay: 'Não é possível reproduzir este arquivo aqui.' },
     search: 'Buscar mídia',
     show: 'Mostrar',
     all: 'Tudo',
