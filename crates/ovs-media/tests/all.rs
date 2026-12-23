@@ -3,6 +3,7 @@
 //! here once. `missing_tool.rs` changes process-wide state, so it stays a binary of its own.
 
 mod colour;
+mod cuts;
 mod follow;
 mod hdr;
 mod loudness;
