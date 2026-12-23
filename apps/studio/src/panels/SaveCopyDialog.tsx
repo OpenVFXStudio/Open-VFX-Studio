@@ -130,7 +130,7 @@ export function SaveCopyDialog({ of, onClose }: { of: ProjectAt; onClose: () => 
               {m.newProject.cancel}
             </button>
             <button type="submit" className="primary" disabled={!ready} aria-busy={busy}>
-              {busy ? w.saving : w.save}
+              {w.save}
             </button>
           </div>
         </form>
