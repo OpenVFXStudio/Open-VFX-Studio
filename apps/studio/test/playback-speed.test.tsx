@@ -8,10 +8,12 @@ import { buildFixture } from './fixtures'
 
 beforeEach(() => {
   localStorage.clear()
+  HTMLMediaElement.prototype.pause = () => undefined
+  HTMLMediaElement.prototype.play = async () => undefined
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('requestAnimationFrame', () => 1)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
-  vi.stubGlobal('fetch', vi.fn(async (u: string) => new Response(JSON.stringify(String(u).includes('media-token') ? { token: 'tok' } : {}), { status: 200 })))
+  vi.stubGlobal('fetch', vi.fn(async (u: string) => new Response(JSON.stringify(String(u) === '/api/session' ? { mediaToken: 'tok' } : {}), { status: 200 })))
   const fx = buildFixture()
   usePreviewPrefs.setState({ speed: 1 })
   useStudio.setState({ project: fx.project, sequences: fx.sequences, currentSequence: fx.seqId, selection: [], playhead: 150, lang: 'en' })
@@ -31,6 +33,7 @@ describe('the speed beside Play', () => {
     const { container } = render(<Preview />)
     expect(within(speed()).getAllByRole('option').map((o) => o.textContent)).toEqual(['1×', '1.25×', '1.5×', '2×'])
     expect(speed().classList.contains('on')).toBe(false)
+    await waitFor(() => expect(clip(container)).toBeTruthy())
     fireEvent.change(speed(), { target: { value: '1.5' } })
     // Nothing plays yet, and it is seen that Play will not be the usual one.
     expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
