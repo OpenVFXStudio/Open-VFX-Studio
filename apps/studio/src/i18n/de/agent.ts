@@ -465,6 +465,7 @@ export const agent: Agent = {
     secondsLeft: (x) => `noch ${f.num(x)} s`,
     about: (x) => (x >= 90 ? `etwa ${f.num(x / 60, 0)} min` : `etwa ${f.num(x, 0)} s`),
     step: { waiting: 'Wartet', running: 'Läuft', done: 'Fertig', failed: 'Fehlgeschlagen', stopped: 'Gestoppt', notRun: 'Nicht ausgeführt' },
+    quieter: (db: number) => `Rund ${db} dB leiser als gewählt: Laute Momente lassen nicht mehr Raum`,
     cancelled: 'Abgebrochen',
     cancel: 'Abbrechen',
     showInFolder: 'Ordner öffnen',

@@ -1,6 +1,5 @@
-//! Export presets and loudness arguments. Port of `packages/render/src/compose/presets.ts`.
+//! Export presets. Port of `packages/render/src/compose/presets.ts`.
 use super::formats::Format;
-use crate::js::js_num;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PresetError {
@@ -169,38 +168,5 @@ impl Preset {
         let mut v = vec!["-c:v".to_string(), enc.to_string()];
         v.extend(args.iter().map(|s| s.to_string()));
         Ok(v)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LoudnessMeasured {
-    pub i: f64,
-    pub tp: f64,
-    pub lra: f64,
-    pub thresh: f64,
-    pub offset: f64,
-}
-
-/// Single-pass loudnorm, or two-pass (linear) when measurements from a first pass are given.
-pub fn loudness_args(measured: Option<&LoudnessMeasured>) -> String {
-    loudness_args_at(ovs_project::sound::LOUDNESS_FIRST, measured)
-}
-
-/// [`loudness_args`] for a loudness of `lufs` (within what loudnorm takes).
-pub fn loudness_args_at(lufs: f64, measured: Option<&LoudnessMeasured>) -> String {
-    let base = format!(
-        "loudnorm=I={}:TP=-1:LRA=11",
-        js_num(lufs.clamp(-70.0, -5.0))
-    );
-    match measured {
-        None => base,
-        Some(m) => format!(
-            "{base}:measured_I={}:measured_TP={}:measured_LRA={}:measured_thresh={}:offset={}:linear=true",
-            js_num(m.i),
-            js_num(m.tp),
-            js_num(m.lra),
-            js_num(m.thresh),
-            js_num(m.offset)
-        ),
     }
 }

@@ -6,6 +6,7 @@ use std::path::Path;
 use super::fit::{Pair, fit_points, off};
 use super::frames::{grey_frames, small_size};
 use super::{Grey, Motion, Progress};
+use crate::grid::last_frame;
 use crate::{CancellationToken, MediaError, Result, probe};
 
 /// Where the thing is on a frame: its motion from the frame it was pointed at (as [`Motion`]: about the picture's
@@ -513,13 +514,12 @@ const BACK: i64 = 120;
 /// Follows an area of frame `at` both ways. `None` when it has nothing to hold on to (a flat wall, one straight edge).
 pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
     let info = probe(req.src).await?;
-    let (Some(w), Some(h)) = (info.width, info.height) else {
+    let Some((w, h)) = info.shown() else {
         return Err(MediaError::Invalid(format!(
             "{} has no picture",
             req.src.display()
         )));
     };
-    let (w, h) = if info.turned { (h, w) } else { (w, h) };
     let small = small_size(w, h);
     let scale = Scale {
         w: f64::from(small.0),
@@ -536,7 +536,11 @@ pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
     let (x0, x1) = side(req.area[0], req.area[2], scale.w);
     let (y0, y1) = side(req.area[1], req.area[3], scale.h);
     let area = [x0, y0, x1, y1];
-    let (from, to) = (req.range.0.max(0).min(req.at), req.range.1.max(req.at + 1));
+    // After the last picture (the file's sound goes on) that one stands still, and what is followed with it.
+    let pictures = (info.pictures_end).map_or(i64::MAX, |end| last_frame(end, req.fps) + 1);
+    let at = req.at.min(pictures - 1);
+    let (from, asked) = (req.range.0.max(0).min(at), req.range.1.max(req.at + 1));
+    let to = asked.min(pictures);
     let total = (to - from).max(1) as f64;
     let may_hide = (HIDDEN_SEC * req.fps).round() as usize;
     let grey = move |b: &[u8]| Grey::new(small.0 as usize, small.1 as usize, b);
@@ -557,7 +561,7 @@ pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
         following: None,
         found: vec![],
     };
-    let (at, progress) = (req.at, req.progress.clone());
+    let progress = req.progress.clone();
     let each = move |s: &mut Ahead, k: i64, bytes: Vec<u8>| {
         if k == at {
             s.following = Following::new(scale, area, grey(&bytes), may_hide);
@@ -640,5 +644,12 @@ pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
         [x0 / scale.w, y0 / scale.h, x1 / scale.w, y1 / scale.h],
         scale.tall,
     );
-    Ok(Some(Followed::of(at, back, on, &shown, (from, to))))
+    let mut path = Followed::of(at, back, on, &shown, (from, to));
+    if path.end() == to
+        && let Some(last) = path.steps.last().copied()
+    {
+        let more = (asked - to) as usize;
+        path.steps.extend(std::iter::repeat_n(last, more));
+    }
+    Ok(Some(path))
 }

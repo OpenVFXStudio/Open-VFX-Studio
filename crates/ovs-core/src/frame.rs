@@ -98,8 +98,8 @@ async fn render_as(mut o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
             duration as u32,
         );
         req.props = Value::Object(props.clone());
-        req.out_width = width as u32;
-        req.out_height = height as u32;
+        (req.out_width, req.out_height) =
+            ovs_render::scene::scene_draw_size(&l.transform, (width as u32, height as u32));
         req.start_frame = scene_frame as u32;
         req.frames = Some(1);
         req.runtime_js = Some(o.scene_runtime.clone());

@@ -156,6 +156,30 @@ async fn an_area_is_followed_both_ways_as_it_moves_and_grows() {
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 
+/// A file's sound often goes on for a frame or two after its pictures, and a clip is as long as its file.
+#[tokio::test]
+async fn after_the_last_picture_it_stands_still_and_is_not_lost() {
+    if ffmpeg_path().is_err() {
+        eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
+        return;
+    }
+    let dir = tmp("held");
+    // 12 pictures, and a sound of 15 frames.
+    let src = clip(&dir, 12, |_| false).await;
+    let f = follow(&src, area(4), 4, (0, 15))
+        .await
+        .expect("something to follow");
+    assert_eq!((f.first, f.end(), f.lost), (0, 15, (None, None)));
+    assert!(off(&f, 11) < 0.4);
+    assert_eq!(f.step(14), f.step(11));
+    // Pointed at there.
+    let f = follow(&src, area(11), 14, (0, 15))
+        .await
+        .expect("something to follow");
+    assert_eq!((f.at, f.first, f.end(), f.lost), (11, 0, 15, (None, None)));
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
 #[tokio::test]
 async fn it_stops_where_the_thing_is_lost_and_keeps_what_it_had() {
     if ffmpeg_path().is_err() {

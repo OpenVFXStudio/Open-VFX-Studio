@@ -127,12 +127,17 @@ async fn picture(
     (c.transition, c.fade_in, c.fade_out) = (None, None, None);
     let mut project = s.project.clone();
     // The frame is the picture's own shape, so no bars beside it count as black.
-    if let Some(a) = project.assets.get(&c.asset)
-        && let (Some(w), Some(h)) = (a.width, a.height)
-        && w > 0.0
-        && h > 0.0
-    {
-        (project.width, project.height) = (w as i64, h as i64);
+    if let Some(a) = project.assets.get(&c.asset) {
+        let file = crate::import::resolve(dir, &a.path);
+        let stored = (
+            a.width.unwrap_or(0.0) as i64,
+            a.height.unwrap_or(0.0) as i64,
+        );
+        let size = blocking(move || Ok(ovs_media::shown_size(&file))).await?;
+        let (w, h) = size.map_or(stored, |(w, h)| (w.into(), h.into()));
+        if w > 0 && h > 0 {
+            (project.width, project.height) = (w, h);
+        }
     }
     let main = project.main_sequence.clone();
     let mut seq = s.sequences[&main].clone();

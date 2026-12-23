@@ -439,6 +439,7 @@ export const appEs = {
     secondsLeft: (n) => `${f.count(n, { one: 'queda', other: 'quedan' })} ${n} s`,
     about: (n) => (n >= 90 ? `unos ${Math.round(n / 60)} min` : `unos ${Math.round(n)} s`),
     step: { waiting: 'En espera', running: 'En curso', done: 'Hecho', failed: 'Falló', stopped: 'Detenido', notRun: 'No se ejecutó' },
+    quieter: (db: number) => `Unos ${db} dB más bajo de lo elegido: los momentos fuertes no dejan más margen`,
     cancelled: 'Cancelada',
     cancel: 'Cancelar',
     showInFolder: 'Abrir carpeta',

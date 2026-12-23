@@ -374,6 +374,40 @@ async fn makes_a_thumbnail_sheet_with_a_tile_count() {
     assert!(dest.exists());
 }
 
+/// A phone's video is stored on its side: its tiles have the shape it is shown in.
+#[tokio::test]
+async fn the_tiles_of_a_turned_video_are_upright() {
+    require_ffmpeg!();
+    let dir = out_dir("turned thumbs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (side, src) = (dir.join("side.mp4"), dir.join("세로.mp4"));
+    let picture = "color=white:s=320x180:r=30:d=1";
+    let coder = ["-c:v", "mpeg4", side.to_str().unwrap()];
+    ff(&[&["-y", "-f", "lavfi", "-i", picture], &coder[..]].concat()).await;
+    let (from, to) = (side.to_str().unwrap(), src.to_str().unwrap());
+    ff(&[
+        "-y",
+        "-display_rotation",
+        "90",
+        "-i",
+        from,
+        "-c",
+        "copy",
+        to,
+    ])
+    .await;
+    let dest = dir.join("sheet.jpg");
+    make_thumbs(&src, &dest, ThumbOpts::default())
+        .await
+        .unwrap();
+    let meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dest.with_extension("json")).unwrap()).unwrap();
+    assert_eq!(
+        (&meta["tileWidth"], &meta["tileHeight"]),
+        (&160.into(), &284.into())
+    );
+}
+
 /// A file joined from parts with different colour tags: ffmpeg started the sheet over at the change, and the tiles
 /// before it were lost.
 #[tokio::test]

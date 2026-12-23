@@ -2,7 +2,7 @@
 // line about the exports on their way.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { partsOf, railState, useJobMarks } from '../src/panels/jobParts'
+import { partsOf, quieterBy, railState, useJobMarks } from '../src/panels/jobParts'
 import { JobsPanel } from '../src/panels/JobsPanel'
 import { Layout } from '../src/panels/Layout'
 import { RenderDialog } from '../src/panels/RenderDialog'
@@ -34,6 +34,15 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   useStudio.setState({ project: null, sequences: new Map(), currentSequence: null, jobs: [], lang: 'en' })
+})
+
+describe('an export quieter than chosen', () => {
+  it('says so in whole dB, and nothing when it is as loud as chosen', () => {
+    useStudio.setState({ jobs: [job('a', 'done', { endedAt: 1, result: { outFile: 'C:/a.mp4', quieterBy: 12.7 } }), job('b', 'done', { endedAt: 2, result: { outFile: 'C:/b.mp4' } })] })
+    render(<JobsPanel />)
+    expect(screen.getAllByText(/quieter than chosen/).map((e) => e.textContent)).toEqual([expect.stringContaining('About 13 dB quieter')])
+    expect(quieterBy(job('c', 'done', { result: { quieterBy: 0.5 } }))).toBe(1)
+  })
 })
 
 describe('the parts', () => {

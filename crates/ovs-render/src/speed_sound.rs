@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex};
 use ovs_media::{ProgressFn, RunOpts, TempDir, ffmpeg_path, probe, run, with_temp_output};
 use ovs_project::{SpeedMap, TimeMap};
 
-use crate::js::js_num;
+use crate::js::{js_num, js_round};
 use crate::scene::{RenderError, sha};
 use crate::speed_media::{bad, made_or_cached, stamp};
 
@@ -602,8 +602,8 @@ fn sound_dest(req: &SoundReq, project_dir: &Path) -> Result<(PathBuf, TimeMap), 
     let hash = sha(&[
         // 2: the clip's first frame comes after a lead of the source before it. 3: on the disk before it got its name
         // (2 could be zeros after a power cut, which no look at it tells from silence). 4: a sound that starts late in
-        // its file does so here.
-        b"speed-sound-4",
+        // its file does so here. 5: a compressed file does not begin with a hole.
+        b"speed-sound-5",
         stamp(src)?.as_bytes(),
         serde_json::to_string(map)
             .map_err(|e| bad(e.to_string()))?
@@ -631,7 +631,8 @@ pub async fn speed_sound_cached(req: &SoundReq, project_dir: &Path) -> Result<bo
     Ok(tokio::fs::try_exists(&dest).await?)
 }
 
-/// Decodes source frames `a..b` (fractional) of `src`'s sound to raw f32le stereo at `sr`; the samples written.
+/// Decodes source frames `a..b` (fractional) of `src`'s sound to raw f32le stereo at `sr`; the samples written. Read from
+/// a little earlier ([`ovs_media::SOUND_LEAD`]).
 async fn decode(
     src: &Path,
     (a, b): (f64, f64),
@@ -643,26 +644,20 @@ async fn decode(
     if b - a <= 1e-9 {
         return Ok(0);
     }
-    let mut args: Vec<OsString> = vec![
-        os("-ss"),
-        os(js_num(a / fps)),
-        os("-t"),
-        os(js_num((b - a) / fps)),
-        os("-i"),
-        src.as_os_str().to_owned(),
-    ];
-    args.extend(
-        [
-            "-map",
-            "0:a:0",
-            "-vn",
-            "-sn",
-            "-dn",
-            "-af",
-            ovs_media::KEEP_PLACE,
-        ]
-        .map(os),
-    );
+    let lead = (a / fps).clamp(0.0, ovs_media::SOUND_LEAD);
+    let mut args: Vec<OsString> = ovs_media::sound_from(a / fps - lead)
+        .into_iter()
+        .map(os)
+        .collect();
+    args.extend([os("-t"), os(js_num((b - a) / fps + lead)), os("-i")]);
+    args.push(src.as_os_str().to_owned());
+    args.extend(["-map", "0:a:0", "-vn", "-sn", "-dn", "-af"].map(os));
+    args.push(os(format!(
+        "{},aformat=sample_rates={sr},atrim=start_sample={}:end_sample={}",
+        ovs_media::KEEP_PLACE,
+        js_num(js_round(lead * f64::from(sr))),
+        js_num(js_round(((b - a) / fps + lead) * f64::from(sr)))
+    )));
     args.extend(["-ac", "2", "-ar"].map(os));
     args.push(os(sr.to_string()));
     args.extend(["-c:a", "pcm_f32le", "-f", "f32le"].map(os));
