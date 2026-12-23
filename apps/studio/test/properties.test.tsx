@@ -307,6 +307,16 @@ describe('Properties section', () => {
     expect(screen.queryByRole('region', { name: 'Sound' })).toBeNull()
   })
 
+  it('the sound of a video on a sound track has sound and speed, nothing about a picture', () => {
+    const st = useStudio.getState()
+    const seq = st.sequences.get(st.currentSequence!)!
+    const tracks = seq.tracks.map((t) => (t.items.some((i) => i.id === 'clipB') ? { ...t, kind: 'audio' as const, items: t.items.filter((i) => i.id === 'clipB') } : t))
+    useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks }]]), selection: ['clipB'] })
+    render(<PropertiesPanel />)
+    expect(screen.getByRole('region', { name: 'Sound' })).toBeTruthy()
+    for (const name of ['Position and size', 'Crop', 'Blend', 'Colour', 'Effects']) expect(screen.queryByRole('region', { name }), name).toBeNull()
+  })
+
   it('a label cut short says itself in full on hover', () => {
     render(<PropertiesPanel />)
     const labels = [...document.querySelectorAll('.prop-label')].filter((l) => l.textContent)

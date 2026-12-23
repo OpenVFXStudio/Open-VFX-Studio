@@ -167,9 +167,14 @@
     display: none;
   }
 }
-/* The arrow keys step too. A long time is cut short before a button is. */
+@container viewer (max-width: 490px) {
+  .source-transport .timecode-frame {
+    display: none;
+  }
+}
+/* The arrow keys step too. A long time is cut short before a button is. (Two classes: viewer.css comes after this file.) */
 @container viewer (max-width: 450px) {
-  .source-transport {
+  .transport.source-transport {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
   .source-transport .step {

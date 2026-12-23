@@ -83,7 +83,8 @@ function ShownFile({ asset, mt, moved }: { asset: Asset; mt: string | null; move
           {timed && (
             <>
               <span data-testid="source-time" className="timecode">
-                {time(at)}
+                {time(at).split(' (')[0]}
+                <span className="timecode-frame">{` (${time(at).split(' (')[1]}`}</span>
                 {rate !== 0 && rate !== 1 ? ` ${rate}x` : ''}
               </span>
               <span className="timecode-total">/ {time(asset.durationFrames).split(' (')[0]}</span>
@@ -241,6 +242,8 @@ function PlaceBar({ asset, fps, peaks, at, time }: { asset: Asset; fps: number; 
           if (e.button !== 0 || held) return
           e.currentTarget.setPointerCapture?.(e.pointerId)
           setDrag({ end, at: now })
+          // The place pressed on the bar is that mark: I or O next is from there.
+          show(now)
         }}
         onPointerMove={(e) => {
           if (drag?.end !== end) return
