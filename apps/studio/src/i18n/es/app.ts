@@ -105,6 +105,7 @@ export const appEs = {
       set_ducking: 'Bajar la música con la voz',
       mark_beats: 'Marcar el ritmo de la música',
       measure_loudness: 'Medir la sonoridad',
+      find_pauses: 'Buscar las pausas al hablar',
       set_loudness: 'Fijar la sonoridad de la exportación',
       set_transform: 'Cambiar la posición o el tamaño',
       set_keys: 'Poner fotogramas clave',

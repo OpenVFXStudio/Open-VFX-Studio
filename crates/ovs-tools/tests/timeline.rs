@@ -145,6 +145,11 @@ impl Core for World {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }
             ("POST", "/api/control/claim") => Ok(json!({})),
+            ("POST", "/api/runs") => Ok(json!({"id": "r1"})),
+            ("POST", "/api/runs/r1/end") => Ok(json!({"id": "r1", "endedAt": "now"})),
+            ("GET", "/api/audio/pauses") => Ok(json!({"tracks": ["tp"], "speaks": true,
+                "pauses": if path.contains("min=9&") { json!([]) } else { json!([[15, 45], [60, 90]]) }})),
+            ("POST", "/api/render") => Ok(json!({"id": "j1", "kind": "render", "state": "queued"})),
             // Two kept pages: a transition (`kept:ink`) and an effect.
             ("GET", "/api/effects/source") => {
                 Ok(json!({"source": if path.contains("ink") { cuts::INK } else { cuts::GLOW }}))
@@ -181,8 +186,9 @@ impl Core for World {
         }
     }
 
-    async fn bytes(&self, _: &str) -> Result<Vec<u8>, ClientError> {
-        Ok(vec![])
+    /// The path asked for, as the bytes.
+    async fn bytes(&self, path: &str) -> Result<Vec<u8>, ClientError> {
+        Ok(path.as_bytes().to_vec())
     }
 
     async fn frame(&self, _: Option<&str>, _: i64, _: Option<u32>) -> Result<Vec<u8>, ClientError> {
@@ -307,6 +313,172 @@ fn has(text: &Value, parts: &[&str]) {
 }
 
 // Tracks ---------------------------------------------------------------------------------------------------------
+
+/// A misspelt argument is left out, and the answer says so with the names there are.
+#[tokio::test]
+async fn an_argument_the_tool_does_not_know_is_named() {
+    let (w, s) = (cut(), agent());
+    let r = ok(&s, &w, "delete_item", json!({"item": "a", "ripple": true})).await;
+    assert_eq!(r["ignored"], json!(["ripple"]));
+    let takes = r["takes"].as_array().unwrap();
+    assert!(
+        takes.contains(&json!("item")) && !takes.contains(&json!("ripple")),
+        "{takes:?}"
+    );
+    assert!(
+        r.get("touched").is_some() || r.get("rev").is_some(),
+        "the answer is there too: {r}"
+    );
+    let r = ok(&s, &w, "delete_item", json!({"item": "b"})).await;
+    assert_eq!(r.get("ignored"), None);
+    // Beside a picture, and under an error.
+    let r = s
+        .call(&w, "get_frame", args(json!({"atSec": 1, "width": 640})))
+        .await;
+    assert!(r.content[0].as_image().is_some());
+    has(&json!(text_of(&r)), &["\"ignored\":[\"width\"]", "atSecs"]);
+    let said = refused(&s, &w, "get_frame", json!({"at": 1})).await;
+    has(
+        &json!(said),
+        &["atSec (one moment)", "\"ignored\":[\"at\"]"],
+    );
+}
+
+/// Where nobody speaks, in seconds, with the word that the user decides which go.
+#[tokio::test]
+async fn find_pauses_lists_them_and_changes_nothing() {
+    let (w, s) = (cut(), agent());
+    let r = ok(&s, &w, "find_pauses", json!({"tracks": ["V1"]})).await;
+    assert_eq!(
+        r["pauses"][0],
+        json!({"startSec": 0.5, "endSec": 1.5, "sec": 1.0})
+    );
+    assert_eq!(
+        (&r["totalSec"], &r["tracks"][0]["tag"]),
+        (&json!(2.0), &json!("V1"))
+    );
+    has(&r["note"], &["on purpose", "user", "cut_range"]);
+    let r = ok(&s, &w, "find_pauses", json!({"minSec": 0.3, "startSec": 1})).await;
+    has(&r["note"], &["No pause that long"]);
+    assert!(w.edits().is_empty());
+    let said = refused(&s, &w, "find_pauses", json!({"tracks": ["A9"]})).await;
+    assert!(said.contains("A9 not found"), "{said}");
+}
+
+/// Several moments come on one picture, with their times in words too.
+#[tokio::test]
+async fn get_frame_puts_several_moments_on_one_sheet() {
+    use base64::Engine;
+    let (w, s) = (cut(), agent());
+    let sheet = async |a: Value| {
+        let r = s.call(&w, "get_frame", args(a)).await;
+        let img = r.content[0].as_image().expect("a picture");
+        assert_eq!(img.mime_type, "image/jpeg");
+        let path = base64::engine::general_purpose::STANDARD
+            .decode(&img.data)
+            .unwrap();
+        let said: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        (String::from_utf8(path).unwrap(), said["atSecs"].clone())
+    };
+    let at = |list: &str| format!("/api/frame/sheet?sequence=s1&at={list}");
+    assert_eq!(
+        sheet(json!({"atSecs": [2, 0.5]})).await,
+        (at("60,15"), json!([2.0, 0.5]))
+    );
+    // Evenly over a part, from its first frame to its last.
+    assert_eq!(
+        sheet(json!({"startSec": 1, "endSec": 2, "count": 3}))
+            .await
+            .0,
+        at("30,45,59")
+    );
+    // The whole sequence (120 frames), nine of them.
+    assert_eq!(sheet(json!({"count": 2})).await.0, at("0,119"));
+    let (path, _) = sheet(json!({"startSec": 0})).await;
+    assert_eq!(path.matches(',').count(), 8, "{path}");
+    // A part shorter than its count has each frame once.
+    let short = json!({"startSec": 0, "endSec": 0.1, "count": 16});
+    assert_eq!(sheet(short).await.0, at("0,1,2"));
+    for (a, says) in [
+        (json!({}), "atSecs (several)"),
+        (json!({"atSecs": [1], "count": 3}), "not both"),
+        (json!({"atSec": 1, "count": 3}), "one moment"),
+        (json!({"atSecs": vec![1; 17]}), "at most 16"),
+        (json!({"startSec": 2, "endSec": 1}), "nothing between"),
+        (json!({"atSecs": [1], "picked": "a"}), "one moment"),
+    ] {
+        let said = refused(&s, &w, "get_frame", a).await;
+        assert!(said.contains(says), "{said}");
+    }
+}
+
+/// The end of a run and a render say where the video is black, as a note: nothing fails or waits for it.
+#[tokio::test]
+async fn the_end_of_a_run_and_a_render_name_the_black_gaps() {
+    let (w, s) = (cut(), agent());
+    let end = async |w: &World| {
+        ok(&s, w, "begin_run", json!({"description": "x"})).await;
+        ok(&s, w, "end_run", json!({})).await
+    };
+    let render = async |w: &World, more: Value| {
+        let mut a = json!({"preset": "youtube", "outFile": "C:/x.mp4"});
+        a.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        ok(&s, w, "render", a).await
+    };
+    // The sound goes on for a second after the last picture.
+    let tail = json!({"startSec": 3.0, "endSec": 4.0});
+    assert_eq!(end(&w).await["black"]["gaps"], json!([tail]));
+    ok(&s, &w, "delete_item", json!({"item": "a"})).await;
+    let r = end(&w).await;
+    assert_eq!(r["id"], "r1");
+    let head = json!({"startSec": 0.0, "endSec": 1.0});
+    assert_eq!(r["black"]["gaps"], json!([head, tail]));
+    has(&r["black"]["note"], &["black", "close_gap"]);
+    let r = render(&w, json!({"endSec": 0.5})).await;
+    assert_eq!(r["state"], "queued");
+    assert_eq!(
+        r["black"]["gaps"],
+        json!([{"startSec": 0.0, "endSec": 0.5}])
+    );
+    for quiet in [
+        json!({"startSec": 1, "endSec": 2}),
+        json!({"format": "wav"}),
+        json!({"format": "prores", "alpha": true}),
+    ] {
+        assert_eq!(render(&w, quiet).await.get("black"), None);
+    }
+}
+
+/// The tools take seconds, so the timeline says them: of a slowed clip where it really ends, of markers and comments, with
+/// the fps for what stays in frames. And without indents, which cost the agent more than the content.
+#[tokio::test]
+async fn get_timeline_says_seconds_beside_the_frames() {
+    let w = cut();
+    let s = agent();
+    ok(&s, &w, "set_speed", json!({"item": "c", "speed": 2})).await;
+    let t = ok(&s, &w, "get_timeline", json!({})).await;
+    assert_eq!(t["fps"], json!(30));
+    for track in t["tracks"].as_array().unwrap() {
+        for it in track["items"].as_array().unwrap() {
+            let real: ovs_project::Item = parse_json(it.clone()).unwrap();
+            assert_eq!(it["start"], real.start());
+            let sec = |f: i64| json!((f as f64 / 30.0 * 1000.0).round() / 1000.0);
+            assert_eq!(
+                (&it["startSec"], &it["endSec"]),
+                (&sec(real.start()), &sec(real.end()))
+            );
+        }
+    }
+    assert_eq!(
+        (&t["markers"][0]["at"], &t["markers"][0]["atSec"]),
+        (&json!(10), &json!(0.333))
+    );
+    assert_eq!(t["comments"][0]["atSec"], json!(3.333));
+    let r = s.call(&w, "get_timeline", Map::new()).await;
+    assert!(!format!("{r:?}").contains("\\n"), "{r:?}");
+}
 
 #[tokio::test]
 async fn get_timeline_gives_each_track_its_tag() {

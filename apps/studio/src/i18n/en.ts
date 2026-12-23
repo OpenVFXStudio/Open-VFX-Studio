@@ -1763,6 +1763,7 @@ export const en = {
       set_ducking: 'Make music quieter under speech',
       mark_beats: 'Mark the beats of the music',
       measure_loudness: 'Measure the loudness',
+      find_pauses: 'Find the pauses in the speech',
       set_loudness: 'Set the export loudness',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',

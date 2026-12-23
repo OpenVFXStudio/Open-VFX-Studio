@@ -31,7 +31,8 @@ pub struct ClaudeSetup {
     pub skills: Vec<(String, String)>,
 }
 
-/// Where it stands: `mcp` is `ok`, `missing` or `stale` (it points at another ovs); `skills` each skill's `ok`,
+/// Where it stands: `mcp` is `ok`, `missing` or `stale` (it points at another ovs), of Codex also `outdated` (written by
+/// an older one); `skills` each skill's `ok`,
 /// `missing` or `outdated`; `skill` all of them at once (`ok` when every one is, `missing` when none is installed,
 /// else `outdated`); `cli` whether the `claude` CLI was found; `found` whether the agent seems to be on this computer at
 /// all (its settings are there, or its CLI).

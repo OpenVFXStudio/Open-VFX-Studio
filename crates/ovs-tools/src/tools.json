@@ -7,13 +7,16 @@
       "type": "object",
       "properties": {}
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
   },
   {
     "name": "get_timeline",
-    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
+    "description": "A sequence (tracks, items with versions, markers, comments), optionally limited to a time range. startSec, endSec and atSec are the seconds every tool takes; the other times (start, in, out, duration, at, words, keys) are frames, fps of them a second. Each track has its tag, which every tool takes as the track: V1 is the backmost video track and higher numbers are in front of it, A1 the first sound track, C1 the first caption track. locked: the user keeps it from changing. ripple false: it stays put on cuts (set_track).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -32,35 +35,65 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
   },
   {
     "name": "get_frame",
-    "description": "Renders one frame of the sequence as a PNG image.",
+    "description": "What the video looks like: one moment (`atSec`) as a full-size PNG, or up to 16 on one picture with the time under each, for about the tokens of one full frame. Several: `atSecs`, or `count` moments evenly over `startSec` to `endSec` (default: the whole sequence, 9 moments). After an edit look the part over with one sheet, then take one moment large where something looks off.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "atSec": {
           "type": "number",
-          "minimum": 0
+          "minimum": 0,
+          "description": "One moment, large."
+        },
+        "atSecs": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "description": "Several moments on one sheet, in this order."
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "A part on one sheet: from here (default 0)…"
+        },
+        "endSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "…to here (default: the end)."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 16,
+          "description": "How many moments of the part (default 9), its first and last frame among them."
         },
         "picked": {
           "type": "string",
           "minLength": 1,
-          "description": "A clip whose colour has a pick (set_grade): shows the picked part as it is and the rest of that clip dark and grey."
+          "description": "A clip whose colour has a pick (set_grade): shows the picked part as it is and the rest of that clip dark and grey. With atSec."
         },
         "sequence": {
           "type": "string",
           "description": "Sequence id (default: the main sequence)"
         }
       },
-      "required": [
-        "atSec"
-      ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -87,6 +120,9 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -273,6 +309,9 @@
       "type": "object",
       "properties": {}
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -284,6 +323,9 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -337,7 +379,7 @@
   },
   {
     "name": "end_run",
-    "description": "Ends a run: the one named by runId, or the only open one.",
+    "description": "Ends a run: the one named by runId, or the only open one. When the main sequence has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -524,13 +566,16 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
   },
   {
     "name": "get_guide",
-    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), sound (levels and pan of clips, tracks and the master), colour (grading: wheels, curves, LUTs, matching clips, reading the scopes), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
+    "description": "The OVS guide's topics, to read before that kind of work: scenes-html (writing a scene as a web page, the default), scenes-react, animation-kit, charts-data, 3d-lottie, timeline (cutting, ripple, linked sound, tracks), captions-text, shorts (a vertical video, new or made from a wide one), models (making media with local models), bring-models-in (bringing a Hugging Face image or video model into OVS on this PC), addons (LoRAs, ControlNets and IP-Adapters for an image model), pipelines (several models chained in one run with Python code, kept as techniques), vfx, keyframes-looks (keys over time, clip speed and speed ramps, the colour grade and the built-in shake, zoom punch, push-in and flash), sound (levels and pan of clips, tracks and the master), colour (grading: wheels, curves, LUTs, matching clips, reading the scopes), effects (effect pages: writing a shader or free-form page that changes a clip's picture, its header and settings, their keys, the built-in pages), recording (recording the user's screen, sound, webcam and mic), styles (making, following, changing and sharing a style: how a video is made). Without topic: the list with what each covers. With topic: its text.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -542,6 +587,9 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -1824,7 +1872,7 @@
   },
   {
     "name": "mark_beats",
-    "description": "Finds the beats of the music in a clip, marks them on it for the user (edges and the playhead catch on them) and returns bpm and the beats as timeline frames, to cut and place things on. Sounds without a steady beat (speech, ambience) have none. off: true takes the marks away.",
+    "description": "Finds the beats of the music in a clip, marks them on it for the user (edges and the playhead catch on them) and returns bpm and the beats, in seconds (beatsSec) and as timeline frames (beats), to cut and place things on. Sounds without a steady beat (speech, ambience) have none. off: true takes the marks away.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1875,6 +1923,51 @@
         }
       },
       "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "find_pauses",
+    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed): {tracks: the ones listened to, pauses: [{startSec, endSec, sec}], totalSec, more?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call. A little room is left around the words; a sound without words (a door, a laugh, music) counts as speech, so name the track of the voice when others sound too.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "minSec": {
+          "type": "number",
+          "minimum": 0.3,
+          "description": "The shortest pause to list, in seconds (default 0.7)"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "The tracks to listen to: id, tag (A1) or name. Default: every track with sound but those that get quieter for others (set_ducking)."
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Only from here on"
+        },
+        "endSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Only up to here"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -3643,6 +3736,9 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -3668,6 +3764,9 @@
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -4039,6 +4138,9 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -4654,7 +4756,7 @@
   },
   {
     "name": "render",
-    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item.",
+    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item. `black` ({gaps: [{startSec, endSec}], more?, note}) names the places where the video is black because no clip lies there; the render goes on all the same.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4789,6 +4891,9 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -4863,6 +4968,9 @@
       },
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -4898,6 +5006,9 @@
         }
       },
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -4943,6 +5054,9 @@
       },
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5005,6 +5119,9 @@
       ],
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -5060,6 +5177,9 @@
         }
       },
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5680,6 +5800,9 @@
       ],
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -5779,6 +5902,9 @@
       "properties": {},
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -5791,6 +5917,9 @@
       "type": "object",
       "properties": {},
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -5866,6 +5995,9 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -5931,6 +6063,9 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -5971,6 +6106,9 @@
         "asset"
       ],
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -6034,6 +6172,9 @@
       "type": "object",
       "properties": {},
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -6439,6 +6580,9 @@
       },
       "additionalProperties": false
     },
+    "annotations": {
+      "readOnlyHint": true
+    },
     "execution": {
       "taskSupport": "forbidden"
     }
@@ -6548,6 +6692,9 @@
         }
       },
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -7279,6 +7426,9 @@
       "type": "object",
       "properties": {},
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     },
     "execution": {
       "taskSupport": "forbidden"

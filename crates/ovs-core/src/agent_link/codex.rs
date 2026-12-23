@@ -128,6 +128,8 @@ enum Question {
 pub struct CodexLink {
     o: Open,
     by_key: bool,
+    /// How long one of OVS's tools may take, in seconds.
+    tool_timeout: f64,
     next: u64,
     asked: HashMap<u64, Asked>,
     questions: HashMap<u64, (Value, Question)>,
@@ -151,6 +153,7 @@ impl CodexLink {
         CodexLink {
             o,
             by_key,
+            tool_timeout: f64::from(crate::codex_connect::TOOL_TIMEOUT_SEC),
             next: 0,
             asked: HashMap::new(),
             questions: HashMap::new(),
@@ -165,6 +168,12 @@ impl CodexLink {
             children: HashMap::new(),
             error: None,
         }
+    }
+
+    /// The time the person set for OVS's tools in Codex's own settings, which goes before OVS's.
+    pub fn tool_timeout(mut self, own: Option<f64>) -> CodexLink {
+        self.tool_timeout = own.unwrap_or(self.tool_timeout);
+        self
     }
 
     fn request(&mut self, what: Asked, method: &str, params: Value) -> Value {
@@ -185,6 +194,7 @@ impl CodexLink {
         let mut config = json!({
             "mcp_servers.ovs": {
                 "command": self.o.tools.command, "args": self.o.tools.args, "env": env,
+                "tool_timeout_sec": self.tool_timeout,
             },
             "projects": untrusted(&self.o.dir),
         });

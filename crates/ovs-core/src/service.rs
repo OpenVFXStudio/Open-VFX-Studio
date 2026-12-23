@@ -1308,6 +1308,26 @@ impl ProjectService {
         .await
     }
 
+    /// The frames `at` side by side on one JPEG ([`crate::frame_sheet`]).
+    pub async fn frame_sheet(&self, sequence_id: &str, at: &[i64]) -> ApiResult<Vec<u8>> {
+        let (dir, state) = self.require()?;
+        if !state.sequences.contains_key(sequence_id) {
+            return Err(ApiError::not_found(format!(
+                "sequence {sequence_id} not found"
+            )));
+        }
+        let of = FrameReq {
+            project_dir: dir,
+            state,
+            sequence_id: sequence_id.to_string(),
+            at: 0,
+            width: None,
+            scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
+        };
+        crate::frame_sheet::render_sheet(of, at).await
+    }
+
     /// The folder an export goes to: made, and seen to be there, before the work and not when the video is done.
     /// Blocking, for `FOLDER_WAIT` at most.
     pub fn ready_folder(&self, out_file: &str) -> ApiResult<()> {
