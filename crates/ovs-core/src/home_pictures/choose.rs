@@ -72,6 +72,9 @@ const PARTS: i64 = 6;
 /// How much worse than the best the frame the person was at may be and still be the cover.
 const PLAYHEAD: f64 = 0.55;
 
+/// How near to the best a moment is when it is a good one.
+const GOOD: f64 = 0.6;
+
 /// The cover and three moments beside it, in the video's order, as places in `shots` (which are in order). None when no
 /// shot shows anything.
 pub(super) fn choose(shots: &[Shot], playhead: Option<i64>) -> Option<(usize, [usize; 3])> {
@@ -87,9 +90,14 @@ pub(super) fn choose(shots: &[Shot], playhead: Option<i64>) -> Option<(usize, [u
     let there = (0..shots.len()).find(|&i| Some(shots[i].at) == playhead);
     let cover =
         (there.filter(|&i| worth[i] > 0.0 && worth[i] >= PLAYHEAD * worth[best])).unwrap_or(best);
-    let others: Vec<usize> = (0..shots.len())
+    let mut others: Vec<usize> = (0..shots.len())
         .filter(|&i| i != cover && worth[i] > 0.0)
         .collect();
+    // The poor ones only where there are no three good ones; then back in the video's order.
+    others.sort_by(|&a, &b| worth[b].total_cmp(&worth[a]));
+    let good = (others.iter()).filter(|&&i| worth[i] >= GOOD * worth[best]);
+    others.truncate(good.count().max(3));
+    others.sort_unstable();
     let n = others.len();
     // The best of each third of what is left; with too few of them one stands twice.
     let moments = [0, 1, 2].map(|k| {
@@ -150,6 +158,23 @@ mod tests {
         // One picture only: it stands for all.
         assert_eq!(choose(&shots[..1], None), Some((0, [0, 0, 0])));
         assert_eq!(choose(&shots[2..4], None), Some((0, [1, 1, 1])));
+    }
+
+    #[test]
+    fn a_dim_moment_stands_only_where_there_are_no_three_better_ones() {
+        // Black with a small light box, as before a title: not empty, and nothing to look at.
+        let mut dim = shot(0, 0, 0);
+        for i in 0..200 {
+            dim.px[i] = [255; 3];
+        }
+        let mut shots = vec![dim];
+        shots.extend((1..6).map(|i| shot(i * 10, 60, 100)));
+        let (cover, m) = choose(&shots, None).unwrap();
+        assert_eq!(cover, 1);
+        assert!(!m.contains(&0), "{m:?}");
+        assert!(m[0] < m[1] && m[1] < m[2], "{m:?}");
+        // Rather it than the same picture twice.
+        assert_eq!(choose(&shots[..4], None), Some((1, [0, 2, 3])));
     }
 
     #[test]

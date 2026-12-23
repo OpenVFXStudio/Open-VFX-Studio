@@ -79,18 +79,19 @@ pub(crate) async fn render_loop(
     // Two threads: nobody waits for it.
     let code = "-c:v libvpx-vp9 -crf 34 -b:v 3M -deadline good -cpu-used 5 -row-mt 1 -threads 2 -g 60 -an -f webm";
     let code: Vec<&str> = code.split(' ').collect();
-    draw(o, View::Moving, frames.max(1), &code).await
+    Box::pin(draw(o, View::Moving, frames.max(1), &code)).await
 }
 
 /// The frame as ffmpeg writes it with these output options.
 async fn render_as(o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8>> {
-    let (_scratch, out) = draw(o, view, 1, output).await?;
+    let (_scratch, out) = Box::pin(draw(o, view, 1, output)).await?;
     tokio::fs::read(&out)
         .await
         .map_err(|e| ApiError::internal(e.to_string()))
 }
 
-/// Draws `frames` frames from `o.at` on into a file of its own folder.
+/// Draws `frames` frames from `o.at` on into a file of its own folder. Large: its callers box it, or it fills the stack of
+/// a thread that is some calls deep.
 async fn draw(
     mut o: FrameReq,
     view: View,

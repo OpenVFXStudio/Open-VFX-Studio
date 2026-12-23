@@ -140,7 +140,8 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, (u64, std::time::SystemTime)> {
     let mut todo = vec![dir.to_path_buf()];
     while let Some(d) = todo.pop() {
         for e in std::fs::read_dir(d).unwrap().flatten() {
-            let m = e.metadata().unwrap();
+            // Asked of the file itself: a folder's list on Windows can tell the time before the last change.
+            let m = std::fs::metadata(e.path()).unwrap();
             if m.is_dir() {
                 todo.push(e.path());
             }
@@ -205,8 +206,9 @@ async fn a_project_that_was_left_has_a_cover_moments_and_a_silent_loop() {
     leave(&core).await;
     let before = files(&dir);
 
-    ws.wait_for(|e| e["type"] == "recent").await;
     let p = made(&core, &dir, |p| !p["loop"].is_null()).await;
+    // It was told meanwhile. (Drawn first: that takes longer than an event is waited for.)
+    ws.wait_for(|e| e["type"] == "recent").await;
     assert_eq!(files(&dir), before, "the project was written to");
     assert_eq!(
         (&p["width"], &p["height"]),

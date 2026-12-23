@@ -36,6 +36,8 @@ use choose::Shot;
 const COVER: i64 = 1920;
 const LOOP: i64 = 1280;
 const SMALL: i64 = 480;
+/// How wide a loop is at least: an upright one fills the wide wall too.
+const LOOP_WIDE: i64 = 1080;
 /// How long a loop is, and how short a video still gets one, in seconds.
 const LOOP_SEC: f64 = 4.0;
 const LOOP_LEAST: f64 = 1.0;
@@ -219,6 +221,12 @@ struct Subject {
     seq: String,
 }
 
+/// The longest side of the loop of a video of this shape.
+fn loop_long(width: i64, height: i64) -> i64 {
+    let (w, h) = (width.max(1), height.max(1));
+    LOOP.max(LOOP_WIDE * h / w).min(COVER)
+}
+
 impl Subject {
     /// The project in `dir` as it is on disk. Blocking.
     fn read(dir: &Path) -> ApiResult<Subject> {
@@ -396,7 +404,7 @@ impl Maker {
         if (n as f64) < LOOP_LEAST * fps {
             return Ok(None);
         }
-        let req = s.frame(&self.app, &self.rig, start, LOOP);
+        let req = s.frame(&self.app, &self.rig, start, loop_long(p.width, p.height));
         let (_scratch, made) = render_loop(req, n).await?;
         let to = folder(&self.app.home).join(&p.key).join(LOOP_FILE);
         tokio::fs::rename(&made, &to).await.map_err(io)?;
@@ -419,6 +427,16 @@ impl Maker {
         let r = done.await;
         self.rig.shut();
         r.map_err(|_| ApiError::internal("the pictures took too long"))?
+    }
+
+    /// Nobody waits for them, so nobody is told but the log. Being cut short is no fault.
+    fn tell(&self, what: &str, dir: &Path, e: Option<ApiError>) {
+        if let Some(e) = e {
+            eprintln!(
+                "ovs core: no {what} of {} for the home screen: {e}",
+                dir.display()
+            );
+        }
     }
 
     /// Writes a set into the list, and tells the home screen.
@@ -448,12 +466,18 @@ impl Maker {
         let mut tried = false;
         if have.is_none() && !has_failed(&of) {
             tried = true;
-            match self.aside(STILLS_LIMIT, self.stills(&s, of.clone())).await {
+            match self
+                .aside(STILLS_LIMIT, Box::pin(self.stills(&s, of.clone())))
+                .await
+            {
                 Ok(Some(p)) => {
                     self.publish(&s.dir, p.clone()).await?;
                     have = Some(p);
                 }
-                _ => failed(&of),
+                r => {
+                    self.tell("pictures", &s.dir, r.err());
+                    failed(&of);
+                }
             }
         }
         let moving = format!("{of} loop");
@@ -463,9 +487,12 @@ impl Maker {
             && !has_failed(&moving)
         {
             tried = true;
-            match self.aside(LOOP_LIMIT, self.moving(&s, &p)).await {
+            match self.aside(LOOP_LIMIT, Box::pin(self.moving(&s, &p))).await {
                 Ok(Some(p)) => self.publish(&s.dir, p).await?,
-                _ => failed(&moving),
+                r => {
+                    self.tell("loop", &s.dir, r.err());
+                    failed(&moving);
+                }
             }
         }
         Ok(tried)
@@ -665,4 +692,17 @@ pub(crate) fn start(app: AppState, pace: Pace) {
         }
         m.rig.shut();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_upright_loop_is_as_wide_as_the_wall_needs() {
+        assert_eq!(loop_long(1920, 1080), 1280);
+        assert_eq!(loop_long(1080, 1080), 1280);
+        assert_eq!(loop_long(1080, 1920), 1920);
+        assert_eq!(loop_long(100, 5000), COVER);
+    }
 }
