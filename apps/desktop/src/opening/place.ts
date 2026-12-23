@@ -27,3 +27,13 @@ export function studioPlace(d: DisplayPlace, want = STUDIO_SIZE): { bounds: Rect
   const px = (v: number) => Math.round(v * d.scaleFactor)
   return { bounds: { x: d.bounds.x + x, y: d.bounds.y + y, width, height }, pixels: { x: px(x), y: px(y), w: px(width), h: px(height) } }
 }
+
+/** The corners Windows 11 gives a window, in its own pixels; older ones are square. */
+export const cornerOf = (platform: string, release: string, scale: number): number => {
+  if (platform === 'darwin') return 10 * scale
+  return platform === 'win32' && Number(release.split('.')[2] ?? 0) >= 22000 ? 8 * scale : 0
+}
+
+/** Settings › Appearance › Opening animation (kept by the studio, uiPrefs.ts). */
+export const OPENING_PREF = 'ovs.openingAnimation'
+export const filmWanted = (pref: string | null, lessMotion: boolean): boolean => pref !== 'off' && !lessMotion

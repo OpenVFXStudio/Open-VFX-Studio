@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { studioPlace, wholeStep } from '../src/opening/place.js'
+import { cornerOf, filmWanted, studioPlace, wholeStep } from '../src/opening/place.js'
 
 const display = (w: number, h: number, scaleFactor = 1, x = 0, y = 0, bar = 48) => ({ bounds: { x, y, width: w, height: h }, workArea: { x, y, width: w, height: h - bar }, scaleFactor })
 const whole = (v: number) => Math.abs(v - Math.round(v)) < 1e-6
@@ -40,4 +40,13 @@ describe('where the studio opens', () => {
   it('knows the step of a scale', () => {
     expect([1, 1.25, 1.5, 1.75, 2].map(wholeStep)).toEqual([1, 4, 2, 4, 1])
   })
+})
+
+it('the film’s corners are the window’s: round on Windows 11, square before it', () => {
+  expect(cornerOf('win32', '10.0.26300', 1.5)).toBe(12)
+  expect(cornerOf('win32', '10.0.19045', 1)).toBe(0)
+})
+
+it('no film when it is turned off or less motion is asked for', () => {
+  expect([filmWanted(null, false), filmWanted('', false), filmWanted('off', false), filmWanted(null, true)]).toEqual([true, true, false, false])
 })

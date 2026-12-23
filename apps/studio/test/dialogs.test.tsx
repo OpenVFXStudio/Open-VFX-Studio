@@ -121,6 +121,28 @@ describe('focus when a dialog closes (motion on)', () => {
     expect(within(dlg).getByRole('tabpanel').textContent).not.toBe('')
   })
 
+  it('the opening animation is on until it is switched off, and the shell keeps that; not in a browser', () => {
+    const kept: Record<string, string> = {}
+    render(<ProjectBar />)
+    const show = () => act(() => void window.dispatchEvent(new CustomEvent(SHOW_SETTINGS, { detail: 'appearance' })))
+    show()
+    expect(screen.queryByRole('checkbox', { name: 'Opening animation' })).toBeNull()
+    cleanup()
+    ;(window as any).ovsDesktop = { shell: 'electron', uiPrefs: {}, setUiPref: (k: string, v: string) => void (kept[k] = v) }
+    try {
+      render(<ProjectBar />)
+      show()
+      const box = screen.getByRole('checkbox', { name: 'Opening animation' }) as HTMLInputElement
+      expect(box.checked).toBe(true)
+      fireEvent.click(box)
+      expect([box.checked, kept['ovs.openingAnimation']]).toEqual([false, 'off'])
+      fireEvent.click(box)
+      expect([box.checked, kept['ovs.openingAnimation']]).toEqual([true, ''])
+    } finally {
+      delete (window as any).ovsDesktop
+    }
+  })
+
   it('Settings opened again while it fades is a new one: the section asked for, and the focus inside', async () => {
     render(<ProjectBar />)
     act(() => void window.dispatchEvent(new CustomEvent(SHOW_SETTINGS, { detail: 'appearance' })))
