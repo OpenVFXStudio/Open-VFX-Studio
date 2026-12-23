@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { mayStack, plainBox, stackLine, stackShifts, stackUnder, type Sequence, type StackBox, type StackLine } from '../src/index.js'
+import { freshLook, mayStack, plainBox, stackLine, stackShifts, stackUnder, type Sequence, type StackBox, type StackLine } from '../src/index.js'
 
 type Case = { name: string; height: number; lines: (StackLine & { box: StackBox | null })[]; shifts: number[] }
 const cases = JSON.parse(readFileSync(new URL('../../../conformance/captions/stack.json', import.meta.url), 'utf8')) as Case[]
