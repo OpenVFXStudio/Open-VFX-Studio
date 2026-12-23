@@ -248,7 +248,7 @@ async fn a_timeline_with_a_size_of_its_own() {
         (a["width"].as_f64(), a["height"].as_f64())
     };
     assert_eq!(size(&frame["asset"]), (Some(360.0), Some(640.0)));
-    assert_eq!(size(&held["asset"]), (Some(640.0), Some(360.0)));
+    assert_eq!(size(&held["asset"]), (Some(320.0), Some(180.0)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

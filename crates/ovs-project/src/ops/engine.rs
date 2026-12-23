@@ -91,6 +91,10 @@ pub fn apply_json(
             }
         }
     }
+    if let Err(e) = ctx.settle_heard(ops) {
+        ctx.rollback();
+        return Err(e);
+    }
     let inverse = ctx.build_inverse(inverses);
     Ok(ApplyResult {
         inverse,
@@ -2042,6 +2046,14 @@ impl Ctx<'_> {
                 None => next.remove("words"),
             };
         }
+        // A line somebody rewrote or gave a look is theirs, no longer what the model wrote.
+        if matches!(item, Item::Caption(_))
+            && ["text", "style", "look"]
+                .iter()
+                .any(|k| patch.contains_key(*k))
+        {
+            next.remove("heard");
+        }
         if let Item::Clip(old) = &item {
             // Speed null takes the whole group off; the clip keeps the range it showed (`in`/`out`), ended at the next
             // item on its track when that is closer (no ripple: a lengthened clip ends at the next one). A linked copy
@@ -2986,6 +2998,46 @@ impl Ctx<'_> {
             index: i,
             main,
         }])
+    }
+
+    /// A line from speech is somebody's own once a batch that touches nothing but captions moves, trims or splits it:
+    /// `heard` comes off. Along with clips (a cut, a gap closed, a clip dragged with its captions) it only follows them,
+    /// and an undo brings a line back as it was. TS `settleHeard`.
+    fn settle_heard(&mut self, ops: &[Value]) -> R<()> {
+        if ops.iter().any(|o| op_name(o) == "restoreItems") {
+            return Ok(());
+        }
+        let split = ops.iter().any(|o| op_name(o) == "splitItem");
+        let mut theirs = Vec::new();
+        for (id, e) in &self.log {
+            let before = e.before.as_ref().map(|(_, it)| it);
+            // An item of a sequence that is gone is in no index.
+            let at = item_index(&mut self.index, self.st, &e.sequence).get(id);
+            let now = at.and_then(|&t| {
+                let items = &self.st.sequences.get(&e.sequence)?.tracks.get(t)?.items;
+                Some((t, items.iter().find(|x| x.id() == id)?))
+            });
+            let (track, c) = match (now, before) {
+                (Some((t, Item::Caption(c))), _) => (t, c),
+                (None, None | Some(Item::Caption(_))) => continue,
+                _ => return Ok(()),
+            };
+            let same = match before {
+                Some(Item::Caption(b)) => {
+                    (b.start, b.duration, &b.text) == (c.start, c.duration, &c.text)
+                }
+                _ => !split,
+            };
+            if c.heard.is_some() && !same {
+                theirs.push((e.sequence.clone(), track, c.clone()));
+            }
+        }
+        for (seq, track, mut c) in theirs {
+            c.heard = None;
+            self.remove_item(&seq, track, &c.id, c.start)?;
+            self.insert_item(&seq, track, Item::Caption(c))?;
+        }
+        Ok(())
     }
 
     /// The batch inverse, in three phases:

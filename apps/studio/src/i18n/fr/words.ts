@@ -25,6 +25,7 @@ export const wordsFr: typeof wordsEn = {
     silent: 'Aucun clip de la timeline n’a de son',
     writing: 'Création des sous-titres…',
     nothing: 'Aucune parole trouvée : aucun sous-titre n’a été ajouté.',
+    typed: (lines) => `Ici, ${lines <= 1 ? `${lines} ligne a été écrite ou modifiée` : `${lines} lignes ont été écrites ou modifiées`} à la main.`,
   },
   emptyTrack: 'Pas encore de lignes sur cette piste.',
   nothingFound: 'Aucune ligne ne contient ces mots.',
