@@ -10,13 +10,13 @@ type Answers = HashMap<String, VecDeque<Result<Value, CoreError>>>;
 
 /// Answers by `METHOD path`: each is a queue; the last answer repeats.
 #[derive(Clone, Default)]
-struct Script {
+pub(crate) struct Script {
     sent: Arc<Mutex<Vec<Sent>>>,
     answers: Arc<Mutex<Answers>>,
 }
 
 impl Script {
-    fn on(&self, key: &str, answers: Vec<Result<Value, CoreError>>) {
+    pub(crate) fn on(&self, key: &str, answers: Vec<Result<Value, CoreError>>) {
         self.answers
             .lock()
             .unwrap()
@@ -73,17 +73,17 @@ impl Core for Script {
     fn set_control_owner(&self, _owner: Option<String>) {}
 }
 
-fn args(v: Value) -> Map<String, Value> {
+pub(crate) fn args(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()
 }
 
-fn session() -> ToolSession {
+pub(crate) fn session() -> ToolSession {
     let s = ToolSession::new("external");
     s.set_actor(json!({"kind": "agent", "name": "Claude"}));
     s
 }
 
-fn text_of(r: &ovs_tools::CallToolResult) -> String {
+pub(crate) fn text_of(r: &ovs_tools::CallToolResult) -> String {
     r.content
         .iter()
         .filter_map(|c| c.as_text().map(|t| t.text.clone()))

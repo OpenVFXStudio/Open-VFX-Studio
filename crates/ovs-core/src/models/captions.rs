@@ -360,6 +360,23 @@ pub(crate) fn lines_of(segments: &Value) -> Value {
         .collect()
 }
 
+/// The same with each word's time, as [`super::said`] keeps them.
+pub(super) fn for_search(segments: &Value) -> Vec<super::said::Line> {
+    let timed = |w: &Word| (w.start, w.end, w.text.clone());
+    heard_lines(segments)
+        .iter()
+        .map(|l| super::said::Line {
+            start: l.words[0].start,
+            end: l.words[l.words.len() - 1].end,
+            text: text_of(&l.words),
+            words: match l.split {
+                true => l.words.iter().map(timed).collect(),
+                false => vec![],
+            },
+        })
+        .collect()
+}
+
 /// Caption items for the segments, on the clips of the source asset on the main sequence (see the module), on the
 /// first caption track that is free there (not a locked or a hidden one), in `project` only (409 `ProjectChanged` when
 /// another is open). `pins`: the ops that go with them (a look's pin).

@@ -51,7 +51,8 @@ pub struct Request {
     pub again: Option<Again>,
     /// A generation with a look's extras (stage 3b, Decisions 3 and 4); none without one.
     pub look: Option<LookRun>,
-    /// The caption track whose lines get the times of their words from what is heard, instead of new captions.
+    /// The caption track whose lines get the times of their words from what is heard, instead of new captions; or
+    /// [`super::said::OF_FILE`]: only the file's words, for the search.
     pub words_of: Option<String>,
 }
 
@@ -739,6 +740,18 @@ pub async fn run(
         }
         Some("captions") => {
             let (segments, run_id) = (&result["segments"], req.run_id.as_deref());
+            // What the file says is kept for the search, whatever becomes of the captions.
+            let (to, inputs, name) = (dir.clone(), req.inputs.clone(), req.recipe.name.clone());
+            let lines = super::captions::for_search(segments);
+            let keep = move || super::said::keep(&to, &inputs, lines, &name);
+            let _ = tokio::task::spawn_blocking(keep).await;
+            if req.words_of.as_deref() == Some(super::said::OF_FILE) {
+                return Ok(json!({
+                    "captions": 0,
+                    "lines": super::captions::lines_of(segments),
+                    "note": "The file's words can be searched now; nothing went on the timeline. lines is what it says, in seconds from its start.",
+                }));
+            }
             let what = if req.words_of.is_some() {
                 "Word times"
             } else {

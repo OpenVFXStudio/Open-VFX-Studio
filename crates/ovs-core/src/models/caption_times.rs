@@ -8,16 +8,20 @@ use serde_json::{Value, json};
 
 use super::captions::Said;
 use super::generate::Request;
+use super::said;
 use crate::errors::{ApiError, ApiResult};
 use crate::service::ProjectService;
 
-/// Before the job starts: a speech model, and a caption track that may be written on.
+/// Before the job starts: a speech model, and a caption track that may be written on (or [`said::OF_FILE`]).
 pub(super) fn check(svc: &ProjectService, req: &Request, track: &str) -> ApiResult<()> {
     if req.recipe.kind != "captions" {
         return Err(ApiError::invalid(format!(
             "wordsOf: {} does not hear speech; it needs a captions model",
             req.recipe.name
         )));
+    }
+    if track == said::OF_FILE {
+        return Ok(());
     }
     let (_, state) = svc.require()?;
     let seq = state.sequences.get(&state.project.main_sequence);
