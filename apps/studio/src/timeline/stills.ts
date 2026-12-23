@@ -36,6 +36,8 @@ async function once(work: () => Promise<void>): Promise<void> {
 
 export const saveFrame = (): Promise<void> =>
   once(async () => {
+    // The edit of a key still held down goes first: the core makes the picture.
+    await useStudio.getState().sendHeld()
     const s = useStudio.getState()
     if (!canEdit(s) || !s.currentSequence) return
     const r = await api.post<{ name: string }>('/api/frames/save', { sequence: s.currentSequence, at: Math.round(s.playhead), actor: HUMAN })
@@ -45,9 +47,11 @@ export const saveFrame = (): Promise<void> =>
 
 export const freezeFrame = (): Promise<void> =>
   once(async () => {
+    await useStudio.getState().sendHeld()
     const s = useStudio.getState()
     const clip = clipToHold(s)
     if (!clip || !s.currentSequence) return
     const r = await api.post<{ item: string }>('/api/frames/hold', { sequence: s.currentSequence, item: clip.id, expect: clip.version, at: Math.round(s.playhead), actor: HUMAN })
-    useStudio.getState().setSelection([r.item])
+    const now = useStudio.getState()
+    if (now.currentSequence === s.currentSequence) now.setSelection([r.item])
   })
