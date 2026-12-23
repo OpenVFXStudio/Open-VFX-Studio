@@ -56,10 +56,16 @@ export function windowChrome(platform: string, assetsDir: string, theme: Theme =
   }
 }
 
-/** The theme saved in the shell's theme file; dark when missing or unreadable. */
+/** What the shell's theme file holds. `v`: until 0.2.0 it said System although nobody had chosen that. */
+export const themeText = (theme: Theme, pref: unknown): string =>
+  JSON.stringify({ theme, pref: pref === 'system' || pref === 'dark' || pref === 'light' ? pref : undefined, v: 2 })
+const unchosen = (s: { pref?: unknown; v?: unknown } | null): boolean => s?.pref === 'system' && s.v !== 2
+
+/** The theme saved in the shell's theme file; dark when missing, unreadable, or never chosen. */
 export function parseSavedTheme(text: string | null): Theme {
   try {
-    return (JSON.parse(text ?? '') as { theme?: unknown })?.theme === 'light' ? 'light' : 'dark'
+    const s = JSON.parse(text ?? '') as { theme?: unknown; pref?: unknown; v?: unknown } | null
+    return s?.theme === 'light' && !unchosen(s) ? 'light' : 'dark'
   } catch {
     return 'dark'
   }
@@ -80,7 +86,8 @@ export type ThemePref = 'system' | Theme
 /** The choice (System / Dark / Light) saved in the shell's theme file; null when none was saved. */
 export function parseSavedPref(text: string | null): ThemePref | null {
   try {
-    const p = (JSON.parse(text ?? '') as { pref?: unknown })?.pref
+    const s = JSON.parse(text ?? '') as { pref?: unknown; v?: unknown } | null
+    const p = unchosen(s) ? null : s?.pref
     return p === 'system' || p === 'dark' || p === 'light' ? p : null
   } catch {
     return null

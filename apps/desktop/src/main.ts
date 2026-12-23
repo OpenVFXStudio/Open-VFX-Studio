@@ -9,7 +9,7 @@ import { chooseCore, ovsHome, pidAlive, sessionFile, videosDir, type CoreSession
 import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport, writeAppFile, writeCrashReport } from './recovery.js'
 import { STAGE_CHANNEL, STAGE_WIDTH, stageRect, toRgba, type StagePicture } from './stagePicture.js'
 import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL, revealTarget } from './pickers.js'
-import { parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
+import { parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, themeText, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
 import { prepareCore, startUpdates, type Updates } from './updater.js'
 import { setIdentity, startAlerts, who, type Alerts } from './alerts.js'
 import { iconFile } from './identity.js'
@@ -137,8 +137,7 @@ function handleTheme(): void {
     nativeTheme.themeSource = themeSourceFor(pref, theme)
     win.setBackgroundColor(THEME_COLORS[theme])
     try {
-      const keep = pref === 'system' || pref === 'dark' || pref === 'light' ? pref : undefined
-      writeFileSync(themeFile(), JSON.stringify({ theme, pref: keep }))
+      writeFileSync(themeFile(), themeText(theme, pref))
     } catch {
       /* not saved: the next start opens dark until the studio reports again */
     }

@@ -1,4 +1,4 @@
-// Dark / light mode. The choice (System, Dark, Light) is kept per user in localStorage; System follows the OS.
+// Dark / light mode. Dark until another is chosen. The choice (System, Dark, Light) is kept per user in localStorage; System follows the OS.
 // The resolved theme goes on <html data-theme>, where styles.css switches every token, and to the desktop shell
 // (its title bar buttons and window background).
 import type { StoreApi, UseBoundStore } from 'zustand'
@@ -21,15 +21,15 @@ const defaultStorage = (): Storage | undefined => {
 }
 
 /** The choice: in the desktop app the one its shell kept (the page origin changes every run, so localStorage forgets);
- * else localStorage; else System. */
+ * else localStorage; else Dark. */
 export function loadThemePref(storage: Storage | undefined = defaultStorage()): ThemePref {
   const kept = (globalThis as { ovsDesktop?: { themePref?: unknown } }).ovsDesktop?.themePref
   if (PREFS.includes(kept as ThemePref)) return kept as ThemePref
   try {
     const v = storage?.getItem(KEY)
-    return PREFS.includes(v as ThemePref) ? (v as ThemePref) : 'system'
+    return PREFS.includes(v as ThemePref) ? (v as ThemePref) : 'dark'
   } catch {
-    return 'system'
+    return 'dark'
   }
 }
 
