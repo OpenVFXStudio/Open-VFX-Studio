@@ -1657,6 +1657,7 @@ export const ptBR: Messages = {
       set_speed: 'Alterar a velocidade',
       set_grade: 'Alterar a cor',
       copy_settings: 'Copiar os ajustes para clipes',
+      replace_clip: 'Substituir o arquivo de um clipe',
       match_grade: 'Igualar a cor',
       add_lut: 'Adicionar um LUT',
       list_luts: 'Listar os LUTs',

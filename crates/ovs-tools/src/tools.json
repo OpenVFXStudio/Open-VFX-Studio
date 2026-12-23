@@ -3508,6 +3508,60 @@
     }
   },
   {
+    "name": "replace_clip",
+    "description": "Puts another file in a clip's place, in one edit (one undo): the clip keeps its place, length, size, colour, effects, keyframes, volume, fades and transitions. Use it for a new version of a shot (generated again, upscaled, repaired, a better take) instead of deleting the clip and adding one. A file as long as the old one goes on at the same moment; another starts at its beginning, or at fromSec. The sound clip linked to it gets the file too when it played the same one (linked: false: this clip alone). What was made for the old picture is taken off and named in takenOff: a found mask, its Subject-on-top copy, steadying, removed noise. A file shorter than what the clip shows is refused until short says what to do. To swap a file everywhere it is used, relink_media. Look at the result with get_frame. Answers {rev, entryId, changed, fromSec, takenOff?, note?}.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip."
+        },
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The file to put in it (an asset id: list_assets, import_media, or what a job made)."
+        },
+        "fromSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Where in the new file the clip starts (default: the same moment in a file as long as the old one, else its beginning)."
+        },
+        "short": {
+          "type": "string",
+          "enum": [
+            "cut",
+            "slow"
+          ],
+          "description": "When the file is shorter than what the clip shows: cut (the clip ends with the file; what follows stays where it is) or slow (played slower, over the clip's length)."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Whether the clips linked to it that play the same file get the new one too (default true)."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "asset"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "match_grade",
     "description": "Brings a clip's colour close to another clip's: compares one picture of each and sets the clip's lift, gamma and gain so that its darks, middle and highlights land where the other's do, channel by channel. Its exposure, contrast, curves and LUT stay and are counted in; wheels it had are replaced, their keys too. Best for two shots of one place with a different camera or light; two different scenes only come nearer. Both moments default to the middle of each clip: give atSec and toAtSec where the two show the same thing. Look at both with get_frame after, and at read_scopes. Answers as set_grade does, with wheels (what was set) and the moments compared.",
     "inputSchema": {

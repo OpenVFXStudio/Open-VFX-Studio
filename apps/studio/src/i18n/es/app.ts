@@ -111,6 +111,7 @@ export const appEs = {
       set_speed: 'Cambiar la velocidad',
       set_grade: 'Cambiar el color',
       copy_settings: 'Copiar los ajustes a otros clips',
+      replace_clip: 'Reemplazar el archivo de un clip',
       match_grade: 'Igualar el color',
       add_lut: 'Añadir un LUT',
       list_luts: 'Ver los LUT',

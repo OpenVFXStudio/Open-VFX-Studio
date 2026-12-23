@@ -1764,6 +1764,7 @@ export const en = {
       set_speed: 'Change speed',
       set_grade: 'Change colour',
       copy_settings: 'Copy settings to clips',
+      replace_clip: "Replace a clip's file",
       match_grade: 'Match colour',
       add_lut: 'Add a LUT',
       list_luts: 'List the LUTs',

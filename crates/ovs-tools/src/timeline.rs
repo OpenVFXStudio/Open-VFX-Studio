@@ -18,6 +18,8 @@ mod captions;
 /// Here and not in lib.rs: these plan as the tools below do.
 #[path = "copy_settings.rs"]
 mod copy_settings;
+#[path = "replace_clip.rs"]
+mod replace_clip;
 #[path = "words.rs"]
 mod words;
 

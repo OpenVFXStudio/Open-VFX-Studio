@@ -1670,6 +1670,7 @@ export const fr: Messages = {
       set_speed: 'Modifier la vitesse',
       set_grade: 'Modifier la couleur',
       copy_settings: 'Copier les réglages sur des clips',
+      replace_clip: 'Remplacer le fichier d’un clip',
       match_grade: 'Harmoniser la couleur',
       add_lut: 'Ajouter une LUT',
       list_luts: 'Lister les LUT',

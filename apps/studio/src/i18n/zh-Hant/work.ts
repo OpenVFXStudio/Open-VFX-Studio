@@ -158,6 +158,7 @@ export const work: Pick<
       set_speed: '變更速度',
       set_grade: '變更調色',
       copy_settings: '把設定複製到片段',
+      replace_clip: '替換片段的檔案',
       match_grade: '配色',
       add_lut: '加入 LUT',
       list_luts: '列出 LUT',

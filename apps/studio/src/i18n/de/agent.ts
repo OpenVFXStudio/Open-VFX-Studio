@@ -134,6 +134,7 @@ export const agent: Agent = {
       set_speed: 'Tempo ändern',
       set_grade: 'Farbe ändern',
       copy_settings: 'Einstellungen auf Clips übertragen',
+      replace_clip: 'Datei eines Clips ersetzen',
       match_grade: 'Farbe angleichen',
       add_lut: 'LUT hinzufügen',
       list_luts: 'LUTs auflisten',

@@ -134,6 +134,7 @@ export const workJa: Pick<Messages, Part> = {
       set_speed: '速度を変更',
       set_grade: 'カラーを変更',
       copy_settings: '設定をクリップにコピー',
+      replace_clip: 'クリップのファイルを置き換え',
       match_grade: '色を合わせる',
       add_lut: 'LUT を追加',
       list_luts: 'LUT の一覧を取得',

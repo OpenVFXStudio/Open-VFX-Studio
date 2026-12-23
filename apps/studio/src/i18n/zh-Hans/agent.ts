@@ -82,6 +82,7 @@ export const agent: Pick<Messages, Agent> = {
       set_speed: '更改速度',
       set_grade: '调色',
       copy_settings: '将设置复制到片段',
+      replace_clip: '替换片段的文件',
       match_grade: '匹配颜色',
       add_lut: '添加 LUT',
       list_luts: '列出 LUT',
