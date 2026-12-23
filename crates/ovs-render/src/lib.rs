@@ -15,6 +15,7 @@ pub mod render_timeline;
 pub mod render_work;
 pub mod scene;
 pub mod speed_media;
+pub mod speech;
 pub mod speed_sound;
 pub mod tone;
 
