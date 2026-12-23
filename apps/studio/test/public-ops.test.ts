@@ -62,6 +62,9 @@ const two: Sequence = { ...seq, tracks: [v1, v2, a1, track('CC', 'caption', [{ .
 const line = () => linesOf(two.tracks, null)[0]!
 const withCut: Sequence = { ...seq, tracks: seq.tracks.map((t) => (t === v1 ? { ...t, items: t.items.map((i) => (i.id === 'p' ? { ...(i as ClipItem), transition: { to: 'q', kind: 'dip', length: 30, align: 'end', sound: false } } : i)) } : t)) }
 
+const place = (mode: P.PlaceMode) =>
+  P.placeClip({ project: { ...P.createProject('T').project, assets: { a: asset } }, sequences: new Map([['s', seq]]) }, 's', 'V1', { type: 'clip', start: 50, asset: 'a', in: 0, out: 90, volumeDb: 0, transform: T }, mode).ops
+
 const BUILT: Record<string, () => Op[]> = {
   'add a video track beside one': () => addTrackOps('s', seq.tracks, 'video', 0),
   'add a video track at the end': () => addTrackOps('s', seq.tracks, 'video', 2),
@@ -101,6 +104,9 @@ const BUILT: Record<string, () => Op[]> = {
   'insert a gap': () => P.insertGap(seq, 100, 30).ops,
   paste: () => P.pasteItems(seq, P.copyItems(seq, ['p', 'q', 'x']), 0).ops,
   duplicate: () => P.duplicateItems(seq, ['p', 'q']).ops,
+  'a part of a file': () => [{ op: 'setAsset', asset: 'a', patch: { marks: { in: 1, out: 2.5 } } }],
+  'insert a file': () => place('insert'),
+  'overwrite with a file': () => place('overwrite'),
   'detach sound': () => P.detachAudio(seq, ['q'], () => true).ops,
   link: () => P.linkItems(seq, ['q', 'y']).ops,
   unlink: () => P.unlinkItems(seq, ['p']).ops,

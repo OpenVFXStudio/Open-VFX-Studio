@@ -16,6 +16,7 @@ import { openSettings, SettingsDialog, SHOW_SETTINGS, type Section } from './Set
 import { ModelStore, SHOW_MODEL_STORE, type StoreStart } from './ModelStore'
 import { RecordDialog } from './RecordDialog'
 import { canRecord, isBusy, openRecord, SHOW_RECORD } from '../recording'
+import { fileShown } from '../source/shown'
 import { TIMELINE_PANELS } from '../workspace/panels'
 import { ShortcutsDialog } from '../workspace/ShortcutsDialog'
 import { shownIn } from '../workspace/registry'
@@ -32,12 +33,15 @@ type Menu = { name: string; entries: Entry[] }
 const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'chooseHere', 'separator', 'select', 'blade', 'ripple', 'slip', 'separator', 'snapping', 'linking', 'closeGaps']
 const CLIP: readonly (CommandId | 'separator')[] = ['split', 'trimBefore', 'trimAfter', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
 const PLAYBACK: readonly (CommandId | 'separator')[] = ['goStart', 'goEnd', 'prevCut', 'nextCut', 'separator', 'marker', 'prevMarker', 'nextMarker', 'separator', 'rangeIn', 'rangeOut', 'clearRange', 'loop']
+/** What takes the place of a command while a file is in the viewer: the menus have what the keys mean then. */
+const OF_FILE: Partial<Record<CommandId | 'separator', CommandId>> = { rangeIn: 'sourceIn', rangeOut: 'sourceOut', clearRange: 'sourceClear', nudgeBack: 'insert', nudgeOn: 'overwrite' }
 /** View: the panels, then the timeline's zoom. The timeline's own panels are put between (buildMenus). */
 const PANELS: readonly CommandId[] = ['library', 'inspector']
 const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'safeAreas', 'before', 'fitViewer', 'fullScreen', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
 
 function entriesOf(ids: readonly (CommandId | 'separator')[], s: StudioState, m: Messages): Entry[] {
-  return ids.map((id): Entry => {
+  return ids.map((was): Entry => {
+    const id = (fileShown() && OF_FILE[was]) || was
     if (id === 'separator') return id
     const c = command(id)
     const on = c.on?.(s)

@@ -684,10 +684,12 @@ describe('the toolbar and the menus', () => {
 
 describe('the table of commands', () => {
   const all = COMMANDS as readonly Command[]
-  it('has each id and each key once', () => {
+  it('has each id once, and each key once but for those of a file in the viewer', () => {
     expect(new Set(all.map((c) => c.id)).size).toBe(all.length)
-    const keys = all.flatMap((c) => c.keys ?? [])
-    expect(new Set(keys).size).toBe(keys.length)
+    for (const of of [all.filter((c) => !c.when), all.filter((c) => c.when)]) {
+      const keys = of.flatMap((c) => c.keys ?? [])
+      expect(new Set(keys).size).toBe(keys.length)
+    }
   })
   it('names every command in both languages, and lists every key', () => {
     for (const lang of ['en', 'ko'] as const) {
