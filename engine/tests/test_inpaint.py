@@ -36,5 +36,22 @@ class GrownMask(unittest.TestCase):
         self.assertEqual(seen, [(116, 76)])
 
 
+class Painted(unittest.TestCase):
+    def test_what_is_not_masked_stays_as_it_was(self):
+        # The network draws the whole picture anew: a corner far from the thing turned white in a finished video.
+        import torch
+
+        rng = np.random.default_rng(1)
+        was = rng.integers(0, 256, (77, 121, 3), dtype=np.uint8)
+        mask = Image.new("L", (121, 77), 0)
+        mask.paste(255, (40, 30, 60, 50))
+        with mock.patch.object(inpaint, "device", lambda: "cpu"):
+            now = np.asarray(inpaint.paint(lambda x, m: torch.ones_like(x), Image.fromarray(was), mask, 4))
+        gone = np.zeros((77, 121), dtype=bool)
+        gone[26:54, 36:64] = True
+        self.assertTrue((now[gone] == 255).all())
+        self.assertTrue((now[~gone] == was[~gone]).all())
+
+
 if __name__ == "__main__":
     unittest.main()

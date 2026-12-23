@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 from pathlib import Path
@@ -129,7 +130,14 @@ def _uneven(path: str) -> tuple[str, int] | None:
         return None
     grid = _even_rate(stream.get("r_frame_rate", ""), times)
     one = 1 / _number(grid)
-    end = max(_number(file.get("duration")), times[-1] + one)
+    lasts = _number(file.get("duration"))
+    # Slides that stand equally long make a rate of their own, like one in 4 seconds: the file may end long before the last
+    # has stood that long, and then the grid is finer.
+    if one > 0.1 and times[-1] < lasts < times[-1] + one - 0.1:
+        n = math.ceil(10 * one)
+        num, _, den = grid.partition("/")
+        grid, one = f"{int(num) * n}/{den or 1}", one / n
+    end = max(lasts, times[-1] + one)
     even = rate == _number(grid) and all(abs(t - times[0] - k * one) <= one / 2 for k, t in enumerate(times))
     if even and end - times[-1] - one <= max(0.1, one):
         return None
