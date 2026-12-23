@@ -225,14 +225,16 @@ pub(crate) async fn pauses(State(app): State<AppState>, uri: Uri) -> ApiResult<J
             .collect(),
     };
     let length = ovs_render::preflight::sequence_length(&state, &id);
-    let start = q.int("start", 0, false)?.unwrap_or(0);
-    let end = q.int("end", 0, false)?.unwrap_or(length).min(length);
+    let (first_of, last_of) = (q.int("start", 0, false)?, q.int("end", 0, false)?);
+    let start = first_of.unwrap_or(0);
+    let end = last_of.unwrap_or(length).min(length);
     let min = q.int("min", 1, true)?.unwrap_or(1);
-    let within = match list("clips")? {
-        None => vec![(start, end)],
+    let clips = list("clips")?;
+    let mut within: Vec<(i64, i64)> = match &clips {
+        None => vec![],
         Some(clips) => {
             let mut parts = vec![];
-            for id in &clips {
+            for id in clips {
                 let mut items = seq.tracks.iter().flat_map(|t| &t.items);
                 let i = items
                     .find(|i| i.id() == id)
@@ -257,6 +259,20 @@ pub(crate) async fn pauses(State(app): State<AppState>, uri: Uri) -> ApiResult<J
         .filter(|s| !music.contains(&s.track))
         .collect();
     let ear: Vec<&TrackSound> = heard.iter().collect();
+    if clips.is_none() {
+        // Before the first clip that speaks and after the last one is an opening and an end, not a pause; whoever wants
+        // them names them.
+        let items = || {
+            let on = |t: &&ovs_project::Track| heard.iter().any(|s| s.track == t.id);
+            seq.tracks.iter().filter(on).flat_map(|t| &t.items)
+        };
+        let from = items()
+            .map(|i| i.start())
+            .min()
+            .filter(|_| first_of.is_none());
+        let to = items().map(|i| i.end()).max().filter(|_| last_of.is_none());
+        within = vec![(start.max(from.unwrap_or(start)), end.min(to.unwrap_or(end)))];
+    }
 
     let step = |f: i64| (f as f64 / fps * STEPS).round() as i64;
     // Whole frames inside the pause (a cut there touches no word), and up to the ends of what was asked for.

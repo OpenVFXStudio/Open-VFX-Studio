@@ -69,12 +69,14 @@ async fn says_where_a_track_steps_back() {
         core.get(&path).await.json()
     };
     assert_eq!(
-        pauses("&min=21").await,
+        pauses("&min=21&start=0&end=180").await,
         json!({"tracks": ["vo"], "music": [], "pauses": [{"start": 0, "end": 58}, {"start": 92, "end": 180}],
             "speaks": true, "unheard": [id(0)]})
     );
     let part = pauses("&min=21&tracks=vo&start=70&end=130").await;
     assert_eq!(part["pauses"], json!([{"start": 92, "end": 130}]));
+    // Nobody names a part: from the first clip that speaks to the last one.
+    assert_eq!(pauses("&min=21").await["pauses"], json!([]));
     // The bed sounds from end to end.
     assert_eq!(pauses("&min=21&tracks=mu,vo").await["pauses"], json!([]));
     let r = core.get("/api/audio/pauses?sequence=nope&min=9").await;
@@ -127,7 +129,7 @@ async fn lists_the_ums_and_what_is_said_round_a_pause() {
         l.map(|p| (p["start"].as_i64().unwrap(), p["end"].as_i64().unwrap()))
             .collect()
     };
-    assert_eq!(rows(&r, "pauses"), [(0, 28), (113, 154), (182, 750)]);
+    assert_eq!(rows(&r, "pauses"), [(113, 154)]);
 
     let w = |s: f64, e: f64, t: &str| (s, e, t.to_string());
     let line = Line {

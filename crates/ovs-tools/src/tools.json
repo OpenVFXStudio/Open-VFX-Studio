@@ -2072,12 +2072,12 @@
         "startSec": {
           "type": "number",
           "minimum": 0,
-          "description": "Only from here on"
+          "description": "Only from here on (default: the first clip that speaks)"
         },
         "endSec": {
           "type": "number",
           "minimum": 0,
-          "description": "Only up to here"
+          "description": "Only up to here (default: the end of the last clip that speaks)"
         },
         "clips": {
           "type": "array",
