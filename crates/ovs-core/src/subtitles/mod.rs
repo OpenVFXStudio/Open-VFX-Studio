@@ -229,11 +229,12 @@ async fn import(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Jso
     let (ops, tracks) = import_ops(seq, &lanes, &stem);
     let run = app.svc.open_run(run_id.as_deref());
     let what = format!("Import {file}");
-    app.svc
+    let applied = app
+        .svc
         .apply_in(&dir, &ops, &actor, run.as_deref(), Some(&what))?;
     Ok(Json(json!({
         "tracks": tracks, "lines": count, "start": start, "end": end, "encoding": r.encoding, "sure": r.sure,
-        "first": first(&r.cues),
+        "first": first(&r.cues), "entryId": applied.entry_id,
     })))
 }
 

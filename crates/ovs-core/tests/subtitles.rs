@@ -85,6 +85,7 @@ async fn a_file_becomes_captions_in_one_edit_and_goes_out_as_it_came() {
     let before = tracks(&core, &seq).await;
 
     let r = import(&core, json!({ "path": path, "actor": human() })).await;
+    let entry = r["entryId"].clone();
     assert_eq!(
         (&r["lines"], &r["start"], &r["end"]),
         (&json!(2), &json!(30), &json!(120))
@@ -127,7 +128,9 @@ async fn a_file_becomes_captions_in_one_edit_and_goes_out_as_it_came() {
         "{srt}"
     );
 
-    ok(core.post("/api/undo", json!({})).await);
+    ok(core
+        .post("/api/undo", json!({ "entryId": entry, "actor": human() }))
+        .await);
     assert_eq!(tracks(&core, &seq).await, before, "one undo");
 }
 
@@ -224,7 +227,7 @@ async fn what_cannot_be_done_is_said_and_changes_nothing() {
     for (body, status, words) in [
         (json!({ "path": text }), 400, "no subtitles"),
         (json!({ "path": many }), 400, "9 lines at the same time"),
-        (json!({ "path": "gone.srt" }), 404, "no such file"),
+        (json!({ "path": "gone.srt" }), 400, "no such file"),
         (json!({ "path": dir }), 400, "no subtitles"),
         (
             json!({ "path": text, "encoding": "klingon" }),
