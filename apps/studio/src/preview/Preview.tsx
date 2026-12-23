@@ -48,6 +48,7 @@ import { useSizeQuery } from '../timeline/frame'
 import { playSpan, toggleLoop } from '../timeline/marks'
 import { command, tooltip, withKey, type CommandId } from '../timeline/commands'
 import { dialogOpen } from '../ui/dialogKeys'
+import { inField } from '../ui/field'
 import { letGo } from '../ui/letGo'
 import { Video } from '../ui/Video'
 import { fileShown, useSource } from '../source/shown'
@@ -919,9 +920,9 @@ export function Preview() {
   useEffect(() => {
     const onSpace = (e: globalThis.KeyboardEvent) => {
       if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || dialogOpen()) return
-      const t = e.target as HTMLElement | null
+      const t = e.target
       // A slider has no use for Space.
-      if (t && ((t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'range') || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (inField(t) && !(t instanceof HTMLInputElement && t.type === 'range')) return
       // Also on a focused button: no click of that button, one toggle.
       e.preventDefault()
       toggleRef.current()
@@ -930,8 +931,7 @@ export function Preview() {
     return () => window.removeEventListener('keydown', onSpace)
   }, [])
   const onKey = (e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement).tagName
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return
+    if (inField(e.target)) return
     // Ctrl+L and the like are other commands (timeline/commands.ts).
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (fileShown()) return void (sourceKey(e) && e.preventDefault())

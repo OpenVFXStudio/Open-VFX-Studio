@@ -11,6 +11,7 @@ import { t, type Messages } from '../i18n'
 import { canRecord, isBusy, openRecord } from '../recording'
 import { openSettings } from '../panels/SettingsDialog'
 import { dialogOpen } from '../ui/dialogKeys'
+import { inField } from '../ui/field'
 import { useStudio, type StudioState } from '../store'
 import { libraryShown, openLibrary, resetWorkspace, toggleLibrary, toggleTimelinePanel, useWorkspace } from '../workspace/state'
 import { addAdjustment } from '../adjustment'
@@ -280,7 +281,7 @@ function typesHere(target: EventTarget | null, key: string): boolean {
   const el = target as HTMLElement | null
   if (!el?.tagName) return false
   if (el.tagName === 'INPUT' && /^(range|checkbox|radio)$/.test((el as HTMLInputElement).type)) return OWN_KEYS.test(key)
-  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable
+  return inField(el)
 }
 /** Escape means something in many places: it is the timeline's only on it, or where nothing has the focus. */
 const onTimeline = (target: EventTarget | null): boolean => !(target instanceof Element) || target === document.body || target.closest('.timeline-wrap, .tl-toolbar') !== null
