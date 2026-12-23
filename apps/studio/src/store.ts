@@ -408,6 +408,8 @@ export interface StudioState {
   agentSettings: AgentSettings | null
   /** A reply came (live, not a transcript loaded whole) while the agent window was closed: the orb shows a dot. */
   chatUnread: boolean
+  /** The user stopped the turn that runs or ran last: the orb gives no sign of work done. */
+  chatStopped: boolean
   /** The agent's conversations of the open project (or the welcome screen), and the open one. */
   conversations: Conversations
   /** A question waiting for a yes or no (ConfirmDialog). */
@@ -933,6 +935,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       handedRequest: null,
       agentSettings: null,
       chatUnread: false,
+      chatStopped: false,
       conversations: NO_CONVERSATIONS,
       confirm: null,
       licenceCheck: null,
@@ -1079,7 +1082,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             const before = get().chat
             const chat = applyChat(before, e)
             const replies = (c: Chat) => c.entries.filter((x) => x.role === 'agent').length
-            set({ chat, ...(!get().agentOpen && replies(chat) > replies(before) ? { chatUnread: true } : {}) })
+            const begins = chat.status.state === 'working' && before.status.state !== 'working'
+            set({ chat, ...(begins ? { chatStopped: false } : {}), ...(!get().agentOpen && replies(chat) > replies(before) ? { chatUnread: true } : {}) })
             return
           }
           case 'chat_conversations': {

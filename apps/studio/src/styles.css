@@ -382,9 +382,7 @@ textarea {
   app-region: no-drag;
 }
 .app-mark {
-  width: 18px;
-  height: 18px;
-  flex: none;
+  flex: none; /* no size: the file for the screen's scale has its own (AppMark.tsx) */
 }
 
 .project-dir {
@@ -4393,13 +4391,31 @@ input[type='range']:disabled {
     0 0 0 1px rgba(255, 255, 255, 0.2),
     0 0 34px -4px var(--brand-glow);
 }
-.agent-orb img,
-.agent-orb video {
-  display: block;
+/* The mark on the orb's own dark ground (mark/LiveMark.tsx): the ground is the same on every picture behind it and in both
+ * themes, so the light reads everywhere. A moving sheet slides behind a window one picture big. */
+.live-mark {
+  position: absolute;
+  inset: 2px;
+  border-radius: calc(var(--r-orb) - 2px);
+  overflow: hidden;
+  pointer-events: none;
+}
+.live-mark img {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
-  border-radius: var(--r-orb);
-  object-fit: cover;
+}
+.live-mark img[data-sheet],
+.live-mark[data-plays] img {
+  visibility: hidden;
+}
+.live-mark[data-plays='start'] img[data-sheet='start'],
+.live-mark[data-plays='work'] img[data-sheet='work'],
+.live-mark[data-plays='stop'] img[data-sheet='stop'],
+.live-mark[data-plays='done'] img[data-sheet='done'] {
+  visibility: visible;
 }
 .agent-orb[aria-expanded='true'] {
   box-shadow:
@@ -4523,8 +4539,7 @@ input[type='range']:disabled {
 .agent-orb {
   touch-action: none;
 }
-.agent-dock img,
-.agent-dock video {
+.agent-dock img {
   -webkit-user-drag: none;
   user-select: none;
 }

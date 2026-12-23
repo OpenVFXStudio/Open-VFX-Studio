@@ -52,14 +52,18 @@ const orb = () => screen.getByRole('button', { name: /^Agent/ })
 const win = () => screen.queryByRole('dialog', { name: 'Agent' })
 
 describe('the floating agent', () => {
-  it('plays its loop while the agent works, and stands still for someone who asked for less motion', () => {
-    useStudio.setState({ chat: { ...EMPTY_CHAT, status: { ...EMPTY_CHAT.status, state: 'working' } } })
-    const { unmount } = render(<Layout />)
-    expect(orb().querySelector('video')).toBeTruthy()
-    unmount()
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
+  it('has the mark on it, and a stop leaves no sign of work done', async () => {
+    const chat = (state: string) => act(() => useStudio.getState().handleEvent({ type: 'chat', status: { ...useStudio.getState().chat.status, state } as never }))
     render(<Layout />)
-    expect([orb().querySelector('video'), orb().querySelector('img') !== null]).toEqual([null, true])
+    expect(orb().querySelector('.live-mark')).toBeTruthy()
+    chat('working')
+    fireEvent.click(orb())
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+    expect(useStudio.getState().chatStopped).toBe(true)
+    chat('ready')
+    // The next turn is a new one.
+    chat('working')
+    expect(useStudio.getState().chatStopped).toBe(false)
   })
 
   it('is an orb on the welcome screen too; it opens and closes the chat window', () => {

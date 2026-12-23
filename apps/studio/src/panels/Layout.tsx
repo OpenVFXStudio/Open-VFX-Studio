@@ -54,7 +54,7 @@ export function ProjectBar() {
       {/* The menus; the project in the middle; what this PC is using, Export and the window buttons. */}
       <div className="bar-start">
         <span className="brand">
-          <AppMark />
+          <AppMark tile={!project} />
           {!project && <span className="wordmark">{m.app.name}</span>}
           {dev && (
             <span className="dev-badge" title={m.settings.developerOnBadge}>
