@@ -175,6 +175,10 @@ function page(r) {
     '## What is downloaded',
     '',
     ...files(r.files),
+    ...(r.releases ?? []).map((f) => {
+      const [, at, tag, name] = f.url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/download\/([^/]+)\/(.+)$/)
+      return `- [${at}](https://github.com/${at}/releases/tag/${tag}), its makers' release ${tag}: ${name}`
+    }),
     ...special.flatMap(([k, b]) => [`- For ${title(k.split('-').pop())} instead:`, ...files(b.files).map((l) => `  ${l}`)]),
     '',
     `Each file's SHA-256 is in [recipe.json](recipe.json). Needs Open VFX Studio ${r.needsOvs} or newer.`,

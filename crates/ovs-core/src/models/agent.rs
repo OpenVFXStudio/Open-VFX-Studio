@@ -142,6 +142,9 @@ pub(crate) fn check_recipe(
             .collect();
         check_files("recipe.files", repo, &allow)?;
     }
+    if obj.contains_key("releases") {
+        return Err("recipe.releases: only a model of OVS's own list takes files from a GitHub release; name a Hugging Face repository in recipe.files".into());
+    }
     for p in obj
         .get("python")
         .and_then(|p| p.get("packages"))

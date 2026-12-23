@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// A recipe as an agent hands it over (OVS fills licence, commercial, size and revision).
-fn recipe(id: &str) -> Value {
+pub(crate) fn recipe(id: &str) -> Value {
     json!({
         "id": id,
         "name": "MusicGen small",
@@ -29,7 +29,7 @@ fn recipe(id: &str) -> Value {
     })
 }
 
-const ADAPTER: &str =
+pub(crate) const ADAPTER: &str =
     "def generate(inputs, out, report):\n    return {\"kind\": \"audio\", \"files\": []}\n";
 
 fn example() -> Map<String, Value> {
@@ -39,7 +39,7 @@ fn example() -> Map<String, Value> {
         .clone()
 }
 
-fn submitted(recipe: Value, adapter: &str) -> Submitted {
+pub(crate) fn submitted(recipe: Value, adapter: &str) -> Submitted {
     Submitted {
         recipe,
         adapter: adapter.to_string(),

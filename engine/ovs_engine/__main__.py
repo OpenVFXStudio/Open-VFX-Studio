@@ -240,6 +240,7 @@ def _adapter(job: dict):
         os.environ["OVS_MODEL_FILES"] = json.dumps(job.get("modelFiles") or {})
     # A collection entry: this PC's build of it may have its own adapter file and settings (util.build_settings).
     os.environ["OVS_BUILD_SETTINGS"] = json.dumps(job.get("settings") or {})
+    os.environ["OVS_RELEASE_FILES"] = json.dumps(job.get("releaseFiles") or {})  # util.model_file
     return python_file(Path(job["recipe"]) / (job.get("adapter") or "adapter.py"), job["model"])
 
 

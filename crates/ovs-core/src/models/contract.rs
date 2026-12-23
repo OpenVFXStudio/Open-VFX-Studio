@@ -185,6 +185,9 @@ pub fn version(r: &Recipe) -> String {
             f.revision.as_deref().unwrap_or("")
         ));
     }
+    for f in &r.releases {
+        h.update(format!("|{}", f.sha256));
+    }
     let d: String = h.finalize()[..4]
         .iter()
         .map(|b| format!("{b:02x}"))

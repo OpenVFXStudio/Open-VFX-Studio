@@ -45,10 +45,11 @@ const pick = (cards: StoreCard[], need: Need) =>
 export function requestFor(need: Need, card: Pick<StoreCard, 'id' | 'name'> | undefined): string {
   const m = words()
   const project = useStudio.getState().project?.name ?? ''
+  // The library's own does the job at once; the card still names the older ones.
+  if (card) return m.needs.request(card.name, card.id, need.job, need.tool, project)
   const older = olderFor(useNeeds.getState().models, need.job)
   const ids = formats().list(older.map((o) => o.id))
   const more = older.length ? ` ${m.needs.requestOlder(ids, need.job)}` : ''
-  if (card) return m.needs.request(card.name, card.id, need.job, need.tool, project) + more
   const gpu = useNeeds.getState().gpu
   const pc = gpu && gpu.vramGb > 0 ? `${gpu.name}, ${formats().gb(Math.round(gpu.vramGb))}` : m.needs.noGpu
   return m.needs.requestFind(kindOf(need.job), need.job, need.tool, project, pc) + more

@@ -23,11 +23,15 @@ const SYSTEMS = ['windows', 'linux', 'macos']
 /** The jobs of OVS a model can do and the version of each contract: the same table as JOBS in models/builds.rs. */
 export const JOBS = { 'clean-sound': 1, 'track-points': 1, 'remove-object': 1, 'cut-out': 1, 'upscale-video': 1, 'frames-between': 1 }
 
-const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds']
+const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'releases', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds']
 const REQUIRED = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'commercial', 'vramGb', 'diskGb', 'python', 'files', 'inputs', 'output', 'needsOvs', 'builds']
 const BUILD = ['state', 'tried', 'why', 'limits', 'files', 'python', 'adapter', 'vramGb', 'diskGb', 'settings']
 const TRIED = ['date', 'system', 'card', 'driver', 'work', 'seconds', 'note']
 const FILES = ['repo', 'revision', 'allow', 'gated', 'sha256']
+const RELEASE = ['url', 'size', 'sha256']
+/** The same rule as models/release.rs: a file of a GitHub release, and nothing that could be read as another host or path. */
+const RELEASED = /^https:\/\/github\.com\/(?:[A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?\/){2}releases\/download\/[A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?\/([A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?)$/
+const released = (r) => (r.releases ?? []).map((f) => String(f.url).match(RELEASED)?.[1]).filter(Boolean)
 const PYTHON = ['torch', 'packages', 'lock']
 const PICKLES = /\.(bin|pt|pth|ckpt|pkl|pickle|joblib)$/i
 /** Python that unpickles, or that would hide it. */
@@ -111,7 +115,7 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     const loads = torchLoads(source)
     if (loads.some((l) => !/weights_only\s*=\s*True/.test(l))) say(`${what}: ${name} has a torch.load without weights_only=True`)
     if (UNPICKLES.test(source)) say(`${what}: ${name} uses ${source.match(UNPICKLES)[0].trim()}, which can run code out of a file`)
-    const pickles = (list ?? []).flatMap((f) => f.allow ?? []).filter((n) => PICKLES.test(n))
+    const pickles = [...(list ?? []).flatMap((f) => f.allow ?? []), ...released(r)].filter((n) => PICKLES.test(n))
     // util.torchscript_weights reads only the numbers of a TorchScript file.
     const read = loads.length || /\btorchscript_weights\s*\(/.test(source)
     if (pickles.length && !read) say(`${what}: ${pickles[0]} can hold code; ${name} must open it with torch.load(..., weights_only=True)`)
@@ -134,6 +138,15 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     }
     if (p.torch && has.some((n) => n === 'torch' || n === 'torchvision')) say(`${p.lock} names torch, which comes from OVS`)
   }
+
+  for (const f of r.releases ?? []) {
+    unknown('a file of a release', f, RELEASE)
+    if (!RELEASED.test(f.url ?? '')) say(`releases: ${f.url} is not https://github.com/<owner>/<repo>/releases/download/<tag>/<name>`)
+    if (!/^[0-9a-f]{64}$/.test(f.sha256 ?? '')) say(`releases: ${f.url} has no SHA-256`)
+    if (!(Number.isInteger(f.size) && f.size > 0)) say(`releases: ${f.url} does not say its size in bytes`)
+  }
+  if (new Set(released(r)).size !== released(r).length) say('releases: two files have the same name')
+  if (r.builds && !r.files?.length && !r.releases?.length) say('it names no file of a model')
 
   const builds = r.builds ?? {}
   for (const card of CARDS)
@@ -162,7 +175,7 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
   }
   files('files', r.files)
   python('files', r.python)
-  if (!own && !entryFiles(dir).some((f) => f.startsWith('adapter')) && (r.files ?? []).some((f) => f.allow?.some((n) => PICKLES.test(n))))
+  if (!own && !entryFiles(dir).some((f) => f.startsWith('adapter')) && [...(r.files ?? []).flatMap((f) => f.allow ?? []), ...released(r)].some((n) => PICKLES.test(n)))
     say('it fetches a file that can hold code, which its runner does not read by weights only')
   return [...new Set(wrong)]
 }

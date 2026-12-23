@@ -18,6 +18,7 @@ use super::engine::EngineHold;
 use super::family::Family;
 use super::locks::{self, Lock};
 use super::recipe::Recipe;
+use super::release;
 use crate::agent_install::{InstallDeps, download_verified, unpack_as};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobCtx, JobError};
@@ -1336,8 +1337,11 @@ pub(super) async fn make_ready(
         true => files,
         false => super::variants::merge_files(files.into_iter().chain(more)),
     };
-    if !files.is_empty() {
-        ctx.log(format!("Downloading the model ({disk_gb:.0} GB)…"));
+    if !files.is_empty() || !r.releases.is_empty() {
+        ctx.log(match disk_gb {
+            gb if gb < 1.0 => format!("Downloading the model ({:.0} MB)…", (gb * 1000.0).max(1.0)),
+            gb => format!("Downloading the model ({gb:.0} GB)…"),
+        });
     }
     let get = |files| -> BoxFuture<'static, Result<(), JobError>> {
         let (m, ctx, python) = (m.clone(), ctx.clone(), python.clone());
@@ -1347,7 +1351,16 @@ pub(super) async fn make_ready(
     if let Ok(_one_at_a_time) = m.registry_lock.try_lock() {
         still_listed(&m, &r, &r.dir, &version)?;
     }
-    let right = match checked::fetch(&m, ctx, &r, files.clone(), get).await {
+    let span = if files.is_empty() {
+        (0.45, 0.99)
+    } else {
+        (0.45, 0.45)
+    };
+    let right = match release::fetch(&m, ctx, &r, span).await {
+        Ok(()) => checked::fetch(&m, ctx, &r, files.clone(), get).await,
+        Err(e) => Err(e),
+    };
+    let right = match right {
         Ok(right) => right,
         Err(e) => {
             // Failed or cancelled part-way: give the disk space back, unless this model is there already (a reinstall,
@@ -1360,6 +1373,9 @@ pub(super) async fn make_ready(
     };
     let mut body =
         json!({ "id": r.id, "packages": packages, "files": files, "at": crate::jobs::now_ms() });
+    if !r.releases.is_empty() {
+        body["releases"] = json!(r.releases);
+    }
     if let Some(b) = &r.entry.build {
         body["build"] = json!(b.key);
     }
@@ -1505,15 +1521,18 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
     Ok(())
 }
 
-/// Every Hugging Face repository `r` may have files in: its own, and for a family recipe each variant's.
+/// Every Hugging Face repository `r` may have files in: its own, and for a family recipe each variant's. A file from a
+/// GitHub release is among them by its key ([`release`]).
 pub(crate) fn repos_of(m: &Models, r: &Recipe) -> Vec<String> {
     let family = r.family.as_deref().and_then(|id| m.family(id));
     repos_with(r, family.as_ref())
 }
 
 /// [`repos_of`], `r`'s family given.
-fn repos_with(r: &Recipe, family: Option<&Family>) -> Vec<String> {
+pub(super) fn repos_with(r: &Recipe, family: Option<&Family>) -> Vec<String> {
+    let releases = r.releases.iter().map(|f| f.key());
     let mut out: Vec<String> = r.files.iter().map(|f| f.repo.clone()).collect();
+    out.extend(releases);
     for v in family
         .iter()
         .flat_map(|f| f.parts.values())
@@ -1544,8 +1563,12 @@ pub(crate) fn drop_unused(m: &Models, r: &Recipe, repos: Vec<String>) {
         if !unused(&repo) {
             continue;
         }
-        let dir = m.paths.repo_dir(&repo);
-        if super::inside(&m.paths.hf(), &dir) {
+        let l = m.paths.downloads();
+        let (root, dir) = match release::folder_of(&m.paths, &repo) {
+            Some(dir) => (l.files, dir),
+            None => (l.hf, m.paths.repo_dir(&repo)),
+        };
+        if super::inside(&root, &dir) {
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

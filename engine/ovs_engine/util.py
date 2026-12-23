@@ -140,6 +140,19 @@ def model_dir(repo: str) -> Path:
     return snapshot(repo, files[repo] or None)
 
 
+def model_file(name: str) -> Path:
+    """The file `name` of the recipe's `releases` (files its makers publish on GitHub). OVS fetched it, and looked at its
+    SHA-256 before this run."""
+    files = json.loads(os.environ.get("OVS_RELEASE_FILES") or "{}")
+    if name not in files:
+        raise RuntimeError(f"{name} is not one of the recipe's releases.")
+    # Beside the Hugging Face cache, wherever the person keeps the models.
+    file = Path(os.environ["HF_HOME"]).parent / "files" / files[name] / name
+    if not file.is_file():
+        raise RuntimeError(f"{name} is not there; install the model again.")
+    return file
+
+
 def snapshot(repo: str, rev: str | None) -> Path:
     """The local folder of `repo`'s files at `rev`, as OVS downloaded them; nothing is fetched."""
     from huggingface_hub import snapshot_download

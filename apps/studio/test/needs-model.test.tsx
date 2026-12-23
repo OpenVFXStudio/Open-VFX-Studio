@@ -83,6 +83,20 @@ describe('Needs model', () => {
     expect(asked).toContain('rewrite its connection for "upscale-video" with write_model')
   })
 
+  it("asks for the library's own model where it has one, and still names the older one", async () => {
+    models = [{ id: 'seedvr2-3b', name: 'SeedVR2 3B', installed: true, output: 'video', capabilities: ['video-upscale', 'video-to-video'] }]
+    cards = [{ ...SAM, id: 'ovs.real-esrgan', name: 'Real-ESRGAN (fast)', capabilities: ['upscale-video'], sizeGb: 0.01 }]
+    const need = { tool: 'Upscale', job: 'upscale-video' }
+    show(need)
+    act(() => openNeedsModel(need))
+    expect(await screen.findByText('Real-ESRGAN (fast)')).toBeTruthy()
+    expect((await screen.findByText(/^Already here, /)).textContent).toContain('SeedVR2 3B')
+    fireEvent.click(screen.getByRole('button', { name: /agent$/ }))
+    const asked = String(useStudio.getState().agentDraft)
+    expect(asked).toContain('Real-ESRGAN (fast) (ovs.real-esrgan)')
+    expect(asked).not.toContain('Already installed')
+  })
+
   it('has the keyboard at once: Escape puts it away while it still reads, and the main button has it once it is ready', async () => {
     show(pick)
     act(() => openNeedsModel(pick))

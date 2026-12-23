@@ -60,6 +60,9 @@ pub struct Card {
     pub capabilities: Vec<String>,
     pub runner: Option<String>,
     pub repo: Option<String>,
+    /// Of a model with no Hugging Face repository: the page of the GitHub release its files are in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_page: Option<String>,
     pub size_gb: f64,
     pub vram_gb: f64,
     pub license: Option<String>,
@@ -727,6 +730,7 @@ pub(crate) fn recipe_card_with(
             .repo
             .clone()
             .or_else(|| r.files.first().map(|f| f.repo.clone())),
+        release_page: super::release::page_of(r).filter(|_| r.repo.is_none() && r.files.is_empty()),
         size_gb: disk_gb,
         vram_gb,
         license: Some(r.license.clone()),
@@ -839,6 +843,7 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
             .unwrap_or_default(),
         runner: c.runner.clone(),
         repo: Some(p.repo.model.id.clone()),
+        release_page: None,
         size_gb: gb(p.size_bytes),
         vram_gb: p.vram_gb,
         license: p.repo.model.license.clone(),
@@ -1242,6 +1247,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
             gated: p.repo.model.gated,
             sha256: BTreeMap::new(),
         }],
+        releases: Vec::new(),
         inputs: r.inputs(),
         output: r.output.to_string(),
         runner: Some(r.id.to_string()),

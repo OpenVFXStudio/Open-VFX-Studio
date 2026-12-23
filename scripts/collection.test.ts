@@ -79,6 +79,24 @@ describe('checking an entry', () => {
     ['a package outside the lock', { python: { packages: ['scipy'], lock: 'lock.txt' } }, 'does not have scipy'],
   ])('refuses %s', (_name, over, why) => expect(wrongWith(over)).toContain(why))
 
+  const published = (over = {}) => ({ files: [], releases: [{ url: 'https://github.com/acme/net/releases/download/v1.2/net.pth', size: 9, sha256: 'b'.repeat(64), ...over }] })
+
+  it("takes files from their makers' GitHub release", () => {
+    expect(wrongWith(published())).toBe('')
+    expect(wrongWith(published(), { 'adapter.py': 'load_model()' })).toContain('net.pth can hold code')
+  })
+
+  it.each([
+    ['another host', published({ url: 'https://example.com/acme/net/releases/download/v1.2/net.pth' }), 'is not https://github.com/'],
+    ['no https', published({ url: 'http://github.com/acme/net/releases/download/v1.2/net.pth' }), 'is not https://github.com/'],
+    ['a way out of the folder', published({ url: 'https://github.com/acme/net/releases/download/v1.2/..' }), 'is not https://github.com/'],
+    ['a query', published({ url: 'https://github.com/acme/net/releases/download/v1.2/net.pth?x=1' }), 'is not https://github.com/'],
+    ['a file of a branch', published({ url: 'https://github.com/acme/net/raw/main/net.pth' }), 'is not https://github.com/'],
+    ['a release file without its hash', published({ sha256: undefined }), 'has no SHA-256'],
+    ['a release file without its size', published({ size: 0 }), 'does not say its size'],
+    ['no file at all', { files: [] }, 'names no file'],
+  ])('refuses %s', (_name, over, why) => expect(wrongWith(over)).toContain(why))
+
   it.each([
     ['a pickle opened without weights_only', { 'adapter.py': 'torch.load(open(p, "rb"))' }, 'without weights_only=True'],
     ['one of two opened without it', { 'adapter.py': `${ADAPTER}torch.load(f(x), weights_only=False)` }, 'without weights_only=True'],
@@ -125,6 +143,13 @@ describe('the pages', () => {
     const page = readFileSync(path.join(dir, 'README.md'), 'utf8')
     expect(page).toContain('`ovs.cleaner`')
     expect(page).toContain('10 s of speech, 2.5 s (2026-12-20, RTX 5090, Windows, driver 621.24)')
+  })
+
+  it("name the makers' release", () => {
+    const { root, dir } = collection(recipe({ files: [], releases: [{ url: 'https://github.com/acme/net/releases/download/v1.2/net.pth', size: 9, sha256: 'b'.repeat(64) }] }))
+    writePages(root)
+    const text = readFileSync(path.join(dir, 'README.md'), 'utf8')
+    expect(text).toContain("- [acme/net](https://github.com/acme/net/releases/tag/v1.2), its makers' release v1.2: net.pth")
   })
 
   it('says of a model of the program that only its connection is there', () => {
