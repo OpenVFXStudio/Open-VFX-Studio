@@ -221,7 +221,7 @@ function KeyedRowView(p: KeyedRowProps) {
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commitText()
-            else if (e.key === 'Escape') {
+            else if (e.key === 'Escape' && text !== null) {
               // Back to the value; leaving the field afterwards keeps nothing.
               setText(null)
               setEditAt(null)

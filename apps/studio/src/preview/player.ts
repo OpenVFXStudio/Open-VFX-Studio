@@ -437,8 +437,9 @@ function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, pr
 
 let memo: { project: Project; sequences: Map<string, Sequence>; seq: string; lo: number; hi: number; layers: Layer[]; /** The track of `seq` each layer is on (its index). */ roots: number[] } | null = null
 
-function windowLayers(project: Project, sequences: Map<string, Sequence>, seq: string, frame: number): Layer[] {
-  if (memo && memo.project === project && memo.sequences === sequences && memo.seq === seq && frame >= memo.lo && frame < memo.hi) return memo.layers
+/** `ahead`: resolved at least so many frames past `frame`, half a window at most. */
+function windowLayers(project: Project, sequences: Map<string, Sequence>, seq: string, frame: number, ahead = 0): Layer[] {
+  if (memo && memo.project === project && memo.sequences === sequences && memo.seq === seq && frame >= memo.lo && frame + ahead < memo.hi) return memo.layers
   const half = Math.round((WINDOW_SEC * project.fps) / 2)
   const lo = Math.max(0, frame - half)
   const hi = frame + half
@@ -766,6 +767,43 @@ export function effectCrop(crops: [number, number, number, number], picture: Pic
     return s > 0 ? Math.min(1, Math.max(0, ((sides[i]! - fitted[i]!) / 2 + s * fitted[i]!) / sides[i]!)) : 0
   }) as [number, number, number, number]
 }
+
+/** How long before a plain cut what comes after it is made ready, in real seconds: loading a clip and showing its first
+ *  frame takes 60 to 80 ms, on a PC four times slower up to 1.6 s (measured). */
+const AHEAD_SEC = 2
+/** At most this many pictures and sounds wait for the cuts after the next one; the next one has all it needs. */
+const MAX_AHEAD = 6
+
+/** The frames of the cuts ahead whose clips are made ready now (`cutLayers`), the next one first: those played within
+ *  `AHEAD_SEC` at `rate`, before `to`, where playback ends or goes back. */
+export function cutsAhead(frame: number, rate: number, to: number, src: LayerSource = useStudio.getState()): number[] {
+  const { project, sequences, currentSequence } = src
+  if (!project || !currentSequence || !sequences.has(currentSequence)) return []
+  let all: Layer[]
+  try {
+    // (A quarter of the window, so that it is not resolved again on every frame; at 4x and more less time is seen ahead.)
+    all = windowLayers(project, sequences, currentSequence, frame, Math.round((WINDOW_SEC / 4) * project.fps))
+  } catch {
+    return []
+  }
+  const last = Math.min(frame + AHEAD_SEC * project.fps * rate, to - 1)
+  // A clip's picture and its sound are one element.
+  const begin = new Map<number, Set<string>>()
+  for (const l of all) if ('file' in l.source && l.start > frame && l.start <= last) begin.set(l.start, (begin.get(l.start) ?? new Set()).add(l.itemId))
+  const out: number[] = []
+  let waiting = 0
+  for (const [at, { size }] of [...begin].sort((a, b) => a[0] - b[0])) {
+    if (out.length && waiting + size > MAX_AHEAD) break
+    out.push(at)
+    waiting += size
+  }
+  return out
+}
+
+/** What plays or shows a file at `frame`, where a cut is. */
+export type MediaLayer = Extract<PlayerLayer, { type: 'video' | 'audio' | 'image' }>
+export const cutLayers = (frame: number, src: LayerSource = useStudio.getState()): MediaLayer[] =>
+  layersAt(frame, src).filter((l): l is MediaLayer => l.type === 'video' || l.type === 'audio' || l.type === 'image')
 
 export function layersAt(frame: number, src: LayerSource = useStudio.getState()): PlayerLayer[] {
   const { project, sequences, currentSequence } = src

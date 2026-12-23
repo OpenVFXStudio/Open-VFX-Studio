@@ -116,7 +116,9 @@ export function Library() {
       aria-label={name}
       className={`panel side library${narrow ? ' over' : ''}`}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && narrow && !e.defaultPrevented) shut(true)
+        if (e.key !== 'Escape' || !narrow || e.defaultPrevented) return
+        e.preventDefault()
+        shut(true)
       }}
     >
       <header className="panel-head">
