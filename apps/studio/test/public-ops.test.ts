@@ -34,6 +34,7 @@ const asset = { id: 'a', path: 'a.mp4', kind: 'video', durationFrames: 900, srcF
 const sound = { ...asset, id: 'm', path: 'm.wav', kind: 'audio' } as Asset
 const cc = { id: 'c', type: 'caption', start: 0, version: 1, duration: 100, text: 'Hi' } as CaptionItem
 /** Pictures, sound and captions with something on each, and the captions in the middle and at the end of the file. */
+const PICTURE = { fps: 30, width: 1920, height: 1080 }
 const seq: Sequence = {
   ...P.createProject('T').sequence,
   id: 's',
@@ -106,8 +107,8 @@ const BUILT: Record<string, () => Op[]> = {
   'a track fader': () => trackFaderOps('s', 'A1', { volumeDb: -6 }),
   'the master': () => masterOps('s', -3),
   'another size': () => [{ op: 'setProject', patch: inShape(SHAPES[1], { width: 1920, height: 1080 }) }],
-  'a caption line': () => (addLinePlan(seq, null, 200, 30) as { ops: Op[] }).ops,
-  'a caption line on a new track': () => (addLinePlan({ ...seq, tracks: [v1, v2, a1] }, null, 200, 30) as { ops: Op[] }).ops,
+  'a caption line': () => (addLinePlan(seq, null, 200, PICTURE) as { ops: Op[] }).ops,
+  'a caption line on a new track': () => (addLinePlan({ ...seq, tracks: [v1, v2, a1] }, null, 200, PICTURE) as { ops: Op[] }).ops,
   'caption words': () => setText(two, line(), 'Hello').ops,
   'caption times': () => retime(two, line(), 10, 60).ops,
   'split a caption': () => splitLine(two, line(), 2, 'half')!.ops,

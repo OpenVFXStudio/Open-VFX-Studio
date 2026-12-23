@@ -52,6 +52,16 @@ export const CAPTION_DEFAULTS = {
 /** The size words get in a frame when none is set: the same share of its shorter side. */
 export const captionSize = (width: number, height: number): number => Math.round(Math.min(width, height) * 0.052)
 
+/** How far from its place's own line the words of a fresh look stand. On a tall picture (9:16) the apps that show it lay
+ *  their buttons and the title over its foot, so words at the bottom begin a fifth of the height up, not 8 %.
+ *  `CaptionLook::fresh_dy` in crates/ovs-project is the same. */
+export const freshDy = (place: 'top' | 'middle' | 'bottom', frame: Frame): number => (place !== 'bottom' || frame.height * 2 < frame.width * 3 ? 0 : -Math.round(frame.height * 0.12))
+/** The look a new caption track gets. */
+export function freshLook(frame: Frame): { dy?: number } {
+  const dy = freshDy('bottom', frame)
+  return dy ? { dy } : {}
+}
+
 export type ShownLook = Required<{ [K in keyof Look]: NonNullable<Look[K]> }>
 
 /** Every field as it is drawn. */
