@@ -158,8 +158,49 @@ async fn an_edit_made_while_another_project_opens_is_kept() {
         let (svc, b) = (svc.clone(), b.clone());
         async move { svc.open(&b).await }
     });
-    let mut taken = vec![];
+    let (mut taken, began) = (vec![], std::time::Instant::now());
     for i in 0.. {
+        assert!(
+            began.elapsed().as_secs() < 20,
+            "project b is still not open"
+        );
+        let id = format!("m{i}");
+        let op = json!({ "op": "addMarker", "sequence": seq, "marker": { "id": id, "at": 1, "label": "", "kind": "marker" } });
+        let r = core
+            .post("/api/ops", json!({ "actor": human(), "ops": [op] }))
+            .await;
+        if r.status != 200 {
+            break;
+        }
+        // One edit after the other: the opening never finds a moment without one.
+        taken.push(id);
+    }
+    open.await.unwrap().unwrap();
+    assert!(!taken.is_empty());
+    assert_eq!(marks(&a, &seq), taken);
+    until("project b", || svc.dir().is_some_and(|d| d == b)).await;
+}
+
+/// Edits one after the other while `job` runs: it ends all the same, and each edit that was taken is in the folder.
+async fn ends_while_edits_go_on(again: bool) {
+    let core = Core::boot().await;
+    let (a, seq, _) = core.with_project().await;
+    let svc = core.handle().service().clone();
+    let job = tokio::spawn({
+        let (svc, a) = (svc.clone(), a.clone());
+        async move {
+            match again {
+                true => svc.open(&a).await,
+                false => svc.close_project().await.map(|_| ()),
+            }
+        }
+    });
+    let (mut taken, began) = (vec![], std::time::Instant::now());
+    for i in 0.. {
+        assert!(began.elapsed().as_secs() < 20, "still not done");
+        if again && job.is_finished() {
+            break;
+        }
         let id = format!("m{i}");
         let op = json!({ "op": "addMarker", "sequence": seq, "marker": { "id": id, "at": 1, "label": "", "kind": "marker" } });
         let r = core
@@ -169,11 +210,20 @@ async fn an_edit_made_while_another_project_opens_is_kept() {
             break;
         }
         taken.push(id);
-        // Room for the opening to find a moment without an edit.
-        tokio::time::sleep(std::time::Duration::from_millis(3)).await;
     }
-    open.await.unwrap().unwrap();
+    job.await.unwrap().unwrap();
+    assert_eq!(svc.dir().is_some(), again);
+    svc.flush().await.unwrap();
     assert!(!taken.is_empty());
     assert_eq!(marks(&a, &seq), taken);
-    until("project b", || svc.dir().is_some_and(|d| d == b)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn edits_that_do_not_stop_keep_no_project_from_closing() {
+    ends_while_edits_go_on(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn edits_that_do_not_stop_keep_no_project_from_opening_again() {
+    ends_while_edits_go_on(true).await;
 }
