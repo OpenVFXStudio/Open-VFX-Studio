@@ -1,7 +1,7 @@
 // In-app updates (spec: 2026-12-08-in-app-updates-design.md): the state the studio sees, the prefs, making room for the
 // new core while an `ovs mcp` keeps the old one in use, and what's new after an update.
 import { describe, expect, it } from 'vitest'
-import { cleanupOldCore, nextState, parsePrefs, restoreCore, retireRunningCore, whatsNew, type CoreFs, type UpdateState } from '../src/updates.js'
+import { cleanupOldCore, downloadPage, installsItself, nextState, parsePrefs, restoreCore, retireRunningCore, whatsNew, type CoreFs, type UpdateState } from '../src/updates.js'
 
 describe('the update state', () => {
   it('follows the updater: checking, a new version downloading, ready', () => {
@@ -26,6 +26,28 @@ describe('the update state', () => {
     expect(nextState(ready, { type: 'checking-for-update' })).toEqual(ready)
     expect(nextState(ready, { type: 'update-not-available' })).toEqual(ready)
     expect(nextState(ready, { type: 'error', message: 'offline' })).toEqual(ready)
+  })
+})
+
+// macOS lets only an app with an Apple certificate replace itself: there OVS says that a version is out, no more.
+describe('where the app cannot install by itself', () => {
+  it('says a version is out, and downloads nothing', () => {
+    expect([installsItself('win32'), installsItself('darwin')]).toEqual([true, false])
+    expect(nextState({ kind: 'checking' }, { type: 'update-available', version: '0.3.0' }, false)).toEqual({ kind: 'available', version: '0.3.0' })
+  })
+
+  it('keeps saying so through later checks, until one finds another version or none', () => {
+    const out: UpdateState = { kind: 'available', version: '0.3.0' }
+    expect(nextState(out, { type: 'checking-for-update' }, false)).toEqual(out)
+    expect(nextState(out, { type: 'error', message: 'offline' }, false)).toEqual(out)
+    expect(nextState(out, { type: 'update-available', version: '0.3.1' }, false)).toEqual({ kind: 'available', version: '0.3.1' })
+    expect(nextState(out, { type: 'update-not-available' }, false)).toEqual({ kind: 'upToDate' })
+  })
+
+  it('opens the page of that version, and only of a version', () => {
+    expect(downloadPage({ kind: 'available', version: '0.3.0-beta.1' })).toBe('https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/tag/v0.3.0-beta.1')
+    expect(downloadPage({ kind: 'available', version: '../../evil' })).toBe('https://github.com/OpenVFXStudio/Open-VFX-Studio/releases')
+    expect(downloadPage({ kind: 'idle' })).toBe(null)
   })
 })
 

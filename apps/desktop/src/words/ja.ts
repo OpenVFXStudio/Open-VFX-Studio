@@ -57,6 +57,11 @@ export const ja: ShellWords = {
     zoom: '拡大/縮小',
     close: '閉じる',
   },
+  permissions: {
+    microphone: 'マイクを使う録画や録音を始めると、声を録音します。',
+    camera: '録画でカメラをオンにすると、カメラの映像を表示して録画します。',
+    sound: '録画でコンピューターの音をオンにすると、この Mac の音を録音します。',
+  },
   closing: {
     ask: { close: '作業中です。閉じますか？', update: '作業中です。更新しますか？' },
     keep: '作業を続ける',

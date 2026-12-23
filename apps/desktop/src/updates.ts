@@ -2,7 +2,8 @@
 // sees, the prefs (<userData>/updates.json), making room for the new core, and what's new after an update. The updater
 // itself is wired in updater.ts.
 
-/** What the studio shows. `off`: no updater here (not the installed app, or not Windows yet). */
+/** What the studio shows. `off`: no updater here (not the installed app). `available`: a newer version is out, to be
+ *  downloaded and put in place by hand (`installsItself`). */
 export type UpdateState =
   | { kind: 'off' }
   | { kind: 'idle' }
@@ -10,6 +11,7 @@ export type UpdateState =
   | { kind: 'upToDate' }
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
+  | { kind: 'available'; version: string }
   | { kind: 'error'; message: string }
 
 /** The updater's events, as updater.ts passes them on. */
@@ -21,14 +23,27 @@ export type UpdaterEvent =
   | { type: 'update-not-available' }
   | { type: 'error'; message: string }
 
-export function nextState(s: UpdateState, e: UpdaterEvent): UpdateState {
+/** macOS lets only an app with an Apple certificate replace itself, and OVS has none: there it says that a version is out. */
+export const installsItself = (platform: string): boolean => platform !== 'darwin'
+
+const RELEASES = 'https://github.com/OpenVFXStudio/Open-VFX-Studio/releases'
+/** Where to get the version that is out; null while none is. */
+export function downloadPage(s: UpdateState): string | null {
+  if (s.kind !== 'available') return null
+  // The version comes from the feed: nothing else may become part of an address.
+  return /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(s.version) ? `${RELEASES}/tag/v${s.version}` : RELEASES
+}
+
+export function nextState(s: UpdateState, e: UpdaterEvent, installs = true): UpdateState {
   // A downloaded version stays ready: later checks (every 6 h) do not hide it.
   if (s.kind === 'ready' && e.type !== 'update-downloaded') return s
+  // Nor do they hide one that is out, unless they find another, or none.
+  if (s.kind === 'available' && (e.type === 'checking-for-update' || e.type === 'error')) return s
   switch (e.type) {
     case 'checking-for-update':
       return { kind: 'checking' }
     case 'update-available':
-      return { kind: 'downloading', version: e.version, percent: 0 }
+      return installs ? { kind: 'downloading', version: e.version, percent: 0 } : { kind: 'available', version: e.version }
     case 'download-progress':
       return s.kind === 'downloading' ? { ...s, percent: Math.round(e.percent) } : s
     case 'update-downloaded':
@@ -253,11 +268,13 @@ export const UPDATE_STATE_CHANNEL = 'ovs:update-state'
 export const UPDATE_GET_CHANNEL = 'ovs:update-get'
 export const UPDATE_CHECK_CHANNEL = 'ovs:update-check'
 export const UPDATE_INSTALL_CHANNEL = 'ovs:update-install'
+/** studio → main: open the page of the version that is out. */
+export const UPDATE_PAGE_CHANNEL = 'ovs:update-page'
 export const UPDATE_PREFS_CHANNEL = 'ovs:update-prefs'
 export const UPDATE_SEEN_CHANNEL = 'ovs:update-seen'
 
 /** What the studio reads once when it loads. `reopen`: the project open when the user updated, to open again. */
-export type UpdateInfo = { state: UpdateState; prefs: UpdatePrefs; version: string; whatsNew: SavedNotes | null; reopen: string | null }
+export type UpdateInfo = { state: UpdateState; prefs: UpdatePrefs; version: string; whatsNew: SavedNotes | null; reopen: string | null; installs: boolean }
 
 /** `<userData>/updates.json`: the prefs, the notes of a downloaded update, and the project to reopen after it. */
 export type UpdatesFile = UpdatePrefs & { notes: SavedNotes | null; reopen: string | null }

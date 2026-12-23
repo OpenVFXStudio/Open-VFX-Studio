@@ -55,6 +55,11 @@ export const zhHant: ShellWords = {
     zoom: '縮放',
     close: '關閉',
   },
+  permissions: {
+    microphone: '開始使用麥克風錄製時，OVS 會錄下你的聲音。',
+    camera: '錄製時開啟攝影機後，OVS 會顯示並錄下攝影機畫面。',
+    sound: '錄製時開啟電腦聲音後，OVS 會錄下這台 Mac 的聲音。',
+  },
   closing: {
     ask: { close: '還有工作在進行，要關閉嗎？', update: '還有工作在進行，要更新嗎？' },
     keep: '繼續工作',

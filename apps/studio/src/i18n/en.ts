@@ -2500,6 +2500,9 @@ export const en = {
     ready: (v: string) => `OVS ${v} is ready. Updating restarts OVS.`,
     readyToast: (v: string) => `OVS ${v} is ready: restart to update.`,
     restart: 'Update',
+    /** A Mac, where OVS cannot replace itself: a newer version, and the button to where it is. */
+    available: (v: string) => `OVS ${v} is out.`,
+    page: 'Download page',
     later: 'Later',
     check: 'Check for updates…',
     upToDate: "You're up to date.",
@@ -2511,6 +2514,7 @@ export const en = {
     section: 'Updates',
     auto: 'Check for updates automatically',
     autoHint: 'A new version is installed when you close OVS.',
+    autoHintTells: 'OVS tells you when a new version is out. You download and install it yourself.',
     beta: 'Get beta versions',
     betaHint: 'New features early, with rough edges.',
     version: (v: string) => `Installed version: ${v}`,
