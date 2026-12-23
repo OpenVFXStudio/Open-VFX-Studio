@@ -235,7 +235,7 @@ pub(crate) fn caption_track(
 
 /// A new track: `(the ops that make it, the track)`. A video track goes right after the last video track in the file, so it is
 /// in front of every picture and does not cover the captions (as the planned edits put theirs); the others to the end.
-/// `size`: the project's picture (`size_of`).
+/// `size`: the timeline's picture (`size_of`).
 pub(crate) fn new_track(
     seq: &Value,
     kind: &str,
@@ -269,9 +269,10 @@ pub(crate) fn new_track(
     (ops, track)
 }
 
-/// The project's picture, in pixels.
-pub(crate) fn size_of(project: &Value) -> (i64, i64) {
-    let side = |k: &str| project[k].as_i64().unwrap_or_default();
+/// The picture of timeline `seq`, in pixels: its own size, else the project's.
+pub(crate) fn size_of(project: &Value, seq: &Value) -> (i64, i64) {
+    let of = if seq["size"].is_object() { &seq["size"] } else { project };
+    let side = |k: &str| of[k].as_i64().unwrap_or_default();
     (side("width"), side("height"))
 }
 
@@ -668,7 +669,7 @@ impl ToolSession {
         Ok(View {
             tracks: track_refs(&raw),
             fps: p["fps"].as_f64().unwrap_or(30.0),
-            size: size_of(&p),
+            size: size_of(&p, &raw),
             assets: p["assets"].take(),
             raw,
             seq,

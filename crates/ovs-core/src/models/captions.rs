@@ -545,7 +545,7 @@ pub(crate) fn place(
         Some(t) => t.id.clone(),
         None => {
             let id = ovs_project::new_id("t");
-            let picture = &state.project;
+            let picture = state.frame_of(&seq_id);
             let look = ovs_project::CaptionLook::fresh(picture.width, picture.height);
             let of_captions = |t: &&ovs_project::Track| t.kind == ovs_project::TrackKind::Caption;
             let name = match seq.tracks.iter().filter(of_captions).count() {

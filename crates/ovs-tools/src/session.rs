@@ -3183,7 +3183,7 @@ impl ToolSession {
                         match caption_track(&sq, start, start + duration, fps) {
                             Ok(Some(t)) => t,
                             Ok(None) => {
-                                let (new, track) = new_track(&sq, "caption", None, size_of(&p));
+                                let (new, track) = new_track(&sq, "caption", None, size_of(&p, &sq));
                                 ops.extend(new);
                                 track
                             }
@@ -3424,7 +3424,7 @@ impl ToolSession {
                         let sq = self.sequence(c, &seq_id).await?;
                         blur_track(&sq, start, start + duration).unwrap_or_else(|| {
                             let called = if blur { "Blur" } else { "Adjustment" };
-                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p));
+                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p, &sq));
                             ops.extend(new);
                             track
                         })
@@ -3486,7 +3486,7 @@ impl ToolSession {
                 let sq = self.sequence(c, &seq_or(&p)).await?;
                 let kind = arg_str(a, "kind").unwrap_or_default();
                 let name = arg_str(a, "name").filter(|s| !s.is_empty());
-                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p));
+                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p, &sq));
                 let r = self.apply(c, a, ops).await?;
                 if r.is_error == Some(true) {
                     return Ok(r);
