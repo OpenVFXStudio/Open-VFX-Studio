@@ -46,8 +46,7 @@ it('in a narrow viewer the frame steps make room for Insert and Overwrite', () =
   expect(narrow?.[1]).toMatch(/\.source-transport \.step \{\s*display: none;/)
   // viewer.css, read after it, gives .transport its columns: one class would lose, and a long time push Overwrite out.
   expect(narrow?.[1]).toMatch(/\.transport\.source-transport \{\s*grid-template-columns: minmax\(0, 1fr\)/)
-  expect(document.querySelector('.source-transport .timecode')!.firstChild!.textContent).toMatch(/^[\d:.]+$/)
-  expect(document.querySelector('.source-transport .timecode-frame')!.textContent).toBe(' (f0)')
+  expect(document.querySelector('.source-transport .timecode')!.textContent).toBe('00:00:00:00')
 })
 
 describe('the file and the timeline take turns in the viewer', () => {

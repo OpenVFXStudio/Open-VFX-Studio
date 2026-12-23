@@ -167,11 +167,6 @@
     display: none;
   }
 }
-@container viewer (max-width: 490px) {
-  .source-transport .timecode-frame {
-    display: none;
-  }
-}
 /* The arrow keys step too. A long time is cut short before a button is. (Two classes: viewer.css comes after this file.) */
 @container viewer (max-width: 450px) {
   .transport.source-transport {

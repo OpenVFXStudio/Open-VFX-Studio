@@ -83,11 +83,10 @@ function ShownFile({ asset, mt, moved }: { asset: Asset; mt: string | null; move
           {timed && (
             <>
               <span data-testid="source-time" className="timecode">
-                {time(at).split(' (')[0]}
-                <span className="timecode-frame">{` (${time(at).split(' (')[1]}`}</span>
+                {time(at)}
                 {rate !== 0 && rate !== 1 ? ` ${rate}x` : ''}
               </span>
-              <span className="timecode-total">/ {time(asset.durationFrames).split(' (')[0]}</span>
+              <span className="timecode-total">/ {time(asset.durationFrames)}</span>
             </>
           )}
         </div>
