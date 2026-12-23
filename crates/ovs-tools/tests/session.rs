@@ -1992,6 +1992,46 @@ async fn cancel_job_cancels_by_id_and_says_what_came_of_it() {
     assert!(ovs_tools::READ_TOOLS.contains(&"cancel_job"));
 }
 
+/// A client may run a tool marked `readOnlyHint` without asking the user, and several at once: only those are marked that
+/// ask the core and change nothing. One that starts work (measuring, finding objects), installs, or writes a file is not.
+#[tokio::test]
+async fn the_tools_marked_as_reading_only_ask_the_core() {
+    let marked: Vec<&str> = ovs_tools::TOOLS_JSON
+        .iter()
+        .filter(|t| t["annotations"]["readOnlyHint"] == json!(true))
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(marked.len(), 27, "{marked:?}");
+    for t in ["get_timeline", "get_frame", "get_pending_edits", "get_job"] {
+        assert!(marked.contains(&t), "{t}");
+    }
+    for t in ["render", "measure_loudness", "find_objects", "export_queue", "export_style", "install_model"] {
+        assert!(!marked.contains(&t), "{t}");
+    }
+    for t in marked {
+        let core = FakeCore::default();
+        let s = ToolSession::new("external");
+        let a = match t {
+            "get_frame" | "read_scopes" => json!({"atSec": 1}),
+            "get_job" => json!({"id": "p1"}),
+            "get_scene_example" => json!({"name": "text-title"}),
+            "get_guide" => json!({"topic": "sound"}),
+            "inspect_model" => json!({"repo": "a/b"}),
+            "find_addons" => json!({"family": "sdxl"}),
+            "get_control_map" => json!({"asset": "m1", "model": "sdxl"}),
+            "get_recipe" => json!({"asset": "a1"}),
+            "list_effects" => json!({"name": "glitch"}),
+            _ => json!({}),
+        };
+        let r = s.call(&core, t, args(a)).await;
+        assert!(!format!("{r:?}").contains("Invalid arguments"), "{t}: {r:?}");
+        assert!(ovs_tools::READ_TOOLS.contains(&t), "{t}");
+        for (method, path, _) in core.sent() {
+            assert_eq!(method, "GET", "{t}: {path}");
+        }
+    }
+}
+
 /// 3a: strict schemas, and the tools' places in the lists: get_recipe reads, make_again is a chain step.
 #[test]
 fn recipe_tools_have_strict_schemas_and_places() {

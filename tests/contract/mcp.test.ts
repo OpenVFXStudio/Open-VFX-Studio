@@ -61,6 +61,9 @@ describe('mcp: tool surface', () => {
     expect(byName.get('set_volume')!.inputSchema.required).toEqual(expect.arrayContaining(['item', 'db']))
     expect(Object.keys(byName.get('add_clip')!.inputSchema.properties!)).toEqual(expect.arrayContaining(['asset', 'track', 'startSec', 'inSec', 'outSec', 'sequence']))
     expect(byName.get('get_timeline')!.inputSchema.required ?? []).toEqual([])
+    // Clients may run these without asking; nothing that edits says it only reads.
+    expect(byName.get('get_timeline')!.annotations?.readOnlyHint).toBe(true)
+    expect(byName.get('set_volume')!.annotations?.readOnlyHint).toBeUndefined()
   })
 
   it('brings a model in: inspect_model, install_hf_model with a version, write_family reach the core', async () => {

@@ -8,6 +8,9 @@
         "type": "object",
         "properties": {}
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -32,6 +35,9 @@
         },
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -63,6 +69,9 @@
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -88,6 +97,9 @@
         },
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -274,6 +286,9 @@
         "type": "object",
         "properties": {}
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -285,6 +300,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -525,6 +543,9 @@
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -543,6 +564,9 @@
         },
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -3567,6 +3591,9 @@
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -3592,6 +3619,9 @@
         ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -3963,6 +3993,9 @@
         },
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -4713,6 +4746,9 @@
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -4787,6 +4823,9 @@
         },
         "additionalProperties": false
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -4822,6 +4861,9 @@
           }
         },
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -4867,6 +4909,9 @@
         },
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -4929,6 +4974,9 @@
         ],
         "additionalProperties": false
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -4984,6 +5032,9 @@
           }
         },
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -5584,6 +5635,9 @@
         ],
         "additionalProperties": false
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -5683,6 +5737,9 @@
         "properties": {},
         "additionalProperties": false
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -5695,6 +5752,9 @@
         "type": "object",
         "properties": {},
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -5770,6 +5830,9 @@
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -5835,6 +5898,9 @@
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -5875,6 +5941,9 @@
           "asset"
         ],
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -5938,6 +6007,9 @@
         "type": "object",
         "properties": {},
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -6343,6 +6415,9 @@
         },
         "additionalProperties": false
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "execution": {
         "taskSupport": "forbidden"
       }
@@ -6452,6 +6527,9 @@
           }
         },
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -7183,6 +7261,9 @@
         "type": "object",
         "properties": {},
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
