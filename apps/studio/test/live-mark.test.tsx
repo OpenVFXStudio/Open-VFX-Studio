@@ -198,4 +198,10 @@ describe('the files', () => {
     expect(document.querySelector('.app-mark')!.getAttribute('srcset')).toMatch(/1x, .* 1\.25x, .* 1\.5x, .* 2x$/)
     expect([20, 24, 32, 40].map((n) => png(file(`clear-${n}.png`)))).toEqual([20, 24, 32, 40].map((n) => ({ w: n, h: n })))
   })
+
+  it('on the green of the home screen the mark stands on its dark tile', () => {
+    render(<AppMark tile />)
+    expect(document.querySelector('.app-mark')!.getAttribute('srcset')).toMatch(/icon-20.*1x, .*icon-24.* 1\.25x, .*icon-32.* 1\.5x, .*icon-40.* 2x$/)
+    expect([20, 24, 32, 40].map((n) => png(file(`icon-${n}.png`)))).toEqual([20, 24, 32, 40].map((n) => ({ w: n, h: n })))
+  })
 })

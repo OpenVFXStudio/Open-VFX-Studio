@@ -126,7 +126,7 @@ async function make() {
   writeFileSync(here('assets/icon.png'), at(256))
   writeFileSync(here('assets/icon.ico'), ico(pngs))
   writeFileSync(here('assets/icon-dev.ico'), ico(await withBand(pngs)))
-  writeFileSync(here(`${MARK}icon-32.png`), at(32))
+  for (const n of [20, 24, 32, 40]) writeFileSync(here(`${MARK}icon-${n}.png`), at(n))
   writeFileSync(here('../../crates/ovs-core/assets/app-mark-96.png'), at(96))
   console.log(`${from ? `copied from ${from}; ` : ''}icons written: ${SIZES.join(', ')} px${[...drawn.keys()].length ? `, drawn: ${[...drawn.keys()].join(', ')}` : ''}`)
 }
