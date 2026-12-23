@@ -6,12 +6,29 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use crate::bin::{ffprobe_path, os, run};
+use crate::js::{js_num, js_round};
 use crate::{Result, RunOpts};
 
 /// The filter that puts silence where the file has no sound: before its start, counted from where the reading starts,
 /// and in holes of more than a tenth of a second. Sound that is all there passes through unchanged. What comes under two
-/// milliseconds late is the rounding of the time stamps (whole milliseconds in Matroska), not a gap.
+/// milliseconds late is the rounding of the time stamps (whole milliseconds in Matroska), not a gap. Before the sound is
+/// put at another rate: after that a sound at 44.1 kHz comes out up to half a sample off, by where the reading started.
 pub const KEEP_PLACE: &str = "aresample=async=1:min_comp=0.002:first_pts=0";
+
+/// How many seconds before the first sound it wants a read of a source starts. A decoder that starts in the middle of a
+/// compressed sound gives silence, or something else, until it has what the sound there was built on: the block before
+/// (AAC, Vorbis), 80 ms (Opus), the bits an MP3 keeps in the frames before (up to a dozen of them at a low bit rate).
+/// The reader drops the lead again, once [`KEEP_PLACE`] has put every sound in its place.
+pub const SOUND_LEAD: f64 = 0.25;
+
+/// The arguments, before `-i`, that start a read of a sound at `at` seconds. None for the file's start: a seek there
+/// leaves out what an AAC file has before its first sample to build it on, and its first 20 ms are a hole.
+pub fn sound_from(at: f64) -> Vec<String> {
+    if at <= 0.0 {
+        return vec![];
+    }
+    vec!["-ss".into(), js_num(js_round(at * 1e6) / 1e6)]
+}
 
 /// Whether the first sound stream of `src` starts after the file does.
 pub async fn sound_starts_late(src: &Path) -> Result<bool> {

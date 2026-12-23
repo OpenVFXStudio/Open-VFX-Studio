@@ -507,14 +507,20 @@ export function placeStyle(v: FrameValues, t: Look, picture: Picture | null, W: 
 /**
  * The picture as shown, in the source pixels the render crops: the asset's size, the other way round when the loaded
  * media is (a phone video keeps its coded size on the asset, ffprobe's width/height with only a `rotated` flag, while
- * the browser and the render show it autorotated; a proxy is smaller but turned the same). No media size yet, or a
+ * the browser and the render show it autorotated; a proxy is smaller but turned the same), and wider or higher when its
+ * pixels are not square (HDV: stored 1440x1080, shown 1920x1080), which the media's shape tells. No media size yet, or a
  * square on either side: the asset's. No asset size: the media's own.
  */
 export function shownPicture(asset: Picture | null, media: Picture | null): Picture | null {
   const loaded = media && media.w > 0 && media.h > 0 ? media : null
   if (!asset) return loaded
   if (!loaded || asset.w === asset.h || loaded.w === loaded.h) return asset
-  return asset.w > asset.h !== loaded.w > loaded.h ? { w: asset.h, h: asset.w } : asset
+  const { w, h } = asset.w > asset.h !== loaded.w > loaded.h ? { w: asset.h, h: asset.w } : asset
+  const wider = loaded.w / loaded.h / (w / h)
+  // A small preview copy's sides are rounded.
+  if (Math.abs(wider - 1) < 0.02) return { w, h }
+  const even = (v: number) => Math.floor(v / 2 + 0.5) * 2
+  return wider > 1 ? { w: even(w * wider), h } : { w, h: even(h / wider) }
 }
 
 /** The picture's on-screen box (0..1 of the frame), not turned: its centre where the render puts it (anchor included)
@@ -666,7 +672,9 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version: reverse ? `${version}${made}` : version }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
-  const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame)
+  // A fade of one frame is heard at its middle: at its start that frame would be silent.
+  const into = sound?.ramps?.some((r) => r.end - r.start < 2) ? 0.5 : 0
+  const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame + into)
   const strip = mixed(all, l, sound, sequences.get(currentSequence))
   // The sound the core makes for the clip: a speed clip's through its map, a clip's with its tone.
   const speedSound = found && (tone || rated.speed?.wav) ? { sequence: found.sequence, item: l.itemId, map: soundMap(project, found.clip, edges(seq, l.itemId), before), version, ...(before ? { before } : {}) } : undefined

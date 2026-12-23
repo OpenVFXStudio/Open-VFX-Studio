@@ -22,7 +22,7 @@ use std::time::Duration;
 use ovs_media::{TempDir, with_temp_output};
 use ovs_project::AssetKind;
 use ovs_project::effect_page::{EffectHeader, parse_effect_header};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, OnceCell, mpsc};
@@ -529,56 +529,13 @@ pub(super) async fn probe_picture(file: &str) -> Result<(u32, u32, bool), Render
     Ok(p)
 }
 
-/// The picture of the first video stream of `file` as it plays (a quarter or three quarters turned: its sides
-/// swapped), and whether it carries transparency.
+/// The size the picture of `file` is shown at, and whether it carries transparency.
 async fn probe_file(file: &str) -> Result<(u32, u32, bool), RenderError> {
-    let args: Vec<OsString> = [
-        "-v",
-        "error",
-        "-select_streams",
-        "v:0",
-        "-show_streams",
-        "-print_format",
-        "json",
-        file,
-    ]
-    .map(OsString::from)
-    .to_vec();
-    let out = ovs_media::run(&ovs_media::ffprobe_path()?, &args, Default::default()).await?;
-    let v: Value = serde_json::from_str(&out.stdout)
-        .map_err(|e| RenderError::Ffmpeg(format!("cannot read the probe of {file}: {e}")))?;
-    let s = &v["streams"][0];
-    let (Some(w), Some(h)) = (s["width"].as_u64(), s["height"].as_u64()) else {
-        return Err(RenderError::Ffmpeg(format!("{file} has no picture")));
-    };
-    let num = |v: &Value| match v {
-        Value::Number(n) => n.as_f64(),
-        Value::String(s) => s.trim().parse().ok(),
-        _ => None,
-    };
-    let side = s["side_data_list"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|d| num(&d["rotation"]));
-    let tags = s["tags"].as_object();
-    let tag = tags
-        .into_iter()
-        .flatten()
-        .filter(|(k, _)| k.eq_ignore_ascii_case("rotate"))
-        .filter_map(|(_, t)| num(t));
-    let turned = side
-        .chain(tag)
-        .any(|deg| (deg.round() as i64).rem_euclid(180) == 90);
-    let fmt = s["pix_fmt"].as_str().unwrap_or("");
-    let alpha = tags.is_some_and(|t| {
-        t.iter()
-            .any(|(k, v)| k.eq_ignore_ascii_case("alpha_mode") && v == "1")
-    }) || ["yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya"]
-        .iter()
-        .any(|p| fmt.starts_with(p));
-    let (w, h) = (w as u32, h as u32);
-    Ok(if turned { (h, w, alpha) } else { (w, h, alpha) })
+    let p = ovs_media::probe(Path::new(file)).await?;
+    let (w, h) = p
+        .shown()
+        .ok_or_else(|| RenderError::Ffmpeg(format!("{file} has no picture")))?;
+    Ok((w, h, p.alpha))
 }
 
 /// Where a `pw`×`ph` picture lands in a `w`×`h` frame, `[x, y, width, height]` in the frame's pixels: fitted whole and

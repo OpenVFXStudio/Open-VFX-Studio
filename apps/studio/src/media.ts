@@ -8,15 +8,21 @@ export const IMAGE_SECONDS = 5
 
 const trackKindFor = (a: Asset): Track['kind'] => (a.kind === 'audio' ? 'audio' : 'video')
 
+/** A part of a file, in seconds of it. */
+export type Part = { in: number; out: number }
+
 /**
  * The ops that put `asset` on the timeline: on `opts.track` at `opts.at` when given and the kinds fit, else on the
- * first track of the right kind (a new one when there is none), after its last item. Empty for a missing file.
+ * first track of the right kind (a new one when there is none), after its last item. Only `opts.part` of it (seconds of
+ * the file) when given. Empty for a missing file.
  */
-export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts: { at?: number; track?: string } = {}): Op[] {
+export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts: { at?: number; track?: string; part?: Part } = {}): Op[] {
   if (asset.missing) return []
   const kind = trackKindFor(asset)
   const ops: Op[] = []
-  const out = asset.durationFrames > 0 ? asset.durationFrames : Math.round(IMAGE_SECONDS * fps)
+  const whole = asset.durationFrames > 0 ? asset.durationFrames : Math.round(IMAGE_SECONDS * fps)
+  const from = opts.part ? Math.min(whole - 1, Math.max(0, Math.round(opts.part.in * fps))) : 0
+  const out = opts.part ? Math.min(whole, Math.max(from + 1, Math.round(opts.part.out * fps))) : whole
   // A locked track takes nothing.
   const fitting = seq.tracks.filter((t) => t.kind === kind && !t.locked)
   let track: Track | undefined
@@ -27,7 +33,7 @@ export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts:
   } else {
     // The asked-for track first, then the others of that kind: the first with room for the whole clip at `at`.
     start = Math.max(0, Math.round(opts.at))
-    const free = (t: Track) => t.items.every((i) => itemEnd(i) <= start || i.start >= start + out)
+    const free = (t: Track) => t.items.every((i) => itemEnd(i) <= start || i.start >= start + out - from)
     track = [...fitting.filter((t) => t.id === opts.track), ...fitting.filter((t) => t.id !== opts.track)].find(free)
   }
   if (!track) {
@@ -39,7 +45,7 @@ export function addToTimelineOps(seq: Sequence, asset: Asset, fps: number, opts:
     op: 'addItem',
     sequence: seq.id,
     track: track.id,
-    item: { type: 'clip', start, asset: asset.id, in: 0, out, volumeDb: 0, transform: { ...DEFAULT_TRANSFORM } },
+    item: { type: 'clip', start, asset: asset.id, in: from, out, volumeDb: 0, transform: { ...DEFAULT_TRANSFORM } },
   })
   return ops
 }

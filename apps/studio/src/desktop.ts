@@ -1,6 +1,6 @@
 // The desktop app's system file pickers (apps/desktop preload). In a plain browser there are none: callers then ask
 // for a typed path instead.
-export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'modelsFolder' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
+export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'subtitleFile' } | { kind: 'subtitlesTo'; defaultPath?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'modelsFolder' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
 
 /** `platform` as Node names it (`win32`), `version` as the system does (`10.0.26100`). */
 export type System = { platform: string; version: string }
@@ -58,6 +58,8 @@ export type RecorderBridge = {
   sources(): Promise<CaptureSource[]>
   /** POST /api/recordings with this body. */
   start(body: unknown): Promise<CoreReply>
+  /** A voice being recorded: the countdown's number (0: it records) and the mic's level, ten times a second. */
+  onLive?(cb: (v: { count: number; level: number }) => void): () => void
   /** POST /api/recordings/{id}/answer {allow}. */
   answer(id: string, allow: boolean): Promise<CoreReply>
 }

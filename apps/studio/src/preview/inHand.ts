@@ -7,20 +7,21 @@ import { cutLook, cutProgress, cutScale, cutStep } from '@ovs/project/cuts'
 import { valueAt } from '@ovs/project/keys'
 import { itemKeyFrame } from '@ovs/project/resolve'
 import type { FrameValues } from '@ovs/project/values'
-import type { Found } from '../graph/state'
+import { keyedItem, type Found } from '../graph/state'
 import type { KeyedItem } from '../graph/values'
 import { useStudio } from '../store'
 import { moves } from './adjust'
 import { sideShift } from './CutStage'
-import { carriedTo, seenBox, stagePlace, type Box, type Grab, type Guides, type Lie, type Place, type Rect } from './hands'
+import { carriedTo, seenBox, stagePlace, type Box, type Grab, type Guides, type Lie, type Place, type Pt, type Rect } from './hands'
 import { shownPicture, type Picture, type PlayerLayer } from './player'
 import { fitted } from './shapes'
 
 export interface HandDrag {
-  item: string
-  base: Lie
-  to: Lie
+  /** Each thing in hand: where it was and where it is. */
+  items: { item: string; base: Lie; to: Lie }[]
   guides: Guides
+  /** The corners of the box round several, which turns with them. */
+  box?: Pt[]
 }
 interface Hand {
   drag: HandDrag | null
@@ -69,13 +70,13 @@ function carries(l: PlayerLayer, layers: readonly PlayerLayer[], frame: number):
   return c
 }
 
-/** The layers with the drag's item (and its Subject-on-top copy) where the hand has it. */
+/** The layers with the drag's items (and their Subject-on-top copies) where the hand has them. */
 export function withHand(layers: PlayerLayer[], drag: HandDrag | null, frame: number): PlayerLayer[] {
   if (!drag) return layers
   return layers.map((l) => {
-    const its = l.itemId === drag.item || ('linkedTo' in l && l.linkedTo === drag.item)
-    if (!its || l.type === 'audio') return l
-    return { ...l, values: carriedTo<FrameValues>(l.values, drag.base, drag.to, carries(l, layers, frame)) }
+    if (l.type === 'audio') return l
+    const its = drag.items.find((x) => l.itemId === x.item || ('linkedTo' in l && l.linkedTo === x.item))
+    return its ? { ...l, values: carriedTo<FrameValues>(l.values, its.base, its.to, carries(l, layers, frame)) } : l
   })
 }
 
@@ -116,6 +117,13 @@ export function placeable(f: Found | null): (Found & { item: Placeable }) | null
     if (item?.type === 'clip') return { ...f, item, locked: f.locked || track.locked === true }
   }
   return { ...f, item: f.item }
+}
+
+/** Those of the chosen items that are on screen, each once, in the order they were chosen. */
+export function placeables(s: Parameters<typeof keyedItem>[0], layers: readonly PlayerLayer[]): NonNullable<ReturnType<typeof placeable>>[] {
+  const on = new Set(layers.map((l) => l.itemId))
+  const all = s.selection.flatMap((id) => (on.has(id) ? (placeable(keyedItem(s, id)) ?? []) : []))
+  return all.filter((f, i) => all.findIndex((o) => o.item.id === f.item.id) === i)
 }
 
 /** What an item's own transform says at a frame, its key time there. */

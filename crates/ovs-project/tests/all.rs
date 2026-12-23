@@ -5,6 +5,7 @@
 mod common;
 
 mod caption_words;
+mod chapters;
 mod conformance_cut;
 mod conformance_effect_header;
 mod conformance_grade;
@@ -26,4 +27,5 @@ mod schema;
 mod smoke;
 mod store;
 mod style_pin;
+mod subtitles;
 mod timemap;

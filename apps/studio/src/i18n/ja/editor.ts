@@ -3,7 +3,7 @@
 import type { Messages } from '../en'
 import { f, lead } from './say'
 
-type Part = 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'store'
+type Part = 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'store'
 
 export const editorJa: Pick<Messages, Part> = {
   graph: {
@@ -197,7 +197,7 @@ export const editorJa: Pick<Messages, Part> = {
     describeAny: '新しいエフェクトを作ってください: ',
     search: 'エフェクトを検索',
     addOne: (name) => `エフェクトを追加: ${name}`,
-    selectFirst: '先に動画または画像のクリップを選択してください。',
+    selectFirst: '動画か画像のクリップを選択するか、エフェクトをクリップにドラッグしてください。',
     about: { shake: '画面が揺れて、収まります', zoomPunch: '素早く寄って戻ります', pushIn: 'クリップ全体でゆっくり寄ります', flash: '一瞬光ります' },
     pageMissing: 'エフェクトのページが見つかりません',
     pageError: 'エフェクトのページにエラーがあります',
@@ -268,6 +268,17 @@ export const editorJa: Pick<Messages, Part> = {
     areaHint: '枠の位置とサイズはプレビューで変更できます。',
   },
 
+  subtitles: {
+    bringIn: '字幕ファイルを読み込む…',
+    fromFile: 'ファイルを読み込む',
+    save: '字幕ファイルとして保存…',
+    saved: (name: string) => `${name} を保存しました。`,
+    beside: '字幕ファイル (.srt)',
+    old: '古いファイルのため、文字コードを推測しました。文字化けしている場合は、ほかのものを選んでください。',
+    readAs: '文字コード',
+    letters: { korean: '韓国語', japanese: '日本語', chinese: '中国語（簡体字）', 'chinese-traditional': '中国語（繁体字）', western: '西ヨーロッパ言語' },
+    add: '追加',
+  },
   drop: {
     noProject: '先にプロジェクトを開くか作成してから、ファイルをドロップしてください。',
   },
@@ -290,6 +301,7 @@ export const editorJa: Pick<Messages, Part> = {
     previousFrame: '前のフレーム',
     nextFrame: '次のフレーム',
     loopAll: '動画全体をループ',
+    speed: '再生速度',
     loopRange: '範囲をループ',
     volume: '音量',
     mute: 'ミュート',
@@ -481,7 +493,7 @@ export const editorJa: Pick<Messages, Part> = {
       track: (n) => `トラック${n}本`,
       comment: (n) => `コメント${n}件`,
       marker: (n) => `マーカー${n}個`,
-      sequence: (n) => `シーケンス${n}個`,
+      sequence: (n) => `タイムライン${n}個`,
       asset: (n) => `メディア${n}件`,
     },
     list: (parts) => f.list(parts),

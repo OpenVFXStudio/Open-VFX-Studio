@@ -314,6 +314,9 @@ export const ClipItemSchema = z
     speedCut: int.min(-FRAME_LIMIT).max(FRAME_LIMIT).optional(),
     duration: int.min(1).max(DURATION_MAX).optional(),
     ...edges,
+    /** Fades of its sound alone, in frames: a frame at a join made by a cut at words, so that it makes no click. */
+    soundFadeIn: cutLength.optional(),
+    soundFadeOut: cutLength.optional(),
   })
   .refine((c) => c.out > c.in, { message: 'clip out must be greater than in', path: ['out'] })
   .superRefine((c, ctx) => {
@@ -392,6 +395,8 @@ export const CaptionItemSchema = z
     look: CaptionLookSchema.optional(),
     /** Its words with their times (caption-words.ts): pieces of the text, frames from the caption's start. */
     words: z.array(z.object({ text: z.string(), start: int, end: int })).min(1).max(WORDS_MAX).optional(),
+    /** The file (asset id) a speech model heard this line in; gone once somebody changes the line (ops.ts). */
+    heard: z.string().optional(),
   })
   .superRefine((c, ctx) => {
     const issue = c.words ? wordsIssue(c.words, c.text) : null
@@ -643,8 +648,9 @@ function proItem(it: Item): boolean {
   if ((it.type === 'clip' || it.type === 'scene') && (it.transition !== undefined || it.fadeIn !== undefined || it.fadeOut !== undefined)) return true
   if (it.type === 'clip' && it.color && (hasGrade(it.color) || PICK_KEYS.some((k) => it.color![k] !== undefined))) return true
   if (it.type === 'clip' && (it.chroma !== undefined || it.steady !== undefined)) return true
+  if (it.type === 'clip' && (it.soundFadeIn !== undefined || it.soundFadeOut !== undefined)) return true
   if ((it.type === 'clip' || it.type === 'scene') && it.shapes !== undefined) return true
-  if (it.type === 'caption' && (it.look !== undefined || it.words !== undefined)) return true
+  if (it.type === 'caption' && (it.look !== undefined || it.words !== undefined || it.heard !== undefined)) return true
   // A curve with handles, wherever the item keeps its keys.
   return JSON.stringify(it).includes('"ease":"bezier"')
 }

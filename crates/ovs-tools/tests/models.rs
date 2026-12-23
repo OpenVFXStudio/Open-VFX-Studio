@@ -308,6 +308,18 @@ async fn a_session_that_read_the_notes_generates_at_once() {
     assert_eq!(v["id"], "g1");
 }
 
+/// What the user said to do with captions they typed goes along; with takes or a look it makes no sense.
+#[tokio::test]
+async fn generate_says_what_to_do_with_typed_captions() {
+    let (c, s) = new();
+    let ask = json!({"model": "picture", "inputs": {}, "typed": "replace"});
+    assert_eq!(answer(&s, &c, "generate", ask).await["id"], "g1");
+    assert_eq!(c.starts("/api/generate")[0]["typed"], "replace");
+    let ask = json!({"model": "picture", "inputs": {}, "typed": "replace", "takes": 2});
+    let said = refused(&s, &c, "generate", ask).await;
+    assert!(said.contains("typed"), "{said}");
+}
+
 #[tokio::test]
 async fn a_model_without_notes_runs_and_the_agent_hears_it_once() {
     let (c, s) = new();

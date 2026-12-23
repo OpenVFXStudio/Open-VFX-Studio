@@ -12,6 +12,8 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import type { wordsEn } from '../words'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 const f = formatsOf('pt-BR')
 /** "1 legenda", "3 legendas", "0 legendas". */
@@ -39,6 +41,7 @@ export const wordsPtBR: typeof wordsEn = {
     silent: 'Nenhum clipe da linha do tempo tem som',
     writing: 'Criando legendas…',
     nothing: 'Nenhuma fala encontrada, então nenhuma legenda foi adicionada.',
+    typed: (lines) => `Aqui há ${lines === 1 ? '1 linha escrita ou alterada' : `${lines} linhas escritas ou alteradas`} à mão.`,
   },
   emptyTrack: 'Ainda não há linhas nesta trilha.',
   nothingFound: 'Nenhuma linha tem essas palavras.',
@@ -454,4 +457,23 @@ export const ownPtBR: Messages['own'] = {
       props: { where: 'São Paulo, Brasil', when: '7h40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voicePtBR: typeof voiceEn = {
+  record: 'Gravar voz',
+  which: 'Escolher microfone',
+  silent: 'O vídeo toca sem som enquanto você fala.',
+  micGone: 'O microfone foi desconectado. O que você disse está guardado.',
+}
+
+/** said.ts: the search in what is said. */
+export const saidPtBR: typeof saidEn = {
+  title: 'O que foi dito',
+  play: 'Reproduzir este trecho',
+  stop: 'Parar',
+  noFile: 'Nenhum arquivo com esse nome',
+  unheard: (n) => (n === 1 ? '1 arquivo ainda não ouvido' : `${n} arquivos ainda não ouvidos`),
+  listen: 'Encontrar falas',
+  listening: (n) => (n === 1 ? 'Ouvindo 1 arquivo…' : `Ouvindo ${n} arquivos…`),
 }

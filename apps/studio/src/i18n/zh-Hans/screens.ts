@@ -13,9 +13,9 @@ const timecode = (frame: number, fps: number): string => {
 
 type Screens =
   | 'app' | 'loading' | 'menu' | 'leaving' | 'saves' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
-  | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'usage'
+  | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'media' | 'usage'
   | 'record' | 'notices' | 'recovery' | 'jobs' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'updates' | 'windowButtons' | 'recording'
-  | 'store' | 'errors'
+  | 'store' | 'errors' | 'chapters'
 
 export const screens: Pick<Messages, Screens> = {
   app: { name: 'Open VFX Studio' },
@@ -129,6 +129,8 @@ export const screens: Pick<Messages, Screens> = {
     split: '在播放头处分割',
     trimBefore: '波纹删除播放头之前的部分',
     trimAfter: '波纹删除播放头之后的部分',
+    freezeFrame: '定格画面',
+    saveFrame: '保存画面',
     transition: '添加默认转场',
     detach: '分离音频',
     link: '链接',
@@ -219,7 +221,7 @@ export const screens: Pick<Messages, Screens> = {
     saving: '正在保存…',
     closePanel: (name) => z`关闭${name}`,
     tabs: { video: '视频', effects: '效果', colour: '调色', sound: '音频', speed: '速度' },
-    kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '序列', blur: '遮挡区域', adjustment: '调整片段' },
+    kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '时间轴', blur: '遮挡区域', adjustment: '调整片段' },
     moreSelected: (n) => `另选中 ${n} 个`,
     onlyThis: '只会更改这一个',
     nothingToSet: '这里没有可更改的内容。',
@@ -510,7 +512,7 @@ export const screens: Pick<Messages, Screens> = {
     describeAny: '制作一个新效果：',
     search: '搜索效果',
     addOne: (name) => `添加效果：${name}`,
-    selectFirst: '请先选择一个视频或图片片段。',
+    selectFirst: '请选择视频或图片片段，或将效果拖到片段上。',
     about: { shake: '画面抖动后恢复平稳', zoomPunch: '快速推近再拉回', pushIn: '在整个片段中缓慢推近', flash: '亮光一闪' },
     pageMissing: '找不到效果页面',
     pageError: '效果页面有错误',
@@ -581,6 +583,17 @@ export const screens: Pick<Messages, Screens> = {
     areaHint: '在预览中移动方框或调整大小。',
   },
 
+  subtitles: {
+    bringIn: '导入字幕文件…',
+    fromFile: '导入文件',
+    save: '另存为字幕文件…',
+    saved: (name: string) => `已保存 ${name}。`,
+    beside: '字幕文件 (.srt)',
+    old: '这是较旧的文件，文字编码是猜测的。如果下面的文字不对，请选择其他编码。',
+    readAs: '文字编码',
+    letters: { korean: '韩语', japanese: '日语', chinese: '中文（简体）', 'chinese-traditional': '中文（繁体）', western: '西欧语言' },
+    add: '添加',
+  },
   drop: {
     noProject: '请先打开或新建项目，再把文件拖进来。',
   },
@@ -764,6 +777,7 @@ export const screens: Pick<Messages, Screens> = {
     secondsLeft: (n) => `剩余 ${n} 秒`,
     about: (n) => (n >= 90 ? `约 ${Math.round(n / 60)} 分钟` : `约 ${Math.round(n)} 秒`),
     step: { waiting: '等待中', running: '进行中', done: '已完成', failed: '失败', stopped: '已停止', notRun: '未运行' },
+    quieter: (db: number) => `比所选响度低约 ${db} dB：有瞬间的大声，无法再提高`,
     cancelled: '已取消',
     cancel: '取消',
     showInFolder: '打开文件夹',
@@ -794,6 +808,7 @@ export const screens: Pick<Messages, Screens> = {
     previousFrame: '上一帧',
     nextFrame: '下一帧',
     loopAll: '循环播放整个视频',
+    speed: '播放速度',
     loopRange: '循环播放范围',
     volume: '音量',
     mute: '静音',
@@ -866,6 +881,13 @@ export const screens: Pick<Messages, Screens> = {
     },
   },
 
+  chapters: {
+    copy: '复制章节',
+    few: 'YouTube 至少需要 3 个章节。',
+    first: 'YouTube 要求 00:00 处有一个章节。',
+    name: (at: string) => `${at} 的章节需要名称。`,
+    short: (at: string) => `${at} 的章节不足 10 秒，对 YouTube 来说太短。`,
+  },
   timeline: {
     tracks: '轨道',
     resize: '调整时间轴大小',
@@ -981,7 +1003,7 @@ export const screens: Pick<Messages, Screens> = {
       track: (n) => `${n} 条轨道`,
       comment: (n) => `${n} 条批注`,
       marker: (n) => `${n} 个标记`,
-      sequence: (n) => `${n} 个序列`,
+      sequence: (n) => `${n} 个时间轴`,
       asset: (n) => `${n} 个媒体文件`,
     },
     // "2 项内容和 1 条轨道": every part begins with its number
@@ -1107,6 +1129,11 @@ export const screens: Pick<Messages, Screens> = {
       NothingRecorded: '没有录制到任何内容。',
       Exists: '已有同名的内容。请换一个名称。',
       MissingTool: '这台电脑上的 OVS 缺少组件。请重新安装 Open VFX Studio。',
+      NoSubtitles: '该文件中没有 OVS 能读取的字幕。支持 SRT 和 WebVTT。',
+      NothingThere: '该位置没有画面：视频在此之前已结束。',
+      NothingToHold: '只能定格播放头处的视频片段。',
+      OldLetters: '该文件不是 Unicode 编码。请另存为 UTF-8 后重新导入。',
+      NoCaptions: '那里没有字幕。',
       NoEncoder: '此版本的 Windows 无法制作 MP4 视频。请在“Windows 设置 › 可选功能”中添加微软免费的媒体功能包，然后重启电脑。',
       NeedsModel: '需要一个尚未安装的模型。请在模型库中安装。',
       ModelNotInstalled: '需要一个尚未安装的模型。请在模型库中安装。',

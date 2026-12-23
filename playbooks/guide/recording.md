@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title": "Recording", "about": "Recording the user's screen, sound, webcam and mic for a tutorial or demo"} -->
+<!-- ovs-guide: {"title": "Recording", "about": "Recording the user's screen, sound, webcam and mic for a tutorial or demo, or their voice over the video"} -->
 # Recording the user's screen
 
 Use this when the user wants a tutorial or demo made from what they do on their computer. OVS records the screen
@@ -22,7 +22,11 @@ recording on the timeline. It needs the OVS desktop app.
    files stay in that project and are added to it when it opens next. Open it (`open_project`) before you edit.
    A recording belongs to the project that was open when it was asked for (`start_recording`), not to the one open
    when it stops.
-6. **Then edit.** Caption the `micAsset` with the speech-to-text model (`list_models` with "speech-to-text",
+6. **A voice over the video:** `start_recording(voiceAtSec: 12)` counts 3-2-1, plays the timeline from there without its
+   sound, and records the microphone alone; nothing else can go with it. When the user stops, the take lies where it began.
+   Again from the same place, the older take falls silent on its own track (`muted` in the result), never deleted; begun in
+   the middle of one, only the part it covers does. `trim_item` takes off what comes before the first word.
+7. **Then edit.** Caption the `micAsset` with the speech-to-text model (`list_models` with "speech-to-text",
    then `generate`), cut the mistakes and pauses the user agrees to, and add motion graphics (titles, call-outs
    that point at what is on the screen) with `write_scene` and `add_scene`. Look with `get_frame` before you say
    it is done.

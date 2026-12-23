@@ -12,6 +12,8 @@ import type { spokenEn } from '../spoken'
 import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
 import { Der, f, n } from './say'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const wordsDe: typeof wordsEn = {
   captions: 'Untertitel',
@@ -33,6 +35,7 @@ export const wordsDe: typeof wordsEn = {
     silent: 'Kein Clip auf der Timeline hat Ton',
     writing: 'Untertitel werden erstellt…',
     nothing: 'Keine Sprache gefunden, daher keine Untertitel hinzugefügt.',
+    typed: (lines) => `Hier ${lines === 1 ? 'wurde 1 Zeile' : `wurden ${lines} Zeilen`} von Hand geschrieben oder geändert.`,
   },
   emptyTrack: 'Auf dieser Spur gibt es noch keine Zeilen.',
   nothingFound: 'Diese Wörter kommen in keiner Zeile vor.',
@@ -439,4 +442,23 @@ export const collectionDe: typeof collectionEn = {
       RegistryUnavailable: 'Die Liste konnte nicht aktualisiert werden. Die bisherige bleibt.',
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voiceDe: typeof voiceEn = {
+  record: 'Stimme aufnehmen',
+  which: 'Mikrofon wählen',
+  silent: 'Das Video läuft ohne Ton, während Sie sprechen.',
+  micGone: 'Das Mikrofon wurde getrennt. Was Sie gesagt haben, bleibt erhalten.',
+}
+
+/** said.ts: the search in what is said. */
+export const saidDe: typeof saidEn = {
+  title: 'Gesagt',
+  play: 'Diesen Teil abspielen',
+  stop: 'Stoppen',
+  noFile: 'Keine Datei mit diesem Namen',
+  unheard: (n) => (n === 1 ? '1 Datei noch nicht angehört' : `${n} Dateien noch nicht angehört`),
+  listen: 'Sprache finden',
+  listening: (n) => (n === 1 ? '1 Datei wird angehört…' : `${n} Dateien werden angehört…`),
 }

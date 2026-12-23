@@ -81,6 +81,11 @@ pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
                 .find(|k| o.contains_key(*k));
             only.filter(|_| name.and_then(Value::as_str) == Some("setProject"))
         });
+        let internal = internal.or_else(|| {
+            let main =
+                o.contains_key("main") && name.and_then(Value::as_str) == Some("addSequence");
+            main.then_some("main")
+        });
         if let Some(field) = internal {
             let shown = match name {
                 Some(Value::String(s)) => s.clone(),
@@ -194,6 +199,8 @@ impl ServiceOpts {
 struct Inner {
     dir: Option<PathBuf>,
     state: Option<Arc<State>>,
+    /// The timeline a person looks at (`timelines.rs`); it may be gone since: [`ProjectService::open_sequence`].
+    open_seq: Option<String>,
     history: History,
     locks: IndexMap<String, Lock>,
     rev: u64,
@@ -256,6 +263,8 @@ pub struct RenderOpts {
     /// What it is saved as, and whether the background stays transparent (stage 6 of the pro editor).
     pub format: ovs_render::Format,
     pub alpha: bool,
+    /// Its captions also as a file beside it, with the times of the part that is rendered.
+    pub subtitles: bool,
 }
 
 /// Where a waiting job goes: among those of its kind, or right before another in its lane (`None`: last).
@@ -521,6 +530,79 @@ impl ProjectService {
         }
     }
 
+    /// The timeline that is open: what everything works on that names none. The main one while none was opened, or
+    /// when that one is gone.
+    pub fn open_sequence(&self) -> ApiResult<String> {
+        let g = self.lock();
+        let state = g.state.as_ref().ok_or_else(ApiError::no_project)?;
+        Ok(match &g.open_seq {
+            Some(id) if state.sequences.contains_key(id) => id.clone(),
+            _ => state.project.main_sequence.clone(),
+        })
+    }
+
+    /// Opens timeline `id` in every window, and remembers it with the project. No edit: undo does not know of it.
+    pub fn open_timeline(&self, id: &str) -> ApiResult<()> {
+        let mut g = self.lock();
+        let (Some(dir), Some(state)) = (g.dir.clone(), g.state.clone()) else {
+            return Err(ApiError::no_project());
+        };
+        if !state.sequences.contains_key(id) {
+            return Err(ApiError::not_found(format!("timeline {id} not found")));
+        }
+        if g.open_seq.as_deref() == Some(id) {
+            return Ok(());
+        }
+        g.open_seq = Some(id.to_string());
+        // A few bytes, in the order they were opened in.
+        crate::timelines::remember(&dir, id);
+        self.bus.emit(&CoreEvent::Timeline {
+            sequence: id.to_string(),
+        });
+        Ok(())
+    }
+
+    /// What a person takes back or does again is shown: when it is all in other timelines, the first of them opens; one
+    /// that comes back opens in any case.
+    fn show_changed(&self, ops: &[Value]) {
+        let Ok(open) = self.open_sequence() else {
+            return;
+        };
+        let back = (ops.iter())
+            .filter(|o| o["op"] == "addSequence")
+            .find_map(|o| o["sequence"]["id"].as_str());
+        // An op names its timeline, `restoreItems` one for each item.
+        let mut about = (ops.iter()).flat_map(|o| {
+            let items = o["items"].as_array().into_iter().flatten();
+            std::iter::once(o).chain(items)
+        });
+        let of = |o: &Value| o["sequence"].as_str().map(str::to_string);
+        let show = match back {
+            Some(id) => Some(id.to_string()),
+            None if about.clone().filter_map(of).any(|s| s == open) => None,
+            None => about.find_map(of),
+        };
+        if let Some(id) = show {
+            // One that is gone (its making was undone) leaves the main one open.
+            let _ = self.open_timeline(&id);
+        }
+    }
+
+    /// The timeline item `id` lies in (an item's id is unique in a project).
+    pub fn sequence_of(&self, id: &str) -> ApiResult<String> {
+        let (_, state) = self.require()?;
+        let holds = |s: &&ovs_project::Sequence| {
+            s.tracks
+                .iter()
+                .any(|t| t.items.iter().any(|i| i.id() == id))
+        };
+        let found = state.sequences.values().find(holds);
+        Ok(match found {
+            Some(s) => s.id.clone(),
+            None => self.open_sequence()?,
+        })
+    }
+
     /// Like [`require`](Self::require), with the revision of that snapshot.
     pub fn snapshot(&self) -> ApiResult<(PathBuf, Arc<State>, u64)> {
         let g = self.lock();
@@ -550,6 +632,8 @@ impl ProjectService {
             // Write pending changes first: reopening the same folder must see them.
             self.flush().await?;
             let loaded = read_project(&abs).await?;
+            let d = abs.clone();
+            let open_seq = blocking(move || crate::timelines::remembered(&d)).await?;
             restored.extend(loaded.restored);
             // No save under way: one that failed now could not keep what it took any more.
             let _turn = self.save_lock.lock().await;
@@ -562,6 +646,7 @@ impl ProjectService {
             self.jobs.project_is(Some(&abs));
             g.dir = Some(abs);
             g.state = Some(Arc::new(loaded.state));
+            g.open_seq = open_seq;
             g.rev += 1; // a different project state: bump so no client mistakes it for the previous one
             g.history = loaded.history;
             // Runs of this core belong to the project they were begun in: one left there was cut short, not in progress.
@@ -623,6 +708,7 @@ impl ProjectService {
             self.jobs.project_is(None);
             g.dir = None;
             g.state = None;
+            g.open_seq = None;
             g.restored.clear();
             g.rev += 1;
             g.saved_rev = g.rev;
@@ -1026,6 +1112,10 @@ impl ProjectService {
             self.emit_comments(&out.ops);
         }
         self.history_changed(inner, out.changed, vec![]);
+        drop(g);
+        if actor.kind == ActorKind::Human {
+            self.show_changed(&out.ops);
+        }
         Ok(UndoResult {
             undone: out.undone,
             conflicts: out.conflicts,
@@ -1289,6 +1379,19 @@ impl ProjectService {
         .await
     }
 
+    /// Frame `at` of a sequence of `state`, to draw.
+    pub(crate) fn frame_of(&self, dir: &Path, state: Arc<State>, seq: &str, at: i64) -> FrameReq {
+        FrameReq {
+            project_dir: dir.to_path_buf(),
+            state,
+            sequence_id: seq.to_string(),
+            at,
+            width: None,
+            scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
+        }
+    }
+
     /// One composited frame as PNG bytes.
     pub async fn frame(
         &self,
@@ -1406,6 +1509,16 @@ impl ProjectService {
         if let (Some(p), true) = (part, opts.name_part) {
             out = ovs_render::part_file(&out, p, fps);
         }
+        // As they are now, like all of the video.
+        let subtitles = if opts.subtitles {
+            let part = part.map(|p| (p.start, p.end));
+            crate::subtitles::of_video(&state, sequence_id, part)?
+        } else {
+            None
+        };
+        if subtitles.is_some() {
+            out = crate::subtitles::free_pair(&out);
+        }
         let subject = out
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -1446,6 +1559,7 @@ impl ProjectService {
             }),
             format: (opts.format != ovs_render::Format::H264).then(|| opts.format.id().into()),
             alpha: opts.alpha,
+            subtitles: opts.subtitles,
         };
         let job_dir = jdir.clone();
         let job = self.jobs.add(
@@ -1481,6 +1595,14 @@ impl ProjectService {
                 })
                 .await;
                 let _ = drain.await;
+                // Before the journal lets go of it: a render cut off here is taken up again.
+                let beside = match (&r, subtitles) {
+                    (Ok(o), Some(text)) => {
+                        let file = crate::subtitles::beside_video(&o.out_file);
+                        Some(crate::export_otio::write_unique(&file, &text).await)
+                    }
+                    _ => None,
+                };
                 let (d, i) = (job_dir.clone(), ctx.id().to_string());
                 let cut = matches!(r, Err(ovs_render::RenderError::Cancelled));
                 let _ = tokio::task::spawn_blocking(move || {
@@ -1492,12 +1614,32 @@ impl ProjectService {
                 })
                 .await;
                 match r {
-                    Ok(o) => Ok(json!({
-                        "outFile": o.out_file.to_string_lossy(),
-                        "chunks": o.chunks,
-                        "resumed": o.resumed,
-                        "seconds": seconds,
-                    })),
+                    Ok(o) => {
+                        let mut done = json!({
+                            "outFile": o.out_file.to_string_lossy(),
+                            "chunks": o.chunks,
+                            "resumed": o.resumed,
+                            "seconds": seconds,
+                        });
+                        if let Some(l) = o.loudness {
+                            done["loudness"] = json!(l);
+                            // More than anyone hears: said, never kept quiet.
+                            if l.target - l.lufs >= 0.5 {
+                                done["quieterBy"] = json!(((l.target - l.lufs) * 10.0).round() / 10.0);
+                            }
+                        }
+                        match beside {
+                            Some(Ok(file)) => done["subtitles"] = json!(file.to_string_lossy()),
+                            Some(Err(e)) => {
+                                return Err(JobError::failed(format!(
+                                    "The video is made ({}), but its subtitle file could not be written: {e}",
+                                    o.out_file.display()
+                                )));
+                            }
+                            None => {}
+                        }
+                        Ok(done)
+                    }
                     Err(ovs_render::RenderError::Cancelled) => Err(JobError::Cancelled),
                     Err(ovs_render::RenderError::Media(e)) => Err(e.into()),
                     Err(e) => Err(JobError::failed(e)),
@@ -1560,6 +1702,7 @@ impl ProjectService {
                 .and_then(ovs_render::Format::parse)
                 .unwrap_or_default(),
             alpha: e.alpha,
+            subtitles: e.subtitles,
         };
         self.ready_folder(&e.out_file)?;
         let job = self.render(&e.sequence, &e.preset, &e.out_file, opts)?;

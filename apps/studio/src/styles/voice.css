@@ -1,0 +1,64 @@
+/* A voice recorded while the timeline plays (voice/): what lies on the picture, and the microphone's choice beside Play. */
+.voice-count {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1000;
+  width: 112px;
+  margin: -56px 0 0 -56px;
+  border-radius: var(--r-small);
+  background: var(--mark-edge);
+  color: var(--mark);
+  font: 600 72px/112px var(--tc);
+  text-align: center;
+  pointer-events: none;
+  animation: ovs-fade var(--dur-base) var(--ease-out);
+}
+.voice-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-small);
+  background: var(--panel);
+  color: var(--ink);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.voice-time {
+  min-width: 5ch;
+  font-variant-numeric: tabular-nums;
+}
+.record-meter.voice-level {
+  width: 96px;
+  margin: 0;
+}
+.transport-group button.voice[aria-pressed='true'] {
+  color: var(--cue);
+}
+.transport-group button.voice-which {
+  width: 16px;
+  min-width: 16px;
+  margin-inline-start: -2px;
+  padding: 0;
+}
+.transport-group button.voice-which svg {
+  width: 14px;
+  height: 14px;
+}
+.menu.voice-mics {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 280px;
+  padding: 12px;
+}
+.voice-mics p {
+  margin: 0;
+}
