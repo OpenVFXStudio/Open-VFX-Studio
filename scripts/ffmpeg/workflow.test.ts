@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 // @ts-expect-error plain .mjs without types
-import { HERE, features, missingFeatures } from './lib.mjs'
+import { HERE, features, missingFeatures, partsFor } from './lib.mjs'
 
 const yml = readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', 'ffmpeg.yml'), 'utf8')
 
@@ -15,6 +15,19 @@ it('may only read, and uses only GitHub’s own actions at a commit', () => {
 })
 it('keeps nothing between runs and is not started by a tag', () => {
   expect(yml).not.toMatch(/actions\/cache|\n {2}push:/)
+})
+it('builds for every system OVS is packed on, and its one source archive holds the sources of them all', () => {
+  const made = [...yml.matchAll(/- \{ runs-on: ([\w.-]+), platform: ([\w-]+) \}/g)].map((m) => [m[2], m[1]])
+  expect(made).toEqual([
+    ['win32-x64', 'windows-2025-vs2026'],
+    ['darwin-arm64', 'macos-26'],
+  ])
+  expect(yml).toMatch(/name: ffmpeg-\$\{\{ matrix\.platform \}\}\r?\n/)
+  // Written by the Windows build, as fetched: a part only another system uses would be missing from it.
+  expect(yml).toMatch(/if: matrix\.platform == 'win32-x64'\r?\n(.*\r?\n)+? +name: ffmpeg-source/)
+  const names = (p: string) => partsFor(p).map((x: { name: string }) => x.name)
+  const tools = features.platforms['darwin-arm64'] ? (JSON.parse(readFileSync(path.join(HERE, 'sources.json'), 'utf8')).tools as { name: string }[]).map((t) => t.name) : []
+  expect(names('darwin-arm64').filter((n: string) => !tools.includes(n) && !names('win32-x64').includes(n))).toEqual([])
 })
 it('lets nothing be missing: no build without clang, none that went on from a stopped one', () => {
   expect(yml).toMatch(/run: node scripts\/ffmpeg\/build\.mjs --download\r?\n/)
