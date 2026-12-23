@@ -171,6 +171,16 @@ describe('marking a part', () => {
     expect([part.style.left, part.style.width]).toEqual(['25%', '75%'])
     expect(screen.getByTestId('media-part').style.left).toBe('25%')
     const grip = screen.getByRole('slider', { name: 'Mark in' })
+    // Pressed without being moved, each shows its own picture: the last one of the part for the out mark.
+    for (const [name, shown] of [['Mark out', marks()!.out * 30 - 1], ['Mark in', marks()!.in * 30]] as const) {
+      const was = marks()
+      const g = screen.getByRole('slider', { name })
+      at(3)
+      fireEvent.pointerDown(g, { button: 0, pointerId: 1 })
+      expect(useSource.getState().at, name).toBe(Math.round(shown))
+      fireEvent.pointerUp(g, { button: 0, pointerId: 1 })
+      expect(marks()).toEqual(was)
+    }
     fireEvent.keyDown(grip, { key: 'ArrowRight', shiftKey: true })
     fireEvent.keyUp(grip, { key: 'ArrowRight' })
     await waitFor(() => expect(Math.round(marks()!.in * 30)).toBe(235))

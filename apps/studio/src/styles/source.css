@@ -167,3 +167,10 @@
     display: none;
   }
 }
+/* As narrow as the viewer goes (360 px): the arrow keys step, so Insert and Overwrite keep their place. */
+@container viewer (max-width: 460px) {
+  .source-transport .frame-step,
+  .source-transport .timecode-frame {
+    display: none;
+  }
+}
