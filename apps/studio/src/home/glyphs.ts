@@ -388,7 +388,7 @@ draw('/', 0.46, line([0, 0], [0.18, 0], [0.46, 1], [0.28, 1]));
   draw('%', w, ring(0, 1 - h), ring(w - a, 0), line([0.225, 0], [0.365, 0], [w - 0.225, 1], [w - 0.365, 1]));
 }
 draw(' ', SPACE);
-for (const [open, close] of ['¿?', '¡!'] as const) {
+for (const [open, close] of [['¿', '?'], ['¡', '!']] as const) {
   const { width, parts } = g[close]!;
   draw(open, width, ...parts.map((p) => part(flip(p.outer, width), ...p.holes.map((h) => flip(h, width)))));
 }

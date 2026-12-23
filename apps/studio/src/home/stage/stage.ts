@@ -6,7 +6,7 @@ import { hang, type Hung } from '../hang'
 import { layout as blocks } from '../glyphs'
 import { lightOf, mood, STUDIO, type Light } from '../mood'
 import { nameFont } from '../name'
-import { GREEN, nameIn } from '../opening'
+import { GREEN, nameIn, nextPicture } from '../opening'
 import { Pace } from '../pace'
 import { loopOf, placesIn, roundOf, type Room } from '../place'
 import { clamp, hit, mix, PIC, GAP, smooth, start, type Cell, type Ground, type Letter, type Word } from './film'
@@ -372,7 +372,8 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   }
 
   // ---------------------------------------------------------------- the clock: it runs only while something moves
-  let raf = 0
+  /** Calls the next drawing off; null: none is asked for. */
+  let coming: (() => void) | null = null
   let last = 0
   let idle = 0
   let begun = 0
@@ -392,9 +393,9 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   let leaving = 0
   const wake = () => {
     idle = 0
-    if (raf || closed) return
+    if (coming || closed) return
     last = performance.now()
-    raf = requestAnimationFrame(tick)
+    coming = nextPicture(tick)
   }
   function turn(dt: number): boolean {
     let moves = false
@@ -473,9 +474,9 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   }
   const pace = new Pace(o.beat)
   function tick(now: number) {
-    raf = 0
+    coming = null
     if (closed) return
-    const slow = time < 0.4 || o.weak ? null : pace.frame(now - last)
+    const slow = time < 0.4 || held || o.weak ? null : pace.frame(now - last)
     if (slow === 'calm') f.calmer()
     if (slow === 'stop') return o.onGiveUp('slow')
     const dt = clamp((now - last) / 1000, 0.001, 0.033)
@@ -531,7 +532,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     }
     idle = more || playing || leaving > 0 || time < 1 ? 0 : idle + 1
     // (The light goes over a moment longer.)
-    if (idle < 40 && !document.hidden) raf = requestAnimationFrame(tick)
+    if (idle < 40 && !document.hidden) coming = nextPicture(tick)
   }
 
   // ---------------------------------------------------------------- the picture plays for a few seconds, then stands
@@ -808,15 +809,15 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     close,
     /** For our own checks. */
     get state() {
-      return { drawing: raf !== 0, playing, go: G.go, greeted, up, time }
+      return { drawing: coming !== null, playing, go: G.go, greeted, up, time }
     },
   }
 
   function close() {
     if (closed) return
     closed = true
-    cancelAnimationFrame(raf)
-    raf = 0
+    coming?.()
+    coming = null
     deaf()
     video.removeAttribute('src')
     video.load()

@@ -50,7 +50,7 @@ export function stands(what: 'home' | 'editor'): void {
   const s = shell()
   if (!s || told || !holding || (what === 'home' && s.project)) return
   told = true
-  requestAnimationFrame(() => requestAnimationFrame(() => s.stands()))
+  nextPicture(() => nextPicture(() => s.stands()))
 }
 
 let holding = false
@@ -60,6 +60,22 @@ export function hold(): void {
   holding = true
 }
 export const held = (): boolean => holding
+/** With the screen's next picture. While the opening holds the page its window is hidden, and Windows gives a hidden window few
+ *  pictures or none: then after a moment all the same. Returns what calls it off. */
+export function nextPicture(then: (now: number) => void): () => void {
+  let timer = 0
+  const once = (now: number) => {
+    off()
+    then(now)
+  }
+  const frame = requestAnimationFrame(once)
+  const off = () => {
+    cancelAnimationFrame(frame)
+    window.clearTimeout(timer)
+  }
+  if (holding) timer = window.setTimeout(() => once(performance.now()), 20)
+  return off
+}
 export function begin(): void {
   holding = false
   waiting?.()

@@ -9,7 +9,7 @@ import { lightOf, mood } from '../src/home/mood'
 import { beatOf, Pace } from '../src/home/pace'
 import { letters } from '../src/i18n/format'
 import { nameFont, setName, TALL } from '../src/home/name'
-import { awaitOpening, begin, firstPose, held, hold, onBegin, stands } from '../src/home/opening'
+import { awaitOpening, begin, firstPose, held, hold, nextPicture, onBegin, stands } from '../src/home/opening'
 import { nameAt, placesIn } from '../src/home/place'
 import { cardsThatFit } from '../src/home/shelf'
 import { Swing, weigh } from '../src/home/stage/swing'
@@ -209,6 +209,21 @@ describe('the first picture, for the opening of the program', () => {
     begin()
     begin()
     expect([held(), began]).toEqual([false, 1])
+  })
+  it('draws while nobody sees the window: Windows gives a hidden one no pictures', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const drawn = vi.fn()
+    nextPicture(drawn)
+    await new Promise((r) => setTimeout(r, 60))
+    expect(drawn, 'seen: only with the screen').not.toHaveBeenCalled()
+    hold()
+    nextPicture(drawn)
+    nextPicture(drawn)()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(drawn, 'once, and not when called off').toHaveBeenCalledTimes(1)
+    begin()
+    vi.unstubAllGlobals()
   })
   it('waits for the program’s opening and says once that its first picture stands; not of a home screen a project replaces', async () => {
     const said = vi.fn()

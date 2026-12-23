@@ -63,9 +63,10 @@ try {
 }
 
 /** The film at the start of OVS waits for this page's first picture (null: there is none, or it is over). */
-let awaits: { project: boolean } | null = null
+type OpeningAwaits = { project: boolean }
+let awaits: OpeningAwaits | null = null
 try {
-  awaits = ipcRenderer.sendSync(STUDIO_AWAITED) as typeof awaits
+  awaits = ipcRenderer.sendSync(STUDIO_AWAITED) as OpeningAwaits | null
 } catch {
   /* the page opens by itself */
 }
