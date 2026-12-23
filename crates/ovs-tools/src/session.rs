@@ -3371,6 +3371,21 @@ impl ToolSession {
                         }
                     }
                 };
+                if ops.is_empty() {
+                    // The first line of a track gives it a look (as `set_captions` and the studio do).
+                    let sq = self.sequence(c, &seq_id).await?;
+                    let there = crate::timeline::tracks_of(&sq).iter().find(|t| t["id"] == track.id.as_str());
+                    let bare = |t: &Value| {
+                        t["kind"] == "caption"
+                            && t["look"].is_null()
+                            && t["items"].as_array().is_some_and(Vec::is_empty)
+                    };
+                    if there.is_some_and(bare) {
+                        let (w, h) = size_of(&p, &sq);
+                        ops.push(json!({"op": "setTrack", "sequence": seq_id, "track": track.id,
+                            "patch": {"look": ovs_project::CaptionLook::fresh(w, h)}}));
+                    }
+                }
                 ops.push(json!({"op": "addItem", "sequence": seq_id, "track": track.id, "item": {
                     "type": "caption", "start": start, "duration": duration, "text": arg(a, "text"), "style": "default",
                 }}));

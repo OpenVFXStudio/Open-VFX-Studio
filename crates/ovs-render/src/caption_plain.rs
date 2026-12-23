@@ -1,6 +1,6 @@
 //! Captions without a look (older projects). One that fits on its lines is written with `drawtext` as it always was
 //! (compose/graph.rs), byte for byte; one wider than the picture ran off both sides, so it gets a look of the same size
-//! and letters and wraps. TS twin, for the preview: `packages/scene/src/caption-plain.ts`.
+//! and letters and wraps. So does one with a letter that font lacks: the browser takes it from another. TS twin, for the preview: `packages/scene/src/caption-plain.ts`.
 use std::sync::OnceLock;
 
 use ovs_project::CaptionLook;
@@ -24,19 +24,30 @@ pub(crate) fn plain_look(height: u32) -> CaptionLook {
     }
 }
 
-/// Gives the captions of `layers` that have no look and are wider than the picture one that wraps. True: some were.
+/// Gives the captions of `layers` that have no look one that wraps, when they are wider than the picture or have a letter
+/// `drawtext`'s font lacks. True: some were.
 pub fn wrap_plain(layers: &mut [Layer], sizes: CaptionSizes) -> bool {
     let mut any = false;
     for l in layers {
         if let LayerSource::Text { text, look, .. } = &mut l.source
             && look.is_none()
-            && too_wide(text, sizes)
+            && (too_wide(text, sizes) || lacks_letters(text))
         {
             *look = Some(plain_look(sizes.height));
             any = true;
         }
     }
     any
+}
+
+/// Whether a letter is not in the font `drawtext` writes with: it would draw an empty box.
+fn lacks_letters(text: &str) -> bool {
+    // Letters every one of these fonts has: no font is read for most lines.
+    let mut rare = (text.chars())
+        .filter(|c| !c.is_ascii() && !c.is_whitespace() && !('가'..='힣').contains(c))
+        .peekable();
+    rare.peek().is_some()
+        && font().is_some_and(|f| rare.any(|c| f.glyph(c).is_none_or(|glyph| glyph == 0)))
 }
 
 fn too_wide(text: &str, s: CaptionSizes) -> bool {
@@ -198,5 +209,23 @@ mod tests {
         // Letters are sized by the height, so a narrower output has less room.
         assert!(too_wide(line, to(1920, 1080, 1080, 1920)));
         assert!(!too_wide(line, to(1920, 1080, 640, 360)));
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod letters {
+    use super::*;
+
+    /// `drawtext` knows one font; the browser takes the letters it lacks from another.
+    #[test]
+    fn a_line_with_a_letter_the_font_lacks_is_drawn_by_the_browser() {
+        for line in ["Good morning 안녕\n1234 !?", "", " \t\u{a0}"] {
+            assert!(!lacks_letters(line), "{line}");
+        }
+        for line in ["안녕 😀", "Good\nمرحبا"] {
+            assert!(lacks_letters(line), "{line}");
+        }
+        // Apple SD Gothic Neo has ß, but no é.
+        assert_eq!(lacks_letters("café"), cfg!(target_os = "macos"));
     }
 }
