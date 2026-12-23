@@ -18,8 +18,8 @@ use ovs_render::scene::{
 };
 use ovs_render::{
     Format, GraphOptions, PreflightError, Preset, Progress, Range, RenderError, RenderOutput,
-    RenderStage, TimelineRenderReq, build_graph, chunk_ranges, parse_loudness, part_file, preset,
-    render_timeline, resolve_timeline, saved_as,
+    RenderStage, TimelineRenderReq, build_graph, chunk_ranges, part_file, preset, render_timeline,
+    resolve_timeline, saved_as,
 };
 use serde_json::Map;
 use std::collections::HashSet;
@@ -307,31 +307,10 @@ async fn duration(file: &Path) -> f64 {
     ovs_media::probe(file).await.unwrap().duration_sec
 }
 
-/// Integrated loudness and true peak of a file's audio, measured with a loudnorm analysis pass.
+/// Integrated loudness and true peak of a file's audio.
 async fn loudness(file: &Path) -> (f64, f64) {
-    let args: Vec<OsString> = [
-        "-hide_banner",
-        "-i",
-        &file.to_string_lossy(),
-        "-vn",
-        "-af",
-        "loudnorm=I=-14:TP=-1:LRA=11:print_format=json",
-        "-f",
-        "null",
-        "-",
-    ]
-    .iter()
-    .map(OsString::from)
-    .collect();
-    let out = ovs_media::run(
-        &ovs_media::ffmpeg_path().unwrap(),
-        &args,
-        Default::default(),
-    )
-    .await
-    .unwrap();
-    let m = parse_loudness(&out.stderr).expect("loudness measured");
-    (m.i, m.tp)
+    let m = ovs_media::measure_loudness(file).await.unwrap();
+    (m.integrated, m.true_peak)
 }
 
 fn mtime(p: &Path) -> SystemTime {
@@ -369,7 +348,7 @@ async fn renders_a_timeline_in_5_chunks() {
 #[ignore = "release: 150 s of video"]
 async fn release_renders_a_150_s_timeline_in_5_chunks() {
     let (_b, r) = renders_in_5_chunks(Some(150), *preset("preview").unwrap()).await;
-    // R22: two-pass loudnorm to -14 LUFS / -1 dBTP.
+    // -14 LUFS / -1 dBTP.
     let (i, tp) = loudness(&r.out_file).await;
     println!("loudness of the 150 s render: I={i} LUFS, TP={tp} dBTP");
     assert!((i + 14.0).abs() < 1.0, "integrated loudness {i}");

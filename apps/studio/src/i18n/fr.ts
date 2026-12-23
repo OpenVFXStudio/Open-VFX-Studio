@@ -1988,6 +1988,7 @@ export const fr: Messages = {
     secondsLeft: (n: number) => `reste ${f.num(n)} s`,
     about: (n: number) => (n >= 90 ? `environ ${f.num(Math.round(n / 60))} min` : `environ ${f.num(Math.round(n))} s`),
     step: { waiting: 'En attente', running: 'En cours', done: 'Terminée', failed: 'En échec', stopped: 'Arrêtée', notRun: 'Non lancée' },
+    quieter: (db: number) => `Environ ${db} dB de moins que prévu : les passages forts ne laissent pas plus de marge`,
     cancelled: 'Annulée',
     cancel: 'Annuler',
     showInFolder: 'Ouvrir le dossier',

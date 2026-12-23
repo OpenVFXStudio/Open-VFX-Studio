@@ -2096,6 +2096,8 @@ export const en = {
     secondsLeft: (n: number) => `${n}s left`,
     about: (n: number) => (n >= 90 ? `about ${Math.round(n / 60)} min` : `about ${Math.round(n)} s`),
     step: { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped', notRun: 'Not run' },
+    /** An export that could not be made as loud as chosen. */
+    quieter: (db: number): string => `About ${db} dB quieter than chosen: loud moments leave no more room`,
     cancelled: 'Cancelled',
     cancel: 'Cancel',
     showInFolder: 'Open folder',

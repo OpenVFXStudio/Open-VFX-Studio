@@ -4,7 +4,7 @@
 //! sounds of clips with speed) -> effects (each chunk's part of each clip with page effects, through the pump into the
 //! effect cache, placed by the chunks in place of the clip's picture) ->
 //! video-only chunks -> audio (per-slice PCM WAV,
-//! joined losslessly, two-pass loudnorm to -14 LUFS / -1 dBTP once over the joined WAV, R22) -> concat + mux.
+//! joined losslessly, one steady gain and a limiter to the project's loudness / -1 dBTP over the joined WAV, `level.rs`) -> concat + mux.
 //!
 //! I7: one work dir per (resolved output, sequence, preset): `<project>/cache/render/<sha>/` holding
 //! `manifest.json`, `chunk-0001.mp4`…, `filter-1.txt`…, `audio-0001.wav`…, `filter-audio-1.txt`…,
@@ -28,12 +28,15 @@ use crate::compose::formats::{Format, VideoCode, audio_code, gif_filters, video_
 use crate::compose::graph::{
     GraphOptions, Only, Reversed, SpeedFiles, SpeedSound, build_graph_on, effect_use, input_args,
 };
-use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args_at};
+use crate::compose::presets::Preset;
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
+#[path = "level.rs"]
+mod level;
 #[path = "mix_sound.rs"]
 pub mod mix_sound;
 #[path = "slices.rs"]
 mod slices;
+pub use self::level::ExportLoudness;
 use crate::duck::{ducking, ducking_in};
 use crate::effects::{
     EffectFile, EffectRig, EffectSpanReq, EffectUse, SpanHold, covering, default_effect_pages,
@@ -96,7 +99,7 @@ pub struct TimelineRenderReq {
     pub range: Option<Range>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderOutput {
     /// The file written (`out_file`, or `out-N.ext` when `out_file` already existed).
     pub out_file: PathBuf,
@@ -113,6 +116,8 @@ pub struct RenderOutput {
     pub effects_cached: u32,
     /// Effect host pages this render opened (none when every span was cached).
     pub effect_pages_opened: u32,
+    /// None: the mix as loud as it was, silence, or no sound at all.
+    pub loudness: Option<ExportLoudness>,
 }
 
 /// `whole`: the stamp of the piece's file as it was made (its size and time), all of it on the disk. A piece without
@@ -132,6 +137,8 @@ struct AudioEntry {
     done: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     whole: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    loudness: Option<ExportLoudness>,
 }
 
 /// `manifest.json` (TS `Manifest`).
@@ -353,32 +360,6 @@ pub fn part_file(out_file: &Path, range: Range, fps: f64) -> PathBuf {
         .map(|e| format!(".{}", e.to_string_lossy()))
         .unwrap_or_default();
     out_file.with_file_name(format!("{stem}{mark}{ext}"))
-}
-
-/// The loudness block printed by `loudnorm=…:print_format=json` (the last `{…}` in ffmpeg's stderr). `None` when
-/// absent or not finite (silent input measures `-inf`: nothing to normalise).
-pub fn parse_loudness(stderr: &str) -> Option<LoudnessMeasured> {
-    let end = stderr.rfind('}')?;
-    let start = stderr[..end].rfind('{')?;
-    let j: serde_json::Map<String, Value> = serde_json::from_str(&stderr[start..=end]).ok()?;
-    let num = |k: &str| -> f64 {
-        match j.get(k) {
-            Some(Value::String(s)) => s.trim().parse().unwrap_or(f64::NAN),
-            Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-            _ => f64::NAN,
-        }
-    };
-    let m = LoudnessMeasured {
-        i: num("input_i"),
-        tp: num("input_tp"),
-        lra: num("input_lra"),
-        thresh: num("input_thresh"),
-        offset: num("target_offset"),
-    };
-    [m.i, m.tp, m.lra, m.thresh, m.offset]
-        .iter()
-        .all(|v| v.is_finite())
-        .then_some(m)
 }
 
 /// mtime+size of each distinct source file, so replaced media at the same path invalidates the hash. Blocking.
@@ -1493,7 +1474,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         r.close().await;
     }
 
-    let done = |out_file, resumed| RenderOutput {
+    let done = |out_file, resumed, loudness| RenderOutput {
         out_file,
         chunks: chunk_count,
         resumed,
@@ -1503,6 +1484,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         effects_drawn: effects_cached.iter().filter(|c| !**c).count() as u32,
         effects_cached: effects_cached.iter().filter(|c| **c).count() as u32,
         effect_pages_opened,
+        loudness,
     };
 
     // I7: one work dir per (output, sequence, preset, and the part when it is one); content is covered by the
@@ -1754,10 +1736,10 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             &prog,
         )
         .await?;
-        return Ok(done(out_file, resumed));
+        return Ok(done(out_file, resumed, None));
     }
 
-    // 3. Audio (R22): per-slice PCM WAV -> lossless join -> two-pass loudnorm once over the joined WAV.
+    // 3. Audio (R22): per-slice PCM WAV -> lossless join -> the loudness once over the joined WAV.
     let (audio_name, audio_args) = audio_code(&preset);
     let audio_file = dir.join(audio_name);
     let joined = dir.join("audio-joined.wav");
@@ -1817,17 +1799,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     manifest.audio_slices = Some(slices);
     // The project's loudness, or the mix as it is.
     let lufs = state.project.settings.export_loudness();
-    let norm = |m: Option<&LoudnessMeasured>| lufs.map(|l| loudness_args_at(l, m));
-    let first_pass = norm(None).unwrap_or_else(|| "as-mixed".into());
+    let how = lufs.map_or("as-mixed".into(), |l| format!("steady-1:{}", js_num(l)));
     let audio_hash = match preset.format {
-        Format::H264 | Format::H265 => hash(&[&slice_hashes.join(","), &first_pass, &sr]),
+        Format::H264 | Format::H265 => hash(&[&slice_hashes.join(","), &how, &sr]),
         // (Its encoder arguments: a sound-only file has a quality of its own.)
-        _ => hash(&[
-            &slice_hashes.join(","),
-            &first_pass,
-            &sr,
-            &audio_args.join(" "),
-        ]),
+        _ => hash(&[&slice_hashes.join(","), &how, &sr, &audio_args.join(" ")]),
     };
     let now = stamp_of(&audio_file).await?;
     let audio_fresh = now.is_some()
@@ -1839,8 +1815,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         check(&cancel)?;
         manifest.audio = Some(AudioEntry {
             hash: audio_hash,
-            done: false,
-            whole: None,
+            ..Default::default()
         });
         save_manifest(&manifest_file, &manifest).await?;
         let wav_list = dir.join("audio-slices.txt");
@@ -1870,36 +1845,21 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         ffmpeg_to(&ffmpeg, &joined, args, opts).await?;
 
         let duration_sec = plan.total as f64 / fps;
-        let mut measured = None;
-        if lufs.is_some() {
-            let p = prog.clone();
-            let pass1 = run(
-                &ffmpeg,
-                &[
-                    os("-hide_banner"),
-                    os("-i"),
-                    joined.clone().into_os_string(),
-                    os("-af"),
-                    os(format!("{first_pass}:print_format=json")),
-                    os("-f"),
-                    os("null"),
-                    os("-"),
-                ],
-                RunOpts {
-                    on_progress: Some(Box::new(move |f: f64| {
-                        p.emit(0.5 + f * 0.25, RenderStage::Audio)
-                    })),
-                    duration_sec: Some(duration_sec),
-                    cancel: Some(cancel.clone()),
-                    ..Default::default()
-                },
-            )
-            .await?;
-            measured = parse_loudness(&pass1.stderr);
-        }
-        let af = match (&measured, norm(measured.as_ref())) {
-            (Some(_), Some(args)) => format!("{args},aresample={sr}"),
-            _ => format!("aresample={sr}"),
+        let mix = level::Mix {
+            ffmpeg: &ffmpeg,
+            file: &joined,
+            sample_rate: &sr,
+            seconds: duration_sec,
+            cancel: &cancel,
+            progress: &prog,
+        };
+        let levelled = match lufs {
+            Some(l) => mix.to(l).await?,
+            None => None,
+        };
+        let (af, made) = match levelled {
+            Some((filters, made)) => (format!("{filters},aresample={sr}"), Some(made)),
+            None => (format!("aresample={sr}"), None),
         };
         let mut args = vec![
             os("-y"),
@@ -1922,11 +1882,12 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         ffmpeg_to(&ffmpeg, &audio_file, args, opts).await?;
         let whole = stamp_of(&audio_file).await?;
         if let Some(a) = manifest.audio.as_mut() {
-            (a.done, a.whole) = (true, whole);
+            (a.done, a.whole, a.loudness) = (true, whole, made);
         }
         save_manifest(&manifest_file, &manifest).await?;
     }
     prog.emit(1.0, RenderStage::Audio);
+    let loudness = manifest.audio.as_ref().and_then(|a| a.loudness);
 
     // 4. Concat demuxer (-c copy) + mux the audio.
     check(&cancel)?;
@@ -1954,7 +1915,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         };
         ffmpeg_to(&ffmpeg, &final_out, args, opts).await?;
         prog.emit(1.0, RenderStage::Mux);
-        return Ok(done(final_out, resumed));
+        return Ok(done(final_out, resumed, loudness));
     }
     let list = dir.join("chunks.txt");
     let text: String = (0..chunk_count)
@@ -2002,7 +1963,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     })
     .await?;
     prog.emit(1.0, RenderStage::Mux);
-    Ok(done(final_out, resumed))
+    Ok(done(final_out, resumed, loudness))
 }
 
 /// Joins a GIF's lossless chunks and writes it: one palette chosen over all of it, then the picture drawn with that.
@@ -2259,19 +2220,6 @@ mod tests {
                 ("whip-pan", "b", 1),
             ]
         );
-    }
-
-    #[test]
-    fn parse_loudness_reads_the_last_json_block_and_rejects_silence() {
-        let err = "[Parsed_loudnorm_0 @ 0x1] \n{\n\t\"input_i\" : \"-23.54\",\n\t\"input_tp\" : \"-5.00\",\n\t\"input_lra\" : \"0.10\",\n\t\"input_thresh\" : \"-33.6\",\n\t\"output_i\" : \"-14.0\",\n\t\"target_offset\" : \"0.12\"\n}\n";
-        let m = parse_loudness(err).unwrap();
-        assert_eq!(
-            (m.i, m.tp, m.lra, m.thresh, m.offset),
-            (-23.54, -5.0, 0.1, -33.6, 0.12)
-        );
-        let silent = err.replace("-23.54", "-inf");
-        assert!(parse_loudness(&silent).is_none());
-        assert!(parse_loudness("no json here").is_none());
     }
 
     #[test]

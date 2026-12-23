@@ -46,7 +46,9 @@ pub use grid::{
     GridRead, grid_lead, grid_read, grid_read_held, grid_read_led, last_frame, lead_of,
 };
 pub use hdr::Hdr;
-pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
+pub use loudness::{
+    Loudness, READ_LOUDNESS, measure_joined, measure_loudness, measure_loudness_span, read_loudness,
+};
 pub use probe::{
     MediaKind, PictureFacts, Probe, SQUARE_PIXELS, frame_count, picture_facts, probe, shown_size,
     sound_seconds,

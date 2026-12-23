@@ -29,6 +29,7 @@ mod graph;
 mod held_picture;
 mod js_num;
 mod late_sound;
+mod level;
 mod many_sounds;
 mod motion_blur;
 mod output_colour;

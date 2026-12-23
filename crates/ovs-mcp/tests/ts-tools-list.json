@@ -4578,7 +4578,7 @@
     },
     {
       "name": "render",
-      "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item.",
+      "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item. `loudness` is how loud it came out (lufs) beside what the project asks for (target); `quieterBy` (dB) is there when short loud moments left no room to reach it: tell the user, and that turning those moments down lets the whole be louder.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -5,9 +5,7 @@ use ovs_project::{AssetKind, BlurKind, BlurRegion, DEFAULT_TRANSFORM, Keyed, Tra
 use ovs_render::compose::graph::{
     GraphOptions, Only, build_graph, build_graph_on, escape_filter_text,
 };
-use ovs_render::compose::presets::{
-    LoudnessMeasured, PRESETS, loudness_args, loudness_args_at, preset,
-};
+use ovs_render::compose::presets::{PRESETS, preset};
 use ovs_render::compose::resolve::{Layer, LayerKind, LayerSource, Range};
 
 fn opts() -> GraphOptions {
@@ -308,28 +306,6 @@ fn has_the_documented_presets() {
         "-c:v h264_mf -b:v 16000k -g 60 -pix_fmt yuv420p"
     );
     assert!(preset("vimeo").is_none());
-}
-
-#[test]
-fn builds_loudnorm() {
-    assert_eq!(loudness_args(None), "loudnorm=I=-14:TP=-1:LRA=11");
-    assert_eq!(
-        loudness_args_at(-23.5, None),
-        "loudnorm=I=-23.5:TP=-1:LRA=11"
-    );
-    let m = LoudnessMeasured {
-        i: -20.0,
-        tp: -3.0,
-        lra: 5.0,
-        thresh: -30.0,
-        offset: 0.5,
-    };
-    let a = loudness_args(Some(&m));
-    assert!(a.contains("measured_I=-20"));
-    assert_eq!(
-        a,
-        "loudnorm=I=-14:TP=-1:LRA=11:measured_I=-20:measured_TP=-3:measured_LRA=5:measured_thresh=-30:offset=0.5:linear=true"
-    );
 }
 
 // --- VFX spec: transparency and masks --------------------------------------------------------------------

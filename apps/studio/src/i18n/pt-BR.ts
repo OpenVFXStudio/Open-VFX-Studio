@@ -1974,6 +1974,7 @@ export const ptBR: Messages = {
     secondsLeft: (x) => `${f.count(x, { one: 'falta', other: 'faltam' })} ${int(x)} s`,
     about: (x) => (x >= 90 ? `cerca de ${Math.round(x / 60)} min` : `cerca de ${Math.round(x)} s`),
     step: { waiting: 'Na fila', running: 'Em andamento', done: 'Concluída', failed: 'Falhou', stopped: 'Interrompida', notRun: 'Não executada' },
+    quieter: (db: number) => `Cerca de ${db} dB mais baixo que o escolhido: os momentos altos não deixam mais margem`,
     cancelled: 'Cancelada',
     cancel: 'Cancelar',
     showInFolder: 'Abrir pasta',

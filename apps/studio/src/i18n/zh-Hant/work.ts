@@ -481,6 +481,7 @@ export const work: Pick<
     secondsLeft: (n) => `剩 ${n} 秒`,
     about: (n) => (n >= 90 ? `約 ${Math.round(n / 60)} 分鐘` : `約 ${Math.round(n)} 秒`),
     step: { waiting: '等待中', running: '執行中', done: '完成', failed: '失敗', stopped: '已停止', notRun: '未執行' },
+    quieter: (db: number) => `比所選響度低約 ${db} dB：有瞬間的大聲，無法再提高`,
     cancelled: '已取消',
     cancel: '取消',
     showInFolder: '開啟資料夾',
