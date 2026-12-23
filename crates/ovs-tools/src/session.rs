@@ -15,7 +15,8 @@ use crate::answers::{project_summary, short_job};
 use crate::models::{Unread, told};
 use crate::schema::validate;
 use crate::timeline::{
-    add_seconds, add_tags, at_sec, blur_track, caption_track, locked_track_text, new_track, size_of,
+    add_seconds, add_tags, at_sec, blur_track, caption_track, chapters_told, locked_track_text,
+    new_track, size_of,
 };
 use crate::{ClientError, Core, CoreError};
 
@@ -2908,6 +2909,15 @@ impl ToolSession {
                 let mut seq = c.request("GET", &path, None).await?;
                 self.note_items(&seq);
                 add_tags(&mut seq);
+                // Of the whole video, however little of it was asked for.
+                let part = a.contains_key("startSec") || a.contains_key("endSec");
+                let whole = match part {
+                    true => Some(self.sequence(c, &seq_or(&p)).await?),
+                    false => None,
+                };
+                if let Some(chapters) = chapters_told(whole.as_ref().unwrap_or(&seq), fps_of(&p)) {
+                    seq["chapters"] = chapters;
+                }
                 add_seconds(&mut seq, fps_of(&p));
                 Ok(json_result(&seq))
             }

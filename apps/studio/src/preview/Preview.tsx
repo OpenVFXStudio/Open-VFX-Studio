@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, ApiError, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
+import { formats } from '../i18n/format'
 import { useStudio } from '../store'
 import { useGraded } from '../colour/live'
 import { Overlay } from './Overlay'
@@ -11,7 +12,7 @@ import { OnPicture } from './OnPicture'
 import { noteSize, useHand, usePartsOf, withHand } from './inHand'
 import { BeforeBadge, SafeAreas, useFullScreenEnds, ViewerHead } from './ViewerHead'
 import { clampPan, fitZoom, plainLooks, useViewer, zoomTo, type Pan } from './viewer'
-import { usePreviewPrefs } from './prefs'
+import { SPEEDS, usePreviewPrefs } from './prefs'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { AdjustmentLayer } from './Adjustment'
@@ -779,7 +780,7 @@ export function Preview() {
     if (locked()) return setRate(0)
     if (rate !== 0) return setRate(0)
     toStart()
-    setRate(1)
+    setRate(usePreviewPrefs.getState().speed)
   }
   const step = (d: number) => {
     if (locked()) return
@@ -888,7 +889,7 @@ export function Preview() {
       </div>
       <div ref={bar} className="transport">
         <div className="transport-time">
-          <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}{rate !== 0 && rate !== 1 ? ` ${rate}x` : ''}</span>
+          <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}</span>
           <span className="timecode-total">/ {m.preview.timecode(end, fps).split(' (')[0]}</span>
           <LockHint />
         </div>
@@ -915,6 +916,7 @@ export function Preview() {
           <button className="icon loop" aria-label={range ? m.preview.loopRange : m.preview.loopAll} title={range ? m.preview.loopRange : m.preview.loopAll} aria-pressed={loop} onClick={toggleLoop}>
             <Icon d="M17 2.5l3.5 3.5L17 9.5M3.5 11V9.5A3.5 3.5 0 0 1 7 6h13.5M7 21.5L3.5 18 7 14.5M20.5 13v1.5A3.5 3.5 0 0 1 17 18H3.5" />
           </button>
+          <PlaySpeed rate={rate} onPick={(v) => rate !== 0 && setRate(v)} />
         </div>
         <PreviewVolume />
       </div>
@@ -955,6 +957,39 @@ function LockHint() {
     <span role="status" className="transport-hint">
       {shown ? m.preview.closeEditor : ''}
     </span>
+  )
+}
+
+/** How fast the preview plays (the voices keep their pitch; the video stays as it is). While J, K, L play at another speed it
+ *  says that one. */
+function PlaySpeed({ rate, onPick }: { rate: number; onPick(v: number): void }) {
+  const m = useT()
+  const speed = usePreviewPrefs((s) => s.speed)
+  const now = rate || speed
+  const byMouse = useRef(false)
+  const say = (v: number) => `${formats().num(v, 2)}×`
+  return (
+    <select
+      className={now === 1 ? 'transport-speed' : 'transport-speed on'}
+      aria-label={m.preview.speed}
+      title={m.preview.speed}
+      value={now}
+      onPointerDown={() => (byMouse.current = true)}
+      onKeyDown={() => (byMouse.current = false)}
+      onChange={(e) => {
+        const v = Number(e.target.value)
+        usePreviewPrefs.getState().setSpeed(v)
+        onPick(v)
+        // Else the next Space would open the list again.
+        if (byMouse.current) e.target.blur()
+      }}
+    >
+      {[...SPEEDS, ...(SPEEDS.some((v) => v === now) ? [] : [now])].map((v) => (
+        <option key={v} value={v}>
+          {say(v)}
+        </option>
+      ))}
+    </select>
   )
 }
 

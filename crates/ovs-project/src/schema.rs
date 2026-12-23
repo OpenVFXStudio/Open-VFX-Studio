@@ -1164,6 +1164,19 @@ pub struct ClipItem {
         deserialize_with = "present_int"
     )]
     pub fade_out: Option<i64>,
+    /// Fades of its sound alone, in frames: a frame at a join made by a cut at words, so that it makes no click.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub sound_fade_in: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub sound_fade_out: Option<i64>,
 }
 
 impl ClipItem {
@@ -2376,6 +2389,7 @@ fn pro_item(it: &Item) -> bool {
         || it.fades() != (None, None)
         || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(|c| c.has_grade() || c.has_pick()))
         || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some())
+        || it.sound_fades() != (None, None)
         || matches!(it, Item::Scene(s) if s.shapes.is_some())
         || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some())
         // A curve with handles, wherever the item keeps its keys.

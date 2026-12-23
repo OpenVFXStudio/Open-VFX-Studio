@@ -15,7 +15,7 @@ type Screens =
   | 'app' | 'loading' | 'menu' | 'leaving' | 'saves' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
   | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'usage'
   | 'record' | 'notices' | 'recovery' | 'jobs' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'updates' | 'windowButtons' | 'recording'
-  | 'store' | 'errors'
+  | 'store' | 'errors' | 'chapters'
 
 export const screens: Pick<Messages, Screens> = {
   app: { name: 'Open VFX Studio' },
@@ -216,6 +216,7 @@ export const screens: Pick<Messages, Screens> = {
     tabs: { video: '视频', effects: '效果', colour: '调色', sound: '音频', speed: '速度' },
     kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '序列', blur: '遮挡区域', adjustment: '调整片段' },
     moreSelected: (n) => `另选中 ${n} 个`,
+    onlyThis: '只会更改这一个',
     nothingToSet: '这里没有可更改的内容。',
     project: '项目',
     projectName: '名称',
@@ -786,6 +787,7 @@ export const screens: Pick<Messages, Screens> = {
     previousFrame: '上一帧',
     nextFrame: '下一帧',
     loopAll: '循环播放整个视频',
+    speed: '播放速度',
     loopRange: '循环播放范围',
     volume: '音量',
     mute: '静音',
@@ -858,6 +860,13 @@ export const screens: Pick<Messages, Screens> = {
     },
   },
 
+  chapters: {
+    copy: '复制章节',
+    few: 'YouTube 至少需要 3 个章节。',
+    first: 'YouTube 要求 00:00 处有一个章节。',
+    name: (at: string) => `${at} 的章节需要名称。`,
+    short: (at: string) => `${at} 的章节不足 10 秒，对 YouTube 来说太短。`,
+  },
   timeline: {
     tracks: '轨道',
     resize: '调整时间轴大小',

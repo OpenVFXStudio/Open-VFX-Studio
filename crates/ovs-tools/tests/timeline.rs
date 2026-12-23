@@ -148,6 +148,15 @@ impl Core for World {
             ("GET", "/api/audio/pauses") => Ok(json!({"tracks": ["tp"], "speaks": true,
                 "pauses": if path.contains("min=9&") { json!([]) } else { json!([[15, 45], [60, 90]]) }})),
             ("POST", "/api/render") => Ok(json!({"id": "j1", "kind": "render", "state": "queued"})),
+            // Every edge two frames on.
+            ("POST", "/api/audio/cut-edges") => {
+                let list = body.unwrap()["ranges"].as_array().unwrap();
+                let on = |r: &Value, k: &str| r[k].as_i64().unwrap() + 2;
+                let list = list
+                    .iter()
+                    .map(|r| json!({"start": on(r, "start"), "end": on(r, "end")}));
+                Ok(json!({"ranges": list.collect::<Vec<_>>()}))
+            }
             // Two kept pages: a transition (`kept:ink`) and an effect.
             ("GET", "/api/effects/source") => {
                 Ok(json!({"source": if path.contains("ink") { cuts::INK } else { cuts::GLOW }}))
@@ -476,6 +485,23 @@ async fn get_timeline_says_seconds_beside_the_frames() {
     assert_eq!(t["comments"][0]["atSec"], json!(3.333));
     let r = s.call(&w, "get_timeline", Map::new()).await;
     assert!(!format!("{r:?}").contains("\\n"), "{r:?}");
+}
+
+#[tokio::test]
+async fn get_timeline_gives_the_chapters_for_youtube() {
+    let w = cut();
+    let t = ok(&agent(), &w, "get_timeline", json!({})).await;
+    assert!(t.get("chapters").is_none(), "no chapters, no word of them");
+    w.user(json!([{"op": "setMarker", "sequence": "s1", "marker": "m2", "patch": {"kind": "chapter", "label": "Two"}},
+        {"op": "setMarker", "sequence": "s1", "marker": "m1", "patch": {"kind": "chapter", "label": "One"}}]));
+    // A part was asked for: the chapters are the whole video's all the same.
+    for part in [json!({}), json!({"startSec": 0, "endSec": 1})] {
+        let t = ok(&agent(), &w, "get_timeline", part).await;
+        assert_eq!(
+            t["chapters"],
+            json!({"text": "00:00 One\n00:03 Two", "problem": "YouTube needs three chapters or more."})
+        );
+    }
 }
 
 #[tokio::test]
@@ -1805,6 +1831,39 @@ async fn cut_range_takes_time_out_of_every_track_that_follows_cuts() {
         ]
     );
     assert_eq!(w.edits().len(), 1, "one edit, one undo");
+}
+
+#[tokio::test]
+async fn cut_range_by_the_words_goes_where_the_core_hears_them_end() {
+    let (w, s) = (cut(), agent());
+    let ranges = json!([{"startSec": 0.5, "endSec": 1.5}]);
+    let a = json!({"ranges": ranges, "words": true, "tracks": ["Picture", "Voice"]});
+    let r = ok(&s, &w, "cut_range", a).await;
+    assert_eq!(r["cut"], json!([{"startSec": 0.567, "endSec": 1.567}]));
+    assert_eq!(w.picture()[0], "Picture: a@0+17 b@17+13 c@30+30");
+    let sent = w.sent.lock().unwrap().clone();
+    let asked = sent.iter().find(|(p, _)| p == "/api/audio/cut-edges");
+    assert_eq!(
+        asked.unwrap().1,
+        Some(
+            json!({"sequence": "s1", "ranges": [{"start": 15, "end": 45}], "tracks": ["tp", "tv"]})
+        )
+    );
+    let seq = w.seq();
+    let items = &seq["tracks"][0]["items"];
+    assert_eq!(items[0]["soundFadeOut"], 1);
+    // The next picture has its sound on the voice track: the fade is there.
+    assert!(items[1].get("soundFadeIn").is_none());
+    assert_eq!(seq["tracks"][1]["items"][0]["soundFadeIn"], 1);
+    // Exact seconds stay exact, with no fade.
+    let w = cut();
+    let r = ok(&agent(), &w, "cut_range", json!({"ranges": ranges})).await;
+    assert!(r.get("cut").is_none(), "{r}");
+    assert!(
+        w.seq()["tracks"][0]["items"][0]
+            .get("soundFadeOut")
+            .is_none()
+    );
 }
 
 #[tokio::test]

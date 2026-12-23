@@ -2492,6 +2492,10 @@ function cuts() {
   ] as const) ops(F, `a transition with ${name} is Invalid`, twoClips(), [set('c1', { transition: t('c2', bad) })], { want: 'Invalid' })
   const both = ops(F, 'fades on a clip', twoClips(), [set('c1', { fadeIn: 5, fadeOut: 8, transition: t('c2') })])
   ops(F, 'null takes one fade off', after(both), [set('c1', { fadeIn: null })])
+  const quiet = ops(F, 'fades of the sound alone', twoClips(), [set('c1', { soundFadeIn: 2, soundFadeOut: 1 })])
+  ops(F, 'a split leaves them with the piece whose end they are on', after(quiet), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 12, rightId: 'r1' }])
+  ops(F, 'null takes one of them off', after(quiet), [set('c1', { soundFadeIn: null })])
+  ops(F, 'a scene has no sound to fade alone', mixed(), [set('s1', { soundFadeIn: 1 })], { want: 'Invalid' })
   ops(F, 'a fade of 0 is Invalid', twoClips(), [set('c1', { fadeIn: 0 })], { want: 'Invalid' })
   ops(F, 'a transition on a caption is Invalid', mixed(), [set('k1', { transition: t('c2') })], { want: 'Invalid' })
   ops(F, 'a fade on a nested sequence is Invalid', mixed(), [set('n1', { fadeIn: 5 })], { want: 'Invalid' })
@@ -2514,6 +2518,7 @@ function cuts() {
   const three = (over: Record<string, unknown> = {}) => [v('a', 0, 40, 60, { transition: t('b', over), fadeIn: 10 }), v('b', 60, 100, 30, { transition: t('c', { length: 31, align: 'end' }) }), v('c', 90, 20, 60, { fadeOut: 12, fadeIn: 5 })]
   res(F, 'three clips with a transition on each cut', project, [mk([T('v', 'video', three())])], all)
   res(F, 'the sound cut hard', project, [mk([T('v', 'video', three({ sound: false }))])], all)
+  res(F, 'fades of the sound alone leave the picture, and wait where the clip has a fade or a transition', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { soundFadeIn: 1, soundFadeOut: 1 }), v('b', 60, 100, 30, { soundFadeIn: 1, soundFadeOut: 1, fadeIn: 9, transition: t('c') }), v('c', 90, 20, 60, { soundFadeIn: 1 })])])], all)
   res(F, 'a range that starts and ends inside transitions', project, [mk([T('v', 'video', three())])], { start: 55, end: 82 })
   res(F, 'no footage past either edge', project, [mk([T('v', 'video', [v('a', 0, 200, 100, { transition: t('b') }), v('b', 100, 0, 100)])])], all)
   res(F, 'a transition that waits resolves as none', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 70, 100, 30)])])], all)

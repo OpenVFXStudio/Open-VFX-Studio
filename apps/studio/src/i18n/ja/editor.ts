@@ -290,6 +290,7 @@ export const editorJa: Pick<Messages, Part> = {
     previousFrame: '前のフレーム',
     nextFrame: '次のフレーム',
     loopAll: '動画全体をループ',
+    speed: '再生速度',
     loopRange: '範囲をループ',
     volume: '音量',
     mute: 'ミュート',
