@@ -40,6 +40,13 @@ export function cutGroups(layers: readonly PlayerLayer[], frame: number): { grou
 const TO: Record<string, string> = { right: 'to right', left: 'to left', up: 'to top', down: 'to bottom', 'up-left': 'to top left', 'up-right': 'to top right', 'down-left': 'to bottom left', 'down-right': 'to bottom right' }
 const pct = (n: number): string => `${Math.round(n * 1e6) / 1e4}%`
 
+/** How far a side is pushed, in shares of the frame. */
+export function sideShift(look: CutLook, side: Side): { x: number; y: number } {
+  if (look.how !== 'strip') return { x: 0, y: 0 }
+  const along = (side === 'from' ? look.shift : look.shift - 1) * (look.direction === 'left' || look.direction === 'up' ? -1 : 1)
+  return look.direction === 'left' || look.direction === 'right' ? { x: along, y: 0 } : { x: 0, y: along }
+}
+
 /** How one side is shown: its share, where it is moved to, what of it is uncovered. */
 export function sideStyle(look: CutLook, side: Side): CSSProperties {
   switch (look.how) {
@@ -49,8 +56,8 @@ export function sideStyle(look: CutLook, side: Side): CSSProperties {
     case 'mix':
       return { opacity: side === 'from' ? 1 - look.mix : look.mix }
     case 'strip': {
-      const along = (side === 'from' ? look.shift : look.shift - 1) * (look.direction === 'left' || look.direction === 'up' ? -1 : 1)
-      return { transform: look.direction === 'left' || look.direction === 'right' ? `translateX(${pct(along)})` : `translateY(${pct(along)})` }
+      const by = sideShift(look, side)
+      return { transform: look.direction === 'left' || look.direction === 'right' ? `translateX(${pct(by.x)})` : `translateY(${pct(by.y)})` }
     }
     case 'wipe': {
       const [whole, none] = side === 'to' ? ['#000', 'transparent'] : ['transparent', '#000']

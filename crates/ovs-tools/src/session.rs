@@ -15,7 +15,9 @@ use crate::answers::{project_summary, short_job};
 use crate::models::{Unread, told};
 use crate::schema::validate;
 use crate::subtitles::is_subtitles;
-use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track};
+use crate::timeline::{
+    add_seconds, add_tags, at_sec, blur_track, caption_track, locked_track_text, new_track, size_of,
+};
 use crate::{ClientError, Core, CoreError};
 
 /// What an agent is told when the user has pressed Stop in OVS.
@@ -187,13 +189,19 @@ fn text(t: impl Into<String>) -> CallToolResult {
     ok_result(vec![ContentBlock::text(t)])
 }
 
-/// `JSON.stringify(v, null, 2)`.
+/// JSON for a person to read, as the terminal's `--json` prints it (`JSON.stringify(v, null, 2)`).
 pub fn pretty(v: &Value) -> String {
     serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
+/// JSON in an agent's answer, without line breaks and indents: they made more than half of a long timeline's characters
+/// (200 clips: 82,800 with them, 38,900 without), which the agent pays for and its app cuts off.
+pub(crate) fn compact(v: &Value) -> String {
+    v.to_string()
+}
+
 pub(crate) fn json_result(v: &Value) -> CallToolResult {
-    text(pretty(v))
+    text(compact(v))
 }
 
 /// A scene path as write_scene and add_scene take it: a bare name ("title.tsx") is the file under scenes/. Absolute
@@ -1526,7 +1534,8 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 40] = [
+pub const READ_TOOLS: [&str; 41] = [
+    "find_pauses",
     "measure_loudness",
     "list_luts",
     "read_scopes",
@@ -1672,6 +1681,36 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
             "MCP error -32602: Input validation error: Invalid arguments for tool {name}: {msg}"
         ))
     })
+}
+
+/// The arguments of a call that its tool does not know, and those it does. Most tools go on without them ([`validate`]
+/// leaves them alone); the answer then says so, for `in` instead of `inSec` changes what the edit does.
+fn left_out(name: &str, args: &Map<String, Value>) -> Option<(Vec<String>, Vec<String>)> {
+    let known = schema_of(name)?.get("properties")?.as_object()?;
+    let left: Vec<String> = args
+        .keys()
+        .filter(|k| !known.contains_key(*k))
+        .cloned()
+        .collect();
+    (!left.is_empty()).then(|| (left, known.keys().cloned().collect()))
+}
+
+/// `r` with `ignored` and `takes` in its JSON, or beside it where it has none.
+fn with_left_out(name: &str, args: &Map<String, Value>, mut r: CallToolResult) -> CallToolResult {
+    let Some((left, known)) = left_out(name, args) else {
+        return r;
+    };
+    let said = json!({ "ignored": left, "takes": known });
+    for c in &mut r.content {
+        let Some(text) = c.as_text() else { continue };
+        if let Ok(Value::Object(mut o)) = serde_json::from_str(&text.text) {
+            o.extend(said.as_object().cloned().unwrap_or_default());
+            *c = ContentBlock::text(compact(&Value::Object(o)));
+            return r;
+        }
+    }
+    r.content.push(ContentBlock::text(compact(&said)));
+    r
 }
 
 /// The look, technique and style tools refuse a key their schema does not name (top level, and inside the objects
@@ -2026,7 +2065,7 @@ impl ToolSession {
             Ok(r) => r,
             Err(e) => error_result(&e),
         };
-        self.with_failures(c, r).await
+        self.with_failures(c, with_left_out(name, &args, r)).await
     }
 
     /// `r`, and under it each job this connection started that failed since: an agent that went on with something else
@@ -2655,7 +2694,7 @@ impl ToolSession {
         let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"effects": list}, "expect": version});
         let mut r = self.apply(c, a, vec![op]).await?;
         if r.is_error != Some(true) {
-            r.content.push(ContentBlock::text(pretty(&extra)));
+            r.content.push(ContentBlock::text(compact(&extra)));
         }
         Ok(r)
     }
@@ -2872,11 +2911,18 @@ impl ToolSession {
                 let mut seq = c.request("GET", &path, None).await?;
                 self.note_items(&seq);
                 add_tags(&mut seq);
+                add_seconds(&mut seq, fps_of(&p));
                 Ok(json_result(&seq))
             }
             "get_frame" => {
                 let p = self.project(c).await?;
-                let at = frames(arg_num(a, "atSec").unwrap_or(0.0), fps_of(&p));
+                let Some(at) = arg_num(a, "atSec") else {
+                    return self.frame_sheet(c, a, &seq_or(&p), fps_of(&p)).await;
+                };
+                if ["atSecs", "startSec", "endSec", "count"].iter().any(|k| a.contains_key(*k)) {
+                    return Ok(fail("Invalid: atSec is one moment. Leave it out for several (atSecs, or startSec, endSec and count)."));
+                }
+                let at = frames(at, fps_of(&p));
                 if let Some(item) = arg_str(a, "picked") {
                     return crate::colour::picked_frame(c, &seq_or(&p), &item, at).await;
                 }
@@ -2959,7 +3005,11 @@ impl ToolSession {
                 if ended.as_ref().map_or_else(gone, |_| true) {
                     self.runs.lock().unwrap().retain(|r| r != &id);
                 }
-                Ok(json_result(&ended?))
+                let mut run = ended?;
+                if let Some(b) = self.black_gaps(c, None, (0.0, f64::INFINITY)).await {
+                    run["black"] = b;
+                }
+                Ok(json_result(&run))
             }
             "undo_run" => {
                 let mut body = Map::new();
@@ -3070,7 +3120,7 @@ impl ToolSession {
                         match caption_track(&sq, start, start + duration, fps) {
                             Ok(Some(t)) => t,
                             Ok(None) => {
-                                let (new, track) = new_track(&sq, "caption", None);
+                                let (new, track) = new_track(&sq, "caption", None, size_of(&p));
                                 ops.extend(new);
                                 track
                             }
@@ -3204,7 +3254,7 @@ impl ToolSession {
                 }
                 let mut r = self.apply(c, a, ops).await?;
                 if r.is_error != Some(true) {
-                    r.content.insert(0, ContentBlock::text(pretty(&summary)));
+                    r.content.insert(0, ContentBlock::text(compact(&summary)));
                 }
                 Ok(r)
             }
@@ -3281,6 +3331,7 @@ impl ToolSession {
             "set_ducking" => self.set_ducking(c, a).await,
             "mark_beats" => self.mark_beats(c, a).await,
             "measure_loudness" => self.measure_loudness(c, a).await,
+            "find_pauses" => self.find_pauses(c, a).await,
             "set_loudness" => self.set_loudness(c, a).await,
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
@@ -3315,7 +3366,7 @@ impl ToolSession {
                         let sq = self.sequence(c, &seq_id).await?;
                         blur_track(&sq, start, start + duration).unwrap_or_else(|| {
                             let called = if blur { "Blur" } else { "Adjustment" };
-                            let (new, track) = new_track(&sq, "video", Some(called));
+                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p));
                             ops.extend(new);
                             track
                         })
@@ -3377,7 +3428,7 @@ impl ToolSession {
                 let sq = self.sequence(c, &seq_or(&p)).await?;
                 let kind = arg_str(a, "kind").unwrap_or_default();
                 let name = arg_str(a, "name").filter(|s| !s.is_empty());
-                let (ops, t) = new_track(&sq, &kind, name.as_deref());
+                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p));
                 let r = self.apply(c, a, ops).await?;
                 if r.is_error == Some(true) {
                     return Ok(r);
@@ -3470,7 +3521,7 @@ impl ToolSession {
                 let body = json!({ "item": arg(a, "item"), "query": arg(a, "query"), "atSec": a.get("atSec") });
                 match c.request("POST", "/api/vfx/find", Some(&body)).await {
                     Ok(v) => {
-                        let mut blocks = vec![ContentBlock::text(pretty(&json!({ "objects": v["objects"] })))];
+                        let mut blocks = vec![ContentBlock::text(compact(&json!({ "objects": v["objects"] })))];
                         if let Some(img) = v["image"].as_str().filter(|s| !s.is_empty()) {
                             blocks.push(ContentBlock::image(img.to_string(), "image/png"));
                         }
@@ -4444,6 +4495,15 @@ impl ToolSession {
                 {
                     o.insert("licences".into(), notes);
                 }
+                // A sound has no picture, and a transparent one is not black.
+                let sound = ["wav", "m4a"].iter().any(|f| body["format"] == *f);
+                if !sound && body["alpha"] != json!(true) {
+                    let part = (from.unwrap_or(0.0), to.unwrap_or(f64::INFINITY));
+                    let seq = body["sequence"].as_str().map(str::to_string);
+                    if let Some(b) = self.black_gaps(c, seq, part).await {
+                        job["black"] = b;
+                    }
+                }
                 Ok(json_result(&job))
             }
             "export_queue" => self.export_queue(c, a).await,
@@ -4699,7 +4759,7 @@ impl ToolSession {
         if !next.is_empty() {
             s["next"] = json!(next.join(" "));
         }
-        let mut blocks = vec![ContentBlock::text(pretty(&s))];
+        let mut blocks = vec![ContentBlock::text(compact(&s))];
         for (i, r) in refs.iter().enumerate() {
             let file = r["file"].as_str().unwrap_or_default();
             let kind = r["kind"].as_str().unwrap_or("other");
@@ -4779,14 +4839,18 @@ impl ToolSession {
 
     async fn pending_edits<C: Core>(&self, c: &C) -> Result<CallToolResult, ClientError> {
         let r = c.request("GET", "/api/comments", None).await?;
-        let open: Vec<Value> = r["comments"]
+        let mut open: Vec<Value> = r["comments"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|x| x["status"] == "pending" || x["status"] == "sent")
             .cloned()
             .collect();
-        let mut content = vec![ContentBlock::text(pretty(&Value::Array(open.clone())))];
+        if !open.is_empty() {
+            let (fps, _) = self.fps_info(c).await?;
+            open.iter_mut().for_each(|cm| at_sec(cm, fps));
+        }
+        let mut content = vec![ContentBlock::text(compact(&Value::Array(open.clone())))];
         if r["stopped"].is_object() {
             content.insert(0, ContentBlock::text(STOPPED_TEXT));
         }

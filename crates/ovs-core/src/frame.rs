@@ -34,6 +34,13 @@ fn even(n: f64) -> i64 {
     (2.0 * js_round(n / 2.0)).max(2.0) as i64
 }
 
+/// The size of a frame about `width` wide.
+pub(crate) fn size_at(project: &ovs_project::Project, width: i64) -> (i64, i64) {
+    let w = even(width as f64);
+    let h = even(w as f64 * project.height as f64 / project.width as f64);
+    (w, h)
+}
+
 /// The frame as a PNG.
 pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
     render_as(o, View::Quick, &["-c:v", "png", "-f", "image2"]).await
@@ -76,8 +83,7 @@ async fn render_as(o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8
         View::Quick => o.width.unwrap_or(project.width.min(1920)).min(3840),
         View::Kept { .. } => project.width,
     };
-    let width = even(want as f64);
-    let height = even(width as f64 * project.height as f64 / project.width as f64);
+    let (width, height) = size_at(project, want);
     let range = Range {
         start: o.at,
         end: o.at + 1,

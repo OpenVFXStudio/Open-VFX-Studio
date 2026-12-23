@@ -127,6 +127,7 @@ export const workJa: Pick<Messages, Part> = {
       set_ducking: '声に合わせて音楽の音量を下げる',
       mark_beats: '音楽のビートに印を付ける',
       measure_loudness: 'ラウドネスを測定',
+      find_pauses: '話の間を探す',
       set_loudness: '書き出しのラウドネスを設定',
       set_transform: '位置やサイズを変更',
       set_steady: 'クリップの手ブレを補正',
@@ -265,7 +266,7 @@ export const workJa: Pick<Messages, Part> = {
       missing: {
         state: '未インストール',
         title: (agent) => `このコンピューターに${mid(agent)}がありません`,
-        what: 'インストールしてから、もう一度メッセージを送ってください。',
+        what: '言葉で頼むと動画を編集してくれるエージェントです。インストールしてから、メッセージを送ってください。',
       },
       refused: {
         state: '起動していません',
@@ -275,11 +276,12 @@ export const workJa: Pick<Messages, Part> = {
       tooOld: {
         state: '古いバージョン',
         title: (agent) => `この${mid(agent)}は古いため、OVS では使えません`,
-        what: '更新してから、もう一度メッセージを送ってください。',
+        what: '更新してから、メッセージを送ってください。',
       },
       install: 'インストール',
       update: '更新',
       page: '開発元のページをブラウザーで開きます',
+      takeOther: (agent) => `${lead(agent)}を使う`,
     },
     stopsWork: (agent) => `${lead(agent)}が作業中です。変更すると作業が止まります。`,
     stopAndChange: '変更',

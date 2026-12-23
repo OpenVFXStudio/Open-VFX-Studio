@@ -7,13 +7,14 @@ use ovs_project::{Actor, AssetKind};
 use serde_json::{Value, json};
 
 use super::{
-    After, Found, MadeFor, Method, Target, Vfx, encode_mask, engine, ffmpeg_within, find_clip,
-    pick_model, resolve_target, unless_cancelled,
+    After, Found, MadeFor, Method, Target, Vfx, choice, encode_mask, engine, ffmpeg_within,
+    find_clip, made_with, parts, pick_model, resolve_target, unless_cancelled,
 };
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobError, JobSpec};
 use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
+use crate::models::pictures::REMOVE_OBJECT;
 use crate::service::ProjectService;
 
 /// The index of the clip's track in its sequence.
@@ -183,6 +184,7 @@ pub fn subject_on_top(
     item: &str,
     sequence: Option<&str>,
     target: Option<&Target>,
+    model: Option<&str>,
     actor: Actor,
     run_id: Option<String>,
 ) -> ApiResult<Value> {
@@ -212,6 +214,7 @@ pub fn subject_on_top(
         target,
         method,
         None,
+        model,
         actor,
         run_id,
         After::SubjectOnTop,
@@ -229,6 +232,7 @@ pub fn replace_background(
     sequence: Option<&str>,
     bg: &str,
     target: Option<&Target>,
+    model: Option<&str>,
     actor: Actor,
     run_id: Option<String>,
 ) -> ApiResult<Value> {
@@ -260,6 +264,7 @@ pub fn replace_background(
         target,
         method,
         None,
+        model,
         actor,
         run_id,
         After::ReplaceBackground(bg.to_string()),
@@ -267,7 +272,7 @@ pub fn replace_background(
     Ok(json!(job))
 }
 
-/// Remove object: the target followed through the clip (SAM 2.1), painted out (LaMa) over the clip's range plus
+/// Remove object: the target followed through the clip (SAM 2.1), painted out ([`choice`]) over the clip's range plus
 /// handles, encoded with the source's sound for that range, imported, and the clip switched to it (one entry).
 #[allow(clippy::too_many_arguments)]
 pub fn remove_object(
@@ -277,13 +282,14 @@ pub fn remove_object(
     sequence: Option<&str>,
     target: &Target,
     at_sec: Option<f64>,
+    model: Option<&str>,
     actor: Actor,
     run_id: Option<String>,
 ) -> ApiResult<Job> {
     let f = find_clip(&svc, item, sequence)?;
     refuse_pairs(&svc, &f)?;
     let sam = pick_model(&m, "sam-mask")?;
-    let lama = pick_model(&m, "inpaint")?;
+    let painter = choice::choose(&m, REMOVE_OBJECT, model)?;
     let finder = match target {
         Target::What { .. } => Some(pick_model(&m, "detect")?),
         _ => None,
@@ -322,20 +328,36 @@ pub fn remove_object(
         let r = engine(&m, &ctx, &sam, &out.join("track"), inputs, (0.05, 0.4)).await?;
         let mask = unless_cancelled(&ctx, encode_mask(&f, &out.join("track"), &format!("{rel}/track"), &r)).await?;
         let mask_path = f.dir.join(mask["path"].as_str().unwrap_or_default());
-        ctx.log(format!("Painting it out with {}…", lama.name));
-        let r = engine(&m, &ctx, &lama, &out.join("clean"), json!({
-            "source": src, "mask": { "path": mask_path.to_string_lossy() }, "maskFromSec": mask["maskFromSec"],
-            "fromSec": from, "toSec": to, "fps": f.fps, "dilate": 8 }), (0.4, 0.9)).await?;
-        let file = if f.src_kind == AssetKind::Image {
-            let name = r["files"][0].as_str().unwrap_or("clean.png");
-            std::fs::copy(out.join("clean").join(name), out.join("clean.png")).map_err(JobError::failed)?;
-            "clean.png"
-        } else {
-            ctx.log("Encoding the cleaned video…".to_string());
+        ctx.log(format!("Painting it out with {}…", painter.name));
+        let image = f.src_kind == AssetKind::Image;
+        let file = if image { "clean.png" } else { "clean.mp4" };
+        // The cleaned pictures, as ffmpeg takes them in.
+        let clean = out.join("clean");
+        let pictures: Vec<std::ffi::OsString> = if choice::by_runner(&painter, REMOVE_OBJECT) {
+            let r = engine(&m, &ctx, &painter, &clean, json!({
+                "source": src, "mask": { "path": mask_path.to_string_lossy() }, "maskFromSec": mask["maskFromSec"],
+                "fromSec": from, "toSec": to, "fps": f.fps, "dilate": 8 }), (0.4, 0.9)).await?;
+            if image {
+                let name = r["files"][0].as_str().unwrap_or("clean.png");
+                std::fs::copy(clean.join(name), out.join(file)).map_err(JobError::failed)?;
+            }
             let frames = r["frames"].as_str().unwrap_or("frames/%05d.png");
-            unless_cancelled(&ctx, encode_clean(&ovs_media::frame_pattern(&out.join("clean"), frames), r["fps"].as_f64().unwrap_or(f.fps), &f.src_path, from, to, &out.join("clean.mp4"))).await?;
-            "clean.mp4"
+            let fps = r["fps"].as_f64().unwrap_or(f.fps);
+            vec!["-framerate".into(), fps.to_string().into(), "-i".into(), ovs_media::frame_pattern(&clean, frames)]
+        } else {
+            std::fs::create_dir_all(&clean).map_err(JobError::failed)?;
+            let whole = clean.join("clean.mkv");
+            parts::remove(&m, &ctx, &painter, &f, &mask_path, &clean, &whole, (0.4, 0.9)).await?;
+            if image {
+                parts::still(&ctx, &whole, &out.join(file)).await?;
+            }
+            // Its frame times are rounded to a millisecond: they are laid out anew.
+            vec!["-r".into(), f.fps.to_string().into(), "-i".into(), whole.into()]
         };
+        if !image {
+            ctx.log("Encoding the cleaned video…".to_string());
+            unless_cancelled(&ctx, encode_clean(&pictures, &f.src_path, from, to, &out.join(file))).await?;
+        }
         work.keep();
         // Only the cleaned file is the result: the frames and the mask that found the object go.
         for step in ["clean", "find", "track"] {
@@ -351,6 +373,7 @@ pub fn remove_object(
             }))
         })
         .await
+        .map(|v| made_with(v, &painter))
     }).with_size(size).about(subject)))
 }
 
@@ -459,10 +482,9 @@ fn refuse_pairs(svc: &ProjectService, f: &Found) -> ApiResult<()> {
     Ok(())
 }
 
-/// The cleaned frames plus the source's sound for `from..to` → H.264 (OVS's encoder choice), else MPEG-4.
+/// The cleaned pictures (`-i` with its options) plus the source's sound for `from..to` → H.264 (OVS's encoder choice), else MPEG-4.
 async fn encode_clean(
-    frames: &std::ffi::OsStr,
-    fps: f64,
+    pictures: &[std::ffi::OsString],
     source: &Path,
     from: f64,
     to: f64,
@@ -479,11 +501,8 @@ async fn encode_clean(
     codecs.push(vec!["-c:v", "mpeg4", "-q:v", "2"]);
     let mut last = JobError::failed("no encoder");
     for codec in codecs {
-        let mut args: Vec<std::ffi::OsString> = vec![
-            "-framerate".into(),
-            format!("{fps}").into(),
-            "-i".into(),
-            frames.to_owned(),
+        let mut args = pictures.to_vec();
+        args.extend([
             "-ss".into(),
             format!("{from:.6}").into(),
             "-t".into(),
@@ -494,7 +513,7 @@ async fn encode_clean(
             "0:v".into(),
             "-map".into(),
             "1:a?".into(),
-        ];
+        ]);
         args.extend(codec.iter().map(Into::into));
         args.extend(
             ovs_media::rgb_to_709(codec[1], "yuv420p")

@@ -42,6 +42,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/locks/{item}", axum::routing::delete(locks_release))
         .route("/api/import", post(import))
         .route("/api/frame", get(frame))
+        .route("/api/frame/sheet", get(frame_sheet))
         .route("/api/scenes", post(scenes))
         .route("/api/jobs", get(jobs_list))
         .route("/api/jobs/{id}", get(jobs_get))
@@ -397,6 +398,21 @@ async fn frame(State(app): State<AppState>, uri: Uri) -> ApiResult<Response> {
     let seq = main_sequence(&app, seq)?;
     let png = app.svc.frame(&seq, at, width).await?;
     Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
+}
+
+/// `at`: frame numbers with commas between them, in the order they are laid out.
+async fn frame_sheet(State(app): State<AppState>, uri: Uri) -> ApiResult<Response> {
+    let q = Query::of(&uri);
+    let seq = q.opt_str("sequence")?;
+    let at = q.opt_str("at")?.unwrap_or_default();
+    let at: Vec<i64> = at
+        .split(',')
+        .map(|n| n.trim().parse().ok().filter(|n| *n >= 0))
+        .collect::<Option<_>>()
+        .ok_or_else(|| ApiError::invalid("at: frame numbers >= 0 with commas between them"))?;
+    let seq = main_sequence(&app, seq)?;
+    let jpg = app.svc.frame_sheet(&seq, &at).await?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg")], jpg).into_response())
 }
 
 /// Scene source files: agents may only write under <project>/scenes/ (atomic write).

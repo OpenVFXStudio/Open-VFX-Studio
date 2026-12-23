@@ -155,12 +155,12 @@ fn upsert_codex_block_appends_with_a_separating_newline() {
     };
     assert_eq!(
         upsert_codex_block("a = 1", &l),
-        "a = 1\n\n[mcp_servers.ovs]\ncommand = \"ovs\"\nargs = [\"mcp\"]\n"
+        "a = 1\n\n[mcp_servers.ovs]\ncommand = \"ovs\"\nargs = [\"mcp\"]\ntool_timeout_sec = 600\n"
     );
     // Also: empty file, a quoted-key header with a comment, and env.
     assert_eq!(
         upsert_codex_block("", &l),
-        "[mcp_servers.ovs]\ncommand = \"ovs\"\nargs = [\"mcp\"]\n"
+        "[mcp_servers.ovs]\ncommand = \"ovs\"\nargs = [\"mcp\"]\ntool_timeout_sec = 600\n"
     );
     let env = McpLaunch {
         env: Some(BTreeMap::from([("K".to_string(), "v w".to_string())])),
@@ -171,7 +171,7 @@ fn upsert_codex_block_appends_with_a_separating_newline() {
             "x = 1\n[ mcp_servers . \"ovs\" ] # mine\ncommand = \"old\"\n\n[z]\n",
             &env
         ),
-        "x = 1\n[mcp_servers.ovs]\ncommand = \"ovs\"\nargs = [\"mcp\"]\nenv = { K = \"v w\" }\n\n[z]\n"
+        "x = 1\n[mcp_servers.ovs]\ncommand = \"ovs\"\nargs = [\"mcp\"]\nenv = { K = \"v w\" }\ntool_timeout_sec = 600\n\n[z]\n"
     );
 }
 

@@ -348,9 +348,28 @@ describe('VFX tab', () => {
         : undefined
     render(<VfxPanel />)
     fireEvent.click(screen.getByRole('button', { name: 'Cut out person' }))
-    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Cut out person', job: 'matte', model: 'birefnet' }))
+    await waitFor(() => expect(useNeeds.getState().need).toEqual({ tool: 'Cut out person', job: 'cut-out', model: 'birefnet' }))
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
     expect(calls.some((c) => /install/.test(c.url))).toBe(false)
+  })
+
+  it('names the model of a tool, and lets the person choose between several', async () => {
+    const LAMA = { id: 'big-lama', name: 'LaMa (big)' }
+    const OTHER = { id: 'svor', name: 'SVOR' }
+    let first = LAMA
+    const jobs = () => ({ jobs: { 'remove-object': first === LAMA ? [LAMA, OTHER] : [OTHER, LAMA], 'cut-out': [{ id: 'birefnet', name: 'BiRefNet' }] } })
+    reply = (u, body) => {
+      if (u !== '/api/vfx/models') return undefined
+      if (body?.model === 'svor') first = OTHER
+      return new Response(JSON.stringify(jobs()), { status: 200 })
+    }
+    render(<VfxPanel />)
+    expect(await screen.findByText('Model: BiRefNet')).toBeTruthy()
+    const choice = screen.getByRole('combobox', { name: 'Remove object: Model' }) as HTMLSelectElement
+    expect(choice.value).toBe('big-lama')
+    fireEvent.change(choice, { target: { value: 'svor' } })
+    await waitFor(() => expect(choice.value).toBe('svor'))
+    expect(posts('/api/vfx/models')).toEqual([{ job: 'remove-object', model: 'svor' }])
   })
 
   it('applies a mask a job could not apply', async () => {

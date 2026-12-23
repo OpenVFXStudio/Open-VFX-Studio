@@ -5,9 +5,10 @@ mod cuts;
 
 use std::collections::{HashMap, HashSet};
 
+use base64::Engine;
 use ovs_project::plan::{self, MoveBy, Plan, Stop, Why, new_track_name};
-use ovs_project::{Item, Sequence, TrackKind, parse_json};
-use rmcp::model::CallToolResult;
+use ovs_project::{CaptionLook, Item, Sequence, TrackKind, parse_json};
+use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{Map, Value, json};
 
 use crate::session::{ToolSession, arg, arg_num, arg_str, enc, fail, frames, json_result};
@@ -21,6 +22,12 @@ mod words;
 
 /// How often an edit is planned again when somebody changed the timeline between reading and writing it.
 const PLAN_TRIES: usize = 4;
+
+/// The moments on a sheet of `get_frame` that names no `count`.
+const SHEET_FRAMES: i64 = 9;
+
+/// How many black gaps an answer names one by one.
+const GAPS_TOLD: usize = 5;
 
 /// What every answer about a locked track says to do about it.
 const ASK_FIRST: &str = "The user locked it so that nothing on it changes: ask them before you unlock it \
@@ -123,6 +130,53 @@ pub(crate) fn add_tags(seq: &mut Value) {
         ]);
         new.extend(old);
         *t = Value::Object(new);
+    }
+}
+
+/// Puts `atSec` after the `at` of a marker or a comment.
+pub(crate) fn at_sec(v: &mut Value, fps: f64) {
+    if let Some(at) = v["at"].as_i64() {
+        insert_after(v, "at", [("atSec", json!(sec(at, fps)))]);
+    }
+}
+
+fn insert_after<const N: usize>(v: &mut Value, key: &str, new: [(&str, Value); N]) {
+    let Value::Object(old) = v.take() else {
+        return;
+    };
+    let mut out = Map::new();
+    let mut new = Some(new);
+    for (k, x) in old {
+        let here = k == key;
+        out.insert(k, x);
+        if here && let Some(new) = new.take() {
+            out.extend(new.map(|(k, x)| (k.to_string(), x)));
+        }
+    }
+    *v = Value::Object(out);
+}
+
+/// What a sequence says in frames, in seconds too, as every tool but `apply_ops` takes them: `startSec` and `endSec` of
+/// every item, `atSec` of markers and comments, and `fps` for the rest (keys, words).
+pub(crate) fn add_seconds(seq: &mut Value, fps: f64) {
+    let whole = fps.fract() == 0.0;
+    let rate = if whole { json!(fps as i64) } else { json!(fps) };
+    insert_after(seq, "name", [("fps", rate)]);
+    let tracks = seq["tracks"].as_array_mut().into_iter().flatten();
+    for item in tracks.flat_map(|t| t["items"].as_array_mut().into_iter().flatten()) {
+        // The project's own rule: a clip's length depends on its speed.
+        if let Ok(it) = parse_json::<Item>(item.clone()) {
+            let (start, end) = (sec(it.start(), fps), sec(it.end(), fps));
+            insert_after(
+                item,
+                "start",
+                [("startSec", json!(start)), ("endSec", json!(end))],
+            );
+        }
+    }
+    for list in ["markers", "comments"] {
+        let list = seq[list].as_array_mut().into_iter().flatten();
+        list.for_each(|m| at_sec(m, fps));
     }
 }
 
@@ -235,7 +289,13 @@ pub(crate) fn caption_track(
 
 /// A new track: `(the ops that make it, the track)`. A video track goes right after the last video track in the file, so it is
 /// in front of every picture and does not cover the captions (as the planned edits put theirs); the others to the end.
-pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Value>, TrackRef) {
+/// `size`: the project's picture (`size_of`).
+pub(crate) fn new_track(
+    seq: &Value,
+    kind: &str,
+    name: Option<&str>,
+    size: (i64, i64),
+) -> (Vec<Value>, TrackRef) {
     let n = 1 + tracks_of(seq).iter().filter(|t| t["kind"] == kind).count();
     let parsed = serde_json::from_value(json!(kind)).unwrap_or(ovs_project::TrackKind::Video);
     let track = TrackRef {
@@ -248,7 +308,7 @@ pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Val
     ];
     if kind == "caption" {
         // As the studio's: a look, so its lines are drawn alike in the preview and the export.
-        ops[0]["patch"] = json!({ "look": {} });
+        ops[0]["patch"] = json!({ "look": CaptionLook::fresh(size.0, size.1) });
     }
     if kind == "video" {
         let tracks = tracks_of(seq);
@@ -263,8 +323,14 @@ pub(crate) fn new_track(seq: &Value, kind: &str, name: Option<&str>) -> (Vec<Val
     (ops, track)
 }
 
+/// The project's picture, in pixels.
+pub(crate) fn size_of(project: &Value) -> (i64, i64) {
+    let side = |k: &str| project[k].as_i64().unwrap_or_default();
+    (side("width"), side("height"))
+}
+
 /// Frames as seconds, to the thousandth (enough to come back to the same frame).
-fn sec(f: i64, fps: f64) -> f64 {
+pub(crate) fn sec(f: i64, fps: f64) -> f64 {
     (f as f64 / fps * 1000.0).round() / 1000.0
 }
 
@@ -277,6 +343,8 @@ struct View {
     raw: Value,
     seq: Sequence,
     fps: f64,
+    /// The project's picture.
+    size: (i64, i64),
     assets: Value,
     tracks: Vec<TrackRef>,
 }
@@ -626,6 +694,117 @@ impl ToolSession {
             .await
     }
 
+    /// `get_frame` of several moments: the ones named (`atSecs`), or `count` evenly over a part of the sequence, its first
+    /// and last frame among them. One picture, and the times in words for a reader who cannot make them out on it.
+    pub(crate) async fn frame_sheet<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        seq: &str,
+        fps: f64,
+    ) -> Result<CallToolResult, ClientError> {
+        if a.contains_key("picked") {
+            return Ok(fail("Invalid: picked goes with atSec, one moment."));
+        }
+        let part = ["startSec", "endSec", "count"]
+            .iter()
+            .any(|k| a.contains_key(*k));
+        let at: Vec<i64> = match a.get("atSecs").and_then(Value::as_array) {
+            Some(_) if part => {
+                return Ok(fail(
+                    "Invalid: give atSecs, or startSec, endSec and count, not both.",
+                ));
+            }
+            Some(list) => list
+                .iter()
+                .filter_map(Value::as_f64)
+                .map(|s| frames(s, fps))
+                .collect(),
+            None if part => {
+                let from = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
+                let end = match arg_num(a, "endSec") {
+                    Some(s) => frames(s, fps),
+                    None => {
+                        let s: Sequence = parse_json(self.sequence(c, seq).await?)
+                            .map_err(|e| ClientError::Other(e.to_string()))?;
+                        let items = s.tracks.iter().flat_map(|t| &t.items);
+                        items.map(ovs_project::Item::end).max().unwrap_or(0)
+                    }
+                };
+                let last = end - 1;
+                if last < from {
+                    return Ok(fail(format!(
+                        "Invalid: nothing between {} and {} s.",
+                        sec(from, fps),
+                        sec(end, fps)
+                    )));
+                }
+                let n = arg_num(a, "count").map_or(SHEET_FRAMES, |n| n as i64);
+                let mut at: Vec<i64> = (0..n)
+                    .map(|i| from + ((last - from) * i + (n - 1) / 2) / (n - 1).max(1))
+                    .collect();
+                at.dedup();
+                at
+            }
+            None => {
+                return Ok(fail(
+                    "Invalid: give atSec (one moment), atSecs (several), or startSec, endSec and count (a part).",
+                ));
+            }
+        };
+        let list: Vec<String> = at.iter().map(i64::to_string).collect();
+        let path = format!(
+            "/api/frame/sheet?sequence={}&at={}",
+            enc(seq),
+            list.join(",")
+        );
+        let jpg = c.bytes(&path).await?;
+        let times: Vec<f64> = at.iter().map(|&f| sec(f, fps)).collect();
+        Ok(CallToolResult::success(vec![
+            ContentBlock::image(
+                base64::engine::general_purpose::STANDARD.encode(jpg),
+                "image/jpeg",
+            ),
+            ContentBlock::text(
+                json!({ "atSecs": times, "order": "left to right, then down" }).to_string(),
+            ),
+        ]))
+    }
+
+    /// Where the finished video would be black because no clip or scene lies there, within `part` seconds: a note for
+    /// the end of an answer, or `None` when there is nothing to say (or the sequence could not be read: a note never
+    /// makes a call fail). `seq`: a sequence id, else the main one.
+    pub(crate) async fn black_gaps<C: Core>(
+        &self,
+        c: &C,
+        seq: Option<String>,
+        part: (f64, f64),
+    ) -> Option<Value> {
+        let (fps, main) = self.fps_info(c).await.ok()?;
+        let seq = self.sequence(c, &seq.unwrap_or(main)).await.ok()?;
+        let seq: Sequence = parse_json(seq).ok()?;
+        let found: Vec<(f64, f64)> = ovs_project::black_gaps(&seq)
+            .into_iter()
+            .map(|(s, e)| (sec(s, fps).max(part.0), sec(e, fps).min(part.1)))
+            .filter(|(s, e)| e > s)
+            .collect();
+        if found.is_empty() {
+            return None;
+        }
+        let first = found.iter().take(GAPS_TOLD);
+        let first: Vec<Value> = first
+            .map(|(s, e)| json!({ "startSec": s, "endSec": e }))
+            .collect();
+        let mut out = json!({ "gaps": first });
+        if found.len() > GAPS_TOLD {
+            out["more"] = json!(found.len() - GAPS_TOLD);
+        }
+        out["note"] = json!(
+            "No clip or scene lies there, so the video is black. If it is not meant: close_gap, or a longer clip."
+        );
+        Some(out)
+    }
+
     /// The track `arg` names in `seq` ([`find_track`]).
     pub(crate) async fn track_of<C: Core>(&self, c: &C, seq: &str, arg: &Value) -> Tool<TrackRef> {
         let sq = self.sequence(c, seq).await?;
@@ -654,6 +833,7 @@ impl ToolSession {
         Ok(View {
             tracks: track_refs(&raw),
             fps: p["fps"].as_f64().unwrap_or(30.0),
+            size: size_of(&p),
             assets: p["assets"].take(),
             raw,
             seq,

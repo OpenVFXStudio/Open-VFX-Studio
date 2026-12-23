@@ -248,6 +248,8 @@ export const editorJa: Pick<Messages, Part> = {
     replaceBg: '背景を置き換え',
     noBackgrounds: '背景に使える画像や動画がまだありません。',
     removeObject: '物体を消去',
+    model: 'モデル',
+    modelIs: (name) => `モデル：${name}`,
     removeNone: '先に消したい物体を選択してください。',
     removePicked: '選択した被写体を消去します。',
     removeFound: (n) => `見つかった物体 ${n} を消去します。`,
@@ -402,6 +404,8 @@ export const editorJa: Pick<Messages, Part> = {
     noPlace: (name) => `これ以上動かせません。トラック「${name}」のすぐ隣に次のクリップがあります。`,
     splitNotHere: '分割するには、再生ヘッドを選択中のクリップの上に移動してください。',
     splitNothing: '再生ヘッドの位置に分割できるものがありません。',
+    noClipHere: '再生ヘッドの位置にクリップがありません。',
+    noGapHere: '削除するクリップを選択するか、再生ヘッドをギャップに移動してください。',
     toolbar: 'タイムラインのツール',
     hint: {
       select: 'クリップをドラッグで移動、端をドラッグで長さを変更',

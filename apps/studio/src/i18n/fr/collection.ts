@@ -6,8 +6,8 @@ const f = formatsOf('fr')
 
 export const collectionFr: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Débruitage', 'track-points': 'Suivi de points' },
-    ask: { 'clean-sound': 'retire le bruit autour des voix', 'track-points': 'suit des points dans une vidéo' },
+    cap: { 'clean-sound': 'Débruitage', 'track-points': 'Suivi de points', 'remove-object': 'Effacement d’objets' },
+    ask: { 'clean-sound': 'retire le bruit autour des voix', 'track-points': 'suit des points dans une vidéo', 'remove-object': 'efface des objets d’une vidéo' },
     untried: 'Pas encore essayé sur ce type de PC.',
     tried: (work, card, date) => `Essayé : ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Essayé : ${work}, ${seconds} s (${card}, ${date})`,

@@ -106,6 +106,7 @@ export const appEs = {
       set_ducking: 'Bajar la música con la voz',
       mark_beats: 'Marcar el ritmo de la música',
       measure_loudness: 'Medir la sonoridad',
+      find_pauses: 'Buscar las pausas al hablar',
       set_loudness: 'Fijar la sonoridad de la exportación',
       set_transform: 'Cambiar la posición o el tamaño',
       set_keys: 'Poner fotogramas clave',
@@ -244,7 +245,7 @@ export const appEs = {
       missing: {
         state: 'Sin instalar',
         title: (agent) => `${El(agent)} no está en este equipo`,
-        what: 'Instálalo y vuelve a enviar tu mensaje.',
+        what: 'Este agente edita tu video como le pidas. Instálalo y luego envía tu mensaje.',
       },
       refused: {
         state: 'No se inició',
@@ -254,11 +255,12 @@ export const appEs = {
       tooOld: {
         state: 'Demasiado antiguo',
         title: (agent) => `Esta versión ${del(agent)} es demasiado antigua para OVS`,
-        what: 'Actualízalo y vuelve a enviar tu mensaje.',
+        what: 'Actualízalo y luego envía tu mensaje.',
       },
       install: 'Instalar',
       update: 'Actualizar',
       page: 'Abre la página de su creador en el navegador',
+      takeOther: (agent) => `Usar ${agent}`,
     },
     stopsWork: (agent) => `${El(agent)} está trabajando. Este cambio lo detiene.`,
     stopAndChange: 'Cambiar',
@@ -569,6 +571,8 @@ export const appEs = {
     noPlace: (name) => `No hay más espacio: el clip siguiente de la pista ${name} está justo ahí.`,
     splitNotHere: 'Pon el cabezal sobre el clip seleccionado para dividirlo.',
     splitNothing: 'No hay nada que dividir en el cabezal.',
+    noClipHere: 'No hay ningún clip en el cabezal.',
+    noGapHere: 'Selecciona un clip para eliminarlo o pon el cabezal en un hueco.',
     toolbar: 'Herramientas de la línea de tiempo',
     hint: {
       select: 'Arrastra un clip para moverlo, o su borde para cambiar su duración',

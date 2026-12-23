@@ -18,6 +18,8 @@ export type KeyedRowProps = {
   label: string
   /** The value as stored. */
   keyed: Keyed
+  /** The value while the picture is being dragged, in place of the stored one. */
+  live?: number
   /** The item's key time at the playhead. */
   keyFrame: number
   /** The key times the item shows on the timeline (inclusive, lowest first): the keys the arrows step to. */
@@ -122,7 +124,7 @@ function KeyedRowView(p: KeyedRowProps) {
   const at = editAt ?? p.keyFrame
   // An edit begun on the item keeps its key time; otherwise the playhead decides.
   const onItem = editAt !== null ? within(editAt) : p.onItem
-  const shown = valueAt(p.keyed, at) * factor
+  const shown = (p.live ?? valueAt(p.keyed, at)) * factor
   const frames = keyFrames(p.keyed).filter(within)
   const keyHere = keyed && keyFrames(p.keyed).includes(p.keyFrame)
   const { previous, next } = neighbours(frames, p)
@@ -219,7 +221,7 @@ function KeyedRowView(p: KeyedRowProps) {
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commitText()
-            else if (e.key === 'Escape') {
+            else if (e.key === 'Escape' && text !== null) {
               // Back to the value; leaving the field afterwards keeps nothing.
               setText(null)
               setEditAt(null)

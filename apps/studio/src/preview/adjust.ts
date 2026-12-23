@@ -132,7 +132,7 @@ export function filterMarkup(ps: readonly Primitive[]): string {
 
 /** Whether an adjustment moves or resizes the picture. One kept to drawn shapes changes the look there and moves
  *  nothing. */
-const moves = ({ values: v, shapes }: PlayerLayer): boolean => !shapes?.length && (v.x !== 0 || v.y !== 0 || v.scale !== 1)
+export const moves = ({ values: v, shapes }: PlayerLayer): boolean => !shapes?.length && (v.x !== 0 || v.y !== 0 || v.scale !== 1)
 
 /**
  * The layers with every adjustment's moves worked into the ones beneath it: the picture is scaled about the frame's

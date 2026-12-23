@@ -413,6 +413,16 @@ fn who_pays_is_never_mixed() {
     assert_eq!(provider["base_url"], "https://api.openai.com/v1");
 }
 
+/// The time a tool call may take that the person set in Codex's own settings goes before OVS's.
+#[test]
+fn codex_keeps_the_persons_own_tool_time() {
+    let mut l = CodexLink::new(open(None), true).tool_timeout(Some(1200.0));
+    let id = l.open()[0]["id"].clone();
+    let sent = l.receive(&json!({ "id": id, "result": {} })).send;
+    let ovs = &sent.last().unwrap()["params"]["config"]["mcp_servers.ovs"];
+    assert_eq!(ovs["tool_timeout_sec"], 1200.0);
+}
+
 fn codex_working() -> CodexLink {
     let mut l = CodexLink::new(open(None), false);
     let id = l.open()[0]["id"].clone();
@@ -426,6 +436,8 @@ fn codex_working() -> CodexLink {
     assert_eq!(p["approvalPolicy"], "on-request");
     assert_eq!(p["sandbox"], "workspace-write");
     assert_eq!(p["approvalsReviewer"], "user", "the person answers");
+    // Codex would end a tool call after 60 seconds.
+    assert_eq!(p["config"]["mcp_servers.ovs"]["tool_timeout_sec"], 600.0);
     assert!(p.get("modelProvider").is_none());
     let e = events(
         &mut l,

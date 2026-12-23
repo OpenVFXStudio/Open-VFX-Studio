@@ -153,6 +153,7 @@ export const work: Pick<
       set_ducking: '說話時降低音樂音量',
       mark_beats: '標記音樂的節拍',
       measure_loudness: '測量響度',
+      find_pauses: '尋找說話的停頓',
       set_loudness: '設定匯出響度',
       set_transform: '變更位置或大小',
       set_keys: '設定關鍵影格',
@@ -291,7 +292,7 @@ export const work: Pick<
       missing: {
         state: '未安裝',
         title: (agent) => `這台電腦上沒有 ${agent}`,
-        what: '安裝後再傳送一次訊息。',
+        what: '這個 AI 代理會照你說的剪輯影片。安裝後再傳送訊息。',
       },
       refused: {
         state: '未啟動',
@@ -301,11 +302,12 @@ export const work: Pick<
       tooOld: {
         state: '版本太舊',
         title: (agent) => `${agent} 的版本太舊，OVS 無法使用`,
-        what: '更新後再傳送一次訊息。',
+        what: '更新後再傳送訊息。',
       },
       install: '安裝',
       update: '更新',
       page: '在瀏覽器中開啟原廠網頁',
+      takeOther: (agent) => `使用 ${agent}`,
     },
     stopsWork: (agent) => `${agent} 正在工作。變更後會停止它。`,
     stopAndChange: '變更',
@@ -622,6 +624,8 @@ export const work: Pick<
     noPlace: (name) => `沒有空間了：軌道「${name}」的下一個片段就在旁邊。`,
     splitNotHere: '把播放磁頭移到選取的片段上才能分割。',
     splitNothing: '播放磁頭處沒有可以分割的內容。',
+    noClipHere: '播放磁頭處沒有片段。',
+    noGapHere: '請選取要刪除的片段，或把播放磁頭移到空隙中。',
     toolbar: '時間軸工具',
     hint: {
       select: '拖曳片段來移動，拖曳邊緣來改變長度',
