@@ -23,6 +23,8 @@ export interface SplitterProps {
 export function Splitter({ label, controls, testId, panel, size, range, step, perPx = () => 1, onSize }: SplitterProps) {
   const drag = useRef<{ at: number; from: number; to: number } | null>(null)
   const [dragging, setDragging] = useState(false)
+  // What had the keys before the press: after a drag it has them again, so J K L, Escape and the arrows go on there.
+  const before = useRef<Element | null>(null)
   const flat = panel === 'below'
   const clamp = (v: number) => Math.min(range.max, Math.max(range.min, v))
   const pos = (e: { clientX: number; clientY: number }) => (flat ? e.clientY : e.clientX)
@@ -32,6 +34,8 @@ export function Splitter({ label, controls, testId, panel, size, range, step, pe
     drag.current = null
     setDragging(false)
     if (d) onSize(d.to, true)
+    if (d && d.to !== d.from && before.current instanceof HTMLElement && before.current.isConnected) before.current.focus({ preventScroll: true })
+    before.current = null
   }
   const shown = (v: number) => (range.max <= 1 ? Math.round(v * 100) : Math.round(v))
   return (
@@ -49,6 +53,8 @@ export function Splitter({ label, controls, testId, panel, size, range, step, pe
       // Else the browser looks for something to drag where the press was, once the line has moved away: a media tile.
       onMouseDown={(e) => {
         e.preventDefault()
+        const had = document.activeElement
+        if (had !== e.currentTarget && had !== document.body) before.current = had
         e.currentTarget.focus()
       }}
       onPointerDown={(e) => {
