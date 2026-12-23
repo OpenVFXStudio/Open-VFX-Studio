@@ -6,6 +6,8 @@ import { canFade, cutChosen, CutInspector, FadeRows } from '../panels/CutInspect
 import { KeySection } from '../cut/KeySection'
 import { ShapesSection } from '../cut/ShapesSection'
 import { FollowSection } from '../track/FollowTools'
+import { ReframeSection } from '../track/ReframeSection'
+import { canReframe } from '../track/reframe'
 import { SteadySection } from '../track/SteadySection'
 import { EditsPanel } from '../panels/EditsPanel'
 import { GeneratePanel } from '../panels/GeneratePanel'
@@ -64,6 +66,7 @@ export const INSPECTOR: readonly InspectorSection[] = [
   { id: 'textFields', tab: 'video', name: (m) => m.words.texts.fields, component: TextFields, bare: true, first: true, shows: sceneChosen },
   { id: 'chroma', tab: 'video', name: (m) => m.cut.key, component: KeySection, folded: true, alone: 'picture', shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)!.picture },
   { id: 'shapes', tab: 'video', name: (m) => m.cut.shapes, component: ShapesSection, folded: true, alone: 'looks', shows: (s) => !!inspectedOf(s)?.picture || !!inspectedOf(s)?.looks },
+  { id: 'reframe', tab: 'video', name: (m) => m.reframe.title, component: ReframeSection, folded: true, alone: 'picture', shows: (s) => !!inspectedOf(s) && canReframe(inspectedOf(s)!) },
   { id: 'follow', tab: 'video', name: (m) => m.track.follow.title, component: FollowSection, folded: true, alone: 'picture', shows: (s) => !!inspectedOf(s)?.picture },
   { id: 'steady', tab: 'video', name: (m) => m.track.steady.title, component: SteadySection, folded: true, alone: 'picture', shows: (s) => inspectedOf(s)?.item.type === 'clip' && inspectedOf(s)?.asset?.kind === 'video' },
   { id: 'scopes', tab: 'colour', name: (m) => m.colour.scopes, component: Scopes, first: true, shows: graded },

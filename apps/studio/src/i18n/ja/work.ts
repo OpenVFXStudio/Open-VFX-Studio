@@ -132,6 +132,7 @@ export const workJa: Pick<Messages, Part> = {
       set_transform: '位置やサイズを変更',
       set_steady: 'クリップの手ブレを補正',
       track_object: '被写体に追従させる',
+      reframe: '人物を画面内に収める',
       set_keys: 'キーフレームを設定',
       set_speed: '速度を変更',
       set_grade: 'カラーを変更',

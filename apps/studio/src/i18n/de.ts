@@ -6,6 +6,7 @@ import { editing } from './de/editing'
 import { making } from './de/making'
 import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
 import { pastedDe } from './pasted'
+import { reframeDe } from './reframe'
 import { f } from './de/say'
 import { storageDe } from './de/storage'
 
@@ -23,6 +24,7 @@ export const de: Messages = {
   words: wordsDe,
   spoken: spokenDe,
   pasted: pastedDe,
+  reframe: reframeDe,
   cuts: cutsDe,
   projectSettings: projectDe,
   filters: filtersDe,

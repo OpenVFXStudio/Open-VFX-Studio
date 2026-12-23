@@ -3,6 +3,7 @@
 import type { Messages } from './en'
 import { timelinesZhHant as timelines } from './timelines'
 import { pastedZhHant as pasted } from './pasted'
+import { reframeZhHant as reframe } from './reframe'
 import { kept } from './zh-Hant/kept'
 import { models } from './zh-Hant/models'
 import { picture } from './zh-Hant/picture'
@@ -10,4 +11,4 @@ import { start } from './zh-Hant/start'
 import { storage } from './zh-Hant/storage'
 import { work } from './zh-Hant/work'
 
-export const zhHant: Messages = { ...start, ...picture, ...models, ...kept, ...work, ...storage, pasted, timelines }
+export const zhHant: Messages = { ...start, ...picture, ...models, ...kept, ...work, ...storage, pasted, reframe, timelines }

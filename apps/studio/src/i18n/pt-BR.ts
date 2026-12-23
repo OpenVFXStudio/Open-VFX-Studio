@@ -5,6 +5,7 @@ import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
 import { pastedPtBR } from './pasted'
+import { reframePtBR } from './reframe'
 import { storagePtBR } from './pt-BR/storage'
 
 const f = formatsOf('pt-BR')
@@ -409,6 +410,7 @@ export const ptBR: Messages = {
   words: wordsPtBR,
   spoken: spokenPtBR,
   pasted: pastedPtBR,
+  reframe: reframePtBR,
 
   tabs: { media: 'Mídia', generate: 'Gerar', captions: 'Legendas', vfx: 'VFX', agent: 'Agente', comments: 'Comentários', history: 'Histórico', jobs: 'Tarefas' },
 
@@ -1686,6 +1688,7 @@ export const ptBR: Messages = {
       set_shape_masks: 'Desenhar máscaras',
       set_steady: 'Estabilizar um clipe',
       track_object: 'Rastrear um objeto',
+      reframe: 'Manter alguém no quadro',
       set_blur: 'Alterar uma área desfocada',
       add_marker: 'Adicionar um marcador',
       set_marker: 'Alterar um marcador',

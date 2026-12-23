@@ -4,6 +4,7 @@
 
 import { wordsEn } from './words'
 import { pastedEn } from './pasted'
+import { reframeEn } from './reframe'
 import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
@@ -437,6 +438,8 @@ export const en = {
   spoken: spokenEn,
   /** Paste settings (pasted.ts). */
   pasted: pastedEn,
+  /** Reframe (reframe.ts). */
+  reframe: reframeEn,
 
   tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
@@ -1795,6 +1798,7 @@ export const en = {
       set_shape_masks: 'Draw masks',
       set_steady: 'Steady a clip',
       track_object: 'Follow an object',
+      reframe: 'Keep a person in the frame',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',

@@ -109,11 +109,13 @@ export const trackErrorsKo: typeof trackErrorsEn = {
 export const trackJobsEn = {
   steady: (s: string) => `Steady ${s}`,
   follow: (s: string) => `Follow something in ${s}`,
+  reframe: (s: string) => `Reframe ${s}`,
   /** The steadied file the preview plays. */
   'steady-preview': (s: string) => `Preparing ${s} for playback`,
 }
 export const trackJobsKo: typeof trackJobsEn = {
   steady: (s: string) => `손떨림 보정: ${s}`,
   follow: (s: string) => `따라가기: ${s}`,
+  reframe: (s: string) => `화면 맞추기: ${s}`,
   'steady-preview': (s: string) => `재생 준비: ${s}`,
 }

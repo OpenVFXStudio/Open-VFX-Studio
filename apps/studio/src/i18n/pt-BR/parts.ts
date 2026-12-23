@@ -345,6 +345,7 @@ export const trackErrorsPtBR: typeof trackErrorsEn = {
 export const trackJobsPtBR: typeof trackJobsEn = {
   steady: (s) => `Estabilizar: ${s}`,
   follow: (s) => `Rastrear: ${s}`,
+  reframe: (s) => `Reenquadrar: ${s}`,
   'steady-preview': (s) => `Preparar para reprodução: ${s}`,
 }
 

@@ -22,6 +22,7 @@ import { BlurEditor } from './BlurEditor'
 import { fitted, useShapeMask } from './shapes'
 import { CutTools } from '../cut/CutTools'
 import { FollowPoint } from '../track/FollowPoint'
+import { ReframePoint } from '../track/ReframePoint'
 import { useCut } from '../cut/state'
 import { GradedMedia } from './GradedMedia'
 import { cutProgress, isCutKind } from '@ovs/project/cuts'
@@ -950,6 +951,7 @@ export function Preview() {
           <ControlEditor />
         </div>
         <BeforeBadge />
+        <ReframePoint />
       </div>
       <div ref={bar} className="transport">
         <div className="transport-time">

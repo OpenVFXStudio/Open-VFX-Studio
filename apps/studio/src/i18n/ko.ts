@@ -2,6 +2,7 @@
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
 import { pastedKo } from './pasted'
+import { reframeKo } from './reframe'
 import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
@@ -424,6 +425,7 @@ export const ko: Messages = {
   words: wordsKo,
   spoken: spokenKo,
   pasted: pastedKo,
+  reframe: reframeKo,
 
   tabs: { media: '미디어', generate: '생성', captions: '자막', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
@@ -1691,6 +1693,7 @@ export const ko: Messages = {
       set_shape_masks: '마스크 그리기',
       set_steady: '손떨림 보정하기',
       track_object: '물체 따라가기',
+      reframe: '사람을 화면 안에 두기',
       set_blur: '가린 영역 변경',
       add_marker: '마커 추가',
       set_marker: '마커 변경',

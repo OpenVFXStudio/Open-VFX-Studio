@@ -755,6 +755,7 @@ export const screens: Pick<Messages, Screens> = {
       'export-otio': (s) => `导出 OTIO：${s}`,
       steady: (s) => `防抖：${s}`,
       follow: (s) => `跟踪：${s}`,
+      reframe: (s) => `重新构图：${s}`,
       'steady-preview': (s) => `准备播放：${s}`,
       'clean-sound': (s) => `降噪：${s}`,
     },

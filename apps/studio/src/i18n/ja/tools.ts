@@ -166,5 +166,6 @@ export const trackErrorsJa: typeof trackErrorsEn = {
 export const trackJobsJa: typeof trackJobsEn = {
   steady: (s) => `手ブレ補正: ${s}`,
   follow: (s) => `トラッキング: ${s}`,
+  reframe: (s) => `リフレーム: ${s}`,
   'steady-preview': (s) => `再生の準備: ${s}`,
 }
