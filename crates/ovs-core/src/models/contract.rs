@@ -2,8 +2,8 @@
 //! installed recipe has it does the work (the user's agent makes one with `write_model`). What such a model is given and
 //! what it must give back is fixed here, checked when the recipe comes in, at its try run and at every run after.
 //!
-//! Two jobs: [`CLEAN_SOUND`] (Remove noise in the Sound tab, `crate::noise`), here, and `track-points` (Follow object),
-//! in [`super::points`]. The words an agent reads are in
+//! [`CLEAN_SOUND`] (Remove noise in the Sound tab, `crate::noise`) is here, `track-points` (Follow object) in
+//! [`super::points`], `remove-object` and `cut-out` (the VFX tools) in [`super::pictures`]. The words an agent reads are in
 //! `playbooks/guide/models.md`, "A model for one of OVS's tools": keep the two alike.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::install::Runs;
 use super::recipe::{Input, Recipe, check_inputs};
-use super::{Models, install, points};
+use super::{Models, install, pictures, points};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobCtx, JobError};
 
@@ -46,12 +46,13 @@ pub fn does(r: &Recipe, capability: &str) -> bool {
 
 /// Whether `r` does one of these jobs, so that its try run is OVS's own.
 pub fn is_ours(r: &Recipe) -> bool {
-    does(r, CLEAN_SOUND) || does(r, points::TRACK_POINTS)
+    does(r, CLEAN_SOUND) || does(r, points::TRACK_POINTS) || pictures::job_of(r).is_some()
 }
 
 /// Checks the form of a recipe that names one of these capabilities.
 pub fn check(r: &Recipe) -> Result<(), String> {
     points::check(r)?;
+    pictures::check(r)?;
     if !does(r, CLEAN_SOUND) {
         return Ok(());
     }
@@ -88,7 +89,7 @@ pub fn check(r: &Recipe) -> Result<(), String> {
 
 /// The example of a recipe whose try run is OVS's own: what the agent gave, with what OVS makes for it named.
 pub fn example(recipe: &Value, given: &Map<String, Value>) -> Map<String, Value> {
-    let mut e = points::example(recipe, given);
+    let mut e = pictures::example(recipe, &points::example(recipe, given));
     let ours = recipe["capabilities"]
         .as_array()
         .is_some_and(|c| c.iter().any(|c| c == CLEAN_SOUND));
@@ -280,6 +281,12 @@ pub(crate) async fn try_out(
 ) -> Result<Value, JobError> {
     if does(r, points::TRACK_POINTS) {
         points::try_out(m, ctx, r, dir).await
+    } else if pictures::job_of(r).is_some() {
+        let mut told = json!(null);
+        for job in pictures::JOBS.into_iter().filter(|j| does(r, j)) {
+            told = pictures::try_out(m, ctx, r, job, dir).await?;
+        }
+        Ok(told)
     } else {
         try_sound(m, ctx, r, dir).await
     }

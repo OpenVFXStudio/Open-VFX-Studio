@@ -535,6 +535,12 @@ fn prepare_with(
             recipe.name
         )));
     }
+    if let Some(job) = super::pictures::job_of(&recipe) {
+        return Err(ApiError::invalid(format!(
+            "{} does a VFX tool's work ({job}) on a clip: use remove_object, or make_mask with cutout.",
+            recipe.name
+        )));
+    }
     if !m.installed(id) {
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,

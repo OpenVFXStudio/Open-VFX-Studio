@@ -1,8 +1,10 @@
 //! VFX (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): masks on clips made by jobs (SAM 2.1
 //! tracking, BiRefNet cut-outs), finding objects by words, and the apply rules. People (studio), people through the
 //! agent and the agent on its own all use these same functions.
+mod choice;
 pub mod effects;
 pub mod geometry;
+mod parts;
 pub mod pick;
 pub mod preview;
 pub mod routes;
@@ -20,6 +22,7 @@ use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
+use crate::models::pictures::CUT_OUT;
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
 use crate::track::steady::Steadying;
@@ -611,7 +614,8 @@ pub enum Method {
     Cutout,
 }
 
-/// Starts a mask job for a clip. The result goes on the clip by the apply rules.
+/// Starts a mask job for a clip. The result goes on the clip by the apply rules. `model`: the one to cut out with, for this
+/// time ([`choice`]).
 #[allow(clippy::too_many_arguments)]
 pub fn start_mask(
     m: Arc<Models>,
@@ -622,19 +626,21 @@ pub fn start_mask(
     target: Option<&Target>,
     method: Method,
     at_sec: Option<f64>,
+    model: Option<&str>,
     actor: Actor,
     run_id: Option<String>,
     after: After,
 ) -> ApiResult<Job> {
     let f = find_clip(&svc, item, sequence)?;
-    let recipe = pick_model(
-        &m,
-        if method == Method::Select {
-            "sam-mask"
-        } else {
-            "matte"
-        },
-    )?;
+    let recipe = match (method, model) {
+        (Method::Cutout, _) => choice::choose(&m, CUT_OUT, model)?,
+        (Method::Select, None) => pick_model(&m, "sam-mask")?,
+        (Method::Select, Some(_)) => {
+            return Err(ApiError::invalid(
+                "model is for a cut-out of the main subject: leave it out when a target is given",
+            ));
+        }
+    };
     let finder = match target {
         Some(Target::What { .. }) => Some(pick_model(&m, "detect")?),
         _ => None,
@@ -666,18 +672,22 @@ pub fn start_mask(
                 hint.r#box = Some([b[0], b[1], b[2], b[3]]);
             }
         }
-        let (from, to) = f.mask_range();
-        let mut inputs = hint.inputs();
-        inputs["source"] = json!({ "path": f.src_path.to_string_lossy() });
-        inputs["fromSec"] = json!(from);
-        inputs["toSec"] = json!(to);
-        inputs["fps"] = json!(f.fps);
-        if method == Method::Cutout {
-            inputs["output"] = json!("mask");
-        }
         ctx.log(format!("Making the mask with {}…", recipe.name));
-        let r = engine(&m, &ctx, &recipe, &out, inputs, (0.1, 0.9)).await?;
-        let asset = unless_cancelled(&ctx, encode_mask(&f, &out, &rel, &r)).await?;
+        let asset = if method == Method::Cutout && !choice::by_runner(&recipe, CUT_OUT) {
+            cut_out_asset(&m, &ctx, &recipe, &f, &out, &rel).await?
+        } else {
+            let (from, to) = f.mask_range();
+            let mut inputs = hint.inputs();
+            inputs["source"] = json!({ "path": f.src_path.to_string_lossy() });
+            inputs["fromSec"] = json!(from);
+            inputs["toSec"] = json!(to);
+            inputs["fps"] = json!(f.fps);
+            if method == Method::Cutout {
+                inputs["output"] = json!("mask");
+            }
+            let r = engine(&m, &ctx, &recipe, &out, inputs, (0.1, 0.9)).await?;
+            unless_cancelled(&ctx, encode_mask(&f, &out, &rel, &r)).await?
+        };
         work.keep();
         let _ = std::fs::remove_dir_all(out.join("find"));
         let clip = f.made_for();
@@ -687,7 +697,61 @@ pub fn start_mask(
             Landing::Edit(Box::new(Edit { actor, run_id, edit: What::Mask { made_for: clip, asset, after } }))
         })
         .await
+        .map(|v| made_with(v, &recipe))
     }).with_size(size).about(subject)))
+}
+
+/// A job's result with the model that did it.
+fn made_with(mut result: Value, r: &Recipe) -> Value {
+    if result.is_object() {
+        result["model"] = choice::named(r);
+    }
+    result
+}
+
+/// The mask asset of a cut-out by a model that keeps the contract ([`parts`]).
+async fn cut_out_asset(
+    m: &Models,
+    ctx: &JobCtx,
+    r: &Recipe,
+    f: &Found,
+    out: &Path,
+    rel: &str,
+) -> Result<Value, JobError> {
+    let image = f.src_kind == AssetKind::Image;
+    let made = out.join("mask.mkv");
+    parts::cut_out(m, ctx, r, f, out, &made, (0.1, 0.95)).await?;
+    let name = if image { "mask.png" } else { "mask.mkv" };
+    if image {
+        parts::still(ctx, &made, &out.join(name)).await?;
+        let _ = std::fs::remove_file(&made);
+    }
+    (crate::import::on_disk(&out.join(name)).await).map_err(JobError::failed)?;
+    let (n, (from, _)) = (parts::range(f).frames, f.mask_range());
+    let over = (from, from + n as f64 / f.fps);
+    Ok(mask_asset(
+        f,
+        format!("{rel}/{name}"),
+        n as i64,
+        f.fps,
+        over,
+    ))
+}
+
+/// The asset JSON of a mask of `f`: `n` frames at `fps`, over these seconds of the source.
+fn mask_asset(f: &Found, path: String, n: i64, fps: f64, (from, to): (f64, f64)) -> Value {
+    let image = f.src_kind == AssetKind::Image;
+    json!({
+        "id": ovs_project::new_id("a"),
+        "path": path,
+        "kind": if image { "image" } else { "video" },
+        "durationFrames": if image { 0 } else { n },
+        "srcFps": if image { Value::Null } else { json!(fps) },
+        "width": f.src_size.0, "height": f.src_size.1,
+        "hasAudio": false, "vfr": false, "proxy": null, "meta": {},
+        "role": "mask", "of": f.clip.asset,
+        "maskFromSec": from, "maskToSec": if image { 0.0 } else { to },
+    })
 }
 
 /// Removes the frames `frames` (a pattern in the job's folder `out`) once they are encoded.
@@ -744,17 +808,7 @@ pub(crate) async fn encode_mask(
         .await?;
     }
     clear_frames(out, frames);
-    Ok(json!({
-        "id": ovs_project::new_id("a"),
-        "path": format!("{rel}/{name}"),
-        "kind": if image { "image" } else { "video" },
-        "durationFrames": if image { 0 } else { n },
-        "srcFps": if image { Value::Null } else { json!(fps) },
-        "width": f.src_size.0, "height": f.src_size.1,
-        "hasAudio": false, "vfr": false, "proxy": null, "meta": {},
-        "role": "mask", "of": f.clip.asset,
-        "maskFromSec": from, "maskToSec": if image { 0.0 } else { to },
-    }))
+    Ok(mask_asset(f, format!("{rel}/{name}"), n, fps, (from, to)))
 }
 
 /// Changes or removes a clip's mask (`setItem`).

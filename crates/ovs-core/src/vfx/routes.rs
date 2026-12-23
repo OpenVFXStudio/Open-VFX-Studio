@@ -16,6 +16,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/vfx/mask", post(mask))
         .route("/api/vfx/mask/set", post(set_mask))
+        .route("/api/vfx/models", get(models).post(pick_model))
         .route("/api/vfx/find", post(find))
         .route("/api/vfx/subject-on-top", post(subject_on_top))
         .route("/api/vfx/replace-background", post(replace_background))
@@ -38,7 +39,8 @@ fn target(b: &Value) -> ApiResult<Option<Target>> {
     }
 }
 
-/// `{item, sequence?, target?, method: "select"|"cutout", atSec?, actor?, runId?}` → the mask job.
+/// `{item, sequence?, target?, method: "select"|"cutout", atSec?, model?, actor?, runId?}` → the mask job. `model`: which
+/// of the installed ones cuts out, for this time.
 async fn mask(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let item = f.str("item")?;
@@ -56,6 +58,7 @@ async fn mask(State(app): State<AppState>, Body(b): Body) -> J {
         target(&b)?.as_ref(),
         method,
         b.get("atSec").and_then(Value::as_f64),
+        b.get("model").and_then(Value::as_str),
         actor,
         b.get("runId").and_then(Value::as_str).map(str::to_string),
         super::After::PutOnClip,
@@ -99,6 +102,25 @@ async fn find(State(app): State<AppState>, Body(b): Body) -> J {
     ))
 }
 
+/// The installed models for each tool's job, the one that would do it first.
+async fn models(State(app): State<AppState>) -> J {
+    let m = app.models.clone();
+    let list = tokio::task::spawn_blocking(move || super::choice::list(&m)).await;
+    Ok(Json(list.map_err(|e| ApiError::internal(e.to_string()))?))
+}
+
+/// `{job, model}`: the person's pick (`null` takes it back) → the list as it is then.
+async fn pick_model(State(app): State<AppState>, Body(b): Body) -> J {
+    let job = Fields::of(&b)?.str("job")?;
+    let model = b.get("model").and_then(Value::as_str).map(str::to_string);
+    let m = app.models.clone();
+    let kept = tokio::task::spawn_blocking(move || super::choice::keep(&m, &job, model.as_deref()));
+    Ok(Json(
+        kept.await
+            .map_err(|e| ApiError::internal(e.to_string()))??,
+    ))
+}
+
 async fn offers(State(app): State<AppState>) -> J {
     Ok(Json(json!({ "offers": app.vfx.offers() })))
 }
@@ -112,7 +134,7 @@ async fn dismiss_offer(State(app): State<AppState>, Path(id): Path<String>) -> J
     Ok(Json(json!({ "dismissed": id })))
 }
 
-/// `{item, target?, actor?, runId?}` → the edit, or the mask job that does it.
+/// `{item, target?, model?, actor?, runId?}` → the edit, or the mask job that does it.
 async fn subject_on_top(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let item = f.str("item")?;
@@ -125,12 +147,13 @@ async fn subject_on_top(State(app): State<AppState>, Body(b): Body) -> J {
         &item,
         b.get("sequence").and_then(Value::as_str),
         target(&b)?.as_ref(),
+        b.get("model").and_then(Value::as_str),
         actor,
         b.get("runId").and_then(Value::as_str).map(str::to_string),
     )?))
 }
 
-/// `{item, asset, target?, actor?, runId?}` → the edit, or the mask job that does it.
+/// `{item, asset, target?, model?, actor?, runId?}` → the edit, or the mask job that does it.
 async fn replace_background(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let (item, asset) = (f.str("item")?, f.str("asset")?);
@@ -144,12 +167,13 @@ async fn replace_background(State(app): State<AppState>, Body(b): Body) -> J {
         b.get("sequence").and_then(Value::as_str),
         &asset,
         target(&b)?.as_ref(),
+        b.get("model").and_then(Value::as_str),
         actor,
         b.get("runId").and_then(Value::as_str).map(str::to_string),
     )?))
 }
 
-/// `{item, target, atSec?, actor?, runId?}` → the removal job.
+/// `{item, target, atSec?, model?, actor?, runId?}` → the removal job.
 async fn remove_object(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let item = f.str("item")?;
@@ -164,6 +188,7 @@ async fn remove_object(State(app): State<AppState>, Body(b): Body) -> J {
         b.get("sequence").and_then(Value::as_str),
         &t,
         b.get("atSec").and_then(Value::as_f64),
+        b.get("model").and_then(Value::as_str),
         actor,
         b.get("runId").and_then(Value::as_str).map(str::to_string),
     )?)))

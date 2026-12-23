@@ -1155,7 +1155,9 @@ pub async fn store(m: &Models, q: &StoreQuery) -> Value {
             && (!q.verified_only || c.source == Source::Verified)
             // Hugging Face found these by the category's own task (a category without a runner: its cards name none).
             && q.capability.as_ref().is_none_or(|cap| {
-                c.capabilities.iter().any(|x| x == cap) || &c.kind == cap || searched.contains(&c.id)
+                let other = super::pictures::other_name(cap);
+                let does = |x: &String| x == cap || Some(x.as_str()) == other;
+                c.capabilities.iter().any(does) || &c.kind == cap || searched.contains(&c.id)
             })
             && (text.is_empty()
                 || searched.contains(&c.id)
