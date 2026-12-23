@@ -1,4 +1,4 @@
-"""Following a thing through a clip (SAM 2): the clip's frames stay off the graphics card."""
+"""Following a thing through a clip (SAM 2): the clip's frames are not kept on the graphics card."""
 
 import types
 import unittest
@@ -6,42 +6,37 @@ import unittest
 from ovs_engine.runners import sam_mask
 
 
-class Session:
-    def __init__(self, **kw):
-        self.kw, self.frames = kw, []
-
-    def add_new_frame(self, pixels, frame_idx=None):
-        self.frames.append((frame_idx, pixels))
+class Pixels(str):
+    def to(self, dtype):
+        return f"{self} as {dtype}"
 
 
 class Processor:
-    """The parts of the video processor used: how many pictures it was given at once, and the session's devices."""
+    """The parts of the video processor used: which pictures it made ready, and how the session was asked for."""
 
     def __init__(self):
-        self.at_once, self.session = [], None
+        self.ready, self.asked = [], None
 
     def video_processor(self, videos, device, return_tensors):  # noqa: ARG002 - as the real one is called
-        self.at_once.append(len(videos))
-        return types.SimpleNamespace(pixel_values_videos=[[f"{v}@{device}" for v in videos]])
+        self.ready += videos
+        return types.SimpleNamespace(pixel_values_videos=[[Pixels(f"{v}@{device}") for v in videos]])
 
     def init_video_session(self, **kw):
-        self.session = Session(**kw)
-        return self.session
+        self.asked = kw
+        return types.SimpleNamespace()
 
 
 class FramesOffTheCard(unittest.TestCase):
-    def test_frames_are_made_ready_a_few_at_a_time_and_kept_in_memory(self):
+    def test_a_frame_is_made_ready_when_it_is_asked_for(self):
         proc = Processor()
-        images = [f"p{i}" for i in range(20)]
-        s = sam_mask.session_of(proc, images, (64, 48), "cuda", "half")
-        self.assertEqual(sum(proc.at_once), 20)
-        self.assertLessEqual(max(proc.at_once), 8)
-        self.assertEqual(s.frames, [(i, f"p{i}@cuda") for i in range(20)])
+        s = sam_mask.session_of(proc, [f"p{i}" for i in range(20)], (64, 48), "cuda", "half")
+        self.assertEqual(proc.ready, [])
+        self.assertEqual(len(s.processed_frames), 20)
+        self.assertEqual(s.processed_frames[7], "p7@cuda as half")
+        self.assertEqual(proc.ready, ["p7"])
         self.assertEqual((s.video_width, s.video_height), (64, 48))
-        self.assertEqual((s.kw["inference_device"], s.kw["dtype"]), ("cuda", "half"))
-        # What grows with the clip's length: its frames, and what was found on each.
-        self.assertEqual((s.kw["video_storage_device"], s.kw["inference_state_device"]), ("cpu", "cpu"))
-        self.assertNotIn("video", s.kw)
+        # What is found on each frame grows with the clip too.
+        self.assertEqual(proc.asked, {"inference_device": "cuda", "inference_state_device": "cpu", "dtype": "half"})
 
 
 if __name__ == "__main__":
