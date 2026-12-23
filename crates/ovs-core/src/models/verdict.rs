@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use super::gpu::platform_key;
+use super::gpu::{has_own_memory, platform_key};
 use super::sysinfo::SystemInfo;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -143,7 +143,7 @@ pub fn verdict(c: &Candidate, s: &SystemInfo) -> Verdict {
         "none"
     } else if s.gpu.vram_gb >= c.vram_gb {
         "fits"
-    } else if s.gpu.vram_gb >= 0.5 * c.vram_gb && s.ram_gb >= c.vram_gb {
+    } else if s.gpu.vram_gb >= 0.5 * c.vram_gb && s.ram_gb >= c.vram_gb && has_own_memory(&s.gpu) {
         "tight"
     } else {
         "tooBig"
@@ -381,6 +381,20 @@ mod tests {
         // tight: 40 GB need, 24 GB GPU, 64 GB RAM → runs slowly
         let v = row(cand(40.0, 10.0), &sys(24.0, 64.0, 300.0));
         assert_eq!((v.status, v.reasons.gpu.fit), (Status::Slow, "tight"));
+        // a Mac has one memory: 24 GB need, 21.3 GB for models, and the 32 GB are the same ones → too big
+        let mac = SystemInfo {
+            os: "macos".into(),
+            gpu: Gpu::apple("Apple M1 Pro", 32.0).unwrap(),
+            ..sys(0.0, 32.0, 300.0)
+        };
+        let untested = BTreeMap::from([("mac".to_string(), "untested".to_string())]);
+        let on_mac = |need| Candidate {
+            platforms: untested.clone(),
+            ..cand(need, 10.0)
+        };
+        let v = row(on_mac(24.0), &mac);
+        assert_eq!((v.status, v.reasons.gpu.fit), (Status::TooBig, "tooBig"));
+        assert_eq!(row(on_mac(20.0), &mac).status, Status::Installable);
         // the recipe itself says slower here
         let mut slower = BTreeMap::new();
         slower.insert("windows-nvidia".to_string(), "slower".to_string());

@@ -202,7 +202,7 @@ async fn setup() -> Setup {
     }
     let engine = Arc::new(FakeEngine::default());
     let home = Tmp::new("ovs-home-");
-    let models = Arc::new(Models::new(
+    let models = Arc::new(crate::common::models(
         rec.path().to_path_buf(),
         PathBuf::from("engine"),
         home.path().to_path_buf(),

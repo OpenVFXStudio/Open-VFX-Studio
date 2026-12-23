@@ -731,7 +731,7 @@ pub async fn submit(
     };
     super::storage::room(&m, &r.name, files_gb, env_gb).await?;
     let backend = m.gpu().await.backend();
-    let packages = super::download::packages(&m.paths, &next_env, &r, None, backend);
+    let packages = super::download::packages(&m.paths, &next_env, &r, None, m.place(), backend);
     let here = super::download::Download::new(files_gb, packages);
     let request = AgentRequest {
         model: r.id.clone(),
@@ -882,7 +882,7 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
             match tried {
                 Ok(mut output) => {
                     // It ran here: it works on this PC's platform (other platforms keep what the recipe says).
-                    let here = super::gpu::platform_key(std::env::consts::OS, &m.gpu().await);
+                    let here = super::gpu::platform_key(m.place().os, &m.gpu().await);
                     mark_works_on(&folder(&m.paths, &id).join("next"), &here)
                         .map_err(JobError::failed)?;
                     promote(&m.paths, &id).map_err(JobError::failed)?;

@@ -21,6 +21,16 @@ impl Gpu {
         }
     }
 
+    /// A Mac's: `chip` (`Apple M1 Pro`), with the two thirds of the memory that models may take. The rest is macOS's and
+    /// the programs': there is one memory for everything.
+    pub fn apple(chip: &str, ram_gb: f64) -> Option<Gpu> {
+        (chip.starts_with("Apple") && ram_gb > 0.0).then(|| Gpu {
+            vendor: "apple".into(),
+            name: chip.into(),
+            vram_gb: (ram_gb * 2.0 / 3.0 * 10.0).round() / 10.0,
+        })
+    }
+
     /// What models run on: `cuda` (NVIDIA), `mps` (Apple Silicon) or `cpu`. AMD and Intel GPUs have no backend yet
     /// (spec: local models beyond NVIDIA), so their models run on the CPU.
     pub fn backend(&self) -> &'static str {
@@ -30,6 +40,11 @@ impl Gpu {
             _ => "cpu",
         }
     }
+}
+
+/// A model too big for `gpu` can keep parts in the RAM and run slower. Not on a Mac, whose GPU shares the one memory.
+pub fn has_own_memory(gpu: &Gpu) -> bool {
+    gpu.vendor != "apple"
 }
 
 /// `OVS_GPU=none` hides the GPU: OVS then works as on a PC without one (the CPU-only check on a PC that has one).
@@ -161,7 +176,7 @@ pub fn fit(r: &Recipe, os: &str, gpu: &Gpu) -> &'static str {
     }
     if gpu.vram_gb >= r.vram_gb {
         "fits"
-    } else if gpu.vram_gb >= r.vram_gb * 0.5 {
+    } else if gpu.vram_gb >= r.vram_gb * 0.5 && has_own_memory(gpu) {
         "tight"
     } else {
         "tooBig"
@@ -274,6 +289,20 @@ HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bf
     }
 
     #[test]
+    fn a_macs_gpu_is_its_chip_with_two_thirds_of_the_memory() {
+        let g = Gpu::apple("Apple M1 Pro", 32.0).unwrap();
+        assert_eq!(
+            (g.vendor.as_str(), g.name.as_str(), g.vram_gb),
+            ("apple", "Apple M1 Pro", 21.3)
+        );
+        assert_eq!(g.backend(), "mps");
+        // An Intel Mac: PyTorch has no build for it.
+        assert_eq!(Gpu::apple("Intel(R) Core(TM) i7-9750H CPU", 16.0), None);
+        assert_eq!(Gpu::apple("", 32.0), None);
+        assert_eq!(Gpu::apple("Apple M1", 0.0), None);
+    }
+
+    #[test]
     fn on_the_cpu_a_recipe_runs_only_where_it_says_so() {
         let cpu: Recipe = serde_json::from_value(json!({
             "id": "x", "name": "X", "kind": "captions", "license": "MIT", "commercial": true, "vramGb": 6, "diskGb": 1,
@@ -332,5 +361,10 @@ HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bf
         };
         assert_eq!(fit(&r(16.0), "windows", &amd), "unsupported");
         assert_eq!(fit(&r(16.0), "macos", &g(64.0)), "unsupported"); // no "mac" entry
+        // A Mac has one memory: what does not fit in the models' share has no other to run from.
+        let mut mac = r(16.0);
+        mac.platforms.insert("mac".into(), "untested".into());
+        let of = |ram| fit(&mac, "macos", &Gpu::apple("Apple M1", ram).unwrap());
+        assert_eq!((of(32.0), of(18.0)), ("fits", "tooBig"));
     }
 }

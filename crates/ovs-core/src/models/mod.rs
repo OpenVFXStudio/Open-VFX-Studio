@@ -303,6 +303,8 @@ pub struct Models {
     gpu: OnceCell<Gpu>,
     /// Tests fix the PC's specs here.
     system_override: std::sync::Mutex<Option<sysinfo::SystemInfo>>,
+    /// The system models are chosen for ([`Models::place`]).
+    place: std::sync::Mutex<sysinfo::Place>,
     /// Hugging Face repositories read recently (search results need each one's files), for a few minutes.
     pub(crate) hub_cache:
         std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, hub::HfRepo)>>,
@@ -379,6 +381,7 @@ impl Models {
             engines: Arc::new(engine::Engines::new()),
             gpu: cell,
             system_override: std::sync::Mutex::new(None),
+            place: std::sync::Mutex::new(sysinfo::Place::HERE),
             hub_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             addon_search_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             addon_search_failed: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -522,7 +525,20 @@ impl Models {
     }
 
     pub fn set_system_for_tests(&self, s: Option<sysinfo::SystemInfo>) {
+        if let Some(s) = &s {
+            self.play_for_tests(sysinfo::Place::named(&s.os));
+        }
         *self.system_override.lock().unwrap() = s;
+    }
+
+    /// The system models are chosen, locked and judged for: this one, but in a test that plays another PC.
+    pub fn place(&self) -> sysinfo::Place {
+        *self.place.lock().unwrap()
+    }
+
+    /// Plays a PC with another system, for what is asked of it about models. Say it before the first question.
+    pub fn play_for_tests(&self, at: sysinfo::Place) {
+        *self.place.lock().unwrap() = at;
     }
 
     pub fn recipe(&self, id: &str) -> Option<Recipe> {
@@ -692,9 +708,9 @@ impl Models {
         if let Some(s) = self.system_override.lock().unwrap().as_ref() {
             return s.gpu.clone();
         }
-        let spawner = self.spawner.clone();
+        let (at, spawner) = (self.place(), self.spawner.clone());
         self.gpu
-            .get_or_init(|| async move { detect_gpu(spawner).await.unwrap_or_else(Gpu::none) })
+            .get_or_init(|| async move { detect_gpu(at, spawner).await.unwrap_or_else(Gpu::none) })
             .await
             .clone()
     }
@@ -773,11 +789,11 @@ impl Models {
             return s;
         }
         let gpu = self.gpu().await;
-        let paths = self.paths.clone();
-        tokio::task::spawn_blocking(move || sysinfo::read(&paths.hf(), gpu))
+        let (at, paths) = (self.place(), self.paths.clone());
+        tokio::task::spawn_blocking(move || sysinfo::read(&paths.hf(), at.os, gpu))
             .await
             .unwrap_or_else(|_| sysinfo::SystemInfo {
-                os: std::env::consts::OS.into(),
+                os: at.os.into(),
                 gpu: Gpu::none(),
                 ram_gb: 0.0,
                 free_disk_gb: 0.0,
@@ -794,7 +810,7 @@ impl Models {
         let family = r.family.as_deref().and_then(|id| self.family(id));
         let mut r = r.clone();
         r.vram_gb = verdict::needs(&r, family.as_ref(), sys, prefs).0;
-        gpu::fit(&r, std::env::consts::OS, &sys.gpu)
+        gpu::fit(&r, self.place().os, &sys.gpu)
     }
 
     pub async fn list(&self) -> (Gpu, Vec<ModelStatus>) {
@@ -845,7 +861,7 @@ impl Models {
                         installed: false,
                         download: None,
                         unchecked: false,
-                        fit: gpu::fit(&r, std::env::consts::OS, &gpu),
+                        fit: gpu::fit(&r, self.place().os, &gpu),
                         agent_state: Some("notWorkingYet"),
                         agent_error: error,
                         note: agent::note_of(&r),
@@ -865,12 +881,18 @@ impl Models {
     }
 }
 
-/// This PC's GPU: none when `OVS_GPU=none` hides it; else NVIDIA from `nvidia-smi` (shipped with the driver); else,
+/// The GPU of this PC, whose system is `at`: none when `OVS_GPU=none` hides it; on a Mac its chip; else NVIDIA from `nvidia-smi` (shipped with the driver); else,
 /// on Windows, a discrete AMD or Intel GPU from the registry's display adapters (their models run on the CPU for
 /// now, but the PC says which GPU it has). `None` when there is none it can name.
-async fn detect_gpu(spawner: Arc<dyn Spawner>) -> Option<Gpu> {
+async fn detect_gpu(at: sysinfo::Place, spawner: Arc<dyn Spawner>) -> Option<Gpu> {
     if gpu::hidden() {
         return None;
+    }
+    if at.os == "macos" {
+        let (chip, ram) = tokio::task::spawn_blocking(sysinfo::chip_and_ram)
+            .await
+            .ok()?;
+        return Gpu::apple(&chip, ram);
     }
     let smi = SpawnSpec::new("nvidia-smi").args([
         "--query-gpu=name,memory.total",
@@ -882,7 +904,7 @@ async fn detect_gpu(spawner: Arc<dyn Spawner>) -> Option<Gpu> {
     {
         return Some(g);
     }
-    if cfg!(windows) {
+    if at.os == "windows" {
         let reg = SpawnSpec::new("reg").args(["query", gpu::WINDOWS_ADAPTERS_KEY, "/s"]);
         return read_stdout(spawner, reg)
             .await
@@ -955,5 +977,22 @@ mod tests {
         let names = ["PATH", "UV_INDEX_URL", "Pip_Extra_Index_Url", "MY_UV_X"];
         let got = uv_settings(names.iter().map(std::ffi::OsString::from));
         assert_eq!(got, ["UV_INDEX_URL", "Pip_Extra_Index_Url"]);
+    }
+
+    /// A Mac's GPU is its chip, and there are packages for it: what the store offers can be installed.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn this_macs_gpu_is_its_chip() {
+        use super::{detect_gpu, locks, sysinfo};
+        let at = sysinfo::Place::HERE;
+        let g = detect_gpu(at, crate::process::real_spawner()).await;
+        if at.arch != "aarch64" {
+            assert_eq!(g, None);
+            return;
+        }
+        let g = g.unwrap();
+        assert_eq!((g.vendor.as_str(), g.backend()), ("apple", "mps"));
+        assert!(g.name.starts_with("Apple") && g.vram_gb > 4.0, "{g:?}");
+        assert!(locks::of(at, g.backend()).is_some());
     }
 }

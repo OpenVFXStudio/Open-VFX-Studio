@@ -73,7 +73,7 @@ async fn boot() -> (Core, Arc<Models>, Tmp) {
     let (recipes, families) = recipes_and_families(tmp.path());
     let home = Tmp::new("ovs-home-");
     let models = Arc::new(
-        Models::new(
+        crate::common::models(
             recipes,
             PathBuf::from("engine"),
             home.path().to_path_buf(),

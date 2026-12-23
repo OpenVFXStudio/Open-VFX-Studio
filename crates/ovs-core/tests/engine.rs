@@ -363,7 +363,7 @@ impl ovs_core::agent_install::Fetch for NoFetch {
 
 fn system(vram: f64, ram: f64) -> ovs_core::models::sysinfo::SystemInfo {
     ovs_core::models::sysinfo::SystemInfo {
-        os: std::env::consts::OS.to_string(),
+        os: crate::common::nvidia_pc().os.to_string(),
         gpu: ovs_core::models::gpu::Gpu {
             vendor: "nvidia".into(),
             name: "NVIDIA Test GPU".into(),
@@ -395,7 +395,7 @@ fn family_root() -> Tmp {
 }
 
 fn new_models(root: &Tmp, home: &Tmp, gpu: &Arc<FakeGpu>, ram_gb: f64) -> Arc<Models> {
-    let m = Arc::new(Models::new(
+    let m = Arc::new(crate::common::models(
         root.path().join("recipes"),
         PathBuf::from("engine"),
         home.path().to_path_buf(),

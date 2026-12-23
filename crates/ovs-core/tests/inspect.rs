@@ -244,7 +244,7 @@ fn flux_hub(gated: Value) -> Vec<(String, Option<Value>)> {
 
 fn system(vram: f64, ram: f64) -> SystemInfo {
     SystemInfo {
-        os: std::env::consts::OS.to_string(),
+        os: crate::common::nvidia_pc().os.to_string(),
         gpu: ovs_core::models::gpu::Gpu {
             vendor: "nvidia".into(),
             name: "Test GPU".into(),
@@ -265,7 +265,7 @@ struct Setup {
 async fn setup(hub: Arc<Hub>, sys: SystemInfo) -> Setup {
     let recipes = Tmp::new("ovs-recipes-");
     let home = Tmp::new("ovs-home-");
-    let models = Arc::new(Models::new(
+    let models = Arc::new(crate::common::models(
         recipes.path().to_path_buf(),
         PathBuf::from("engine"),
         home.path().to_path_buf(),

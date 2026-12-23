@@ -14,6 +14,31 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
+/// The PC with an NVIDIA card that the model tests play: one with this system, but on a Mac, which never has such a card,
+/// one with Windows. Folders and programs stay this system's own.
+pub fn nvidia_pc() -> ovs_core::models::sysinfo::Place {
+    use ovs_core::models::sysinfo::Place;
+    if cfg!(target_os = "macos") {
+        Place::WINDOWS
+    } else {
+        Place::HERE
+    }
+}
+
+/// The models of [`nvidia_pc`]. (A `gpu` of `None` is asked for as there: `nvidia-smi`, through the spawner.)
+pub fn models(
+    recipes_dir: PathBuf,
+    engine_src: PathBuf,
+    home: PathBuf,
+    spawner: std::sync::Arc<dyn ovs_core::process::Spawner>,
+    fetch: std::sync::Arc<dyn ovs_core::agent_install::Fetch>,
+    gpu: Option<ovs_core::models::gpu::Gpu>,
+) -> ovs_core::models::Models {
+    let m = ovs_core::models::Models::new(recipes_dir, engine_src, home, spawner, fetch, gpu);
+    m.play_for_tests(nvidia_pc());
+    m
+}
+
 /// A temp folder removed on drop.
 pub struct Tmp(pub PathBuf);
 
@@ -25,7 +50,13 @@ impl Tmp {
             fastrand::u32(..)
         ));
         std::fs::create_dir_all(&d).unwrap();
-        Tmp(d)
+        // By its own name: a Mac's temp folder is under `/var`, a link to `/private/var`, which is what OVS keeps of a
+        // folder that was chosen. (Windows' answer has a prefix of its own.)
+        Tmp(if cfg!(windows) {
+            d
+        } else {
+            d.canonicalize().unwrap()
+        })
     }
     pub fn path(&self) -> &Path {
         &self.0
