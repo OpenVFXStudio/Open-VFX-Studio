@@ -10,6 +10,7 @@ import { addAsset, ASSET_DRAG_TYPE } from '../panels/MediaPanel'
 import { carry } from '../timeline/incoming'
 import { useStudio } from '../store'
 import { findMedia } from './find'
+import { letGo } from '../ui/letGo'
 import '../styles/library.css'
 
 export function SoundLibrary() {
@@ -21,7 +22,7 @@ export function SoundLibrary() {
   const ask = useRef(0)
   const stop = () => {
     ask.current++
-    player.current?.pause()
+    if (player.current) letGo(player.current)
     player.current = null
     setHeard(null)
   }

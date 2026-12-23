@@ -90,6 +90,24 @@ describe('the switch', () => {
     expect(posted[2]).toEqual(['/api/smooth', { ...ask, on: false }])
   })
 
+  it('with several clips chosen the switch is for all that have a speed', async () => {
+    const shown = show(0.5)
+    const s = useStudio.getState()
+    const sequences = structuredClone(s.sequences)
+    const t = sequences.get(s.currentSequence!)!.tracks.find((x) => x.items.some((i) => i.id === 'clipA'))!
+    const at = t.items.findIndex((i) => i.id === 'clipA')
+    act(() => useStudio.setState({ sequences, selection: ['clipB', 'clipA'] }))
+    render(shown)
+    fireEvent.click(await smooth())
+    expect(posted[0]![1]).toMatchObject({ items: ['clipB'], on: true })
+    const next = structuredClone(sequences)
+    next.get(s.currentSequence!)!.tracks.find((x) => x.id === t.id)!.items[at] = withSpeed(t.items[at] as ClipItem, 0.25, null)
+    act(() => useStudio.setState({ sequences: next }))
+    fireEvent.click(await smooth())
+    expect(posted[1]![1]).toMatchObject({ items: ['clipB', 'clipA'], on: true })
+    act(() => useStudio.setState({ selection: [] }))
+  })
+
   it('without a model it says so and the press opens the card; the file’s own frames need none', async () => {
     status = { ...status, model: null }
     render(show(0.5))

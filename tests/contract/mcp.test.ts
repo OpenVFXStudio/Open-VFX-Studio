@@ -11,7 +11,7 @@ const STALE_TEXT = 'The user changed or is holding this item; call get_timeline 
 const TOOLS = [
   'get_project', 'get_timeline', 'get_frame', 'list_assets', 'import_media', 'move_to_folder', 'edit_folder', 'remove_media', 'relink_media', 'get_pending_edits', 'get_recovery', 'resolve_pending_edit',
   'begin_run', 'end_run', 'undo_run', 'add_clip', 'add_scene', 'write_scene', 'get_scene_example', 'get_guide', 'add_caption', 'set_captions', 'add_marker', 'set_marker', 'delete_marker', 'add_track', 'move_track', 'delete_track', 'apply_ops', 'render', 'export_queue', 'get_job', 'cancel_job', 'export_otio', 'list_models', 'find_models', 'install_model', 'inspect_model', 'install_hf_model', 'find_addons', 'install_addon', 'list_addons', 'install_scene_package', 'write_model', 'write_family', 'set_model_guide', 'generate', 'find_objects', 'make_mask', 'set_mask', 'subject_on_top', 'replace_background', 'remove_object', 'upscale_clip', 'make_control_map', 'get_recipe', 'make_again', 'list_looks', 'save_look', 'update_look', 'rename_look', 'run_pipeline', 'save_technique', 'list_techniques', 'run_technique', 'update_technique', 'rename_technique', 'get_control_map', 'set_pose', 'run_chain', 'get_status', 'list_projects', 'open_project', 'new_project', 'list_recording_sources', 'start_recording', 'get_recording', 'stop_recording',
-  'move_item', 'trim_item', 'split_item', 'delete_item', 'move_items', 'ripple_delete', 'cut_range', 'close_gap', 'insert_gap', 'duplicate_items', 'detach_audio', 'set_transition', 'remove_transition', 'set_fade', 'set_volume', 'level_audio', 'set_loudness', 'measure_loudness', 'find_pauses', 'mark_beats', 'set_ducking', 'set_sound', 'remove_noise', 'set_master', 'set_transform', 'set_keys', 'set_chroma_key', 'set_shape_masks', 'set_steady', 'track_object', 'set_speed', 'set_grade', 'copy_grade', 'match_grade', 'add_lut', 'list_luts', 'read_scopes', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'add_adjustment', 'set_blur',
+  'move_item', 'trim_item', 'split_item', 'delete_item', 'move_items', 'ripple_delete', 'cut_range', 'close_gap', 'insert_gap', 'duplicate_items', 'detach_audio', 'set_transition', 'remove_transition', 'set_fade', 'set_volume', 'level_audio', 'set_loudness', 'measure_loudness', 'find_pauses', 'mark_beats', 'set_ducking', 'set_sound', 'remove_noise', 'set_master', 'set_transform', 'set_keys', 'set_chroma_key', 'set_shape_masks', 'set_steady', 'track_object', 'set_speed', 'set_grade', 'copy_settings', 'replace_clip', 'match_grade', 'add_lut', 'list_luts', 'read_scopes', 'add_effect', 'set_effect', 'remove_effect', 'write_effect', 'list_effects', 'keep_effect', 'set_track', 'add_blur', 'add_adjustment', 'set_blur',
   'list_styles', 'create_style', 'edit_style', 'save_style_as', 'use_style', 'rename_style', 'export_style', 'import_style', 'get_style_sources',
 ].sort()
 
@@ -275,7 +275,7 @@ describe('mcp: keys and built-in looks', () => {
 })
 
 describe('mcp: colour', () => {
-  it('set_grade, copy_grade, set_keys on a wheel, add_lut and list_luts write what the core accepts', async () => {
+  it('set_grade, copy_settings, set_keys on a wheel, add_lut and list_luts write what the core accepts', async () => {
     const add = async (startSec: number) => Object.keys((await ok('add_clip', { asset: 'av', track: v1, startSec, inSec: 0, outSec: 2 })).json().touched)[0]!
     const [a, b] = [await add(600), await add(610)]
     const cube = path.join(await tmpDir('ovs 룩 '), '밝게 A.cube')
@@ -285,8 +285,20 @@ describe('mcp: colour', () => {
     const graded = { saturation: 0.2, liftR: 0.1, liftB: -0.1, gainR: 0.05, gainG: 0.05, gainB: 0.05, curveB: [[0, 0.1], [1, 1]], lut: 'luts/밝게 A.cube', lutStrength: 0.5 }
     expect((await humanItem(a)).color).toEqual(graded)
     await ok('set_grade', { item: b, exposure: 1 })
-    await ok('copy_grade', { from: a, to: [b] })
+    const gave = (await ok('copy_settings', { from: a, to: [b], what: ['color'] })).json()
+    expect([gave.parts, gave.changed]).toEqual([['color'], [b]])
     expect((await humanItem(b)).color).toEqual(graded)
+    // Without `what`: all that the clip has. Its place goes on too now, b's colour is the same again.
+    await ok('set_transform', { item: a, x: 40, opacity: 0.5 })
+    expect((await ok('copy_settings', { from: a, to: [b] })).json().parts).toEqual(['place', 'opacity', 'color'])
+    expect((await humanItem(b)).transform).toMatchObject({ x: 40, opacity: 0.5 })
+    expect((await call('copy_settings', { from: a, to: [a] })).r.isError).toBe(true)
+    // Another file in b's place: its place, look and length stay.
+    const other = (await ok('replace_clip', { item: b, asset: 'av', fromSec: 1 })).json()
+    expect([other.changed, other.fromSec]).toEqual([[b], 1])
+    expect(await humanItem(b)).toMatchObject({ asset: 'av', in: 30, out: 90, transform: { x: 40 }, color: graded })
+    await ok('replace_clip', { item: b, asset: 'av', fromSec: 0 })
+    expect((await call('replace_clip', { item: b, asset: 'gone' })).r.isError).toBe(true)
     await ok('set_keys', { item: b, property: 'color.gammaG', keys: [{ atSec: 610, value: 0 }, { atSec: 611, value: 0.2 }] })
     expect((await humanItem(b)).color.gammaG).toEqual({ keys: [{ f: 0, v: 0 }, { f: 30, v: 0.2 }] })
     await ok('set_grade', { item: b, reset: true })

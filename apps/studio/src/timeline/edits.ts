@@ -72,6 +72,49 @@ export function nextCut(seq: Sequence, at: number, dir: -1 | 1): number | null {
   return best
 }
 
+/** What the keys at the playhead mean by "the clip here": a chosen one that is there, else one on a track something is
+ *  chosen on, else the topmost. Blurs, adjustments, copies of a subject and what is on a hidden or locked track only when
+ *  there is nothing else. undefined: nothing is there. */
+export function clipAt(seq: Sequence, at: number, chosen: readonly string[]): Item | undefined {
+  const own = new Set(chosen)
+  const aimed = new Set(placed(seq, chosen).map((p) => p.track.id))
+  const rank = (item: Item, t: Track, i: number): number[] => [
+    own.has(item.id) ? 1 : 0,
+    t.locked || t.muted ? 0 : 1,
+    item.type === 'blur' || item.type === 'adjustment' || (item.type === 'clip' && item.linkedTo !== undefined) ? 0 : 1,
+    aimed.has(t.id) ? 1 : 0,
+    t.kind === 'video' ? 2 : t.kind === 'audio' ? 1 : 0,
+    t.kind === 'video' ? i : -i,
+  ]
+  let best: { item: Item; rank: number[] } | undefined
+  seq.tracks.forEach((t, i) => {
+    for (const item of t.items) {
+      if (at < item.start || at >= itemEnd(item)) continue
+      const r = rank(item, t, i)
+      const k = best ? r.findIndex((v, j) => v !== best!.rank[j]) : 0
+      if (!best || (k >= 0 && r[k]! > best.rank[k]!)) best = { item, rank: r }
+    }
+  })
+  return best?.item
+}
+
+/** The empty place of the picture at `at` (of the sound where there is no picture): the shortest one of the tracks that
+ *  have more to come, so that closing it brings the next picture here. null where a picture is, or none follows. */
+export function gapAt(seq: Sequence, at: number): { track: string; start: number; end: number } | null {
+  const kind = seq.tracks.some((t) => t.kind === 'video' && t.items.length) ? 'video' : 'audio'
+  const rows = seq.tracks.filter((t) => t.kind === kind && !t.muted)
+  const shows = (i: Item) => i.type !== 'blur' && i.type !== 'adjustment'
+  if (rows.some((t) => t.items.some((i) => shows(i) && at >= i.start && at < itemEnd(i)))) return null
+  let best: { track: string; start: number; end: number } | null = null
+  for (const t of rows) {
+    if (t.locked) continue
+    const start = Math.max(0, ...t.items.filter((i) => i.start <= at).map(itemEnd))
+    const end = Math.min(...t.items.filter((i) => i.start > at).map((i) => i.start))
+    if (Number.isFinite(end) && start <= at && (!best || end - start < best.end - best.start)) best = { track: t.id, start, end }
+  }
+  return best
+}
+
 /** The frames each linked clip is away from its partner; clips in step are left out. */
 export function drifts(seq: Sequence): Map<string, number> {
   const pairs = new Map<string, ClipItem[]>()

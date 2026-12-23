@@ -1,6 +1,7 @@
 // 한국어. Style and terms: DESIGN.md (Open-VFX-Studio-dev) §7 (해요체 for messages, short nouns for buttons and menus).
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
+import { pastedKo } from './pasted'
 import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
@@ -111,6 +112,9 @@ export const ko: Messages = {
     closeGaps: '빈틈 자동으로 메우기',
     prevCut: '이전 컷',
     nextCut: '다음 컷',
+    goStart: '맨 앞으로',
+    goEnd: '맨 끝으로',
+    chooseHere: '재생 헤드 자리의 클립 선택',
     loop: '반복 재생',
     cut: '잘라내기',
     copy: '복사',
@@ -120,6 +124,8 @@ export const ko: Messages = {
     deleteClose: '지우고 당기기',
     selectAll: '모두 선택',
     split: '재생 헤드에서 자르기',
+    trimBefore: '재생 헤드 앞부분 지우고 당기기',
+    trimAfter: '재생 헤드 뒷부분 지우고 당기기',
     transition: '기본 전환 넣기',
     detach: '소리 떼어내기',
     link: '연결',
@@ -402,6 +408,7 @@ export const ko: Messages = {
     tabs: { video: '영상', effects: '효과', colour: '색', sound: '소리', speed: '속도' },
     kind: { video: '영상', audio: '오디오', image: '이미지', scene: '그래픽', caption: '자막', sequence: '시퀀스', blur: '가린 부분', adjustment: '조정 클립' },
     moreSelected: (n: number) => `${n}개 더 선택됨`,
+    onlyThis: '이 클립만 바뀌어요',
     nothingToSet: '여기서 바꿀 것이 없어요.',
     project: '프로젝트',
     projectName: '이름',
@@ -415,6 +422,7 @@ export const ko: Messages = {
 
   words: wordsKo,
   spoken: spokenKo,
+  pasted: pastedKo,
 
   tabs: { media: '미디어', generate: '생성', captions: '자막', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
@@ -1679,7 +1687,8 @@ export const ko: Messages = {
       set_keys: '키프레임 설정',
       set_speed: '속도 변경',
       set_grade: '색 보정',
-      copy_grade: '색 보정 복사',
+      copy_settings: '클립 설정 복사',
+      replace_clip: '클립 파일 바꾸기',
       match_grade: '색 맞춤',
       add_lut: 'LUT 추가',
       list_luts: 'LUT 목록 확인',
@@ -2148,6 +2157,8 @@ export const ko: Messages = {
     noPlace: (name: string) => `바로 옆에 클립이 있어서 더 옮길 수 없어요: ${name}`,
     splitNotHere: '선택한 클립 위에 재생 헤드를 놓고 잘라 주세요.',
     splitNothing: '재생 헤드 자리에 자를 클립이 없어요.',
+    noClipHere: '재생 헤드 자리에 클립이 없어요.',
+    noGapHere: '지울 클립을 고르거나 재생 헤드를 빈틈에 놓아 주세요.',
     toolbar: '타임라인 도구',
     hint: {
       select: '클립을 끌어서 옮기고, 가장자리를 끌어서 길이를 바꿔요',

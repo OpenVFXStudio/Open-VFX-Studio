@@ -53,7 +53,7 @@ function torchLoads(source) {
 }
 
 /** What is wrong with the entry in `dir`, one sentence each. */
-export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
+export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
   const wrong = []
   const say = (what) => wrong.push(what)
   const unknown = (what, o, known) => {

@@ -54,14 +54,15 @@ export const wheelKeys = (w: Wheel): [WheelKey, WheelKey, WheelKey] => CHANNELS.
 /** A wheel's numbers at key time `k`. */
 export const wheelAt = (c: Color | undefined, w: Wheel, k: number): Rgb => wheelKeys(w).map((n) => valueAt(c?.[n] ?? 0, k)) as Rgb
 
-/** The patch that gives values at key time `k`: a keyed one gets a key there, a plain 0 goes. */
-export function wheelPatch(c: Color | undefined, next: Partial<Record<WheelKey, number>>, k: number): ColorPatch {
+/** The patch that gives values at key time `k`: a keyed one gets a key there, a plain 0 goes. `same`: a value it has
+ *  already is given too (the other chosen clips may have another). */
+export function wheelPatch(c: Color | undefined, next: Partial<Record<WheelKey, number>>, k: number, same = false): ColorPatch {
   const out: ColorPatch = {}
   for (const n of WHEEL_KEYS) {
     const v = next[n]
     if (v === undefined) continue
     const had = c?.[n]
-    if (v === valueAt(had ?? 0, k)) continue
+    if (!same && v === valueAt(had ?? 0, k)) continue
     const to = editKeyed(had ?? 0, k, v)
     out[n] = to === 0 ? null : to
   }
@@ -132,7 +133,7 @@ export function pasteOps(seq: Sequence, ids: readonly string[], to: Color, hasPi
   return out
 }
 
-/** Takes these values away, those that are there. */
-export function clearPatch(c: Color | undefined, keys: readonly (keyof Color)[]): ColorPatch {
-  return Object.fromEntries(keys.filter((k) => c?.[k] !== undefined).map((k) => [k, null])) as ColorPatch
+/** Takes these values away: those that are there, or that another chosen clip has (`others`). */
+export function clearPatch(c: Color | undefined, keys: readonly (keyof Color)[], others: readonly (Color | undefined)[] = []): ColorPatch {
+  return Object.fromEntries(keys.filter((k) => c?.[k] !== undefined || others.some((o) => o?.[k] !== undefined)).map((k) => [k, null])) as ColorPatch
 }

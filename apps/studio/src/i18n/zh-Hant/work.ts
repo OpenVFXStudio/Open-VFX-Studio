@@ -158,7 +158,8 @@ export const work: Pick<
       set_keys: '設定關鍵影格',
       set_speed: '變更速度',
       set_grade: '變更調色',
-      copy_grade: '把調色複製到片段',
+      copy_settings: '把設定複製到片段',
+      replace_clip: '替換片段的檔案',
       match_grade: '配色',
       add_lut: '加入 LUT',
       list_luts: '列出 LUT',
@@ -626,6 +627,8 @@ export const work: Pick<
     noPlace: (name) => `沒有空間了：軌道「${name}」的下一個片段就在旁邊。`,
     splitNotHere: '把播放磁頭移到選取的片段上才能分割。',
     splitNothing: '播放磁頭處沒有可以分割的內容。',
+    noClipHere: '播放磁頭處沒有片段。',
+    noGapHere: '請選取要刪除的片段，或把播放磁頭移到空隙中。',
     toolbar: '時間軸工具',
     hint: {
       select: '拖曳片段來移動，拖曳邊緣來改變長度',

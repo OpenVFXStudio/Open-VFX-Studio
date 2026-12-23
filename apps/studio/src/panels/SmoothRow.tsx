@@ -11,6 +11,7 @@ import { NeedsModelMark } from '../needs/NeedsModel'
 import { askedForModel, openNeedsModel, useModelsAt, type Need } from '../needs/state'
 import { smoothingOf, useSmoothStatus } from '../smooth/state'
 import { HUMAN, useStudio } from '../store'
+import { othersOf } from '../workspace/together'
 import { JobModel, useJobModels } from './JobModel'
 
 const toast = (e: unknown) => useStudio.getState().showToast(plainError(e, words()))
@@ -21,7 +22,10 @@ const REST_MS = 1000
 /** What was made by itself once: a job that was cancelled or failed does not start over. */
 const begun = new Set<string>()
 
-const asked = (sequence: string, item: string, on: boolean) => api.post('/api/smooth', { sequence, items: [item], on, actor: HUMAN }).catch((e) => askedForModel(e, need()) || toast(e))
+/** The other chosen clips that play at a speed of their own; with `smooth`, only those that are smooth already. */
+const besides = (item: string, smooth?: true): string[] =>
+  othersOf(useStudio.getState(), item, ({ item: c, asset }) => c.type === 'clip' && c.speed !== undefined && asset?.kind === 'video' && (!smooth || c.smooth === true)).map((c) => c.item.id)
+const asked = (sequence: string, items: string[], on: boolean) => api.post('/api/smooth', { sequence, items, on, actor: HUMAN }).catch((e) => askedForModel(e, need()) || toast(e))
 
 /** `children`: the toggles it stands beside. */
 export function SmoothRow({ sequence, item, held, children }: { sequence: string; item: ClipItem; held: boolean; children: ReactNode }) {
@@ -39,7 +43,7 @@ export function SmoothRow({ sequence, item, held, children }: { sequence: string
     if (!make || begun.has(shows)) return
     const timer = setTimeout(() => {
       begun.add(shows)
-      void asked(sequence, item.id, true)
+      void asked(sequence, [item.id, ...besides(item.id, true)], true)
     }, REST_MS)
     return () => clearTimeout(timer)
   }, [make, shows, sequence, item.id])
@@ -50,7 +54,7 @@ export function SmoothRow({ sequence, item, held, children }: { sequence: string
         <div className="prop-toggles">
           {children}
           {useful && !job && (
-            <button type="button" aria-pressed={on} className={on ? 'prop-toggle on' : 'prop-toggle'} disabled={held} onClick={() => (!on && lacks ? openNeedsModel(need()) : void asked(sequence, item.id, !on))}>
+            <button type="button" aria-pressed={on} className={on ? 'prop-toggle on' : 'prop-toggle'} disabled={held} onClick={() => (!on && lacks ? openNeedsModel(need()) : void asked(sequence, [item.id, ...besides(item.id)], !on))}>
               {w.title}
             </button>
           )}

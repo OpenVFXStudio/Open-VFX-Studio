@@ -11,6 +11,7 @@ import { noiseFr, noiseJobsFr } from './fr/noise'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
 import { spokenFr } from './fr/spoken'
+import { pastedFr } from './pasted'
 import { storageFr } from './fr/storage'
 import { trackErrorsFr, trackFr, trackJobsFr } from './fr/track'
 import { wordsFr } from './fr/words'
@@ -104,6 +105,9 @@ export const fr: Messages = {
     closeGaps: 'Fermer les espaces automatiquement',
     prevCut: 'Coupe précédente',
     nextCut: 'Coupe suivante',
+    goStart: 'Aller au début',
+    goEnd: 'Aller à la fin',
+    chooseHere: 'Sélectionner le clip à la tête de lecture',
     loop: 'Boucle',
     cut: 'Couper',
     copy: 'Copier',
@@ -113,6 +117,8 @@ export const fr: Messages = {
     deleteClose: 'Supprimer et raccorder',
     selectAll: 'Tout sélectionner',
     split: 'Scinder à la tête de lecture',
+    trimBefore: 'Raccourcir le début jusqu’à la tête de lecture',
+    trimAfter: 'Raccourcir la fin jusqu’à la tête de lecture',
     transition: 'Ajouter la transition par défaut',
     detach: 'Détacher le son',
     link: 'Lier',
@@ -393,6 +399,7 @@ export const fr: Messages = {
     tabs: { video: 'Vidéo', effects: 'Effets', colour: 'Couleur', sound: 'Son', speed: 'Vitesse' },
     kind: { video: 'Vidéo', audio: 'Audio', image: 'Image', scene: 'Graphisme', caption: 'Sous-titre', sequence: 'Séquence', blur: 'Zone masquée', adjustment: 'Clip d’effets' },
     moreSelected: (n: number) => s(n, 'autre sélectionné', 'autres sélectionnés'),
+    onlyThis: 'Seul celui-ci change',
     nothingToSet: 'Rien à modifier ici.',
     project: 'Projet',
     projectName: 'Nom',
@@ -406,6 +413,7 @@ export const fr: Messages = {
 
   words: wordsFr,
   spoken: spokenFr,
+  pasted: pastedFr,
 
   tabs: { media: 'Médias', generate: 'Générer', captions: 'Sous-titres', vfx: 'VFX', agent: 'Agent', comments: 'Remarques', history: 'Historique', jobs: 'Tâches' },
 
@@ -1687,7 +1695,8 @@ export const fr: Messages = {
       set_keys: 'Placer des images clés',
       set_speed: 'Modifier la vitesse',
       set_grade: 'Modifier la couleur',
-      copy_grade: 'Copier la couleur sur des clips',
+      copy_settings: 'Copier les réglages sur des clips',
+      replace_clip: 'Remplacer le fichier d’un clip',
       match_grade: 'Harmoniser la couleur',
       add_lut: 'Ajouter une LUT',
       list_luts: 'Lister les LUT',
@@ -2155,6 +2164,8 @@ export const fr: Messages = {
     noPlace: (name: string) => `Pas assez de place : sur la piste ${name}, le clip suivant est juste à côté.`,
     splitNotHere: 'Placez la tête de lecture sur le clip sélectionné pour le scinder.',
     splitNothing: 'Il n’y a rien à scinder à la tête de lecture.',
+    noClipHere: 'Il n’y a pas de clip à la tête de lecture.',
+    noGapHere: 'Sélectionnez un clip à supprimer ou placez la tête de lecture dans un espace.',
     toolbar: 'Outils de la timeline',
     hint: {
       select: 'Faites glisser un clip pour le déplacer, ou son bord pour changer sa durée',

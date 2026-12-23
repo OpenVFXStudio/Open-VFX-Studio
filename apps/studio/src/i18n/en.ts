@@ -3,6 +3,7 @@
 // Strings that take numbers or names are functions, so each language can order and pluralize them its own way.
 
 import { wordsEn } from './words'
+import { pastedEn } from './pasted'
 import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
@@ -111,6 +112,9 @@ export const en = {
     closeGaps: 'Close gaps automatically',
     prevCut: 'Previous cut',
     nextCut: 'Next cut',
+    goStart: 'Go to the start',
+    goEnd: 'Go to the end',
+    chooseHere: 'Select the clip at the playhead',
     loop: 'Loop',
     cut: 'Cut',
     copy: 'Copy',
@@ -120,6 +124,8 @@ export const en = {
     deleteClose: 'Delete and close the gap',
     selectAll: 'Select all',
     split: 'Split at playhead',
+    trimBefore: 'Trim start to playhead',
+    trimAfter: 'Trim end to playhead',
     transition: 'Add the default transition',
     detach: 'Detach sound',
     link: 'Link',
@@ -411,6 +417,8 @@ export const en = {
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
     kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
+    /** Several are selected, and what the inspector changes is this one alone. */
+    onlyThis: 'Only this one changes',
     nothingToSet: 'Nothing to change here.',
     project: 'Project',
     projectName: 'Name',
@@ -426,6 +434,8 @@ export const en = {
   words: wordsEn,
   /** The word being said in a caption (spoken.ts). */
   spoken: spokenEn,
+  /** Paste settings (pasted.ts). */
+  pasted: pastedEn,
 
   tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
@@ -1783,7 +1793,8 @@ export const en = {
       set_keys: 'Set keys',
       set_speed: 'Change speed',
       set_grade: 'Change colour',
-      copy_grade: 'Copy colour to clips',
+      copy_settings: 'Copy settings to clips',
+      replace_clip: "Replace a clip's file",
       match_grade: 'Match colour',
       add_lut: 'Add a LUT',
       list_luts: 'List the LUTs',
@@ -2297,6 +2308,8 @@ export const en = {
     noPlace: (name: string) => `No more room: the next clip on track ${name} is right there.`,
     splitNotHere: 'Put the playhead on the selected clip to split it.',
     splitNothing: 'There is nothing to split at the playhead.',
+    noClipHere: 'There is no clip at the playhead.',
+    noGapHere: 'Choose a clip to delete, or put the playhead in a gap.',
     /** The bar over the timeline: what the tool in hand does, and the zoom. */
     toolbar: 'Timeline tools',
     hint: {

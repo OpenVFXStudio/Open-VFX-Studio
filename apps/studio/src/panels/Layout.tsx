@@ -26,12 +26,15 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { LicenceCheckDialog } from './LicenceCheckDialog'
 import { MakeAgainDialog } from './MakeAgainDialog'
 import { NeedsModelCard } from '../needs/NeedsModel'
+import { ExchangeDialog } from '../timeline/ExchangeDialog'
+import { PasteDialog } from '../timeline/PasteDialog'
 import { SaveStrip } from './SaveStrip'
 import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
 import { Welcome } from './Welcome'
 import { Leave } from '../ui/Leave'
+import { withKeyOf } from '../timeline/commands'
 import { useToastTime } from '../ui/toastTime'
 
 export function ProjectBar() {
@@ -118,6 +121,7 @@ export function Toast() {
   const style = useStudio((s) => s.toastAbout?.style)
   const project = useStudio((s) => s.toastAbout?.open)
   const leaveOut = useStudio((s) => s.toastAbout?.leaveOut)
+  const by = useStudio((s) => s.toastAbout?.by)
   const dismiss = useStudio((s) => s.dismissToast)
   const m = useT()
   const technical = toast ? technicalOf(toast) : null
@@ -170,7 +174,7 @@ export function Toast() {
                 leaveOut()
               }}
             >
-              {m.timeline.leaveOut}
+              {by ? withKeyOf(m.timeline.leaveOut, by) : m.timeline.leaveOut}
             </button>
           )}
           {project && (
@@ -233,6 +237,8 @@ export function Layout() {
         <LicenceCheckDialog />
       <MakeAgainDialog />
       <NeedsModelCard />
+      <PasteDialog />
+      <ExchangeDialog />
       <Toast />
     </div>
   )

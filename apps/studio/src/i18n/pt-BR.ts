@@ -3,6 +3,7 @@
 import type { Messages, WhyParams } from './en'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
+import { pastedPtBR } from './pasted'
 import { storagePtBR } from './pt-BR/storage'
 
 const f = formatsOf('pt-BR')
@@ -99,6 +100,9 @@ export const ptBR: Messages = {
     closeGaps: 'Fechar lacunas automaticamente',
     prevCut: 'Corte anterior',
     nextCut: 'Próximo corte',
+    goStart: 'Ir para o início',
+    goEnd: 'Ir para o fim',
+    chooseHere: 'Selecionar o clipe no indicador de reprodução',
     loop: 'Repetir',
     cut: 'Recortar',
     copy: 'Copiar',
@@ -108,6 +112,8 @@ export const ptBR: Messages = {
     deleteClose: 'Excluir e fechar a lacuna',
     selectAll: 'Selecionar tudo',
     split: 'Dividir no indicador de reprodução',
+    trimBefore: 'Aparar o início até o indicador de reprodução',
+    trimAfter: 'Aparar o fim até o indicador de reprodução',
     transition: 'Adicionar a transição padrão',
     detach: 'Separar áudio',
     link: 'Vincular',
@@ -387,6 +393,7 @@ export const ptBR: Messages = {
     tabs: { video: 'Vídeo', effects: 'Efeitos', colour: 'Cor', sound: 'Áudio', speed: 'Velocidade' },
     kind: { video: 'Vídeo', audio: 'Áudio', image: 'Imagem', scene: 'Gráficos', caption: 'Legenda', sequence: 'Sequência', blur: 'Área oculta', adjustment: 'Clipe de ajuste' },
     moreSelected: (x) => `mais ${n(x, 'selecionado', 'selecionados')}`,
+    onlyThis: 'Só este muda',
     nothingToSet: 'Nada para alterar aqui.',
     project: 'Projeto',
     projectName: 'Nome',
@@ -400,6 +407,7 @@ export const ptBR: Messages = {
 
   words: wordsPtBR,
   spoken: spokenPtBR,
+  pasted: pastedPtBR,
 
   tabs: { media: 'Mídia', generate: 'Gerar', captions: 'Legendas', vfx: 'VFX', agent: 'Agente', comments: 'Comentários', history: 'Histórico', jobs: 'Tarefas' },
 
@@ -1674,7 +1682,8 @@ export const ptBR: Messages = {
       set_keys: 'Definir keyframes',
       set_speed: 'Alterar a velocidade',
       set_grade: 'Alterar a cor',
-      copy_grade: 'Copiar a cor para clipes',
+      copy_settings: 'Copiar os ajustes para clipes',
+      replace_clip: 'Substituir o arquivo de um clipe',
       match_grade: 'Igualar a cor',
       add_lut: 'Adicionar um LUT',
       list_luts: 'Listar os LUTs',
@@ -2141,6 +2150,8 @@ export const ptBR: Messages = {
     noPlace: (name) => `Não há mais espaço: o próximo clipe na trilha ${name} está logo ali.`,
     splitNotHere: 'Coloque o indicador de reprodução no clipe selecionado para dividi-lo.',
     splitNothing: 'Não há nada para dividir no indicador de reprodução.',
+    noClipHere: 'Não há clipe no indicador de reprodução.',
+    noGapHere: 'Selecione um clipe para excluir ou coloque o indicador de reprodução em uma lacuna.',
     toolbar: 'Ferramentas da linha do tempo',
     hint: {
       select: 'Arraste um clipe para movê-lo, ou a borda para mudar a duração',
