@@ -2,10 +2,15 @@
 // for a typed path instead.
 export type PickRequest = ({ kind: 'newProject' } | { kind: 'openProject' } | { kind: 'importMedia' } | { kind: 'findMedia'; name?: string } | { kind: 'addonFile' } | { kind: 'lutFile' } | { kind: 'modelsFolder' } | { kind: 'renderTo'; defaultPath?: string; format?: string } | { kind: 'styleFile' } | { kind: 'styleTo'; defaultPath?: string }) & { lang?: string }
 
+/** `platform` as Node names it (`win32`), `version` as the system does (`10.0.26100`). */
+export type System = { platform: string; version: string }
+
 type Bridge = {
   shell: string
   pick?: (req: PickRequest) => Promise<string[]>
   reveal?: (path: string) => Promise<boolean | void>
+  /** The system OVS runs on. */
+  system?: () => System
   /** In-app updates (the shell's updater); absent outside the desktop app. */
   updates?: UpdatesBridge
   /** The window's buttons, where the studio draws them (Windows, Linux); null on macOS (traffic lights). */
@@ -99,6 +104,9 @@ export type UpdatesBridge = {
 
 /** The shell's updater, or null outside the desktop app. */
 export const updatesBridge = (): UpdatesBridge | null => bridge()?.updates ?? null
+
+/** The system OVS runs on, or null outside the desktop app. */
+export const systemOf = (): System | null => bridge()?.system?.() ?? null
 
 export const hasPickers = (): boolean => typeof bridge()?.pick === 'function'
 

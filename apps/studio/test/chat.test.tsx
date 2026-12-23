@@ -119,7 +119,7 @@ describe('ChatPanel', () => {
     render(<ChatPanel />)
     const card = screen.getByTestId('chat-sign-in')
     expect(card.textContent).toContain('Sign in to Claude Code')
-    expect(card.textContent).toContain('Your plan covers it')
+    expect(card.textContent).toContain('Claude Code needs a paid plan')
     fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
     await waitFor(() => expect(calls.find((c) => c.url === '/api/chat/sign-in')?.body).toEqual({ methodId: 'claude-ai-login' }))
     await waitFor(() => expect(card.textContent).toContain('Finish signing in with your browser'))
@@ -148,7 +148,7 @@ describe('ChatPanel', () => {
     const card = screen.getByTestId('chat-sign-in')
     expect(within(card).getByLabelText('API key')).toBeTruthy()
     expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Save'])
-    expect(card.textContent).not.toContain('Your plan covers it')
+    expect(card.textContent).not.toContain('Claude Code needs a paid plan')
   })
 
   it('an error shows the reason', () => {

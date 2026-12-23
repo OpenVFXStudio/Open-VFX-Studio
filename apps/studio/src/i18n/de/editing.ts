@@ -31,6 +31,7 @@ export const editing: Editing = {
     showProjectFolder: 'Projektordner anzeigen',
     settings: 'Einstellungen…',
     keyboardShortcuts: 'Tastenkürzel',
+    report: 'Problem melden',
   },
 
   shortcuts: {

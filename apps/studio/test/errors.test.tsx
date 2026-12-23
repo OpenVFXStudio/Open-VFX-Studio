@@ -36,6 +36,7 @@ const CASES: [name: string, e: unknown, en: string, ko: string][] = [
   ['a file that is gone', refused('Invalid', 'no such file: C:\\내 영상\\take 1.mp4', 400), en.errors.fileGone('take 1.mp4'), ko.errors.fileGone('take 1.mp4')],
   ['a file it cannot read', refused('Invalid', 'cannot read media C:\\a\\b.txt: Invalid data found', 400), en.errors.fileUnreadable('b.txt'), ko.errors.fileUnreadable('b.txt')],
   ['a folder without a project', refused('NotFound', 'no project at C:\\work\\Intro', 404), en.errors.noProjectThere('Intro'), ko.errors.noProjectThere('Intro')],
+  ['a project of a newer OVS', refused('ProjectNewer', 'C:\\work\\Intro\\project.json was made with a newer Open VFX Studio (project schema 4)'), en.errors.code.ProjectNewer, ko.errors.code.ProjectNewer],
   ['a full disk', refused('Internal', 'write project.json: There is not enough space on the disk. (os error 112)', 500), en.errors.diskFull, ko.errors.diskFull],
   ['a file in use', refused('Internal', 'The process cannot access the file (os error 32)', 500), en.errors.noAccess, ko.errors.noAccess],
   ['a folder that cannot be made', refused('NotFound', 'the folder Q:\\내 영상 cannot be made: 지정된 경로를 찾을 수 없습니다. (os error 3)', 404), en.errors.noFolder('Q:\\내 영상'), ko.errors.noFolder('Q:\\내 영상')],

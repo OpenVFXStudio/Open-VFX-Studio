@@ -436,6 +436,11 @@ async fn read_project(abs: &Path) -> ApiResult<LoadedProject> {
                 abs.display()
             )))
         }
+        Err(e @ StoreError::Newer { .. }) => Err(ApiError::new(
+            axum::http::StatusCode::CONFLICT,
+            "ProjectNewer",
+            e.to_string(),
+        )),
         Err(e @ StoreError::Damaged { .. }) => {
             let message = e.to_string();
             let StoreError::Damaged { path, .. } = e else {
@@ -590,7 +595,7 @@ impl ProjectService {
 
     /// Opens the project in `dir`. A project or sequence file a power cut emptied is put back from the history
     /// ([`Store::open`]; [`restored`](Self::restored) says so); one that cannot be is 409 `ProjectDamaged` with its
-    /// `file`, and nothing is written.
+    /// `file`, and nothing is written. One saved by a later OVS is 409 `ProjectNewer`.
     pub async fn open(&self, dir: &Path) -> ApiResult<()> {
         let abs = resolve(Path::new("."), dir);
         // The damaged files put back, by whichever turn of the loop read them first.

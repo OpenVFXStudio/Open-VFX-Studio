@@ -13,4 +13,10 @@ describe('studio preload', () => {
     expect(exposed.ovsDesktop).toBeDefined()
     expect(exposed.ovsDesktop.fullScreen).toBeUndefined()
   })
+
+  it('says which system it runs on, for a problem report', async () => {
+    ;(process as { getSystemVersion?: () => string }).getSystemVersion = () => '10.0.26100'
+    await import('../src/preload.js')
+    expect(exposed.ovsDesktop.system()).toEqual({ platform: process.platform, version: '10.0.26100' })
+  })
 })
