@@ -22,6 +22,7 @@ export const wordsJa: typeof wordsEn = {
     silent: 'タイムラインに音のあるクリップがありません',
     writing: '字幕を作成中…',
     nothing: '話し声が見つからなかったため、字幕は追加していません。',
+    typed: (lines) => `ここには手で入力または変更した字幕が${lines}行あります。`,
   },
   emptyTrack: 'このトラックにはまだ行がありません。',
   nothingFound: 'この言葉を含む行はありません。',
