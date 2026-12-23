@@ -7,11 +7,11 @@
   touch-action: none;
   user-select: none;
 }
-/* Where it catches: the colour of the timeline's line for the same. */
+/* Where it catches: the timeline's green for the same, as bright in both themes, for the picture is the same in both. */
 .place-guides .cut-over {
-  stroke: var(--brand);
-  stroke-width: 1;
+  stroke: var(--mark-snap);
+  stroke-width: 1.25;
 }
 .place-guides .cut-under {
-  stroke-width: 2.5;
+  stroke-width: 3;
 }
