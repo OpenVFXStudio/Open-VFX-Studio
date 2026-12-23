@@ -715,7 +715,8 @@ pub async fn run(
             .run_with(&m, &ctx, &req.recipe, &req.inputs, &out, how)
             .await?
     } else {
-        let job = engine_job(&req.recipe, &req.inputs, &out);
+        let inputs = super::reads::with_read(&req.inputs).await?;
+        let job = engine_job(&req.recipe, &inputs, &out);
         gpu_step(
             &m,
             &ctx,

@@ -97,21 +97,34 @@ def decode(path: str, folder: Path) -> tuple[list[Path], float]:
     return sorted(folder.glob("*.png")), fps_of(path)
 
 
-def decode_range(path: str, from_sec: float, to_sec: float, fps: float, folder: Path) -> list[Path]:
+def _of_core(read: dict) -> tuple[list[str], str]:
+    """The core's own read of a recording that stands still (`source.read`, crates/ovs-core/src/models/reads.rs): where it
+    starts, and the filters that leave the frames asked for."""
+    return ["-ss", read["ss"], "-t", read["t"]], ",".join([*read["filters"], "setpts=PTS-STARTPTS"])
+
+
+def decode_range(path: str, from_sec: float, to_sec: float, fps: float, folder: Path, read: dict | None = None) -> list[Path]:
     """Source seconds from_sec..to_sec as PNG frames at `fps`, read the way the render reads a clip (`-ss`/`-t` before
-    the input, then `fps=`), so frame k is the render's frame at from_sec + k / fps, also for variable-rate video."""
+    the input, then `fps=`), so frame k is the render's frame at from_sec + k / fps, also for variable-rate video. `read`: the source's, when the
+    core gave one."""
     folder.mkdir(parents=True, exist_ok=True)
     if is_image(path):
         _run(["-i", path, "-frames:v", "1", str(folder / "00001.png")])
     else:
-        _run(["-ss", f"{max(0.0, from_sec):.6f}", "-t", f"{max(0.0, to_sec - from_sec):.6f}", "-i", path, "-vf", f"fps={fps},{reader(path)},{_UNLABELLED}", pattern(folder)])
+        at, grid = ["-ss", f"{max(0.0, from_sec):.6f}", "-t", f"{max(0.0, to_sec - from_sec):.6f}"], f"fps={fps}"
+        if read:
+            at, grid = _of_core(read)
+        _run([*at, "-i", path, "-vf", f"{grid},{reader(path)},{_UNLABELLED}", pattern(folder)])
     return sorted(folder.glob("*.png"))
 
 
-def frame_at(path: str, sec: float, dest: Path) -> Path:
-    """One frame of a video at `sec` (or the image itself) as a PNG."""
+def frame_at(path: str, sec: float, dest: Path, read: dict | None = None) -> Path:
+    """One frame of a video at `sec` (or the image itself) as a PNG. `read`: the source's, when the core gave one."""
     if is_image(path):
         _run(["-i", path, "-frames:v", "1", str(dest)])
+    elif read:
+        at, grid = _of_core(read)
+        _run([*at, "-i", path, "-vf", f"{grid},{reader(path)},{_UNLABELLED}", "-frames:v", "1", str(dest)])
     else:
         _run(["-ss", f"{max(0.0, sec):.3f}", "-i", path, "-vf", f"{reader(path)},{_UNLABELLED}", "-frames:v", "1", str(dest)])
     return dest

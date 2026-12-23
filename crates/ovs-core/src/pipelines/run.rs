@@ -715,6 +715,7 @@ async fn one_shot(
         .cloned()
         .unwrap_or_default();
     ctx.log(format!("Running {} for the pipeline…", r.name));
+    let inputs = crate::models::reads::with_read(&inputs).await?;
     let mut job = engine_job(r, &inputs, &dest);
     job["offline"] = json!(true);
     job["modelFiles"] = Value::Object(

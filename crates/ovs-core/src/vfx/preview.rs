@@ -49,12 +49,13 @@ pub struct Ask {
     pub grow: f64,
 }
 
-/// The proxy's project-relative path.
-pub fn path_of(a: &Ask) -> String {
+/// The proxy's project-relative path. `sparse`: its source's pictures may come unevenly ([`ovs_media::Probe::sparse`]).
+pub fn path_of(a: &Ask, sparse: bool) -> String {
     // "709-2": files made before were BT.601, or kept an HDR clip's signal (see `ovs_media::Colours`); they are made
-    // again when next shown.
+    // again when next shown. "held": those of a recording that stands still could show the picture after a cut.
+    let how = if sparse { "709-2 held" } else { "709-2" };
     let h = Sha256::digest(format!(
-        "709-2|{}|{}|{}|{}|{}",
+        "{how}|{}|{}|{}|{}|{}",
         a.asset, a.mask, a.invert, a.feather, a.grow
     ));
     let key: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
@@ -64,7 +65,15 @@ pub fn path_of(a: &Ask) -> String {
 /// `{state: "ready", key, path}`, or `{state: "making", job, key, path}` (one job per proxy).
 pub fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     let (dir, state) = svc.require()?;
-    let rel = path_of(&a);
+    let src = state
+        .project
+        .assets
+        .get(&a.asset)
+        .ok_or_else(|| ApiError::not_found(format!("asset {} not found", a.asset)))?;
+    let source = crate::import::resolve(&dir, &src.path);
+    let image = src.kind == AssetKind::Image;
+    let sparse = !image && ovs_media::picture_facts(&source).is_some_and(|f| f.sparse);
+    let rel = path_of(&a, sparse);
     let key = Path::new(&rel)
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -81,11 +90,6 @@ pub fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     {
         return Ok(json!({ "state": "making", "job": j.id, "key": key, "path": rel }));
     }
-    let src = state
-        .project
-        .assets
-        .get(&a.asset)
-        .ok_or_else(|| ApiError::not_found(format!("asset {} not found", a.asset)))?;
     let m = state
         .project
         .assets
@@ -97,12 +101,10 @@ pub fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
             a.mask, a.asset
         )));
     }
-    let image = src.kind == AssetKind::Image;
     let clip_name = std::path::Path::new(&src.path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let source = crate::import::resolve(&dir, &src.path);
     let mask_file = crate::import::resolve(&dir, &m.path);
     let (from, to) = (m.mask_from_sec.unwrap_or(0.0), m.mask_to_sec.unwrap_or(0.0));
     let (fps, alpha, has_audio) = (state.project.fps, src.alpha == Some(true), src.has_audio);
@@ -144,21 +146,33 @@ async fn make(
     if alpha {
         args.extend(ovs_media::alpha_decoder_args(source));
     }
-    if image {
+    let grid = if image {
         args.extend(["-loop", "1", "-framerate", &fps.to_string(), "-t", "1"].map(Into::into));
+        format!("fps={fps}")
     } else {
-        args.extend([
-            "-ss".into(),
-            format!("{from:.6}").into(),
-            "-t".into(),
-            format!("{:.6}", to - from).into(),
-        ]);
-    }
+        let frame = |sec: f64| (sec * fps).round() as i64;
+        let r = ovs_media::read_shown(source, frame(from), frame(to - from).max(1), fps)
+            .await
+            .map_err(JobError::failed)?;
+        args.extend(["-ss".into(), r.ss.into(), "-t".into(), r.t.into()]);
+        format!("{},setpts=PTS-STARTPTS", r.filters.join(","))
+    };
     args.extend(["-i".into(), source.as_os_str().to_owned()]);
     if image {
         args.extend(["-loop", "1", "-framerate", &fps.to_string(), "-t", "1"].map(Into::into));
     }
     args.extend(["-i".into(), mask.as_os_str().to_owned()]);
+    if sound && !image {
+        // Read for itself: the pictures may be read from long before.
+        args.extend([
+            "-ss".into(),
+            format!("{from:.6}").into(),
+            "-t".into(),
+            format!("{:.6}", to - from).into(),
+            "-i".into(),
+            source.as_os_str().to_owned(),
+        ]);
+    }
     let colours = match ovs_media::probe(source).await {
         Ok(p) if !image => p.colours(),
         _ => ovs_media::Colours::Said,
@@ -168,7 +182,7 @@ async fn make(
         .map_err(JobError::failed)?;
     let to = ovs_media::picture_to_709("yuva420p");
     let graph = format!(
-        "[0:v]fps={fps},{read},format=rgba[s];[1:v]{filters},fps={fps}[m];[m][s]scale2ref[mr][sr];[mr]format=gray[mg];[sr][mg]alphamerge,{to}[v]"
+        "[0:v]{grid},{read},format=rgba[s];[1:v]{filters},fps={fps}[m];[m][s]scale2ref[mr][sr];[mr]format=gray[mg];[sr][mg]alphamerge,{to}[v]"
     );
     args.extend([
         "-filter_complex".into(),
@@ -200,7 +214,7 @@ async fn make(
         .map(Into::into),
     );
     if sound && !image {
-        args.extend(["-map", "0:a?"].map(Into::into));
+        args.extend(["-map", "2:a?"].map(Into::into));
         args.extend(ovs_media::OPUS_ARGS.map(Into::into));
     }
     args.extend(["-shortest", "-f", "webm"].map(Into::into));

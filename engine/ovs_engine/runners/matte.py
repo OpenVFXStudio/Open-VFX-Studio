@@ -63,7 +63,7 @@ def _mask(model: dict, inputs: dict, out: Path, report) -> dict:
     report.message("Loading the model…")
     net, torch = _load(model)
     report.progress(0.1)
-    files = frames.decode_range(src, a, b, fps, out / "in")
+    files = frames.decode_range(src, a, b, fps, out / "in", inputs["source"].get("read"))
     (out / "mask").mkdir(exist_ok=True)
     for i, f in enumerate(files):
         _alpha(net, torch, Image.open(f)).getchannel("A").save(out / "mask" / f"{i + 1:05d}.png")
