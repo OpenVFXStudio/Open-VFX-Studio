@@ -17,7 +17,7 @@ export const timelineName = (q: Pick<Sequence, 'name'>, m: Messages = t()): stri
 
 /** The open one's name when there are several: with one there is nothing to tell apart. */
 export function severalNamed(s: Of & Pick<StudioState, 'currentSequence'>): string | undefined {
-  const open = (s.project?.sequenceIds.length ?? 0) > 1 ? s.sequences.get(s.currentSequence ?? '') : undefined
+  const open = (s.project?.sequenceIds ?? []).length > 1 ? s.sequences.get(s.currentSequence ?? '') : undefined
   return open && timelineName(open)
 }
 

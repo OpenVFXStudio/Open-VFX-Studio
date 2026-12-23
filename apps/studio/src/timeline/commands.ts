@@ -61,7 +61,7 @@ const open = (s: StudioState) => s.project !== null
 const chosen = (s: StudioState) => act.canEdit(s) && s.selection.length > 0
 const chosenOrCut = (s: StudioState) => chosen(s) || (act.canEdit(s) && s.cuts.length > 0)
 const shows = (s: StudioState) => s.project !== null && s.currentSequence !== null
-const several = (s: StudioState) => (s.project?.sequenceIds.length ?? 0) > 1
+const several = (s: StudioState) => (s.project?.sequenceIds ?? []).length > 1
 
 let sending = false
 /** The preview plays and steps, with its own keys when it has the focus; pressed elsewhere they are sent on to it. */

@@ -143,7 +143,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
     try {
       await api.post('/api/render', {
         outFile: path.trim(),
-        sequence,
+        ...(timeline ? { sequence } : {}),
         ...(!hasPicture(format) ? {} : place === 'project' ? { size: shownSize || projectShort } : { preset: place }),
         ...(hasQuality(format) ? { quality } : {}),
         ...(format === 'h264' ? {} : { format }),
