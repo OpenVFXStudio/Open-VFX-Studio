@@ -191,7 +191,7 @@ describe('Effects list', () => {
     expect((within(rows[1]!).getByLabelText('Colour') as HTMLInputElement).value).toBe('#ffffff')
     expect(within(rows[0]!).queryByLabelText('Colour')).toBeNull()
     // Where it starts, on the timeline (key frame 60 is timeline frame 130).
-    expect(within(rows[0]!).getByRole('button', { name: /^Starts at/ }).textContent).toContain('(f130)')
+    expect(within(rows[0]!).getByRole('button', { name: /^Starts at/ }).textContent).toContain('00:00:04:10')
   })
 
   it('changing strength asks for new channels and sends one edit', async () => {
@@ -370,7 +370,7 @@ describe('Effects list', () => {
     patchItem('clipB', { speed: 2, speedFrom: 30, duration: 150, out: 329, effects: [SHAKE] })
     render(<PropertiesPanel />)
     const start = screen.getByRole('button', { name: /^Starts at/ })
-    expect(start.textContent).toContain('(f115)')
+    expect(start.textContent).toContain('00:00:03:25')
     fireEvent.click(start)
     expect(useStudio.getState().playhead).toBe(115)
     cleanup()

@@ -309,13 +309,11 @@ describe('words', () => {
     }
   })
 
-  it('a comment’s time reads as the transport’s timecode, through the dictionary', () => {
-    expect(en.preview.timecode(20, 30)).toBe('00:00.67 (f20)')
-    expect(ko.preview.timecode(3725, 25)).toBe('02:29.00 (f3725)')
+  it('a comment’s time reads as the timeline’s time code', () => {
     const seq = 's1'
     useStudio.setState({ project: { fps: 30 } as never, currentSequence: seq, comments: [{ id: 'c', sequence: seq, at: 20, status: 'pending', text: 'x', region: null, author: { kind: 'human', name: 'user' }, createdAt: '' }] as never })
     render(<EditsPanel />)
-    expect(screen.getByText('00:00.67 (f20)')).toBeTruthy()
+    expect(screen.getByText('00:00:00:20')).toBeTruthy()
     useStudio.setState({ project: null, comments: [] })
   })
 

@@ -1,8 +1,9 @@
 // Files dropped from the system's file manager (Explorer, Finder): imported, and on the timeline placed where dropped.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createProject, type Asset } from '@ovs/project'
 import { dropOps, droppedPaths, useFileDrop } from '../src/dropFiles'
+import { MediaPanel } from '../src/panels/MediaPanel'
 import { Timeline } from '../src/timeline/Timeline'
 import { useStudio } from '../src/store'
 
@@ -93,6 +94,43 @@ describe('dropping files on OVS', () => {
     fireEvent.drop(screen.getByTestId('elsewhere'), { dataTransfer: files('take 1.mp4') })
     await waitFor(() => expect(useStudio.getState().tab).toBe('media'))
     expect(posts.map((p) => p.url)).toEqual(['/api/import'])
+  })
+
+  it('held over the window, the Media panel lights up, empty or not; over the timeline only the timeline does', async () => {
+    function Host() {
+      useFileDrop()
+      return (
+        <>
+          <div data-testid="elsewhere" />
+          <div data-testid="panel"><MediaPanel /></div>
+          <Timeline />
+        </>
+      )
+    }
+    await useStudio.getState().load()
+    render(<Host />)
+    const lit = () => screen.getByTestId('panel').firstElementChild!.classList.contains('dropping')
+    const else_ = screen.getByTestId('elsewhere')
+    const over = (el: Element, dataTransfer: object = files('take 1.mp4')) => fireEvent.dragOver(el, { dataTransfer })
+    expect(lit()).toBe(false)
+    over(else_)
+    expect(lit()).toBe(true)
+    over(screen.getByTestId('timeline'))
+    expect(lit()).toBe(false)
+    over(else_)
+    // Out of the window, or Escape: nothing is entered instead.
+    fireEvent.dragLeave(else_, { relatedTarget: screen.getByTestId('timeline') })
+    expect(lit()).toBe(true)
+    fireEvent.dragLeave(else_, { relatedTarget: null })
+    expect(lit()).toBe(false)
+    // What is dragged inside OVS is not a file.
+    over(else_, { types: ['text/plain'], files: [], getData: () => '' })
+    expect(lit()).toBe(false)
+    act(() => useStudio.setState((s) => ({ project: { ...s.project!, assets: { a: video('a', 90) } } })))
+    over(else_)
+    expect(lit()).toBe(true)
+    fireEvent.drop(else_, { dataTransfer: files('take 1.mp4') })
+    expect(lit()).toBe(false)
   })
 
   it('with no project open, imports nothing and says to open one first', async () => {

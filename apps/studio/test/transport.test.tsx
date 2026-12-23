@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
 import { advance, hands, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from '../src/preview/transport'
 import { useStudio } from '../src/store'
+import { TimeCode } from '../src/timeline/Playhead'
 import { buildFixture } from './fixtures'
 
 const all = { from: 0, to: 400 }
@@ -144,6 +145,14 @@ describe('the preview, playing a range', () => {
     expect(playhead()).toBe(79)
     expect(playButton().getAttribute('aria-label')).toBe('Play')
     expect(useStudio.getState().playing).toBe(false)
+  })
+
+  it('the time under the picture is written as the one over the tracks', () => {
+    useStudio.setState({ range: null, playhead: 77 })
+    render(<><Preview /><TimeCode fps={30} /></>)
+    expect(screen.getByTestId('timeline-timecode').textContent).toBe('00:00:02:17')
+    expect(screen.getByTestId('timecode').textContent).toBe('00:00:02:17')
+    expect(screen.getByTestId('timecode').nextElementSibling!.textContent).toMatch(/^\/ \d\d:\d\d:\d\d:\d\d$/)
   })
 
   it('a loop button in the playback bar, which also loops the whole video', () => {

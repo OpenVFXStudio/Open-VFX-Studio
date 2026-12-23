@@ -31,6 +31,11 @@ describe('the inspector', () => {
     expect(card()).toBe(before)
   })
 
+  it('says when the clip is there as the timeline writes it', () => {
+    render(<Layout />)
+    expect(document.querySelector('.insp-meta')!.textContent).toMatch(/\d\d:\d\d:\d\d:\d\d – \d\d:\d\d:\d\d:\d\d/)
+  })
+
   it('with several selected it says so where only the one shown changes', () => {
     render(<Layout />)
     const said = 'Only this one changes'

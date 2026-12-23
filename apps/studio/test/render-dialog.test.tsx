@@ -126,7 +126,7 @@ describe('RenderDialog', () => {
     expect(screen.queryByText('Whole video')).toBeNull()
 
     act(() => at({ in: 45, out: 400 }))
-    expect(pills()).toEqual(['Whole video', 'Selected range · 00:01.50–00:10.00'])
+    expect(pills()).toEqual(['Whole video', 'Selected range · 00:00:01:15–00:00:10:00'])
     expect((screen.getByRole('radio', { name: 'Whole video' }) as HTMLInputElement).checked).toBe(true)
     expect(path()).toBe('C:/Videos/My Intro/My Intro.mp4')
     fireEvent.click(screen.getByRole('button', { name: 'Export' }))

@@ -8,6 +8,7 @@ import { relativeWhen } from '../src/panels/ConversationList'
 import { MESSAGES } from '../src/i18n/prefs'
 import { useStudio } from '../src/store'
 import { EMPTY_CHAT } from '../src/chat'
+import { useOrb } from '../src/workspace/orbRoom'
 import { buildFixture } from './fixtures'
 
 // jsdom has no PointerEvent: without one, pointer events lose their button and coordinates.
@@ -52,6 +53,20 @@ const orb = () => screen.getByRole('button', { name: /^Agent/ })
 const win = () => screen.queryByRole('dialog', { name: 'Agent' })
 
 describe('the floating agent', () => {
+  it('its place is still known to the panels under it when a project opens from the welcome screen', async () => {
+    render(<Layout />)
+    await waitFor(() => expect(orb()).toBeTruthy())
+    const place = useOrb.getState().at
+    expect(place).not.toBeNull()
+    served = buildFixture()
+    await act(async () => useStudio.getState().load())
+    await waitFor(() => expect(document.querySelector('[data-testid="timeline"]')).toBeTruthy())
+    expect(orb()).toBeTruthy()
+    expect(useOrb.getState().at).toEqual(place)
+    cleanup()
+    expect(useOrb.getState().at).toBeNull()
+  })
+
   it('plays its loop while the agent works, and stands still for someone who asked for less motion', () => {
     useStudio.setState({ chat: { ...EMPTY_CHAT, status: { ...EMPTY_CHAT.status, state: 'working' } } })
     const { unmount } = render(<Layout />)
