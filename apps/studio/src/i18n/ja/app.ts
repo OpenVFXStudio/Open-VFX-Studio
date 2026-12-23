@@ -477,6 +477,7 @@ export const appJa: Pick<Messages, Part> = {
     places: { project: 'プロジェクトと同じ', youtube: 'YouTube', shorts: 'ショート · リール · TikTok', instagram: 'Instagram の投稿' },
     placeSize: (w, h, shape) => `${w}×${h}、${shape}。`,
     bars: { sides: '左右に黒帯が入ります。', top: '上下に黒帯が入ります。' },
+    noBars: (shape) => `なくすには、プロジェクトの画面サイズを ${shape} にします。`,
     alpha: '背景を透明にする',
     sizeAbout: (size) => `約 ${size}。`,
     sizeMost: (size) => `最大 ${size}。`,

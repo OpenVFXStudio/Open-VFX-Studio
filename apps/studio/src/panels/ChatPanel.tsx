@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { api } from '../api'
 import { plainError } from '../errors'
 import { lacks, type Talk } from '../agents'
-import { chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentSettings, type AuthMethod, type ChatEntry, type ChatStatus } from '../chat'
+import { chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentProblem as Problem, type AgentSettings, type AuthMethod, type ChatEntry, type ChatStatus } from '../chat'
 import { t, useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
 import { useStudio } from '../store'
@@ -15,6 +15,7 @@ import { AgentProblem } from './agent/AgentProblem'
 import { sendDraft, useDraft } from './agent/drafts'
 import { EditQuestion } from './agent/EditQuestion'
 import { OwnApp } from './agent/OwnApp'
+import { usePrograms, wrongWith } from './agent/programs'
 import { panelId, TalkTabs } from './agent/TalkTabs'
 import { relativeWhen } from './ConversationList'
 import { openComments } from './EditsPanel'
@@ -339,6 +340,11 @@ export function ChatPanel() {
   // Subagents still at work in this turn (a turn that ended leaves none working).
   const working = status.state === 'working' ? chat.entries.filter((e) => isSubagent(e) && (e.tool?.status === 'in_progress' || e.tool?.status === 'pending')).length : 0
   const agent = chosenName(settings, status.agent, m.chat.theAgentLower)
+  // The agent's program cannot start: the core found out with a message, or it is known before the first one.
+  const programs = usePrograms((s) => s.programs)
+  const problem: Problem | null = status.problem ?? (settings && !lacks(settings) && status.state === 'idle' ? wrongWith(programs, settings.agent) : null)
+  const second = problem && (problem.agent === 'claude' ? 'codex' : 'claude')
+  const other = second && programs?.[second]?.state === 'ready' ? { name: second === 'codex' ? 'Codex' : 'Claude Code', take: () => void saveAgentSettings({ agent: second }) } : null
 
   const send = () => {
     asked.current = null
@@ -364,7 +370,7 @@ export function ChatPanel() {
         <div role="tabpanel" id={panelId} aria-labelledby="agent-talk-here" className="talk-panel">
           {settings && <AgentLine settings={settings} onChange={saveAgentSettings} />}
           <div ref={log} className="chat-log scroll-area" aria-live="polite" onScroll={onLogScroll}>
-            {chat.entries.length === 0 && status.state !== 'needsSignIn' && !status.problem && !(settings && lacks(settings)) && (
+            {chat.entries.length === 0 && status.state !== 'needsSignIn' && !problem && !(settings && lacks(settings)) && (
               <p className="chat-empty">
                 {status.state === 'starting' ? m.chat.starting(agent) : m.chat.emptyHint(agent)}
               </p>
@@ -378,7 +384,7 @@ export function ChatPanel() {
               <Entry key={e.id} e={e} agent={agent} steps={steps} />
             ))}
             {status.state === 'needsSignIn' && <SignIn settings={settings} />}
-            {status.problem && <AgentProblem problem={status.problem} agent={agent} />}
+            {problem && <AgentProblem problem={problem} agent={agent} other={other} />}
             {status.state === 'error' && !status.problem && (
               <div data-testid="chat-error" className="stopped">
                 <p className="error-text">{status.error ?? m.chat.agentStopped(agent)}</p>

@@ -4,6 +4,7 @@
 // the timeline.
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { moveItems, newId } from '@ovs/project'
+import { freshLook } from '@ovs/scene/caption'
 import { useT } from '../i18n'
 import { typedNumber } from '../i18n/format'
 import { EmptyState } from '../panels/EmptyState'
@@ -17,6 +18,7 @@ import { Leave } from '../ui/Leave'
 import { CutDialog } from './CutDialog'
 import { addLinePlan } from './addLine'
 import { edit, lineNow, sequenceNow } from './edit'
+import { FromSpeechButton, useFromSpeech } from './FromSpeech'
 import { Icon } from './Icon'
 import { LineList } from './LineList'
 import { joinLine, lineAt, linesOf, lineTime, matches, nextLine, replaceIn, type Find, type Line } from './lines'
@@ -42,6 +44,7 @@ export function CaptionsPanel() {
   const [cutting, setCutting] = useState<readonly Line[] | null>(null)
   const [menu, setMenu] = useState<{ at: MenuAt; items: MenuItem[]; label: string } | null>(null)
 
+  const speech = useFromSpeech()
   const tracks = seq?.tracks
   const captionTracks = useMemo(() => (tracks ?? []).filter((x) => x.kind === 'caption'), [tracks])
   // A track that is gone (another project, deleted) shows all of them.
@@ -59,9 +62,10 @@ export function CaptionsPanel() {
   }
   const addTrack = () => {
     const s = sequenceNow()
-    if (!s) return
+    const { project, applyLocal } = useStudio.getState()
+    if (!s || !project) return
     const id = newId('t')
-    void useStudio.getState().applyLocal(newTrackOps(s.id, s.tracks, { kind: 'caption', name: newTrackName(s.tracks, 'caption'), id, patch: { look: {} } }))
+    void applyLocal(newTrackOps(s.id, s.tracks, { kind: 'caption', name: newTrackName(s.tracks, 'caption'), id, patch: { look: freshLook(project) } }))
     show(id)
   }
   const pickTrack = (e: MouseEvent<HTMLElement>) =>
@@ -76,8 +80,9 @@ export function CaptionsPanel() {
     })
   const addLine = () => {
     const s = sequenceNow()
-    if (!s) return
-    const made = addLinePlan(s, track, useStudio.getState().playhead, fps)
+    const { project, playhead } = useStudio.getState()
+    if (!s || !project) return
+    const made = addLinePlan(s, track, playhead, project)
     if (made === 'full') return note(w.noRoom)
     if ('locked' in made) return void applyPlan(s, { ops: [], stopped: { why: 'locked', track: made.locked } })
     void useStudio.getState().applyLocal(made.ops)
@@ -120,7 +125,14 @@ export function CaptionsPanel() {
     })
   }
   const more = (e: MouseEvent<HTMLElement>) =>
-    setMenu({ at: menuAtAnchor(e.currentTarget), label: w.more, items: [{ id: 'shift', label: w.shift, disabled: held || !lines.length, run: () => setShifting(true) }] })
+    setMenu({
+      at: menuAtAnchor(e.currentTarget),
+      label: w.more,
+      items: [
+        ...(speech ? [{ id: 'speech', label: speech.need ? w.speech.needs : speech.name, disabled: speech.off, run: speech.run }] : []),
+        { id: 'shift', label: w.shift, disabled: held || !lines.length, run: () => setShifting(true) },
+      ],
+    })
   const replaceAll = (to: string) => {
     let n = 0
     const done = edit((s) => {
@@ -181,9 +193,16 @@ export function CaptionsPanel() {
           text={find.text ? w.nothingFound : captionTracks.length > 1 && track !== null ? w.emptyTrack : w.empty}
           action={
             find.text ? undefined : (
-              <button type="button" className="primary" disabled={held} onClick={addLine}>
-                {w.add}
-              </button>
+              <>
+                {speech && (
+                  <div className="words-speech">
+                    <FromSpeechButton tool={speech} />
+                  </div>
+                )}
+                <button type="button" className={speech && !speech.need ? undefined : 'primary'} disabled={held} onClick={addLine}>
+                  {w.add}
+                </button>
+              </>
             )
           }
         />

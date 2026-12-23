@@ -242,7 +242,7 @@ export const appEs = {
       missing: {
         state: 'Sin instalar',
         title: (agent) => `${El(agent)} no está en este equipo`,
-        what: 'Instálalo y vuelve a enviar tu mensaje.',
+        what: 'Este agente edita tu video como le pidas. Instálalo y luego envía tu mensaje.',
       },
       refused: {
         state: 'No se inició',
@@ -252,11 +252,12 @@ export const appEs = {
       tooOld: {
         state: 'Demasiado antiguo',
         title: (agent) => `Esta versión ${del(agent)} es demasiado antigua para OVS`,
-        what: 'Actualízalo y vuelve a enviar tu mensaje.',
+        what: 'Actualízalo y luego envía tu mensaje.',
       },
       install: 'Instalar',
       update: 'Actualizar',
       page: 'Abre la página de su creador en el navegador',
+      takeOther: (agent) => `Usar ${agent}`,
     },
     stopsWork: (agent) => `${El(agent)} está trabajando. Este cambio lo detiene.`,
     stopAndChange: 'Cambiar',

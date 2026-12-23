@@ -225,7 +225,7 @@ export const models: Pick<Messages, Models> = {
     doneCaptions: (n) => `已将 ${n} 条字幕添加到时间轴。`,
     keptInProject: (name) => `这是为项目“${name}”生成的，该项目没有打开。下次打开时会添加到它的媒体中。`,
     empty: '没有找到模型。',
-    noneInstalled: '还没有模型。',
+    noneInstalled: '还没有模型。有了模型，就能用文字生成图片、视频和声音。',
     why: {
       field: (label) => `“${label}”为空。`,
       guide: (kind, why) => `${kind}：${why}`,

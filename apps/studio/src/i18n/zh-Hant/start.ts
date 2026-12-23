@@ -510,6 +510,7 @@ export const start: Pick<
     places: { project: '與專案相同', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram 貼文' },
     placeSize: (w, h, shape) => `${w}×${h}，${shape}。`,
     bars: { sides: '左右有黑邊。', top: '上下有黑邊。' },
+    noBars: (shape) => `要去掉黑邊，請把專案的畫面大小改為 ${shape}。`,
     alpha: '透明背景',
     sizeAbout: (size) => `約 ${size}。`,
     sizeMost: (size) => `最多 ${size}。`,

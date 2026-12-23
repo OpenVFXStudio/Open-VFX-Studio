@@ -30,7 +30,7 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     doneCaptions: (n) => `已在時間軸加入 ${n} 行字幕。`,
     keptInProject: (name) => `這是為「${name}」生成的，但專案沒有開啟。開啟「${name}」時會加入它的媒體。`,
     empty: '找不到模型。',
-    noneInstalled: '還沒有模型。',
+    noneInstalled: '還沒有模型。有了模型，就能用文字產生圖片、影片和聲音。',
     why: {
       field: (label) => `「${label}」是空的。`,
       guide: (kind, why) => `${kind}：${why}`,
