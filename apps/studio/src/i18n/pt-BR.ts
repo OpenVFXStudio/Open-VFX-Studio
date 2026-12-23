@@ -1,6 +1,7 @@
 // Português (Brasil). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev (você, short sentences, the infinitive on
 // buttons). The parts that stand in files of their own in English are in pt-BR/parts.ts.
 import type { Messages, WhyParams } from './en'
+import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
 import { storagePtBR } from './pt-BR/storage'
@@ -1645,6 +1646,7 @@ export const ptBR: Messages = {
       set_master: 'Alterar o nível do master',
       set_sound: 'Alterar o som dos clipes',
       remove_noise: 'Remover ruído',
+      edit_timelines: 'Editar as linhas do tempo',
       set_ducking: 'Abaixar a música na fala',
       mark_beats: 'Marcar as batidas da música',
       measure_loudness: 'Medir o volume geral',
@@ -1885,14 +1887,15 @@ export const ptBR: Messages = {
       addComment: 'Adicionar comentário',
       addItem: 'Adicionar à linha do tempo',
       addMarker: 'Adicionar marcador',
-      addSequence: 'Adicionar sequência',
+      addSequence: 'Nova linha do tempo',
       addTrack: 'Adicionar trilha',
       deleteItem: 'Excluir',
       moveItem: 'Mover',
       removeAsset: 'Remover mídia',
       removeComment: 'Remover comentário',
       removeMarker: 'Remover marcador',
-      removeSequence: 'Remover sequência',
+      removeSequence: 'Excluir linha do tempo',
+      setSequence: 'Renomear linha do tempo',
       removeTrack: 'Remover trilha',
       moveTrack: 'Mover trilha',
       setMarker: 'Alterar marcador',
@@ -2084,6 +2087,7 @@ export const ptBR: Messages = {
   cuts: cutsPtBR,
   filters: filtersPtBR,
   noise: noisePtBR,
+  timelines: timelinesPtBR,
   projectSettings: projectPtBR,
   ...alertsPtBR,
   ...collectionPtBR,
@@ -2201,7 +2205,7 @@ export const ptBR: Messages = {
       track: (x) => n(x, 'trilha', 'trilhas'),
       comment: (x) => n(x, 'comentário', 'comentários'),
       marker: (x) => n(x, 'marcador', 'marcadores'),
-      sequence: (x) => n(x, 'sequência', 'sequências'),
+      sequence: (x) => n(x, 'linha do tempo', 'linhas do tempo'),
       asset: (x) => n(x, 'arquivo de mídia', 'arquivos de mídia'),
     },
     list: (parts) => f.and(parts),

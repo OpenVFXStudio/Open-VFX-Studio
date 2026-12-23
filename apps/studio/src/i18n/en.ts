@@ -7,6 +7,7 @@ import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
+import { timelinesEn } from './timelines'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { collectionEn } from './collection'
@@ -1750,6 +1751,7 @@ export const en = {
       set_master: 'Change the master level',
       set_sound: 'Change how clips sound',
       remove_noise: 'Remove noise',
+      edit_timelines: 'Edit timelines',
       set_ducking: 'Make music quieter under speech',
       mark_beats: 'Mark the beats of the music',
       measure_loudness: 'Measure the loudness',
@@ -1999,14 +2001,15 @@ export const en = {
       addComment: 'Add comment',
       addItem: 'Add to timeline',
       addMarker: 'Add marker',
-      addSequence: 'Add sequence',
+      addSequence: 'New timeline',
       addTrack: 'Add track',
       deleteItem: 'Delete',
       moveItem: 'Move',
       removeAsset: 'Remove media',
       removeComment: 'Remove comment',
       removeMarker: 'Remove marker',
-      removeSequence: 'Remove sequence',
+      removeSequence: 'Delete timeline',
+      setSequence: 'Rename timeline',
       removeTrack: 'Remove track',
       moveTrack: 'Move track',
       setMarker: 'Change marker',
@@ -2223,6 +2226,7 @@ export const en = {
   cuts: cutsEn,
   filters: filtersEn,
   noise: noiseEn,
+  timelines: timelinesEn,
   projectSettings: projectEn,
   ...alertsEn,
   ...collectionEn,
@@ -2363,7 +2367,7 @@ export const en = {
       track: (n: number) => s(n, 'track', 'tracks'),
       comment: (n: number) => s(n, 'comment', 'comments'),
       marker: (n: number) => s(n, 'marker', 'markers'),
-      sequence: (n: number) => s(n, 'sequence', 'sequences'),
+      sequence: (n: number) => s(n, 'timeline', 'timelines'),
       asset: (n: number) => s(n, 'asset', 'assets'),
     },
     /** "a", "a and b", "a, b and c". */

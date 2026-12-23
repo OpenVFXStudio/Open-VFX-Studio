@@ -5,6 +5,7 @@ import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
+import { timelinesKo } from './timelines'
 import { projectKo } from './project'
 import { alertsKo } from './alerts'
 import { collectionKo } from './collection'
@@ -1650,6 +1651,7 @@ export const ko: Messages = {
       set_master: '전체 볼륨 변경',
       set_sound: '클립 소리 변경',
       remove_noise: '잡음 제거',
+      edit_timelines: '타임라인 편집',
       set_ducking: '말할 때 음악 줄이기',
       mark_beats: '음악 박자 표시',
       measure_loudness: '전체 소리 크기 재기',
@@ -1890,14 +1892,15 @@ export const ko: Messages = {
       addComment: '코멘트 추가',
       addItem: '타임라인에 넣기',
       addMarker: '마커 추가',
-      addSequence: '시퀀스 추가',
+      addSequence: '새 타임라인',
       addTrack: '트랙 추가',
       deleteItem: '삭제',
       moveItem: '이동',
       removeAsset: '미디어 제거',
       removeComment: '코멘트 삭제',
       removeMarker: '마커 삭제',
-      removeSequence: '시퀀스 삭제',
+      removeSequence: '타임라인 삭제',
+      setSequence: '타임라인 이름 바꾸기',
       removeTrack: '트랙 삭제',
       moveTrack: '트랙 옮기기',
       setMarker: '마커 변경',
@@ -2090,6 +2093,7 @@ export const ko: Messages = {
   cuts: cutsKo,
   filters: filtersKo,
   noise: noiseKo,
+  timelines: timelinesKo,
   projectSettings: projectKo,
   ...alertsKo,
   ...collectionKo,
@@ -2208,7 +2212,7 @@ export const ko: Messages = {
       track: (n: number) => `트랙 ${n}개`,
       comment: (n: number) => `코멘트 ${n}개`,
       marker: (n: number) => `마커 ${n}개`,
-      sequence: (n: number) => `시퀀스 ${n}개`,
+      sequence: (n: number) => `타임라인 ${n}개`,
       asset: (n: number) => `미디어 ${n}개`,
     },
     list: (parts: readonly string[]) => parts.join(', '),

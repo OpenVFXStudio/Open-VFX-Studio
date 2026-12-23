@@ -20,6 +20,7 @@ import * as act from './act'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
 import { putDefaultCut } from './cuts'
+import { canChangeTimelines, newTimeline, stepTimeline } from './timelines'
 import type { EditSwitch, Tool } from './tools'
 import { timelineView } from './viewHandle'
 
@@ -60,6 +61,7 @@ const open = (s: StudioState) => s.project !== null
 const chosen = (s: StudioState) => act.canEdit(s) && s.selection.length > 0
 const chosenOrCut = (s: StudioState) => chosen(s) || (act.canEdit(s) && s.cuts.length > 0)
 const shows = (s: StudioState) => s.project !== null && s.currentSequence !== null
+const several = (s: StudioState) => (s.project?.sequenceIds.length ?? 0) > 1
 
 let sending = false
 /** The preview plays and steps, with its own keys when it has the focus; pressed elsewhere they are sent on to it. */
@@ -139,6 +141,9 @@ export const COMMANDS = [
   { id: 'rangeOut', group: 'marks', timeline: true, title: (m) => m.commands.rangeOut, keys: ['o'], enabled: shows, run: setRangeOut },
   { id: 'clearRange', group: 'marks', timeline: true, title: (m) => m.commands.clearRange, keys: ['alt+x'], enabled: (s) => shows(s) && s.range !== null, run: clearRange },
 
+  { id: 'newTimeline', group: 'view', title: (m) => m.timelines.add, enabled: canChangeTimelines, run: () => void newTimeline() },
+  { id: 'previousTimeline', group: 'view', screen: true, title: (m) => m.timelines.previous, keys: ['mod+pageup'], enabled: several, run: () => stepTimeline(-1) },
+  { id: 'nextTimeline', group: 'view', screen: true, title: (m) => m.timelines.next, keys: ['mod+pagedown'], enabled: several, run: () => stepTimeline(1) },
   { id: 'library', group: 'view', screen: true, title: (m) => m.commands.library, keys: ['mod+1'], enabled: open, on: () => libraryShown(), run: toggleLibrary },
   { id: 'inspector', group: 'view', screen: true, title: (m) => m.commands.inspector, keys: ['mod+2'], enabled: open, on: () => useWorkspace.getState().inspectorOpen, run: () => useWorkspace.getState().setInspectorOpen(!useWorkspace.getState().inspectorOpen) },
   { id: 'safeAreas', group: 'view', title: (m) => m.commands.safeAreas, enabled: open, on: () => useViewer.getState().safe, run: toggleSafeAreas },
@@ -166,7 +171,7 @@ export const command = (id: CommandId): Command => BY_ID.get(id)!
 /** A command that is not there now: Close project's key outside the desktop app, Record without a recorder. */
 const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' ? !canRecord() : false)
 
-const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' }
+const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', pageup: 'PgUp', pagedown: 'PgDn' }
 /** A key as it is written: 'mod+shift+z' is Ctrl+Shift+Z, or ⇧⌘Z on a Mac. */
 export function keyLabel(spec: string, mac = isMac): string {
   const parts = spec.split('+')

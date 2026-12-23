@@ -60,6 +60,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
         // Back to the welcome screen (a running recording goes on and is saved into this project).
         { label: m.menu.closeProject, shortcut: shortcutOf('closeProject'), enabled: open, run: () => void closeProject() },
         'separator',
+        ...entriesOf(['newTimeline'], st, m),
         { label: m.menu.importMedia, shortcut: shortcutOf('importMedia'), enabled: open, run: () => void startAction('import') },
         { label: m.menu.export, shortcut: shortcutOf('render'), enabled: open, run: () => void startAction('render') },
         { label: m.menu.saveAsStyle, enabled: open, run: openSaveStyle },

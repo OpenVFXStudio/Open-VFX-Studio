@@ -560,6 +560,32 @@ impl ProjectService {
         Ok(())
     }
 
+    /// What a person takes back or does again is shown: when it is all in other timelines, the first of them opens; one
+    /// that comes back opens in any case.
+    fn show_changed(&self, ops: &[Value]) {
+        let Ok(open) = self.open_sequence() else {
+            return;
+        };
+        let back = (ops.iter())
+            .filter(|o| o["op"] == "addSequence")
+            .find_map(|o| o["sequence"]["id"].as_str());
+        // An op names its timeline, `restoreItems` one for each item.
+        let mut about = (ops.iter()).flat_map(|o| {
+            let items = o["items"].as_array().into_iter().flatten();
+            std::iter::once(o).chain(items)
+        });
+        let of = |o: &Value| o["sequence"].as_str().map(str::to_string);
+        let show = match back {
+            Some(id) => Some(id.to_string()),
+            None if about.clone().filter_map(of).any(|s| s == open) => None,
+            None => about.find_map(of),
+        };
+        if let Some(id) = show {
+            // One that is gone (its making was undone) leaves the main one open.
+            let _ = self.open_timeline(&id);
+        }
+    }
+
     /// The timeline item `id` lies in (an item's id is unique in a project).
     pub fn sequence_of(&self, id: &str) -> ApiResult<String> {
         let (_, state) = self.require()?;
@@ -1078,6 +1104,10 @@ impl ProjectService {
             self.emit_comments(&out.ops);
         }
         self.history_changed(inner, out.changed, vec![]);
+        drop(g);
+        if actor.kind == ActorKind::Human {
+            self.show_changed(&out.ops);
+        }
         Ok(UndoResult {
             undone: out.undone,
             conflicts: out.conflicts,

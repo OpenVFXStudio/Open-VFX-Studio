@@ -583,6 +583,37 @@ textarea {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* The open timeline (TimelineSwitch.tsx): its name beside the icon when the project has several. */
+.tl-tool.tl-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: 160px;
+  padding: 0 8px 0 6px;
+  color: var(--tl-header-ink);
+  font-size: var(--fs-small);
+}
+.tl-open svg {
+  flex: none;
+}
+.tl-open-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-name-field {
+  flex: none;
+  width: 160px;
+  height: 24px;
+}
+.comments-of {
+  margin: 14px 0 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
 .tl-tool:hover:not([aria-disabled='true'], :disabled) {
   background: var(--tl-header-hover);
   color: var(--tl-header-ink);

@@ -799,7 +799,7 @@ export const editing: Editing = {
       track: (x) => n(x, 'Spur', 'Spuren'),
       comment: (x) => n(x, 'Kommentar', 'Kommentare'),
       marker: (x) => n(x, 'Marker', 'Marker'),
-      sequence: (x) => n(x, 'Sequenz', 'Sequenzen'),
+      sequence: (x) => n(x, 'Timeline', 'Timelines'),
       asset: (x) => n(x, 'Mediendatei', 'Mediendateien'),
     },
     list: (parts) => f.and(parts),

@@ -968,7 +968,7 @@ export const screens: Pick<Messages, Screens> = {
       track: (n) => `${n} 条轨道`,
       comment: (n) => `${n} 条批注`,
       marker: (n) => `${n} 个标记`,
-      sequence: (n) => `${n} 个序列`,
+      sequence: (n) => `${n} 个时间轴`,
       asset: (n) => `${n} 个媒体文件`,
     },
     // "2 项内容和 1 条轨道": every part begins with its number

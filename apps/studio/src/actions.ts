@@ -7,13 +7,16 @@ import { t } from './i18n'
 import { mayLeave, named, projectJobs } from './leaving'
 import { askLicences, hasLicenceNews } from './panels/LicenceCheckDialog'
 import { HUMAN, useStudio, type LicenceNotes, type PathAction } from './store'
+import { severalNamed } from './timeline/timelines'
 import { showAllMedia } from './workspace/find'
 import { openLibrary } from './workspace/state'
 
-/** `<project folder>/<project name>.mp4`, with characters Windows refuses in file names replaced. */
-export function suggestedRenderPath(dir: string | null, name: string | undefined): string | undefined {
+/** `<project folder>/<project name>.mp4`, with characters Windows refuses in file names replaced; `timeline`: the one that
+ *  is exported, when the project has several. */
+export function suggestedRenderPath(dir: string | null, project: string | undefined, timeline?: string): string | undefined {
   if (!dir) return undefined
   const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
+  const name = project && timeline ? `${project} - ${timeline}` : project
   const file = `${(name ?? 'video').replace(/[<>:"/\\|?*]/g, '-').trim() || 'video'}.mp4`
   return `${dir.replace(/[\\/]+$/, '')}${sep}${file}`
 }
@@ -25,7 +28,7 @@ function pickRequest(kind: PathAction): PickRequest {
   if (kind === 'open') return { kind: 'openProject', lang }
   if (kind === 'import') return { kind: 'importMedia', lang }
   const st = useStudio.getState()
-  const defaultPath = suggestedRenderPath(st.dir, st.project?.name)
+  const defaultPath = suggestedRenderPath(st.dir, st.project?.name, severalNamed(st))
   return defaultPath ? { kind: 'renderTo', defaultPath, lang } : { kind: 'renderTo', lang }
 }
 
@@ -117,7 +120,7 @@ export async function closeProject(): Promise<boolean> {
  * picked Render anyway.
  */
 async function licencesLetRender(): Promise<boolean> {
-  const sequence = useStudio.getState().project?.mainSequence
+  const sequence = useStudio.getState().currentSequence
   if (!sequence) return true
   let notes: LicenceNotes
   try {
