@@ -9,6 +9,8 @@ export type Formats = {
   /** "4.3 GB", "4,3 Go": a no-break space between, so the unit never starts a line. */
   gb(n: number, digits?: number, fixed?: boolean): string
   mb(n: number): string
+  /** A size to decide by, from GB: "3.5 GB", "33 GB", "10 MB", "< 1 MB". */
+  size(gb: number): string
   kb(n: number): string
   /** 0-100 → "45%", "45 %". */
   percent(n: number): string
@@ -52,6 +54,7 @@ function make(lang: string): Formats {
   // The unit's own name (GB, Go), always apart from the number: Intl writes "4.3GB" in Korean.
   const unitName = (unit: string) => once(() => new Intl.NumberFormat(lang, { style: 'unit', unit }).formatToParts(1).find((p) => p.type === 'unit')?.value ?? unit)
   const [gb, mb, kb] = [unitName('gigabyte'), unitName('megabyte'), unitName('kilobyte')]
+  const mega = (n: number) => `${num(n)}\u00a0${mb()}`
   const and = once(() => new Intl.ListFormat(lang, { type: 'conjunction' }))
   // Between the first two of three: a comma in most, "、" in Japanese and Chinese.
   const between = once(() => new Intl.ListFormat(lang, { type: 'conjunction' }).formatToParts(['a', 'b', 'c'])[1]!.value)
@@ -64,7 +67,8 @@ function make(lang: string): Formats {
   return {
     num,
     gb: (n, digits, fixed) => `${num(n, digits, fixed)}\u00a0${gb()}`,
-    mb: (n) => `${num(n)}\u00a0${mb()}`,
+    mb: mega,
+    size: (n) => (n >= 0.9995 ? `${num(n, n >= 9.95 ? 0 : 1)}\u00a0${gb()}` : n >= 0.001 ? mega(Math.round(n * 1000)) : `<\u00a0${mega(1)}`),
     kb: (n) => `${num(n)}\u00a0${kb().replace('kB', 'KB')}`,
     percent: (n) => percent().format(n / 100),
     list: (parts) => parts.join(between()),

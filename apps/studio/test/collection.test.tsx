@@ -135,7 +135,7 @@ it('offers Refresh only where there is a list, and says in plain words when it c
 it("an agent's request for an untried one says so", () => {
   useStudio.setState({ modelApprovals: [{ id: 'a', kind: 'untried', repo: 'ovs.x', name: 'X', sizeGb: 1, remoteCode: false, client: 'Agent', at: 1 }] })
   render(<ModelApprovals />)
-  expect(screen.getByText(/wants to install X \(1.0\sGB\)\. Nobody has tried it on this kind of PC yet\./)).toBeTruthy()
+  expect(screen.getByText(/wants to install X \(1\sGB\)\. Nobody has tried it on this kind of PC yet\./)).toBeTruthy()
 })
 
 it('asks before Remove of an entry with a newer version as for every model', async () => {

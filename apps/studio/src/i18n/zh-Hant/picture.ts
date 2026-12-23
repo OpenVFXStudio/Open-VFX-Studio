@@ -9,9 +9,8 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     noGpu: '沒有 OVS 能用的 GPU：模型會在 CPU 上執行，速度較慢。',
     kind: { image: '圖片', video: '影片', captions: '字幕', audio: '音訊' },
     installed: '已安裝',
-    notInstalled: (n) => `未安裝 · ${gb(n)}`,
+    notInstalled: (size) => `未安裝 · ${size}`,
     fit: { fits: '適合這個 GPU', tight: '在這個 GPU 上較慢', tooBig: '對這個 GPU 太大', cpu: '在 CPU 上執行（較慢）', unsupported: '這台電腦不支援' },
-    install: (n) => `安裝（${gb(n)}）`,
     installing: '安裝中…',
     installingAt: (percent) => `安裝中 · ${F.percent(percent)}`,
     summary: {
