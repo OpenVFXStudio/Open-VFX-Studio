@@ -550,6 +550,14 @@ describe('draw', () => {
     const scene = (src: string) => itemLabel({ id: 's', type: 'scene', start: 0, version: 1, src, props: {}, in: 0, duration: 10, transform: T } as unknown as Item)
     expect(scene('scenes/intro-title.html')).toBe('intro-title')
     expect(scene('scenes/intro/index.html')).toBe('intro')
+    // A title is called by its words, whoever made its page; empty ones say nothing.
+    const title = (props: object) => itemLabel({ id: 's', type: 'scene', start: 0, version: 1, src: 'scenes/text-headline.html', props, in: 0, duration: 10, transform: T } as unknown as Item)
+    expect(title({ color: '#ffffff', title: '강가의\n 아침', sub: 'x' })).toBe('강가의 아침')
+    expect(title({ title: '  ', sub: 'x' })).toBe('text-headline')
+    expect(title({ title: 3 })).toBe('text-headline')
+    expect(title({ quote: 'Less is more', author: 'A' })).toBe('Less is more')
+    // Another timeline by its name.
+    expect(itemLabel({ id: 'n', type: 'sequence', start: 0, version: 1, sequence: 's2', in: 0, out: 5, transform: T } as unknown as Item, undefined, (id) => (id === 's2' ? 'Intro' : id))).toBe('Intro')
     // A caption of two lines is one line here.
     expect(itemLabel({ id: 'k', type: 'caption', start: 0, version: 1, duration: 5, text: 'one\n two', style: 'd' })).toBe('one two')
   })
@@ -600,14 +608,6 @@ describe('undo / redo via the human actor history (R31)', () => {
     for (const f of [undoLast, redoLast, undoLast, redoLast]) await f(api, vi.fn())
     expect(posts.map((p) => p.body.entryId)).toEqual(['E', 'n1', 'n2', 'n3'])
   })
-  it('rapid presses are serialized (each sees the previous entry)', async () => {
-    const { api, posts } = core([e('E', human, 'Move')])
-    await Promise.all([undoLast(api, vi.fn()), redoLast(api, vi.fn())])
-    expect(posts.map((p) => p.body.entryId)).toEqual(['E', 'n1'])
-  })
-  it('conflicts produce a toast naming the count and never force', async () => {
-    const { api, posts } = core([e('h1', human, 'Move')], { undone: 0, conflicts: ['c1', 'c2'] })
-    const toast = vi.fn()
   it('after new work there is nothing to redo, though an older undo is still there', async () => {
     const { api, posts, entries } = core([e('E', human, 'Move')])
     await undoLast(api, vi.fn())
@@ -635,6 +635,14 @@ describe('undo / redo via the human actor history (R31)', () => {
     expect(nextStep(marked, 1, null)?.id).toBe('U')
     expect(nextStep(marked, 1, 'a1')).toBeUndefined()
   })
+  it('rapid presses are serialized (each sees the previous entry)', async () => {
+    const { api, posts } = core([e('E', human, 'Move')])
+    await Promise.all([undoLast(api, vi.fn()), redoLast(api, vi.fn())])
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E', 'n1'])
+  })
+  it('conflicts produce a toast naming the count and never force', async () => {
+    const { api, posts } = core([e('h1', human, 'Move')], { undone: 0, conflicts: ['c1', 'c2'] })
+    const toast = vi.fn()
     await undoLast(api, toast)
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('2'))
     expect(JSON.stringify(posts)).not.toContain('force')

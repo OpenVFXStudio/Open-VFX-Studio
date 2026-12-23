@@ -217,6 +217,8 @@ export type AgentWork = {
   heardAt?: number
 }
 export const NO_AGENT_WORK: AgentWork = { editing: [], stopped: null }
+/** Another timeline as people know it. */
+export const sequenceNameOf = (id: string): string => useStudio.getState().sequences.get(id)?.name ?? id
 /** An agent is editing: project edits wait (comments, playback and the side panels do not). */
 export const agentBusy = (s: { agentWork: AgentWork }): boolean => s.agentWork.editing.length > 0
 export type HistoryEntry = { id: string; actor: Actor; runId: string | null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } | { runId: string }; /** The file names of the assets it added (an import's files). */ files?: string[]; /** The file whose marked part is all it changed. */ marks?: string }

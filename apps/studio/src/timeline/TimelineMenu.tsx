@@ -4,7 +4,7 @@ import { useT, type Messages } from '../i18n'
 import { assetName } from '../media'
 import { showProperties } from '../panels/showProperties'
 import { recipeMenu } from '../recipes'
-import { useStudio, type StudioState } from '../store'
+import { sequenceNameOf, useStudio, type StudioState } from '../store'
 import { ContextMenu, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { applyPlan, canEdit, gapPlan, markerAt, paste, sequenceShown } from './act'
 import { command, shortcutOf, type CommandId } from './commands'
@@ -67,7 +67,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
         : []),
       ...(recipe && recipe.why === null ? recipe.items.map((i, k) => ({ ...i, separatorBefore: k === 0 })) : []),
     ]
-    return <ContextMenu at={on.at} label={m.timeline.clipMenu(itemLabel(item, m.timeline.blurKind, nameOf))} items={items} onClose={onClose} />
+    return <ContextMenu at={on.at} label={m.timeline.clipMenu(itemLabel(item, m.timeline.blurKind, nameOf, sequenceNameOf))} items={items} onClose={onClose} />
   }
   const free = canEdit(s)
   const gap = on.track === null || !free ? null : gapPlan(seq, on.track, Math.round(on.frame))

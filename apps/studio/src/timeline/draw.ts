@@ -47,6 +47,7 @@ export interface DrawOptions {
   palette?: Palette
   /** A clip's label: its asset's file name (defaults to the asset id). */
   assetName?: (assetId: string) => string
+  sequenceName?: (id: string) => string
   /** A blur item's label by its kind ("Blur", "Pixelate"); defaults to the kind. */
   blurKind?: ItemKinds
   /** What a clip with a speed ramp reads after its name (defaults to "Ramp"). */
@@ -111,19 +112,29 @@ const sceneName = (src: string): string => {
   return (/^index\.\w+$/.test(file) && parts.length > 1 ? parts.at(-2)! : file.replace(/\.\w+$/, '')) || src
 }
 
+/** The words of a title are what people know it by: the first of the fields a title's page keeps them in. */
+const WORDS = ['title', 'text', 'quote', 'name', 'where', 'label'] as const
+export function sceneLabel(item: { src: string; props: Record<string, unknown> }): string {
+  for (const k of WORDS) {
+    const said = item.props[k]
+    if (typeof said === 'string' && said.trim()) return said.replace(/\s+/g, ' ').trim()
+  }
+  return sceneName(item.src)
+}
+
 /** What the items without a name of their own are called. */
 export type ItemKinds = Record<'blur' | 'pixelate' | 'adjustment', string>
 /** What an item reads on the timeline. */
-export function itemLabel(item: Item, blurKind?: ItemKinds, assetName?: (assetId: string) => string): string {
+export function itemLabel(item: Item, blurKind?: ItemKinds, assetName?: (assetId: string) => string, sequenceName?: (id: string) => string): string {
   switch (item.type) {
     case 'clip':
       return clipLabel(item, assetName)
     case 'caption':
       return item.text.replace(/\s+/g, ' ').trim()
     case 'scene':
-      return sceneName(item.src)
+      return sceneLabel(item)
     case 'sequence':
-      return item.sequence
+      return sequenceName?.(item.sequence) ?? item.sequence
     case 'adjustment':
       return blurKind?.adjustment ?? item.type
     case 'blur':
@@ -769,7 +780,7 @@ function drawName(f: Frame, item: Item, ink: string, x: number, end: number, mid
   const { ctx, opts } = f
   const room = end - x
   if (room < 8) return
-  const name = itemLabel(item, opts.blurKind, opts.assetName)
+  const name = itemLabel(item, opts.blurKind, opts.assetName, opts.sequenceName)
   const speed = item.type === 'clip' ? speedLabel(item, opts.speedRamp ?? 'Ramp') : null
   const base = f.snap(middle + 0.5)
   ctx.fillStyle = ink
