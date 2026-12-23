@@ -5,7 +5,8 @@
 <h1 align="center">Open VFX Studio (OVS)</h1>
 
 <p align="center">
-  Make AI videos for free and edit them with <b>your own agent</b>, using <b>open-source AI models</b> on your own GPU.
+  A free, open-source video editor for Windows. <b>Your own AI agent</b> edits with you, and <b>open-source AI models</b> make
+  pictures, video and sound on your own GPU.
 </p>
 
 <p align="center">
@@ -25,7 +26,8 @@
   <a href="https://www.patreon.com/c/openvfxstudio"><img src=".github/readme/btn-support.png" alt="Support on Patreon" height="64"></a>
 </p>
 
-<p align="center">🪟 Windows 10/11 · 🟢 NVIDIA for image and video models · 💻 no GPU: light models on the CPU · 💸 free, forever</p>
+<p align="center">🪟 Windows 10/11 · 🟢 NVIDIA for image and video models · 💻 no GPU: light models on the CPU · 💸 free, forever<br>
+<a href="#-what-you-need">What you need</a></p>
 
 <br>
 
@@ -38,10 +40,10 @@ Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open
 
 <br>
 
-Open VFX Studio is a free, open-source app to **make AI videos and edit them**. Image, video, music and voice models
-from Hugging Face run on **your own graphics card**, with no nodes: no extra subscription, no credits, no price per picture or per second of
-video, and you can make as much as you like. Your coding agent (Claude Code, Codex, Gemini or a local LLM) picks the
-right model, installs it, runs it and edits the project with you on the same timeline.
+Open VFX Studio is a free, open-source **video editor** for Windows. You edit by hand, or tell your own AI agent (Claude
+Code, Codex, Antigravity or a local LLM) what you want: it works with you on the same timeline. Image, video, music and
+voice models from Hugging Face run on **your own graphics card**, with no nodes: the agent picks the right one, installs it
+and runs it. No credits, no price per picture or per second of video, and you can make as much as you like.
 
 <table>
   <tr>
@@ -163,8 +165,17 @@ in front of your titles. These use models from the library; green screen and mas
 | --- | --- | --- |
 | **Operating system** | 🪟 Windows 10 / 11 | 🍎 macOS · 🐧 Linux |
 | **Graphics (local models)** | 🟢 NVIDIA: image, video and all other models, as far as the card's memory goes<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA | Apple silicon · AMD Radeon · Intel Arc |
-| **Agents** | **Chat in OVS**: Claude Code · Codex · any ACP agent (Gemini, …)<br>**In your own app**: Claude Code (desktop app and terminal) · Codex · Antigravity · any MCP client | |
+| **Agents** | **Chat in OVS**: Claude Code · Codex · any agent that speaks ACP<br>**In your own app**: Claude Code (desktop app and terminal) · Codex · Antigravity · any MCP client | |
 | **Cloud models** | | ☁️ Paid image, video and voice models with your own API keys, price shown before anything runs |
+
+### 🧾 What you need
+
+- **To edit by hand:** Windows 10 or 11 (64-bit, x64). No graphics card, account or model.
+- **To have an agent edit:** the agent's own account. Claude Code needs a paid Claude plan or an API key; a free Claude account does
+  not include it. Codex works with a ChatGPT account, and how much you can use depends on your plan.
+- **To use AI models:** room on your disk. The first one also brings Python and PyTorch, about 3.5 GB. After that, for
+  example, Whisper (captions from speech) takes 5 GB and Z-Image Turbo (pictures) up to 33 GB. OVS shows a model's size and
+  whether it runs on your PC before you install it.
 
 ## 🚀 Get started
 
@@ -175,20 +186,26 @@ By hand:
    [latest release](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest) and run it. It installs for
    your user only; no administrator needed. The installer is not signed yet (see
    [Code signing policy](#-code-signing-policy)), so Windows may say "Windows protected your PC": choose
-   **More info**, then **Run anyway**.
+   **More info**, then **Run anyway**. On a Windows 11 PC where **Smart App Control** is on, Windows may block OVS completely,
+   and it has no exception for a single app: there OVS has to wait until it is signed.
 2. 📂 **Open OVS.** It comes without models: you or your agent install the ones you want, into your `.ovs` folder or
    another drive you choose in Settings. Image and video models take many GB.
 3. 🤝 **Open the agent window** (the round button at the bottom right, or Ctrl+J) and choose where you talk:
    - **Chat here**: OVS runs the Claude Code or Codex you have installed, or the one inside its desktop app. Sign in once
-     with your Claude or ChatGPT account (your plan covers it), or pay by API key. **Another agent…** takes the start
-     command of any agent that speaks ACP (for example `gemini --experimental-acp`).
+     with your Claude or ChatGPT account, or pay by API key. **Another agent** takes the start command of any agent that
+     speaks ACP.
    - **In your own app**: keep talking to Claude Code (desktop app or terminal), Codex or another agent where you
      always do. Press **Connect** beside it, start a new session there, and what it changes shows in OVS at once.
 4. 💬 **Ask for something**, for example: "Add a 3-second title 'Launch day' at the start." The edit appears live on
    your timeline.
 
-🔄 OVS keeps itself up to date: it downloads a new version in the background and tells you when to restart. Turn on
-**Get beta versions** in Settings to try new features early.
+🔄 OVS keeps itself up to date: it downloads a new version in the background, tells you, and installs it when you press
+**Update** or close OVS. Turn on **Get beta versions** in Settings to try new features early.
+
+↩️ **Back to an older version:** copy your project folders first. Turn off **Check for updates automatically** in Settings,
+close OVS, and run the older installer from [Releases](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases) without uninstalling. An older
+version cannot open a project that uses newer tools. 0.1.9 and older can no longer download FFmpeg: they only work with
+video on a PC that had one of them before and still has its `.ovs\runtime\ffmpeg` folder.
 
 ## 🔌 Use your agent in its own app (MCP)
 
