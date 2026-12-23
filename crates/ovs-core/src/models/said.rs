@@ -192,9 +192,12 @@ fn flow_of(dir: &Path, asset: &Asset) -> Option<Arc<Flow>> {
     flow
 }
 
-/// Each word of `asset` as `(start, end, text)`, in seconds of the file and in order; lines whose words have no times are
+/// Words as `(start, end, text)`, in seconds of their file.
+pub type Timed = Vec<(f64, f64, String)>;
+
+/// Each word of `asset`, in order; lines whose words have no times are
 /// left out. And whether it was listened to for its ums. None when nobody has listened to the file it is now. Blocking.
-pub fn words_of(dir: &Path, asset: &Asset) -> Option<(Vec<(f64, f64, String)>, bool)> {
+pub fn words_of(dir: &Path, asset: &Asset) -> Option<(Timed, bool)> {
     let flow = flow_of(dir, asset)?;
     Some((flow.timed(), flow.ums))
 }
