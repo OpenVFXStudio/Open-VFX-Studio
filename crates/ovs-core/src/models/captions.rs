@@ -361,6 +361,31 @@ pub struct CaptionsAt {
     /// Only on these clips of the file; empty: on every one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<String>,
+    /// What to do with the captions somebody typed or changed that lie over that part; none: they stay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed: Option<Typed>,
+}
+
+/// The two answers to "there are captions somebody typed there".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Typed {
+    /// The new captions take their place.
+    Replace,
+    /// Nothing is taken away: the new ones get a track of their own.
+    NewTrack,
+}
+
+impl Typed {
+    /// `replace` or `newTrack`; anything else is refused.
+    pub(super) fn of(word: Option<String>) -> ApiResult<Option<Typed>> {
+        match word.as_deref() {
+            None => Ok(None),
+            Some("replace") => Ok(Some(Typed::Replace)),
+            Some("newTrack") => Ok(Some(Typed::NewTrack)),
+            Some(_) => Err(ApiError::invalid("typed: Expected replace or newTrack")),
+        }
+    }
 }
 
 /// Before the job starts: a speech model, a sequence that is there, with the clips and the caption track named.
@@ -368,20 +393,27 @@ pub(super) fn check(svc: &ProjectService, req: &mut super::generate::Request) ->
     let at = &req.captions;
     let named = if at.words_of.is_some() {
         "wordsOf"
-    } else if at.clips.is_empty() {
-        "sequence"
-    } else {
+    } else if !at.clips.is_empty() {
         "clips"
+    } else if at.typed.is_some() {
+        "typed"
+    } else {
+        "sequence"
     };
     if req.recipe.kind != "captions" {
         // A timeline alone asks nothing of a model that puts nothing on one.
-        if at.words_of.is_none() && at.clips.is_empty() {
+        if at.words_of.is_none() && at.clips.is_empty() && at.typed.is_none() {
             return Ok(());
         }
         return Err(ApiError::invalid(format!(
             "{named}: {} does not hear speech; it needs a captions model",
             req.recipe.name
         )));
+    }
+    if at.words_of.is_some() && at.typed.is_some() {
+        return Err(ApiError::invalid(
+            "typed: wordsOf adds no captions, so there is nothing to replace",
+        ));
     }
     // Only listened to, for the search: nothing goes on a sequence.
     if at.words_of.as_deref() == Some(super::said::OF_FILE) {
@@ -444,6 +476,40 @@ fn clips_of<'a>(seq: &'a Sequence, asset: &str, only: &[String]) -> Vec<&'a Clip
         .collect()
 }
 
+/// The captions on `tracks` over `part` that new ones of `asset` meet: those a model wrote for it (or for a file nobody
+/// hears there any more), and those somebody typed or changed. What it wrote for another file that speaks there too is
+/// in neither.
+fn lines_there<'a>(
+    seq: &Sequence,
+    tracks: impl Iterator<Item = &'a ovs_project::Track>,
+    part: &[(i64, i64)],
+    asset: Option<&str>,
+) -> (Vec<&'a str>, Vec<&'a str>) {
+    let heard_at = |file: &str, start: i64, end: i64| {
+        let heard = seq.tracks.iter().filter(|t| seq.heard(t));
+        heard.flat_map(|t| &t.items).any(|i| {
+            matches!(i, Item::Clip(c) if c.asset == file && c.audio != Some(false))
+                && i.start() < end
+                && i.end() > start
+        })
+    };
+    let (mut written, mut typed) = (vec![], vec![]);
+    for i in tracks.flat_map(|t| &t.items) {
+        let (start, end) = (i.start(), i.end());
+        let Item::Caption(c) = i else { continue };
+        if !part.iter().any(|(from, to)| start < *to && end > *from) {
+            continue;
+        }
+        match c.heard.as_deref() {
+            None => typed.push(i.id()),
+            file if file == asset => written.push(i.id()),
+            Some(file) if !heard_at(file, start, end) => written.push(i.id()),
+            Some(_) => {}
+        }
+    }
+    (written, typed)
+}
+
 /// What a model heard: its request's `inputs` (they name the file), its `segments`, and what its step is called.
 pub(crate) struct Heard<'a> {
     pub inputs: &'a Map<String, Value>,
@@ -485,6 +551,10 @@ pub(super) fn for_search(segments: &Value) -> Vec<super::said::Line> {
 /// first caption track that is free there (not a locked or a hidden one), in `project` only (409 `ProjectChanged` when
 /// another is open). `pins`: the ops that go with them (a look's pin).
 ///
+/// Made again for the same part, they take the place of the lines a model wrote there ([`lines_there`]), in the same
+/// edit. Lines somebody typed or changed go only when the request says so (`typed`); an agent that did not say gets the
+/// lines and is told to ask.
+///
 /// A person who asks for a file that is not on the sequence gets its captions from 0, and on a new track when none is
 /// free. An agent asks mostly to hear what a file says (every voice take it makes), so then nothing goes on the
 /// timeline and the lines are the answer; otherwise each take adds a caption track at 0 (projects had 91 of them).
@@ -516,10 +586,11 @@ pub(crate) fn place(
     if lines.is_empty() {
         return only_lines("no words were heard in the file.");
     }
-    let clips = heard
+    let asset = heard
         .inputs
         .values()
-        .find_map(|v| v.get("asset").and_then(Value::as_str))
+        .find_map(|v| v.get("asset").and_then(Value::as_str));
+    let clips = asset
         .map(|asset| clips_of(seq, asset, &at.clips))
         .unwrap_or_default();
     let by_agent = actor.kind == ovs_project::ActorKind::Agent;
@@ -570,24 +641,59 @@ pub(crate) fn place(
             }
         });
     }
-    // The first caption track in use where every line fits between what is already there, else a new one.
-    let free = |t: &&ovs_project::Track| {
-        wanted.iter().all(|l| {
-            t.items
-                .iter()
-                .all(|i| l.start + l.len <= i.start() || l.start >= i.end())
-        })
+    // What the clips play, or, of a file that is on none, where its lines go.
+    let part: Vec<(i64, i64)> = match (&clips[..], &wanted[..]) {
+        ([], [first, .., last]) => vec![(first.start, last.start + last.len)],
+        ([], [only]) => vec![(only.start, only.start + only.len)],
+        _ => shown.iter().map(|s| (s.start, s.end())).collect(),
     };
     let usable = |t: &&ovs_project::Track| {
         t.kind == ovs_project::TrackKind::Caption && !t.locked && !t.muted
     };
-    let found = seq.tracks.iter().filter(usable).find(free);
-    if by_agent && found.is_none() && seq.tracks.iter().any(|t| usable(&t)) {
-        return only_lines(
-            "there are captions at that time already. Change those, or delete them and generate again.",
-        );
+    let (written, typed) = match at.typed {
+        Some(Typed::NewTrack) => (vec![], vec![]),
+        _ => lines_there(seq, seq.tracks.iter().filter(usable), &part, asset),
+    };
+    let mut gone = written;
+    if at.typed == Some(Typed::Replace) {
+        gone.extend(&typed);
     }
-    let mut ops = Vec::new();
+    // The caption track in use where every line fits between what stays there: the one the old lines stood on, else the
+    // first; else a new one.
+    let free = |t: &&ovs_project::Track| {
+        wanted.iter().all(|l| {
+            t.items
+                .iter()
+                .filter(|i| !gone.contains(&i.id()))
+                .all(|i| l.start + l.len <= i.start() || l.start >= i.end())
+        })
+    };
+    let had = |t: &&ovs_project::Track| t.items.iter().any(|i| gone.contains(&i.id()));
+    let found = match at.typed {
+        Some(Typed::NewTrack) => None,
+        _ => {
+            let open = || seq.tracks.iter().filter(usable).filter(free);
+            open().find(had).or_else(|| open().next())
+        }
+    };
+    let meets = |i: &Item| {
+        let over = |l: &Placed| l.start < i.end() && l.start + l.len > i.start();
+        typed.contains(&i.id()) && wanted.iter().any(over)
+    };
+    let mut there = seq.tracks.iter().flat_map(|t| &t.items);
+    if by_agent && at.typed.is_none() && there.any(meets) {
+        return only_lines(&format!(
+            "{} there that somebody typed or changed. Ask the user, then generate again with typed: \"replace\" (the new captions take their place) or \"newTrack\" (both stay).",
+            match typed.len() {
+                1 => "1 caption stands".to_string(),
+                n => format!("{n} captions stand"),
+            }
+        ));
+    }
+    let mut ops: Vec<Value> = gone
+        .iter()
+        .map(|id| json!({ "op": "deleteItem", "sequence": seq_id, "item": id }))
+        .collect();
     let track = match found {
         Some(t) => t.id.clone(),
         None => {
@@ -608,12 +714,18 @@ pub(crate) fn place(
         if let Some(words) = &l.words {
             item["words"] = json!(words);
         }
+        if let Some(asset) = asset {
+            item["heard"] = json!(asset);
+        }
         ops.push(json!({ "op": "addItem", "sequence": seq_id, "track": track, "item": item }));
     }
     ops.extend(pins);
     let run = svc.open_run(run_id);
     svc.apply_in(project, &ops, actor, run.as_deref(), Some(heard.label))?;
     let mut done = json!({ "captions": wanted.len(), "track": track });
+    if !gone.is_empty() {
+        done["replaced"] = json!(gone.len());
+    }
     if backwards > 0 {
         let (clips, play) = match backwards {
             1 => ("1 clip".to_string(), "plays"),

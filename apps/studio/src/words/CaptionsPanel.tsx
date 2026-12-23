@@ -214,6 +214,7 @@ export function CaptionsPanel() {
           }
         />
       )}
+      {speech?.asks}
       <Leave>{cutting && <CutDialog lines={cutting} onClose={() => setCutting(null)} />}</Leave>
       <Leave>{menu && <ContextMenu at={menu.at} label={menu.label} items={menu.items} onClose={() => setMenu(null)} />}</Leave>
     </div>
