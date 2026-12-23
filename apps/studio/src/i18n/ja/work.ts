@@ -341,6 +341,7 @@ export const workJa: Pick<Messages, Part> = {
       yourRequest: '依頼文',
       pasteRequest: 'エージェントにペーストしてください。',
       requestDone: '消去',
+      doRequests: 'OVS に残した依頼を対応してください。',
     },
   },
 

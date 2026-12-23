@@ -295,6 +295,7 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
   effects: {
     describeHint: '告訴 AI 代理你想要的特效',
     describeNew: '請 AI 代理製作',
+    example: '例如：像老電影一樣的刮痕',
     moveToPlayheadHint: '移到播放磁頭處',
     title: '特效',
     add: '加入特效',

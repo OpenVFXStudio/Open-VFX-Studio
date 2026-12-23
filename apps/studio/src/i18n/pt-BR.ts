@@ -818,6 +818,7 @@ export const ptBR: Messages = {
   effects: {
     describeHint: 'Diga ao agente o que ele deve fazer',
     describeNew: 'Criar com o agente',
+    example: 'Ex.: riscos de filme antigo',
     moveToPlayheadHint: 'Mover para o indicador de reprodução',
     title: 'Efeitos',
     add: 'Adicionar efeito',
@@ -1915,6 +1916,7 @@ export const ptBR: Messages = {
       yourRequest: 'Seu pedido',
       pasteRequest: 'Cole isto no seu agente.',
       requestDone: 'Limpar',
+      doRequests: 'Faça os pedidos que deixei no OVS.',
     },
   },
 

@@ -161,7 +161,8 @@ export const cutsEs: Messages['cuts'] = {
   add: (name) => `Añadir: ${name}`,
   pages: 'Hechas para ti',
   describe: 'Crear con el agente',
-  describeDraft: 'Haz una nueva página de transición y ponla en el corte del cabezal: ',
+  example: 'P. ej.: se rasga como papel',
+  describeDraft: (times) => `Haz una nueva página de transición y ponla en el corte de ${times}: `,
   edit: { transition: 'Transición', transitionOff: 'Eliminar transición', fade: 'Fundido' },
 }
 

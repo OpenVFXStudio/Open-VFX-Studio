@@ -187,7 +187,8 @@ export const cutsDe: typeof cutsEn = {
   add: (name) => `Hinzufügen: ${name}`,
   pages: 'Für Sie erstellt',
   describe: 'Vom Agenten erstellen',
-  describeDraft: 'Erstell eine neue Übergangsseite und setz sie auf den Schnitt am Abspielkopf: ',
+  example: 'Z. B.: reißt weg wie Papier',
+  describeDraft: (times) => `Erstell eine neue Übergangsseite und setz sie auf den Schnitt bei ${times}: `,
   edit: { transition: 'Übergang', transitionOff: 'Übergang entfernen', fade: 'Ein-/Ausblenden' },
 }
 

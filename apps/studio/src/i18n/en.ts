@@ -868,6 +868,7 @@ export const en = {
     describeHint: 'Tell the agent what it should do',
     /** The library's button and the last item of Add effect: the agent gets a draft (it does not make one by itself). */
     describeNew: 'Make with agent',
+    example: 'Such as: scratches like old film',
     moveToPlayheadHint: 'Move to the playhead',
     title: 'Effects',
     add: 'Add effect',
@@ -895,7 +896,7 @@ export const en = {
     /** While the effects to choose from are read, and when they could not be. */
     loadingList: 'Loading effects…',
     listFailed: 'Could not read the effects',
-    /** What the agent gets, for the user to finish. */
+    /** The request, before what the user said. */
     describeDraft: (clip: string) => `Make a new effect for the clip "${clip}": `,
     /** The library's Effects. */
     describeAny: 'Make a new effect: ',
@@ -2045,6 +2046,8 @@ export const en = {
       yourRequest: 'Your request',
       pasteRequest: 'Paste this into your agent.',
       requestDone: 'Clear',
+      /** Pasted into the agent, which then reads the comments (get_pending_edits). */
+      doRequests: 'Do the requests I left in OVS.',
     },
   },
 

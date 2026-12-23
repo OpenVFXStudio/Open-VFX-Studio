@@ -268,7 +268,8 @@ export const cuts: typeof cutsEn = {
   add: (name) => `加入「${name}」`,
   pages: '為你製作',
   describe: '請 AI 代理製作',
-  describeDraft: '製作一個新的轉場頁面，放到播放磁頭處的剪接點上：',
+  example: '例如：像紙一樣撕開',
+  describeDraft: (times) => `製作一個新的轉場頁面，放到 ${times} 處的剪接點上：`,
   edit: { transition: '轉場', transitionOff: '移除轉場', fade: '淡入淡出' },
 }
 

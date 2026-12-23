@@ -10,6 +10,7 @@ import { Grow } from '../../ui/Grow'
 import { Reason } from '../../ui/Reason'
 import { Skeleton } from '../../ui/Skeleton'
 import { relativeWhen } from '../ConversationList'
+import { openComments } from '../EditsPanel'
 import { AgentLogo } from './AgentLogo'
 
 const toastError = (e: unknown) => useStudio.getState().showToast(plainError(e, t()))
@@ -60,8 +61,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 /** A request from elsewhere in OVS (the model library's Ask the agent), to paste into the agent's own app. */
 function Handed() {
-  const text = useStudio((s) => s.handedRequest)
   const m = useT().agentWindow.own
+  // The sentence about the requests left as comments goes once they are all done.
+  const text = useStudio((s) => (s.handedRequest === m.doRequests && openComments(s.comments) === 0 ? null : s.handedRequest))
   // The message box that had the focus went with the other tab: the focus goes on to Copy.
   const card = useRef<HTMLElement>(null)
   useEffect(() => {

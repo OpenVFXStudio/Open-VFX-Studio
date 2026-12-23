@@ -371,6 +371,7 @@ export const work: Pick<
       yourRequest: '你的要求',
       pasteRequest: '把這段貼給你的 AI 代理。',
       requestDone: '清除',
+      doRequests: '請處理我留在 OVS 裡的要求。',
     },
   },
 

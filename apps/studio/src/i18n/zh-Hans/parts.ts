@@ -163,7 +163,8 @@ export const cuts: Messages['cuts'] = {
   add: (name) => `添加：${name}`,
   pages: '为你制作',
   describe: '让智能体制作',
-  describeDraft: '制作一个新的转场页面，放到播放头处的剪辑点上：',
+  example: '例如：像纸一样撕开',
+  describeDraft: (times) => `制作一个新的转场页面，放到 ${times} 处的剪辑点上：`,
   edit: { transition: '转场', transitionOff: '删除转场', fade: '淡入淡出' },
 }
 

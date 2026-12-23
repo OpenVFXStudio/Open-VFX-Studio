@@ -54,6 +54,7 @@ export const cutsFr: typeof cutsEn = {
   add: (name) => `Ajouter : ${name}`,
   pages: 'Créées pour vous',
   describe: 'Créer avec l’agent',
-  describeDraft: 'Créer une nouvelle page de transition et la placer sur la coupe à la tête de lecture : ',
+  example: 'Ex. : se déchire comme du papier',
+  describeDraft: (times) => `Créer une nouvelle page de transition et la placer sur la coupe à ${times} : `,
   edit: { transition: 'Transition', transitionOff: 'Supprimer la transition', fade: 'Fondu' },
 }

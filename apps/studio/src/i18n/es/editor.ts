@@ -806,6 +806,7 @@ export const editorEs = {
   effects: {
     describeHint: 'Dile al agente qué debe hacer',
     describeNew: 'Crear con el agente',
+    example: 'P. ej.: rayas de película antigua',
     moveToPlayheadHint: 'Mover al cabezal',
     title: 'Efectos',
     add: 'Añadir efecto',

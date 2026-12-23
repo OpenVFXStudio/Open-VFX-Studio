@@ -823,6 +823,7 @@ export const ko: Messages = {
   effects: {
     describeHint: '어떤 효과인지 에이전트에게 말해요',
     describeNew: '에이전트로 만들기',
+    example: '예: 옛날 필름처럼 긁힌 자국',
     moveToPlayheadHint: '재생 헤드로 옮겨요',
     title: '효과',
     add: '효과 추가',
@@ -1923,6 +1924,7 @@ export const ko: Messages = {
       yourRequest: '내 요청',
       pasteRequest: '에이전트에 붙여 넣으세요.',
       requestDone: '지우기',
+      doRequests: 'OVS에 남긴 요청을 처리해 주세요.',
     },
   },
 

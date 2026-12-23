@@ -1,0 +1,19 @@
+/* Make with agent (panels/agent/MakeLine.tsx): the button, and under it the line to say what. */
+.make-with-agent {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+}
+.make-line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  width: 100%;
+}
+/* The whole width: the example is read to its end in the narrow library too. */
+.make-line input {
+  width: 100%;
+}

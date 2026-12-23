@@ -179,7 +179,8 @@ export const cutsPtBR: typeof cutsEn = {
   add: (name) => `Adicionar: ${name}`,
   pages: 'Feitas para você',
   describe: 'Criar com o agente',
-  describeDraft: 'Crie uma nova página de transição e coloque no corte que está no indicador de reprodução: ',
+  example: 'Ex.: rasga como papel',
+  describeDraft: (times) => `Crie uma nova página de transição e coloque no corte em ${times}: `,
   edit: { transition: 'Transição', transitionOff: 'Remover transição', fade: 'Fade' },
 }
 

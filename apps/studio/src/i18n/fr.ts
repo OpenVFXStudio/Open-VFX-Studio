@@ -827,6 +827,7 @@ export const fr: Messages = {
   effects: {
     describeHint: 'Décrivez-le à l’agent',
     describeNew: 'Créer avec l’agent',
+    example: 'Ex. : rayures de vieux film',
     moveToPlayheadHint: 'Déplacer à la tête de lecture',
     title: 'Effets',
     add: 'Ajouter un effet',
@@ -1928,6 +1929,7 @@ export const fr: Messages = {
       yourRequest: 'Votre demande',
       pasteRequest: 'Collez ceci dans votre agent.',
       requestDone: 'Effacer',
+      doRequests: 'Traite les demandes que j’ai laissées dans OVS.',
     },
   },
 

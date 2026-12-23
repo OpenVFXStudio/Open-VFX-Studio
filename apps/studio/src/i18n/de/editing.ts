@@ -440,6 +440,7 @@ export const editing: Editing = {
   effects: {
     describeHint: 'Sagen Sie dem Agenten, was der Effekt tun soll',
     describeNew: 'Vom Agenten erstellen',
+    example: 'Z. B.: Kratzer wie auf altem Film',
     moveToPlayheadHint: 'Zum Abspielkopf verschieben',
     title: 'Effekte',
     add: 'Effekt hinzufügen',

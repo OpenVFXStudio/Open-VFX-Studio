@@ -176,6 +176,7 @@ export const editorJa: Pick<Messages, Part> = {
   effects: {
     describeHint: 'どんな効果にするかをエージェントに伝えます',
     describeNew: 'エージェントで作成',
+    example: '例: 古いフィルムのような傷',
     moveToPlayheadHint: '再生ヘッドの位置に移動',
     title: 'エフェクト',
     add: 'エフェクトを追加',

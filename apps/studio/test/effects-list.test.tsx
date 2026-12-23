@@ -501,16 +501,19 @@ describe('Page effects in the list', () => {
     expect(applied).toEqual([])
   })
 
-  it('"Make with agent" opens the agent with a draft naming the clip', async () => {
-    const ask = vi.fn()
-    useStudio.setState({ askAgent: ask })
+  it('"Make with agent" asks what it should be, and the request names the clip', async () => {
+    // No agent can start here (no command): the request waits in the message box.
+    useStudio.setState({ agentSettings: { agent: 'custom', talk: 'here', customCommand: null } as never })
     render(<PropertiesPanel />)
     const menu = await openAdd()
     const describe = within(menu).getByRole('menuitem', { name: 'Make with agent' })
     // After a line, at the end.
     expect(describe.previousElementSibling?.getAttribute('role')).toBe('separator')
     fireEvent.click(describe)
-    expect(ask).toHaveBeenCalledWith('Make a new effect for the clip "한 글.mp4": ')
+    const line = await screen.findByRole('textbox', { name: 'Tell the agent what it should do' })
+    fireEvent.change(line, { target: { value: 'old film' } })
+    fireEvent.submit(line.closest('form')!)
+    await waitFor(() => expect(useStudio.getState().agentDraft).toBe('Make a new effect for the clip "한 글.mp4": old film'))
     expect(applied).toEqual([])
   })
 

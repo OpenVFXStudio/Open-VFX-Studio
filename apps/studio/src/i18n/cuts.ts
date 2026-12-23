@@ -57,7 +57,10 @@ export const cutsEn = {
   /** The transitions an agent wrote. */
   pages: 'Made for you',
   describe: 'Make with agent',
-  describeDraft: 'Make a new transition page and put it on the cut at the playhead: ',
+  /** In the empty line where the user says what they want. */
+  example: 'Such as: tears away like paper',
+  /** The request, before what they said. `times`: of the cut, or cuts. */
+  describeDraft: (times: string) => `Make a new transition page and put it on the cut at ${times}: `,
   /** What History calls the edits. */
   edit: { transition: 'Transition', transitionOff: 'Remove transition', fade: 'Fade' },
 }
@@ -108,6 +111,7 @@ export const cutsKo: typeof cutsEn = {
   add: (name) => `추가: ${name}`,
   pages: '직접 만든 전환',
   describe: '에이전트로 만들기',
-  describeDraft: '새 전환 페이지를 만들어서 재생 헤드 자리의 컷에 넣어 주세요: ',
+  example: '예: 종이처럼 찢어지며 넘어가기',
+  describeDraft: (times: string) => `새 전환 페이지를 만들어서 ${times}의 컷에 넣어 주세요: `,
   edit: { transition: '전환', transitionOff: '전환 삭제', fade: '페이드' },
 }

@@ -49,6 +49,7 @@ export const cutsJa: typeof cutsEn = {
   add: (name) => `追加: ${name}`,
   pages: '作成したもの',
   describe: 'エージェントで作成',
-  describeDraft: '新しいトランジションのページを作って、再生ヘッドの位置の編集点に入れてください: ',
+  example: '例: 紙のように破れて切り替わる',
+  describeDraft: (times) => `新しいトランジションのページを作って、${times} の編集点に入れてください: `,
   edit: { transition: 'トランジション', transitionOff: 'トランジションを削除', fade: 'フェード' },
 }

@@ -344,6 +344,7 @@ export const agent: Agent = {
       yourRequest: 'Ihre Anfrage',
       pasteRequest: 'Fügen Sie dies bei Ihrem Agenten ein.',
       requestDone: 'Leeren',
+      doRequests: 'Erledige die Aufträge, die ich in OVS hinterlassen habe.',
     },
   },
 

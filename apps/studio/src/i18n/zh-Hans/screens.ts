@@ -488,6 +488,7 @@ export const screens: Pick<Messages, Screens> = {
   effects: {
     describeHint: '告诉智能体你想要什么效果',
     describeNew: '让智能体制作',
+    example: '例如：像老电影一样的划痕',
     moveToPlayheadHint: '移到播放头处',
     title: '效果',
     add: '添加效果',

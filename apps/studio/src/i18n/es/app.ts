@@ -320,6 +320,7 @@ export const appEs = {
       yourRequest: 'Tu petición',
       pasteRequest: 'Pega esto en tu agente.',
       requestDone: 'Borrar',
+      doRequests: 'Haz las peticiones que dejé en OVS.',
     },
   },
 

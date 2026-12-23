@@ -298,6 +298,11 @@ export function ChatPanel() {
     type(draft)
     box.current?.focus()
   }, [draft, read, talk])
+  // One left for the agent's own app while the window is open (agentRequest.ts): its tab has the sentence to paste.
+  const waiting = useStudio((s) => s.handedRequest)
+  useEffect(() => {
+    if (waiting) setPicked('ownApp')
+  }, [waiting])
   const goTo = (to: Talk) => {
     if (to === talk) return
     setPicked(to)

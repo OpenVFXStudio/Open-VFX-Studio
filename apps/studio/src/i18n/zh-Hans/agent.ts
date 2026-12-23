@@ -289,6 +289,7 @@ export const agent: Pick<Messages, Agent> = {
       yourRequest: '你的请求',
       pasteRequest: '把它粘贴给你的智能体。',
       requestDone: '清除',
+      doRequests: '处理我留在 OVS 里的请求。',
     },
   },
 
