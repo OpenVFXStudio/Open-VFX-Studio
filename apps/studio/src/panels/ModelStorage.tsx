@@ -15,7 +15,7 @@ import { Skeleton } from '../ui/Skeleton'
 import '../styles/storage.css'
 
 type UsedBy = { looks: string[]; techniques: string[]; styles: string[] }
-type Row = { kind: 'model' | 'addon' | 'shared' | 'python' | 'leftFiles' | 'leftPython' | 'other'; id: string; name: string; bytes: number; python: number; by?: string[]; remove: boolean; usedBy?: UsedBy; from?: Origin }
+type Row = { kind: 'model' | 'addon' | 'shared' | 'python' | 'leftFiles' | 'leftPython' | 'other'; id: string; name: string; bytes: number; python: number; by?: string[]; remove: boolean; usedBy?: UsedBy; from?: Origin; /** There, but not checked: Install does. */ unchecked?: boolean }
 type Sizes = { measuring: boolean; free: number; homeFree?: number; sizes?: { rows: Row[]; total: number; python: number } }
 
 /** How many rows show before Show all. */
@@ -30,6 +30,7 @@ function about(r: Row, m: Messages['storage']): string | null {
   if (r.kind === 'shared') return m.shared(names)
   if (r.kind === 'leftFiles') return names ? m.leftOf(names) : m.leftFiles
   if (r.kind === 'leftPython') return m.leftPython
+  if (r.unchecked) return m.notChecked
   return r.kind === 'model' && r.python > 0 ? m.withPython(sizeOf(r.python)) : null
 }
 
@@ -197,11 +198,13 @@ function Left({ left }: { left: FolderLeft }) {
   if (left.there === false)
     return (
       <div className="storage-state is-ask">
-        <p>{m.leftAway(left.folder)}</p>
+        <p>{left.taken ? m.leftTaken(left.folder) : m.leftAway(left.folder)}</p>
         <div className="settings-dev-actions">
-          <button type="button" onClick={() => void lookAgain()}>
-            {m.lookAgain}
-          </button>
+          {!left.taken && (
+            <button type="button" onClick={() => void lookAgain()}>
+              {m.lookAgain}
+            </button>
+          )}
           <button type="button" title={m.forgetHint} onClick={keepOld}>
             {m.forget}
           </button>

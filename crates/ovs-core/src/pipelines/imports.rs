@@ -12,7 +12,7 @@ use super::run::Request;
 use crate::errors::{ApiError, ApiResult};
 use crate::models::Models;
 use crate::models::agent::own_env;
-use crate::models::install::{engine_spec_with, env_for, parse_engine_line};
+use crate::models::install::{Runs, engine_spec_with, env_for, parse_engine_line};
 use crate::process::{run_to_end, spawn_with};
 
 /// How long the question may take.
@@ -75,7 +75,7 @@ pub async fn check(m: &Models, req: &Request) -> ApiResult<()> {
 }
 
 async fn answer(m: &Models, job: String) -> Option<Value> {
-    let spec = engine_spec_with(m, &m.paths.python(), "imports").stdin_piped();
+    let spec = engine_spec_with(m, &m.paths.python(), "imports", Runs::NoModel).stdin_piped();
     let mut sp = spawn_with(m.spawner.clone(), m.paths.apply_env(spec))
         .await
         .ok()?;

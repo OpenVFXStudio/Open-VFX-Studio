@@ -17,7 +17,12 @@ pub const CARDS: [&str; 5] = ["nvidia", "amd", "intel", "mac", "cpu"];
 
 /// The jobs of OVS that a model can do for it, and the version of what each asks (its inputs and output) this OVS
 /// speaks. An entry made for another version is left out. `scripts/collection.mjs` has the same table.
-pub const JOBS: [(&str, u32); 2] = [("clean-sound", 1), ("track-points", 1)];
+pub const JOBS: [(&str, u32); 4] = [
+    ("clean-sound", 1),
+    ("track-points", 1),
+    ("remove-object", 1),
+    ("cut-out", 1),
+];
 
 /// What a recipe of the collection says beyond a plain one.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

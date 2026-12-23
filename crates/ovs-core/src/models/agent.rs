@@ -820,7 +820,8 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
                 let result = super::install::gpu_step(
                     &m,
                     &ctx,
-                    super::install::engine_spec_with(&m, &python, "generate"),
+                    &r,
+                    |runs| super::install::engine_spec_with(&m, &python, "generate", runs),
                     Some(job.to_string()),
                     (0.99, 1.0),
                 )

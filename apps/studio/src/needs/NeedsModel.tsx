@@ -13,7 +13,7 @@ import { useStudio } from '../store'
 import { Backdrop } from '../ui/Backdrop'
 import { Leave } from '../ui/Leave'
 import { LicenceBadge, labelOf, licenceName } from '../ui/LicenceBadge'
-import { closeNeedsModel, openNeedsModel, useHasModel, useNeeds, type Need } from './state'
+import { closeNeedsModel, doesJob, openNeedsModel, useHasModel, useNeeds, type Need } from './state'
 import '../styles/needs.css'
 
 /** The mark beside a tool's button while no installed model does its job; a press opens the card. */
@@ -38,7 +38,7 @@ const suits = ({ verdict: { status, reasons } }: StoreCard): number => {
 
 /** The library's model for `need`: the one the core named, else the verified one for the job that suits this PC best. */
 const pick = (cards: StoreCard[], need: Need) =>
-  cards.find((c) => c.id === need.model) ?? cards.filter((c) => c.source === 'verified' && c.capabilities.includes(need.job)).sort((a, b) => suits(a) - suits(b))[0]
+  cards.find((c) => c.id === need.model) ?? cards.filter((c) => c.source === 'verified' && doesJob(c.capabilities, need.job)).sort((a, b) => suits(a) - suits(b))[0]
 
 /** What the agent is asked for: the job, with the model the library knows for it, else this PC and where the contract is.
  *  Our own collection of models comes first either way. */

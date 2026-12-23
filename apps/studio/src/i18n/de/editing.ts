@@ -31,6 +31,7 @@ export const editing: Editing = {
     showProjectFolder: 'Projektordner anzeigen',
     settings: 'Einstellungen…',
     keyboardShortcuts: 'Tastenkürzel',
+    report: 'Problem melden',
   },
 
   shortcuts: {
@@ -252,6 +253,7 @@ export const editing: Editing = {
     places: { project: 'Wie das Projekt', youtube: 'YouTube', shorts: 'Shorts, Reels, TikTok', instagram: 'Instagram-Beitrag' },
     placeSize: (w, h, shape) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Balken links und rechts.', top: 'Balken oben und unten.' },
+    noBars: (shape) => `Ohne Balken: Bildgröße des Projekts auf ${shape} stellen.`,
     alpha: 'Transparenter Hintergrund',
     sizeAbout: (size) => `Etwa ${size}.`,
     sizeMost: (size) => `Bis zu ${size}.`,
@@ -500,6 +502,8 @@ export const editing: Editing = {
     replaceBg: 'Hintergrund ersetzen',
     noBackgrounds: 'Noch keine Bilder oder Videos für den Hintergrund.',
     removeObject: 'Objekt entfernen',
+    model: 'Modell',
+    modelIs: (name) => `Modell: ${name}`,
     removeNone: 'Wählen Sie zuerst das Objekt aus.',
     removePicked: 'Entfernt das ausgewählte Motiv.',
     removeFound: (x) => `Entfernt das gefundene Objekt ${x}.`,

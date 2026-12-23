@@ -80,7 +80,12 @@ pub fn moved(home: &Path, to: &Path) {
     run(home, Some(to), None).unwrap();
 }
 
-type Hook<'a> = &'a (dyn Fn(Step<'_>) -> io::Result<()> + Sync);
+/// They come back to the usual place, which is empty.
+pub fn moved_home(home: &Path) {
+    run(home, None, None).unwrap();
+}
+
+pub type Hook<'a> = &'a (dyn Fn(Step<'_>) -> io::Result<()> + Sync);
 
 fn alone(home: &Path) -> Alone {
     folder::alone(home)
@@ -88,7 +93,7 @@ fn alone(home: &Path) -> Alone {
         .expect("nobody uses the models")
 }
 
-fn run(home: &Path, to: Option<&Path>, hook: Option<Hook<'_>>) -> Result<Moved, Stop> {
+pub fn run(home: &Path, to: Option<&Path>, hook: Option<Hook<'_>>) -> Result<Moved, Stop> {
     Move {
         home,
         to,
@@ -906,27 +911,33 @@ fn an_old_file_goes_only_while_its_copy_has_the_same_bytes() {
     assert_eq!(std::fs::read(main).unwrap(), b"abc");
 }
 
-/// A drive that rounds times (FAT to 2 s): the same time is no proof that nothing was written.
+/// A drive that rounds times (FAT to 2 s): nearly the same time is no proof that nothing was written, nor is none (0).
 #[test]
 fn rounded_times_do_not_stand_for_the_same_bytes() {
-    let h = home();
-    let t = Tmp::new("ovs-new-");
-    let to = t.path().join("ovs-models");
-    let main = h.path().join(REPO).join("refs/main");
-    let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_797_970_870);
-    let set = |p: &Path, at| {
-        let f = std::fs::File::options().write(true).open(p).unwrap();
-        f.set_modified(at).unwrap();
-    };
-    set(&main, at);
-    run(h.path(), Some(&to), None).unwrap();
-    let copy = to.join("hf/hub/models--org--name/refs/main");
-    std::fs::write(&copy, b"xyz").unwrap();
-    set(&copy, at + std::time::Duration::from_secs(1));
-    let (held, _) = folder::use_in(h.path()).unwrap();
-    let d = folder_move::delete_old(h.path(), &held).unwrap();
-    assert_eq!(d.kept.len(), 1, "{d:?}");
-    assert_eq!(std::fs::read(main).unwrap(), b"abc");
+    let none = std::time::UNIX_EPOCH;
+    let some = none + std::time::Duration::from_secs(1_797_970_870);
+    for (at, copied) in [
+        (some, some + std::time::Duration::from_secs(1)),
+        (none, none),
+    ] {
+        let h = home();
+        let t = Tmp::new("ovs-new-");
+        let to = t.path().join("ovs-models");
+        let main = h.path().join(REPO).join("refs/main");
+        let set = |p: &Path, at| {
+            let f = std::fs::File::options().write(true).open(p).unwrap();
+            f.set_modified(at).unwrap();
+        };
+        set(&main, at);
+        run(h.path(), Some(&to), None).unwrap();
+        let copy = to.join("hf/hub/models--org--name/refs/main");
+        std::fs::write(&copy, b"xyz").unwrap();
+        set(&copy, copied);
+        let (held, _) = folder::use_in(h.path()).unwrap();
+        let d = folder_move::delete_old(h.path(), &held).unwrap();
+        assert_eq!(d.kept.len(), 1, "{at:?}: {d:?}");
+        assert_eq!(std::fs::read(main).unwrap(), b"abc");
+    }
 }
 
 #[test]

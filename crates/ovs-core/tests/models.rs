@@ -15,17 +15,20 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// Plays nvidia-smi, uv and the engine. Records each call with what it got on stdin.
 /// (program, args, stdin) of one spawn.
 pub(crate) type Call = (String, Vec<String>, String);
+pub(crate) type Download = Box<dyn Fn(&Value, &std::path::Path) + Send>;
 /// (args, env set, env names removed) of one spawn.
-type EnvCall = (Vec<String>, Vec<(String, String)>, Vec<String>);
+pub(crate) type EnvCall = (Vec<String>, Vec<(String, String)>, Vec<String>);
 
 #[derive(Default)]
 pub(crate) struct FakeEngine {
     pub(crate) calls: Arc<Mutex<Vec<Call>>>,
-    envs: Arc<Mutex<Vec<EnvCall>>>,
+    pub(crate) envs: Arc<Mutex<Vec<EnvCall>>>,
     /// What the environment has (`uv pip freeze`), and whether `uv pip check` finds that it does not go together.
     freeze: Arc<Mutex<(String, bool)>>,
     /// The versions each install was told to keep (`--constraint`).
     constraints: Arc<Mutex<Vec<String>>>,
+    /// What a download does with the files it is asked for and the cache folder; none: nothing.
+    pub(crate) download: Arc<Mutex<Option<Download>>>,
 }
 
 struct Done(Option<tokio::sync::oneshot::Receiver<i32>>);
@@ -81,6 +84,7 @@ impl Spawner for FakeEngine {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let log = self.calls.clone();
         let freeze = self.freeze.clone();
+        let download = self.download.clone();
         let (p, a) = (program.clone(), args.clone());
         if a.last().map(String::as_str) == Some("engine") {
             tokio::spawn(play_engine(p, a, in_r, out_w, tx, log));
@@ -108,6 +112,13 @@ impl Spawner for FakeEngine {
                 s
             };
             let mut out = String::new();
+            let bring = || {
+                if let Some(d) = &*download.lock().unwrap() {
+                    let job: Value = serde_json::from_str(&stdin).unwrap();
+                    let hf = env.iter().find(|(k, _)| k == "HF_HOME").unwrap();
+                    d(&job["files"], std::path::Path::new(&hf.1));
+                }
+            };
             let code = if p == "nvidia-smi" {
                 out.push_str(&say("NVIDIA Test GPU, 24576".into()));
                 0
@@ -158,6 +169,7 @@ impl Spawner for FakeEngine {
                 .to_string()));
                 1
             } else if a.iter().any(|x| x == "fetch") && stdin.contains("fail/") {
+                bring();
                 out.push_str(&say(json!({"error": "disk full"}).to_string()));
                 1
             } else if a.iter().any(|x| x == "fetch") {
@@ -165,6 +177,7 @@ impl Spawner for FakeEngine {
                 if let Some((_, tok)) = env.iter().find(|(k, _)| k == "HF_TOKEN") {
                     out.push_str(&say(format!("Authorization: Bearer {tok}")));
                 }
+                bring();
                 out.push_str(&say(json!({"progress": 0.5}).to_string()));
                 out.push_str(&say(json!({"message": "model files ready"}).to_string()));
                 0
@@ -404,7 +417,7 @@ pub(crate) async fn setup_with(fetch: Arc<dyn ovs_core::agent_install::Fetch>) -
 }
 
 /// [`setup_with`] on a recipes folder `rec` holds (at `recipes_dir`; families are read from `../families`).
-async fn setup_in(
+pub(crate) async fn setup_in(
     rec: Tmp,
     recipes_dir: PathBuf,
     fetch: Arc<dyn ovs_core::agent_install::Fetch>,
@@ -765,6 +778,62 @@ async fn a_picture_and_its_detached_sound_are_captioned_once() {
         on,
         said(&[(45, 75, "One two three four."), (150, 30, "Five six.")])
     );
+}
+
+/// The captions land on the sequence asked for, and only on the clips asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_go_on_the_sequence_and_the_clips_asked_for() {
+    let s = with_clips(&[("video", json!({"start": 0, "in": 0, "out": 200}))]).await;
+    let clip = |id: &str, start: i64| {
+        json!({"id": id, "type": "clip", "version": 1, "asset": "av", "start": start, "in": 0, "out": 200, "volumeDb": 0,
+            "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}})
+    };
+    let other = json!({"id": "other", "name": "Other", "markers": [], "comments": [], "tracks": [
+        {"id": "ov", "kind": "video", "name": "V1", "muted": false, "items": [clip("one", 0), clip("two", 300)]},
+        {"id": "ok", "kind": "caption", "name": "C1", "muted": false, "items": []},
+    ]});
+    let ops = json!({"actor": human(), "ops": [{"op": "addSequence", "sequence": other}]});
+    let r = s.core.post("/api/ops", ops).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let ask = |more: Value| {
+        let mut b = json!({"model": "whisper-test", "inputs": {"audio": "av", "language": "en"}, "actor": human()});
+        b.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        s.core.post("/api/generate", b)
+    };
+    for (bad, why) in [
+        (json!({"sequence": "gone"}), "no sequence gone"),
+        (
+            json!({"sequence": "other", "clips": ["clip0"]}),
+            "no clip clip0",
+        ),
+        (json!({"clips": "one"}), "a list of item ids"),
+        (
+            json!({"sequence": "other", "wordsOf": "tk0"}),
+            "no caption track tk0",
+        ),
+    ] {
+        let r = ask(bad).await;
+        assert_eq!(r.status, 400, "{}", r.text());
+        assert!(r.text().contains(why), "{}", r.text());
+    }
+    let r = ask(json!({"sequence": "other", "clips": ["two"]})).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 2, "{done}");
+    let on = |seq: Value| -> Vec<i64> {
+        let tracks = seq["tracks"].as_array().unwrap().clone();
+        let lines = tracks.into_iter().filter(|t| t["kind"] == "caption");
+        lines
+            .flat_map(|t| t["items"].as_array().unwrap().clone())
+            .map(|i| i["start"].as_i64().unwrap())
+            .collect()
+    };
+    let there = s.core.api("GET", "/api/sequence/other", None).await.json();
+    assert_eq!(on(there), [315, 420]);
+    let path = format!("/api/sequence/{}", s.seq);
+    assert!(on(s.core.api("GET", &path, None).await.json()).is_empty());
 }
 
 /// When no clip of the file plays a word of it (all backwards, or cut before anyone speaks), nothing is put anywhere:

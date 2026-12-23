@@ -8,7 +8,7 @@ import { formats } from './i18n/format'
 import { useStudio, type Job } from './store'
 import { askConfirm } from './ui/ConfirmDialog'
 
-export type FolderLeft = { state: 'old' | 'copy'; folder: string; usual: boolean; /** False: its drive is not connected; it is kept in mind. */ there: boolean; bytes: number; why: string | null; file: string | null }
+export type FolderLeft = { state: 'old' | 'copy'; folder: string; usual: boolean; /** False: its drive is not connected; it is kept in mind. */ there: boolean; /** It is there, and another OVS uses it by now. */ taken?: boolean; bytes: number; why: string | null; file: string | null }
 export type ModelsFolder = { folder: string | null; usual: boolean; there: boolean; moving: boolean; left?: FolderLeft }
 export type FolderLook = { folder: string; usual: boolean; bytes: number; free: number; slow?: 'disk' | 'usb'; detachable: boolean; others: string[]; holds?: number; resumes: boolean }
 
@@ -80,7 +80,7 @@ export const adoptFolder = async (folder: string): Promise<boolean> => (await po
 
 export async function lookAgain(): Promise<void> {
   const v = await post<ModelsFolder>('again')
-  if (v && (!v.there || v.left?.there === false)) useStudio.getState().showToast(t().storage.stillAway)
+  if (v && (!v.there || (v.left?.there === false && !v.left.taken))) useStudio.getState().showToast(t().storage.stillAway)
 }
 export async function backToUsual(): Promise<void> {
   const m = t().storage

@@ -180,8 +180,8 @@ export const agent: Pick<Messages, Agent> = {
     stopped: '停止',
     dontAllow: '拒绝',
     signInTitle: (agent) => z`登录${agent}`,
-    signInCodex: '使用你的 ChatGPT 账号，只需一次。',
-    signInClaude: '使用你的 Claude 账号，只需一次。费用包含在你的套餐中。',
+    signInCodex: '使用你的 ChatGPT 账号，只需一次。可用量取决于你的套餐。',
+    signInClaude: '使用你的 Claude 账号，只需一次。Claude Code 需要付费套餐。',
     finishInBrowser: '请在浏览器中完成登录。',
     useKeyInstead: '使用 API 密钥',
     apiKey: 'API 密钥',
@@ -213,7 +213,7 @@ export const agent: Pick<Messages, Agent> = {
       missing: {
         state: '未安装',
         title: (agent) => z`这台电脑上没有 ${agent}`,
-        what: '请先安装，再重新发送消息。',
+        what: '这个智能体会按你说的编辑视频。请先安装，再发送消息。',
       },
       refused: {
         state: '未启动',
@@ -223,11 +223,12 @@ export const agent: Pick<Messages, Agent> = {
       tooOld: {
         state: '版本太旧',
         title: (agent) => z`${agent}的版本太旧，OVS 无法使用`,
-        what: '请先更新，再重新发送消息。',
+        what: '请先更新，再发送消息。',
       },
       install: '安装',
       update: '更新',
       page: '在浏览器中打开开发商的页面',
+      takeOther: (agent) => `使用 ${agent}`,
     },
     stopsWork: (agent) => z`${agent}正在工作。更改此项会让它停止。`,
     stopAndChange: '更改',

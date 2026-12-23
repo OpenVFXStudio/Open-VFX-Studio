@@ -47,6 +47,8 @@ pub struct Candidate {
     pub license: Option<String>,
     pub commercial: Option<bool>,
     pub installed: bool,
+    /// What of `disk_gb` is there already, not checked yet ([`super::checked`]): an install reads it again.
+    pub there_gb: f64,
     /// OVS can run this kind of model (a recipe, or a runner for it).
     pub supported: bool,
     /// Its download includes Python code that runs on this PC (allowed by the user before install).
@@ -146,7 +148,7 @@ pub fn verdict(c: &Candidate, s: &SystemInfo) -> Verdict {
     } else {
         "tooBig"
     };
-    let need_disk = c.disk_gb + c.env_gb;
+    let need_disk = (c.disk_gb - c.there_gb).max(0.0) + c.env_gb;
     let disk_ok = s.free_disk_gb >= 1.1 * need_disk;
     let platform_bad = platform_status == "unsupported"
         || (!c.platforms.is_empty() && platform_status == "unknown");
@@ -225,6 +227,7 @@ mod tests {
             license: Some("apache-2.0".into()),
             commercial: Some(true),
             installed: false,
+            there_gb: 0.0,
             supported: true,
             remote_code: false,
             env_gb: 0.0,

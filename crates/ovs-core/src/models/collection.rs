@@ -202,7 +202,7 @@ pub(super) fn withdrawn(m: &Models, r: &Recipe) -> Option<Withdrawn> {
 }
 
 /// The version of installed entry `id` that waits for the user, as this PC's build.
-fn newer(m: &Models, id: &str) -> Option<Recipe> {
+pub(super) fn newer(m: &Models, id: &str) -> Option<Recipe> {
     if !m.paths.marker(id).is_file() {
         return None;
     }
@@ -395,37 +395,40 @@ async fn room_for_update(m: &Models, r: &Recipe) -> ApiResult<()> {
 }
 
 /// Installs the newer version beside the one that is there, then puts it in its place: a failed update leaves the old
-/// one working.
+/// one working, and one that is cut short is put right at the next start ([`kept::bring_back`]), for the marker still
+/// names the old one until everything of the new one is in its place.
 async fn install_update(
     m: Arc<Models>,
     deps: Arc<InstallDeps>,
     r: Recipe,
     ctx: JobCtx,
 ) -> Result<Value, JobError> {
-    let (id, marker) = (r.id.clone(), m.paths.marker(&r.id));
-    let before = std::fs::read(&marker).map_err(JobError::failed)?;
-    let next = agent::next_env_of(&m.paths, &id, true);
-    let out = match install::install(m.clone(), deps, None, r.clone(), ctx).await {
-        Ok(v) => put_in_place(&m, &r).await.map(|()| v),
+    let next = agent::next_env_of(&m.paths, &r.id, true);
+    let out = match install::make_ready(m.clone(), deps, None, r.clone(), None, None, &ctx).await {
+        Ok(ready) => {
+            let done = ready.done();
+            put_in_place(&m, &r, ready).await.map(|()| done)
+        }
         Err(e) => Err(e),
     };
-    if out.is_err() {
-        let _ = ovs_disk::write_whole(&marker, &before);
-        if super::inside(&m.paths.envs(), &next) {
-            let _ = std::fs::remove_dir_all(&next);
-        }
+    if out.is_err() && super::inside(&m.paths.envs(), &next) {
+        let _ = std::fs::remove_dir_all(&next);
     }
     out
 }
 
-async fn put_in_place(m: &Models, r: &Recipe) -> Result<(), JobError> {
+async fn put_in_place(m: &Models, r: &Recipe, ready: install::Ready) -> Result<(), JobError> {
     let _one_at_a_time = m.registry_lock.lock().await;
+    // So that the marker names the old version, also one an older OVS installed.
+    kept::heal(m, &r.id).map_err(JobError::failed)?;
+    ready.still_listed(m, &r.dir)?;
     let old = m.recipe(&r.id);
     let (env, next) = (
         m.paths.model_env(&r.id),
         agent::next_env_of(&m.paths, &r.id, true),
     );
-    let aside = m.paths.envs().join(format!("{}.old", r.id));
+    // Under the name [`kept`] looks for the old version's.
+    let aside = kept::env_aside(m, &r.id);
     let swap_env = next.is_dir();
     if swap_env {
         let _ = std::fs::remove_dir_all(&aside);
@@ -453,11 +456,15 @@ async fn put_in_place(m: &Models, r: &Recipe) -> Result<(), JobError> {
         }
         return Err(JobError::failed(e));
     }
-    if let Err(e) = kept::keep(m, &r.id) {
-        eprintln!(
-            "warning: the files of {} were not kept beside it: {e}",
-            r.id
-        );
+    if let Err(e) = ready.write_as_listed(m) {
+        // The marker names the old version: its files and its environment come back.
+        let bad = kept::env_aside(m, &r.id);
+        if let Err(e) = kept::heal(m, &r.id) {
+            eprintln!("warning: the old version of {} is not back: {e}", r.id);
+        } else if swap_env && bad != aside {
+            let _ = std::fs::remove_dir_all(bad);
+        }
+        return Err(e);
     }
     let _ = std::fs::remove_dir_all(&aside);
     // Repositories only the old version used.

@@ -233,8 +233,8 @@ export const agent: Agent = {
     stopped: 'Stoppen',
     dontAllow: 'Ablehnen',
     signInTitle: (who) => `Anmelden: ${who === 'der Agent' ? 'Agent' : who}`,
-    signInCodex: 'Einmalig, mit Ihrem ChatGPT-Konto.',
-    signInClaude: 'Einmalig, mit Ihrem Claude-Konto. Ihr Abo deckt es ab.',
+    signInCodex: 'Einmalig, mit Ihrem ChatGPT-Konto. Wie viel Sie nutzen können, hängt von Ihrem Abo ab.',
+    signInClaude: 'Einmalig, mit Ihrem Claude-Konto. Claude Code braucht ein bezahltes Abo.',
     finishInBrowser: 'Schließen Sie die Anmeldung im Browser ab.',
     useKeyInstead: 'API-Schlüssel',
     apiKey: 'API-Schlüssel',
@@ -266,7 +266,7 @@ export const agent: Agent = {
       missing: {
         state: 'Nicht installiert',
         title: (who) => `Nicht auf diesem Computer: ${who === 'der Agent' ? 'Agent' : who}`,
-        what: 'Installieren Sie ihn und senden Sie Ihre Nachricht dann noch einmal.',
+        what: 'Dieser Agent schneidet Ihr Video, wie Sie es ihm sagen. Installieren Sie ihn und senden Sie dann Ihre Nachricht.',
       },
       refused: {
         state: 'Nicht gestartet',
@@ -276,11 +276,12 @@ export const agent: Agent = {
       tooOld: {
         state: 'Zu alt',
         title: (who) => `Zu alt für OVS: ${who === 'der Agent' ? 'Agent' : who}`,
-        what: 'Aktualisieren Sie ihn und senden Sie Ihre Nachricht dann noch einmal.',
+        what: 'Aktualisieren Sie ihn und senden Sie dann Ihre Nachricht.',
       },
       install: 'Installieren',
       update: 'Aktualisieren',
       page: 'Öffnet die Seite des Herstellers im Browser',
+      takeOther: (agent) => `${agent} nutzen`,
     },
     stopsWork: (who) => `${Der(who)} arbeitet. Durch den Wechsel wird die Arbeit gestoppt.`,
     stopAndChange: 'Wechseln',

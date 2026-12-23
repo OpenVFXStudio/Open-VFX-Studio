@@ -58,6 +58,25 @@ afterEach(() => {
 const storeUrls = () => calls.filter((c) => c.url.startsWith('/api/models/store')).map((c) => c.url)
 
 describe('Model library', () => {
+  it('says of a model whose files are there unchecked that Install checks them', async () => {
+    reply = () => ({ system: SYSTEM, cards: [card({ id: 'lama', name: 'LaMa', unchecked: true }), card({ id: 'other', name: 'Other' })] })
+    render(<ModelStore onClose={() => {}} />)
+    const [lama, other] = await screen.findAllByTestId('store-card')
+    const line = 'The files are here but not checked. Install checks them; that needs the internet.'
+    expect(lama!.textContent).toContain(line)
+    expect(within(lama!).getByRole('button', { name: 'Install' }).hasAttribute('disabled')).toBe(false)
+    expect(other!.textContent).not.toContain(line)
+  })
+
+  it('does not promise that check for a model the collection took back: it is not installed again', async () => {
+    const collection = { withdrawn: { id: 'lama', why: 'It breaks files.' } }
+    reply = () => ({ system: SYSTEM, cards: [card({ id: 'lama', name: 'LaMa', unchecked: true, collection })] })
+    render(<ModelStore onClose={() => {}} />)
+    const one = await screen.findByTestId('store-card')
+    expect(one.textContent).toContain('It breaks files.')
+    expect(one.textContent).not.toContain('Install checks them')
+  })
+
   it('opens from File › Model library… and from the Generate tab', async () => {
     render(<ProjectBar />)
     fireEvent.click(screen.getByRole('menuitem', { name: 'File' }))

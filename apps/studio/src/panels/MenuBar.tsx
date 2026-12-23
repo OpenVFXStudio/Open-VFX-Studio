@@ -6,6 +6,7 @@ import { closeProject, perform, startAction } from '../actions'
 import { canReveal, reveal } from '../desktop'
 import { command, COMMANDS, playPause, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
 import { useStudio, type StudioState } from '../store'
+import { reportProblem } from '../report'
 import { checkForUpdates } from '../updates'
 import { t, useT, type Messages } from '../i18n'
 import { NewProjectDialog } from './NewProjectDialog'
@@ -90,6 +91,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
       entries: [
         { label: m.menu.keyboardShortcuts, shortcut: shortcutOf('shortcuts'), enabled: true, run: () => window.dispatchEvent(new Event(SHOW_SHORTCUTS)) },
         'separator',
+        { label: m.menu.report, enabled: true, run: reportProblem },
         { label: m.updates.check, enabled: true, run: () => checkForUpdates() },
       ],
     },
@@ -123,7 +125,8 @@ export function MenuBar() {
   useEffect(() => (openName === null ? undefined : useStudio.subscribe((s, prev) => (s.playhead === prev.playhead ? look() : undefined))), [openName])
 
   const showHelp = useRef(() => setHelp(true)).current
-  const showSettings = useRef((e?: Event) => setSettings({ section: (e as CustomEvent<Section | undefined> | undefined)?.detail })).current
+  // An event without a section has `null` for its detail: then Settings opens where it always does.
+  const showSettings = useRef((e?: Event) => setSettings({ section: (e as CustomEvent<Section | null> | undefined)?.detail ?? undefined })).current
   useCommandKeys()
   useEffect(() => {
     window.addEventListener(SHOW_SHORTCUTS, showHelp)

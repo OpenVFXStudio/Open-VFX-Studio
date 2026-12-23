@@ -72,6 +72,7 @@ export const start: Pick<
     showProjectFolder: '顯示專案資料夾',
     settings: '設定…',
     keyboardShortcuts: '鍵盤快速鍵',
+    report: '回報問題',
   },
 
   shortcuts: {
@@ -510,6 +511,7 @@ export const start: Pick<
     places: { project: '與專案相同', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram 貼文' },
     placeSize: (w, h, shape) => `${w}×${h}，${shape}。`,
     bars: { sides: '左右有黑邊。', top: '上下有黑邊。' },
+    noBars: (shape) => `要去掉黑邊，請把專案的畫面大小改為 ${shape}。`,
     alpha: '透明背景',
     sizeAbout: (size) => `約 ${size}。`,
     sizeMost: (size) => `最多 ${size}。`,

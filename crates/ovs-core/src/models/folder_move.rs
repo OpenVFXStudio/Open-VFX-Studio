@@ -25,11 +25,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::folder::{self, Alone, InUse, Layout, MARK, Mark, Note, Place};
-use super::kept;
+use super::{checked, kept};
 
 const JOURNAL: &str = "models-move.json";
 /// A file being copied.
-const PART: &str = ".ovs-part";
+pub(super) const PART: &str = ".ovs-part";
 /// A file that was in the way of a copy and is not the same, with a number after it: it may be the better of the two.
 const ASIDE: &str = ".ovs-aside";
 const BUFFER: usize = 8 << 20;
@@ -218,6 +218,17 @@ impl Left {
             Left::Copy(j) => j.copy_there(home),
         }
     }
+
+    /// Whether the folder it speaks of is there and another OVS uses it by now ([`adopt`]).
+    pub fn taken(&self, home: &Path) -> bool {
+        let at = match self {
+            Left::Nothing => None,
+            Left::Old(j) => j.from.as_deref(),
+            Left::Copy(j) => j.to.as_deref(),
+        };
+        let mark = at.and_then(folder::mark_of);
+        mark.is_some_and(|m| m.home != home && m.whole)
+    }
 }
 
 /// The chosen folders the last move speaks of, whichever is in use.
@@ -236,7 +247,8 @@ pub fn keep_left(home: &Path) -> io::Result<()> {
 
 /// Back to the usual place without moving anything (the drive is not there, and the person does not wait for it). What
 /// the last move left is forgotten first: it was said from the folder that is given up here. Its files stay; those a
-/// stopped move had copied to the usual place are found by a download.
+/// stopped move had copied to the usual place are found by a download, and are no better known than in that folder
+/// ([`checked`]).
 pub fn go_usual(home: &Path, _alone: &Alone) -> io::Result<()> {
     drop_journal(home)?;
     folder::point(home, None)
@@ -758,6 +770,10 @@ impl Move<'_> {
     fn begin(&self, j: &Journal) -> Result<(), Stop> {
         write_journal(self.home, j)
             .map_err(|e| Stop::Write(self.home.join(JOURNAL), e.to_string()))?;
+        if self.to.is_none() {
+            checked::comes_home(self.home, j.from_id.as_deref())
+                .map_err(|e| Stop::Write(self.home.to_path_buf(), e.to_string()))?;
+        }
         self.mark(j, false)
             .map_err(|e| self.write_stop(j, self.to.unwrap_or(self.home), e))
     }
@@ -769,15 +785,22 @@ impl Move<'_> {
         let total = copies.iter().map(|c| c.size).sum::<u64>() * 2;
         let mut done = 0;
         let mut buf = Aligned::new();
+        // What each file holds, for the home's record ([`checked`]).
+        let mut sums = Vec::new();
         for c in &copies {
-            self.copy(j, c, from, to, &mut buf, &mut |n| {
+            let sum = self.copy(j, c, from, to, &mut buf, &mut |n| {
                 done += n;
                 (self.said)(done, total);
             })?;
+            sums.push((c.to.clone(), c.size, sum));
         }
         if !j.flat {
             for l in &j.links {
                 self.link(j, l, to)?;
+                let of = sums.iter().find(|(rel, ..)| *rel == l.to);
+                if let Some((_, size, sum)) = of.cloned() {
+                    sums.push((l.rel.clone(), size, sum));
+                }
             }
         }
         // What was copied is still what is there: nothing came, went or was written meanwhile.
@@ -811,7 +834,9 @@ impl Move<'_> {
                     done: true,
                     ..j.clone()
                 };
+                let to = self.to.map(|_| j.id.as_str());
                 write_journal(self.home, &done)
+                    .and_then(|()| checked::moved(self.home, j.from_id.as_deref(), to, sums))
                     .and_then(|()| folder::point(self.home, note.as_ref()))
                     .map_err(|e| Stop::Write(self.home.to_path_buf(), e.to_string()))
             });
@@ -859,7 +884,7 @@ impl Move<'_> {
         to: &Layout,
         buf: &mut Aligned,
         did: &mut dyn FnMut(u64),
-    ) -> Result<(), Stop> {
+    ) -> Result<[u8; 32], Stop> {
         if (self.cancelled)() {
             return Err(Stop::Cancelled);
         }
@@ -884,7 +909,7 @@ impl Move<'_> {
                 .read_back(&dst, c.size, buf, did)
                 .map_err(|e| e.or(write))?;
             if a == b && same(f.metadata()) {
-                return Ok(());
+                return Ok(a);
             }
             return Err(if a == b {
                 Stop::Changed(src)
@@ -938,7 +963,8 @@ impl Move<'_> {
             aside(&dst).map_err(write)?;
         }
         publish(&part, &dst).map_err(write)?;
-        self.step(Step::Named(&c.to)).map_err(write)
+        self.step(Step::Named(&c.to)).map_err(write)?;
+        Ok(back)
     }
 
     fn link(&self, j: &Journal, l: &Link, to: &Layout) -> Result<(), Stop> {
@@ -994,8 +1020,14 @@ impl Move<'_> {
     }
 }
 
+/// Whether [`aside`] gave this name.
+pub(super) fn is_aside(name: &str) -> bool {
+    name.rsplit_once(ASIDE)
+        .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Gives `file` another name beside its own, one nothing has.
-fn aside(file: &Path) -> io::Result<()> {
+pub(super) fn aside(file: &Path) -> io::Result<()> {
     let mut n = 1;
     loop {
         let mut to = file.as_os_str().to_owned();

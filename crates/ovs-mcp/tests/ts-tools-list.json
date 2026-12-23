@@ -5335,7 +5335,7 @@
     },
     {
       "name": "make_mask",
-      "description": "Makes a mask for a clip, followed through the whole clip, and puts it on the clip (a job; wait with get_job (waitSec)). method \"select\" (SAM 2.1) masks the target; \"cutout\" (BiRefNet) keeps people / the main subject and needs no target. Say to the user what was masked.",
+      "description": "Makes a mask for a clip, followed through the whole clip, and puts it on the clip (a job; wait with get_job (waitSec)). method \"select\" masks the target; \"cutout\" keeps people / the main subject and needs no target (the result names the model that cut it out). Say to the user what was masked.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -5360,6 +5360,11 @@
           "atSec": {
             "type": "number",
             "description": "Seconds on the timeline to look at (default: the middle of the clip)."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The installed model (id) that cuts out, this time only (\"cutout\"). Default: the user's own choice."
           },
           "runId": {
             "type": "string"
@@ -5433,6 +5438,11 @@
             "description": "What to act on, one of: {\"what\": \"trash can\"} (found by words: English), {\"box\": {x, y, w, h}} or {\"points\": [{x, y, keep}]} (0..1 of the frame, as get_frame shows it), or {\"comment\": \"<comment id>\"} (the box the user drew on a review comment).",
             "additionalProperties": {}
           },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The installed model (id) that cuts out when the clip has no mask yet, this time only. Default: the user's own choice."
+          },
           "runId": {
             "type": "string"
           }
@@ -5467,6 +5477,11 @@
             "description": "What to act on, one of: {\"what\": \"trash can\"} (found by words: English), {\"box\": {x, y, w, h}} or {\"points\": [{x, y, keep}]} (0..1 of the frame, as get_frame shows it), or {\"comment\": \"<comment id>\"} (the box the user drew on a review comment).",
             "additionalProperties": {}
           },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The installed model (id) that cuts out when the clip has no mask yet, this time only. Default: the user's own choice."
+          },
           "runId": {
             "type": "string"
           }
@@ -5483,7 +5498,7 @@
     },
     {
       "name": "remove_object",
-      "description": "Paints the target out of every frame of the clip (SAM 2.1 follows it, LaMa fills it in) and switches the clip to the cleaned video; one undo switches back. A job; wait with get_job (waitSec). Busy backgrounds may flicker. Tell the user what you removed and where, especially when they did not ask for it.",
+      "description": "Paints the target out of every frame of the clip (one installed model follows it, another fills it in: the result names that one) and switches the clip to the cleaned video; one undo switches back. A job; wait with get_job (waitSec). Busy backgrounds may flicker. Tell the user what you removed and where, especially when they did not ask for it.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -5501,6 +5516,11 @@
           "atSec": {
             "type": "number",
             "description": "Seconds on the timeline to look at (default: the middle of the clip)."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The installed model (id) that fills it in, this time only. Default: the user's own choice."
           },
           "runId": {
             "type": "string"
