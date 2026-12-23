@@ -11,6 +11,7 @@ import { noiseFr, noiseJobsFr, saidFr, voiceFr } from './fr/noise'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
 import { spokenFr } from './fr/spoken'
+import { pastedFr } from './pasted'
 import { storageFr } from './fr/storage'
 import { trackErrorsFr, trackFr, trackJobsFr } from './fr/track'
 import { wordsFr } from './fr/words'
@@ -104,6 +105,9 @@ export const fr: Messages = {
     closeGaps: 'Fermer les espaces automatiquement',
     prevCut: 'Coupe précédente',
     nextCut: 'Coupe suivante',
+    goStart: 'Aller au début',
+    goEnd: 'Aller à la fin',
+    chooseHere: 'Sélectionner le clip à la tête de lecture',
     loop: 'Boucle',
     cut: 'Couper',
     copy: 'Copier',
@@ -113,6 +117,8 @@ export const fr: Messages = {
     deleteClose: 'Supprimer et raccorder',
     selectAll: 'Tout sélectionner',
     split: 'Scinder à la tête de lecture',
+    trimBefore: 'Raccourcir le début jusqu’à la tête de lecture',
+    trimAfter: 'Raccourcir la fin jusqu’à la tête de lecture',
     transition: 'Ajouter la transition par défaut',
     detach: 'Détacher le son',
     link: 'Lier',
@@ -393,6 +399,7 @@ export const fr: Messages = {
     tabs: { video: 'Vidéo', effects: 'Effets', colour: 'Couleur', sound: 'Son', speed: 'Vitesse' },
     kind: { video: 'Vidéo', audio: 'Audio', image: 'Image', scene: 'Graphisme', caption: 'Sous-titre', sequence: 'Séquence', blur: 'Zone masquée', adjustment: 'Clip d’effets' },
     moreSelected: (n: number) => s(n, 'autre sélectionné', 'autres sélectionnés'),
+    onlyThis: 'Seul celui-ci change',
     nothingToSet: 'Rien à modifier ici.',
     project: 'Projet',
     projectName: 'Nom',
@@ -406,6 +413,7 @@ export const fr: Messages = {
 
   words: wordsFr,
   spoken: spokenFr,
+  pasted: pastedFr,
 
   tabs: { media: 'Médias', generate: 'Générer', captions: 'Sous-titres', vfx: 'VFX', agent: 'Agent', comments: 'Remarques', history: 'Historique', jobs: 'Tâches' },
 
@@ -509,6 +517,7 @@ export const fr: Messages = {
     places: { project: 'Comme le projet', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Publication Instagram' },
     placeSize: (w: number, h: number, shape: string) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Bandes à gauche et à droite.', top: 'Bandes en haut et en bas.' },
+    noBars: (shape: string) => `Pour les éviter, réglez la taille du projet sur ${shape}.`,
     alpha: 'Fond transparent',
     sizeAbout: (size: string) => `Environ ${size}.`,
     sizeMost: (size: string) => `Jusqu’à ${size}.`,
@@ -542,7 +551,7 @@ export const fr: Messages = {
     doneCaptions: (n: number) => `${s(n, 'sous-titre ajouté', 'sous-titres ajoutés')} à la timeline.`,
     keptInProject: (name: string) => `Créé pour le projet ${name}, qui n’est pas ouvert. Vous le trouverez dans ses médias à la prochaine ouverture.`,
     empty: 'Aucun modèle trouvé.',
-    noneInstalled: 'Pas encore de modèles.',
+    noneInstalled: 'Pas encore de modèles. Avec un modèle, vous créez des images, des vidéos et des sons à partir de mots.',
     why: {
       field: (label: string) => `« ${label} » est vide.`,
       guide: (kind: string, why: string) => `${kind} : ${why}`,
@@ -880,6 +889,8 @@ export const fr: Messages = {
     replaceBg: 'Remplacer l’arrière-plan',
     noBackgrounds: 'Pas encore d’image ni de vidéo à mettre derrière.',
     removeObject: 'Effacer l’objet',
+    model: 'Modèle',
+    modelIs: (name) => `Modèle : ${name}`,
     removeNone: 'Sélectionnez d’abord l’objet.',
     removePicked: 'Efface le sujet que vous avez sélectionné.',
     removeFound: (n: number) => `Efface l’objet trouvé n° ${n}.`,
@@ -1661,12 +1672,14 @@ export const fr: Messages = {
       set_ducking: 'Baisser la musique sous la voix',
       mark_beats: 'Marquer les temps de la musique',
       measure_loudness: 'Mesurer le volume perçu',
+      find_pauses: 'Trouver les pauses dans la parole',
       set_loudness: 'Régler le volume perçu de l’export',
       set_transform: 'Modifier la position ou la taille',
       set_keys: 'Placer des images clés',
       set_speed: 'Modifier la vitesse',
       set_grade: 'Modifier la couleur',
-      copy_grade: 'Copier la couleur sur des clips',
+      copy_settings: 'Copier les réglages sur des clips',
+      replace_clip: 'Remplacer le fichier d’un clip',
       match_grade: 'Harmoniser la couleur',
       add_lut: 'Ajouter une LUT',
       list_luts: 'Lister les LUT',
@@ -1798,7 +1811,7 @@ export const fr: Messages = {
       missing: {
         state: 'Non installé',
         title: (agent: string) => `${agent} n’est pas sur cet ordinateur`,
-        what: 'Installez-le, puis renvoyez votre message.',
+        what: 'Cet agent monte votre vidéo comme vous le lui demandez. Installez-le, puis envoyez votre message.',
       },
       refused: {
         state: 'Non démarré',
@@ -1808,11 +1821,12 @@ export const fr: Messages = {
       tooOld: {
         state: 'Trop ancien',
         title: (agent: string) => `Cette version est trop ancienne pour OVS : ${agent}`,
-        what: 'Mettez-le à jour, puis renvoyez votre message.',
+        what: 'Mettez-le à jour, puis envoyez votre message.',
       },
       install: 'Installer',
       update: 'Mettre à jour',
       page: 'Ouvre la page de l’éditeur dans votre navigateur',
+      takeOther: (agent) => `Utiliser ${agent}`,
     },
     stopsWork: (agent: string) => `${first(agent)} est au travail. Ce changement l’arrête.`,
     stopAndChange: 'Changer',
@@ -2131,6 +2145,8 @@ export const fr: Messages = {
     noPlace: (name: string) => `Pas assez de place : sur la piste ${name}, le clip suivant est juste à côté.`,
     splitNotHere: 'Placez la tête de lecture sur le clip sélectionné pour le scinder.',
     splitNothing: 'Il n’y a rien à scinder à la tête de lecture.',
+    noClipHere: 'Il n’y a pas de clip à la tête de lecture.',
+    noGapHere: 'Sélectionnez un clip à supprimer ou placez la tête de lecture dans un espace.',
     toolbar: 'Outils de la timeline',
     hint: {
       select: 'Faites glisser un clip pour le déplacer, ou son bord pour changer sa durée',

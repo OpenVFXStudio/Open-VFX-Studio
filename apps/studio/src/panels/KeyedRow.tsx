@@ -9,6 +9,7 @@ import { useT } from '../i18n'
 import { typedNumber } from '../i18n/format'
 import { editKeyed, toggleKey } from '../keyed'
 import { useDropWhenHeld } from '../ui/half'
+import type { Change, How } from '../workspace/together'
 
 export { editKeyed, toggleKey }
 
@@ -18,6 +19,8 @@ export type KeyedRowProps = {
   label: string
   /** The value as stored. */
   keyed: Keyed
+  /** The value while the picture is being dragged, in place of the stored one. */
+  live?: number
   /** The item's key time at the playhead. */
   keyFrame: number
   /** The key times the item shows on the timeline (inclusive, lowest first): the keys the arrows step to. */
@@ -44,7 +47,9 @@ export type KeyedRowProps = {
   held: boolean
   /** false: a plain setting that never takes keys (an effect's settings): no diamond or arrows, their room kept. */
   keys?: boolean
-  onChange(next: Keyed): void
+  /** Others chosen have another value (together.ts): the field shows a dash, a drag says by how much. */
+  mixed?: boolean
+  onChange(next: Keyed, change: Change): void
   /** Moves the playhead to a key time. */
   onJump(f: number): void
   /** Changes whenever the handlers would act differently (the item and its version): with it, new handlers alone do
@@ -122,7 +127,7 @@ function KeyedRowView(p: KeyedRowProps) {
   const at = editAt ?? p.keyFrame
   // An edit begun on the item keeps its key time; otherwise the playhead decides.
   const onItem = editAt !== null ? within(editAt) : p.onItem
-  const shown = valueAt(p.keyed, at) * factor
+  const shown = (p.live ?? valueAt(p.keyed, at)) * factor
   const frames = keyFrames(p.keyed).filter(within)
   const keyHere = keyed && keyFrames(p.keyed).includes(p.keyFrame)
   const { previous, next } = neighbours(frames, p)
@@ -155,7 +160,7 @@ function KeyedRowView(p: KeyedRowProps) {
     },
   )
 
-  const commit = (shownNext: number) => {
+  const commit = (shownNext: number, how: How) => {
     const began = editAtRef.current
     const f = began ?? p.keyFrame
     setEditAt(null)
@@ -163,25 +168,27 @@ function KeyedRowView(p: KeyedRowProps) {
     const lo = p.lo ?? p.min
     const hi = p.hi ?? p.max
     const v = Math.min(hi, Math.max(lo, shownNext)) / factor
-    if (v === valueAt(p.keyed, f) && (!keyed || keyFrames(p.keyed).includes(f))) return
-    p.onChange(editKeyed(p.keyed, f, v))
+    // The same again is a change where the others differ.
+    if (!(p.mixed && how === 'set') && v === valueAt(p.keyed, f) && (!keyed || keyFrames(p.keyed).includes(f))) return
+    p.onChange(editKeyed(p.keyed, f, v), { f, how })
   }
   // Only a slider that was moved commits: a value past the slider's ends (X typed as 2500) is not pulled in by a click
   // or a Tab onto it.
   const commitDraft = () => {
     const d = draftRef.current
     setDraft(null)
-    if (d !== null) commit(d)
+    if (d !== null) commit(d, 'by')
     else setEditAt(null)
   }
   const commitText = () => {
     const t = textRef.current
     setText(null)
-    if (t !== null && t.trim() !== '') commit(typedNumber(t))
+    if (t !== null && t.trim() !== '') commit(typedNumber(t), 'set')
     else setEditAt(null)
   }
 
   const offItem = keyed && !onItem && !p.held
+  const field = !p.mixed ? format(draft ?? shown, p.step) : draft === null ? '' : `${draft > shown ? '+' : ''}${format(draft - shown, p.step)}`
   const described = offItem ? { 'aria-describedby': hintId } : {}
   return (
     <div className="prop-row" role="group" aria-label={p.label}>
@@ -210,7 +217,8 @@ function KeyedRowView(p: KeyedRowProps) {
           inputMode="decimal"
           data-testid={`prop-${p.id}-field`}
           aria-label={p.label}
-          value={text ?? format(draft ?? shown, p.step)}
+          value={text ?? field}
+          placeholder={p.mixed ? '–' : undefined}
           disabled={locked}
           {...described}
           onChange={(e) => {
@@ -219,7 +227,7 @@ function KeyedRowView(p: KeyedRowProps) {
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commitText()
-            else if (e.key === 'Escape') {
+            else if (e.key === 'Escape' && text !== null) {
               // Back to the value; leaving the field afterwards keeps nothing.
               setText(null)
               setEditAt(null)
@@ -254,7 +262,10 @@ function KeyedRowView(p: KeyedRowProps) {
             aria-label={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
             title={keyHere ? m.properties.removeKey(p.label) : m.properties.addKey(p.label)}
             disabled={p.held || !p.onItem}
-            onClick={() => p.onChange(toggleKey(p.keyed, p.keyFrameNow?.() ?? p.keyFrame))}
+            onClick={() => {
+              const f = p.keyFrameNow?.() ?? p.keyFrame
+              p.onChange(toggleKey(p.keyed, f), { f, how: 'key' })
+            }}
           >
             <svg viewBox="0 0 12 12" aria-hidden="true">
               <path d="M6 1.5L10.5 6 6 10.5 1.5 6z" />

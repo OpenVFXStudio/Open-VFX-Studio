@@ -51,9 +51,8 @@ pub struct Request {
     pub again: Option<Again>,
     /// A generation with a look's extras (stage 3b, Decisions 3 and 4); none without one.
     pub look: Option<LookRun>,
-    /// The caption track whose lines get the times of their words from what is heard, instead of new captions; or
-    /// [`super::said::OF_FILE`]: only the file's words, for the search.
-    pub words_of: Option<String>,
+    /// Where what a speech model hears goes ([`super::captions::check`]).
+    pub captions: super::captions::CaptionsAt,
 }
 
 impl Request {
@@ -536,6 +535,12 @@ fn prepare_with(
             recipe.name
         )));
     }
+    if let Some(job) = super::pictures::job_of(&recipe) {
+        return Err(ApiError::invalid(format!(
+            "{} does a VFX tool's work ({job}) on a clip: use remove_object, or make_mask with cutout.",
+            recipe.name
+        )));
+    }
     if !m.installed(id) {
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,
@@ -607,7 +612,7 @@ fn prepare_with(
         project: dir,
         again: None,
         look: None,
-        words_of: None,
+        captions: Default::default(),
         card,
         meta: made_of(&recipe, &resolved.made, &resolved.guides),
         addons: resolved.entries,
@@ -745,14 +750,14 @@ pub async fn run(
             let lines = super::captions::for_search(segments);
             let keep = move || super::said::keep(&to, &inputs, lines, &name);
             let _ = tokio::task::spawn_blocking(keep).await;
-            if req.words_of.as_deref() == Some(super::said::OF_FILE) {
+            if req.captions.words_of.as_deref() == Some(super::said::OF_FILE) {
                 return Ok(json!({
                     "captions": 0,
                     "lines": super::captions::lines_of(segments),
                     "note": "The file's words can be searched now; nothing went on the timeline. lines is what it says, in seconds from its start.",
                 }));
             }
-            let what = if req.words_of.is_some() {
+            let what = if req.captions.words_of.is_some() {
                 "Word times"
             } else {
                 "Captions"
@@ -762,7 +767,7 @@ pub async fn run(
                 inputs: &req.inputs,
                 segments,
                 label: &label,
-                words_of: req.words_of.as_deref(),
+                at: &req.captions,
             };
             let pins = pin_ops(&svc, &req);
             let placed = super::captions::place(&svc, &dir, heard, &req.actor, run_id, pins);
@@ -774,7 +779,7 @@ pub async fn run(
                         inputs: req.inputs.clone(),
                         segments: segments.clone(),
                         label: label.clone(),
-                        words_of: req.words_of.clone(),
+                        at: req.captions.clone(),
                     },
                 }))
             })

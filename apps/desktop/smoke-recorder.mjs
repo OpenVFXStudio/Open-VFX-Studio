@@ -29,7 +29,7 @@ const FAKE = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-str
 function pass(name, real) {
   const home = mkdtempSync(path.join(os.tmpdir(), 'ovs-recorder-smoke-home-'))
   const profile = mkdtempSync(path.join(os.tmpdir(), 'ovs-recorder-smoke-profile-'))
-  const env = { ...process.env, OVS_RECORDER_SMOKE: '1', OVS_HOME: home }
+  const env = { ...process.env, OVS_RECORDER_SMOKE: '1', OVS_HOME: home, OVS_SECRETS: 'memory' }
   delete env.OVS_DESKTOP_SMOKE
   if (real) env.OVS_RECORDER_SMOKE_REAL = '1'
   else delete env.OVS_RECORDER_SMOKE_REAL

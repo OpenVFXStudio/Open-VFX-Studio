@@ -40,6 +40,7 @@
   --mark-saved: rgba(255, 255, 255, 0.8);
   --mark-fill: rgba(255, 255, 255, 0.08);
   --mark-edge: rgba(0, 0, 0, 0.6);
+  --mark-snap: #35e0a1;
   /* The agent's orb: a black tile like the app icon. */
   --orb-bg: #111213;
   /* The window's close button turns red on hover, as on every Windows window (DESIGN.md §4). */
@@ -2750,6 +2751,11 @@ button.danger:hover:not(:disabled) {
 }
 
 /* The playhead is not on the item: its keyed rows are greyed; said once here, never as a line under each row. */
+.only-this {
+  margin: 0 0 var(--sp-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
 .props-off {
   flex: none;
   padding: 1px var(--sp-2);

@@ -31,9 +31,11 @@ import {
   type Row,
 } from '../mediaLibrary'
 import { agentBusy, useStudio } from '../store'
+import { clipFor, exchange } from '../timeline/exchange'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { AssetMenu } from './AssetMenu'
+import { carry } from '../timeline/incoming'
 import { addAsset, addAssets, ASSET_DRAG_TYPE, ASSETS_DRAG_TYPE, draggedIds, HoverVideo, Thumb } from './MediaPanel'
 import { RelinkDialog } from './RelinkDialog'
 import '../styles/media.css'
@@ -297,6 +299,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
           if (!picked.includes(a.id)) choose(files, a.id, {})
           e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id)
           e.dataTransfer.setData(ASSETS_DRAG_TYPE, JSON.stringify(act(a.id)))
+          carry({ kind: 'assets', ids: act(a.id) })
           e.dataTransfer.effectAllowed = 'copyMove'
         },
       },
@@ -363,8 +366,10 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
         const a = menu.asset
         const ids = act(a.id)
         const one = ids.length === 1
+        const to = one ? clipFor(useStudio.getState(), a) : null
         const mine: MenuItem[] = [
           { id: 'add', label: w.add, disabled: held || (one && a.missing === true), run: () => addAll(ids) },
+          ...(to !== null ? [{ id: 'use', label: m.pasted.exchange.use, disabled: held, run: () => exchange(to, a.id) }] : []),
           { id: 'move', label: w.moveTo, disabled: held, run: () => setMenu({ what: 'move', assets: ids, at: menu.at }) },
           ...(one ? [{ id: 'find', label: a.missing ? w.findFile : w.replace, disabled: held, run: () => void startRelink(a) }] : []),
           ...(one && !a.missing && canReveal() ? [{ id: 'reveal', label: w.showInFolder, run: () => void showFile(a) }] : []),

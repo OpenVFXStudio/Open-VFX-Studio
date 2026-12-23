@@ -32,7 +32,16 @@ export const wordsPtBR: typeof wordsEn = {
   add: 'Adicionar linha',
   addHint: 'Adicionar uma linha no indicador de reprodução',
   more: 'Mais',
-  empty: 'Ainda não há legendas. Adicione uma linha ou peça ao agente para transcrever as falas.',
+  empty: 'Ainda não há legendas.',
+  speech: {
+    name: 'Pela fala',
+    needs: 'Pela fala (precisa de um modelo)',
+    whole: 'Transcreve o que é dito na linha do tempo',
+    chosen: (clips) => (clips === 1 ? 'Transcreve o que é dito no clipe selecionado' : `Transcreve o que é dito nos ${clips} clipes selecionados`),
+    silent: 'Nenhum clipe da linha do tempo tem som',
+    writing: 'Criando legendas…',
+    nothing: 'Nenhuma fala encontrada, então nenhuma legenda foi adicionada.',
+  },
   emptyTrack: 'Ainda não há linhas nesta trilha.',
   nothingFound: 'Nenhuma linha tem essas palavras.',
   search: 'Buscar nas legendas',
@@ -230,9 +239,9 @@ export const needsPtBR: typeof needsEn = {
   title: (tool) => `“${tool}” precisa de um modelo`,
   kind: {
     segment: 'Um modelo que contorna o que você aponta e acompanha o contorno.',
-    matte: 'Um modelo que recorta pessoas de um vídeo.',
+    'cut-out': 'Um modelo que recorta pessoas de um vídeo.',
     detect: 'Um modelo que encontra coisas a partir de palavras.',
-    inpaint: 'Um modelo que apaga um objeto e preenche o lugar dele.',
+    'remove-object': 'Um modelo que apaga um objeto e preenche o lugar dele.',
     'speech-to-text': 'Um modelo que transcreve falas.',
     depth: 'Um modelo que cria um mapa de profundidade.',
     pose: 'Um modelo que encontra as articulações do corpo.',
@@ -358,9 +367,9 @@ export const filtersPtBR: typeof filtersEn = {
 
 export const collectionPtBR: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos' },
+    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos' },
     // After "um modelo que …": the subjunctive.
-    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos' },
+    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos' },
     untried: 'Ainda não testado neste tipo de PC.',
     tried: (work, card, date) => `Testado: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Testado: ${work}, ${seconds} s (${card}, ${date})`,

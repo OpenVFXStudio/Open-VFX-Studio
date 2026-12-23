@@ -164,6 +164,15 @@ describe('the fields in the inspector', () => {
     expect(props()).toEqual({ text: 'Hello', size: 100, box: true, place: 'bottom-right' })
     expect(edits.length).toBe(3)
   })
+  it('a place of the nine is a label to click, and the one taken shows', async () => {
+    await shown()
+    const at = (name: string) => screen.getByRole('radio', { name }).closest('label')!
+    expect(screen.getByRole('radiogroup').querySelectorAll('label').length).toBe(9)
+    fireEvent.click(at('Top left'))
+    expect(props()).toMatchObject({ place: 'top-left' })
+    expect(at('Top left').className).toBe('on')
+    expect(at('Bottom right').className).toBe('')
+  })
   it('Escape puts back what was there', async () => {
     const text = await shown()
     fireEvent.change(text, { target: { value: 'Hello' } })

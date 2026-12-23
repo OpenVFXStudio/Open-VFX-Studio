@@ -3,6 +3,7 @@
 import type { Messages, WhyParams } from './en'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, saidPtBR, voicePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
+import { pastedPtBR } from './pasted'
 import { storagePtBR } from './pt-BR/storage'
 
 const f = formatsOf('pt-BR')
@@ -99,6 +100,9 @@ export const ptBR: Messages = {
     closeGaps: 'Fechar lacunas automaticamente',
     prevCut: 'Corte anterior',
     nextCut: 'Próximo corte',
+    goStart: 'Ir para o início',
+    goEnd: 'Ir para o fim',
+    chooseHere: 'Selecionar o clipe no indicador de reprodução',
     loop: 'Repetir',
     cut: 'Recortar',
     copy: 'Copiar',
@@ -108,6 +112,8 @@ export const ptBR: Messages = {
     deleteClose: 'Excluir e fechar a lacuna',
     selectAll: 'Selecionar tudo',
     split: 'Dividir no indicador de reprodução',
+    trimBefore: 'Aparar o início até o indicador de reprodução',
+    trimAfter: 'Aparar o fim até o indicador de reprodução',
     transition: 'Adicionar a transição padrão',
     detach: 'Separar áudio',
     link: 'Vincular',
@@ -387,6 +393,7 @@ export const ptBR: Messages = {
     tabs: { video: 'Vídeo', effects: 'Efeitos', colour: 'Cor', sound: 'Áudio', speed: 'Velocidade' },
     kind: { video: 'Vídeo', audio: 'Áudio', image: 'Imagem', scene: 'Gráficos', caption: 'Legenda', sequence: 'Sequência', blur: 'Área oculta', adjustment: 'Clipe de ajuste' },
     moreSelected: (x) => `mais ${n(x, 'selecionado', 'selecionados')}`,
+    onlyThis: 'Só este muda',
     nothingToSet: 'Nada para alterar aqui.',
     project: 'Projeto',
     projectName: 'Nome',
@@ -400,6 +407,7 @@ export const ptBR: Messages = {
 
   words: wordsPtBR,
   spoken: spokenPtBR,
+  pasted: pastedPtBR,
 
   tabs: { media: 'Mídia', generate: 'Gerar', captions: 'Legendas', vfx: 'VFX', agent: 'Agente', comments: 'Comentários', history: 'Histórico', jobs: 'Tarefas' },
 
@@ -500,6 +508,7 @@ export const ptBR: Messages = {
     places: { project: 'Igual ao projeto', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Post do Instagram' },
     placeSize: (w, h, shape) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Barras à esquerda e à direita.', top: 'Barras em cima e embaixo.' },
+    noBars: (shape) => `Para evitar isso, mude o tamanho do projeto para ${shape}.`,
     alpha: 'Fundo transparente',
     sizeAbout: (size) => `Cerca de ${size}.`,
     sizeMost: (size) => `Até ${size}.`,
@@ -533,7 +542,7 @@ export const ptBR: Messages = {
     doneCaptions: (x) => `${n(x, 'legenda adicionada', 'legendas adicionadas')} à linha do tempo.`,
     keptInProject: (name) => `Criado para o projeto ${name}, que não está aberto. Entra em Mídia quando você abrir esse projeto.`,
     empty: 'Nenhum modelo encontrado.',
-    noneInstalled: 'Ainda não há modelos.',
+    noneInstalled: 'Ainda não há modelos. Com um, você cria imagens, vídeo e som a partir de palavras.',
     why: {
       field: (label) => `Preencha o campo ${label}.`,
       guide: (kind, why) => `${kind}: ${why}`,
@@ -871,6 +880,8 @@ export const ptBR: Messages = {
     replaceBg: 'Trocar fundo',
     noBackgrounds: 'Ainda não há imagens nem vídeos para colocar atrás.',
     removeObject: 'Remover objeto',
+    model: 'Modelo',
+    modelIs: (name) => `Modelo: ${name}`,
     removeNone: 'Selecione o objeto primeiro.',
     removePicked: 'Remove o assunto que você selecionou.',
     removeFound: (x) => `Remove o objeto encontrado ${x}.`,
@@ -1648,12 +1659,14 @@ export const ptBR: Messages = {
       set_ducking: 'Abaixar a música na fala',
       mark_beats: 'Marcar as batidas da música',
       measure_loudness: 'Medir o volume geral',
+      find_pauses: 'Encontrar as pausas na fala',
       set_loudness: 'Definir o volume geral da exportação',
       set_transform: 'Alterar posição ou tamanho',
       set_keys: 'Definir keyframes',
       set_speed: 'Alterar a velocidade',
       set_grade: 'Alterar a cor',
-      copy_grade: 'Copiar a cor para clipes',
+      copy_settings: 'Copiar os ajustes para clipes',
+      replace_clip: 'Substituir o arquivo de um clipe',
       match_grade: 'Igualar a cor',
       add_lut: 'Adicionar um LUT',
       list_luts: 'Listar os LUTs',
@@ -1785,7 +1798,7 @@ export const ptBR: Messages = {
       missing: {
         state: 'Não instalado',
         title: (agent) => `${who(agent)} não está neste computador`,
-        what: 'Instale e envie sua mensagem de novo.',
+        what: 'Este agente edita seu vídeo como você pedir. Instale e depois envie sua mensagem.',
       },
       refused: {
         state: 'Não iniciado',
@@ -1795,11 +1808,12 @@ export const ptBR: Messages = {
       tooOld: {
         state: 'Desatualizado',
         title: (agent) => `Esta versão ${/^(o )?agente$/i.test(agent) ? 'do agente' : `de ${agent}`} é antiga demais para o OVS`,
-        what: 'Atualize e envie sua mensagem de novo.',
+        what: 'Atualize e depois envie sua mensagem.',
       },
       install: 'Instalar',
       update: 'Atualizar',
       page: 'Abre a página do fabricante no navegador',
+      takeOther: (agent) => `Usar ${agent}`,
     },
     stopsWork: (agent) => `${who(agent)} está trabalhando. Essa mudança interrompe o trabalho.`,
     stopAndChange: 'Mudar',
@@ -2117,6 +2131,8 @@ export const ptBR: Messages = {
     noPlace: (name) => `Não há mais espaço: o próximo clipe na trilha ${name} está logo ali.`,
     splitNotHere: 'Coloque o indicador de reprodução no clipe selecionado para dividi-lo.',
     splitNothing: 'Não há nada para dividir no indicador de reprodução.',
+    noClipHere: 'Não há clipe no indicador de reprodução.',
+    noGapHere: 'Selecione um clipe para excluir ou coloque o indicador de reprodução em uma lacuna.',
     toolbar: 'Ferramentas da linha do tempo',
     hint: {
       select: 'Arraste um clipe para movê-lo, ou a borda para mudar a duração',

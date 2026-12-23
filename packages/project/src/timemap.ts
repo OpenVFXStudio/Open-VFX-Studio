@@ -123,7 +123,8 @@ export function shownRange(map: SpeedMap, len: number): { in: number; out: numbe
   const n = Math.max(len, 1)
   const first = shownFrame(rev, keyTime(map, 0))
   const last = shownFrame(rev, keyTime(map, n - 1))
-  return rev ? { in: last, out: first + 1 } : { in: first, out: last + 1 }
+  // `+ 0`: never a minus zero.
+  return rev ? { in: last + 0, out: first + 1 } : { in: first + 0, out: last + 1 }
 }
 
 /** The timeline frame (from the clip's start) of a source-time key stored on source frame `f`: the first frame whose

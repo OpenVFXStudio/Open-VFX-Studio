@@ -1,6 +1,7 @@
 // 한국어. Style and terms: DESIGN.md (Open-VFX-Studio-dev) §7 (해요체 for messages, short nouns for buttons and menus).
 import type { Messages, WhyParams } from './en'
 import { wordsKo } from './words'
+import { pastedKo } from './pasted'
 import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
@@ -113,6 +114,9 @@ export const ko: Messages = {
     closeGaps: '빈틈 자동으로 메우기',
     prevCut: '이전 컷',
     nextCut: '다음 컷',
+    goStart: '맨 앞으로',
+    goEnd: '맨 끝으로',
+    chooseHere: '재생 헤드 자리의 클립 선택',
     loop: '반복 재생',
     cut: '잘라내기',
     copy: '복사',
@@ -122,6 +126,8 @@ export const ko: Messages = {
     deleteClose: '지우고 당기기',
     selectAll: '모두 선택',
     split: '재생 헤드에서 자르기',
+    trimBefore: '재생 헤드 앞부분 지우고 당기기',
+    trimAfter: '재생 헤드 뒷부분 지우고 당기기',
     transition: '기본 전환 넣기',
     detach: '소리 떼어내기',
     link: '연결',
@@ -404,6 +410,7 @@ export const ko: Messages = {
     tabs: { video: '영상', effects: '효과', colour: '색', sound: '소리', speed: '속도' },
     kind: { video: '영상', audio: '오디오', image: '이미지', scene: '그래픽', caption: '자막', sequence: '시퀀스', blur: '가린 부분', adjustment: '조정 클립' },
     moreSelected: (n: number) => `${n}개 더 선택됨`,
+    onlyThis: '이 클립만 바뀌어요',
     nothingToSet: '여기서 바꿀 것이 없어요.',
     project: '프로젝트',
     projectName: '이름',
@@ -417,6 +424,7 @@ export const ko: Messages = {
 
   words: wordsKo,
   spoken: spokenKo,
+  pasted: pastedKo,
 
   tabs: { media: '미디어', generate: '생성', captions: '자막', vfx: 'VFX', agent: '에이전트', comments: '코멘트', history: '기록', jobs: '작업' },
 
@@ -504,6 +512,7 @@ export const ko: Messages = {
     places: { project: '프로젝트와 같게', youtube: 'YouTube', shorts: '쇼츠 · 릴스 · 틱톡', instagram: 'Instagram 게시물' },
     placeSize: (w: number, h: number, shape: string) => `${w}×${h} · ${shape}`,
     bars: { sides: '· 양옆에 검은 띠', top: '· 위아래에 검은 띠' },
+    noBars: (shape: string) => `(없애려면 프로젝트 화면 크기를 ${shape} 비율로 바꾸세요)`,
     alpha: '투명 배경',
     sizeAbout: (size: string) => `파일 크기: 약 ${size}`,
     sizeMost: (size: string) => `파일 크기: 최대 ${size}`,
@@ -537,7 +546,7 @@ export const ko: Messages = {
     doneCaptions: (n: number) => `자막 ${n}개를 타임라인에 넣었어요.`,
     keptInProject: (name: string) => `${name} 프로젝트용으로 만들었어요. 그 프로젝트를 열면 미디어에 추가돼요.`,
     empty: '모델이 없어요.',
-    noneInstalled: '아직 모델이 없어요.',
+    noneInstalled: '아직 모델이 없어요. 모델이 있으면 글로 이미지, 영상, 소리를 만들 수 있어요.',
     why: {
       field: (label: string) => `${label} 칸이 비어 있어요.`,
       guide: (kind: string, why: string) => `${kind}: ${why}`,
@@ -875,6 +884,8 @@ export const ko: Messages = {
     replaceBg: '배경 바꾸기',
     noBackgrounds: '뒤에 놓을 이미지나 영상이 아직 없어요.',
     removeObject: '물체 지우기',
+    model: '모델',
+    modelIs: (name) => `모델: ${name}`,
     removeNone: '지울 물체를 먼저 고르세요.',
     removePicked: '고른 피사체를 지워요.',
     removeFound: (n: number) => `찾은 ${n}번 물체를 지워요.`,
@@ -1655,12 +1666,14 @@ export const ko: Messages = {
       set_ducking: '말할 때 음악 줄이기',
       mark_beats: '음악 박자 표시',
       measure_loudness: '전체 소리 크기 재기',
+      find_pauses: '말 사이 쉬는 곳 찾기',
       set_loudness: '내보낼 소리 크기 설정',
       set_transform: '위치·크기 변경',
       set_keys: '키프레임 설정',
       set_speed: '속도 변경',
       set_grade: '색 보정',
-      copy_grade: '색 보정 복사',
+      copy_settings: '클립 설정 복사',
+      replace_clip: '클립 파일 바꾸기',
       match_grade: '색 맞춤',
       add_lut: 'LUT 추가',
       list_luts: 'LUT 목록 확인',
@@ -1792,7 +1805,7 @@ export const ko: Messages = {
       missing: {
         state: '설치 안 됨',
         title: (agent: string) => `${agent} 설치가 필요해요`,
-        what: '설치한 다음 메시지를 다시 보내세요.',
+        what: '말로 부탁하면 영상을 편집해 주는 에이전트예요. 설치한 다음 메시지를 보내세요.',
       },
       refused: {
         state: '시작 안 함',
@@ -1802,11 +1815,12 @@ export const ko: Messages = {
       tooOld: {
         state: '업데이트 필요',
         title: (agent: string) => `${agent} 업데이트가 필요해요`,
-        what: '업데이트한 다음 메시지를 다시 보내세요.',
+        what: '업데이트한 다음 메시지를 보내세요.',
       },
       install: '설치하기',
       update: '업데이트',
       page: '만든 회사의 페이지가 브라우저에서 열려요',
+      takeOther: (agent) => `${agent} 쓰기`,
     },
     stopsWork: (agent: string) => `작업 중인 에이전트: ${agent}. 지금 바꾸면 하던 작업이 멈춰요.`,
     stopAndChange: '바꾸기',
@@ -2126,6 +2140,8 @@ export const ko: Messages = {
     noPlace: (name: string) => `바로 옆에 클립이 있어서 더 옮길 수 없어요: ${name}`,
     splitNotHere: '선택한 클립 위에 재생 헤드를 놓고 잘라 주세요.',
     splitNothing: '재생 헤드 자리에 자를 클립이 없어요.',
+    noClipHere: '재생 헤드 자리에 클립이 없어요.',
+    noGapHere: '지울 클립을 고르거나 재생 헤드를 빈틈에 놓아 주세요.',
     toolbar: '타임라인 도구',
     hint: {
       select: '클립을 끌어서 옮기고, 가장자리를 끌어서 길이를 바꿔요',

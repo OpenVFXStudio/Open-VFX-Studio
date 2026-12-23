@@ -329,6 +329,8 @@ export interface StudioState {
   linking: boolean
   closeGaps: boolean
   clipboard: Clipboard | null
+  /** Where the playhead was when it was copied, counted from the first copied one's start. */
+  clipboardAt: number
   jobs: Job[]
   /** Failed jobs Hugging Face refused for want of the account, hidden once the account is connected. */
   hiddenRefusals: string[]
@@ -481,8 +483,9 @@ export interface StudioState {
 
 /** A toast's subject: the assets it says are made, the technique pin it says moved, the style an agent changed (its
  *  Open shows Settings › Styles at that style; `id` null: at the list), or the project a recording waits for (its Open
- *  opens that project), or the tracks that held a ripple up (its button leaves them out of it and closes the gap: act.ts). */
-export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void }
+ *  opens that project), or the tracks that held a ripple up (its button leaves them out of it and closes the gap: act.ts;
+ *  `by` is the command whose key does it too, pressed again while the playhead is at `at`). */
+export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void; by?: 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'; at?: number }
 
 /** The toast when an agent changed the styles, in the user's language. */
 export function styleToast(who: string, news: StyleNews, m: (typeof MESSAGES)[Lang]): string {
@@ -838,6 +841,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       linking: keptSwitch('linking'),
       closeGaps: keptSwitch('closeGaps'),
       clipboard: null,
+      clipboardAt: 0,
       jobs: [],
       hiddenRefusals: [],
       comments: [],

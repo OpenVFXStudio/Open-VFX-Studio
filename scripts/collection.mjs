@@ -21,7 +21,7 @@ import { buildIndex, entryFiles, inRepository, publicHex, signBytes } from './re
 export const CARDS = ['nvidia', 'amd', 'intel', 'mac', 'cpu']
 const SYSTEMS = ['windows', 'linux', 'macos']
 /** The jobs of OVS a model can do and the version of each contract: the same table as JOBS in models/builds.rs. */
-export const JOBS = { 'clean-sound': 1, 'track-points': 1 }
+export const JOBS = { 'clean-sound': 1, 'track-points': 1, 'remove-object': 1, 'cut-out': 1 }
 
 const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds']
 const REQUIRED = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'commercial', 'vramGb', 'diskGb', 'python', 'files', 'inputs', 'output', 'needsOvs', 'builds']
@@ -53,7 +53,7 @@ function torchLoads(source) {
 }
 
 /** What is wrong with the entry in `dir`, one sentence each. */
-export function checkEntry(dir, today = new Date().toISOString().slice(0, 10)) {
+export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
   const wrong = []
   const say = (what) => wrong.push(what)
   const unknown = (what, o, known) => {

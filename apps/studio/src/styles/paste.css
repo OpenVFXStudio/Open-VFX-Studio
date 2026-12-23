@@ -1,0 +1,23 @@
+/* Paste settings (timeline/PasteDialog.tsx): one row a part. */
+.dialog.paste-settings {
+  width: min(340px, calc(100vw - 32px));
+}
+.paste-settings label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+.paste-settings label + label {
+  border-top: 1px solid var(--field-line);
+}
+.paste-settings .name {
+  flex: 1;
+}
+.paste-settings .what,
+.paste-settings .off {
+  color: var(--ink-3);
+}
+.paste-settings .what {
+  font-size: var(--fs-small);
+}

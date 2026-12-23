@@ -7,6 +7,7 @@ mod follow;
 mod hdr;
 mod loudness;
 mod media;
+mod pipes;
 #[cfg(windows)]
 mod removal;
 mod reverse;

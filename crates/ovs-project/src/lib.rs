@@ -8,6 +8,7 @@ pub mod cut_range;
 pub mod cuts;
 pub mod effect_page;
 pub mod error;
+pub mod gaps;
 pub mod grade;
 pub mod history;
 pub mod ids;
@@ -18,7 +19,9 @@ pub mod pick;
 pub mod plan;
 pub mod presets;
 pub mod refit;
+pub mod replace;
 pub mod schema;
+pub mod settings;
 pub mod sound;
 pub mod store;
 pub mod timemap;
@@ -28,6 +31,7 @@ pub use caption_look::{CaptionAlign, CaptionLook, CaptionPlace, CaptionSpoken};
 pub use caption_words::CaptionWord;
 pub use cuts::{CutAlign, CutSettings, Transition};
 pub use error::{OpError, SchemaError, codes};
+pub use gaps::black_gaps;
 pub use history::{
     Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run, RunSide,
     UndoOutcome, UndoPlan, UndoTarget, current_versions, summarize,

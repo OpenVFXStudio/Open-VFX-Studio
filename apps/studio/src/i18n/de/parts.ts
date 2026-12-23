@@ -26,7 +26,16 @@ export const wordsDe: typeof wordsEn = {
   add: 'Neue Zeile',
   addHint: 'Neue Zeile am Abspielkopf',
   more: 'Mehr',
-  empty: 'Noch keine Untertitel. Fügen Sie eine Zeile hinzu oder lassen Sie den Agenten mitschreiben, was gesagt wird.',
+  empty: 'Noch keine Untertitel.',
+  speech: {
+    name: 'Aus Sprache',
+    needs: 'Aus Sprache (Modell nötig)',
+    whole: 'Schreibt mit, was auf der Timeline gesagt wird',
+    chosen: (clips) => (clips === 1 ? 'Schreibt mit, was im ausgewählten Clip gesagt wird' : `Schreibt mit, was in ${clips} ausgewählten Clips gesagt wird`),
+    silent: 'Kein Clip auf der Timeline hat Ton',
+    writing: 'Untertitel werden erstellt…',
+    nothing: 'Keine Sprache gefunden, daher keine Untertitel hinzugefügt.',
+  },
   emptyTrack: 'Auf dieser Spur gibt es noch keine Zeilen.',
   nothingFound: 'Diese Wörter kommen in keiner Zeile vor.',
   search: 'Untertitel durchsuchen',
@@ -381,9 +390,9 @@ export const needsDe: typeof needsEn = {
   // Also said to the agent in the person's name: no "Sie".
   kind: {
     segment: 'Ein Modell, das den Umriss eines angeklickten Objekts findet und verfolgt.',
-    matte: 'Ein Modell, das Personen in einem Video freistellt.',
+    'cut-out': 'Ein Modell, das Personen in einem Video freistellt.',
     detect: 'Ein Modell, das Dinge anhand von Wörtern findet.',
-    inpaint: 'Ein Modell, das ein Objekt wegretuschiert.',
+    'remove-object': 'Ein Modell, das ein Objekt wegretuschiert.',
     'speech-to-text': 'Ein Modell, das Sprache in Text umwandelt.',
     depth: 'Ein Modell, das ein Tiefenbild erstellt.',
     pose: 'Ein Modell, das die Gelenke des Körpers findet.',
@@ -406,8 +415,8 @@ export const needsDe: typeof needsEn = {
 
 export const collectionDe: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen' },
-    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt' },
+    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen' },
+    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt' },
     untried: 'Auf dieser Art PC noch nicht ausprobiert.',
     tried: (work, card, date) => `Ausprobiert: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Ausprobiert: ${work}, ${seconds} s (${card}, ${date})`,

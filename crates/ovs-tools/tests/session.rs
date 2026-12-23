@@ -1992,6 +1992,56 @@ async fn cancel_job_cancels_by_id_and_says_what_came_of_it() {
     assert!(ovs_tools::READ_TOOLS.contains(&"cancel_job"));
 }
 
+/// A client may run a tool marked `readOnlyHint` without asking the user, and several at once: only those are marked that
+/// ask the core and change nothing. One that starts work (measuring, finding objects), installs, or writes a file is not.
+#[tokio::test]
+async fn the_tools_marked_as_reading_only_ask_the_core() {
+    let marked: Vec<&str> = ovs_tools::TOOLS_JSON
+        .iter()
+        .filter(|t| t["annotations"]["readOnlyHint"] == json!(true))
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(marked.len(), 28, "{marked:?}");
+    for t in ["get_timeline", "get_frame", "get_pending_edits", "get_job"] {
+        assert!(marked.contains(&t), "{t}");
+    }
+    for t in [
+        "render",
+        "measure_loudness",
+        "find_objects",
+        "export_queue",
+        "export_style",
+        "install_model",
+    ] {
+        assert!(!marked.contains(&t), "{t}");
+    }
+    for t in marked {
+        let core = FakeCore::default();
+        let s = ToolSession::new("external");
+        let a = match t {
+            "get_frame" | "read_scopes" => json!({"atSec": 1}),
+            "get_job" => json!({"id": "p1"}),
+            "get_scene_example" => json!({"name": "text-title"}),
+            "get_guide" => json!({"topic": "sound"}),
+            "inspect_model" => json!({"repo": "a/b"}),
+            "find_addons" => json!({"family": "sdxl"}),
+            "get_control_map" => json!({"asset": "m1", "model": "sdxl"}),
+            "get_recipe" => json!({"asset": "a1"}),
+            "list_effects" => json!({"name": "glitch"}),
+            _ => json!({}),
+        };
+        let r = s.call(&core, t, args(a)).await;
+        assert!(
+            !format!("{r:?}").contains("Invalid arguments"),
+            "{t}: {r:?}"
+        );
+        assert!(ovs_tools::READ_TOOLS.contains(&t), "{t}");
+        for (method, path, _) in core.sent() {
+            assert_eq!(method, "GET", "{t}: {path}");
+        }
+    }
+}
+
 /// 3a: strict schemas, and the tools' places in the lists: get_recipe reads, make_again is a chain step.
 #[test]
 fn recipe_tools_have_strict_schemas_and_places() {
@@ -5016,7 +5066,7 @@ async fn speed_one_into_a_neighbour_cuts_the_linked_copy_too() {
 
 /// The colour tools write `color` patches as the studio's Colour tab does.
 #[tokio::test]
-async fn colour_tools_set_copy_and_match() {
+async fn colour_tools_set_and_match() {
     let core = FakeCore::default();
     let mut clip = clip_json(30, 60);
     clip["color"] = json!({"exposure": {"keys": [{"f": 60, "v": 0.0}, {"f": 80, "v": 1.0}]}, "gainR": 0.2,
@@ -5043,28 +5093,6 @@ async fn colour_tools_set_copy_and_match() {
             "{bad}"
         );
     }
-
-    // A value with keys is copied as it is at the moment asked for: frame 40, footage frame 70.
-    let r = call(
-        "copy_grade",
-        json!({"from": "c1", "to": ["c2", "c1", "c3"], "atSec": 40.0 / 30.0}),
-    )
-    .await;
-    assert_ne!(r.is_error, Some(true), "{r:?}");
-    let ops = core.ops_bodies().last().unwrap()["ops"].clone();
-    assert_eq!(ops.as_array().unwrap().len(), 2);
-    assert_eq!(
-        (&ops[0]["item"], &ops[1]["item"]),
-        (&json!("c2"), &json!("c3"))
-    );
-    let color = &ops[0]["patch"]["color"];
-    assert_eq!(color["exposure"], json!(0.5));
-    assert_eq!(color["gainR"], json!(0.2));
-    assert_eq!(
-        (&color["lut"], &color["lutStrength"]),
-        (&json!("luts/a.cube"), &json!(0.5))
-    );
-    assert!(color.as_object().unwrap()["contrast"].is_null());
 
     // The seconds go to the core as frames.
     call(

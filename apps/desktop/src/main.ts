@@ -32,6 +32,9 @@ import { staleCore } from './staleCore.js'
 if (!isPackaged()) {
   const dev = devUserDataDir(process.argv, app.getPath('appData'))
   if (dev) app.setPath('userData', dev)
+  // Its core keeps keys and sign-ins in memory, not in the keychain, which the installed app has too
+  // (crates/ovs-core/src/secrets.rs). OVS_SECRETS=keychain asks for the keychain.
+  process.env.OVS_SECRETS ??= 'memory'
 }
 
 setIdentity()

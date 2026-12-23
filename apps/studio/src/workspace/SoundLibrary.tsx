@@ -7,8 +7,10 @@ import { useT } from '../i18n'
 import { clock, displayName } from '../media'
 import { EmptyState } from '../panels/EmptyState'
 import { addAsset, ASSET_DRAG_TYPE } from '../panels/MediaPanel'
+import { carry } from '../timeline/incoming'
 import { useStudio } from '../store'
 import { findMedia } from './find'
+import { letGo } from '../ui/letGo'
 import '../styles/library.css'
 
 export function SoundLibrary() {
@@ -20,7 +22,7 @@ export function SoundLibrary() {
   const ask = useRef(0)
   const stop = () => {
     ask.current++
-    player.current?.pause()
+    if (player.current) letGo(player.current)
     player.current = null
     setHeard(null)
   }
@@ -76,6 +78,7 @@ export function SoundLibrary() {
               draggable={!a.missing}
               onDragStart={(e) => {
                 e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id)
+                carry({ kind: 'assets', ids: [a.id] })
                 e.dataTransfer.effectAllowed = 'copy'
               }}
               onDoubleClick={(e) => {

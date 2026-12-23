@@ -272,6 +272,25 @@ async fn imports_a_video_runs_proxy_thumbs_jobs_sets_the_proxy_and_renders_a_fra
     assert_eq!(core.get("/api/frame?at=-1").await.status, 400);
     assert_eq!(core.get("/api/frame").await.status, 400);
     assert_eq!(core.get("/api/frame?sequence=nope&at=0").await.status, 404);
+    // Several moments on one JPEG, as wide as the sheet's limit lets it be, with a strip for the time under each.
+    let sheet = core.get("/api/frame/sheet?at=0,40,80,149").await;
+    assert_eq!(sheet.status, 200, "{}", sheet.text());
+    assert_eq!(sheet.header("content-type").unwrap(), "image/jpeg");
+    let file = dir.join("sheet.jpg");
+    std::fs::write(&file, &sheet.body).unwrap();
+    let p = ovs_media::probe(&file).await.unwrap();
+    let (w, h) = (p.width.unwrap(), p.height.unwrap());
+    assert!((600..=1920).contains(&w) && h > 0 && h <= 1200, "{w}x{h}");
+    for (query, status) in [
+        ("at=0,x", 400),
+        ("at=-1", 400),
+        ("", 400),
+        ("at=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16", 400),
+        ("sequence=nope&at=0", 404),
+    ] {
+        let r = core.get(&format!("/api/frame/sheet?{query}")).await;
+        assert_eq!(r.status, status, "{query}");
+    }
     // Unreadable media is 400 Invalid; an empty list imports nothing.
     let nope = core
         .post("/api/import", json!({ "paths": [dir.join("nope.mp4")] }))

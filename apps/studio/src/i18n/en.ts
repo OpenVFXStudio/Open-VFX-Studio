@@ -3,6 +3,7 @@
 // Strings that take numbers or names are functions, so each language can order and pluralize them its own way.
 
 import { wordsEn } from './words'
+import { pastedEn } from './pasted'
 import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
@@ -113,6 +114,9 @@ export const en = {
     closeGaps: 'Close gaps automatically',
     prevCut: 'Previous cut',
     nextCut: 'Next cut',
+    goStart: 'Go to the start',
+    goEnd: 'Go to the end',
+    chooseHere: 'Select the clip at the playhead',
     loop: 'Loop',
     cut: 'Cut',
     copy: 'Copy',
@@ -122,6 +126,8 @@ export const en = {
     deleteClose: 'Delete and close the gap',
     selectAll: 'Select all',
     split: 'Split at playhead',
+    trimBefore: 'Trim start to playhead',
+    trimAfter: 'Trim end to playhead',
     transition: 'Add the default transition',
     detach: 'Detach sound',
     link: 'Link',
@@ -413,6 +419,8 @@ export const en = {
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
     kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
+    /** Several are selected, and what the inspector changes is this one alone. */
+    onlyThis: 'Only this one changes',
     nothingToSet: 'Nothing to change here.',
     project: 'Project',
     projectName: 'Name',
@@ -428,6 +436,8 @@ export const en = {
   words: wordsEn,
   /** The word being said in a caption (spoken.ts). */
   spoken: spokenEn,
+  /** Paste settings (pasted.ts). */
+  pasted: pastedEn,
 
   tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
@@ -516,6 +526,8 @@ export const en = {
     places: { project: 'Same as the project', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram post' },
     placeSize: (w: number, h: number, shape: string) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Bars left and right.', top: 'Bars above and below.' },
+    /** After either: the project's size is changed in the inspector while nothing is selected. */
+    noBars: (shape: string) => `To avoid them, set the project's size to ${shape}.`,
     alpha: 'Transparent background',
     sizeAbout: (size: string) => `About ${size}.`,
     sizeMost: (size: string) => `Up to ${size}.`,
@@ -551,7 +563,7 @@ export const en = {
     doneCaptions: (n: number) => `${s(n, 'caption', 'captions')} added to the timeline.`,
     keptInProject: (name: string) => `Made for ${name}, which isn't open: it's added to ${name}'s media when you open it.`,
     empty: 'No models found.',
-    noneInstalled: 'No models yet.',
+    noneInstalled: 'No models yet. With one, you make images, video and sound from words.',
     /** Next to a Generate button that is shut: why. */
     why: {
       field: (label: string) => `${label} is empty.`,
@@ -922,6 +934,9 @@ export const en = {
     replaceBg: 'Replace background',
     noBackgrounds: 'No pictures or videos to put behind it yet.',
     removeObject: 'Remove object',
+    /** The model that does a tool's job: beside a choice of several, or its name alone. */
+    model: 'Model',
+    modelIs: (name: string) => `Model: ${name}`,
     removeNone: 'Select the object first.',
     removePicked: 'Removes the subject you picked.',
     removeFound: (n: number) => `Removes found object ${n}.`,
@@ -1755,12 +1770,14 @@ export const en = {
       set_ducking: 'Make music quieter under speech',
       mark_beats: 'Mark the beats of the music',
       measure_loudness: 'Measure the loudness',
+      find_pauses: 'Find the pauses in the speech',
       set_loudness: 'Set the export loudness',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
       set_speed: 'Change speed',
       set_grade: 'Change colour',
-      copy_grade: 'Copy colour to clips',
+      copy_settings: 'Copy settings to clips',
+      replace_clip: "Replace a clip's file",
       match_grade: 'Match colour',
       add_lut: 'Add a LUT',
       list_luts: 'List the LUTs',
@@ -1899,7 +1916,7 @@ export const en = {
       missing: {
         state: 'Not installed',
         title: (agent: string) => `${agent} is not on this computer`,
-        what: 'Install it, then send your message again.',
+        what: 'This agent edits your video as you ask. Install it, then send your message.',
       },
       refused: {
         state: 'Not started',
@@ -1909,11 +1926,13 @@ export const en = {
       tooOld: {
         state: 'Too old',
         title: (agent: string) => `This ${agent} is too old for OVS`,
-        what: 'Update it, then send your message again.',
+        what: 'Update it, then send your message.',
       },
       install: 'Install',
       update: 'Update',
       page: "Opens the maker's page in your browser",
+      /** Under Install, when the other agent is on this computer. */
+      takeOther: (agent: string) => `Use ${agent}`,
     },
     stopsWork: (agent: string) => `${agent} is working. Changing this stops it.`,
     stopAndChange: 'Change',
@@ -2269,6 +2288,8 @@ export const en = {
     noPlace: (name: string) => `No more room: the next clip on track ${name} is right there.`,
     splitNotHere: 'Put the playhead on the selected clip to split it.',
     splitNothing: 'There is nothing to split at the playhead.',
+    noClipHere: 'There is no clip at the playhead.',
+    noGapHere: 'Choose a clip to delete, or put the playhead in a gap.',
     /** The bar over the timeline: what the tool in hand does, and the zoom. */
     toolbar: 'Timeline tools',
     hint: {

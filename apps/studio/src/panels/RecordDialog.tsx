@@ -4,6 +4,7 @@
 // timeline. The last choices are kept. Previews stop when the dialog closes. Without a project it asks for one first.
 import { useEffect, useRef, useState } from 'react'
 import { useFocusBack } from '../ui/Leave'
+import { Video } from '../ui/Video'
 import { plainError } from '../errors'
 import { startAction } from '../actions'
 import { studioRecorder, type CaptureSource } from '../desktop'
@@ -61,7 +62,7 @@ function CameraPreview({ stream }: { stream: MediaStream }) {
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream
   }, [stream])
-  return <video ref={ref} className="record-camera" autoPlay muted playsInline disablePictureInPicture aria-hidden="true" />
+  return <Video ref={ref} className="record-camera" autoPlay muted playsInline disablePictureInPicture aria-hidden="true" />
 }
 
 export function MicLevel({ stream, label }: { stream: MediaStream; label: string }) {

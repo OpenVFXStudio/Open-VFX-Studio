@@ -30,7 +30,16 @@ export const words: typeof wordsEn = {
   add: '新增一行',
   addHint: '在播放磁頭處新增一行',
   more: '更多',
-  empty: '還沒有字幕。新增一行，或請 AI 代理聽寫影片裡說的話。',
+  empty: '還沒有字幕。',
+  speech: {
+    name: '從語音產生',
+    needs: '從語音產生（需要模型）',
+    whole: '聽寫時間軸上說的話',
+    chosen: (clips) => (clips === 1 ? '聽寫所選片段裡說的話' : `聽寫所選 ${clips} 個片段裡說的話`),
+    silent: '時間軸上沒有帶聲音的片段',
+    writing: '正在產生字幕…',
+    nothing: '沒有找到語音，所以沒有加入字幕。',
+  },
   emptyTrack: '這條軌道還沒有字幕。',
   nothingFound: '沒有字幕包含這些字。',
   search: '搜尋字幕',
@@ -123,9 +132,9 @@ export const needs: typeof needsEn = {
   title: (tool) => `「${tool}」需要模型`,
   kind: {
     segment: '能描出所指物件的輪廓，並持續追蹤的模型。',
-    matte: '能把影片中的人物去背的模型。',
+    'cut-out': '能把影片中的人物去背的模型。',
     detect: '能依文字描述找出物件的模型。',
-    inpaint: '能抹掉物件並補上背景的模型。',
+    'remove-object': '能抹掉物件並補上背景的模型。',
     'speech-to-text': '能把語音轉成文字的模型。',
     depth: '能製作深度圖的模型。',
     pose: '能找出身體關節的模型。',
@@ -343,8 +352,8 @@ export const alerts: typeof alertsEn = {
 
 export const collection: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點' },
-    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點' },
+    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件' },
     untried: '還沒有在這類電腦上試過。',
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,

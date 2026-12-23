@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Colour","about":"Grading a clip: exposure and the other basic values, lift, gamma and gain wheels, curves, .cube LUTs (set_grade), giving a grade to other clips (copy_grade), matching two shots (match_grade), and reading the scopes in numbers (read_scopes)."} -->
+<!-- ovs-guide: {"title":"Colour","about":"Grading a clip: exposure and the other basic values, lift, gamma and gain wheels, curves, .cube LUTs (set_grade), giving a grade to other clips (copy_settings), matching two shots (match_grade), and reading the scopes in numbers (read_scopes)."} -->
 # Colour
 
 Use this when the user wants a clip lighter, warmer, richer or in a certain look, when two shots of one scene do not
@@ -12,7 +12,7 @@ Work in the loop: **read** (`read_scopes`, `get_frame`), **change** (`set_grade`
    how red, green and blue sit in each third (`balance`). A neutral picture has nearly equal numbers there; a grey wall that
    reads 52, 48, 41 is yellow. Fix exposure, then the cast.
 2. **Match the shots** of one place to each other, before any look.
-3. **The look** last, the same on all of them: `copy_grade(from, to[])`, or one LUT at the same strength.
+3. **The look** last, the same on all of them: `copy_settings(from, to[], what: ["color"])`, or one LUT at the same strength.
 
 Small steps: a wheel of 0.05 to 0.15 is plain to see, 0.3 is strong. If a value has to go past 0.5, something before it is
 wrong (exposure, most often).

@@ -11,9 +11,9 @@ export const needsEs: Messages['needs'] = {
   title: (tool) => `“${tool}” necesita un modelo`,
   kind: {
     segment: 'Un modelo que traza el contorno de lo que señalas y lo sigue.',
-    matte: 'Un modelo que recorta a las personas de un video.',
+    'cut-out': 'Un modelo que recorta a las personas de un video.',
     detect: 'Un modelo que busca objetos a partir de palabras.',
-    inpaint: 'Un modelo que borra un objeto de la imagen.',
+    'remove-object': 'Un modelo que borra un objeto de la imagen.',
     'speech-to-text': 'Un modelo que pasa la voz a texto.',
     depth: 'Un modelo que crea un mapa de profundidad.',
     pose: 'Un modelo que encuentra las articulaciones del cuerpo.',
@@ -129,9 +129,9 @@ export const noiseEs: Messages['noise'] = {
 }
 
 export const collectionEs: Messages['collection'] = {
-  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos' },
+  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos', 'remove-object': 'Quitar objetos' },
   // Inside modelStore.askAgentFor: "Busca un modelo que …".
-  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video' },
+  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video', 'remove-object': 'quite objetos de un video' },
   untried: 'Aún no se ha probado en este tipo de equipo.',
   tried: (work, card, date) => `Probado: ${work} (${card}, ${date})`,
   triedTook: (work, seconds, card, date) => `Probado: ${work}, ${seconds} s (${card}, ${date})`,

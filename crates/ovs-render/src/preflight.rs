@@ -228,32 +228,12 @@ pub fn preflight_part(
         return PreflightResult { errors, warnings };
     }
 
-    let mut spans: Vec<(i64, i64)> = vec![];
     if let Some(seq) = state.sequences.get(sequence_id) {
-        for t in seq
-            .tracks
-            .iter()
-            .filter(|t| !t.muted && t.kind == TrackKind::Video)
-        {
-            spans.extend(t.items.iter().map(|it| (it.start(), it.end())));
-        }
-    }
-    spans.sort_by_key(|s| s.0);
-    let mut cursor = 0;
-    for (s, e) in spans {
-        if s > cursor {
-            warnings.push(PreflightWarning::Gap {
-                at: cursor,
-                frames: s - cursor,
-            });
-        }
-        cursor = cursor.max(e);
-    }
-    if cursor < total {
-        warnings.push(PreflightWarning::Gap {
-            at: cursor,
-            frames: total - cursor,
-        });
+        let gaps = ovs_project::black_gaps(seq).into_iter();
+        warnings.extend(gaps.map(|(at, end)| PreflightWarning::Gap {
+            at,
+            frames: end - at,
+        }));
     }
     PreflightResult { errors, warnings }
 }
