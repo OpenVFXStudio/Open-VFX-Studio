@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splashHold, splashMedia, splashOptions, splashPage } from '../src/splash.js'
+import { SPLASH_AFTER_MS, SPLASH_SEEN_MS, splashHold, splashMedia, splashOptions, splashPage, splashWait } from '../src/splash.js'
 
 const MEDIA = { video: 'file:///a/loading.webm', still: 'file:///a/loading.png' }
 
@@ -38,15 +38,25 @@ describe('loading screen', () => {
     expect(packed.still).toMatch(/app\.asar\.unpacked\/assets\/loading\.png$/)
   })
 
-  it('stays up long enough to read as a loading screen, not a flicker', () => {
-    expect(splashHold(1000, 1100)).toBe(800) // shown 100 ms ago: wait the rest of the 900 ms
+  it('comes only when the start takes a while: just before the studio it would only flash', () => {
+    expect(splashWait(1000, 1380)).toBe(SPLASH_AFTER_MS - 380) // its picture is ready early: it waits
+    expect(splashWait(1000, 3000)).toBe(0) // a slow PC took long to paint it: at once
+  })
+
+  it('once seen, stays long enough to read as the logo; not seen, it holds nothing up', () => {
+    expect(splashHold(1000, 1100)).toBe(SPLASH_SEEN_MS - 100)
     expect(splashHold(1000, 2500)).toBe(0) // the core took longer: hand over at once
-    expect(splashHold(null, 2500)).toBe(0) // no loading screen
+    expect(splashHold(null, 2500)).toBe(0) // it never came
+  })
+
+  it('waits unseen, its rise held back until it is shown', () => {
+    expect(splashOptions('/a').show).toBe(false)
+    expect(splashPage(MEDIA)).toMatch(/\.logo\{[^}]*animation:rise [^;]*;animation-play-state:paused/)
   })
 
   it('is a small transparent frameless window, so only the logo floats on the desktop', () => {
     const o = splashOptions('/a')
-    expect(o).toMatchObject({ width: 220, height: 220, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false, show: true })
+    expect(o).toMatchObject({ width: 220, height: 220, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false })
     expect(o.icon?.replace(/\\/g, '/')).toMatch(/^\/a\/icon\./)
   })
 })

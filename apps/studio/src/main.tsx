@@ -8,6 +8,7 @@ import { watchRanges } from './ui/rangeFill'
 import { keepTyped } from './ui/typed'
 import { startTheme } from './theme'
 import { startLanguage } from './i18n'
+import { awaitOpening } from './home/opening'
 import { recorderBridge } from './recorder/bridge'
 import { runBrowserRecorder } from './recorder/client'
 import { RecorderBar } from './recorder/RecorderBar'
@@ -39,6 +40,7 @@ if (new URLSearchParams(location.search).get('view') === 'recorder') {
   startTheme(useStudio)
   startLanguage(useStudio)
   long()
+  awaitOpening()
 
   root.render(
     <StrictMode>

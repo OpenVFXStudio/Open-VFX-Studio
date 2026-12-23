@@ -184,6 +184,7 @@ export const ko: Messages = {
     system: '시스템 설정',
     dark: '다크',
     light: '라이트',
+    openingAnimation: '시작 애니메이션',
     close: '닫기',
     developer: '개발자',
     developerMode: '개발자 모드',

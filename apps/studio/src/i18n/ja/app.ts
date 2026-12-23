@@ -146,6 +146,7 @@ export const appJa: Pick<Messages, Part> = {
     system: 'システム',
     dark: 'ダーク',
     light: 'ライト',
+    openingAnimation: '起動時のアニメーション',
     close: '閉じる',
     developer: '開発者',
     developerMode: '開発者モード',

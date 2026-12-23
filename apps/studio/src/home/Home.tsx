@@ -18,7 +18,7 @@ import { enterEditor } from './enter'
 import { canFind, findRecent, isGone, shapeOf, useRecent, whenOpened, type Recent } from './recent'
 import { listen } from './pace'
 import { cardsThatFit } from './shelf'
-import { held, onBegin } from './opening'
+import { held, onBegin, stands } from './opening'
 import type { Stage } from './stage/stage'
 import type { Room } from './place'
 import { StillWall } from './Still'
@@ -106,6 +106,9 @@ export function Home() {
   // ---- in motion: the same wall drawn (stage/), loaded for this page only and given back with it
   const lang = useStudio((s) => s.lang)
   const [form, setForm] = useState<'still' | 'coming' | 'moving'>(() => (canMove() ? 'coming' : 'still'))
+  /** The program's opening is on: the wall stands there, the name and the buttons come when the window is seen. */
+  const [waits, setWaits] = useState<'yes' | 'comes' | undefined>(() => (held() ? 'yes' : undefined))
+  const [hung, setHung] = useState(false)
   const host = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   /** Where on the page the wall's picture was called from (none: from its place on the film). */
@@ -151,7 +154,7 @@ export function Home() {
           lang,
           first,
           word: m.home.film,
-          greet: greeted ? 'none' : held() ? 'held' : 'fall',
+          greet: held() ? 'held' : greeted ? 'none' : 'fall',
           beat: beat(),
           weak: weak(),
           onPoint: setOn,
@@ -163,7 +166,6 @@ export function Home() {
         if (!s) return still()
         stage.current = s
         greeted = true
-        onBegin(s.begin)
         now.current.show()
         hang()
       })
@@ -171,7 +173,6 @@ export function Home() {
     return () => {
       live = false
       beat()
-      onBegin(null)
       const s = stage.current
       stage.current = null
       const { project, dir } = useStudio.getState()
@@ -182,6 +183,23 @@ export function Home() {
     }
   }, [moves, ready, first, lang, m, hang])
   useLayoutEffect(show, [show])
+  useEffect(() => {
+    if (waits === 'comes') {
+      const id = window.setTimeout(() => setWaits(undefined), 500)
+      return () => window.clearTimeout(id)
+    }
+    if (!waits) return
+    onBegin(() => {
+      stage.current?.begin()
+      setWaits('comes')
+    })
+    return () => onBegin(null)
+  }, [waits])
+  // The first picture stands: the drawn wall, or the still one with its picture.
+  const stood = ready && (form === 'moving' || (form === 'still' && (!picture || hung)))
+  useEffect(() => {
+    if (stood) stands('home')
+  }, [stood])
   useLayoutEffect(() => stage.current?.place(room), [room])
   const film = list?.slice(0, 5).map((r) => `${r.dir} ${r.picture?.stamp ?? ''}`).join('|')
   useEffect(hang, [hang, film])
@@ -274,9 +292,9 @@ export function Home() {
   const facts = !wall || green ? null : isGone(wall) ? [m.welcome.missing] : [whenOpened(wall.openedAt), ...(wall.picture?.seconds ? [lengthOf(wall.picture.seconds)] : []), ...(wall.width && wall.height ? [`${wall.width}×${wall.height}`] : []), ...(wall.fps ? [`${formats().num(wall.fps, 3)} fps`] : [])]
 
   return (
-    <main ref={page} data-testid="welcome" className={first ? 'home is-first' : 'home'}>
+    <main ref={page} data-testid="welcome" className={first ? 'home is-first' : 'home'} data-waits={waits}>
       <div ref={host} className="home-host" aria-hidden="true" />
-      {form === 'still' && <StillWall room={room} name={name} picture={picture} first={first} />}
+      {form === 'still' && <StillWall room={room} name={name} picture={picture} first={first} onHung={() => setHung(true)} />}
       <h1 className="home-said">{first || !wall ? m.app.name : wall.name}</h1>
       <section ref={star} className="home-star">
         {first ? (

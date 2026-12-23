@@ -14,7 +14,8 @@ export function splashMedia(assetsDir: string, packaged: boolean): SplashMedia {
   return { video: url('loading.webm'), still: url('loading.png') }
 }
 
-/** The page: the logo loop rises in, with a soft shadow under it, on nothing. */
+/** The page: the logo loop rises in, with a soft shadow under it, on nothing. It rises when the window is shown
+ *  (SPLASH_RISE), as it is made and painted before anyone sees it. */
 export function splashPage(media: SplashMedia): string {
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src file:; img-src file:; style-src 'unsafe-inline'">
@@ -22,7 +23,7 @@ export function splashPage(media: SplashMedia): string {
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;cursor:default;user-select:none;-webkit-app-region:drag}
 body{display:flex;align-items:center;justify-content:center}
 .logo{width:160px;height:160px;border-radius:19%;overflow:hidden;box-shadow:0 14px 30px rgba(0,0,0,.35),0 3px 8px rgba(0,0,0,.25);
-  animation:rise 560ms cubic-bezier(.2,.8,.2,1) both}
+  animation:rise 560ms cubic-bezier(.2,.8,.2,1) both;animation-play-state:paused}
 video,.still{display:block;width:100%;height:100%;object-fit:cover}
 .still{display:none}
 video::-webkit-media-controls{display:none !important}
@@ -33,11 +34,18 @@ video::-webkit-media-controls{display:none !important}
 </body></html>`
 }
 
-/** Shortest time the loading screen stays up: long enough to read as one (its rise-in), not a flicker. */
-export const SPLASH_MIN_MS = 900
+export const SPLASH_RISE = '.logo{animation-play-state:running !important}'
 
-/** How long to wait before handing over to the studio window, given when the loading screen appeared. */
-export const splashHold = (shownAt: number | null, now: number): number => (shownAt === null ? 0 : Math.max(0, SPLASH_MIN_MS - (now - shownAt)))
+/** The loading screen is made at once but shown only when the start takes longer than this. A quick start (the usual one, once
+ *  Windows has the files in memory) goes straight to the studio: the logo would only flash up just before it. */
+export const SPLASH_AFTER_MS = 600
+/** Shortest time it is seen: long enough to read as the logo (its rise-in is all but over), not a flicker. */
+export const SPLASH_SEEN_MS = 400
+
+/** How long the loading screen, painted now, still waits before it is shown. */
+export const splashWait = (madeAt: number, now: number): number => Math.max(0, SPLASH_AFTER_MS - (now - madeAt))
+/** How long to wait before handing over to the studio window, given when the loading screen was first seen (null: not yet). */
+export const splashHold = (seenAt: number | null, now: number): number => (seenAt === null ? 0 : Math.max(0, SPLASH_SEEN_MS - (now - seenAt)))
 
 /** The window: small, frameless and transparent (only the logo shows), centred; no Node, and its page runs no script. */
 export function splashOptions(assetsDir: string, platform: string = process.platform) {
@@ -53,7 +61,7 @@ export function splashOptions(assetsDir: string, platform: string = process.plat
     fullscreenable: false,
     skipTaskbar: false,
     center: true,
-    show: true,
+    show: false,
     icon: path.join(assetsDir, platform === 'win32' ? 'icon.ico' : 'icon.png'),
     // Script is on only so Chromium draws no player controls on the loop; the page's CSP still blocks every script.
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true },

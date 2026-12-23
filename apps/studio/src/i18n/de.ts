@@ -69,6 +69,7 @@ export const de: Messages = {
     system: 'System',
     dark: 'Dunkel',
     light: 'Hell',
+    openingAnimation: 'Startanimation',
     close: 'Schließen',
     developer: 'Entwicklung',
     developerMode: 'Entwicklermodus',

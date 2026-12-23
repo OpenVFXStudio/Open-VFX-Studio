@@ -184,6 +184,8 @@ export const en = {
     system: 'System',
     dark: 'Dark',
     light: 'Light',
+    /** Film winds into the window when OVS starts; a switch. */
+    openingAnimation: 'Startup animation',
     close: 'Close',
     developer: 'Developer',
     developerMode: 'Developer mode',

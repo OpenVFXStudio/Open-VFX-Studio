@@ -5,6 +5,7 @@ import { Layout } from '../src/panels/Layout'
 import { buildMenus } from '../src/panels/MenuBar'
 import { cardThatWay, matching } from '../src/home/AllProjects'
 import { lengthOf } from '../src/home/Home'
+import { begin, hold } from '../src/home/opening'
 import type { Recent } from '../src/home/recent'
 import { useStudio } from '../src/store'
 
@@ -60,6 +61,16 @@ const show = async () => {
 }
 
 describe('the home screen', () => {
+  it('while OVS opens its picture stands alone; the name and the buttons come when it is seen', async () => {
+    recent = [pictured('Harbour at dawn')]
+    hold()
+    await show()
+    const waits = () => screen.getByTestId('welcome').dataset.waits
+    expect([waits(), document.querySelector('.home-picture') !== null]).toEqual(['yes', true])
+    act(() => begin())
+    expect(waits()).toBe('comes')
+  })
+
   it('the first start: OPEN VFX STUDIO on the green, one invitation, and every way to begin', async () => {
     await show()
     expect(onWall()).toBe('OPEN VFX STUDIO')

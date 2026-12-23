@@ -1,7 +1,7 @@
 // The numbers of the home screen: how a name fills its room, how a picture hangs behind it, how many cards fit.
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GLYPHS, inBlocks, layout, reach } from '../src/home/glyphs'
 import { MESSAGES } from '../src/i18n/prefs'
 import { hang } from '../src/home/hang'
@@ -9,7 +9,7 @@ import { lightOf, mood } from '../src/home/mood'
 import { beatOf, Pace } from '../src/home/pace'
 import { letters } from '../src/i18n/format'
 import { nameFont, setName, TALL } from '../src/home/name'
-import { begin, firstPose, held, hold, onBegin } from '../src/home/opening'
+import { awaitOpening, begin, firstPose, held, hold, nextPicture, onBegin, stands } from '../src/home/opening'
 import { nameAt, placesIn } from '../src/home/place'
 import { cardsThatFit } from '../src/home/shelf'
 import { Swing, weigh } from '../src/home/stage/swing'
@@ -209,6 +209,43 @@ describe('the first picture, for the opening of the program', () => {
     begin()
     begin()
     expect([held(), began]).toEqual([false, 1])
+  })
+  it('draws while nobody sees the window: Windows gives a hidden one no pictures', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const drawn = vi.fn()
+    nextPicture(drawn)
+    await new Promise((r) => setTimeout(r, 60))
+    expect(drawn, 'seen: only with the screen').not.toHaveBeenCalled()
+    hold()
+    nextPicture(drawn)
+    nextPicture(drawn)()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(drawn, 'once, and not when called off').toHaveBeenCalledTimes(1)
+    begin()
+    vi.unstubAllGlobals()
+  })
+  it('waits for the program’s opening and says once that its first picture stands; not of a home screen a project replaces', async () => {
+    const said = vi.fn()
+    let seen = () => {}
+    const shell = { project: true, stands: said, onSeen: (then: () => void) => void (seen = then) }
+    vi.stubGlobal('ovsDesktop', { opening: null })
+    awaitOpening()
+    expect(held()).toBe(false)
+    vi.stubGlobal('ovsDesktop', { opening: shell })
+    vi.stubGlobal('requestAnimationFrame', (then: () => void) => setTimeout(then))
+    awaitOpening()
+    expect(held()).toBe(true)
+    stands('home')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(said).not.toHaveBeenCalled()
+    stands('editor')
+    stands('editor')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(said).toHaveBeenCalledTimes(1)
+    seen()
+    expect(held()).toBe(false)
+    vi.unstubAllGlobals()
   })
 })
 

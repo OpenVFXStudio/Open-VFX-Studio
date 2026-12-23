@@ -193,6 +193,15 @@ svg.home-name {
   height: 0.95em;
   fill: currentColor;
 }
+/* While the program opens, the wall stands alone; its words and buttons come once the window is seen (home/opening.ts). */
+.home[data-waits='yes'] [data-block],
+.home[data-waits='yes'] .home-name {
+  opacity: 0;
+}
+.home[data-waits='comes'] [data-block],
+.home[data-waits='comes'] .home-name {
+  animation: ovs-fade 420ms var(--ease-out);
+}
 /* No transition, not even the 1 ms that reduced motion gives everything: the name's room is measured from it at once. */
 .home-star {
   transition-property: none;
