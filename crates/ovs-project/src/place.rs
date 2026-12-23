@@ -87,7 +87,7 @@ impl Steps<'_> {
     }
 
     /// `Err`: nothing at all can be done.
-    fn run(&mut self, ops: Vec<Value>) -> Result<(), Stop> {
+    fn run(&mut self, ops: Vec<Value>) -> Result<(), Box<Stop>> {
         if ops.is_empty() {
             return Ok(());
         }
@@ -96,7 +96,7 @@ impl Steps<'_> {
             name: "plan".into(),
         };
         apply_json(&mut self.state, &planner, &ops, ApplyOpts::default())
-            .map_err(|_| stop(Why::Collision, self.track))?;
+            .map_err(|_| Box::new(stop(Why::Collision, self.track)))?;
         self.ops.extend(ops);
         Ok(())
     }
@@ -108,7 +108,7 @@ impl Steps<'_> {
         at: i64,
         want: impl Fn(&Track, &Item) -> bool,
         new_id: IdMaker,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Box<Stop>> {
         let seq = self.seq().clone();
         for (t, i) in all(&seq) {
             if !inside(i, at) || t.locked || is_copy(&seq, i) || !want(t, i) {
@@ -126,7 +126,7 @@ impl Steps<'_> {
             if let Some(held) = held {
                 let stop = stop(Why::Locked, &held.id);
                 if t.id == self.track {
-                    return Err(stop);
+                    return Err(Box::new(stop));
                 }
                 self.stop(Some(stop));
                 continue;
@@ -159,7 +159,7 @@ impl Steps<'_> {
         })
     }
 
-    fn insert(&mut self, start: i64, len: i64, new_id: IdMaker) -> Result<(), Stop> {
+    fn insert(&mut self, start: i64, len: i64, new_id: IdMaker) -> Result<(), Box<Stop>> {
         let seq = self.seq().clone();
         let track = self.track;
         let goes = |t: &Track| !t.locked && (t.id == track || t.ripple);
@@ -206,7 +206,7 @@ impl Steps<'_> {
         clip: &Value,
         linked: bool,
         new_id: IdMaker,
-    ) -> Result<(), Stop> {
+    ) -> Result<(), Box<Stop>> {
         let track = self.track;
         let picture = self.row().kind == TrackKind::Video;
         let sounds = picture
@@ -330,7 +330,7 @@ pub fn place_clip(
     item["id"] = json!(id);
     let add = json!({ "op": "addItem", "sequence": sequence, "track": track, "item": item });
     match made.and_then(|()| s.run(vec![add])) {
-        Err(why) => none(why),
+        Err(why) => none(*why),
         Ok(()) => Plan {
             ops: s.ops,
             stopped: s.stopped,
