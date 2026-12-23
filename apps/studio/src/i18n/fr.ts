@@ -883,7 +883,7 @@ export const fr: Messages = {
     noBackgrounds: 'Pas encore d’image ni de vidéo à mettre derrière.',
     removeObject: 'Effacer l’objet',
     model: 'Modèle',
-    modelIs: (name) => `Modèle : ${name}`,
+    modelIs: (name) => `Modèle : ${name}`,
     removeNone: 'Sélectionnez d’abord l’objet.',
     removePicked: 'Efface le sujet que vous avez sélectionné.',
     removeFound: (n: number) => `Efface l’objet trouvé n° ${n}.`,
