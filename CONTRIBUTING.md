@@ -172,6 +172,7 @@ The core reads:
 | `OVS_FAMILIES` | The model families. Default: `families/` next to `ovs`, else the workspace's. |
 | `OVS_REGISTRY_URL` | Where the signed list of model connections is fetched from; empty: nowhere. Default: the collection's address in `registry.rs`, empty until the collection is online. |
 | `OVS_GPU` | `none` hides the graphics card, to check OVS as on a PC without one. |
+| `OVS_SECRETS` | `memory` keeps keys and sign-ins in memory instead of the keychain, which is one for the whole computer. `cargo test` and `cargo run` set it. |
 | `OVS_ENGINE` | The generator engine's Python package folder. Default: `engine/` next to `ovs`, else the workspace's. |
 | `OVS_FONT` | Font file for captions without a look in renders. Default `C:/Windows/Fonts/malgun.ttf`. |
 
@@ -180,7 +181,7 @@ The core reads:
 ```sh
 pnpm test            # vitest: project, scene, studio, desktop, conformance, scripts, and contract + e2e against
                      # target/release/ovs (build it first: cargo build --release -p ovs; OVS_BIN overrides it)
-pnpm test:rust       # cargo test --workspace
+pnpm test:rust       # cargo test --workspace (needs Node on the PATH: each test program gets its own temporary folder)
 pnpm test:parity     # contract + e2e in strict media mode, also under a `내 영상 프로젝트` temp dir
 pnpm test:engine     # the Python engine's tests, with the engine's own Python (installed by OVS on first use)
 pnpm lint:rust       # cargo fmt --check + clippy -D warnings

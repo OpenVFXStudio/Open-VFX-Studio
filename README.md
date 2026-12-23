@@ -91,17 +91,21 @@ time, and undo everything it did in one click. No buttons to learn.
 
 Import footage, cut, and export on your PC. Do it by hand or ask the agent: both work on the same timeline.
 
-- ✂️ **Timeline**: snapping, ripple trims, linked picture and sound, markers, transitions, speed, keyframes and
-  adjustment clips.
-- 💬 **Captions and titles**: captions from the speech, with the spoken word highlighted; cut the video by deleting a
-  line; ready-made titles.
+- ✂️ **Timeline**: snapping, ripple trims, transitions, speed, keyframes and adjustment clips; mark the part of a file you
+  want before you add it; several timelines in one project.
+- 📱 **Shorts from long videos**: duplicate a timeline as 9:16, 1:1 or 4:5, and the frame follows the person.
+- 💬 **Captions and titles**: captions from the speech, with the spoken word highlighted; cut a line out of the video from its
+  caption; subtitle files in and out; ready-made titles.
+- 🗣️ **Talking videos**: find pauses and ums and cut the ones you tick, search your media by what is said, and record your voice
+  while the video plays.
 - 🎨 **Colour**: wheels, curves, LUTs, scopes, matching clips, and grading one colour only.
 - 🔊 **Sound**: a mixer, music that gets quieter under speech, voices levelled to the same loudness, and a loudness target.
 - 🎯 **Steady and follow**: take the shake out of a shot, pin a title to something that moves, and blur names and chat in
   game clips.
 - 📤 **Export**: MP4, ProRes, GIF or sound only, in the shapes YouTube, Shorts, Reels, TikTok and Instagram use.
 
-Captions from speech need a speech model from the library; the rest of this list works without a model.
+Captions from speech, ums and the search need a speech model from the library, and following a person needs two models that find
+and outline people. The rest of this list works without a model.
 
 When something looks wrong, draw on the frame: your comment goes to the agent.
 
