@@ -1,5 +1,6 @@
 // French: the Noise section of the Sound tab (noise.ts).
 import type { noiseEn, noiseJobsEn } from '../noise'
+import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
 export const noiseFr: typeof noiseEn = {
@@ -28,4 +29,15 @@ export const voiceFr: typeof voiceEn = {
   which: 'Choisir le micro',
   silent: 'La vidéo est lue sans le son pendant que vous parlez.',
   micGone: 'Le microphone a été débranché. Ce que vous avez dit est gardé.',
+}
+
+/** said.ts: the search in what is said. */
+export const saidFr: typeof saidEn = {
+  title: 'Paroles',
+  play: 'Lire cette partie',
+  stop: 'Arrêter',
+  noFile: 'Aucun fichier de ce nom',
+  unheard: (n) => (n < 2 ? `${n} fichier pas encore écouté` : `${n} fichiers pas encore écoutés`),
+  listen: 'Trouver les paroles',
+  listening: (n) => (n < 2 ? `Écoute de ${n} fichier…` : `Écoute de ${n} fichiers…`),
 }

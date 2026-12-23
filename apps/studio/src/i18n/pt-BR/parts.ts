@@ -12,6 +12,7 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import type { wordsEn } from '../words'
+import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
 const f = formatsOf('pt-BR')
@@ -454,4 +455,15 @@ export const voicePtBR: typeof voiceEn = {
   which: 'Escolher microfone',
   silent: 'O vídeo toca sem som enquanto você fala.',
   micGone: 'O microfone foi desconectado. O que você disse está guardado.',
+}
+
+/** said.ts: the search in what is said. */
+export const saidPtBR: typeof saidEn = {
+  title: 'O que foi dito',
+  play: 'Reproduzir este trecho',
+  stop: 'Parar',
+  noFile: 'Nenhum arquivo com esse nome',
+  unheard: (n) => (n === 1 ? '1 arquivo ainda não ouvido' : `${n} arquivos ainda não ouvidos`),
+  listen: 'Encontrar falas',
+  listening: (n) => (n === 1 ? 'Ouvindo 1 arquivo…' : `Ouvindo ${n} arquivos…`),
 }

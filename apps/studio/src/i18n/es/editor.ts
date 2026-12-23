@@ -2,7 +2,7 @@
 import type { Messages } from '../en'
 import { cutsEs, ownEs, projectEs, wordsEs } from './parts'
 import { bytes, El, el, f, joint, q } from './say'
-import { filtersEs, needsEs, noiseEs, voiceEs, spokenEs, trackEs } from './tools'
+import { filtersEs, needsEs, noiseEs, saidEs, voiceEs, spokenEs, trackEs } from './tools'
 
 export const editorEs = {
   app: { name: 'Open VFX Studio' },
@@ -15,6 +15,7 @@ export const editorEs = {
   filters: filtersEs,
   noise: noiseEs,
   voice: voiceEs,
+  said: saidEs,
   projectSettings: projectEs,
 
   loading: {

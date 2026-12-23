@@ -1,0 +1,106 @@
+/* What is said in the files, under those found by name (workspace/SaidList.tsx). */
+/* While words are looked for the files take what they need, up to half, and the places the rest. */
+.media-lib.finding .media-scroll {
+  flex: 0 1 auto;
+  max-height: 45%;
+  padding-bottom: 0;
+}
+.media-lib.finding .media-none {
+  flex: none;
+  padding: 8px 0 12px;
+}
+.said {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 8px -12px 0;
+  padding: 8px 12px var(--scroll-end, 0px);
+  border-top: 1px solid var(--line);
+  overflow: hidden auto;
+}
+.said:empty {
+  display: none;
+}
+.said h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.said h3 span {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.said ul {
+  margin: 0 -6px 8px;
+  padding: 0;
+  list-style: none;
+}
+.said li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  align-items: start;
+  column-gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-card);
+  cursor: grab;
+}
+.said li:hover {
+  background: var(--g2);
+}
+.said li:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.said li > video:not([hidden]) {
+  grid-column: 1 / -1;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 6px;
+  border-radius: var(--r-small);
+  background: #000;
+}
+.said li button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+.said li button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.said li button svg.filled {
+  fill: currentColor;
+  stroke: none;
+}
+.said li p {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.said mark {
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.said-where {
+  display: flex;
+  grid-column: 2;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.said-where span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
