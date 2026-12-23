@@ -92,5 +92,6 @@ mod timelines;
 mod undo_guard;
 mod units;
 mod vfx;
+mod vfx_jobs;
 mod wire;
 mod work;

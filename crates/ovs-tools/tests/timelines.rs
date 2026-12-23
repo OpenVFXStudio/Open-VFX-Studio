@@ -150,6 +150,22 @@ async fn an_item_is_edited_where_it_lies() {
     assert_eq!(c.edited(), "q1");
 }
 
+/// Captions of a speech model go on the timeline of the run; the caption track named says where it is.
+#[tokio::test]
+async fn a_speech_model_is_asked_for_the_timeline_of_the_run() {
+    let c = Two::new();
+    let s = session();
+    call(&s, &c, "begin_run", json!({"description": "short"})).await;
+    let more = json!({"action": "duplicate", "name": "Short"});
+    call(&s, &c, "edit_timelines", more).await;
+    let ask = json!({"model": "whisper", "inputs": {"audio": "a1"}});
+    call(&s, &c, "generate", ask).await;
+    assert_eq!(c.body("/api/generate")["sequence"], "q2");
+    let times = json!({"model": "whisper", "inputs": {"audio": "a1"}, "wordsOf": "c1"});
+    call(&s, &c, "generate", times).await;
+    assert!(c.body("/api/generate")["sequence"].is_null());
+}
+
 #[tokio::test]
 async fn edit_timelines_says_whose_run_and_which_one() {
     let c = Two::new();

@@ -410,7 +410,7 @@ export const en = {
     saving: 'Saving…',
     closePanel: (name: string) => `Close ${name}`,
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Timeline', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
     nothingToSet: 'Nothing to change here.',
     project: 'Project',
@@ -515,6 +515,8 @@ export const en = {
     places: { project: 'Same as the project', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram post' },
     placeSize: (w: number, h: number, shape: string) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Bars left and right.', top: 'Bars above and below.' },
+    /** After either: the project's size is changed in the inspector while nothing is selected. */
+    noBars: (shape: string) => `To avoid them, set the project's size to ${shape}.`,
     alpha: 'Transparent background',
     sizeAbout: (size: string) => `About ${size}.`,
     sizeMost: (size: string) => `Up to ${size}.`,
@@ -550,7 +552,7 @@ export const en = {
     doneCaptions: (n: number) => `${s(n, 'caption', 'captions')} added to the timeline.`,
     keptInProject: (name: string) => `Made for ${name}, which isn't open: it's added to ${name}'s media when you open it.`,
     empty: 'No models found.',
-    noneInstalled: 'No models yet.',
+    noneInstalled: 'No models yet. With one, you make images, video and sound from words.',
     /** Next to a Generate button that is shut: why. */
     why: {
       field: (label: string) => `${label} is empty.`,
@@ -921,6 +923,9 @@ export const en = {
     replaceBg: 'Replace background',
     noBackgrounds: 'No pictures or videos to put behind it yet.',
     removeObject: 'Remove object',
+    /** The model that does a tool's job: beside a choice of several, or its name alone. */
+    model: 'Model',
+    modelIs: (name: string) => `Model: ${name}`,
     removeNone: 'Select the object first.',
     removePicked: 'Removes the subject you picked.',
     removeFound: (n: number) => `Removes found object ${n}.`,
@@ -1899,7 +1904,7 @@ export const en = {
       missing: {
         state: 'Not installed',
         title: (agent: string) => `${agent} is not on this computer`,
-        what: 'Install it, then send your message again.',
+        what: 'This agent edits your video as you ask. Install it, then send your message.',
       },
       refused: {
         state: 'Not started',
@@ -1909,11 +1914,13 @@ export const en = {
       tooOld: {
         state: 'Too old',
         title: (agent: string) => `This ${agent} is too old for OVS`,
-        what: 'Update it, then send your message again.',
+        what: 'Update it, then send your message.',
       },
       install: 'Install',
       update: 'Update',
       page: "Opens the maker's page in your browser",
+      /** Under Install, when the other agent is on this computer. */
+      takeOther: (agent: string) => `Use ${agent}`,
     },
     stopsWork: (agent: string) => `${agent} is working. Changing this stops it.`,
     stopAndChange: 'Change',

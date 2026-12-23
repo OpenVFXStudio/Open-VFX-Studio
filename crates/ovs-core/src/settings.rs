@@ -1,4 +1,5 @@
 //! User settings in the OVS home dir (`<OVS home>/settings.json`), port of `settings.ts`.
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -59,6 +60,9 @@ pub struct Settings {
     /// default; only the user changes it.
     #[serde(default)]
     pub show_adult_addons: bool,
+    /// The model the person picked for a tool's job (`remove-object`, `cut-out`), when several can do it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub job_models: BTreeMap<String, String>,
 }
 
 /// Minutes the engine idles before it stops, by default.
@@ -92,6 +96,7 @@ impl Default for Settings {
             engine_ram_share: DEFAULT_RAM_SHARE,
             record_without_asking: false,
             show_adult_addons: false,
+            job_models: BTreeMap::new(),
         }
     }
 }
@@ -160,6 +165,13 @@ pub fn load_settings(home: &Path) -> Settings {
         .get("showAdultAddons")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let job_models = (v
+        .get("jobModels")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten())
+    .filter_map(|(job, id)| Some((job.clone(), id.as_str()?.to_string())))
+    .collect();
     Settings {
         agent,
         talk,
@@ -172,6 +184,7 @@ pub fn load_settings(home: &Path) -> Settings {
         engine_ram_share,
         record_without_asking,
         show_adult_addons,
+        job_models,
     }
 }
 

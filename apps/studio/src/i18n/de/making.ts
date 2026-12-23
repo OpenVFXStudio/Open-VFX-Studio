@@ -178,7 +178,7 @@ export const making: Making = {
     doneCaptions: (x) => `${n(x, 'Untertitel', 'Untertitel')} zur Timeline hinzugefügt.`,
     keptInProject: (name) => `Erstellt für „${name}“. Das Projekt ist nicht offen; beim nächsten Öffnen liegt es dort unter „Medien“.`,
     empty: 'Keine Modelle gefunden.',
-    noneInstalled: 'Noch keine Modelle.',
+    noneInstalled: 'Noch keine Modelle. Mit einem Modell machen Sie aus Worten Bilder, Videos und Ton.',
     why: {
       field: (label) => `Noch leer: ${label}.`,
       guide: (kind, why) => `${kind}: ${why}`,

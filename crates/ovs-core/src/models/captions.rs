@@ -1,7 +1,7 @@
 //! Speech as captions on the timeline: a model's lines (seconds of the file) put on the clips that play them.
 //!
-//! Captions follow what is heard: every clip of the file on the main sequence whose sound is on, or, when none is, every
-//! clip of it. So a picture and its detached sound are captioned once, and so is a Subject-on-top copy. Each clip gets
+//! Captions follow what is heard: every clip of the file on the timeline (the one asked for, else the open one) whose
+//! sound is on, or, when none is, every clip of it; of the clips asked for, when some are. So a picture and its detached sound are captioned once, and so is a Subject-on-top copy. Each clip gets
 //! the words it plays, at the frames it plays them, whatever it is cut to or its speed is; a clip that plays backwards
 //! gets none.
 use std::ops::Range;
@@ -9,7 +9,8 @@ use std::path::Path;
 
 use ovs_project::caption_words::{shift_words, words_issue};
 use ovs_project::timemap::TimeMap;
-use ovs_project::{Actor, CaptionWord, ClipItem, Item, Sequence};
+use ovs_project::{Actor, CaptionWord, ClipItem, Item, Sequence, State};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::errors::{ApiError, ApiResult};
@@ -320,13 +321,87 @@ fn caption_lines(mut said: Vec<Said>, fps: f64) -> Vec<Placed> {
     out
 }
 
-/// The clips of `asset` in `seq` that captions follow: those whose sound is heard, or all when none is.
-fn clips_of<'a>(seq: &'a Sequence, asset: &str) -> Vec<&'a ClipItem> {
+/// Where what is heard goes, as the request says.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CaptionsAt {
+    /// Only the times of the words, for the captions there are on this track ([`super::caption_times`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words_of: Option<String>,
+    /// The timeline it goes on: set when it is asked for, so opening another meanwhile changes nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<String>,
+    /// Only on these clips of the file; empty: on every one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<String>,
+}
+
+/// Before the job starts: a speech model, a sequence that is there, with the clips and the caption track named.
+pub(super) fn check(svc: &ProjectService, req: &mut super::generate::Request) -> ApiResult<()> {
+    let at = &req.captions;
+    let named = if at.words_of.is_some() {
+        "wordsOf"
+    } else if at.clips.is_empty() {
+        "sequence"
+    } else {
+        "clips"
+    };
+    if req.recipe.kind != "captions" {
+        // A timeline alone asks nothing of a model that puts nothing on one.
+        if at.words_of.is_none() && at.clips.is_empty() {
+            return Ok(());
+        }
+        return Err(ApiError::invalid(format!(
+            "{named}: {} does not hear speech; it needs a captions model",
+            req.recipe.name
+        )));
+    }
+    let (_, state) = svc.require()?;
+    let id = match &at.sequence {
+        Some(id) => id.clone(),
+        None => home(svc, &state, at)?,
+    };
+    let Some(seq) = state.sequences.get(&id) else {
+        return Err(ApiError::invalid(format!(
+            "sequence: there is no sequence {id}"
+        )));
+    };
+    let on_it = |id: &String| {
+        let mut items = seq.tracks.iter().flat_map(|t| &t.items);
+        items.any(|i| matches!(i, Item::Clip(c) if &c.id == id))
+    };
+    if let Some(gone) = at.clips.iter().find(|c| !on_it(c)) {
+        return Err(ApiError::invalid(format!(
+            "clips: there is no clip {gone} on the sequence"
+        )));
+    }
+    match &at.words_of {
+        Some(track) => super::caption_times::check(seq, track)?,
+        None => (),
+    }
+    req.captions.sequence = Some(id);
+    Ok(())
+}
+
+/// The timeline of a request that names none: the one its caption track or its first clip lies in, else the open one.
+fn home(svc: &ProjectService, state: &State, at: &CaptionsAt) -> ApiResult<String> {
+    let has = |s: &&Sequence| s.tracks.iter().any(|t| Some(&t.id) == at.words_of.as_ref());
+    match (state.sequences.values().find(has), at.clips.first()) {
+        (Some(s), _) => Ok(s.id.clone()),
+        (None, Some(clip)) => svc.sequence_of(clip),
+        (None, None) => svc.open_sequence(),
+    }
+}
+
+/// The clips of `asset` in `seq` that captions follow, of those in `only` (empty: of all): those whose sound is heard,
+/// or all when none is.
+fn clips_of<'a>(seq: &'a Sequence, asset: &str, only: &[String]) -> Vec<&'a ClipItem> {
     let mut all: Vec<(bool, &ClipItem)> = Vec::new();
     for t in &seq.tracks {
         for i in &t.items {
             if let Item::Clip(c) = i
                 && c.asset == asset
+                && (only.is_empty() || only.contains(&c.id))
             {
                 all.push((seq.heard(t) && c.audio != Some(false), c));
             }
@@ -344,8 +419,7 @@ pub(crate) struct Heard<'a> {
     pub inputs: &'a Map<String, Value>,
     pub segments: &'a Value,
     pub label: &'a str,
-    /// Only the times of the words, for the captions there are on this track ([`super::caption_times`]).
-    pub words_of: Option<&'a str>,
+    pub at: &'a CaptionsAt,
 }
 
 /// What the file says: `{startSec, endSec, text}` a line, in seconds from its start.
@@ -360,7 +434,7 @@ pub(crate) fn lines_of(segments: &Value) -> Value {
         .collect()
 }
 
-/// Caption items for the segments, on the clips of the source asset on the main sequence (see the module), on the
+/// Caption items for the segments, on the clips of the source asset on the sequence asked for (see the module), on the
 /// first caption track that is free there (not a locked or a hidden one), in `project` only (409 `ProjectChanged` when
 /// another is open). `pins`: the ops that go with them (a look's pin).
 ///
@@ -378,10 +452,9 @@ pub(crate) fn place(
 ) -> ApiResult<Value> {
     let (_, state) = svc.require_in(project)?;
     let fps = state.project.fps;
-    let seq_id = state.project.main_sequence.clone();
-    let Some(seq) = state.sequences.get(&seq_id) else {
-        return Err(ApiError::not_found(format!("sequence {seq_id} not found")));
-    };
+    let at = heard.at;
+    let main = &state.project.main_sequence;
+    let seq_id = at.sequence.as_ref().unwrap_or(main).clone();
     let lines = heard_lines(heard.segments);
     let only_lines = |why: &str| {
         let lines = lines_of(heard.segments);
@@ -390,6 +463,9 @@ pub(crate) fn place(
         );
         Ok(json!({ "captions": 0, "lines": lines, "note": note }))
     };
+    let Some(seq) = state.sequences.get(&seq_id) else {
+        return only_lines("the timeline it was for is not there any more.");
+    };
     if lines.is_empty() {
         return only_lines("no words were heard in the file.");
     }
@@ -397,12 +473,15 @@ pub(crate) fn place(
         .inputs
         .values()
         .find_map(|v| v.get("asset").and_then(Value::as_str))
-        .map(|asset| clips_of(seq, asset))
+        .map(|asset| clips_of(seq, asset, &at.clips))
         .unwrap_or_default();
     let by_agent = actor.kind == ovs_project::ActorKind::Agent;
+    if clips.is_empty() && !at.clips.is_empty() {
+        return only_lines("the clips it was asked for are not on the timeline any more.");
+    }
     if by_agent && clips.is_empty() {
         return only_lines(
-            "the file is not on the main sequence. To caption it, put its clip there first and generate again.",
+            "the file is not on the timeline. To caption it, put its clip there first and generate again.",
         );
     }
     let mut shown: Vec<Shown> = clips.iter().filter_map(|c| Shown::of(c)).collect();
@@ -423,9 +502,9 @@ pub(crate) fn place(
         );
     }
     let said = on_clips(&lines, &shown, fps);
-    if let Some(track) = heard.words_of {
+    if let Some(track) = &at.words_of {
         if clips.is_empty() {
-            return only_lines("the file is not on the main sequence.");
+            return only_lines("the file is not on the timeline.");
         }
         let (mut ops, done) = super::caption_times::ops(&seq_id, seq, &said, track)?;
         if !ops.is_empty() {
@@ -466,12 +545,14 @@ pub(crate) fn place(
         Some(t) => t.id.clone(),
         None => {
             let id = ovs_project::new_id("t");
+            let picture = &state.project;
+            let look = ovs_project::CaptionLook::fresh(picture.width, picture.height);
             let of_captions = |t: &&ovs_project::Track| t.kind == ovs_project::TrackKind::Caption;
             let name = match seq.tracks.iter().filter(of_captions).count() {
                 0 => "Captions".to_string(),
                 n => format!("Captions {}", n + 1),
             };
-            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id, "patch": { "look": {} } }));
+            ops.push(json!({ "op": "addTrack", "sequence": seq_id, "kind": "caption", "name": name, "id": id, "patch": { "look": look } }));
             id
         }
     };

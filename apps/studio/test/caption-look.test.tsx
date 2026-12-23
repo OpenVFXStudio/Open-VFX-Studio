@@ -92,9 +92,10 @@ describe('a line that comes on while the video plays', () => {
 })
 
 describe('a new line', () => {
-  const plan = (...tracks: Track[]) => {
+  const plan = (...tracks: Track[]) => planIn({ width: 1920, height: 1080 }, ...tracks)
+  const planIn = (size: { width: number; height: number }, ...tracks: Track[]) => {
     const seq = { ...P.createProject('T').sequence, tracks }
-    const made = addLinePlan(seq, null, 0, 30)
+    const made = addLinePlan(seq, null, 0, { fps: 30, ...size })
     if (typeof made === 'string' || 'locked' in made) throw new Error('no line')
     return made.ops
   }
@@ -103,6 +104,15 @@ describe('a new line', () => {
     expect(plan(track('K', [cap('a', 300)])).map((o) => o.op)).toEqual(['addItem'])
     expect(plan(track('K', [], { look: { size: 40 } })).map((o) => o.op)).toEqual(['addItem'])
     expect(plan()[0]).toMatchObject({ op: 'addTrack', patch: { look: {} } })
+    expect((plan()[0] as { patch: { look: object } }).patch.look).toEqual({})
+  })
+  it('of a tall picture stands higher, clear of what the apps lay over its foot; a square one as ever', () => {
+    const tall = { width: 1080, height: 1920 }
+    expect(planIn(tall)[0]).toMatchObject({ op: 'addTrack', patch: { look: { dy: -230 } } })
+    expect(planIn(tall, track('K', []))[0]).toMatchObject({ op: 'setTrack', patch: { look: { dy: -230 } } })
+    // What is there stays as it is.
+    expect(planIn(tall, track('K', [], { look: {} })).map((o) => o.op)).toEqual(['addItem'])
+    expect((planIn({ width: 1080, height: 1080 })[0] as { patch: { look: object } }).patch.look).toEqual({})
   })
 })
 

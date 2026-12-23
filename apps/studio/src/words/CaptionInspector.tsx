@@ -1,7 +1,7 @@
 // The inspector's part for captions: the words of the line chosen and how they look, set for the whole track or only for
 // the lines chosen. It takes no props and shows nothing when no caption is chosen.
 import { useEffect, useRef, useState } from 'react'
-import { CaptionLookSchema, followsWords, lookOf, wordPieces, type CaptionLook } from '@ovs/project'
+import { CaptionLookSchema, followsWords, freshDy, lookOf, wordPieces, type CaptionLook } from '@ovs/project'
 import { drawCaption, shownLook, type ShownLook } from '@ovs/scene/caption'
 import { useT } from '../i18n'
 import { ColourField } from '../panels/ColourField'
@@ -48,9 +48,14 @@ export function CaptionInspector() {
   const number = (key: Num, min: number, max: number, unit?: string) => (
     <NumberRow key={`${one.item.id} ${key}`} label={l[key]} value={shown[key]} min={min} max={max} unit={unit} held={held} fit={(v) => CaptionLookSchema.shape[key].safeParse(v).success} onChange={(v) => set({ [key]: v })} />
   )
+  // At another place the distance from it begins anew: what raises words at the bottom would push them off the top.
+  const placed = (place: ShownLook['place']): CaptionLook => {
+    const dy = freshDy(place, frame)
+    return { place, ...(dy !== shown.dy ? { dy } : {}) }
+  }
   const choice = <K extends 'place' | 'align'>(key: K, options: readonly ShownLook[K][]) => (
     <Row label={l[key]}>
-      <Choice label={l[key]} value={shown[key]} options={options.map((o) => ({ id: o, name: (l[`${key}s`] as Record<string, string>)[o]! }))} held={held} onChange={(o) => set({ [key]: o })} />
+      <Choice label={l[key]} value={shown[key]} options={options.map((o) => ({ id: o, name: (l[`${key}s`] as Record<string, string>)[o]! }))} held={held} onChange={(o) => set(key === 'place' ? placed(o as ShownLook['place']) : { [key]: o })} />
     </Row>
   )
   return (

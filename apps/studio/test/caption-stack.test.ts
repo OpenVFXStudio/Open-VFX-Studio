@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applyOps, createProject, type CaptionLook, type Op } from '@ovs/project'
+import { applyOps, createProject, freshLook, type CaptionLook, type Op } from '@ovs/project'
 import { layersAt } from '../src/preview/player'
 
 const me = { kind: 'human', name: 'me' } as const
 const line = (seq: string, track: string, id: string, start: number, duration: number): Op => ({ op: 'addItem', sequence: seq, track, item: { id, type: 'caption', start, duration, text: id, style: 'default' } })
 
-function made(look?: CaptionLook) {
-  const { project, sequence } = createProject('t', { fps: 30, width: 1920, height: 1080 })
+function made(look?: CaptionLook, size = { width: 1920, height: 1080 }) {
+  const { project, sequence } = createProject('t', { fps: 30, ...size })
   const patch = look ? { patch: { look } } : {}
   const r = applyOps({ project, sequences: new Map([[sequence.id, sequence]]) }, [
     { op: 'addTrack', sequence: sequence.id, kind: 'caption', name: 'one', id: 'c1', ...patch },
@@ -40,5 +40,8 @@ describe('captions at the same time in the preview', () => {
     expect(ys(made({}), 40)).toEqual({ a: 0, b: -73 })
     expect(ys(made({ dy: 0 }), 40).b).toBe(-73)
     expect(ys(made({ dy: -10 }), 40)).toEqual({ a: 0, b: 0 })
+    // Two new tracks of a tall picture: raised by themselves, not by hand.
+    const tall = { width: 1080, height: 1920 }
+    expect(ys(made(freshLook(tall), tall), 40).b).toBeLessThan(0)
   })
 })

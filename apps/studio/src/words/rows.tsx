@@ -29,9 +29,11 @@ export function Choice<T extends string | number>({ label, value, options, held,
 export function FontRow({ label, value, held, onChange }: { label: string; value: string; held: boolean; onChange(v: string): void }) {
   return (
     <Row label={label}>
-      <select className="prop-select" aria-label={label} value={value} disabled={held} onChange={(e) => onChange(e.target.value)}>
+      <select className="prop-select" aria-label={label} value={value} disabled={held} style={{ fontFamily: `"${value}", sans-serif` }} onChange={(e) => onChange(e.target.value)}>
         {[...new Set([value, ...fonts()])].map((f) => (
-          <option key={f}>{f}</option>
+          <option key={f} style={{ fontFamily: `"${f}"` }}>
+            {f}
+          </option>
         ))}
       </select>
     </Row>

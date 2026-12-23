@@ -248,6 +248,8 @@ export const editorJa: Pick<Messages, Part> = {
     replaceBg: '背景を置き換え',
     noBackgrounds: '背景に使える画像や動画がまだありません。',
     removeObject: '物体を消去',
+    model: 'モデル',
+    modelIs: (name) => `モデル：${name}`,
     removeNone: '先に消したい物体を選択してください。',
     removePicked: '選択した被写体を消去します。',
     removeFound: (n) => `見つかった物体 ${n} を消去します。`,

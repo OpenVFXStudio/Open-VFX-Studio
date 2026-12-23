@@ -1,5 +1,5 @@
 // The library's Effects: the presets and the effect pages there are (built in, kept, in this project), with a search. A
-// click puts one on the clips selected; the inspector's Effects tab then has its settings.
+// click puts one on the clips selected (a double click no second one); the inspector's Effects tab then has its settings.
 import { useState } from 'react'
 import { PRESET_EFFECTS } from '@ovs/project'
 import { addEffectToSelected, pictureClips } from '../effectAdd'
@@ -63,7 +63,7 @@ export function EffectsLibrary() {
           <ul>
             {g.list.map((c) => (
               <li key={c.id}>
-                <button type="button" className="lib-row" aria-label={m.addOne(c.title)} title={c.about || undefined} disabled={held} onClick={() => void addEffectToSelected(c.use)}>
+                <button type="button" className="lib-row" aria-label={m.addOne(c.title)} title={c.about || undefined} disabled={held} onClick={(e) => e.detail < 2 && void addEffectToSelected(c.use)}>
                   <span className="lib-name">{c.title}</span>
                   {c.about && <span className="lib-about">{c.about}</span>}
                 </button>

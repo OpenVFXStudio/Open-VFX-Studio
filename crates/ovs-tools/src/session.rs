@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::answers::{project_summary, short_job};
 use crate::models::{Unread, told};
 use crate::schema::validate;
-use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track};
+use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track, size_of};
 use crate::{ClientError, Core, CoreError};
 
 /// What an agent is told when the user has pressed Stop in OVS.
@@ -1855,7 +1855,9 @@ impl ToolSession {
     ) -> Result<Map<String, Value>, ClientError> {
         let takes = schema_of(name).is_some_and(|s| s["properties"]["sequence"].is_object());
         let named = arg_str(&a, "sequence").is_some_and(|s| !s.is_empty());
-        if !takes || named || FIND_THEIR_ITEM.contains(&name) {
+        // The caption track named says where it is.
+        let by_track = name == "generate" && arg_str(&a, "wordsOf").is_some();
+        if !takes || named || by_track || FIND_THEIR_ITEM.contains(&name) {
             return Ok(a);
         }
         if self.look(c).await?.timelines.len() < 2 {
@@ -3181,7 +3183,7 @@ impl ToolSession {
                         match caption_track(&sq, start, start + duration, fps) {
                             Ok(Some(t)) => t,
                             Ok(None) => {
-                                let (new, track) = new_track(&sq, "caption", None);
+                                let (new, track) = new_track(&sq, "caption", None, size_of(&p));
                                 ops.extend(new);
                                 track
                             }
@@ -3422,7 +3424,7 @@ impl ToolSession {
                         let sq = self.sequence(c, &seq_id).await?;
                         blur_track(&sq, start, start + duration).unwrap_or_else(|| {
                             let called = if blur { "Blur" } else { "Adjustment" };
-                            let (new, track) = new_track(&sq, "video", Some(called));
+                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p));
                             ops.extend(new);
                             track
                         })
@@ -3484,7 +3486,7 @@ impl ToolSession {
                 let sq = self.sequence(c, &seq_or(&p)).await?;
                 let kind = arg_str(a, "kind").unwrap_or_default();
                 let name = arg_str(a, "name").filter(|s| !s.is_empty());
-                let (ops, t) = new_track(&sq, &kind, name.as_deref());
+                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p));
                 let r = self.apply(c, a, ops).await?;
                 if r.is_error == Some(true) {
                     return Ok(r);
@@ -3902,6 +3904,9 @@ impl ToolSession {
                         return Ok(fail("wordsOf goes with a speech model alone: leave takes and look out."));
                     }
                     body["wordsOf"] = t.clone();
+                }
+                if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
+                    body["sequence"] = json!(s);
                 }
                 if let Some(r) = run {
                     body["runId"] = json!(r);
