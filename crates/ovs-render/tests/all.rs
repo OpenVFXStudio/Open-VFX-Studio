@@ -15,6 +15,7 @@ mod conformance_graph;
 mod conformance_picture;
 mod conformance_resolve;
 mod conformance_values;
+mod cut_edges;
 mod cut_parity;
 mod cuts;
 mod cuts_below;

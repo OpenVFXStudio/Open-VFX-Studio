@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cutParts, cutRanges, cutTracks, mergeRanges, type CutPart, type Plan, type Range, type Sequence } from '@ovs/project'
+import { api } from '../api'
 import { plainError } from '../errors'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
@@ -37,8 +38,8 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
   }, [])
   if (!seq) return null
   const ranges: Range[] = mergeRanges(lines)
-  const frames = ranges.reduce((n, r) => n + r.end - r.start, 0)
-  const length = w.cut.seconds(Math.round((frames / fps) * 100) / 100)
+  const seconds = (of: readonly Range[]) => w.cut.seconds(Math.round((of.reduce((n, r) => n + r.end - r.start, 0) / fps) * 100) / 100)
+  const length = seconds(ranges)
   const rows: Row[] = []
   for (const p of cutParts(seq, ranges, [...through])) {
     const i = seq.tracks.findIndex((t) => t.id === p.track)
@@ -60,21 +61,27 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
     for (const id of ids) on ? next.add(id) : next.delete(id)
     setThrough(next)
   }
-  const cut = () => {
+  const cut = async () => {
+    const asked = sequenceNow()?.id
+    if (!asked || agentBusy(useStudio.getState())) return
+    onClose()
+    const tracks = [...through]
+    // Each edge where it is quietest beside the words. Without an answer the lines' own times do.
+    const heard = await api.post<{ ranges: Range[] }>('/api/audio/cut-edges', { sequence: asked, ranges, tracks }).catch(() => null)
     const s = useStudio.getState()
     const now = sequenceNow()
-    if (!now || !s.project || agentBusy(s)) return
-    onClose()
+    if (now?.id !== asked || !s.project || agentBusy(s)) return
+    const at = heard?.ranges.length ? heard.ranges : ranges
     let plan: Plan
     try {
-      plan = cutRanges({ project: s.project, sequences: s.sequences }, now.id, ranges, { tracks: [...through] })
+      plan = cutRanges({ project: s.project, sequences: s.sequences }, now.id, at, { tracks, soft: true })
     } catch (e) {
       return note(plainError(e, m))
     }
     if (applyPlan(now, plan, 'gap', 'cutWords')) {
       s.setSelection([])
-      s.setPlayhead(ranges[0]!.start)
-      if (!plan.stopped) note(w.cut.done(length))
+      s.setPlayhead(at[0]!.start)
+      if (!plan.stopped) note(w.cut.done(seconds(at)))
     }
   }
   return createPortal(
@@ -118,7 +125,7 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
           <button ref={cancel} type="button" onClick={onClose}>
             {m.conversations.cancel}
           </button>
-          <button type="button" className="primary" disabled={held || !rows.some((r) => r.state === 'cut')} onClick={cut}>
+          <button type="button" className="primary" disabled={held || !rows.some((r) => r.state === 'cut')} onClick={() => void cut()}>
             {w.cut.go}
           </button>
         </div>

@@ -4,6 +4,7 @@
 pub mod bins;
 pub mod caption_look;
 pub mod caption_words;
+pub mod chapters;
 pub mod cut_range;
 pub mod cuts;
 pub mod effect_page;

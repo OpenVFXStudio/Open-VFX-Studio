@@ -42,6 +42,11 @@ describe('layers in a transition', () => {
     expect(layersAt(50, src).map((l) => [l.itemId, l.cut?.side])).toEqual([['b', undefined]])
   })
 
+  it('a fade of one frame is heard as half of that frame, not as a hole', () => {
+    const src = world([clip('a', 0, 0, 40, { soundFadeOut: 1 }), clip('b', 40, 50, 80, { soundFadeIn: 1 })])
+    expect([38, 39, 40, 41].map((f) => video(layersAt(f, src)[0]).volume)).toEqual([1, 0.5, 0.5, 1])
+  })
+
   it('stands still past its footage, and its sound has ended there', () => {
     const src = world([clip('a', 0, 60, 98, to('b', 20)), clip('b', 38, 4, 80)])
     const a = video(layersAt(41, src).find((l) => l.itemId === 'a'))

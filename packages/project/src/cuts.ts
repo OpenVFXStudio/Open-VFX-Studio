@@ -84,8 +84,9 @@ function textOf(kind: TransitionKind, settings: CutSettings | undefined, name: s
 /** A transition that plays: its window `[start, end)` and the cut `at`, in frames of the sequence. */
 export type Cut = { from: CutItem; to: CutItem; track: Track; at: number; start: number; end: number; transition: Transition }
 
-/** What an item's two ends do. `into`: the transition it comes in with; `out`: the one it leaves with. */
-export type Edges = { into?: Cut; out?: Cut; fadeIn?: number; fadeOut?: number }
+/** What an item's two ends do. `into`: the transition it comes in with; `out`: the one it leaves with. `soundIn` and
+ *  `soundOut`: fades of its sound alone. */
+export type Edges = { into?: Cut; out?: Cut; fadeIn?: number; fadeOut?: number; soundIn?: number; soundOut?: number }
 
 /** Clips and scenes on a video track, clips on an audio track. */
 export function canCut(track: Pick<Track, 'kind'>, item: Item): item is CutItem {
@@ -159,6 +160,8 @@ export function sequenceEdges(seq: Sequence): Map<string, Edges> {
       const len = itemEnd(it) - it.start
       if (it.fadeIn !== undefined && !out.get(it.id)?.into) edge(it.id).fadeIn = Math.min(it.fadeIn, len)
       if (it.fadeOut !== undefined && !out.get(it.id)?.out) edge(it.id).fadeOut = Math.min(it.fadeOut, len)
+      if (it.type === 'clip' && it.soundFadeIn !== undefined) edge(it.id).soundIn = Math.min(it.soundFadeIn, len)
+      if (it.type === 'clip' && it.soundFadeOut !== undefined) edge(it.id).soundOut = Math.min(it.soundFadeOut, len)
       if (it.type === 'clip' && it.linkedTo !== undefined && it.linkedTo !== it.id) copies.push(it)
     }
   }
@@ -311,11 +314,18 @@ export function soundPart(project: Pick<Project, 'assets' | 'fps'>, item: ClipIt
   if (e.into && e.into.transition.sound !== false) {
     start -= spare(project, item, 'start', e.into.at - e.into.start, 'sound')
     if (e.into.end > start) ramps.push({ start, end: e.into.end, dir: 'in', cross: true })
-  } else if (e.fadeIn !== undefined) ramps.push({ start, end: start + e.fadeIn, dir: 'in' })
+  } else {
+    // Its own fade, with the picture, goes before one of the sound alone.
+    const fade = e.fadeIn ?? e.soundIn
+    if (fade !== undefined) ramps.push({ start, end: start + fade, dir: 'in' })
+  }
   if (e.out && e.out.transition.sound !== false) {
     end += spare(project, item, 'end', e.out.end - e.out.at, 'sound')
     if (end > e.out.start) ramps.push({ start: e.out.start, end, dir: 'out', cross: true })
-  } else if (e.fadeOut !== undefined) ramps.push({ start: end - e.fadeOut, end, dir: 'out' })
+  } else {
+    const fade = e.fadeOut ?? e.soundOut
+    if (fade !== undefined) ramps.push({ start: end - fade, end, dir: 'out' })
+  }
   return { start, end, ramps }
 }
 

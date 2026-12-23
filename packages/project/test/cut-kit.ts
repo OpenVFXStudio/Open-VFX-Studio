@@ -9,12 +9,14 @@ export type CutCase = {
   sequence: string
   ranges: Range[]
   tracks?: string[]
+  /** The joins are soft: a frame of fade on each side of them. */
+  soft?: true
   expect: { state: WireState; stopped: Stop | null }
 }
 
 export function runCutCase(c: Omit<CutCase, 'expect'>): CutCase['expect'] {
   const state = toOpState(c.state)
-  const plan = cutRanges(state, c.sequence, c.ranges, { newId: idMaker(), ...(c.tracks ? { tracks: c.tracks } : {}) })
+  const plan = cutRanges(state, c.sequence, c.ranges, { newId: idMaker(), ...(c.tracks ? { tracks: c.tracks } : {}), ...(c.soft ? { soft: true } : {}) })
   const r = applyOps(state, plan.ops, human, new Map())
   if (!r.ok) throw new Error(`${c.name}: ${r.error.code}: ${r.error.message}`)
   return { state: toWire(r.state), stopped: plan.stopped ?? null }

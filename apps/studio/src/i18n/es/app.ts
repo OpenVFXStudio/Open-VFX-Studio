@@ -471,6 +471,7 @@ export const appEs = {
     previousFrame: 'Fotograma anterior',
     nextFrame: 'Fotograma siguiente',
     loopAll: 'Repetir todo el video',
+    speed: 'Velocidad de reproducción',
     loopRange: 'Repetir el rango',
     volume: 'Volumen',
     mute: 'Silenciar',
@@ -547,6 +548,13 @@ export const appEs = {
     },
   },
 
+  chapters: {
+    copy: 'Copiar capítulos',
+    few: 'YouTube necesita al menos tres capítulos.',
+    first: 'YouTube necesita un capítulo en 00:00.',
+    name: (at: string) => `El capítulo en ${at} necesita un nombre.`,
+    short: (at: string) => `El capítulo en ${at} dura menos de 10 segundos, muy poco para YouTube.`,
+  },
   timeline: {
     tracks: 'Pistas',
     resize: 'Cambiar el tamaño de la línea de tiempo',

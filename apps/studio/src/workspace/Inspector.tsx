@@ -184,9 +184,14 @@ function Head({ is }: { is: Inspected }) {
           )}
         </div>
         <div className="insp-meta">
-          <span>
-            {kind} · {clock(item.start, fps)} – {clock(end, fps)}
-          </span>
+          {/* In the place of its times, so that nothing moves. A look goes on every caption that is selected. */}
+          {more > 0 && item.type !== 'caption' ? (
+            <span>{m.workspace.onlyThis}</span>
+          ) : (
+            <span>
+              {kind} · {clock(item.start, fps)} – {clock(end, fps)}
+            </span>
+          )}
           {!on && (
             <span className="props-off" title={m.properties.offItemWhy}>
               {m.properties.offItem}

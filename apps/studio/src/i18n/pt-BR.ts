@@ -2025,6 +2025,7 @@ export const ptBR: Messages = {
     previousFrame: 'Quadro anterior',
     nextFrame: 'Próximo quadro',
     loopAll: 'Repetir o vídeo inteiro',
+    speed: 'Velocidade de reprodução',
     loopRange: 'Repetir o intervalo',
     volume: 'Volume',
     mute: 'Silenciar',
@@ -2101,6 +2102,13 @@ export const ptBR: Messages = {
     },
   },
 
+  chapters: {
+    copy: 'Copiar capítulos',
+    few: 'O YouTube precisa de pelo menos três capítulos.',
+    first: 'O YouTube precisa de um capítulo em 00:00.',
+    name: (at: string) => `O capítulo em ${at} precisa de um nome.`,
+    short: (at: string) => `O capítulo em ${at} tem menos de 10 segundos, curto demais para o YouTube.`,
+  },
   cuts: cutsPtBR,
   filters: filtersPtBR,
   noise: noisePtBR,
