@@ -4,6 +4,9 @@
 **Caption items** (`add_caption(text, startSec, durationSec)`) are plain subtitles on a caption track: use them for
 speech the user wants subtitled, one or two lines at a time, each on screen while it is said. `generate` with a
 speech-to-text model (`list_models("speech-to-text")`) makes them from the audio of a clip that is on the timeline.
+Which model to advise when the user has not named one: Cohere Transcribe 2 for Japanese and English (fewer wrong characters and closer
+word times than Whisper in our tries, half the graphics memory); Whisper for Korean (as good, and with other voices behind the speaker Cohere left
+whole sentences out), for every other language and when the language is not known. This is advice: a model that is installed will do, and you install another only when the user wants it.
 Do it after the cutting: each clip of the file (trimmed, cut in pieces, sped up) gets the words it plays then. One that plays
 backwards gets none; the job's `note` says so. `sequence` puts them on another sequence than the main one, `clips` (item ids) only under
 some of the clips.
