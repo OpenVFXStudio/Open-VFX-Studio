@@ -55,7 +55,11 @@ const EMPTY = { show: 'all' as Show, inside: null, shut: [] as string[], chosen:
 export const useLibrary = create<Library>(() => ({ ...EMPTY, ...kept() }))
 
 /** Another project: nothing of the last one's stays but the order and the look. */
-export const resetLibrary = (): void => useLibrary.setState(EMPTY)
+useStudio.subscribe((s, was) => {
+  if (s.dir === was.dir) return
+  useLibrary.setState(EMPTY)
+  showAllMedia()
+})
 
 function keep(next: Partial<Pick<Library, 'sort' | 'desc' | 'look'>>): void {
   useLibrary.setState(next)
