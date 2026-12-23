@@ -557,7 +557,7 @@ describe('draw', () => {
     expect(title({ title: 3 })).toBe('text-headline')
     expect(title({ quote: 'Less is more', author: 'A' })).toBe('Less is more')
     // Another timeline by its name.
-    expect(itemLabel({ id: 'n', type: 'sequence', start: 0, version: 1, sequence: 's2', in: 0, out: 5, transform: T } as unknown as Item, undefined, (id) => (id === 's2' ? 'Intro' : id))).toBe('Intro')
+    expect(itemLabel({ id: 'n', type: 'sequence', start: 0, version: 1, sequence: 's2', in: 0, out: 5, transform: T } as unknown as Item, undefined, undefined, (id) => (id === 's2' ? 'Intro' : id))).toBe('Intro')
     // A caption of two lines is one line here.
     expect(itemLabel({ id: 'k', type: 'caption', start: 0, version: 1, duration: 5, text: 'one\n two', style: 'd' })).toBe('one two')
   })
