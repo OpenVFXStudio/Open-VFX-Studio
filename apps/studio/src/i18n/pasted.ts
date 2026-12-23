@@ -124,7 +124,7 @@ export const pastedJa: Pasted = {
   go: 'ペースト',
   exchange: {
     command: '別のファイルに置き換え…',
-    use: '選択中のクリップで使う',
+    use: '選択したクリップで使う',
     edit: 'クリップを置き換え',
     short: 'ファイルが短すぎます',
     lengths: (name, have, need) => `${name} は${have}、クリップは${need}です。`,
