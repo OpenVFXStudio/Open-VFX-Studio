@@ -1331,6 +1331,60 @@ function history() {
     hist(G, 'R35 a track switched again by someone else is a conflict (track:<id>)', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, ['track:t-cc']) })
     hist(G, 'R35 force leaves the later switch and undoes the rest', w, { runId: 'r1' }, { force: true })
   }
+  // A file's entry, the folders and the pins: field by field, like all else.
+  const own: Actor = { kind: 'agent', name: 'ovs-core' }
+  {
+    const w = new World()
+    const relink = w.apply([{ op: 'setAsset', asset: 'a1', patch: { path: 'media/b.mp4', durationFrames: 200, proxy: null, meta: { madeOf: 'b' } } }], human, 'relink', null)
+    w.apply([{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/b.mp4', meta: { madeOf: 'b', thumbs: 'b' } } }], own, 'Media ready: b.mp4', null)
+    w.apply([{ op: 'setAsset', asset: 'a1', patch: { marks: { in: 1, out: 2 } } }], human, 'mark', null)
+    hist(G, 'undoing a relink after its preview was made and the file was marked keeps the marks', w, { entryId: relink.id }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setAsset', asset: 'a1', patch: { path: 'media/c.mp4' } }], agent, 'relink again', null)
+    hist(G, 'R35 undoing a relink after a newer one is a conflict (asset:<id>)', w, { entryId: relink.id }, { check: (e) => assertEq(e.conflicts, ['asset:a1']) })
+  }
+  {
+    const w = new World()
+    const add = w.apply([{ op: 'addAsset', asset: asset('a2', 90) }], agent, 'import', null)
+    w.apply([{ op: 'setAsset', asset: 'a2', patch: { proxy: 'cache/a2.mp4' } }], own, 'Media ready: a2.mp4', null)
+    hist(G, 'undoing an import after its preview was made', w, { entryId: add.id }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setAsset', asset: 'a2', patch: { path: 'media/better.mp4' } }], human, 'relink', null)
+    hist(G, 'R35 undoing an import after a relink of the file is a conflict', w, { entryId: add.id }, { check: (e) => assertEq(e.conflicts, ['asset:a2']) })
+  }
+  {
+    const w = new World()
+    w.apply([{ op: 'addAsset', asset: asset('a2', 90) }], human, 'import', null)
+    const make = w.apply([{ op: 'editBins', bins: [{ id: 'b1', name: 'Day 1' }], put: [{ asset: 'a1', bin: 'b1' }] }], agent, 'folder', null)
+    const name = w.apply([{ op: 'editBins', bins: [{ id: 'b1', name: 'Monday' }] }], agent, 'rename', null)
+    w.apply([{ op: 'editBins', bins: [{ id: 'b2', name: 'Day 2' }] }], human, 'another folder', null)
+    hist(G, 'undoing the name of a folder after another was made', w, { entryId: name.id }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'editBins', put: [{ asset: 'a2', bin: 'b1' }] }], human, 'file a2', null)
+    hist(G, 'undoing the name of a folder after a file was put in it', w, { entryId: name.id }, { check: (e) => assertEq(e.conflicts, []) })
+    w.undo({ entryId: name.id })
+    hist(G, 'R35 undoing a folder someone put a file in since is a conflict (folders)', w, { entryId: make.id }, { check: (e) => assertEq(e.conflicts, ['folders']) })
+    const move = w.apply([{ op: 'editBins', put: [{ asset: 'a1', bin: 'b2' }] }], agent, 'move a1', null)
+    w.apply([{ op: 'editBins', removed: ['b2'] }], human, 'remove folder', null)
+    hist(G, 'R35 undoing a move into a folder that was removed since is a conflict', w, { entryId: move.id }, { check: (e) => assertEq(e.conflicts, ['folders']) })
+  }
+  {
+    const w = new World()
+    const [look, technique, style] = ([1, 2] as const).map((v) => [
+      w.apply([{ op: 'setLookPin', look: 'neon', pin: { version: v } }], agent, 'look', null),
+      w.apply([{ op: 'setTechniquePin', technique: 'relight', pin: { version: v, models: {} } }], agent, 'technique', null),
+      w.apply([{ op: 'setStylePin', style: v === 1 ? 'one' : 'two', version: 1 }], agent, 'style', null),
+    ])[0]!
+    w.apply([{ op: 'setLookPin', look: 'other', pin: { version: 1 } }], human, 'other look', null)
+    hist(G, 'R35 undoing the first use of a look after its pin moved is a conflict (look:<id>)', w, { entryId: look!.id }, { check: (e) => assertEq(e.conflicts, ['look:neon']) })
+    hist(G, 'R35 undoing the first use of a technique after its pin moved is a conflict (technique:<id>)', w, { entryId: technique!.id }, { check: (e) => assertEq(e.conflicts, ['technique:relight']) })
+    hist(G, 'R35 undoing the first style after another was taken is a conflict (style)', w, { entryId: style!.id }, { check: (e) => assertEq(e.conflicts, ['style']) })
+  }
+  {
+    const w = new World(false)
+    const rate = w.apply([{ op: 'setProject', patch: { fps: 60 } }], human, 'frame rate', null)
+    const relink = w.apply([{ op: 'setAsset', asset: 'a1', patch: { path: 'media/b.mp4', durationFrames: 90 } }], human, 'relink', null)
+    hist(G, 'R35 undoing a frame rate after a relink is a conflict', w, { entryId: rate.id }, { check: (e) => assertEq(e.conflicts, ['project']) })
+    w.apply([{ op: 'setProject', patch: { fps: 25 } }], human, 'another rate', null)
+    hist(G, 'R35 undoing a relink after a frame rate is a conflict', w, { entryId: relink.id }, { check: (e) => assertEq(e.conflicts, ['asset:a1']) })
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
