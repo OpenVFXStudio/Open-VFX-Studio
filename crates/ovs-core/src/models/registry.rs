@@ -118,7 +118,7 @@ pub(super) fn hex(bytes: &[u8]) -> String {
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
-    if !s.len().is_multiple_of(2) {
+    if !s.len().is_multiple_of(2) || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     (0..s.len())
@@ -618,6 +618,15 @@ mod tests {
         let e = swap_in(&root.path().join(".incoming-gone"), &target);
         assert!(e.is_err());
         assert!(target.join("old").join("recipe.json").is_file());
+    }
+
+    /// A signature is somebody else's text: what is no hex is refused, whatever its letters.
+    #[test]
+    fn only_hex_is_read_as_a_signature() {
+        assert_eq!(unhex(" 0aFf\n"), Some(vec![10, 255]));
+        for s in ["0", "zz", "+1", "a\u{e9}b", "\u{fffd}\u{fffd}", "서명"] {
+            assert_eq!(unhex(s), None, "{s}");
+        }
     }
 
     #[test]
