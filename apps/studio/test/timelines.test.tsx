@@ -92,6 +92,17 @@ describe('the timelines on the bar', () => {
     await waitFor(() => expect(sent()).toEqual([{ do: 'duplicate', timeline: 'q1', name: 'Main 9:16', width: 1080, height: 1920 }]))
   })
 
+  it('what is offered for a new version goes with it, and stays while it is there', () => {
+    show(main, short)
+    const offer = { label: 'Follow people', run: () => undefined }
+    useStudio.getState().showToast('9:16 version made.', { offer, timeline: 'q3' })
+    // The core's word of it can come after the answer.
+    act(() => useStudio.setState({ sequences: new Map([['q1', main], ['q2', short], ['q3', seq('q3', 'Main 9:16')]]) }))
+    expect(useStudio.getState().toast).toBe('9:16 version made.')
+    act(() => useStudio.setState({ sequences: new Map([['q1', main], ['q2', short]]) }))
+    expect([useStudio.getState().toast, useStudio.getState().toastAbout]).toEqual([null, null])
+  })
+
   it('renames in its place: Enter keeps, Escape gives up', async () => {
     show(main, short)
     render(<TimelineSwitch />)

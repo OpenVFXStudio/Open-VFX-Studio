@@ -37,7 +37,7 @@ export const modelsEs = {
     bringIn: 'Importar subtítulos…',
     fromFile: 'Importar archivo',
     save: 'Guardar como subtítulos…',
-    saved: (name: string) => `Se ha guardado ${name}.`,
+    saved: (name: string) => `Se guardó ${name}.`,
     beside: 'Archivo de subtítulos (.srt)',
     old: 'Es un archivo antiguo y OVS ha supuesto cómo están escritas sus letras. Si estas líneas se ven mal, elige otra opción.',
     readAs: 'Leer como',
@@ -317,7 +317,7 @@ export const modelsEs = {
   usage: {
     group: 'Este equipo',
     gpu: 'GPU',
-    vram: 'Memoria GPU',
+    vram: 'VRAM',
     cpu: 'CPU',
     ram: 'RAM',
     gpuBusy: (name, percent) => `GPU: ${name}, uso ${f.percent(percent)}`,

@@ -19,7 +19,6 @@ import {
   removeFolder,
   removeMedia,
   renameFolder,
-  resetLibrary,
   rowsOf,
   shows,
   SHOWS,
@@ -66,7 +65,6 @@ const rowUnder = (e: { target: EventTarget }) => (e.target as HTMLElement).close
 export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; fps: number; narrowed?: boolean }) {
   const m = useT()
   const w = m.media
-  const dir = useStudio((s) => s.dir)
   const bins = useStudio((s) => s.project?.bins) ?? NO_BINS
   const sequences = useStudio((s) => s.sequences)
   const held = useStudio(agentBusy)
@@ -77,11 +75,6 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
   /** The tile the pointer is on: its video plays. */
   const [near, setNear] = useState<string | null>(null)
 
-  const last = useRef(dir)
-  useEffect(() => {
-    if (last.current !== dir) resetLibrary()
-    last.current = dir
-  }, [dir])
   // Asked again when the timeline or the files change (a moment later: a drag makes many changes), and when the window
   // is come back to, as files are moved outside it.
   useEffect(() => {

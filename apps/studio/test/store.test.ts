@@ -684,6 +684,27 @@ describe('studio store: the control editor and the project', () => {
     expect(store.getState().toast).toBeNull()
   })
 
+  // Another window, a second launch or an agent opens it: nothing here has emptied the store first.
+  it('another project opened elsewhere takes nothing of the last one along', async () => {
+    fresh()
+    const srv = new FakeServer()
+    const s = srv.client()
+    await s.getState().load()
+    await s.getState().applyLocal([clip('c1', 0)])
+    s.setState({ selection: ['c1'], cuts: ['x'], playhead: 77, playing: true, vfxTarget: { item: 'c1' } as never, vfxShow: { item: 'c1' } as never })
+    // A key is held down: the name of the last project, half typed.
+    s.getState().holdLocal('name', () => [{ op: 'setTrack', sequence: SEQ, track: TRACK, patch: { name: 'Mine' } }])
+    const before = srv.posts
+    // A copy of the project: its timelines and tracks have the same ids.
+    srv.state = { project: { ...srv.state.project, id: 'copy' }, sequences: srv.state.sequences }
+    srv.dir = '/q'
+    await s.getState().resync()
+    expect(s.getState()).toMatchObject({ dir: '/q', selection: [], cuts: [], playhead: 0, playing: false, vfxTarget: null, vfxShow: null })
+    expect(shown(s)!.tracks[0]!.name).not.toBe('Mine')
+    await s.getState().sendHeld()
+    expect(srv.posts).toBe(before)
+  })
+
   it('another project marks its history as on its way until the side read lands; a re-sync does not', async () => {
     fresh()
     const srv = new FakeServer()

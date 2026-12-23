@@ -8,6 +8,7 @@ import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
 import { pausesKo } from './pauses'
+import { homeKo } from './home'
 import { timelinesKo } from './timelines'
 import { saidKo } from './said'
 import { voiceKo } from './voice'
@@ -183,6 +184,7 @@ export const ko: Messages = {
     system: '시스템 설정',
     dark: '다크',
     light: '라이트',
+    openingAnimation: '시작 애니메이션',
     close: '닫기',
     developer: '개발자',
     developerMode: '개발자 모드',
@@ -454,16 +456,12 @@ export const ko: Messages = {
     record: '녹화',
     openProject: '프로젝트 열기',
     newProject: '새 프로젝트',
-    tagline: 'AI 에이전트와 함께 영상을 편집하세요.',
-    recent: '최근 프로젝트',
     recentProjects: '최근 프로젝트',
     missing: '옮겨졌거나 삭제됨',
     today: '오늘',
     yesterday: '어제',
     daysAgo: (n: number) => `${n}일 전`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: '모두 보기',
-    showFewer: '접기',
   },
 
   leaving: {
@@ -915,7 +913,7 @@ export const ko: Messages = {
       hint: '세부를 더 곱게 그려요. 작은 얼굴은 원본과 비교해 보세요.',
       enough: '이 클립은 지금 크기에 픽셀이 충분해요.',
       seeThrough: '투명한 부분이 있는 파일은 화질을 높일 수 없어요.',
-      tooLarge: '이 그림은 더 키우기에 너무 커요.',
+      tooLarge: '이 클립은 더 키우기에 너무 커요.',
     },
     offer: (by: string) => `${by}의 마스크가 이 클립에 준비돼 있어요.`,
     applyOffer: '마스크 적용',
@@ -1039,7 +1037,7 @@ export const ko: Messages = {
       cpu: '쓸 수 있는 GPU가 없어서 CPU로 돌려요.',
       cpuUntested: 'CPU에서는 아직 돌려 보지 않았어요. 설치하면 OVS가 한 번 돌려 봐요.',
       gated: 'Hugging Face 계정과 승인이 있어야 내려받을 수 있어요.',
-      disk: (need: string, free: string, env = '') => `${need} 필요${env ? `(처음 한 번 Python ${env} 포함)` : ''}, ${free} 남음`,
+      disk: (need: string, free: string, env = '') => `${need} 필요${env ? `(처음 한 번 파이썬 ${env} 포함)` : ''}, ${free} 남음`,
       tooBig: (need: number, have: number) => `GPU 메모리 ${gb(need)} 필요, 이 PC는 ${gb(have)}`,
       noGpu: 'OVS가 쓸 수 있는 GPU가 필요해요.',
       platform: (p: string) => `${p}에서는 아직 지원하지 않아요.`,
@@ -1048,7 +1046,7 @@ export const ko: Messages = {
     reason: {
       gpu: (name: string, have: number, need: number) => `GPU: ${name || '없음'}, ${gb(have)} (약 ${gb(need)} 필요)`,
       ram: (size: number) => `시스템 메모리: ${gb(size)}`,
-      disk: (need: string, free: string, env = '') => `다운로드: ${need}${env ? `, 처음 한 번 Python ${env} 포함` : ''} (${free} 남음)`,
+      disk: (need: string, free: string, env = '') => `다운로드: ${need}${env ? `, 처음 한 번 파이썬 ${env} 포함` : ''} (${free} 남음)`,
       platform: (p: string, s: string) => `이 PC: ${p} (${s})`,
       runner: (r: string) => `OVS ${r} 실행기로 실행`,
       license: (l: string, commercial: boolean | null) =>
@@ -1176,7 +1174,7 @@ export const ko: Messages = {
     add: '타임라인에 넣기',
     addAtEnd: '마지막 클립 뒤에 넣기',
     howToAdd: '두 번 클릭: 재생 헤드 위치에 넣기',
-    source: { timeline: '타임라인', back: '타임라인으로 돌아가기', take: '가져갈 것', picture: '그림', sound: '소리', place: '파일 안 위치', marks: '파일에서 쓸 부분 정하기', cannotPlay: '이 파일은 여기서 재생할 수 없어요.' },
+    source: { timeline: '타임라인', back: '타임라인으로 돌아가기', take: '가져갈 것', picture: '영상', sound: '소리', place: '파일 안 위치', marks: '파일에서 쓸 부분 정하기', cannotPlay: '이 파일은 여기서 재생할 수 없어요.' },
     search: '미디어 검색',
     show: '보기',
     all: '전체',
@@ -1982,7 +1980,7 @@ export const ko: Messages = {
       splitItem: '자르기',
       trimItem: '길이 조정',
     },
-    run: (agent: boolean, n: number, who: string, description: string) => `${agent ? '에이전트 실행' : '실행'} #${n} (${who}): ${description}`,
+    run: (agent: boolean, n: number, who: string, description: string) => (agent ? `에이전트 실행 #${n} (${who}): ${description}` : `${who}: ${description}`),
     edits: (n: number) => `편집 ${n}개`,
     empty: '아직 없어요.',
     undo: '실행 취소',
@@ -2165,6 +2163,7 @@ export const ko: Messages = {
   cuts: cutsKo,
   filters: filtersKo,
   noise: noiseKo,
+  home: homeKo,
   timelines: timelinesKo,
   voice: voiceKo,
   said: saidKo,
@@ -2411,6 +2410,7 @@ export const ko: Messages = {
     details: '자세히',
     unreachable: 'OVS가 답하지 않아요. 잠시 뒤에 다시 해 보고, 계속 그러면 OVS를 닫았다가 다시 여세요.',
     agentHolds: '지금 에이전트가 바꾸고 있어요. 끝나면 다시 해 보세요.',
+    agentLeft: '이 작업이 끝나기 전에 에이전트가 일을 마쳐서 영상은 그대로예요. 에이전트에게 다시 해 달라고 하세요.',
     heldElsewhere: '지금 다른 창에서 바꾸고 있어요. 잠시 뒤에 다시 해 보세요.',
     gone: '더 이상 없어요. 그사이에 지웠거나 옮겼을 수 있어요.',
     noProjectThere: (folder: string) => `이 폴더에는 OVS 프로젝트가 없어요: ${folder}`,
@@ -2421,7 +2421,7 @@ export const ko: Messages = {
     lutBroken: (file: string) => `3D LUT로 읽을 수 없는 파일이에요: ${file}. 손상됐을 수 있어요.`,
     notFromNpm: (name: string) => `“${name}” 패키지는 빼 두었고, 설치된 것은 없어요. npm이 아니라 Git이나 웹 주소에서 오는데, 그런 패키지는 설치하면서 이 PC에서 프로그램을 실행할 수 있어요.`,
     needsModel: (model: string, gb: string) => `아직 설치하지 않은 모델이 필요해요: ${model} (내려받기 ${gb}).`,
-    noPackage: (list: string) => `이 코드는 OVS에 없는 Python 패키지를 써요: ${list}. 에이전트에게 그 패키지 없이 고쳐 달라고 하세요.`,
+    noPackage: (list: string) => `이 코드는 OVS에 없는 파이썬 패키지를 써요: ${list}. 에이전트에게 그 패키지 없이 고쳐 달라고 하세요.`,
     diskFull: '디스크가 가득 찼어요. 공간을 비운 다음 다시 해 보세요.',
     gpuMemory: '그래픽 카드 메모리가 부족해요. 그래픽 카드를 쓰는 다른 앱을 닫고 다시 해 보세요.',
     noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',

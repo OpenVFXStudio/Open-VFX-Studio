@@ -654,15 +654,14 @@ describe('review fixes (2d UX)', () => {
     expect(useStudio.getState().controlEdit?.asset).toBe('map2')
   })
 
-  it('the lock hint rule sits with the transport, before the volume', async () => {
+  it('the lock hint has its rule, and no rule of the volume comes after the narrow steps of viewer.css', async () => {
     const { existsSync, readFileSync } = await import('node:fs')
     const { dirname, join } = await import('node:path')
     let dir = process.cwd()
     while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
     const css = readFileSync(join(dir, 'apps/studio/src/styles.css'), 'utf8')
-    const hint = css.indexOf('.transport-hint {')
-    const volumeComment = css.indexOf("/* The preview's volume, at the right end of the transport")
-    expect(hint).toBeGreaterThan(-1)
-    expect(hint).toBeLessThan(volumeComment)
+    expect(css).toContain('.transport-hint {')
+    // styles.css is loaded last: a rule here would beat those steps.
+    expect(css).not.toContain('.transport-volume')
   })
 })

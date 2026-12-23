@@ -263,14 +263,14 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
           })}
         {drawn.map(({ marker, x, room }) => {
           const isOpen = marker.id === open
-          const { color, label } = { ...looks(marker), ...(isOpen ? draft : null) }
-          const name = tl.markLabel(marker.kind, label, tc(marker.at))
+          const { color, label, kind } = { ...looks(marker), ...(isOpen ? draft : null) }
+          const name = tl.markLabel(kind, label, tc(marker.at))
           return (
             <button
               key={marker.id}
               type="button"
               data-marker={marker.id}
-              className={`tl-mark ${marker.kind}${isOpen ? ' open' : ''}${moved?.id === marker.id ? ' dragging' : ''}`}
+              className={`tl-mark ${kind}${isOpen ? ' open' : ''}${moved?.id === marker.id ? ' dragging' : ''}`}
               tabIndex={marker.id === tabStop ? 0 : -1}
               aria-label={name}
               aria-haspopup="dialog"
@@ -294,7 +294,7 @@ export function RulerMarks({ sequence, fps, tv }: { sequence: Sequence; fps: num
               onKeyDown={(e) => onMarkKey(e, marker)}
             >
               <svg viewBox="0 0 10 13" width="10" height="13" aria-hidden="true">
-                <path d={marker.kind === 'chapter' ? 'M0 0h10v13L5 9 0 13z' : 'M1.5 0h7A1.5 1.5 0 0 1 10 1.5V8l-5 5-5-5V1.5A1.5 1.5 0 0 1 1.5 0z'} />
+                <path d={kind === 'chapter' ? 'M0 0h10v13L5 9 0 13z' : 'M1.5 0h7A1.5 1.5 0 0 1 10 1.5V8l-5 5-5-5V1.5A1.5 1.5 0 0 1 1.5 0z'} />
               </svg>
               {room > 0 && label && (
                 <span className="tl-mark-name" style={{ maxWidth: Math.min(room, NAME_MAX) }}>
@@ -348,12 +348,13 @@ const MARK_HALF = 5
 const NAME_MAX = 160
 const clamp = (x: number, w: number): number => Math.min(w, Math.max(0, x))
 
-type Look = { label: string; color: string | null }
-const looks = (k: Marker): Look => ({ label: k.label, color: k.color ?? null })
+type Look = { label: string; color: string | null; kind: Marker['kind'] }
+const looks = (k: Marker): Look => ({ label: k.label, color: k.color ?? null, kind: k.kind })
+const KINDS: readonly Marker['kind'][] = ['marker', 'chapter']
 /** What of a marker the user has changed; the rest stays as it is, also where an agent changes it meanwhile. */
 type Draft = Partial<Look>
 
-/** A marker's name and colour. Enter or leaving it keeps what was changed (one edit), Escape gives it up. */
+/** A marker's kind, name and colour. Enter or leaving it keeps what was changed (one edit), Escape gives it up. */
 function MarkPopover({ marker, markers, fps, end, time, place, onDraft, onDone, onRemove, onBack }: { marker: Marker; markers: readonly Marker[]; fps: number; end: number; time: string; place(): DOMRect | undefined; onDraft(d: Draft): void; onDone(d: Draft | null): void; onRemove(): void; onBack(): void }) {
   const m = useT()
   const tl = m.timeline
@@ -373,9 +374,12 @@ function MarkPopover({ marker, markers, fps, end, time, place, onDraft, onDone, 
     if (!el || !r) return
     const anchor: Rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
     setPos(placeMenu({ x: r.left, y: r.bottom, back: null, anchor }, el.offsetWidth, el.scrollHeight, window.innerWidth || 0, window.innerHeight || 0))
-    el.querySelector('input')?.focus({ preventScroll: true })
-    el.querySelector('input')?.select()
-    // Where it opened is where it stays.
+    // Where it opened is where it stays; a chapter's is taller.
+  }, [look.kind])
+  useLayoutEffect(() => {
+    const field = ref.current?.querySelector<HTMLInputElement>('input:not([type=radio])')
+    field?.focus({ preventScroll: true })
+    field?.select()
   }, [])
   useLayoutEffect(() => {
     if (ref.current) ref.current.inert = leaving
@@ -400,7 +404,7 @@ function MarkPopover({ marker, markers, fps, end, time, place, onDraft, onDone, 
     <div
       ref={ref}
       role="dialog"
-      aria-label={tl.markEdit(marker.kind)}
+      aria-label={tl.markEdit(look.kind)}
       aria-hidden={leaving || undefined}
       className={leaving ? 'menu context-menu mark-popover is-leaving' : 'menu context-menu mark-popover'}
       style={pos}
@@ -419,7 +423,14 @@ function MarkPopover({ marker, markers, fps, end, time, place, onDraft, onDone, 
       }}
     >
       <div className="mark-popover-head">
-        <span>{tl.markKind[marker.kind]}</span>
+        <div role="radiogroup" aria-label={m.media.sorts.kind} className="settings-choices segments">
+          {KINDS.map((k) => (
+            <label key={k} className={look.kind === k ? 'settings-choice checked' : 'settings-choice'}>
+              <input type="radio" name="mark-kind" checked={look.kind === k} onChange={() => change({ kind: k })} />
+              <span>{tl.markKind[k]}</span>
+            </label>
+          ))}
+        </div>
         <span className="mark-popover-time">{time}</span>
       </div>
       <input aria-label={tl.markName} placeholder={tl.markName} value={look.label} maxLength={120} onChange={(e) => change({ label: e.target.value })} />
@@ -434,7 +445,7 @@ function MarkPopover({ marker, markers, fps, end, time, place, onDraft, onDone, 
         })}
       </div>
       {/* With the name as it is being written. */}
-      {marker.kind === 'chapter' && <CopyChapters markers={markers.map((x) => (x.id === marker.id ? { ...x, label: look.label } : x))} fps={fps} from={0} to={end} />}
+      {look.kind === 'chapter' && <CopyChapters markers={markers.map((x) => (x.id === marker.id ? { ...x, label: look.label, kind: look.kind } : x))} fps={fps} from={0} to={end} />}
       <div className="mark-popover-actions">
         <button type="button" className="danger" onClick={onRemove}>
           {tl.markRemove}

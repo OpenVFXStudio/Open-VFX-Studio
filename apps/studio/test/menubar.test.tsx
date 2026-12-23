@@ -189,6 +189,8 @@ describe('File › Close project', () => {
     const labels = within(menu)
       .getAllByRole('menuitem')
       .map((m) => m.textContent ?? '')
+    // A line between, or Save a copy reads as one more recent project.
+    expect(item(/Trailer/).nextElementSibling?.getAttribute('role')).toBe('separator')
     const at = labels.findIndex((l) => l.startsWith('Close project'))
     expect(labels[at]).toContain('Ctrl+W')
     expect(at).toBeGreaterThan(labels.findIndex((l) => l.startsWith('Trailer')))

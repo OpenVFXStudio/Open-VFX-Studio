@@ -20,14 +20,13 @@
   --r-small: 4px;
   --r-tiny: 2px;
   --r-orb: 18px;
-  /* Type (DESIGN.md §3): small labels and badges, secondary lines, the UI's 13 px, card titles, dialog headings, and
-   * the welcome screen's one large line. */
+  /* Type (DESIGN.md §3): small labels and badges, secondary lines, the UI's 13 px, card titles, dialog headings.
+   * The home screen's own sizes: styles/home.css. */
   --fs-ui: 13px;
   --fs-small: 12px;
   --fs-tiny: 11px;
   --fs-title: 14px;
   --fs-head: 15px;
-  --fs-display: 40px;
   /* Space (DESIGN.md §3): one scale for the gaps between parts. */
   --sp-1: 4px;
   --sp-2: 8px;
@@ -643,15 +642,23 @@ textarea {
   display: flex;
   align-items: center;
 }
+/* Whole or not at all: where the words do not fit they wrap under the edge. */
 .tl-hint {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   overflow: hidden;
-  text-align: right;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-small);
   color: var(--tl-header-ink-3);
+}
+.tl-hint::before {
+  content: '';
+  height: 100%;
 }
 .tl-zoom {
   width: 110px;
@@ -914,7 +921,7 @@ textarea {
 /* Its name and colour (a double click). */
 .menu.mark-popover {
   box-sizing: border-box;
-  width: 248px;
+  width: 264px;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -1477,135 +1484,6 @@ button.danger,
 button.danger:hover:not(:disabled) {
   color: var(--cue-ink);
   font-weight: 600;
-}
-
-/* Welcome (no project open) --------------------------------------------------------------------------------------- */
-/* The page itself never scrolls: the start column stays put and only the recent list scrolls, inside its column
- * (the user's call, 2026-12-09). The start column sits in the middle row, centred; the recent column starts level
- * with it and grows down into the room below (Show all never re-centres it), scrolling once it reaches the end. */
-.welcome {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: minmax(0, 440px) minmax(0, 420px);
-  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
-  justify-content: center;
-  align-items: center;
-  gap: 0 64px;
-  padding: 48px 24px;
-}
-/* No recent projects: what to start stands alone in the middle. */
-.welcome:not(:has(> .welcome-recent)) {
-  grid-template-columns: minmax(0, 440px);
-}
-.welcome-start h1 {
-  margin: 0 0 10px;
-  line-height: 1.15;
-}
-.welcome-start p {
-  color: var(--ink-2);
-  font-size: var(--fs-title);
-  /* In em, not ch: a ch is a Latin digit, so Korean lines broke at about half the width. */
-  max-width: 24em;
-  text-wrap: pretty;
-}
-.welcome-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 24px 0 12px;
-}
-.welcome-actions button {
-  font-size: var(--fs-title);
-  white-space: nowrap;
-}
-.welcome-start .prompt input {
-  width: 100%;
-  min-width: 0;
-}
-.welcome-start {
-  grid-row: 2;
-}
-/* The two halves are one block: the first recent card starts level with the logo, its heading above it. The column takes
- * the start column's rows, so Show all grows the list down (scrolling inside), never up. */
-.welcome-recent {
-  grid-row: 1 / 4;
-  align-self: stretch;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: subgrid;
-}
-.welcome-recent > h2 {
-  align-self: end;
-}
-.welcome-recent-body {
-  grid-row: 2 / 4;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.welcome-recent-list {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.welcome-recent h2 {
-  margin: 0 0 10px;
-  font-size: var(--fs-ui);
-  font-weight: 600;
-  color: var(--ink-2);
-}
-.welcome-recent ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.welcome-recent li button {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 12px;
-  text-align: left;
-}
-
-.recent-name {
-  font-weight: 600;
-}
-.recent-when {
-  color: var(--ink-3);
-  font-size: var(--fs-small);
-  grid-row: 1;
-  grid-column: 2;
-}
-.recent-dir {
-  color: var(--ink-3);
-  font-size: var(--fs-small);
-  grid-column: 1 / -1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (max-width: 860px) {
-  /* Stacked: the page scrolls as one again. */
-  .welcome {
-    overflow: auto;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-    gap: 32px;
-    align-content: start;
-    align-items: start;
-  }
-  .welcome-start,
-  .welcome-recent {
-    grid-row: auto;
-  }
-  .welcome-recent {
-    display: block;
-  }
-  .welcome-recent-list {
-    overflow-y: visible;
-  }
 }
 
 /* Media tab ------------------------------------------------------------------------------------------------------- */
@@ -3418,11 +3296,6 @@ button.danger:hover:not(:disabled) {
 .dialog.new-project .np-actions button {
   margin-right: 0;
 }
-.recent-format {
-  color: var(--ink-3);
-  font-size: var(--fs-small);
-  grid-column: 1 / -1;
-}
 
 /* An agent-made model in the approval notice and the store ----------------------------------------------------- */
 .recovery li.approval-agent {
@@ -4388,7 +4261,6 @@ input[type='range']:disabled {
 }
 /* Cards and notices inside the panels. */
 .store-card,
-.welcome-recent li button,
 .comments-hint,
 .subagent,
 .vfx-offer {
@@ -4434,87 +4306,6 @@ input[type='range']:disabled {
 }
 .store-card-name {
   font-weight: 650;
-}
-
-/* Welcome: the logo's loop and what to start; recent projects beside it. */
-.welcome {
-  background: var(--panel);
-}
-.welcome-hero {
-  width: 152px;
-  height: 152px;
-  margin: 0 0 28px;
-  /* The icon's own shape. */
-  border-radius: 19%;
-  overflow: hidden;
-  animation: ovs-rise var(--dur-base) var(--ease-out) both;
-}
-.welcome-hero video,
-.welcome-hero .still {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.welcome-hero .still {
-  display: none;
-}
-.welcome-start h1 {
-  font-size: var(--fs-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  animation: ovs-rise var(--dur-base) var(--ease-out) 20ms both;
-}
-.welcome-start p,
-.welcome-actions {
-  animation: ovs-rise var(--dur-base) var(--ease-out) 40ms both;
-}
-.welcome-actions button {
-  padding: 10px 20px;
-}
-.welcome-recent {
-  animation: ovs-rise var(--dur-base) var(--ease-out) 60ms both;
-}
-.welcome-recent ul {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-/* Room inside the scrolling list for the focus ring, the same at both ends (DESIGN.md §4). */
-.welcome-recent-list {
-  --scroll-pad: 4px;
-  padding-inline: 4px 10px;
-  margin: -4px -10px 0 -4px;
-}
-/* The rest (Show all) under the first five, a card's gap apart. */
-.welcome-recent-list .grow-inner > ul {
-  padding-top: 4px;
-}
-.welcome-recent-skel {
-  --skel-h: 62px;
-}
-.welcome-recent li button {
-  padding: 12px 14px;
-}
-/* "Show all (N)" under the five newest: quiet text, not another card. */
-.welcome-more {
-  align-self: flex-start;
-  margin-top: 10px;
-  padding: 4px 6px;
-  background: none;
-  color: var(--ink-2);
-}
-.welcome-more:hover:not(:disabled) {
-  background: none;
-  color: var(--ink);
-}
-@media (prefers-reduced-motion: reduce) {
-  .welcome-hero video {
-    display: none;
-  }
-  .welcome-hero .still {
-    display: block;
-  }
 }
 
 /* Empty panels: an icon over what to do next (EmptyState.tsx). */
@@ -4958,6 +4749,10 @@ input[type='range']:disabled {
   justify-content: flex-end;
   gap: 8px;
 }
+/* The gap is the row's, and the last button ends where everything above it ends. */
+.dialog .confirm-actions button {
+  margin-right: 0;
+}
 
 /* ---------- Conversations in the agent window (spec: 2026-12-08-agent-conversations-design.md) ----------
  * The list: quiet rows that light up on hover, the open one chosen; delete shows on hover and
@@ -5184,18 +4979,6 @@ option:disabled {
 .transport-hint:empty {
   display: none;
 }
-/* The preview's volume, at the right end of the transport. */
-.transport-group.transport-volume {
-  gap: 6px;
-  padding-right: 14px;
-}
-.transport-volume input[type='range'] {
-  width: 96px;
-}
-.transport-volume button[aria-pressed='true'] {
-  color: var(--ink-3);
-}
-
 /* The agent window being moved: lifted a little, the hand closed; it glides by transform (AgentDock.tsx). */
 .agent-dock.dragging {
   cursor: grabbing;

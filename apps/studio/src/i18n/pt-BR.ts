@@ -1,6 +1,7 @@
 // Português (Brasil). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev (você, short sentences, the infinitive on
 // buttons). The parts that stand in files of their own in English are in pt-BR/parts.ts.
 import type { Messages, WhyParams } from './en'
+import { homePtBR } from './home'
 import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, pausesPtBR, saidPtBR, voicePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
@@ -168,6 +169,7 @@ export const ptBR: Messages = {
     system: 'Sistema',
     dark: 'Escuro',
     light: 'Claro',
+    openingAnimation: 'Animação de inicialização',
     close: 'Fechar',
     developer: 'Desenvolvedor',
     developerMode: 'Modo de desenvolvedor',
@@ -436,16 +438,12 @@ export const ptBR: Messages = {
     record: 'Gravar',
     openProject: 'Abrir projeto',
     newProject: 'Novo projeto',
-    tagline: 'Edite vídeos junto com seu agente de IA.',
-    recent: 'Recentes',
     recentProjects: 'Projetos recentes',
     missing: 'Movido ou excluído',
     today: 'Hoje',
     yesterday: 'Ontem',
     daysAgo: (x) => `há ${n(x, 'dia', 'dias')}`,
-    format: (width, height, fps) => `${width}×${height} · ${f.num(fps, 3)} fps`,
     showAll: 'Mostrar todos',
-    showFewer: 'Mostrar menos',
   },
 
   saves: {
@@ -1233,7 +1231,7 @@ export const ptBR: Messages = {
   usage: {
     group: 'Este PC',
     gpu: 'GPU',
-    vram: 'Memória da GPU',
+    vram: 'VRAM',
     cpu: 'CPU',
     ram: 'RAM',
     gpuBusy: (name, percent) => `GPU: ${name}, ${f.percent(percent)} em uso`,
@@ -1974,7 +1972,7 @@ export const ptBR: Messages = {
       splitItem: 'Dividir',
       trimItem: 'Aparar',
     },
-    run: (agent, x, name, description) => `${agent ? 'Execução do agente' : 'Execução'} nº ${x} (${name}): ${description}`,
+    run: (agent, x, name, description) => (agent ? `Execução do agente nº ${x} (${name}): ${description}` : `${name}: ${description}`),
     edits: (x) => n(x, 'edição', 'edições'),
     empty: 'Nada ainda.',
     undo: 'Desfazer',
@@ -2156,6 +2154,7 @@ export const ptBR: Messages = {
   cuts: cutsPtBR,
   filters: filtersPtBR,
   noise: noisePtBR,
+  home: homePtBR,
   timelines: timelinesPtBR,
   voice: voicePtBR,
   said: saidPtBR,
@@ -2401,6 +2400,7 @@ export const ptBR: Messages = {
     details: 'Detalhes',
     unreachable: 'O OVS não está respondendo. Espere um pouco e tente de novo. Se continuar, feche o OVS e abra de novo.',
     agentHolds: 'Um agente está alterando isto agora. Tente de novo quando ele terminar.',
+    agentLeft: 'O agente terminou antes de isto ficar pronto, então seu vídeo ficou como estava. Peça a ele para fazer de novo.',
     heldElsewhere: 'Isto está sendo alterado em outra janela agora. Tente de novo em instantes.',
     gone: 'Isto não está mais aqui: foi removido ou movido nesse meio-tempo.',
     noProjectThere: (folder) => `Não há nenhum projeto do OVS nesta pasta: ${folder}`,

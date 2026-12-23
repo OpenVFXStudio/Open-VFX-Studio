@@ -106,3 +106,7 @@ export const typedNumber = (text: string): number => {
   const n = typed === '' ? NaN : Number(typed.replace(/^([+-]?\d*),(\d*)$/, '$1.$2'))
   return Number.isFinite(n) ? n : NaN
 }
+
+const signs = new Intl.Segmenter('en', { granularity: 'grapheme' })
+/** The letters of a text as a reader counts them: an emoji, or a letter with its marks, is one. */
+export const letters = (text: string): string[] => [...signs.segment(text)].map((g) => g.segment)

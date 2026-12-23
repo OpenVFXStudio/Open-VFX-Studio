@@ -1,0 +1,468 @@
+/* The home screen (home/Home.tsx). Large type, colour and motion are free here only (DESIGN.md, the home screen); the values
+ * of its look are these, and home/stage/shaders.ts and home/mood.ts for what is drawn. The same in dark and light: its walls are the green screen and
+ * the person's own picture. */
+:root {
+  --home-green: #0bcf7d;
+  /* Words, buttons and the main button: on the green, and over a picture. */
+  --home-ink: #03170e;
+  --home-btn: #0ab56d;
+  --home-btn-hi: #09a563;
+  --home-over: #fff;
+  --home-over-btn: #1c2623;
+  --home-over-btn-hi: #2c3834;
+  --home-bar-hi: rgba(127, 127, 127, 0.28);
+  --home-shade: linear-gradient(rgba(0, 0, 0, 0.5), transparent 14%, transparent 56%, rgba(0, 0, 0, 0.62) 82%, rgba(0, 0, 0, 0.72));
+  --home-film: #000;
+  --home-film-faint: #333;
+  --home-letter: #f4f0dc;
+  --home-letter-side: 0 0.012em 0 #b9b6a4, 0 0.026em 0 #8d8b7d, 0 0.06em 0.11em rgba(0, 0, 0, 0.5);
+  --home-letter-edge: #a3a192;
+  --home-letter-shadow: rgba(0, 0, 0, 0.5);
+  /* All of it grows with the window. */
+  --fs-home: clamp(12px, min(1.016vw, 1.625vh), 22px);
+  --fs-invite: clamp(28px, min(3.35vw, 5.4vh), 80px);
+}
+.home {
+  --edge: clamp(18px, 2.5vw, 44px);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--home-green);
+  font-size: var(--fs-home);
+  user-select: none;
+}
+/* The title bar is part of the wall. */
+.studio:has(> .home) > .project-bar {
+  position: relative;
+  z-index: 2;
+  background: none;
+  border-bottom-color: transparent;
+}
+.studio:has(> .home) > .project-bar :is(.brand, .menu-title, .window-button) {
+  color: var(--home-ink);
+  transition: color 0.16s;
+}
+.studio:has(> .home) > .project-bar :is([data-over].brand, [data-over] .menu-title, [data-over] .window-button) {
+  color: var(--home-over);
+}
+.studio:has(> .home) > .project-bar :is(.menu-title:hover, .menu-title.open, .window-button:not(.close):hover) {
+  background: var(--home-bar-hi);
+}
+/* All projects lie over the wall: the bar over them is the ordinary one. */
+.studio:has(.home-all) > .project-bar {
+  background: var(--head);
+}
+.studio:has(.home-all) > .project-bar :is(.brand, [data-over].brand, .menu-title, [data-over] .menu-title, .window-button, [data-over] .window-button) {
+  color: var(--ink);
+}
+/* Read out, not seen. */
+.home-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The wall */
+.home-wall,
+.home-picture,
+.home-shade,
+.home-film {
+  position: absolute;
+  inset: 0;
+}
+.home-picture {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 42%;
+}
+.home-shade {
+  background: var(--home-shade);
+}
+.home-film path {
+  fill: none;
+  stroke: var(--home-film);
+  stroke-width: var(--film);
+}
+/* What the masks keep (white) and cut out (black). */
+.home-film .edge {
+  stroke: var(--home-over);
+}
+.home-film .inner {
+  stroke-width: calc(var(--film) * 0.7);
+}
+.home-film .holes {
+  stroke-width: calc(var(--film) * 0.9);
+  stroke-dasharray: calc(var(--film) * 0.085) calc(var(--film) * 0.115);
+}
+.home-film .lines {
+  stroke: var(--home-over);
+  stroke-width: calc(var(--film) * 0.72);
+  stroke-dasharray: calc(var(--film) * 0.055) calc(var(--film) * 1.23);
+}
+.home-film .body {
+  fill: var(--home-film);
+}
+.home-name {
+  position: absolute;
+  transform: translate(-50%, -52%);
+  color: var(--home-letter);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  text-shadow: var(--home-letter-side);
+}
+svg.home-name {
+  overflow: visible;
+  transform: translate(-50%, -50%);
+  fill: currentColor;
+  filter: drop-shadow(0 0.016em 0 var(--home-letter-edge)) drop-shadow(0 0.05em 0.06em var(--home-letter-shadow));
+}
+/* The same wall, drawn (home/stage). */
+.home-gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* The way into the editor: over it, never in its way (home/enter.ts). */
+.home-enter {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.home-enter > :is(img, canvas:not(.home-gl)) {
+  position: absolute;
+  max-width: none;
+}
+
+/* What stands on it: dark on the green, white on a picture; no glass. */
+.home [data-block] {
+  --fg: var(--home-ink);
+  --btn: var(--home-btn);
+  --btn-hi: var(--home-btn-hi);
+  --go: var(--home-ink);
+  --go-fg: var(--home-over);
+  color: var(--fg);
+  transition: color 0.16s, background-color 0.16s;
+}
+.home [data-block][data-over] {
+  --fg: var(--home-over);
+  --btn: var(--home-over-btn);
+  --btn-hi: var(--home-over-btn-hi);
+  --go: var(--home-green);
+  --go-fg: var(--home-ink);
+}
+.home :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.home-go,
+.home-go:hover:not(:disabled) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  height: 3em;
+  padding: 0 1.3em;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--go);
+  font-size: 1.32em;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.home .home-go {
+  transition: none;
+  color: var(--go-fg);
+}
+.home-go:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.home .home-go:focus-visible {
+  outline-color: var(--fg);
+}
+.home-go svg {
+  width: 0.95em;
+  height: 0.95em;
+  fill: currentColor;
+}
+/* While the program opens, the wall stands alone; its words and buttons come once the window is seen (home/opening.ts). */
+.home[data-waits='yes'] [data-block],
+.home[data-waits='yes'] .home-name {
+  opacity: 0;
+}
+.home[data-waits='comes'] [data-block],
+.home[data-waits='comes'] .home-name {
+  animation: ovs-fade 420ms var(--ease-out);
+}
+/* No transition, not even the 1 ms that reduced motion gives everything: the name's room is measured from it at once. */
+.home-star {
+  transition-property: none;
+  position: absolute;
+  left: var(--edge);
+  right: var(--edge);
+  bottom: calc(var(--edge) * 0.7 + 11.7em);
+  display: flex;
+  align-items: center;
+  gap: 1.4em;
+  min-height: 3.96em;
+}
+.home-facts {
+  display: flex;
+  gap: 1.1em;
+  margin: 0;
+  font-size: 1.04em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.home-facts span + span {
+  opacity: 0.84;
+}
+.home-foot {
+  position: absolute;
+  left: var(--edge);
+  right: calc(var(--edge) + 72px);
+  bottom: calc(var(--edge) * 0.7);
+  display: flex;
+  align-items: flex-end;
+  gap: 2em;
+}
+.home-shelf {
+  flex: 1;
+  min-width: 0;
+  min-height: 10.4em;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.home-shelf li,
+.home-all li {
+  flex: none;
+}
+.home-shelf ul,
+.home-all ul {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-card,
+.home-card:hover:not(:disabled) {
+  display: grid;
+  justify-items: start;
+  --high: 6.54em;
+  width: calc(var(--high) * max(0.95, var(--shape)));
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.home-shot {
+  position: relative;
+  display: block;
+  height: var(--high);
+  aspect-ratio: var(--shape);
+  margin-bottom: 0.5em;
+  overflow: hidden;
+  border-radius: var(--r-small);
+  background: var(--home-over-btn);
+}
+.home-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.home-card:is(:hover, [aria-current], :focus-visible) .home-shot {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.home .home-card:focus-visible {
+  outline: none;
+}
+.home-card.is-gone .home-shot {
+  opacity: 0.5;
+}
+.home-card-name,
+.home-card-when {
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-card-name {
+  font-weight: 700;
+}
+.home-card-when {
+  font-size: 0.93em;
+  opacity: 0.84;
+}
+.home-begin {
+  flex: none;
+  display: flex;
+  gap: 0.45em;
+  height: 3.3em;
+}
+.home-btn,
+.home-shapes button,
+.home-btn:hover:not(:disabled),
+.home-shapes button:hover:not(:disabled) {
+  height: 100%;
+  min-height: 0;
+  padding: 0 1.1em;
+  border: 0;
+  background: var(--btn);
+  color: inherit;
+  font-size: inherit;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.home-btn:hover:not(:disabled),
+.home-shapes button:hover:not(:disabled) {
+  background: var(--btn-hi);
+}
+.home-btn {
+  border-radius: var(--r-card);
+}
+.home-shapes {
+  display: flex;
+  gap: 2px;
+}
+.home-shapes button,
+.home-shapes button:hover:not(:disabled) {
+  display: grid;
+  place-items: center;
+  width: 3.4em;
+  padding: 0;
+}
+.home-shapes button {
+  border-radius: 0;
+}
+.home-shapes button:first-child {
+  border-start-start-radius: var(--r-card);
+  border-end-start-radius: var(--r-card);
+}
+.home-shapes button:last-child {
+  border-start-end-radius: var(--r-card);
+  border-end-end-radius: var(--r-card);
+}
+.home-shapes i {
+  display: block;
+  width: 2em;
+  height: 1.15em;
+  border: 2px solid currentColor;
+  border-radius: var(--r-tiny);
+}
+.home-shapes i.tall {
+  width: 1em;
+  height: 1.7em;
+}
+.home-shapes i.square {
+  width: 1.4em;
+  height: 1.4em;
+}
+.home-btn.home-more,
+.home-btn.home-more:hover:not(:disabled) {
+  height: 6.54em;
+  max-width: 104px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  white-space: normal;
+}
+.home-more small {
+  font-size: 0.93em;
+  opacity: 0.84;
+}
+
+/* Before the first project */
+.is-first .home-star {
+  display: grid;
+  justify-items: start;
+  gap: 1.3em;
+  bottom: calc(var(--edge) * 0.9);
+  right: calc(var(--edge) + 72px);
+}
+.home-invite {
+  max-width: 11em;
+  text-wrap: balance;
+  margin: 0;
+  font-size: var(--fs-invite);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+.is-first .home-begin {
+  height: 3.96em;
+}
+.is-first .home-go {
+  height: auto;
+}
+
+/* All of them */
+.home-all {
+  position: absolute;
+  z-index: 1;
+  inset: 38px 0 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  color: var(--ink);
+}
+.home-all > header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--edge) var(--sp-2);
+}
+.home-all h2 {
+  margin: 0;
+  font-size: 1.5em;
+  font-weight: 700;
+}
+.home-all input {
+  width: min(320px, 40vw);
+}
+.home-all header button {
+  margin-inline-start: auto;
+}
+.home-all-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-inline: var(--edge);
+  --scroll-end: 80px;
+}
+.home-all ul {
+  flex-wrap: wrap;
+  gap: 22px 18px;
+  padding-top: 4px;
+}
+.home-all .home-card,
+.home-all .home-card:hover:not(:disabled) {
+  --high: 8.6em;
+}
+.home-all .home-shot {
+  background: var(--raised);
+}
+@media (prefers-reduced-motion: reduce) {
+  .home [data-block],
+  .studio:has(> .home) > .project-bar * {
+    transition: none;
+  }
+}

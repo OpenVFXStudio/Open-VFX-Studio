@@ -690,6 +690,30 @@ fn a_summary_lists_the_file_names_of_the_assets_its_entry_added() {
     assert_eq!(last["files"], json!(["a, b.png", "clip 2.mp4"]));
 }
 
+/// An edit that only marks a part of a file changes nothing on the timeline: whoever undoes must know that, and which file.
+#[test]
+fn a_summary_names_the_file_whose_marks_are_all_its_entry_changed() {
+    let mut s = Session::new();
+    s.edit(
+        &human(),
+        "Import",
+        vec![json!({ "op": "addAsset", "asset": asset("i1", 30) })],
+        None,
+    );
+    let marks =
+        json!({ "op": "setAsset", "asset": "i1", "patch": { "marks": { "in": 0.2, "out": 0.5 } } });
+    let named = json!({ "op": "setAsset", "asset": "i1", "patch": { "name": "A" } });
+    s.edit(&human(), "Mark part of a file", vec![marks.clone()], None);
+    s.edit(&human(), "Rename", vec![named.clone()], None);
+    s.edit(&human(), "Both", vec![marks, named], None);
+    let all = serde_json::to_value(s.history.summaries()).unwrap();
+    let said: Vec<_> = (all.as_array().unwrap().iter())
+        .map(|e| e["marks"].as_str())
+        .collect();
+    // (The first is the session's own.)
+    assert_eq!(said, [None, None, Some("i1"), None, None]);
+}
+
 // --- toJSON -------------------------------------------------------------------------------------------------
 
 #[test]

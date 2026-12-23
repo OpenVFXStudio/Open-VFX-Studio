@@ -1166,6 +1166,22 @@ function history() {
     wr.undo({ entryId: rb.id })
     wr.undo({ entryId: wr.entries.at(-1)!.id })
     hist(F, 'edit A, edit B, undo B, redo B: undoing A still conflicts', wr, { entryId: ra.id }, { check: (e) => assertEq(e.conflicts, ['c1']) })
+    // Back, forward and back again: B's undo was itself undone, and that redo undone too. Nothing of B is left.
+    const redone = wr.entries.at(-1)!
+    wr.undo({ entryId: redone.id })
+    hist(F, 'edit A, edit B, undo B, redo B, undo B: undoing A is conflict free', wr, { entryId: ra.id }, { check: (e) => assertEq(e.conflicts, []) })
+    wr.undo({ entryId: wr.entries.at(-1)!.id })
+    hist(F, 'B redone a second time: undoing A conflicts again', wr, { entryId: ra.id }, { check: (e) => assertEq(e.conflicts, ['c1']) })
+    // The same for a redo: A and B undone, A redone, undone and redone. B can still be redone.
+    const wq = new World()
+    wq.apply([quieter(-3)], human, 'edit A', null)
+    const qa = wq.entries.at(-1)!
+    const qb = wq.apply([quieter(-6)], human, 'edit B', null)
+    wq.undo({ entryId: qb.id })
+    const undidB = wq.entries.at(-1)!
+    wq.undo({ entryId: qa.id })
+    for (let i = 0; i < 3; i++) wq.undo({ entryId: wq.entries.at(-1)!.id })
+    hist(F, 'A undone, redone, undone, redone: redoing B is conflict free', wq, { entryId: undidB.id }, { check: (e) => assertEq(e.conflicts, []) })
     // A forced undo that left the clip out did not undo the later edit on it.
     const wf = new World()
     const fa = wf.apply([quieter(-3)], human, 'edit A', null)
