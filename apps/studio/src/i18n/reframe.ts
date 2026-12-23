@@ -152,7 +152,7 @@ export const reframeFr: Reframe = {
     blur: 'Montre l’image entière de ce plan et remplit les bandes avec l’image floutée',
   },
   pointing: 'Tracez un cadre autour de ce qui reste, ou cliquez dessus.',
-  working: (percent) => `Recadrage en cours : ${percent}`,
+  working: (percent) => `Recadrage en cours : ${percent}`,
   done: 'Recadrage terminé.',
   apart: (times) => `Deux personnes sont trop éloignées pour ce format (${times}).`,
   nobody: (times) => `Personne n’a été trouvé, rien n’a changé à cet endroit (${times}).`,
@@ -165,7 +165,7 @@ export const reframeFr: Reframe = {
     NothingOver: 'Tous les clips tiennent déjà dans le cadre.',
     Turned: 'Ce clip est tourné. Remettez d’abord sa rotation à 0.',
     NotThere: 'Placez d’abord la tête de lecture sur le clip.',
-    NothingToHold: 'Il y a trop peu de détails à cet endroit. Choisissez-en un avec un bord net, ou utilisez « Désigner ».',
+    NothingToHold: 'Il y a trop peu de détails à cet endroit. Choisissez-en un avec un bord net, ou utilisez « Désigner ».',
     LostAtOnce: 'Suivi perdu dès l’image suivante. Choisissez une zone plus grande.',
   },
 }
