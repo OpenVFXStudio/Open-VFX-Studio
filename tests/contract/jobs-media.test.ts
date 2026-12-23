@@ -87,7 +87,8 @@ describe.skipIf(skipUnless(hasFfmpeg))('media: import, jobs, frames', { concurre
 
   // Relies on: the jobs started by the imports above.
   it('GET /api/jobs/:id returns one job with state, progress and log; 404 for unknown', async () => {
-    const [first] = await jobsOf()
+    // Not simply the newest: that one may still run on a slower computer.
+    const first = await until('a finished job', async () => (await jobsOf()).find((j) => j.state === 'done'))
     const r = await core.api('GET', `/api/jobs/${first.id}`)
     expect(r.status).toBe(200)
     expect(r.json).toMatchObject({ id: first.id, kind: first.kind, label: expect.any(String), state: 'done', progress: 1, error: null, log: expect.any(Array), createdAt: expect.any(Number), endedAt: expect.any(Number) })
