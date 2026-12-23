@@ -62,17 +62,19 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
     setThrough(next)
   }
   const cut = async () => {
-    const s = useStudio.getState()
-    const now = sequenceNow()
-    if (!now || !s.project || agentBusy(s)) return
+    const asked = sequenceNow()?.id
+    if (!asked || agentBusy(useStudio.getState())) return
     onClose()
     const tracks = [...through]
     // Each edge where it is quietest beside the words. Without an answer the lines' own times do.
-    const heard = await api.post<{ ranges: Range[] }>('/api/audio/cut-edges', { sequence: now.id, ranges, tracks }).catch(() => null)
+    const heard = await api.post<{ ranges: Range[] }>('/api/audio/cut-edges', { sequence: asked, ranges, tracks }).catch(() => null)
+    const s = useStudio.getState()
+    const now = sequenceNow()
+    if (now?.id !== asked || !s.project || agentBusy(s)) return
     const at = heard?.ranges.length ? heard.ranges : ranges
     let plan: Plan
     try {
-      plan = cutRanges({ project: s.project!, sequences: s.sequences }, now.id, at, { tracks, soft: true })
+      plan = cutRanges({ project: s.project, sequences: s.sequences }, now.id, at, { tracks, soft: true })
     } catch (e) {
       return note(plainError(e, m))
     }
