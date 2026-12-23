@@ -52,7 +52,6 @@ export const CAPTION_DEFAULTS = {
 /** The size words get in a frame when none is set: the same share of its shorter side. */
 export const captionSize = (width: number, height: number): number => Math.round(Math.min(width, height) * 0.052)
 
-
 export type ShownLook = Required<{ [K in keyof Look]: NonNullable<Look[K]> }>
 
 /** Every field as it is drawn. */
