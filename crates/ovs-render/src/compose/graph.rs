@@ -23,7 +23,7 @@ use crate::captions::{CaptionFile, key_of};
 use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
 use crate::speed_media::frame_pts;
-use ovs_media::{GridRead, grid_read, grid_read_held};
+use ovs_media::{GridRead, grid_lead, grid_read, grid_read_held, lead_of};
 
 /// Clears a frame's colour and washes (for a scene layer, whose chain has neither).
 fn without_look(v: &mut FrameValues) {
@@ -188,23 +188,26 @@ struct Mapped {
     first: i64,
     span: i64,
     pts: Vec<i64>,
+    /// How many frames early it is read ([`lead_of`]).
+    lead: i64,
 }
 
 impl Mapped {
     /// `files[t]`: the file frame output frame `t` shows (never decreasing; at least one).
-    fn new(file: &str, files: &[i64]) -> Mapped {
+    fn new(file: &str, files: &[i64], lead: i64) -> Mapped {
         let first = files[0];
         Mapped {
             file: file.to_string(),
             first,
             span: files[files.len() - 1] - first + 1,
             pts: frame_pts(files, first),
+            lead,
         }
     }
 
     /// Its file frames on the grid from the file's start ([`grid_read_held`]), and two more.
     fn grid(&self, fps: f64) -> GridRead {
-        grid_read_held(self.first, self.span + 2, fps)
+        grid_read_held(self.first, self.span + 2, fps, self.lead)
     }
 
     fn input(&self, fps: f64) -> Vec<String> {
@@ -514,11 +517,17 @@ pub(crate) fn source_part(
         }),
     };
     // No source frame after the last picture: its sound goes on, and it stands still.
-    let last = match &l.source {
-        LayerSource::File { file, .. } => o.readings.get(file).and_then(|r| r.until),
+    let reading = match &l.source {
+        LayerSource::File { file, .. } => o.readings.get(file),
         _ => None,
-    }
-    .map_or(i64::MAX, |end| ovs_media::last_frame(end, fps));
+    };
+    let last =
+        (reading.and_then(|r| r.until)).map_or(i64::MAX, |end| ovs_media::last_frame(end, fps));
+    // What OVS makes itself has every frame; only the user's own file can be sparse.
+    let (lead, own_lead) = (
+        grid_lead(fps),
+        lead_of(reading.is_some_and(|r| r.sparse), fps),
+    );
     let reverse = l.time_map().is_some_and(|tm| tm.reverse());
     let files = if reverse && shown.as_ref().is_some_and(|s| s.len() > 1) {
         Some(
@@ -536,10 +545,11 @@ pub(crate) fn source_part(
         (Some(s), Some(f)) => Some(Mapped::new(
             &f.clip.file,
             &s.iter().map(|&n| f.clip.end - 1 - n).collect::<Vec<_>>(),
+            lead,
         )),
         (Some(s), None) if s.len() > 1 => {
             let read: Vec<i64> = s.iter().map(|&n| n.min(last)).collect();
-            Some(Mapped::new(&file, &read))
+            Some(Mapped::new(&file, &read, own_lead))
         }
         _ => None,
     };
@@ -554,7 +564,7 @@ pub(crate) fn source_part(
     // before its last frame; `enable` cuts what is extra. Where the file has no more pictures, its last one is held.
     let straight = (mapped.is_none() && !image && !scene).then(|| {
         let first = (js_round(in_sec * fps) as i64).min(last);
-        grid_read_held(first, end - start + 2, fps)
+        grid_read_held(first, end - start + 2, fps, own_lead)
     });
     let mut inputs: Vec<Vec<String>> = vec![];
     let mut args: Vec<String> = if o.alpha_files.contains(&file) {
@@ -594,9 +604,7 @@ pub(crate) fn source_part(
     // one frame early, so the layer ran out a frame before its window closed and that frame was black.
     let setpts = format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)");
     chain.push(setpts.clone());
-    if let LayerSource::File { file: own, .. } = &l.source
-        && o.readings.get(own).is_some_and(|r| r.oblong)
-    {
+    if reading.is_some_and(|r| r.oblong) {
         chain.push(ovs_media::SQUARE_PIXELS.into());
     }
     let read = match &l.source {
@@ -648,11 +656,11 @@ pub(crate) fn source_part(
                                 what: " (mask)",
                             })?;
                         let js: Vec<i64> = s[ka..kb].iter().map(|&n| rm.end - 1 - n).collect();
-                        Mapped::new(&rm.file, &js)
+                        Mapped::new(&rm.file, &js, lead)
                     }
                     None => {
                         let js: Vec<i64> = s[ka..kb].iter().map(|&n| n - win.from).collect();
-                        Mapped::new(&m.file, &js)
+                        Mapped::new(&m.file, &js, lead)
                     }
                 };
                 inputs.push(mm.input(fps));
@@ -776,7 +784,7 @@ fn beneath_part(vi: &mut usize, parts: &mut Vec<String>, idx: usize) -> SourcePa
 fn effect_part(o: &GraphOptions, idx: usize, start: i64, end: i64, f: &EffectFile) -> SourcePart {
     let fps_s = js_num(o.fps);
     let at = start + o.range.start - f.clip_start - f.first;
-    let g = grid_read_held(at, end - start + 2, o.fps);
+    let g = grid_read_held(at, end - start + 2, o.fps, grid_lead(o.fps));
     let mut chain = g.filters;
     chain.extend([
         format!("setpts=PTS-STARTPTS+{start}/({fps_s}*TB)"),

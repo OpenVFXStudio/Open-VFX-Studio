@@ -87,7 +87,7 @@ impl Hint {
     /// From the picture as it is shown to the pixels a model gets when it decodes `file`: other ones when they are not
     /// square.
     fn decoded(mut self, file: &Path) -> Self {
-        if let Some(s) = ovs_media::picture_sizes(file).filter(|s| s.shown != s.decoded) {
+        if let Some(s) = ovs_media::picture_facts(file).filter(|s| s.shown != s.decoded) {
             let x = f64::from(s.decoded.0) / f64::from(s.shown.0);
             let y = f64::from(s.decoded.1) / f64::from(s.shown.1);
             self.r#box = self.r#box.map(|b| [b[0] * x, b[1] * y, b[2] * x, b[3] * y]);

@@ -27,6 +27,10 @@ pub struct Probe {
     pub height: Option<u32>,
     pub has_audio: bool,
     pub vfr: bool,
+    /// Its pictures may come unevenly, a second or more apart: `vfr`, or a format whose header does not say (what a
+    /// screen recorder writes while the screen stands still).
+    #[serde(skip)]
+    pub sparse: bool,
     /// Where the video ends, in seconds of the file: before the file's end when its sound goes on longer. `None` when
     /// the file does not say (what a browser records) or is no video.
     #[serde(skip)]
@@ -145,22 +149,24 @@ pub async fn probe(file: &Path) -> Result<Probe> {
 }
 
 /// The size the picture of the video `file` is shown at ([`Probe::shown`]); `None` when it cannot be read. The project
-/// keeps the stored size of a file, so whoever measures on the picture asks here ([`picture_sizes`]).
+/// keeps the stored size of a file, so whoever measures on the picture asks here ([`picture_facts`]).
 pub fn shown_size(file: &Path) -> Option<(u32, u32)> {
-    picture_sizes(file).map(|s| s.shown)
+    picture_facts(file).map(|s| s.shown)
 }
 
-/// The sizes of a video's picture: [`Probe::shown`] and [`Probe::decoded`].
+/// What is asked of a video's picture again and again: [`Probe::shown`], [`Probe::decoded`] and [`Probe::sparse`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PictureSizes {
+pub struct PictureFacts {
     pub shown: (u32, u32),
     pub decoded: (u32, u32),
+    /// [`Probe::sparse`].
+    pub sparse: bool,
 }
 
-/// The sizes of the video `file`. Waits for ffprobe the first time (a few hundredths of a second); the answer is kept
+/// The facts of the video `file`. Waits for ffprobe the first time (a few hundredths of a second); the answer is kept
 /// while the file stays as it is.
-pub fn picture_sizes(file: &Path) -> Option<PictureSizes> {
-    type Known = HashMap<(PathBuf, u64, Option<SystemTime>), Option<PictureSizes>>;
+pub fn picture_facts(file: &Path) -> Option<PictureFacts> {
+    type Known = HashMap<(PathBuf, u64, Option<SystemTime>), Option<PictureFacts>>;
     static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
     let known = || KNOWN.lock().unwrap_or_else(|p| p.into_inner());
     let m = std::fs::metadata(file).ok()?;
@@ -177,9 +183,10 @@ pub fn picture_sizes(file: &Path) -> Option<PictureSizes> {
     let out = c.args(PROBE_ARGS).arg(file).stdin(Stdio::null()).output();
     let said = String::from_utf8_lossy(&out.ok()?.stdout).into_owned();
     let sizes = parse_probe(&said).ok().and_then(|p| {
-        Some(PictureSizes {
+        Some(PictureFacts {
             shown: p.shown()?,
             decoded: p.decoded()?,
+            sparse: p.sparse,
         })
     });
     known().get_or_insert_default().insert(key, sizes);
@@ -260,6 +267,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             height: None,
             has_audio,
             vfr: false,
+            sparse: false,
             pictures_end: None,
             alpha: false,
             rotated: false,
@@ -301,6 +309,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         height: dim("height"),
         has_audio,
         vfr,
+        sparse: !is_image && (vfr || format_name.contains("matroska") || format_name == "gif"),
         pictures_end: (!is_image).then(|| pictures_end(v, fmt)).flatten(),
         alpha: has_alpha(v),
         rotated: rotations(v).any(|deg| deg.rem_euclid(360.0) != 0.0),

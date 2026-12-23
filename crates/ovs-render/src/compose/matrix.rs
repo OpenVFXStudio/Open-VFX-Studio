@@ -56,6 +56,9 @@ pub struct Reading {
     /// Its pixels are not square: the picture is made as wide or high as it is shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub oblong: bool,
+    /// Its pictures may be a second or more apart ([`ovs_media::lead_of`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sparse: bool,
 }
 
 /// How the clips among `layers` are read, by their own file: those that are not in it, with [`READ`]. One that cannot be
@@ -83,13 +86,15 @@ pub async fn readings<'a>(
             _ => own,
         };
         let until = pictures_until(Path::new(file)).await;
-        let oblong = (seen(Path::new(file)).await).is_some_and(|p| p.pixel_shape != 1.0);
-        (file, own, of_proxy, until, oblong)
+        let seen = seen(Path::new(file)).await;
+        let oblong = seen.as_ref().is_some_and(|p| p.pixel_shape != 1.0);
+        let sparse = seen.is_some_and(|p| p.sparse);
+        (file, own, of_proxy, until, oblong, sparse)
     }))
     .await;
     let mut out = HashMap::new();
-    for (file, own, of_proxy, until, oblong) in asked {
-        if own != Colours::Said || until.is_some() || oblong {
+    for (file, own, of_proxy, until, oblong, sparse) in asked {
+        if own != Colours::Said || until.is_some() || oblong || sparse {
             let reading = Reading {
                 own_file: own.read(None)?,
                 proxy: of_proxy.read(None)?,
@@ -101,6 +106,7 @@ pub async fn readings<'a>(
                 },
                 until,
                 oblong,
+                sparse,
             };
             out.insert(file.to_string(), reading);
         }

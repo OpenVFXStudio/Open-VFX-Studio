@@ -42,6 +42,7 @@ mod scene_examples;
 mod scene_net;
 mod smoke;
 mod sound;
+mod sparse_pictures;
 mod speed_media;
 mod speed_sound;
 mod square_pixels;

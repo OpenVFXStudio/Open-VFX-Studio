@@ -90,6 +90,10 @@ async fn reversed_dest(
         // Those made before left out what comes after the last picture.
         parts.push(b"held".into());
     }
+    if ovs_media::probe(src).await?.sparse {
+        // Those made before have the picture after a still stretch too early.
+        parts.push(b"sparse".into());
+    }
     if hdr || alpha {
         // Those made before kept the HDR signal, in eight bits; one with transparency was not read exactly.
         parts.push(b"709".into());

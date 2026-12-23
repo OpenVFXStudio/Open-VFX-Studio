@@ -10,7 +10,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use crate::bin::{ffmpeg_path, os};
-use crate::grid::grid_read;
+use crate::grid::{grid_read_led, lead_of};
 use crate::{CancellationToken, MediaError, Result};
 
 /// The longest side pictures are measured at: enough for a twentieth of a pixel there, a fifth in full HD.
@@ -41,7 +41,8 @@ pub(super) async fn grey_frames<S: Send + 'static>(
     if n < 1 {
         return Ok((state, 0));
     }
-    let grid = grid_read(from, n + 2, fps);
+    let sparse = crate::probe::picture_facts(src).is_some_and(|f| f.sparse);
+    let grid = grid_read_led(from, n + 2, fps, lead_of(sparse, fps));
     let mut vf = grid.filters;
     vf.push(format!("scale={w}:{h}:flags=area"));
     vf.push("format=gray".into());
