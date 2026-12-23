@@ -212,8 +212,7 @@ fn a_slow_drive_never_holds_the_list_up() {
     assert_eq!(then[1].as_ref().map(|s| s.exists), Some(true));
 }
 
-/// The welcome screen shows each recent project's format: `fps`, `width`, `height` from its project.json (null when
-/// the folder no longer holds a project).
+/// The welcome screen shows each recent project's format, also of one whose folder is gone.
 #[tokio::test]
 async fn recent_projects_carry_their_frame_rate_and_size() {
     let core = Core::boot().await;
@@ -224,8 +223,11 @@ async fn recent_projects_carry_their_frame_rate_and_size() {
     )
     .await;
     let g = core.tmp.path().join("Gone");
-    core.post("/api/project/create", json!({ "dir": g, "name": "Gone" }))
-        .await;
+    core.post(
+        "/api/project/create",
+        json!({ "dir": g, "name": "Gone", "fps": 24 }),
+    )
+    .await;
     std::fs::remove_dir_all(&g).ok();
     let list = core.get("/api/recent").await.json()["projects"].clone();
     let vert = list
@@ -245,5 +247,5 @@ async fn recent_projects_carry_their_frame_rate_and_size() {
         .iter()
         .find(|p| p["name"] == "Gone")
         .unwrap();
-    assert_eq!(gone["fps"], serde_json::Value::Null, "{gone}");
+    assert_eq!(gone["fps"], json!(24), "{gone}");
 }
