@@ -57,8 +57,14 @@ pub struct Ask {
 
 /// The person may be this share of the frame away from its middle before it moves: they stay in the middle quarter.
 const ZONE: f64 = 1.0 / 8.0;
+/// Out of it and back within this many seconds, they are not followed as long as they are this share of the frame from
+/// its middle at the most.
+const BRIEF: f64 = 1.0;
+const KEEP: f64 = 0.425;
+/// Its speeds in frame widths a second: it need not be slower than the first, and is never faster than the second.
+const SPEED: (f64, f64) = (0.35, 1.25);
 /// Seconds a change of its speed is spread over.
-const SOFT: f64 = 0.5;
+const SOFT: f64 = 2.0 / 3.0;
 /// Who is taller than this share of the frame has their head kept, this far from its top.
 const TALL: f64 = 0.75;
 const HEAD: f64 = 0.12;
@@ -456,6 +462,9 @@ fn moved(f: &Found, r: &Run, steadying: &Steadying, whole: bool) -> Moved {
             person,
             reach,
             zone: side * ZONE,
+            keep: side * KEEP,
+            brief: (f.fps * BRIEF).round() as usize,
+            speed: (side * SPEED.0 / f.fps, side * SPEED.1 / f.fps),
             soft: (f.fps * SOFT).round() as usize,
         };
         // Shown whole, or not seen in the part the clip shows now: the middle.

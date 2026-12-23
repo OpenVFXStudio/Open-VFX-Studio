@@ -3,6 +3,9 @@
 //!
 //! One axis, in project pixels, one number a frame. The way is the shortest line through the corridor the zone leaves (a
 //! string pulled tight in it): that is what makes it rest, and change its speed as seldom as can be.
+//!
+//! Out and back again in a moment is not followed: then the person only has to stay inside the frame. The frame goes no
+//! faster than that takes, and never faster than its limit.
 
 /// What the frame has to go by on one shot.
 pub struct Shot<'a> {
@@ -12,6 +15,12 @@ pub struct Shot<'a> {
     pub reach: &'a [(f64, f64)],
     /// How far from the frame's middle the person may be before it moves.
     pub zone: f64,
+    /// How far from it they may be while they are out of the zone for a moment: still inside the frame.
+    pub keep: f64,
+    /// Up to how many frames such a moment lasts.
+    pub brief: usize,
+    /// The speeds, in pixels a frame: it need not be slower than the first, and is never faster than the second.
+    pub speed: (f64, f64),
     /// Over how many frames a change of speed is spread.
     pub soft: usize,
 }
@@ -19,22 +28,131 @@ pub struct Shot<'a> {
 /// Where the picture's middle lies on each frame, from the frame's; `None` when nobody was seen at all.
 pub fn way(s: &Shot) -> Option<Vec<f64>> {
     let person = filled(s.person)?;
+    let lasting = lasting(&person, s.brief / 2);
     // Who does not leave the zone is in the frame's middle, or as near it as the picture reaches.
-    let ends = (person.iter()).fold((f64::MAX, f64::MIN), |e, p| (e.0.min(*p), e.1.max(*p)));
+    let ends = (lasting.iter()).fold((f64::MAX, f64::MIN), |e, p| (e.0.min(*p), e.1.max(*p)));
     let middle = -(ends.0 + ends.1) / 2.0;
-    let (lo, hi): (Vec<f64>, Vec<f64>) = (person.iter().zip(s.reach))
-        .map(|(p, &(least, most))| {
-            let on = |v: f64| v.clamp(least, most);
-            (on(-p - s.zone), on(-p + s.zone))
-        })
-        .unzip();
-    let taut = pulled(&lo, &hi, middle);
-    let soft = softened(&taut, s.soft);
-    Some(
-        (soft.iter().zip(s.reach))
-            .map(|(v, &(least, most))| v.clamp(least, most))
-            .collect(),
-    )
+    let on = |v: f64, i: usize| v.clamp(s.reach[i].0, s.reach[i].1);
+    let about = |at: &[f64], far: f64| -> Corridor {
+        (at.iter().enumerate())
+            .map(|(i, p)| (on(-p - far, i), on(-p + far, i)))
+            .unzip()
+    };
+    let zone = about(&lasting, s.zone);
+    let frame = about(&person, s.keep);
+    let mut inside = frame.clone();
+    let mut out = vec![];
+    for _ in 0..TURNS {
+        let speed = (needed(&zone, s.speed.1).max(needed(&inside, s.speed.1))).max(s.speed.0);
+        let speed = speed.min(s.speed.1);
+        let (mut lo, mut hi) = open(&zone, speed).0;
+        let bounds = open(&inside, speed).0;
+        let narrow = |v: &mut [f64]| {
+            for ((v, least), most) in v.iter_mut().zip(&bounds.0).zip(&bounds.1) {
+                *v = v.clamp(*least, *most);
+            }
+        };
+        narrow(&mut lo);
+        narrow(&mut hi);
+        out = softened(&pulled(&lo, &hi, middle), s.soft);
+        // A rounded corner misses what the line just touched: there it has to go farther next time.
+        let mut missed = false;
+        for (i, x) in out.iter_mut().enumerate() {
+            *x = on(*x, i);
+            let (under, over) = (frame.0[i] - *x, *x - frame.1[i]);
+            if under > 0.5 {
+                inside.0[i] = (inside.0[i] + under).min(inside.1[i]);
+                missed = true;
+            }
+            if over > 0.5 {
+                inside.1[i] = (inside.1[i] - over).max(inside.0[i]);
+                missed = true;
+            }
+        }
+        if !missed {
+            break;
+        }
+    }
+    Some(out)
+}
+
+/// The least and the most the frame may be at, one each a frame.
+type Corridor = (Vec<f64>, Vec<f64>);
+/// How often the way is gone over to make up for its rounded corners.
+const TURNS: usize = 4;
+
+/// `v` at `i`, also before its first and after its last: it goes on there as it came, turned about its end.
+fn beyond(v: &[f64], i: isize) -> f64 {
+    let last = v.len() as isize - 1;
+    if i < 0 {
+        2.0 * v[0] - v[(-i).min(last) as usize]
+    } else if i > last {
+        2.0 * v[last as usize] - v[(2 * last - i).max(0) as usize]
+    } else {
+        v[i as usize]
+    }
+}
+
+/// The way of the person without what comes back within `2 * half` frames. What lasts longer stays as it is.
+fn lasting(person: &[f64], half: usize) -> Vec<f64> {
+    if half == 0 {
+        return person.to_vec();
+    }
+    let pad = 2 * half as isize;
+    let long: Vec<f64> = (-pad..person.len() as isize + pad)
+        .map(|i| beyond(person, i))
+        .collect();
+    let each = |v: &[f64], f: fn(f64, f64) -> f64| -> Vec<f64> {
+        (0..v.len())
+            .map(|i| {
+                let near = &v[i.saturating_sub(half)..(i + half + 1).min(v.len())];
+                near.iter().copied().reduce(f).unwrap_or(v[i])
+            })
+            .collect()
+    };
+    let without_peaks = each(&each(&long, f64::min), f64::max);
+    let without_dips = each(&each(&without_peaks, f64::max), f64::min);
+    without_dips[2 * half..2 * half + person.len()].to_vec()
+}
+
+/// The part of a corridor that can be gone through at `speed`, and whether all of it can: where it cannot, the middle of
+/// what would be needed.
+fn open((lo, hi): &Corridor, speed: f64) -> (Corridor, bool) {
+    let slopes = |v: &[f64], by: f64, f: fn(f64, f64) -> f64| {
+        let mut v = v.to_vec();
+        for i in 1..v.len() {
+            v[i] = f(v[i], v[i - 1] + by);
+        }
+        for i in (1..v.len()).rev() {
+            v[i - 1] = f(v[i - 1], v[i] + by);
+        }
+        v
+    };
+    let (mut lo, mut hi) = (slopes(lo, -speed, f64::max), slopes(hi, speed, f64::min));
+    let mut all = true;
+    for (l, h) in lo.iter_mut().zip(&mut hi).filter(|(l, h)| l > h) {
+        all &= *l - *h < 1e-6;
+        let middle = (*l + *h) / 2.0;
+        (*l, *h) = (middle, middle);
+    }
+    ((lo, hi), all)
+}
+
+/// The lowest speed that goes through the corridor, up to `most`.
+fn needed(c: &Corridor, most: f64) -> f64 {
+    let (mut least, mut enough) = (0.0, most);
+    if !open(c, most).1 {
+        return most;
+    }
+    for _ in 0..14 {
+        let half = (least + enough) / 2.0;
+        if open(c, half).1 {
+            enough = half;
+        } else {
+            least = half;
+        }
+    }
+    enough
 }
 
 /// A straight line over every gap; before the first and after the last they stand still.
@@ -123,19 +241,14 @@ fn pulled(lo: &[f64], hi: &[f64], middle: f64) -> Vec<f64> {
     out
 }
 
-/// Every corner spread over about `over` frames: the mean of the mean, so that the speed itself has no step. Near an end
-/// it looks no farther than the end, so nothing is drawn towards it.
+/// Every corner spread over about `over` frames: the mean of the mean, so that the speed itself has no step. Its ends stay
+/// where they are.
 fn softened(v: &[f64], over: usize) -> Vec<f64> {
-    let half = over.div_ceil(4);
+    let half = over.div_ceil(4) as isize;
     let mean = |v: &[f64]| -> Vec<f64> {
-        let mut sums = vec![0.0; v.len() + 1];
-        for (i, x) in v.iter().enumerate() {
-            sums[i + 1] = sums[i] + x;
-        }
-        (0..v.len())
+        (0..v.len() as isize)
             .map(|i| {
-                let r = half.min(i).min(v.len() - 1 - i);
-                (sums[i + r + 1] - sums[i - r]) / (2 * r + 1) as f64
+                (i - half..=i + half).map(|k| beyond(v, k)).sum::<f64>() / (2 * half + 1) as f64
             })
             .collect()
     };
@@ -150,15 +263,27 @@ mod tests {
     const REACH: f64 = (1920.0 * 16.0 / 9.0 - 1080.0) / 2.0;
     const ZONE: f64 = 1080.0 / 8.0;
 
-    fn goes(person: &[Option<f64>]) -> Vec<f64> {
-        let reach = vec![(-REACH, REACH); person.len()];
-        way(&Shot {
+    /// At 24 frames a second.
+    fn shot<'a>(person: &'a [Option<f64>], reach: &'a [(f64, f64)]) -> Shot<'a> {
+        Shot {
             person,
-            reach: &reach,
+            reach,
             zone: ZONE,
-            soft: 15,
-        })
-        .unwrap()
+            keep: KEEP,
+            brief: 24,
+            speed: (16.0, FAST),
+            soft: 16,
+        }
+    }
+    const KEEP: f64 = 460.0;
+    const FAST: f64 = 56.0;
+    fn goes(person: &[Option<f64>]) -> Vec<f64> {
+        way(&shot(person, &vec![(-REACH, REACH); person.len()])).unwrap()
+    }
+    fn fastest(x: &[f64]) -> f64 {
+        x.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f64::max)
     }
     fn seen(n: usize, at: impl Fn(f64) -> f64) -> Vec<Option<f64>> {
         (0..n).map(|i| Some(at(i as f64))).collect()
@@ -196,6 +321,66 @@ mod tests {
     fn someone_near_the_picture_s_edge_is_as_near_the_middle_as_it_reaches() {
         let x = goes(&seen(100, |i| 1173.0 + 5.0 * (i / 9.0).sin()));
         assert!(x.iter().all(|x| (x + REACH).abs() < 1e-6), "{}", x[0]);
+    }
+
+    /// A face measured in a real clip, every second frame: she leans into the camera and back within half a second. The
+    /// frame went 91 px a frame after her, and changed its speed by 27.
+    const LUNGE: [f64; 66] = [
+        -214.0, -305.0, -356.0, -386.0, -375.0, -337.0, -324.0, -323.0, -324.0, -339.0, -361.0,
+        -398.0, -439.0, -479.0, -524.0, -578.0, -629.0, -669.0, -691.0, -697.0, -689.0, -669.0,
+        -633.0, -585.0, -528.0, -465.0, -405.0, -357.0, -314.0, -278.0, -245.0, -222.0, -208.0,
+        -200.0, -185.0, -148.0, -65.0, 49.0, 250.0, 494.0, 838.0, 1117.0, 1225.0, 1038.0, 668.0,
+        358.0, 147.0, -17.0, -108.0, -170.0, -198.0, -206.0, -214.0, -233.0, -259.0, -296.0,
+        -334.0, -380.0, -435.0, -498.0, -558.0, -611.0, -651.0, -680.0, -695.0, -696.0,
+    ];
+
+    #[test]
+    fn a_lunge_out_and_back_does_not_whip_the_frame() {
+        let mut p = vec![None; LUNGE.len() * 2 - 1];
+        for (i, v) in LUNGE.iter().enumerate() {
+            p[2 * i] = Some(*v);
+        }
+        let x = goes(&p);
+        assert!(fastest(&x) < 46.0, "{}", fastest(&x));
+        assert!(jolt(&x) < 11.0, "{}", jolt(&x));
+        // The face stays inside the frame, half of which is 540.
+        assert!(off(&p, &x) < KEEP + 10.0, "{}", off(&p, &x));
+    }
+
+    #[test]
+    fn out_and_back_inside_the_frame_moves_nothing_and_a_move_that_lasts_is_followed() {
+        let out = |frames: f64| {
+            seen(200, move |i| {
+                400.0 * f64::from(i >= 80.0 && i < 80.0 + frames)
+            })
+        };
+        let x = goes(&out(16.0));
+        assert_eq!((moving(&x), x[0].abs() < 1e-6), (0, true));
+        let p = out(1000.0);
+        let x = goes(&p);
+        assert!(off(&p[100..], &x[100..]) < ZONE + 1.0);
+        // At the very end nobody knows whether they come back: it goes along, and evenly.
+        assert!(fastest(&x) < FAST);
+    }
+
+    #[test]
+    fn a_fast_walk_is_not_left_behind() {
+        for by in [6.0, 14.0, 24.0, 48.0] {
+            let n = (2200.0 / by) as usize;
+            let p = seen(n, |i| -1100.0 + by * i);
+            let x = goes(&p);
+            assert!(off(&p, &x) < ZONE + 1.0, "{by}: {}", off(&p, &x));
+        }
+    }
+
+    #[test]
+    fn it_is_never_faster_than_its_limit() {
+        // Across the whole picture from one frame to the next, and there to stay.
+        let p = seen(200, |i| if i < 100.0 { -1100.0 } else { 1100.0 });
+        let x = goes(&p);
+        assert!(fastest(&x) < FAST + 1e-6, "{}", fastest(&x));
+        assert!(jolt(&x) < 2.0 * FAST / 9.0 + 1e-6, "{}", jolt(&x));
+        assert!((x[40], x[160]) == (x[0], x[199]));
     }
 
     #[test]
@@ -247,13 +432,7 @@ mod tests {
         let reach: Vec<(f64, f64)> = (0..200)
             .map(|i| (-1000.0 + 4.0 * i as f64, 900.0 - 4.0 * i as f64))
             .collect();
-        let x = way(&Shot {
-            person: &p,
-            reach: &reach,
-            zone: ZONE,
-            soft: 15,
-        })
-        .unwrap();
+        let x = way(&shot(&p, &reach)).unwrap();
         assert!(x.iter().zip(&reach).all(|(x, r)| *x >= r.0 && *x <= r.1));
     }
 
@@ -269,28 +448,14 @@ mod tests {
         p[..30].fill(None);
         p[70..].fill(None);
         assert!(goes(&p).iter().all(|x| (x + 300.0).abs() < 1e-6));
-        assert!(
-            way(&Shot {
-                person: &[None; 5],
-                reach: &[(-9.0, 9.0); 5],
-                zone: 1.0,
-                soft: 15
-            })
-            .is_none()
-        );
+        assert!(way(&shot(&[None; 5], &[(-9.0, 9.0); 5])).is_none());
     }
 
     #[test]
     fn a_single_frame_and_a_picture_with_no_room_do() {
         assert_eq!(goes(&[Some(200.0)]), [-200.0]);
         let p = seen(20, |i| 40.0 * i);
-        let x = way(&Shot {
-            person: &p,
-            reach: &[(0.0, 0.0); 20],
-            zone: ZONE,
-            soft: 15,
-        })
-        .unwrap();
+        let x = way(&shot(&p, &[(0.0, 0.0); 20])).unwrap();
         assert!(x.iter().all(|x| *x == 0.0));
     }
 
