@@ -39,6 +39,8 @@ pub struct Version {
     pub precision: Precision,
     /// The whole download with this version: the shared files, the other parts and this denoiser, each file once.
     pub size_gb: f64,
+    /// What an install of it fetches on this PC, the packages that are not here among it.
+    pub download: super::download::Download,
     /// The smallest card the family runs on with this version without offloading (the verdict's need).
     pub vram_gb: f64,
     pub verdict: Verdict,
@@ -439,6 +441,13 @@ fn versions(
                 label: label(v.precision).to_string(),
                 precision: v.precision,
                 size_gb: c.disk_gb,
+                download: super::download::of(
+                    m,
+                    &g.recipe,
+                    Some(&forced),
+                    sys.gpu.backend(),
+                    c.disk_gb - c.there_gb,
+                ),
                 vram_gb: c.vram_gb,
                 verdict: verdict(&c, sys),
             }

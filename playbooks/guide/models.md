@@ -4,7 +4,7 @@
 Making media (free local models on the user's GPU, no ComfyUI): `list_models(capability?, installed?, query?)` shows what
 can run here ("text-to-image", "text-to-video", "speech-to-text"), a line each: what it makes, installed or not, whether it
 fits, and whether it has notes. `inspect_model({model})` gives everything about one: inputs, guide, notes, size, speed, licence.
-`install_model(id)` installs one (tell the user the download size; free reviewed models need no extra permission).
+`install_model(id)` installs one (tell the user its `download`, all that comes to this PC; free reviewed models need no extra permission).
 When a model is bigger than this GPU, say in your chat reply that it has quantized versions and that the full one would be very
 slow here, and take the quantized version that fits (`get_guide("bring-models-in")`, step 3).
 Music, voices, sound effects and other kinds come from models brought in with `write_model`; the ones already on this

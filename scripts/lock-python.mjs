@@ -4,8 +4,10 @@
 //   node scripts/lock-python.mjs                      add what a recipe newly names, move nothing
 //   node scripts/lock-python.mjs transformers==5.30.0 move that one
 //   node scripts/lock-python.mjs --upgrade            the newest of everything (but PyTorch's, moved by name)
+//   node scripts/lock-python.mjs --sizes              only the sizes of what is in the lists, without uv
 //
-// It reads package metadata from PyPI and PyTorch's index and downloads no package. Nothing newer than a week is taken
+// It reads package metadata from PyPI and PyTorch's index and downloads no package. `size`: the bytes of the wheel (the
+// largest, where a system may take one of several), so that OVS can say what an install fetches without the network. Nothing newer than a week is taken
 // (a bad release is usually found within days). uv: OVS_UV, else the one OVS installed. After a change, install and run
 // the recipes on a real PC before a release: this file only says that the versions agree on paper.
 import { spawnSync } from 'node:child_process'
@@ -49,6 +51,46 @@ const wanted = [...new Set([
 const args = process.argv.slice(2)
 const upgrade = args.includes('--upgrade')
 const moved = Object.fromEntries(args.filter((a) => a.includes('==')).map((a) => [nameOf(a), a.split('==')[1]]))
+
+/** `packages` with the size of each: PyPI says it, PyTorch's index only when the file itself is asked (HEAD, no body). */
+async function withSizes(packages, index) {
+  const ask = async (url, how) => {
+    const r = await fetch(url, how)
+    if (!r.ok) throw new Error(`${url}: ${r.status}`)
+    return r
+  }
+  const sizeOf = async ([n, p]) => {
+    let sizes
+    if (p.torchIndex) {
+      const page = await (await ask(`${index}/${n}/`)).text()
+      const files = [...page.matchAll(/href="([^"#]+)#sha256=([0-9a-f]{64})"/g)].filter(([, , sha]) => p.sha256.includes(sha))
+      sizes = await Promise.all(files.map(async ([, file]) => Number((await ask(new URL(file, `${index}/${n}/`), { method: 'HEAD' })).headers.get('content-length'))))
+    } else {
+      const { urls } = await (await ask(`https://pypi.org/pypi/${n}/${p.version}/json`)).json()
+      sizes = urls.filter((u) => u.packagetype === 'bdist_wheel' && p.sha256.includes(u.digests.sha256)).map((u) => u.size)
+    }
+    const size = Math.max(0, ...sizes)
+    if (!(size > 0)) throw new Error(`${n} ${p.version}: nobody says its size`)
+    const { version, sha256, ...rest } = p
+    return [n, { version, sha256, size, ...rest }]
+  }
+  const all = Object.entries(packages), out = []
+  while (all.length) out.push(...(await Promise.all(all.splice(0, 8).map(sizeOf))))
+  return Object.fromEntries(out)
+}
+
+async function write(name, target, packages) {
+  const index = target.torch ? `${TORCH}/${target.torch}` : 'https://pypi.org/simple'
+  const sized = await withSizes(packages, index)
+  const rows = Object.keys(sized).sort().map((n) => `    ${JSON.stringify(n)}: ${JSON.stringify(sized[n])}`)
+  fs.writeFileSync(path.join(out, `${name}.json`), `{\n  "python": ${JSON.stringify(python)},\n  "torchIndex": ${JSON.stringify(index)},\n  "packages": {\n${rows.join(',\n')}\n  }\n}\n`)
+  return rows.length
+}
+
+if (args.includes('--sizes')) {
+  for (const [name, target] of Object.entries(TARGETS)) console.log(`${name}: ${await write(name, target, json(path.join(out, `${name}.json`)).packages)} packages`)
+  process.exit(0)
+}
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ovs-lock-'))
 // None of this PC's uv settings.
@@ -100,11 +142,9 @@ try {
         if (!n.startsWith('-')) packages[nameOf(n)].needs.push(current)
       }
     }
-    const rows = Object.keys(packages).sort().map((n) => `    ${JSON.stringify(n)}: ${JSON.stringify(packages[n])}`)
-    const index = target.torch ? `${TORCH}/${target.torch}` : 'https://pypi.org/simple'
-    fs.writeFileSync(file, `{\n  "python": ${JSON.stringify(python)},\n  "torchIndex": ${JSON.stringify(index)},\n  "packages": {\n${rows.join(',\n')}\n  }\n}\n`)
+    const count = await write(name, target, packages)
     const changed = Object.keys(packages).filter((n) => before[n]?.version !== packages[n].version)
-    console.log(`${name}: ${rows.length} packages${changed.length ? `, changed: ${changed.map((n) => `${n} ${packages[n].version}`).join(', ')}` : ''}`)
+    console.log(`${name}: ${count} packages${changed.length ? `, changed: ${changed.map((n) => `${n} ${packages[n].version}`).join(', ')}` : ''}`)
   }
 } finally {
   fs.rmSync(work, { recursive: true, force: true })

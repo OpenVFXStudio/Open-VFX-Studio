@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::builds::{self, Here, JobOf, LeftOut, State};
 use super::recipe::{self, Recipe};
-use super::{Models, agent, install, kept, registry, store};
+use super::{Models, agent, download, install, kept, registry, store};
 use crate::agent_install::InstallDeps;
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec, LANE_INSTALL};
@@ -307,14 +307,9 @@ pub async fn approved(m: Arc<Models>, svc: &ProjectService, id: &str) -> ApiResu
 
 /// The install job of `r`, or the one that runs already.
 pub fn start_install(m: Arc<Models>, svc: &ProjectService, r: Recipe) -> Job {
-    let label = format!("Install {} ({:.0} GB)", r.name, r.disk_gb);
+    let label = format!("Install {} ({})", r.name, download::now(&m, &r).text);
     let subject = r.name.clone();
-    if let Some(j) = svc
-        .jobs()
-        .list()
-        .into_iter()
-        .find(|j| j.kind == "install-model" && j.state.is_live() && j.label == label)
-    {
+    if let Some(j) = store::installing(svc, &r.name) {
         return j;
     }
     let deps = Arc::new(InstallDeps {

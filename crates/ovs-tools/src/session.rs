@@ -1037,7 +1037,10 @@ fn model_card(m: &Value) -> Value {
     let status = v["status"].as_str().unwrap_or("");
     let why = match status {
         "ready" => "installed".to_string(),
-        "installable" => format!("fits this PC ({} GB download)", m["sizeGb"]),
+        "installable" => match m["download"]["text"].as_str() {
+            Some(d) => format!("fits this PC (download: {d})"),
+            None => "fits this PC".to_string(),
+        },
         "slow" => "runs here, but slowly (the GPU is small for it)".to_string(),
         "tooBig" => format!(
             "needs {} GB of graphics memory; this PC has {} GB",
@@ -1066,6 +1069,10 @@ fn model_card(m: &Value) -> Value {
         "sizeGb": m["sizeGb"], "vramGb": m["vramGb"], "license": m["license"], "commercial": m["commercial"],
         "downloads": m["downloads"], "remoteCode": m["remoteCode"],
     });
+    // All an install fetches on this PC, the Python packages that are not here among it: the number to tell the user.
+    if let Some(d) = m["download"]["text"].as_str() {
+        out["download"] = json!(d);
+    }
     if let Some(n) = m["likes"].as_u64() {
         out["likes"] = json!(n);
     }

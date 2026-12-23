@@ -234,6 +234,7 @@ impl Core for FakeCore {
                     {"id": "hf--a--newer-too-big", "source": "huggingface", "verdict": {"status": "tooBig", "reasons": {}},
                      "downloads": 50, "likes": 40, "createdAt": "2026-12-12T00:00:00.000Z"},
                     {"id": "hf--a--mid", "source": "huggingface", "verdict": {"status": "installable"},
+                     "sizeGb": 0.01, "download": {"gb": 2.9, "packagesGb": 2.89, "text": "2.9 GB"},
                      "downloads": 4000, "likes": 25, "createdAt": "2026-08-01T00:00:00.000Z"}
                 ]})
             }
@@ -790,6 +791,12 @@ async fn find_models_can_list_the_newest_first() {
     );
     assert_eq!(v["models"][0]["createdAt"], "2026-12-10T00:00:00.000Z");
     assert_eq!(v["models"][0]["likes"], 300);
+    // The number to tell the user is what an install fetches here, Python packages included, not the weights' size.
+    assert_eq!(v["models"][1]["download"], "2.9 GB");
+    assert_eq!(
+        v["models"][1]["why"], "fits this PC (download: 2.9 GB)",
+        "{v}"
+    );
     // Judged by its full size, a model too big for this GPU may still have a quantized version that fits: a real agent
     // called two new models slow and left them (2026-12-14).
     let big = v["models"]

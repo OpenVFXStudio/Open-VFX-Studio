@@ -4,6 +4,7 @@
 // yes or no. Approving also allows a model's own code, so the notice says when it has some.
 import { api } from '../api'
 import { plainError, storeRefusal } from '../errors'
+import { fetchText, sizeText } from '../downloadSize'
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
 import { useStudio, type ModelApproval } from '../store'
@@ -14,7 +15,6 @@ import { Leave } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
 import { openLibrary } from '../workspace/state'
 
-const size = (gb: number) => formats().gb(gb, gb < 10 ? 1 : 0, true)
 
 export function ModelApprovals() {
   const list = useStudio((s) => s.modelApprovals)
@@ -64,7 +64,7 @@ export function ModelApprovals() {
                 className="approval-agent"
                 text={
                   <>
-                    {m.approvals.made(who, req.name, size(req.totalGb))}{' '}
+                    {m.approvals.made(who, req.name, fetchText(req.totalGb, req.more))}{' '}
                     {a.kind === 'agentFamily' ? m.approvals.familyCode : m.approvals.agentCode(who)}
                   </>
                 }
@@ -73,14 +73,14 @@ export function ModelApprovals() {
                 <div className="approval-agent-text">
                   <span className="muted">{m.approvals.licence(req.license, req.commercial)}</span>
                   <details>
-                    <summary>{m.approvals.downloads(req.files.length, size(req.totalGb))}</summary>
+                    <summary>{m.approvals.downloads(req.files.length, fetchText(req.totalGb, req.more))}</summary>
                     <ul>
                       {req.files.map((f) => (
                         <li key={`${f.repo}/${f.path}`}>
                           {f.repo}/{f.path} · {m.approvals.fileSize(f.gb)}
                         </li>
                       ))}
-                      {(req.envGb ?? 0) > 0 && <li>{m.approvals.pytorch(m.approvals.fileSize(req.envGb ?? 0))}</li>}
+                      {(req.envGb ?? 0) > 0 && <li>{m.approvals.pytorch(sizeText(req.envGb ?? 0))}</li>}
                     </ul>
                     {req.packages.length > 0 && <p>{m.approvals.packages(formats().list(req.packages))}</p>}
                   </details>
@@ -150,7 +150,7 @@ export function ModelApprovals() {
               tone="ask"
               text={
                 <>
-                  {(a.kind === 'untried' ? m.collection.agentAsks : m.approvals.asks)(who, a.name, size(a.sizeGb))}
+                  {(a.kind === 'untried' ? m.collection.agentAsks : m.approvals.asks)(who, a.name, fetchText(a.sizeGb, a.more))}
                   {a.version && ` ${m.approvals.version(a.version.toUpperCase())}`}
                   {a.remoteCode && ` ${m.approvals.runsCode}`}
                 </>

@@ -27,7 +27,8 @@ downloads. Music, voice and other kinds that are not image or video go through `
    sizes, in one or two sentences. Read it from the answer:
    - `best`: the version this PC and the user's Quality setting would take. Suggest it unless the user asked for
      something else.
-   - each version: `label` (BF16, FP8, GGUF Q8, ...), `sizeGb` (the whole download, shared parts included), `vramGb`
+   - each version: `label` (BF16, FP8, GGUF Q8, ...), `sizeGb` (its files, shared parts included), `download` (all that
+     comes to this PC, the Python packages that are not here included: tell the user this one), `vramGb`
      (the GPU memory it needs to run fully on the GPU) and `verdict.status`: `installable` (runs on the GPU; `ready`
      once installed), `slow` (runs with part of the model waiting in RAM: minutes per result, not seconds), `tooBig`
      (needs more GPU memory and RAM than this PC has), `notEnoughDisk` (say how much to free), `needsAccount` (see
