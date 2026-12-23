@@ -7,6 +7,7 @@ pub mod caption_stack;
 pub mod captions;
 pub mod clean;
 pub mod compose;
+pub mod cut_edges;
 pub mod duck;
 pub mod effects;
 pub mod js;

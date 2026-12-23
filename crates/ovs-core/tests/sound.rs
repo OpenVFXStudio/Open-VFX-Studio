@@ -66,6 +66,43 @@ async fn says_where_a_track_steps_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn says_where_a_cut_by_the_words_goes() {
+    let core = Core::boot().await;
+    let (dir, seq, _) = korean_project(&core, "CE", json!({})).await;
+    // Two words with 0.2 s between them, from 1.0 s to 1.2 s.
+    let said = "0.3*sin(2*PI*440*t)*(lt(t,1)+gt(t,1.2))";
+    let word = sound_file(&dir, "말 voice.wav", said, 2.0);
+    let got = core.post("/api/import", json!({ "paths": [word] })).await;
+    let clip = json!({"id": "w", "type": "clip", "start": 0, "version": 1, "asset": got.json()["assets"][0]["id"], "in": 0, "out": 60,
+        "volumeDb": 0, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}});
+    let ops = json!([
+        {"op": "addTrack", "sequence": seq, "id": "vo", "kind": "audio", "name": "Voice"},
+        {"op": "addItem", "sequence": seq, "track": "vo", "item": clip},
+    ]);
+    let r = core
+        .post(
+            "/api/ops",
+            json!({"actor": {"kind": "human", "name": "t"}, "clientBatchId": "b1", "ops": ops}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.json());
+    let ask = async |body: Value| core.post("/api/audio/cut-edges", body).await;
+    // 0.07 s inside the first word: it moves on into the pause. The end is the clip's own.
+    let r = ask(json!({"sequence": seq, "ranges": [{"start": 28, "end": 60}]})).await;
+    assert_eq!(r.status, 200, "{}", r.json());
+    let start = r.json()["ranges"][0]["start"].as_i64().unwrap();
+    assert!((30..=36).contains(&start), "{start}");
+    assert_eq!(r.json()["ranges"][0]["end"], 60);
+    for (body, status) in [
+        (json!({"sequence": "nope", "ranges": []}), 404),
+        (json!({"sequence": seq, "ranges": [1]}), 400),
+        (json!({"ranges": []}), 400),
+    ] {
+        assert_eq!(ask(body.clone()).await.status, status, "{body}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn finds_the_beats_of_a_song_and_of_a_clip_of_it() {
     let core = Core::boot().await;
     let (dir, seq, _) = korean_project(&core, "BE", json!({})).await;

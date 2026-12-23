@@ -128,6 +128,8 @@ pub(crate) fn clip(id: &str, start: i64, asset: &str, (from, to): (i64, i64)) ->
         transition: None,
         fade_in: None,
         fade_out: None,
+        sound_fade_in: None,
+        sound_fade_out: None,
         sound: None,
         beats: None,
     }
@@ -1051,6 +1053,8 @@ fn a_scene_past_its_end_holds_its_last_frame() {
             transition,
             fade_in: None,
             fade_out: None,
+            sound_fade_in: None,
+            sound_fade_out: None,
         })
     };
     let to_b = into("b", "dissolve", 10, &json!(null));

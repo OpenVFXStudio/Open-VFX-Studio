@@ -665,7 +665,9 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version: reverse ? `${version}${made}` : version }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
-  const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame)
+  // A fade of one frame is heard at its middle: at its start that frame would be silent.
+  const into = sound?.ramps?.some((r) => r.end - r.start < 2) ? 0.5 : 0
+  const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame + into)
   const strip = mixed(all, l, sound, sequences.get(currentSequence))
   // The sound the core makes for the clip: a speed clip's through its map, a clip's with its tone.
   const speedSound = found && (tone || rated.speed?.wav) ? { sequence: found.sequence, item: l.itemId, map: soundMap(project, found.clip, edges(seq, l.itemId), before), version, ...(before ? { before } : {}) } : undefined

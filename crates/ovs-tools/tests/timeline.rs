@@ -143,6 +143,15 @@ impl Core for World {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }
             ("POST", "/api/control/claim") => Ok(json!({})),
+            // Every edge two frames on.
+            ("POST", "/api/audio/cut-edges") => {
+                let list = body.unwrap()["ranges"].as_array().unwrap();
+                let on = |r: &Value, k: &str| r[k].as_i64().unwrap() + 2;
+                let list = list
+                    .iter()
+                    .map(|r| json!({"start": on(r, "start"), "end": on(r, "end")}));
+                Ok(json!({"ranges": list.collect::<Vec<_>>()}))
+            }
             // Two kept pages: a transition (`kept:ink`) and an effect.
             ("GET", "/api/effects/source") => {
                 Ok(json!({"source": if path.contains("ink") { cuts::INK } else { cuts::GLOW }}))
@@ -307,15 +316,6 @@ fn has(text: &Value, parts: &[&str]) {
 // Tracks ---------------------------------------------------------------------------------------------------------
 
 #[tokio::test]
-async fn get_timeline_gives_each_track_its_tag() {
-    let w = cut();
-    w.user(json!([{"op": "setTrack", "sequence": "s1", "track": "tt", "patch": {"solo": true, "color": "#ff0000", "group": "Text"}},
-        {"op": "setMarker", "sequence": "s1", "marker": "m1", "patch": {"color": "#00ff00"}}]));
-    let t = ok(&agent(), &w, "get_timeline", json!({})).await;
-    let tags: Vec<(&str, &str)> = t["tracks"]
-        .as_array()
-        .unwrap()
-#[tokio::test]
 async fn get_timeline_gives_the_chapters_for_youtube() {
     let w = cut();
     let t = ok(&agent(), &w, "get_timeline", json!({})).await;
@@ -332,6 +332,15 @@ async fn get_timeline_gives_the_chapters_for_youtube() {
     }
 }
 
+#[tokio::test]
+async fn get_timeline_gives_each_track_its_tag() {
+    let w = cut();
+    w.user(json!([{"op": "setTrack", "sequence": "s1", "track": "tt", "patch": {"solo": true, "color": "#ff0000", "group": "Text"}},
+        {"op": "setMarker", "sequence": "s1", "marker": "m1", "patch": {"color": "#00ff00"}}]));
+    let t = ok(&agent(), &w, "get_timeline", json!({})).await;
+    let tags: Vec<(&str, &str)> = t["tracks"]
+        .as_array()
+        .unwrap()
         .iter()
         .map(|t| (t["tag"].as_str().unwrap(), t["name"].as_str().unwrap()))
         .collect();
@@ -1650,6 +1659,37 @@ async fn cut_range_takes_time_out_of_every_track_that_follows_cuts() {
         ]
     );
     assert_eq!(w.edits().len(), 1, "one edit, one undo");
+}
+
+#[tokio::test]
+async fn cut_range_by_the_words_goes_where_the_core_hears_them_end() {
+    let (w, s) = (cut(), agent());
+    let ranges = json!([{"startSec": 0.5, "endSec": 1.5}]);
+    let a = json!({"ranges": ranges, "words": true, "tracks": ["Picture", "Voice"]});
+    let r = ok(&s, &w, "cut_range", a).await;
+    assert_eq!(r["cut"], json!([{"startSec": 0.567, "endSec": 1.567}]));
+    assert_eq!(w.picture()[0], "Picture: a@0+17 b@17+13 c@30+30");
+    let sent = w.sent.lock().unwrap().clone();
+    let asked = sent.iter().find(|(p, _)| p == "/api/audio/cut-edges");
+    assert_eq!(
+        asked.unwrap().1,
+        Some(
+            json!({"sequence": "s1", "ranges": [{"start": 15, "end": 45}], "tracks": ["tv", "ta"]})
+        )
+    );
+    let seq = w.seq();
+    let items = &seq["tracks"][0]["items"];
+    assert_eq!(items[0]["soundFadeOut"], 1);
+    assert_eq!(items[1]["soundFadeIn"], 1);
+    // Exact seconds stay exact, with no fade.
+    let w = cut();
+    let r = ok(&agent(), &w, "cut_range", json!({"ranges": ranges})).await;
+    assert!(r.get("cut").is_none(), "{r}");
+    assert!(
+        w.seq()["tracks"][0]["items"][0]
+            .get("soundFadeOut")
+            .is_none()
+    );
 }
 
 #[tokio::test]

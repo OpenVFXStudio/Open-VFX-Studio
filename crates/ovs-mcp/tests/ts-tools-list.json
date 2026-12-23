@@ -1147,7 +1147,7 @@
     },
     {
       "name": "cut_range",
-      "description": "Cuts stretches of time out of the whole video and closes the gaps, as one undo: on every unlocked track that follows cuts (not those with ripple false), what lies in a stretch goes, what reaches over its edge is trimmed to it, what lies across it is cut in two (a caption only gets shorter), and everything after moves earlier with the markers and review comments. Use this to take a spoken sentence, a pause or a mistake out: its caption line's startSec and endSec (get_timeline) are the stretch. Give all the stretches of one pass in one call, with the times as they are now. Answers {deleted, shorter, created, closedSec, moved, stopped?, note?}: item ids; stopped and note say what was left as it was: pass both on to the user.",
+      "description": "Cuts stretches of time out of the whole video and closes the gaps, as one undo: on every unlocked track that follows cuts (not those with ripple false), what lies in a stretch goes, what reaches over its edge is trimmed to it, what lies across it is cut in two (a caption only gets shorter), and everything after moves earlier with the markers and review comments. Use this to take a spoken sentence, a pause or a mistake out: its caption line's startSec and endSec (get_timeline) are the stretch, with words: true. Give all the stretches of one pass in one call, with the times as they are now. Answers {deleted, shorter, created, closedSec, cut?, moved, stopped?, note?}: item ids; cut (with words) is where the edges went; stopped and note say what was left as it was: pass both on to the user.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -1174,6 +1174,10 @@
             },
             "minItems": 1,
             "description": "The stretches to cut out, in seconds of the sequence"
+          },
+          "words": {
+            "type": "boolean",
+            "description": "The stretches are spoken words, lines or pauses: each edge moves to the quietest place within 0.15 s, never into a word that stays, and the sound gets a frame of fade at the join. Without it the seconds are exact"
           },
           "tracks": {
             "type": "array",

@@ -195,7 +195,13 @@ const SPEED_GROUP: [&str; 4] = ["speed", "speedFrom", "speedCut", "duration"];
 const LOOK_FIELDS: [&str; 3] = ["transform", "color", "effects"];
 
 /// What a clip or scene carries about its edges ([`crate::cuts`]).
-const EDGE_FIELDS: [&str; 3] = ["transition", "fadeIn", "fadeOut"];
+const EDGE_FIELDS: [&str; 5] = [
+    "transition",
+    "fadeIn",
+    "fadeOut",
+    "soundFadeIn",
+    "soundFadeOut",
+];
 
 /// A clip with speed with `in`/`out` set to the range its map shows and a `speedCut` of 0 left out (absent = 0).
 /// Other items, and clips without speed, come back as they are. TS `inStep`: runs before validation, so it takes raw
@@ -312,6 +318,7 @@ fn split_pieces(seq: &Sequence, item: &Item, at: i64, right_id: &str) -> (Item, 
     match (&mut left, &mut right) {
         (Item::Clip(l), Item::Clip(r)) => {
             (l.transition, l.fade_out, r.fade_in) = (None, None, None);
+            (l.sound_fade_out, r.sound_fade_in) = (None, None);
         }
         (Item::Scene(l), Item::Scene(r)) => {
             (l.transition, l.fade_out, r.fade_in) = (None, None, None);
@@ -1826,6 +1833,8 @@ impl Ctx<'_> {
                 "transition",
                 "fadeIn",
                 "fadeOut",
+                "soundFadeIn",
+                "soundFadeOut",
             ],
             Item::Scene(_) => &[
                 "transform",
