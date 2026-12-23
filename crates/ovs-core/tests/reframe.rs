@@ -65,9 +65,10 @@ async fn setup() -> Project {
     let media = dir.join("generated").join("v");
     std::fs::create_dir_all(&media).unwrap();
     let file = media.join("두 장면.mp4");
+    // overlay counts its frames from 1.
     let shots = format!(
         "[0]loop=-1:1,setpts=N/30/TB[wall];[1]loop=-1:1,setpts=N/30/TB,split[a][b];[2]loop=-1:1,setpts=N/30/TB[place];\
-         [wall][a]overlay=x='20+4*n':y=60,trim=end_frame={SHOT}[one];[place][b]overlay=x=250:y=60,trim=end_frame={SHOT}[two];\
+         [wall][a]overlay=x='20+4*(n-1)':y=60,trim=end_frame={SHOT}[one];[place][b]overlay=x=250:y=60,trim=end_frame={SHOT}[two];\
          [one][two]concat=n=2:v=1:a=0,format=yuv420p"
     );
     ffmpeg(&[
@@ -219,7 +220,7 @@ impl Project {
                 assert!((from..to).contains(&n("at")), "{p}");
                 let x = |k: u64| card(k as i64 * 3).0;
                 let goes = format!(
-                    "color=black:s=320x180:r=30[w];color=white:s=40x60:r=30[c];[w][c]overlay=x='{}+{}*n':y=60,format=gray",
+                    "color=black:s=320x180:r=30[w];color=white:s=40x60:r=30[c];[w][c]overlay=x='{}+{}*(n-1)':y=60,format=gray",
                     x(from),
                     x(from + 1) - x(from)
                 );
@@ -399,7 +400,8 @@ async fn what_is_pointed_at_is_followed_through_its_shot_alone() {
         (0.0, 0.0, 0.0),
         "the first shot stays: {t}"
     );
-    assert!((x.at(60.0) + off(90)).abs() < 30.0, "{t}");
+    // As near the frame's middle as the picture reaches.
+    assert!((x.at(60.0) + REACH).abs() < 1.0, "{t}");
     p.undo(&j).await;
 
     // With one, in the first shot, by a box on the frame at the moment the card is in its middle.
@@ -426,10 +428,9 @@ async fn what_is_pointed_at_is_followed_through_its_shot_alone() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_whole_picture_of_a_moment_can_be_looked_at() {
     let p = setup().await;
-    let core = &p.core;
     let ask = |q: String| {
-        let path = format!("/media/source-frame?{q}&mt={}", core.media_token);
-        async move { core.get(&path).await }
+        let core = &p.core;
+        async move { core.get(&format!("/media/source-frame?{q}")).await }
     };
     let a = ask(format!("item=c&sequence={}&at=70", p.seq)).await;
     assert_eq!(a.status, 200, "{}", a.text());

@@ -19,13 +19,16 @@ pub struct Shot<'a> {
 /// Where the picture's middle lies on each frame, from the frame's; `None` when nobody was seen at all.
 pub fn way(s: &Shot) -> Option<Vec<f64>> {
     let person = filled(s.person)?;
+    // Who does not leave the zone is in the frame's middle, or as near it as the picture reaches.
+    let ends = (person.iter()).fold((f64::MAX, f64::MIN), |e, p| (e.0.min(*p), e.1.max(*p)));
+    let middle = -(ends.0 + ends.1) / 2.0;
     let (lo, hi): (Vec<f64>, Vec<f64>) = (person.iter().zip(s.reach))
         .map(|(p, &(least, most))| {
             let on = |v: f64| v.clamp(least, most);
             (on(-p - s.zone), on(-p + s.zone))
         })
         .unzip();
-    let taut = pulled(&lo, &hi);
+    let taut = pulled(&lo, &hi, middle);
     let soft = softened(&taut, s.soft);
     Some(
         (soft.iter().zip(s.reach))
@@ -52,8 +55,8 @@ fn filled(seen: &[Option<f64>]) -> Option<Vec<f64>> {
 }
 
 /// The shortest line from the first frame to the last that stays within `lo..=hi`; its ends are free, so it starts and
-/// ends at rest.
-fn pulled(lo: &[f64], hi: &[f64]) -> Vec<f64> {
+/// ends at rest. Where one height does for all it is the one nearest `middle`.
+fn pulled(lo: &[f64], hi: &[f64], middle: f64) -> Vec<f64> {
     let n = lo.len();
     // Rests from the start for as long as one height does for all.
     let (mut l, mut h) = ((0, f64::NEG_INFINITY), (0, f64::INFINITY));
@@ -75,7 +78,7 @@ fn pulled(lo: &[f64], hi: &[f64]) -> Vec<f64> {
         }
     }
     let Some(mut at) = corner else {
-        return vec![(l.1 + h.1) / 2.0; n];
+        return vec![middle.clamp(l.1, h.1); n];
     };
     let mut out = vec![at.1; at.0 + 1];
     let line = |out: &mut Vec<f64>, a: (usize, f64), b: (usize, f64)| {
@@ -190,6 +193,12 @@ mod tests {
     }
 
     #[test]
+    fn someone_near_the_picture_s_edge_is_as_near_the_middle_as_it_reaches() {
+        let x = goes(&seen(100, |i| 1173.0 + 5.0 * (i / 9.0).sin()));
+        assert!(x.iter().all(|x| *x == -REACH), "{}", x[0]);
+    }
+
+    #[test]
     fn someone_who_walks_across_is_followed_evenly() {
         let p = seen(300, |i| -900.0 + 6.0 * i + unsteady(i, 12.0));
         let x = goes(&p);
@@ -301,7 +310,7 @@ mod tests {
                 .iter()
                 .map(|p| (-p.unwrap() - ZONE, -p.unwrap() + ZONE))
                 .unzip();
-            let x = pulled(&lo, &hi);
+            let x = pulled(&lo, &hi, 0.0);
             assert_eq!(x.len(), p.len());
             for i in 0..x.len() {
                 assert!(
