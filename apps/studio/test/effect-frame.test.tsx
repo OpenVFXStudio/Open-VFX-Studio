@@ -554,6 +554,7 @@ describe('the effect frame', () => {
     videoClocks.set('clipB', { el: orig, clock: { base: 0, sign: 1 } })
     try {
       const { frame, posted, rerender } = await mount(l, { rate: 1 })
+      handClock() // a slow PC would put the copy off its own clock too
       act(() => frame.dispatchEvent(new Event('load')))
       answer(frame, { type: 'ovs:host-ready' })
       // In step at first; then the original runs 0.2 s ahead: the copy's host video follows it.
@@ -597,6 +598,7 @@ describe('the effect frame', () => {
     shownClocks.set('clipB', () => l.playSec + 0.2) // the original's effect host shows a picture 0.2 s on
     try {
       const { frame, posted, rerender } = await mount(l, { rate: 1 })
+      handClock() // a slow PC would put the copy off its own clock too
       act(() => frame.dispatchEvent(new Event('load')))
       answer(frame, { type: 'ovs:host-ready' })
       rerender({ layer: layerOf(s, 21), rate: 1 })
