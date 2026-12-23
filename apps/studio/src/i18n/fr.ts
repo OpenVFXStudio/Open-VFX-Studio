@@ -11,6 +11,7 @@ import { noiseFr, noiseJobsFr } from './fr/noise'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
 import { spokenFr } from './fr/spoken'
+import { pastedFr } from './pasted'
 import { storageFr } from './fr/storage'
 import { trackErrorsFr, trackFr, trackJobsFr } from './fr/track'
 import { wordsFr } from './fr/words'
@@ -406,6 +407,7 @@ export const fr: Messages = {
 
   words: wordsFr,
   spoken: spokenFr,
+  pasted: pastedFr,
 
   tabs: { media: 'Médias', generate: 'Générer', captions: 'Sous-titres', vfx: 'VFX', agent: 'Agent', comments: 'Remarques', history: 'Historique', jobs: 'Tâches' },
 

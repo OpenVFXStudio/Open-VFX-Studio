@@ -21,6 +21,7 @@ import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
 import { putDefaultCut } from './cuts'
 import type { EditSwitch, Tool } from './tools'
+import { canPasteSettings, openPasteSettings } from './pasteSettings'
 import { timelineView } from './viewHandle'
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -116,6 +117,7 @@ export const COMMANDS = [
   { id: 'cut', group: 'edit', timeline: true, title: (m) => m.commands.cut, keys: ['mod+x'], enabled: chosen, run: act.cut },
   { id: 'copy', group: 'edit', timeline: true, title: (m) => m.commands.copy, keys: ['mod+c'], enabled: (s) => shows(s) && s.selection.length > 0, run: () => void act.copy() },
   { id: 'paste', group: 'edit', timeline: true, title: (m) => m.commands.paste, keys: ['mod+v'], enabled: (s) => act.canEdit(s) && s.clipboard !== null, run: () => act.paste() },
+  { id: 'pasteSettings', group: 'edit', timeline: true, title: (m) => m.pasted.command, keys: ['alt+v'], enabled: canPasteSettings, run: openPasteSettings },
   { id: 'duplicate', group: 'edit', timeline: true, title: (m) => m.commands.duplicate, keys: ['mod+d'], enabled: chosen, run: act.duplicate },
   { id: 'delete', group: 'edit', timeline: true, title: (m) => m.commands.delete, keys: ['delete', 'backspace'], enabled: chosenOrCut, run: () => act.remove() },
   { id: 'deleteClose', group: 'edit', timeline: true, title: (m) => m.commands.deleteClose, keys: ['shift+delete', 'shift+backspace'], enabled: chosenOrCut, run: () => act.remove(true) },

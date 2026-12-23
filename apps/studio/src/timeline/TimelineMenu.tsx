@@ -42,6 +42,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
       entry('split', s, m),
       entry('cut', s, m, { separatorBefore: true }),
       entry('copy', s, m),
+      ...(command('pasteSettings').enabled(s) ? [entry('pasteSettings', s, m)] : []),
       entry('duplicate', s, m),
       ...(item.type === 'clip' || item.type === 'scene' ? [entry('adjustment', s, m)] : []),
       ...(command('copyKeys').enabled(s) || command('pasteKeys').enabled(s) ? [entry('copyKeys', s, m, { separatorBefore: true }), entry('pasteKeys', s, m)] : []),
