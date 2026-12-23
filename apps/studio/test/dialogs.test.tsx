@@ -126,13 +126,13 @@ describe('focus when a dialog closes (motion on)', () => {
     render(<ProjectBar />)
     const show = () => act(() => void window.dispatchEvent(new CustomEvent(SHOW_SETTINGS, { detail: 'appearance' })))
     show()
-    expect(screen.queryByRole('checkbox', { name: 'Opening animation' })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Startup animation' })).toBeNull()
     cleanup()
     ;(window as any).ovsDesktop = { shell: 'electron', uiPrefs: {}, setUiPref: (k: string, v: string) => void (kept[k] = v) }
     try {
       render(<ProjectBar />)
       show()
-      const box = screen.getByRole('checkbox', { name: 'Opening animation' }) as HTMLInputElement
+      const box = screen.getByRole('checkbox', { name: 'Startup animation' }) as HTMLInputElement
       expect(box.checked).toBe(true)
       fireEvent.click(box)
       expect([box.checked, kept['ovs.openingAnimation']]).toEqual([false, 'off'])

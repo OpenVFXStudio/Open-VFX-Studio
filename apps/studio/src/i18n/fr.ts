@@ -174,7 +174,7 @@ export const fr: Messages = {
     system: 'Système',
     dark: 'Sombre',
     light: 'Clair',
-    openingAnimation: 'Animation d’ouverture',
+    openingAnimation: 'Animation de démarrage',
     close: 'Fermer',
     developer: 'Développeur',
     developerMode: 'Mode développeur',

@@ -169,7 +169,7 @@ export const ptBR: Messages = {
     system: 'Sistema',
     dark: 'Escuro',
     light: 'Claro',
-    openingAnimation: 'Animação de abertura',
+    openingAnimation: 'Animação de inicialização',
     close: 'Fechar',
     developer: 'Desenvolvedor',
     developerMode: 'Modo de desenvolvedor',

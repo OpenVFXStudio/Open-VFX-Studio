@@ -34,6 +34,6 @@ export const cornerOf = (platform: string, release: string, scale: number): numb
   return platform === 'win32' && Number(release.split('.')[2] ?? 0) >= 22000 ? 8 * scale : 0
 }
 
-/** Settings › Appearance › Opening animation (kept by the studio, uiPrefs.ts). */
+/** Settings › Appearance › Startup animation (kept by the studio, uiPrefs.ts). */
 export const OPENING_PREF = 'ovs.openingAnimation'
 export const filmWanted = (pref: string | null, lessMotion: boolean): boolean => pref !== 'off' && !lessMotion
