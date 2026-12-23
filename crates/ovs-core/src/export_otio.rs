@@ -29,10 +29,7 @@ async fn export(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Jso
     let f = Fields::of(&b)?;
     let sequence = f.opt_str("sequence")?;
     let path = f.str("path")?;
-    let sequence = match sequence {
-        Some(s) => s,
-        None => app.svc.require()?.1.project.main_sequence.clone(),
-    };
+    let sequence = sequence.map_or_else(|| app.svc.open_sequence(), Ok)?;
     Ok(Json(json!(app.svc.export_otio(&sequence, &path)?)))
 }
 

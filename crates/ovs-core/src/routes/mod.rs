@@ -49,6 +49,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::dev::router())
         .merge(crate::recovery::router())
         .merge(crate::export_otio::router())
+        .merge(crate::timelines::router())
         .merge(crate::models::routes::router())
         .merge(crate::models::folder_routes::router())
         .merge(crate::looks::router())

@@ -87,6 +87,7 @@ mod styles_sources;
 mod styles_store;
 mod styles_tools_e2e;
 mod techniques;
+mod timelines;
 mod undo_guard;
 mod units;
 mod vfx;

@@ -45,9 +45,10 @@ async fn beats(State(app): State<AppState>, uri: Uri) -> ApiResult<Json<Value>> 
     let (dir, state) = app.svc.require()?;
     let clip = match q.opt_str("item")? {
         Some(id) => {
-            let seq = q
-                .opt_str("sequence")?
-                .unwrap_or_else(|| state.project.main_sequence.clone());
+            let seq = match q.opt_str("sequence")? {
+                Some(s) => s,
+                None => app.svc.sequence_of(&id)?,
+            };
             let item = (state.sequences.get(&seq).into_iter())
                 .flat_map(|s| &s.tracks)
                 .flat_map(|t| &t.items)

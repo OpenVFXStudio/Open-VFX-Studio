@@ -343,7 +343,7 @@ async fn import_and_place(
     let sequence = if state.sequences.contains_key(sequence) {
         sequence.to_string()
     } else {
-        state.project.main_sequence.clone()
+        app.svc.open_sequence()?
     };
     let p = place_ops(&state, &sequence, &placed).map_err(ApiError::internal)?;
     app.svc.apply(&p.ops, by, Some(run), Some(name), None)?;

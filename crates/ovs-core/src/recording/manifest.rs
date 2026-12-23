@@ -35,7 +35,7 @@ pub struct Manifest {
     pub utc_offset_min: i32,
     pub sources: Vec<ManifestSource>,
     /// The sequence it was started for (recovery places it there unless asked otherwise); none in older manifests:
-    /// the main sequence.
+    /// the open one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<String>,
     /// Whether it was to go on the timeline (`Put on the timeline`); none in older manifests: yes. Recovery's

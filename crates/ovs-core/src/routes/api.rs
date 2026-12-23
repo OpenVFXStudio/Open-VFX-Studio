@@ -72,7 +72,7 @@ fn project_reply(app: &AppState) -> J {
     crate::recent::remember(&app.home, &dir, &state.project.name);
     app.crash.note("project", json!(dir.to_string_lossy()));
     Ok(Json(
-        json!({ "dir": dir.to_string_lossy(), "project": state.project }),
+        json!({ "dir": dir.to_string_lossy(), "project": state.project, "openSequence": app.svc.open_sequence()? }),
     ))
 }
 
@@ -255,7 +255,9 @@ async fn recent(State(app): State<AppState>) -> J {
 
 async fn project(State(app): State<AppState>) -> J {
     let (dir, state, rev) = app.svc.snapshot()?;
-    let mut v = json!({ "dir": dir.to_string_lossy(), "project": state.project, "rev": rev });
+    let mut v = json!({
+        "dir": dir.to_string_lossy(), "project": state.project, "rev": rev, "openSequence": app.svc.open_sequence()?,
+    });
     if let (Some(o), Ok(Value::Object(saved))) =
         (v.as_object_mut(), serde_json::to_value(app.svc.saved()))
     {
@@ -286,16 +288,18 @@ fn with_stopped(app: &AppState, v: &mut Value) {
     }
 }
 
-fn main_sequence(app: &AppState, given: Option<String>) -> ApiResult<String> {
-    match given {
-        Some(s) => Ok(s),
-        None => Ok(app.svc.require()?.1.project.main_sequence.clone()),
-    }
+/// The timeline a request names, else the open one.
+fn sequence_or_open(app: &AppState, given: Option<String>) -> ApiResult<String> {
+    given.map_or_else(|| app.svc.open_sequence(), Ok)
 }
 
 async fn item(State(app): State<AppState>, UrlPath(id): UrlPath<String>, uri: Uri) -> J {
     let q = Query::of(&uri);
-    let seq = main_sequence(&app, q.opt_str("sequence")?)?;
+    // Without one: the timeline that holds the item.
+    let seq = match q.opt_str("sequence")? {
+        Some(s) => s,
+        None => app.svc.sequence_of(&id)?,
+    };
     let found = app.svc.find_item(&seq, &id)?;
     Ok(Json(
         json!({ "item": found.item, "track": found.track, "sequence": seq }),
@@ -394,7 +398,7 @@ async fn frame(State(app): State<AppState>, uri: Uri) -> ApiResult<Response> {
     let seq = q.opt_str("sequence")?;
     let at = q.int("at", 0, true)?.unwrap_or(0);
     let width = q.int("width", 16, false)?;
-    let seq = main_sequence(&app, seq)?;
+    let seq = sequence_or_open(&app, seq)?;
     let png = app.svc.frame(&seq, at, width).await?;
     Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
 }
@@ -579,7 +583,7 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     {
         return Err(e.into());
     }
-    let seq = main_sequence(&app, seq)?;
+    let seq = sequence_or_open(&app, seq)?;
     let opts = crate::service::RenderOpts {
         size,
         quality,
@@ -671,7 +675,7 @@ async fn client(socket: WebSocket, app: AppState, mut rx: Receiver<Arc<str>>) {
 /// What the generated media on a sequence's timeline was made with, for the licence check before a render.
 async fn render_licences(State(app): State<AppState>, uri: Uri) -> J {
     let q = Query::of(&uri);
-    let seq = main_sequence(&app, q.opt_str("sequence")?)?;
+    let seq = sequence_or_open(&app, q.opt_str("sequence")?)?;
     let (_, state) = app.svc.require()?;
     if !state.sequences.contains_key(&seq) {
         return Err(ApiError::not_found(format!("sequence {seq} not found")));
