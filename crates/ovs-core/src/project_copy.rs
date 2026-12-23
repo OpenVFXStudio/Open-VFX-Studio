@@ -206,9 +206,14 @@ impl Copy {
         let all = json!({ "project": state.project, "sequences": state.sequences });
         strings(&all, &mut named);
         for n in named {
-            let (from, to) = (self.from.join(n), self.to.join(n));
-            if !to.exists() && from.is_file() {
-                same_file(&from, &to).or_else(|_| copy_file(&from, &to))?;
+            // And what is said about one that OVS made, in a file beside it: which moments a strip of pictures shows.
+            let about = Path::new(n).starts_with("cache");
+            let about = about.then(|| Path::new(n).with_extension("json"));
+            for n in [Some(PathBuf::from(n)), about].into_iter().flatten() {
+                let (from, to) = (self.from.join(&n), self.to.join(&n));
+                if !to.exists() && from.is_file() {
+                    same_file(&from, &to).or_else(|_| copy_file(&from, &to))?;
+                }
             }
         }
         crate::timelines::remember(&self.to, &self.open);

@@ -23,9 +23,12 @@ async fn filled(core: &Core, tmp: &Tmp) -> (PathBuf, PathBuf) {
     write(&outside, "outside");
     write(&dir.join("generated/j1/made.mp4"), "made");
     write(&dir.join("cache/proxies/made.mp4"), "small");
+    write(&dir.join("cache/thumbs/made.jpg"), "strip");
+    write(&dir.join("cache/thumbs/made.json"), "{}");
     write(&dir.join("scenes/title.html"), "<p>one</p>");
     let mut made = asset("made", "generated/j1/made.mp4");
     made["asset"]["proxy"] = json!("cache/proxies/made.mp4");
+    made["asset"]["meta"] = json!({ "thumbs": "cache/thumbs/made.jpg" });
     let r = core
         .post(
             "/api/ops",
@@ -63,6 +66,10 @@ async fn a_copy_is_a_project_of_its_own_and_doubles_no_media() {
     assert_eq!(
         std::fs::read_to_string(to.join("cache/proxies/made.mp4")).unwrap(),
         "small"
+    );
+    // The strip of small pictures is read with the list beside it, which the project does not name.
+    assert!(
+        to.join("cache/thumbs/made.jpg").exists() && to.join("cache/thumbs/made.json").exists()
     );
     let recent = core.get("/api/recent").await.json();
     assert_eq!(recent["projects"][0]["dir"], json!(to));
