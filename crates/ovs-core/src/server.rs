@@ -323,6 +323,11 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         })
         .await;
     }
+    // A folder may have been changed while OVS was not running. Not waited for: a run looks by itself.
+    let m = models.clone();
+    drop(tokio::task::spawn_blocking(move || {
+        crate::models::checked::look_again(&m);
+    }));
     let chat = ChatHub::new(ChatDeps {
         svc: service.clone(),
         home: home.clone(),

@@ -30,6 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::Models;
 use super::family::Family;
+use super::install::Runs;
 use super::recipe::Recipe;
 use super::variants::{Budget, PickError, Place, RunPick, Vram, pick_run, vram_budget};
 use crate::jobs::{JobCtx, JobError};
@@ -112,7 +113,7 @@ struct Starter {
 
 impl Starter {
     fn new(m: &Models, ram_gb: f64) -> Starter {
-        let mut spec = super::install::engine_spec(m, "engine").stdin_piped();
+        let mut spec = super::install::engine_spec(m, "engine", Runs::NoModel).stdin_piped();
         spec = m.paths.apply_env(spec);
         // A run never downloads; PYTHONUTF8 (in env_vars) keeps Korean paths in its output readable.
         spec = spec.env("HF_HUB_OFFLINE", "1");
@@ -920,6 +921,8 @@ impl Engines {
         let settings = m.settings().await;
         let ram_gb = sys.ram_gb * settings.engine_ram_share;
         let (mut slot, _run) = self.lock_run(ctx).await?;
+        let ids = how.addons.iter().filter_map(|a| a["id"].as_str());
+        super::checked::before_addons(m, ids.map(str::to_string).collect()).await?;
         let held = self
             .ready(m, ctx, &mut slot, ram_gb, how.fresh, &[(r, family)])
             .await?;
@@ -998,6 +1001,7 @@ impl Engines {
         let settings = m.settings().await;
         let ram_gb = sys.ram_gb * settings.engine_ram_share;
         let (mut slot, _run) = self.lock_run(ctx).await?;
+        super::checked::before_addons(m, run.addons.keys().cloned().collect()).await?;
         let refs: Vec<(&Recipe, &Family)> = families.iter().map(|(r, f)| (*r, f)).collect();
         let held = self.ready(m, ctx, &mut slot, ram_gb, false, &refs).await?;
         // Each family is picked for the whole budget: the engine's memory manager moves parts between steps.
@@ -1102,6 +1106,9 @@ impl Engines {
         fresh: bool,
         families: &[(&Recipe, &Family)],
     ) -> Result<f64, JobError> {
+        for (r, family) in families {
+            super::checked::before_run(m, r, Some(family)).await?;
+        }
         if let Some(gone) = slot.take_if(|l| l.gone()) {
             gone.kill().await;
         }

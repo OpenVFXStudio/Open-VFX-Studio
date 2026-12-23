@@ -357,7 +357,8 @@ pub(crate) async fn engine(
     crate::models::install::gpu_step(
         m,
         ctx,
-        crate::models::install::engine_spec_with(m, &python, "generate"),
+        r,
+        |runs| crate::models::install::engine_spec_with(m, &python, "generate", runs),
         Some(job.to_string()),
         span,
     )

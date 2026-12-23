@@ -9,11 +9,17 @@
 //! **A folder is something another person may hand over, so nothing in it is believed.** Files come back only
 //! - when this home installed just these bytes itself: their digest is in `<home>/registry/installed.json`, which never
 //!   leaves the home; or
-//! - when they stand the test a fetched list stands: the maintainers' signature over a list that names each of the files
-//!   with its SHA-256, no other file, this OVS can run it, and it was not withdrawn.
+//! - when they stand the test a fetched list stands ([`may_come`]): the maintainers' signature over a list that names each
+//!   of the files with its SHA-256, no other file, this OVS can run it, it was not withdrawn, and the list is not older
+//!   than the one here, which does not have the entry. An old list brings no old version over a newer one, as an old list
+//!   is not taken from the site either. A home without a list fetches one first; until then the entry waits.
 //!
-//! Whose environment the model's Python is (they stay in the home) is told by the same digest: another version's goes
-//! aside, and this one's comes back or is installed again.
+//! The marker is written last and names the digest, so that a crash leaves the old version or the new one, never a mix:
+//! [`bring_back`] makes the rest fit what the marker says. The same digest is in the environment of a model with its own
+//! (they stay in the home), and comes off it before anything is installed there. An install during which a list came with
+//! another version of the entry ends without a marker ([`version`], asked at its start and at its end), or the packages
+//! of one version would get the name of the other. A model of the list counts as installed only when the marker, the
+//! files in the home's list and the environment name the same version ([`fits`]).
 //!
 //! Whatever else is there stays where it is and is never read as a recipe. What an agent made is not kept here at all: it
 //! has no signature, so it never comes in from a folder.
@@ -26,7 +32,8 @@ use sha2::{Digest, Sha256};
 
 use super::collection::{self, entry_id};
 use super::folder;
-use super::{Models, registry, store};
+use super::recipe::Recipe;
+use super::{Models, builds, checked, registry, store};
 
 /// The marker's field with the digest of the files.
 const FIELD: &str = "list";
@@ -139,36 +146,126 @@ pub(super) fn keep_list(m: &Models, index: &[u8], sig: &[u8]) -> io::Result<()> 
     ovs_disk::write_whole(&dir.join(SIG), sig)
 }
 
-/// Writes the files of entry `id` as this home has them beside its marker, and says so in the marker. The versions of
-/// it that were kept before go.
-pub fn keep(m: &Models, id: &str) -> io::Result<()> {
-    let entry = entry_id(id);
-    let files = read(&m.paths.registry_recipes().join(entry))
-        .ok_or_else(|| io::Error::other(format!("the files of {id} do not read")))?;
-    let digest = digest(entry, &files);
+/// What `id` was installed with, all on the disk: the marker that is written next names it ([`Kept::name_in`]).
+pub(super) struct Kept(String);
+
+impl Kept {
+    pub fn name_in(&self, marker: &mut Value) {
+        marker[FIELD] = json!(self.0);
+    }
+
+    /// The marker is there: the versions kept before go.
+    pub fn done(self, m: &Models, id: &str) {
+        drop_kept(m, id, Some(&beside(m, id, &self.0)));
+    }
+}
+
+/// Before the marker of entry `id` is written: its files as this home has them go beside it, and its environment says
+/// that it is theirs.
+pub(super) fn prepare(m: &Models, id: &str) -> io::Result<Kept> {
+    let (files, digest) = here(m, id)
+        .ok_or_else(|| io::Error::other(format!("the files of {id} in the list do not read")))?;
     let mut known = own(m);
     if known.insert(digest.clone()) {
         ovs_disk::write_whole(&own_file(m), serde_json::to_vec(&known)?)?;
     }
-    let dir = beside(m, id, &digest);
-    if read(&dir).as_ref() != Some(&files) {
-        for (name, bytes) in &files {
-            ovs_disk::write_whole(&dir.join(name), bytes)?;
-        }
-    }
-    if let Some((index, sig)) = home_list(m)
-        && registry::lists(m, &index, &sig, entry, &files)
-    {
-        ovs_disk::write_whole(&dir.join(INDEX), index)?;
-        ovs_disk::write_whole(&dir.join(SIG), sig)?;
-    }
+    write_beside(m, id, &files, &digest)?;
     let env = m.paths.model_env(id);
     if env.is_dir() {
         ovs_disk::write_whole(&env.join(ENV), &digest)?;
     }
-    store::set_marker_field(m, id, FIELD, json!(digest));
-    drop_kept(m, id, Some(&dir));
+    Ok(Kept(digest))
+}
+
+/// The version in `dir`, a folder of the list or of the updates that wait; `None`: another folder, or it does not read.
+pub(super) fn version(m: &Models, id: &str, dir: &Path) -> Option<String> {
+    let of_the_list = [m.paths.registry_recipes(), m.paths.registry_newer()];
+    if !of_the_list.iter().any(|l| dir.starts_with(l)) {
+        return None;
+    }
+    read(dir).map(|f| digest(entry_id(id), &f))
+}
+
+/// The files of entry `id` in the home's list, and their digest.
+fn here(m: &Models, id: &str) -> Option<(Files, String)> {
+    let entry = entry_id(id);
+    let files = read(&m.paths.registry_recipes().join(entry))?;
+    let digest = digest(entry, &files);
+    Some((files, digest))
+}
+
+fn write_beside(m: &Models, id: &str, files: &Files, digest: &str) -> io::Result<()> {
+    let dir = beside(m, id, digest);
+    if std::fs::symlink_metadata(&dir).is_ok_and(|m| !m.is_dir()) {
+        return Err(io::Error::other(format!("{} is a link", dir.display())));
+    }
+    if read(&dir).as_ref() != Some(files) {
+        for (name, bytes) in files {
+            ovs_disk::write_whole(&dir.join(name), bytes)?;
+        }
+    }
+    if let Some((index, sig)) = home_list(m)
+        && registry::lists(m, &index, &sig, entry_id(id), files)
+    {
+        ovs_disk::write_whole(&dir.join(INDEX), index)?;
+        ovs_disk::write_whole(&dir.join(SIG), sig)?;
+    }
     Ok(())
+}
+
+/// [`prepare`] for a marker that is there already.
+pub fn keep(m: &Models, id: &str) -> io::Result<()> {
+    let kept = prepare(m, id)?;
+    store::set_marker_field(m, id, FIELD, json!(kept.0));
+    if named(m, id).as_ref() != Some(&kept.0) {
+        return Err(io::Error::other(format!(
+            "the marker of {id} was not written"
+        )));
+    }
+    kept.done(m, id);
+    Ok(())
+}
+
+/// Takes the digest off the environment `env`, before anything is installed into it: half an install is no version's.
+pub(super) fn unsay(env: &Path) -> io::Result<()> {
+    match std::fs::remove_file(env.join(ENV)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Whether `r`, whose marker is there, is there in the version the home's list has, with that version's packages. (A
+/// model of the older lists shares the engine's environment, and its marker may name no version.)
+pub(super) fn fits(m: &Models, r: &Recipe) -> bool {
+    if !r.dir.starts_with(m.paths.registry_recipes()) {
+        return true;
+    }
+    let own_env = builds::own_env(r);
+    match named(m, &r.id) {
+        None => !own_env,
+        Some(d) => {
+            here(m, &r.id).is_some_and(|(_, h)| h == d)
+                && (!own_env || made_for(&m.paths.model_env(&r.id)).as_ref() == Some(&d))
+        }
+    }
+}
+
+/// Whether the files in `dir`, a version of `id`, are those its marker names (or it names none).
+pub(super) fn is_of(m: &Models, id: &str, dir: &Path) -> bool {
+    named(m, id).is_none_or(|d| read(dir).is_some_and(|f| digest(entry_id(id), &f) == d))
+}
+
+/// The digest in the environment `env`.
+fn made_for(env: &Path) -> Option<String> {
+    let of = std::fs::read_to_string(env.join(ENV)).ok()?;
+    is_digest(&of).then_some(of)
+}
+
+/// Where the environment `id` has now waits while another version's is in its place.
+pub(super) fn env_aside(m: &Models, id: &str) -> PathBuf {
+    let of = made_for(&m.paths.model_env(id));
+    let of = of.map_or("old".to_string(), |d| d[..SHORT].to_string());
+    m.paths.envs().join(format!("{id}@{of}"))
 }
 
 /// Removes what is kept of `id`, but for `not`.
@@ -197,41 +294,88 @@ pub(super) fn drop_kept(m: &Models, id: &str, not: Option<&Path>) {
 /// none: after the models were found in another folder. The version there now waits as an update. Blocking; nothing
 /// installs or fetches a list meanwhile (who calls has the models alone, or serves nobody yet).
 pub fn bring_back(m: &Models) {
+    each(m, |_| true);
+}
+
+/// A list came: entries that waited for one ([`may_come`]). Only those the home has no files of, for others may be
+/// being installed. The caller holds the list.
+pub(super) fn bring_waiting(m: &Models) {
+    each(m, |id| here(m, id).is_none());
+}
+
+/// Whether an entry in the folder waits for the first list of this home.
+pub(super) fn waits(m: &Models) -> bool {
+    collection::seen(m).generated.is_none() && markers(m).iter().any(|id| here(m, id).is_none())
+}
+
+/// The ids that have a marker naming a digest, or are of the list.
+fn markers(m: &Models) -> Vec<String> {
+    let installed = m.paths.downloads().installed;
+    std::fs::read_dir(installed)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".json")?.to_string()))
+        .filter(|id| registry::plain(entry_id(id)))
+        .filter(|id| named(m, id).is_some() || here(m, id).is_some())
+        .collect()
+}
+
+fn each(m: &Models, which: impl Fn(&str) -> bool) {
     if !folder::place(&m.paths.home).there() {
         return;
     }
     let own = own(m);
-    let installed = m.paths.downloads().installed;
-    for e in std::fs::read_dir(installed).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if let Some(id) = name.strip_suffix(".json")
-            && let Err(e) = bring(m, id, &own)
-        {
+    for id in markers(m).iter().filter(|id| which(id)) {
+        if let Err(e) = bring(m, id, &own) {
             eprintln!("warning: the files of {id} were not brought back: {e}");
         }
     }
 }
 
+/// Makes the home fit what the marker of `id` says: after a crash, or an update that failed on its way.
+pub(super) fn heal(m: &Models, id: &str) -> Result<(), String> {
+    bring(m, id, &own(m))
+}
+
+/// An installed model of an older OVS, or one whose files beside it are gone: they are written once more.
+fn make_up(m: &Models, id: &str, files: &Files, digest: &str) -> Result<(), String> {
+    let ours = || {
+        folder::place(&m.paths.home) == folder::Place::Usual
+            && checked::knows(&m.paths.home, id)
+            && m.recipe(id).is_some_and(|r| fits(m, &r))
+    };
+    let done = match named(m, id) {
+        Some(_) if read(&beside(m, id, digest)).as_ref() == Some(files) => Ok(()),
+        Some(_) => write_beside(m, id, files, digest),
+        // That it is the version here only the home's own folder can say: no drive was away.
+        None if ours() => keep(m, id),
+        None => Ok(()),
+    };
+    done.map_err(|e| e.to_string())
+}
+
 fn bring(m: &Models, id: &str, own: &BTreeSet<String>) -> Result<(), String> {
     let entry = entry_id(id);
-    let Some(wanted) = named(m, id).filter(|_| registry::plain(entry)) else {
-        return Ok(());
-    };
     let target = m.paths.registry_recipes().join(entry);
     let here = read(&target);
-    if here.as_ref().is_some_and(|f| digest(entry, f) == wanted) {
+    let has = here.as_ref().map(|f| digest(entry, f));
+    let Some(wanted) = named(m, id) else {
+        return match (&here, &has) {
+            (Some(f), Some(d)) => make_up(m, id, f, d),
+            _ => Ok(()),
+        };
+    };
+    if let (Some(f), true) = (&here, has.as_ref() == Some(&wanted)) {
+        make_up(m, id, f, &wanted)?;
         return fit_env(m, id, &wanted);
     }
     let from = beside(m, id, &wanted);
     let Some(files) = read(&from).filter(|f| digest(entry, f) == wanted) else {
         return Err("they are not there whole".into());
     };
-    let signed = || {
-        list_in(&from).is_some_and(|(index, sig)| registry::lists(m, &index, &sig, entry, &files))
-            && !collection::seen(m).withdrawn.iter().any(|w| w.id == entry)
-    };
-    if !own.contains(&wanted) && !signed() {
-        return Err("they are not signed by the collection".into());
+    if !own.contains(&wanted) {
+        may_come(m, &from, entry, &files)?;
     }
     let root = m.paths.home.join("registry");
     let staging = root.join(format!(".incoming-{}", crate::jobs::random_uuid()));
@@ -267,19 +411,45 @@ fn bring(m: &Models, id: &str, own: &BTreeSet<String>) -> Result<(), String> {
     done.and_then(|()| fit_env(m, id, &wanted))
 }
 
-/// The environment of `id` is the one made for `wanted`, or there is none: then the model is offered for installing, and
-/// never runs with the packages of another version.
+/// Whether `files` of `entry`, which this home did not install, may come out of the folder `from` beside a marker: as a
+/// list from the site may.
+fn may_come(m: &Models, from: &Path, entry: &str, files: &Files) -> Result<(), String> {
+    let seen = collection::seen(m);
+    let (Some(last), Some((mine, _))) = (&seen.generated, home_list(m)) else {
+        return Err("this home has no list of the collection to compare with yet".into());
+    };
+    let theirs = list_in(from).filter(|(i, s)| registry::lists(m, i, s, entry, files));
+    let Some((theirs, _)) = theirs else {
+        return Err("they are not signed by the collection".into());
+    };
+    if registry::about(&mine).1.iter().any(|id| id == entry) {
+        return Err("the list here has a version of its own".into());
+    }
+    if let Some(why) = registry::too_old(registry::about(&theirs).0.as_deref(), last) {
+        return Err(why);
+    }
+    if seen.withdrawn.iter().any(|w| w.id == entry) {
+        return Err("it was withdrawn from the collection".into());
+    }
+    Ok(())
+}
+
+/// The environment of `id` is the one made for `wanted`; else the model does not count as installed ([`fits`]) and never
+/// runs with the packages of another version, or half of its own.
 fn fit_env(m: &Models, id: &str, wanted: &str) -> Result<(), String> {
     let env = m.paths.model_env(id);
-    let of = std::fs::read_to_string(env.join(ENV)).ok();
+    let of = made_for(&env);
     if of.as_deref() == Some(wanted) {
         return Ok(());
     }
     let aside = |d: &str| m.paths.envs().join(format!("{id}@{}", &d[..SHORT]));
-    if let Some(of) = of.filter(|d| is_digest(d)) {
+    if let Some(of) = of {
         let _ = std::fs::remove_dir_all(aside(&of));
         // Not flushed: an environment (gigabytes of packages) can be installed again.
         std::fs::rename(&env, aside(&of)).map_err(|e| e.to_string())?;
+    } else if env.is_dir() && aside(wanted).is_dir() {
+        // No version's: an install that did not end.
+        std::fs::remove_dir_all(&env).map_err(|e| e.to_string())?;
     }
     if !env.exists() && aside(wanted).is_dir() {
         // Not flushed: as above.

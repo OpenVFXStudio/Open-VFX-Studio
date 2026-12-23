@@ -85,6 +85,8 @@ export type StoreCard = {
   rulesBehind?: string[]
   /** An entry of the public model collection: what is known of it on this kind of PC. */
   collection?: Entry | null
+  /** Its files are in the models' folder, but this OVS did not put them there and has not checked them: Install does. */
+  unchecked?: boolean
 }
 /** The orders the store lists Hugging Face's results in (`sort` of `GET /api/models/store`). */
 type Sort = 'downloads' | 'trending' | 'newest'
@@ -476,6 +478,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           {!unfinished && blocked && !c.collection?.build?.why && <p className="store-because">{mainReason(c, m)}</p>}
         </>
       )}
+      {c.unchecked && !job && <p className="store-because">{m.storage.notCheckedHint}</p>}
       {c.collection && <EntryLines entry={c.collection} installed={st === 'ready'} />}
       {st === 'needsAccount' && (!i || i.connect === 'ready') && !refusal && !job && (
         <p className="store-refusal">

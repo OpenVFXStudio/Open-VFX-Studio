@@ -14,6 +14,7 @@ use ovs_render::clean as sound;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::install::Runs;
 use super::recipe::{Input, Recipe, check_inputs};
 use super::{Models, install, points};
 use crate::errors::{ApiError, ApiResult};
@@ -188,11 +189,12 @@ pub(crate) async fn clean(
     {
         return Err(JobError::Cancelled);
     }
+    let runs = Runs::Model(super::checked::before_run(m, r, None).await?);
     let began = Instant::now();
     let result = install::run_step(
         m,
         ctx,
-        install::engine_spec_with(m, &install::python_for(m, r), "generate"),
+        install::engine_spec_with(m, &install::python_for(m, r), "generate", runs),
         Some(super::generate::engine_job(r, &inputs, &out).to_string()),
         span,
     )

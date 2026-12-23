@@ -53,6 +53,9 @@ pub struct Row {
     /// It cannot come back by a download, for this is where it came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<Origin>,
+    /// There, but this home did not put it there and has not checked it ([`Models::unchecked`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unchecked: bool,
 }
 
 /// Where something came from that no download brings back.
@@ -280,6 +283,7 @@ pub fn measure(m: &Models) -> Sizes {
         by: Vec::new(),
         remove: matches!(kind, Kind::Model | Kind::Addon | Kind::LeftFiles),
         from: None,
+        unchecked: false,
     };
     let hub = l.hf.join("hub");
     let mut other = 0;
@@ -329,6 +333,7 @@ pub fn measure(m: &Models) -> Sizes {
         rows.push(Row {
             python,
             from,
+            unchecked: m.unchecked(&r.id),
             ..row(Kind::Model, &r.id, &r.name, files + python)
         });
     }

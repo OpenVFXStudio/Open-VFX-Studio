@@ -691,7 +691,8 @@ pub async fn run(
         gpu_step(
             &m,
             &ctx,
-            engine_spec_with(&m, &python_for(&m, &req.recipe), "generate"),
+            &req.recipe,
+            |runs| engine_spec_with(&m, &python_for(&m, &req.recipe), "generate", runs),
             Some(job.to_string()),
             (0.0, 0.95),
         )

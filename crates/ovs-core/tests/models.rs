@@ -15,17 +15,20 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// Plays nvidia-smi, uv and the engine. Records each call with what it got on stdin.
 /// (program, args, stdin) of one spawn.
 pub(crate) type Call = (String, Vec<String>, String);
+pub(crate) type Download = Box<dyn Fn(&Value, &std::path::Path) + Send>;
 /// (args, env set, env names removed) of one spawn.
-type EnvCall = (Vec<String>, Vec<(String, String)>, Vec<String>);
+pub(crate) type EnvCall = (Vec<String>, Vec<(String, String)>, Vec<String>);
 
 #[derive(Default)]
 pub(crate) struct FakeEngine {
     pub(crate) calls: Arc<Mutex<Vec<Call>>>,
-    envs: Arc<Mutex<Vec<EnvCall>>>,
+    pub(crate) envs: Arc<Mutex<Vec<EnvCall>>>,
     /// What the environment has (`uv pip freeze`), and whether `uv pip check` finds that it does not go together.
     freeze: Arc<Mutex<(String, bool)>>,
     /// The versions each install was told to keep (`--constraint`).
     constraints: Arc<Mutex<Vec<String>>>,
+    /// What a download does with the files it is asked for and the cache folder; none: nothing.
+    pub(crate) download: Arc<Mutex<Option<Download>>>,
 }
 
 struct Done(Option<tokio::sync::oneshot::Receiver<i32>>);
@@ -81,6 +84,7 @@ impl Spawner for FakeEngine {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let log = self.calls.clone();
         let freeze = self.freeze.clone();
+        let download = self.download.clone();
         let (p, a) = (program.clone(), args.clone());
         if a.last().map(String::as_str) == Some("engine") {
             tokio::spawn(play_engine(p, a, in_r, out_w, tx, log));
@@ -108,6 +112,13 @@ impl Spawner for FakeEngine {
                 s
             };
             let mut out = String::new();
+            let bring = || {
+                if let Some(d) = &*download.lock().unwrap() {
+                    let job: Value = serde_json::from_str(&stdin).unwrap();
+                    let hf = env.iter().find(|(k, _)| k == "HF_HOME").unwrap();
+                    d(&job["files"], std::path::Path::new(&hf.1));
+                }
+            };
             let code = if p == "nvidia-smi" {
                 out.push_str(&say("NVIDIA Test GPU, 24576".into()));
                 0
@@ -158,6 +169,7 @@ impl Spawner for FakeEngine {
                 .to_string()));
                 1
             } else if a.iter().any(|x| x == "fetch") && stdin.contains("fail/") {
+                bring();
                 out.push_str(&say(json!({"error": "disk full"}).to_string()));
                 1
             } else if a.iter().any(|x| x == "fetch") {
@@ -165,6 +177,7 @@ impl Spawner for FakeEngine {
                 if let Some((_, tok)) = env.iter().find(|(k, _)| k == "HF_TOKEN") {
                     out.push_str(&say(format!("Authorization: Bearer {tok}")));
                 }
+                bring();
                 out.push_str(&say(json!({"progress": 0.5}).to_string()));
                 out.push_str(&say(json!({"message": "model files ready"}).to_string()));
                 0
@@ -404,7 +417,7 @@ pub(crate) async fn setup_with(fetch: Arc<dyn ovs_core::agent_install::Fetch>) -
 }
 
 /// [`setup_with`] on a recipes folder `rec` holds (at `recipes_dir`; families are read from `../families`).
-async fn setup_in(
+pub(crate) async fn setup_in(
     rec: Tmp,
     recipes_dir: PathBuf,
     fetch: Arc<dyn ovs_core::agent_install::Fetch>,
