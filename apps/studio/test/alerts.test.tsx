@@ -171,7 +171,8 @@ describe('Settings › Notifications', () => {
   it('says the day in each language as it is written there', () => {
     const s: NotifyState = { ...NOTIFY, muted: true, settings: { ...NOTIFY.settings, mute: { from: 0, until: new Date(2026, 11, 23, 8).getTime() } } }
     const now = new Date(2026, 11, 22, 22)
-    expect(mutedLine(s, MESSAGES.ko, 'ko', now)).toBe('수요일 오전 8:00까지 알림 꺼짐')
+    // The words of the clock are the system's: Node 22 on a Mac writes AM where Node 24 and the app write 오전.
+    expect(mutedLine(s, MESSAGES.ko, 'ko', now)).toMatch(/^수요일 (오전|AM) 8:00까지 알림 꺼짐$/)
     expect(mutedLine(s, MESSAGES.en, 'en', now).replace(/\s/g, ' ')).toBe('Muted until Wed 8:00 AM')
   })
   it('says when Windows shows none, and opens its settings', () => {
