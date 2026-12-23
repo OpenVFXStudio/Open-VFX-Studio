@@ -496,7 +496,7 @@ export const workJa: Pick<Messages, Part> = {
     otherAgent: '別のエージェント',
     messages: (n) => `メッセージ${n}件`,
     earlier: (n, when) => `以前の会話 · メッセージ${n}件 · ${when}`,
-    continued: 'ようこそ画面からの続き',
+    continued: 'ホーム画面からの続き',
     deleteAsk: 'この会話を削除しますか？この操作は元に戻せません。',
     delete: '削除',
     deleteOne: (title) => `「${title}」を削除`,

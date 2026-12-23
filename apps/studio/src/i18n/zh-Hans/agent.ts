@@ -385,7 +385,7 @@ export const agent: Pick<Messages, Agent> = {
     otherAgent: '其他智能体',
     messages: (n) => `${n} 条消息`,
     earlier: (n, when) => `之前的对话 · ${n} 条消息 · ${when}`,
-    continued: '从欢迎界面继续',
+    continued: '从首页继续',
     deleteAsk: '删除此对话？此操作无法撤销。',
     delete: '删除',
     deleteOne: (title) => `删除“${title}”`,

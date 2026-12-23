@@ -2482,7 +2482,7 @@ export const en = {
     otherAgent: 'Another agent',
     messages: (n: number) => (n === 1 ? '1 message' : `${n} messages`),
     earlier: (n: number, when: string) => `Earlier conversation · ${n === 1 ? '1 message' : `${n} messages`} · ${when}`,
-    continued: 'Continued from the welcome screen',
+    continued: 'Continued from the home screen',
     deleteAsk: "Delete this conversation? This can't be undone.",
     delete: 'Delete',
     deleteOne: (title: string) => `Delete “${title}”`,

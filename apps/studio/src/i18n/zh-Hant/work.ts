@@ -762,7 +762,7 @@ export const work: Pick<
     otherAgent: '其他 AI 代理',
     messages: (n) => `${n} 則訊息`,
     earlier: (n, when) => `先前的對話 · ${n} 則訊息 · ${when}`,
-    continued: '從歡迎畫面接續',
+    continued: '從首頁接續',
     deleteAsk: '要刪除這段對話嗎？刪除後無法復原。',
     delete: '刪除',
     deleteOne: (title) => `刪除「${title}」`,
