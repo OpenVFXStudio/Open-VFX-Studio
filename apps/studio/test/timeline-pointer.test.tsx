@@ -534,18 +534,66 @@ describe('the keys', () => {
     fireEvent.keyDown(screen.getByTestId('preview'), { key: 'j', code: 'KeyJ' })
     expect(got).toEqual(['l', 'k', 'ArrowRight', 'shift+ArrowLeft', 'j'])
   })
-  it('leaves a button of a panel its keys: Delete, S and the nudge keys there do nothing to the clip', async () => {
+  /** Something in a panel that has the focus. */
+  const inPanel = (html: string, panel = 'inspector') => {
+    const box = document.body.appendChild(document.createElement('div'))
+    box.innerHTML = `<section data-panel="${panel}">${html}</section>`
+    const el = box.querySelector<HTMLElement>('section > *')!
+    el.focus()
+    return { el, press: (k: string, o: object = {}) => fireEvent.keyDown(el, { key: k, ...o }), away: () => box.remove() }
+  }
+  it('leaves a panel the keys its lists and buttons use: Delete, the arrows, Home, Enter, select all, copy', async () => {
     await show({ selection: ['q'], playhead: 150 })
-    for (const panel of ['<aside data-panel="library">', '<section data-panel="inspector">']) {
-      const box = document.body.appendChild(document.createElement('div'))
-      box.innerHTML = panel + '<button>x</button>'
-      const button = box.querySelector('button')!
-      for (const k of ['Delete', 's', ',', '.']) fireEvent.keyDown(button, { key: k })
-      fireEvent.keyUp(button, { key: '.' })
-      box.remove()
+    for (const panel of ['library', 'inspector']) {
+      const p = inPanel('<button>x</button>', panel)
+      for (const k of ['Delete', 'Backspace', 'ArrowLeft', 'ArrowDown', 'Home', 'End', 'Enter']) p.press(k)
+      p.press('Delete', { shiftKey: true })
+      for (const k of ['a', 'c', 'x', 'v']) p.press(k, { ctrlKey: true })
+      p.away()
     }
     expect(edits()).toEqual([])
-    expect(at('q')).toBeTruthy()
+    expect([useStudio.getState().playhead, useStudio.getState().selection, useStudio.getState().clipboard]).toEqual([150, ['q'], null])
+  })
+  it('every other key works from a panel too, from a slider as from a button, never from a text field', async () => {
+    await show({ playhead: 150 })
+    for (const html of ['<input type="range">', '<button>x</button>']) {
+      const p = inPanel(html)
+      p.press('b')
+      expect(useStudio.getState().tool).toBe('blade')
+      p.press('v')
+      p.press('i')
+      expect(useStudio.getState().range?.in).toBe(150)
+      act(() => useStudio.setState({ range: null }))
+      p.away()
+    }
+    const field = inPanel('<input type="text">')
+    for (const k of ['b', 's', 'i', 'q']) field.press(k)
+    field.away()
+    expect([useStudio.getState().tool, useStudio.getState().range, edits().length]).toEqual(['select', null, 0])
+    const p = inPanel('<input type="range">')
+    p.press('s')
+    p.away()
+    expect(edits()).toHaveLength(1)
+  })
+  it('Escape in a panel gives the timeline the keys back and leaves the selection; one that something there used does not', async () => {
+    await show({ selection: ['q'] })
+    const wait = () => act(() => new Promise((r) => setTimeout(r, 5)))
+    for (const html of ['<input type="range">', '<button>x</button>', '<input type="text">']) {
+      const p = inPanel(html)
+      p.press('Escape')
+      await wait()
+      expect(document.activeElement).toBe(screen.getByTestId('timeline'))
+      p.away()
+    }
+    expect(useStudio.getState().selection).toEqual(['q'])
+    const p = inPanel('<input type="text">')
+    p.el.addEventListener('keydown', (e) => e.preventDefault())
+    p.press('Escape')
+    await wait()
+    expect(document.activeElement).toBe(p.el)
+    p.away()
+    key('Escape')
+    expect(useStudio.getState().selection).toEqual([])
   })
   it('stays out of a text field, a dialog and marked words', async () => {
     await show({ selection: ['q'] })

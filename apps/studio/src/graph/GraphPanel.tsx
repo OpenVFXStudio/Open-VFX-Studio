@@ -232,7 +232,7 @@ function Graph({ found, fps }: { found: Found; fps: number }) {
       : {
           delete: remove,
           backspace: remove,
-          escape: () => pickKeys(item.id, {}),
+          ...(some ? { escape: () => pickKeys(item.id, {}) } : {}),
           ...(some && !held
             ? {
                 arrowleft: () => nudge(moveKeys(lines, picked, e.shiftKey ? -10 : -1)),

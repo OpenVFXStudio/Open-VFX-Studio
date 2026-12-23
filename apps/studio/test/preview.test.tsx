@@ -196,8 +196,13 @@ describe('Preview', () => {
         <Preview />
         <textarea data-testid="msg" />
         <button data-testid="other">Other</button>
+        <input type="range" data-testid="slider" />
       </>,
     )
+    // A slider has no use for it.
+    fireEvent.keyDown(screen.getByTestId('slider'), { key: ' ' })
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
+    fireEvent.keyDown(screen.getByTestId('slider'), { key: ' ' })
     expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
     fireEvent.keyDown(document.body, { key: ' ' })
     expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')

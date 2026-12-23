@@ -17,6 +17,7 @@ import { addAdjustment } from '../adjustment'
 import { canCopyKeys, canPasteKeys, copyKeysNow, pasteKeysNow } from '../graph/state'
 import { fitViewer, toggleBefore, toggleFullScreen, toggleSafeAreas, useViewer } from '../preview/viewer'
 import * as act from './act'
+import { focusTimeline } from './focus'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
 import { putDefaultCut } from './cuts'
@@ -43,7 +44,8 @@ export interface Command {
   on?(s: StudioState): boolean
   /** `key`: which of its keys was pressed, for a command with several that do different things. */
   run?(key?: string): void
-  /** Works on the timeline: not while a dialog, a menu, the agent's window or a panel (`data-panel`) has the keys. */
+  /** Works on the timeline: not while a dialog, a menu or the agent's window has the keys; in a panel (`data-panel`) all but
+   *  the keys panels use themselves (`PANEL_KEYS`). */
   timeline?: true
   /** Changes what the screen shows: from any panel, not while a dialog, a menu or the agent's window has the keys. */
   screen?: true
@@ -100,10 +102,10 @@ export const COMMANDS = [
   { id: 'tenFrames', group: 'play', title: (m) => m.shortcuts.tenFrames, keys: ['shift+arrowleft', 'shift+arrowright'], shown: () => 'Shift+← / Shift+→', enabled: open, timeline: true, repeats: true, run: toPreview },
   { id: 'prevCut', group: 'play', timeline: true, repeats: true, title: (m) => m.commands.prevCut, keys: ['arrowup'], enabled: shows, run: () => act.goToCut(-1) },
   { id: 'nextCut', group: 'play', timeline: true, repeats: true, title: (m) => m.commands.nextCut, keys: ['arrowdown'], enabled: shows, run: () => act.goToCut(1) },
-  { id: 'loop', group: 'play', timeline: true, title: (m) => m.commands.loop, enabled: shows, on: (s) => s.loop, run: toggleLoop },
-
   { id: 'goStart', group: 'play', timeline: true, title: (m) => m.commands.goStart, keys: ['home'], enabled: shows, run: act.goToStart },
   { id: 'goEnd', group: 'play', timeline: true, title: (m) => m.commands.goEnd, keys: ['end'], enabled: shows, run: act.goToEnd },
+  { id: 'loop', group: 'play', timeline: true, title: (m) => m.commands.loop, enabled: shows, on: (s) => s.loop, run: toggleLoop },
+
   { id: 'back', group: 'tools', timeline: true, title: (m) => m.commands.back, keys: ['escape'], enabled: shows, run: act.back },
   tool('select', 'v'),
   tool('blade', 'b'),
@@ -125,10 +127,10 @@ export const COMMANDS = [
   { id: 'selectAll', group: 'edit', timeline: true, title: (m) => m.commands.selectAll, keys: ['mod+a'], enabled: shows, run: act.selectAll },
 
   { id: 'split', group: 'clip', timeline: true, title: (m) => m.commands.split, keys: ['s', 'mod+b'], enabled: act.canEdit, idle: (s) => !act.canSplit(s), run: act.split },
-  { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
-  { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },
   { id: 'trimBefore', group: 'clip', timeline: true, title: (m) => m.commands.trimBefore, keys: ['q'], enabled: act.canEdit, idle: (s) => !act.overClip(s), run: () => act.trimHere('start') },
   { id: 'trimAfter', group: 'clip', timeline: true, title: (m) => m.commands.trimAfter, keys: ['w'], enabled: act.canEdit, idle: (s) => !act.overClip(s), run: () => act.trimHere('end') },
+  { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
+  { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },
   { id: 'link', group: 'clip', timeline: true, title: (m) => m.commands.link, keys: ['mod+l'], enabled: act.canLink, run: act.link },
   { id: 'unlink', group: 'clip', timeline: true, title: (m) => m.commands.unlink, keys: ['mod+shift+l'], enabled: act.canUnlink, run: act.unlink },
   { id: 'resync', group: 'clip', timeline: true, title: (m) => m.commands.resync, enabled: (s) => act.canEdit(s) && act.outOfStep(s) !== null, run: act.resync },
@@ -194,14 +196,14 @@ export const tooltip = (id: CommandId, m: Messages = t()): string => {
 /** Words with a key after them, for a button that does one part of a command (a frame back is half of "a frame step"). */
 export const withKey = (words: string, spec: string): string => `${words} (${keyLabel(spec)})`
 
-/** The list of shortcuts, by group: what each does and all its keys. */
-export function shortcutList(m: Messages): { group: Group; rows: { id: string; title: string; keys: string }[] }[] {
 /** Words with a command's key after them. */
 export const withKeyOf = (words: string, id: CommandId): string => {
   const keys = shortcutOf(id)
   return keys ? `${words} (${keys})` : words
 }
 
+/** The list of shortcuts, by group: what each does and all its keys. */
+export function shortcutList(m: Messages): { group: Group; rows: { id: string; title: string; keys: string }[] }[] {
   const out: ReturnType<typeof shortcutList> = []
   for (const c of COMMANDS as readonly Command[]) {
     const keys = absentKeys(c) ? '' : (c.shown?.(m) ?? (c.keys ?? []).filter((k) => !k.includes('backspace')).map((k) => keyLabel(k)).join(' / '))
@@ -254,8 +256,19 @@ const onTimeline = (target: EventTarget | null): boolean => !(target instanceof 
 const inside = (target: EventTarget | null, where: string): boolean => target instanceof Element && target.closest(where) !== null
 /** Something over the editor has the keys: a dialog, a menu, the agent's window. */
 const keysAbove = (target: EventTarget | null): boolean => inside(target, '[role="menu"], [role="menubar"], .agent-window') || document.querySelector('[aria-modal="true"]') !== null
-/** The timeline's keys belong to something else: also in every panel that is not the timeline or the viewer. */
-const ownKeysHere = (target: EventTarget | null): boolean => inside(target, '[data-panel]') || keysAbove(target)
+/** What lists, buttons and the graph do with keys themselves, in every panel that is not the timeline or the viewer: the
+ *  arrows, Home, End, Enter, Delete, Escape, and select all, cut, copy, paste. Every other key is the timeline's there too. */
+const PANEL_KEYS = /^(mod\+|shift\+|alt\+)*(arrow(up|down|left|right)|home|end|enter|delete|backspace|escape)$|^mod\+[acxv]$/
+/** The key belongs to something else than the timeline. */
+const ownKeysHere = (target: EventTarget | null, spec: string): boolean => (inside(target, '[data-panel]') && PANEL_KEYS.test(spec)) || keysAbove(target)
+/** Escape in a panel that has nothing to close or to give up with it: the keys are the timeline's again. After the field's
+ *  own Escape has been drawn, so that leaving it keeps nothing. */
+function leavePanel(from: EventTarget | null): void {
+  setTimeout(() => {
+    const at = document.activeElement
+    if (!dialogOpen() && (at === from || at === document.body || at === null)) focusTimeline()
+  })
+}
 
 export function onCommandKey(e: KeyboardEvent): void {
   const c = commandFor(e)
@@ -266,6 +279,10 @@ export function onCommandKey(e: KeyboardEvent): void {
     if (c.enabled(s) && !dialogOpen()) c.run?.()
     return
   }
+  if (c.id === 'back' && !e.defaultPrevented && !e.isComposing && inside(e.target, '[data-panel]') && !keysAbove(e.target)) {
+    e.preventDefault()
+    return leavePanel(e.target)
+  }
   if (e.defaultPrevented || typesHere(e.target, e.key) || absentKeys(c)) return
   // Nothing behind a dialog changes unseen; nor does the project while a pose is edited over it.
   if (dialogOpen() || (c.group === 'edit' && document.querySelector('.control-editor'))) {
@@ -274,7 +291,7 @@ export function onCommandKey(e: KeyboardEvent): void {
     return
   }
   if (c.timeline) {
-    if (s.project === null || ownKeysHere(e.target) || (c.id === 'back' && !onTimeline(e.target))) return
+    if (s.project === null || ownKeysHere(e.target, keySpec(e)!) || (c.id === 'back' && !onTimeline(e.target))) return
     // Words marked somewhere on the page are what Copy means.
     if ((c.id === 'copy' || c.id === 'cut') && !(getSelection()?.isCollapsed ?? true)) return
   }

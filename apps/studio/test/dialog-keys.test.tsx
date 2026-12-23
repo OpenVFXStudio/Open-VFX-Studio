@@ -65,6 +65,52 @@ describe('keys while a dialog is open and the focus is nowhere', () => {
     expect(esc).not.toHaveBeenCalled()
   })
 
+  it('Tab goes round in it, both ways, and a focus left behind it comes back', () => {
+    const [esc, pressed] = [vi.fn(), vi.fn()]
+    render(
+      <>
+        <button onClick={pressed} onKeyDown={pressed}>
+          Behind
+        </button>
+        <div role="dialog" aria-modal="true" aria-label="a" tabIndex={-1} onKeyDown={(e) => e.key === 'Escape' && esc()}>
+          <button>First</button>
+          <button disabled>Off</button>
+          <button>Last</button>
+        </div>
+      </>,
+    )
+    const [first, last, back] = ['First', 'Last', 'Behind'].map((t) => screen.getByText(t))
+    last!.focus()
+    fireEvent.keyDown(last!, { key: 'Tab' })
+    // Where the browser goes from the last button of the page.
+    back!.focus()
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first!, { key: 'Tab', shiftKey: true })
+    back!.focus()
+    expect(document.activeElement).toBe(last)
+    // A click behind it, then a key: the dialog's, not the button's.
+    back!.focus()
+    fireEvent.keyDown(back!, { key: 'Enter' })
+    expect([document.activeElement?.getAttribute('aria-label'), pressed.mock.calls.length]).toEqual(['a', 0])
+    back!.focus()
+    fireEvent.keyDown(back!, { key: 'Escape' })
+    expect(esc).toHaveBeenCalledTimes(1)
+  })
+
+  it('a menu over a dialog keeps the focus', () => {
+    render(
+      <>
+        <Box name="a" onEscape={vi.fn()} />
+        <div role="menu">
+          <button role="menuitem">Rename</button>
+        </div>
+      </>,
+    )
+    screen.getByRole('menuitem').focus()
+    fireEvent.keyDown(screen.getByRole('menuitem'), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem'))
+  })
+
   it('nothing behind it answers: no undo, no new project, no play, no agent window', async () => {
     await openProject([track('V1', 'video', [clip('p', 0)])])
     const step = { id: 'h', actor: { kind: 'human', name: 'user' }, runId: null, description: '', at: '', undone: false }
