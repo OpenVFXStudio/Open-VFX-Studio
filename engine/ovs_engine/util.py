@@ -3,11 +3,15 @@ an agent-made model's allowed files are."""
 
 from __future__ import annotations
 
+import importlib.util
+import io
 import json
 import os
+import pickle
 import struct
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from typing import TextIO
 
@@ -133,9 +137,13 @@ def model_dir(repo: str) -> Path:
     files = json.loads(os.environ.get("OVS_MODEL_FILES") or "{}")
     if repo not in files:
         raise RuntimeError(f"{repo} is not in the recipe's files; add it there (the user is asked again).")
+    return snapshot(repo, files[repo] or None)
+
+
+def snapshot(repo: str, rev: str | None) -> Path:
+    """The local folder of `repo`'s files at `rev`, as OVS downloaded them; nothing is fetched."""
     from huggingface_hub import snapshot_download
 
-    rev = files[repo] or None
     try:
         return Path(snapshot_download(repo_id=repo, revision=rev, local_files_only=True))
     except Exception as e:
@@ -149,3 +157,72 @@ def model_dir(repo: str) -> Path:
         if not snap.is_dir():
             raise
         return snap
+
+
+def python_file(file: Path, name: str):
+    """The Python file of a recipe as a module, called after the model `name`."""
+    spec = importlib.util.spec_from_file_location("ovs_recipe_" + "".join(c if c.isalnum() else "_" for c in name), file)
+    if spec is None or spec.loader is None or not file.is_file():
+        raise RuntimeError(f"no {file.name} in {file.parent}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _Part:
+    """What stands in for every object of a TorchScript file: only what it holds."""
+
+    holds: dict = {}
+
+    def __setstate__(self, holds):
+        self.holds = holds
+
+
+class _TorchScript(pickle.Unpickler):
+    """The list of what a TorchScript file holds. Whatever it names becomes one of the few things here: nothing of it is
+    imported, run or built."""
+
+    def __init__(self, archive: zipfile.ZipFile):
+        self.archive = archive
+        self.root = next((n for n in archive.namelist() if n.endswith("/data.pkl")), "/data.pkl")[: -len("data.pkl")]
+        super().__init__(io.BytesIO(archive.read(self.root + "data.pkl")))
+
+    def find_class(self, module, name):
+        if (module, name) == ("torch._utils", "_rebuild_tensor_v2"):
+            return self.tensor
+        if (module, name) == ("collections", "OrderedDict"):
+            return dict
+        if module == "torch.jit._pickle" and name in ("build_intlist", "build_doublelist", "build_boollist"):
+            return list
+        if module == "torch" and name in ("FloatStorage", "LongStorage"):
+            return name
+        if module.startswith("__torch__."):
+            return _Part
+        raise pickle.UnpicklingError(f"The weights file names {module}.{name}, which OVS does not read.")
+
+    def persistent_load(self, stored):
+        return stored
+
+    def tensor(self, stored, start, size, steps, *_):
+        import torch
+
+        _, kind, key, *_ = stored
+        numbers = torch.frombuffer(bytearray(self.archive.read(f"{self.root}data/{key}")), dtype=getattr(torch, kind[: -len("Storage")].lower()))
+        return numbers[start:].as_strided(size, steps).clone()
+
+
+def torchscript_weights(file: str | Path) -> dict:
+    """The weights in a TorchScript file (.pt), by name. Such a file is a program: torch.jit.load would run what somebody
+    else wrote, and torch.load(weights_only=True) refuses it. This only reads the numbers out of it."""
+    found: dict = {}
+
+    def walk(part: _Part, name: str) -> None:
+        for key, value in part.holds.items():
+            if isinstance(value, _Part):
+                walk(value, f"{name}{key}.")
+            elif hasattr(value, "shape"):
+                found[name + key] = value
+
+    with zipfile.ZipFile(file) as archive:
+        walk(_TorchScript(archive).load(), "")
+    return found

@@ -1,4 +1,4 @@
-"""Object removal (LaMa, TorchScript): the masked part of every frame is painted from its surroundings.
+"""Object removal (LaMa, its network in the recipe's adapter.py): the masked part of every frame is painted from its surroundings.
 
 Inputs: `source` (image or video), `mask` (a mask asset: white = remove; for video, timed in source seconds from
 `maskFromSec`), the source seconds `fromSec`..`toSec` at `fps`, and `dilate` (pixels the mask grows first, so no
@@ -10,18 +10,15 @@ from __future__ import annotations
 from pathlib import Path
 
 from ovs_engine import frames
-from ovs_engine.runners import test_image
+from ovs_engine.runners import own_network, test_image
 from ovs_engine.util import device
 
 
 def _load(model: dict):
-    import torch
-    from huggingface_hub import hf_hub_download
-
-    if model.get("remoteCode"):
-        raise RuntimeError("LaMa runs as TorchScript and needs no code allowance")
-    path = hf_hub_download(model["repo"], "lama.pt", revision=model.get("revision"))
-    return torch.jit.load(path, map_location=device()).eval()
+    net = own_network(model)
+    if net is None:
+        raise RuntimeError("This recipe has no adapter.py with the model's network.")
+    return net.to(device())
 
 
 def grown(mask, by: int):

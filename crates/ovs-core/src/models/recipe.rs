@@ -51,7 +51,8 @@ pub struct Recipe {
     /// files every variant shares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
-    /// Run by a generic runner (`runners::RUNNERS`) instead of the folder's `adapter.py`.
+    /// Run by a generic runner (`runners::RUNNERS`) instead of the folder's `adapter.py`, which may still bring the
+    /// model's network for it (`own_network` in the engine's runners).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
     /// The Hugging Face repository a runner loads.

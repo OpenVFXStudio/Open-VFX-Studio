@@ -30,8 +30,6 @@ const TRIED = ['date', 'system', 'card', 'driver', 'work', 'seconds', 'note']
 const FILES = ['repo', 'revision', 'allow', 'gated', 'sha256']
 const PYTHON = ['torch', 'packages', 'lock']
 const PICKLES = /\.(bin|pt|pth|ckpt|pkl|pickle|joblib)$/i
-/** Files with code in them that a runner of OVS's engine reads by its own rules: TorchScript, pinned by its hash. */
-const RUNNER_READS = { inpaint: ['lama.pt'] }
 /** Python that unpickles, or that would hide it. */
 const UNPICKLES = /\b(pickle|cPickle|joblib|dill|cloudpickle)\b|allow_pickle\s*=\s*True|torch\.jit\.load|\b(eval|exec|__import__)\s*\(/
 
@@ -87,7 +85,7 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     if (JOBS[r.job.id] !== r.job.contract) say(`OVS has no job ${r.job.id} by contract ${r.job.contract}`)
     if (!r.capabilities?.includes(r.job.id)) say(`capabilities does not name its job, ${r.job.id}`)
   }
-  if (r.remoteCode && !/^[0-9a-f]{40}$/.test(r.revision ?? '')) say('a model with code of its own is pinned to a commit (revision)')
+  if (r.remoteCode) say('it runs Python out of its download (remoteCode); the collection holds only connections we wrote')
   const own = !r.runner && !r.family
 
   const files = (what, list) => {
@@ -105,7 +103,8 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     }
   }
   const adapter = (what, name, list) => {
-    if (!own) return
+    // One a runner runs may bring its model's network in an adapter.
+    if (!own && !entryFiles(dir).includes(name)) return
     const file = path.join(dir, name)
     if (!entryFiles(dir).includes(name)) return say(`${what}: ${name} is missing`)
     const source = readFileSync(file, 'utf8').replace(/^\s*#.*$/gm, '')
@@ -113,7 +112,9 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     if (loads.some((l) => !/weights_only\s*=\s*True/.test(l))) say(`${what}: ${name} has a torch.load without weights_only=True`)
     if (UNPICKLES.test(source)) say(`${what}: ${name} uses ${source.match(UNPICKLES)[0].trim()}, which can run code out of a file`)
     const pickles = (list ?? []).flatMap((f) => f.allow ?? []).filter((n) => PICKLES.test(n))
-    if (pickles.length && !loads.length) say(`${what}: ${pickles[0]} can hold code; ${name} must open it with torch.load(..., weights_only=True)`)
+    // util.torchscript_weights reads only the numbers of a TorchScript file.
+    const read = loads.length || /\btorchscript_weights\s*\(/.test(source)
+    if (pickles.length && !read) say(`${what}: ${pickles[0]} can hold code; ${name} must open it with torch.load(..., weights_only=True)`)
   }
   const python = (what, p) => {
     unknown(`${what} python`, p, PYTHON)
@@ -161,7 +162,7 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
   }
   files('files', r.files)
   python('files', r.python)
-  if (!own && (r.files ?? []).some((f) => f.allow?.some((n) => PICKLES.test(n) && !RUNNER_READS[r.runner]?.includes(n))))
+  if (!own && !entryFiles(dir).some((f) => f.startsWith('adapter')) && (r.files ?? []).some((f) => f.allow?.some((n) => PICKLES.test(n))))
     say('it fetches a file that can hold code, which its runner does not read by weights only')
   return [...new Set(wrong)]
 }

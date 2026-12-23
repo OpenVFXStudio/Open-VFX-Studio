@@ -1,14 +1,15 @@
 """Background removal (BiRefNet family, incl. models built on it): the subject kept, the background transparent.
 
-These models ship their own code, which runs only when the user allowed it (remoteCode, pinned revision). Images
-become a transparent PNG; videos become transparent frames (the core encodes them with alpha)."""
+OVS's own recipe brings the network itself (own_network). A model a person adds from Hugging Face ships its own code,
+which runs only when they allowed it (remoteCode, pinned revision). Images become a transparent PNG; videos become
+transparent frames (the core encodes them with alpha)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from ovs_engine import frames
-from ovs_engine.runners import loading_args, test_image
+from ovs_engine.runners import loading_args, own_network, test_image
 from ovs_engine.util import device
 
 SIZE = 1024
@@ -16,9 +17,12 @@ SIZE = 1024
 
 def _load(model: dict):
     import torch
-    from transformers import AutoModelForImageSegmentation
 
-    net = AutoModelForImageSegmentation.from_pretrained(model["repo"], **loading_args(model))
+    net = own_network(model)
+    if net is None:
+        from transformers import AutoModelForImageSegmentation
+
+        net = AutoModelForImageSegmentation.from_pretrained(model["repo"], **loading_args(model))
     net.to(device()).eval()
     if device() == "cuda":
         net.half()

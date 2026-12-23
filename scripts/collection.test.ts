@@ -49,6 +49,12 @@ const nvidia = (build: Record<string, unknown>) => ({ builds: { ...recipe().buil
 describe('checking an entry', () => {
   it('takes a whole one', () => expect(checkEntry(collection().dir)).toEqual([]))
 
+  it('takes one that a runner of the engine runs, with the network in its adapter', () => {
+    const net = 'from ovs_engine.util import torchscript_weights\n\n\ndef network(folder):\n    return torchscript_weights(folder / "model.pth")\n'
+    expect(wrongWith({ runner: 'inpaint' }, { 'adapter.py': net })).toBe('')
+    expect(wrongWith({ runner: 'inpaint' }, { 'adapter.py': 'import torch\n\nnet = torch.jit.load("model.pth")\n' })).toContain('torch.jit.load, which can run code')
+  })
+
   it('takes a run of this morning where the day began before it did in London', () => {
     vi.stubEnv('TZ', 'Asia/Seoul')
     vi.useFakeTimers({ now: new Date('2026-12-22T23:40:00Z') })
@@ -67,6 +73,7 @@ describe('checking an entry', () => {
     ['a job OVS does not have', { job: { id: 'clean-sound', contract: 9 } }, 'no job clean-sound by contract 9'],
     ['a file without its hash', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['m.safetensors'] }] }, 'm.safetensors has no SHA-256'],
     ['a pattern for files', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['*.json'] }] }, 'name each file'],
+    ['code out of the download', { remoteCode: true, revision: 'a'.repeat(40) }, 'only connections we wrote'],
     ['a branch for a commit', { files: [{ repo: 'a/b', revision: 'main', allow: [] }] }, 'not pinned to a commit'],
     ['a field nobody reads', { vram: 4 }, 'nobody reads: vram'],
     ['a package outside the lock', { python: { packages: ['scipy'], lock: 'lock.txt' } }, 'does not have scipy'],
