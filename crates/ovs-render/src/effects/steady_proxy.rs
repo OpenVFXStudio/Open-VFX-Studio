@@ -131,7 +131,7 @@ pub async fn steadied_proxy(req: SteadiedProxy) -> Result<(), RenderError> {
         speed_files: HashMap::new(),
         speed_sounds: HashMap::new(),
         effect_files: HashMap::new(),
-        readings: crate::compose::matrix::readings([layer]).await?,
+        readings: crate::compose::matrix::readings([layer], true).await?,
         ducking: Default::default(),
         lut_files: HashMap::new(),
         caption_files: HashMap::new(),

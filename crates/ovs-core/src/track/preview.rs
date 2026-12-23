@@ -67,7 +67,7 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     if facts.is_some_and(|f| f.sparse || f.pictures_end.is_some_and(early))
         && let Some(w) = what.as_array_mut()
     {
-        w.push(json!("held"));
+        w.push(json!("held-2"));
     }
     let hash = Sha256::digest(what.to_string());
     let key: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();

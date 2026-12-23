@@ -192,7 +192,7 @@ async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Ve
             speed_files: smooth,
             speed_sounds: Default::default(),
             effect_files,
-            readings: ovs_render::compose::matrix::readings(&layers).await?,
+            readings: ovs_render::compose::matrix::readings(&layers, quick).await?,
             ducking: Default::default(),
             lut_files,
             caption_files,

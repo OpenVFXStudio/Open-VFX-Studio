@@ -453,7 +453,7 @@ impl Drop for SceneBrowser {
         if root.is_none() && profile.as_os_str().is_empty() {
             return;
         }
-        std::thread::spawn(move || {
+        in_the_end(move || {
             // Windows keeps the pid of the parent that is gone. Elsewhere they are nobody's by now and leave by themselves.
             if let Some(root) = root {
                 end(&helpers_of(root));
@@ -540,7 +540,32 @@ async fn end_helpers(helpers: Vec<Helper>) {
 
 /// Removes a Chrome profile folder off-thread, retrying while the just-killed browser releases its files.
 fn remove_profile(p: PathBuf) {
-    std::thread::spawn(move || clear_profile(&p));
+    in_the_end(move || clear_profile(&p));
+}
+
+/// What still ends browsers and removes their profiles.
+static ENDING: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
+
+/// Does `work` on a thread of its own, which [`ended`] waits for.
+fn in_the_end(work: impl FnOnce() + Send + 'static) {
+    let mut all = ENDING.lock().unwrap_or_else(|p| p.into_inner());
+    all.retain(|t| !t.is_finished());
+    all.push(std::thread::spawn(work));
+}
+
+/// Waits, `limit` at most, until the browsers that were dropped have ended and their profiles are gone. For a process
+/// about to exit: its threads end with it, and a profile (tens of megabytes) would stay. Blocking.
+pub fn ended(limit: Duration) {
+    let until = std::time::Instant::now() + limit;
+    while std::time::Instant::now() < until {
+        let mut all = ENDING.lock().unwrap_or_else(|p| p.into_inner());
+        all.retain(|t| !t.is_finished());
+        if all.is_empty() {
+            return;
+        }
+        drop(all);
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn clear_profile(p: &Path) {
@@ -674,6 +699,19 @@ mod gpu_tests {
 #[cfg(test)]
 mod left_tests {
     use super::*;
+
+    /// A core that stops drops its browser and exits at once.
+    #[test]
+    fn a_dropped_browsers_profile_is_gone_when_the_process_exits() {
+        let p = std::env::temp_dir().join(format!("ovs-chrome-0-{:08x}", fastrand::u32(..)));
+        for n in 0..300 {
+            std::fs::create_dir_all(p.join(n.to_string())).unwrap();
+            std::fs::write(p.join(n.to_string()).join("x"), "x").unwrap();
+        }
+        remove_profile(p.clone());
+        ended(Duration::from_secs(20));
+        assert!(!p.exists());
+    }
 
     #[test]
     fn only_what_that_core_left_goes() {

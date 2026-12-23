@@ -14,6 +14,7 @@ pub mod grid;
 mod hdr;
 mod hwdecode;
 pub mod js;
+pub mod left;
 mod loudness;
 mod pipes;
 pub mod platform;
@@ -25,6 +26,7 @@ mod sound_place;
 mod sound_profile;
 mod stall;
 pub mod started;
+mod stills;
 mod thumbs;
 pub mod track;
 mod waveform;
@@ -45,9 +47,7 @@ pub use encoders::{
 };
 pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc, hevc_for};
 pub use frames::{own_pictures, picture_times, seen_size};
-pub use grid::{
-    GridRead, grid_lead, grid_read, grid_read_held, grid_read_led, last_frame, lead_of,
-};
+pub use grid::{GridRead, grid_lead, grid_read, grid_read_held, grid_read_led, last_frame};
 pub use hdr::Hdr;
 pub use loudness::{
     Loudness, READ_LOUDNESS, measure_joined, measure_loudness, measure_loudness_span, read_loudness,
@@ -63,6 +63,7 @@ pub use reverse::{ReverseOpts, reverse_range};
 pub use sound_place::{KEEP_PLACE, SOUND_LEAD, sound_from, sound_starts_late};
 pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
+pub use stills::{Stills, read_shown, stills};
 
 /// An ffmpeg numbered-file pattern (`frames/%05d.png`) under `dir`: a `%` in the folder's own name is written `%%`,
 /// so a project folder like "100% 프로젝트" still works.

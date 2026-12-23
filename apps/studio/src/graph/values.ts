@@ -8,7 +8,7 @@ import { NEUTRAL } from '@ovs/project/values'
 import type { SettingSpec } from '@ovs/scene/effect-protocol'
 import { shapeName, type ShapeNumber } from '../cut/shapes'
 import type { Messages } from '../i18n'
-import { speedOps } from '../panels/SpeedSection'
+import { speedOps } from '../panels/speedOps'
 
 export type KeyedItem = ClipItem | SceneItem | AdjustmentItem
 export type Unit = 'px' | 'percent' | 'degrees' | 'db' | 'none'

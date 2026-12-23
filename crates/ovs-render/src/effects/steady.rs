@@ -20,8 +20,8 @@ pub fn track_dir(project_dir: &Path, src: &Path, fps: f64) -> io::Result<PathBuf
     let fps = js_num(fps);
     let mut of = vec![&b"moves-1"[..], stamp.as_bytes(), fps.as_bytes()];
     if picture_facts(src).is_some_and(|f| f.sparse) {
-        // Read with a longer lead than those measured before had.
-        of.push(b"sparse");
+        // Those measured before could miss the picture that stands still.
+        of.push(b"stills");
     }
     let key = sha(&of);
     Ok(moves_dir(project_dir, &key))
