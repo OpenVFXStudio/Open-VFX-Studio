@@ -117,7 +117,7 @@ pub fn remember(home: &Path, dir: &Path, project: &Project) {
     change(home, |list| {
         let id = Some(&project.id);
         let pictures = (list.iter_mut())
-            .find(|p| same_dir(&p.dir, &dir) && p.id.as_ref() == id)
+            .find(|p| same_dir(&p.dir, &dir) && (p.id.is_none() || p.id.as_ref() == id))
             .and_then(|p| p.pictures.take());
         list.retain(|p| !same_dir(&p.dir, &dir));
         list.insert(

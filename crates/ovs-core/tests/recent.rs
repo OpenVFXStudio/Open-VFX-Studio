@@ -249,3 +249,31 @@ async fn recent_projects_carry_their_frame_rate_and_size() {
         .unwrap();
     assert_eq!(gone["fps"], json!(24), "{gone}");
 }
+
+/// A list from before 0.2.0 has no ids. Its projects get pictures all the same, and keep them when they are opened.
+#[test]
+fn an_older_entry_keeps_its_pictures_when_it_is_opened() {
+    let home = Tmp::new("ovs-recent-");
+    let list = |id: serde_json::Value| {
+        let mut e = json!({"dir": "C:\\p", "name": "A", "openedAt": "2026-12-01T00:00:00Z",
+            "pictures": {"key": "0123", "of": "x", "width": 16, "height": 9, "seconds": 1.0, "at": 0}});
+        if !id.is_null() {
+            e["id"] = id;
+        }
+        std::fs::write(home.path().join("recent.json"), json!([e]).to_string()).unwrap();
+        ovs_core::recent::remember(
+            home.path(),
+            std::path::Path::new("C:\\p"),
+            &project("one", "A"),
+        );
+        serde_json::from_str::<serde_json::Value>(
+            &std::fs::read_to_string(home.path().join("recent.json")).unwrap(),
+        )
+        .unwrap()[0]["pictures"]["key"]
+            .clone()
+    };
+    assert_eq!(list(json!(null)), "0123");
+    assert_eq!(list(json!("one")), "0123");
+    // Another project in that folder now.
+    assert_eq!(list(json!("two")), json!(null));
+}

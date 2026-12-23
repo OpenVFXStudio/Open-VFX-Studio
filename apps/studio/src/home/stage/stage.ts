@@ -334,6 +334,10 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     hung = pic
     up = pic ? to.cover : null
     f.swap()
+    // What played belongs to the one before.
+    clearTimeout(watch)
+    video.pause()
+    playing = false
     if (pic) {
       f.live(pic.img)
       G.fitNow = cover(pic.aspect)
