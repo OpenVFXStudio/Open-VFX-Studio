@@ -413,7 +413,10 @@ fn bring(m: &Models, id: &str, own: &BTreeSet<String>) -> Result<(), String> {
             std::fs::remove_dir_all(&newer).map_err(|e| e.to_string())?;
         }
         let of_the_list = list::here(m);
-        let other = of_the_list.entries.get(entry).is_some_and(|e| !e.is_just(&files));
+        let other = of_the_list
+            .entries
+            .get(entry)
+            .is_some_and(|e| !e.is_just(&files));
         if other && !newer.is_dir() {
             let mut seen = collection::seen(m);
             seen.again = true;

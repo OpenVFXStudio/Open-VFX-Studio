@@ -263,12 +263,14 @@ impl Core for FakeCore {
             p if p.starts_with("/api/models/store") && p.contains("capability=upscale") => {
                 json!({"cards": [], "capabilities": ["clean-sound", "upscale-video"]})
             }
-            p if p.starts_with("/api/models/store") && !p.contains("capability") => json!({"cards": [
-                {"id": "hissy", "source": "agent", "capabilities": ["music"], "verdict": {"status": "ready"}, "note": "Load the decoder in float32."},
-                {"id": "clean", "source": "agent", "capabilities": ["music"], "verdict": {"status": "ready"}},
-                {"id": "ovs.a", "source": "verified", "capabilities": ["clean-sound"], "verdict": {"status": "installable"}},
-                {"id": "ovs.b", "source": "verified", "capabilities": ["clean-sound"], "verdict": {"status": "unsupportedHere"}}
-            ]}),
+            p if p.starts_with("/api/models/store") && !p.contains("capability") => {
+                json!({"cards": [
+                    {"id": "hissy", "source": "agent", "capabilities": ["music"], "verdict": {"status": "ready"}, "note": "Load the decoder in float32."},
+                    {"id": "clean", "source": "agent", "capabilities": ["music"], "verdict": {"status": "ready"}},
+                    {"id": "ovs.a", "source": "verified", "capabilities": ["clean-sound"], "verdict": {"status": "installable"}},
+                    {"id": "ovs.b", "source": "verified", "capabilities": ["clean-sound"], "verdict": {"status": "unsupportedHere"}}
+                ]})
+            }
             p if p.starts_with("/api/models/store") => json!({"cards": [
                 {"id": "hissy", "source": "agent", "verdict": {"status": "ready"}, "note": "Load the decoder in float32."},
                 {"id": "clean", "source": "agent", "verdict": {"status": "ready"}}
@@ -796,7 +798,12 @@ async fn find_models_without_a_filter_says_what_there_is_by_job() {
     let s = ToolSession::new("external");
     let r = s.call(&core, "find_models", Map::new()).await;
     let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
-    let ids: Vec<&Value> = v["models"].as_array().unwrap().iter().map(|m| &m["id"]).collect();
+    let ids: Vec<&Value> = v["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["id"])
+        .collect();
     assert_eq!(ids, ["hissy", "clean"], "{v}");
     assert_eq!(
         v["jobs"],

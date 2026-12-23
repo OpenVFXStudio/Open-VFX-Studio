@@ -274,7 +274,12 @@ pub async fn bring(m: &Models, r: Recipe) -> Result<Recipe, JobError> {
 }
 
 /// Puts the files of `e` for the build `key` where the home has them, fetching those that are not there.
-async fn fetch(m: &Models, base: Option<&str>, e: &Listed, key: Option<&str>) -> Result<(), String> {
+async fn fetch(
+    m: &Models,
+    base: Option<&str>,
+    e: &Listed,
+    key: Option<&str>,
+) -> Result<(), String> {
     let (id, target) = (&e.card.id, &e.card.dir);
     let mut files = kept::Files::new();
     let mut new = false;

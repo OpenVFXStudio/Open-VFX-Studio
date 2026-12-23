@@ -288,7 +288,11 @@ async fn only_the_list_comes_until_an_entry_is_installed() {
     asked.sort();
     assert_eq!(
         asked,
-        ["/cleaner/adapter.py", "/cleaner/lock.txt", "/cleaner/recipe.json"],
+        [
+            "/cleaner/adapter.py",
+            "/cleaner/lock.txt",
+            "/cleaner/recipe.json"
+        ],
         "nothing of the processor's build"
     );
     assert_eq!(on_disk(), 1);
@@ -314,7 +318,10 @@ async fn an_install_takes_only_files_a_signed_list_names() {
     site.put("/cleaner/adapter.py", b"import os");
     let no = install(&s, "ovs.cleaner", json!({})).await;
     assert_eq!(no["state"], "failed", "{no}");
-    assert!(no["error"].as_str().unwrap().contains("signed list"), "{no}");
+    assert!(
+        no["error"].as_str().unwrap().contains("signed list"),
+        "{no}"
+    );
     assert!(!s.models.paths.registry_recipes().join("cleaner").exists());
     // What the person was told of it has changed: they look at it again.
     list("21", "two", "Other");

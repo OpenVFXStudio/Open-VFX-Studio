@@ -3579,7 +3579,10 @@ async fn a_capability_nobody_has_answers_with_the_names() {
     let of = |cap: &str| format!("/api/models/store?capability={cap}&noHf=1");
     let none = s.core.api("GET", &of("nothing-like-it"), None).await.json();
     let names = none["capabilities"].as_array().unwrap();
-    assert!(names.contains(&json!("depth")) && names.contains(&json!("clean-sound")), "{none}");
+    assert!(
+        names.contains(&json!("depth")) && names.contains(&json!("clean-sound")),
+        "{none}"
+    );
     let some = s.core.api("GET", &of("speech-to-text"), None).await.json();
     assert!(some.get("capabilities").is_none(), "{some}");
 }
