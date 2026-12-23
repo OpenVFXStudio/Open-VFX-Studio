@@ -2062,7 +2062,7 @@
   },
   {
     "name": "find_pauses",
-    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed), and with fillers the ums and uhs: {tracks: the ones listened to, pauses: [{startSec, endSec, sec, before?, after?}] (before and after: what is said there, when the files' words are known), totalSec, more?, fillers?: [{startSec, endSec, sec, text, before?, after?}], language?, lookedFor?, unheard?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call, with words: true and breathSec. A little room is left around the words; a sound without words (a door, a laugh) counts as speech, so name the track of the voice when others sound too.",
+    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed), and with fillers the ums and uhs: {tracks: the ones listened to, pauses: [{startSec, endSec, sec, before?, after?}] (before and after: what is said there, when the files' words are known), totalSec, more?, fillers?: [{startSec, endSec, sec, text, before?, after?}], sounds? (a sound nobody wrote a word for: an um, a breath, a laugh), language?, lookedFor?, unheard?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call, with words: true and breathSec. A little room is left around the words; a sound without words (a door, a laugh) counts as speech, so name the track of the voice when others sound too.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2102,7 +2102,7 @@
         },
         "fillers": {
           "type": "boolean",
-          "description": "Also list the ums: the words of the user's own list (lookedFor in the answer) for the language spoken. It needs the words of the files, which a speech model hears once (unheard: the files that still lack them)"
+          "description": "Also list the ums: the words of the user's own list (lookedFor in the answer) for the language spoken. It needs the words of the files, which a speech model hears once with wordsOf \"ums\" (unheard: the files that still lack them)"
         },
         "fillerWords": {
           "type": "array",
@@ -5636,7 +5636,7 @@
         "wordsOf": {
           "type": "string",
           "minLength": 1,
-          "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay. Or \"file\": only listens, so that list_assets(said) finds the words of the file; nothing goes on the timeline."
+          "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay. Or \"file\": only listens, so that list_assets(said) finds the words of the file; nothing goes on the timeline. \"ums\": the same, and it listens for the ums too, which it leaves out otherwise (twice the time; for find_pauses)."
         },
         "sequence": {
           "type": "string",

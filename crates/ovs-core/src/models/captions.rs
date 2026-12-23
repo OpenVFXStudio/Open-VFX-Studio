@@ -421,7 +421,7 @@ pub(super) fn check(svc: &ProjectService, req: &mut super::generate::Request) ->
         ));
     }
     // Only listened to, for the search: nothing goes on a sequence.
-    if at.words_of.as_deref() == Some(super::said::OF_FILE) {
+    if super::said::only_listens(at.words_of.as_deref()) {
         return Ok(());
     }
     let (_, state) = svc.require()?;

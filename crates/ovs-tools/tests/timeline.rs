@@ -165,6 +165,7 @@ impl Core for World {
             ("GET", "/api/audio/pauses") => Ok(json!({"tracks": ["tp"], "speaks": true,
                 "pauses": if path.contains("min=9&") { json!([]) } else { json!([{"start": 15, "end": 45, "before": "so", "after": "we go"}, {"start": 60, "end": 90}]) },
                 "fillers": [{"start": 50, "end": 60, "text": "um", "before": "we go"}], "language": "en", "words": ["um"],
+                "sounds": [{"start": 100, "end": 109}], "noUms": if path.contains("clips=") { json!(["aw"]) } else { json!([]) },
                 "unheard": if path.contains("clips=") { json!(["av"]) } else { json!([]) }})),
             // Every edge two frames on.
             ("POST", "/api/audio/cut-edges") => {
@@ -410,11 +411,15 @@ async fn find_pauses_lists_the_ums_too() {
         (&r["language"], &r["lookedFor"]),
         (&json!("en"), &json!(["um"]))
     );
-    has(&r["fillersNote"], &["user decides"]);
+    has(&r["fillersNote"], &["user decides", "missed"]);
+    assert_eq!(
+        r["sounds"],
+        json!([{"startSec": 3.333, "endSec": 3.633, "sec": 0.3}])
+    );
     let ask = json!({"clips": ["a", "b"], "fillerWords": ["you know", "like"], "language": "en"});
     let r = ok(&s, &w, "find_pauses", ask).await;
-    assert_eq!(r["unheard"], json!(["av"]));
-    has(&r["fillersNote"], &["generate", "wordsOf"]);
+    assert_eq!(r["unheard"], json!(["av", "aw"]));
+    has(&r["fillersNote"], &["generate", "wordsOf: \"ums\""]);
     let sent = w.sent.lock().unwrap().clone();
     let asked = sent
         .iter()

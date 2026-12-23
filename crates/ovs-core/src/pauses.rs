@@ -1,14 +1,17 @@
 //! `GET /api/audio/pauses?sequence=&tracks=a,b&start=&end=&clips=a,b&min=&fillers=1&words=um,uh&language=`: where nobody
 //! speaks for `min` frames or longer, between the frames `start` and `end` (default: the whole sequence), or only while
 //! these clips play. Answers, in frames: `{tracks, music, speaks, pauses: [{start, end, before?, after?}], unheard,
-//! language?, words?, fillers?: [{start, end, text, before?, after?}]}` (`words`: the ones looked for).
+//! language?, words?, fillers?: [{start, end, text, before?, after?}], sounds?: [{start, end, before?, after?}], noUms?}`
+//! (`words`: the ones looked for).
 //!
 //! `tracks` were listened to. Without any named that is every track with sound but music: one that steps back under others,
 //! whose beats are marked, or (`music`) that never falls silent while another speaks. `speaks`: any word was heard at all.
 //! The measure is ducking's (ovs-render `speech.rs`), with the same room left around the words; it needs no model.
 //!
 //! `before` and `after` are what is said there, and `fillers` (when asked for) the ums: both from the words a speech model
-//! heard in the files (`models/said.rs`), put where the clips play them. `unheard`: the files nobody has listened to.
+//! heard in the files (`models/said.rs`), put where the clips play them. `unheard`: the files nobody has listened to; `noUms`:
+//! those a model listened to for the words alone. Models leave ums out: `sounds` are the places where somebody makes a sound
+//! and no word stands for it.
 use std::path::Path;
 
 use axum::Json;
@@ -38,6 +41,12 @@ const NEAR: i64 = 15;
 /// What is said round a place: as many letters on each side (a Chinese one counts twice), and no farther off (seconds).
 const LETTERS: usize = 28;
 const FAR: f64 = 4.0;
+
+/// Sounds without a word (steps): this much quiet lies between two of them, one is this long at least and at most.
+const APART: i64 = 18;
+const SOUND: (i64, i64) = (10, 150);
+/// How much of the sound a word usually has for each of its letters it needs for certain.
+const NEEDS: f64 = 0.4;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 struct Row {
@@ -111,9 +120,9 @@ fn said_on(
     seq: &Sequence,
     sounds: &[&TrackSound],
     within: &[(i64, i64)],
-) -> (Vec<Vec<Said>>, Vec<String>) {
+) -> (Vec<Vec<Said>>, Vec<String>, Vec<String>) {
     let fps = state.project.fps;
-    let mut unheard: Vec<String> = vec![];
+    let (mut unheard, mut no_ums): (Vec<String>, Vec<String>) = (vec![], vec![]);
     let mut all = vec![];
     for s in sounds {
         let track = seq.tracks.iter().find(|t| t.id == s.track);
@@ -128,7 +137,12 @@ fn said_on(
                 continue;
             };
             match words_of(dir, asset) {
-                Some(w) => said.extend(played(c, &w, fps)),
+                Some((w, ums)) => {
+                    said.extend(played(c, &w, fps));
+                    if !ums && !no_ums.contains(&asset.id) {
+                        no_ums.push(asset.id.clone());
+                    }
+                }
                 None if !unheard.contains(&asset.id) => unheard.push(asset.id.clone()),
                 None => {}
             }
@@ -136,7 +150,68 @@ fn said_on(
         said.sort_by(|a, b| a.0.total_cmp(&b.0));
         all.push(said);
     }
-    (all, unheard)
+    (all, unheard, no_ums)
+}
+
+/// The sounds of a track (`talk`: the runs somebody speaks in, steps) that none of its `words` stands for. A word has its
+/// sound from its end back, since a model gives it the quiet and the um before it too; once it has enough for its
+/// letters, what else sounds in its time is nobody's. Only near words: a door in a scene without any is no um.
+fn wordless(talk: &[(i64, i64)], words: &[Said]) -> Vec<(i64, i64)> {
+    let runs = joined(talk.to_vec(), APART);
+    let shared = |r: &(i64, i64), a: f64, b: f64| (r.1 as f64).min(b) - (r.0 as f64).max(a);
+    // Start, end, letters; a number is said in more sounds than it has digits.
+    let words: Vec<(f64, f64, f64)> = words
+        .iter()
+        .map(|w| {
+            let n = w.2.chars().filter(|c| c.is_alphabetic()).count();
+            let digits = w.2.chars().any(char::is_numeric);
+            let n = if digits { f64::INFINITY } else { n as f64 };
+            (w.0 * STEPS, w.1 * STEPS, n)
+        })
+        .filter(|w| w.2 > 0.0)
+        .collect();
+    let near = |w: &(f64, f64, f64)| {
+        let first = runs.partition_point(|r| (r.1 as f64) <= w.0);
+        let last = runs.partition_point(|r| (r.0 as f64) < w.1);
+        first..last.max(first)
+    };
+    let sound =
+        |w: &(f64, f64, f64)| -> f64 { runs[near(w)].iter().map(|r| shared(r, w.0, w.1)).sum() };
+    let mut rates: Vec<f64> = words.iter().map(|w| sound(w) / w.2).collect();
+    rates.retain(|r| *r > 0.0);
+    rates.sort_by(f64::total_cmp);
+    let Some(rate) = rates.get(rates.len() / 2) else {
+        return vec![];
+    };
+    let mut taken = vec![false; runs.len()];
+    for w in &words {
+        let mut have = 0.0;
+        for i in near(w).rev() {
+            let (r, on) = (runs[i], shared(&runs[i], w.0, w.1));
+            // The edge of a neighbour's sound is not its own.
+            if on < (0.3 * (r.1 - r.0) as f64).min(3.0) {
+                continue;
+            }
+            if have >= NEEDS * rate * w.2 {
+                break;
+            }
+            taken[i] = true;
+            have += on;
+        }
+    }
+    let far = FAR * STEPS;
+    let spoken = |r: &(i64, i64)| words.iter().any(|w| shared(r, w.0 - far, w.1 + far) > 0.0);
+    // Several in one place are speech that the model left out, not ums.
+    let free: Vec<usize> = (0..runs.len()).filter(|i| !taken[*i]).collect();
+    let alone = |i: usize| {
+        let side = |j: Option<usize>| j.is_some_and(|j| j < runs.len() && !taken[j]);
+        !(side(i.checked_sub(1)) || side(Some(i + 1)))
+    };
+    free.into_iter()
+        .filter(|i| alone(*i))
+        .map(|i| runs[i])
+        .filter(|r| (SOUND.0..=SOUND.1).contains(&(r.1 - r.0)) && spoken(r))
+        .collect()
 }
 
 /// All that is said, in order; what two microphones heard, once.
@@ -294,7 +369,7 @@ pub(crate) async fn pauses(State(app): State<AppState>, uri: Uri) -> ApiResult<J
     found.retain(|(s, e)| e > s);
 
     // What is said, from the words kept with the files.
-    let (said, unheard) = {
+    let (said, unheard, no_ums) = {
         let (dir, state, id) = (dir.clone(), state.clone(), id.clone());
         let (heard, within) = (heard.clone(), within.clone());
         let read = move || {
@@ -342,26 +417,54 @@ pub(crate) async fn pauses(State(app): State<AppState>, uri: Uri) -> ApiResult<J
     let talk: Vec<(i64, i64)> = (joined(on, AROUND + 1).into_iter())
         .filter(|(s, e)| e - s >= AROUND)
         .collect();
+    // A sound with the quiet beside it, in frames cut as the pauses' own edges are, so that a pause beside it touches it.
+    let place = |steps: (i64, i64)| {
+        let (from, to) = with_quiet(&talk, steps);
+        let mid = frame((steps.0 + steps.1) / 2) as i64;
+        let part = within.iter().find(|(a, b)| (*a..*b).contains(&mid))?;
+        let (from, to) = (last(from).max(part.0), first(to).min(part.1));
+        (from < to).then_some((from, to))
+    };
     let mut fillers: Vec<Row> = vec![];
     for track in &said {
         for f in crate::fillers::find(track, &words) {
             let (s, e) = (track[f.from].0, track[f.to].1);
             let text: String = track[f.from..=f.to].iter().map(|w| w.2.as_str()).collect();
             let steps = ((s * STEPS).round() as i64, (e * STEPS).round() as i64);
-            let (from, to) = with_quiet(&talk, steps);
-            let mid = ((s + e) / 2.0 * fps) as i64;
-            let Some(part) = within.iter().find(|(a, b)| (*a..*b).contains(&mid)) else {
+            let Some((from, to)) = place(steps) else {
                 continue;
             };
-            // As the pauses' own edges are, so that a pause beside it touches it.
-            let (from, to) = (last(from).max(part.0), first(to).min(part.1));
             // Two microphones heard the same one.
-            if from < to && !fillers.iter().any(|r| r.start < to && r.end > from) {
+            if !fillers.iter().any(|r| r.start < to && r.end > from) {
                 fillers.push(row((from, to), Some(text.trim().into())));
             }
         }
     }
     fillers.sort_by_key(|r| r.start);
+    let mut sounds: Vec<Row> = vec![];
+    for (track, s) in said.iter().zip(&ear) {
+        for steps in wordless(&runs(&s.steps, s.from), track) {
+            // On another microphone it may be a word.
+            let (a, b) = (steps.0 as f64 / STEPS, steps.1 as f64 / STEPS);
+            let word = |t: &Vec<Said>| t.iter().any(|w| w.0 < b && w.1 > a);
+            if said.iter().any(|t| !std::ptr::eq(t, track) && word(t)) {
+                continue;
+            }
+            let Some((from, to)) = place(steps) else {
+                continue;
+            };
+            if !fillers
+                .iter()
+                .chain(&sounds)
+                .any(|r| r.start < to && r.end > from)
+            {
+                sounds.push(row((from, to), None));
+            }
+        }
+    }
+    sounds.sort_by_key(|r| r.start);
+    out["sounds"] = json!(sounds);
+    out["noUms"] = json!(no_ums);
     out["fillers"] = json!(fillers);
     out["language"] = json!(language);
     out["words"] = json!(words);
@@ -413,6 +516,36 @@ mod tests {
         // Said in one breath with the words round it: as the model heard it.
         assert_eq!(with_quiet(&[(100, 350)], (165, 208)), (165, 208));
         assert_eq!(with_quiet(&[], (165, 208)), (165, 208));
+    }
+
+    #[test]
+    fn a_sound_no_word_stands_for() {
+        let w = |s: f64, e: f64, t: &str| (s, e, t.to_string());
+        // "so", a sound between, "we go home" whose time begins with a sound of its own and the quiet after it.
+        let talk = [(20, 60), (100, 130), (200, 225), (250, 290), (300, 340)];
+        let words = [
+            w(0.2, 0.6, "so"),
+            w(1.9, 2.9, " good"),
+            w(3.0, 3.4, " home"),
+        ];
+        assert_eq!(wordless(&talk, &words), [(100, 130), (200, 225)]);
+        // A word that needs all of it, and a number.
+        let words = [
+            w(0.2, 0.6, "so"),
+            w(1.0, 2.9, " understanding"),
+            w(3.0, 3.4, " home"),
+        ];
+        assert_eq!(wordless(&talk, &words), []);
+        let words = [w(0.2, 0.6, "so"), w(1.0, 2.9, " 400"), w(3.0, 3.4, " home")];
+        assert_eq!(wordless(&talk, &words), []);
+        // Speech the model left out, a click, a long noise, and a door where nobody speaks.
+        let gap = [(20, 60), (100, 130), (160, 190), (220, 250), (300, 340)];
+        let ends = [w(0.2, 0.6, "so"), w(3.0, 3.4, " home")];
+        assert_eq!(wordless(&gap, &ends), []);
+        assert_eq!(wordless(&[(20, 60), (100, 105), (300, 340)], &ends), []);
+        assert_eq!(wordless(&[(20, 60), (100, 270), (300, 340)], &ends), []);
+        assert_eq!(wordless(&[(20, 60), (900, 930)], &ends[..1]), []);
+        assert_eq!(wordless(&[(900, 930)], &[]), []);
     }
 
     #[test]
