@@ -22,7 +22,7 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2)
 void main(){ vP = aP; vN = aN; vS = aS; gl_Position = project(aP); }`
 export const FILM_F = `${HEAD}${LIT}${HOLE}
 in vec3 vP; in vec3 vN; in vec2 vS; out vec4 o;
-uniform sampler2DArray tPics; uniform sampler2D tCells, tPrint; uniform float uFaint, uFeed, uPeriod, uGlow, uHover, uGloss; uniform int uCount; uniform vec3 uBlank, uKey, uSky, uFloor, uBase;
+uniform sampler2DArray tPics; uniform sampler2D tCells; uniform float uFaint, uFeed, uPeriod, uGlow, uHover, uGloss; uniform int uCount; uniform vec3 uBlank, uKey, uSky, uFloor, uBase;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 void main(){
   float qu = clamp(length(vN) - 1.02, 0.0, 1.0);
@@ -43,15 +43,13 @@ void main(){
     if (c.z < -2.5) { a *= 1.0 - in_; if (a < 0.01) discard; }
     im = lin(im);
     pic = im; break; }
-  vec3 N = normalize(vN), V = normalize(vec3(0.0, 0.0, uEye) - vP); float back = 1.0; if (dot(N, V) < 0.0) { N = -N; back = 0.0; }
+  vec3 N = normalize(vN), V = normalize(vec3(0.0, 0.0, uEye) - vP); if (dot(N, V) < 0.0) N = -N;
   float li = max(0.0, dot(N, uL)), sh = shadow(vP + N * 2.0);
   vec3 R = reflect(-V, N); // the room: two long lamps over a floor
   vec3 room = mix(uFloor, uSky, smoothstep(-0.5, 0.9, R.y));
   float lamp = smoothstep(0.12, 0.0, abs(R.y - 0.60)) * smoothstep(0.95, 0.3, abs(R.x + 0.15)) + 0.55 * smoothstep(0.06, 0.0, abs(R.x - 0.70)) * smoothstep(0.8, 0.1, abs(R.y));
   float fr = 0.035 + 0.75 * pow(1.0 - max(0.0, dot(N, V)), 5.0);
-  float pr = texture(tPrint, vec2(s.x / 6.0, (0.989 - vS.y) / 0.034)).r * step(0.955, vS.y) * step(vS.y, 0.989) * back;
-  vec3 base = uBase + vec3(0.85, 0.42, 0.06) * pr * 0.5;
-  vec3 c = mix(base * (0.35 + li * sh * 2.2), pic * (uGlow + (1.0 - uGlow) * li * mix(0.35, 1.0, sh)), in_);
+  vec3 c = mix(uBase * (0.35 + li * sh * 2.2), pic * (uGlow + (1.0 - uGlow) * li * mix(0.35, 1.0, sh)), in_);
   c += (room * fr * 2.0 + lamp * uKey * (0.035 + fr * 2.0) * mix(0.3, 1.0, sh)) * uGloss * mix(1.0, 0.55, in_);
   if (uHover >= 0.0 && abs(cell - uHover) < 0.5) c += (1.0 - in_) * vec3(0.10) + in_ * pic * 0.22;
   c *= 1.0 - 0.8 * qu;

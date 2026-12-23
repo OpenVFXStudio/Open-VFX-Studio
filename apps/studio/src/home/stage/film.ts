@@ -111,7 +111,7 @@ export type Word = { lines: Line[]; at: Three; deep: number; fat: number; alpha:
  *  the one has gone over the other and from where. */
 export type Ground = { go: number; shadow: number; foot: number; words: number; from: [number, number]; now: Four; was: Four; fitNow: Four; fitWas: Four; green: Three }
 /** What the shaders are told. (One that a shader does not ask for is not there, and telling it does nothing.) */
-type Told = 'd' | 't' | 'tCells' | 'tMap' | 'tNow' | 'tPics' | 'tPrint' | 'tShade' | 'tShadow' | 'tWas' | 'uAlpha' | 'uAmb' | 'uAsp' | 'uAt' | 'uBase' | 'uBlank' | 'uCount' | 'uDeep' | 'uDepthPass' | 'uEye' | 'uFace' | 'uFaint' | 'uFat' | 'uFeed' | 'uFitNow' | 'uFitWas' | 'uFloor' | 'uFoot' | 'uFrom' | 'uGloss' | 'uGlow' | 'uGo' | 'uGreen' | 'uHalf' | 'uHover' | 'uKey' | 'uL' | 'uLight' | 'uLow' | 'uNow' | 'uPeriod' | 'uQuiet' | 'uShadow' | 'uSide' | 'uSky' | 'uSlices' | 'uSoft' | 'uTex' | 'uWall' | 'uWas' | 'uWords'
+type Told = 'd' | 't' | 'tCells' | 'tMap' | 'tNow' | 'tPics' | 'tShade' | 'tShadow' | 'tWas' | 'uAlpha' | 'uAmb' | 'uAsp' | 'uAt' | 'uBase' | 'uBlank' | 'uCount' | 'uDeep' | 'uDepthPass' | 'uEye' | 'uFace' | 'uFaint' | 'uFat' | 'uFeed' | 'uFitNow' | 'uFitWas' | 'uFloor' | 'uFoot' | 'uFrom' | 'uGloss' | 'uGlow' | 'uGo' | 'uGreen' | 'uHalf' | 'uHover' | 'uKey' | 'uL' | 'uLight' | 'uLow' | 'uNow' | 'uPeriod' | 'uQuiet' | 'uShadow' | 'uSide' | 'uSky' | 'uSlices' | 'uSoft' | 'uTex' | 'uWall' | 'uWas' | 'uWords'
 export type Film = NonNullable<ReturnType<typeof start>>
 
 export function start(canvas: HTMLCanvasElement, opts: { light: Three; eye: (w: number, h: number) => number; weak: boolean }) {
@@ -149,13 +149,6 @@ export function start(canvas: HTMLCanvasElement, opts: { light: Three; eye: (w: 
   const LAYERS = 24, L = 768, pics = tex(TA, 2, MIP)
   g.texStorage3D(TA, 9, g.RGBA8, L, L, LAYERS); sharp(TA)
   let [live, was] = [0, 1].map(() => { const t = tex(T2, 3, MIP); g.texImage2D(T2, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array([20, 20, 20, 255])); sharp(T2); return t }) as [WebGLTexture, WebGLTexture]
-  const print = tex(T2, 5, { ...MIP, TEXTURE_WRAP_S: g.REPEAT })
-  {
-    const c = Object.assign(document.createElement('canvas'), { width: 2048, height: 32 }), x = c.getContext('2d')!
-    x.fillRect(0, 0, 2048, 32); x.fillStyle = '#fff'; x.font = '700 21px "Segoe UI", sans-serif'; x.textBaseline = 'middle'
-    for (let i = 0; i < 6; i++) { x.fillText(i % 2 ? 'SAFETY FILM' : 'OVS 5020', i * 341 + 10, 17); x.fillText('▸ ' + (12 + i), i * 341 + 170, 17); x.fillText(12 + i + 'A', i * 341 + 270, 17) }
-    g.texImage2D(T2, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, c); g.generateMipmap(T2)
-  }
 
   // The light, and the page as it sees it.
   const LD = (() => { const v = opts.light, l = Math.hypot(...v); return v.map((x) => x / l) as Three })()
@@ -381,8 +374,8 @@ export function start(canvas: HTMLCanvasElement, opts: { light: Three; eye: (w: 
     use(T2, 0, shadowTex); g.enable(g.DEPTH_TEST); g.enable(g.SAMPLE_ALPHA_TO_COVERAGE); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA)
     let u = common(P.word); g.uniform3fv(u.uKey, look.key); g.uniform3fv(u.uAmb, look.amb); g.uniform3fv(u.uLow, look.low); eachWord(u, 0)
     if (look.quiet) g.disable(g.SAMPLE_ALPHA_TO_COVERAGE)
-    u = common(P.film); use(TA, 2, pics); use(T2, 5, print)
-    g.uniform1i(u.tPics, 2); g.uniform1i(u.tCells, 4); g.uniform1i(u.tPrint, 5)
+    u = common(P.film); use(TA, 2, pics)
+    g.uniform1i(u.tPics, 2); g.uniform1i(u.tCells, 4)
     g.uniform3fv(u.uKey, look.key); g.uniform3fv(u.uSky, look.sky); g.uniform3fv(u.uFloor, look.floor); g.uniform3fv(u.uBase, look.base); g.uniform1f(u.uGloss, look.gloss); g.uniform3fv(u.uBlank, look.blank)
     for (const r of ribbons) if (r.on > 0) { use(T2, 4, r.info); g.uniform1i(u.uCount, r.cells.length); g.uniform1f(u.uPeriod, r.period); g.uniform1f(u.uGlow, look.glow); g.uniform1f(u.uHover, r.hover); drawRibbon(u, r) }
     g.disable(g.SAMPLE_ALPHA_TO_COVERAGE)
