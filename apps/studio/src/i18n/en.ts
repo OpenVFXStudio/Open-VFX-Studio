@@ -2589,6 +2589,8 @@ export const en = {
     details: 'Details',
     unreachable: 'OVS is not answering. Wait a moment and try again; if it keeps happening, close OVS and open it again.',
     agentHolds: 'An agent is changing this right now. Try again when it is done.',
+    /** A job an agent asked for, done after the agent had ended its work (the core: "run r1 has ended"). */
+    agentLeft: 'The agent had finished before this was ready, so your video stayed as it was. Ask the agent to do it again.',
     heldElsewhere: 'This is being changed in another window right now. Try again in a moment.',
     gone: 'This is not there any more: it was removed or moved meanwhile.',
     noProjectThere: (folder: string) => `There is no OVS project in this folder: ${folder}`,

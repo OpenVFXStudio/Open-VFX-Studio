@@ -809,6 +809,7 @@ export const appEs = {
     details: 'Detalles',
     unreachable: 'OVS no responde. Espera un momento e inténtalo de nuevo; si sigue pasando, cierra OVS y vuelve a abrirlo.',
     agentHolds: 'Un agente está cambiando esto ahora. Inténtalo de nuevo cuando termine.',
+    agentLeft: 'El agente terminó antes de que esto estuviera listo, así que tu video quedó como estaba. Pídele que lo haga de nuevo.',
     heldElsewhere: 'Esto se está cambiando ahora en otra ventana. Inténtalo de nuevo en un momento.',
     gone: 'Esto ya no está: se quitó o se movió mientras tanto.',
     noProjectThere: (folder) => `No hay ningún proyecto de OVS en esta carpeta: ${folder}`,

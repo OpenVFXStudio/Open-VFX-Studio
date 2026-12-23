@@ -2411,6 +2411,7 @@ export const ko: Messages = {
     details: '자세히',
     unreachable: 'OVS가 답하지 않아요. 잠시 뒤에 다시 해 보고, 계속 그러면 OVS를 닫았다가 다시 여세요.',
     agentHolds: '지금 에이전트가 바꾸고 있어요. 끝나면 다시 해 보세요.',
+    agentLeft: '이 작업이 끝나기 전에 에이전트가 일을 마쳐서 영상은 그대로예요. 에이전트에게 다시 해 달라고 하세요.',
     heldElsewhere: '지금 다른 창에서 바꾸고 있어요. 잠시 뒤에 다시 해 보세요.',
     gone: '더 이상 없어요. 그사이에 지웠거나 옮겼을 수 있어요.',
     noProjectThere: (folder: string) => `이 폴더에는 OVS 프로젝트가 없어요: ${folder}`,
