@@ -109,6 +109,7 @@ pub struct Found {
     pub clip: ClipItem,
     pub fps: f64,
     pub out_size: (f64, f64),
+    /// The picture's size as it is shown (the asset has the stored one).
     pub src_size: (f64, f64),
     pub src_path: PathBuf,
     pub src_kind: AssetKind,
@@ -221,17 +222,23 @@ fn locate(dir: &Path, state: &State, item: &str, sequence: Option<&str>) -> ApiR
                     return Err(ApiError::invalid(format!("{item} is sound, not a picture")));
                 }
                 let p = &state.project;
+                let src_path = crate::import::resolve(dir, &a.path);
+                let shown = (a.kind == AssetKind::Video).then_some(&src_path);
+                let shown = shown.and_then(|f| ovs_media::shown_size(f));
                 return Ok(Found {
                     sequence: sid.clone(),
                     track: t.id.clone(),
                     clip: c.clone(),
                     fps: p.fps,
                     out_size: (p.width as f64, p.height as f64),
-                    src_size: (
-                        a.width.unwrap_or(p.width as f64),
-                        a.height.unwrap_or(p.height as f64),
-                    ),
-                    src_path: crate::import::resolve(dir, &a.path),
+                    src_size: match shown {
+                        Some((w, h)) => (f64::from(w), f64::from(h)),
+                        None => (
+                            a.width.unwrap_or(p.width as f64),
+                            a.height.unwrap_or(p.height as f64),
+                        ),
+                    },
+                    src_path,
                     src_kind: a.kind,
                     // Asset lengths are in project frames.
                     src_duration_sec: a.duration_frames as f64 / p.fps,

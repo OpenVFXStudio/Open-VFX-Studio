@@ -360,13 +360,12 @@ const BACK: i64 = 120;
 /// Follows an area of frame `at` both ways. `None` when it has nothing to hold on to (a flat wall, one straight edge).
 pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
     let info = probe(req.src).await?;
-    let (Some(w), Some(h)) = (info.width, info.height) else {
+    let Some((w, h)) = info.shown() else {
         return Err(MediaError::Invalid(format!(
             "{} has no picture",
             req.src.display()
         )));
     };
-    let (w, h) = if info.turned { (h, w) } else { (w, h) };
     let small = small_size(w, h);
     let scale = Scale {
         w: f64::from(small.0),

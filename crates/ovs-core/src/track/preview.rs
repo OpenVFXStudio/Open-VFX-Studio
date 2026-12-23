@@ -47,7 +47,7 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     }
     let alpha = a.mask.is_some() || src.alpha == Some(true);
     let ext = ovs_media::proxy_ext(alpha, false).await;
-    let height = crate::import::proxy_height(state.project.height, src.height);
+    let height = crate::import::proxy_height_of(&dir, state.project.height, src);
     let file = crate::import::resolve(&dir, &src.path);
     let stamp = ovs_render::scene::file_stamp(&file).unwrap_or_default();
     let what = json!([

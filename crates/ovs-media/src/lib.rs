@@ -45,7 +45,7 @@ pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
 pub use grid::{GridRead, grid_lead, grid_read, grid_read_held, last_frame};
 pub use hdr::Hdr;
 pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
-pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
+pub use probe::{MediaKind, Probe, frame_count, probe, shown_size, sound_seconds};
 pub use proxy::{OPUS_ARGS, ProxyOpts, alpha_decoder_args, make_proxy, processor_share, proxy_ext};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};

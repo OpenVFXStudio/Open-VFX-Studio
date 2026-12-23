@@ -2,8 +2,12 @@ use crate::bin::{ffprobe_path, os, run};
 use crate::{Colours, Hdr, MediaError, Result, RunOpts};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -51,6 +55,13 @@ pub struct Probe {
 }
 
 impl Probe {
+    /// The width and height the picture is shown at: its sides swapped when it is stored turned (what a phone held
+    /// upright records). `width` and `height` are the stored ones.
+    pub fn shown(&self) -> Option<(u32, u32)> {
+        let (w, h) = (self.width?, self.height?);
+        Some(if self.turned { (h, w) } else { (w, h) })
+    }
+
     /// How its colours are read.
     pub fn colours(&self) -> Colours {
         match self.hdr {
@@ -83,20 +94,45 @@ fn num_str(v: Option<&Value>) -> Option<f64> {
     }
 }
 
+const PROBE_ARGS: [&str; 6] = [
+    "-v",
+    "error",
+    "-print_format",
+    "json",
+    "-show_format",
+    "-show_streams",
+];
+
 pub async fn probe(file: &Path) -> Result<Probe> {
-    let mut args: Vec<OsString> = [
-        "-v",
-        "error",
-        "-print_format",
-        "json",
-        "-show_format",
-        "-show_streams",
-    ]
-    .map(os)
-    .into();
+    let mut args: Vec<OsString> = PROBE_ARGS.map(os).into();
     args.push(file.as_os_str().to_owned());
     let out = run(&ffprobe_path()?, &args, RunOpts::default()).await?;
     parse_probe(&out.stdout)
+}
+
+/// The size the picture of the video `file` is shown at ([`Probe::shown`]); `None` when it cannot be read. The project
+/// keeps the stored size of a file, so whoever measures on the picture asks here. Waits for ffprobe the first time (a
+/// few hundredths of a second); the answer is kept while the file stays as it is.
+pub fn shown_size(file: &Path) -> Option<(u32, u32)> {
+    type Known = HashMap<(PathBuf, u64, Option<SystemTime>), Option<(u32, u32)>>;
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    let known = || KNOWN.lock().unwrap_or_else(|p| p.into_inner());
+    let m = std::fs::metadata(file).ok()?;
+    let key = (file.to_path_buf(), m.len(), m.modified().ok());
+    if let Some(size) = known().as_ref().and_then(|k| k.get(&key).copied()) {
+        return size;
+    }
+    let mut c = std::process::Command::new(ffprobe_path().ok()?);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(
+        &mut c,
+        crate::platform::CREATE_NO_WINDOW,
+    );
+    let out = c.args(PROBE_ARGS).arg(file).stdin(Stdio::null()).output();
+    let said = String::from_utf8_lossy(&out.ok()?.stdout).into_owned();
+    let size = parse_probe(&said).ok().and_then(|p| p.shown());
+    known().get_or_insert_default().insert(key, size);
+    size
 }
 
 /// How many pictures the video of `file` holds: as its header says (.mov, .mp4), else its packets counted.
@@ -386,6 +422,11 @@ mod tests {
             (side.turned, tag.turned, upright.turned),
             (true, false, false)
         );
+        let mut phone = side;
+        (phone.width, phone.height) = (Some(1920), Some(1080));
+        assert_eq!(phone.shown(), Some((1080, 1920)));
+        phone.turned = false;
+        assert_eq!(phone.shown(), Some((1920, 1080)));
     }
 
     #[test]

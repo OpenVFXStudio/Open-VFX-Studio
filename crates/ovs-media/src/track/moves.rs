@@ -94,13 +94,12 @@ pub async fn picture_moves(
     progress: Option<Progress>,
 ) -> Result<Vec<Move>> {
     let info = probe(src).await?;
-    let (Some(w), Some(h)) = (info.width, info.height) else {
+    let Some((w, h)) = info.shown() else {
         return Err(MediaError::Invalid(format!(
             "{} has no picture",
             src.display()
         )));
     };
-    let (w, h) = if info.turned { (h, w) } else { (w, h) };
     let tall = f64::from(h) / f64::from(w);
     let (sw, sh) = small_size(w, h);
     let start = (from - 1).max(0);
