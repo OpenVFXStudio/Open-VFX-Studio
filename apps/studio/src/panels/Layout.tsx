@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 // The window: the title bar, the notices, then the editor's screen (workspace/Work.tsx) while a project is open or the
-// welcome screen, the agent's orb over both, and the dialogs.
+// home screen, the agent's orb over both, and the dialogs.
 import { perform, startAction } from '../actions'
 import { technicalOf } from '../errors'
 import { useT } from '../i18n'
@@ -33,7 +33,7 @@ import { SaveStrip } from './SaveStrip'
 import { SaveLookDialog } from './SaveLookDialog'
 import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
-import { Welcome } from './Welcome'
+import { Home } from '../home/Home'
 import { Leave } from '../ui/Leave'
 import { withKeyOf } from '../timeline/commands'
 import { useToastTime } from '../ui/toastTime'
@@ -228,7 +228,7 @@ export function Layout() {
         <ProjectBar />
         <ClosingStrip />
         <Notices />
-        <Welcome />
+        <Home />
         <AgentDock />
         <ClosingAsk />
         <ConfirmDialog />

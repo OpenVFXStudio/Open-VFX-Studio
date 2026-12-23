@@ -1,6 +1,7 @@
 // Português (Brasil). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev (você, short sentences, the infinitive on
 // buttons). The parts that stand in files of their own in English are in pt-BR/parts.ts.
 import type { Messages, WhyParams } from './en'
+import { homePtBR } from './home'
 import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, pausesPtBR, saidPtBR, voicePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
@@ -436,16 +437,12 @@ export const ptBR: Messages = {
     record: 'Gravar',
     openProject: 'Abrir projeto',
     newProject: 'Novo projeto',
-    tagline: 'Edite vídeos junto com seu agente de IA.',
-    recent: 'Recentes',
     recentProjects: 'Projetos recentes',
     missing: 'Movido ou excluído',
     today: 'Hoje',
     yesterday: 'Ontem',
     daysAgo: (x) => `há ${n(x, 'dia', 'dias')}`,
-    format: (width, height, fps) => `${width}×${height} · ${f.num(fps, 3)} fps`,
     showAll: 'Mostrar todos',
-    showFewer: 'Mostrar menos',
   },
 
   saves: {
@@ -2156,6 +2153,7 @@ export const ptBR: Messages = {
   cuts: cutsPtBR,
   filters: filtersPtBR,
   noise: noisePtBR,
+  home: homePtBR,
   timelines: timelinesPtBR,
   voice: voicePtBR,
   said: saidPtBR,

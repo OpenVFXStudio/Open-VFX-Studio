@@ -8,6 +8,7 @@ import { cutsFr } from './fr/cuts'
 import { filtersFr } from './fr/filters'
 import { needsFr } from './fr/needs'
 import { noiseFr, noiseJobsFr, pausesFr, saidFr, voiceFr } from './fr/noise'
+import { homeFr } from './home'
 import { timelinesFr } from './timelines'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
@@ -442,16 +443,12 @@ export const fr: Messages = {
     record: 'Capturer',
     openProject: 'Ouvrir un projet',
     newProject: 'Nouveau projet',
-    tagline: 'Montez vos vidéos avec votre agent IA.',
-    recent: 'Récents',
     recentProjects: 'Projets récents',
     missing: 'Déplacé ou supprimé',
     today: 'Aujourd’hui',
     yesterday: 'Hier',
     daysAgo: (n: number) => `Il y a ${s(n, 'jour', 'jours')}`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: 'Tout afficher',
-    showFewer: 'Afficher moins',
   },
 
   saves: {
@@ -2170,6 +2167,7 @@ export const fr: Messages = {
   cuts: cutsFr,
   filters: filtersFr,
   noise: noiseFr,
+  home: homeFr,
   timelines: timelinesFr,
   voice: voiceFr,
   said: saidFr,

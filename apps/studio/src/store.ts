@@ -31,6 +31,8 @@ import { voiceTake } from './voice/taking'
 export const TOAST_CONFLICT = en.store.editFailed(en.errors.code.StaleVersion)
 /** Window event carrying an `account` core event to Settings > Accounts and the model store. */
 export const ACCOUNT_EVENT = 'ovs:account'
+/** Sent on `window` when the recent projects changed (home/recent.ts). */
+export const RECENT_EVENT = 'ovs:recent'
 /** Window event: the user's looks changed (a `looks` core event); the Generate tab and Settings read them again. */
 export const LOOKS_EVENT = 'ovs:looks'
 /** Window event: the user's techniques changed (a `techniques` core event); Generate and Settings read them again. */
@@ -259,6 +261,8 @@ export type CoreEvent =
   | ({ type: 'agent_work' } & AgentWork)
   /** Timeline `sequence` was opened (here, in another window, by an agent or an undo). */
   | { type: 'timeline'; sequence: string }
+  /** The recent projects changed, or a drive answered whether its projects are there (home/recent.ts reads them again). */
+  | { type: 'recent' }
   /** The account with another service changed (a sign-in ended: `signIn`; a token saved, a disconnect, a check);
    *  Settings > Accounts and the model store listen (`ovs:account`). */
   | { type: 'account'; provider: string; signIn?: string; account: unknown; error?: { code: string; message: string } }
@@ -1160,6 +1164,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             )
             return
           }
+          case 'recent':
+            window.dispatchEvent(new CustomEvent(RECENT_EVENT))
+            return
           case 'timeline':
             // While the project is read again, the answer says which one is open; this may be newer.
             opened = e.sequence

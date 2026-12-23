@@ -184,16 +184,12 @@ export const editing: Editing = {
     record: 'Aufnehmen',
     openProject: 'Projekt öffnen',
     newProject: 'Neues Projekt',
-    tagline: 'Videos schneiden, zusammen mit Ihrem KI-Agenten.',
-    recent: 'Zuletzt geöffnet',
     recentProjects: 'Zuletzt geöffnete Projekte',
     missing: 'Nicht gefunden',
     today: 'Heute',
     yesterday: 'Gestern',
     daysAgo: (x) => `Vor ${n(x, 'Tag', 'Tagen')}`,
-    format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: 'Alle anzeigen',
-    showFewer: 'Weniger',
   },
 
   saves: {

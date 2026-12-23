@@ -442,16 +442,12 @@ export const start: Pick<
     record: '錄製',
     openProject: '開啟專案',
     newProject: '新增專案',
-    tagline: '和你的 AI 代理一起剪輯影片。',
-    recent: '最近',
     recentProjects: '最近的專案',
     missing: '已移動或刪除',
     today: '今天',
     yesterday: '昨天',
     daysAgo: (n) => `${n} 天前`,
-    format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: '全部顯示',
-    showFewer: '顯示較少',
   },
 
   saves: {

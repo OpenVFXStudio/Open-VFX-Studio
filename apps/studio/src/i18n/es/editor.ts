@@ -424,16 +424,12 @@ export const editorEs = {
     record: 'Grabar',
     openProject: 'Abrir proyecto',
     newProject: 'Nuevo proyecto',
-    tagline: 'Edita video junto con tu agente de IA.',
-    recent: 'Recientes',
     recentProjects: 'Proyectos recientes',
     missing: 'Movido o eliminado',
     today: 'Hoy',
     yesterday: 'Ayer',
     daysAgo: (n) => `Hace ${q(n, 'día', 'días')}`,
-    format: (width, height, fps) => `${width}×${height} · ${f.num(fps, 3)} fps`,
     showAll: 'Mostrar todos',
-    showFewer: 'Mostrar menos',
   },
 
   saves: {
