@@ -1680,7 +1680,9 @@ async fn cut_range_by_the_words_goes_where_the_core_hears_them_end() {
     let seq = w.seq();
     let items = &seq["tracks"][0]["items"];
     assert_eq!(items[0]["soundFadeOut"], 1);
-    assert_eq!(items[1]["soundFadeIn"], 1);
+    // The next picture has its sound on the voice track: the fade is there.
+    assert!(items[1].get("soundFadeIn").is_none());
+    assert_eq!(seq["tracks"][1]["items"][0]["soundFadeIn"], 1);
     // Exact seconds stay exact, with no fade.
     let w = cut();
     let r = ok(&agent(), &w, "cut_range", json!({"ranges": ranges})).await;
