@@ -19,13 +19,18 @@ no error. Read them, change your inputs to follow them, and call again (once per
 are `"none yet"`, writing them is your first task, before its first use: Notes on a model, below.
 
 **Notes on a model.** What its makers know about using it, saved once with `set_model_guide(model, notes)` (or `notes` in
-`write_model` and `write_family`) for every agent after you. Read the makers' own documents, not other people's summaries:
-the model card, the repository's README and example scripts, the prompting guide, the paper or blog post where it speaks of
-use (`inspect_model` gives the links it knows). Write only what they say, or what you saw here and say so; leave a field
-out rather than guess. Every field is optional:
+`write_model` and `write_family`) for every agent after you. **Read the makers' own documents to the end**, not a summary of
+them: `read_model_docs({"model": id})` (or `repo`) lists the model card, the prompting and usage guides and those on the
+GitHub page; `read_model_docs({"url": url, "part": 1})` gives their text as it stands, part by part. Read every document
+marked `needed` to its last part, and the others where they speak of prompts or settings. Your own web reader often answers
+with a summary: use it only for a page that is not in the list (the makers' own site, a paper), and ask it for the whole
+text. OVS keeps which parts it gave: notes saved before the last one are `"partly read"`, and so are those from before OVS gave
+documents. For such notes read what is missing and add it before the model's next use. Write only what the makers say, or what
+you saw here and say so; leave a field out rather than guess. Every field is optional:
 - `prompting`: how to write for it: structure, order, length, language, tags and where they go, words that help or hurt.
 - `examples`: the makers' own examples, whole and word for word, not shortened, as inputs of this model
   (`{what, inputs: {prompt: "...", steps: 30}, source: link}`): two or three that differ. The most useful part: imitate them.
+  OVS looks whether they stand in the documents. One of your own that worked here has `source: "tried here"`.
 - `settings`: what each input does to the result, its recommended value and range, and what goes wrong outside it.
 - `weaknesses`: what it gets wrong (hands, long text, a language, a cut-off last word), with the way round it if they give one.
 - `takes`: how to pick a take: what to look or listen for, and what to change when none is good (another seed first, or a

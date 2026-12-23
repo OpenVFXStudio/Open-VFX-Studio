@@ -25,6 +25,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/models/store", get(store_list))
         .route("/api/models/hf/install", post(hf_install))
         .route("/api/models/hf/inspect", get(hf_inspect))
+        .route("/api/models/documents", get(documents))
+        .route("/api/models/documents/text", get(document))
         .route("/api/models/registry/refresh", post(registry_refresh))
         .route("/api/models/approvals", get(approvals))
         .route("/api/models/approvals/{id}", post(decide))
@@ -321,6 +323,49 @@ async fn hf_inspect(State(app): State<AppState>, uri: axum::http::Uri) -> J {
     Ok(Json(json!(i)))
 }
 
+/// `?model=` or `?repo=` → `{documents: [{url, title, needed, characters?, left?}]}`: what its makers wrote about using it
+/// ([`super::documents`]).
+async fn documents(State(app): State<AppState>, uri: axum::http::Uri) -> J {
+    let q = crate::routes::Query::of(&uri);
+    let repo = match q.get("model")?.filter(|m| !m.is_empty()) {
+        Some(id) => {
+            let r = app
+                .models
+                .recipe(&id)
+                .or_else(|| super::agent::next_recipe(&app.models.paths, &id).map(|(r, _)| r))
+                .ok_or_else(|| ApiError::not_found(format!("model {id} not found")))?;
+            match super::makers_repo(&r) {
+                Some(r) => r.to_string(),
+                None => return Ok(Json(json!({ "documents": [] }))),
+            }
+        }
+        None => q.get("repo")?.unwrap_or_default(),
+    };
+    if !super::store::plain_repo(&repo) {
+        return Err(ApiError::invalid(format!(
+            "{repo:?} is not a Hugging Face model id (org/name)"
+        )));
+    }
+    let docs = app.models.documents(&repo).await;
+    let docs =
+        docs.map_err(|e| ApiError::new(axum::http::StatusCode::BAD_GATEWAY, "HubUnavailable", e))?;
+    Ok(Json(json!({ "documents": app.models.shown(&docs) })))
+}
+
+/// `?url=&part=` → one part of a document as it stands: `{url, part, parts, text, left}`.
+async fn document(State(app): State<AppState>, uri: axum::http::Uri) -> J {
+    let q = crate::routes::Query::of(&uri);
+    let url = q.get("url")?.unwrap_or_default();
+    let part = match q.get("part")?.filter(|p| !p.is_empty()) {
+        None => 1,
+        Some(p) => p
+            .parse()
+            .map_err(|_| ApiError::invalid("part: a number from 1"))?,
+    };
+    let given = app.models.document(&url, part).await;
+    Ok(Json(json!(given.map_err(ApiError::invalid)?)))
+}
+
 /// The agents' install requests waiting for the user: `{approvals: [...]}`.
 async fn approvals(State(app): State<AppState>) -> J {
     Ok(Json(
@@ -357,7 +402,7 @@ async fn decide(State(app): State<AppState>, Path(id): Path<String>, Body(b): Bo
 }
 
 /// The `notes` of a model being written, checked against its recipe's inputs before anything else happens.
-fn notes_given(
+async fn notes_given(
     app: &AppState,
     b: &Value,
 ) -> Result<Option<(String, super::notes::Notes)>, ApiError> {
@@ -374,7 +419,9 @@ fn notes_given(
         .collect();
     let now = super::notes::read(&app.models.paths, &id);
     let n = super::notes::patched(now, given, &inputs).map_err(ApiError::invalid)?;
-    Ok(Some((id, n)))
+    let repo = r["files"][0]["repo"].as_str();
+    let repo = repo.filter(|r| super::store::plain_repo(r));
+    Ok(Some((id, app.models.check_notes(repo, n).await.0)))
 }
 
 /// Saves them once the model was taken: its job started, or the user is asked.
@@ -406,7 +453,7 @@ async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
         .cloned()
         .unwrap_or_default();
     let recipe = b.get("recipe").cloned().unwrap_or(Value::Null);
-    let notes = notes_given(&app, &b)?;
+    let notes = notes_given(&app, &b).await?;
     let s = super::agent::Submitted {
         recipe,
         adapter,
@@ -433,7 +480,7 @@ async fn write_family(State(app): State<AppState>, Body(b): Body) -> J {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let notes = notes_given(&app, &b)?;
+    let notes = notes_given(&app, &b).await?;
     let s = super::agent_family::FamilySubmitted {
         family: b.get("family").cloned().unwrap_or(Value::Null),
         family_py,
@@ -476,12 +523,12 @@ async fn list(State(app): State<AppState>) -> J {
 /// ([`super::notes`]).
 async fn set_guide(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
     let given = b.get("notes").cloned().unwrap_or(Value::Null);
-    match app.models.set_notes(&id, &given) {
+    match app.models.set_notes(&id, &given).await {
         Err(None) => Err(ApiError::not_found(format!("model {id} not found"))),
         Err(Some(e)) => Err(ApiError::invalid(e)),
-        Ok(n) => Ok(Json(
-            json!({ "model": id, "promptNotes": n.prompting, "notes": n }),
-        )),
+        Ok((n, odd)) => Ok(Json(json!({
+            "model": id, "promptNotes": n.prompting, "notes": n, "notQuoted": odd,
+        }))),
     }
 }
 

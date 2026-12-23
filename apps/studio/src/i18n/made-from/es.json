@@ -2003,6 +2003,7 @@
  "chat.ovsTool.install_addon": "653103ab",
  "chat.ovsTool.list_addons": "6650ba90",
  "chat.ovsTool.inspect_model": "9d23386b",
+ "chat.ovsTool.read_model_docs": "6c1558ac",
  "chat.ovsTool.write_family": "f2dad78a",
  "chat.ovsTool.install_scene_package": "b126edf6",
  "chat.ovsTool.get_scene_example": "188d868d",

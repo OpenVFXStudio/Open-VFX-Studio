@@ -2041,7 +2041,7 @@ async fn the_tools_marked_as_reading_only_ask_the_core() {
             "get_job" => json!({"id": "p1"}),
             "get_scene_example" => json!({"name": "text-title"}),
             "get_guide" => json!({"topic": "sound"}),
-            "inspect_model" => json!({"repo": "a/b"}),
+            "inspect_model" | "read_model_docs" => json!({"repo": "a/b"}),
             "find_addons" => json!({"family": "sdxl"}),
             "get_control_map" => json!({"asset": "m1", "model": "sdxl"}),
             "get_recipe" => json!({"asset": "a1"}),

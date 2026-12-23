@@ -159,6 +159,7 @@ export const appEs = {
       install_addon: 'Pedir la instalación de un complemento',
       list_addons: 'Ver los complementos',
       inspect_model: 'Comprobar un modelo para este equipo',
+      read_model_docs: 'Leer los documentos de un modelo',
       write_family: 'Integrar un modelo',
       install_scene_package: 'Instalar un paquete para las escenas',
       get_scene_example: 'Mirar una escena de ejemplo',

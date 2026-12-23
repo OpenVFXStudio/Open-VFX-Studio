@@ -1873,6 +1873,7 @@ export const en = {
       install_addon: 'Ask to install an add-on',
       list_addons: 'List the add-ons',
       inspect_model: 'Check a model for this PC',
+      read_model_docs: "Read a model's documents",
       write_family: 'Wire a model',
       install_scene_package: 'Install a package for scenes',
       get_scene_example: 'Look at an example scene',

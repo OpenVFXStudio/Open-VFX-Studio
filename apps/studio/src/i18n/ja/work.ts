@@ -180,6 +180,7 @@ export const workJa: Pick<Messages, Part> = {
       install_addon: 'アドオンのインストールを申請',
       list_addons: 'アドオンの一覧を取得',
       inspect_model: 'この PC で動くモデルか確認',
+      read_model_docs: 'モデルの説明書を読む',
       write_family: 'モデルを組み込む',
       install_scene_package: 'シーン用パッケージをインストール',
       get_scene_example: 'シーンの例を確認',

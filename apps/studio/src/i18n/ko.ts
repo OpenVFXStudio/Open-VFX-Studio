@@ -1760,6 +1760,7 @@ export const ko: Messages = {
       install_addon: '애드온 설치 요청',
       list_addons: '애드온 목록',
       inspect_model: '이 PC에 맞는 모델인지 확인',
+      read_model_docs: '모델 설명서 읽기',
       write_family: '모델 연결하기',
       install_scene_package: '씬용 패키지 설치',
       get_scene_example: '예제 씬 보기',

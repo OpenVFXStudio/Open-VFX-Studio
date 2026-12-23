@@ -128,6 +128,7 @@ export const agent: Pick<Messages, Agent> = {
       install_addon: '请求安装附加组件',
       list_addons: '列出附加组件',
       inspect_model: '检查模型是否适合这台电脑',
+      read_model_docs: '阅读模型文档',
       write_family: '接入模型',
       install_scene_package: '安装场景所需的包',
       get_scene_example: '查看示例场景',

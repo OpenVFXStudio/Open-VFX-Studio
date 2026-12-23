@@ -17,7 +17,7 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-const NAMES: [&str; 139] = [
+const NAMES: [&str; 140] = [
     "get_project",
     "get_timeline",
     "edit_timelines",
@@ -115,6 +115,7 @@ const NAMES: [&str; 139] = [
     "install_scene_package",
     "write_model",
     "write_family",
+    "read_model_docs",
     "set_model_guide",
     "generate",
     "find_objects",
@@ -2369,7 +2370,7 @@ async fn set_model_guide_saves_notes_that_agents_get_with_the_model() {
         .find(|m| m["id"] == "z-image-turbo")
         .cloned()
         .unwrap();
-    assert_eq!(m["notes"], "yes", "{m}");
+    assert_eq!(m["notes"], "partly read", "{m}");
     let more = json!({"takes": "Make three.", "examples": [{"inputs": {"prompt": "a fox"}}]});
     let r = s
         .tool(

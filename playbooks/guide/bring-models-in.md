@@ -191,7 +191,8 @@ downloads. Music, voice and other kinds that are not image or video go through `
   the example says; its other inputs (the prompt, a seed, your model's own settings) are used as given.
 
 Read the model card first (its pipeline, recommended steps, guidance and sizes) and apply its settings. Read how to
-use it too (the card's prompt section and examples, the maker's prompting guide) and pass that as `notes` to `write_family`
+use it too (the card's prompt section and examples, the maker's prompting guide: `read_model_docs({"repo": repo})` gives them
+whole, part by part; read those marked needed to the end) and pass that as `notes` to `write_family`
 (for a model from `install_hf_model`: `set_model_guide(model, notes)` once it is in): every agent gets the notes before it
 first uses the model. `get_guide("models")`, Notes on a model, says what to write. OVS asks the
 user before anything downloads or runs (`waitingForUser`; the code runs inside the OVS engine), and again after any

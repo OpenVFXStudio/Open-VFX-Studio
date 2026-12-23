@@ -210,6 +210,7 @@ export const work: Pick<
       install_addon: '要求安裝附加元件',
       list_addons: '列出附加元件',
       inspect_model: '檢查模型能否在這台電腦執行',
+      read_model_docs: '閱讀模型文件',
       write_family: '接上模型',
       install_scene_package: '安裝場景用的套件',
       get_scene_example: '查看範例場景',

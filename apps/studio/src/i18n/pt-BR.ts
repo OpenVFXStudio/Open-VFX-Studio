@@ -1752,6 +1752,7 @@ export const ptBR: Messages = {
       install_addon: 'Pedir para instalar um complemento',
       list_addons: 'Listar os complementos',
       inspect_model: 'Verificar um modelo para este PC',
+      read_model_docs: 'Ler os documentos de um modelo',
       write_family: 'Integrar um modelo',
       install_scene_package: 'Instalar um pacote para cenas',
       get_scene_example: 'Ver uma cena de exemplo',

@@ -767,7 +767,11 @@ async fn a_model_is_written_with_its_notes() {
     let all = core.get("/api/models").await.json();
     let list = all["models"].as_array().unwrap();
     let m = list.iter().find(|m| m["id"] == "musicgen-small").unwrap();
-    assert_eq!(m["notes"], notes, "{m}");
+    let mut saved = m["notes"].clone();
+    // The fake Hugging Face has no model card to give: nobody read it.
+    assert!(saved["checked"].is_object(), "{m}");
+    saved.as_object_mut().unwrap().remove("checked");
+    assert_eq!(saved, notes, "{m}");
 }
 
 /// From write_model to a model like any other: the user is asked first, with what will download; then OVS

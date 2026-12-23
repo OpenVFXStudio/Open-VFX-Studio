@@ -1765,6 +1765,7 @@ export const fr: Messages = {
       install_addon: 'Demander l’installation d’une extension',
       list_addons: 'Lister les extensions',
       inspect_model: 'Vérifier un modèle pour ce PC',
+      read_model_docs: 'Lire les documents d’un modèle',
       write_family: 'Raccorder un modèle',
       install_scene_package: 'Installer un paquet pour les scènes',
       get_scene_example: 'Regarder un exemple de scène',

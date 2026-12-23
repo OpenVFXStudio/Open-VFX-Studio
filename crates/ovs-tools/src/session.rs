@@ -1552,7 +1552,7 @@ pub(crate) fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 41] = [
+pub const READ_TOOLS: [&str; 42] = [
     "find_pauses",
     "measure_loudness",
     "list_luts",
@@ -1571,6 +1571,7 @@ pub const READ_TOOLS: [&str; 41] = [
     "write_model",
     "write_family",
     "inspect_model",
+    "read_model_docs",
     "get_status",
     "list_models",
     "find_models",
@@ -1955,7 +1956,12 @@ impl ToolSession {
     }
 
     /// A model was written: this session knows the notes it gave, or hears that it gave none.
-    fn wrote_model(&self, a: &Map<String, Value>, r: CallToolResult) -> CallToolResult {
+    async fn wrote_model<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        r: CallToolResult,
+    ) -> CallToolResult {
         let answer = r.content.first().and_then(|c| c.as_text());
         let Some(mut answer) = answer
             .filter(|_| r.is_error != Some(true))
@@ -1967,6 +1973,13 @@ impl ToolSession {
         let id = recipe["id"].as_str().unwrap_or_default();
         if a.get("notes").is_some_and(|n| !n.is_null()) {
             self.note_read(id);
+            let repo = recipe["files"][0]["repo"].as_str().unwrap_or_default();
+            if let Some(left) = crate::models::unread_docs(c, repo).await {
+                answer["notes"] = json!(format!(
+                    "Saved, but nobody read all its makers wrote. Not read: {left}. Read that with read_model_docs while this \
+                     installs, and add what the notes lack with set_model_guide."
+                ));
+            }
         } else {
             answer["notes"] = json!(format!(
                 "None came with it. Unless {id} has some already, save what its makers' documents say (you have just read \
@@ -3861,7 +3874,7 @@ impl ToolSession {
                     body["notes"] = n.clone();
                 }
                 let r = install_answer(c.request("POST", "/api/models/agent", Some(&body)).await)?;
-                Ok(self.wrote_model(a, r))
+                Ok(self.wrote_model(c, a, r).await)
             }
             // What a model's makers say about using it: every agent gets it before it first uses the model.
             "set_model_guide" => {
@@ -3870,10 +3883,7 @@ impl ToolSession {
                 match c.request("PUT", &format!("/api/models/{}/guide", enc(&id)), Some(&body)).await {
                     Ok(v) => {
                         self.note_read(&id);
-                        Ok(json_result(&json!({
-                            "model": v["model"], "notes": v["notes"],
-                            "next": "Saved (this is the whole of the notes now): every agent gets them before it first uses the model.",
-                        })))
+                        Ok(json_result(&crate::models::saved(&v)))
                     }
                     Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => Ok(fail(format!("{} (list_models has the ids)", e.message))),
                     Err(e) => Err(e),
@@ -3970,6 +3980,10 @@ impl ToolSession {
                 let path = format!("/api/models/hf/inspect?repo={}", enc(&repo));
                 install_answer(c.request("GET", &path, None).await)
             }
+            "read_model_docs" => Ok(match crate::models::docs(c, a).await? {
+                Ok(t) => text(t),
+                Err(e) => fail(e),
+            }),
             "write_family" => {
                 let mut body = json!({
                     "family": arg(a, "family"), "familyPy": arg(a, "familyPy"), "recipe": arg(a, "recipe"), "example": arg(a, "example"),
@@ -3979,7 +3993,7 @@ impl ToolSession {
                     body["notes"] = n.clone();
                 }
                 let r = install_answer(c.request("POST", "/api/models/families/agent", Some(&body)).await)?;
-                Ok(self.wrote_model(a, r))
+                Ok(self.wrote_model(c, a, r).await)
             }
             "get_scene_example" => {
                 let path = match a.get("name").and_then(Value::as_str) {
