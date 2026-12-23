@@ -1127,6 +1127,7 @@ export const screens: Pick<Messages, Screens> = {
     details: '详细信息',
     unreachable: 'OVS 没有响应。请稍后重试。如果一直这样，请关闭 OVS 后重新打开。',
     agentHolds: '智能体正在更改此内容。请等它完成后重试。',
+    agentLeft: '智能体在此项完成前已结束工作，因此视频保持原样。请让智能体重新执行。',
     heldElsewhere: '此内容正在另一个窗口中更改。请稍后重试。',
     gone: '此内容已不存在：它在此期间被移除或移动了。',
     noProjectThere: (folder) => `此文件夹中没有 OVS 项目：${folder}`,

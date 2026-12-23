@@ -2417,6 +2417,7 @@ export const fr: Messages = {
     details: 'Détails',
     unreachable: 'OVS ne répond pas. Attendez un instant et réessayez ; si cela continue, fermez OVS et rouvrez-le.',
     agentHolds: 'Un agent est en train de modifier ceci. Réessayez quand il aura terminé.',
+    agentLeft: 'L’agent avait terminé avant que ceci soit prêt : votre vidéo est restée telle quelle. Demandez-lui de recommencer.',
     heldElsewhere: 'Ceci est en cours de modification dans une autre fenêtre. Réessayez dans un instant.',
     gone: 'Cet élément n’est plus là : il a été supprimé ou déplacé entre-temps.',
     noProjectThere: (folder: string) => `Il n’y a pas de projet OVS dans ce dossier : ${folder}`,

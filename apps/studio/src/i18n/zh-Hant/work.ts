@@ -859,6 +859,7 @@ export const work: Pick<
     details: '詳細資料',
     unreachable: 'OVS 沒有回應。請稍等一下再試；如果一直這樣，請關閉 OVS 再重新開啟。',
     agentHolds: 'AI 代理正在變更這個項目。請等它完成後再試。',
+    agentLeft: 'AI 代理在這項完成前就結束了工作，所以影片維持原樣。請讓 AI 代理再做一次。',
     heldElsewhere: '另一個視窗正在變更這個項目。請稍後再試。',
     gone: '這個項目已經不在了：可能剛剛被移除或移動。',
     noProjectThere: (folder) => `這個資料夾裡沒有 OVS 專案：${folder}`,

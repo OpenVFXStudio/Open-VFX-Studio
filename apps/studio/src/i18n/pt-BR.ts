@@ -2402,6 +2402,7 @@ export const ptBR: Messages = {
     details: 'Detalhes',
     unreachable: 'O OVS não está respondendo. Espere um pouco e tente de novo. Se continuar, feche o OVS e abra de novo.',
     agentHolds: 'Um agente está alterando isto agora. Tente de novo quando ele terminar.',
+    agentLeft: 'O agente terminou antes de isto ficar pronto, então seu vídeo ficou como estava. Peça a ele para fazer de novo.',
     heldElsewhere: 'Isto está sendo alterado em outra janela agora. Tente de novo em instantes.',
     gone: 'Isto não está mais aqui: foi removido ou movido nesse meio-tempo.',
     noProjectThere: (folder) => `Não há nenhum projeto do OVS nesta pasta: ${folder}`,
