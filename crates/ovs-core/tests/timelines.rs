@@ -1,5 +1,5 @@
 //! Several timelines in one project: the list and the open one over HTTP, and what works on the open one.
-use crate::common::{Core, Resp, agent, asset_json, clip_op, human, items_of};
+use crate::common::{Core, Resp, agent, clip_op, human, items_of};
 use serde_json::{Value, json};
 
 async fn change(core: &Core, body: Value) -> Resp {
@@ -41,11 +41,7 @@ async fn undo_last(core: &Core) {
 /// A project whose main timeline holds clip `c1` of asset `av`.
 async fn with_clip(core: &Core) -> (std::path::PathBuf, String, String) {
     let (dir, seq, v1) = core.with_project().await;
-    ops(
-        core,
-        json!([{ "op": "addAsset", "asset": asset_json() }, clip_op(&seq, &v1, "c1", 0, 30)]),
-    )
-    .await;
+    ops(core, json!([clip_op(&seq, &v1, "c1", 0, 30)])).await;
     (dir, seq, v1)
 }
 
