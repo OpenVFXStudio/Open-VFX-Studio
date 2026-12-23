@@ -2,11 +2,11 @@
 //! the Rust plans, their ops through the real `apply_json`. `PLAN_CASES=<file>` runs another file of the same format.
 use std::path::PathBuf;
 
+use ovs_project::place::{PlaceMode, place_clip};
 use ovs_project::plan::{
     MoveBy, Plan, Why, close_gap, detach_audio, duplicate_items, insert_gap, move_items,
     ripple_delete, with_linked,
 };
-use ovs_project::place::{PlaceMode, place_clip};
 use ovs_project::replace::{ReplaceOpts, Said, WhenShort, replace_clip};
 use ovs_project::settings::{Setting, SettingsFrom, paste_settings};
 use ovs_project::{Actor, ActorKind, ApplyOpts, AssetKind, State, apply_json};

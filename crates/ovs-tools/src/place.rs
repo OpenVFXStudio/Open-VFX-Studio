@@ -94,15 +94,7 @@ impl ToolSession {
             let track = find_track(&v.raw, &want)?;
             let state = State::new(project.clone(), vec![v.seq.clone()]);
             let mut new_id = ovs_project::new_id;
-            let plan = place_clip(
-                &state,
-                &v.seq.id,
-                &track.id,
-                &item,
-                mode,
-                true,
-                &mut new_id,
-            );
+            let plan = place_clip(&state, &v.seq.id, &track.id, &item, mode, true, &mut new_id);
             if plan.ops.is_empty() {
                 let on = plan.stopped.as_ref().and_then(|s| s.track.as_deref());
                 let on = on.and_then(|t| v.track(t)).unwrap_or(&track).label();

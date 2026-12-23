@@ -16,9 +16,7 @@ fn picture(w: &World, r: &Value) -> Vec<String> {
     };
     let named = |line: String| {
         let ids = made.iter().enumerate();
-        ids.fold(line, |l, (i, id)| {
-            l.replace(id.as_str().unwrap(), &name(i))
-        })
+        ids.fold(line, |l, (i, id)| l.replace(id.as_str().unwrap(), &name(i)))
     };
     w.picture().into_iter().map(named).collect()
 }
@@ -61,7 +59,9 @@ async fn add_clip_takes_the_marked_part_and_says_so() {
 #[tokio::test]
 async fn replace_clip_starts_at_the_marks() {
     let (w, s) = (cut(), agent());
-    w.user(json!([{ "op": "setAsset", "asset": "mute", "patch": { "marks": {"in": 4, "out": 5} } }]));
+    w.user(
+        json!([{ "op": "setAsset", "asset": "mute", "patch": { "marks": {"in": 4, "out": 5} } }]),
+    );
     let r = ok(
         &s,
         &w,
