@@ -30,6 +30,8 @@ type PreviewPrefs = {
   /** How fast Play plays: for this window, not kept (nobody wonders tomorrow why all goes too fast). */
   speed: number
   setSpeed(speed: number): void
+  /** Silent for the time of a voice's recording (voice/), so that the microphone does not hear the project. */
+  hushed: boolean
   setTool(tool: Tool): void
   setToolsOpen(open: boolean): void
   setVolume(volume: number): void
@@ -43,6 +45,7 @@ export const usePreviewPrefs = create<PreviewPrefs>((set) => ({
   muted: false,
   speed: 1,
   setSpeed: (speed) => set({ speed }),
+  hushed: false,
   setTool: (tool) => set({ tool }),
   setToolsOpen: (toolsOpen) => {
     write(TOOLS_KEY, toolsOpen ? 'open' : 'closed')

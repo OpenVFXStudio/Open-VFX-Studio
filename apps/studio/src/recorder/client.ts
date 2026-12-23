@@ -20,7 +20,7 @@ export type BarState =
 
 /** The part of Capture the client drives. */
 export type CaptureLike = {
-  start(sources: RecSources, open?: (files: OpenSource[]) => Promise<void>): Promise<void>
+  start(sources: RecSources, open?: (files: OpenSource[]) => Promise<void>, voice?: { ready(): Promise<void> }): Promise<void>
   pause(): void
   resume(): void
   stop(): Promise<void>
@@ -57,7 +57,12 @@ export type RecorderDeps = {
   wait(ms: number): Promise<void>
   /** Wall clock, epoch ms (the files' start time). */
   now(): number
+  /** Calls `fn` every `ms` until what it returns is called. */
+  every(ms: number, fn: () => void): () => void
 }
+
+/** How often the studio hears of a voice's level. */
+const LIVE_MS = 100
 
 export const COUNTDOWN = [3, 2, 1] as const
 export const ASK_TIMEOUT_MS = 120_000
@@ -80,6 +85,10 @@ type Session = {
   paused: boolean
   ended: SourceKind[]
   diskFull: boolean
+  /** The countdown's number; 0 once it records (a voice: the studio shows it). */
+  count: number
+  /** Ends the countdown at once when it is called off. */
+  callOff: () => void
   /** Why the core ended it while the devices were opening (begin() shows it once the files are kept). */
   endError: RecError | null
 }
@@ -234,25 +243,49 @@ export class RecorderClient {
   /** `start`: the bar, 3-2-1, then the devices, the files and every recorder; then `started` (or `failed`). */
   private async begin(v: RecordingView): Promise<void> {
     if (this.session) return
-    const s: Session = { view: v, stage: 'countdown', cancelled: false, stopAsked: false, restarted: false, paused: false, ended: [], diskFull: false, endError: null }
+    let callOff = () => {}
+    const off = new Promise<void>((r) => (callOff = r))
+    const s: Session = { view: v, stage: 'countdown', cancelled: false, stopAsked: false, restarted: false, paused: false, ended: [], diskFull: false, count: 0, callOff, endError: null }
     this.session = s
-    this.d.bridge.ui('bar')
+    // A voice while the timeline plays: the studio is what is looked at, and it shows the countdown, the level and Stop.
+    this.d.bridge.ui(v.voice ? 'hidden' : 'bar')
     this.d.bridge.phase('countdown')
-    for (const n of COUNTDOWN) {
+    const countDown = async () => {
+      for (const n of COUNTDOWN) {
+        if (s.cancelled) return
+        s.count = n
+        this.set({ mode: 'countdown', view: s.view, n })
+        if (v.voice) this.tellStudio(s)
+        await Promise.race([this.d.wait(1000), off])
+      }
       if (s.cancelled) return
-      this.set({ mode: 'countdown', view: s.view, n })
-      await this.d.wait(1000)
+      s.count = 0
+      s.stage = 'capturing'
     }
-    if (s.cancelled) return
-    s.stage = 'capturing'
+    if (!v.voice) {
+      await countDown()
+      if (s.cancelled) return
+    }
+    // A voice opens the mic first and counts then: a refused one is known at once, and it is warm when the count ends.
+    const voice = v.voice
+      ? {
+          ready: async () => {
+            const stop = this.d.every(LIVE_MS, () => (this.session === s && s.stage !== 'saving' && s.stage !== 'over' ? this.tellStudio(s) : stop()))
+            await countDown()
+            if (s.cancelled) throw NOTHING_RECORDED
+          },
+        }
+      : undefined
     let opened = false
     try {
       await this.d.capture.start(v.sources, async (files) => {
         if (s.cancelled) throw NOTHING_RECORDED
         await this.d.bridge.open({ rel: v.dir, recordingId: v.id, startedAt: Math.round(this.d.now()), utcOffsetMin: v.utcOffsetMin, sources: files })
         opened = true
-      })
+      }, ...(voice ? [voice] : []))
     } catch (e) {
+      // Called off in a voice's countdown: that was dealt with there.
+      if (s.cancelled && s.stage === 'over' && !opened) return
       // Files already open (a recorder failed to start): finish them (`stopped`) so they are kept for recovery.
       if (opened) await this.d.bridge.finish({ endedEarly: {} }).catch(() => undefined)
       // Called off: files kept for recovery say why; none opened: the core's reason, or (a restart) nothing to say.
@@ -271,6 +304,10 @@ export class RecorderClient {
     // The core refused (it ended the recording meanwhile): keep the files for recovery. Status 0 (no core): the shell's
     // restart handling decides.
     if (!started.ok && started.status !== 0 && s.stage === 'recording') return this.abandon(s, errorOf(started))
+  }
+
+  private tellStudio(s: Session): void {
+    this.d.bridge.live?.({ count: s.count, level: this.d.capture.micLevel() })
   }
 
   private pausedBy(v: RecordingView, paused: boolean): void {
@@ -294,6 +331,7 @@ export class RecorderClient {
     if (s.stage === 'countdown') {
       s.cancelled = true
       s.stage = 'over'
+      s.callOff()
       if (this.session === s) this.session = null
       this.hide('failed')
       await this.d.bridge.request('POST', path(v.id, 'failed'), NOTHING_RECORDED)
@@ -462,12 +500,15 @@ export class RecorderClient {
   private fail(s: Session, err: BarError): void {
     s.stage = 'over'
     if (this.session === s) this.session = null
+    // The studio says why a voice failed, from the core's view; not when there was no core to tell.
+    if (s.view.voice && err.code !== CORE_RESTARTED.code) return this.hide('failed')
     this.showFailed(err)
   }
 
   /** Called off with nothing captured: the bar goes. */
   private drop(s: Session): void {
     s.stage = 'over'
+    s.callOff()
     if (this.session === s) this.session = null
     this.hide('idle')
   }
@@ -502,5 +543,9 @@ export function runBrowserRecorder(bridge: OvsRecorder): RecorderClient {
     enumerateDevices: () => navigator.mediaDevices.enumerateDevices(),
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     now: () => Date.now(),
+    every: (ms, fn) => {
+      const t = setInterval(fn, ms)
+      return () => clearInterval(t)
+    },
   })
 }

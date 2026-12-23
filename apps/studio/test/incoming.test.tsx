@@ -32,6 +32,11 @@ describe('where it would lie', () => {
     expect(lies(landing(seq, { assets: [asset('a', 60)] }, { ...aim, at: 100, track: 'V1' }))).toEqual([['new', 100, 160]])
     expect(lies(landing(seq, { assets: [asset('m', 60, 'audio')] }, { ...aim, at: 100, track: 'V1' }))).toEqual([['A1', 100, 160]])
   })
+  it('a part of a file is as long as that part', () => {
+    const l = landing(seq, { assets: [asset('a', 60)], part: { in: 0.5, out: 1.5 } }, { ...aim, at: 230, track: 'V1' })
+    expect(lies(l)).toEqual([['V1', 230, 260]])
+    expect(l!.ghosts[0]!.item).toMatchObject({ in: 15, out: 45 })
+  })
   it('several lie one after another; the end of the last catches', () => {
     const l = landing(seq, { assets: [asset('a', 30), asset('b', 40)] }, { ...aim, at: 226, track: 'V1' })
     expect(lies(l)).toEqual([['V1', 230, 260], ['V1', 260, 300]])

@@ -56,13 +56,77 @@ fn no_folder(p: &Value, want: &str) -> CallToolResult {
     })
 }
 
+/// The most places one answer has: enough to choose from, and to say the words more exactly.
+const SAID_MAX: usize = 50;
+
 impl ToolSession {
+    /// `list_assets(said)`: where words are said in the project's files, and the files nobody has listened to.
+    async fn said<C: Core>(
+        &self,
+        c: &C,
+        words: &str,
+        within: Option<&Value>,
+        p: &Value,
+    ) -> Result<CallToolResult, ClientError> {
+        let path = format!("/api/media/said?q={}&limit=500", enc(words));
+        let r = c.request("GET", &path, None).await?;
+        let here = |id: &Value| {
+            within.is_none_or(|b| b["assets"].as_array().is_some_and(|m| m.contains(id)))
+        };
+        let list = |k: &str| r[k].as_array().cloned().unwrap_or_default();
+        let mut found: Vec<Value> = list("found")
+            .iter()
+            .filter(|f| here(&f["asset"]))
+            .map(|f| {
+                let part = |k: &str| f[k].as_str().unwrap_or_default();
+                json!({
+                    "asset": f["asset"], "name": f["name"], "atSec": f["startSec"],
+                    "text": format!("{}{}{}", part("before"), part("found"), part("after")),
+                    "inSec": f["inSec"], "outSec": f["outSec"],
+                })
+            })
+            .collect();
+        let total = match within {
+            None => r["total"].as_u64().unwrap_or(0) as usize,
+            Some(_) => found.len(),
+        };
+        found.truncate(SAID_MAX);
+        let mut out = json!({ "found": found, "total": total });
+        let without: Vec<Value> = list("withoutWords").into_iter().filter(here).collect();
+        if !without.is_empty() {
+            let named = |id: &Value| {
+                let path = p["assets"][id.as_str().unwrap_or_default()]["path"].as_str();
+                let name = path.and_then(|x| x.rsplit(['/', '\\']).next());
+                json!({ "id": id, "name": name })
+            };
+            out["withoutWords"] = without.iter().map(named).collect();
+            out["note"] = json!(
+                "The files in withoutWords were not searched: nobody has listened to them yet. \
+                 generate({model: <a speech-to-text model that is installed>, inputs, wordsOf: \"file\"}) listens to one; then search again."
+            );
+        }
+        Ok(json_result(&out))
+    }
+
     pub(crate) async fn list_assets<C: Core>(
         &self,
         c: &C,
         a: &Map<String, Value>,
         p: &Value,
     ) -> Result<CallToolResult, ClientError> {
+        if let Some(words) = arg_str(a, "said") {
+            if arg_str(a, "show").is_some() {
+                return Ok(fail("said goes alone or with folder: leave show out."));
+            }
+            let within = match arg_str(a, "folder") {
+                None => None,
+                Some(want) => match folder(p, &want) {
+                    None => return Ok(no_folder(p, &want)),
+                    some => some,
+                },
+            };
+            return self.said(c, &words, within, p).await;
+        }
         let mut assets: Vec<Value> = p["assets"]
             .as_object()
             .map(|m| m.values().cloned().collect())

@@ -10,7 +10,7 @@ import { startAction } from '../actions'
 import { studioRecorder, type CaptureSource } from '../desktop'
 import { t as words, useT, type Messages } from '../i18n'
 import { keepChoices, loadChoices, nothingChosen, startRecording, type RecordChoices } from '../recording'
-import { analyserMeter } from '../recorder/capture'
+import { analyserMeter, RAW } from '../recorder/capture'
 import { deviceList, type MediaDevice } from '../recorder/client'
 import { useStudio } from '../store'
 import { Reason } from '../ui/Reason'
@@ -19,7 +19,7 @@ import { Backdrop } from '../ui/Backdrop'
 
 type Device = { id: string; name: string }
 
-const media = (): MediaDevices | undefined => (typeof navigator === 'undefined' ? undefined : navigator.mediaDevices)
+export const media = (): MediaDevices | undefined => (typeof navigator === 'undefined' ? undefined : navigator.mediaDevices)
 
 /** A refused camera or mic, in words. */
 function deviceTrouble(e: unknown, device: 'camera' | 'mic', r: Messages['recording']): string {
@@ -29,8 +29,9 @@ function deviceTrouble(e: unknown, device: 'camera' | 'mic', r: Messages['record
   return r.deviceBusy(device)
 }
 
-/** The chosen device's live stream while the dialog is open (stopped when it closes or the choice changes). */
-function usePreview(kind: 'video' | 'audio', id: string | null, r: Messages['recording']): { stream: MediaStream | null; trouble: string | null } {
+/** The chosen device's live stream while the dialog is open (stopped when it closes or the choice changes). `raw`: the mic
+ *  as a voice is recorded, without Chromium's processing. */
+export function useDevicePreview(kind: 'video' | 'audio', id: string | null, r: Messages['recording'], raw = false): { stream: MediaStream | null; trouble: string | null } {
   const [state, setState] = useState<{ stream: MediaStream | null; trouble: string | null }>({ stream: null, trouble: null })
   useEffect(() => {
     setState({ stream: null, trouble: null })
@@ -38,8 +39,8 @@ function usePreview(kind: 'video' | 'audio', id: string | null, r: Messages['rec
     if (!id || !md?.getUserMedia) return
     let live = true
     let stream: MediaStream | null = null
-    // The mic as it will be recorded: with Chromium's processing (capture.ts).
-    md.getUserMedia({ [kind]: { deviceId: { exact: id } } })
+    // The mic as it will be recorded: with Chromium's processing (capture.ts), or without.
+    md.getUserMedia({ [kind]: { deviceId: { exact: id }, ...(raw ? RAW : {}) } })
       .then((s) => {
         if (!live) return s.getTracks().forEach((t) => t.stop())
         stream = s
@@ -52,7 +53,7 @@ function usePreview(kind: 'video' | 'audio', id: string | null, r: Messages['rec
       live = false
       stream?.getTracks().forEach((t) => t.stop())
     }
-  }, [kind, id, r])
+  }, [kind, id, r, raw])
   return state
 }
 
@@ -64,7 +65,7 @@ function CameraPreview({ stream }: { stream: MediaStream }) {
   return <Video ref={ref} className="record-camera" autoPlay muted playsInline disablePictureInPicture aria-hidden="true" />
 }
 
-function MicLevel({ stream, label }: { stream: MediaStream; label: string }) {
+export function MicLevel({ stream, label }: { stream: MediaStream; label: string }) {
   const [level, setLevel] = useState(0)
   useEffect(() => {
     if (typeof AudioContext === 'undefined') return
@@ -147,8 +148,8 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
   // Until the cameras and mics are listed, a kept one is neither there nor gone.
   const finding = devices === null && (choices.webcam !== null || choices.mic !== null)
 
-  const camera = usePreview('video', webcam, rec)
-  const sound = usePreview('audio', mic, rec)
+  const camera = useDevicePreview('video', webcam, rec)
+  const sound = useDevicePreview('audio', mic, rec)
 
   const set = (p: Partial<RecordChoices>) => {
     setError(null)

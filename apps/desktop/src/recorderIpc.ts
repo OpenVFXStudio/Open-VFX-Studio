@@ -3,8 +3,9 @@
 // are testable; recorder.ts wires them to Electron.
 //
 // Recorder page → main (only from the recorder window): REC_SOURCES, REC_GRANT, REC_OPEN, REC_CHUNK, REC_STARTED,
-// REC_FINISH, REC_UI, REC_PHASE, REC_CORE. Main → recorder page: REC_EVENT, REC_DISK_ERROR. The page never talks to
+// REC_FINISH, REC_UI, REC_PHASE, REC_CORE, REC_LIVE, REC_MIC_REFUSED. Main → recorder page: REC_EVENT, REC_DISK_ERROR. The page never talks to
 // the core itself: main holds its registration and event connection (recorderLink.ts). Studio → main (only from the studio window): STUDIO_REC_SOURCES, STUDIO_REC_START, STUDIO_REC_ANSWER.
+// Main → studio: STUDIO_REC_LIVE (REC_LIVE passed on).
 
 export const REC_SOURCES = 'ovs:rec-sources'
 export const REC_GRANT = 'ovs:rec-grant'
@@ -19,6 +20,11 @@ export const REC_CORE = 'ovs:rec-request-core'
 /** A core event for the recorder (`recording`, `recorder_command`), as the core sent it. */
 export const REC_EVENT = 'ovs:rec-event'
 export const REC_DISK_ERROR = 'ovs:rec-disk-error'
+/** A voice being recorded, ten times a second: the countdown's number (0: it records) and the mic's level. */
+export const REC_LIVE = 'ovs:rec-live'
+/** Whether Windows (or macOS) refuses the microphone to every app like OVS. */
+export const REC_MIC_REFUSED = 'ovs:rec-mic-refused'
+export const STUDIO_REC_LIVE = 'ovs:recorder-live'
 export const STUDIO_REC_SOURCES = 'ovs:recorder-sources'
 export const STUDIO_REC_START = 'ovs:recorder-start'
 export const STUDIO_REC_ANSWER = 'ovs:recorder-answer'
@@ -55,6 +61,15 @@ export function thumbnailUrl(img: { isEmpty(): boolean; toDataURL(): string } | 
   if (!img || img.isEmpty()) return ''
   const url = img.toDataURL()
   return url.endsWith(',') ? '' : url
+}
+
+export type VoiceLive = { count: number; level: number }
+/** What the page says of a voice, or null when it is not that. */
+export function liveOf(v: unknown): VoiceLive | null {
+  const o = v as Partial<Record<keyof VoiceLive, unknown>> | null
+  if (!o || typeof o !== 'object' || typeof o.count !== 'number' || typeof o.level !== 'number' || !Number.isFinite(o.level)) return null
+  if (!Number.isInteger(o.count) || o.count < 0 || o.count > 9) return null
+  return { count: o.count, level: Math.min(1, Math.max(0, o.level)) }
 }
 
 export type OpenSource = { kind: SourceKind; file: string; mime: string }

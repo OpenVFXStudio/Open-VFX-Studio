@@ -28,12 +28,19 @@ export type OvsRecorder = {
   open(o: { rel: string; recordingId: string; startedAt: number; utcOffsetMin: number; sources: OpenSource[] }): Promise<void>
   /** Rejects on a write error (onDiskError fires too). */
   chunk(kind: SourceKind, data: ArrayBuffer): Promise<void>
-  started(kind: SourceKind, startMs: number): void
+  /** `capturedAt`: the epoch ms at which its first sound was made (a voice). */
+  started(kind: SourceKind, startMs: number, capturedAt?: number): void
+  /** A voice being recorded: the countdown's number (0: it records) and the mic's level, for the studio. */
+  live?(v: VoiceLive): void
+  /** The system refuses the microphone to every app like OVS. */
+  micRefused?(): Promise<boolean>
   finish(f: { endedEarly: Partial<Record<SourceKind, boolean>> }): Promise<void>
   ui(mode: 'hidden' | 'asking' | 'bar'): void
   phase(phase: Phase): void
   onDiskError(cb: (e: RecError) => void): () => void
 }
+
+export type VoiceLive = { count: number; level: number }
 
 /** The bridge, in the recorder window only. */
 export const recorderBridge = (): OvsRecorder | null => (globalThis as { ovsRecorder?: OvsRecorder }).ovsRecorder ?? null
@@ -59,6 +66,8 @@ export type RecordingView = {
   reason: string | null
   error: RecError | null
   utcOffsetMin: number
+  /** A voice recorded while the timeline plays: the frame it plays from, and when (epoch ms) it began to. */
+  voice?: { at: number; playedAt?: number } | null
   result: unknown
   /** Recorded time (pauses excluded) as of `at` (epoch ms). */
   elapsedMs: number

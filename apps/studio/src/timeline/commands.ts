@@ -26,6 +26,8 @@ import type { EditSwitch, Tool } from './tools'
 import { canExchange, exchangeWithFile } from './exchange'
 import { canPasteSettings, openPasteSettings } from './pasteSettings'
 import { timelineView } from './viewHandle'
+import { canVoice, toggleVoice } from '../voice/take'
+import { voiceTake } from '../voice/taking'
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 /** The MenuBar opens the list of shortcuts on it. */
@@ -96,6 +98,7 @@ export const COMMANDS = [
   // In the desktop app always taken, even when it does nothing (a recording runs, focus in a field), so it never
   // reaches the browser's reload.
   { id: 'record', group: 'app', title: (m) => m.shortcuts.record, keys: ['mod+shift+r'], enabled: (s) => canRecord() && !isBusy(s.recording?.phase), always: () => studioRecorder() !== null, run: openRecord },
+  { id: 'recordVoice', group: 'app', timeline: true, title: (m) => m.voice.record, keys: ['shift+r'], enabled: canVoice, on: (s) => voiceTake(s) !== null, run: () => void toggleVoice() },
   { id: 'settings', group: 'app', title: (m) => m.shortcuts.settings, keys: ['mod+comma'], enabled: () => true, run: () => openSettings() },
   { id: 'agent', group: 'app', title: (m) => m.shortcuts.agent, keys: ['mod+j'], enabled: () => true },
   { id: 'shortcuts', group: 'app', title: (m) => m.shortcuts.title, keys: ['question'], enabled: () => true, run: () => void window.dispatchEvent(new Event(SHOW_SHORTCUTS)) },
@@ -180,7 +183,7 @@ const BY_ID = new Map<string, Command>(COMMANDS.map((c) => [c.id, c]))
 export const command = (id: CommandId): Command => BY_ID.get(id)!
 
 /** A command that is not there now: Close project's key outside the desktop app, Record without a recorder. */
-const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' ? !canRecord() : false)
+const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' || c.id === 'recordVoice' ? !canRecord() : false)
 
 const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', home: 'Home', end: 'End', pageup: 'PgUp', pagedown: 'PgDn', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' }
 /** A key as it is written: 'mod+shift+z' is Ctrl+Shift+Z, or ⇧⌘Z on a Mac. */

@@ -3,7 +3,8 @@
 //! run named for the local time it started ("Recording 14:32"). The manifest is the record: the request body is not.
 //!
 //! The result: `{assets: [{source, asset, file}], tracks: [{source, track}], clips: [{source, clip}], micAsset?,
-//! skipped: [source], keptRaw?: [source]}`. A source with nothing on disk is skipped. One ffmpeg cannot remux is
+//! skipped: [source], keptRaw?: [source], endedEarly?: [source], muted?: [clip]}` (`endedEarly`: a device that went away
+//! while it recorded; `muted`: the older takes a voice silenced). A source with nothing on disk is skipped. One ffmpeg cannot remux is
 //! imported as its raw `.mkv`/`.webm` file when ffprobe says it plays (listed in `keptRaw`), else skipped (its raw
 //! file is kept); none left is `CannotSave` when a file had bytes that would not remux (the folder stays for recovery),
 //! else `NothingRecorded` (the folder is removed when it holds only empty files and the manifest).
@@ -17,7 +18,7 @@ use ovs_project::{Actor, Asset, UndoTarget};
 use serde_json::{Value, json};
 
 use super::manifest::{self, MANIFEST};
-use super::place::{Placed, place_ops};
+use super::place::{Placed, place_ops, voice_ops};
 use super::project_changed;
 use super::state::SourceKind;
 use crate::errors::{ApiError, ApiResult};
@@ -117,7 +118,11 @@ pub async fn finish_claimed(
             continue;
         }
         let raw = folder.join(&s.file);
-        let fin = folder.join(ovs_media::final_name(&s.file));
+        let mut name = ovs_media::final_name(&s.file);
+        if m.voice.is_some() {
+            name = manifest::voice_file(&m, &name);
+        }
+        let fin = folder.join(name);
         // The disk is the record of what was captured (the manifest's byte counts lag behind a crash).
         match len_of(&raw).await {
             // A save cut short after its remux: the seekable file is already there.
@@ -188,8 +193,14 @@ pub async fn finish_claimed(
         ));
     }
 
+    let voice = m.voice_place().filter(|_| timeline);
     let name = format!(
-        "Recording {}",
+        "{} {}",
+        if voice.is_some() {
+            "Voice"
+        } else {
+            "Recording"
+        },
         manifest::local_hm(m.started_at, m.utc_offset_min)
     );
     // The recording is the user's media: it lands like a job they started, without the holds on direct edits (a
@@ -209,9 +220,18 @@ pub async fn finish_claimed(
         return Err(changed());
     }
     let run = app.svc.begin_job_run(by, &name)?;
-    let placed = import_and_place(app, &run.id, &name, by, &ready, timeline, sequence).await;
+    let placed = import_and_place(
+        app,
+        &run.id,
+        &name,
+        by,
+        &ready,
+        timeline.then_some(sequence),
+        voice,
+    )
+    .await;
     let _ = app.svc.end_run(&run.id);
-    let (assets, tracks, clips) = match placed {
+    let (assets, tracks, clips, muted) = match placed {
         Ok(x) => x,
         Err(e) => {
             // Take back what got in, so recovery places it whole later.
@@ -226,6 +246,12 @@ pub async fn finish_claimed(
         }
     };
 
+    let early: Vec<Value> = m
+        .sources
+        .iter()
+        .filter(|s| s.ended_early)
+        .map(|s| kind_name(s.kind))
+        .collect();
     m.state = "done".into();
     let f = folder.clone();
     if let Err(e) = blocking(move || {
@@ -253,8 +279,14 @@ pub async fn finish_claimed(
         "clips": pairs("clip", &clips),
         "skipped": skipped.iter().map(|k| kind_name(*k)).collect::<Vec<_>>(),
     });
+    if !muted.is_empty() {
+        result["muted"] = json!(muted);
+    }
     if !kept_raw.is_empty() {
         result["keptRaw"] = json!(kept_raw.iter().map(|k| kind_name(*k)).collect::<Vec<_>>());
+    }
+    if !early.is_empty() {
+        result["endedEarly"] = json!(early);
     }
     if let Some((_, a)) = assets.iter().find(|(k, _)| *k == SourceKind::Mic) {
         result["micAsset"] = json!(a.id);
@@ -303,27 +335,33 @@ type Placement = (
     Vec<(SourceKind, Asset)>,
     Vec<(SourceKind, String)>,
     Vec<(SourceKind, String)>,
+    // The older takes a voice silenced.
+    Vec<String>,
 );
 
-/// Imports the files in run `run` and, with `timeline`, places them on `sequence` (the main one if it is gone).
+/// Imports the files in run `run` and, with a `sequence`, places them on it (the open one if it is gone). `voice`: the
+/// frame it began at and the ms of its file before that ([`manifest::Manifest::voice_place`]).
 async fn import_and_place(
     app: &AppState,
     run: &str,
     name: &str,
     by: &Actor,
     ready: &[Ready],
-    timeline: bool,
-    sequence: &str,
+    sequence: Option<&str>,
+    voice: Option<(i64, f64)>,
 ) -> ApiResult<Placement> {
     let paths: Vec<String> = ready
         .iter()
         .map(|r| r.file.to_string_lossy().into_owned())
         .collect();
-    let imported = crate::import::import_media(&app.svc, &paths, by, Some(run)).await?;
+    // A take is known as one by its file: the next take there silences it.
+    let meta = voice.map(|_| serde_json::Map::from_iter([("voice".to_string(), json!(true))]));
+    let imported =
+        crate::import::import_media_with(&app.svc, &paths, by, Some(run), meta.as_ref()).await?;
     let assets: Vec<(SourceKind, Asset)> = ready.iter().map(|r| r.kind).zip(imported).collect();
-    if !timeline {
-        return Ok((assets, vec![], vec![]));
-    }
+    let Some(sequence) = sequence else {
+        return Ok((assets, vec![], vec![], vec![]));
+    };
     // A start time not known (no chunk arrived) lines up with the earliest known one.
     let first = ready
         .iter()
@@ -345,7 +383,13 @@ async fn import_and_place(
     } else {
         app.svc.open_sequence()?
     };
-    let p = place_ops(&state, &sequence, &placed).map_err(ApiError::internal)?;
+    let p = match (voice, assets.first()) {
+        (Some((at, before_ms)), Some((_, asset))) => {
+            voice_ops(&state, &sequence, asset, at, before_ms)
+        }
+        _ => place_ops(&state, &sequence, &placed),
+    }
+    .map_err(ApiError::internal)?;
     app.svc.apply(&p.ops, by, Some(run), Some(name), None)?;
-    Ok((assets, p.tracks, p.clips))
+    Ok((assets, p.tracks, p.clips, p.muted))
 }
