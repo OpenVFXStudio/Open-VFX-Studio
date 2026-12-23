@@ -162,7 +162,11 @@ fn import_ops(
     let mut ops = vec![];
     let mut tracks = vec![];
     for (n, lane) in lanes.iter().enumerate() {
-        let look = if n == 0 { look.clone() } else { beside(&look, size) };
+        let look = if n == 0 {
+            look.clone()
+        } else {
+            beside(&look, size)
+        };
         let track = match empty.next() {
             Some(t) => {
                 if t.look.is_none() {

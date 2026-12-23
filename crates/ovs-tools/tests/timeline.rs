@@ -161,7 +161,6 @@ impl Core for World {
             ("POST", "/api/runs/r1/end") => Ok(json!({"id": "r1", "endedAt": "now"})),
             ("GET", "/api/audio/pauses") => Ok(json!({"tracks": ["tp"], "speaks": true,
                 "pauses": if path.contains("min=9&") { json!([]) } else { json!([[15, 45], [60, 90]]) }})),
-            ("POST", "/api/render") => Ok(json!({"id": "j1", "kind": "render", "state": "queued"})),
             // Two kept pages: a transition (`kept:ink`) and an effect.
             ("GET", "/api/effects/source") => {
                 Ok(json!({"source": if path.contains("ink") { cuts::INK } else { cuts::GLOW }}))
