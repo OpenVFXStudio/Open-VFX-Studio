@@ -12,6 +12,7 @@ import type { spokenEn } from '../spoken'
 import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
 import { Der, f, n } from './say'
+import type { pausesEn } from '../pauses'
 import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
@@ -461,4 +462,37 @@ export const saidDe: typeof saidEn = {
   unheard: (n) => (n === 1 ? '1 Datei noch nicht angehört' : `${n} Dateien noch nicht angehört`),
   listen: 'Sprache finden',
   listening: (n) => (n === 1 ? '1 Datei wird angehört…' : `${n} Dateien werden angehört…`),
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesDe: typeof pausesEn = {
+  title: 'Pausen und Ähs',
+  where: 'Wo',
+  all: 'Ganze Timeline',
+  clips: 'Gewählte Clips',
+  what: 'Was',
+  pauses: 'Pausen',
+  ums: 'Ähs',
+  atLeast: 'Mindestens',
+  breath: 'Atempause',
+  unit: 's',
+  every: 'Alle wählen',
+  ticked: (n, time) => `${n} gewählt · ${time}`,
+  nothing: 'Nichts gewählt',
+  pause: 'Pause',
+  pauseAt: (at, time) => `Pause bei ${at}, ${time}`,
+  um: (word, at) => `„${word}“ bei ${at}`,
+  play: (name) => `Abspielen: ${name}`,
+  stop: (name) => `Stoppen: ${name}`,
+  noSound: 'Hier gibt es keinen Ton.',
+  silent: 'Hier spricht niemand.',
+  none: 'Keine so lange Pause.',
+  noUms: 'Keine gefunden. Manche Sprachmodelle lassen sie weg.',
+  allBreath: 'Nichts zu schneiden: Die Atempause braucht alles.',
+  more: (n) => `und ${n} weitere`,
+  language: 'Sprache',
+  words: 'Gesuchte Wörter',
+  wordsHint: 'Mit Komma getrennt',
+  reset: 'Zurücksetzen',
+  resetHint: 'Zurück zu den ersten Wörtern',
 }

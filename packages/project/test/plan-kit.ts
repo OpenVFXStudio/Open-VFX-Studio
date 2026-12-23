@@ -9,14 +9,17 @@ import {
   itemEnd,
   moveItems,
   pasteSettings,
+  placeClip,
   replaceClip,
   rippleDelete,
   settingsFrom,
   type Actor,
   type Asset,
   type Item,
+  type NewClip,
   type Op,
   type OpState,
+  type PlaceMode,
   type Plan,
   type Project,
   type Replaced,
@@ -114,6 +117,7 @@ export type PlanCall =
   | { fn: 'insertGap'; at: number; length: number; tracks?: string[] }
   | { fn: 'detachAudio'; items: string[] }
   | { fn: 'duplicateItems'; items: string[] }
+  | { fn: 'placeClip'; track: string; clip: NewClip; mode: PlaceMode; linked?: boolean }
   /** `from` copied and its settings put on `items`; `at`: the playhead then, counted from the first one's start. */
   | { fn: 'pasteSettings'; from: string[]; items: string[]; what: Setting[]; keys: boolean; at?: number }
   /** `asset` put in `item`; `said`: what the plan tells beside its ops. */
@@ -129,7 +133,7 @@ export type PlanCase = {
 }
 
 type Said = Omit<Replaced, 'ops' | 'stopped'>
-function runCall(seq: Sequence, call: PlanCall, assets: Record<string, Asset>): Plan & { created?: string[]; said?: Said } {
+function runCall(state: OpState, seq: Sequence, call: PlanCall, assets: Record<string, Asset>): Plan & { created?: string[]; said?: Said } {
   const newId = idMaker()
   switch (call.fn) {
     case 'rippleDelete':
@@ -142,6 +146,8 @@ function runCall(seq: Sequence, call: PlanCall, assets: Record<string, Asset>): 
       return detachAudio(seq, call.items, (a) => assets[a]?.kind === 'video' && assets[a]!.hasAudio, { newId })
     case 'duplicateItems':
       return duplicateItems(seq, call.items, { newId })
+    case 'placeClip':
+      return placeClip(state, seq.id, call.track, call.clip, call.mode, { newId, ...(call.linked === undefined ? {} : { linked: call.linked }) })
     case 'pasteSettings':
       return pasteSettings(seq, settingsFrom(copyItems(seq, call.from), call.at), call.items, { what: call.what, keys: call.keys, asset: (a) => assets[a] })
     case 'replaceClip': {
@@ -159,7 +165,7 @@ function runCall(seq: Sequence, call: PlanCall, assets: Record<string, Asset>): 
 /** Runs a case through the planner and the real applyOps. */
 export function runPlanCase(c: Omit<PlanCase, 'expect'>): PlanCase['expect'] {
   const state = toOpState(c.state)
-  const plan = runCall(state.sequences.get(c.sequence)!, c.call, c.state.project.assets)
+  const plan = runCall(state, state.sequences.get(c.sequence)!, c.call, c.state.project.assets)
   const r = applyOps(state, plan.ops, human, new Map())
   if (!r.ok) throw new Error(`${c.name}: ${r.error.code}: ${r.error.message}`)
   return { state: toWire(r.state), stopped: plan.stopped ?? null, ...(plan.created ? { created: plan.created } : {}), ...(plan.said ? { said: plan.said } : {}) }

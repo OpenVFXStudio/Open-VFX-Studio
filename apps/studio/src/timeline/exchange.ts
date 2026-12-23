@@ -1,7 +1,7 @@
 // Exchange a clip's file (the plan is @ovs/project's replace.ts): from the clip's menu, a file's menu in Media and an Alt
 // drop. A file that is too short asks (ExchangeDialog.tsx); what was made for the old file is taken off and said.
 import { create } from 'zustand'
-import { fitsClip, replaceClip, type Asset, type ClipItem, type Sequence, type Track } from '@ovs/project'
+import { fitsClip, markedPart, replaceClip, type Asset, type ClipItem, type Sequence, type Track } from '@ovs/project'
 import { api } from '../api'
 import { hasPickers, pick } from '../desktop'
 import { plainError } from '../errors'
@@ -56,7 +56,9 @@ export function exchange(item: string, asset: string, short?: 'cut' | 'slow'): v
   const seq = sequenceShown(s)
   const file = s.project?.assets[asset]
   if (!seq || !file || !canEdit(s)) return
-  const plan = replaceClip(seq, item, file, { assets: (id) => s.project?.assets[id], linked: s.linking, ...(short ? { short } : {}) })
+  // From where its marked part begins.
+  const from = markedPart(file.marks, s.project!.fps, file.durationFrames)?.in
+  const plan = replaceClip(seq, item, file, { assets: (id) => s.project?.assets[id], linked: s.linking, ...(from === undefined ? {} : { from }), ...(short ? { short } : {}) })
   const m = t().pasted.exchange
   const on = placed(seq, [item])[0]
   if (plan.unfit) return note(on?.track.kind === 'video' ? m.noPicture : m.noSound)

@@ -20,6 +20,8 @@ mod captions;
 /// Here and not in lib.rs: these plan as the tools below do.
 #[path = "copy_settings.rs"]
 mod copy_settings;
+#[path = "place.rs"]
+mod place;
 #[path = "replace_clip.rs"]
 mod replace_clip;
 #[path = "words.rs"]
@@ -701,7 +703,7 @@ fn say(out: &mut Map<String, Value>, key: &str, said: Vec<String>) {
     }
 }
 
-fn ids_of(a: &Map<String, Value>, k: &str) -> Vec<String> {
+pub(crate) fn ids_of(a: &Map<String, Value>, k: &str) -> Vec<String> {
     let list = a.get(k).and_then(Value::as_array).into_iter().flatten();
     list.filter_map(Value::as_str).map(str::to_string).collect()
 }

@@ -6,6 +6,7 @@ import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
+import { pausesKo } from './pauses'
 import { timelinesKo } from './timelines'
 import { saidKo } from './said'
 import { voiceKo } from './voice'
@@ -101,7 +102,7 @@ export const ko: Messages = {
     noneFound: '맞는 단축키가 없어요.',
     zoomKeys: (mod: string) => `${mod}휠`,
     close: '닫기',
-    groups: { app: '앱', play: '재생', tools: '도구', edit: '편집', clip: '클립', marks: '마커와 구간', view: '보기' },
+    groups: { app: '앱', play: '재생', tools: '도구', edit: '편집', clip: '클립', marks: '마커와 구간', source: '미리보기 화면의 파일', view: '보기' },
   },
 
   commands: {
@@ -146,6 +147,11 @@ export const ko: Messages = {
     rangeIn: '시작점 찍기',
     rangeOut: '끝점 찍기',
     clearRange: '시작점과 끝점 지우기',
+    sourceIn: '쓸 부분 시작',
+    sourceOut: '쓸 부분 끝',
+    sourceClear: '쓸 부분 지우기',
+    insert: '끼워 넣기',
+    overwrite: '덮어쓰기',
     mixer: '믹서',
     graph: '키프레임 그래프',
     adjustment: '위에 조정 클립 추가',
@@ -1152,6 +1158,7 @@ export const ko: Messages = {
     add: '타임라인에 넣기',
     addAtEnd: '마지막 클립 뒤에 넣기',
     howToAdd: '두 번 클릭: 재생 헤드 위치에 넣기',
+    source: { timeline: '타임라인', back: '타임라인으로 돌아가기', take: '가져갈 것', picture: '그림', sound: '소리', place: '파일 안 위치', marks: '파일에서 쓸 부분 정하기', cannotPlay: '이 파일은 여기서 재생할 수 없어요.' },
     search: '미디어 검색',
     show: '보기',
     all: '전체',
@@ -2138,6 +2145,7 @@ export const ko: Messages = {
   timelines: timelinesKo,
   voice: voiceKo,
   said: saidKo,
+  pauses: pausesKo,
   projectSettings: projectKo,
   ...alertsKo,
   ...collectionKo,
@@ -2424,6 +2432,7 @@ export const ko: Messages = {
       UnknownAsset: '그 파일은 이제 이 프로젝트에 없어요.',
       InUse: '영상에서 쓰고 있어서 아무것도 빼지 않았어요. 먼저 타임라인에서 지우세요.',
       NoH265: '이 PC에는 H.265를 만들 수 있는 그래픽 카드가 없어요. 일반 MP4(H.264)로 내보내세요.',
+      H265TooSmall: '이 영상은 H.265로 만들기엔 화면이 너무 작아요. 일반 MP4(H.264)로 내보내세요.',
       OtherKind: '종류가 다른 파일이에요. 영상은 영상으로, 소리는 소리로 바꿔야 해요.',
       Unauthorized: '이 창과 OVS의 연결이 끊겼어요. OVS를 닫았다가 다시 여세요.',
     },

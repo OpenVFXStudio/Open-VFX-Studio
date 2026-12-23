@@ -7,7 +7,7 @@ import { collectionFr } from './fr/collection'
 import { cutsFr } from './fr/cuts'
 import { filtersFr } from './fr/filters'
 import { needsFr } from './fr/needs'
-import { noiseFr, noiseJobsFr, saidFr, voiceFr } from './fr/noise'
+import { noiseFr, noiseJobsFr, pausesFr, saidFr, voiceFr } from './fr/noise'
 import { timelinesFr } from './timelines'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
@@ -92,7 +92,7 @@ export const fr: Messages = {
     noneFound: 'Aucun résultat.',
     zoomKeys: (mod: string) => `${mod}molette`,
     close: 'Fermer',
-    groups: { app: 'Application', play: 'Lecture', tools: 'Outils', edit: 'Édition', clip: 'Clip', marks: 'Marqueurs et plage', view: 'Affichage' },
+    groups: { app: 'Application', play: 'Lecture', tools: 'Outils', edit: 'Édition', clip: 'Clip', marks: 'Marqueurs et plage', source: 'Fichier dans la visionneuse', view: 'Affichage' },
   },
 
   commands: {
@@ -137,6 +137,11 @@ export const fr: Messages = {
     rangeIn: 'Définir le point d’entrée',
     rangeOut: 'Définir le point de sortie',
     clearRange: 'Effacer l’entrée et la sortie',
+    sourceIn: 'Marquer l’entrée',
+    sourceOut: 'Marquer la sortie',
+    sourceClear: 'Effacer les repères',
+    insert: 'Insérer',
+    overwrite: 'Écraser',
     mixer: 'Mixeur',
     graph: 'Graphe des images clés',
     adjustment: 'Ajouter un clip d’effets au-dessus',
@@ -1157,6 +1162,7 @@ export const fr: Messages = {
     add: 'Ajouter à la timeline',
     addAtEnd: 'Ajouter après le dernier clip',
     howToAdd: 'Double-clic : ajouter à la tête de lecture',
+    source: { timeline: 'Timeline', back: 'Revenir à la timeline', take: 'À utiliser', picture: 'Image', sound: 'Son', place: 'Position dans le fichier', marks: 'Marquer une partie d’un fichier', cannotPlay: 'Ce fichier ne peut pas être lu ici.' },
     search: 'Rechercher un média',
     show: 'Afficher',
     all: 'Tout',
@@ -2144,6 +2150,7 @@ export const fr: Messages = {
   timelines: timelinesFr,
   voice: voiceFr,
   said: saidFr,
+  pauses: pausesFr,
   projectSettings: projectFr,
   ...alertsFr,
   ...collectionFr,
@@ -2430,6 +2437,7 @@ export const fr: Messages = {
       UnknownAsset: 'Ce fichier n’est plus dans ce projet.',
       InUse: 'La vidéo l’utilise encore : rien n’a été retiré. Enlevez-le d’abord de la timeline.',
       NoH265: 'Ce PC n’a pas de carte graphique capable de créer du H.265. Exportez plutôt en MP4 ordinaire (H.264).',
+      H265TooSmall: 'L’image de cette vidéo est trop petite pour le H.265. Exportez plutôt en MP4 ordinaire (H.264).',
       OtherKind: 'Ce fichier est d’un autre type. Choisissez une vidéo pour une vidéo, un son pour un son.',
       Unauthorized: 'Cette fenêtre a perdu sa connexion à OVS. Fermez OVS et rouvrez-le.',
     },

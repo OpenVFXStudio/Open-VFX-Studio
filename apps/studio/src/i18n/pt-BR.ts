@@ -3,7 +3,7 @@
 import type { Messages, WhyParams } from './en'
 import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
-import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, saidPtBR, voicePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
+import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, pausesPtBR, saidPtBR, voicePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
 import { pastedPtBR } from './pasted'
 import { storagePtBR } from './pt-BR/storage'
 
@@ -87,7 +87,7 @@ export const ptBR: Messages = {
     noneFound: 'Nenhum resultado.',
     zoomKeys: (mod) => `${mod}rolagem`,
     close: 'Fechar',
-    groups: { app: 'Aplicativo', play: 'Reprodução', tools: 'Ferramentas', edit: 'Edição', clip: 'Clipe', marks: 'Marcadores e intervalo', view: 'Exibição' },
+    groups: { app: 'Aplicativo', play: 'Reprodução', tools: 'Ferramentas', edit: 'Edição', clip: 'Clipe', marks: 'Marcadores e intervalo', source: 'Arquivo no visualizador', view: 'Exibição' },
   },
 
   commands: {
@@ -132,6 +132,11 @@ export const ptBR: Messages = {
     rangeIn: 'Marcar entrada',
     rangeOut: 'Marcar saída',
     clearRange: 'Limpar entrada e saída',
+    sourceIn: 'Início do trecho',
+    sourceOut: 'Fim do trecho',
+    sourceClear: 'Limpar trecho',
+    insert: 'Inserir',
+    overwrite: 'Sobrescrever',
     mixer: 'Mixer',
     graph: 'Gráfico de keyframes',
     adjustment: 'Adicionar um clipe de ajuste acima',
@@ -1147,6 +1152,7 @@ export const ptBR: Messages = {
     add: 'Adicionar à linha do tempo',
     addAtEnd: 'Adicionar depois do último clipe',
     howToAdd: 'Clique duplo: adicionar no indicador de reprodução',
+    source: { timeline: 'Linha do tempo', back: 'Voltar à linha do tempo', take: 'O que usar', picture: 'Imagem', sound: 'Áudio', place: 'Posição no arquivo', marks: 'Marcar um trecho de um arquivo', cannotPlay: 'Não é possível reproduzir este arquivo aqui.' },
     search: 'Buscar mídia',
     show: 'Mostrar',
     all: 'Tudo',
@@ -2130,6 +2136,7 @@ export const ptBR: Messages = {
   timelines: timelinesPtBR,
   voice: voicePtBR,
   said: saidPtBR,
+  pauses: pausesPtBR,
   projectSettings: projectPtBR,
   ...alertsPtBR,
   ...collectionPtBR,
@@ -2414,6 +2421,7 @@ export const ptBR: Messages = {
       UnknownAsset: 'Esse arquivo não está mais neste projeto.',
       InUse: 'O vídeo ainda usa isto, então nada foi removido. Tire-o da linha do tempo primeiro.',
       NoH265: 'Este PC não tem uma placa de vídeo que crie H.265. Exporte como MP4 comum (H.264).',
+      H265TooSmall: 'A imagem deste vídeo é pequena demais para H.265. Exporte como MP4 comum (H.264).',
       OtherKind: 'Esse arquivo é de outro tipo. Escolha um vídeo para um vídeo e um áudio para um áudio.',
       Unauthorized: 'Esta janela perdeu a conexão com o OVS. Feche o OVS e abra de novo.',
       ...trackErrorsPtBR,

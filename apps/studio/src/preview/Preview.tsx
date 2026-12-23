@@ -18,6 +18,7 @@ import { voiceTake } from '../voice/taking'
 import { stopVoice } from '../voice/take'
 import { VoiceButton } from '../voice/VoiceButton'
 import { VoiceOverPicture } from '../voice/VoiceOverPicture'
+import { endPart, partSpan, usePart } from './part'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { AdjustmentLayer } from './Adjustment'
@@ -47,6 +48,9 @@ import { command, tooltip, withKey, type CommandId } from '../timeline/commands'
 import { dialogOpen } from '../ui/dialogKeys'
 import { letGo } from '../ui/letGo'
 import { Video } from '../ui/Video'
+import { fileShown, useSource } from '../source/shown'
+import { sourceKey, toggleSource } from '../source/act'
+import { SourceViewer } from '../source/SourceViewer'
 import { useOrbBeside } from '../workspace/orbRoom'
 import { useWorkspace } from '../workspace/state'
 import '../styles/viewer.css'
@@ -569,6 +573,8 @@ export function Preview() {
   const stage = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
   const { safe, zoom, pan, full } = useViewer()
+  // A file of the project is shown in place of the timeline (source/): that waits, loaded, behind it.
+  const source = useSource((s) => s.asset !== null)
   const inspectorOpen = useWorkspace((s) => s.inspectorOpen)
   useFullScreenEnds()
   const bar = useOrbBeside<HTMLDivElement>(`${full} ${hasProject}`)
@@ -699,11 +705,13 @@ export function Preview() {
   const fps = project?.fps ?? 30
   // Near the end of a loop, its first frame's sound, videos and scenes wait in elements of their own (transport.ts).
   const range = useStudio((s) => s.range)
+  /** What a list plays on its own (part.ts): neither the range nor the loop counts. */
+  const part = usePart((s) => s.part)
   // A voice being recorded plays straight on: no loop, no end.
   const taking = useStudio((s) => voiceTake(s) !== null)
-  const loop = useStudio((s) => s.loop) && !taking
+  const loop = useStudio((s) => s.loop) && !taking && !part
   const second = useTwins((s) => s.second)
-  const span = useMemo(() => playSpan(range, end), [range, end])
+  const span = useMemo(() => (part ? partSpan(part, end) : playSpan(range, end)), [part, range, end])
   const near = loop && nearLoop(playhead, rate, span, end, fps)
   const parked = useMemo(
     () => (near ? layersAt(span.from, { project, sequences, currentSequence, ducking }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
@@ -765,6 +773,8 @@ export function Preview() {
     return () => useStudio.setState({ playing: false })
   }, [rate])
   const voice = useVoiceTake({ rate, setRate, pos, fps })
+  /** The transport runs for a part, and stops when it is taken away. */
+  const playingPart = useRef(false)
   useEffect(() => {
     if (rate !== 0) return
     const t = setTimeout(restAudio, AUDIO_REST_MS)
@@ -780,14 +790,24 @@ export function Preview() {
     /** The same of what waits for the cut at `at`. */
     let cutting: { at: number; end(back: boolean): void } | null = null
     const tick = (now: number) => {
+      // (The render that ends this may be a frame away.)
+      if (fileShown()) return
       // A frame's timestamp is when it began, which can be just before `last`: never run the clock backwards.
       const by = (Math.max(0, now - last) / 1000) * fps * rate
       last = Math.max(last, now)
       const st = useStudio.getState()
       const { range } = st
       const taking = voiceTake(st) !== null
-      const loop = st.loop && !taking
-      const to = taking ? advance(pos.current, by, { from: 0, to: 0 }, 0, false) : advance(pos.current, by, playSpan(range, end), end, loop)
+      let { part } = usePart.getState()
+      // The playhead was put elsewhere: from there on it is the timeline that plays.
+      if (part && (pos.current < part.from || pos.current >= part.to)) {
+        playingPart.current = false
+        endPart()
+        part = null
+      }
+      const loop = st.loop && !taking && !part
+      const span = part ? partSpan(part, end) : playSpan(range, end)
+      const to = taking ? advance(pos.current, by, { from: 0, to: 0 }, 0, false) : advance(pos.current, by, span, end, loop)
       pos.current = to.pos
       if (to.stop) {
         useStudio.getState().setPlayhead(pos.current)
@@ -803,7 +823,7 @@ export function Preview() {
         swapTwins(waiting.current, rate)
       }
       // It is started a little before, so its sound comes in as the old one stops.
-      const left = loop ? loopIn(pos.current, rate, playSpan(range, end), end, fps) : Infinity
+      const left = loop ? loopIn(pos.current, rate, span, end, fps) : Infinity
       if (early && left > 2 * LEAD_SEC) {
         early(true)
         early = null
@@ -835,11 +855,30 @@ export function Preview() {
     }
   }, [rate, fps, end])
 
+  // A list's part begins, in place of the one before it, or is taken away.
+  useEffect(() => {
+    if (!part) {
+      if (playingPart.current) setRate(0)
+      playingPart.current = false
+      return
+    }
+    if (locked() || voiceTake(useStudio.getState())) return endPart()
+    playingPart.current = true
+    pos.current = part.from
+    useStudio.getState().setPlayhead(part.from)
+    setRate(usePreviewPrefs.getState().speed)
+  }, [part])
+  useEffect(() => {
+    if (rate !== 0) return
+    playingPart.current = false
+    endPart()
+  }, [rate])
+
   // The control editor shows one still picture: opening it pauses, and while it is open playback is locked (the
   // store refuses playhead moves too). A refused action says why next to the transport.
   useEffect(() => {
-    if (editing) setRate(0)
-  }, [editing])
+    if (editing || source) setRate(0)
+  }, [editing, source])
   const locked = () => {
     if (!useStudio.getState().controlEdit) return false
     useStudio.setState({ playLockHint: Date.now() })
@@ -855,6 +894,7 @@ export function Preview() {
   /** Play/pause. */
   const toggle = () => {
     if (stopVoice()) return
+    if (fileShown()) return toggleSource()
     if (locked()) return setRate(0)
     if (rate !== 0) return setRate(0)
     toStart()
@@ -886,6 +926,7 @@ export function Preview() {
     if (tag === 'INPUT' || tag === 'TEXTAREA') return
     // Ctrl+L and the like are other commands (timeline/commands.ts).
     if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (fileShown()) return void (sourceKey(e) && e.preventDefault())
     const k = e.key.toLowerCase()
     if (['j', 'k', 'l'].includes(k) && locked()) return e.preventDefault()
     if (k === 'k') setRate(0)
@@ -903,7 +944,7 @@ export function Preview() {
   if (!project) return <p className="muted">{m.preview.noProject}</p>
   const { width: W, height: H } = project
   return (
-    <div className={full ? 'preview-root full' : 'preview-root'} data-testid="preview" tabIndex={0} onKeyDown={onKey}>
+    <div className={`preview-root${full ? ' full' : ''}${source ? ' has-source' : ''}`} data-testid="preview" tabIndex={0} onKeyDown={onKey}>
       <ViewerHead tools={!editing && !picking} inspector={inspectorOpen} onZoom={goToZoom} />
       <div ref={area} className="preview-area">
         <div ref={stage} data-testid="preview-stage" className="stage" style={{ aspectRatio: `${W} / ${H}`, ...(zoom === null ? { width: `min(100cqw, calc(100cqh * ${W / H}))` } : { width: (W * zoom) / (window.devicePixelRatio || 1), translate: `${pan.x}px ${pan.y}px` }) }}>
@@ -1002,6 +1043,7 @@ export function Preview() {
         </div>
         <PreviewVolume />
       </div>
+      <SourceViewer mt={mt} moved={full} />
     </div>
   )
 }
@@ -1076,7 +1118,7 @@ function PlaySpeed({ rate, onPick }: { rate: number; onPick(v: number): void }) 
 }
 
 /** How loud the preview plays, and mute (the speaker); not the clips' own volume, nor the render's. */
-function PreviewVolume() {
+export function PreviewVolume() {
   const m = useT()
   const { volume, muted, setVolume, setMuted } = usePreviewPrefs()
   const silent = muted || volume === 0
@@ -1103,7 +1145,7 @@ function PreviewVolume() {
 }
 
 /** A 24 px line (or filled) icon for the transport. */
-function Icon({ d, filled = false }: { d: string; filled?: boolean }) {
+export function Icon({ d, filled = false }: { d: string; filled?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className={filled ? 'filled' : undefined}>
       <path d={d} />

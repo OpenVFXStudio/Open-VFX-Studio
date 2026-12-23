@@ -97,6 +97,21 @@
 .media-tile > .media-meta {
   color: var(--cue);
 }
+/* The part of a file that is marked, along the bottom of its picture. */
+.media-part {
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  min-width: 3px;
+  background: var(--brand);
+  pointer-events: none;
+}
+.media-marked {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--r-tiny);
+}
 .media-none {
   display: flex;
   flex-direction: column;

@@ -47,7 +47,13 @@ impl ToolSession {
         c: &C,
         a: &Map<String, Value>,
     ) -> Tool<Option<Vec<(i64, i64)>>> {
+        let breath = arg_num(a, "breathSec");
         if a.get("words") != Some(&json!(true)) {
+            if breath.is_some() {
+                return Ok(Err(fail(
+                    "Invalid: breathSec is for a cut by the words: add words: true.",
+                )));
+            }
             return Ok(Ok(None));
         }
         let v = self.view(c, a).await?;
@@ -60,6 +66,9 @@ impl ToolSession {
         let mut body = json!({"sequence": v.seq.id, "ranges": ranges.collect::<Vec<_>>()});
         if let Some(t) = tracks {
             body["tracks"] = json!(t);
+        }
+        if let Some(b) = breath {
+            body["breath"] = json!(b);
         }
         let got = c
             .request("POST", "/api/audio/cut-edges", Some(&body))
@@ -84,8 +93,12 @@ impl ToolSession {
         let made = self.planned(c, a, &[], |v| {
             let ranges = cut_at(v);
             if ranges.is_empty() {
-                return Err("Invalid: no range is a frame long: endSec must be after startSec."
-                    .to_string());
+                return Err(if words.is_some() && a.contains_key("breathSec") {
+                    "Invalid: nothing to cut: all of that quiet is needed for the breath. Take a smaller breathSec."
+                } else {
+                    "Invalid: no range is a frame long: endSec must be after startSec."
+                }
+                .to_string());
             }
             let tracks = tracks_of(a, v)?;
             let state = State::new(project.clone(), vec![v.seq.clone()]);

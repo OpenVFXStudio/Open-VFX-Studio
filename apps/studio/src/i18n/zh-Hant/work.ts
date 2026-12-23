@@ -1,6 +1,6 @@
 // 繁體中文（台灣）: recording, recovery, the agent, comments, history, jobs, the preview, sound, the timeline, updates, errors.
 import type { Messages } from '../en'
-import { alerts, collection, cuts, F, filters, noise, project, said, voice } from './parts'
+import { alerts, collection, cuts, F, filters, noise, pauses, project, said, voice } from './parts'
 
 export const work: Pick<
   Messages,
@@ -22,6 +22,7 @@ export const work: Pick<
   | 'noise'
   | 'voice'
   | 'said'
+  | 'pauses'
   | 'projectSettings'
   | 'closing'
   | 'notify'
@@ -606,6 +607,7 @@ export const work: Pick<
   noise,
   voice,
   said,
+  pauses,
   projectSettings: project,
   ...alerts,
   ...collection,
@@ -896,6 +898,7 @@ export const work: Pick<
       UnknownAsset: '那個檔案已經不在這個專案中。',
       InUse: '影片還在使用它，所以沒有移除。請先把它從時間軸拿掉。',
       NoH265: '這台電腦沒有能製作 H.265 的顯示卡。請改用一般的 MP4（H.264）匯出。',
+      H265TooSmall: '這部影片的畫面太小，無法使用 H.265。請改用一般的 MP4（H.264）匯出。',
       OtherKind: '那個檔案的種類不同。影片請換成影片，聲音請換成聲音。',
       Unauthorized: '這個視窗和 OVS 失去了連線。請關閉 OVS 再重新開啟。',
     },

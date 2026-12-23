@@ -8,6 +8,7 @@ import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
+import { pausesEn } from './pauses'
 import { timelinesEn } from './timelines'
 import { saidEn } from './said'
 import { voiceEn } from './voice'
@@ -100,7 +101,7 @@ export const en = {
     zoomKeys: (mod: string) => `${mod}scroll`,
     close: 'Close',
     /** The list's groups. */
-    groups: { app: 'App', play: 'Playback', tools: 'Tools', edit: 'Edit', clip: 'Clip', marks: 'Markers and range', view: 'View' } as Record<'app' | 'play' | 'tools' | 'edit' | 'clip' | 'marks' | 'view', string>,
+    groups: { app: 'App', play: 'Playback', tools: 'Tools', edit: 'Edit', clip: 'Clip', marks: 'Markers and range', source: 'File in the viewer', view: 'View' } as Record<'app' | 'play' | 'tools' | 'edit' | 'clip' | 'marks' | 'source' | 'view', string>,
   },
 
   /** The timeline's commands (timeline/commands.ts), as the menus, the tooltips and the list of shortcuts name them. */
@@ -146,6 +147,11 @@ export const en = {
     rangeIn: 'Set in point',
     rangeOut: 'Set out point',
     clearRange: 'Clear in and out',
+    sourceIn: 'Mark in',
+    sourceOut: 'Mark out',
+    sourceClear: 'Clear marks',
+    insert: 'Insert',
+    overwrite: 'Overwrite',
     mixer: 'Mixer',
     graph: 'Keyframe graph',
     adjustment: 'Add an adjustment clip above',
@@ -1216,6 +1222,8 @@ export const en = {
     addAtEnd: 'Add after the last clip',
     /** The tile's tooltip. */
     howToAdd: 'Double-click: add at the playhead',
+    /** A file in the viewer, in place of the timeline (source/SourceViewer.tsx). `take`: what of it goes on the timeline; `marks`: the edit's name in History. */
+    source: { timeline: 'Timeline', back: 'Back to the timeline', take: 'What to take', picture: 'Picture', sound: 'Sound', place: 'Place in the file', marks: 'Mark part of a file', cannotPlay: 'This file cannot be played here.' },
     search: 'Search media',
     /** The kinds to show, as a group. */
     show: 'Show',
@@ -2283,6 +2291,7 @@ export const en = {
   timelines: timelinesEn,
   voice: voiceEn,
   said: saidEn,
+  pauses: pausesEn,
   projectSettings: projectEn,
   ...alertsEn,
   ...collectionEn,
@@ -2601,6 +2610,7 @@ export const en = {
       UnknownAsset: 'That file is not in this project any more.',
       InUse: 'The video still uses it, so nothing was removed. Take it off the timeline first.',
       NoH265: 'This PC has no graphics card that can make H.265. Export as plain MP4 (H.264) instead.',
+      H265TooSmall: 'The picture is too small for H.265. Export as plain MP4 (H.264) instead.',
       OtherKind: 'That file is of another kind. Choose a video for a video, a sound for a sound.',
       Unauthorized: 'This window lost its connection to OVS. Close OVS and open it again.',
     },

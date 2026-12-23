@@ -150,6 +150,22 @@ async fn an_item_is_edited_where_it_lies() {
     assert_eq!(c.edited(), "q1");
 }
 
+/// Clips named say which timeline is meant, as an item does; without any it is the one worked on.
+#[tokio::test]
+async fn pauses_are_looked_for_where_the_clips_lie() {
+    let c = Two::new();
+    let s = session();
+    let asked = || {
+        let sent = c.sent.lock().unwrap();
+        let last = (sent.iter().rev()).find(|(_, p, _)| p.starts_with("/api/audio/pauses"));
+        last.unwrap().1.clone()
+    };
+    call(&s, &c, "find_pauses", json!({"clips": ["b1"]})).await;
+    assert!(asked().contains("sequence=q2"), "{}", asked());
+    call(&s, &c, "find_pauses", json!({})).await;
+    assert!(asked().contains("sequence=q1"), "{}", asked());
+}
+
 /// Captions of a speech model go on the timeline of the run; the caption track named says where it is.
 #[tokio::test]
 async fn a_speech_model_is_asked_for_the_timeline_of_the_run() {

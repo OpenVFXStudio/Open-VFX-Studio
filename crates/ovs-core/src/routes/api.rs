@@ -595,10 +595,6 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     let range = range_of(&f)?;
     let name_part = f.opt_bool("namePart")?.unwrap_or(false);
     let (format, alpha) = export_format(&f)?;
-    if format == ovs_render::Format::H265 {
-        // Said now, not when its turn in the queue comes.
-        ovs_media::detect_hevc().await?;
-    }
     if format == ovs_render::Format::H264
         // Any other trouble with ffmpeg is the job's to tell.
         && let Err(e @ ovs_media::MediaError::NoEncoder) = ovs_media::h264_encoder().await
@@ -621,6 +617,11 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         alpha,
         subtitles: f.opt_bool("subtitles")?.unwrap_or(false),
     };
+    if format == ovs_render::Format::H265 {
+        // Said now, not when its turn in the queue comes.
+        let (w, h) = app.svc.render_size(&seq, &preset, &opts)?;
+        ovs_media::hevc_for(w, h).await?;
+    }
     // Only this off the task: the job is made on it, where it is known who asked.
     let (svc, file) = (app.svc.clone(), out_file.clone());
     tokio::task::spawn_blocking(move || svc.ready_folder(&file))

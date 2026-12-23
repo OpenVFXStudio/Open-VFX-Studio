@@ -185,6 +185,7 @@ fn asset(id: &str, path: &Path, kind: AssetKind) -> Asset {
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: None,
+        marks: None,
     }
 }
 

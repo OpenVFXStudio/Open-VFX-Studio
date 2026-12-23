@@ -295,14 +295,18 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
     }
     // Never libx264 (not in OVS's ffmpeg): the machine's H.264 encoder, or no proxy. Found before the job check, so
     // two requests at once reach the unique add the same way.
-    let encoder = ovs_media::detect_encoders()
-        .await
-        .map_err(|e| {
+    let stored = (a.width.unwrap_or(16.0), a.height.unwrap_or(9.0));
+    let shown = ovs_media::shown_size(&src).map_or(stored, |(w, h)| (w.into(), h.into()));
+    let shape = shown.0 / shown.1.max(1.0);
+    let width = (f64::from(height) * shape).round() as u32;
+    let encoder = match ovs_media::h264_for(width, height).await {
+        Err(MediaError::NoEncoder) => String::new(),
+        found => found.map_err(|e| {
             ApiError::internal(format!(
                 "OVS could not look up this computer's video encoders: {e}"
             ))
-        })?
-        .h264;
+        })?,
+    };
     // A source with transparency has no H.264 form (the preview shows the frame under the playhead too).
     if encoder.is_empty() || a.alpha == Some(true) {
         let why = if a.alpha == Some(true) {
@@ -312,10 +316,6 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
         };
         return Ok(json!({ "state": "unavailable", "message": why }));
     }
-    let stored = (a.width.unwrap_or(16.0), a.height.unwrap_or(9.0));
-    let shown = ovs_media::shown_size(&src).map_or(stored, |(w, h)| (w.into(), h.into()));
-    let shape = shown.0 / shown.1.max(1.0);
-    let width = (f64::from(height) * shape).round() as u32;
     let quality: Vec<String> =
         without_codec(proxy_encoder_args(&encoder, width, height).map_err(|e| {
             ApiError::internal(format!("OVS has no preview settings for {encoder}: {e}"))

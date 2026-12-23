@@ -1,11 +1,11 @@
 // The library's Media: the project's files (MediaList.tsx) with a search and kinds (workspace/MediaFinder.tsx). The +
 // puts one after what is on the timeline, a double click at the playhead, and dragging one where it is dropped.
 import { useEffect, useRef, useState } from 'react'
-import type { Asset } from '@ovs/project'
+import type { Asset, Marks } from '@ovs/project'
 import { assetUrl, getMediaToken, mediaUrl } from '../api'
 import { startAction } from '../actions'
 import { dropOps } from '../dropFiles'
-import { addToTimelineOps, type Part } from '../media'
+import { addToTimelineOps } from '../media'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
 import { lessMotion } from '../ui/motion'
@@ -25,13 +25,13 @@ export const ASSET_DRAG_TYPE = 'application/x-ovs-asset'
 /** Beside it when several are dragged: the ids of all of them (JSON). */
 export const ASSETS_DRAG_TYPE = 'application/x-ovs-assets'
 
-/** Beside it when only a part of the file is dragged: `Part` (JSON). */
+/** Beside it when only a part of the file is dragged: `Marks` (JSON). */
 export const PART_DRAG_TYPE = 'application/x-ovs-part'
 
 /** The part a drag carries; undefined for the whole file. */
-export function draggedPart(dt: Pick<DataTransfer, 'getData'>): Part | undefined {
+export function draggedPart(dt: Pick<DataTransfer, 'getData'>): Marks | undefined {
   try {
-    const p = JSON.parse(dt.getData(PART_DRAG_TYPE)) as Part
+    const p = JSON.parse(dt.getData(PART_DRAG_TYPE)) as Marks
     return Number.isFinite(p.in) && Number.isFinite(p.out) ? { in: p.in, out: p.out } : undefined
   } catch {
     return undefined
@@ -51,7 +51,7 @@ export function draggedIds(dt: Pick<DataTransfer, 'getData'>): string[] {
 }
 
 /** Adds `asset` (or a part of it) to the current sequence (at `at` on `track` when given). */
-export function addAsset(asset: Asset, opts: { at?: number; track?: string; part?: Part } = {}): void {
+export function addAsset(asset: Asset, opts: { at?: number; track?: string; part?: Marks } = {}): void {
   const st = useStudio.getState()
   const seq = st.currentSequence ? st.sequences.get(st.currentSequence) : undefined
   if (!seq || !st.project) return

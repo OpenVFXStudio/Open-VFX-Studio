@@ -1,17 +1,17 @@
 // What is dragged from the library over the timeline: where it would lie and how long, drawn before it is let go
 // (Timeline.tsx). The drop uses the same plan, so it lands where it was shown. While a drag is over a page the browser
 // tells only its types, not what it holds, so the one who starts it says so here.
-import { itemEnd, snap, type Asset, type Item, type Op, type Sequence, type Track } from '@ovs/project'
+import { itemEnd, snap, type Asset, type Item, type Marks, type Op, type Sequence, type Track } from '@ovs/project'
 import type { addEffectToSelected } from '../effectAdd'
 import { dropOps, hasFiles } from '../dropFiles'
-import { IMAGE_SECONDS, type Part } from '../media'
+import { IMAGE_SECONDS } from '../media'
 import { addTextOps } from '../words/templates'
 import type { Ghost } from './dragPlan'
 
 /** dataTransfer type of an effect from the library: its name. */
 export const EFFECT_DRAG_TYPE = 'application/x-ovs-effect'
 
-export type Carried = { kind: 'assets'; ids: readonly string[]; /** Only this of the one file. */ part?: Part } | { kind: 'text'; name: string; seconds: number } | { kind: 'effect'; title: string; use: Parameters<typeof addEffectToSelected>[0] }
+export type Carried = { kind: 'assets'; ids: readonly string[]; /** Only this of the one file. */ part?: Marks } | { kind: 'text'; name: string; seconds: number } | { kind: 'effect'; title: string; use: Parameters<typeof addEffectToSelected>[0] }
 let held: Carried | null = null
 const over = () => {
   held = null
@@ -31,7 +31,7 @@ export interface Landing {
   ghosts: Ghost[]
 }
 /** `open`: how long the last one is, is not known. */
-export type Coming = { assets: Asset[]; part?: Part; open?: true } | { text: string; frames: number }
+export type Coming = { assets: Asset[]; part?: Marks; open?: true } | { text: string; frames: number }
 export interface Aim {
   at: number
   track?: string

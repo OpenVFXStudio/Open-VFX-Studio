@@ -5,8 +5,8 @@ use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
 use crate::answers::short_job;
-use crate::session::{ToolSession, arg, arg_num, enc, fail, frames, json_result, refusal};
-use crate::timeline::{sec, track_refs};
+use crate::session::{ToolSession, arg, arg_num, arg_str, enc, fail, frames, json_result, refusal};
+use crate::timeline::{ids_of, sec, track_refs};
 use crate::{ClientError, Core};
 
 /// The settings `set_sound` takes: those of `Clip.sound`.
@@ -19,7 +19,7 @@ const PAUSE: f64 = 0.7;
 const PAUSES_TOLD: usize = 150;
 
 impl ToolSession {
-    /// `find_pauses`: where nobody speaks. A list only: which go is the user's call.
+    /// `find_pauses`: where nobody speaks, and the ums. A list only: which go is the user's call.
     pub(crate) async fn find_pauses<C: Core>(
         &self,
         c: &C,
@@ -44,7 +44,26 @@ impl ToolSession {
             }
             path += &format!("&tracks={}", ids.join(","));
         }
-        let r = c.request("GET", &path, None).await?;
+        for (key, of) in [("clips", "clips"), ("words", "fillerWords")] {
+            let named: Vec<String> = ids_of(a, of).iter().map(|n| enc(n)).collect();
+            if !named.is_empty() {
+                path += &format!("&{key}={}", named.join(","));
+            }
+        }
+        let fillers = a.get("fillers") == Some(&json!(true)) || a.contains_key("fillerWords");
+        if fillers {
+            path += "&fillers=1";
+        }
+        if let Some(l) = arg_str(a, "language") {
+            path += &format!("&language={}", enc(&l));
+        }
+        let r = match c.request("GET", &path, None).await {
+            Ok(r) => r,
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => {
+                return Ok(fail(e.message));
+            }
+            Err(e) => return Err(e),
+        };
         let heard: Vec<Value> = track_refs(&self.sequence(c, &seq).await?)
             .iter()
             .filter(|t| {
@@ -54,14 +73,46 @@ impl ToolSession {
             })
             .map(|t| t.json())
             .collect();
-        let all: Vec<(i64, i64)> = serde_json::from_value(r["pauses"].clone()).unwrap_or_default();
-        let list: Vec<Value> = (all.iter().take(PAUSES_TOLD))
-            .map(|&(s, e)| json!({ "startSec": sec(s, fps), "endSec": sec(e, fps), "sec": sec(e - s, fps) }))
-            .collect();
-        let total: i64 = all.iter().map(|(s, e)| e - s).sum();
+        let at = |r: &Value, k: &str| r[k].as_i64().unwrap_or(0);
+        let told = |r: &Value| {
+            let (s, e) = (at(r, "start"), at(r, "end"));
+            let mut out =
+                json!({ "startSec": sec(s, fps), "endSec": sec(e, fps), "sec": sec(e - s, fps) });
+            for k in ["text", "before", "after"] {
+                if let Some(t) = r.get(k) {
+                    out[k] = t.clone();
+                }
+            }
+            out
+        };
+        let none = vec![];
+        let all = r["pauses"].as_array().unwrap_or(&none);
+        let list: Vec<Value> = all.iter().take(PAUSES_TOLD).map(told).collect();
+        let total: i64 = all.iter().map(|r| at(r, "end") - at(r, "start")).sum();
         let mut out = json!({ "tracks": heard, "pauses": list, "totalSec": sec(total, fps) });
-        if let Some((next, _)) = all.get(PAUSES_TOLD) {
-            out["more"] = json!({ "pauses": all.len() - PAUSES_TOLD, "startSec": sec(*next, fps) });
+        if let Some(next) = all.get(PAUSES_TOLD) {
+            out["more"] = json!({ "pauses": all.len() - PAUSES_TOLD, "startSec": sec(at(next, "start"), fps) });
+        }
+        let unheard = r["unheard"].as_array().filter(|u| fillers && !u.is_empty());
+        if fillers {
+            let found = r["fillers"].as_array().unwrap_or(&none);
+            out["fillers"] = found.iter().take(PAUSES_TOLD).map(told).collect();
+            if let Some(next) = found.get(PAUSES_TOLD) {
+                out["moreFillers"] = json!({ "fillers": found.len() - PAUSES_TOLD, "startSec": sec(at(next, "start"), fps) });
+            }
+            out["language"] = r["language"].clone();
+            out["lookedFor"] = r["words"].clone();
+            let (n, any) = (unheard.map_or(0, Vec::len), !found.is_empty());
+            out["fillersNote"] = json!(if n > 0 {
+                "Nobody has listened to the files in unheard yet: generate with a speech model (inputs: the file; wordsOf: \"file\"), then call this again."
+            } else if !any {
+                "None of these words are in what the speech model wrote down. Some models leave ums out, so there may be some all the same: say so to the user."
+            } else {
+                "Listen to the words round each: the same sound can be a word that belongs there. The user decides which go."
+            });
+        }
+        if let Some(u) = unheard {
+            out["unheard"] = json!(u);
         }
         out["note"] = json!(if heard.is_empty() {
             "No track with sound there. A track that is off is not listened to."
@@ -70,7 +121,7 @@ impl ToolSession {
         } else if all.is_empty() {
             "No pause that long. If music or a noise runs all the time, name the track of the voice in tracks; or take a shorter minSec."
         } else {
-            "Pauses can be there on purpose (a joke, a thought, something to look at). Show the user what you found and let them say which go. Then cut_range, all in one call, and leave a little of each: a pause cut away whole sounds rushed."
+            "Pauses can be there on purpose (a joke, a thought, something to look at). Show the user what you found and let them say which go. Then cut_range with these seconds, all in one call, words: true and breathSec (0.3): a pause cut away whole sounds rushed."
         });
         Ok(json_result(&out))
     }

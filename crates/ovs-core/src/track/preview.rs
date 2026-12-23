@@ -81,9 +81,9 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     if let Some(why) = failed(&dest) {
         return Ok(json!({ "state": "unavailable", "message": why }));
     }
-    let encoder = (ovs_media::detect_encoders().await)
-        .map(|e| e.h264)
-        .unwrap_or_default();
+    let (w, h) = facts.map_or((16, 9), |f| f.shown);
+    let width = (f64::from(height) * f64::from(w) / f64::from(h.max(1))).round() as u32;
+    let encoder = (ovs_media::h264_for(width, height).await).unwrap_or_default();
     let subject = (file.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();

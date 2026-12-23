@@ -146,6 +146,7 @@ pub async fn probe_asset(project_dir: &Path, fps: f64, file: &str) -> ApiResult<
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: info.alpha.then_some(true),
+        marks: None,
     })
 }
 
@@ -608,6 +609,7 @@ mod tests {
             mask_from_sec: None,
             mask_to_sec: None,
             alpha: None,
+            marks: None,
         }
     }
 

@@ -161,7 +161,7 @@
   },
   {
     "name": "list_assets",
-    "description": "Imported media assets, with the folder of the media library each is in (none: not in one). show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media). said finds words spoken in the files instead: {found: [{asset, name, atSec, text (the sentence), inSec, outSec (that part for add_clip, cutting no word)}], total, withoutWords: files nobody has listened to yet}.",
+    "description": "Imported media assets, with the folder of the media library each is in (none: not in one). marks ({in, out}, seconds): the part of a file the user marked, which add_clip takes unless told otherwise. show keeps only some: unused (no clip, scene or effect uses it, and nothing in use was made from it) or missing (its file is not on the disk: relink_media). said finds words spoken in the files instead: {found: [{asset, name, atSec, text (the sentence), inSec, outSec (that part for add_clip, cutting no word)}], total, withoutWords: files nobody has listened to yet}.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -444,7 +444,7 @@
   },
   {
     "name": "end_run",
-    "description": "Ends a run: the one named by runId, or the only open one. When the main sequence has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
+    "description": "Ends a run: the one named by runId, or the only open one. When its timeline has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -486,7 +486,7 @@
   },
   {
     "name": "add_clip",
-    "description": "Adds a media clip to a track at startSec, using inSec..outSec of the asset (default: the whole asset). Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Adds a media clip to a track at startSec, using inSec..outSec of the asset (default: the part the user marked, asset.marks, else the whole asset; the answer's part says when it was the marked one). A video on a sound track is its sound only; sound: false is its picture only. Where something lies already, mode says what happens. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created, the clip first; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -508,6 +508,18 @@
         },
         "outSec": {
           "$ref": "#/properties/startSec"
+        },
+        "sound": {
+          "type": "boolean",
+          "description": "false: without the video's own sound (default true)"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "insert",
+            "overwrite"
+          ],
+          "description": "insert: what follows moves on by its length, on every unlocked track that follows cuts, and what plays there is split. overwrite: it takes the place of what is there on its track, and nothing moves. Default: neither, so the place must be free."
         },
         "sequence": {
           "type": "string",
@@ -1348,6 +1360,12 @@
           "type": "boolean",
           "description": "The stretches are spoken words, lines or pauses: each edge moves to the quietest place within 0.15 s, never into a word that stays, and the sound gets a frame of fade at the join. Without it the seconds are exact"
         },
+        "breathSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "With words: how much quiet stays between the words at each cut, in seconds (0.3 sounds natural), as far as there is quiet; a stretch that is needed whole for it is left. Without it nothing is left on purpose"
+        },
         "tracks": {
           "type": "array",
           "items": {
@@ -2056,7 +2074,7 @@
   },
   {
     "name": "find_pauses",
-    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed): {tracks: the ones listened to, pauses: [{startSec, endSec, sec}], totalSec, more?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call. A little room is left around the words; a sound without words (a door, a laugh, music) counts as speech, so name the track of the voice when others sound too.",
+    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed), and with fillers the ums and uhs: {tracks: the ones listened to, pauses: [{startSec, endSec, sec, before?, after?}] (before and after: what is said there, when the files' words are known), totalSec, more?, fillers?: [{startSec, endSec, sec, text, before?, after?}], language?, lookedFor?, unheard?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call, with words: true and breathSec. A little room is left around the words; a sound without words (a door, a laugh) counts as speech, so name the track of the voice when others sound too.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2073,17 +2091,53 @@
             "minLength": 1
           },
           "minItems": 1,
-          "description": "The tracks to listen to: id, tag (A1) or name. Default: every track with sound but those that get quieter for others (set_ducking)."
+          "description": "The tracks to listen to: id, tag (A1) or name. Default: every track with sound but music: those that get quieter for others (set_ducking), have their beats marked, or never fall silent while another speaks."
         },
         "startSec": {
           "type": "number",
           "minimum": 0,
-          "description": "Only from here on"
+          "description": "Only from here on (default: the first clip that speaks)"
         },
         "endSec": {
           "type": "number",
           "minimum": 0,
-          "description": "Only up to here"
+          "description": "Only up to here (default: the end of the last clip that speaks)"
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Only while these clips play (item ids)"
+        },
+        "fillers": {
+          "type": "boolean",
+          "description": "Also list the ums: the words of the user's own list (lookedFor in the answer) for the language spoken. It needs the words of the files, which a speech model hears once (unheard: the files that still lack them)"
+        },
+        "fillerWords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Look for these instead of the user's list (\"you know\", \"like\"); whole words, capitals aside"
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "ko",
+            "ja",
+            "zh",
+            "es",
+            "pt",
+            "fr",
+            "de"
+          ],
+          "description": "The language whose list is used. Default: guessed from what is said"
         },
         "sequence": {
           "type": "string",
@@ -3728,7 +3782,7 @@
   },
   {
     "name": "replace_clip",
-    "description": "Puts another file in a clip's place, in one edit (one undo): the clip keeps its place, length, size, colour, effects, keyframes, volume, fades and transitions. Use it for a new version of a shot (generated again, upscaled, repaired, a better take) instead of deleting the clip and adding one. A file as long as the old one goes on at the same moment; another starts at its beginning, or at fromSec. The sound clip linked to it gets the file too when it played the same one (linked: false: this clip alone). What was made for the old picture is taken off and named in takenOff: a found mask, its Subject-on-top copy, steadying, removed noise. A file shorter than what the clip shows is refused until short says what to do. To swap a file everywhere it is used, relink_media. Look at the result with get_frame. Answers {rev, entryId, changed, fromSec, takenOff?, note?}.",
+    "description": "Puts another file in a clip's place, in one edit (one undo): the clip keeps its place, length, size, colour, effects, keyframes, volume, fades and transitions. Use it for a new version of a shot (generated again, upscaled, repaired, a better take) instead of deleting the clip and adding one. A file as long as the old one goes on at the same moment; another starts at its beginning. fromSec says where instead; so do the marks of a file the user marked a part of. The sound clip linked to it gets the file too when it played the same one (linked: false: this clip alone). What was made for the old picture is taken off and named in takenOff: a found mask, its Subject-on-top copy, steadying, removed noise. A file shorter than what the clip shows is refused until short says what to do. To swap a file everywhere it is used, relink_media. Look at the result with get_frame. Answers {rev, entryId, changed, fromSec, takenOff?, note?}.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5597,7 +5651,8 @@
         },
         "sequence": {
           "type": "string",
-          "description": "For a speech model: the id of the timeline its captions go on (default: the one you work on, see edit_timelines)."
+          "minLength": 1,
+          "description": "For a speech model: the id of the timeline its captions go on, or that has the caption track of wordsOf (default: the one you work on, see edit_timelines)"
         },
         "typed": {
           "type": "string",
@@ -5606,6 +5661,15 @@
             "newTrack"
           ],
           "description": "For a speech model: what the user said to do with captions somebody typed or changed there: replace them, or newTrack to keep both. Ask first; never pick it yourself."
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "For a speech model: captions only under these clips of the file (item ids; default: every clip that plays it)"
         },
         "addons": {
           "type": "array",

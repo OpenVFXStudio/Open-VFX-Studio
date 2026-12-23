@@ -2,6 +2,7 @@
 //! the Rust plans, their ops through the real `apply_json`. `PLAN_CASES=<file>` runs another file of the same format.
 use std::path::PathBuf;
 
+use ovs_project::place::{PlaceMode, place_clip};
 use ovs_project::plan::{
     MoveBy, Plan, Why, close_gap, detach_audio, duplicate_items, insert_gap, move_items,
     ripple_delete, with_linked,
@@ -52,6 +53,23 @@ fn call(state: &State, sequence: &str, c: &Value, said: &mut Option<Said>) -> Pl
             detach_audio(seq, &ids(&c["items"]), has_audio, &mut new_id)
         }
         "duplicateItems" => duplicate_items(seq, &ids(&c["items"]), &mut new_id),
+        "placeClip" => {
+            let mode = match c["mode"].as_str() {
+                Some("insert") => PlaceMode::Insert,
+                _ => PlaceMode::Overwrite,
+            };
+            let linked = c["linked"] != false;
+            let track = c["track"].as_str().unwrap();
+            place_clip(
+                state,
+                sequence,
+                track,
+                &c["clip"],
+                mode,
+                linked,
+                &mut new_id,
+            )
+        }
         "moveItems" => {
             let by = MoveBy {
                 delta: int("delta"),

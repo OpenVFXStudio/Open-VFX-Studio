@@ -27,6 +27,8 @@ export type Formats = {
   sentences(parts: readonly (string | false | null | undefined)[]): string
   /** A name or a word of another language inside a sentence, in this one's quotes: “a”, „a“, « a », 「a」. */
   quote(s: string): string
+  /** The name of a language, by its tag: "ko" → "Korean". */
+  language(tag: string): string
   /** For sorting names: "Clip 2" before "Clip 10". */
   compare(a: string, b: string): number
   /** The word for a number of things: `count(n, { one: 'clip', other: 'clips' })` ("many" and others where a language has them). */
@@ -57,6 +59,7 @@ function make(lang: string): Formats {
   const plural = once(() => new Intl.PluralRules(lang))
   const [full, short, both, time, week, weekday] = [day({ year: 'numeric', month: 'short', day: 'numeric' }), day({ month: 'short', day: 'numeric' }), day({ dateStyle: 'medium', timeStyle: 'short' }), day({ hour: 'numeric', minute: '2-digit' }), day({ weekday: 'short' }), day({ weekday: 'long' })]
   const names = once(() => new Intl.Collator(lang, { numeric: true, sensitivity: 'base' }))
+  const languages = once(() => new Intl.DisplayNames(lang, { type: 'language' }))
   const at = (t: When) => (t instanceof Date ? t : new Date(t))
   return {
     num,
@@ -79,6 +82,7 @@ function make(lang: string): Formats {
       return all.map((p, i) => (i === all.length - 1 ? p : (/[.!?…:。！？：]$/.test(p) ? p : p + end) + (/[。！？：]$/.test(p) ? '' : /[.!?…:]$/.test(p) ? ' ' : space))).join('')
     },
     quote: (s) => quotes[0] + s + quotes[1],
+    language: (tag) => languages().of(tag) ?? tag,
     compare: (a, b) => names().compare(a, b),
     count: (n, words) => words[plural().select(n)] ?? words.other,
   }

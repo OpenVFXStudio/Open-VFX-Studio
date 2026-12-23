@@ -56,6 +56,7 @@ export function TimelineMenu({ on, onClose }: { on: MenuOn; onClose(): void }) {
             entry('detach', s, m, { separatorBefore: !command('exchange').enabled(s) }),
             ...(item.link !== undefined && !command('link').enabled(s) ? [entry('unlink', s, m)] : [entry('link', s, m)]),
             ...(command('resync').enabled(s) ? [entry('resync', s, m)] : []),
+            ...(asset?.hasAudio ? [entry('pauses', s, m, { separatorBefore: true })] : []),
           ]
         : []),
       ...(item.type === 'clip' || item.type === 'scene' || item.type === 'adjustment'
