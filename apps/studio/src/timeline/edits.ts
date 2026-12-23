@@ -98,6 +98,19 @@ export function clipAt(seq: Sequence, at: number, chosen: readonly string[]): It
   return best?.item
 }
 
+/** The track a file from the viewer goes on, by the same rule: one a clip is chosen on, else that of the clip here, else the
+ *  first that takes something; undefined: a new one. Only clips of files count, so a title is never written over. */
+export function trackFor(seq: Sequence, kind: Track['kind'], at: number, chosen: readonly string[]): Track | undefined {
+  const plays = (i: Item) => i.type === 'clip' && i.linkedTo === undefined
+  const rows = seq.tracks.filter((t) => t.kind === kind)
+  const holding = (id: string | undefined) => rows.find((t) => t.items.some((i) => i.id === id && plays(i)))
+  const aimed = chosen.map(holding).find((t) => t)
+  if (aimed) return aimed
+  const here = holding(clipAt({ ...seq, tracks: rows.map((t) => ({ ...t, items: t.items.filter(plays) })) }, at, [])?.id)
+  const free = rows.filter((t) => !t.locked)
+  return here && !here.locked && !here.muted ? here : (free.find((t) => !t.muted) ?? free[0])
+}
+
 /** The empty place of the picture at `at` (of the sound where there is no picture): the shortest one of the tracks that
  *  have more to come, so that closing it brings the next picture here. null where a picture is, or none follows. */
 export function gapAt(seq: Sequence, at: number): { track: string; start: number; end: number } | null {

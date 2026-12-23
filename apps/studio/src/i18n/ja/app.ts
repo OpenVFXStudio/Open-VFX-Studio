@@ -66,7 +66,7 @@ export const appJa: Pick<Messages, Part> = {
     noneFound: '見つかりませんでした。',
     zoomKeys: (mod) => `${mod}ホイール`,
     close: '閉じる',
-    groups: { app: 'アプリ', play: '再生', tools: 'ツール', edit: '編集', clip: 'クリップ', marks: 'マーカーと範囲', view: '表示' },
+    groups: { app: 'アプリ', play: '再生', tools: 'ツール', edit: '編集', clip: 'クリップ', marks: 'マーカーと範囲', source: 'ビューアーのファイル', view: '表示' },
   },
 
   commands: {
@@ -109,6 +109,11 @@ export const appJa: Pick<Messages, Part> = {
     rangeIn: 'イン点を設定',
     rangeOut: 'アウト点を設定',
     clearRange: 'イン点とアウト点を消去',
+    sourceIn: '使う部分の始まり',
+    sourceOut: '使う部分の終わり',
+    sourceClear: '使う部分を消去',
+    insert: '挿入',
+    overwrite: '上書き',
     mixer: 'ミキサー',
     graph: 'キーフレームグラフ',
     adjustment: '上に調整クリップを追加',

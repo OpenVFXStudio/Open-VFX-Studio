@@ -227,6 +227,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     add: '加入時間軸',
     addAtEnd: '加到最後一個片段之後',
     howToAdd: '按兩下：加到播放磁頭處',
+    source: { timeline: '時間軸', back: '返回時間軸', take: '使用的內容', picture: '畫面', sound: '聲音', place: '在檔案中的位置', marks: '標記檔案的一部分', cannotPlay: '無法在這裡播放此檔案。' },
     search: '搜尋媒體',
     show: '顯示',
     all: '全部',

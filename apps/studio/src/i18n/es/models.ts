@@ -242,6 +242,7 @@ export const modelsEs = {
     add: 'Añadir a la línea de tiempo',
     addAtEnd: 'Añadir después del último clip',
     howToAdd: 'Doble clic: añadir en el cabezal',
+    source: { timeline: 'Línea de tiempo', back: 'Volver a la línea de tiempo', take: 'Qué usar', picture: 'Imagen', sound: 'Sonido', place: 'Posición en el archivo', marks: 'Marcar una parte de un archivo', cannotPlay: 'Este archivo no se puede reproducir aquí.' },
     search: 'Buscar medios',
     show: 'Mostrar',
     all: 'Todo',

@@ -40,6 +40,9 @@ import { command, tooltip, withKey, type CommandId } from '../timeline/commands'
 import { dialogOpen } from '../ui/dialogKeys'
 import { letGo } from '../ui/letGo'
 import { Video } from '../ui/Video'
+import { fileShown, useSource } from '../source/shown'
+import { sourceKey, toggleSource } from '../source/act'
+import { SourceViewer } from '../source/SourceViewer'
 import { useOrbBeside } from '../workspace/orbRoom'
 import { useWorkspace } from '../workspace/state'
 import '../styles/viewer.css'
@@ -561,6 +564,8 @@ export function Preview() {
   const stage = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
   const { safe, zoom, pan, full } = useViewer()
+  // A file of the project is shown in place of the timeline (source/): that waits, loaded, behind it.
+  const source = useSource((s) => s.asset !== null)
   const inspectorOpen = useWorkspace((s) => s.inspectorOpen)
   useFullScreenEnds()
   const bar = useOrbBeside<HTMLDivElement>(`${full} ${hasProject}`)
@@ -768,6 +773,8 @@ export function Preview() {
     /** The same of what waits for the cut at `at`. */
     let cutting: { at: number; end(back: boolean): void } | null = null
     const tick = (now: number) => {
+      // (The render that ends this may be a frame away.)
+      if (fileShown()) return
       // A frame's timestamp is when it began, which can be just before `last`: never run the clock backwards.
       const by = (Math.max(0, now - last) / 1000) * fps * rate
       last = Math.max(last, now)
@@ -821,8 +828,8 @@ export function Preview() {
   // The control editor shows one still picture: opening it pauses, and while it is open playback is locked (the
   // store refuses playhead moves too). A refused action says why next to the transport.
   useEffect(() => {
-    if (editing) setRate(0)
-  }, [editing])
+    if (editing || source) setRate(0)
+  }, [editing, source])
   const locked = () => {
     if (!useStudio.getState().controlEdit) return false
     useStudio.setState({ playLockHint: Date.now() })
@@ -837,6 +844,7 @@ export function Preview() {
   }
   /** Play/pause. */
   const toggle = () => {
+    if (fileShown()) return toggleSource()
     if (locked()) return setRate(0)
     if (rate !== 0) return setRate(0)
     toStart()
@@ -868,6 +876,7 @@ export function Preview() {
     if (tag === 'INPUT' || tag === 'TEXTAREA') return
     // Ctrl+L and the like are other commands (timeline/commands.ts).
     if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (fileShown()) return void (sourceKey(e) && e.preventDefault())
     const k = e.key.toLowerCase()
     if (['j', 'k', 'l'].includes(k) && locked()) return e.preventDefault()
     if (k === 'k') setRate(0)
@@ -885,7 +894,7 @@ export function Preview() {
   if (!project) return <p className="muted">{m.preview.noProject}</p>
   const { width: W, height: H } = project
   return (
-    <div className={full ? 'preview-root full' : 'preview-root'} data-testid="preview" tabIndex={0} onKeyDown={onKey}>
+    <div className={`preview-root${full ? ' full' : ''}${source ? ' has-source' : ''}`} data-testid="preview" tabIndex={0} onKeyDown={onKey}>
       <ViewerHead tools={!editing && !picking} inspector={inspectorOpen} onZoom={goToZoom} />
       <div ref={area} className="preview-area">
         <div ref={stage} data-testid="preview-stage" className="stage" style={{ aspectRatio: `${W} / ${H}`, ...(zoom === null ? { width: `min(100cqw, calc(100cqh * ${W / H}))` } : { width: (W * zoom) / (window.devicePixelRatio || 1), translate: `${pan.x}px ${pan.y}px` }) }}>
@@ -981,6 +990,7 @@ export function Preview() {
         </div>
         <PreviewVolume />
       </div>
+      <SourceViewer mt={mt} moved={full} />
     </div>
   )
 }
@@ -1022,7 +1032,7 @@ function LockHint() {
 }
 
 /** How loud the preview plays, and mute (the speaker); not the clips' own volume, nor the render's. */
-function PreviewVolume() {
+export function PreviewVolume() {
   const m = useT()
   const { volume, muted, setVolume, setMuted } = usePreviewPrefs()
   const silent = muted || volume === 0
@@ -1049,7 +1059,7 @@ function PreviewVolume() {
 }
 
 /** A 24 px line (or filled) icon for the transport. */
-function Icon({ d, filled = false }: { d: string; filled?: boolean }) {
+export function Icon({ d, filled = false }: { d: string; filled?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className={filled ? 'filled' : undefined}>
       <path d={d} />

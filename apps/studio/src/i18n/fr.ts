@@ -90,7 +90,7 @@ export const fr: Messages = {
     noneFound: 'Aucun résultat.',
     zoomKeys: (mod: string) => `${mod}molette`,
     close: 'Fermer',
-    groups: { app: 'Application', play: 'Lecture', tools: 'Outils', edit: 'Édition', clip: 'Clip', marks: 'Marqueurs et plage', view: 'Affichage' },
+    groups: { app: 'Application', play: 'Lecture', tools: 'Outils', edit: 'Édition', clip: 'Clip', marks: 'Marqueurs et plage', source: 'Fichier dans la visionneuse', view: 'Affichage' },
   },
 
   commands: {
@@ -133,6 +133,11 @@ export const fr: Messages = {
     rangeIn: 'Définir le point d’entrée',
     rangeOut: 'Définir le point de sortie',
     clearRange: 'Effacer l’entrée et la sortie',
+    sourceIn: 'Marquer l’entrée',
+    sourceOut: 'Marquer la sortie',
+    sourceClear: 'Effacer les repères',
+    insert: 'Insérer',
+    overwrite: 'Écraser',
     mixer: 'Mixeur',
     graph: 'Graphe des images clés',
     adjustment: 'Ajouter un clip d’effets au-dessus',
@@ -1140,6 +1145,7 @@ export const fr: Messages = {
     add: 'Ajouter à la timeline',
     addAtEnd: 'Ajouter après le dernier clip',
     howToAdd: 'Double-clic : ajouter à la tête de lecture',
+    source: { timeline: 'Timeline', back: 'Revenir à la timeline', take: 'À utiliser', picture: 'Image', sound: 'Son', place: 'Position dans le fichier', marks: 'Marquer une partie d’un fichier', cannotPlay: 'Ce fichier ne peut pas être lu ici.' },
     search: 'Rechercher un média',
     show: 'Afficher',
     all: 'Tout',

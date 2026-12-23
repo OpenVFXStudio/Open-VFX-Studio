@@ -96,7 +96,7 @@ export const start: Pick<
     noneFound: '找不到符合的項目。',
     zoomKeys: (mod) => `${mod}滾輪`,
     close: '關閉',
-    groups: { app: '應用程式', play: '播放', tools: '工具', edit: '編輯', clip: '片段', marks: '標記與範圍', view: '檢視' },
+    groups: { app: '應用程式', play: '播放', tools: '工具', edit: '編輯', clip: '片段', marks: '標記與範圍', source: '檢視器中的檔案', view: '檢視' },
   },
 
   commands: {
@@ -139,6 +139,11 @@ export const start: Pick<
     rangeIn: '設定入點',
     rangeOut: '設定出點',
     clearRange: '清除入點和出點',
+    sourceIn: '標記入點',
+    sourceOut: '標記出點',
+    sourceClear: '清除標記的部分',
+    insert: '插入',
+    overwrite: '覆寫',
     mixer: '混音器',
     graph: '關鍵影格曲線圖',
     adjustment: '在上方加入調整圖層',

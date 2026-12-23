@@ -97,7 +97,7 @@ export const ko: Messages = {
     noneFound: '맞는 단축키가 없어요.',
     zoomKeys: (mod: string) => `${mod}휠`,
     close: '닫기',
-    groups: { app: '앱', play: '재생', tools: '도구', edit: '편집', clip: '클립', marks: '마커와 구간', view: '보기' },
+    groups: { app: '앱', play: '재생', tools: '도구', edit: '편집', clip: '클립', marks: '마커와 구간', source: '미리보기 화면의 파일', view: '보기' },
   },
 
   commands: {
@@ -140,6 +140,11 @@ export const ko: Messages = {
     rangeIn: '시작점 찍기',
     rangeOut: '끝점 찍기',
     clearRange: '시작점과 끝점 지우기',
+    sourceIn: '쓸 부분 시작',
+    sourceOut: '쓸 부분 끝',
+    sourceClear: '쓸 부분 지우기',
+    insert: '끼워 넣기',
+    overwrite: '덮어쓰기',
     mixer: '믹서',
     graph: '키프레임 그래프',
     adjustment: '위에 조정 클립 추가',
@@ -1133,6 +1138,7 @@ export const ko: Messages = {
     add: '타임라인에 넣기',
     addAtEnd: '마지막 클립 뒤에 넣기',
     howToAdd: '두 번 클릭: 재생 헤드 위치에 넣기',
+    source: { timeline: '타임라인', back: '타임라인으로 돌아가기', take: '가져갈 것', picture: '그림', sound: '소리', place: '파일 안 위치', marks: '파일에서 쓸 부분 정하기', cannotPlay: '이 파일은 여기서 재생할 수 없어요.' },
     search: '미디어 검색',
     show: '보기',
     all: '전체',

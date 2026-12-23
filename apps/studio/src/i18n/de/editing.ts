@@ -55,7 +55,7 @@ export const editing: Editing = {
     noneFound: 'Nichts gefunden.',
     zoomKeys: (mod) => `${mod}Mausrad`,
     close: 'Schließen',
-    groups: { app: 'App', play: 'Wiedergabe', tools: 'Werkzeuge', edit: 'Bearbeiten', clip: 'Clip', marks: 'Marker und Bereich', view: 'Ansicht' },
+    groups: { app: 'App', play: 'Wiedergabe', tools: 'Werkzeuge', edit: 'Bearbeiten', clip: 'Clip', marks: 'Marker und Bereich', source: 'Datei in der Vorschau', view: 'Ansicht' },
   },
 
   commands: {
@@ -98,6 +98,11 @@ export const editing: Editing = {
     rangeIn: 'In-Point setzen',
     rangeOut: 'Out-Point setzen',
     clearRange: 'In- und Out-Point löschen',
+    sourceIn: 'Anfang markieren',
+    sourceOut: 'Ende markieren',
+    sourceClear: 'Markierung löschen',
+    insert: 'Einsetzen',
+    overwrite: 'Überschreiben',
     mixer: 'Mixer',
     graph: 'Keyframe-Kurven',
     adjustment: 'Anpassungsclip darüber hinzufügen',
@@ -541,6 +546,7 @@ export const editing: Editing = {
     add: 'Zur Timeline hinzufügen',
     addAtEnd: 'Nach dem letzten Clip hinzufügen',
     howToAdd: 'Doppelklicken: am Abspielkopf hinzufügen',
+    source: { timeline: 'Timeline', back: 'Zurück zur Timeline', take: 'Was verwendet wird', picture: 'Bild', sound: 'Ton', place: 'Stelle in der Datei', marks: 'Teil einer Datei markieren', cannotPlay: 'Diese Datei lässt sich hier nicht abspielen.' },
     search: 'Medien suchen',
     show: 'Anzeigen',
     all: 'Alle',

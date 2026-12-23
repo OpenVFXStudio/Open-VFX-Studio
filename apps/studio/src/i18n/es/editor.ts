@@ -77,7 +77,7 @@ export const editorEs = {
     noneFound: 'No hay resultados.',
     zoomKeys: (mod) => `${mod}rueda`,
     close: 'Cerrar',
-    groups: { app: 'App', play: 'Reproducción', tools: 'Herramientas', edit: 'Editar', clip: 'Clip', marks: 'Marcadores y rango', view: 'Ver' },
+    groups: { app: 'App', play: 'Reproducción', tools: 'Herramientas', edit: 'Editar', clip: 'Clip', marks: 'Marcadores y rango', source: 'Archivo en el visor', view: 'Ver' },
   },
 
   commands: {
@@ -120,6 +120,11 @@ export const editorEs = {
     rangeIn: 'Fijar punto de entrada',
     rangeOut: 'Fijar punto de salida',
     clearRange: 'Borrar entrada y salida',
+    sourceIn: 'Marcar entrada',
+    sourceOut: 'Marcar salida',
+    sourceClear: 'Borrar marcas',
+    insert: 'Insertar',
+    overwrite: 'Sobrescribir',
     mixer: 'Mezclador',
     graph: 'Gráfico de fotogramas clave',
     adjustment: 'Añadir un clip de ajuste encima',
