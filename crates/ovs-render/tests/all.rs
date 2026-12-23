@@ -11,6 +11,7 @@ mod captions;
 mod clean;
 mod color_parity;
 mod combos;
+mod compressed_sound;
 mod conformance_graph;
 mod conformance_picture;
 mod conformance_resolve;

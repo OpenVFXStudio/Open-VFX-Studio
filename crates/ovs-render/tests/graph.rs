@@ -1913,8 +1913,8 @@ fn every_clip_with_speed_reads_its_speed_sound_from_its_place_in_the_clip() {
         assert_eq!(
             audio_filters(&g.filter, 0),
             [
-                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",
                 ovs_media::KEEP_PLACE,
+                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",
                 "atrim=start=0:end=0.133333",
                 "asetpts=PTS-STARTPTS",
             ]

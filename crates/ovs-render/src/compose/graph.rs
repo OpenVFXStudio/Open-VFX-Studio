@@ -1349,14 +1349,14 @@ pub fn build_graph_on(
         // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: `atempo` starts
         // every run afresh, and real sound clicked at every chunk boundary. A clip with a tone (`crate::tone`) is read
         // the same way: its file has the tone, and the time map if there is one.
-        let (read_file, read_at) = match (&l.speed, &l.tone) {
+        let (read_file, read_at, lead) = match (&l.speed, &l.tone) {
             (None, Some(_)) => {
                 let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
                     GraphError::MissingSpeedSound {
                         item: l.item_id.clone(),
                     }
                 })?;
-                (s.file.clone(), in_sec - s.cut as f64 / fps + cut)
+                (s.file.clone(), in_sec - s.cut as f64 / fps + cut, 0.0)
             }
             (Some(m), _) => {
                 let s = o.speed_sounds.get(&l.item_id).ok_or_else(|| {
@@ -1366,19 +1366,23 @@ pub fn build_graph_on(
                 })?;
                 // The layer's map is the clip's, cut this many frames further in.
                 let into = m.cut.saturating_sub(s.cut) as f64 / fps;
-                (s.file.clone(), into + cut)
+                (s.file.clone(), into + cut, 0.0)
             }
-            (None, None) => (file.clone(), in_sec + cut),
+            // The person's own file, which may be compressed: from a little earlier, or it starts with a hole at every
+            // cut and every chunk border.
+            (None, None) => {
+                let at = in_sec + cut;
+                (file.clone(), at, at.clamp(0.0, ovs_media::SOUND_LEAD))
+            }
         };
-        inputs.push(
-            ["-ss", &sec(read_at), "-t", &dur, "-i", &read_file]
-                .map(String::from)
-                .to_vec(),
-        );
+        let (from, to) = (sec(lead), sec(lead + (end - start) as f64 / fps));
+        let mut input = ovs_media::sound_from(read_at - lead);
+        input.extend(["-t", &to, "-i", &read_file].map(String::from));
+        inputs.push(input);
         let mut chain = vec![
-            format!("aformat=sample_fmts=fltp:sample_rates={sr}:channel_layouts=stereo"),
             ovs_media::KEEP_PLACE.to_string(),
-            format!("atrim=start=0:end={dur}"),
+            format!("aformat=sample_fmts=fltp:sample_rates={sr}:channel_layouts=stereo"),
+            format!("atrim=start={from}:end={to}"),
             "asetpts=PTS-STARTPTS".to_string(),
         ];
         chain.extend(volume_filters(

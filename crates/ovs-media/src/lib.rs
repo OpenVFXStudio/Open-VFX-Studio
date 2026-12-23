@@ -49,7 +49,7 @@ pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
 pub use proxy::{OPUS_ARGS, ProxyOpts, alpha_decoder_args, make_proxy, processor_share, proxy_ext};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
-pub use sound_place::{KEEP_PLACE, sound_starts_late};
+pub use sound_place::{KEEP_PLACE, SOUND_LEAD, sound_from, sound_starts_late};
 pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
 

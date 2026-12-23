@@ -608,8 +608,10 @@ fn plan(
             &r,
             &sample_rate,
             &fps_s,
-            // How sound is read: slices and a mix from before it kept its place in its file are not taken.
+            // How sound is read: slices and a mix from before it kept its place in its file, or began at a cut of a
+            // compressed file with a hole, are not taken.
             ovs_media::KEEP_PLACE,
+            "lead-1",
         ]);
         chunks.push(ChunkPlan {
             range,

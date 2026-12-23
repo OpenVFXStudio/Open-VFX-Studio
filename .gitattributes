@@ -5,3 +5,4 @@ scripts/ffmpeg/keys/*.asc text eol=lf
 scripts/ffmpeg/*.sh text eol=lf
 scripts/ffmpeg/samples/* binary
 scripts/ffmpeg/samples/expected.json text
+crates/ovs-render/tests/files/** binary
