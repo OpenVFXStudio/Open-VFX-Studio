@@ -37,8 +37,8 @@ impl Sha1 {
 
     fn round(&mut self) {
         let mut w = [0u32; 80];
-        for (i, b) in self.block.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        for (w, b) in w.iter_mut().zip(self.block.as_chunks().0) {
+            *w = u32::from_be_bytes(*b);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);

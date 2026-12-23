@@ -42,10 +42,13 @@ struct Up {
     git: Option<&'static str>,
 }
 
+/// A repository: its one commit and the files there.
+type Repo = (String, BTreeMap<String, Up>);
+
 /// Hugging Face: what each repository has at its one commit, and whether it answers.
 #[derive(Default)]
 struct Hub {
-    repos: Mutex<BTreeMap<String, (String, BTreeMap<String, Up>)>>,
+    repos: Mutex<BTreeMap<String, Repo>>,
     down: AtomicBool,
     asked: Mutex<Vec<String>>,
     /// What was downloaded, and files the download writes wrong.
@@ -126,7 +129,7 @@ impl ovs_core::agent_install::Fetch for Hub {
             return Ok(serde_json::to_vec(&json!({"sha": STRANGERS, "siblings": [file]})).unwrap());
         }
         let repos = self.repos.lock().unwrap();
-        let of = |(repo, (sha, _)): &(&String, &(String, BTreeMap<String, Up>))| {
+        let of = |(repo, (sha, _)): &(&String, &Repo)| {
             [sha.as_str(), "main"].iter().any(|r| {
                 url == format!("https://huggingface.co/api/models/{repo}/revision/{r}?blobs=true")
             })
