@@ -939,6 +939,37 @@ async fn add_caption_goes_on_the_first_caption_track_it_can_use() {
 }
 
 #[tokio::test]
+async fn the_first_line_on_a_caption_track_gives_it_a_look() {
+    // A new project's own caption track has none; without one, letters are drawn the way of older projects.
+    let line = |track: Option<&str>, at: f64| {
+        let mut l = json!({"text": "café", "startSec": at, "durationSec": 1});
+        if let Some(t) = track {
+            l["track"] = json!(t);
+        }
+        l
+    };
+    for named in [None, Some("C1")] {
+        let w = World::new(json!([track("c1", "caption", "CC", json!([]), json!({}))]));
+        ok(&agent(), &w, "add_caption", line(named, 0.0)).await;
+        assert_eq!(w.seq()["tracks"][0]["look"], json!({}), "{named:?}");
+    }
+    // One that has lines keeps what it has: an older project looks as it did.
+    let w = World::new(json!([track(
+        "c1",
+        "caption",
+        "CC",
+        json!([cap("k", 60, 90)]),
+        json!({})
+    )]));
+    ok(&agent(), &w, "add_caption", line(None, 0.0)).await;
+    assert!(w.seq()["tracks"][0]["look"].is_null());
+    let red = json!({"look": {"color": "#ff0000"}});
+    let w = World::new(json!([track("c1", "caption", "CC", json!([]), red)]));
+    ok(&agent(), &w, "add_caption", line(None, 0.0)).await;
+    assert_eq!(w.seq()["tracks"][0]["look"]["color"], "#ff0000");
+}
+
+#[tokio::test]
 async fn add_caption_makes_a_track_when_there_is_none_to_use() {
     let w = World::new(json!([track(
         "c1",

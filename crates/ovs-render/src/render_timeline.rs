@@ -1466,7 +1466,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     };
     for c in &mut plan.chunks {
         if crate::caption_plain::wrap_plain(&mut c.video, caption_sizes) {
-            // Not the chunk an earlier render kept, whose captions ran off the picture.
+            // Not the chunk an earlier render kept, whose captions ran off the picture or had empty boxes for letters.
             c.video_key.0.push_str("wrapped");
         }
     }
