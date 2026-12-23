@@ -43,6 +43,7 @@ pub mod mcp_launch;
 pub mod media_library;
 pub mod models;
 pub mod noise;
+mod pauses;
 pub mod pipelines;
 pub mod presets_route;
 pub mod process;

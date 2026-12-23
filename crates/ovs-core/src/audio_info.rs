@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/audio/channels", get(channels))
         .route("/api/audio/ducking", get(ducking))
         .route("/api/audio/beats", get(beats))
+        .route("/api/audio/pauses", get(crate::pauses::pauses))
         .merge(crate::audio_mix::router())
 }
 

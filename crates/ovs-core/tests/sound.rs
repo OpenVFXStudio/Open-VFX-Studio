@@ -63,6 +63,21 @@ async fn says_where_a_track_steps_back() {
         core.get("/api/audio/ducking?sequence=nope").await.status,
         404
     );
+    // And where nobody speaks, whole frames with the room left around the words. The ducked track is not listened to.
+    let pauses = async |more: &str| {
+        let path = format!("/api/audio/pauses?sequence={seq}{more}");
+        core.get(&path).await.json()
+    };
+    assert_eq!(
+        pauses("&min=21").await,
+        json!({"tracks": ["vo"], "pauses": [[0, 58], [92, 180]], "speaks": true})
+    );
+    let part = pauses("&min=21&tracks=vo&start=70&end=130").await;
+    assert_eq!(part["pauses"], json!([[92, 130]]));
+    // The bed sounds from end to end.
+    assert_eq!(pauses("&min=21&tracks=mu,vo").await["pauses"], json!([]));
+    let r = core.get("/api/audio/pauses?sequence=nope&min=9").await;
+    assert_eq!(r.status, 404);
 }
 
 #[tokio::test(flavor = "multi_thread")]

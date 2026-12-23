@@ -1533,7 +1533,8 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 39] = [
+pub const READ_TOOLS: [&str; 40] = [
+    "find_pauses",
     "measure_loudness",
     "list_luts",
     "read_scopes",
@@ -3318,6 +3319,7 @@ impl ToolSession {
             "set_ducking" => self.set_ducking(c, a).await,
             "mark_beats" => self.mark_beats(c, a).await,
             "measure_loudness" => self.measure_loudness(c, a).await,
+            "find_pauses" => self.find_pauses(c, a).await,
             "set_loudness" => self.set_loudness(c, a).await,
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,

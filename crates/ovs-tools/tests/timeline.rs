@@ -145,6 +145,8 @@ impl Core for World {
             ("POST", "/api/control/claim") => Ok(json!({})),
             ("POST", "/api/runs") => Ok(json!({"id": "r1"})),
             ("POST", "/api/runs/r1/end") => Ok(json!({"id": "r1", "endedAt": "now"})),
+            ("GET", "/api/audio/pauses") => Ok(json!({"tracks": ["tp"], "speaks": true,
+                "pauses": if path.contains("min=9&") { json!([]) } else { json!([[15, 45], [60, 90]]) }})),
             ("POST", "/api/render") => Ok(json!({"id": "j1", "kind": "render", "state": "queued"})),
             // Two kept pages: a transition (`kept:ink`) and an effect.
             ("GET", "/api/effects/source") => {
@@ -338,6 +340,27 @@ async fn an_argument_the_tool_does_not_know_is_named() {
         &json!(said),
         &["atSec (one moment)", "\"ignored\":[\"at\"]"],
     );
+}
+
+/// Where nobody speaks, in seconds, with the word that the user decides which go.
+#[tokio::test]
+async fn find_pauses_lists_them_and_changes_nothing() {
+    let (w, s) = (cut(), agent());
+    let r = ok(&s, &w, "find_pauses", json!({"tracks": ["V1"]})).await;
+    assert_eq!(
+        r["pauses"][0],
+        json!({"startSec": 0.5, "endSec": 1.5, "sec": 1.0})
+    );
+    assert_eq!(
+        (&r["totalSec"], &r["tracks"][0]["tag"]),
+        (&json!(2.0), &json!("V1"))
+    );
+    has(&r["note"], &["on purpose", "user", "cut_range"]);
+    let r = ok(&s, &w, "find_pauses", json!({"minSec": 0.3, "startSec": 1})).await;
+    has(&r["note"], &["No pause that long"]);
+    assert!(w.edits().is_empty());
+    let said = refused(&s, &w, "find_pauses", json!({"tracks": ["A9"]})).await;
+    assert!(said.contains("A9 not found"), "{said}");
 }
 
 /// Several moments come on one picture, with their times in words too.

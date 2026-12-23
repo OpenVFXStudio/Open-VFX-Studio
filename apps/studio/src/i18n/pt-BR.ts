@@ -1647,6 +1647,7 @@ export const ptBR: Messages = {
       set_ducking: 'Abaixar a música na fala',
       mark_beats: 'Marcar as batidas da música',
       measure_loudness: 'Medir o volume geral',
+      find_pauses: 'Encontrar as pausas na fala',
       set_loudness: 'Definir o volume geral da exportação',
       set_transform: 'Alterar posição ou tamanho',
       set_keys: 'Definir keyframes',

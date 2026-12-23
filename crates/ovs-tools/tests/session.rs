@@ -2001,7 +2001,7 @@ async fn the_tools_marked_as_reading_only_ask_the_core() {
         .filter(|t| t["annotations"]["readOnlyHint"] == json!(true))
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(marked.len(), 27, "{marked:?}");
+    assert_eq!(marked.len(), 28, "{marked:?}");
     for t in ["get_timeline", "get_frame", "get_pending_edits", "get_job"] {
         assert!(marked.contains(&t), "{t}");
     }

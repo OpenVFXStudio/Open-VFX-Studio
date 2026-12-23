@@ -1929,6 +1929,51 @@
     }
   },
   {
+    "name": "find_pauses",
+    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed): {tracks: the ones listened to, pauses: [{startSec, endSec, sec}], totalSec, more?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call. A little room is left around the words; a sound without words (a door, a laugh, music) counts as speech, so name the track of the voice when others sound too.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "minSec": {
+          "type": "number",
+          "minimum": 0.3,
+          "description": "The shortest pause to list, in seconds (default 0.7)"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "The tracks to listen to: id, tag (A1) or name. Default: every track with sound but those that get quieter for others (set_ducking)."
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Only from here on"
+        },
+        "endSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Only up to here"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_loudness",
     "description": "Sets how loud the export is made: lufs (-14 for YouTube, the default; -16 podcasts; -23 European TV), or asMixed: true to leave the mix as loud as it is. Peaks stay under -1 dB.",
     "inputSchema": {
