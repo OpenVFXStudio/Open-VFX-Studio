@@ -1,5 +1,5 @@
 // The props of a scene item, changed as one edit; and what the scene's file says of them.
-import type { SceneItem, Sequence, Track } from '@ovs/project'
+import type { Op, SceneItem, Sequence, Track } from '@ovs/project'
 import { useEffect, useState } from 'react'
 import { getMediaToken, mediaUrl } from '../api'
 import { useStudio } from '../store'
@@ -12,13 +12,17 @@ export function sceneIn(seq: Sequence | undefined, id: string | undefined): { tr
   return null
 }
 
-/** Sets some of a scene's props; the others stay. */
-export const setSceneProps = (id: string, patch: Record<string, unknown>): boolean =>
+/** Sets some of a scene's props; the others stay. `also`: what other chosen scenes get in the same edit. */
+export const setSceneProps = (id: string, patch: Record<string, unknown>, also: ReadonlyMap<string, Record<string, unknown>> = new Map()): boolean =>
   edit((seq) => {
-    const on = sceneIn(seq, id)
-    if (!on || Object.entries(patch).every(([k, v]) => on.item.props[k] === v)) return null
-    if (on.track.locked) return { ops: [], stopped: { why: 'locked', track: on.track.id } }
-    return { ops: [{ op: 'setItem', sequence: seq.id, item: id, patch: { props: { ...on.item.props, ...patch } }, expect: on.item.version }] }
+    const ops: Op[] = []
+    for (const [scene, props] of [[id, patch] as const, ...also]) {
+      const on = sceneIn(seq, scene)
+      if (!on || Object.entries(props).every(([k, v]) => on.item.props[k] === v)) continue
+      if (on.track.locked) return { ops: [], stopped: { why: 'locked', track: on.track.id } }
+      ops.push({ op: 'setItem', sequence: seq.id, item: scene, patch: { props: { ...on.item.props, ...props } }, expect: on.item.version } as Op)
+    }
+    return ops.length ? { ops } : null
   }, 'textFields')
 
 const read = new Map<string, Promise<SceneCard | null>>()
@@ -38,6 +42,23 @@ function sceneHeader(project: string, src: string, version: string): Promise<Sce
     read.set(key, got)
   }
   return got
+}
+
+/** The cards of these scenes, by file: those that are read so far. */
+export function useSceneCards(srcs: readonly string[]): ReadonlyMap<string, SceneCard> {
+  const project = useStudio((s) => s.project?.id)
+  const versions = useStudio((s) => srcs.map((src) => `${src}\n${s.sceneVersions[src] ?? ''}`).join('\n\n'))
+  const [cards, setCards] = useState<ReadonlyMap<string, SceneCard>>(new Map())
+  useEffect(() => {
+    if (!project || !versions) return setCards((was) => (was.size ? new Map() : was))
+    let live = true
+    const of = versions.split('\n\n').map((x) => x.split('\n') as [string, string])
+    void Promise.all(of.map(([src, version]) => sceneHeader(project, src, version).then((card) => [src, card] as const, () => [src, null] as const))).then(
+      (got) => live && setCards(new Map(got.flatMap(([src, card]) => (card ? [[src, card] as const] : [])))),
+    )
+    return () => void (live = false)
+  }, [project, versions])
+  return cards
 }
 
 /** The card of the scene chosen; null while it is read, and for a scene without one. */

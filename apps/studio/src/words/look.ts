@@ -42,12 +42,12 @@ export const chosenCaptions = (seq: Sequence, ids: readonly string[]): Chosen[] 
 }
 
 /** Changes the look of the lines, or of their tracks. `next` gets what is set there now; null takes the look off. */
-export function lookPlan(seq: Sequence, chosen: readonly Chosen[], scope: 'lines' | 'track', next: (now: CaptionLook) => CaptionLook | null): Plan {
+export function lookPlan(seq: Sequence, chosen: readonly Chosen[], scope: 'lines' | 'track', next: (now: CaptionLook, of: Chosen) => CaptionLook | null): Plan {
   const stopped = chosen.find((c) => c.track.locked)
   if (stopped) return { ops: [], stopped: { why: 'locked', track: stopped.track.id } }
   const ops: Op[] =
     scope === 'track'
-      ? [...new Set(chosen.map((c) => c.track))].map((t) => ({ op: 'setTrack', sequence: seq.id, track: t.id, patch: { look: next(t.look ?? {}) } }))
-      : chosen.map(({ item }) => ({ op: 'setItem', sequence: seq.id, item: item.id, patch: { look: next(item.look ?? {}) }, expect: item.version }))
+      ? chosen.filter((c, i) => chosen.findIndex((o) => o.track === c.track) === i).map((c) => ({ op: 'setTrack', sequence: seq.id, track: c.track.id, patch: { look: next(c.track.look ?? {}, c) } }))
+      : chosen.map((c) => ({ op: 'setItem', sequence: seq.id, item: c.item.id, patch: { look: next(c.item.look ?? {}, c) }, expect: c.item.version }))
   return { ops }
 }

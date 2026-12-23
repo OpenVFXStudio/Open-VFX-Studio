@@ -41,12 +41,18 @@ export function CaptionInspector() {
   const look = scope === 'track' ? (one.track.look ?? {}) : (lookOf(one.track, one.item) ?? {})
   const shown = shownLook(look, frame)
   const own = chosen.some((c) => c.item.look)
+  /** How each of them looks now, where the change goes: the lines, or their tracks. */
+  const looks = (scope === 'track' ? [...new Set(chosen.map((c) => c.track))].map((t) => t.look ?? {}) : chosen.map((c) => lookOf(c.track, c.item) ?? {})).map((x) => shownLook(x, frame))
+  const mixed = (key: keyof ShownLook) => looks.some((x) => x[key] !== shown[key])
 
-  const change = (next: (now: CaptionLook) => CaptionLook | null, where = scope) =>
+  const change = (next: Parameters<typeof lookPlan>[3], where = scope) =>
     edit((s) => lookPlan(s, chosenCaptions(s, selection), where, next), 'captionLook')
   const set = (patch: CaptionLook) => void change((now) => ({ ...now, ...patch }))
+  // Dragged with several chosen: each by the same amount, from its own.
+  const by = (key: Num, d: number, min: number, max: number) =>
+    void change((now, c) => ({ ...now, [key]: Math.min(max, Math.max(min, shownLook((scope === 'track' ? c.track.look : lookOf(c.track, c.item)) ?? {}, frame)[key] + d)) }))
   const number = (key: Num, min: number, max: number, unit?: string) => (
-    <NumberRow key={`${one.item.id} ${key}`} label={l[key]} value={shown[key]} min={min} max={max} unit={unit} held={held} fit={(v) => CaptionLookSchema.shape[key].safeParse(v).success} onChange={(v) => set({ [key]: v })} />
+    <NumberRow key={`${one.item.id} ${key}`} label={l[key]} value={shown[key]} min={min} max={max} unit={unit} held={held} fit={(v) => CaptionLookSchema.shape[key].safeParse(v).success} mixed={mixed(key)} onChange={(v, d) => (d !== undefined && mixed(key) ? by(key, d, min, max) : set({ [key]: v }))} />
   )
   const choice = <K extends 'place' | 'align'>(key: K, options: readonly ShownLook[K][]) => (
     <Row label={l[key]}>
@@ -73,7 +79,7 @@ export function CaptionInspector() {
       </section>
       <section aria-label={l.words}>
         <h3>{l.words}</h3>
-        <FontRow label={l.font} value={shown.font} held={held} onChange={(font) => set({ font })} />
+        <FontRow label={l.font} value={shown.font} mixed={mixed('font')} held={held} onChange={(font) => set({ font })} />
         {number('size', 8, 400, 'px')}
         {number('weight', 100, 900)}
         <Row label={l.color}>

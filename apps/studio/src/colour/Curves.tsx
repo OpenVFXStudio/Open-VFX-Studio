@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { CHANNELS, CURVE_POINTS_MAX, curveLevel, type CurveKey, type CurvePoint } from '@ovs/project/grade'
 import { useT } from '../i18n'
-import { useColourClip } from './clip'
+import { anyHas, useColourClip } from './clip'
 import { addPoint, movePoint, STRAIGHT, storedCurve } from './edit'
 import { endDraft, showDraft } from './live'
 import { ResetButton } from './ResetButton'
@@ -63,7 +63,7 @@ export function ColourCurves() {
   }
   const save = (p: CurvePoint[], key?: string) => {
     const next = storedCurve(p)
-    if (JSON.stringify(next ?? undefined) !== JSON.stringify(color?.[which])) c.send({ [which]: next }, key)
+    if (JSON.stringify(next ?? undefined) !== JSON.stringify(color?.[which])) c.send({ [which]: next }, {}, key)
     drop()
   }
   const place = (e: PointerEvent) => {
@@ -151,7 +151,7 @@ export function ColourCurves() {
             <path d="M8 3.5v9M3.5 8h9" />
           </svg>
         </button>
-        <ResetButton label={m.colour.resetOne(name)} disabled={locked || color?.[which] === undefined} onClick={() => c.send({ [which]: null })} />
+        <ResetButton label={m.colour.resetOne(name)} disabled={locked || !anyHas(c, [which])} onClick={() => c.send({ [which]: null }, { how: 'clear' })} />
       </div>
       <svg ref={svg} className={`colour-graph ch-${channelOf(which)}${locked ? ' off' : ''}`} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={name} data-testid="curve-graph" onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={drop}>
         <path className="colour-grid" d={[1, 2, 3].map((n) => `M${(W * n) / 4} 0V${H}M0 ${(H * n) / 4}H${W}`).join('')} />
