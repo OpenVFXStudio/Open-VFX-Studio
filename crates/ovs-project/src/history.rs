@@ -540,7 +540,9 @@ impl History {
         // versions happen to line up again (an id deleted and re-added restarts at version 1). Except a cancelled
         // pair: an edit E that is undone together with the entry U that undid it (Ctrl+Z twice on one clip), when E
         // found the item where we expect it and U put it back at the version E left (or, when E deleted it, brought it
-        // back). Pairs nest (E2, E3, U3, U2); the version we expect moves on to the version U left. See `history.ts`.
+        // back). Pairs nest (E2, E3, U3, U2); the version we expect moves on to the version U left. An undo that was
+        // undone (a redo) has closed its pair; the redo is a pair with what undid it, or an edit in effect. See
+        // `history.ts`.
         let in_chain: HashSet<usize> = chain.iter().copied().collect();
         // Per item: the version expected now, and the undoers of the open pairs (innermost last).
         let mut pairs: IndexMap<String, (Option<i64>, Vec<usize>)> = IndexMap::new();
@@ -567,16 +569,16 @@ impl History {
                     let ok = found_version(e, id) == *cur;
                     t.max_version = t.max_version.max(left.unwrap_or(0));
                     let undoer = if e.undone { self.undoer_of(e, i) } else { None };
-                    if ok && let Some(u) = undoer.filter(|&u| !self.list[u].undone) {
-                        open.push(u);
-                        *cur = left;
-                    } else if ok && open.last() == Some(&i) {
+                    if ok && open.last() == Some(&i) {
                         while open.last() == Some(&i) {
                             open.pop();
                         }
                         if open.contains(&i) {
                             t.interfered = true;
                         }
+                        *cur = left;
+                    } else if ok && let Some(u) = undoer {
+                        open.push(u);
                         *cur = left;
                     } else {
                         t.interfered = true;
