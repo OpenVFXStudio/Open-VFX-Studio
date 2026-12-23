@@ -1,15 +1,16 @@
 // A caption without a look (older projects), as the export makes it: it writes one that fits with ffmpeg's `drawtext`
 // (crates/ovs-render/src/compose/graph.rs), which this follows, and one wider than the picture with a look that wraps
 // (crates/ovs-render/src/caption_plain.rs, the same numbers).
-import { CAPTION_FONT, drawCaption, type Look } from './caption'
+import { CAPTION_FONTS, drawCaption, type Look } from './caption'
 
 type Frame = { width: number; height: number }
 
 /** Project pixels, whatever the project's size. */
 const SIZE = 56
 const OUTLINE = 4
-/** From one line to the next, in the font's own measure. */
-const LINE = 1.33
+/** From one line to the next, in the font's own measure: Malgun Gothic's, on a Mac Apple SD Gothic Neo's. */
+export const lineOf = (platform: string) => (platform.startsWith('Mac') ? 1.2 : 1.33)
+const LINE = lineOf(navigator.platform)
 
 /** What a wrapped one is drawn with. */
 export const plainLook = (frame: Frame): Look => ({ size: SIZE, weight: 400, outline: OUTLINE, width: 90, dy: -Math.round(frame.height * 0.04) })
@@ -22,7 +23,7 @@ export function drawPlain(root: HTMLElement, text: string, frame: Frame): boolea
   Object.assign(root.style, { position: 'absolute', left: '0', bottom: '0', pointerEvents: 'none' })
   Object.assign(words.style, {
     width: 'max-content',
-    fontFamily: `"${CAPTION_FONT}", "Segoe UI", sans-serif`,
+    fontFamily: CAPTION_FONTS,
     fontSize: `${SIZE}px`,
     fontWeight: '400',
     lineHeight: String(LINE),
@@ -48,7 +49,7 @@ export function drawPlain(root: HTMLElement, text: string, frame: Frame): boolea
 function belowInk(words: HTMLElement, text: string): number {
   const pen = words.ownerDocument.createElement('canvas').getContext('2d')
   if (!pen) return 0
-  pen.font = `400 ${SIZE}px "${CAPTION_FONT}", "Segoe UI", sans-serif`
+  pen.font = `400 ${SIZE}px ${CAPTION_FONTS}`
   const m = pen.measureText(text.slice(text.lastIndexOf('\n') + 1))
   const own = m.fontBoundingBoxAscent + m.fontBoundingBoxDescent
   return Math.round((SIZE * LINE - own) / 2 + m.fontBoundingBoxDescent - m.actualBoundingBoxDescent)
