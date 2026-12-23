@@ -22,6 +22,9 @@ mod words;
 /// How often an edit is planned again when somebody changed the timeline between reading and writing it.
 const PLAN_TRIES: usize = 4;
 
+/// How many black gaps an answer names one by one.
+const GAPS_TOLD: usize = 5;
+
 /// What every answer about a locked track says to do about it.
 const ASK_FIRST: &str = "The user locked it so that nothing on it changes: ask them before you unlock it \
      (set_track with locked: false).";
@@ -667,6 +670,40 @@ impl ToolSession {
     pub(crate) async fn sequence<C: Core>(&self, c: &C, seq: &str) -> Result<Value, ClientError> {
         c.request("GET", &format!("/api/sequence/{}", enc(seq)), None)
             .await
+    }
+
+    /// Where the finished video would be black because no clip or scene lies there, within `part` seconds: a note for
+    /// the end of an answer, or `None` when there is nothing to say (or the sequence could not be read: a note never
+    /// makes a call fail). `seq`: a sequence id, else the main one.
+    pub(crate) async fn black_gaps<C: Core>(
+        &self,
+        c: &C,
+        seq: Option<String>,
+        part: (f64, f64),
+    ) -> Option<Value> {
+        let (fps, main) = self.fps_info(c).await.ok()?;
+        let seq = self.sequence(c, &seq.unwrap_or(main)).await.ok()?;
+        let seq: Sequence = parse_json(seq).ok()?;
+        let found: Vec<(f64, f64)> = ovs_project::black_gaps(&seq)
+            .into_iter()
+            .map(|(s, e)| (sec(s, fps).max(part.0), sec(e, fps).min(part.1)))
+            .filter(|(s, e)| e > s)
+            .collect();
+        if found.is_empty() {
+            return None;
+        }
+        let first = found.iter().take(GAPS_TOLD);
+        let first: Vec<Value> = first
+            .map(|(s, e)| json!({ "startSec": s, "endSec": e }))
+            .collect();
+        let mut out = json!({ "gaps": first });
+        if found.len() > GAPS_TOLD {
+            out["more"] = json!(found.len() - GAPS_TOLD);
+        }
+        out["note"] = json!(
+            "No clip or scene lies there, so the video is black. If it is not meant: close_gap, or a longer clip."
+        );
+        Some(out)
     }
 
     /// The track `arg` names in `seq` ([`find_track`]).

@@ -143,6 +143,9 @@ impl Core for World {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }
             ("POST", "/api/control/claim") => Ok(json!({})),
+            ("POST", "/api/runs") => Ok(json!({"id": "r1"})),
+            ("POST", "/api/runs/r1/end") => Ok(json!({"id": "r1", "endedAt": "now"})),
+            ("POST", "/api/render") => Ok(json!({"id": "j1", "kind": "render", "state": "queued"})),
             // Two kept pages: a transition (`kept:ink`) and an effect.
             ("GET", "/api/effects/source") => {
                 Ok(json!({"source": if path.contains("ink") { cuts::INK } else { cuts::GLOW }}))
@@ -305,6 +308,45 @@ fn has(text: &Value, parts: &[&str]) {
 }
 
 // Tracks ---------------------------------------------------------------------------------------------------------
+
+/// The end of a run and a render say where the video is black, as a note: nothing fails or waits for it.
+#[tokio::test]
+async fn the_end_of_a_run_and_a_render_name_the_black_gaps() {
+    let (w, s) = (cut(), agent());
+    let end = async |w: &World| {
+        ok(&s, w, "begin_run", json!({"description": "x"})).await;
+        ok(&s, w, "end_run", json!({})).await
+    };
+    let render = async |w: &World, more: Value| {
+        let mut a = json!({"preset": "youtube", "outFile": "C:/x.mp4"});
+        a.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        ok(&s, w, "render", a).await
+    };
+    // The sound goes on for a second after the last picture.
+    let tail = json!({"startSec": 3.0, "endSec": 4.0});
+    assert_eq!(end(&w).await["black"]["gaps"], json!([tail]));
+    ok(&s, &w, "delete_item", json!({"item": "a"})).await;
+    let r = end(&w).await;
+    assert_eq!(r["id"], "r1");
+    let head = json!({"startSec": 0.0, "endSec": 1.0});
+    assert_eq!(r["black"]["gaps"], json!([head, tail]));
+    has(&r["black"]["note"], &["black", "close_gap"]);
+    let r = render(&w, json!({"endSec": 0.5})).await;
+    assert_eq!(r["state"], "queued");
+    assert_eq!(
+        r["black"]["gaps"],
+        json!([{"startSec": 0.0, "endSec": 0.5}])
+    );
+    for quiet in [
+        json!({"startSec": 1, "endSec": 2}),
+        json!({"format": "wav"}),
+        json!({"format": "prores", "alpha": true}),
+    ] {
+        assert_eq!(render(&w, quiet).await.get("black"), None);
+    }
+}
 
 /// The tools take seconds, so the timeline says them: of a slowed clip where it really ends, of markers and comments, with
 /// the fps for what stays in frames. And without indents, which cost the agent more than the content.

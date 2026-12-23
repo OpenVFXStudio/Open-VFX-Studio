@@ -2958,7 +2958,11 @@ impl ToolSession {
                 if ended.as_ref().map_or_else(gone, |_| true) {
                     self.runs.lock().unwrap().retain(|r| r != &id);
                 }
-                Ok(json_result(&ended?))
+                let mut run = ended?;
+                if let Some(b) = self.black_gaps(c, None, (0.0, f64::INFINITY)).await {
+                    run["black"] = b;
+                }
+                Ok(json_result(&run))
             }
             "undo_run" => {
                 let mut body = Map::new();
@@ -4438,6 +4442,15 @@ impl ToolSession {
                     && let Some(o) = job.as_object_mut()
                 {
                     o.insert("licences".into(), notes);
+                }
+                // A sound has no picture, and a transparent one is not black.
+                let sound = ["wav", "m4a"].iter().any(|f| body["format"] == *f);
+                if !sound && body["alpha"] != json!(true) {
+                    let part = (from.unwrap_or(0.0), to.unwrap_or(f64::INFINITY));
+                    let seq = body["sequence"].as_str().map(str::to_string);
+                    if let Some(b) = self.black_gaps(c, seq, part).await {
+                        job["black"] = b;
+                    }
                 }
                 Ok(json_result(&job))
             }

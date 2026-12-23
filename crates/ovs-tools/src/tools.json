@@ -355,7 +355,7 @@
   },
   {
     "name": "end_run",
-    "description": "Ends a run: the one named by runId, or the only open one.",
+    "description": "Ends a run: the one named by runId, or the only open one. When the main sequence has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4610,7 +4610,7 @@
   },
   {
     "name": "render",
-    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item.",
+    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item. `black` ({gaps: [{startSec, endSec}], more?, note}) names the places where the video is black because no clip lies there; the render goes on all the same.",
     "inputSchema": {
       "type": "object",
       "properties": {

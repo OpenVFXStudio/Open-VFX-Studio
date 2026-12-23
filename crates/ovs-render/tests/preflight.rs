@@ -254,3 +254,22 @@ fn a_page_effect_on_a_sound_clip_is_refused() {
     );
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// A blur or an adjustment clip over nothing is still black; a hidden track shows nothing.
+#[test]
+fn a_gap_is_where_no_picture_lies() {
+    let (dir, mut st, q) = setup();
+    push(&mut st, &q, vec![clip("c1", 5, 25, "ok"), clip("c2", 40, 10, "ok")]);
+    let s = st.sequences.get_mut(&q).unwrap();
+    assert_eq!(ovs_project::black_gaps(s), [(0, 5), (30, 40)]);
+    let grade: ovs_project::Item = ovs_project::parse_json(serde_json::json!({"id": "g", "type": "adjustment", "start": 0, "version": 1,
+        "duration": 60, "transform": ovs_project::DEFAULT_TRANSFORM}))
+    .unwrap();
+    let mut over = s.tracks[0].clone();
+    over.items = vec![grade];
+    s.tracks.push(over);
+    assert_eq!(ovs_project::black_gaps(s), [(0, 5), (30, 40), (50, 60)]);
+    s.tracks[0].muted = true;
+    assert_eq!(ovs_project::black_gaps(s), [(0, 60)]);
+    std::fs::remove_dir_all(dir).ok();
+}
