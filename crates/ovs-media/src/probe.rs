@@ -23,6 +23,10 @@ pub struct Probe {
     pub height: Option<u32>,
     pub has_audio: bool,
     pub vfr: bool,
+    /// Where the video ends, in seconds of the file: before the file's end when its sound goes on longer. `None` when
+    /// the file does not say (what a browser records) or is no video.
+    #[serde(skip)]
+    pub pictures_end: Option<f64>,
     /// The picture carries transparency (an alpha pixel format, or VP9 with an alpha side channel).
     pub alpha: bool,
     /// The picture is stored turned and plays rotated (a display matrix, or the `rotate` tag phones write).
@@ -169,6 +173,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             height: None,
             has_audio,
             vfr: false,
+            pictures_end: None,
             alpha: false,
             rotated: false,
             turned: false,
@@ -208,6 +213,7 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         height: dim("height"),
         has_audio,
         vfr,
+        pictures_end: (!is_image).then(|| pictures_end(v, fmt)).flatten(),
         alpha: has_alpha(v),
         rotated: rotations(v).any(|deg| deg.rem_euclid(360.0) != 0.0),
         turned: rotations(v).any(|deg| (deg.rem_euclid(180.0) - 90.0).abs() < 1.0),
@@ -216,6 +222,25 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         holds_709: !is_full_range(v) && (untagged_hd || v["color_space"] == "bt709"),
         hdr: if is_image { None } else { hdr_of(v) },
     })
+}
+
+/// Where video stream `v` ends: its own start and length, or the end Matroska keeps in a tag (`00:00:02.023000000`).
+fn pictures_end(v: &Value, fmt: &Value) -> Option<f64> {
+    let start = |v: &Value| num_str(v.get("start_time")).unwrap_or(0.0);
+    let end = match num_str(v.get("duration")) {
+        Some(d) => start(v) + d,
+        None => {
+            let tags = v["tags"].as_object()?;
+            let (_, t) = tags
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("duration"))?;
+            t.as_str()?.split(':').try_fold(0.0, |sum, part| {
+                part.trim().parse::<f64>().ok().map(|n| sum * 60.0 + n)
+            })?
+        }
+    };
+    let end = end - start(fmt);
+    (end.is_finite() && end > 0.0).then_some(end)
 }
 
 /// The HDR signal a picture says it holds: HLG or PQ with BT.2020's matrix, and no other primaries than BT.2020's. One that
@@ -320,6 +345,24 @@ mod tests {
             (a.kind, a.duration_sec, a.width),
             (MediaKind::Audio, 3.0, None)
         );
+    }
+
+    #[test]
+    fn the_pictures_can_end_before_the_sound() {
+        let of = |video: &str, format: &str| {
+            parse_probe(&format!(
+                r#"{{"streams":[{{"codec_type":"video","codec_name":"h264",{video}}},{{"codec_type":"audio"}}],"format":{format}}}"#
+            ))
+            .unwrap()
+            .pictures_end
+        };
+        let mp4 = r#"{"start_time":"0.5","duration":"4"}"#;
+        assert_eq!(of(r#""start_time":"0.5","duration":"2""#, mp4), Some(2.0));
+        // Matroska: the tag is the end on the file's clock.
+        let mkv = r#"{"start_time":"0.000000","duration":"4.023000"}"#;
+        let tag = r#""start_time":"0.023000","tags":{"DURATION":"00:01:02.500000000"}"#;
+        assert_eq!(of(tag, mkv), Some(62.5));
+        assert_eq!(of(r#""tags":{"language":"eng"}"#, mkv), None);
     }
 
     #[test]

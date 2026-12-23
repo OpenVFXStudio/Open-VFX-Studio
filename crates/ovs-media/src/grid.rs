@@ -55,6 +55,33 @@ pub fn grid_read(first: i64, frames: i64, fps: f64) -> GridRead {
     }
 }
 
+/// [`grid_read`] of exactly `frames` frames, whose last picture is held where the file has no more: many a file's sound
+/// goes on for a frame or two after its pictures, and a clip is as long as its file. A read that starts after the last
+/// picture gives that picture when it is in the lead; a caller that knows where the pictures end
+/// ([`last_frame`]) starts no later than there.
+pub fn grid_read_held(first: i64, frames: i64, fps: f64) -> GridRead {
+    let mut r = grid_read(first, frames, fps);
+    if first > 0 {
+        r.filters.pop();
+    }
+    // As many as could be missing. None is made when none is: the `trim` ends the read before.
+    let most = frames + grid_lead(fps).min(first.max(0));
+    r.filters.push(format!("tpad=stop_mode=clone:stop={most}"));
+    let start = if first > 0 {
+        format!("start_pts={first}:")
+    } else {
+        String::new()
+    };
+    let end = first.max(0) + frames;
+    r.filters.push(format!("trim={start}end_pts={end}"));
+    r
+}
+
+/// The last frame of the grid that has a picture of its own, for pictures that end `end` seconds into the file.
+pub fn last_frame(end: f64, fps: f64) -> i64 {
+    (js_round(end * fps) as i64 - 1).max(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,6 +107,26 @@ mod tests {
                 "trim=start_pts=480"
             ]
         );
+    }
+
+    #[test]
+    fn a_held_read_puts_the_last_picture_where_the_file_has_no_more() {
+        let r = grid_read_held(0, 32, 30.0);
+        let held = "tpad=stop_mode=clone:stop=32";
+        assert_eq!(r.filters, ["fps=30:start_time=0", held, "trim=end_pts=32"]);
+        let r = grid_read_held(480, 50, 30.0);
+        assert_eq!((r.ss.as_str(), r.t.as_str()), ("15.733333", "1.933333"));
+        // The lead before the `trim`, so its pictures can be held too.
+        assert_eq!(
+            r.filters[2..],
+            [
+                "fps=30:start_time=15.733333",
+                "tpad=stop_mode=clone:stop=58",
+                "trim=start_pts=480:end_pts=530"
+            ]
+        );
+        assert_eq!(last_frame(2.0, 30.0), 59);
+        assert_eq!(last_frame(0.01, 30.0), 0);
     }
 
     #[test]

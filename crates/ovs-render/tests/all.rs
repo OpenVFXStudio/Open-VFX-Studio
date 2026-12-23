@@ -26,6 +26,7 @@ mod effect_worker;
 mod formats;
 mod grade;
 mod graph;
+mod held_picture;
 mod js_num;
 mod late_sound;
 mod motion_blur;

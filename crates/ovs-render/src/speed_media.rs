@@ -86,6 +86,10 @@ async fn reversed_dest(
         if alpha { "alpha" } else { "opaque" }.into(),
         encoder.into(),
     ];
+    if crate::compose::matrix::pictures_until(src).await.is_some() {
+        // Those made before left out what comes after the last picture.
+        parts.push(b"held".into());
+    }
     if hdr || alpha {
         // Those made before kept the HDR signal, in eight bits; one with transparency was not read exactly.
         parts.push(b"709".into());

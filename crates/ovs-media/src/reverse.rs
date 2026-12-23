@@ -6,7 +6,7 @@
 use crate::bin::{ffmpeg_path, os, run};
 use crate::colour::{stream_tags, to_709};
 use crate::encoders::H264_CANDIDATES;
-use crate::grid::grid_read;
+use crate::grid::{grid_read, last_frame};
 use crate::probe::{Probe, probe};
 use crate::proxy::alpha_decoder_args;
 use crate::{
@@ -189,7 +189,9 @@ fn piece_args(
     // Two frames past the piece, as the render reads a clip: a variable-frame-rate recording read for exactly the
     // piece's length can end a hair before its last frame. On the grid from the file's start, as the render reads a
     // clip: pieces of a source at another rate join without a frame shifted at their boundaries.
-    let grid = grid_read(start, n + 2, fps);
+    // (One that starts after the last picture is that picture.)
+    let last = info.pictures_end.map_or(start, |end| last_frame(end, fps));
+    let grid = grid_read(start.min(last), n + 2, fps);
     args.extend(crate::KEEP_FILTERS.map(os));
     args.extend([
         os("-ss"),

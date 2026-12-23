@@ -1598,8 +1598,10 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             &size,
             &scenes_s,
             // How it is made: a chunk from before its sources were read with KEEP_FILTERS may show layers out of time.
-            // "bt709-1": one from before every chunk was BT.709 is made again.
+            // "bt709-1": one from before every chunk was BT.709 is made again. "held-1": one from before a clip's last
+            // picture was held may end in black.
             "in-time-1",
+            "held-1",
             "bt709-1",
         ];
         // Only when there are any, so a chunk without them keeps its hash (and an earlier render's file).

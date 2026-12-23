@@ -42,7 +42,7 @@ pub use encoders::{
     software_h264,
 };
 pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
-pub use grid::{GridRead, grid_lead, grid_read};
+pub use grid::{GridRead, grid_lead, grid_read, grid_read_held, last_frame};
 pub use hdr::Hdr;
 pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
 pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
