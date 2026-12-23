@@ -197,7 +197,7 @@ so, and they say yes in the studio. Write one yourself only when none there does
 
 **A model for one of OVS's tools.** OVS comes with no models: a tool that needs one shows "Needs model" until the user's
 agent brings one in. Such a tool asks for a job by its name (a capability) and takes whichever installed model has it, the
-one installed last. So any model will do that keeps the job's contract, and the user can change it later. **Look in OVS's own
+one installed last (`remove-object` and `cut-out`: the user's pick, then OVS's own recipe, then the one installed last). So any model will do that keeps the job's contract, and the user can change it later. **Look in OVS's own
 collection first** (`find_models({capability})` lists it before Hugging Face): what is there was written by OVS's
 makers for this contract. Only when it has none for this PC, or the user wants another, bring one in yourself. The way in is
 `write_model` as above, with the job's name in `capabilities`; OVS then does the try itself, with its own picture or sound, and
@@ -248,6 +248,35 @@ checks what comes back, there and in every later run (`example` can be `{}`).
   then, little proven); DPDFNet (Apache-2.0, 48 kHz, 10 to 15 MB, light on the processor; noise only, weights as ONNX or
   pickle); MossFormer2_SE_48K (Apache-2.0, 48 kHz, from 2024, pickle); DeepFilterNet 3 (MIT or Apache-2.0, 48 kHz, small and fast,
   older, needs its own compiled package). NVIDIA RE-USE is not for commercial use.
+
+*`remove-object`: Remove object in the VFX tab (`remove_object`).* LaMa (`big-lama`) does it too, one frame at a time.
+- **It gets** `inputs["video"]["path"]`: a video without loss (FFV1 in .mkv, 8-bit RGB, no sound) with exactly the frames to clean,
+  and `inputs["mask"]["path"]`: one of the same size and count, gray, 255 where the object is and 0 elsewhere, already grown
+  past its edge. The size is the clip's own, any width and height: scale or pad inside and give back what came. A picture
+  is a video of one frame. A long clip comes in parts of 240 frames at most; the first frames of a later part are the ones
+  cleaned before, with an empty mask: keep them as they are and go on from them, so nothing jumps where the parts meet.
+- **It gives back** `{"kind": "video", "files": ["result.mkv"]}`: FFV1 .mkv, the same size, as many frames, in the same order, with the
+  object gone. OVS takes only what is under the mask, with a soft edge; the rest stays the clip's own picture.
+- **The recipe:** `kind` and `output` `"video"`, inputs `{id: "video", type: "asset", accepts: ["video"]}` and `{id: "mask", type:
+  "asset", accepts: ["video"]}`, both required. A model that takes only so many frames at once adds `{id: "frames", type:
+  "integer", max: 81}` (5 or more): OVS then sends no part longer than that. Everything else has a default. A model for
+  single pictures goes through the frames in the adapter.
+- **What to look for:** one made for removing or inpainting in *video*, so the filled place stays still over time; one that also
+  takes the shadow away; a licence the user can work with (say so when it is not for commercial use); weights in `safetensors`,
+  as a pickle can run code when it is loaded; the memory of this PC and the seconds per frame.
+- **The try** is a card and a ball that go over a coloured wall for 30 frames, and one single picture: the wall must be back
+  where they were, and nothing else may change. Then take something out of one of the user's own clips and look at several
+  moments before you say it is good.
+- It needs a second model that outlines the object: any installed one with `segment` (`list_models`).
+
+*`cut-out`: Cut out person, and Subject on top and Replace background on a clip without a mask.* BiRefNet (`birefnet`) does it too.
+- **It gets** `inputs["video"]["path"]` as above, no mask. In a long clip the parts share some frames, which OVS blends.
+- **It gives back** a video as above, gray: white where people or the main subject are, black elsewhere, the steps between them
+  for hair, motion blur and glass. No edge made hard, nothing cut out of the picture itself.
+- **The recipe:** as above without `mask`.
+- **What to look for:** a *matting* model for video without a first mask or a green screen; the rest as above.
+- **The try** is the same picture. A mask that is black on the subject is refused; when nothing or everything was kept the answer
+  has a `note`, as a model that knows only people finds none there: then try it on a clip with a person.
 
 **Gated models (an account needed).** Some models (FLUX.1 [dev] and others) are gated: Hugging Face lets only a signed-in
 user who accepted the model's terms download them. `find_models` shows `needsAccount`. `install_model`,
