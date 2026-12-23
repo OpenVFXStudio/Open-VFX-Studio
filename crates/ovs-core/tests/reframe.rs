@@ -440,6 +440,22 @@ async fn the_whole_picture_of_a_moment_can_be_looked_at() {
     let n = |i: usize| u16::from_be_bytes([b[sof + i], b[sof + i + 1]]);
     assert_eq!((n(7), n(5)), (320, 180));
     assert_eq!(ask("item=nobody&at=0".into()).await.status, 404);
+    // As the file itself (`/media/asset`): it may lie anywhere, so only the studio's own page reads it.
+    let core = &p.core;
+    let url = format!("/media/source-frame?item=c&at=70&mt={}", core.media_token);
+    let own = format!("http://127.0.0.1:{}", core.port);
+    for (origin, status) in [
+        (own.as_str(), 200),
+        ("null", 403),
+        ("http://a.localhost", 403),
+    ] {
+        let r = core.raw("GET", &url, &[("origin", origin)], None).await;
+        assert_eq!(r.status, status, "{origin}");
+        assert!(
+            r.header("access-control-allow-origin").is_none(),
+            "{origin}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
