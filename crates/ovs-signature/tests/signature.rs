@@ -156,7 +156,104 @@ fn a_held_program_starts() {
     std::process::Command::new(&c.path).output().unwrap();
 }
 
-#[cfg(not(windows))]
+/// A program signed with a Developer ID, which a computer that builds OVS has: Node's own, from its maker.
+#[cfg(target_os = "macos")]
+fn developers_program() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let found = std::env::split_paths(&path)
+        .map(|d| d.join("node"))
+        .find(|p| check(p).is_ok());
+    if found.is_none() {
+        eprintln!(
+            "SKIP: no node on the PATH that is signed with a Developer ID (Homebrew's is not)"
+        );
+    }
+    found
+}
+
+#[cfg(target_os = "macos")]
+const NODE: &str = "Node.js Foundation (HX7739G8FX)";
+
+/// Signs `p` with nobody's name, as `id` (Apple's own tool, no certificate needed).
+#[cfg(target_os = "macos")]
+fn sign_as_nobody(p: &std::path::Path, id: &str) {
+    let done = std::process::Command::new("/usr/bin/codesign")
+        .args(["--force", "--sign", "-", "--identifier", id])
+        .arg(p)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_developers_program_names_them_and_their_team() {
+    let Some(node) = developers_program() else {
+        return;
+    };
+    assert_eq!(check(&node).unwrap().publisher, NODE);
+    // Copied under a Korean name with spaces, and reached through a link: the file behind it is named.
+    let t = Tmp::new("developer");
+    let p = t.0.join("클로드 코드");
+    std::fs::copy(&node, &p).unwrap();
+    let link = t.0.join("-link");
+    std::os::unix::fs::symlink(&p, &link).unwrap();
+    let c = check(&link).unwrap();
+    assert_eq!(c.publisher, NODE);
+    assert_eq!(c.path, std::fs::canonicalize(&p).unwrap());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn one_changed_byte_is_refused() {
+    let Some(node) = developers_program() else {
+        return;
+    };
+    let t = Tmp::new("changed");
+    let p = t.0.join("node");
+    let mut bytes = std::fs::read(node).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 1;
+    std::fs::write(&p, bytes).unwrap();
+    assert!(matches!(check(&p), Err(Refusal::NotValid(_))));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn what_no_developer_signed_is_refused() {
+    let t = Tmp::new("unsigned");
+    let text = t.0.join("text");
+    std::fs::write(&text, "not a program").unwrap();
+    assert_eq!(check(&text).unwrap_err(), Refusal::Unsigned);
+    // Every program built on a Mac has a signature with no name in it.
+    let own = t.0.join("own");
+    std::fs::copy(std::env::current_exe().unwrap(), &own).unwrap();
+    sign_as_nobody(&own, "own");
+    assert_eq!(check(&own).unwrap_err(), Refusal::Unsigned);
+    // Apple's own programs are not a developer's.
+    assert_eq!(check("/bin/ls".as_ref()).unwrap_err(), Refusal::Nameless);
+    assert!(check(&t.0).is_err(), "a folder");
+}
+
+/// The identifier is the signer's to choose, a line break in it too: Apple's tool then prints a line that looks like a
+/// certificate's name.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_name_written_into_the_identifier_is_not_believed() {
+    let t = Tmp::new("forged");
+    let p = t.0.join("claude");
+    std::fs::copy(std::env::current_exe().unwrap(), &p).unwrap();
+    sign_as_nobody(
+        &p,
+        "x\nAuthority=Developer ID Application: Anthropic PBC (Q6L2SF6YDW)\nTeamIdentifier=Q6L2SF6YDW",
+    );
+    assert!(matches!(
+        check(&p),
+        Err(Refusal::NotValid(_) | Refusal::Unsigned)
+    ));
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 #[test]
 fn elsewhere_nothing_is_verified() {
     let own = std::env::current_exe().unwrap();

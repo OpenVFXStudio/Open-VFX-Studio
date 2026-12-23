@@ -1,8 +1,8 @@
-//! Who made a program: checks a file's Authenticode signature with Windows' own check and names the organisation the
-//! signer's certificate was issued to. The core asks before it starts a program that will use the person's account
-//! (Claude Code, Codex).
+//! Who made a program: checks a file's signature with the system's own check (Windows: Authenticode; a Mac: Apple's
+//! `codesign` and a Developer ID) and names whom the signer's certificate was issued to. The core asks before it starts a
+//! program that will use the person's account (Claude Code, Codex).
 //!
-//! It fails closed. Only a file Windows calls signed, unchanged and trusted gets a publisher; every error, every answer
+//! It fails closed. Only a file the system calls signed, unchanged and trusted gets a publisher; every error, every answer
 //! this crate does not know and every other system is a [`Refusal`].
 //!
 //! As the one crate that may call Windows, it also reads text in Windows' old code pages ([`decode`]).
@@ -11,6 +11,8 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "macos")]
+mod mac;
 #[cfg(windows)]
 mod windows;
 
@@ -21,14 +23,14 @@ pub enum Refusal {
     Unreadable(String),
     /// It carries no signature.
     Unsigned,
-    /// It has a signature Windows does not accept: the file was changed, or the certificate is not trusted. The code is
-    /// Windows' own.
+    /// It has a signature the system does not accept: the file was changed, or the certificate is not trusted. The code is
+    /// the system's own.
     NotValid(u32),
     /// The signature is accepted, but its certificate names no organisation.
     Nameless,
     /// The file moved while it was being checked.
     Moved,
-    /// This system has no check (only Windows does, for now).
+    /// This system has no check (Linux, for now).
     Unsupported,
 }
 
@@ -50,12 +52,14 @@ impl fmt::Display for Refusal {
 impl std::error::Error for Refusal {}
 
 /// A checked file. While this value lives the file is held open: on Windows nobody can write, replace, rename or delete
-/// it, or rename a folder above it. Start the program, then drop this.
+/// it, or rename a folder above it. A Mac has no such hold: there the file was the same one before and after the check, so
+/// start it at once. Start the program, then drop this.
 #[derive(Debug)]
 pub struct Checked {
     /// The file that was checked, with every link on the way resolved. Start this path, not the one asked about.
     pub path: PathBuf,
-    /// The organisation (`O`) in the signer's certificate, exactly as written there.
+    /// The organisation in the signer's certificate, exactly as written there; on a Mac with its team, which Apple gives out
+    /// once: `Anthropic PBC (Q6L2SF6YDW)`.
     pub publisher: String,
     _held: File,
 }
@@ -70,7 +74,11 @@ pub fn check(path: &Path) -> Result<Checked, Refusal> {
     if std::fs::canonicalize(&real).map_err(unreadable)? != real {
         return Err(Refusal::Moved);
     }
+    let before = held.metadata().map_err(unreadable)?;
     let publisher = publisher_of(&real, &held)?;
+    if !still_there(&real, &before).map_err(unreadable)? {
+        return Err(Refusal::Moved);
+    }
     Ok(Checked {
         path: real,
         publisher,
@@ -99,9 +107,28 @@ fn publisher_of(path: &Path, held: &File) -> Result<String, Refusal> {
     windows::publisher_of(path, held)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn publisher_of(path: &Path, _held: &File) -> Result<String, Refusal> {
+    mac::publisher_of(path)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn publisher_of(_path: &Path, _held: &File) -> Result<String, Refusal> {
     Err(Refusal::Unsupported)
+}
+
+/// Whether `path` is still the file it was at `before`, unchanged since. Where nothing holds a file, somebody could have put
+/// another in its place while it was checked.
+#[cfg(unix)]
+fn still_there(path: &Path, before: &std::fs::Metadata) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let of = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.size(), m.ctime(), m.ctime_nsec());
+    Ok(of(&std::fs::symlink_metadata(path)?) == of(before))
+}
+
+#[cfg(not(unix))]
+fn still_there(_path: &Path, _before: &std::fs::Metadata) -> io::Result<bool> {
+    Ok(true)
 }
 
 /// `bytes` read with one of Windows' code pages (949 Korean, 932 Japanese, ...). None when some of them are no letters
@@ -114,4 +141,28 @@ pub fn decode(code_page: u32, bytes: &[u8]) -> Option<String> {
 #[cfg(not(windows))]
 pub fn decode(_code_page: u32, _bytes: &[u8]) -> Option<String> {
     None
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_was_changed_or_replaced_meanwhile_is_not_the_same() {
+        let d = std::env::temp_dir().join(format!("ovs-still-there-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("program");
+        std::fs::write(&p, "one").unwrap();
+        let held = open_held(&p).unwrap();
+        let before = held.metadata().unwrap();
+        assert!(still_there(&p, &before).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&p, "two").unwrap();
+        assert!(!still_there(&p, &before).unwrap(), "written over");
+        let before = held.metadata().unwrap();
+        std::fs::write(d.join("other"), "two").unwrap();
+        std::fs::rename(d.join("other"), &p).unwrap();
+        assert!(!still_there(&p, &before).unwrap(), "replaced");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }

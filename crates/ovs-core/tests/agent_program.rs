@@ -47,6 +47,11 @@ impl Pc {
             roaming: Some(self.root.join("roaming")),
             local: Some(self.root.join("local")),
             store: vec![self.root.join("store new"), self.root.join("store old")],
+            usual: vec![self.root.join("homebrew/bin")],
+            apps: vec![
+                self.root.join("Applications"),
+                self.root.join("home/Applications"),
+            ],
         }
     }
 }
@@ -121,6 +126,79 @@ fn codex_is_found_in_the_store_app() {
     assert_eq!(programs(Maker::Codex, &pc.places()), vec![new, old]);
 }
 
+/// As the Claude desktop app keeps it on a Mac: the program is an app of its own, inside a folder of the version.
+#[test]
+fn claude_is_found_inside_its_app_in_the_desktop_apps_folder() {
+    let pc = Pc::new();
+    let inside = "claude.app/Contents/MacOS/claude";
+    let old = pc.exe(&format!("roaming/Claude/claude-code/2.1.99/{inside}"));
+    let new = pc.exe(&format!("roaming/Claude/claude-code/2.1.355/ade3/{inside}"));
+    assert_eq!(programs(Maker::Claude, &pc.places()), vec![new, old]);
+}
+
+/// A Mac gives an app that is opened from the Dock a PATH without the folders package managers put programs in.
+#[test]
+fn the_folders_an_app_does_not_get_in_its_path_are_looked_in_after_it() {
+    let pc = Pc::new();
+    let usual = pc.exe("homebrew/bin/claude");
+    let on_path = pc.exe("bin/claude");
+    assert_eq!(programs(Maker::Claude, &pc.places()), vec![on_path, usual]);
+    let c = candidates(Maker::Claude, &pc.places());
+    assert!(c.iter().all(|c| c.source == Source::Installed));
+}
+
+/// As the ChatGPT app has it on a Mac.
+#[test]
+fn codex_is_found_inside_the_chatgpt_app() {
+    let pc = Pc::new();
+    let inside = "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
+    let own = pc.exe(&format!("home/Applications/{inside}"));
+    let all = pc.exe(&format!("Applications/{inside}"));
+    assert_eq!(programs(Maker::Codex, &pc.places()), vec![all, own]);
+    let c = candidates(Maker::Codex, &pc.places());
+    assert!(c.iter().all(|c| c.source == Source::DesktopApp));
+    assert!(programs(Maker::Claude, &pc.places()).is_empty());
+}
+
+/// What npm and the makers' own packages put on the PATH is a link to a script, or a script: the program behind it is
+/// taken, a script never.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_program_behind_a_script_is_taken_not_the_script() {
+    let pc = Pc::new();
+    let js = pc.file(
+        "lib/node_modules/@openai/codex/bin/codex.js",
+        "#!/usr/bin/env node\n",
+    );
+    std::fs::create_dir_all(pc.root.join("bin")).unwrap();
+    std::os::unix::fs::symlink(&js, pc.root.join("bin/codex")).unwrap();
+    assert_eq!(
+        candidates(Maker::Codex, &pc.places())[0].program,
+        None,
+        "a script with nothing behind it"
+    );
+    let (own, target) = if cfg!(target_arch = "aarch64") {
+        ("codex-darwin-arm64", "aarch64-apple-darwin")
+    } else {
+        ("codex-darwin-x64", "x86_64-apple-darwin")
+    };
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+    let npm = pc.exe(&format!(
+        "lib/node_modules/@openai/{own}/vendor/{target}/bin/codex"
+    ));
+    assert_eq!(programs(Maker::Codex, &pc.places()), vec![real(&npm)]);
+
+    // The layout of the ChatGPT app, linked from elsewhere.
+    let sh = pc.file("codex-cli/bin/codex", "#!/bin/sh\n");
+    let app = pc.exe("codex-cli/CodexCLI.app/Contents/MacOS/codex");
+    std::fs::remove_file(pc.root.join("bin/codex")).unwrap();
+    std::os::unix::fs::symlink(&sh, pc.root.join("bin/codex")).unwrap();
+    assert_eq!(programs(Maker::Codex, &pc.places()), vec![real(&app)]);
+
+    pc.file("bin/claude", "#!/bin/sh\necho pretend\n");
+    assert_eq!(candidates(Maker::Claude, &pc.places())[0].program, None);
+}
+
 #[test]
 fn a_relative_path_entry_is_never_searched() {
     let pc = Pc::new();
@@ -181,24 +259,27 @@ fn a_shim_with_no_program_behind_it_is_named_as_that_unless_there_is_another() {
     );
     pc.exe("home/.local/bin/claude");
     let c = candidates(Maker::Claude, &pc.places());
-    assert!(pick(Maker::Claude, &c, &|p| signed(p, "Anthropic, PBC")).is_ok());
+    assert!(pick(Maker::Claude, &c, &|p| signed(p, Maker::Claude.publisher())).is_ok());
 }
 
 #[test]
 fn nothing_there_is_missing() {
     let c = candidates(Maker::Claude, &Pc::new().places());
-    let r = pick(Maker::Claude, &c, &|p| signed(p, "Anthropic, PBC"));
+    let r = pick(Maker::Claude, &c, &|p| signed(p, Maker::Claude.publisher()));
     assert_eq!(r.unwrap_err(), Problem::Missing);
 }
 
 #[test]
 fn only_the_makers_exact_name_is_accepted() {
     let c = [at("C:/a/claude.exe", Source::Installed)];
-    let ok = pick(Maker::Claude, &c, &|p| signed(p, "Anthropic, PBC")).unwrap();
+    let ok = pick(Maker::Claude, &c, &|p| signed(p, Maker::Claude.publisher())).unwrap();
     assert_eq!((ok.path, ok.version), (c[0].found.clone(), "99.0.0".into()));
     assert!(ok.held.is_some(), "held until it has started");
     for other in [
         "Anthropic, PBC Ltd",
+        "Anthropic PBC",
+        "Anthropic PBC (Q6L2SF6YDX)",
+        "Anthropic PBC (2DC432GLL2)",
         "Not Anthropic, PBC",
         "anthropic, pbc",
         "Anthropic",
@@ -216,7 +297,7 @@ fn only_the_makers_exact_name_is_accepted() {
         );
     }
     assert!(
-        pick(Maker::Codex, &c, &|p| signed(p, "OpenAI OpCo, LLC")).is_ok(),
+        pick(Maker::Codex, &c, &|p| signed(p, Maker::Codex.publisher())).is_ok(),
         "each maker has its own name"
     );
 }
@@ -238,7 +319,7 @@ fn a_refused_installation_is_not_passed_over_in_silence() {
     ] {
         let check = |p: &Path| match p == c[0].found {
             true => Err(refusal.clone()),
-            false => signed(p, "Anthropic, PBC"),
+            false => signed(p, Maker::Claude.publisher()),
         };
         assert_eq!(
             pick(Maker::Claude, &c, &check).unwrap_err(),
@@ -259,7 +340,7 @@ fn a_half_written_copy_in_the_desktop_app_is_passed_over() {
     ];
     let check = |p: &Path| match p == c[0].found {
         true => Err(Refusal::NotValid(1)),
-        false => signed(p, "Anthropic, PBC"),
+        false => signed(p, Maker::Claude.publisher()),
     };
     let got = pick(Maker::Claude, &c, &check).unwrap();
     assert_eq!(
@@ -274,7 +355,7 @@ fn too_old_is_said_only_when_there_is_no_newer_one() {
         at("C:/old/claude.exe", Source::Installed),
         at("C:/app/claude.exe", Source::DesktopApp),
     ];
-    let check = |p: &Path| signed(p, "Anthropic, PBC");
+    let check = |p: &Path| signed(p, Maker::Claude.publisher());
     let version = |p: &Path| {
         Some(
             if p == c[0].found {
@@ -318,7 +399,7 @@ fn a_program_is_not_asked_for_its_version_before_it_is_checked() {
     let _ = choose(
         Maker::Claude,
         &c,
-        &|p| signed(p, "Anthropic, PBC"),
+        &|p| signed(p, Maker::Claude.publisher()),
         &version,
     );
     assert_eq!(*ran.borrow(), 1);
@@ -372,5 +453,21 @@ fn every_problem_says_what_to_do() {
         .sentence(maker);
         assert!(refused.contains("C:/x/claude.exe"), "{refused}");
         assert!(refused.contains(maker.install_url()), "{refused}");
+    }
+}
+
+/// What is on this computer, looked at by hand: `cargo test … what_this_computer_has -- --ignored --nocapture`. It starts what
+/// it finds with `--version` and nothing else.
+#[test]
+#[ignore = "needs the makers' programs"]
+fn what_this_computer_has() {
+    use ovs_core::agent_link::program::{Installed, Programs};
+    for maker in [Maker::Claude, Maker::Codex] {
+        for c in candidates(maker, &Places::here(maker)) {
+            let program = c.program.as_deref();
+            let by = program.map(|p| ovs_signature::check(p).map(|c| c.publisher.clone()));
+            println!("{maker:?} {:?} {}: {by:?}", c.source, c.found.display());
+        }
+        println!("{maker:?} -> {:?}", Installed.find(maker));
     }
 }
