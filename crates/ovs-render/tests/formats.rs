@@ -1,5 +1,5 @@
-//! What a render is saved as (pro editor stage 6): the arguments of every encoder, those of a graphics card only as
-//! text (none is run here), and each software format rendered and read back.
+//! What a render is saved as (pro editor stage 6): the arguments of every encoder, those of a graphics card as
+//! text, and each format rendered and read back (H.265 where a card makes it).
 use ovs_project::{
     Asset, AssetKind, Blend, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, Keyed, State,
     create_project,
@@ -369,6 +369,35 @@ async fn prores_has_pcm_sound_and_can_keep_the_background_clear() {
         "nothing is drawn in the corner"
     );
     assert!(pixel(&out.out_file, 160, 90)[3] > 250, "the clip is solid");
+}
+
+/// Only where a graphics card makes it (the runs with the card); elsewhere the export is refused before it starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn h265_joins_its_parts_and_shows_the_same_picture() {
+    let (w, h) = (W as u32, H as u32);
+    let Ok(enc) = ovs_media::hevc_for(w, h).await else {
+        eprintln!("no card here makes H.265: nothing tested");
+        return;
+    };
+    let d = dir("h265");
+    let new = render(&d.0, at_project(Format::H265, false), "a.mp4").await;
+    let (v, a) = streams(&new.out_file);
+    assert_eq!(
+        (&v["codec_name"], &v["codec_tag_string"], &v["pix_fmt"]),
+        (&"hevc".into(), &"hvc1".into(), &"yuv420p".into()),
+        "{enc}"
+    );
+    assert_eq!((&v["width"], &v["height"]), (&W.into(), &H.into()));
+    assert_eq!(
+        (&v["nb_read_frames"], &a["codec_name"]),
+        (&"45".into(), &"aac".into())
+    );
+    let old = render(&d.0, at_project(Format::H264, false), "b.mp4").await;
+    for (x, y) in [(2, 2), (100, 90), (160, 90), (220, 90)] {
+        let (n, o) = (pixel(&new.out_file, x, y), pixel(&old.out_file, x, y));
+        let off = n.iter().zip(o).map(|(a, b)| a.abs_diff(b)).max();
+        assert!(off < Some(12), "{x},{y}: {n:?} and {o:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
