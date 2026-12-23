@@ -32,6 +32,8 @@ use crate::compose::presets::{LoudnessMeasured, Preset, loudness_args_at};
 use crate::compose::resolve::{Layer, LayerKind, LayerSource, Range, resolve_timeline};
 #[path = "mix_sound.rs"]
 pub mod mix_sound;
+#[path = "slices.rs"]
+mod slices;
 use crate::duck::{ducking, ducking_in};
 use crate::effects::{
     EffectFile, EffectRig, EffectSpanReq, EffectUse, SpanHold, covering, default_effect_pages,
@@ -1796,25 +1798,11 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             Manifest::begin(&mut slices, i, slice_hash.clone());
             manifest.audio_slices = Some(slices.clone());
             save_manifest(&manifest_file, &manifest).await?;
-            let g = graph(&c.audio, c.range, 16.0, 16.0, Only::Audio, &HashMap::new())?;
+            let parts = slices::parts(&c.audio, |l| {
+                graph(l, c.range, 16.0, 16.0, Only::Audio, &HashMap::new())
+            })?;
             let script = dir.join(format!("filter-audio-{}.txt", i + 1));
-            tokio::fs::write(&script, &g.filter).await?;
-            let mut args: Vec<OsString> = vec![os("-y"), os("-hide_banner")];
-            args.extend(g.inputs.iter().flatten().map(os));
-            args.extend([os("-/filter_complex"), script.into_os_string()]);
-            args.extend([
-                os("-map"),
-                os(&g.audio_out),
-                os("-c:a"),
-                os("pcm_f32le"),
-                os("-ar"),
-                os(&sr),
-            ]);
-            let opts = RunOpts {
-                cancel: Some(cancel.clone()),
-                ..Default::default()
-            };
-            ffmpeg_to(&ffmpeg, &file, args, opts).await?;
+            slices::mix(&ffmpeg, &parts, &script, &sr, &file, Some(&cancel)).await?;
             let whole = stamp_of(&file).await?;
             Manifest::finish(&mut slices, i, whole);
             manifest.audio_slices = Some(slices.clone());
