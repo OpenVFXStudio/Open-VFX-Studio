@@ -5,7 +5,8 @@
 speech the user wants subtitled, one or two lines at a time, each on screen while it is said. `generate` with a
 speech-to-text model (`list_models("speech-to-text")`) makes them from the audio of a clip that is on the timeline.
 Do it after the cutting: each clip of the file (trimmed, cut in pieces, sped up) gets the words it plays then. One that plays
-backwards gets none; the job's `note` says so.
+backwards gets none; the job's `note` says so. `sequence` puts them on another sequence than the main one, `clips` (item ids) only under
+some of the clips.
 Keep them all on one caption track: `add_caption` without `track` does, and refuses where one is already. A second track is for
 a second text at the same time (another language, another speaker): captions shown together stand over each other by themselves,
 the first track's in their place; one whose look has `dx` or `dy` stays where it was put.

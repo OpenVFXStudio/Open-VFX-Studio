@@ -2,6 +2,7 @@
 // said (spoken.ts), one colour (filters.ts), noise (noise.ts), the public model collection (collection.ts).
 import type { Messages } from '../en'
 import { El, q } from './say'
+import type { pausesEn } from '../pauses'
 import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
@@ -173,4 +174,37 @@ export const saidEs: typeof saidEn = {
   unheard: (n) => (n === 1 ? '1 archivo sin escuchar' : `${n} archivos sin escuchar`),
   listen: 'Buscar voz',
   listening: (n) => (n === 1 ? 'Escuchando 1 archivo…' : `Escuchando ${n} archivos…`),
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesEs: typeof pausesEn = {
+  title: 'Pausas y muletillas',
+  where: 'Dónde',
+  all: 'Todo el vídeo',
+  clips: 'Clips elegidos',
+  what: 'Qué',
+  pauses: 'Pausas',
+  ums: 'Muletillas',
+  atLeast: 'Mínimo',
+  breath: 'Respiro',
+  unit: 's',
+  every: 'Marcar todo',
+  ticked: (n, time) => `${n} ${n === 1 ? 'marcada' : 'marcadas'} · ${time}`,
+  nothing: 'Nada marcado',
+  pause: 'Pausa',
+  pauseAt: (at, time) => `Pausa en ${at}, ${time}`,
+  um: (word, at) => `«${word}» en ${at}`,
+  play: (name) => `Reproducir: ${name}`,
+  stop: (name) => `Detener: ${name}`,
+  noSound: 'Aquí no hay sonido.',
+  silent: 'Aquí no habla nadie.',
+  none: 'Ninguna pausa tan larga.',
+  noUms: 'No hay ninguna. Algunos modelos de voz las omiten.',
+  allBreath: 'No hay nada que cortar: el respiro lo necesita todo.',
+  more: (n) => `y ${n} más`,
+  language: 'Idioma',
+  words: 'Palabras buscadas',
+  wordsHint: 'Separadas por comas',
+  reset: 'Restablecer',
+  resetHint: 'Vuelve a las palabras iniciales',
 }

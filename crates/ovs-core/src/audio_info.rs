@@ -9,8 +9,11 @@
 //! `GET /api/audio/channels?asset=`: how many channels a file's sound has, for the preview's levels. The render spreads
 //! one channel over left and right at -3 dB each; a browser plays it at full level on both sides.
 //!
-//! `POST /api/audio/cut-edges {sequence, ranges: [{start, end}], tracks?}`: the same ranges (frames; touching ones as one)
-//! with each edge at the quietest place near it, for a cut by the words (ovs-render `cut_edges.rs`). Changes nothing.
+//! `POST /api/audio/cut-edges {sequence, ranges: [{start, end}], tracks?, breath?}`: the same ranges (frames; touching ones
+//! as one) with each edge at the quietest place near it, for a cut by the words, and `breath` seconds of quiet left at each
+//! (ovs-render `cut_edges.rs`). Changes nothing.
+//!
+//! `GET /api/audio/pauses` and `GET|PUT /api/audio/fillers`: see `pauses.rs` and `fillers.rs`.
 use axum::extract::State;
 use axum::http::Uri;
 use axum::routing::{get, post};
@@ -28,6 +31,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/audio/ducking", get(ducking))
         .route("/api/audio/beats", get(beats))
         .route("/api/audio/pauses", get(crate::pauses::pauses))
+        .route(
+            "/api/audio/fillers",
+            get(crate::fillers::get).put(crate::fillers::put),
+        )
         .route("/api/audio/cut-edges", post(cut_edges))
         .merge(crate::audio_mix::router())
 }
@@ -108,13 +115,18 @@ async fn cut_edges(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json
         .map(serde_json::from_value)
         .transpose()
         .map_err(|_| bad("tracks"))?;
+    let breath = f.raw("breath").filter(|b| !b.is_null());
+    let breath = breath
+        .map(|b| b.as_f64().ok_or_else(|| bad("breath")))
+        .transpose()?
+        .map(|b| b.clamp(0.0, 5.0));
     let (dir, state) = app.svc.require()?;
     if !state.sequences.contains_key(&id) {
         return Err(ApiError::not_found(format!("sequence {id} not found")));
     }
     let ranges: Vec<(i64, i64)> = parts.iter().map(|p| (p.start, p.end)).collect();
     let tracks = tracks.as_deref();
-    let got = ovs_render::cut_edges::word_edges(&state, &id, &ranges, tracks, &dir).await?;
+    let got = ovs_render::cut_edges::word_edges(&state, &id, &ranges, tracks, breath, &dir).await?;
     let got = got.into_iter().map(|(start, end)| Part { start, end });
     Ok(Json(json!({ "ranges": got.collect::<Vec<_>>() })))
 }

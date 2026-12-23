@@ -18,6 +18,7 @@ import { voiceTake } from '../voice/taking'
 import { stopVoice } from '../voice/take'
 import { VoiceButton } from '../voice/VoiceButton'
 import { VoiceOverPicture } from '../voice/VoiceOverPicture'
+import { endPart, partSpan, usePart } from './part'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { AdjustmentLayer } from './Adjustment'
@@ -702,11 +703,13 @@ export function Preview() {
   const fps = project?.fps ?? 30
   // Near the end of a loop, its first frame's sound, videos and scenes wait in elements of their own (transport.ts).
   const range = useStudio((s) => s.range)
+  /** What a list plays on its own (part.ts): neither the range nor the loop counts. */
+  const part = usePart((s) => s.part)
   // A voice being recorded plays straight on: no loop, no end.
   const taking = useStudio((s) => voiceTake(s) !== null)
-  const loop = useStudio((s) => s.loop) && !taking
+  const loop = useStudio((s) => s.loop) && !taking && !part
   const second = useTwins((s) => s.second)
-  const span = useMemo(() => playSpan(range, end), [range, end])
+  const span = useMemo(() => (part ? partSpan(part, end) : playSpan(range, end)), [part, range, end])
   const near = loop && nearLoop(playhead, rate, span, end, fps)
   const parked = useMemo(
     () => (near ? layersAt(span.from, { project, sequences, currentSequence, ducking }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
@@ -768,6 +771,8 @@ export function Preview() {
     return () => useStudio.setState({ playing: false })
   }, [rate])
   const voice = useVoiceTake({ rate, setRate, pos, fps })
+  /** The transport runs for a part, and stops when it is taken away. */
+  const playingPart = useRef(false)
   useEffect(() => {
     if (rate !== 0) return
     const t = setTimeout(restAudio, AUDIO_REST_MS)
@@ -791,8 +796,16 @@ export function Preview() {
       const st = useStudio.getState()
       const { range } = st
       const taking = voiceTake(st) !== null
-      const loop = st.loop && !taking
-      const to = taking ? advance(pos.current, by, { from: 0, to: 0 }, 0, false) : advance(pos.current, by, playSpan(range, end), end, loop)
+      let { part } = usePart.getState()
+      // The playhead was put elsewhere: from there on it is the timeline that plays.
+      if (part && (pos.current < part.from || pos.current >= part.to)) {
+        playingPart.current = false
+        endPart()
+        part = null
+      }
+      const loop = st.loop && !taking && !part
+      const span = part ? partSpan(part, end) : playSpan(range, end)
+      const to = taking ? advance(pos.current, by, { from: 0, to: 0 }, 0, false) : advance(pos.current, by, span, end, loop)
       pos.current = to.pos
       if (to.stop) {
         useStudio.getState().setPlayhead(pos.current)
@@ -808,7 +821,7 @@ export function Preview() {
         swapTwins(waiting.current, rate)
       }
       // It is started a little before, so its sound comes in as the old one stops.
-      const left = loop ? loopIn(pos.current, rate, playSpan(range, end), end, fps) : Infinity
+      const left = loop ? loopIn(pos.current, rate, span, end, fps) : Infinity
       if (early && left > 2 * LEAD_SEC) {
         early(true)
         early = null
@@ -839,6 +852,25 @@ export function Preview() {
       cutting?.end(true)
     }
   }, [rate, fps, end])
+
+  // A list's part begins, in place of the one before it, or is taken away.
+  useEffect(() => {
+    if (!part) {
+      if (playingPart.current) setRate(0)
+      playingPart.current = false
+      return
+    }
+    if (locked() || voiceTake(useStudio.getState())) return endPart()
+    playingPart.current = true
+    pos.current = part.from
+    useStudio.getState().setPlayhead(part.from)
+    setRate(usePreviewPrefs.getState().speed)
+  }, [part])
+  useEffect(() => {
+    if (rate !== 0) return
+    playingPart.current = false
+    endPart()
+  }, [rate])
 
   // The control editor shows one still picture: opening it pauses, and while it is open playback is locked (the
   // store refuses playhead moves too). A refused action says why next to the transport.

@@ -8,6 +8,7 @@ import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
+import { pausesEn } from './pauses'
 import { timelinesEn } from './timelines'
 import { saidEn } from './said'
 import { voiceEn } from './voice'
@@ -2290,6 +2291,7 @@ export const en = {
   timelines: timelinesEn,
   voice: voiceEn,
   said: saidEn,
+  pauses: pausesEn,
   projectSettings: projectEn,
   ...alertsEn,
   ...collectionEn,

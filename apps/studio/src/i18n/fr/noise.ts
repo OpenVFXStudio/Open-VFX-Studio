@@ -1,5 +1,6 @@
 // French: the Noise section of the Sound tab (noise.ts).
 import type { noiseEn, noiseJobsEn } from '../noise'
+import type { pausesEn } from '../pauses'
 import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
@@ -40,4 +41,37 @@ export const saidFr: typeof saidEn = {
   unheard: (n) => (n < 2 ? `${n} fichier pas encore écouté` : `${n} fichiers pas encore écoutés`),
   listen: 'Trouver les paroles',
   listening: (n) => (n < 2 ? `Écoute de ${n} fichier…` : `Écoute de ${n} fichiers…`),
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesFr: typeof pausesEn = {
+  title: 'Pauses et euh',
+  where: 'Où',
+  all: 'Toute la timeline',
+  clips: 'Clips choisis',
+  what: 'Quoi',
+  pauses: 'Pauses',
+  ums: 'Euh',
+  atLeast: 'Au moins',
+  breath: 'Souffle gardé',
+  unit: 's',
+  every: 'Tout cocher',
+  ticked: (n, time) => `${n} ${n < 2 ? 'cochée' : 'cochées'} · ${time}`,
+  nothing: 'Rien de coché',
+  pause: 'Pause',
+  pauseAt: (at, time) => `Pause à ${at}, ${time}`,
+  um: (word, at) => `«\u00a0${word}\u00a0» à ${at}`,
+  play: (name) => `Lire\u00a0: ${name}`,
+  stop: (name) => `Arrêter\u00a0: ${name}`,
+  noSound: 'Rien n’a de son ici.',
+  silent: 'Personne ne parle ici.',
+  none: 'Aucune pause aussi longue.',
+  noUms: 'Aucun trouvé. Certains modèles vocaux ne les écrivent pas.',
+  allBreath: 'Rien à couper\u00a0: le souffle a besoin de tout.',
+  more: (n) => `et ${n} de plus`,
+  language: 'Langue',
+  words: 'Mots cherchés',
+  wordsHint: 'Séparés par des virgules',
+  reset: 'Réinitialiser',
+  resetHint: 'Revenir aux premiers mots',
 }

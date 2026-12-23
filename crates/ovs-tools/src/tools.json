@@ -1348,6 +1348,12 @@
           "type": "boolean",
           "description": "The stretches are spoken words, lines or pauses: each edge moves to the quietest place within 0.15 s, never into a word that stays, and the sound gets a frame of fade at the join. Without it the seconds are exact"
         },
+        "breathSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "With words: how much quiet stays between the words at each cut, in seconds (0.3 sounds natural), as far as there is quiet; a stretch that is needed whole for it is left. Without it nothing is left on purpose"
+        },
         "tracks": {
           "type": "array",
           "items": {
@@ -2056,7 +2062,7 @@
   },
   {
     "name": "find_pauses",
-    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed): {tracks: the ones listened to, pauses: [{startSec, endSec, sec}], totalSec, more?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call. A little room is left around the words; a sound without words (a door, a laugh, music) counts as speech, so name the track of the voice when others sound too.",
+    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed), and with fillers the ums and uhs: {tracks: the ones listened to, pauses: [{startSec, endSec, sec, before?, after?}] (before and after: what is said there, when the files' words are known), totalSec, more?, fillers?: [{startSec, endSec, sec, text, before?, after?}], language?, lookedFor?, unheard?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call, with words: true and breathSec. A little room is left around the words; a sound without words (a door, a laugh) counts as speech, so name the track of the voice when others sound too.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2073,17 +2079,53 @@
             "minLength": 1
           },
           "minItems": 1,
-          "description": "The tracks to listen to: id, tag (A1) or name. Default: every track with sound but those that get quieter for others (set_ducking)."
+          "description": "The tracks to listen to: id, tag (A1) or name. Default: every track with sound but music: those that get quieter for others (set_ducking), have their beats marked, or never fall silent while another speaks."
         },
         "startSec": {
           "type": "number",
           "minimum": 0,
-          "description": "Only from here on"
+          "description": "Only from here on (default: the first clip that speaks)"
         },
         "endSec": {
           "type": "number",
           "minimum": 0,
-          "description": "Only up to here"
+          "description": "Only up to here (default: the end of the last clip that speaks)"
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Only while these clips play (item ids)"
+        },
+        "fillers": {
+          "type": "boolean",
+          "description": "Also list the ums: the words of the user's own list (lookedFor in the answer) for the language spoken. It needs the words of the files, which a speech model hears once (unheard: the files that still lack them)"
+        },
+        "fillerWords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Look for these instead of the user's list (\"you know\", \"like\"); whole words, capitals aside"
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "ko",
+            "ja",
+            "zh",
+            "es",
+            "pt",
+            "fr",
+            "de"
+          ],
+          "description": "The language whose list is used. Default: guessed from what is said"
         },
         "sequence": {
           "type": "string",
@@ -5598,7 +5640,8 @@
         },
         "sequence": {
           "type": "string",
-          "description": "For a speech model: the id of the timeline its captions go on (default: the one you work on, see edit_timelines)."
+          "minLength": 1,
+          "description": "For a speech model: the id of the timeline its captions go on, or that has the caption track of wordsOf (default: the one you work on, see edit_timelines)"
         },
         "typed": {
           "type": "string",
@@ -5607,6 +5650,15 @@
             "newTrack"
           ],
           "description": "For a speech model: what the user said to do with captions somebody typed or changed there: replace them, or newTrack to keep both. Ask first; never pick it yourself."
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "For a speech model: captions only under these clips of the file (item ids; default: every clip that plays it)"
         },
         "addons": {
           "type": "array",

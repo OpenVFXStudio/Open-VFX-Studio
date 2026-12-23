@@ -7,6 +7,7 @@ import type { noiseEn, noiseJobsEn } from '../noise'
 import type { spokenEn } from '../spoken'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 import { lead, mid } from './say'
+import type { pausesEn } from '../pauses'
 import type { saidEn } from '../said'
 import type { voiceEn } from '../voice'
 
@@ -188,4 +189,37 @@ export const saidJa: typeof saidEn = {
   unheard: (n) => `まだ聞き取っていないファイル：${n}件`,
   listen: '声を探す',
   listening: (n) => `${n}件のファイルを聞き取っています…`,
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pausesJa: typeof pausesEn = {
+  title: '間とフィラー',
+  where: '探す範囲',
+  all: 'タイムライン全体',
+  clips: '選んだクリップ',
+  what: '探すもの',
+  pauses: '間',
+  ums: 'フィラー',
+  atLeast: '最短の長さ',
+  breath: '残す間',
+  unit: '秒',
+  every: 'すべて選択',
+  ticked: (n, time) => `${n}件を選択 · ${time}`,
+  nothing: '選択なし',
+  pause: '間',
+  pauseAt: (at, time) => `間：${at}、${time}`,
+  um: (word, at) => `「${word}」：${at}`,
+  play: (name) => `再生：${name}`,
+  stop: (name) => `停止：${name}`,
+  noSound: 'ここには音声がありません。',
+  silent: 'ここでは誰も話していません。',
+  none: 'この長さの間はありません。',
+  noUms: '見つかりませんでした。フィラーを書き出さない音声モデルもあります。',
+  allBreath: '残す間より短いため、カットする部分がありません。',
+  more: (n) => `ほか${n}件`,
+  language: '言語',
+  words: '探す言葉',
+  wordsHint: '読点かコンマで区切ります',
+  reset: '元に戻す',
+  resetHint: '最初の言葉に戻します',
 }

@@ -1,6 +1,6 @@
 // 繁體中文（台灣）: recording, recovery, the agent, comments, history, jobs, the preview, sound, the timeline, updates, errors.
 import type { Messages } from '../en'
-import { alerts, collection, cuts, F, filters, noise, project, said, voice } from './parts'
+import { alerts, collection, cuts, F, filters, noise, pauses, project, said, voice } from './parts'
 
 export const work: Pick<
   Messages,
@@ -22,6 +22,7 @@ export const work: Pick<
   | 'noise'
   | 'voice'
   | 'said'
+  | 'pauses'
   | 'projectSettings'
   | 'closing'
   | 'notify'
@@ -606,6 +607,7 @@ export const work: Pick<
   noise,
   voice,
   said,
+  pauses,
   projectSettings: project,
   ...alerts,
   ...collection,

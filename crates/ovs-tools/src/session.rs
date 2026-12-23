@@ -1917,7 +1917,10 @@ impl ToolSession {
         }
         let item = (["item", "from", "picked"].iter())
             .find_map(|k| arg_str(&a, k))
-            .or_else(|| a.get("items")?.get(0)?.as_str().map(str::to_string));
+            .or_else(|| {
+                let several = a.get("items").or_else(|| a.get("clips"))?;
+                several.get(0)?.as_str().map(str::to_string)
+            });
         let of_item = match item {
             Some(id) => {
                 let path = format!("/api/item/{}", enc(&id));
@@ -3959,6 +3962,12 @@ impl ToolSession {
                         return Ok(fail("typed goes with a speech model alone: leave takes and look out."));
                     }
                     body["typed"] = t.clone();
+                }
+                if let Some(v) = a.get("clips").filter(|v| !v.is_null()) {
+                    if takes.is_some() || look.is_some() {
+                        return Ok(fail("clips says where a speech model's captions go: leave takes and look out."));
+                    }
+                    body["clips"] = v.clone();
                 }
                 if let Some(r) = run {
                     body["runId"] = json!(r);

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Preview } from '../src/preview/Preview'
+import { endPart, playPart, usePart } from '../src/preview/part'
 import { usePreviewPrefs } from '../src/preview/prefs'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -82,5 +83,58 @@ describe('the speed beside Play', () => {
     fireEvent.keyDown(speed(), { key: 'ArrowUp' })
     fireEvent.change(speed(), { target: { value: '1.5' } })
     expect(document.activeElement).toBe(speed())
+  })
+})
+
+describe('a part played on its own (part.ts)', () => {
+  let tick: (now: number) => void
+  beforeEach(() => {
+    vi.stubGlobal('requestAnimationFrame', (f: (now: number) => void) => ((tick = f), 1))
+    vi.stubGlobal('cancelAnimationFrame', () => (tick = () => undefined))
+    useStudio.setState({ range: { in: 0, out: 20 }, loop: true, playhead: 150 } as never)
+  })
+  afterEach(() => useStudio.setState({ range: null, loop: false } as never))
+  /** The window's frames, until `sec` seconds have gone by. */
+  const run = (sec: number) => {
+    const from = performance.now()
+    for (let t = 0.05; t <= sec; t += 0.05) act(() => tick(from + t * 1000))
+  }
+
+  it('goes from its start to its end and stops there, whatever loops', () => {
+    render(<Preview />)
+    act(() => playPart({ id: 'a', from: 60, to: 90 }))
+    expect(useStudio.getState()).toMatchObject({ playhead: 60, playing: true })
+    run(0.5)
+    expect(useStudio.getState().playhead).toBeGreaterThan(70)
+    run(1.2)
+    expect(useStudio.getState()).toMatchObject({ playhead: 89, playing: false })
+    expect(usePart.getState().part).toBeNull()
+  })
+
+  it('another one takes its place, and taken away it stops', () => {
+    render(<Preview />)
+    act(() => playPart({ id: 'a', from: 60, to: 90 }))
+    act(() => playPart({ id: 'b', from: 200, to: 230 }))
+    expect(useStudio.getState()).toMatchObject({ playhead: 200, playing: true })
+    act(() => endPart())
+    expect(useStudio.getState().playing).toBe(false)
+  })
+
+  it('pressing Play pauses it, and it is over', () => {
+    render(<Preview />)
+    act(() => playPart({ id: 'a', from: 60, to: 90 }))
+    fireEvent.click(screen.getByTestId('btn-play'))
+    expect(useStudio.getState().playing).toBe(false)
+    expect(usePart.getState().part).toBeNull()
+  })
+
+  it('the playhead put elsewhere: the timeline plays on from there', () => {
+    render(<Preview />)
+    act(() => playPart({ id: 'a', from: 60, to: 90 }))
+    act(() => useStudio.getState().setPlayhead(150))
+    run(0.3)
+    expect(usePart.getState().part).toBeNull()
+    expect(useStudio.getState().playing).toBe(true)
+    expect(useStudio.getState().playhead).toBeGreaterThan(150)
   })
 })

@@ -6,6 +6,7 @@ import { spokenKo } from './spoken'
 import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
+import { pausesKo } from './pauses'
 import { timelinesKo } from './timelines'
 import { saidKo } from './said'
 import { voiceKo } from './voice'
@@ -2144,6 +2145,7 @@ export const ko: Messages = {
   timelines: timelinesKo,
   voice: voiceKo,
   said: saidKo,
+  pauses: pausesKo,
   projectSettings: projectKo,
   ...alertsKo,
   ...collectionKo,

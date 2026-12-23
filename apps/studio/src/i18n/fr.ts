@@ -7,7 +7,7 @@ import { collectionFr } from './fr/collection'
 import { cutsFr } from './fr/cuts'
 import { filtersFr } from './fr/filters'
 import { needsFr } from './fr/needs'
-import { noiseFr, noiseJobsFr, saidFr, voiceFr } from './fr/noise'
+import { noiseFr, noiseJobsFr, pausesFr, saidFr, voiceFr } from './fr/noise'
 import { timelinesFr } from './timelines'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
@@ -2150,6 +2150,7 @@ export const fr: Messages = {
   timelines: timelinesFr,
   voice: voiceFr,
   said: saidFr,
+  pauses: pausesFr,
   projectSettings: projectFr,
   ...alertsFr,
   ...collectionFr,

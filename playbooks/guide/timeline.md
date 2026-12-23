@@ -6,6 +6,12 @@
 - **Take a sentence, a pause or a mistake out:** `cut_range(ranges: [{startSec, endSec}, …], words: true)`, with a caption line's times
   from `get_timeline`. `words` moves each edge to the quietest place within 0.15 s, so no word is bitten; leave it out when the user gave exact times. It cuts through every track that follows cuts, trims or splits what lies there and closes the gap, all as one undo. Give every stretch
   of the pass in one call, with the times as they are before it. The words of a caption that is only partly cut stay: change them with `apply_ops` (`setItem`, `patch: {text}`).
+- **Pauses and ums:** `find_pauses` lists the pauses from the sound itself, with what is said before and after; `clips` looks only in
+  some clips. `fillers: true` adds the ums, by the user's own list for the language spoken (or `fillerWords`). They need the words of the
+  files: those under `unheard` have none yet, and `generate({model, inputs, wordsOf: "file"})` with a speech model gets them. Some speech
+  models leave ums out of what they write, so none found does not mean none said. It cuts nothing. Tell the user what there is and let
+  them pick, or say that they can hear and tick each one themselves in Clip > Pauses and ums. Then all of the picked ones in one
+  `cut_range` with `words: true` and `breathSec: 0.3`: a cut without a breath sounds chopped. Leave music out with `tracks`.
 - **Take a part out:** `split_item` at both ends of the part (the clip, and its linked sound at the same times), then
   `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every track that
   follows cuts (all but locked ones and those with `ripple: false`), with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
