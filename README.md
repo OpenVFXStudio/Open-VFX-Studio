@@ -5,7 +5,7 @@
 <h1 align="center">Open VFX Studio (OVS)</h1>
 
 <p align="center">
-  A free, open-source video editor for Windows. <b>Your own AI agent</b> edits with you, and <b>open-source AI models</b> make
+  A free, open-source video editor for Windows and Mac. <b>Your own AI agent</b> edits with you, and <b>open-source AI models</b> make
   pictures, video and sound on your own GPU.
 </p>
 
@@ -26,7 +26,7 @@
   <a href="https://www.patreon.com/c/openvfxstudio"><img src=".github/readme/btn-support.png" alt="Support on Patreon" height="64"></a>
 </p>
 
-<p align="center">🪟 Windows 10/11 · 🟢 NVIDIA for image and video models · 💻 no GPU: light models on the CPU · 💸 free, forever<br>
+<p align="center">🪟 Windows 10/11 · 🍎 Mac with Apple silicon · 🟢 NVIDIA for image and video models · 💻 no GPU: light models on the CPU · 💸 free, forever<br>
 <a href="#-what-you-need">What you need</a></p>
 
 <br>
@@ -40,7 +40,7 @@ Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open
 
 <br>
 
-Open VFX Studio is a free, open-source **video editor** for Windows. You edit by hand, or tell your own AI agent (Claude
+Open VFX Studio is a free, open-source **video editor** for Windows and Mac. You edit by hand, or tell your own AI agent (Claude
 Code, Codex, Antigravity or a local LLM) what you want: it works with you on the same timeline. Image, video, music and
 voice models from Hugging Face run on **your own graphics card**, with no nodes: the agent picks the right one, installs it
 and runs it. No credits, no price per picture or per second of video, and you can make as much as you like.
@@ -167,14 +167,15 @@ in front of your titles. These use models from the library; green screen and mas
 
 |  | ✅ Today | 🔜 Coming soon |
 | --- | --- | --- |
-| **Operating system** | 🪟 Windows 10 / 11 | 🍎 macOS · 🐧 Linux |
+| **Operating system** | 🪟 Windows 10 / 11<br>🍎 macOS 13 or newer, Apple silicon | 🐧 Linux |
 | **Graphics (local models)** | 🟢 NVIDIA: image, video and all other models, as far as the card's memory goes<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA | Apple silicon · AMD Radeon · Intel Arc |
 | **Agents** | **Chat in OVS**: Claude Code · Codex · any agent that speaks ACP<br>**In your own app**: Claude Code (desktop app and terminal) · Codex · Antigravity · any MCP client | |
 | **Cloud models** | | ☁️ Paid image, video and voice models with your own API keys, price shown before anything runs |
 
 ### 🧾 What you need
 
-- **To edit by hand:** Windows 10 or 11 (64-bit, x64). No graphics card, account or model.
+- **To edit by hand:** Windows 10 or 11 (64-bit, x64), or a Mac with Apple silicon (M1 or newer) and macOS 13 or newer. No graphics card, account or model.
+<!-- open: which models run on a Mac: say it here and in the table above once one ran on the chip and the adapters were tried -->
 - **To have an agent edit:** the agent's own account. Claude Code needs a paid Claude plan or an API key; a free Claude account does
   not include it. Codex works with a ChatGPT account, and how much you can use depends on your plan.
 - **To use AI models:** room on your disk. The first one also brings Python and PyTorch: about 3 GB to download, 5 GB on
@@ -184,7 +185,7 @@ in front of your titles. These use models from the library; green screen and mas
 ## 🚀 Get started
 
 The easiest way: send your agent the sentence at the top of this page, and it does all of this.
-By hand:
+By hand, on Windows ([on a Mac](#-on-a-mac) only the first step differs):
 
 1. ⬇️ **Download** `Open-VFX-Studio-Setup-<version>.exe` from the
    [latest release](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest) and run it. It installs for
@@ -203,13 +204,26 @@ By hand:
 4. 💬 **Ask for something**, for example: "Add a 3-second title 'Launch day' at the start." The edit appears live on
    your timeline.
 
-🔄 OVS keeps itself up to date: it downloads a new version in the background, tells you, and installs it when you press
+🔄 On Windows, OVS keeps itself up to date: it downloads a new version in the background, tells you, and installs it when you press
 **Update** or close OVS. Turn on **Get beta versions** in Settings to try new features early.
 
 ↩️ **Back to an older version:** copy your project folders first. Turn off **Check for updates automatically** in Settings,
 close OVS, and run the older installer from [Releases](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases) without uninstalling. An older
 version cannot open a project that uses newer tools. 0.1.9 and older can no longer download FFmpeg: they only work with
 video on a PC that had one of them before and still has its `.ovs\runtime\ffmpeg` folder.
+
+### 🍎 On a Mac
+
+<!-- open: these steps come from macOS's own texts; go through them once by hand before publishing -->
+
+1. Download `Open-VFX-Studio-<version>-arm64.dmg` from the [latest release](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest), open it and
+   drag **Open VFX Studio** onto **Applications**.
+2. Open it from Applications. OVS has no Apple certificate, so macOS says it could not verify the app. Press **Done**, not Move to Trash.
+3. Open **System Settings › Privacy & Security**, scroll down to the line about Open VFX Studio and press **Open Anyway**, then confirm with your
+   Mac's password. After that it opens like any other app.
+
+A Mac does not update OVS by itself: OVS tells you when there is a new version, and the button opens its download page. Steps 2 and 3 come again with
+each version, and macOS may ask again for the screen, the microphone and the camera.
 
 ## 🔌 Use your agent in its own app (MCP)
 
@@ -292,19 +306,19 @@ supporter-only.
 
 ## 📦 Download
 
-The Windows installer is on the [Releases](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases) page (public
-beta). The installed app updates itself from the same page.
+The Windows installer and the Mac disk image are on the [Releases](https://github.com/OpenVFXStudio/Open-VFX-Studio/releases) page (public
+beta). On Windows the installed app updates itself from the same page.
 
 ### 🔏 Code signing policy
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
 [SignPath Foundation](https://signpath.org). **Applied for, coming soon**: until it is granted, the installer is
-unsigned.
+unsigned. The Mac app has no Apple certificate.
 
 - Committers and reviewers: [Josh Cho](https://github.com/joshcho96)
 - Approvers: [Josh Cho](https://github.com/joshcho96)
 
-Only installers built by this repository's release workflow from a tagged commit are signed.
+Only Windows installers built by this repository's release workflow from a tagged commit are signed.
 
 🔒 **Privacy.** OVS sends no usage data. It connects to the internet to check this repository for app updates, to search
 Hugging Face and sign in there if you want to, and to download what it needs: the models and add-ons you pick, its own
