@@ -1783,6 +1783,20 @@ async fn a_first_install_needs_disk_for_the_environment() {
         .json();
     assert_eq!(disk(&r)["needGb"], 33.5);
     assert_eq!(disk(&r)["envGb"], 3.5);
+    // The card says what comes: its files and the packages as they weigh, not the room they take.
+    let download = |r: &Value| {
+        let c = (r["cards"].as_array().unwrap().iter())
+            .find(|c| c["id"] == "big-test")
+            .unwrap();
+        c["download"].clone()
+    };
+    let first = download(&r);
+    let packages = first["packagesGb"].as_f64().unwrap();
+    assert!(packages > 0.1, "{first}");
+    assert!(
+        (first["gb"].as_f64().unwrap() - 30.0 - packages).abs() < 0.01,
+        "{first}"
+    );
     let job = s
         .core
         .api("POST", "/api/models/whisper-test/install", None)
@@ -2774,17 +2788,11 @@ async fn agent_cannot_install_unverified_without_approval() {
         .json();
     let a = list["approvals"][0].clone();
     assert_eq!(
-        (
-            a["repo"].as_str(),
-            a["client"].as_str(),
-            a["sizeGb"].as_f64()
-        ),
-        (
-            Some("facebook/sam2.1-hiera-large"),
-            Some("claude"),
-            Some(0.9)
-        )
+        (a["repo"].as_str(), a["client"].as_str(),),
+        (Some("facebook/sam2.1-hiera-large"), Some("claude"))
     );
+    // All that a yes fetches: the model's 0.9 GB and the engine's Python packages, none of which is here.
+    assert!(a["sizeGb"].as_f64().unwrap() > 1.0, "{a}");
     // Asking twice does not stack requests.
     s.core
         .api(
