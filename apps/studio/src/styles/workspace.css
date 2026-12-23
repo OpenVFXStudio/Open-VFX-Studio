@@ -5,7 +5,7 @@
   min-height: 0;
   display: grid;
   gap: 2px;
-  --rail: 60px;
+  --rail: 63px;
   /* The viewer keeps 360 px: the panels beside it give way first, down to their least. */
   grid-template-columns: var(--rail) minmax(240px, var(--library-w)) minmax(360px, 1fr) minmax(280px, var(--inspector-w));
   /* The timeline's share of the window; the viewer always keeps 220 px. */

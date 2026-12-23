@@ -1,5 +1,7 @@
 // The language choice (System, English, 한국어…): kept per user like the theme (theme.ts). System follows the OS
 // languages and falls back to English. No store import here, so the store can read the saved choice.
+import { isMac } from '../system'
+import { forComputer } from './computer'
 import { de } from './de'
 import { en, type Messages } from './en'
 import { es } from './es'
@@ -27,7 +29,7 @@ const DICTIONARIES = {
 export type Lang = keyof typeof DICTIONARIES
 export type LangPref = 'system' | Lang
 
-export const MESSAGES: Record<Lang, Messages> = DICTIONARIES
+export const MESSAGES: Record<Lang, Messages> = forComputer(DICTIONARIES, isMac)
 
 /** Every language OVS has, by its own name: those with a dictionary, so a half finished one cannot be picked. */
 export const LANGUAGES: readonly { id: Lang; name: string }[] = KNOWN.flatMap((l) => (l.id in DICTIONARIES ? [{ id: l.id as Lang, name: l.name }] : []))

@@ -9,6 +9,7 @@ import { edit, lineNow, sequenceNow } from './edit'
 import { Icon } from './Icon'
 import { joinLine, lineTime, nextLine, parseTime, retime, setText, splitLine, type Line } from './lines'
 import { useWordsKept } from './waiting'
+import { withKey } from '../timeline/commands'
 
 type Props = {
   line: Line
@@ -141,7 +142,7 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
         {tag && <span className="words-tag">{tag}</span>}
         <span className="words-spring" />
         {/* The text cursor stays where it is while these are pressed. */}
-        <button type="button" className="words-icon small" disabled={held} title={`${w.split} (Ctrl+Enter)`} aria-label={w.split} data-keeps-cursor="" onMouseDown={(e) => e.preventDefault()} onClick={split}>
+        <button type="button" className="words-icon small" disabled={held} title={withKey(w.split, 'mod+enter')} aria-label={w.split} data-keeps-cursor="" onMouseDown={(e) => e.preventDefault()} onClick={split}>
           <Icon name="split" />
         </button>
         <button type="button" className="words-icon small" disabled={held || nextLine(line) === null} title={w.join} aria-label={w.join} data-keeps-cursor="" onMouseDown={(e) => e.preventDefault()} onClick={() => act(joinLine, 'joinLine')}>

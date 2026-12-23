@@ -33,8 +33,8 @@ import { timelineView } from './viewHandle'
 import { canVoice, toggleVoice } from '../voice/take'
 import { voiceTake } from '../voice/taking'
 import { openPauses } from '../pauses/state'
+import { isMac } from '../system'
 
-export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 /** The MenuBar opens the list of shortcuts on it. */
 export const SHOW_SHORTCUTS = 'ovs:show-shortcuts'
 
@@ -203,12 +203,13 @@ export const command = (id: CommandId): Command => BY_ID.get(id)!
 /** A command that is not there now: Close project's key outside the desktop app, Record without a recorder. */
 const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' || c.id === 'recordVoice' ? !canRecord() : false)
 
-const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', home: 'Home', end: 'End', pageup: 'PgUp', pagedown: 'PgDn', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' }
+const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', enter: 'Enter', escape: 'Esc', home: 'Home', end: 'End', pageup: 'PgUp', pagedown: 'PgDn', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' }
 /** A key as it is written: 'mod+shift+z' is Ctrl+Shift+Z, or ⇧⌘Z on a Mac. */
 export function keyLabel(spec: string, mac = isMac): string {
   const parts = spec.split('+')
   const key = parts.pop()!
-  const name = NAMES[key] ?? key.toUpperCase()
+  // A Mac's own sign for its delete key; Del is not on it.
+  const name = mac && key === 'delete' ? '⌫' : (NAMES[key] ?? key.toUpperCase())
   if (mac) return `${parts.includes('alt') ? '⌥' : ''}${parts.includes('shift') ? '⇧' : ''}${parts.includes('mod') ? '⌘' : ''}${name}`
   return [...(parts.includes('mod') ? ['Ctrl'] : []), ...(parts.includes('shift') ? ['Shift'] : []), ...(parts.includes('alt') ? ['Alt'] : []), name].join('+')
 }

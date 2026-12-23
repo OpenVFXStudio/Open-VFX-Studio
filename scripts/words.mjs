@@ -92,6 +92,8 @@ async function load() {
     platform: 'node',
     format: 'esm',
     charset: 'utf8',
+    // The words as they are written, also when this runs on a Mac (i18n/computer.ts changes them there).
+    define: { 'navigator.platform': '""' },
   })
   const { MESSAGES, shellWords } = await import(`data:text/javascript;base64,${Buffer.from(r.outputFiles[0].contents).toString('base64')}`)
   return { english: texts({ studio: MESSAGES.en, shell: shellWords('en'), page: page('en') }), langs: Object.keys(MESSAGES).filter((l) => l !== 'en') }
