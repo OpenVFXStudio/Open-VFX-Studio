@@ -22,7 +22,7 @@ use crate::events::EventBus;
 use crate::jobs::{hex, random_bytes};
 use crate::mcp_launch::McpLaunchOpts;
 use crate::process::{Spawner, real_spawner};
-use crate::secrets::{KeychainSecrets, Secrets};
+use crate::secrets::Secrets;
 use crate::service::{ProjectService, ServiceOpts};
 use crate::session::{Session, remove_session, write_session};
 
@@ -306,10 +306,10 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
             .with_families_dir(resolve_families()),
         )
     });
-    let secrets: Arc<dyn Secrets> = opts
-        .secrets
-        .clone()
-        .unwrap_or_else(|| Arc::new(KeychainSecrets));
+    let secrets: Arc<dyn Secrets> = opts.secrets.clone().unwrap_or_else(|| {
+        let place = std::env::var(crate::secrets::PLACE_ENV).ok();
+        crate::secrets::store(place.as_deref())
+    });
     models.use_secrets(secrets.clone());
     // What add-on jobs of an earlier run left half done. Only when no other core runs on this home (its jobs may be
     // using them); before anything is served, so no job of this core has started.
