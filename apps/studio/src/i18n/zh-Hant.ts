@@ -2,6 +2,7 @@
 // Taiwan, never converted from Simplified. The texts are in zh-Hant/, in the order of en.ts.
 import type { Messages } from './en'
 import { timelinesZhHant as timelines } from './timelines'
+import { pastedZhHant as pasted } from './pasted'
 import { kept } from './zh-Hant/kept'
 import { models } from './zh-Hant/models'
 import { picture } from './zh-Hant/picture'
@@ -9,4 +10,4 @@ import { start } from './zh-Hant/start'
 import { storage } from './zh-Hant/storage'
 import { work } from './zh-Hant/work'
 
-export const zhHant: Messages = { ...start, ...picture, ...models, ...kept, ...work, ...storage, timelines }
+export const zhHant: Messages = { ...start, ...picture, ...models, ...kept, ...work, ...storage, pasted, timelines }

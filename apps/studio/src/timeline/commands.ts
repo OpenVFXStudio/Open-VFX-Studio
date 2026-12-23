@@ -23,6 +23,8 @@ import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRan
 import { putDefaultCut } from './cuts'
 import { canChangeTimelines, newTimeline, stepTimeline } from './timelines'
 import type { EditSwitch, Tool } from './tools'
+import { canExchange, exchangeWithFile } from './exchange'
+import { canPasteSettings, openPasteSettings } from './pasteSettings'
 import { timelineView } from './viewHandle'
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -122,6 +124,7 @@ export const COMMANDS = [
   { id: 'cut', group: 'edit', timeline: true, title: (m) => m.commands.cut, keys: ['mod+x'], enabled: chosen, run: act.cut },
   { id: 'copy', group: 'edit', timeline: true, title: (m) => m.commands.copy, keys: ['mod+c'], enabled: (s) => shows(s) && s.selection.length > 0, run: () => void act.copy() },
   { id: 'paste', group: 'edit', timeline: true, title: (m) => m.commands.paste, keys: ['mod+v'], enabled: (s) => act.canEdit(s) && s.clipboard !== null, run: () => act.paste() },
+  { id: 'pasteSettings', group: 'edit', timeline: true, title: (m) => m.pasted.command, keys: ['alt+v'], enabled: canPasteSettings, run: openPasteSettings },
   { id: 'duplicate', group: 'edit', timeline: true, title: (m) => m.commands.duplicate, keys: ['mod+d'], enabled: chosen, run: act.duplicate },
   { id: 'delete', group: 'edit', timeline: true, title: (m) => m.commands.delete, keys: ['delete', 'backspace'], enabled: act.canEdit, idle: (s) => !chosenOrCut(s), run: () => act.remove() },
   { id: 'deleteClose', group: 'edit', timeline: true, title: (m) => m.commands.deleteClose, keys: ['shift+delete', 'shift+backspace'], enabled: act.canEdit, idle: (s) => !chosenOrCut(s) && !act.inGap(s), run: () => act.remove(true) },
@@ -132,6 +135,7 @@ export const COMMANDS = [
   { id: 'trimBefore', group: 'clip', timeline: true, title: (m) => m.commands.trimBefore, keys: ['q'], enabled: act.canEdit, idle: (s) => !act.overClip(s), run: () => act.trimHere('start') },
   { id: 'trimAfter', group: 'clip', timeline: true, title: (m) => m.commands.trimAfter, keys: ['w'], enabled: act.canEdit, idle: (s) => !act.overClip(s), run: () => act.trimHere('end') },
   { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
+  { id: 'exchange', group: 'clip', timeline: true, title: (m) => m.pasted.exchange.command, enabled: canExchange, run: () => void exchangeWithFile() },
   { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },
   { id: 'link', group: 'clip', timeline: true, title: (m) => m.commands.link, keys: ['mod+l'], enabled: act.canLink, run: act.link },
   { id: 'unlink', group: 'clip', timeline: true, title: (m) => m.commands.unlink, keys: ['mod+shift+l'], enabled: act.canUnlink, run: act.unlink },

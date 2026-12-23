@@ -6,5 +6,6 @@ import { editorEs } from './es/editor'
 import { modelsEs } from './es/models'
 import { storageEs } from './es/storage'
 import { timelinesEs as timelines } from './timelines'
+import { pastedEs } from './pasted'
 
-export const es: Messages = { ...editorEs, ...modelsEs, ...appEs, ...storageEs, timelines }
+export const es: Messages = { ...editorEs, ...modelsEs, ...appEs, ...storageEs, pasted: pastedEs, timelines }
