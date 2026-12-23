@@ -224,7 +224,7 @@ fn no_more_is_read_than_the_entry_says() {
     assert!(got(&site, &|_, _| true, 4999).is_err());
     // Also of a server that does not say how much is coming.
     let mut endless = b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n".to_vec();
-    endless.extend([7; 900_000]);
+    endless.extend(vec![7; 900_000]);
     let (site, _) = serve(endless);
     let mut out = Vec::new();
     assert!(
@@ -423,10 +423,10 @@ async fn it_moves_with_the_models_folder() {
 }
 
 /// What a stopped install read so far is no file of the model.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_download_can_be_stopped() {
+#[test]
+fn a_download_can_be_stopped() {
     let kept = Mutex::new(0);
-    let (site, _) = serve(body(&[7; 900_000]));
+    let (site, _) = serve(body(&vec![7; 900_000]));
     let mut out = Vec::new();
     let e = HttpFetch
         .get_into(&site, &|_, _| true, 1_000_000, &mut out, &|n| {

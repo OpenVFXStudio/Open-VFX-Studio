@@ -10,7 +10,6 @@
 //!   where a repository's name stands otherwise (`install::repos_of`, [`super::storage`]).
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -117,7 +116,8 @@ pub fn page_of(r: &Recipe) -> Option<String> {
 
 /// The folder of the file with this [`key`]; `None`: it is the name of a repository.
 pub(super) fn folder_of(paths: &Paths, key: &str) -> Option<PathBuf> {
-    let sha = key.strip_prefix(KEY)?;
+    // Nothing but a SHA-256: an empty name would be the folder of them all.
+    let sha = key.strip_prefix(KEY).filter(|s| is_sha256(s))?;
     Some(paths.downloads().files.join(sha))
 }
 
