@@ -246,7 +246,7 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const stop = () => (e.preventDefault(), e.stopPropagation())
-      if (press.current && e.key === 'Escape') {
+      if (press.current && e.key === 'Escape' && !e.defaultPrevented) {
         now.current.letGo()
         return stop()
       }

@@ -11,6 +11,7 @@ import { Choice, FontRow, NumberRow, Row } from './rows'
 import type { SceneItem } from '@ovs/project'
 import { othersOf, useChosen } from '../workspace/together'
 import { sceneIn, setSceneProps, useSceneCard, useSceneCards } from './sceneText'
+import { placeOf, useWordsKept } from './waiting'
 import '../styles/words.css'
 
 export { forgetHeaders } from './sceneText'
@@ -25,6 +26,7 @@ export function TextFields() {
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const id = useStudio((s) => s.selection[0])
   const busy = useStudio(agentBusy)
+  const place = useStudio(placeOf)
   const on = sceneIn(seq, id)
   const card = useSceneCard(on?.item.src)
   useChosen()
@@ -67,7 +69,7 @@ export function TextFields() {
     const text = typeof v === 'string' ? v : ''
     switch (f.kind) {
       case 'text':
-        return <TextRow key={`${item.id} ${f.name}`} label={label} value={text} lines={f.lines ?? 1} held={held} onLive={(t) => live(f, t)} onChange={(t) => set(f, t)} onLeave={() => setDraft(null)} />
+        return <TextRow key={`${place} ${item.id} ${f.name}`} field={{ item: item.id, prop: f.name }} label={label} value={text} lines={f.lines ?? 1} held={held} onLive={(t) => live(f, t)} onChange={(t) => set(f, t)} onLeave={() => setDraft(null)} />
       case 'number':
         return <NumberRow key={`${item.id} ${f.name}`} label={label} value={typeof v === 'number' ? v : f.min} min={f.min} max={f.max} step={f.step ?? 1} unit={f.unit === 's' ? m.seconds : f.unit} held={held} mixed={mixed(f)} onLive={(n) => live(f, n)} onChange={(n, by) => set(f, n, by)} />
       case 'font':
@@ -116,8 +118,9 @@ export function TextFields() {
 }
 
 /** Words over the whole width; kept when the focus leaves them (or Enter, in one line). Escape puts back what was there. */
-function TextRow({ label, value, lines, held, onLive, onChange, onLeave }: { label: string; value: string; lines: number; held: boolean; onLive(v: string): void; onChange(v: string): void; onLeave(): void }) {
+function TextRow({ field, label, value, lines, held, onLive, onChange, onLeave }: { field: { item: string; prop: string }; label: string; value: string; lines: number; held: boolean; onLive(v: string): void; onChange(v: string): void; onLeave(): void }) {
   const [draft, setText] = useState<string | null>(null)
+  useWordsKept(field, () => (draft === value ? null : draft))
   const save = () => {
     const changed = draft !== null && draft !== value
     // An agent works: what was typed waits here.

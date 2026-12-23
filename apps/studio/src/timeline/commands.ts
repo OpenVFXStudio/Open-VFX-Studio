@@ -322,6 +322,8 @@ export function onCommandKey(e: KeyboardEvent): void {
     if (!c.timeline) e.preventDefault()
     return
   }
+  // The viewer shows a file: the timeline's clip is not what is looked at.
+  if ((c.id === 'delete' || c.id === 'deleteClose') && fileShown() && inside(e.target, '[data-testid="preview"]')) return e.preventDefault()
   if (c.timeline) {
     // In a panel the browser would mark every word of the window.
     if (c.id === 'selectAll') e.preventDefault()
