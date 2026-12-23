@@ -207,8 +207,8 @@ async fn can_upscale(State(app): State<AppState>, uri: axum::http::Uri) -> J {
     )?))
 }
 
-/// `{item, sequence?, size?: "project"|"2x"|"4x", model?, actor?, runId?}` → the job; `{applied, asset, model}` at once when the
-/// same was made before.
+/// `{item, sequence?, size?: "project"|"2x"|"4x", model?, actor?, runId?}` → the job; `{applied, asset, model, takenOff?,
+/// note?}` at once when the same was made before.
 async fn upscale(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let item = f.str("item")?;

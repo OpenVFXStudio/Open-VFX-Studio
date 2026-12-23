@@ -3,12 +3,16 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ovs_project::{Actor, AssetKind};
+use ovs_media::TempDir;
+use ovs_project::{Actor, ApplyOpts, AssetKind, Item, State};
+use ovs_render::smooth::SmoothReq;
+use ovs_render::tone::ClipSoundReq;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{Found, MadeFor, ffmpeg_within};
 use crate::errors::{ApiError, ApiResult};
+use crate::import::resolve;
 use crate::jobs::JobError;
 use crate::landing::{Edit, Landing, What, or_wait};
 use crate::models::folder_look::{drives, free_at};
@@ -108,6 +112,7 @@ impl New {
             .ok_or_else(|| ApiError::internal("the new file was not imported"))?;
         // It is in the project from here on: what comes next is not tried again another time.
         let from = (&new.id[..], self.from_sec);
+        carry_sound(svc, project, &self.made_for, from).await;
         switch(
             svc,
             project,
@@ -120,7 +125,76 @@ impl New {
     }
 }
 
-/// The clip shows the asset `new`, which starts at second `from_sec` of its old source, as one edit named `label`.
+/// The asset `new` has the sound of the clip's source from second `from_sec` on: what Remove noise made of it goes along, so
+/// that the clip can keep it. Where that cannot be done [`switch`] takes it off.
+pub(super) async fn carry_sound(
+    svc: &ProjectService,
+    project: &Path,
+    clip: &MadeFor,
+    (new, from_sec): (&str, f64),
+) {
+    let Ok(Some(now)) = clip.find(svc, project) else {
+        return;
+    };
+    let Ok((dir, state)) = svc.require_in(project) else {
+        return;
+    };
+    let Some(a) = state.project.assets.get(new) else {
+        return;
+    };
+    let req = ClipSoundReq::of(&state, &now.clip, now.src_path.clone());
+    let Some(req) = req.filter(|r| r.tone.is_some_and(|t| t.clean.is_some())) else {
+        return;
+    };
+    let (file, long) = (resolve(&dir, &a.path), a.duration_frames as f64 / now.fps);
+    let work = TempDir::new_in(&dir.join("cache").join("sound"), "carry").await;
+    if let Ok(work) = work {
+        let part = (from_sec, long);
+        let _ = ovs_render::clean::carry(&req, &dir, &file, part, work.path()).await;
+    }
+}
+
+/// What of the clip `item` after `ops` was made for its old file and is not there for the new one: its name in the answer,
+/// for an agent, and the patch that takes it off.
+fn left_behind(
+    svc: &ProjectService,
+    project: &Path,
+    (sequence, item): (&str, &str),
+    ops: &[Value],
+    actor: &Actor,
+) -> Vec<(&'static str, &'static str, Value)> {
+    let Ok((dir, state)) = svc.require_in(project) else {
+        return vec![];
+    };
+    // An edit that cannot be made says so itself.
+    let mut next = State::clone(&state);
+    if ovs_project::apply_json(&mut next, actor, ops, ApplyOpts::default()).is_err() {
+        return vec![];
+    }
+    let items = (next.sequences.get(sequence).into_iter()).flat_map(|q| &q.tracks);
+    let Some(Item::Clip(c)) = (items.flat_map(|t| &t.items)).find(|i| i.id() == item) else {
+        return vec![];
+    };
+    let Some(a) = next.project.assets.get(&c.asset) else {
+        return vec![];
+    };
+    let mut off = vec![];
+    let sound = ClipSoundReq::of(&next, c, resolve(&dir, &a.path));
+    if sound.is_some_and(|r| ovs_render::clean::of(&r, &dir).is_err()) {
+        let patch = json!({ "sound": { "clean": 0, "oneVoice": null } });
+        off.push(("noise", "noise removal (remove_noise)", patch));
+    }
+    let slow = SmoothReq::on(&next, c, &dir.to_string_lossy());
+    if slow.is_some_and(|r| !matches!(r.find(&dir), Ok(Some(_)))) {
+        let patch = json!({ "smooth": null });
+        off.push(("smooth", "smooth slow motion (set_speed)", patch));
+    }
+    off
+}
+
+/// The clip shows the asset `new`, which starts at second `from_sec` of its old source, as one edit named `label`; in its run
+/// while that is open. What was made for the old file and cannot stay goes in the same edit: `takenOff` (`noise`, `smooth`)
+/// and a `note` say so. Blocking.
 pub(super) fn switch(
     svc: &ProjectService,
     project: &Path,
@@ -159,11 +233,25 @@ pub(super) fn switch(
             None => patch["mask"] = Value::Null,
         }
     }
-    ops.push(json!({ "op": "setItem", "sequence": now.sequence, "item": c.id, "patch": patch }));
-    match svc.apply_in(project, &ops, actor, run_id, Some(label)) {
-        Ok(_) => Ok(json!({ "applied": true, "asset": new })),
-        Err(e) => not(&e.message),
+    let set = |patch: &Value| json!({ "op": "setItem", "sequence": now.sequence, "item": c.id, "patch": patch });
+    ops.push(set(&patch));
+    let off = left_behind(svc, project, (&now.sequence, &c.id), &ops, actor);
+    ops.extend(off.iter().map(|(_, _, patch)| set(patch)));
+    // Whoever asked wanted it on the clip: it goes there after its run ended, too.
+    let run = svc.open_run(run_id);
+    if let Err(e) = svc.apply_in(project, &ops, actor, run.as_deref(), Some(label)) {
+        return not(&e.message);
     }
+    let mut out = json!({ "applied": true, "asset": new });
+    if !off.is_empty() {
+        let names: Vec<_> = off.iter().map(|(_, name, _)| *name).collect();
+        out["takenOff"] = off.iter().map(|(k, _, _)| *k).collect();
+        out["note"] = json!(format!(
+            "Taken off, since it was made for the old file: {}.",
+            names.join(", ")
+        ));
+    }
+    Ok(out)
 }
 
 /// The mask asset `mask` as a mask of the asset `new`, whose source time is the old one less `shift_sec`: a new asset record

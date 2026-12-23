@@ -134,7 +134,7 @@ fn refused(f: &Found, size: Size, alpha: bool) -> ApiError {
     })
 }
 
-/// Upscale: the job, or at once `{applied, asset, model}` when the same model made the same before. Blocking.
+/// Upscale: the job, or at once `{applied, asset, model, takenOff?, note?}` when the same model made the same before. Blocking.
 #[allow(clippy::too_many_arguments)]
 pub fn start(
     m: Arc<Models>,
@@ -154,15 +154,14 @@ pub fn start(
     let by = version(&r);
     if let Some((asset, from)) = made_before(&dir, &state, &f, &by, to) {
         let run = run_id.as_deref();
-        let done = new_file::switch(
+        let clip = f.made_for();
+        tokio::runtime::Handle::current().block_on(new_file::carry_sound(
             &svc,
             &dir,
-            &f.made_for(),
+            &clip,
             (asset, from),
-            "Upscale",
-            &actor,
-            run,
-        )?;
+        ));
+        let done = new_file::switch(&svc, &dir, &clip, (asset, from), "Upscale", &actor, run)?;
         return Ok(made_with(done, &r));
     }
     let over = parts::range(&f);

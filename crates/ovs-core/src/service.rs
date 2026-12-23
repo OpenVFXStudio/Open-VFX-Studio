@@ -40,7 +40,7 @@ const CLOSE_WAIT: Duration = Duration::from_millis(2500);
 pub fn system_actor() -> Actor {
     Actor {
         kind: ActorKind::Agent,
-        name: "ovs-core".into(),
+        name: ovs_project::history::OWN_NAME.into(),
     }
 }
 

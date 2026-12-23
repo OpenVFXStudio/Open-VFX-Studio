@@ -212,6 +212,35 @@ async fn a_clip_is_matched_to_another_and_the_scopes_agree() {
         let r = core.post("/api/colour/match", body.clone()).await;
         assert_eq!(r.status, status, "{body}: {}", r.text());
     }
+
+    // The same on another timeline, while the main one has no video track.
+    let ask = json!({ "do": "duplicate", "timeline": seq, "name": "둘째", "actor": human() });
+    let r = core.post("/api/timelines", ask).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let p = core.get("/api/project").await.json();
+    let ids = p["project"]["sequenceIds"].as_array().unwrap();
+    let other = ids.iter().find(|id| **id != seq[..]).unwrap();
+    let t = (core.get(&format!("/api/sequence/{}", other.as_str().unwrap()))).await;
+    let t = t.json();
+    let on = |name: &str| {
+        let tracks = t["tracks"].as_array().unwrap().iter();
+        let mut items = tracks.flat_map(|t| t["items"].as_array().unwrap());
+        items
+            .find(|i| i["start"] == if name == "two" { 30 } else { 0 })
+            .unwrap()["id"]
+            .clone()
+    };
+    let gone: Vec<Value> = (s["tracks"].as_array().unwrap().iter())
+        .filter(|t| t["kind"] == "video")
+        .map(|t| json!({ "op": "removeTrack", "sequence": seq, "track": t["id"] }))
+        .collect();
+    let ask = json!({ "sequence": other, "item": on("two"), "to": on("one") });
+    let there = core.post("/api/colour/match", ask.clone()).await.json();
+    let r = (core.post("/api/ops", json!({ "actor": human(), "ops": gone }))).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let alone = core.post("/api/colour/match", ask).await;
+    assert_eq!(alone.status, 200, "{}", alone.text());
+    assert_eq!(alone.json(), there);
 }
 
 /// `/api/colour/picked`: the picked part of a clip as it is, the rest of it dark and grey, and the project as it was.

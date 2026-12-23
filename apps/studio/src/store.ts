@@ -25,6 +25,7 @@ import { loadLangPref, MESSAGES, saveLangPref, type Lang, type LangPref } from '
 import { viewOf, type RecordingView } from './recorder/bridge'
 import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type AgentSettings, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
 import { agentName, type ConnectedAgent } from './agents'
+import { takenOff } from './takenOff'
 import { voiceTake } from './voice/taking'
 
 /** The conflict toast in English (tests); the store shows it in the current language. */
@@ -1057,7 +1058,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           case 'job': {
             const jobs = get().jobs
             const at = jobs.findIndex((j) => j.id === e.job.id)
-            set({ jobs: at >= 0 ? jobs.map((j, k) => (k === at ? e.job : j)) : [...jobs, e.job] })
+            // Said once, when it ends.
+            const gone = e.job.state === 'done' && jobs[at]?.state !== 'done' ? takenOff(e.job.result, MESSAGES[get().lang]) : null
+            set({ jobs: at >= 0 ? jobs.map((j, k) => (k === at ? e.job : j)) : [...jobs, e.job], ...(gone ? { toast: gone, toastAbout: null } : {}) })
             return
           }
           case 'agents':

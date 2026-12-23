@@ -4,6 +4,9 @@ import { newId, type Item } from './schema.js'
 
 export type UndoTarget = { runId: string } | { entryId: string }
 
+/** The name OVS's own edits carry (an agent's, as actors go): a preview is ready, a comment was sent. */
+const OWN_NAME = 'ovs-core'
+
 export type Entry = {
   id: string
   actor: Actor
@@ -36,6 +39,18 @@ export function summarize(e: Entry): EntrySummary {
 }
 
 export type UndoPlan = { ops: Op[]; conflicts: string[] }
+
+type PinOp = Extract<Op, { op: `${'set' | 'remove'}${'Look' | 'Technique' | 'Style'}Pin` }>
+const isPin = (op: Op): op is PinOp => /^(set|remove)(Look|Technique|Style)Pin$/.test(op.op)
+/** The pin an op sets or removes; a project has one style. */
+const pinOf = (op: PinOp): string => ('look' in op ? `look:${op.look}` : 'technique' in op ? `technique:${op.technique}` : 'style')
+
+/** The file lengths a `setProject` puts back with a frame rate, as `asset:<id>:durationFrames`. */
+const lengths = (op: Op): string[] => (op.op === 'setProject' ? Object.keys(op.durations ?? {}).map((id) => `asset:${id}:durationFrames`) : [])
+
+/** What an `editBins` changes: folders as `bin:<id>`, the files whose folder it sets as `filed:<asset>`. */
+const filed = (op: Op): string[] =>
+  op.op === 'editBins' ? [...(op.removed ?? []).map((id) => `bin:${id}`), ...(op.bins ?? []).map((b) => `bin:${b.id}`), ...(op.put ?? []).map((p) => `filed:${p.asset}`)] : []
 
 /** What the target did to one item, merged over all its entries (oldest first). */
 type ItemTrail = {
@@ -290,6 +305,7 @@ export class History {
    *  - a field of a comment, track or marker, or a track's place, that an entry outside the target set afterwards (the
    *    agent resolved the comment, Send to agent marked it sent); and removing one of which it set anything (a track's
    *    height and place aside);
+   *  - a field of a file's entry (a relink, a mark), a pin, a folder or the folder a file is in, that one set afterwards;
    *  - a sequence in which an entry outside the target edited anything afterwards;
    *  - a track the target added that still has items: removing it would delete them;
    *  - any inverse that no longer applies to the current state once the items are restored (an asset still used by an
@@ -339,6 +355,10 @@ export class History {
           return `technique:${op.technique}`
         case 'setStylePin':
           return `style:${op.style}`
+        case 'removeStylePin':
+          return 'style'
+        case 'editBins':
+          return 'folders'
         case 'setProject':
           return 'project'
         default:
@@ -354,8 +374,18 @@ export class History {
         else if (op.op === 'moveTrack') foreign.add(`track:${op.track}:index`)
         else if (op.op === 'setMaster') foreign.add(`master:${op.sequence}`)
         else if (op.op === 'setLoudness') foreign.add('loudness')
+        // What OVS notes of a file by itself (its preview is ready, it is missing) is nobody's edit.
+        else if (op.op === 'setAsset' && e.actor.name !== OWN_NAME) {
+          foreign.add(label(op))
+          for (const k of Object.keys(op.patch)) foreign.add(`${label(op)}:${k}`)
+        }
+        else if (isPin(op)) foreign.add(pinOf(op))
+        // Its inverse names the files that were in a folder it removed.
+        else if (op.op === 'editBins') for (const o of [op, ...e.inverse]) for (const k of filed(o)) foreign.add(k)
         else if (op.op === 'setProject' || op.op === 'setSequence') {
           for (const k of Object.keys(op.patch)) foreign.add(`${label(op)}:${k}`)
+          // A frame rate counts the files' lengths again.
+          for (const i of e.inverse) for (const k of lengths(i)) foreign.add(k)
           // A size takes the looks of caption tracks along, and that of nested sequences: its inverse says which.
           for (const i of e.inverse) if (i.op === 'setTrack' || i.op === 'setSequence') for (const k of Object.keys(i.patch)) foreign.add(`${label(i)}:${k}`)
         }
@@ -376,6 +406,7 @@ export class History {
         case 'removeSequence':
         case 'removeTrack':
         case 'removeMarker':
+        case 'removeAsset':
         case 'setMaster':
         case 'setLoudness':
           return foreign.has(label(op))
@@ -384,7 +415,20 @@ export class History {
         case 'setTrack':
         case 'setMarker':
         case 'setComment':
-          return Object.keys(op.patch).some((k) => foreign.has(`${label(op)}:${k}`))
+        case 'setAsset':
+          return Object.keys(op.patch).some((k) => foreign.has(`${label(op)}:${k}`)) || lengths(op).some((k) => foreign.has(k))
+        case 'setLookPin':
+        case 'removeLookPin':
+        case 'setTechniquePin':
+        case 'removeTechniquePin':
+        case 'setStylePin':
+        case 'removeStylePin':
+          return foreign.has(pinOf(op))
+        case 'editBins': {
+          // A folder that goes takes along what was put in it since.
+          const held = (op.removed ?? []).flatMap((id) => state.project.bins?.find((b) => b.id === id)?.assets ?? [])
+          return [...filed(op), ...held.map((a) => `filed:${a}`)].some((k) => foreign.has(k))
+        }
         case 'moveTrack':
           return foreign.has(`${label(op)}:index`)
         default:

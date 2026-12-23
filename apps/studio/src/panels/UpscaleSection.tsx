@@ -7,6 +7,7 @@ import { useT } from '../i18n'
 import { NeedsModelMark } from '../needs/NeedsModel'
 import type { Need } from '../needs/state'
 import { HUMAN, useStudio } from '../store'
+import { takenOff } from '../takenOff'
 import { JobModel, type JobModels } from './JobModel'
 
 const SIZES = ['project', '2x', '4x'] as const
@@ -37,7 +38,8 @@ export function UpscaleSection({ clip, models, held, onModel, run }: { clip: Cli
   const start = async () => {
     const r = await api.post<{ kind?: string }>('/api/vfx/upscale', { item: clip.id, sequence, size, actor: HUMAN })
     // Made before: the clip shows it already.
-    if (r.kind) useStudio.getState().showToast(m.vfx.started)
+    const said = r.kind ? m.vfx.started : takenOff(r, m)
+    if (said) useStudio.getState().showToast(said)
   }
   return (
     <section aria-label={w.title}>
