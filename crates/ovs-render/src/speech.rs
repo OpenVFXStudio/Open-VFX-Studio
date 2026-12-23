@@ -169,12 +169,16 @@ pub fn joined(mut on: Vec<(i64, i64)>, gap: i64) -> Vec<(i64, i64)> {
 
 /// A track that goes on this long without a breath is music (or a noise), when somebody speaks on another meanwhile.
 const UNBROKEN: i64 = 2000;
+/// In a short video so is one that goes on for four fifths of it, and for this long.
+const UNBROKEN_SHORT: i64 = 600;
 
 /// The tracks that never fall silent while another one speaks: waiting for quiet there finds no pause anywhere.
 pub fn never_silent(sounds: &[TrackSound]) -> Vec<String> {
     let runs_of = |s: &TrackSound| joined(runs(&s.steps, s.from), BREATH);
     let all: Vec<Vec<(i64, i64)>> = sounds.iter().map(runs_of).collect();
-    let long = |r: &Vec<(i64, i64)>| r.iter().copied().find(|(s, e)| e - s >= UNBROKEN);
+    let length = sounds.iter().map(|s| s.steps.len() as i64).max();
+    let enough = (length.unwrap_or(0) * 4 / 5).clamp(UNBROKEN_SHORT, UNBROKEN);
+    let long = |r: &Vec<(i64, i64)>| r.iter().copied().find(|(s, e)| e - s >= enough);
     let mut out = vec![];
     for (i, own) in all.iter().enumerate() {
         let Some((s, e)) = long(own) else { continue };
@@ -301,6 +305,19 @@ mod tests {
         let late = track("late", &[(2800, 2900)]);
         let first = track("first", &[(0, 2100)]);
         assert_eq!(never_silent(&[late, first]), [""; 0]);
+        // Under a short video it never gets as far as 20 s.
+        let short = |mut t: TrackSound, len: usize| {
+            t.steps.truncate(len);
+            t
+        };
+        let part = [short(words, 1500), short(bed, 1500)];
+        assert_eq!(never_silent(&part), ["bed"]);
+        let talk = track("talk", &[(700, 1400)]);
+        let words = track("voice", &[(100, 180), (900, 960)]);
+        assert_eq!(
+            never_silent(&[short(words, 1500), short(talk, 1500)]),
+            [""; 0]
+        );
     }
 
     #[test]
