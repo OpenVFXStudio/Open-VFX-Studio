@@ -87,7 +87,8 @@ describe('the switch', () => {
     rerender(show(0.5, { smooth: true, version: 2 }))
     await waitFor(async () => expect((await smooth()).getAttribute('aria-pressed')).toBe('true'))
     fireEvent.click(await smooth())
-    expect(posted[2]).toEqual(['/api/smooth', { ...ask, on: false }])
+    // Drawn again, the test's project is another one.
+    expect(posted[2]).toEqual(['/api/smooth', { ...ask, sequence: useStudio.getState().currentSequence, on: false }])
   })
 
   it('with several clips chosen the switch is for all that have a speed', async () => {

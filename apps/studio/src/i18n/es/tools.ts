@@ -32,6 +32,9 @@ export const needsEs: Messages['needs'] = {
   // The kind is a sentence of its own on the card; here it goes on after a colon.
   requestFind: (kind, job, tool, project, pc) =>
     `Para usar “${tool}” en el proyecto “${project}” necesito esto: ${kind.charAt(0).toLowerCase()}${kind.slice(1)} La tarea es “${job}”. Busca primero en la colección de modelos de OVS (find_models). Si no tiene ninguno que funcione en este equipo (${pc}), busca otro, dime cuál es, cuánto ocupa y qué licencia tiene, y luego haz que funcione con write_model. Lo que recibe y lo que debe devolver está en get_guide("models"), "A model for one of OVS's tools".`,
+  older: (list) => `Ya instalado, pero de antes de esta función: ${list}. Tu agente tiene que volver a conectar el modelo para que OVS pueda usarlo aquí.`,
+  requestOlder: (ids, job) =>
+    `Ya instalado: ${ids}. Se conectó antes de que la tarea “${job}” tuviera reglas, así que OVS no puede usarlo aquí. Si alguno va bien en este equipo, no busques otro modelo: reescribe su conexión para “${job}” con write_model, con el mismo id.`,
   noGpu: 'sin tarjeta gráfica que OVS pueda usar',
 }
 

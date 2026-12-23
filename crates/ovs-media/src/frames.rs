@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::bin::{ffprobe_path, os, run};
 use crate::{KEEP_FILTERS, MediaError, PicturesIn, Pixels, Probe, Result, RunOpts};
 
-/// Seconds read past the end asked for: pictures lie in a file in another order than they are shown.
+/// Seconds read past what is asked for: pictures lie in a file in another order than they are shown.
 const SLACK: f64 = 1.0;
 
 /// When the pictures of `file` are shown, in seconds from its start: at least those from `from` to `to`, with the last one
@@ -84,11 +84,17 @@ pub fn own_pictures(file: &Path, info: &Probe, times: &[f64], first: usize) -> R
         0 => times[0] - 0.001,
         k => (times[k - 1] + times[k]) / 2.0,
     };
+    let mut filters = info.colours().read(None)?;
+    // Not to it at once: where a picture that others need is shown after it, ffmpeg goes to that one and leaves out those before.
+    let early = (ss - SLACK).max(0.0);
+    if early > 0.0 {
+        args.extend([os("-ss"), os(format!("{early:.6}"))]);
+    }
     if ss > 0.0 {
-        args.extend([os("-ss"), os(format!("{ss:.6}"))]);
+        filters = format!("select=gte(t\\,{:.6}),{filters}", ss - early);
     }
     args.extend([os("-i"), file.as_os_str().to_owned(), os("-vf")]);
-    args.push(os(info.colours().read(None)?));
+    args.push(os(filters));
     args.extend(["-fps_mode", "passthrough"].map(os));
     PicturesIn::open(args, seen_size(info), Pixels::Rgb)
 }

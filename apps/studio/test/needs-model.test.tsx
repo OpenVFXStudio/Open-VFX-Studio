@@ -69,6 +69,20 @@ describe('Needs model', () => {
     expect(calls.some((c) => /install/.test(c.url))).toBe(false)
   })
 
+  it('names a model that was connected before the job had rules, and asks the agent to connect it anew', async () => {
+    cards = []
+    const old = { installed: true, output: 'video', capabilities: ['video-upscale', 'video-to-video'] }
+    models = [{ id: 'seedvr2-3b', name: 'SeedVR2 3B', ...old }, { id: 'pictures', name: 'Pictures', ...old, output: 'image' }, { id: 'gone', name: 'Gone', ...old, installed: false }]
+    const upscale: Need = { tool: 'Upscale', job: 'upscale-video' }
+    show(upscale)
+    fireEvent.click(await screen.findByRole('button', { name: 'Upscale: needs a model' }))
+    expect((await screen.findByText(/^Already here, /)).textContent).toContain('from before this tool: SeedVR2 3B. ')
+    fireEvent.click(screen.getByRole('button', { name: /agent$/ }))
+    const asked = String(useStudio.getState().agentDraft)
+    expect(asked).toContain('Already installed: seedvr2-3b, ')
+    expect(asked).toContain('rewrite its connection for "upscale-video" with write_model')
+  })
+
   it('has the keyboard at once: Escape puts it away while it still reads, and the main button has it once it is ready', async () => {
     show(pick)
     act(() => openNeedsModel(pick))

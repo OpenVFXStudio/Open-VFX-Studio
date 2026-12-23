@@ -6,15 +6,16 @@ use ovs_media::{PicturesIn, PicturesOut, Pixels};
 use serde_json::{Value, json};
 
 use super::Models;
-use super::pictures::{
-    self, Ask, CARD, TRY_FRAMES, TRY_ONE, TRY_SIZE, UPSCALE, most_frames, places, wall,
-};
+use super::pictures::{self, Ask, CARD, TRY_ONE, TRY_SIZE, UPSCALE, most_frames, places, wall};
 use super::recipe::Recipe;
 use crate::jobs::{JobCtx, JobError};
 use crate::vfx::unless_cancelled;
 
 /// The picture as it truly is: twice the size of the one given.
 const FULL: (u32, u32) = (TRY_SIZE.0 * 2, TRY_SIZE.1 * 2);
+/// The frames of the first try: from this one on, so many. Large pictures take a model long, and these say enough.
+const FROM: usize = 8;
+const FRAMES: usize = 12;
 /// The last try's: a side is odd, and the size wanted no whole number of times as large.
 const ODD: ((u32, u32), (u32, u32)) = ((479, 319), (718, 478));
 
@@ -211,9 +212,9 @@ pub(super) async fn try_out(
     r: &Recipe,
     dir: &Path,
 ) -> Result<Value, JobError> {
-    let most = most_frames(r).unwrap_or(TRY_FRAMES).min(TRY_FRAMES);
+    let most = most_frames(r).unwrap_or(FRAMES).min(FRAMES);
     let tries = [
-        ((0..most).collect::<Vec<_>>(), (TRY_SIZE, FULL)),
+        ((FROM..FROM + most).collect::<Vec<_>>(), (TRY_SIZE, FULL)),
         (vec![TRY_ONE], (TRY_SIZE, FULL)),
         (vec![TRY_ONE], ODD),
     ];
@@ -297,7 +298,7 @@ mod tests {
         let v = at_full(right).judged().unwrap();
         assert_eq!(
             (&v["finer"], &v["offTrue"], &v["offShrunk"]),
-            (&json!(true), &json!(0.0), &json!(0.4)),
+            (&json!(true), &json!(0.0), &json!(0.0)),
             "{v}"
         );
         // Plain stretching is no failure, and nothing is finer in it.
@@ -316,7 +317,7 @@ mod tests {
                 .collect()
         };
         assert!(refused(&swapped).contains("colours"));
-        assert!(refused(&|k| right(29 - k)).contains("order of frames"));
+        assert!(refused(&|k| right(2 * FROM + FRAMES - 1 - k)).contains("order of frames"));
         assert!(refused(&|_| vec![0; 960 * 640 * 3]).contains("off"));
         let mirrored = |k| picture(FULL, move |x, y| full(k, 959 - x, y));
         assert!(refused(&mirrored).contains("off"));

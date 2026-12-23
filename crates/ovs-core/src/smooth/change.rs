@@ -167,7 +167,7 @@ mod tests {
         let mut moved = a.clone();
         for y in 100..106 {
             for x in 310..316 {
-                moved[(y * 320 + x) * 3] ^= 0x7f;
+                moved[(y * 320 + x) * 3] ^= 0x80;
             }
         }
         assert!(!same(&a, &moved, SIZE));

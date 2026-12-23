@@ -173,6 +173,36 @@ fn lights(file: &Path) -> Vec<u8> {
         .collect()
 }
 
+/// A model an agent brought before the job had rules is not passed over in silence.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upscaler_from_before_the_job_is_named() {
+    let p = setup().await;
+    let mut old = upscaler("old-one", None);
+    old["capabilities"] = json!(["video-upscale", "video-to-video"]);
+    old["inputs"] = json!([]);
+    *p.engine.reply.lock().unwrap() = Arc::new(|_, job| {
+        write(
+            &PathBuf::from(job["out"].as_str().unwrap()).join("made.mkv"),
+            (32, 32),
+            &[90; 32 * 32 * 3],
+        );
+        let made = json!({ "result": { "kind": "video", "files": ["made.mkv"] } });
+        (vec![made], 0)
+    });
+    let r = p.write(old).await;
+    let j = if r.status == 200 {
+        job_done(&p.core, r.json()["id"].as_str().unwrap()).await
+    } else {
+        approve_first(&p.core).await
+    };
+    assert_eq!(j["result"]["works"], true, "{j}");
+    let r = p.asks("upscale", json!({})).await;
+    assert_eq!(r.status, 409, "{}", r.text());
+    for said in ["Installed here already: old-one, ", "under the same id"] {
+        assert!(r.text().contains(said), "{}", r.text());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_clip_is_drawn_larger_in_parts_and_keeps_what_it_shows() {
     let p = setup().await;

@@ -13,7 +13,7 @@ import { useStudio } from '../store'
 import { Backdrop } from '../ui/Backdrop'
 import { Leave } from '../ui/Leave'
 import { LicenceBadge, labelOf, licenceName } from '../ui/LicenceBadge'
-import { closeNeedsModel, doesJob, openNeedsModel, useHasModel, useNeeds, type Need } from './state'
+import { closeNeedsModel, doesJob, openNeedsModel, olderFor, useHasModel, useNeeds, type Need } from './state'
 import '../styles/needs.css'
 
 /** The mark beside a tool's button while no installed model does its job; a press opens the card. */
@@ -45,10 +45,13 @@ const pick = (cards: StoreCard[], need: Need) =>
 export function requestFor(need: Need, card: Pick<StoreCard, 'id' | 'name'> | undefined): string {
   const m = words()
   const project = useStudio.getState().project?.name ?? ''
-  if (card) return m.needs.request(card.name, card.id, need.job, need.tool, project)
+  const older = olderFor(useNeeds.getState().models, need.job)
+  const ids = formats().list(older.map((o) => o.id))
+  const more = older.length ? ` ${m.needs.requestOlder(ids, need.job)}` : ''
+  if (card) return m.needs.request(card.name, card.id, need.job, need.tool, project) + more
   const gpu = useNeeds.getState().gpu
   const pc = gpu && gpu.vramGb > 0 ? `${gpu.name}, ${formats().gb(Math.round(gpu.vramGb))}` : m.needs.noGpu
-  return m.needs.requestFind(kindOf(need.job), need.job, need.tool, project, pc)
+  return m.needs.requestFind(kindOf(need.job), need.job, need.tool, project, pc) + more
 }
 
 const kindOf = (job: string): string => {
@@ -67,6 +70,7 @@ function Card({ need }: { need: Need }) {
   const connected = useAgentConnected()
   // Also reads this PC for the request.
   useHasModel(need.job)
+  const older = olderFor(useNeeds((s) => s.models), need.job)
   const [card, setCard] = useState<StoreCard | null | undefined>(null)
   const main = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
@@ -129,6 +133,7 @@ function Card({ need }: { need: Need }) {
           ) : (
             <p>{kindOf(need.job)}</p>
           )}
+          {card !== null && older.length > 0 && <p className="needs-older">{m.needs.older(formats().list(older.map((o) => o.name)))}</p>}
         </div>
         <div className="confirm-actions">
           <button

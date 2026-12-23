@@ -64,7 +64,7 @@ pub(crate) fn choose(m: &Models, job: &str, asked: Option<&str>) -> ApiResult<Re
     if all.is_empty() {
         return match runner(job) {
             Some(by) => pick_model(m, by),
-            None => Err(contract::none_for(job)),
+            None => Err(contract::none_for(m, job)),
         };
     }
     Ok(all.swap_remove(0))

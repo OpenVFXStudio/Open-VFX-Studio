@@ -410,6 +410,9 @@ export const needsDe: typeof needsEn = {
     `Für „${tool}“ im Projekt „${project}“ brauche ich ein Modell für die Aufgabe „${job}“. In der Modellbibliothek gibt es ${name} (${id}): Installier dieses oder ein anderes aus der eigenen Sammlung von OVS, wenn das auf diesem PC besser läuft. Nenn mir vorher Größe und Lizenz.`,
   requestFind: (kind, job, tool, project, pc) =>
     `Für „${tool}“ im Projekt „${project}“ brauche ich Folgendes: ${kind} Die Aufgabe heißt „${job}“. Such zuerst in der eigenen Modellsammlung von OVS (find_models). Wenn dort keines auf diesem PC läuft (${pc}), such ein anderes, sag mir, was es ist, wie groß es ist und welche Lizenz es hat, und bring es dann mit write_model zum Laufen. Was es bekommt und zurückgeben muss, steht in get_guide("models") unter "A model for one of OVS's tools".`,
+  older: (list) => `Schon installiert, aber älter als diese Funktion: ${list}. Dein Agent muss das Modell neu verbinden, damit OVS es hier nutzen kann.`,
+  requestOlder: (ids, job) =>
+    `Schon installiert: ${ids}. Verbunden, bevor es Regeln für die Aufgabe „${job}“ gab, daher kann OVS es hier nicht nutzen. Wenn eines davon zu diesem PC passt, such kein anderes Modell, sondern schreib seine Verbindung mit write_model unter derselben id für „${job}“ neu.`,
   noGpu: 'keine Grafikkarte, die OVS nutzen kann',
 }
 

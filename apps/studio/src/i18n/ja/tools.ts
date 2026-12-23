@@ -80,6 +80,9 @@ export const needsJa: typeof needsEn = {
     `プロジェクト「${project}」で「${tool}」を使うために、「${job}」の処理ができるモデルが必要です。モデルライブラリに${mid(name)}(${id}) があるので、それをインストールしてください。OVS のモデルコレクションに、この PC でもっと快適に動くモデルがあれば、そちらでもかまいません。インストールする前に、サイズとライセンスを教えてください。`,
   requestFind: (kind, job, tool, project, pc) =>
     `プロジェクト「${project}」で「${tool}」を使いたいです。必要なもの: ${kind}処理の名前は「${job}」です。まず、OVS のモデルコレクションで探してください (find_models)。この PC (${pc}) で動くものがなければ、ほかで探して、どんなモデルか、サイズとライセンスを教えてください。そのうえで、write_model で使えるようにしてください。モデルが受け取るものと返すものは、get_guide("models") の "A model for one of OVS's tools" に書かれています。`,
+  older: (list) => `すでにあるモデル: ${list}。この機能ができる前に接続したモデルなので、先にエージェントが接続し直す必要があります。`,
+  requestOlder: (ids, job) =>
+    `インストール済みのモデル: ${ids}。「${job}」のルールができる前に接続したため、OVS はここでは使えません。この PC に合うものがあれば、別のモデルは探さずに、同じ id のまま write_model で「${job}」用に接続を書き直してください。`,
   noGpu: 'OVS で使える GPU なし',
 }
 

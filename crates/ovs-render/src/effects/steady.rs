@@ -63,7 +63,7 @@ fn shown_frames(l: &Layer, fps: f64, from: i64, n: i64, smooth: bool) -> Vec<f64
     };
     (from..from + n)
         .map(|t| match l.time_map() {
-            Some(tm) if smooth => crate::smooth::place(&tm, t as f64),
+            Some(tm) if smooth => crate::smooth::place(tm, t as f64),
             Some(tm) => tm.shown_frame(t as f64) as f64,
             None => (first + t) as f64,
         })

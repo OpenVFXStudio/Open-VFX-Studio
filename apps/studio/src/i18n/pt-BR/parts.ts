@@ -259,6 +259,9 @@ export const needsPtBR: typeof needsEn = {
     `Para usar “${tool}” no projeto “${project}”, preciso de um modelo para a tarefa “${job}”. A biblioteca de modelos tem ${name} (${id}): instale esse, ou outro da coleção do próprio OVS se rodar melhor neste PC. Antes, me diga o tamanho e a licença.`,
   requestFind: (kind, job, tool, project, pc) =>
     `Para usar “${tool}” no projeto “${project}”, preciso disto: ${kind} O nome da tarefa é “${job}”. Procure primeiro na coleção de modelos do próprio OVS (find_models). Se nenhum de lá rodar neste PC (${pc}), encontre outro, me diga qual é, o tamanho e a licença, e depois faça-o funcionar com write_model. O que ele recebe e o que deve devolver está em get_guide("models"), "A model for one of OVS's tools".`,
+  older: (list) => `Já instalado, mas de antes desta função: ${list}. Seu agente precisa reconectar o modelo para o OVS usá-lo aqui.`,
+  requestOlder: (ids, job) =>
+    `Já instalado: ${ids}. Foi conectado antes de a tarefa “${job}” ter regras, então o OVS não consegue usá-lo aqui. Se algum deles servir para este PC, não procure outro modelo: reescreva a conexão dele para “${job}” com write_model, com o mesmo id.`,
   noGpu: 'sem placa de vídeo que o OVS possa usar',
 }
 

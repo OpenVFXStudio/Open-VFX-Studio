@@ -124,16 +124,49 @@ pub fn newest(m: &Models, capability: &str, fits: impl Fn(&Recipe) -> bool) -> O
 
 /// [`newest`] that keeps the form of its job. Without one, 409 `NeedsModel`.
 pub fn pick(m: &Models, capability: &str) -> ApiResult<Recipe> {
-    newest(m, capability, |r| check(r).is_ok()).ok_or_else(|| none_for(capability))
+    newest(m, capability, |r| check(r).is_ok()).ok_or_else(|| none_for(m, capability))
 }
 
-/// 409 `NeedsModel`: nothing here does `capability`, and OVS has none to offer by name.
-pub fn none_for(capability: &str) -> ApiError {
+/// The installed models that do this kind of work under another name: an agent brought them before `capability` had rules,
+/// so OVS cannot call them for it. The words are the studio's too (`needs/state.ts`).
+fn older(m: &Models, capability: &str) -> Vec<String> {
+    let alike: &[&str] = match capability {
+        pictures::UPSCALE => &["upscal", "superres", "super-res"],
+        between::BETWEEN => &["interpol"],
+        _ => return Vec::new(),
+    };
+    m.recipes()
+        .into_iter()
+        .filter(|r| {
+            let named = |c: &String| alike.iter().any(|a| c.to_lowercase().contains(a));
+            r.output == "video"
+                && !does(r, capability)
+                && r.capabilities.iter().any(named)
+                && m.installed(&r.id)
+        })
+        .map(|r| r.id)
+        .collect()
+}
+
+/// 409 `NeedsModel`: nothing here does `capability`, and OVS has none to offer by name. A model that was connected before
+/// the job had rules is named, or the agent would bring another one beside it.
+pub fn none_for(m: &Models, capability: &str) -> ApiError {
+    let older = older(m, capability);
+    let first = if older.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " Installed here already: {}, connected before this job had rules, so OVS cannot call it for this. If one suits \
+             this PC, write its connection anew for {capability} with write_model, under the same id, instead of bringing \
+             another model.",
+            older.join(", ")
+        )
+    };
     ApiError::new(
         StatusCode::CONFLICT,
         "NeedsModel",
         format!(
-            "No installed model can do this job ({capability}). OVS brings none: find one that fits this PC and the user's \
+            "No installed model can do this job ({capability}).{first} OVS brings none: find one that fits this PC and the user's \
              work, write it with write_model and let the user allow it. What it gets and must give back: \
              get_guide(\"models\"), \"A model for one of OVS's tools\"."
         ),

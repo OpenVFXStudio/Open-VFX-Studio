@@ -755,7 +755,7 @@ fn speed_jobs(
                     alpha,
                     l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
                 );
-                (Some(clip).filter(|_| smooth.is_none()), mask)
+                (smooth.is_none().then_some(clip), mask)
             } else {
                 (None, None)
             };

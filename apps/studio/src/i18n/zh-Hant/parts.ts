@@ -152,6 +152,9 @@ export const needs: typeof needsEn = {
     `我想在專案「${project}」使用「${tool}」，需要一個能做「${job}」工作的模型。模型庫裡有 ${name}（${id}）：請安裝它；如果 OVS 收錄的模型中有更適合這台電腦的，也可以改裝那個。安裝前請先告訴我大小和授權。`,
   requestFind: (kind, job, tool, project, pc) =>
     `我想在專案「${project}」使用「${tool}」，需要的是：${kind}工作名稱是「${job}」。請先從 OVS 收錄的模型中尋找（find_models）。如果沒有能在這台電腦（${pc}）上執行的，請另外找一個，告訴我它是什麼、大小和授權，然後用 write_model 讓它能夠運作。它會收到什麼、要傳回什麼，寫在 get_guide("models") 的 "A model for one of OVS's tools"。`,
+  older: (list) => `已有的模型：${list}。這是在此功能推出前連接的，需要先由 AI 代理重新連接。`,
+  requestOlder: (ids, job) =>
+    `已安裝的模型：${ids}。它們是在「${job}」工作有規則之前連接的，所以 OVS 無法在這裡使用。如果其中有適合這台電腦的，請不要另找模型，改用 write_model 以相同的 id 為「${job}」重寫它的連接程式。`,
   noGpu: '沒有 OVS 能用的顯示卡',
 }
 

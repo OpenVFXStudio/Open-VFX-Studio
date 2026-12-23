@@ -166,7 +166,7 @@ async fn with_bar(rate: usize) -> Project {
     edit(&p, json!([
         { "op": "addAsset", "asset": { "id": "b", "path": "media/막대 bar.mkv", "kind": "video", "durationFrames": 120, "srcFps": rate,
             "width": 320, "height": 180, "hasAudio": false, "vfr": false, "proxy": null, "meta": {} } },
-        { "op": "setItem", "sequence": p.seq, "item": "c", "patch": { "asset": "b" } }
+        { "op": "setItem", "sequence": p.seq, "item": "c", "patch": { "asset": "b", "in": 30, "out": 90 } }
     ]))
     .await;
     p

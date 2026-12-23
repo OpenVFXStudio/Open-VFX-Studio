@@ -287,6 +287,10 @@ checks what comes back, there and in every later run (`example` can be `{}`).
   model that shifts colours is set right in the adapter, against the video it got.
 - **The recipe:** inputs `video`, `{id: "width", type: "integer"}` and `{id: "height", type: "integer"}`, all required; `frames` as above.
   In `capabilities` it is `"upscale-video"`; `"upscale"` alone is a model for pictures from `generate`, which the button does not use.
+- **An upscaler that is here already** (`list_models`: `"video-upscale"` or the like, made before this job had rules, such as SeedVR2) is
+  not used by the button. Do not bring another one beside it when it suits this PC: write its connection anew for `upscale-video` by
+  the lines above, with `write_model` under the same id. Its weights stay, so nothing is downloaded again, and the version that
+  works stays in use until the new one does.
 - **What to look for:** one made for video, so detail does not flicker from frame to frame; one that also takes compression away
   when the clips come from the web; the seconds per frame and memory at the size wanted; a licence and weights as above.
 - **The try** is a card before a wall that was made small: made large and small again it must be the same picture, the wall must not

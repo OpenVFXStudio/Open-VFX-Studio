@@ -331,7 +331,8 @@ async fn core_with_account(
 }
 
 pub(crate) async fn job_done(core: &Core, id: &str) -> Value {
-    for _ in 0..1500 {
+    // OVS's own tries draw many pictures, which an unoptimised build does slowly.
+    for _ in 0..12_000 {
         let j = core
             .api("GET", &format!("/api/jobs/{id}"), None)
             .await
