@@ -798,8 +798,6 @@ fn add_scenes(b: &mut Built, starts: &[i64]) -> PathBuf {
                 transition: None,
                 fade_in: None,
                 fade_out: None,
-                sound_fade_in: None,
-                sound_fade_out: None,
                 shapes: None,
             })
         })
@@ -923,8 +921,6 @@ async fn a_source_whose_colour_tag_changes_part_way_keeps_every_layer_in_time() 
         transition: None,
         fade_in: None,
         fade_out: None,
-        sound_fade_in: None,
-        sound_fade_out: None,
         shapes: None,
     });
     b.seq_mut().tracks = vec![
@@ -3912,8 +3908,6 @@ async fn a_range_has_the_picture_captions_and_sound_of_its_part() {
         transition: None,
         fade_in: None,
         fade_out: None,
-        sound_fade_in: None,
-        sound_fade_out: None,
         shapes: None,
     });
     let caption = |id: &str, start: i64, duration: i64| {

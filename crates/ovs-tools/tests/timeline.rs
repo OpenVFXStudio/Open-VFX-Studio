@@ -1674,7 +1674,7 @@ async fn cut_range_by_the_words_goes_where_the_core_hears_them_end() {
     assert_eq!(
         asked.unwrap().1,
         Some(
-            json!({"sequence": "s1", "ranges": [{"start": 15, "end": 45}], "tracks": ["tv", "ta"]})
+            json!({"sequence": "s1", "ranges": [{"start": 15, "end": 45}], "tracks": ["tp", "tv"]})
         )
     );
     let seq = w.seq();
