@@ -5830,3 +5830,52 @@ async fn queued_word_times_go_on_the_captions_of_the_project_they_were_asked_in(
     let words = said["items"][0]["words"].as_array().unwrap();
     assert_eq!(words.len(), 4, "{said}");
 }
+
+/// What a speech model hears is kept with the file and found again; `wordsOf: "file"` only listens; another file under
+/// the same id is one nobody has listened to.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
+    let s = setup().await;
+    let job = s.core.post("/api/models/whisper-test/install", json!({}));
+    job_done(&s.core, job.await.json()["id"].as_str().unwrap()).await;
+    place_av(&s, 0, 0).await;
+    let project = s.core.api("GET", "/api/project", None).await.json();
+    let path = project["project"]["assets"]["av"]["path"].as_str().unwrap();
+    let file = s.core.tmp.path().join("proj").join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "the first file").unwrap();
+    let ask = async |q: &str| {
+        let path = format!("/api/media/said?q={q}");
+        let r = s.core.api("GET", &path, None).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        r.json()
+    };
+    let r = ask("three").await;
+    assert_eq!(
+        (&r["found"], &r["withoutWords"]),
+        (&json!([]), &json!(["av"]))
+    );
+
+    let before = s.core.contents().await;
+    let body = json!({"model": "whisper-test", "inputs": {"audio": "av", "language": "en"}, "wordsOf": "file", "actor": human()});
+    let r = s.core.post("/api/generate", body).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["result"]["captions"], 0);
+    assert_eq!(done["result"]["lines"][1]["text"], "Five six.");
+    assert_eq!(s.core.contents().await, before);
+
+    let r = ask("TWO%20three").await;
+    let f = &r["found"][0];
+    assert_eq!((&r["total"], &r["withoutWords"]), (&json!(1), &json!([])));
+    assert_eq!((&f["asset"], &f["startSec"]), (&json!("av"), &json!(1.0)));
+    assert_eq!(
+        (&f["before"], &f["found"], &f["after"]),
+        (&json!("One "), &json!("two three"), &json!(" four."))
+    );
+    assert_eq!((&f["inSec"], &f["outSec"]), (&json!(0.25), &json!(3.35)));
+
+    std::fs::write(&file, "another one").unwrap();
+    assert_eq!(ask("three").await["withoutWords"], json!(["av"]));
+}

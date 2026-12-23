@@ -10,13 +10,13 @@ type Answers = HashMap<String, VecDeque<Result<Value, CoreError>>>;
 
 /// Answers by `METHOD path`: each is a queue; the last answer repeats.
 #[derive(Clone, Default)]
-struct Script {
+pub(crate) struct Script {
     sent: Arc<Mutex<Vec<Sent>>>,
     answers: Arc<Mutex<Answers>>,
 }
 
 impl Script {
-    fn on(&self, key: &str, answers: Vec<Result<Value, CoreError>>) {
+    pub(crate) fn on(&self, key: &str, answers: Vec<Result<Value, CoreError>>) {
         self.answers
             .lock()
             .unwrap()
@@ -73,17 +73,17 @@ impl Core for Script {
     fn set_control_owner(&self, _owner: Option<String>) {}
 }
 
-fn args(v: Value) -> Map<String, Value> {
+pub(crate) fn args(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()
 }
 
-fn session() -> ToolSession {
+pub(crate) fn session() -> ToolSession {
     let s = ToolSession::new("external");
     s.set_actor(json!({"kind": "agent", "name": "Claude"}));
     s
 }
 
-fn text_of(r: &ovs_tools::CallToolResult) -> String {
+pub(crate) fn text_of(r: &ovs_tools::CallToolResult) -> String {
     r.content
         .iter()
         .filter_map(|c| c.as_text().map(|t| t.text.clone()))
@@ -215,6 +215,36 @@ async fn start_passes_timeline_and_sequence_and_a_countdown_is_not_waiting() {
             "Recording starts after a 3-second countdown. Tell the user, and never stop it before they say they are done."
         )
     );
+}
+
+#[tokio::test]
+async fn a_voice_is_the_mic_alone_from_a_frame_of_the_timeline() {
+    let core = Script::default();
+    core.on(
+        "POST /api/recordings",
+        vec![Ok(
+            json!({"recording": view("countdown"), "waitingForUser": false}),
+        )],
+    );
+    core.on(
+        "GET /api/project",
+        vec![Ok(
+            json!({"project": {"fps": 24, "mainSequence": "s1"}, "dir": "C:/p"}),
+        )],
+    );
+    let r = session()
+        .call(&core, "start_recording", args(json!({"voiceAtSec": 2.5})))
+        .await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let body = core
+        .sent()
+        .into_iter()
+        .find(|(m, p, _)| m == "POST" && p == "/api/recordings")
+        .and_then(|(_, _, b)| b)
+        .unwrap();
+    assert_eq!(body["sources"], json!({"screen": "none", "mic": "default"}));
+    assert_eq!(body["voice"], json!({"at": 60}));
+    assert!(text_of(&r).contains("speaks along"));
 }
 
 #[tokio::test]

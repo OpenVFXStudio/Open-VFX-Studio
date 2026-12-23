@@ -33,8 +33,8 @@ function stereo<T extends AudioNode>(n: T): T {
 }
 
 const listening = (): number => {
-  const { volume, muted } = usePreviewPrefs.getState()
-  return muted ? 0 : volume
+  const { volume, muted, hushed } = usePreviewPrefs.getState()
+  return muted || hushed ? 0 : volume
 }
 
 function theDesk(): Desk | null {
@@ -107,7 +107,7 @@ export function playSound(el: HTMLMediaElement, s: Strip, playing: boolean, was 
     const [a, b, c, e] = s.mix
     // Both sides as one: what the strips leave of a sound of the same power left and right.
     el.volume = Math.min(1, g * Math.sqrt((a * a + b * b + c * c + e * e) / 2) * usePreviewPrefs.getState().volume)
-    el.muted = usePreviewPrefs.getState().muted
+    el.muted = listening() === 0
     return
   }
   el.volume = 1

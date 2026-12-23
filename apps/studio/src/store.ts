@@ -25,6 +25,7 @@ import { loadLangPref, MESSAGES, saveLangPref, type Lang, type LangPref } from '
 import { viewOf, type RecordingView } from './recorder/bridge'
 import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type AgentSettings, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
 import { agentName, type ConnectedAgent } from './agents'
+import { voiceTake } from './voice/taking'
 
 /** The conflict toast in English (tests); the store shows it in the current language. */
 export const TOAST_CONFLICT = en.store.editFailed(en.errors.code.StaleVersion)
@@ -1130,7 +1131,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       whenIdle: () => idle,
       // The control editor shows one still picture: while it is open nothing moves the playhead (the timeline, the
       // transport, an edit request's row); the refusal is said next to the transport.
-      setPlayhead: (playhead) => (get().controlEdit ? set({ playLockHint: Date.now() }) : set({ playhead: Math.max(0, Math.round(playhead)) })),
+      // Nor while a voice is recorded: it is said to what plays (the viewer moves it, voice/useVoiceTake.ts).
+      setPlayhead: (playhead) => (voiceTake(get()) ? undefined : get().controlEdit ? set({ playLockHint: Date.now() }) : set({ playhead: Math.max(0, Math.round(playhead)) })),
       setSelection: (selection) => set({ selection, cuts: [] }),
       setCuts: (cuts) => set({ cuts, selection: [] }),
       setTool: (tool) => set({ tool }),
@@ -1139,7 +1141,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         keepSwitch(what, on)
         set({ [what]: on } as Pick<StudioState, EditSwitch>)
       },
-      setCurrentSequence: (currentSequence) => set({ currentSequence }),
+      setCurrentSequence: (currentSequence) => (voiceTake(get()) ? undefined : set({ currentSequence })),
       setTab: (tab) => set({ tab }),
       setAgentOpen: (agentOpen) => set({ agentOpen, ...(agentOpen ? { chatUnread: false } : {}) }),
       toggleAgent: () => get().setAgentOpen(!get().agentOpen),

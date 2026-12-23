@@ -1,5 +1,5 @@
 //! The recording manifest (`recording.json`, written by the shell and the core) and the folders a crash left behind.
-use super::state::SourceKind;
+use super::state::{SourceKind, Voice};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -17,6 +17,9 @@ pub struct ManifestSource {
     pub mime: String,
     /// MediaRecorder start time on the recorder's clock (ms); unknown until the first chunk.
     pub start_ms: Option<f64>,
+    /// Epoch ms at which the file's first sound was made (a voice: its microphone's own delay taken off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at: Option<f64>,
     pub bytes: u64,
     pub ended_early: bool,
 }
@@ -42,6 +45,26 @@ pub struct Manifest {
     /// "Put it on the timeline" places it either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<bool>,
+    /// A voice recorded while the timeline played: where it goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Voice>,
+}
+
+impl Manifest {
+    /// A voice's frame, and how much of the file (ms) was recorded before the timeline played: the clip begins after it.
+    pub fn voice_place(&self) -> Option<(i64, f64)> {
+        let v = self.voice?;
+        let captured = self
+            .sources
+            .iter()
+            .find(|s| s.kind == SourceKind::Mic)?
+            .captured_at;
+        let before = match (v.played_at, captured) {
+            (Some(p), Some(c)) => (p - c).max(0.0),
+            _ => 0.0,
+        };
+        Some((v.at, before))
+    }
 }
 
 /// A recording folder whose manifest says it never finished (`GET /api/recovery`'s `recordings`).
@@ -216,11 +239,13 @@ mod tests {
                 file: "screen.webm".into(),
                 mime: "video/webm".into(),
                 start_ms: Some(12.5),
+                captured_at: None,
                 bytes: 100,
                 ended_early: false,
             }],
             sequence: None,
             timeline: None,
+            voice: None,
         }
     }
 
@@ -228,6 +253,33 @@ mod tests {
         let rel = new_folder(project, name).unwrap();
         write(&project.join(&rel), &manifest(name, state, at)).unwrap();
         rel
+    }
+
+    #[test]
+    fn a_voices_clip_begins_when_the_timeline_did() {
+        let mut m = manifest("v", "stopped", 0);
+        assert_eq!(m.voice_place(), None);
+        m.voice = Some(Voice {
+            at: 90,
+            played_at: Some(5_250.0),
+        });
+        // Not the mic's file.
+        assert_eq!(m.voice_place(), None);
+        m.sources[0].kind = SourceKind::Mic;
+        // The mic's own time is not known: the file's start.
+        assert_eq!(m.voice_place(), Some((90, 0.0)));
+        m.sources[0].captured_at = Some(5_000.0);
+        assert_eq!(m.voice_place(), Some((90, 250.0)));
+        m.sources[0].captured_at = Some(5_300.0);
+        assert_eq!(m.voice_place(), Some((90, 0.0)));
+        // As the shell writes it.
+        let v: Manifest = serde_json::from_value(serde_json::json!({
+            "version": 1, "id": "x", "state": "stopped", "startedAt": 1, "utcOffsetMin": 0,
+            "sources": [{ "kind": "mic", "file": "mic.rec.webm", "mime": "audio/webm", "startMs": 3.5, "capturedAt": 100.5, "bytes": 1, "endedEarly": false }],
+            "sequence": "s", "timeline": true, "voice": { "at": 12, "playedAt": 200.5 }
+        }))
+        .unwrap();
+        assert_eq!(v.voice_place(), Some((12, 100.0)));
     }
 
     #[test]

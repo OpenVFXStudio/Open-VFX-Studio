@@ -23,7 +23,7 @@ import {
 } from './notify.js'
 import { STAGE_CHANNEL, type StagePicture, type StageRect } from './stagePicture.js'
 import { UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL } from './uiPrefs.js'
-import { STUDIO_REC_ANSWER, STUDIO_REC_SOURCES, STUDIO_REC_START, unwrap, type StudioCaptureSource } from './recorderIpc.js'
+import { STUDIO_REC_ANSWER, STUDIO_REC_LIVE, STUDIO_REC_SOURCES, STUDIO_REC_START, unwrap, type StudioCaptureSource, type VoiceLive } from './recorderIpc.js'
 import type { CoreReply } from './recorderLink.js'
 import {
   UPDATE_CHECK_CHANNEL,
@@ -127,6 +127,8 @@ contextBridge.exposeInMainWorld('ovsDesktop', {
     sources: async (): Promise<StudioCaptureSource[]> => unwrap<StudioCaptureSource[]>(await ipcRenderer.invoke(STUDIO_REC_SOURCES)),
     start: async (body: unknown): Promise<CoreReply> => unwrap<CoreReply>(await ipcRenderer.invoke(STUDIO_REC_START, body)),
     answer: async (id: string, allow: boolean): Promise<CoreReply> => unwrap<CoreReply>(await ipcRenderer.invoke(STUDIO_REC_ANSWER, id, allow)),
+    /** A voice being recorded: the countdown's number (0: it records) and the mic's level, ten times a second. */
+    onLive: (cb: (v: VoiceLive) => void): (() => void) => listen(STUDIO_REC_LIVE, cb),
   },
   windowButtons: drawsOwnButtons(process.platform)
     ? {

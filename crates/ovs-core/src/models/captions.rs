@@ -355,6 +355,9 @@ pub(super) fn check(svc: &ProjectService, req: &super::generate::Request) -> Api
             req.recipe.name
         )));
     }
+    if at.words_of.as_deref() == Some(super::said::OF_FILE) {
+        return Ok(());
+    }
     let (_, state) = svc.require()?;
     let id = at.sequence.as_ref().unwrap_or(&state.project.main_sequence);
     let Some(seq) = state.sequences.get(id) else {
@@ -414,6 +417,23 @@ pub(crate) fn lines_of(segments: &Value) -> Value {
         .map(|l| {
             let (first, last) = (&l.words[0], &l.words[l.words.len() - 1]);
             json!({ "startSec": ms(first.start), "endSec": ms(last.end), "text": text_of(&l.words) })
+        })
+        .collect()
+}
+
+/// The same with each word's time, as [`super::said`] keeps them.
+pub(super) fn for_search(segments: &Value) -> Vec<super::said::Line> {
+    let timed = |w: &Word| (w.start, w.end, w.text.clone());
+    heard_lines(segments)
+        .iter()
+        .map(|l| super::said::Line {
+            start: l.words[0].start,
+            end: l.words[l.words.len() - 1].end,
+            text: text_of(&l.words),
+            words: match l.split {
+                true => l.words.iter().map(timed).collect(),
+                false => vec![],
+            },
         })
         .collect()
 }

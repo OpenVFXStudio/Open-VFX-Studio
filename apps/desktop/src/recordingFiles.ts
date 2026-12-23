@@ -11,7 +11,9 @@ import { isSourceKind, type SourceKind } from './recorderIpc.js'
 export const RECORDINGS_DIR = 'media/recordings'
 export const MANIFEST = 'recording.json'
 
-export type ManifestSource = { kind: SourceKind; file: string; mime: string; startMs: number | null; bytes: number; endedEarly: boolean }
+export type ManifestSource = { kind: SourceKind; file: string; mime: string; startMs: number | null; /** Epoch ms at which the file's first sound was made (a voice). */ capturedAt?: number; bytes: number; endedEarly: boolean }
+/** A voice recorded while the timeline plays: the frame it plays from, and when (epoch ms) it began to. */
+export type Voice = { at: number; playedAt?: number }
 export type Manifest = {
   version: 1
   id: string
@@ -23,15 +25,26 @@ export type Manifest = {
    * on that sequence. Absent in older manifests. */
   sequence?: string
   timeline?: boolean
+  voice?: Voice
 }
 
-export type Placement = { sequence?: string; timeline?: boolean }
+export type Placement = { sequence?: string; timeline?: boolean; voice?: Voice }
+
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+/** The view's voice, or undefined when the recording is not one. */
+export function voiceOf(view: Record<string, unknown> | null): Voice | undefined {
+  const v = view?.voice as Partial<Record<keyof Voice, unknown>> | null | undefined
+  if (!v || typeof v !== 'object' || !num(v.at)) return undefined
+  return { at: v.at, ...(num(v.playedAt) ? { playedAt: v.playedAt } : {}) }
+}
 
 /** The view's sequence and timeline choice, for the manifest (only well-typed values). */
 export function placementOf(view: Record<string, unknown> | null): Placement {
   const out: Placement = {}
   if (typeof view?.sequence === 'string' && view.sequence) out.sequence = view.sequence
   if (typeof view?.timeline === 'boolean') out.timeline = view.timeline
+  const voice = voiceOf(view)
+  if (voice) out.voice = voice
   return out
 }
 
@@ -147,10 +160,23 @@ export class SourceFiles {
   }
 
   /** The source's recorder start time on the recorder's clock (ms). */
-  started(kind: SourceKind, startMs: number): void {
+  started(kind: SourceKind, startMs: number, capturedAt?: number): void {
     const s = this.sources.find((x) => x.kind === kind)
     if (!s || typeof startMs !== 'number' || !Number.isFinite(startMs)) return
     s.startMs = startMs
+    if (num(capturedAt)) s.capturedAt = capturedAt
+    this.tryWriteManifest()
+  }
+
+  /** The recording these are the files of. */
+  get id(): string {
+    return this.info.id
+  }
+
+  /** The timeline began to play for this voice: the manifest says when, so its place outlives a crash. */
+  played(voice: Voice | undefined): void {
+    if (!voice || !this.info.voice || voice.playedAt === undefined || this.info.voice.playedAt === voice.playedAt) return
+    this.info.voice = { ...this.info.voice, playedAt: voice.playedAt }
     this.tryWriteManifest()
   }
 
@@ -170,9 +196,10 @@ export class SourceFiles {
       state: this.state,
       startedAt: this.info.startedAt,
       utcOffsetMin: this.info.utcOffsetMin,
-      sources: this.sources.map(({ kind, file, mime, startMs, bytes, endedEarly }) => ({ kind, file, mime, startMs, bytes, endedEarly })),
+      sources: this.sources.map(({ kind, file, mime, startMs, capturedAt, bytes, endedEarly }) => ({ kind, file, mime, startMs, ...(capturedAt === undefined ? {} : { capturedAt }), bytes, endedEarly })),
       ...(this.info.sequence === undefined ? {} : { sequence: this.info.sequence }),
       ...(this.info.timeline === undefined ? {} : { timeline: this.info.timeline }),
+      ...(this.info.voice === undefined ? {} : { voice: this.info.voice }),
     }
   }
 
