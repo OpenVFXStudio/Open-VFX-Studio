@@ -10,6 +10,7 @@ import { formats } from '../i18n/format'
 import { showInMedia } from '../mediaLibrary'
 import { MOVE } from '../modelsFolder'
 import { useStudio, type Job } from '../store'
+import { takenOff } from '../takenOff'
 import { Refusal } from './AccountSettings'
 import { EmptyState } from './EmptyState'
 import { JobFailure } from './JobFailure'
@@ -146,7 +147,7 @@ function DoneRow({ job, jobs }: { job: Job; jobs: Job[] }) {
           <span className="job-name" title={file ?? jobLine(job, m)}>
             {jobLine(job, m)}
           </span>
-          <Notes of={[askedBy(job, m), job.state === 'cancelled' ? m.jobs.cancelled : null, quieter === null ? null : m.jobs.quieter(quieter), typeof waitsIn === 'string' && waitsIn ? m.generate.keptInProject(waitsIn) : null]} />
+          <Notes of={[askedBy(job, m), job.state === 'cancelled' ? m.jobs.cancelled : null, quieter === null ? null : m.jobs.quieter(quieter), typeof waitsIn === 'string' && waitsIn ? m.generate.keptInProject(waitsIn) : null, takenOff(job.result, m)]} />
         </span>
         {file && canReveal() ? (
           <Act icon="folder" says={m.jobs.showInFolder} called={show(m.jobs.showInFolder)} onClick={() => void showFile(file)} />
