@@ -197,9 +197,10 @@ describe('several at once', () => {
     expect(turnAll(three, to(0), to(91.5), 0, { within: 8 }).deg).toBe(90)
   })
   it('never smaller than the smallest of them can be: the picture stays one', () => {
+    // The third says 0.2 itself; the adjustment clip shows it twice as large.
     const e = roundAll(three)
     const c = scaleAll(three, { x: e.r, y: e.b }, { x: -5000, y: -5000 }, { within: 0 })
-    expect(c.k).toBeCloseTo(0.01 / 0.3, 6)
+    expect(c.k).toBeCloseTo(0.01 / 0.2, 6)
   })
 })
 

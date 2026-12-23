@@ -287,7 +287,7 @@ describe('dragging', () => {
 
 describe('several at once', () => {
   // clipA is a small picture at the lower left: x -720 to -240, y 135 to 405 from the middle. The box round both goes
-  // from -720 to 632 and from -540 to 405: its middle is at -44, -67.5, which is 458, 236 on the screen.
+  // from -720 to 631.875 and from -540 to 405: its middle is at -44.0625, -67.5, which is 457.97, 236.25 on the screen.
   beforeEach(() => {
     put('clipA', { transform: { ...T, scale: 0.25, x: -480, y: 270 } })
     useStudio.setState({ selection: ['clipB', 'clipA'] })
@@ -316,7 +316,7 @@ describe('several at once', () => {
   it('one box lies round them; it is taken between them too, and they go as one edit', () => {
     render(<><Stage /><PropertiesPanel /></>)
     expect(place('nw')[0]).toBeCloseTo(12.5, 2)
-    expect(place('se')).toEqual([expect.closeTo((1592 / 1920) * 100, 2), 87.5])
+    expect(place('se')).toEqual([expect.closeTo((1591.875 / 1920) * 100, 2), 87.5])
     press(on(), 400, 200)
     go(420, 200)
     expect(drawn()[0]).toBe(520)
@@ -333,20 +333,20 @@ describe('several at once', () => {
   })
   it('a corner scales them about the middle of the box, places and all', () => {
     render(<Stage />)
-    press(screen.getByTestId('place-se'), 796, 472.5)
-    go(627, 354.375)
-    drop(627, 354.375)
-    expect(changes()).toEqual({ clipB: { scale: 0.25, x: 218, y: -168.75 }, clipA: { scale: 0.125, x: -262, y: 101.25 } })
+    press(screen.getByTestId('place-se'), 795.9375, 472.5)
+    go(626.953125, 354.375)
+    drop(626.953125, 354.375)
+    expect(changes()).toEqual({ clipB: { scale: 0.25, x: 217.97, y: -168.75 }, clipA: { scale: 0.125, x: -262.03, y: 101.25 } })
   })
   it('the handle turns them about it, and the box turns along until it is let go', () => {
     render(<Stage />)
-    press(screen.getByTestId('place-turn'), 458, 100)
-    go(594.25, 236.25)
+    press(screen.getByTestId('place-turn'), 457.96875, 100)
+    go(594.21875, 236.25)
     const [a, b] = [place('nw'), place('ne')]
     expect(a[0]).toBeCloseTo(b[0]!, 1)
-    drop(594.25, 236.25)
+    drop(594.21875, 236.25)
     // A quarter turn: what was right of the middle is under it.
-    expect(changes()).toEqual({ clipB: { rotation: 90, x: 158.5, y: 456.5 }, clipA: { rotation: 90, x: -381.5, y: -503.5 } })
+    expect(changes()).toEqual({ clipB: { rotation: 90, x: 158.44, y: 456.56 }, clipA: { rotation: 90, x: -381.56, y: -503.44 } })
     expect(place('nw')[1]).toBe(place('ne')[1])
   })
   it('one on a locked track stays, the others go, and it says so', () => {
