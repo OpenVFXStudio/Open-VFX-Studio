@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "get_project",
-      "description": "Project settings, fps/size, sequences and assets.",
+      "description": "Project settings, fps/size, timelines (sequences; openSequence is the one on the user's screen) and assets.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -20,7 +20,7 @@
         "properties": {
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "startSec": {
             "type": "number",
@@ -30,6 +30,54 @@
             "$ref": "#/properties/startSec"
           }
         },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "edit_timelines",
+      "description": "The project's timelines: one project holds as many as the user wants (the whole film, a short made of it, another version). The answer lists them: id, name, length, where one lies in another as a clip (usedIn), and which is open on the user's screen. new and duplicate make one, open it and move your run to it; open moves the user's view and your run; rename; delete (undo_run or the user's Ctrl+Z brings it back) is refused while the timeline lies in others, unless evenIfUsed takes those clips out too. A tool that takes sequence and gets none works on the timeline your run is on: the one that was open when it began, whatever the user looks at meanwhile; a tool that names an item finds it in any timeline. In parallel runs pass sequence. Make a timeline only when the user wants another version beside the one there is.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "new",
+              "duplicate",
+              "rename",
+              "delete",
+              "open"
+            ]
+          },
+          "timeline": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Its id or name (default: the one you work on)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "The new one's name, or what to rename it to"
+          },
+          "evenIfUsed": {
+            "type": "boolean",
+            "description": "delete: also take out the clips it is in other timelines"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "action"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -54,7 +102,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           }
         },
         "required": [
@@ -405,7 +453,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -465,7 +513,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -572,7 +620,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -897,7 +945,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -931,7 +979,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -973,7 +1021,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1009,7 +1057,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1040,7 +1088,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1088,7 +1136,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1128,7 +1176,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1186,7 +1234,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1222,7 +1270,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1266,7 +1314,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1306,7 +1354,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1341,7 +1389,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1420,7 +1468,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1459,7 +1507,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1508,7 +1556,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1540,7 +1588,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1586,7 +1634,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1616,7 +1664,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1702,7 +1750,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1755,7 +1803,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1806,7 +1854,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1840,7 +1888,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1872,7 +1920,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           }
         },
         "additionalProperties": false
@@ -1900,7 +1948,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -1990,7 +2038,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -2156,7 +2204,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -2213,7 +2261,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -2828,7 +2876,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -3093,7 +3141,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -3421,7 +3469,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -3466,7 +3514,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -3513,7 +3561,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -3584,7 +3632,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           }
         },
         "required": [
@@ -3718,7 +3766,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -3866,7 +3914,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -3902,7 +3950,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4064,7 +4112,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4099,7 +4147,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4135,7 +4183,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4214,7 +4262,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4286,7 +4334,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4357,7 +4405,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4401,7 +4449,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4460,7 +4508,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4491,7 +4539,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4529,7 +4577,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4632,7 +4680,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           }
         },
         "required": [
@@ -4752,7 +4800,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           }
         },
         "required": [
@@ -5810,7 +5858,7 @@
           "sequence": {
             "type": "string",
             "minLength": 1,
-            "description": "Sequence to place it on (default: the main sequence)"
+            "description": "Timeline to place it on (default: the one you work on)"
           }
         },
         "additionalProperties": false,

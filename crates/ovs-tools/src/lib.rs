@@ -8,6 +8,7 @@ pub mod schema;
 mod session;
 mod sound;
 mod timeline;
+mod timelines;
 mod track;
 
 use std::future::Future;

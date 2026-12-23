@@ -1567,11 +1567,17 @@ pub const READ_TOOLS: [&str; 39] = [
     "get_recording",
 ];
 
+#[derive(Clone)]
 struct FpsInfo {
     fps: f64,
-    main: String,
+    /// The timeline that is open, and all there are.
+    open: String,
+    timelines: Vec<String>,
     at: Instant,
 }
+
+/// Tools that look for their item in every timeline themselves.
+const FIND_THEIR_ITEM: [&str; 2] = ["set_steady", "track_object"];
 
 /// Tools a chain step may not be: runs belong to the chain, and chains do not nest.
 /// Switching the project mid-chain would leave the chain's run behind in the other project. Pipelines and techniques
@@ -1612,6 +1618,9 @@ pub struct ToolSession {
     seen: Mutex<HashMap<String, Value>>,
     /// fps rarely changes: cached briefly so each item edit costs one lookup, not two.
     fps: Mutex<Option<FpsInfo>>,
+    /// The timeline each run works on where a call names none: the one that was open when it began, or that it opened
+    /// itself since. What a person looks at meanwhile does not move it.
+    timelines: Mutex<HashMap<String, String>>,
     /// Models whose notes this session was given (or that had none when it first used them).
     pub(crate) read: Mutex<HashSet<String>>,
     /// The failed jobs of this connection the agent has heard of.
@@ -1710,6 +1719,7 @@ impl ToolSession {
             pinned: None,
             seen: Mutex::new(HashMap::new()),
             fps: Mutex::new(None),
+            timelines: Mutex::new(HashMap::new()),
             read: Mutex::new(HashSet::new()),
             failed_told: Mutex::new(HashSet::new()),
         }
@@ -1719,6 +1729,17 @@ impl ToolSession {
     pub fn with_run(mut self, run: String) -> ToolSession {
         self.pinned = Some(run);
         self
+    }
+
+    /// Run `run` works on `timeline` where a call names none.
+    pub fn with_timeline(self, run: &str, timeline: String) -> ToolSession {
+        self.works_on(run, &timeline);
+        self
+    }
+
+    pub(crate) fn works_on(&self, run: &str, timeline: &str) {
+        let mut on = self.timelines.lock().unwrap();
+        on.insert(run.to_string(), timeline.to_string());
     }
 
     /// Starts from these last-seen versions (the agent's, when it hands over a chain).
@@ -1765,26 +1786,104 @@ impl ToolSession {
         Ok(c.request("GET", "/api/project", None).await?["project"].take())
     }
 
+    /// The project's frame rate, and the timeline that is open.
     pub(crate) async fn fps_info<C: Core>(&self, c: &C) -> Result<(f64, String), ClientError> {
+        let f = self.look(c).await?;
+        Ok((f.fps, f.open))
+    }
+
+    async fn look<C: Core>(&self, c: &C) -> Result<FpsInfo, ClientError> {
         if let Some(f) = self.fps.lock().unwrap().as_ref()
             && f.at.elapsed() < Duration::from_secs(2)
         {
-            return Ok((f.fps, f.main.clone()));
+            return Ok(f.clone());
         }
-        let p = self.project(c).await?;
-        let fps = p["fps"].as_f64().unwrap_or(30.0);
-        let main = p["mainSequence"].as_str().unwrap_or_default().to_string();
-        *self.fps.lock().unwrap() = Some(FpsInfo {
-            fps,
-            main: main.clone(),
+        let r = c.request("GET", "/api/project", None).await?;
+        let p = &r["project"];
+        let ids = p["sequenceIds"].as_array().into_iter().flatten();
+        let f = FpsInfo {
+            fps: p["fps"].as_f64().unwrap_or(30.0),
+            open: (r["openSequence"].as_str())
+                .or_else(|| p["mainSequence"].as_str())
+                .unwrap_or_default()
+                .to_string(),
+            timelines: ids.filter_map(|i| i.as_str().map(str::to_string)).collect(),
             at: Instant::now(),
-        });
-        Ok((fps, main))
+        };
+        *self.fps.lock().unwrap() = Some(f.clone());
+        Ok(f)
+    }
+
+    /// The list of timelines, or which one is open, has changed.
+    pub(crate) fn forget_timelines(&self) {
+        *self.fps.lock().unwrap() = None;
+    }
+
+    /// The run whose timeline a call works on: the one it names, else the chain's, else the one begun last.
+    pub(crate) fn run_named(&self, a: &Map<String, Value>) -> Option<String> {
+        arg_str(a, "runId")
+            .filter(|r| !r.is_empty())
+            .or_else(|| self.pinned.clone())
+            .or_else(|| self.runs.lock().unwrap().last().cloned())
+    }
+
+    /// The timeline a call works on that names none: its run's, else the open one.
+    pub(crate) async fn work_timeline<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<String, ClientError> {
+        let f = self.look(c).await?;
+        let Some(run) = self.run_named(a) else {
+            return Ok(f.open);
+        };
+        let mut on = self.timelines.lock().unwrap();
+        if let Some(t) = on.get(&run).filter(|t| f.timelines.contains(t)) {
+            return Ok(t.clone());
+        }
+        on.insert(run, f.open.clone());
+        Ok(f.open)
+    }
+
+    /// `a` with the timeline it is about as its `sequence`, for a tool that takes one and a call that names none: the
+    /// one its item lies in, else [`Self::work_timeline`]. With one timeline in the project there is nothing to say.
+    async fn with_sequence<C: Core>(
+        &self,
+        c: &C,
+        name: &str,
+        mut a: Map<String, Value>,
+    ) -> Result<Map<String, Value>, ClientError> {
+        let takes = schema_of(name).is_some_and(|s| s["properties"]["sequence"].is_object());
+        let named = arg_str(&a, "sequence").is_some_and(|s| !s.is_empty());
+        if !takes || named || FIND_THEIR_ITEM.contains(&name) {
+            return Ok(a);
+        }
+        if self.look(c).await?.timelines.len() < 2 {
+            return Ok(a);
+        }
+        let item = (["item", "from", "picked"].iter())
+            .find_map(|k| arg_str(&a, k))
+            .or_else(|| a.get("items")?.get(0)?.as_str().map(str::to_string));
+        let of_item = match item {
+            Some(id) => {
+                let path = format!("/api/item/{}", enc(&id));
+                let r = c.request("GET", &path, None).await.ok();
+                r.and_then(|r| r["sequence"].as_str().map(str::to_string))
+            }
+            None => None,
+        };
+        let seq = match of_item {
+            Some(s) => s,
+            None => self.work_timeline(c, &a).await?,
+        };
+        a.insert("sequence".into(), Value::String(seq));
+        Ok(a)
     }
 
     /// Drops what this session remembered about the open project (after it switched to another).
     fn forget_project(&self) {
-        *self.fps.lock().unwrap() = None;
+        self.forget_timelines();
+        self.timelines.lock().unwrap().clear();
         self.seen.lock().unwrap().clear();
         // Its open runs stay with it: an edit of the new project cannot be in one.
         self.forget_runs();
@@ -2019,10 +2118,11 @@ impl ToolSession {
                 Err(_) => {}
             }
         }
-        let r = match self.run(name, &args, c).await {
-            Ok(r) => r,
-            Err(e) => error_result(&e),
+        let r = match self.with_sequence(c, name, args).await {
+            Ok(args) => self.run(name, &args, c).await,
+            Err(e) => Err(e),
         };
+        let r = r.unwrap_or_else(|e| error_result(&e));
         self.with_failures(c, r).await
     }
 
@@ -2819,6 +2919,7 @@ impl ToolSession {
         let fps_of = |p: &Value| p["fps"].as_f64().unwrap_or(30.0);
         match name {
             "get_project" => Ok(json_result(&c.request("GET", "/api/project", None).await?)),
+            "edit_timelines" => self.edit_timelines(c, a).await,
             "list_projects" => {
                 let mut v = c.request("GET", "/api/recent", None).await?;
                 v["open"] = match c.request("GET", "/api/project", None).await {
@@ -2932,6 +3033,9 @@ impl ToolSession {
                 let run = c.request("POST", "/api/runs", Some(&body)).await?;
                 if let Some(id) = run["id"].as_str() {
                     self.runs.lock().unwrap().push(id.to_string());
+                    if let Some(t) = run["timeline"].as_str() {
+                        self.works_on(id, t);
+                    }
                 }
                 Ok(json_result(&run))
             }
@@ -2948,6 +3052,7 @@ impl ToolSession {
                 let gone = |e: &ClientError| e.core().is_some_and(|c| c.status == 404);
                 if ended.as_ref().map_or_else(gone, |_| true) {
                     self.runs.lock().unwrap().retain(|r| r != &id);
+                    self.timelines.lock().unwrap().remove(&id);
                 }
                 Ok(json_result(&ended?))
             }
@@ -4443,7 +4548,7 @@ impl ToolSession {
                 };
                 let body = json!({
                     "label": arg(a, "label"), "steps": steps, "actor": self.actor(), "side": self.side,
-                    "seen": self.seen(),
+                    "seen": self.seen(), "timeline": self.work_timeline(c, a).await?,
                 });
                 let mut r = c.request("POST", "/api/chains", Some(&body)).await?;
                 let wait = arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0);

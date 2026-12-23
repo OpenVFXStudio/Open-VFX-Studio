@@ -53,7 +53,9 @@ Read: `get_project`, `get_timeline(sequence?, startSec?, endSec?)`, `get_frame(a
 
 Projects: `new_project(dir, name, fps?, width?, height?)` makes a project in a new or empty folder (absolute path) and opens it; `open_project(dir)` opens one. Both answer a summary; `get_timeline`, `list_assets` and `get_project` have the rest. The user sees OVS switch, so switch only when no project is open or the user asked. Neither can be a `run_chain` step.
 
-Edit (all accept optional `sequence`, default the main one):
+Timelines: a project holds one or several (the film, a short made of it, another version). `edit_timelines(action: list | new | duplicate | rename | delete | open, timeline?, name?, evenIfUsed?)`. A tool that takes `sequence` and gets none works on the timeline your run is on (the open one when it began), whatever the user looks at meanwhile; one that names an item finds it in any timeline. `new`, `duplicate` and `open` move your run and the user's view. In parallel runs, and for a comment of another timeline (`get_pending_edits` gives its `sequence`), pass `sequence`. More: the end of `get_guide("timeline")`.
+
+Edit (all accept optional `sequence`):
 - `import_media(paths[])`: absolute file paths; returns the new assets.
 - The media library: `move_to_folder(assets[], folder?)` and `edit_folder(folder, name? | remove?)` keep the files of one part of a long video together, `remove_media(assets[])` takes files out of the project (only when the user asks), `relink_media(asset, path, apply?, others?)` finds a missing file again: see the end of `get_guide("timeline")`.
 - `add_clip(asset, track, startSec, inSec?, outSec?)`: a media clip; default is the whole asset. Images and other assets without a duration need `outSec`.
