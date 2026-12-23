@@ -38,7 +38,10 @@ export const keyOf = (kind: Kind, r: Found): string => `${kind} ${r.start}-${r.e
 
 export function tick(keys: readonly string[], on: boolean): void {
   const next = new Set(usePauses.getState().ticked)
-  for (const k of keys) on ? next.add(k) : next.delete(k)
+  for (const k of keys) {
+    if (on) next.add(k)
+    else next.delete(k)
+  }
   set({ ticked: next })
 }
 
