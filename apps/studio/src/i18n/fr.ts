@@ -1988,7 +1988,7 @@ export const fr: Messages = {
       splitItem: 'Scinder',
       trimItem: 'Ajuster la durée',
     },
-    run: (agent: boolean, n: number, who: string, description: string) => `${agent ? 'Exécution de l’agent' : 'Exécution'} n° ${n} (${who}) : ${description}`,
+    run: (agent: boolean, n: number, who: string, description: string) => (agent ? `Exécution de l’agent n° ${n} (${who}) : ${description}` : `${who} : ${description}`),
     edits: (n: number) => s(n, 'modification', 'modifications'),
     empty: 'Rien pour l’instant.',
     undo: 'Annuler',

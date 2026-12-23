@@ -403,7 +403,7 @@ export const workJa: Pick<Messages, Part> = {
       splitItem: '分割',
       trimItem: 'トリミング',
     },
-    run: (agent, n, who, description) => `${agent ? 'エージェントの実行' : '実行'} #${n} (${who}): ${description}`,
+    run: (agent, n, who, description) => (agent ? `エージェントの実行 #${n} (${who}): ${description}` : `${who}: ${description}`),
     edits: (n) => `編集${n}件`,
     empty: '履歴はまだありません。',
     undo: '元に戻す',

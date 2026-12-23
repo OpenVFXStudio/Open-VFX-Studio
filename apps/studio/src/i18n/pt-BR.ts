@@ -1975,7 +1975,7 @@ export const ptBR: Messages = {
       splitItem: 'Dividir',
       trimItem: 'Aparar',
     },
-    run: (agent, x, name, description) => `${agent ? 'Execução do agente' : 'Execução'} nº ${x} (${name}): ${description}`,
+    run: (agent, x, name, description) => (agent ? `Execução do agente nº ${x} (${name}): ${description}` : `${name}: ${description}`),
     edits: (x) => n(x, 'edição', 'edições'),
     empty: 'Nada ainda.',
     undo: 'Desfazer',

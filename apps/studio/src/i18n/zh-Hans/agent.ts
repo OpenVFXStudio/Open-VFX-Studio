@@ -351,7 +351,7 @@ export const agent: Pick<Messages, Agent> = {
       splitItem: '分割',
       trimItem: '修剪',
     },
-    run: (agent, n, who, description) => `${agent ? '智能体运行' : '运行'} #${n}（${who}）：${description}`,
+    run: (agent, n, who, description) => (agent ? `智能体运行 #${n}（${who}）：${description}` : `${who}：${description}`),
     edits: (n) => `${n} 次编辑`,
     empty: '还没有记录。',
     undo: '撤销',

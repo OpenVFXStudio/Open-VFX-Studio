@@ -192,7 +192,7 @@ export const projectPtBR: typeof projectEn = {
   apply: 'Aplicar',
   range: 'Números inteiros de 16 a 8192.',
   frameRate: 'Taxa de quadros',
-  rateFixed: 'Só enquanto a linha do tempo está vazia.',
+  rateFixed: 'Só enquanto todas as linhas do tempo estão vazias.',
 }
 
 export const alertsPtBR: typeof alertsEn = {
