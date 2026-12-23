@@ -410,7 +410,10 @@ export function ChatPanel() {
                 onKeyDown={onKey}
               />
               {status.state === 'working' && !text.trim() ? (
-                <button type="button" className="composer-send is-stop" aria-label={m.chat.stop} title={m.chat.stop} onClick={() => void api.post('/api/chat/cancel', {}).catch(toastError)}>
+                <button type="button" className="composer-send is-stop" aria-label={m.chat.stop} title={m.chat.stop} onClick={() => {
+                    useStudio.setState({ chatStopped: true })
+                    void api.post('/api/chat/cancel', {}).catch(toastError)
+                  }}>
                   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                     <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
                   </svg>
