@@ -68,8 +68,16 @@ pub async fn readings<'a>(
     layers: impl IntoIterator<Item = &'a Layer>,
     use_proxies: bool,
 ) -> Result<HashMap<String, Reading>, RenderError> {
-    let files: HashMap<&str, Option<&str>> = layers
-        .into_iter()
+    let layers: Vec<&Layer> = layers.into_iter().collect();
+    let masked: std::collections::HashSet<&str> = (layers.iter())
+        .filter(|l| l.mask.is_some())
+        .filter_map(|l| match &l.source {
+            LayerSource::File { file, .. } => Some(file.as_str()),
+            _ => None,
+        })
+        .collect();
+    let masked = &masked;
+    let files: HashMap<&str, Option<&str>> = (layers.iter())
         .filter_map(|l| match &l.source {
             LayerSource::File {
                 file,
@@ -87,7 +95,13 @@ pub async fn readings<'a>(
             (Colours::Hdr(_), Some(p)) => colours(Path::new(p)).await,
             _ => own,
         };
-        let until = pictures_until(Path::new(file)).await;
+        // What a mask keeps of the last picture is held from its very end: the mask has no more pictures either.
+        let until = if masked.contains(file) {
+            let p = seen(Path::new(file)).await;
+            p.and_then(|p| p.pictures_end.filter(|end| p.duration_sec - end > 0.001))
+        } else {
+            pictures_until(Path::new(file)).await
+        };
         let seen = seen(Path::new(file)).await;
         let oblong = seen.as_ref().is_some_and(|p| p.pixel_shape != 1.0);
         let itself = !(use_proxies && proxy.is_some());

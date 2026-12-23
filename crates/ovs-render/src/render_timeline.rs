@@ -663,6 +663,19 @@ pub(crate) fn clip_reverses(
     (clip, mask)
 }
 
+/// The source frames mask `w` of the video `src` covers, its last picture held ([`MaskWindow::held`]). Waits for ffprobe
+/// the first time.
+///
+/// [`MaskWindow::held`]: crate::compose::resolve::MaskWindow::held
+pub(crate) fn held_window(
+    w: crate::compose::resolve::MaskWindow,
+    src: &str,
+    fps: f64,
+) -> crate::compose::resolve::MaskWindow {
+    let end = ovs_media::picture_facts(Path::new(src)).and_then(|f| f.pictures_end);
+    end.map_or(w, |end| w.held(ovs_media::last_frame(end, fps)))
+}
+
 impl ReverseJob {
     fn frames(&self) -> u64 {
         (self.range.1 - self.range.0).max(0) as u64
@@ -740,7 +753,8 @@ fn speed_jobs(
                     ovs_project::cuts::picture_reach(state, c),
                     file,
                     alpha,
-                    l.mask.as_ref().map(|m| (m.file.as_str(), m.window(fps))),
+                    (l.mask.as_ref())
+                        .map(|m| (m.file.as_str(), held_window(m.window(fps), file, fps))),
                 );
                 (smooth.is_none().then_some(clip), mask)
             } else {
@@ -2110,7 +2124,7 @@ pub async fn speed_media_in_use(
                 };
                 (
                     crate::compose::resolve::join_path(&dir_str, &ma.path),
-                    window,
+                    held_window(window, &src, fps),
                 )
             });
         let (clip, mask) = clip_reverses(
