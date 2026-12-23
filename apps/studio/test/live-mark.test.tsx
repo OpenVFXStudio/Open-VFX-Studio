@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, waitFor } from '@testing-library/react'
 import { LiveMark } from '../src/mark/LiveMark'
 import { AppMark } from '../src/panels/AppMark'
-import { COLUMNS, SHEETS, steps } from '../src/mark/player'
+import { after, COLUMNS, PIECES, SHEETS, steps } from '../src/mark/player'
 import { signAfter } from '../src/panels/AgentDock'
 
 const file = (name: string) => readFileSync(path.join(__dirname, '../src/mark', name))
@@ -71,51 +71,75 @@ afterEach(() => {
   delete (HTMLElement.prototype as unknown as Record<string, unknown>).animate
 })
 
+/** Ends the piece that plays, and gives the next one. */
+const end = async () => {
+  const n = Move.all.length
+  Move.all.at(-1)!.finish()
+  await waitFor(() => expect(Move.all.length > n || plays() === undefined).toBe(true))
+  return plays()
+}
+const put = async (sign: 'rest' | 'working' | 'done', first: string) => {
+  const r = render(<LiveMark sign={sign} />)
+  await waitFor(() => expect(plays()).toBe(first))
+  return (s: 'rest' | 'working' | 'done') => r.rerender(<LiveMark sign={s} />)
+}
+
+describe('the course of the pieces', () => {
+  it('rest, start, work, stop, done, rest: work is left only through stop', () => {
+    expect((['rest', 'start', 'work', 'stop', 'done'] as const).map((p) => after(p, 'working'))).toEqual(['start', 'work', 'work', 'start', 'start'])
+    expect((['start', 'work', 'stop', 'done'] as const).map((p) => after(p, 'done'))).toEqual(['stop', 'stop', 'done', 'rest'])
+    expect((['rest', 'start', 'work', 'stop', 'done'] as const).map((p) => after(p, 'rest'))).toEqual(['rest', 'stop', 'stop', 'rest', 'rest'])
+  })
+})
+
 describe('the mark on the orb', () => {
   it('at rest is one still picture: nothing runs and no sheet is read', () => {
     render(<LiveMark sign="rest" />)
     expect([Move.all.length, plays()]).toEqual([0, undefined])
-    expect([...document.querySelectorAll('.live-mark img')].map((i) => i.hasAttribute('src'))).toEqual([true, false, false])
+    expect([...document.querySelectorAll('.live-mark img')].map((i) => i.hasAttribute('src'))).toEqual([true, false, false, false, false])
   })
 
-  it('goes round while at work; at the end the light runs home, then the short sign, then rest', async () => {
-    const { rerender } = render(<LiveMark sign="working" />)
-    await waitFor(() => expect(plays()).toBe('working'))
-    const work = Move.all[0]!
+  it('starts, goes round while at work, runs to the seam, stops, gives the sign and rests', async () => {
+    const show = await put('working', 'start')
+    expect(await end()).toBe('work')
+    const work = Move.all[1]!
     expect(work.timing.iterations).toBe(Infinity)
     work.currentTime = 5000 // a quarter into the second lap
-    rerender(<LiveMark sign="done" />)
-    expect([work.timing.iterations, plays()]).toEqual([2, 'working'])
+    show('done')
+    expect([work.timing.iterations, plays()]).toEqual([2, 'work'])
     expect((4000 - 1000) / work.rate).toBeLessThanOrEqual(450)
-    work.finish()
-    await waitFor(() => expect(plays()).toBe('done'))
+    expect(await end()).toBe('stop')
+    expect(await end()).toBe('done')
     expect(running()).toEqual(['done'])
-    Move.all[1]!.finish()
-    expect([running(), plays()]).toEqual([[], undefined])
+    expect(await end()).toBeUndefined()
+    expect(running()).toEqual([])
   })
 
-  it('stopped: the light runs home and rests without the sign', async () => {
-    const { rerender } = render(<LiveMark sign="working" />)
-    await waitFor(() => expect(plays()).toBe('working'))
-    rerender(<LiveMark sign="rest" />)
-    Move.all[0]!.finish()
-    await new Promise((r) => setTimeout(r, 5))
-    expect([Move.all.length, plays()]).toEqual([1, undefined])
+  it('work that ends while it starts: start, stop, done', async () => {
+    const show = await put('working', 'start')
+    show('done')
+    expect(plays()).toBe('start')
+    expect([await end(), await end(), await end()]).toEqual(['stop', 'done', undefined])
   })
 
-  it('work that begins again while the light runs home goes on; work that begins during the sign waits for its end', async () => {
-    const { rerender } = render(<LiveMark sign="working" />)
-    await waitFor(() => expect(plays()).toBe('working'))
-    rerender(<LiveMark sign="done" />)
-    rerender(<LiveMark sign="working" />)
-    expect([Move.all[0]!.timing.iterations, Move.all[0]!.rate]).toEqual([Infinity, 1])
-    rerender(<LiveMark sign="done" />)
-    Move.all[0]!.finish()
-    await waitFor(() => expect(plays()).toBe('done'))
-    rerender(<LiveMark sign="working" />)
-    expect(running()).toEqual(['done'])
-    Move.all[1]!.finish()
-    await waitFor(() => expect(plays()).toBe('working'))
+  it('stopped by the user: it comes to rest without the sign', async () => {
+    const show = await put('working', 'start')
+    await end()
+    show('rest')
+    expect([await end(), await end()]).toEqual(['stop', undefined])
+  })
+
+  it('work that begins again before the seam goes on; during stop or the sign it starts after them', async () => {
+    const show = await put('working', 'start')
+    await end()
+    show('done')
+    show('working')
+    expect([Move.all[1]!.timing.iterations, Move.all[1]!.rate]).toEqual([Infinity, 1])
+    show('done')
+    await end()
+    show('working')
+    expect(running()).toEqual(['stop'])
+    expect(await end()).toBe('start')
   })
 
   it('stands still while the window is hidden and goes on when it is back; leaves nothing running', async () => {
@@ -124,7 +148,7 @@ describe('the mark on the orb', () => {
     await waitFor(() => expect(Move.all.length).toBe(1))
     expect(running()).toEqual([])
     hide(false)
-    expect(running()).toEqual(['working'])
+    expect(running()).toEqual(['start'])
     hide(true)
     expect(running()).toEqual([])
     hide(false)
@@ -158,14 +182,15 @@ describe('the files', () => {
   const png = (b: Buffer) => ({ w: b.readUInt32BE(16), h: b.readUInt32BE(20) })
 
   it('the sheets hold what the player shows: 12 pictures in a row, 30 a second', () => {
-    for (const [name, s] of [['work', SHEETS.working], ['done', SHEETS.done]] as const) {
+    for (const name of PIECES) {
+      const s = SHEETS[name]
       const { w, h } = webp(file(`${name}-frames.webp`))
       expect([name, h]).toEqual([name, (w / COLUMNS) * Math.ceil(s.frames / COLUMNS)])
       expect(s.frames).toBe(Math.round(s.seconds * 30))
       expect(png(file('rest.png'))).toEqual({ w: w / COLUMNS, h: w / COLUMNS })
     }
-    expect(steps(SHEETS.done)).toHaveLength(28)
-    expect(steps(SHEETS.working)[13]).toMatchObject({ transform: `translate(${-100 / 12}%, -10%)`, offset: 13 / 120 })
+    expect(steps(SHEETS.done)).toHaveLength(SHEETS.done.frames + 1)
+    expect(steps({ frames: 120, seconds: 4 })[13]).toMatchObject({ transform: `translate(${-100 / 12}%, -10%)`, offset: 13 / 120 })
   })
 
   it('the title bar takes the file drawn for the screen’s scale, one pixel for one pixel', () => {

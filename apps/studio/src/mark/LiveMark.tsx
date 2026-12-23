@@ -1,8 +1,12 @@
 import { useEffect, useRef } from 'react'
 import rest from './rest.png'
+import start from './start-frames.webp'
 import work from './work-frames.webp'
+import stop from './stop-frames.webp'
 import done from './done-frames.webp'
-import { markPlayer, SHEETS, sheetSize, type Sign } from './player'
+import { markPlayer, PIECES, SHEETS, sheetSize, type Sign } from './player'
+
+const FILES = { start, work, stop, done }
 
 /** The mark on a clear ground, filling its box: still, or moving with what the agent does (player.ts). */
 export function LiveMark({ sign }: { sign: Sign }) {
@@ -17,8 +21,9 @@ export function LiveMark({ sign }: { sign: Sign }) {
   return (
     <span ref={el} className="live-mark" aria-hidden="true">
       <img src={rest} alt="" draggable={false} />
-      <img data-sheet="working" data-src={work} style={sheetSize(SHEETS.working)} alt="" draggable={false} />
-      <img data-sheet="done" data-src={done} style={sheetSize(SHEETS.done)} alt="" draggable={false} />
+      {PIECES.map((p) => (
+        <img key={p} data-sheet={p} data-src={FILES[p]} style={sheetSize(SHEETS[p])} alt="" draggable={false} />
+      ))}
     </span>
   )
 }

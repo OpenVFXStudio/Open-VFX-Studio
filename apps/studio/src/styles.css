@@ -4403,7 +4403,9 @@ input[type='range']:disabled {
 .live-mark[data-plays] img {
   visibility: hidden;
 }
-.live-mark[data-plays='working'] img[data-sheet='working'],
+.live-mark[data-plays='start'] img[data-sheet='start'],
+.live-mark[data-plays='work'] img[data-sheet='work'],
+.live-mark[data-plays='stop'] img[data-sheet='stop'],
 .live-mark[data-plays='done'] img[data-sheet='done'] {
   visibility: visible;
 }
