@@ -28,6 +28,9 @@ type Frame = { width: number; height: number }
 
 /** Malgun Gothic is on every Windows and draws Korean and Latin alike. */
 export const CAPTION_FONT = 'Malgun Gothic'
+/** What stands in for a font this computer lacks: Malgun Gothic, a Mac's own with Korean and Latin (what the export's `drawtext`
+ *  takes there: `default_font`, crates/ovs-render/src/compose/graph.rs), then anything. */
+export const CAPTION_FONTS = `"${CAPTION_FONT}", "Apple SD Gothic Neo", "Segoe UI", sans-serif`
 
 /** What a field that is not set is; `size` and `outline` depend on the frame (`shownLook`). */
 export const CAPTION_DEFAULTS = {
@@ -96,7 +99,7 @@ export function drawCaption(root: HTMLElement, text: string, look: Look, frame: 
   const words = doc.createElement('div')
   words.textContent = text
   Object.assign(words.style, {
-    fontFamily: `"${l.font}", "${CAPTION_FONT}", "Segoe UI", sans-serif`,
+    fontFamily: `"${l.font}", ${CAPTION_FONTS}`,
     fontSize: `${l.size}px`,
     fontWeight: String(l.weight),
     lineHeight: '1.32',

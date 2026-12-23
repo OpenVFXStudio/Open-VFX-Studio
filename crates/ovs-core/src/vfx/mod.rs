@@ -991,10 +991,7 @@ pub async fn find(
 /// The detector's frame with each box drawn and numbered (1, 2, …), as base64 PNG.
 async fn numbered(out: &Path, r: &Value) -> Result<String, JobError> {
     let frame = out.join(r["frame"].as_str().unwrap_or("frame.png"));
-    let font = std::env::var("OVS_FONT")
-        .ok()
-        .filter(|f| !f.is_empty())
-        .unwrap_or_else(|| "C:/Windows/Fonts/malgun.ttf".into());
+    let font = ovs_render::default_font();
     let font = crate::vfx::escape(&font.replace('\\', "/"));
     let mut draw: Vec<String> = Vec::new();
     for (i, o) in r["objects"].as_array().into_iter().flatten().enumerate() {

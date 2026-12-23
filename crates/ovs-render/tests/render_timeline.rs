@@ -6,7 +6,7 @@
 //! What needs length is `release_…` and ignored.
 //!
 //! Prerequisites (P24: fail loudly, never skip): ffmpeg/ffprobe (`OVS_FFMPEG`/`OVS_FFPROBE`), a usable H.264 encoder,
-//! `tests/fixtures/{bars-5s.mp4,tone-3s.wav}`, the caption font (`OVS_FONT` or malgun.ttf), and for the scene
+//! `tests/fixtures/{bars-5s.mp4,tone-3s.wav}`, the caption font (`OVS_FONT` or the system's), and for the scene
 //! cases the prebuilt scene runtime and chrome-headless-shell.
 use ovs_project::{
     Asset, AssetKind, CaptionItem, ClipItem, CreateProjectOpts, DEFAULT_TRANSFORM, Item, Keyed,
@@ -44,13 +44,6 @@ fn fixtures() -> PathBuf {
     repo_root().join("tests/fixtures")
 }
 
-fn font() -> String {
-    std::env::var("OVS_FONT")
-        .ok()
-        .filter(|f| !f.is_empty())
-        .unwrap_or_else(|| "C:/Windows/Fonts/malgun.ttf".into())
-}
-
 /// P24: the prerequisites of a real render, checked loudly.
 pub(crate) async fn prerequisites() -> String {
     ovs_media::ffmpeg_path().expect("ffmpeg not found: set OVS_FFMPEG");
@@ -62,9 +55,9 @@ pub(crate) async fn prerequisites() -> String {
         );
     }
     assert!(
-        Path::new(&font()).is_file(),
+        Path::new(&ovs_render::default_font()).is_file(),
         "caption font {} missing: set OVS_FONT",
-        font()
+        ovs_render::default_font()
     );
     let enc = ovs_media::detect_encoders().await.unwrap();
     let h264 = ovs_media::pick_h264(&enc).to_string();

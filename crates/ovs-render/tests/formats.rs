@@ -36,6 +36,7 @@ fn h264_is_what_it_was() {
     for p in &PRESETS {
         assert_eq!((p.format, p.alpha), (Format::H264, false));
         for enc in [
+            "h264_videotoolbox",
             "h264_nvenc",
             "h264_qsv",
             "h264_amf",
@@ -74,6 +75,16 @@ fn h265_arguments_for_every_encoder() {
         args(Format::H265, "hevc_amf", Quality::Small),
         "-c:v hevc_amf -quality quality -rc cqp -qp_i 28 -qp_p 28 -pix_fmt yuv420p -tag:v hvc1"
     );
+    for (q, n) in [
+        (Quality::Small, 45),
+        (Quality::Standard, 60),
+        (Quality::High, 70),
+    ] {
+        assert_eq!(
+            args(Format::H265, "hevc_videotoolbox", q),
+            format!("-c:v hevc_videotoolbox -q:v {n} -g 60 -pix_fmt yuv420p -tag:v hvc1")
+        );
+    }
     for enc in ["libx265", "libkvazaar", "h264_nvenc", ""] {
         assert!(video_code(&as_format(Format::H265, false, s, 1920, 1080), enc).is_err());
     }

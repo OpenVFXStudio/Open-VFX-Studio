@@ -55,7 +55,7 @@ async fn what_the_preview_plays_of_an_hdr_clip_is_natural_bt709() {
         let proxy = d.join("p.mp4");
         let mut o = ProxyOpts::new(30.0);
         o.height = Some(90);
-        o.encoder = Some("h264_mf".into());
+        o.encoder = Some(crate::system_encoder::SYSTEM_H264.into());
         make_proxy(&src, &proxy, o).await.unwrap();
         assert!(probe(&proxy).await.unwrap().says_709, "{name}");
         right(
@@ -65,7 +65,10 @@ async fn what_the_preview_plays_of_an_hdr_clip_is_natural_bt709() {
         );
 
         // The preview's reversed file and the render's own (which its graph reads as BT.709).
-        for (what, to_play, encoder) in [("played", true, "h264_mf"), ("own", false, "utvideo")] {
+        for (what, to_play, encoder) in [
+            ("played", true, crate::system_encoder::SYSTEM_H264),
+            ("own", false, "utvideo"),
+        ] {
             let back = d.join(format!("{what}.mkv"));
             let mut o = ReverseOpts::new(30.0);
             o.encoder = Some(encoder.into());

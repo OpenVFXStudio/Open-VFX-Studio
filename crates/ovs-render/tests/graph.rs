@@ -269,6 +269,19 @@ fn a_preset_takes_a_size_in_the_projects_shape_and_a_quality() {
     assert!(mf(None, Quality::Small).contains("-b:v 8000k"));
     assert!(mf(Some(720), Quality::Small).contains("-b:v 8000k"));
     assert!(mf(Some(2160), Quality::Standard).contains("-b:v 64000k"));
+    // A Mac's: a constant quality (more is better), the same at every size.
+    for (short, q, n) in [
+        (None, Quality::Small, 50),
+        (None, Quality::Standard, 70),
+        (Some(2160), Quality::Standard, 70),
+        (None, Quality::High, 75),
+    ] {
+        let p = sized(y, short, 1920, 1080, q);
+        assert_eq!(
+            p.video_args("h264_videotoolbox").unwrap().join(" "),
+            format!("-c:v h264_videotoolbox -q:v {n} -g 60 -pix_fmt yuv420p")
+        );
+    }
     assert_eq!(Quality::parse("high"), Some(Quality::High));
     assert_eq!(Quality::parse("best"), None);
 }

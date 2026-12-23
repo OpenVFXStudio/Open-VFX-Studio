@@ -31,7 +31,7 @@ fn opts(range: Range, files: HashMap<String, CaptionFile>) -> GraphOptions {
         project_width: Some(W as f64),
         project_height: Some(H as f64),
         sample_rate: None,
-        font_file: Some("C:/Windows/Fonts/malgun.ttf".into()),
+        font_file: Some(ovs_render::default_font()),
         only: Some(Only::Video),
         alpha_files: Default::default(),
         speed_files: Default::default(),

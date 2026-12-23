@@ -73,7 +73,7 @@ build_zlib() {
 
 build_freetype() {
   cm freetype "$SRC/freetype" -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON \
-    -DFT_DISABLE_BROTLI=ON
+    -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HVF=ON
   # pkg-config counts FreeType's interface apart from its release; the installed file knows the number.
   pc freetype2 "$(sed -n 's/^Version: *//p' "$OUT/lib/pkgconfig/freetype2.pc")" '-I${prefix}/include/freetype2' '-L${prefix}/lib -lfreetype'
 }
