@@ -86,9 +86,8 @@ pub(crate) enum What {
         inputs: Map<String, Value>,
         segments: Value,
         label: String,
-        /// The caption track whose words get their times.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        words_of: Option<String>,
+        #[serde(flatten)]
+        at: crate::models::captions::CaptionsAt,
     },
     /// `crate::track::steady::land`.
     Steady { made_for: MadeFor, steady: Steady },
@@ -267,16 +266,20 @@ async fn land(
             inputs,
             segments,
             label,
-            words_of,
+            at,
         } => {
             let heard = crate::models::captions::Heard {
                 inputs: &inputs,
                 segments: &segments,
                 label: &label,
-                words_of: words_of.as_deref(),
+                at: &at,
             };
             let r = crate::models::captions::place(svc, project, heard, actor, run_id, Vec::new());
-            if words_of.is_some() { or_gone(r) } else { r }
+            if at == Default::default() {
+                r
+            } else {
+                or_gone(r)
+            }
         }
         What::Steady { made_for, steady } => {
             let run = svc.open_run(run_id);
