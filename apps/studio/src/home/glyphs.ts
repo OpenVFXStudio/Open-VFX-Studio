@@ -388,6 +388,54 @@ draw('/', 0.46, line([0, 0], [0.18, 0], [0.46, 1], [0.28, 1]));
   draw('%', w, ring(0, 1 - h), ring(w - a, 0), line([0.225, 0], [0.365, 0], [w - 0.225, 1], [w - 0.365, 1]));
 }
 draw(' ', SPACE);
+for (const [open, close] of ['¿?', '¡!'] as const) {
+  const { width, parts } = g[close]!;
+  draw(open, width, ...parts.map((p) => part(flip(p.outer, width), ...p.holes.map((h) => flip(h, width)))));
+}
+
+// ---------------------------------------------------------------- letters with marks
+// The letter is drawn lower and its mark stands in the room above, so no line is higher than its capitals.
+const LOW = 0.79;
+const MARK = 0.835; // where a mark begins
+/** What keeps its height when a letter is drawn lower (its bars and corners); one with slants is only pressed. */
+const KEEPS: Record<string, [from: number, to: number][]> = {
+  E: [[0, T], [0.425, 0.575], [1 - T, 1]],
+  O: [[0, R], [1 - R, 1]],
+  U: [[0, R]],
+};
+function lower(char: string): Part[] {
+  const keeps = KEEPS[char] ?? [];
+  const kept = keeps.reduce((n, [a, b]) => n + b - a, 0);
+  const pressed = (LOW - kept) / (1 - kept);
+  const y = (at: number) => at * pressed + keeps.reduce((n, [a, b]) => n + Math.max(0, Math.min(at, b) - a) * (1 - pressed), 0);
+  const all = (o: Pt[]) => o.map(([px, py]): Pt => [px, y(py)]);
+  return g[char]!.parts.map((p) => part(all(p.outer), ...p.holes.map(all)));
+}
+const across = (pts: Pt[], c: number): Pt[] => pts.map(([x, y]) => [x + c, y]);
+const acute: Pt[] = [[-0.11, MARK], [0.025, MARK], [0.135, 1], [-0.04, 1]];
+const dot = (x: number) => box(x - 0.075, MARK, 0.15, 1 - MARK);
+/** Each mark round x = 0, and how wide a letter has to be to bear it. */
+const MARKS: Record<string, { wide: number; parts: Pt[][]; hole?: Pt[] }> = {
+  '\u0301': { wide: 0.29, parts: [acute] },
+  '\u0300': { wide: 0.29, parts: [acute.map(([x, y]): Pt => [-x, y])] },
+  '\u0302': { wide: 0.4, parts: [[[-0.2, MARK], [-0.062, MARK], [0, 0.9], [0.062, MARK], [0.2, MARK], [0.088, 1], [-0.088, 1]]] },
+  '\u0308': { wide: 0.4, parts: [dot(-0.122), dot(0.122)] },
+  '\u0303': { wide: 0.42, parts: [stroke(sweep([-0.19, 0.872], [-0.09, 1.04], [0.09, 0.795], [0.19, 0.963]), 0.086)] },
+  '\u030a': { wide: 0.24, parts: [box(-0.112, 0.815, 0.224, 0.185, 0.09)], hole: box(-0.044, 0.874, 0.088, 0.067, 0.033) },
+};
+for (const char of 'ÁÀÂÄÃÅÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÝŸ') {
+  const [plain, sign] = [...char.normalize('NFD')] as [string, string];
+  const { wide, parts, hole } = MARKS[sign]!;
+  const own = g[plain]!.width;
+  const width = Math.max(own, wide);
+  const aside = (p: Part): Part => part(across(p.outer, (width - own) / 2), ...p.holes.map((h) => across(h, (width - own) / 2)));
+  draw(char, width, ...lower(plain).map(aside), ...parts.map((m) => part(across(m, width / 2), ...(hole ? [across(hole, width / 2)] : []))));
+}
+draw('Ç', g.C!.width, ...g.C!.parts, line([0.195, 0.02], [0.36, 0.02], [0.36, -0.05], [0.29, -0.165], [0.165, -0.165], [0.21, -0.05]));
+{
+  const over = g.O!.width - S; // the O's right side is the E's upright
+  draw('Œ', over + g.E!.width, ...g.O!.parts, ...g.E!.parts.map((p) => part(across(p.outer, over))));
+}
 
 export const GLYPHS: Readonly<Record<string, Glyph>> = g;
 
@@ -416,15 +464,23 @@ export const KERN: Readonly<Record<string, number>> = {
 };
 
 // ---------------------------------------------------------------- setting words
+/** A pair with a mark in it stands as its plain letters do, but never closer than a mark leaves room for. */
+function kern(a: string, b: string): number {
+  const [x, y] = [a.normalize('NFD')[0]!, b.normalize('NFD')[0]!];
+  const k = KERN[x + y] ?? 0;
+  const marked = (c: string, plain: string) => c !== plain && c !== 'Ç';
+  return marked(a, x) || marked(b, y) ? Math.max(k, -0.03) : k;
+}
+const capitals = (text: string) => text.normalize('NFC').toUpperCase().replace(/[‘’]/g, "'");
 /** Every letter of a word with its place. Small letters are set as capitals; what we have no drawing for is left out. */
 export function layout(text: string): { letters: Placed[]; width: number } {
   const letters: Placed[] = [];
   let x = 0;
   let before = '';
-  for (const char of text.toUpperCase().replace(/[‘’]/g, "'")) {
+  for (const char of capitals(text)) {
     const glyph = GLYPHS[char];
     if (!glyph) continue;
-    if (before && before !== ' ') x += GAP + (KERN[before + char] ?? 0);
+    if (before && before !== ' ') x += GAP + kern(before, char);
     if (char !== ' ') letters.push({ char, x, glyph });
     x += glyph.width;
     before = char;
@@ -435,7 +491,7 @@ export function layout(text: string): { letters: Placed[]; width: number } {
 /** A word's width, in cap heights. */
 export const measure = (text: string): number => layout(text).width;
 /** Whether all of a text can be set in them. */
-export const inBlocks = (text: string): boolean => /^[A-Za-z0-9 .,'!?&-]+$/.test(text) && [...text.toUpperCase()].every((c) => c === ' ' || c in GLYPHS);
+export const inBlocks = (text: string): boolean => /^[\p{Script=Latin}\p{M}0-9 .,'‘’!?¡¿&-]+$/u.test(text) && [...capitals(text)].every((c) => c in GLYPHS);
 
 const num = (n: number) => {
   const s = String(Math.round(n * 1e4) / 1e4);

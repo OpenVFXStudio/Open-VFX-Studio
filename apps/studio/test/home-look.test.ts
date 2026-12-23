@@ -1,6 +1,7 @@
 // The numbers of the home screen: how a name fills its room, how a picture hangs behind it, how many cards fit.
 import { describe, expect, it } from 'vitest'
-import { inBlocks, layout } from '../src/home/glyphs'
+import { GLYPHS, inBlocks, layout } from '../src/home/glyphs'
+import { MESSAGES } from '../src/i18n/prefs'
 import { hang } from '../src/home/hang'
 import { lightOf, mood } from '../src/home/mood'
 import { beatOf, Pace } from '../src/home/pace'
@@ -42,11 +43,30 @@ describe('a name on the wall', () => {
   })
   it('is set in our own capitals only when all of it is in them', () => {
     expect(inBlocks('Night voyage 2')).toBe(true)
-    for (const name of ['밤의 항해', 'Été', 'Привет', 'a/b', '']) expect(inBlocks(name), name).toBe(false)
+    for (const name of ['밤의 항해', 'Привет', 'Łódź', 'a/b', '']) expect(inBlocks(name), name).toBe(false)
     // Capitals are as high as their size: two lines may stand closer.
     const n = setName('CHANNEL INTRO', { width: 300, height: 300 }, 900, (x) => layout(x).width, 1)
     expect(n.lines).toHaveLength(2)
     expect(n.height).toBeLessThanOrEqual(300.5)
+  })
+  it('has the letters with marks of the languages OVS speaks, its own words first', () => {
+    for (const l of ['en', 'de', 'fr', 'es', 'pt-BR'] as const) expect(inBlocks(MESSAGES[l].home.next), l).toBe(true)
+    for (const name of ['Straßenfest in Köln', 'L’été à Saint-Malo', 'Cœur, où ça?', '¿Qué hacemos, señor?', '¡Olé!', 'São João, avô e avó', 'E\u0301te\u0301']) expect(inBlocks(name), name).toBe(true)
+  })
+  it('a mark stays under the height of a capital and off its letter, so lines may stand as close', () => {
+    const top = (c: string) => Math.max(...GLYPHS[c]!.parts.flatMap((p) => p.outer.map((q) => q[1])))
+    for (const c of 'ÄÖÜÀÂÁÃÅÉÈÊËÍÌÎÏÓÒÔÕÚÙÛÑŸÝ') {
+      expect(top(c), c).toBeLessThanOrEqual(1.0001)
+      expect(top(c), c).toBeGreaterThan(0.95)
+      const parts = GLYPHS[c]!.parts, plain = GLYPHS[c.normalize('NFD')[0]!]!.parts.length
+      const letter = Math.max(...parts.slice(0, plain).flatMap((p) => p.outer.map((q) => q[1])))
+      const mark = Math.min(...parts.slice(plain).flatMap((p) => p.outer.map((q) => q[1])))
+      expect(mark - letter, c).toBeGreaterThan(0.02)
+      for (const p of parts) for (const q of p.outer) {
+        expect(q[0], c).toBeGreaterThanOrEqual(-0.0001)
+        expect(q[0], c).toBeLessThanOrEqual(GLYPHS[c]!.width + 0.0001)
+      }
+    }
   })
   it('is there for no name too', () => {
     expect(setName('  ', room, 90, measure).lines).toHaveLength(1)
