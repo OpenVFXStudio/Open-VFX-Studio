@@ -15,6 +15,10 @@
   🧪 Public beta (v0.1.9)
 </p>
 
+> [!WARNING]
+> **New here?** 0.1.9 can no longer download FFmpeg, so a first-time install cannot import video. Please wait for 0.2.0, which includes it.
+> If OVS already works on your PC, you are not affected.
+
 <p align="center">
   <a href="https://youtu.be/Vl-5X4CAQ8o"><img src=".github/readme/intro-video-play.jpg" alt="Watch the 6-minute intro video" width="760"></a>
 </p>
