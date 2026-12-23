@@ -73,6 +73,8 @@ const NEXT: i64 = 8;
 const UNSEEN: f64 = 1.0;
 /// The background behind a whole picture is this much larger than it has to be: its blurred edge is outside.
 const BEHIND: f64 = 1.08;
+/// And that blur this much larger than the frame, on each side, in project pixels.
+const OVER: f64 = 8.0;
 
 fn conflict(code: &str, message: &str) -> ApiError {
     ApiError::new(axum::http::StatusCode::CONFLICT, code, message)
@@ -585,7 +587,8 @@ fn behind(state: &State, f: &Found) -> Vec<Value> {
         json!({ "op": "addItem", "sequence": f.sequence, "track": under, "item": copy }),
         json!({ "op": "addItem", "sequence": f.sequence, "track": blur, "item": {
             "type": "blur", "start": c.start, "duration": c.len(), "kind": "blur", "strength": 40,
-            "region": { "x": 0, "y": 0, "w": w, "h": h } } }),
+            // A little over the frame: on a small preview its last column would lie between two pixels.
+            "region": { "x": -OVER, "y": -OVER, "w": w + 2.0 * OVER, "h": h + 2.0 * OVER } } }),
     ]
 }
 

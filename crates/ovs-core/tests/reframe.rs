@@ -516,6 +516,12 @@ async fn a_shot_can_be_shown_whole_and_two_far_apart_are_told() {
         (&json!("blur"), &json!(120)),
         "{s}"
     );
+    let r = &blur["region"];
+    let n = |k: &str| r[k].as_f64().unwrap();
+    assert!(
+        n("x") < 0.0 && n("x") + n("w") > 1080.0 && n("y") < 0.0 && n("y") + n("h") > 1920.0,
+        "{r}"
+    );
     // The other shot too: the background is there already.
     let j = p
         .done(json!({ "items": ["c"], "whole": "blur", "atSec": 0.5 }))
