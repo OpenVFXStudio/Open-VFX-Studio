@@ -1,6 +1,6 @@
 // Paste settings: what one clip has (place, colour, effects, sound, speed) put on others, as one plan of `setItem` ops
 // (spec 2026-12-23-paste-settings-design in Open-VFX-Studio-dev). Pure; the Rust twin is ovs-project settings.rs, both
-// pinned by conformance/plan/settings-cases.json.
+// pinned by conformance/plan/plan-cases.json.
 //
 // - A part takes the place of what the clip had: a value the copied clip has none of is taken off.
 // - Keys keep their distance from the clip's start on the timeline, whatever speed either clip has.
@@ -146,6 +146,11 @@ class Moved {
     this.last = itemEnd(from) - from.start - 1
   }
 
+  /** Nothing moves. */
+  get still(): boolean {
+    return this.shift === 0
+  }
+
   /** The key time on the new clip of key time `f`, which the old one shows (else its nearest end). */
   at(f: number): number {
     if (this.shift !== null) return f + this.shift
@@ -171,6 +176,32 @@ class Moved {
 
 /** Half up at four places after the point, in both languages. */
 const tidy = (v: number): number => Math.floor(v * 10000 + 0.5) / 10000
+
+/** The clip's own keys on `to`, the same clip with another file or speed: a patch of what has keys. */
+export function keysMoved(clip: ClipItem, to: ClipItem): Fields {
+  const moved = new Moved(clip, to)
+  if (moved.still) return {}
+  const num = (v: unknown): unknown => (isKeys(v) ? { keys: moved.keys(v.keys) } : v)
+  const keyed = (o: object | undefined): [string, unknown][] => Object.entries(o ?? {}).filter(([, v]) => isKeys(v)).map(([n, v]) => [n, num(v)])
+  const patch: Fields = {}
+  for (const block of ['transform', 'color'] as const) {
+    const has = keyed(clip[block])
+    if (has.length > 0) patch[block] = Object.fromEntries(has)
+  }
+  if (isKeys(clip.volumeDb)) patch.volumeDb = num(clip.volumeDb)
+  if (clip.effects?.length) patch.effects = clip.effects.map((e) => effectMoved(e, moved, num))
+  if (clip.shapes?.some((s) => keyed(s).length > 0)) patch.shapes = clip.shapes.map((s) => ({ ...s, ...Object.fromEntries(keyed(s)) }))
+  return patch
+}
+
+/** An effect with its times on another clip. A built-in look is made of its keys: they come along either way. */
+function effectMoved(e: ClipEffect, moved: Moved, num: (v: unknown) => unknown): ClipEffect {
+  if (isPageEffect(e)) return { ...e, settings: Object.fromEntries(Object.entries(e.settings).map(([n, v]) => [n, num(v)])) } as ClipEffect
+  const { at, length } = e.settings
+  const [a, b] = [moved.at(at), moved.at(at + length)]
+  const channels = Object.fromEntries(Object.entries(e.channels).map(([n, list]) => [n, moved.keys(list)])) as PresetEffect['channels']
+  return { ...e, settings: { ...e.settings, at: Math.min(a, b), length: Math.max(1, Math.abs(b - a)) }, channels }
+}
 
 /** The plan's ops for one item: everything in one `setItem`, so that a Subject-on-top copy follows in the same op. */
 function patchFor(target: Item, sources: Partial<Record<Setting, SettingsFrom>>, parts: readonly Setting[], keys: boolean, room: number | null): Fields {
@@ -221,14 +252,7 @@ function patchFor(target: Item, sources: Partial<Record<Setting, SettingsFrom>>,
       case 'effects': {
         const list = ((src.effects ?? []) as ClipEffect[]).filter((e) => target.type !== 'adjustment' || !isPageEffect(e))
         if (list.length === 0 && had.effects === undefined) break
-        patch.effects = list.map((e) => {
-          if (isPageEffect(e)) return { ...e, settings: all(e.settings) }
-          // A built-in look is made of its keys: they come along either way.
-          const { at, length } = e.settings
-          const [a, b] = [moved.at(at), moved.at(at + length)]
-          const channels = Object.fromEntries(Object.entries(e.channels).map(([n, list]) => [n, moved.keys(list)])) as PresetEffect['channels']
-          return { ...e, settings: { ...e.settings, at: Math.min(a, b), length: Math.max(1, Math.abs(b - a)) }, channels }
-        })
+        patch.effects = list.map((e) => effectMoved(e, moved, num))
         break
       }
       case 'masks': {

@@ -7,15 +7,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { withSpeed, type ClipItem, type Item, type Keyed, type Setting, type Track } from '../packages/project/src/index.js'
-import { ASSETS, cap, capWords, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
+import { itemEnd, withShownRange, withSpeed, type ClipItem, type Item, type Keyed, type Setting, type Track } from '../packages/project/src/index.js'
+import { ASSETS, asset, cap, capWords, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'conformance', 'plan')
 
 const cases: PlanCase[] = []
 /** `markers`, `comments`: the frames of the sequence's markers and review comments. */
-function add(name: string, tracks: Track[], call: PlanCall, markers: number[] = [], comments: number[] = []) {
-  const input = { name, state: { project: projectOf(ASSETS), sequences: [commented(marked(sequence(...tracks), ...markers), ...comments)] }, sequence: 'q1', call }
+function add(name: string, tracks: Track[], call: PlanCall, markers: number[] = [], comments: number[] = [], assets = ASSETS) {
+  const input = { name, state: { project: projectOf(assets), sequences: [commented(marked(sequence(...tracks), ...markers), ...comments)] }, sequence: 'q1', call }
   cases.push({ ...input, expect: runPlanCase(structuredClone(input)) })
 }
 const V = (id: string, items: Item[] = [], over: Partial<Track> = {}) => track(id, 'video', items, over)
@@ -295,6 +295,68 @@ function settings() {
   add('paste settings onto nothing', [V('V1', [a])], paste(['a'], ['gone']))
 }
 
+function exchanges() {
+  const TR = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+  const more = {
+    take2: asset('take2', 1001),
+    other: asset('other', 400),
+    tiny: asset('tiny', 30),
+    mute: asset('mute', 1000, { hasAudio: false }),
+    cut: asset('cut', 1000, { hasAudio: false, role: 'mask', of: 'a1' }),
+  }
+  const put = (item: string, file: string, over: { linked?: boolean; from?: number; short?: 'cut' | 'slow' } = {}): PlanCall => ({ fn: 'replaceClip', item, asset: file, ...over })
+  const go = (name: string, tracks: Track[], call: PlanCall) => add(`exchange: ${name}`, tracks, call, [], [], { ...ASSETS, ...more })
+  const eased: Keyed = { keys: [{ f: 104, v: 0, ease: 'in' }, { f: 131, v: 25.5 }, { f: 160, v: 3 }] }
+  const full = {
+    transform: { ...TR, x: eased, scale: 1.25, opacity: { keys: [{ f: 100, v: 0 }, { f: 110, v: 1 }] } },
+    color: { exposure: { keys: [{ f: 105, v: -1 }, { f: 125, v: 1 }] }, contrast: 0.2 },
+    effects: [
+      { id: 'e1', effect: 'shake', on: true, settings: { at: 108, length: 9, strength: 20, speed: 12, seed: 1 }, channels: { x: [{ f: 108, v: 0 }, { f: 117, v: 0 }] } },
+      { id: 'e2', effect: 'effects/glow.html', on: false, settings: { amount: { keys: [{ f: 100, v: 0 }, { f: 129, v: 1 }] }, tint: '#ffcc00' } },
+    ],
+    volumeDb: { keys: [{ f: 100, v: -60 }, { f: 115, v: 0 }] },
+    fadeIn: 6,
+  }
+  const tied = { mask: { asset: 'cut', invert: false, feather: 2, grow: 0 }, steady: { amount: 0.5, zoom: 1.1 }, sound: { clean: 1, oneVoice: true, low: 2 }, shapes: [{ id: 's1', kind: 'ellipse', x: eased, y: 0, w: 200, h: 100 }] }
+  const next = clip('n', 40, 60, { asset: 'song', in: 0 })
+  const trans = { transition: { to: 'b', kind: 'dissolve', length: 8 } }
+  go('a file as long goes on at the same moment', [V('V1', [clip('a', 0, 40, { ...full, ...trans }), clip('b', 40, 60)])], put('a', 'take2'))
+  go('another file starts at its beginning, the keys with it', [V('V1', [clip('a', 0, 40, full), clip('b', 40, 60)])], put('a', 'other'))
+  go('from a moment asked for', [V('V1', [clip('a', 0, 40, full)])], put('a', 'other', { from: 77 }))
+  go('from a moment too late', [V('V1', [clip('a', 0, 40)])], put('a', 'other', { from: 380 }))
+  go('too short: nothing is done', [V('V1', [clip('a', 0, 40, full)])], put('a', 'tiny'))
+  go('too short: the clip ends with the file', [V('V1', [clip('a', 0, 40, full), clip('b', 40, 60)])], put('a', 'tiny', { short: 'cut' }))
+  go('too short: slowed down', [V('V1', [clip('a', 0, 40, full), clip('b', 40, 60)])], put('a', 'tiny', { short: 'slow' }))
+  go('too short by more than a clip can be slowed', [V('V1', [clip('a', 0, 400)])], put('a', 'tiny', { short: 'slow' }))
+  go('what belongs to the old picture goes, with the cut-out', [V('V1', [clip('a', 0, 40, tied)]), V('V2', [clip('top', 0, 40, { linkedTo: 'a', mask: tied.mask }), clip('other', 40, 50)])], put('a', 'take2'))
+  go('a cut-out on a locked track', [V('V1', [clip('a', 0, 40)]), V('V2', [clip('top', 0, 40, { linkedTo: 'a' })], LOCKED)], put('a', 'take2'))
+  const pair = (over: object = {}) => [V('V1', [clip('p', 10, 40, { audio: false, link: 'l1' })]), A('A1', [clip('s', 4, 46, { in: 94, link: 'l1', volumeDb: -9, ...over })])]
+  go('the linked sound gets the file too, as far from the picture as it was', pair(), put('p', 'take2'))
+  go('a linked sound that starts earlier', pair(), put('p', 'other'))
+  go('a linked sound that goes on past the end of the file', pair(), put('p', 'tiny', { short: 'cut' }))
+  go('a linked sound slowed down with the picture', pair(), put('p', 'tiny', { short: 'slow' }))
+  go('the picture alone', pair(), put('p', 'other', { linked: false }))
+  go('a file without sound leaves the linked sound', pair(), put('p', 'mute'))
+  go('a linked sound on a locked track stays', [V('V1', [clip('p', 10, 40, { link: 'l1' })]), A('A1', [clip('s', 10, 40, { link: 'l1' })], LOCKED)], put('p', 'take2'))
+  go('a locked track', [V('V1', [clip('a', 0, 40)], LOCKED)], put('a', 'take2'))
+  go('no picture for a picture, no sound for a sound', [V('V1', [clip('a', 0, 40)]), A('A1', [next])], put('a', 'song'))
+  go('a sound clip takes no silent file', [A('A1', [next])], put('n', 'mute'))
+  go('a sound clip takes the sound of a video', [A('A1', [next])], put('n', 'other'))
+  go('a still, and back', [V('V1', [clip('a', 0, 40, full)])], put('a', 'still'))
+  go('a video for a still', [V('V1', [clip('a', 0, 40, { asset: 'still', in: 0 })])], put('a', 'other'))
+  const speeds: [string, Keyed][] = [['fast', 2], ['slow', 0.5], ['backwards', -1.5], ['a ramp', { keys: [{ f: 4, v: 2 }, { f: 16, v: 0.5 }] }], ['a ramp backwards', { keys: [{ f: 0, v: -0.5 }, { f: 20, v: -3, ease: 'in' }] }]]
+  for (const [name, speed] of speeds) {
+    const c = sped(clip('a', 0, 40, full), speed) as ClipItem
+    const tracks = () => [V('V1', [c])]
+    go(`${name}: another file`, tracks(), put('a', 'other'))
+    go(`${name}: a file as long`, tracks(), put('a', 'take2'))
+    go(`${name}: too short, cut`, tracks(), put('a', 'tiny', { short: 'cut' }))
+    go(`${name}: too short, slowed`, tracks(), put('a', 'tiny', { short: 'slow' }))
+    go(`${name}: a still`, [V('V1', [c, clip('b', itemEnd(c) + 3, itemEnd(c) + 9)])], put('a', 'still'))
+    if (c.duration! > 9) go(`${name}, its start trimmed: another file`, [V('V1', [withShownRange({ ...c, start: 7, speedCut: 7, duration: c.duration! - 7 })])], put('a', 'other'))
+  }
+}
+
 const realRandom = Math.random
 Math.random = () => {
   throw new Error('Math.random during corpus generation: ids come from the counter')
@@ -311,6 +373,7 @@ try {
   duplicates()
   moves()
   settings()
+  exchanges()
 } finally {
   Math.random = realRandom
 }
