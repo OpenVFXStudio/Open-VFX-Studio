@@ -385,7 +385,7 @@ describe('Model library', () => {
     await screen.findAllByTestId('store-card')
     const nav = screen.getByRole('tablist', { name: 'Model library sections' })
     for (const heading of ['Generate', 'VFX', 'Quality', 'Audio']) expect(nav.textContent).toContain(heading)
-    for (const tab of ['Images', 'Video', 'Sound', 'Masks', 'Background removal', 'Depth', 'Upscale', 'Frame interpolation', 'Speech to text', 'Voice', 'Music'])
+    for (const tab of ['Images', 'Video', 'Sound', 'Masks', 'Background removal', 'Depth', 'Upscale', 'Video upscaling', 'Frame interpolation', 'Speech to text', 'Voice', 'Music'])
       expect(within(nav).getByRole('tab', { name: tab })).toBeTruthy()
     reply = () => ({ system: SYSTEM, cards: [] })
     fireEvent.click(within(nav).getByRole('tab', { name: 'Music' }))

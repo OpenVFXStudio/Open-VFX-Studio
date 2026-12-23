@@ -6,18 +6,18 @@ use super::pick_model;
 use crate::errors::{ApiError, ApiResult};
 use crate::models::Models;
 use crate::models::contract;
-use crate::models::pictures::{self, CUT_OUT, JOBS, REMOVE_OBJECT};
+use crate::models::pictures::{self, JOBS};
 use crate::models::recipe::Recipe;
 use crate::settings::{load_settings, save_settings};
 
-/// The runner of the model OVS ships for `job`.
-fn runner(job: &str) -> &'static str {
-    pictures::other_name(job).unwrap_or_default()
+/// The runner of the model OVS ships for `job`; it ships none for `upscale-video`.
+fn runner(job: &str) -> Option<&'static str> {
+    pictures::other_name(job)
 }
 
 /// Whether `r` is run by OVS's own runner for `job`, and so gets the clip itself, not the parts of the contract.
 pub(super) fn by_runner(r: &Recipe, job: &str) -> bool {
-    r.runner.as_deref() == Some(runner(job))
+    r.runner.is_some() && r.runner.as_deref() == runner(job)
 }
 
 /// The installed models that do `job`, the one to take first.
@@ -27,7 +27,7 @@ fn all(m: &Models, job: &str) -> Vec<Recipe> {
             .and_then(|f| f.modified())
             .ok()
     };
-    let shipped = pick_model(m, runner(job)).ok();
+    let shipped = runner(job).and_then(|by| pick_model(m, by).ok());
     let mut found: Vec<Recipe> = (m.recipes().into_iter())
         .filter(|r| {
             let keeps = contract::does(r, job)
@@ -46,7 +46,8 @@ fn all(m: &Models, job: &str) -> Vec<Recipe> {
     found
 }
 
-/// The model for `job`: `asked`, when the call names one. Without any, 409 `NeedsModel` that names the one OVS ships.
+/// The model for `job`: `asked`, when the call names one. Without any, 409 `NeedsModel` that names the one OVS ships, if it
+/// does.
 pub(super) fn choose(m: &Models, job: &str, asked: Option<&str>) -> ApiResult<Recipe> {
     let mut all = all(m, job);
     if let Some(id) = asked {
@@ -56,7 +57,10 @@ pub(super) fn choose(m: &Models, job: &str, asked: Option<&str>) -> ApiResult<Re
         };
     }
     if all.is_empty() {
-        return pick_model(m, runner(job));
+        return match runner(job) {
+            Some(by) => pick_model(m, by),
+            None => Err(contract::none_for(job)),
+        };
     }
     Ok(all.swap_remove(0))
 }
@@ -80,8 +84,9 @@ pub(super) fn named(r: &Recipe) -> Value {
 
 /// `{jobs: {job: [{id, name}, …]}}`: the installed ones, the one that would do it now first. Blocking.
 pub(super) fn list(m: &Models) -> Value {
-    let of = |job| all(m, job).iter().map(named).collect::<Vec<_>>();
-    json!({ "jobs": { REMOVE_OBJECT: of(REMOVE_OBJECT), CUT_OUT: of(CUT_OUT) } })
+    let of = |job| Value::from(all(m, job).iter().map(named).collect::<Vec<_>>());
+    let jobs = JOBS.map(|job| (job.to_string(), of(job)));
+    json!({ "jobs": serde_json::Map::from_iter(jobs) })
 }
 
 /// Keeps the person's pick for `job` (`None` takes it back). Blocking.

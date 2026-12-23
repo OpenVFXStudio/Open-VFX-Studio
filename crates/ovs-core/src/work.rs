@@ -79,6 +79,7 @@ pub fn holds_the_card(kind: &str) -> bool {
             | "pipeline"
             | "vfx-mask"
             | "vfx-remove"
+            | "vfx-upscale"
             | "control-make"
             | "control-reference"
             | "clean-sound"

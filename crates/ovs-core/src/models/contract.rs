@@ -3,7 +3,7 @@
 //! what it must give back is fixed here, checked when the recipe comes in, at its try run and at every run after.
 //!
 //! [`CLEAN_SOUND`] (Remove noise in the Sound tab, `crate::noise`) is here, `track-points` (Follow object) in
-//! [`super::points`], `remove-object` and `cut-out` (the VFX tools) in [`super::pictures`]. The words an agent reads are in
+//! [`super::points`], `remove-object`, `cut-out` and `upscale-video` (the VFX tools) in [`super::pictures`]. The words an agent reads are in
 //! `playbooks/guide/models.md`, "A model for one of OVS's tools": keep the two alike.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -120,17 +120,20 @@ pub fn newest(m: &Models, capability: &str, fits: impl Fn(&Recipe) -> bool) -> O
 /// [`newest`] that keeps the form of its job. Without one, 409 `NeedsModel`.
 pub fn pick(m: &Models, capability: &str) -> ApiResult<Recipe> {
     newest(m, capability, |r| check(r).is_ok())
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "NeedsModel",
-                format!(
-                    "No installed model can do this job ({capability}). OVS brings none: find one that fits this PC and the user's \
-                     work, write it with write_model and let the user allow it. What it gets and must give back: \
-                     get_guide(\"models\"), \"A model for one of OVS's tools\"."
-                ),
-            )
-        })
+        .ok_or_else(|| none_for(capability))
+}
+
+/// 409 `NeedsModel`: nothing here does `capability`, and OVS has none to offer by name.
+pub fn none_for(capability: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "NeedsModel",
+        format!(
+            "No installed model can do this job ({capability}). OVS brings none: find one that fits this PC and the user's \
+             work, write it with write_model and let the user allow it. What it gets and must give back: \
+             get_guide(\"models\"), \"A model for one of OVS's tools\"."
+        ),
+    )
 }
 
 /// A model and its version, as a folder's name: another adapter or other weights make another sound.

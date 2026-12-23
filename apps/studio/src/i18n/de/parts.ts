@@ -391,6 +391,7 @@ export const needsDe: typeof needsEn = {
     'cut-out': 'Ein Modell, das Personen in einem Video freistellt.',
     detect: 'Ein Modell, das Dinge anhand von Wörtern findet.',
     'remove-object': 'Ein Modell, das ein Objekt wegretuschiert.',
+    'upscale-video': 'Ein Modell, das ein Video größer und feiner zeichnet.',
     'speech-to-text': 'Ein Modell, das Sprache in Text umwandelt.',
     depth: 'Ein Modell, das ein Tiefenbild erstellt.',
     pose: 'Ein Modell, das die Gelenke des Körpers findet.',
@@ -413,8 +414,8 @@ export const needsDe: typeof needsEn = {
 
 export const collectionDe: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen' },
-    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt' },
+    cap: { 'clean-sound': 'Störgeräusche', 'track-points': 'Punkte verfolgen', 'remove-object': 'Objekte entfernen', 'upscale-video': 'Video hochskalieren' },
+    ask: { 'clean-sound': 'Störgeräusche aus Sprache entfernt', 'track-points': 'Punkte im Video verfolgt', 'remove-object': 'Objekte aus Videos entfernt', 'upscale-video': 'Videos größer zeichnet' },
     untried: 'Auf dieser Art PC noch nicht ausprobiert.',
     tried: (work, card, date) => `Ausprobiert: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Ausprobiert: ${work}, ${seconds} s (${card}, ${date})`,

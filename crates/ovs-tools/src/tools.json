@@ -5656,6 +5656,45 @@
     }
   },
   {
+    "name": "upscale_clip",
+    "description": "Draws a clip (video or still) larger with an installed model, so a low-resolution clip or one that is zoomed in is not just stretched; the clip then shows the new file and looks as large as before; one undo switches back. A job; wait with get_job (waitSec); at once when the same was made before. size: \"project\" (default) = as many pixels as the clip needs where it stands, \"2x\", \"4x\" (no side over 4096). NeedsModel: no installed model has the job \"upscale-video\" (get_guide(\"models\"), \"A model for one of OVS's tools\"). It draws detail, it does not find it: compare small faces with the original.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip (item id)."
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "project",
+            "2x",
+            "4x"
+          ],
+          "description": "How large (default \"project\")."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The installed model (id) that draws it, this time only. Default: the user's own choice."
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "make_control_map",
     "description": "Step 1 of a guide: makes a control map (the picture a ControlNet follows) from an image asset or a clip frame (the clip's own source frame at atSec, not the composited one). Pick the kind by what must stay: pose (a person's stance; detector vitpose, the default, fine for commercial work; dwpose adds hands and face but makes the result non-commercial), depth (the scene's shapes and distances), edges (outlines; settings low, high 0-255), softedge (looser outlines; setting strength 0-1), normal (surface directions), or reference (no map: the picture an IP-Adapter takes, to look like it). Answers {id, kind, state, next}, a job (a run_chain step waits for it): wait with get_job({id, waitSec: 60}); the job's result asset is the map (an image asset, role \"control\", in Media). Then get_control_map({asset, model}) to look at it and get the exact generate add-on entry. Errors: \"not installed ... install_model <id>\": install that detector, then call again; an unknown kind, detector or setting: the message says which ones work; \"is not a picture\": give an image asset or a clip and a time.",
     "inputSchema": {

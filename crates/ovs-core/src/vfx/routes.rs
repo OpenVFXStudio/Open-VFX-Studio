@@ -21,6 +21,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/vfx/subject-on-top", post(subject_on_top))
         .route("/api/vfx/replace-background", post(replace_background))
         .route("/api/vfx/remove-object", post(remove_object))
+        .route("/api/vfx/upscale", get(can_upscale).post(upscale))
         .route("/api/vfx/preview", get(preview))
         .route("/api/vfx/pick/start", post(pick_start))
         .route("/api/vfx/pick/point", post(pick_point))
@@ -192,6 +193,40 @@ async fn remove_object(State(app): State<AppState>, Body(b): Body) -> J {
         actor,
         b.get("runId").and_then(Value::as_str).map(str::to_string),
     )?)))
+}
+
+/// `?item&sequence` → how large the clip's picture is and can be made ([`super::upscale::status`]).
+async fn can_upscale(State(app): State<AppState>, uri: axum::http::Uri) -> J {
+    let q = crate::routes::Query::of(&uri);
+    let item = (q.opt_str("item")?).ok_or_else(|| ApiError::invalid("item is required"))?;
+    let sequence = q.opt_str("sequence")?;
+    Ok(Json(super::upscale::status(
+        &app.svc,
+        &item,
+        sequence.as_deref(),
+    )?))
+}
+
+/// `{item, sequence?, size?: "project"|"2x"|"4x", model?, actor?, runId?}` → the job; `{applied, asset, model}` at once when the
+/// same was made before.
+async fn upscale(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let item = f.str("item")?;
+    let size = b.get("size").filter(|s| !s.is_null()).cloned();
+    let size = serde_json::from_value(size.unwrap_or(json!("project")))
+        .map_err(|_| ApiError::invalid("size is project, 2x or 4x"))?;
+    let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
+    app.svc.may_edit(&actor, None, None)?;
+    let text = |k: &str| b.get(k).and_then(Value::as_str).map(str::to_string);
+    let (sequence, model, run) = (text("sequence"), text("model"), text("runId"));
+    let (m, svc) = (app.models.clone(), app.svc.clone());
+    // Within the runtime: it starts a job.
+    let start = move || {
+        let (sequence, model) = (sequence.as_deref(), model.as_deref());
+        super::upscale::start(m, svc, &item, sequence, size, model, actor, run)
+    };
+    let done = tokio::task::spawn_blocking(start).await;
+    Ok(Json(done.map_err(|e| ApiError::internal(e.to_string()))??))
 }
 
 /// `?asset&mask&invert&feather&grow` → the masked preview proxy: ready, or being made.

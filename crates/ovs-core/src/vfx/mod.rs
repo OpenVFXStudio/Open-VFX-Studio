@@ -4,10 +4,12 @@
 mod choice;
 pub mod effects;
 pub mod geometry;
+pub(crate) mod new_file;
 mod parts;
 pub mod pick;
 pub mod preview;
 pub mod routes;
+mod upscale;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};

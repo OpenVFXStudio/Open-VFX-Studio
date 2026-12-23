@@ -97,6 +97,7 @@ const GROUPS: Record<string, Kind | 'chain'> = {
   pipeline: 'made',
   'vfx-mask': 'made',
   'vfx-remove': 'made',
+  'vfx-upscale': 'made',
   'control-make': 'made',
   'control-reference': 'made',
   steady: 'made',

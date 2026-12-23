@@ -256,6 +256,7 @@ fn vfx_request(
         "set_mask" => "/api/vfx/mask/set",
         "subject_on_top" => "/api/vfx/subject-on-top",
         "replace_background" => "/api/vfx/replace-background",
+        "upscale_clip" => "/api/vfx/upscale",
         _ => "/api/vfx/remove-object",
     };
     let mut body = Value::Object(a.clone());
@@ -3517,7 +3518,7 @@ impl ToolSession {
                     Err(e) => Err(e),
                 }
             }
-            "make_mask" | "set_mask" | "subject_on_top" | "replace_background" | "remove_object" => {
+            "make_mask" | "set_mask" | "subject_on_top" | "replace_background" | "remove_object" | "upscale_clip" => {
                 let run = match self.pick_run(a) {
                     Ok(r) => r,
                     Err(m) => return Ok(fail(m)),
@@ -5011,6 +5012,7 @@ mod tests {
             ("subject_on_top", "/api/vfx/subject-on-top"),
             ("replace_background", "/api/vfx/replace-background"),
             ("remove_object", "/api/vfx/remove-object"),
+            ("upscale_clip", "/api/vfx/upscale"),
         ] {
             assert_eq!(
                 vfx_request(tool, a.as_object().unwrap(), &actor, None).0,

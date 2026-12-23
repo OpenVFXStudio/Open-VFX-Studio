@@ -14,6 +14,7 @@ export const needsFr: typeof needsEn = {
     'cut-out': 'Un modèle qui détoure les personnes dans une vidéo.',
     detect: 'Un modèle qui trouve des objets d’après des mots.',
     'remove-object': 'Un modèle qui efface un objet de l’image.',
+    'upscale-video': 'Un modèle qui redessine une vidéo en plus grand et plus fin.',
     'speech-to-text': 'Un modèle qui transcrit la parole.',
     depth: 'Un modèle qui crée une carte de profondeur.',
     pose: 'Un modèle qui trouve les articulations du corps.',

@@ -23,6 +23,7 @@ use crate::models::recipe_card::RecipeCard;
 use crate::noise::Asked;
 use crate::service::ProjectService;
 use crate::track::follow::Pin;
+use crate::vfx::new_file::New;
 use crate::vfx::{After, MadeFor, Vfx};
 
 /// The file a result waits in, inside its job's folder.
@@ -75,12 +76,8 @@ pub(crate) enum What {
         asset: Value,
         after: After,
     },
-    /// `crate::vfx::effects::land_cleaned`.
-    Cleaned {
-        made_for: MadeFor,
-        file: String,
-        from_sec: f64,
-    },
+    /// `crate::vfx::new_file`.
+    Cleaned(New),
     /// `crate::models::captions::place`.
     Captions {
         inputs: Map<String, Value>,
@@ -252,16 +249,7 @@ async fn land(
             asset,
             after,
         } => crate::vfx::land_mask(vfx, svc, project, &made_for, asset, &after, actor, run_id),
-        What::Cleaned {
-            made_for,
-            file,
-            from_sec,
-        } => {
-            crate::vfx::effects::land_cleaned(
-                svc, project, &made_for, &file, from_sec, actor, run_id,
-            )
-            .await
-        }
+        What::Cleaned(new) => new.put(svc, project, actor, run_id).await,
         What::Captions {
             inputs,
             segments,

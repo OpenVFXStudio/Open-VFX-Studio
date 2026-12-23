@@ -11,6 +11,7 @@ const USES = {
   inpaint: { en: 'Remove things', ko: '물체 지우기', ask: 'remove the thing I point at from my video' },
   'remove-object': { en: 'Remove things', ko: '물체 지우기', ask: 'remove the thing I point at from my video' },
   'cut-out': { en: 'Remove the background', ko: '배경 지우기', ask: 'remove the background of my clip' },
+  'upscale-video': { en: 'Upscale', ko: '화질 높이기', ask: 'make my clip larger and sharper' },
   depth: { en: 'Depth and pose', ko: '깊이와 포즈', ask: 'make a depth picture of my clip' },
   pose: { en: 'Depth and pose', ko: '깊이와 포즈', ask: 'find the pose of the person in my clip' },
   'pose-whole-body': { en: 'Depth and pose', ko: '깊이와 포즈', ask: 'find the pose, hands and face of the person in my clip' },

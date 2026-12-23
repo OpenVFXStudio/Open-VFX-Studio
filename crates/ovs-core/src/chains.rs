@@ -213,6 +213,7 @@ fn job_kind(tool: &str) -> Option<&'static str> {
     Some(match tool {
         "make_mask" | "subject_on_top" | "replace_background" => "vfx-mask",
         "remove_object" => "vfx-remove",
+        "upscale_clip" => "vfx-upscale",
         "remove_noise" => crate::noise::KIND,
         "make_control_map" => "control-make",
         "set_pose" => "control-pose",

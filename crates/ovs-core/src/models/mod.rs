@@ -50,6 +50,7 @@ pub mod storage;
 pub mod store;
 pub mod sysinfo;
 pub mod trial;
+mod upscale_try;
 pub mod variants;
 pub mod verdict;
 pub mod work;

@@ -240,6 +240,7 @@ export const needsPtBR: typeof needsEn = {
     'cut-out': 'Um modelo que recorta pessoas de um vídeo.',
     detect: 'Um modelo que encontra coisas a partir de palavras.',
     'remove-object': 'Um modelo que apaga um objeto e preenche o lugar dele.',
+    'upscale-video': 'Um modelo que desenha um vídeo maior e com mais detalhes.',
     'speech-to-text': 'Um modelo que transcreve falas.',
     depth: 'Um modelo que cria um mapa de profundidade.',
     pose: 'Um modelo que encontra as articulações do corpo.',
@@ -365,9 +366,9 @@ export const filtersPtBR: typeof filtersEn = {
 
 export const collectionPtBR: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos' },
+    cap: { 'clean-sound': 'Remoção de ruído', 'track-points': 'Rastreamento de pontos', 'remove-object': 'Remoção de objetos', 'upscale-video': 'Mais resolução de vídeo' },
     // After "um modelo que …": the subjunctive.
-    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos' },
+    ask: { 'clean-sound': 'remova o ruído da fala', 'track-points': 'rastreie pontos em vídeos', 'remove-object': 'remova objetos de vídeos', 'upscale-video': 'desenhe vídeos maiores' },
     untried: 'Ainda não testado neste tipo de PC.',
     tried: (work, card, date) => `Testado: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Testado: ${work}, ${seconds} s (${card}, ${date})`,

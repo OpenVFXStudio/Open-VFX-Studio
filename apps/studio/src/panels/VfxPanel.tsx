@@ -1,6 +1,6 @@
 // Masks and compositing, in the inspector's Effects tab under the clip's effects (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): for the selected clip, its mask
 // (settings, range, remove), the ways to make one (Select subject on the preview, Cut out person, find by words),
-// and the effects (Subject on top, Replace background, Remove object). The same core actions the agent's tools use.
+// the effects (Subject on top, Replace background, Remove object) and Upscale. The same core actions the agent's tools use.
 import { useEffect, useState } from 'react'
 import { agentName } from '../agents'
 import { api } from '../api'
@@ -19,6 +19,7 @@ import { EmptyState } from './EmptyState'
 import { JobModel, useJobModels } from './JobModel'
 import { KeyedRow } from './KeyedRow'
 import { Thumb } from './MediaPanel'
+import { UpscaleSection } from './UpscaleSection'
 
 type Found = { id: number; label: string; score: number; box: FrameBox; /** The object's box on the found picture (0..1). */ crop?: FrameBox }
 type FoundSet = { item: string; /** The moment of the frame that was searched: the boxes are of that one. */ atSec: number; objects: Found[]; image: string; /** The found picture's size. */ size?: { w: number; h: number } }
@@ -244,6 +245,8 @@ export function VfxPanel() {
         <JobModel tool={m.vfx.removeObject} models={models['remove-object']} held={busy} onPick={(id) => pickModel('remove-object', id)} />
         <p className="muted">{!target ? m.vfx.removeNone : target.from === 'pick' ? m.vfx.removePicked : m.vfx.removeFound(target.n ?? 0)}</p>
       </section>
+
+      <UpscaleSection key={clip.id} clip={clip} models={models['upscale-video']} held={busy} onModel={(id) => pickModel('upscale-video', id)} run={(fn, need) => void run(fn, false, need)} />
 
       <section aria-label={m.vfx.hideArea}>
         <h3>{m.vfx.hideArea}</h3>

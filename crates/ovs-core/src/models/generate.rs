@@ -537,7 +537,7 @@ fn prepare_with(
     }
     if let Some(job) = super::pictures::job_of(&recipe) {
         return Err(ApiError::invalid(format!(
-            "{} does a VFX tool's work ({job}) on a clip: use remove_object, or make_mask with cutout.",
+            "{} does a VFX tool's work ({job}) on a clip: use remove_object, make_mask with cutout, or upscale_clip.",
             recipe.name
         )));
     }

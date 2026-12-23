@@ -89,6 +89,7 @@ mod styles_tools_e2e;
 mod techniques;
 mod undo_guard;
 mod units;
+mod upscale;
 mod vfx;
 mod vfx_jobs;
 mod wire;

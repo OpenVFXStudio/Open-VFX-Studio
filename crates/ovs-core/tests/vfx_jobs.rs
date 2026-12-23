@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 use crate::agent_models::{Hub, ScriptedEngine, agent_actor, approve_first, core_with, job_done};
 use crate::common::*;
 
-const SIZE: (usize, usize) = (320, 180);
+pub(crate) const SIZE: (usize, usize) = (320, 180);
 /// What SAM outlines: x, y, w, h.
 const THING: (usize, usize, usize, usize) = (100, 60, 60, 60);
 
-fn ffmpeg(args: &[&str], stdin: &[u8]) -> Vec<u8> {
+pub(crate) fn ffmpeg(args: &[&str], stdin: &[u8]) -> Vec<u8> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut c = Command::new(ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)"))
@@ -35,7 +35,7 @@ fn ffmpeg(args: &[&str], stdin: &[u8]) -> Vec<u8> {
 }
 
 /// Every picture of a file as RGB.
-fn read(file: &Path) -> Vec<u8> {
+pub(crate) fn read(file: &Path) -> Vec<u8> {
     let f = file.to_str().unwrap();
     ffmpeg(
         &[
@@ -53,7 +53,7 @@ fn read(file: &Path) -> Vec<u8> {
     )
 }
 
-fn write(file: &Path, (w, h): (usize, usize), rgb: &[u8]) {
+pub(crate) fn write(file: &Path, (w, h): (usize, usize), rgb: &[u8]) {
     let (s, f) = (format!("{w}x{h}"), file.to_str().unwrap());
     ffmpeg(
         &[
@@ -64,7 +64,7 @@ fn write(file: &Path, (w, h): (usize, usize), rgb: &[u8]) {
     );
 }
 
-fn size_of(file: &Path) -> (usize, usize) {
+pub(crate) fn size_of(file: &Path) -> (usize, usize) {
     let p = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(ovs_media::probe(file))
     })
@@ -90,7 +90,7 @@ enum Way {
 }
 
 /// The wall of OVS's test picture (`models::pictures::wall`).
-fn wall(x: usize, y: usize) -> [u8; 3] {
+pub(crate) fn wall(x: usize, y: usize) -> [u8; 3] {
     let (u, v) = (x as f32 / 480.0, y as f32 / 320.0);
     [235.0 - 60.0 * u, 20.0 + 70.0 * v, 15.0 + 35.0 * (u + v)].map(|c| c as u8)
 }
@@ -215,18 +215,18 @@ fn shipped(job: &Value) -> Value {
     json!({ "kind": kind, "frames": frames, "fps": 30, "fromSec": from, "toSec": from + n as f64 / 30.0 })
 }
 
-struct Project {
-    core: Core,
-    models: Arc<Models>,
-    engine: Arc<ScriptedEngine>,
-    seq: String,
-    dir: PathBuf,
+pub(crate) struct Project {
+    pub core: Core,
+    pub models: Arc<Models>,
+    pub engine: Arc<ScriptedEngine>,
+    pub seq: String,
+    pub dir: PathBuf,
     calls: Arc<Mutex<Vec<Call>>>,
 }
 
 /// A clip `c` of source frames 30 to 90 of a file whose picture gets a level lighter every frame. OVS's own recipes are known;
 /// none is installed but SAM's.
-async fn setup() -> Project {
+pub(crate) async fn setup() -> Project {
     let engine = ScriptedEngine::new();
     let (core, models) = core_with(engine.clone(), Arc::new(Hub)).await;
     for id in ["sam2-hiera-large", "big-lama", "birefnet"] {
@@ -315,14 +315,14 @@ impl Project {
         approve_first(&self.core).await
     }
 
-    async fn write(&self, recipe: Value) -> Resp {
+    pub async fn write(&self, recipe: Value) -> Resp {
         let adapter = "def generate(inputs, out, report):\n    return {}\n";
         let body =
             json!({ "recipe": recipe, "adapter": adapter, "example": {}, "actor": agent_actor() });
         self.core.post("/api/models/agent", body).await
     }
 
-    async fn asks(&self, tool: &str, more: Value) -> Resp {
+    pub async fn asks(&self, tool: &str, more: Value) -> Resp {
         let mut body = json!({ "item": "c", "sequence": self.seq, "actor": human() });
         for (k, v) in more.as_object().unwrap() {
             body[k] = v.clone();
@@ -340,7 +340,7 @@ impl Project {
     }
 
     /// Takes the newest edit back.
-    async fn undo(&self) {
+    pub async fn undo(&self) {
         let h = self.core.get("/api/history").await.json();
         let e = h["entries"].as_array().unwrap().last().unwrap()["id"].clone();
         let r = self
@@ -351,7 +351,7 @@ impl Project {
     }
 
     /// The file of the asset the clip shows, or of its mask.
-    async fn file(&self, mask: bool) -> PathBuf {
+    pub async fn file(&self, mask: bool) -> PathBuf {
         let sq = self
             .core
             .get(&format!("/api/sequence/{}", self.seq))
