@@ -39,7 +39,7 @@ export interface DragTo {
 }
 /** A clip where it would land. `base`: where its own first frame would be, trimmed or not, so its pictures stay with it.
  *  `track`: the id of its track; `fresh` when that track would be made. One that would be gone has no length. */
-export type Ghost = { item: Item; track: string; start: number; end: number; base: number; held: boolean; fresh?: Track['kind'] }
+export type Ghost = { item: Item; track: string; start: number; end: number; base: number; held: boolean; fresh?: Track['kind']; /** How long it is, is not known. */ open?: true }
 export interface DragResult {
   ops: Op[]
   stopped?: Stop

@@ -3,9 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { createProject, type Asset, type ClipItem, type Op, type Sequence, type Track } from '@ovs/project'
+import * as dropFiles from '../src/dropFiles'
 import * as effects from '../src/effectAdd'
 import { useStudio } from '../src/store'
-import { carry, landing } from '../src/timeline/incoming'
+import { carry, filesComing, landing } from '../src/timeline/incoming'
 import { Timeline } from '../src/timeline/Timeline'
 
 const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
@@ -39,6 +40,27 @@ describe('where it would lie', () => {
   it('a text lies over the pictures', () => {
     expect(lies(landing(seq, { text: 'lower', frames: 120 }, { ...aim, at: 20, track: 'V1' }))).toEqual([['new', 20, 140]])
   })
+  // The browser tells the types of files that are dragged in, not how long they are.
+  const files = (...types: string[]) => filesComing({ types: ['Files'], items: types.map((type) => ({ kind: 'file', type })) } as unknown as DataTransfer)
+  it('files from outside: a still as long as any; a video or a sound runs out into what is free', () => {
+    expect(lies(landing(seq, files('image/png', 'image/jpeg')!, { ...aim, at: 400, track: 'V1' }))).toEqual([['V1', 400, 550], ['V1', 550, 700]])
+    const l = landing(seq, files('video/mp4', 'video/mp4')!, { ...aim, at: 500, track: 'V1' })
+    expect(lies(l)).toEqual([['V1', 500, 650]])
+    expect(l!.ghosts[0]!.open).toBe(true)
+    expect(lies(landing(seq, files('video/mp4')!, { ...aim, at: 230, track: 'V1' }))).toEqual([['V1', 230, 300]])
+    expect(lies(landing(seq, files('audio/wav')!, { ...aim, at: 100, track: 'V1' }))).toEqual([['A1', 100, 250]])
+    expect(lies(landing(seq, files('video/mp4')!, { ...aim, at: 100, track: 'V1' }))).toEqual([['new', 100, 250]])
+  })
+  it('only the start of such a one catches', () => {
+    expect(landing(seq, files('video/mp4')!, { ...aim, at: 205, track: 'V1' })).toMatchObject({ at: 200, caught: 200 })
+    expect(landing(seq, files('video/mp4')!, { ...aim, at: 296, track: 'V1', points: [297] })).toMatchObject({ at: 297 })
+    expect(landing(seq, files('video/mp4')!, { ...aim, at: 245, track: 'V1', points: [246 + 150] })).toMatchObject({ at: 245, caught: null })
+  })
+  it('of a file whose kind is not told nothing is shown', () => {
+    expect(files('')).toBeNull()
+    expect(files('application/pdf')).toBeNull()
+    expect(files('image/png', '')!).toMatchObject({ assets: [{ kind: 'image' }] })
+  })
   it('a file that is gone lies nowhere', () => {
     expect(landing(seq, { assets: [{ ...asset('a', 60), missing: true }] }, { ...aim, at: 20 })).toBeNull()
   })
@@ -63,7 +85,7 @@ describe('the drop', () => {
   // V1 is the first row under the ruler (26 px), 28 px high.
   const send = (type: 'dragOver' | 'drop', x: number, data: Record<string, string>, more: object = {}) => {
     const el = screen.getByTestId('timeline')
-    const dataTransfer = { types: Object.keys(data), getData: (t: string) => data[t] ?? '', dropEffect: 'none' }
+    const dataTransfer = { types: Object.keys(data), items: data.Files ? [{ kind: 'file', type: data.Files }] : [], files: data.Files ? [{ name: 'x' }] : [], getData: (t: string) => data[t] ?? '', dropEffect: 'none' }
     const e = createEvent[type](el, { dataTransfer, ...more })
     Object.defineProperties(e, { clientX: { value: x }, clientY: { value: 40 }, ...('altKey' in more ? { altKey: { value: true } } : {}) })
     act(() => void fireEvent(el, e))
@@ -107,10 +129,20 @@ describe('the drop', () => {
     expect(useStudio.getState().selection).toEqual(['r'])
     expect(add).toHaveBeenCalledWith('shake')
   })
+  it('a file from outside lands where it was shown; with Alt, or when its kind is not told, under the pointer', () => {
+    const put = vi.spyOn(dropFiles, 'importDropped').mockResolvedValue()
+    render(<Timeline />)
+    expect(send('dragOver', 205, { Files: 'video/mp4' }).dropEffect).toBe('copy')
+    send('drop', 205, { Files: 'video/mp4' })
+    send('drop', 205, { Files: 'video/mp4' }, { altKey: true })
+    send('drop', 205, { Files: 'application/x-unknown' })
+    expect(put.mock.calls.map((c) => c[1])).toEqual([200, 205, 205].map((at) => ({ at, track: 'V1' })))
+  })
   it('nothing can be let go while an agent works', () => {
     useStudio.setState({ agentWork: { editing: ['x'], stopped: null } as never })
     render(<Timeline />)
     carry({ kind: 'assets', ids: ['a'] })
     expect(send('dragOver', 205, A).dropEffect).toBe('none')
+    expect(send('dragOver', 205, { Files: 'video/mp4' }).dropEffect).toBe('none')
   })
 })
