@@ -262,6 +262,33 @@ async fn set_fade_fades_picture_and_sound_and_zero_takes_it_away() {
     assert!(t.contains("inSec") && t.contains("outSec"), "{t}");
 }
 
+/// A page draws clips only: the answer says what shows on a scene's cut, and what to do for the page's own look.
+#[tokio::test]
+async fn a_transition_page_beside_a_scene_says_what_shows_instead() {
+    let (w, s) = (joined(), agent());
+    let scene = |id: &str, start: i64| json!({"id": id, "type": "scene", "start": start, "duration": 30, "src": "scenes/x.tsx", "props": {}, "transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}, "version": 1});
+    w.user(json!([
+        {"op": "addItem", "sequence": "s1", "track": "tp", "item": scene("n1", 150)},
+        {"op": "addItem", "sequence": "s1", "track": "tp", "item": scene("n2", 180)},
+        {"op": "addItem", "sequence": "s1", "track": "tp", "item": clip("e", 210, 240, json!({"in": 300, "out": 330}))},
+    ]));
+    let put = |item: &str, kind: &str| json!({"items": [item], "kind": kind});
+    for into in ["d", "n1"] {
+        let r = ok(&s, &w, "set_transition", put(into, "kept:ink")).await;
+        has(
+            &r["note"],
+            &["dissolves", "save_frame", "progress", "add_effect"],
+        );
+    }
+    let r = ok(&s, &w, "set_transition", put("n2", "kept:ink")).await;
+    has(&r["note"], &["n2 is a scene", "stands under it as it is"]);
+    // A built-in kind does scenes, and two clips need no word about them.
+    for (item, kind) in [("d", "push"), ("b", "kept:ink")] {
+        let r = ok(&s, &w, "set_transition", put(item, kind)).await;
+        assert!(!r["note"].as_str().unwrap_or("").contains("scene"), "{r}");
+    }
+}
+
 #[tokio::test]
 async fn a_transition_page_is_checked_then_copied_and_put_on_the_cut() {
     let (w, s) = (joined(), agent());

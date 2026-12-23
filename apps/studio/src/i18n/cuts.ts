@@ -44,6 +44,8 @@ export const cutsEn = {
   heldFrom: (a: string) => `No footage left after the first clip: it stands still for ${a} s.`,
   heldTo: (b: string) => `No footage left before the second clip: it stands still for ${b} s.`,
   holds: (still: number, of: number) => (of === 1 ? 'A clip has no footage left past the cut, so its edge frame stands still. Trim it to give it some.' : `At ${n(still, 'cut', 'cuts')} of ${of} a clip has no footage left, so its edge frame stands still.`),
+  /** An agent's transition (a page) put on a cut into a scene. */
+  notOnScenes: 'This transition does not work on scenes, so it dissolves here.',
   noCut: 'No cut here. Two clips have to touch for a transition.',
   locked: 'That track is locked. Unlock it to change its transitions.',
   menu: 'Actions for this cut',
@@ -100,6 +102,7 @@ export const cutsKo: typeof cutsEn = {
   heldFrom: (a: string) => `앞 클립 뒤에 남은 영상이 없어서 ${a}초 멈춰 있어요.`,
   heldTo: (b: string) => `뒤 클립 앞에 남은 영상이 없어서 ${b}초 멈춰 있어요.`,
   holds: (still, of) => (of === 1 ? '컷 너머에 남은 영상이 없어서 끝 프레임이 멈춰 있어요. 클립을 다듬으면 움직여요.' : `컷 ${of}곳 가운데 ${still}곳은 남은 영상이 없어서 끝 프레임이 멈춰 있어요.`),
+  notOnScenes: '이 전환은 장면에는 안 돼서 여기서는 디졸브로 넘어가요.',
   noCut: '여기에는 컷이 없어요. 두 클립이 맞닿아 있어야 전환을 넣을 수 있어요.',
   locked: '잠긴 트랙이에요. 전환을 바꾸려면 잠금을 푸세요.',
   menu: '이 컷에서 할 일',

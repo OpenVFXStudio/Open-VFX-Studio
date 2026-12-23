@@ -307,6 +307,7 @@ impl ToolSession {
         let seq = after(&v.seq, &done.plan.ops);
         let project: Option<Project> = parse_json(self.project(c).await?).ok();
         let (mut said, mut still, mut short) = (vec![], false, false);
+        let (mut into, mut out_of) = (vec![], vec![]);
         let on: Vec<(usize, Cut)> = seq
             .tracks
             .iter()
@@ -322,6 +323,13 @@ impl ToolSession {
                 "cutSec": sec(cut.at, v.fps), "startSec": sec(cut.start, v.fps), "endSec": sec(cut.end, v.fps),
             });
             short |= cut.end - cut.start < cut.transition.length;
+            if !cuts::is_cut_kind(&cut.transition.kind) {
+                if matches!(cut.to, Item::Scene(_)) {
+                    into.push(cut.to.id().to_string());
+                } else if matches!(cut.from, Item::Scene(_)) {
+                    out_of.push(id.clone());
+                }
+            }
             if let Some(p) = project
                 .as_ref()
                 .filter(|_| cut.track.kind == TrackKind::Video)
@@ -346,9 +354,25 @@ impl ToolSession {
         }
         out.insert("transitions".into(), json!(said));
         let mut note = vec![];
+        if !into.is_empty() {
+            note.push(format!(
+                "A transition page draws clips, not scenes: {} just dissolves in. For the page's own look there: \
+                 remove_transition, save_frame of the last frame before the cut, add_clip it on a track above from the cut on, \
+                 then add_effect the page on it with side \"from\" and set_keys its progress from 0 to 1. Or take a \
+                 built-in kind, which does scenes.",
+                into.join(", ")
+            ));
+        }
+        if !out_of.is_empty() {
+            note.push(format!(
+                "{} is a scene, which a transition page does not draw: it stands under it as it is, and only the clip after \
+                 it is drawn by the page. Look at it with get_frame.",
+                out_of.join(", ")
+            ));
+        }
         if still {
             note.push(
-                "A picture stands still for its stillSec: its file has no more frames past the cut. If that shows, trim \
+                "A picture stands still for its stillSec: it has no more frames past the cut. If that shows, trim \
                  the clip back from the cut (trim_item, then close_gap), take a shorter lengthSec or another align."
                     .to_string(),
             );

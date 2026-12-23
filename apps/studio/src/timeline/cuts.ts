@@ -337,7 +337,9 @@ export function putCut(c: CutChoice, joints?: readonly Joint[]): boolean {
   const seq = sequenceShown(useStudio.getState())
   const made = seq ? seq.tracks.flatMap((x) => on.flatMap((j) => cutsOn(x).get(j.from.id) ?? [])) : []
   const still = made.filter((x) => heldOf(x)).length
-  if (still) note(t().cuts.holds(still, made.length))
+  // An agent's transition is a page, and pages draw clips: a scene dissolves in.
+  if (!isCutKind(c.kind) && made.some((x) => x.to.type === 'scene')) note(t().cuts.notOnScenes)
+  else if (still) note(t().cuts.holds(still, made.length))
   return true
 }
 export const putDefaultCut = (): void => void putCut(defaultCut())

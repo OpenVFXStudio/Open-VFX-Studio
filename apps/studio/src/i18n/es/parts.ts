@@ -150,6 +150,7 @@ export const cutsEs: Messages['cuts'] = {
     of === 1
       ? 'A un clip no le queda material más allá del corte, así que el fotograma del borde se queda fijo. Recórtalo para darle margen.'
       : `En ${still} de ${of} cortes a un clip no le queda material, así que el fotograma del borde se queda fijo.`,
+  notOnScenes: 'Esta transición no funciona con escenas; aquí se hace una disolución.',
   noCut: 'Aquí no hay ningún corte. Para una transición, dos clips tienen que tocarse.',
   locked: 'Esa pista está bloqueada. Desbloquéala para cambiar sus transiciones.',
   menu: 'Acciones de este corte',

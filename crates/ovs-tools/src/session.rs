@@ -3522,7 +3522,8 @@ impl ToolSession {
                         "path": path, "version": w["version"],
                         "next": format!(
                             "It is a transition: put it on a cut with set_transition({{\"items\": [...], \"kind\": \"{path}\"}}) \
-                             and check it with get_frame at three moments; cuts that already have it show the new page."
+                             and check it with get_frame at three moments; cuts that already have it show the new page. \
+                             It draws clips, not scenes (get_guide(\"effects\"), On a scene)."
                         ),
                     })));
                 }

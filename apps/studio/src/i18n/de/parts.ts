@@ -176,6 +176,7 @@ export const cutsDe: typeof cutsEn = {
   heldTo: (b) => `Vor dem zweiten Clip fehlt Material: Er steht ${b} s lang still.`,
   holds: (still, of) =>
     of === 1 ? 'Einem Clip fehlt am Schnitt Material, daher steht sein Randbild still. Trimmen Sie ihn, damit er weiterläuft.' : `Bei ${f.num(still)} von ${f.num(of)} Schnitten fehlt einem Clip Material, daher steht sein Randbild still.`,
+  notOnScenes: 'Dieser Übergang geht nicht bei Szenen, darum wird hier überblendet.',
   noCut: 'Hier ist kein Schnitt. Für einen Übergang müssen sich zwei Clips berühren.',
   locked: 'Diese Spur ist gesperrt. Entsperren Sie sie, um ihre Übergänge zu ändern.',
   menu: 'Aktionen für diesen Schnitt',

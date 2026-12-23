@@ -179,7 +179,18 @@ void main() {
 - Check three frames: near the start (almost all `from`), the middle, near the end (almost all `to`). `progress` is
   never quite 0 or 1, so make both ends whole pictures or the cut to the plain clip jumps.
 - A page never sees both pictures at once. The clip's own effect pages come before it, its colour, crop, place and scale
-  after. A scene has no pages: as the second one it comes in as a dissolve.
+  after.
+
+### On a scene
+
+A transition page draws clips only. Into a scene it is a dissolve; out of a scene, the scene stands as it is under the clip
+that comes in. The built-in kinds do scenes too. For the page's own look between scenes, leave the cut hard and lay the first
+picture over the second:
+
+1. `save_frame` the last frame before the cut, and `add_clip` that picture on a video track above, from the cut on, as long as
+   the transition.
+2. `add_effect` the page on it with `side: "from"`, and `set_keys` its `progress` from 0 to 1 (here they are ordinary settings).
+3. The page must leave what it takes away transparent, so the scene below shows, moving. Check three frames.
 
 ## Where it acts on the clip
 

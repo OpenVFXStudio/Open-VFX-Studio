@@ -168,6 +168,7 @@ export const cutsPtBR: typeof cutsEn = {
     of === 1
       ? 'Um clipe não tem mais imagem além do corte, então o quadro da borda fica parado. Apare o clipe para sobrar imagem.'
       : `Em ${f.num(still, 0)} de ${n(of, 'corte', 'cortes')}, um clipe não tem mais imagem, então o quadro da borda fica parado.`,
+  notOnScenes: 'Esta transição não funciona com cenas; aqui ela vira uma dissolução.',
   noCut: 'Não há corte aqui. Para uma transição, dois clipes precisam se encostar.',
   locked: 'Esta trilha está bloqueada. Desbloqueie-a para alterar as transições.',
   menu: 'Ações para este corte',
