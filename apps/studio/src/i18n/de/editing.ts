@@ -457,7 +457,7 @@ export const editing: Editing = {
     describeAny: 'Erstell einen neuen Effekt: ',
     search: 'Effekte suchen',
     addOne: (name) => `Effekt hinzufügen: ${name}`,
-    selectFirst: 'Wählen Sie zuerst einen Video- oder Bildclip aus.',
+    selectFirst: 'Wählen Sie einen Video- oder Bildclip aus oder ziehen Sie einen Effekt darauf.',
     about: { shake: 'Das Bild wackelt und beruhigt sich', zoomPunch: 'Kurz hinein und wieder zurück', pushIn: 'Ein langsamer Zoom über den ganzen Clip', flash: 'Ein Lichtblitz' },
     pageMissing: 'Effektseite nicht gefunden',
     pageError: 'Effektseite enthält einen Fehler',

@@ -834,7 +834,7 @@ export const ko: Messages = {
     describeAny: '새 효과를 만들어 주세요: ',
     search: '효과 검색',
     addOne: (name: string) => `효과 추가: ${name}`,
-    selectFirst: '영상이나 이미지 클립을 먼저 선택하세요.',
+    selectFirst: '영상이나 이미지 클립을 선택하거나, 효과를 클립에 끌어다 놓으세요.',
     about: { shake: '화면이 흔들렸다가 멈춰요', zoomPunch: '빠르게 다가갔다가 돌아와요', pushIn: '클립 내내 천천히 다가가요', flash: '빛이 번쩍여요' },
     pageMissing: '효과 페이지가 없어요',
     pageError: '효과 페이지에 오류가 있어요',

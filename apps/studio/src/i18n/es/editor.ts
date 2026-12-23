@@ -820,7 +820,7 @@ export const editorEs = {
     describeAny: 'Haz un nuevo efecto: ',
     search: 'Buscar efectos',
     addOne: (name) => `Añadir efecto: ${name}`,
-    selectFirst: 'Primero selecciona un clip de video o de imagen.',
+    selectFirst: 'Selecciona un clip de video o imagen, o arrastra un efecto hasta él.',
     about: { shake: 'La imagen tiembla y se calma', zoomPunch: 'Un zoom rápido de ida y vuelta', pushIn: 'Un zoom lento durante el clip', flash: 'Un destello de luz' },
     pageMissing: 'No se encontró la página del efecto',
     pageError: 'La página del efecto tiene un error',

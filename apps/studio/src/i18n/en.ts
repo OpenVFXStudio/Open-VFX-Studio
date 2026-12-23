@@ -881,7 +881,7 @@ export const en = {
     describeAny: 'Make a new effect: ',
     search: 'Search effects',
     addOne: (name: string) => `Add effect: ${name}`,
-    selectFirst: 'Select a video or image clip first.',
+    selectFirst: 'Select a video or image clip, or drag an effect onto one.',
     about: { shake: 'The picture shakes, then settles', zoomPunch: 'A quick zoom in and back', pushIn: 'A slow zoom over the clip', flash: 'A flash of light' },
     /** Under a page effect whose file is not in the project, or whose header cannot be read. */
     pageMissing: 'Effect page not found',

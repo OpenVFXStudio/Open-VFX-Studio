@@ -197,7 +197,7 @@ export const editorJa: Pick<Messages, Part> = {
     describeAny: '新しいエフェクトを作ってください: ',
     search: 'エフェクトを検索',
     addOne: (name) => `エフェクトを追加: ${name}`,
-    selectFirst: '先に動画または画像のクリップを選択してください。',
+    selectFirst: '動画か画像のクリップを選択するか、エフェクトをクリップにドラッグしてください。',
     about: { shake: '画面が揺れて、収まります', zoomPunch: '素早く寄って戻ります', pushIn: 'クリップ全体でゆっくり寄ります', flash: '一瞬光ります' },
     pageMissing: 'エフェクトのページが見つかりません',
     pageError: 'エフェクトのページにエラーがあります',

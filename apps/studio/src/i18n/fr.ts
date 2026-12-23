@@ -839,7 +839,7 @@ export const fr: Messages = {
     describeAny: 'Créer un nouvel effet : ',
     search: 'Rechercher un effet',
     addOne: (name: string) => `Ajouter l’effet : ${name}`,
-    selectFirst: 'Sélectionnez d’abord un clip vidéo ou une image.',
+    selectFirst: 'Sélectionnez un clip vidéo ou une image, ou faites glisser un effet dessus.',
     about: { shake: 'L’image tremble, puis se calme', zoomPunch: 'Un zoom rapide, aller et retour', pushIn: 'Un zoom lent tout au long du clip', flash: 'Un éclair de lumière' },
     pageMissing: 'Page de l’effet introuvable',
     pageError: 'La page de l’effet contient une erreur',
