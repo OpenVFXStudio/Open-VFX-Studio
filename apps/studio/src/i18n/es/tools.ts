@@ -15,7 +15,7 @@ export const needsEs: Messages['needs'] = {
     'cut-out': 'Un modelo que recorta a las personas de un video.',
     detect: 'Un modelo que busca objetos a partir de palabras.',
     'remove-object': 'Un modelo que borra un objeto de la imagen.',
-    'upscale-video': 'Un modelo que dibuja un video más grande y con más detalle.',
+    'upscale-video': 'Un modelo que amplía un video y le da más detalle.',
     'frames-between': 'Un modelo que dibuja los fotogramas entre dos fotogramas.',
     'speech-to-text': 'Un modelo que pasa la voz a texto.',
     depth: 'Un modelo que crea un mapa de profundidad.',
@@ -137,7 +137,7 @@ export const noiseEs: Messages['noise'] = {
 export const collectionEs: Messages['collection'] = {
   cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos', 'remove-object': 'Quitar objetos', 'upscale-video': 'Más resolución de video', 'frames-between': 'Cámara lenta fluida' },
   // Inside modelStore.askAgentFor: "Busca un modelo que …".
-  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video', 'remove-object': 'quite objetos de un video', 'upscale-video': 'dibuje videos más grandes', 'frames-between': 'dibuje los fotogramas entre dos fotogramas' },
+  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video', 'remove-object': 'quite objetos de un video', 'upscale-video': 'amplíe videos', 'frames-between': 'dibuje los fotogramas entre dos fotogramas' },
   untried: 'Aún no se ha probado en este tipo de equipo.',
   tried: (work, card, date) => `Probado: ${work} (${card}, ${date})`,
   triedTook: (work, seconds, card, date) => `Probado: ${work}, ${seconds} s (${card}, ${date})`,
@@ -185,8 +185,8 @@ export const saidEs: typeof saidEn = {
 export const pausesEs: typeof pausesEn = {
   title: 'Pausas y muletillas',
   where: 'Dónde',
-  all: 'Todo el vídeo',
-  clips: 'Clips elegidos',
+  all: 'Todo',
+  clips: 'Clips seleccionados',
   what: 'Qué',
   pauses: 'Pausas',
   ums: 'Muletillas',
@@ -198,7 +198,7 @@ export const pausesEs: typeof pausesEn = {
   nothing: 'Nada marcado',
   pause: 'Pausa',
   pauseAt: (at, time) => `Pausa en ${at}, ${time}`,
-  um: (word, at) => `«${word}» en ${at}`,
+  um: (word, at) => `“${word}” en ${at}`,
   play: (name) => `Reproducir: ${name}`,
   stop: (name) => `Detener: ${name}`,
   noSound: 'Aquí no hay sonido.',

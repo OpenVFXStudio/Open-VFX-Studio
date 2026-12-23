@@ -48,7 +48,7 @@ export const pausesFr: typeof pausesEn = {
   title: 'Pauses et euh',
   where: 'Où',
   all: 'Toute la timeline',
-  clips: 'Clips choisis',
+  clips: 'Clips sélectionnés',
   what: 'Quoi',
   pauses: 'Pauses',
   ums: 'Euh',

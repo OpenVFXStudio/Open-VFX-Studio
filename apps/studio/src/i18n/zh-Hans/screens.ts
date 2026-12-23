@@ -101,7 +101,7 @@ export const screens: Pick<Messages, Screens> = {
     noneFound: '没有匹配的快捷键。',
     zoomKeys: (mod) => `${mod}滚轮`,
     close: '关闭',
-    groups: { app: '应用', play: '播放', tools: '工具', edit: '编辑', clip: '片段', marks: '标记与范围', source: '窗口中的文件', view: '视图' },
+    groups: { app: '应用', play: '播放', tools: '工具', edit: '编辑', clip: '片段', marks: '标记与范围', source: '预览中的文件', view: '视图' },
   },
 
   commands: {

@@ -18,8 +18,8 @@ export const wordsEs: Messages['words'] = {
   speech: {
     name: 'Desde la voz',
     needs: 'Desde la voz (necesita un modelo)',
-    whole: 'Escribe lo que se dice en la línea de tiempo',
-    chosen: (clips) => (clips === 1 ? 'Escribe lo que se dice en el clip seleccionado' : `Escribe lo que se dice en los ${clips} clips seleccionados`),
+    whole: 'Transcribe lo que se dice en la línea de tiempo',
+    chosen: (clips) => (clips === 1 ? 'Transcribe lo que se dice en el clip seleccionado' : `Transcribe lo que se dice en los ${clips} clips seleccionados`),
     silent: 'Ningún clip de la línea de tiempo tiene sonido',
     writing: 'Creando subtítulos…',
     nothing: 'No se encontró voz, así que no se añadieron subtítulos.',
