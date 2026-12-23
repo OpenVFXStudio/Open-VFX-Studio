@@ -176,6 +176,7 @@ async fn a_cut_out_clip_does_not_vanish_where_its_last_picture_stands_still() {
     // One that ends before the last picture keeps nothing after its end.
     cut_out(&mut b, 55, 55.0 / 30.0).await;
     let f = frames(&b, 60.0).await;
+    eprintln!("DBG {:?} {}", b.state.project.assets["m"], std::fs::read_to_string(b.render_dir().join("filter-1.txt")).unwrap()); // DBG
     let gone: Vec<usize> = (0..f.len()).filter(|&i| f[i] < 40).collect();
     assert_eq!(gone, (55..62).collect::<Vec<_>>(), "{f:?}");
 }
