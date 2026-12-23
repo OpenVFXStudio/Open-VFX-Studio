@@ -193,7 +193,9 @@ svg.home-name {
   height: 0.95em;
   fill: currentColor;
 }
+/* No transition, not even the 1 ms that reduced motion gives everything: the name's room is measured from it at once. */
 .home-star {
+  transition-property: none;
   position: absolute;
   left: var(--edge);
   right: var(--edge);

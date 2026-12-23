@@ -1,4 +1,6 @@
 // The numbers of the home screen: how a name fills its room, how a picture hangs behind it, how many cards fit.
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GLYPHS, inBlocks, layout } from '../src/home/glyphs'
 import { MESSAGES } from '../src/i18n/prefs'
@@ -158,6 +160,15 @@ describe('where things stand on the wall', () => {
         const high = name.height
         expect(nameAt({ width, height, top: 38, foot }, first, high) - high / 2, at).toBeGreaterThanOrEqual(38 - 1)
       }
+  })
+})
+
+describe('the block the name hangs over', () => {
+  it('never moves in a transition: the name’s room is measured from it at once (reduced motion gives everything else 1 ms)', () => {
+    let dir = process.cwd()
+    while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
+    const css = readFileSync(join(dir, 'apps/studio/src/styles/home.css'), 'utf8')
+    expect(/\n\.home-star \{([^}]*)\}/.exec(css.replaceAll('\r', ''))![1]).toMatch(/transition-property: none/)
   })
 })
 
