@@ -17,6 +17,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { pages } from './collection-pages.mjs'
+import { lacking } from './ffmpeg-names.mjs'
 import { buildIndex, entryFiles, inRepository, publicHex, signBytes } from './registry-sign.mjs'
 
 export const CARDS = ['nvidia', 'amd', 'intel', 'mac', 'cpu']
@@ -118,6 +119,7 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     const loads = torchLoads(source)
     if (loads.some((l) => !/weights_only\s*=\s*True/.test(l))) say(`${what}: ${name} has a torch.load without weights_only=True`)
     if (UNPICKLES.test(source)) say(`${what}: ${name} uses ${source.match(UNPICKLES)[0].trim()}, which can run code out of a file`)
+    for (const l of lacking(source)) say(`${what}: ${name} asks ffmpeg for something OVS's own does not have: ${l}`)
     const pickles = [...(list ?? []).flatMap((f) => f.allow ?? []), ...released(r)].filter((n) => PICKLES.test(n))
     // util.torchscript_weights reads only the numbers of a TorchScript file.
     const read = loads.length || /\btorchscript_weights\s*\(/.test(source)

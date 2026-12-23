@@ -120,6 +120,18 @@ class Slides(unittest.TestCase):
         self.assertEqual((len(made), fps), (150, 30.0))
         self.assertTrue(70 < self.grey(made[149]) < 170)
 
+    def test_slides_that_stand_equally_long_keep_their_length(self) -> None:
+        # Pictures at 0, 4 and 8 seconds and an end at 8.04: the file's own rate is one picture in 4 seconds, and the cut-out
+        # came out as long as 12.
+        out = str(self.tmp / "equal.mp4")
+        graph = "color=0x202020:s=64x36:r=25:d=8.04,drawbox=enable='between(t,3.99,7.99)':color=0x787878:t=fill,drawbox=enable='gte(t,7.99)':color=0xE0E0E0:t=fill"
+        args = [ffmpeg(), "-y", "-v", "error", "-f", "lavfi", "-i", graph, "-vf", "select='not(mod(n,100))'", "-fps_mode", "passthrough"]
+        subprocess.run([*args, "-c:v", "mpeg4", out], check=True)
+        made, fps = frames.decode(out, self.tmp / "in")
+        self.assertAlmostEqual(len(made) / fps, 8.04, delta=0.11)
+        shown = [self.grey(made[int(t * fps)]) for t in (0, 3.8, 4.2, 7.8, 8.01)]
+        self.assertEqual([0 if v < 70 else 1 if v < 170 else 2 for v in shown], [0, 0, 1, 1, 2], shown)
+
     def test_an_ordinary_video_is_read_as_it_was(self) -> None:
         # The same pictures, each once, and the rate its header says: also in Matroska, whose times are whole milliseconds.
         for name, rate, sound in [("a.mp4", "30", 0), ("b.mkv", "30000/1001", 0), ("c.mkv", "25", 4.05), ("d.mkv", "60", 0), ("e.mp4", "24000/1001", 4.6)]:

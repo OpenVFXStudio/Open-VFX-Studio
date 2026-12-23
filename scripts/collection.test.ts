@@ -47,6 +47,14 @@ function collection(r = recipe(), files: Record<string, string> = {}) {
 const wrongWith = (over: Record<string, unknown>, files?: Record<string, string>) => checkEntry(collection(recipe(over), files).dir).join('\n')
 const nvidia = (build: Record<string, unknown>) => ({ builds: { ...recipe().builds, nvidia: build } })
 
+describe('what an adapter asks ffmpeg for', () => {
+  const asking = (args: string) => wrongWith({}, { 'adapter.py': `${ADAPTER}\n\ndef size(path):\n    from ovs_engine.util import ffmpeg\n    return run([ffmpeg(), ${args}])\n` })
+  it('is in OVS\'s own build', () => {
+    expect(asking('"-i", path, "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"')).toBe('')
+    expect(asking('"-i", path, "-frames:v", "1", "-c:v", "ppm", "-f", "image2pipe", "-"')).toMatch(/adapter\.py asks ffmpeg for something OVS's own does not have: encoder ppm/)
+  })
+})
+
 describe('the sizes in a list of packages', () => {
   const wheel = (size: number, h: string) => ({ packagetype: 'bdist_wheel', size, digests: { sha256: h.repeat(64) } })
   const ask = async (name: string) => (name === 'numpy' ? [wheel(12_000_000, 'd'), wheel(99, 'a'), { ...wheel(5e9, 'd'), packagetype: 'sdist' }] : [wheel(25_000, 'e')])
