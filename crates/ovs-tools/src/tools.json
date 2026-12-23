@@ -3532,15 +3532,15 @@
     }
   },
   {
-    "name": "copy_grade",
-    "description": "Gives other clips the whole colour of one clip (its values, wheels, curves and LUT), in place of theirs, in one edit (one undo). Keys are not copied: a value that changes over time is copied as it is at atSec. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "name": "copy_settings",
+    "description": "Gives other clips what one clip has, in one edit (one undo): its place and size, opacity and blend, crop, colour (values, wheels, curves, LUT, pick), effects, masks (shapes and chroma key), sound (volume, tone, pan), fades and speed. Use it to make many clips alike once one of them is right. what names the parts to give; left out, all that the clip has but its speed, which changes how long a clip is. A part you name that the clip has nothing of is taken off the others. A clip takes only what it can have (a sound no colour). Keyframes come along, placed from each clip's start; with keys: false a value that changes over time goes on as it is at atSec. The sound clip linked to a clip gives and takes its part too. Answers {rev, entryId, parts, changed}: the parts given and the clips changed; stopped says what stayed as it was and why.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "from": {
           "type": "string",
           "minLength": 1,
-          "description": "The clip whose colour to copy."
+          "description": "The clip, scene or adjustment clip to copy from."
         },
         "to": {
           "type": "array",
@@ -3551,10 +3551,33 @@
           },
           "description": "The clips to give it to."
         },
+        "what": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "place",
+              "opacity",
+              "crop",
+              "color",
+              "effects",
+              "masks",
+              "sound",
+              "fades",
+              "speed"
+            ]
+          },
+          "description": "The parts to give (default: all that the clip has but speed). place: position, size, rotation, flip; opacity: with the blend mode."
+        },
+        "keys": {
+          "type": "boolean",
+          "description": "Whether keyframes come along (default true); false: values as they are at atSec."
+        },
         "atSec": {
           "type": "number",
           "minimum": 0,
-          "description": "Where on the timeline to read values that change over time (default: the middle of the clip)."
+          "description": "With keys false: where on the timeline to read values that change over time (default: the middle of the clip)."
         },
         "sequence": {
           "type": "string",
@@ -3569,6 +3592,60 @@
       "required": [
         "from",
         "to"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "replace_clip",
+    "description": "Puts another file in a clip's place, in one edit (one undo): the clip keeps its place, length, size, colour, effects, keyframes, volume, fades and transitions. Use it for a new version of a shot (generated again, upscaled, repaired, a better take) instead of deleting the clip and adding one. A file as long as the old one goes on at the same moment; another starts at its beginning, or at fromSec. The sound clip linked to it gets the file too when it played the same one (linked: false: this clip alone). What was made for the old picture is taken off and named in takenOff: a found mask, its Subject-on-top copy, steadying, removed noise. A file shorter than what the clip shows is refused until short says what to do. To swap a file everywhere it is used, relink_media. Look at the result with get_frame. Answers {rev, entryId, changed, fromSec, takenOff?, note?}.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The clip."
+        },
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The file to put in it (an asset id: list_assets, import_media, or what a job made)."
+        },
+        "fromSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Where in the new file the clip starts (default: the same moment in a file as long as the old one, else its beginning)."
+        },
+        "short": {
+          "type": "string",
+          "enum": [
+            "cut",
+            "slow"
+          ],
+          "description": "When the file is shorter than what the clip shows: cut (the clip ends with the file; what follows stays where it is) or slow (played slower, over the clip's length)."
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Whether the clips linked to it that play the same file get the new one too (default true)."
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Sequence id (default: the main sequence)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "item",
+        "asset"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"

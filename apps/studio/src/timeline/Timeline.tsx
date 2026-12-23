@@ -1,7 +1,7 @@
 // The timeline: a column of track headers (TrackHeaders.tsx) beside a canvas (draw.ts) of the same rows (rows.ts).
 // The pointer on it is usePointer.ts, its commands and keys commands.ts; this file holds them together, and what drops do.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { snapPoints, type Track } from '@ovs/project'
+import { snapPoints, type Asset, type Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
 import { agentBusy, useStudio } from '../store'
@@ -10,6 +10,7 @@ import { cutName } from './cutPages'
 import { chosenCuts, heldOf, jointAt, putCut, type Joint } from './cuts'
 import { DARK_PALETTE, draw, paletteFrom, speedTag, type DrawOptions } from './draw'
 import { drifts, selectIds } from './edits'
+import { canTake, exchange } from './exchange'
 import { contentEnd, frameAt, hitTest, RULER_H, rowY, trackAtY, xOf } from './hitTest'
 import { droppedPaths, hasFiles, importDropped } from '../dropFiles'
 import { assetName } from '../media'
@@ -242,6 +243,14 @@ export function Timeline() {
     const hit = hitTest(view, rows, tracks, x, y)
     return hit && !hit.folded && hit.item.type === 'clip' && hit.track.kind === 'video' ? hit : null
   }
+  /** With Alt, over a clip that can have the file: that clip gets it (exchange.ts). Elsewhere Alt means no catching. */
+  const exchangeOn = (e: React.DragEvent, assets: readonly Asset[]) => {
+    const [file] = assets
+    if (!e.altKey || !file || assets.length > 1) return null
+    const { x, y } = local(e)
+    const hit = hitTest(view, rows, tracks, x, y)
+    return hit && !hit.folded && hit.item.type === 'clip' && canTake(useStudio.getState(), hit.item, hit.track, file) ? hit : null
+  }
   /** Shows where it would go; false: it cannot go there. */
   const preview = (e: React.DragEvent): boolean => {
     if (agentBusy(useStudio.getState())) return showComing(null), false
@@ -254,6 +263,11 @@ export function Timeline() {
       return hit !== null
     }
     const what = comingOf()
+    const on = what && 'assets' in what ? exchangeOn(e, what.assets) : null
+    if (on) {
+      showComing({ mode: 'move', ghosts: [], caught: null, tag: { text: m.pasted.exchange.edit, x, y }, newTrack: '', ...(on.track.locked ? {} : { onto: on.item.id }) })
+      return true
+    }
     const to = what && landingOf(e, what)
     showComing(to ? { mode: 'move', ghosts: to.ghosts, caught: to.caught, tag: { text: shortTime(to.at, fps), x, y }, newTrack: m.timeline.newTrack } : null)
     return true
@@ -292,6 +306,11 @@ export function Timeline() {
     const asset = st.project?.assets[id]
     if (!asset) return
     const several = draggedIds(e.dataTransfer).flatMap((a) => st.project?.assets[a] ?? [])
+    const on = exchangeOn(e, several.length > 1 ? several : [asset])
+    if (on) {
+      st.setSelection(sequence ? selectIds(sequence, [on.item.id], st.linking) : [on.item.id])
+      return exchange(on.item.id, asset.id)
+    }
     place.at = landingOf(e, { assets: several.length > 1 ? several : [asset] })?.at ?? place.at
     if (several.length > 1) addAssets(several, place)
     else if (Number.isFinite(x) && Number.isFinite(y)) addAsset(asset, place)

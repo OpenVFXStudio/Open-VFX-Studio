@@ -328,6 +328,8 @@ export interface StudioState {
   linking: boolean
   closeGaps: boolean
   clipboard: Clipboard | null
+  /** Where the playhead was when it was copied, counted from the first copied one's start. */
+  clipboardAt: number
   jobs: Job[]
   /** Failed jobs Hugging Face refused for want of the account, hidden once the account is connected. */
   hiddenRefusals: string[]
@@ -838,6 +840,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       linking: keptSwitch('linking'),
       closeGaps: keptSwitch('closeGaps'),
       clipboard: null,
+      clipboardAt: 0,
       jobs: [],
       hiddenRefusals: [],
       comments: [],
