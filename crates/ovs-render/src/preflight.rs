@@ -72,7 +72,10 @@ struct Used<'a> {
 impl<'a> Used<'a> {
     fn clip(&mut self, c: &'a ovs_project::ClipItem, kind: TrackKind, heard: bool) {
         self.assets.insert(c.asset.clone());
-        if c.smooth.is_some() && kind == TrackKind::Video && self.smooth.iter().all(|o| o.id != c.id) {
+        if c.smooth.is_some()
+            && kind == TrackKind::Video
+            && self.smooth.iter().all(|o| o.id != c.id)
+        {
             self.smooth.push(c);
         }
         let clean = c.sound.is_some_and(|s| s.tone.clean.is_some());

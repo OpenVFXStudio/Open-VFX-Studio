@@ -40,8 +40,12 @@ fn bars(rgb: &[u8]) -> Vec<(f64, bool)> {
             let line = &p[row..row + SIZE.0 * 3];
             // What it covers, in pixels, so that a soft edge counts for a part.
             let on = |x: usize| (f64::from(line[x * 3 + 2]) - 100.0).max(0.0) / 155.0;
-            let (sum, at) = (0..SIZE.0).fold((0.0, 0.0), |(s, a), x| (s + on(x), a + on(x) * x as f64));
-            (at / f64::max(sum, 1e-6) - (BAR as f64 - 1.0) / 2.0, p[1] > 65)
+            let (sum, at) =
+                (0..SIZE.0).fold((0.0, 0.0), |(s, a), x| (s + on(x), a + on(x) * x as f64));
+            (
+                at / f64::max(sum, 1e-6) - (BAR as f64 - 1.0) / 2.0,
+                p[1] > 65,
+            )
         })
         .collect()
 }
@@ -84,7 +88,10 @@ fn answer(way: Way, job: &Value, calls: &Calls) -> Value {
             _ if seen.is_empty() => tried(4 * *a as i32 + (4.0 * t) as i32, (w as u32, h as u32)),
             _ => {
                 let ((p, s), (q, r)) = (seen[*a], seen[a + 1]);
-                assert!(s == r && (p - q).abs() > 0.5, "nothing to make between {a} and the next");
+                assert!(
+                    s == r && (p - q).abs() > 0.5,
+                    "nothing to make between {a} and the next"
+                );
                 drawn(p + (q - p) * t, s)
             }
         });
@@ -147,8 +154,14 @@ async fn with_bar(rate: usize) -> Project {
     let plain = file.with_file_name("plain.mkv");
     write(&plain, SIZE, &rgb);
     let faster = format!("setpts=N/({rate}*TB)");
-    let (from, to, fps) = (plain.to_str().unwrap(), file.to_str().unwrap(), rate.to_string());
-    let args = ["-i", from, "-vf", &faster, "-r", &fps, "-c:v", "ffv1", "-pix_fmt", "bgr0", to];
+    let (from, to, fps) = (
+        plain.to_str().unwrap(),
+        file.to_str().unwrap(),
+        rate.to_string(),
+    );
+    let args = [
+        "-i", from, "-vf", &faster, "-r", &fps, "-c:v", "ffv1", "-pix_fmt", "bgr0", to,
+    ];
     ffmpeg(&args, &[]);
     edit(&p, json!([
         { "op": "addAsset", "asset": { "id": "b", "path": "media/막대 bar.mkv", "kind": "video", "durationFrames": 120, "srcFps": rate,
@@ -160,12 +173,19 @@ async fn with_bar(rate: usize) -> Project {
 }
 
 async fn edit(p: &Project, ops: Value) {
-    let r = p.core.post("/api/ops", json!({ "actor": human(), "ops": ops })).await;
+    let r = p
+        .core
+        .post("/api/ops", json!({ "actor": human(), "ops": ops }))
+        .await;
     assert_eq!(r.status, 200, "{}", r.text());
 }
 
 async fn patch(p: &Project, patch: Value) {
-    edit(p, json!([{ "op": "setItem", "sequence": p.seq, "item": "c", "patch": patch }])).await;
+    edit(
+        p,
+        json!([{ "op": "setItem", "sequence": p.seq, "item": "c", "patch": patch }]),
+    )
+    .await;
 }
 
 async fn clip(p: &Project) -> Value {
@@ -187,13 +207,22 @@ async fn asks(p: &Project, more: Value) -> Resp {
 async fn done(p: &Project, more: Value) -> Value {
     let r = asks(p, more).await;
     assert_eq!(r.status, 200, "{}", r.text());
-    let j = job_done(&p.core, r.json()["id"].as_str().unwrap_or_else(|| panic!("{}", r.text()))).await;
+    let j = job_done(
+        &p.core,
+        r.json()["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{}", r.text())),
+    )
+    .await;
     assert_eq!(j["state"], "done", "{j}");
     j["result"].clone()
 }
 
 async fn status(p: &Project) -> Value {
-    let r = p.core.get(&format!("/api/smooth?sequence={}&item=c", p.seq)).await;
+    let r = p
+        .core
+        .get(&format!("/api/smooth?sequence={}&item=c", p.seq))
+        .await;
     assert_eq!(r.status, 200, "{}", r.text());
     r.json()
 }
@@ -206,7 +235,10 @@ async fn preview(p: &Project) -> Value {
         .core
         .get(&format!(
             "/api/speed/smooth?asset=b&speed={}&from={}&cut={}&start=0&end={}",
-            c["speed"], n("speedFrom"), n("speedCut"), n("duration"),
+            c["speed"],
+            n("speedFrom"),
+            n("speedCut"),
+            n("duration"),
         ))
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
@@ -217,8 +249,14 @@ async fn preview(p: &Project) -> Value {
 fn made(p: &Project) -> Vec<PathBuf> {
     fn inside(d: &Path) -> Vec<PathBuf> {
         let all = std::fs::read_dir(d).into_iter().flatten().flatten();
-        all.flat_map(|e| if e.path().is_dir() { inside(&e.path()) } else { vec![e.path()] })
-            .collect()
+        all.flat_map(|e| {
+            if e.path().is_dir() {
+                inside(&e.path())
+            } else {
+                vec![e.path()]
+            }
+        })
+        .collect()
     }
     let mut all = inside(&p.dir.join("media").join("smooth"));
     all.retain(|f| f.extension().is_some_and(|e| e == "mkv"));
@@ -232,9 +270,16 @@ fn holds(file: &Path, from: i64, place: impl Fn(i64) -> f64) {
     for (j, (left, other)) in all.iter().enumerate() {
         let k = place(from + j as i64);
         // Between two shots the nearer one, and the later one from the middle on.
-        let k = if k > 59.0 && k < 60.0 { if k < 59.5 { 59.0 } else { 60.0 } } else { k };
+        let k = if k > 59.0 && k < 60.0 {
+            if k < 59.5 { 59.0 } else { 60.0 }
+        } else {
+            k
+        };
         let (want, shot) = bar(k);
-        assert!((left - want).abs() < 1.1 && *other == shot, "frame {j} (source {k}): {left} {want}");
+        assert!(
+            (left - want).abs() < 1.1 && *other == shot,
+            "frame {j} (source {k}): {left} {want}"
+        );
     }
 }
 
@@ -243,16 +288,29 @@ async fn a_slowed_clip_gets_the_frames_in_between() {
     let p = with_bar(30).await;
     assert_eq!(status(&p).await["useful"], false);
     let r = asks(&p, json!({})).await;
-    assert!(r.status == 400 && r.text().contains("slower than 100"), "{}", r.text());
+    assert!(
+        r.status == 400 && r.text().contains("slower than 100"),
+        "{}",
+        r.text()
+    );
 
-    patch(&p, json!({ "speed": 0.5, "speedFrom": 30, "duration": 120 })).await;
+    patch(
+        &p,
+        json!({ "speed": 0.5, "speedFrom": 30, "duration": 120 }),
+    )
+    .await;
     let said = status(&p).await;
     assert_eq!(
         said,
         json!({ "useful": true, "needsModel": true, "model": null, "ready": false, "seconds": null })
     );
     let r = asks(&p, json!({})).await;
-    assert_eq!((r.status, &r.json()["error"]["code"]), (409, &json!("NeedsModel")), "{}", r.text());
+    assert_eq!(
+        (r.status, &r.json()["error"]["code"]),
+        (409, &json!("NeedsModel")),
+        "{}",
+        r.text()
+    );
     assert!(r.text().contains("frames-between"), "{}", r.text());
     assert_eq!(preview(&p).await["state"], "unavailable");
 
@@ -266,22 +324,44 @@ async fn a_slowed_clip_gets_the_frames_in_between() {
     // 90 source frames, a second of the timeline on both sides, at most 24 at once: none of those that stand, none over
     // the cut.
     let all = calls.lock().unwrap().clone();
-    assert!(all.len() >= 4 && all.iter().all(|(frames, _)| (2..=24).contains(frames)), "{all:?}");
+    assert!(
+        all.len() >= 4 && all.iter().all(|(frames, _)| (2..=24).contains(frames)),
+        "{all:?}"
+    );
     assert_eq!(all.iter().map(|c| c.1).sum::<usize>(), 80, "{all:?}");
 
     let said = preview(&p).await;
-    assert_eq!((&said["state"], &said["from"]), (&json!("ready"), &json!(-30)), "{said}");
+    assert_eq!(
+        (&said["state"], &said["from"]),
+        (&json!("ready"), &json!(-30)),
+        "{said}"
+    );
     let files = made(&p);
     assert_eq!(files.len(), 1);
     assert!(files[0].ends_with("-30_150.mkv"), "{files:?}");
     assert_eq!(read(&files[0]).len(), 180 * 320 * 180 * 3);
     holds(&files[0], -30, |m| 30.0 + m as f64 / 2.0);
-    holds(&p.dir.join(said["path"].as_str().unwrap()), -30, |m| 30.0 + m as f64 / 2.0);
+    holds(&p.dir.join(said["path"].as_str().unwrap()), -30, |m| {
+        30.0 + m as f64 / 2.0
+    });
     // What a frame of the timeline shows.
-    let png = p.core.get(&format!("/api/frame?sequence={}&at=21", p.seq)).await;
+    let png = p
+        .core
+        .get(&format!("/api/frame?sequence={}&at=21", p.seq))
+        .await;
     assert_eq!(png.status, 200, "{}", png.text());
     let rgb = ffmpeg(
-        &["-i", "-", "-vf", "scale=320:180", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+        &[
+            "-i",
+            "-",
+            "-vf",
+            "scale=320:180",
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "rawvideo",
+            "-",
+        ],
         &png.body,
     );
     let left = bars(&rgb)[0].0;
@@ -292,7 +372,11 @@ async fn a_slowed_clip_gets_the_frames_in_between() {
 async fn what_was_made_is_made_once() {
     let p = with_bar(30).await;
     brings(&p, recipe("rife", None), Way::Right).await;
-    patch(&p, json!({ "speed": 0.5, "speedFrom": 30, "duration": 120 })).await;
+    patch(
+        &p,
+        json!({ "speed": 0.5, "speedFrom": 30, "duration": 120 }),
+    )
+    .await;
     let calls = plays(&p, Way::Right);
     done(&p, json!({})).await;
     let once = calls.lock().unwrap().len();
@@ -314,7 +398,11 @@ async fn what_was_made_is_made_once() {
 
     // Another speed: not there, and made next to the first, which an undo finds again.
     p.undo().await;
-    patch(&p, json!({ "speed": 0.25, "speedFrom": 30, "duration": 240 })).await;
+    patch(
+        &p,
+        json!({ "speed": 0.25, "speedFrom": 30, "duration": 240 }),
+    )
+    .await;
     assert_eq!(status(&p).await["ready"], false);
     assert_eq!(preview(&p).await["state"], "unavailable");
     done(&p, json!({})).await;
@@ -331,7 +419,11 @@ async fn what_was_made_is_made_once() {
 async fn a_reversed_clip_goes_back_smoothly() {
     let p = with_bar(30).await;
     brings(&p, recipe("rife", Some(16)), Way::Right).await;
-    patch(&p, json!({ "speed": -0.5, "speedFrom": 90, "duration": 120 })).await;
+    patch(
+        &p,
+        json!({ "speed": -0.5, "speedFrom": 90, "duration": 120 }),
+    )
+    .await;
     done(&p, json!({})).await;
     let from = preview(&p).await["from"].as_i64().unwrap();
     holds(&made(&p)[0], from, |m| 89.0 - m as f64 / 2.0);
@@ -340,9 +432,17 @@ async fn a_reversed_clip_goes_back_smoothly() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fast_recording_needs_no_model() {
     let p = with_bar(120).await;
-    patch(&p, json!({ "speed": 0.25, "speedFrom": 30, "duration": 240 })).await;
+    patch(
+        &p,
+        json!({ "speed": 0.25, "speedFrom": 30, "duration": 240 }),
+    )
+    .await;
     let said = status(&p).await;
-    assert_eq!((&said["useful"], &said["needsModel"]), (&json!(true), &json!(false)), "{said}");
+    assert_eq!(
+        (&said["useful"], &said["needsModel"]),
+        (&json!(true), &json!(false)),
+        "{said}"
+    );
     let result = done(&p, json!({})).await;
     assert_eq!(result, json!({ "applied": ["c"], "model": null }));
     let from = preview(&p).await["from"].as_i64().unwrap();
@@ -356,7 +456,8 @@ async fn one_that_breaks_the_contract_is_not_taken() {
     no_places["inputs"].as_array_mut().unwrap().pop();
     let few = recipe("bad", Some(1));
     let mut more = recipe("bad", Some(9));
-    more["inputs"][2] = json!({ "id": "style", "type": "text", "label": "Style", "required": true });
+    more["inputs"][2] =
+        json!({ "id": "style", "type": "text", "label": "Style", "required": true });
     for (r, says) in [(no_places, "between"), (few, "frames"), (more, "style")] {
         let a = p.write(r).await;
         assert!(a.status == 400 && a.text().contains(says), "{}", a.text());

@@ -109,7 +109,11 @@ pub fn status(svc: &ProjectService, item: &str, sequence: Option<&str>) -> ApiRe
     let (_, state) = svc.require()?;
     let alpha = see_through(&state, &f);
     let mut sizes = json!({});
-    for (name, size) in [("project", Size::Project), ("2x", Size::Two), ("4x", Size::Four)] {
+    for (name, size) in [
+        ("project", Size::Project),
+        ("2x", Size::Two),
+        ("4x", Size::Four),
+    ] {
         sizes[name] = json!(wanted(&f, size).filter(|_| !alpha));
     }
     Ok(json!({ "from": f.src_size, "sizes": sizes, "seeThrough": alpha }))
@@ -124,7 +128,9 @@ fn refused(f: &Found, size: Size, alpha: bool) -> ApiError {
             "The clip has enough pixels where it stands ({w} x {h}). For more, for a zoom to come, say size \"2x\" or \"4x\"."
         )
     } else {
-        format!("That would make a side of {w} x {h} longer than {LONGEST} pixels: take a smaller size.")
+        format!(
+            "That would make a side of {w} x {h} longer than {LONGEST} pixels: take a smaller size."
+        )
     })
 }
 
@@ -175,23 +181,33 @@ pub fn start(
         let rel = format!("generated/{}", ctx.id());
         let out = f.dir.join(&rel);
         let mut folder = ovs_media::TempDir::at(out.clone()).map_err(JobError::failed)?;
-        ctx.log(format!(
-            "Making it {} x {} with {}…",
-            to.0, to.1, r.name
-        ));
+        ctx.log(format!("Making it {} x {} with {}…", to.0, to.1, r.name));
         let steps = out.join("work");
         std::fs::create_dir_all(&steps).map_err(JobError::failed)?;
         let whole = steps.join("whole.mkv");
         parts::larger(&m, &ctx, &r, &f, to, &steps, &whole, (0.0, 0.95)).await?;
         let image = f.src_kind == AssetKind::Image;
-        let file = if image { "upscaled.png" } else { "upscaled.mp4" };
-        let from = if image { 0.0 } else { over.first as f64 / f.fps };
+        let file = if image {
+            "upscaled.png"
+        } else {
+            "upscaled.mp4"
+        };
+        let from = if image {
+            0.0
+        } else {
+            over.first as f64 / f.fps
+        };
         if image {
             parts::still(&ctx, &whole, &out.join(file)).await?;
         } else {
             ctx.log("Encoding the new video…".to_string());
             // Its frame times are rounded to a millisecond: they are laid out anew.
-            let pictures = ["-r".into(), f.fps.to_string().into(), "-i".into(), whole.into()];
+            let pictures = [
+                "-r".into(),
+                f.fps.to_string().into(),
+                "-i".into(),
+                whole.into(),
+            ];
             let span = (from, from + over.frames as f64 / f.fps);
             let size = (f64::from(to.0), f64::from(to.1));
             unless_cancelled(

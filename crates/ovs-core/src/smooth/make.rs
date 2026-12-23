@@ -10,10 +10,10 @@ use ovs_render::smooth::{Shows, SmoothReq, file_name};
 
 use super::change::{Look, cuts, same};
 use crate::jobs::{JobCtx, JobError};
+use crate::models::Models;
 use crate::models::between::{self, MOST_ASKED};
 use crate::models::pictures;
 use crate::models::recipe::Recipe;
-use crate::models::Models;
 use crate::vfx::unless_cancelled;
 
 /// The most of the source's pictures in a part, whatever the model says; and as RGB in bytes.
@@ -229,7 +229,10 @@ pub(super) async fn make(
     };
     let pictures = b - (b - a) * 0.05;
     let all = p.shows.len().max(1) as f64;
-    for (n, part) in parts(&p.shows, own, MOST_ASKED, held).into_iter().enumerate() {
+    for (n, part) in parts(&p.shows, own, MOST_ASKED, held)
+        .into_iter()
+        .enumerate()
+    {
         let at = |j: usize| a + (pictures - a) * j as f64 / all;
         let span = (at(part.start), at(part.end));
         let dir = TempDir::at(work.join(format!("part-{n}"))).map_err(JobError::failed)?;

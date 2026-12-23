@@ -76,7 +76,9 @@ pub(super) fn same(a: &[u8], b: &[u8], (w, _): (u32, u32)) -> bool {
             let mut off = vec![(0u32, 0u32); across];
             for (a, b) in a.chunks(line).zip(b.chunks(line)) {
                 for (k, (a, b)) in (a.chunks(SQUARE * 3).zip(b.chunks(SQUARE * 3))).enumerate() {
-                    let sum: u32 = (a.iter().zip(b)).map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+                    let sum: u32 = (a.iter().zip(b))
+                        .map(|(a, b)| u32::from(a.abs_diff(*b)))
+                        .sum();
                     off[k] = (off[k].0 + sum, off[k].1 + a.len() as u32);
                 }
             }
@@ -126,7 +128,12 @@ mod tests {
     }
 
     fn cuts_of(pictures: &[Vec<u8>]) -> Vec<bool> {
-        cuts(&pictures.iter().map(|p| Look::of(p, SIZE)).collect::<Vec<_>>())
+        cuts(
+            &pictures
+                .iter()
+                .map(|p| Look::of(p, SIZE))
+                .collect::<Vec<_>>(),
+        )
     }
 
     #[test]

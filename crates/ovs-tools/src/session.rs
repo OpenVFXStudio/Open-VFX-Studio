@@ -2403,8 +2403,7 @@ impl ToolSession {
         id: &str,
         on: bool,
     ) -> Result<CallToolResult, ClientError> {
-        let mut body =
-            json!({ "sequence": seq, "items": [id], "on": on, "actor": self.actor() });
+        let mut body = json!({ "sequence": seq, "items": [id], "on": on, "actor": self.actor() });
         match self.pick_run(a) {
             Ok(Some(r)) => body["runId"] = json!(r),
             Ok(None) => {}

@@ -328,7 +328,17 @@ pub(super) async fn larger(
     dest: &Path,
     span: (f64, f64),
 ) -> Result<(), JobError> {
-    evenly(m, ctx, r, f, (UPSCALE, wanted, Pixels::Rgb), work, dest, span).await
+    evenly(
+        m,
+        ctx,
+        r,
+        f,
+        (UPSCALE, wanted, Pixels::Rgb),
+        work,
+        dest,
+        span,
+    )
+    .await
 }
 
 /// The clip's frames through `r` for `job`, which gives pictures of the size `wanted`; where two parts meet the one goes evenly

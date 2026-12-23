@@ -79,10 +79,7 @@ impl SmoothReq {
         if a.kind != AssetKind::Video || a.alpha == Some(true) || shown.1 <= shown.0 {
             return None;
         }
-        let needed = (
-            map.cut.checked_add(shown.0)?,
-            map.cut.checked_add(shown.1)?,
-        );
+        let needed = (map.cut.checked_add(shown.0)?, map.cut.checked_add(shown.1)?);
         let map = SpeedMap { cut: 0, ..map };
         let tm = map.try_prepare().ok()?;
         let r = SmoothReq {
@@ -327,7 +324,13 @@ mod tests {
         let r = req(0.5, 10, (0, 6));
         assert_eq!(
             r.plan((0, 5), &at(30.0, 300)),
-            [Own(10), Between(10, 0.5), Own(11), Between(11, 0.5), Own(12)]
+            [
+                Own(10),
+                Between(10, 0.5),
+                Own(11),
+                Between(11, 0.5),
+                Own(12)
+            ]
         );
         // The footage ends: its last picture stands.
         let r = req(0.5, 298, (0, 4));
@@ -341,14 +344,18 @@ mod tests {
         let own: Vec<Shows> = (40..46).map(Own).collect();
         assert_eq!(r.plan((0, 6), &times), own);
         // At 30 % the pictures of the file are still nearer to each other than those shown.
-        assert!(
-            (req(0.3, 10, (0, 30)).plan((0, 30), &times).iter()).all(|s| matches!(s, Own(_)))
-        );
+        assert!((req(0.3, 10, (0, 30)).plan((0, 30), &times).iter()).all(|s| matches!(s, Own(_))));
         // At 10 % they are not.
         let r = req(0.1, 0, (0, 30)).plan((0, 5), &times);
         assert_eq!(
             r,
-            [Own(0), Between(0, 0.4), Between(0, 0.8), Between(1, 0.2), Between(1, 0.6)]
+            [
+                Own(0),
+                Between(0, 0.4),
+                Between(0, 0.8),
+                Between(1, 0.2),
+                Between(1, 0.6)
+            ]
         );
     }
 

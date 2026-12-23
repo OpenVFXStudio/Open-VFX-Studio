@@ -108,7 +108,15 @@ impl New {
             .ok_or_else(|| ApiError::internal("the new file was not imported"))?;
         // It is in the project from here on: what comes next is not tried again another time.
         let from = (&new.id[..], self.from_sec);
-        switch(svc, project, &self.made_for, from, &self.label, actor, run_id)
+        switch(
+            svc,
+            project,
+            &self.made_for,
+            from,
+            &self.label,
+            actor,
+            run_id,
+        )
     }
 }
 
@@ -236,7 +244,10 @@ mod tests {
     #[test]
     fn a_larger_picture_gets_more_bits() {
         let of = |w, h| rate((w, h));
-        assert_eq!((of(320.0, 180.0), of(1920.0, 1080.0)), ("16M".into(), "16M".into()));
+        assert_eq!(
+            (of(320.0, 180.0), of(1920.0, 1080.0)),
+            ("16M".into(), "16M".into())
+        );
         assert_eq!(of(3840.0, 2160.0), "64M");
     }
 
@@ -247,6 +258,9 @@ mod tests {
         let What::Cleaned(new) = serde_json::from_value(old).unwrap() else {
             panic!();
         };
-        assert_eq!((&new.label[..], new.from_sec, new.meta.len()), ("Remove object", 1.5, 0));
+        assert_eq!(
+            (&new.label[..], new.from_sec, new.meta.len()),
+            ("Remove object", 1.5, 0)
+        );
     }
 }

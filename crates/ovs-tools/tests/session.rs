@@ -4753,7 +4753,9 @@ async fn set_speed_makes_it_smooth_or_says_why_not() {
     let r = call(json!({"item": "c1", "speed": 0.25, "smooth": true})).await;
     assert_eq!(
         sent_to(&core, "/api/smooth")[0].1,
-        Some(json!({"sequence": "s1", "items": ["c1"], "on": true, "actor": {"kind": "agent", "name": "agent"}}))
+        Some(
+            json!({"sequence": "s1", "items": ["c1"], "on": true, "actor": {"kind": "agent", "name": "agent"}})
+        )
     );
     let a = answer(&r);
     assert_eq!(
@@ -4764,7 +4766,10 @@ async fn set_speed_makes_it_smooth_or_says_why_not() {
     let edits = core.ops_bodies().len();
     let r = call(json!({"item": "c1", "smooth": false})).await;
     assert_eq!(answer(&r)["kind"], "smooth");
-    assert_eq!(sent_to(&core, "/api/smooth")[1].1.as_ref().unwrap()["on"], false);
+    assert_eq!(
+        sent_to(&core, "/api/smooth")[1].1.as_ref().unwrap()["on"],
+        false
+    );
     assert_eq!(core.ops_bodies().len(), edits);
     // Without a model the speed is set all the same.
     *core.fail.lock().unwrap() = Some((
@@ -4779,8 +4784,17 @@ async fn set_speed_makes_it_smooth_or_says_why_not() {
     ));
     let r = call(json!({"item": "c1", "speed": 0.5, "smooth": true})).await;
     let a = answer(&r);
-    assert!(r.is_error != Some(true) && a["lengthSec"] == json!(2.0), "{a}");
-    assert!(a["smoothError"].as_str().unwrap().contains("frames-between"), "{a}");
+    assert!(
+        r.is_error != Some(true) && a["lengthSec"] == json!(2.0),
+        "{a}"
+    );
+    assert!(
+        a["smoothError"]
+            .as_str()
+            .unwrap()
+            .contains("frames-between"),
+        "{a}"
+    );
     let r = call(json!({"item": "c1", "smooth": true})).await;
     assert_eq!(r.is_error, Some(true));
     let r = call(json!({"item": "c1"})).await;

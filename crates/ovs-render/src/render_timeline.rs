@@ -706,8 +706,7 @@ fn speed_jobs(
     project_dir: &Path,
 ) -> Result<Vec<SpeedJob>, RenderError> {
     let fps = state.project.fps;
-    let reversed =
-        |l: &Layer| l.end - l.start > 1 && l.time_map().is_some_and(|tm| tm.reverse());
+    let reversed = |l: &Layer| l.end - l.start > 1 && l.time_map().is_some_and(|tm| tm.reverse());
     let smooth = |l: &Layer| {
         l.speed.is_some() && find_clip(state, &l.item_id).is_some_and(|c| c.smooth.is_some())
     };

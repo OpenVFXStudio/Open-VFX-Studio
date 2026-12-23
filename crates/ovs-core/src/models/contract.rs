@@ -124,8 +124,7 @@ pub fn newest(m: &Models, capability: &str, fits: impl Fn(&Recipe) -> bool) -> O
 
 /// [`newest`] that keeps the form of its job. Without one, 409 `NeedsModel`.
 pub fn pick(m: &Models, capability: &str) -> ApiResult<Recipe> {
-    newest(m, capability, |r| check(r).is_ok())
-        .ok_or_else(|| none_for(capability))
+    newest(m, capability, |r| check(r).is_ok()).ok_or_else(|| none_for(capability))
 }
 
 /// 409 `NeedsModel`: nothing here does `capability`, and OVS has none to offer by name.

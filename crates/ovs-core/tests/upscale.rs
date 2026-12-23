@@ -49,10 +49,18 @@ fn answer(way: Way, job: &Value, calls: &Calls) -> Value {
         });
         calls.len()
     };
-    let (tw, th) = if way == Way::SameSize { (w, h) } else { (tw, th) };
+    let (tw, th) = if way == Way::SameSize {
+        (w, h)
+    } else {
+        (tw, th)
+    };
     let mut made = Vec::with_capacity(tw * th * 3 * frames);
     for k in 0..frames {
-        let from = if way == Way::Backwards { frames - 1 - k } else { k };
+        let from = if way == Way::Backwards {
+            frames - 1 - k
+        } else {
+            k
+        };
         for y in 0..th {
             for x in 0..tw {
                 let at = ((from * h + y * h / th) * w + x * w / tw) * 3;
@@ -63,7 +71,11 @@ fn answer(way: Way, job: &Value, calls: &Calls) -> Value {
                     _ => 0,
                 };
                 let p = [p[0], p[1], p[2]].map(|v| v.saturating_add(more));
-                made.extend(if way == Way::Swapped { [p[2], p[1], p[0]] } else { p });
+                made.extend(if way == Way::Swapped {
+                    [p[2], p[1], p[0]]
+                } else {
+                    p
+                });
             }
         }
     }
@@ -138,7 +150,11 @@ async fn edit(p: &Project, ops: Value) {
 }
 
 async fn patch(p: &Project, patch: Value) {
-    edit(p, json!([{ "op": "setItem", "sequence": p.seq, "item": "c", "patch": patch }])).await;
+    edit(
+        p,
+        json!([{ "op": "setItem", "sequence": p.seq, "item": "c", "patch": patch }]),
+    )
+    .await;
 }
 
 async fn clip(p: &Project) -> Value {
@@ -171,7 +187,10 @@ async fn a_clip_is_drawn_larger_in_parts_and_keeps_what_it_shows() {
 
     let j = brings(&p, upscaler("big", Some(50)), Way::Right).await;
     assert_eq!(j["result"]["works"], true, "{j}");
-    assert_eq!(j["result"]["output"]["finer"], false, "it only repeats pixels: {j}");
+    assert_eq!(
+        j["result"]["output"]["finer"], false,
+        "it only repeats pixels: {j}"
+    );
     let list = p.core.get("/api/vfx/models").await.json();
     assert_eq!(
         list["jobs"]["upscale-video"],
@@ -182,7 +201,11 @@ async fn a_clip_is_drawn_larger_in_parts_and_keeps_what_it_shows() {
     let looks = json!({ "transform": { "x": 40, "y": -10, "scale": { "keys": [{ "t": 30, "v": 0.25 }, { "t": 89, "v": 0.5 }] },
         "rotation": 5, "opacity": 1, "crop": { "left": 0.1, "top": 0, "right": 0, "bottom": 0.2 } } });
     patch(&p, looks).await;
-    patch(&p, json!({ "speed": 0.5, "speedFrom": 30, "duration": 120 })).await;
+    patch(
+        &p,
+        json!({ "speed": 0.5, "speedFrom": 30, "duration": 120 }),
+    )
+    .await;
     let before = clip(&p).await;
     let said = sizes(&p).await;
     // A 1920 x 1080 frame: at 50 % three source pixels wide for one.
@@ -196,7 +219,10 @@ async fn a_clip_is_drawn_larger_in_parts_and_keeps_what_it_shows() {
     let calls = plays(&p, Way::Lighter(9));
     let result = done(&p, json!({})).await;
     assert_eq!(result["applied"], true, "{result}");
-    assert_eq!(result["model"], json!({ "id": "big", "name": "Larger big" }));
+    assert_eq!(
+        result["model"],
+        json!({ "id": "big", "name": "Larger big" })
+    );
     // 120 frames (the clip and a second each side), 50 at once, 12 shared.
     let of = |frames| Call {
         size: (320, 180),
@@ -210,7 +236,11 @@ async fn a_clip_is_drawn_larger_in_parts_and_keeps_what_it_shows() {
     assert_eq!(light.len(), 120);
     for (k, more) in [(0, 0), (37, 0), (49, 8), (51, 9), (80, 9), (119, 18)] {
         let want = 40 + k as i32 + more;
-        assert!((i32::from(light[k]) - want).abs() <= 3, "frame {k}: {} {want}", light[k]);
+        assert!(
+            (i32::from(light[k]) - want).abs() <= 3,
+            "frame {k}: {} {want}",
+            light[k]
+        );
     }
     // One part goes evenly into the next.
     for k in 1..120 {
@@ -240,7 +270,11 @@ async fn the_same_is_made_once() {
     patch(&p, json!({ "in": 50 })).await;
     let r = p.asks("upscale", json!({ "size": "2x" })).await;
     let again = r.json();
-    assert_eq!((r.status, &again["applied"]), (200, &json!(true)), "{again}");
+    assert_eq!(
+        (r.status, &again["applied"]),
+        (200, &json!(true)),
+        "{again}"
+    );
     assert_eq!(again["asset"], first["asset"]);
     assert_eq!(again["model"]["id"], "big");
     let c = clip(&p).await;
@@ -256,7 +290,10 @@ async fn the_same_is_made_once() {
     brings(&p, upscaler("other", None), Way::Right).await;
     let calls = plays(&p, Way::Right);
     let by = done(&p, json!({ "size": "2x" })).await;
-    assert_eq!((by["model"]["id"].as_str(), calls.lock().unwrap().len()), (Some("other"), 1));
+    assert_eq!(
+        (by["model"]["id"].as_str(), calls.lock().unwrap().len()),
+        (Some("other"), 1)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -264,20 +301,42 @@ async fn what_cannot_be_larger_is_said() {
     let p = setup().await;
     brings(&p, upscaler("big", None), Way::Right).await;
     // As large as it is shown.
-    patch(&p, json!({ "transform": { "x": 0, "y": 0, "scale": 0.16, "rotation": 0, "opacity": 1 } })).await;
+    patch(
+        &p,
+        json!({ "transform": { "x": 0, "y": 0, "scale": 0.16, "rotation": 0, "opacity": 1 } }),
+    )
+    .await;
     assert_eq!(
         sizes(&p).await["sizes"],
         json!({ "project": null, "2x": [640, 360], "4x": [1280, 720] })
     );
     let r = p.asks("upscale", json!({})).await;
-    assert!(r.status == 400 && r.text().contains("enough pixels"), "{}", r.text());
+    assert!(
+        r.status == 400 && r.text().contains("enough pixels"),
+        "{}",
+        r.text()
+    );
     assert_eq!(p.asks("upscale", json!({ "size": "8x" })).await.status, 400);
 
     // A still, too large for four times.
     let still = |name: &str, colour: &str, alpha: bool| {
         let png = p.dir.join("media").join(name);
-        let source = format!("color={colour}:s=1500x900,format={}", if alpha { "rgba" } else { "rgb24" });
-        ffmpeg(&["-f", "lavfi", "-i", &source, "-frames:v", "1", png.to_str().unwrap()], &[]);
+        let source = format!(
+            "color={colour}:s=1500x900,format={}",
+            if alpha { "rgba" } else { "rgb24" }
+        );
+        ffmpeg(
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                &source,
+                "-frames:v",
+                "1",
+                png.to_str().unwrap(),
+            ],
+            &[],
+        );
         let mut a = json!({ "path": format!("media/{name}"), "kind": "image", "durationFrames": 0, "srcFps": null,
             "width": 1500, "height": 900, "hasAudio": false, "vfr": false, "proxy": null, "meta": {} });
         if alpha {
@@ -301,18 +360,32 @@ async fn what_cannot_be_larger_is_said() {
     assert!(r.status == 400 && r.text().contains("4096"), "{}", r.text());
     done(&p, json!({})).await;
     let file = p.file(false).await;
-    assert_eq!((file.extension().unwrap().to_str(), size_of(&file)), (Some("png"), (1800, 1080)));
+    assert_eq!(
+        (file.extension().unwrap().to_str(), size_of(&file)),
+        (Some("png"), (1800, 1080))
+    );
     assert_eq!(lights(&file), [100]);
 
     patch(&p, json!({ "asset": "t" })).await;
     let said = sizes(&p).await;
-    assert_eq!((&said["seeThrough"], &said["sizes"]["2x"]), (&json!(true), &json!(null)));
+    assert_eq!(
+        (&said["seeThrough"], &said["sizes"]["2x"]),
+        (&json!(true), &json!(null))
+    );
     let r = p.asks("upscale", json!({ "size": "2x" })).await;
-    assert!(r.status == 400 && r.text().contains("see-through"), "{}", r.text());
+    assert!(
+        r.status == 400 && r.text().contains("see-through"),
+        "{}",
+        r.text()
+    );
     // It makes no media by itself.
     let g = json!({ "model": "big", "inputs": {}, "actor": human() });
     let g = p.core.post("/api/generate", g).await;
-    assert!(g.status == 400 && g.text().contains("upscale_clip"), "{}", g.text());
+    assert!(
+        g.status == 400 && g.text().contains("upscale_clip"),
+        "{}",
+        g.text()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -322,7 +395,11 @@ async fn an_upscaler_that_breaks_the_contract_is_not_taken() {
     no_width["inputs"].as_array_mut().unwrap().remove(1);
     let mut low = upscaler("bad", None);
     low["inputs"][2]["max"] = json!(720);
-    for (r, says) in [(no_width, "width"), (low, "height"), (upscaler("bad", Some(3)), "frames")] {
+    for (r, says) in [
+        (no_width, "width"),
+        (low, "height"),
+        (upscaler("bad", Some(3)), "frames"),
+    ] {
         let a = p.write(r).await;
         assert!(a.status == 400 && a.text().contains(says), "{}", a.text());
     }

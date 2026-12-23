@@ -88,7 +88,9 @@ async fn known(dir: &Path, r: SmoothReq) -> ApiResult<(bool, f64)> {
     static KNOWN: LazyLock<Mutex<HashMap<(PathBuf, (i64, i64)), (bool, f64)>>> =
         LazyLock::new(Default::default);
     let of = (r.clone(), dir.to_path_buf());
-    let folder = blocking(move || of.0.folder(&of.1)).await?.map_err(unread)?;
+    let folder = blocking(move || of.0.folder(&of.1))
+        .await?
+        .map_err(unread)?;
     let key = (folder, r.needed);
     let seen = |k| {
         let all = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
@@ -117,7 +119,9 @@ async fn status(State(app): State<AppState>, uri: axum::http::Uri) -> ApiResult<
         .ok_or_else(|| ApiError::invalid("item: the clip to look at is required."))?;
     let clip = clip_of(&app.svc, &sequence, &item)?;
     let Some((dir, r)) = request(&app.svc, &clip)? else {
-        return Ok(Json(json!({ "useful": false, "needsModel": false, "model": null, "ready": false, "seconds": null })));
+        return Ok(Json(
+            json!({ "useful": false, "needsModel": false, "model": null, "ready": false, "seconds": null }),
+        ));
     };
     let (needs, size) = known(&dir, r.clone()).await?;
     let models = app.models.clone();
@@ -140,7 +144,11 @@ async fn status(State(app): State<AppState>, uri: axum::http::Uri) -> ApiResult<
 
 /// With a model it takes another time than without one.
 fn kind(model: bool) -> String {
-    if model { KIND.into() } else { format!("{KIND}-own") }
+    if model {
+        KIND.into()
+    } else {
+        format!("{KIND}-own")
+    }
 }
 
 /// Smooth as asked for.
@@ -415,14 +423,25 @@ async fn preview(State(app): State<AppState>, uri: axum::http::Uri) -> ApiResult
     let (dir, state) = app.svc.require()?;
     let a = (state.project.assets.get(&asset))
         .ok_or_else(|| ApiError::not_found(format!("asset {asset} not found")))?;
-    let r = SmoothReq::over(a, &state, map, shown, a.duration_frames, &dir.to_string_lossy());
+    let r = SmoothReq::over(
+        a,
+        &state,
+        map,
+        shown,
+        a.duration_frames,
+        &dir.to_string_lossy(),
+    );
     let found = blocking(move || {
         let s = r?.find(&dir).ok()??;
         let file = PathBuf::from(&s.file);
         let plays = (["mp4", "webm"].iter())
             .map(|e| file.with_extension(e))
             .find(|f| f.is_file())?;
-        let rel = plays.strip_prefix(&dir).ok()?.to_string_lossy().replace('\\', "/");
+        let rel = plays
+            .strip_prefix(&dir)
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/");
         Some(json!({ "state": "ready", "path": rel, "from": s.from }))
     })
     .await?;
@@ -464,7 +483,10 @@ mod tests {
         let there = |s, n| (at(s, n).is_file(), at(s, n).with_extension("mp4").is_file());
         assert_eq!(there("a", "0_9.mkv"), (true, true));
         assert_eq!(there("a", "-3_9.mkv"), (false, false));
-        assert_eq!((there("b", "0_9.mkv"), there("c", "0_9.mkv")), ((true, true), (true, true)));
+        assert_eq!(
+            (there("b", "0_9.mkv"), there("c", "0_9.mkv")),
+            ((true, true), (true, true))
+        );
         prune_in(&dir, &used, 0, Duration::ZERO);
         assert!(!dir.join("b").exists() && at("a", "0_9.mkv").is_file());
         let _ = std::fs::remove_dir_all(&dir);

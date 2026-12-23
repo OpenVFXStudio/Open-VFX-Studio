@@ -568,8 +568,8 @@ pub(crate) fn source_part(
     // a read from a chunk's start picks the source frames a read from the clip's in point does (`ovs_media::grid`).
     // Two frames past the window: a variable-frame-rate recording read for exactly the window's length can end a hair
     // before its last frame; `enable` cuts what is extra.
-    let straight = (mapped.is_none() && !image && !scene)
-        .then(|| grid_read(first, end - start + 2, fps));
+    let straight =
+        (mapped.is_none() && !image && !scene).then(|| grid_read(first, end - start + 2, fps));
     let mut inputs: Vec<Vec<String>> = vec![];
     let mut args: Vec<String> = if o.alpha_files.contains(&file) {
         vec!["-c:v".into(), "libvpx-vp9".into()]
@@ -637,7 +637,10 @@ pub(crate) fn source_part(
     chain.clear();
     let mi = idx + inputs.len();
     let (dur_s, d) = ((end - start) as f64 / fps, &dur);
-    if let Some(s) = shown.as_ref().filter(|s| mapped.is_some() || smooth.is_some() && s.len() > 1) {
+    if let Some(s) = shown
+        .as_ref()
+        .filter(|s| mapped.is_some() || smooth.is_some() && s.len() > 1)
+    {
         // The mask through the same map: mask frame `n - from` for source frame `n` (a reversed clip's from its own
         // reversed intermediate), black where the mask does not reach. Source frames shown never go back, so the frames
         // the mask reaches are one run `ka..kb`.

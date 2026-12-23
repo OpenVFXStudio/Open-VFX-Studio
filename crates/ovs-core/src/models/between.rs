@@ -327,7 +327,13 @@ mod tests {
         let v = off(|a, q| picture(4 * a + q, SIZE)).unwrap();
         assert_eq!(v, json!({ "offPx": 0.0, "offWall": 0.0 }));
         // One that knows the middle only and halves once is a little off, and one that is a little darker.
-        off(|a, q| picture(4 * a + q, SIZE).iter().map(|v| v / 20 * 19).collect()).unwrap();
+        off(|a, q| {
+            picture(4 * a + q, SIZE)
+                .iter()
+                .map(|v| v / 20 * 19)
+                .collect()
+        })
+        .unwrap();
 
         let copy = off(|a, _| picture(4 * a, SIZE)).unwrap_err();
         assert!(copy.contains("true place"), "{copy}");

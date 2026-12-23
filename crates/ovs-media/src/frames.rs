@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::bin::{ffprobe_path, os, run};
-use crate::{KEEP_FILTERS, MediaError, Pixels, PicturesIn, Probe, Result, RunOpts};
+use crate::{KEEP_FILTERS, MediaError, PicturesIn, Pixels, Probe, Result, RunOpts};
 
 /// Seconds read past the end asked for: pictures lie in a file in another order than they are shown.
 const SLACK: f64 = 1.0;
@@ -70,7 +70,9 @@ fn evenly(fps: f64, long: f64, from: f64, to: f64) -> Vec<f64> {
     let first = ((from * fps).floor() as i64 - 1).max(0);
     let end = ((long * fps).round() as i64).max(first + 1);
     let last = (((to + SLACK) * fps).ceil() as i64 + 1).min(end);
-    (first..last.max(first + 1)).map(|n| n as f64 / fps).collect()
+    (first..last.max(first + 1))
+        .map(|n| n as f64 / fps)
+        .collect()
 }
 
 /// Reads the pictures of `file` from the one at `times[first]` on, every one of them, in RGB as they are seen. `times` are
@@ -118,6 +120,9 @@ mod tests {
         assert!(near(&got, &[0.0, 0.033333, 0.1]), "{got:?}");
         assert!(times_of(&[json!({ "flags": "K__" })], 0.0).is_none());
         assert!(times_of(&[], 0.0).is_none());
-        assert!(near(&evenly(10.0, 0.5, 0.0, 9.0), &[0.0, 0.1, 0.2, 0.3, 0.4]));
+        assert!(near(
+            &evenly(10.0, 0.5, 0.0, 9.0),
+            &[0.0, 0.1, 0.2, 0.3, 0.4]
+        ));
     }
 }

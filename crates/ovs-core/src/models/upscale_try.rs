@@ -223,7 +223,8 @@ pub(super) async fn try_out(
         std::fs::create_dir_all(&work).map_err(JobError::failed)?;
         let video = work.join("video.mkv");
         unless_cancelled(ctx, async {
-            let mut to = PicturesOut::create(&video, size, Pixels::Rgb, 24.0).map_err(JobError::failed)?;
+            let mut to =
+                PicturesOut::create(&video, size, Pixels::Rgb, 24.0).map_err(JobError::failed)?;
             for &k in &frames {
                 to.write(&given(k, size)).await.map_err(JobError::failed)?;
             }
