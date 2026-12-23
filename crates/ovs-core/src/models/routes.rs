@@ -545,7 +545,8 @@ async fn remove_model(State(app): State<AppState>, Path(id): Path<String>) -> J 
 /// For a speech model: `sequence` (an id) puts the captions there and not on the open one, `clips` (item ids) only on
 /// those clips; `typed` (`replace` or `newTrack`) says what becomes of captions somebody typed there (those a model
 /// wrote are replaced anyway); `wordsOf` (a caption track): no new captions, the lines there get the times of their words;
-/// `wordsOf: "file"`: nothing goes on the timeline, the file's words are kept for `GET /api/media/said`.
+/// `wordsOf: "file"`: nothing goes on the timeline, the file's words are kept for `GET /api/media/said`; `"ums"`: the same,
+/// with the ums, for `GET /api/audio/pauses`.
 ///
 /// With a look (stage 3b): `{look, model? (the look's), inputs, addons?, withoutMissing?, actor?, runId?}` → the job
 /// and `look: {id, version, pins, note?, without?, notExact?, familyChanged?}` ([`crate::looks::r#use`]).

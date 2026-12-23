@@ -444,7 +444,7 @@
   },
   {
     "name": "end_run",
-    "description": "Ends a run: the one named by runId, or the only open one. When its timeline has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
+    "description": "Ends a run: the one named by runId, or the only open one. First wait for the jobs it started (get_job with waitSec): what comes after the run has ended (from set_steady, reframe, remove_noise and the like) is not part of it, so undo_run does not take it back. When its timeline has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2074,7 +2074,7 @@
   },
   {
     "name": "find_pauses",
-    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed), and with fillers the ums and uhs: {tracks: the ones listened to, pauses: [{startSec, endSec, sec, before?, after?}] (before and after: what is said there, when the files' words are known), totalSec, more?, fillers?: [{startSec, endSec, sec, text, before?, after?}], language?, lookedFor?, unheard?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call, with words: true and breathSec. A little room is left around the words; a sound without words (a door, a laugh) counts as speech, so name the track of the voice when others sound too.",
+    "description": "Finds where nobody speaks for a while, from the sound itself (no model needed), and with fillers the ums and uhs: {tracks: the ones listened to, pauses: [{startSec, endSec, sec, before?, after?}] (before and after: what is said there, when the files' words are known), totalSec, more?, fillers?: [{startSec, endSec, sec, text, before?, after?}], sounds? (a sound nobody wrote a word for: an um, a breath, a laugh), language?, lookedFor?, unheard?, note}. It changes nothing. A pause can be there on purpose: tell the user what you found, and they decide which go; then cut_range takes those stretches out in one call, with words: true and breathSec. A little room is left around the words; a sound without words (a door, a laugh) counts as speech, so name the track of the voice when others sound too.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2114,7 +2114,7 @@
         },
         "fillers": {
           "type": "boolean",
-          "description": "Also list the ums: the words of the user's own list (lookedFor in the answer) for the language spoken. It needs the words of the files, which a speech model hears once (unheard: the files that still lack them)"
+          "description": "Also list the ums: the words of the user's own list (lookedFor in the answer) for the language spoken. It needs the words of the files, which a speech model hears once with wordsOf \"ums\" (unheard: the files that still lack them)"
         },
         "fillerWords": {
           "type": "array",
@@ -5310,7 +5310,7 @@
   },
   {
     "name": "find_models",
-    "description": "Finds models for this PC: the ones OVS verified (its model collection too: ready connections, one build for each kind of PC; tried says whether it ran on this kind) and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) and its size, licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). When nothing found can run, note says so and what to do (write_model).",
+    "description": "Finds models for this PC: the ones OVS verified (its model collection too: ready connections, one build for each kind of PC; tried says whether it ran on this kind) and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) its size, its download (all that comes to this PC, the Python packages that are not here included), licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). When nothing found can run, note says so and what to do (write_model).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5349,7 +5349,7 @@
   },
   {
     "name": "install_model",
-    "description": "Installs a model OVS verified (downloads its files and Python packages, once; of a model collection entry, this PC's build only; one nobody tried on this kind of PC waits for the user's yes in the studio). Returns the job; wait with get_job (waitSec). Say the download size to the user. OVS refuses a model this PC cannot run, and says why. A gated model answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
+    "description": "Installs a model OVS verified (downloads its files and Python packages, once; of a model collection entry, this PC's build only; one nobody tried on this kind of PC waits for the user's yes in the studio). Returns the job; wait with get_job (waitSec). Say its download (find_models: all that comes to this PC, Python packages included) to the user. OVS refuses a model this PC cannot run, and says why. A gated model answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5370,7 +5370,7 @@
   },
   {
     "name": "inspect_model",
-    "description": "With model (an id from list_models): everything about that model: its inputs, how to use it, the notes from its makers' documents (how to prompt it, whole example inputs, what each setting does, weaknesses, how to pick a take), its speed here, size, licence and links. Read it before generate. With repo: looks at a Hugging Face image or video model (repo \"org/name\") for this PC before anything downloads (metadata only, no weights); read get_guide(\"bring-models-in\") first. Answers connect: \"ready\" (a standard diffusers repository: OVS wires it itself; install it with install_hf_model and the version the user agreed to), \"agent\" (you wire it with write_family; why says what is different) or \"cantRun\" (stop: why says what the smallest version needs); task; versions, each smaller version OVS found on Hugging Face (FP8 from its own files, GGUF Q8 to Q4 from the one repository quantized from it that holds this model's denoiser): id (what install_hf_model takes), label, sizeGb (the whole download), vramGb and verdict for this PC (installable, slow, tooBig, notEnoughDisk, ...); best, the version this PC and the user's Quality setting would take; license, commercial and gated. Tell the user in plain words what runs and how well, the version you suggest with its download size, and the licence, then wait for their yes. A gated repository answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
+    "description": "With model (an id from list_models): everything about that model: its inputs, how to use it, the notes from its makers' documents (how to prompt it, whole example inputs, what each setting does, weaknesses, how to pick a take), its speed here, size, licence and links. Read it before generate. With repo: looks at a Hugging Face image or video model (repo \"org/name\") for this PC before anything downloads (metadata only, no weights); read get_guide(\"bring-models-in\") first. Answers connect: \"ready\" (a standard diffusers repository: OVS wires it itself; install it with install_hf_model and the version the user agreed to), \"agent\" (you wire it with write_family; why says what is different) or \"cantRun\" (stop: why says what the smallest version needs); task; versions, each smaller version OVS found on Hugging Face (FP8 from its own files, GGUF Q8 to Q4 from the one repository quantized from it that holds this model's denoiser): id (what install_hf_model takes), label, sizeGb (its files), download (all that comes to this PC, in text; Python packages that are not here included), vramGb and verdict for this PC (installable, slow, tooBig, notEnoughDisk, ...); best, the version this PC and the user's Quality setting would take; license, commercial and gated. Tell the user in plain words what runs and how well, the version you suggest with its download size, and the licence, then wait for their yes. A gated repository answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5758,7 +5758,7 @@
         "wordsOf": {
           "type": "string",
           "minLength": 1,
-          "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay. Or \"file\": only listens, so that list_assets(said) finds the words of the file; nothing goes on the timeline."
+          "description": "For a speech model: the id of a caption track whose lines are to get the times of their words (for a look with spoken). No new captions; their texts stay. Or \"file\": only listens, so that list_assets(said) finds the words of the file; nothing goes on the timeline. \"ums\": the same, and it listens for the ums too, which it leaves out otherwise (twice the time; for find_pauses)."
         },
         "sequence": {
           "type": "string",

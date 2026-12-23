@@ -126,44 +126,58 @@
   background: var(--chosen);
   color: var(--chosen-ink);
 }
+/* The preview's volume, at the right end. */
 .transport > .transport-volume {
   justify-self: end;
+  gap: 6px;
+  padding-right: 14px;
 }
-@container viewer (max-width: 740px) {
+.transport-volume input[type='range'] {
+  width: 96px;
+}
+.transport-volume button[aria-pressed='true'] {
+  color: var(--ink-3);
+}
+/* With little room the least needed goes first; each step leaves room for a time of an hour and more. */
+@container viewer (max-width: 780px) {
+  .transport:not(.source-transport) .timecode-total {
+    display: none;
+  }
   .transport-volume input[type='range'] {
     width: 64px;
   }
 }
-@container viewer (max-width: 700px) {
-  .timecode-total {
+@container viewer (max-width: 690px) {
+  .transport-group .extra {
     display: none;
   }
 }
 @container viewer (max-width: 680px) {
-  .viewer-switch span {
+  .viewer-switch span,
+  .timecode-total {
     display: none;
   }
 }
-@container viewer (max-width: 640px) {
-  .transport-group .extra,
+@container viewer (max-width: 630px) {
   .transport-volume input[type='range'] {
     display: none;
   }
 }
-@container viewer (max-width: 500px) {
+@container viewer (max-width: 560px) {
   .transport-group .cut {
     display: none;
   }
 }
-/* As narrow as it goes (360 px): the arrow keys step, and Loop is in the Playback menu too. Measured with the time code of
-   a video of twenty minutes. */
-@container viewer (max-width: 450px) {
-  .transport-group .frame-step {
+@container viewer (max-width: 490px) {
+  .transport-group .loop,
+  .transport-group .voice-which,
+  .transport-speed:not(.on) {
     display: none;
   }
 }
-@container viewer (max-width: 390px) {
-  .transport-group .loop {
+/* The arrow keys step: at a speed other than 1x the bar needs their place. */
+@container viewer (max-width: 450px) {
+  .transport-group .step {
     display: none;
   }
 }

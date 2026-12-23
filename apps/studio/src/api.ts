@@ -5,7 +5,7 @@ const KEY = 'ovs.token'
 export class ApiError extends Error {
   constructor(
     readonly status: number,
-    readonly error: { code: string; message: string; item?: string; url?: string; settings?: string; name?: string; needGb?: number; freeGb?: number; python?: boolean; missing?: unknown },
+    readonly error: { code: string; message: string; item?: string; url?: string; settings?: string; name?: string; needGb?: number; freeGb?: number; python?: boolean; missing?: unknown; modelName?: string; download?: { gb: number; packagesGb: number; more?: boolean } },
   ) {
     super(`${status} ${error.code}: ${error.message}`)
   }

@@ -201,6 +201,9 @@ fn whole(m: &Value) -> Value {
             out.insert(k.into(), v.clone());
         }
     }
+    if let Some(d) = m["download"]["text"].as_str() {
+        out.insert("download".into(), json!(d));
+    }
     if has_notes(m) {
         out.insert("notes".into(), notes_of(m));
     } else {

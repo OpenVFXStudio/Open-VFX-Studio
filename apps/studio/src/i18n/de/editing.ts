@@ -533,7 +533,7 @@ export const editing: Editing = {
       go: 'Hochskalieren',
       size: 'Neue Größe',
       project: 'Projektgröße',
-      hint: 'Zeichnet feinere Details. Vergleiche kleine Gesichter mit dem Original.',
+      hint: 'Zeichnet feinere Details. Vergleichen Sie kleine Gesichter mit dem Original.',
       enough: 'Dieser Clip hat in seiner jetzigen Größe genug Pixel.',
       seeThrough: 'Eine Datei mit durchsichtigen Teilen kann nicht hochskaliert werden.',
       tooLarge: 'Dieses Bild ist zu groß, um es weiter zu vergrößern.',

@@ -101,7 +101,7 @@ export const screens: Pick<Messages, Screens> = {
     noneFound: '没有匹配的快捷键。',
     zoomKeys: (mod) => `${mod}滚轮`,
     close: '关闭',
-    groups: { app: '应用', play: '播放', tools: '工具', edit: '编辑', clip: '片段', marks: '标记与范围', source: '窗口中的文件', view: '视图' },
+    groups: { app: '应用', play: '播放', tools: '工具', edit: '编辑', clip: '片段', marks: '标记与范围', source: '预览中的文件', view: '视图' },
   },
 
   commands: {
@@ -1127,6 +1127,7 @@ export const screens: Pick<Messages, Screens> = {
     details: '详细信息',
     unreachable: 'OVS 没有响应。请稍后重试。如果一直这样，请关闭 OVS 后重新打开。',
     agentHolds: '智能体正在更改此内容。请等它完成后重试。',
+    agentLeft: '智能体在此项完成前已结束工作，因此视频保持原样。请让智能体重新执行。',
     heldElsewhere: '此内容正在另一个窗口中更改。请稍后重试。',
     gone: '此内容已不存在：它在此期间被移除或移动了。',
     noProjectThere: (folder) => `此文件夹中没有 OVS 项目：${folder}`,

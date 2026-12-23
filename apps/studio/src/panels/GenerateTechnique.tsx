@@ -3,6 +3,7 @@
 // description, the version and this project's pin with Update, the form built from its declared inputs, Uses (its
 // models and add-ons, with Install for what is missing), Show code (the version in use, said to run on this PC), Run.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { downloadText } from '../downloadSize'
 import { t as words, useT } from '../i18n'
 import { formats } from '../i18n/format'
 import { plainError } from '../errors'
@@ -55,7 +56,6 @@ export function TechniquePicture({ technique, file, name, className }: { techniq
 
 /** The latest install job of a model (by the core's label, as the Generate tab finds them). */
 const installOf = (jobs: Job[], name: string): Job | undefined => [...jobs].reverse().find((j) => j.kind === 'install-model' && j.label.startsWith(`Install ${name} `))
-const gb = (n: number) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10)
 
 /** Uses: every model and add-on the technique declares by name; what is missing says so, with its install. */
 function Uses({ x, models, addonName }: { x: Technique; models: ModelInfo[]; addonName: (id: string) => string | undefined }) {
@@ -85,8 +85,8 @@ function Uses({ x, models, addonName }: { x: Technique; models: ModelInfo[]; add
                   <span className="muted tech-uses-job">{m.installing(Math.round(job.progress * 100))}</span>
                 ) : kind === 'model' && gone.verified ? (
                   // The name is on the row: the button says the size, its accessible name says which.
-                  <button type="button" aria-label={model?.diskGb ? m.install(name, gb(model.diskGb)) : m.installNoSize(name)} onClick={() => void installMissing(gone)}>
-                    {model?.diskGb ? m.installSize(gb(model.diskGb)) : m.installShort}
+                  <button type="button" aria-label={model?.diskGb ? m.install(name, downloadText(model)) : m.installNoSize(name)} onClick={() => void installMissing(gone)}>
+                    {model?.diskGb ? m.installSize(downloadText(model)) : m.installShort}
                   </button>
                 ) : (
                   <button type="button" aria-label={m.find(name)} onClick={() => void installMissing(gone)}>

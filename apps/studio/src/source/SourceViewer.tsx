@@ -94,13 +94,13 @@ function ShownFile({ asset, mt, moved }: { asset: Asset; mt: string | null; move
           {timed && (
             <>
               <Do id="sourceIn" d="M9 5H6v14h3M11 12h8" />
-              <button className="icon frame-step" aria-label={m.preview.previousFrame} title={withKey(m.preview.previousFrame, 'arrowleft')} onClick={() => stepSource(-1)}>
+              <button className="icon step" aria-label={m.preview.previousFrame} title={withKey(m.preview.previousFrame, 'arrowleft')} onClick={() => stepSource(-1)}>
                 <Icon d="M15 6l-7 6 7 6" />
               </button>
               <button className="icon play" aria-label={rate === 0 ? m.preview.play : m.preview.pause} title={withKey(rate === 0 ? m.preview.play : m.preview.pause, 'space')} onClick={toggleSource}>
                 <Icon d={rate === 0 ? 'M8 5.5v13l11-6.5z' : 'M8 5h3v14H8zM13 5h3v14h-3z'} filled />
               </button>
-              <button className="icon frame-step" aria-label={m.preview.nextFrame} title={withKey(m.preview.nextFrame, 'arrowright')} onClick={() => stepSource(1)}>
+              <button className="icon step" aria-label={m.preview.nextFrame} title={withKey(m.preview.nextFrame, 'arrowright')} onClick={() => stepSource(1)}>
                 <Icon d="M9 6l7 6-7 6" />
               </button>
               <Do id="sourceOut" d="M15 5h3v14h-3M5 12h8" />

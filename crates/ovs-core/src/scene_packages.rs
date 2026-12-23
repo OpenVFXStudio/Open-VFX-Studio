@@ -154,6 +154,7 @@ fn ask_user(app: &AppState, dir: PathBuf, name: &str, found: Found, actor: &Acto
             repo: name.to_string(),
             name: format!("{name} {}", found.version),
             size_gb: 0.0,
+            more: false,
             remote_code: false,
             revision: spec,
             version: None,

@@ -419,7 +419,7 @@ pub(crate) async fn add_family_packages(
 pub const PEFT: &str = "peft>=0.17";
 
 /// The name of a package requirement (`peft>=0.17` → `peft`), as PEP 503 compares names.
-fn requirement_name(req: &str) -> String {
+pub(super) fn requirement_name(req: &str) -> String {
     let name: String = req
         .trim()
         .chars()
@@ -759,25 +759,15 @@ async fn install_locked(
         .filter(|l| !l.starts_with(['#', '-']))
         .map(|l| (requirement_name(l), l.split_once("==").map_or("", |x| x.1)))
         .collect();
-    let at_lock = |n: &String| there.get(n).is_some_and(|v| *v == lock.packages[n].version);
-    let named: Vec<String> = reqs.iter().filter_map(|r| lock.name_of(r)).collect();
-    let old = reqs.iter().any(|r| {
-        there
-            .get(&requirement_name(r))
-            .is_some_and(|v| !v.is_empty() && !locks::meets(v, r))
-    });
-    let names = lock.with_needs(named.iter().cloned());
-    if !old {
-        let missing: BTreeSet<String> = names
-            .iter()
-            .filter(|n| !there.contains_key(*n) || (again && named.contains(n) && !at_lock(n)))
-            .cloned()
-            .collect();
+    let names = lock.with_needs(reqs.iter().filter_map(|r| lock.name_of(r)));
+    if let Some(missing) = lock.missing(&there, reqs, again) {
         if missing.is_empty() {
             return Ok(());
         }
         put_locked(m, ctx, python, lock, &missing, span).await?;
-        let mixed = names.iter().any(|n| !missing.contains(n) && !at_lock(n));
+        let mixed = names
+            .iter()
+            .any(|n| !missing.contains(n) && !lock.is_at(&there, n));
         if !mixed || go_together(m, python).await? {
             return Ok(());
         }
@@ -786,14 +776,7 @@ async fn install_locked(
         "What is installed does not go with what is needed now: OVS's packages move to this release's versions…"
             .to_string(),
     );
-    let ours = there.keys().filter(|n| lock.packages.contains_key(*n));
-    let all: BTreeSet<String> = names
-        .iter()
-        .chain(ours)
-        .filter(|n| !at_lock(n))
-        .cloned()
-        .collect();
-    put_locked(m, ctx, python, lock, &all, span).await
+    put_locked(m, ctx, python, lock, &lock.moving(&there, reqs), span).await
 }
 
 /// Installs `reqs` for `r` into the shared engine environment: OVS's own packages from the lock ([`install_locked`]);

@@ -167,10 +167,20 @@
     display: none;
   }
 }
-/* As narrow as the viewer goes (360 px): the arrow keys step, so Insert and Overwrite keep their place. */
-@container viewer (max-width: 460px) {
-  .source-transport .frame-step,
+@container viewer (max-width: 490px) {
   .source-transport .timecode-frame {
     display: none;
+  }
+}
+/* The arrow keys step too. A long time is cut short before a button is. (Two classes: viewer.css comes after this file.) */
+@container viewer (max-width: 450px) {
+  .transport.source-transport {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .source-transport .step {
+    display: none;
+  }
+  .source-transport .transport-time {
+    overflow: hidden;
   }
 }

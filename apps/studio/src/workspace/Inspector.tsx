@@ -13,6 +13,7 @@ import { BlurSettings, VfxPanel } from '../panels/VfxPanel'
 import { PropertiesPanel, Section, useFolds } from '../panels/PropertiesPanel'
 import { SHOW_PROPERTIES } from '../panels/showProperties'
 import { useStudio, type StudioState } from '../store'
+import { sceneLabel } from '../timeline/draw'
 import { useInspected, type Inspected } from './inspected'
 import { OnlyThis } from './OnlyThis'
 import { useOrbRoom } from './orbRoom'
@@ -154,7 +155,7 @@ const clock = (frames: number, fps: number): string => {
 const shownName = (is: Inspected): string | null => {
   const { item } = is
   if (item.type === 'clip') return is.asset ? assetName(is.asset) : item.asset
-  if (item.type === 'scene') return item.src.split('/').pop()!.replace(/\.[^.]+$/, '')
+  if (item.type === 'scene') return sceneLabel(item)
   if (item.type === 'caption') return item.text
   if (item.type === 'sequence') return useStudio.getState().sequences.get(item.sequence)?.name ?? null
   return null

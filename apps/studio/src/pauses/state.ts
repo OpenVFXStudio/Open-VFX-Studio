@@ -9,10 +9,12 @@ import { t as words } from '../i18n'
 import { agentBusy, useStudio, type Job, type StudioState } from '../store'
 import { openLibrary } from '../workspace/state'
 
-export type Kind = 'pauses' | 'ums'
+/** `sounds`: where somebody makes a sound that no word stands for, since speech models leave ums out. */
+export type Kind = 'pauses' | 'ums' | 'sounds'
 /** Frames; `text` is the um itself. */
 export type Found = { start: number; end: number; text?: string; before?: string; after?: string }
-export type Answer = { tracks: string[]; music: string[]; speaks: boolean; pauses: Found[]; unheard: string[]; language?: string | null; words?: string[]; fillers?: Found[] }
+/** `noUms`: the files a model listened to for the words alone. */
+export type Answer = { tracks: string[]; music: string[]; speaks: boolean; pauses: Found[]; unheard: string[]; language?: string | null; words?: string[]; fillers?: Found[]; sounds?: Found[]; noUms?: string[] }
 export type Lists = { lists: Record<string, string[]>; changed: string[] }
 
 /** The shortest pause that is ever listed, in seconds: under it is a breath in a sentence. */
@@ -97,7 +99,7 @@ export function useFound(): { found: Answer | null; fresh: boolean; failed: stri
         .then((answer) => {
           if (!live) return
           setGot({ seq, answer, failed: null })
-          const all = new Set([...answer.pauses.map((r) => keyOf('pauses', r)), ...(answer.fillers ?? []).map((r) => keyOf('ums', r))])
+          const all = new Set([...answer.pauses.map((r) => keyOf('pauses', r)), ...(answer.fillers ?? []).map((r) => keyOf('ums', r)), ...(answer.sounds ?? []).map((r) => keyOf('sounds', r))])
           const kept = [...usePauses.getState().ticked].filter((k) => all.has(k))
           if (kept.length < usePauses.getState().ticked.size) set({ ticked: new Set(kept) })
         })

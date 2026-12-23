@@ -14,7 +14,6 @@ use ovs_render::{
 use serde_json::Value;
 
 use crate::errors::{ApiError, ApiResult};
-use crate::jobs::random_uuid;
 use ovs_render::js::js_round;
 
 pub struct FrameReq {
@@ -203,51 +202,44 @@ async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Ve
     let ffmpeg = tokio::task::spawn_blocking(ovs_media::ffmpeg_path)
         .await
         .map_err(|e| ApiError::internal(e.to_string()))??;
-    let dir = o.project_dir.join("cache").join("frames");
-    tokio::fs::create_dir_all(&dir)
+    // Gone with everything in it, also when nobody waits for the frame any more.
+    let scratch = ovs_media::TempDir::new_in(&o.project_dir.join("cache").join("frames"), "frame")
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
-    let id = random_uuid();
-    let script = dir.join(format!("{id}.txt"));
-    let out = dir.join(format!("{id}.png"));
-    let result = async {
-        let filter = format!(
-            "{};{}{},format={},{}[still]",
-            g.filter,
-            g.video_out,
-            ovs_render::compose::matrix::READ,
-            if clear { "rgba" } else { "rgb24" },
-            ovs_media::UNLABELLED
-        );
-        // Not flushed: scratch of one frame.
-        tokio::fs::write(&script, filter.as_bytes())
+    let script = scratch.path().join("graph.txt");
+    let out = scratch.path().join("frame.png");
+    let filter = format!(
+        "{};{}{},format={},{}[still]",
+        g.filter,
+        g.video_out,
+        ovs_render::compose::matrix::READ,
+        if clear { "rgba" } else { "rgb24" },
+        ovs_media::UNLABELLED
+    );
+    // Not flushed: scratch of one frame.
+    tokio::fs::write(&script, filter.as_bytes())
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    // The pictures of the drawn masks, gone again once the frame is made.
+    let masks = g.masks.clone();
+    let _masks =
+        tokio::task::spawn_blocking(move || ovs_render::compose::shapes::write_all(&masks))
             .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
             .map_err(|e| ApiError::internal(e.to_string()))?;
-        // The pictures of the drawn masks, gone again once the frame is made.
-        let masks = g.masks.clone();
-        let _masks =
-            tokio::task::spawn_blocking(move || ovs_render::compose::shapes::write_all(&masks))
-                .await
-                .map_err(|e| ApiError::internal(e.to_string()))?
-                .map_err(|e| ApiError::internal(e.to_string()))?;
-        let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error"]
-            .into_iter()
-            .map(OsString::from)
-            .collect();
-        args.extend(ovs_render::compose::graph::input_args(&g.inputs));
-        args.push("-/filter_complex".into());
-        args.push(script.clone().into_os_string());
-        for a in ["-map", "[still]", "-frames:v", "1"].iter().chain(output) {
-            args.push(a.into());
-        }
-        args.push(out.clone().into_os_string());
-        ovs_media::run(&ffmpeg, &args, ovs_media::RunOpts::default()).await?;
-        tokio::fs::read(&out)
-            .await
-            .map_err(|e| ApiError::internal(e.to_string()))
+    let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    args.extend(ovs_render::compose::graph::input_args(&g.inputs));
+    args.push("-/filter_complex".into());
+    args.push(script.clone().into_os_string());
+    for a in ["-map", "[still]", "-frames:v", "1"].iter().chain(output) {
+        args.push(a.into());
     }
-    .await;
-    let _ = tokio::fs::remove_file(&script).await;
-    let _ = tokio::fs::remove_file(&out).await;
-    result
+    args.push(out.clone().into_os_string());
+    ovs_media::run(&ffmpeg, &args, ovs_media::RunOpts::default()).await?;
+    tokio::fs::read(&out)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))
 }

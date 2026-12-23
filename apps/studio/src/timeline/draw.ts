@@ -47,6 +47,7 @@ export interface DrawOptions {
   palette?: Palette
   /** A clip's label: its asset's file name (defaults to the asset id). */
   assetName?: (assetId: string) => string
+  sequenceName?: (id: string) => string
   /** A blur item's label by its kind ("Blur", "Pixelate"); defaults to the kind. */
   blurKind?: ItemKinds
   /** What a clip with a speed ramp reads after its name (defaults to "Ramp"). */
@@ -111,19 +112,29 @@ const sceneName = (src: string): string => {
   return (/^index\.\w+$/.test(file) && parts.length > 1 ? parts.at(-2)! : file.replace(/\.\w+$/, '')) || src
 }
 
+/** The words of a title are what people know it by: the first of the fields a title's page keeps them in. */
+const WORDS = ['title', 'text', 'quote', 'name', 'where', 'label'] as const
+export function sceneLabel(item: { src: string; props: Record<string, unknown> }): string {
+  for (const k of WORDS) {
+    const said = item.props[k]
+    if (typeof said === 'string' && said.trim()) return said.replace(/\s+/g, ' ').trim()
+  }
+  return sceneName(item.src)
+}
+
 /** What the items without a name of their own are called. */
 export type ItemKinds = Record<'blur' | 'pixelate' | 'adjustment', string>
 /** What an item reads on the timeline. */
-export function itemLabel(item: Item, blurKind?: ItemKinds, assetName?: (assetId: string) => string): string {
+export function itemLabel(item: Item, blurKind?: ItemKinds, assetName?: (assetId: string) => string, sequenceName?: (id: string) => string): string {
   switch (item.type) {
     case 'clip':
       return clipLabel(item, assetName)
     case 'caption':
       return item.text.replace(/\s+/g, ' ').trim()
     case 'scene':
-      return sceneName(item.src)
+      return sceneLabel(item)
     case 'sequence':
-      return item.sequence
+      return sequenceName?.(item.sequence) ?? item.sequence
     case 'adjustment':
       return blurKind?.adjustment ?? item.type
     case 'blur':
@@ -203,7 +214,10 @@ export function itemKeyTimes(item: Item): number[] {
 }
 
 /** The timeline's theme colors. Each kind of item has a strip (its name, in `ink`) and a darker body under it. */
+/** What the canvas takes from the page: its colours, and the fonts of its words and of its times. */
 export interface Palette {
+  words: string
+  times: string
   /** Below and between the rows. */
   bg: string
   lane: string
@@ -250,6 +264,8 @@ export interface Palette {
   cutHandle: string
 }
 export const DARK_PALETTE: Palette = {
+  words: 'system-ui, sans-serif',
+  times: "'Cascadia Mono', monospace",
   bg: '#111213',
   lane: '#141516',
   laneGroup: '#1a1c1e',
@@ -288,8 +304,11 @@ export const DARK_PALETTE: Palette = {
   cutInk: '#ffffff',
   cutHandle: '#ffffff',
 }
-/** Which CSS token (styles.css) each palette color reads. */
+/** Which CSS token (styles.css) each part of the palette reads. The fonts follow the language there: a Chinese or Japanese
+ * name takes the letters of its own system font. */
 const TOKENS: Record<keyof Palette, string> = {
+  words: '--ui',
+  times: '--tc',
   bg: '--tl-ground',
   lane: '--tl-lane',
   laneGroup: '--tl-lane-group',
@@ -376,8 +395,8 @@ function minorParts(step: number, view: View): number {
   return 1
 }
 
-const TEXT_FONT = "11px 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif"
-const TIME_FONT = "11px 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace"
+const wordFont = (pal: Palette) => `11px ${pal.words}`
+const timeFont = (pal: Palette) => `11px ${pal.times}`
 
 /** What every part of one frame needs: the view, the options, and whole screen pixels. */
 interface Frame {
@@ -421,7 +440,7 @@ export function draw(ctx: CanvasRenderingContext2D, view: View, tracks: readonly
   ctx.rect(0, RULER_H, width, Math.max(0, height - RULER_H))
   ctx.clip()
   ctx.textBaseline = 'middle'
-  ctx.font = TEXT_FONT
+  ctx.font = wordFont(pal)
   for (const row of visibleRows(rows, view.scrollY, view.scrollY + Math.max(0, height - RULER_H))) drawRow(f, row)
   if (opts.drag) drawDrag(f, rows, opts.drag)
   if (opts.keys) drawTag(f, opts.keys.tag)
@@ -579,7 +598,7 @@ function drawTag(f: Frame, tag: { text: string; x: number; y: number }): void {
   const { ctx, pal, opts, hair } = f
   if (!tag.text) return
   ctx.save()
-  ctx.font = /\p{L}/u.test(tag.text) ? TEXT_FONT : TIME_FONT
+  ctx.font = /\p{L}/u.test(tag.text) ? wordFont(pal) : timeFont(pal)
   const w = Math.ceil(ctx.measureText(tag.text).width) + 12
   const h = 20
   const x = f.snap(Math.max(4, Math.min(opts.width - w - 4, tag.x + 14)))
@@ -651,7 +670,7 @@ function drawRuler(f: Frame): void {
     const long = Math.abs(at / step - Math.round(at / step)) < 1e-6
     ctx.fillRect(snap(xOf(view, at)), long ? 8 : RULER_H - 6, hair, long ? RULER_H - 8 : 6)
   }
-  ctx.font = TIME_FONT
+  ctx.font = timeFont(pal)
   ctx.textBaseline = 'middle'
   ctx.fillStyle = pal.rulerText
   // Clear of the playhead's head when it stands on the tick (Playhead.tsx: 15 px wide).
@@ -769,7 +788,7 @@ function drawName(f: Frame, item: Item, ink: string, x: number, end: number, mid
   const { ctx, opts } = f
   const room = end - x
   if (room < 8) return
-  const name = itemLabel(item, opts.blurKind, opts.assetName)
+  const name = itemLabel(item, opts.blurKind, opts.assetName, opts.sequenceName)
   const speed = item.type === 'clip' ? speedLabel(item, opts.speedRamp ?? 'Ramp') : null
   const base = f.snap(middle + 0.5)
   ctx.fillStyle = ink

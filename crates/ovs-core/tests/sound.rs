@@ -144,9 +144,17 @@ async fn lists_the_ums_and_what_is_said_round_a_pause() {
         ],
     };
     let inputs = json!({"audio": {"asset": asset(0)["id"], "path": asset(0)["path"]}});
-    keep(&dir, inputs.as_object().unwrap(), vec![line], "test");
+    let said = |ums: bool, lines: Vec<Line>| {
+        keep(&dir, inputs.as_object().unwrap(), lines, "test", ums);
+    };
+    said(false, vec![line.clone()]);
     let r = ask("&fillers=1&clips=w").await;
     assert_eq!(r["unheard"], json!([]));
+    // Heard for its words alone; heard for the ums too.
+    assert_eq!(r["noUms"], json!([asset(0)["id"]]));
+    said(true, vec![line.clone()]);
+    let r = ask("&fillers=1&clips=w").await;
+    assert_eq!((&r["noUms"], &r["sounds"]), (&json!([]), &json!([])));
     assert_eq!(
         r["pauses"],
         json!([{"start": 113, "end": 154, "before": "so Um, the car", "after": "home"}])

@@ -18,6 +18,7 @@ import { voiceTake } from '../voice/taking'
 import { stopVoice } from '../voice/take'
 import { VoiceButton } from '../voice/VoiceButton'
 import { VoiceOverPicture } from '../voice/VoiceOverPicture'
+import './onePicture'
 import { endPart, partSpan, usePart } from './part'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
@@ -48,6 +49,7 @@ import { useSizeQuery } from '../timeline/frame'
 import { playSpan, toggleLoop } from '../timeline/marks'
 import { command, tooltip, withKey, type CommandId } from '../timeline/commands'
 import { dialogOpen } from '../ui/dialogKeys'
+import { inField } from '../ui/field'
 import { letGo } from '../ui/letGo'
 import { Video } from '../ui/Video'
 import { fileShown, useSource } from '../source/shown'
@@ -887,6 +889,11 @@ export function Preview() {
   useEffect(() => {
     if (editing || source) setRate(0)
   }, [editing, source])
+  // Playback ends with the timeline (or the project) it was on. A voice being recorded keeps its own (store.ts).
+  const projectId = project?.id
+  useEffect(() => {
+    if (!voiceTake(useStudio.getState())) setRate(0)
+  }, [currentSequence, projectId])
   const locked = () => {
     if (!useStudio.getState().controlEdit) return false
     useStudio.setState({ playLockHint: Date.now() })
@@ -919,9 +926,9 @@ export function Preview() {
   useEffect(() => {
     const onSpace = (e: globalThis.KeyboardEvent) => {
       if (e.key !== ' ' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || dialogOpen()) return
-      const t = e.target as HTMLElement | null
+      const t = e.target
       // A slider has no use for Space.
-      if (t && ((t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'range') || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (inField(t) && !(t instanceof HTMLInputElement && t.type === 'range')) return
       // Also on a focused button: no click of that button, one toggle.
       e.preventDefault()
       toggleRef.current()
@@ -930,8 +937,7 @@ export function Preview() {
     return () => window.removeEventListener('keydown', onSpace)
   }, [])
   const onKey = (e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement).tagName
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return
+    if (inField(e.target)) return
     // Ctrl+L and the like are other commands (timeline/commands.ts).
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (fileShown()) return void (sourceKey(e) && e.preventDefault())
@@ -1027,7 +1033,7 @@ export function Preview() {
         <div role="group" aria-label={m.preview.playback} className="transport-group">
           <Go id="rangeIn" d="M9 5H6v14h3M11 12h8" extra />
           <Go id="prevCut" d="M6 6v12M18 6l-8 6 8 6z" />
-          <button className="icon frame-step" aria-label={m.preview.previousFrame} title={withKey(m.preview.previousFrame, 'arrowleft')} onClick={() => step(-1)}>
+          <button className="icon step" aria-label={m.preview.previousFrame} title={withKey(m.preview.previousFrame, 'arrowleft')} onClick={() => step(-1)}>
             <Icon d="M15 6l-7 6 7 6" />
           </button>
           <button
@@ -1039,7 +1045,7 @@ export function Preview() {
           >
             <Icon d={rate === 0 ? 'M8 5.5v13l11-6.5z' : 'M8 5h3v14H8zM13 5h3v14h-3z'} filled />
           </button>
-          <button className="icon frame-step" aria-label={m.preview.nextFrame} title={withKey(m.preview.nextFrame, 'arrowright')} onClick={() => step(1)}>
+          <button className="icon step" aria-label={m.preview.nextFrame} title={withKey(m.preview.nextFrame, 'arrowright')} onClick={() => step(1)}>
             <Icon d="M9 6l7 6-7 6" />
           </button>
           <Go id="nextCut" d="M18 6v12M6 6l8 6-8 6z" />

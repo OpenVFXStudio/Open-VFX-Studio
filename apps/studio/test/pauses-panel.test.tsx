@@ -1,4 +1,6 @@
 // Pauses and ums (spec: 2026-12-23-pauses): a list to hear and to tick; only what is ticked is cut, in one step.
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Op, Range, Sequence } from '@ovs/project'
@@ -25,6 +27,7 @@ const ANSWER = {
 }
 const LISTS = { lists: { en: ['um', 'uh'], ko: ['음'] }, changed: [] as string[] }
 let answer: unknown
+let models: unknown[]
 let gets: URL[]
 let sent: { path: string; body: any }[]
 let ops: Op[][]
@@ -32,6 +35,7 @@ const realApply = useStudio.getState().applyLocal
 
 beforeEach(() => {
   answer = ANSWER
+  models = []
   gets = []
   sent = []
   ops = []
@@ -50,7 +54,7 @@ beforeEach(() => {
     }
     if (url.pathname === '/api/audio/fillers') return reply(init?.method === 'PUT' ? { lists: { ...LISTS.lists, en: sent.at(-1)!.body.words ?? LISTS.lists.en }, changed: sent.at(-1)!.body.words ? ['en'] : [] } : LISTS)
     if (url.pathname === '/api/audio/cut-edges') return reply({ ranges: sent.at(-1)!.body.ranges.map((r: Range) => ({ start: r.start + 4, end: r.end - 4 })) })
-    if (url.pathname === '/api/models') return reply({ gpu: null, models: [] })
+    if (url.pathname === '/api/models') return reply({ gpu: null, models })
     return reply({})
   })
 })
@@ -138,6 +142,23 @@ describe('the list of pauses', () => {
   })
 })
 
+describe('in a low window', () => {
+  let dir = process.cwd()
+  while (!existsSync(join(dir, 'apps/studio/src/styles.css')) && dirname(dir) !== dir) dir = dirname(dir)
+  const css = readFileSync(join(dir, 'apps/studio/src/styles/pauses.css'), 'utf8')
+  const rule = (selector: string) => css.split(/\r?\n(?=\S)/).find((r) => r.startsWith(selector + ' {')) ?? ''
+
+  it('what does not fit scrolls, and Cut stays in sight', () => {
+    expect(rule('.pauses')).toMatch(/overflow: hidden auto/)
+    expect(rule('.pauses-end')).toMatch(/position: sticky/)
+    expect(rule('.pauses-end')).toMatch(/bottom: 0/)
+    expect(rule('.pauses-end')).toMatch(/background: var\(/)
+  })
+  it('the room of an empty list goes first', () => {
+    expect(rule('.pauses-none:empty')).toMatch(/min-height: 0/)
+  })
+})
+
 describe('where it looks', () => {
   it('in the clips chosen when it is opened, whatever is chosen later', async () => {
     useStudio.setState({ selection: ['clipA', 'scene1'] })
@@ -206,12 +227,36 @@ describe('ums', () => {
   })
 
   it('need words: files nobody has listened to are counted, with the mark of the model it needs', async () => {
-    answer = { ...ANSWER, fillers: [], unheard: ['a'] }
+    answer = { ...ANSWER, fillers: [], sounds: [], unheard: ['a'] }
     render(<PausesPanel />)
     fireEvent.click(await screen.findByRole('radio', { name: 'Ums' }))
-    expect(await screen.findByText('1 file not listened to yet')).toBeTruthy()
-    expect(await screen.findByRole('button', { name: 'Find speech' })).toBeTruthy()
+    expect(await screen.findByText('1 file not searched for ums yet')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Find ums' })).toBeTruthy()
     // Not said to be none: nobody has looked.
-    expect(screen.queryByText(/None found/)).toBeNull()
+    expect(screen.queryByText(/None found|can be missed/)).toBeNull()
+  })
+
+  it('are looked for in a file that was heard for its words alone, by a model that is there', async () => {
+    models = [{ id: 'whisper', name: 'Whisper', kind: 'captions', capabilities: ['speech-to-text'], installed: true, inputs: [{ id: 'audio', type: 'asset' }] }]
+    answer = { ...ANSWER, noUms: ['a'] }
+    render(<PausesPanel />)
+    fireEvent.click(await screen.findByRole('radio', { name: 'Ums 1' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Find ums' }))
+    await waitFor(() => expect(sent.find((s) => s.path === '/api/generate')?.body).toMatchObject({ model: 'whisper', inputs: { audio: 'a' }, wordsOf: 'ums' }))
+  })
+})
+
+describe('the sounds without a word', () => {
+  it('are a list of their own, nothing in it ticked, and the ums say that some can be missed', async () => {
+    answer = { ...ANSWER, sounds: [{ start: 40, end: 50, before: 'so', after: 'I' }] }
+    await open()
+    fireEvent.click(screen.getByRole('radio', { name: 'Ums 1' }))
+    expect(screen.getByText('Some ums can be missed. Look in Sounds too.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: 'Sounds 1' }))
+    expect(boxes().map((b) => b.checked)).toEqual([false])
+    fireEvent.click(boxes()[0]!)
+    expect(boxes()[0]!.getAttribute('aria-label')).toMatch(/^Sound at /)
+    fireEvent.click(cutButton())
+    expect((await screen.findByRole('dialog')).textContent).toContain('so … I')
   })
 })

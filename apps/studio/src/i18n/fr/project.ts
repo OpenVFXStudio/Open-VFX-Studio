@@ -10,5 +10,5 @@ export const projectFr: typeof projectEn = {
   apply: 'Appliquer',
   range: 'Des nombres entiers de 16 à 8192.',
   frameRate: 'Cadence',
-  rateFixed: 'Seulement quand la timeline est vide.',
+  rateFixed: 'Seulement quand toutes les timelines sont vides.',
 }

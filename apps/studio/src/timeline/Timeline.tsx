@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { snapPoints, type Asset, type Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
-import { agentBusy, useStudio } from '../store'
+import { agentBusy, sequenceNameOf, useStudio } from '../store'
 import { useCommandKeys } from './commands'
 import { cutName } from './cutPages'
 import { chosenCuts, heldOf, jointAt, putCut, type Joint } from './cuts'
@@ -49,15 +49,17 @@ export function Timeline() {
   const sequences = useStudio((s) => s.sequences)
   const currentSequence = useStudio((s) => s.currentSequence)
   const selection = useStudio((s) => s.selection)
-  // Dark / light mode: the canvas reads the page's tokens again whenever the theme changes.
+  // The canvas reads the page's tokens again whenever the theme (its colours) or the language (its font) changes.
   const resolvedTheme = useStudio((s) => s.resolvedTheme)
+  const lang = useStudio((s) => s.lang)
   const m = useT()
   const palette = useMemo(() => {
     void resolvedTheme
+    void lang
     if (typeof getComputedStyle !== 'function') return DARK_PALETTE
     const css = getComputedStyle(document.documentElement)
     return paletteFrom((t) => css.getPropertyValue(t))
-  }, [resolvedTheme])
+  }, [resolvedTheme, lang])
   const fps = project?.fps ?? 30
   const sequence = currentSequence ? sequences.get(currentSequence) : undefined
   const seq = sequence?.id ?? ''
@@ -99,7 +101,7 @@ export function Timeline() {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
     ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
-    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), beats: markedBeats, ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, cuts: { chosen, name: cutName, held: heldOf, over: over.current, ...(hover ? { hover } : {}) }, ...shown })
+    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, sequenceName: sequenceNameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), beats: markedBeats, ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, cuts: { chosen, name: cutName, held: heldOf, over: over.current, ...(hover ? { hover } : {}) }, ...shown })
   }
   useEffect(() => {
     schedule()

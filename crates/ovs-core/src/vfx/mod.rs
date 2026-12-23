@@ -24,6 +24,7 @@ use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::landing::{Edit, Landing, What, or_wait, still_there};
 use crate::models::Models;
+use crate::models::download;
 use crate::models::pictures::CUT_OUT;
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
@@ -354,8 +355,10 @@ pub fn pick_model(m: &Models, runner: &str) -> ApiResult<Recipe> {
         Some(r) => (
             r.id.clone(),
             format!(
-                "This needs {} ({:.1} GB download), which is not installed yet. Install it first (install_model {}).",
-                r.name, r.disk_gb, r.id
+                "This needs {} (download: {}), which is not installed yet. Install it first (install_model {}).",
+                r.name,
+                download::now(m, r).text,
+                r.id
             ),
         ),
         None => (
@@ -364,6 +367,9 @@ pub fn pick_model(m: &Models, runner: &str) -> ApiResult<Recipe> {
         ),
     };
     let mut e = ApiError::new(StatusCode::CONFLICT, "NeedsModel", msg);
+    if let Some(r) = want {
+        e = e.with_fields(json!({"modelName": r.name, "download": download::now(m, r)}));
+    }
     e.item = Some(id);
     Err(e)
 }
@@ -379,6 +385,7 @@ pub(crate) async fn engine(
 ) -> Result<Value, JobError> {
     std::fs::create_dir_all(out).map_err(JobError::failed)?;
     let given = inputs.as_object().cloned().unwrap_or_default();
+    let given = crate::models::reads::with_read(&given).await?;
     let job = crate::models::generate::engine_job(r, &given, out);
     // An agent's model runs in the environment made for it.
     let python = crate::models::install::python_for(m, r);
@@ -681,7 +688,7 @@ pub fn start_mask(
         if let (Some(what), Some(finder)) = (hint.what.clone(), finder) {
             ctx.log(format!("Looking for \"{what}\"…"));
             let r = engine(&m, &ctx, &finder, &out.join("find"), json!({
-                "source": { "path": f.src_path.to_string_lossy() }, "query": what, "atSec": hint.at_sec }), (0.0, 0.1)).await?;
+                "source": { "path": f.src_path.to_string_lossy() }, "query": what, "atSec": hint.at_sec, "fps": f.fps }), (0.0, 0.1)).await?;
             let best = r["objects"].as_array().and_then(|o| o.first()).cloned();
             let Some(best) = best else {
                 return Err(JobError::failed(format!("Nothing like \"{what}\" was found on that frame.")));
@@ -899,7 +906,7 @@ pub async fn find(
                     &recipe,
                     &out,
                     json!({
-            "source": { "path": f2.src_path.to_string_lossy() }, "query": q, "atSec": at }),
+            "source": { "path": f2.src_path.to_string_lossy() }, "query": q, "atSec": at, "fps": f2.fps }),
                     (0.0, 1.0),
                 )
                 .await;

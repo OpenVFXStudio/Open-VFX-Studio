@@ -74,7 +74,7 @@ def generate(model: dict, inputs: dict, out: Path, report) -> dict:
     a, b = float(inputs["fromSec"]), float(inputs["toSec"])
     mask_from = float(inputs.get("maskFromSec", 0))
     report.message("Reading the clip…")
-    srcs = frames.decode_range(src, a, b, fps, out / "in")
+    srcs = frames.decode_range(src, a, b, fps, out / "in", inputs["source"].get("read"))
     if frames.is_image(mask_path):
         masks = [Path(mask_path)] * len(srcs)
     else:

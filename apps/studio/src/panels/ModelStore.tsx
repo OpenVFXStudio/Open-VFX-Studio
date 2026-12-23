@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { knownCause, plainError, storeRefusal } from '../errors'
 import { inOwnApp, lacks } from '../agents'
+import { downloadText, sizeText, type Download } from '../downloadSize'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
 import { formats } from '../i18n/format'
@@ -61,6 +62,8 @@ export type StoreCard = {
   /** Of a model with no Hugging Face repository: the page of the GitHub release its files are in. */
   releasePage?: string
   sizeGb: number
+  /** Not installed: what an install fetches on this PC. */
+  download?: Download
   vramGb: number
   license: string | null
   commercial: boolean | null
@@ -100,8 +103,8 @@ type StoreReply = { cards: StoreCard[]; hfError?: string; hfMissing?: number; hf
 
 /** How a Hugging Face repository connects (`GET /api/models/hf/inspect`, crates/ovs-core/src/models/inspect.rs). */
 export type Connect = 'ready' | 'agent' | 'cantRun'
-/** One version of the repository's denoiser, judged with the rest of the family; `sizeGb` is the whole download. */
-export type Version = { id: string; label: string; precision: string; sizeGb: number; vramGb: number; verdict: { status: Status; reasons: Reasons } }
+/** One version of the repository's denoiser, judged with the rest of the family; `sizeGb` is all its files, `download` what comes to this PC. */
+export type Version = { id: string; label: string; precision: string; sizeGb: number; download?: Download; vramGb: number; verdict: { status: Status; reasons: Reasons } }
 export type Inspection = {
   repo: string
   connect: Connect
@@ -128,8 +131,6 @@ export const INSPECT_AT_ONCE = 4
 const OLD_RUNNER = 'diffusers-text-to-image'
 /** Cards judged by reading the repository: Hugging Face models no other runner installs, not installed here. */
 const inspectable = (c: StoreCard): boolean => c.source === 'huggingface' && !!c.repo && (c.runner == null || c.runner === OLD_RUNNER) && c.verdict.status !== 'ready'
-/** Sizes on buttons and in the Versions row: whole GB from 10 up, else one decimal. */
-const gb = (n: number) => Number(n.toFixed(n >= 10 ? 0 : 1))
 /** The explainer at the top of the Hugging Face section was put away (`dismissed`). */
 const EXPLAINER_KEY = 'ovs.hfExplainer'
 
@@ -329,7 +330,7 @@ export function mainReason(c: StoreCard, m: Messages): string {
     case 'needsAccount':
       return b.gated
     case 'notEnoughDisk':
-      return b.disk(r.disk.needGb, r.disk.freeGb, r.disk.envGb)
+      return b.disk(sizeText(r.disk.needGb), sizeText(r.disk.freeGb), r.disk.envGb ? sizeText(r.disk.envGb) : undefined)
     case 'tooBig':
       return b.tooBig(r.gpu.needGb, r.gpu.haveGb)
     case 'unsupportedHere':
@@ -349,7 +350,8 @@ function reasonLines(c: StoreCard, m: Messages): string[] {
   return [
     x.gpu(r.gpu.name, r.gpu.haveGb, r.gpu.needGb),
     x.ram(r.ramGb),
-    x.disk(r.disk.needGb, r.disk.freeGb, r.disk.envGb),
+    // An installed model fetches nothing more.
+    ...(c.verdict.status === 'ready' ? [] : [x.disk(downloadText(c), sizeText(r.disk.freeGb), c.download?.packagesGb ? sizeText(c.download.packagesGb) : undefined)]),
     x.platform(r.platform, r.platformStatus),
     ...(r.runner ? [x.runner(r.runner)] : []),
     x.license(r.license ?? '', r.commercial),
@@ -431,7 +433,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
   const best = i?.versions.find((v) => v.id === i.best)
   // The verdict shown: the best version's once inspected, else the quick one from the search.
   const verdict = best?.verdict ?? c.verdict
-  const shown: StoreCard = { ...c, verdict }
+  const shown: StoreCard = { ...c, verdict, ...(best && { sizeGb: best.sizeGb, download: best.download }) }
   const refusal = refused ?? (repo ? inspected?.refused : undefined) ?? refusedJob(jobs, c, hidden)
   const st = verdict.status
   const canInstall = st === 'installable' || st === 'slow'
@@ -444,8 +446,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
   const unchecked = !!repo && !!inspected?.failed && st === 'unsupportedModel' && media
   const why = i ? whyText(i.why, i.whyCode, i.whyParams, m) : null
   const label = i?.license !== undefined ? labelOf(i.license, i.commercial, i.label) : labelOf(c.license, c.commercial, c.label)
-  const size = best ? gb(best.sizeGb) : i ? 0 : c.sizeGb
-  const sizeText = size > 0 && <span className="store-size">{m.modelStore.size(size)}</span>
+  const size = (best || !i) && shown.sizeGb > 0 && <span className="store-size">{st === 'ready' ? sizeText(shown.sizeGb) : downloadText(shown)}</span>
   const blocked = !canInstall && st !== 'ready'
   const installable = (v: Version) => v.verdict.status === 'installable' || v.verdict.status === 'slow'
   return (
@@ -461,7 +462,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
         <>
           <p className={`store-status is-connect-${i.connect}`}>
             <strong>{m.modelStore.connect[i.connect]}</strong>
-            {sizeText}
+            {size}
           </p>
           {i.connect === 'cantRun' && why && <p className={whyClass}>{why}</p>}
         </>
@@ -475,7 +476,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
         <>
           <p className={`store-status is-${unfinished ? 'unsupportedModel' : st}`}>
             <strong>{unfinished ? m.modelStore.notWorkingYet : m.modelStore.status[st]}</strong>
-            {sizeText}
+            {size}
           </p>
           {!unfinished && blocked && !c.collection?.build?.why && <p className="store-because">{mainReason(c, m)}</p>}
         </>
@@ -535,7 +536,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
               {i.versions.map((v) => (
                 <li key={v.id} className={v.id === i.best ? 'is-best' : undefined}>
                   <span className="store-version-name">{v.label}</span>
-                  <span className="store-version-size">{m.modelStore.size(gb(v.sizeGb))}</span>
+                  <span className="store-version-size">{downloadText(v)}</span>
                   <span className={`store-version-status is-${v.verdict.status}`}>{m.modelStore.status[v.verdict.status]}</span>
                   {installable(v) && v.id !== i.best && !job && (
                     <button type="button" className="link" onClick={() => onInstall(c, v.id)}>

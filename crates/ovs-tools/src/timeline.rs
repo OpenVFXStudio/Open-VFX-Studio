@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use base64::Engine;
 use ovs_project::chapters::{ChapterProblem, chapters_of};
 use ovs_project::plan::{self, MoveBy, Plan, Stop, Why, new_track_name};
-use ovs_project::{CaptionLook, Item, Sequence, TrackKind, parse_json};
+use ovs_project::{CaptionLook, Item, Project, Sequence, State, TrackKind, parse_json};
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{Map, Value, json};
 
@@ -382,6 +382,21 @@ struct View {
 }
 
 impl View {
+    /// The project as a plan needs it to try its ops: with this sequence, and an empty one for each that lies in it (their
+    /// own content plays no part in an edit of this one).
+    fn state(&self, project: &Project) -> State {
+        let nested = self.items().filter_map(|(_, it)| match it {
+            Item::Sequence(s) => Some(Sequence {
+                id: s.sequence.clone(),
+                tracks: Vec::new(),
+                ..self.seq.clone()
+            }),
+            _ => None,
+        });
+        let all = nested.chain([self.seq.clone()]).collect();
+        State::new(project.clone(), all)
+    }
+
     fn track(&self, id: &str) -> Option<&TrackRef> {
         self.tracks.iter().find(|t| t.id == id)
     }

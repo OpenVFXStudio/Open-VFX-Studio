@@ -245,4 +245,15 @@ async fn a_version_in_another_shape_and_a_copy_of_the_project() {
         (&sent["dir"], &sent["media"]),
         (&json!("C:/v/A"), &json!(true))
     );
+    // A copy keeps the frame rate and size: what was asked for them is not done, and said.
+    let shaped =
+        json!({"dir": "C:/v/C", "copyOf": "open", "fps": 60, "width": 1080, "height": 1920});
+    let shaped = shaped.as_object().unwrap().clone();
+    let r = s.call(&c, "new_project", shaped).await;
+    let said: Value = serde_json::from_str(&r.content[0].as_text().unwrap().text).unwrap();
+    assert_eq!(said["ignored"], json!(["fps", "width", "height"]));
+    assert!(
+        said["next"].as_str().unwrap().contains("edit_timelines"),
+        "{said}"
+    );
 }

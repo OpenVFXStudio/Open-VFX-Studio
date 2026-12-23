@@ -363,3 +363,23 @@ async fn a_queued_cleaning_goes_on_the_clip_of_the_project_it_was_asked_in() {
     core.lands_in(&dir, &before).await;
     assert_eq!(clip(&core, &seq).await["sound"]["clean"], json!(0.5));
 }
+
+/// An agent need not wait for the job before it ends its run: what was asked is done all the same, outside the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cleaning_goes_on_its_clip_after_the_run_it_was_asked_in() {
+    let engine = ScriptedEngine::new();
+    plays(&engine, quarter());
+    let (core, _) = core_with(engine.clone(), Arc::new(Hub)).await;
+    let (_, seq) = project(&core, 12).await;
+    install(&core).await;
+    let run = core.run_of(agent_actor()).await;
+    let held = core.hold_the_queue();
+    let ask = json!({ "sequence": seq, "items": ["c"], "amount": 0.5, "actor": agent_actor(), "runId": run });
+    let r = core.post("/api/noise", ask).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    core.end_run(&run).await;
+    held.let_go();
+    let j = job_done(&core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(j["state"], "done", "{j}");
+    assert_eq!(clip(&core, &seq).await["sound"]["clean"], json!(0.5));
+}

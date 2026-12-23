@@ -4,6 +4,7 @@
 // Nothing is downloaded from here.
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { downloadText } from '../downloadSize'
 import { t as words, useT } from '../i18n'
 import { formats } from '../i18n/format'
 import type { StoreCard } from '../panels/ModelStore'
@@ -125,7 +126,7 @@ function Card({ need }: { need: Need }) {
             <>
               <p className="needs-name">{card.name}</p>
               <p className="needs-facts">
-                <span>{m.modelStore.size(card.sizeGb)}</span>
+                <span>{downloadText(card)}</span>
                 <span>{licenceName(card.license, m)}</span>
                 <LicenceBadge label={labelOf(card.license, card.commercial, card.label)} />
                 <span className={`store-status is-${card.verdict.status}`}>{m.modelStore.status[card.verdict.status]}</span>
