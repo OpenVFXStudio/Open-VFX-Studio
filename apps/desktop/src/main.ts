@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session as sessions, shell } from 'electron'
-import { appMenuTemplate } from './appMenu.js'
+import { appMenuTemplate, pressInPage, type MenuKey } from './appMenu.js'
+import { menuWords } from './menuWords.js'
 import { chooseCore, ovsHome, pidAlive, sessionFile, videosDir, type CoreSession } from './chooseCore.js'
 import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport, writeAppFile, writeCrashReport } from './recovery.js'
 import { STAGE_CHANNEL, STAGE_WIDTH, stageRect, toRgba, type StagePicture } from './stagePicture.js'
@@ -197,6 +198,7 @@ function handleLanguage(): void {
     const l = langFromPage(v)
     if (!l || !win || BrowserWindow.fromWebContents(e.sender) !== win) return
     lang = l
+    buildMenu()
     // The recording bar speaks the studio's language, also when it is changed while the bar is up.
     recorder?.language(pref === 'system' || langFromPage(pref) ? String(pref) : l)
     try {
@@ -249,11 +251,19 @@ function handlePickers(): void {
 }
 
 /**
- * The studio draws its own File / Help menus and handles their shortcuts (Ctrl+N/O/I/E/Z, Ctrl+Shift+R). This menu is
- * never shown; it only keeps the system's own shortcuts (appMenu.ts).
+ * The studio draws its own File / Help menus and handles their shortcuts (Ctrl+N/O/I/E/Z, Ctrl+Shift+R). This menu only
+ * keeps the system's own shortcuts; a Mac shows it, in the studio's language (appMenu.ts).
  */
 function buildMenu(): void {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform)))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, menuWords(langNow()), (k, byKeyboard) => void pressMenu(k, byKeyboard))))
+}
+
+/** A Mac's menu: the studio takes it as its key; what it has no use for (text in a field, a system dialog) is macOS's. */
+async function pressMenu(k: MenuKey, byKeyboard: boolean): Promise<void> {
+  const page = win?.isFocused() ? win.webContents : null
+  // By its key the page has already seen it and let it go.
+  const taken = !byKeyboard && page !== null && (await page.executeJavaScript(pressInPage(k), true).catch(() => false))
+  if (!taken && k.role) Menu.sendActionToFirstResponder(`${k.role}:`)
 }
 
 /** Keeps a window on the core origin: external links go to the system browser; child windows get the same guard. */
