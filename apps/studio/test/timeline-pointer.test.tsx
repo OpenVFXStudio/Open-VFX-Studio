@@ -298,6 +298,19 @@ describe('dragging', () => {
     drag([250, Y.v1], [247, Y.v1])
     expect(at('r')).toEqual(['V1', 202, 302])
   })
+  it('Space plays nothing while a clip is in hand', async () => {
+    await show()
+    const heard = vi.fn()
+    window.addEventListener('keydown', heard)
+    down(50, Y.v1), move(80, Y.v1)
+    fireEvent.keyDown(document.body, { key: ' ' })
+    expect(heard).not.toHaveBeenCalled()
+    up(80, Y.v1)
+    fireEvent.keyDown(document.body, { key: ' ' })
+    expect(heard).toHaveBeenCalledOnce()
+    window.removeEventListener('keydown', heard)
+  })
+
   it('Escape gives a drag up: nothing changes, and the keys do nothing to what is in hand', async () => {
     await show()
     down(350, Y.v1), move(360, Y.v1), move(420, Y.v1)

@@ -80,7 +80,7 @@ export function useFullScreenEnds(): void {
     if (!full) return
     if (!project) return setFullScreen(false)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || document.querySelector('[aria-modal="true"], [role="menu"], .agent-window')) return
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[aria-modal="true"], [role="menu"], .agent-window')) return
       e.preventDefault()
       e.stopPropagation()
       setFullScreen(false)

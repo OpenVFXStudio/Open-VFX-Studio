@@ -5,6 +5,7 @@ import type { BlurItem, BlurRegion } from '@ovs/project'
 import { clampRegion } from '../blur'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { takesEscape } from './toolEscape'
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
 type Drag = { mode: 'move' | 'draw' | Corner; x0: number; y0: number; from: BlurRegion }
@@ -32,7 +33,7 @@ export function BlurEditor() {
   useEffect(() => {
     if (!item) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !drag.current) useStudio.getState().setSelection([])
+      if (!drag.current && takesEscape(e)) useStudio.getState().setSelection([])
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

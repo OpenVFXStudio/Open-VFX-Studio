@@ -321,6 +321,8 @@ export function onCommandKey(e: KeyboardEvent): void {
     if (!c.timeline) e.preventDefault()
     return
   }
+  // The viewer shows a file: the timeline's clip is not what is looked at.
+  if ((c.id === 'delete' || c.id === 'deleteClose') && fileShown() && inside(e.target, '[data-testid="preview"]')) return e.preventDefault()
   if (c.timeline) {
     if (s.project === null || ownKeysHere(e.target, keySpec(e)!) || (c.id === 'back' && !onTimeline(e.target))) return
     // Words marked somewhere on the page are what Copy means.

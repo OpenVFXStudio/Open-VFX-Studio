@@ -8,6 +8,7 @@ import type { ShapeAt } from '@ovs/project/values'
 import type { Found } from '../graph/state'
 import { useT } from '../i18n'
 import { penPath } from '../preview/shapes'
+import { takesEscape } from '../preview/toolEscape'
 import { agentBusy, useStudio } from '../store'
 import { commandFor } from '../timeline/commands'
 import { clipsBeneath, sampleAt } from './sample'
@@ -38,9 +39,7 @@ export function CutTools() {
   useEffect(() => {
     if (!tool) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      setTool(null)
+      if (takesEscape(e)) setTool(null)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

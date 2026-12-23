@@ -10,6 +10,7 @@ import { clipValuesAt } from '@ovs/project/values'
 import { clipLength } from '@ovs/project/timemap'
 import { clipPoint, cancelPick, pickAt, trackPick, type PickPoint, type PickTarget } from '../vfx'
 import { placeStyle } from './player'
+import { takesEscape } from './toolEscape'
 
 const r4 = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4
 const pct = (n: number) => `${Math.round(n * 1e6) / 1e4}%`
@@ -31,10 +32,10 @@ export function SubjectPicker() {
   useEffect(() => {
     void getMediaToken().then(setMt).catch(() => undefined)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && useStudio.getState().vfxPick) void cancelPick()
+      if (useStudio.getState().vfxPick && takesEscape(e)) void cancelPick()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
   // Each pick starts clean: the clicks of the last one (maybe on another clip) are not sent again. The same start

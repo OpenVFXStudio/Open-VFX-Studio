@@ -8,6 +8,7 @@ import { agentBusy, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { ContextMenu, isMenuKey, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
+import { voiceTake } from '../voice/taking'
 import { lightInkOn } from './draw'
 import { CAPTIONS_GROUP, clampTrackHeight, groupId, nameIsTag, ROW_SIZES, soundOff, trackName, trackTag, visibleRows, type GroupRow, type Row, type RowSize, type TrackRow } from './rows'
 import { addTrackOps, freeGroupName, groupWithOps, moveTrackOps, setTracks, TRACK_COLORS } from './trackEdits'
@@ -402,10 +403,11 @@ function HeightEdge({ row, own, title, onDrag, onDone }: { row: TrackRow; own: b
   useEffect(() => {
     if (!dragging) return
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      const gives = e.key === 'Escape'
+      if (!gives && (e.key !== ' ' || voiceTake(useStudio.getState()))) return
       e.preventDefault()
       e.stopPropagation()
-      endRef.current(false)
+      if (gives) endRef.current(false)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

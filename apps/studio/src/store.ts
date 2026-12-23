@@ -468,7 +468,8 @@ export interface StudioState {
   setTool(tool: Tool): void
   /** Turns one of the timeline's switches over, and keeps it. */
   toggleEdit(what: EditSwitch): void
-  setCurrentSequence(id: string): void
+  /** `told`: the core is being told; what it says of openings before this one is old until then (null: it refused). */
+  setCurrentSequence(id: string, told?: Promise<unknown>): void
   /** Shows a timeline without making it the open one: while a voice is recorded for it. */
   showSequence(id: string): void
   setTab(tab: SideTab): void
@@ -607,6 +608,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
   let heardSave: Extract<CoreEvent, { type: 'save' }> | null = null
   /** The timeline that is open, as the core last said. It can be one whose making is still on its way here. */
   let opened: string | null = null
+  /** A timeline opened here that the core does not know of yet, and those it said were opened meanwhile. */
+  let opening: { id: string; heard: string[] } | null = null
   let pending: Pending[] = []
   /** The batch in `pending` that is still being made, and which edit it is. */
   let held: { of: string; batch: Pending; name: string | undefined } | null = null
@@ -669,6 +672,14 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
     }
 
     const open = (id: string): void => set({ currentSequence: id, ...(whole && whole.id === get().project?.id ? { project: shownAs(get().sequences, id) } : {}) })
+
+    /** The core says which timeline is open. */
+    const follow = (id: string): void => {
+      opened = id
+      // While the project is read again, the answer says which one is open; this may be newer.
+      if (syncing) syncAgain = true
+      else if (get().sequences.has(id) && !voiceTake(get())) open(id)
+    }
 
     const rebase = (quiet = false): void => {
       if (!confirmed) return
@@ -750,9 +761,10 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             if (get().dir !== null && fresh.dir !== get().dir) {
               pending = []
               held = null
+              opening = null
             }
             confirmed = { project: fresh.project, sequences: fresh.sequences }
-            opened = fresh.openSequence ?? null
+            opened = opening?.id ?? fresh.openSequence ?? null
             confirmedRev = fresh.rev
             // A save that ended during the fetch is newer than what the snapshot says of it.
             const heard = heardSave as Extract<CoreEvent, { type: 'save' }> | null
@@ -1169,10 +1181,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             return
           }
           case 'timeline':
-            // While the project is read again, the answer says which one is open; this may be newer.
-            opened = e.sequence
-            if (syncing) syncAgain = true
-            else if (get().sequences.has(e.sequence) && !voiceTake(get())) open(e.sequence)
+            if (opening) opening.heard.push(e.sequence)
+            else follow(e.sequence)
             return
           case 'agent_work':
             set({ agentWork: { editing: e.editing, stopped: e.stopped, heardAt: Date.now() } })
@@ -1196,10 +1206,19 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         set({ [what]: on } as Pick<StudioState, EditSwitch>)
       },
       showSequence: open,
-      setCurrentSequence: (currentSequence) => {
+      setCurrentSequence: (currentSequence, told) => {
         if (voiceTake(get())) return
         opened = currentSequence
         open(currentSequence)
+        if (!told) return
+        const mine = (opening = { id: currentSequence, heard: opening?.heard ?? [] })
+        void told.then((answer) => {
+          if (opening !== mine) return
+          opening = null
+          // Somebody else opened one after it.
+          const last = mine.heard.at(-1)
+          if (last !== undefined && last !== mine.id && (answer === null || mine.heard.includes(mine.id))) follow(last)
+        })
       },
       setTab: (tab) => set({ tab }),
       setAgentOpen: (agentOpen) => set({ agentOpen, ...(agentOpen ? { chatUnread: false } : {}) }),

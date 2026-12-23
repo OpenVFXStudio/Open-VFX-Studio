@@ -92,7 +92,7 @@ export function Library() {
     }
     const onKey = (e: KeyboardEvent) => {
       const at = e.target instanceof Element ? e.target : document.body
-      if (e.key !== 'Escape' || (at !== document.body && !at.closest('.rail')) || document.querySelector('[aria-modal="true"], [role="menu"], .agent-window')) return
+      if (e.key !== 'Escape' || e.defaultPrevented || (at !== document.body && !at.closest('.rail')) || document.querySelector('[aria-modal="true"], [role="menu"], .agent-window')) return
       e.preventDefault()
       e.stopPropagation()
       shut(true)

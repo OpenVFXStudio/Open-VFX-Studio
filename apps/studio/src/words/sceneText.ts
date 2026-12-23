@@ -13,7 +13,7 @@ export function sceneIn(seq: Sequence | undefined, id: string | undefined): { tr
 }
 
 /** Sets some of a scene's props; the others stay. `also`: what other chosen scenes get in the same edit. */
-export const setSceneProps = (id: string, patch: Record<string, unknown>, also: ReadonlyMap<string, Record<string, unknown>> = new Map()): boolean =>
+export const setSceneProps = (id: string, patch: Record<string, unknown>, also: ReadonlyMap<string, Record<string, unknown>> = new Map(), sequence?: string): boolean =>
   edit((seq) => {
     const ops: Op[] = []
     for (const [scene, props] of [[id, patch] as const, ...also]) {
@@ -23,7 +23,7 @@ export const setSceneProps = (id: string, patch: Record<string, unknown>, also: 
       ops.push({ op: 'setItem', sequence: seq.id, item: scene, patch: { props: { ...on.item.props, ...props } }, expect: on.item.version } as Op)
     }
     return ops.length ? { ops } : null
-  }, 'textFields')
+  }, 'textFields', sequence)
 
 const read = new Map<string, Promise<SceneCard | null>>()
 export const forgetHeaders = (): void => read.clear()

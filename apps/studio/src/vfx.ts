@@ -63,7 +63,6 @@ export async function startPick(item: string): Promise<void> {
   const s = useStudio.getState()
   const atSec = timelineSec()
   const attempt = ++attempts
-  if (s.vfxPick?.session) void api.post('/api/vfx/pick/stop', { session: s.vfxPick.session }).catch(() => undefined)
   useStudio.setState({ vfxPick: { item, session: null, mask: null, atSec, attempt, queued: null } })
   let r: Pick<VfxPick, 'frame' | 'steadied'> & { session: string }
   try {
@@ -75,7 +74,7 @@ export async function startPick(item: string): Promise<void> {
   const now = useStudio.getState().vfxPick
   if (now?.attempt !== attempt) {
     // Left while SAM loaded: its engine stops.
-    void api.post('/api/vfx/pick/stop', { session: r.session }).catch(() => undefined)
+    void stopEngine(r.session)
     return
   }
   useStudio.setState({ vfxPick: { ...now, session: r.session, frame: r.frame, steadied: r.steadied, queued: null } })
@@ -101,11 +100,25 @@ export async function pickAt(target: PickTarget): Promise<void> {
   }
 }
 
+/** The last engine that was told to stop. */
+let ended: { session: string; done: Promise<unknown> } | null = null
+function stopEngine(session: string): Promise<unknown> {
+  if (ended?.session !== session) ended = { session, done: api.post('/api/vfx/pick/stop', { session }).catch(() => undefined) }
+  return ended.done
+}
+// Whatever takes the tool away (another timeline, another project, another clip): its model leaves the graphics card.
+useStudio.subscribe((s, was) => {
+  const [session, next] = [was.vfxPick?.session, s.vfxPick?.session]
+  if (session === next) return
+  if (next) ended = null
+  if (session) void stopEngine(session)
+})
+
 /** Closes the Select tool (the core stops its engine). */
 export async function endPick(): Promise<void> {
   const p = useStudio.getState().vfxPick
   useStudio.setState({ vfxPick: null })
-  if (p?.session) await api.post('/api/vfx/pick/stop', { session: p.session }).catch(() => undefined)
+  if (p?.session) await stopEngine(p.session)
 }
 
 /** Cancel (or Escape): closes the Select tool and forgets what it picked (Remove object no longer acts on it). */

@@ -9,9 +9,10 @@ import { setDraft } from './draft'
 import { edit, lineNow, sequenceNow } from './edit'
 import { setText } from './lines'
 import { sceneIn, setSceneProps, useSceneCard } from './sceneText'
+import { placeOf, useWordsKept } from './waiting'
 
 interface Box { x: number; y: number; w: number; h: number }
-type Target = { item: string; box: Box } & ({ kind: 'caption' } | { kind: 'scene'; name: string })
+type Target = { item: string; box: Box; place: string } & ({ kind: 'caption' } | { kind: 'scene'; name: string })
 
 /** The box around `r` (in the page of `el`) on the stage, through every transform between the two. */
 export function onStage(el: HTMLElement, stage: HTMLElement, r: Box): { box: Box; has(x: number, y: number): boolean } {
@@ -63,20 +64,21 @@ export function captionRect(stage: HTMLElement, id: string): DOMRect | undefined
 /** The words under a point of the stage, the front ones first. */
 async function wordsAt(stage: HTMLElement, x: number, y: number): Promise<Target | null> {
   const s = useStudio.getState()
+  const place = placeOf(s)
   const front = layersAt(s.playhead, s).filter((l) => l.type === 'caption' || l.type === 'scene').sort((a, b) => b.z - a.z)
   const o = stage.getBoundingClientRect()
   for (const l of front) {
     if (l.type === 'caption') {
       const r = captionRect(stage, l.itemId)
       if (r && x >= r.left - o.left && x <= r.right - o.left && y >= r.top - o.top && y <= r.bottom - o.top)
-        return { kind: 'caption', item: l.itemId, box: { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height } }
+        return { kind: 'caption', item: l.itemId, place, box: { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height } }
       continue
     }
     const frame = stage.querySelector<HTMLIFrameElement>(`[data-testid="scene-${l.itemId}"] iframe`)
     if (!frame) continue
     const hits = (await textsOf(frame, l.itemId)).map((t) => ({ t, ...onStage(frame, stage, t) })).filter((h) => h.has(x, y))
     const hit = hits.at(-1)
-    if (hit) return { kind: 'scene', item: l.itemId, name: hit.t.name, box: hit.box }
+    if (hit) return { kind: 'scene', item: l.itemId, place, name: hit.t.name, box: hit.box }
   }
   return null
 }
@@ -85,6 +87,9 @@ async function wordsAt(stage: HTMLElement, x: number, y: number): Promise<Target
 export function TextOnPicture({ onOpen }: { onOpen(): void }) {
   const mark = useRef<HTMLSpanElement>(null)
   const [on, setOn] = useState<Target | null>(null)
+  const place = useStudio(placeOf)
+  // Its place is another one now: it does not come back with it.
+  useEffect(() => setOn(null), [place])
   const open = useRef(onOpen)
   open.current = onOpen
   useEffect(() => {
@@ -96,7 +101,7 @@ export function TextOnPicture({ onOpen }: { onOpen(): void }) {
       if (usePreviewPrefs.getState().tool !== 'select' || s.controlEdit || s.vfxPick || (e.target as HTMLElement).closest('.words-on-picture')) return
       const o = stage.getBoundingClientRect()
       void wordsAt(stage, e.clientX - o.left, e.clientY - o.top).then((t) => {
-        if (!t) return
+        if (!t || t.place !== placeOf(useStudio.getState())) return
         open.current()
         s.setSelection([t.item])
         const seq = sequenceNow()
@@ -110,7 +115,7 @@ export function TextOnPicture({ onOpen }: { onOpen(): void }) {
   return (
     <>
       <span ref={mark} hidden />
-      {on && <Editor key={`${on.item} ${on.kind === 'scene' ? on.name : ''}`} on={on} stage={mark} onClose={() => setOn(null)} />}
+      {on?.place === place && <Editor key={`${place} ${on.item} ${on.kind === 'scene' ? on.name : ''}`} on={on} stage={mark} onClose={() => setOn(null)} />}
     </>
   )
 }
@@ -129,6 +134,7 @@ function Editor({ on, stage, onClose }: { on: Target; stage: React.RefObject<HTM
   const box = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const over = useRef(false)
+  useWordsKept({ item: on.item, ...(on.kind === 'scene' ? { prop: on.name } : {}) }, () => (over.current || text === now ? null : text))
 
   // Under the words, or above them where there is no room; always inside the picture.
   useLayoutEffect(() => {

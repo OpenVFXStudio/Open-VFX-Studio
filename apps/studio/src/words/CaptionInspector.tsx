@@ -10,6 +10,7 @@ import { edit, lineNow } from './edit'
 import { Choice, FontRow, NumberRow, Row } from './rows'
 import { setText } from './lines'
 import { SpokenWord } from './SpokenWord'
+import { placeOf, useWordsKept } from './waiting'
 import { chosenCaptions, lookPlan, PRESETS, presetLook, withPreset, type PresetId } from './look'
 import '../styles/words.css'
 
@@ -32,6 +33,7 @@ export function CaptionInspector() {
   const selection = useStudio((s) => s.selection)
   const busy = useStudio(agentBusy)
   const [scope, setScope] = useState<Scope>(lastScope)
+  const place = useStudio(placeOf)
   const chosen = seq ? chosenCaptions(seq, selection) : []
   const one = chosen[0]
   if (!project || !one) return null
@@ -66,7 +68,7 @@ export function CaptionInspector() {
   )
   return (
     <div className="props-panel words-look">
-      {chosen.length === 1 && <Words key={one.item.id} id={one.item.id} text={one.item.text} held={held} />}
+      {chosen.length === 1 && <Words key={`${place} ${one.item.id}`} id={one.item.id} text={one.item.text} held={held} />}
       <section aria-label={l.title}>
         <Choice
           label={l.appliesTo}
@@ -140,6 +142,7 @@ export function CaptionInspector() {
 function Words({ id, text, held }: { id: string; text: string; held: boolean }) {
   const w = useT().words
   const [draft, setDraft] = useState<string | null>(null)
+  useWordsKept({ item: id }, () => (draft === text ? null : draft))
   const save = () => {
     const changed = draft !== null && draft !== text
     // An agent works: what was typed waits here.

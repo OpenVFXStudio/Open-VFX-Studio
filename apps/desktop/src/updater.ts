@@ -159,20 +159,23 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
     reopenOnce = null
     e.returnValue = info
   })
-  ipcMain.on(UPDATE_CHECK_CHANNEL, () => check())
-  ipcMain.on(UPDATE_INSTALL_CHANNEL, (_e, reopenDir: unknown) => {
-    if (state.kind !== 'ready') return
+  /** Only the studio's own window may change something here. */
+  const mine = (e: Electron.IpcMainEvent) => !!window() && BrowserWindow.fromWebContents(e.sender) === window()
+  ipcMain.on(UPDATE_CHECK_CHANNEL, (e) => mine(e) && check())
+  ipcMain.on(UPDATE_INSTALL_CHANNEL, (e, reopenDir: unknown) => {
+    if (!mine(e) || state.kind !== 'ready') return
     reopenAfter = typeof reopenDir === 'string' ? reopenDir : null
     askClose()
   })
-  ipcMain.on(UPDATE_PREFS_CHANNEL, (_e, v: unknown) => {
+  ipcMain.on(UPDATE_PREFS_CHANNEL, (e, v: unknown) => {
+    if (!mine(e)) return
     const p = v as { auto?: unknown; beta?: unknown }
     kept = { ...load(), auto: typeof p?.auto === 'boolean' ? p.auto : kept.auto, beta: typeof p?.beta === 'boolean' ? p.beta : kept.beta }
     save(kept)
     if (enabled) autoUpdater.allowPrerelease = kept.beta
   })
-  ipcMain.on(UPDATE_SEEN_CHANNEL, () => {
-    pending = null
+  ipcMain.on(UPDATE_SEEN_CHANNEL, (e) => {
+    if (mine(e)) pending = null
   })
 
   if (unfinished) {

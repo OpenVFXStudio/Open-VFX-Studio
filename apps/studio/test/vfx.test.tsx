@@ -125,6 +125,7 @@ describe('Select subject on the preview', () => {
       return base(url, init)
     })
     useStudio.setState({ vfxPick: null, selection: ['clipA'] })
+    calls = []
     render(
       <>
         <VfxPanel />
@@ -491,6 +492,7 @@ describe('VFX tab', () => {
       vfxTarget: { item: 'clipA', target: { points: [{ x: 0.4, y: 0.6, keep: true }] }, atSec: 5, from: 'pick' },
     })
     render(<VfxPanel />)
+    calls = []
     expect(screen.getByText('Removes the subject you picked.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Remove object' }))
     await waitFor(() => expect(posts('/api/vfx/remove-object')).toHaveLength(1))

@@ -8,6 +8,7 @@ import { isMenuKey, menuAtElement, type MenuAt } from '../ui/ContextMenu'
 import { sequenceNow } from './edit'
 import { LineEditor } from './LineEditor'
 import { lineAt, lineTime, matches, type Find, type Line } from './lines'
+import { placeOf } from './waiting'
 
 /** A row, and the one being edited, in pixels (words.css has the same numbers). */
 const ROW = 52
@@ -39,6 +40,7 @@ export function LineList({ lines, tags, find, fps, held, chosen, editing, onEdit
   const [view, setView] = useState({ top: 0, height: NO_LAYOUT })
   // Only when the playhead crosses into another line, not on every frame of playback.
   const current = useStudio((s) => lineAt(lines, s.playhead))
+  const place = useStudio(placeOf)
   const open = editing === null ? -1 : lines.findIndex((l) => l.id === editing)
   const extra = open >= 0 ? EDIT - ROW : 0
   const topOf = useCallback((i: number) => i * ROW + (open >= 0 && i > open ? extra : 0), [open, extra])
@@ -136,7 +138,7 @@ export function LineList({ lines, tags, find, fps, held, chosen, editing, onEdit
     }
     rows.push(
       <LineEditor
-        key={l.id}
+        key={`${place} ${l.id}`}
         line={l}
         top={topOf(i)}
         fps={fps}
