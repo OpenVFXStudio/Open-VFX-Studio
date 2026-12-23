@@ -3145,6 +3145,114 @@
     }
   },
   {
+    "name": "reframe",
+    "description": "Keeps the person in the frame of a clip whose picture is larger than the frame, as a wide video is in a 9:16 or square timeline (edit_timelines duplicate with width and height makes one): plain position keyframes that set_keys can change afterwards. Every shot inside a clip is done by itself, a cut in the picture is a cut in the frame, the frame rests while they stay near its middle, and no edge shows. Without items: every clip of the timeline that reaches over the frame, in one job and one undo. find: whom or what to keep, in words (default \"person\"), looked for in every shot; or box or point: on it, at atSec, 0-1 of the frame as get_frame shows it, for that shot alone. The user's own models do the seeing (one that finds by words, one that outlines): when one is missing the answer names it, so ask the user before installing it. method \"area\" with box or point needs no model: it keeps to the pattern in that spot. whole: \"bars\" shows the whole picture instead, \"blur\" the same with itself blurred beside it; with atSec only the shot at that time. That is for a shot that only works wide, such as two people far apart: ask the user, or say that you did it. Position keys the clip had in those shots are replaced; one that does not fill the frame is enlarged until it does. A job (wait with get_job); its result: shots [{item, fromSec, toSec, did: followed, whole or nobody, keys, apart? (seconds at which another one stood too far away to fit in), unseen? [{fromSec, toSec}]}]. Then look at every shot with get_frame, at its start, middle and end.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 200,
+          "description": "The clips (default: every one that reaches over the frame)."
+        },
+        "find": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Whom or what to keep, in English words: \"the dog\", \"woman in red\"."
+        },
+        "box": {
+          "type": "object",
+          "description": "Around what to keep, instead of find. One clip only.",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "w": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "h": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "additionalProperties": false
+        },
+        "point": {
+          "type": "object",
+          "description": "On what to keep, instead of box.",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        },
+        "atSec": {
+          "type": "number",
+          "description": "Seconds on the timeline: where box or point was read, or the shot that whole is for."
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "object",
+            "area"
+          ]
+        },
+        "whole": {
+          "type": "string",
+          "enum": [
+            "bars",
+            "blur"
+          ]
+        },
+        "sequence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_speed",
     "description": "Sets how fast a video or audio clip plays. speed is a ratio of its footage: 1 is normal, 0.5 half speed (slow motion), 2 double speed, from 0.1 to 16 in size; a negative number plays the clip backwards (-1 is normal speed in reverse). Or give keys {atSec, value, ease?} for a ramp: atSec is a moment on the timeline, the speed moves between keys with the ease of the earlier key and holds before the first and after the last, and a ramp cannot cross 0 (it stays forward or stays backwards). Slower than the footage repeats frames; the clip's sound follows with its pitch kept. The clip keeps the footage it shows (frames a fast speed never shows drop out of its range and do not come back), so its length changes (half speed doubles it, double speed halves it) and no other item moves: a longer clip that would run into the next item on its track stops there and shows less of its footage. Keys you set on the clip (position, opacity, colour, effects) stay on the same frame of its footage. A linked copy made by subject_on_top follows the same timing. Speed 1 takes the speed away. Scenes, captions, blurs and still images have no speed. Check the result with get_frame at several times. One edit (one undo). It also answers lengthSec, the clip's new length in seconds, and shortened: true when it ran into the next item; speed 1 on a clip that has no speed changes nothing and answers unchanged: true. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
     "inputSchema": {

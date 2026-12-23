@@ -3390,7 +3390,7 @@ impl ToolSession {
             "set_keys" => self.set_keys(c, a).await,
             "set_chroma_key" => self.set_chroma_key(c, a).await,
             "set_shape_masks" => self.set_shape_masks(c, a).await,
-            "set_steady" | "track_object" => self.track_tool(name, c, a).await,
+            "set_steady" | "track_object" | "reframe" => self.track_tool(name, c, a).await,
             "set_speed" => self.set_speed(c, a).await,
             n if crate::colour::TOOLS.contains(&n) => self.colour_tool(n, c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,

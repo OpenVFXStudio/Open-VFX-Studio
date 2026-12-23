@@ -5177,6 +5177,31 @@ async fn set_steady_and_track_object_ask_the_core_as_the_studio_does() {
     assert_eq!(r.is_error, Some(true), "outside the frame");
 }
 
+#[tokio::test]
+async fn reframe_asks_for_the_clips_named_or_for_the_whole_timeline() {
+    let core = item_core(clip_json(0, 0));
+    let s = ToolSession::new("external");
+    let last = || core.sent().last().cloned().unwrap();
+    let r = s.call(&core, "reframe", args(json!({}))).await;
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    let (_, path, body) = last();
+    let body = body.unwrap();
+    assert_eq!(path, "/api/track/reframe");
+    assert!(body.get("items").is_none(), "{body}");
+    assert_eq!(body["actor"]["kind"], "agent", "{body}");
+    let ask = json!({"items": ["c1"], "whole": "blur", "atSec": 2});
+    s.call(&core, "reframe", args(ask)).await;
+    let body = last().2.unwrap();
+    assert_eq!(
+        (&body["items"], &body["whole"], &body["atSec"]),
+        (&json!(["c1"]), &json!("blur"), &json!(2))
+    );
+    let r = s
+        .call(&core, "reframe", args(json!({"whole": "stretch"})))
+        .await;
+    assert_eq!(r.is_error, Some(true), "no such way");
+}
+
 /// An agent that went on hears once, with its next call, that a job it started failed; an answer that says so itself
 /// gets no second line.
 #[tokio::test]

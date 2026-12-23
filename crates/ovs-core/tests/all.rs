@@ -73,6 +73,7 @@ mod recent;
 mod recipe_card;
 mod recording;
 mod recovery;
+mod reframe;
 mod saving;
 mod scene_examples;
 mod scene_packages;

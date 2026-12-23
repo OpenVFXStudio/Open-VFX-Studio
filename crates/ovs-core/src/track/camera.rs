@@ -8,8 +8,8 @@
 pub struct Shot<'a> {
     /// Where the person is, from the picture's own middle; `None` where they were not seen.
     pub person: &'a [Option<f64>],
-    /// How far the picture may be moved either way before its edge shows.
-    pub reach: &'a [f64],
+    /// How far the picture may be moved, the least and the most, before its edge shows.
+    pub reach: &'a [(f64, f64)],
     /// How far from the frame's middle the person may be before it moves.
     pub zone: f64,
     /// Over how many frames a change of speed is spread.
@@ -20,8 +20,8 @@ pub struct Shot<'a> {
 pub fn way(s: &Shot) -> Option<Vec<f64>> {
     let person = filled(s.person)?;
     let (lo, hi): (Vec<f64>, Vec<f64>) = (person.iter().zip(s.reach))
-        .map(|(p, reach)| {
-            let on = |v: f64| v.clamp(-reach, *reach);
+        .map(|(p, &(least, most))| {
+            let on = |v: f64| v.clamp(least, most);
             (on(-p - s.zone), on(-p + s.zone))
         })
         .unzip();
@@ -29,7 +29,7 @@ pub fn way(s: &Shot) -> Option<Vec<f64>> {
     let soft = softened(&taut, s.soft);
     Some(
         (soft.iter().zip(s.reach))
-            .map(|(v, reach)| v.clamp(-reach, *reach))
+            .map(|(v, &(least, most))| v.clamp(least, most))
             .collect(),
     )
 }
@@ -148,7 +148,7 @@ mod tests {
     const ZONE: f64 = 1080.0 / 8.0;
 
     fn goes(person: &[Option<f64>]) -> Vec<f64> {
-        let reach = vec![REACH; person.len()];
+        let reach = vec![(-REACH, REACH); person.len()];
         way(&Shot {
             person,
             reach: &reach,
@@ -235,7 +235,9 @@ mod tests {
         assert_eq!(x[0], REACH);
         assert_eq!(x[199], -REACH);
         // Where the picture gets smaller it is held to what is there then.
-        let reach: Vec<f64> = (0..200).map(|i| 1000.0 - 4.0 * i as f64).collect();
+        let reach: Vec<(f64, f64)> = (0..200)
+            .map(|i| (-1000.0 + 4.0 * i as f64, 900.0 - 4.0 * i as f64))
+            .collect();
         let x = way(&Shot {
             person: &p,
             reach: &reach,
@@ -243,7 +245,7 @@ mod tests {
             soft: 15,
         })
         .unwrap();
-        assert!(x.iter().zip(&reach).all(|(x, r)| x.abs() <= *r));
+        assert!(x.iter().zip(&reach).all(|(x, r)| *x >= r.0 && *x <= r.1));
     }
 
     #[test]
@@ -261,7 +263,7 @@ mod tests {
         assert!(
             way(&Shot {
                 person: &[None; 5],
-                reach: &[9.0; 5],
+                reach: &[(-9.0, 9.0); 5],
                 zone: 1.0,
                 soft: 15
             })
@@ -275,7 +277,7 @@ mod tests {
         let p = seen(20, |i| 40.0 * i);
         let x = way(&Shot {
             person: &p,
-            reach: &[0.0; 20],
+            reach: &[(0.0, 0.0); 20],
             zone: ZONE,
             soft: 15,
         })

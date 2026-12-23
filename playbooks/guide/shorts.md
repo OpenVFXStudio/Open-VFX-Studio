@@ -10,11 +10,13 @@ into the tall file, with bars above and below. Have a tall timeline first, then 
 1. `edit_timelines(action: "duplicate", width: 1080, height: 1920)`. It opens, and your run goes on in it. Clips that filled the
    frame go on filling it (their sides are cut off), others keep their size; nothing is stretched. For several Shorts, one
    timeline each, with a name each (`name`). `new_project(copyOf: "open")` is only for a Short that is to be a project of its own.
-2. Look at each shot: `get_frame(startSec: 0)` shows up to 16 moments on one sheet. Where the person or thing that matters is cut
-   off, move the clip sideways: `set_transform(item, x)` in pixels of the frame (plus is right). Somebody who walks across the frame:
-   `set_keys(item, "transform.x", keys)`. A shot that only works wide (a screen, a group) can stay whole: a smaller `scale`, and
-   the same clip under it, larger and blurred, or a plain colour.
-3. Titles and scenes were laid out for the wide frame: look at each, and make those that do not fit again. The text templates
+2. `reframe()` keeps the person in the frame in every clip and every shot of it, with plain keyframes, in one undo. Something else
+   than a person: `find: "the dog"`. When a model is missing the answer names it: ask the user before installing it.
+3. Look at each shot: `get_frame(startSec: 0)` shows up to 16 moments on one sheet. The wrong one followed: `reframe(items, find)` in
+   other words, or `box` with `atSec` for that shot. A shot that only works wide (a screen, a group, two people far apart: `apart` in
+   the result) can stay whole: `reframe(items, whole: "blur", atSec)`, the user's call. By hand: `set_transform(item, x)` in pixels
+   of the frame (plus is right), or `set_keys(item, "transform.x", keys)`.
+4. Titles and scenes were laid out for the wide frame: look at each, and make those that do not fit again. The text templates
    fit any size. Captions that stood low in the wide frame stand under the apps' buttons now: raise the track's look (`dy`).
 
 **Length.** Pick the one part that stands by itself, with its first words the reason to stay, and take the rest out with
