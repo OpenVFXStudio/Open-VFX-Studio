@@ -32,7 +32,7 @@ export interface Replaced {
 }
 
 /** What a clip can show of a file: a picture on a video track (unless it was a sound there), else sound. */
-export function fitsClip(clip: ClipItem, track: Track['kind'], file: Pick<Asset, 'kind' | 'hasAudio'>, old: Pick<Asset, 'kind'> | undefined): boolean {
+export function fitsClip(track: Track['kind'], file: Pick<Asset, 'kind' | 'hasAudio'>, old: Pick<Asset, 'kind'> | undefined): boolean {
   if (track === 'video' && old?.kind !== 'audio') return file.kind !== 'audio'
   return file.kind === 'audio' || (file.kind === 'video' && file.hasAudio)
 }
@@ -92,11 +92,11 @@ export function replaceClip(seq: Sequence, id: string, file: Asset, o: { assets:
   // On the cut-out in front: the picture it was cut from is meant.
   const lead = all.find((c) => c.item.id === on.item.linkedTo) ?? on
   const old = o.assets(lead.item.asset)
-  if (!fitsClip(lead.item, lead.track.kind, file, old)) return { ...out, unfit: true }
+  if (!fitsClip(lead.track.kind, file, old)) return { ...out, unfit: true }
   if (lead.track.locked) return { ...out, stopped: { why: 'locked', track: lead.track.id } }
   const group = o.linked === false ? [] : withLinked(seq, [lead.item.id])
   const partners = all.filter((c) => c.item.id !== lead.item.id && c.item.linkedTo === undefined && c.item.asset === lead.item.asset && group.includes(c.item.id))
-  const going = partners.filter((c) => !c.track.locked && fitsClip(c.item, c.track.kind, file, old))
+  const going = partners.filter((c) => !c.track.locked && fitsClip(c.track.kind, file, old))
   out.stayed = partners.filter((c) => !going.includes(c)).map((c) => c.item.id)
 
   const c = lead.item
