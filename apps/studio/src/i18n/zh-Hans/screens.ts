@@ -505,7 +505,7 @@ export const screens: Pick<Messages, Screens> = {
     describeAny: '制作一个新效果：',
     search: '搜索效果',
     addOne: (name) => `添加效果：${name}`,
-    selectFirst: '请先选择一个视频或图片片段。',
+    selectFirst: '请选择视频或图片片段，或将效果拖到片段上。',
     about: { shake: '画面抖动后恢复平稳', zoomPunch: '快速推近再拉回', pushIn: '在整个片段中缓慢推近', flash: '亮光一闪' },
     pageMissing: '找不到效果页面',
     pageError: '效果页面有错误',

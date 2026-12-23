@@ -824,7 +824,7 @@ export const ptBR: Messages = {
     describeAny: 'Crie um novo efeito: ',
     search: 'Buscar efeitos',
     addOne: (name) => `Adicionar efeito: ${name}`,
-    selectFirst: 'Selecione primeiro um clipe de vídeo ou imagem.',
+    selectFirst: 'Selecione um clipe de vídeo ou imagem, ou arraste um efeito até ele.',
     about: { shake: 'A imagem treme e depois para', zoomPunch: 'Um zoom rápido que vai e volta', pushIn: 'Um zoom lento ao longo do clipe', flash: 'Um clarão de luz' },
     pageMissing: 'Página do efeito não encontrada',
     pageError: 'A página do efeito tem um erro',
