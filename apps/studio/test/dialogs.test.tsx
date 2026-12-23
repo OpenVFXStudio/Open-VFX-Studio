@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { ProjectBar } from '../src/panels/Layout'
 import { GeneratePanel } from '../src/panels/GeneratePanel'
 import { AgentDock } from '../src/panels/AgentDock'
-import { SHOW_SETTINGS } from '../src/panels/SettingsDialog'
+import { openSettings, SHOW_SETTINGS } from '../src/panels/SettingsDialog'
 import { useStudio } from '../src/store'
 import { EMPTY_CHAT } from '../src/chat'
 
@@ -111,6 +111,14 @@ describe('focus when a dialog closes (motion on)', () => {
     expect(document.activeElement).toBe(opener)
     await wait(200)
     expect(document.activeElement).toBe(opener)
+  })
+
+  it('Settings opened with no section asked for (its key, the menu) opens on General', () => {
+    render(<ProjectBar />)
+    act(() => openSettings())
+    const dlg = screen.getByRole('dialog', { name: 'Settings' })
+    expect(within(dlg).getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true')
+    expect(within(dlg).getByRole('tabpanel').textContent).not.toBe('')
   })
 
   it('Settings opened again while it fades is a new one: the section asked for, and the focus inside', async () => {
