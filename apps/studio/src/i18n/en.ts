@@ -1674,6 +1674,8 @@ export const en = {
     crashed: 'OVS closed unexpectedly. Your edits are saved.',
     unfinished: 'Some work stopped last time. Your edits are saved.',
     restored: 'A damaged project file was put back.',
+    cutSave: 'A save was cut off.',
+    cutSaveCheck: 'Check your last edits: some may be missing.',
     restoredLastSave: (file: string) => `${file} was damaged. It is back with every edit.`,
     restoredLastOpened: (file: string) => `${file} was damaged. It is back as it was when last opened; later edits are lost.`,
     showDamaged: 'Show file',

@@ -92,6 +92,49 @@ async fn a_project_folder_that_went_away_is_not_begun_anew() {
     assert_eq!(marks(&dir, &seq), ["m1", "m2"]);
 }
 
+/// A save was cut off, and a program holds one of its files when the project is opened again: it is there with that save's
+/// edits, says that they are not saved yet, and saves them once it can.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_cut_off_that_cannot_be_ended_at_once_is_done_again() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let core = Core::boot().await;
+    let (dir, seq, _) = core.with_project().await;
+    core.handle().service().close_project().await.unwrap();
+    let mut store = ovs_project::Store::new(&dir);
+    let mut state = store.load().unwrap().state;
+    let marker = state.sequences[&seq].markers.first().cloned();
+    assert!(marker.is_none());
+    let op = json!({ "op": "addMarker", "sequence": seq, "marker": { "id": "m1", "at": 1, "label": "", "kind": "marker" } });
+    let by = serde_json::from_value(human()).unwrap();
+    ovs_project::apply_json(&mut state, &by, &[op], Default::default()).unwrap();
+    store.hooks.before_rename = Some(Box::new(|to: &Path| match to.ends_with("saving.json") {
+        true => Ok(()),
+        false => Err(std::io::Error::other("cut")),
+    }));
+    store.save(&state, std::slice::from_ref(&seq)).unwrap_err();
+    assert_eq!(marks(&dir, &seq), [""; 0]);
+
+    // Others may read it, nobody may put another in its place.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(seq_file(&dir, &seq))
+        .unwrap();
+    let mut ws = core.events().await;
+    let r = core.post("/api/project/open", json!({ "dir": dir })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let p = core.get("/api/project").await.json();
+    let there = core.handle().service().require().unwrap().1;
+    assert_eq!(there.sequences[&seq].markers.len(), 1);
+    assert!(p["savedRev"].as_u64() < p["rev"].as_u64(), "{p}");
+    ws.wait_for(|v| is_save(v) && !v["problem"].is_null()).await;
+    drop(held);
+    let e = ws.wait_for(is_save).await;
+    assert_eq!(e["problem"], Value::Null, "{e}");
+    assert_eq!(marks(&dir, &seq), ["m1"]);
+}
+
 /// Edits go on while another project is being opened: each one that was taken is in the folder it was made in.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_edit_made_while_another_project_opens_is_kept() {

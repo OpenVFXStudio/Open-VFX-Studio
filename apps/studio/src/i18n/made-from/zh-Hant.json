@@ -1787,6 +1787,8 @@
  "recovery.crashed": "f57938c6",
  "recovery.unfinished": "f7062c3e",
  "recovery.restored": "96c9d603",
+ "recovery.cutSave": "b1d15b19",
+ "recovery.cutSaveCheck": "aa63b0f7",
  "recovery.restoredLastSave": "b2a28cc8",
  "recovery.restoredLastOpened": "dbc14872",
  "recovery.showDamaged": "c5adc9c5",

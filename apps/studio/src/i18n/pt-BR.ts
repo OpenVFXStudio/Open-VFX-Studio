@@ -1569,6 +1569,8 @@ export const ptBR: Messages = {
     crashed: 'O OVS fechou inesperadamente. Suas edições estão salvas.',
     unfinished: 'Um trabalho parou da última vez. Suas edições estão salvas.',
     restored: 'Um arquivo de projeto danificado foi recuperado.',
+    cutSave: 'Um salvamento foi interrompido.',
+    cutSaveCheck: 'Confira suas últimas edições: algumas podem estar faltando.',
     restoredLastSave: (file) => `O arquivo ${file} estava danificado. Foi recuperado com todas as edições.`,
     restoredLastOpened: (file) => `O arquivo ${file} estava danificado. Voltou ao estado da última vez em que foi aberto; as edições posteriores se perderam.`,
     showDamaged: 'Mostrar arquivo',

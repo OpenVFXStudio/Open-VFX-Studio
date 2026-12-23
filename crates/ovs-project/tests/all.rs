@@ -17,6 +17,7 @@ mod cuts;
 mod damaged;
 mod effect_page;
 mod golden_folder;
+mod half_saved;
 mod history;
 mod ops;
 mod otio;

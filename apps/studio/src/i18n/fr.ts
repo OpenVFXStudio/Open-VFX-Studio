@@ -1582,6 +1582,8 @@ export const fr: Messages = {
     crashed: 'OVS s’est fermé de façon inattendue. Vos modifications sont enregistrées.',
     unfinished: 'Un travail s’est interrompu la dernière fois. Vos modifications sont enregistrées.',
     restored: 'Un fichier de projet endommagé a été rétabli.',
+    cutSave: 'Un enregistrement a été interrompu.',
+    cutSaveCheck: 'Vérifiez vos dernières modifications : il en manque peut-être.',
     restoredLastSave: (file: string) => `Le fichier ${file} était endommagé. Il est rétabli avec toutes vos modifications.`,
     restoredLastOpened: (file: string) => `Le fichier ${file} était endommagé. Il est rétabli tel qu’à sa dernière ouverture ; les modifications suivantes sont perdues.`,
     showDamaged: 'Voir le fichier',

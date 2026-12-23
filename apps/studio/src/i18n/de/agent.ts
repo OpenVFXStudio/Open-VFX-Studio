@@ -38,6 +38,8 @@ export const agent: Agent = {
     crashed: 'OVS wurde unerwartet beendet. Ihre Änderungen sind gespeichert.',
     unfinished: 'Beim letzten Mal wurde nicht alles fertig. Ihre Änderungen sind gespeichert.',
     restored: 'Eine beschädigte Projektdatei wurde wiederhergestellt.',
+    cutSave: 'Ein Speichervorgang wurde unterbrochen.',
+    cutSaveCheck: 'Prüfen Sie Ihre letzten Änderungen: Einige fehlen möglicherweise.',
     restoredLastSave: (file) => `${file} war beschädigt. Die Datei ist mit allen Änderungen wiederhergestellt.`,
     restoredLastOpened: (file) => `${file} war beschädigt. Die Datei ist wieder auf dem Stand vom letzten Öffnen; spätere Änderungen sind verloren.`,
     showDamaged: 'Datei anzeigen',
