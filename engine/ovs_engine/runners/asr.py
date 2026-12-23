@@ -138,11 +138,19 @@ def _load(model: dict):
     return pipeline("automatic-speech-recognition", model=model["repo"], dtype=dtype(), device=device(), ignore_warning=True, **loading_args(model))
 
 
+def _at_once() -> int:
+    """How many windows are heard at once. With the times of its words each takes 3.6 GB beside the model
+    (whisper-large-v3-turbo); two are a quarter faster than one, more are hardly faster than two."""
+    import torch
+
+    return 2 if torch.cuda.is_available() and torch.cuda.mem_get_info()[0] > 10e9 else 1
+
+
 def transcribe(asr, audio, language: str = "auto") -> list[dict]:
     kw = {"task": "transcribe"}
     if language and language != "auto":
         kw["language"] = language
-    r = asr({"raw": audio, "sampling_rate": 16000}, return_timestamps="word", chunk_length_s=30, batch_size=8, generate_kwargs=kw)
+    r = asr({"raw": audio, "sampling_rate": 16000}, return_timestamps="word", chunk_length_s=30, batch_size=_at_once(), generate_kwargs=kw)
     words = []
     for c in r.get("chunks", []):
         a, b = c.get("timestamp") or (None, None)
