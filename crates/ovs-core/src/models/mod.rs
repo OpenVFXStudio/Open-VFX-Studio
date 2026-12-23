@@ -40,6 +40,7 @@ pub mod locks;
 pub mod notes;
 pub mod pictures;
 pub mod points;
+pub(crate) mod reads;
 pub mod recipe;
 pub mod recipe_card;
 pub mod registry;

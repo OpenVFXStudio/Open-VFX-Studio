@@ -1,5 +1,5 @@
-// Pauses and ums (the library's `pauses` section, opened from Clip and from a clip's menu): where nobody speaks and
-// where somebody says "um", each to hear with a press and to tick. Only what is ticked is cut, all in one step, through
+// Pauses and ums (the library's `pauses` section, opened from Clip and from a clip's menu): where nobody speaks, where
+// somebody says "um", and where a sound has no word, each to hear with a press and to tick. Only what is ticked is cut, all in one step, through
 // the dialog that a caption line is cut with (words/CutDialog.tsx).
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Range } from '@ovs/project'
@@ -22,6 +22,7 @@ import '../styles/pauses.css'
 const set = usePauses.setState
 /** What is played before and after a row, in seconds. */
 const AROUND = 1
+const KINDS = ['pauses', 'ums', 'sounds'] as const
 
 export function PausesPanel() {
   const m = useT()
@@ -41,17 +42,19 @@ export function PausesPanel() {
 
   const secs = (frames: number) => frames / fps
   const long = (r: Found) => r.end - r.start >= Math.round(s.atLeast * fps)
-  const rows: Record<Kind, Found[]> = { pauses: (found?.pauses ?? []).filter(long), ums: found?.fillers ?? [] }
+  const rows: Record<Kind, Found[]> = { pauses: (found?.pauses ?? []).filter(long), ums: found?.fillers ?? [], sounds: found?.sounds ?? [] }
   const shown = rows[s.kind]
+  /** Files nobody has listened to, or not for the ums. */
+  const unheard = found ? [...found.unheard, ...(found.noUms ?? [])] : []
   /** No ums where nobody has listened is not "0". */
-  const counted = (kind: Kind) => found !== null && (rows[kind].length > 0 || kind === 'pauses' || !found.unheard.length)
+  const counted = (kind: Kind) => found !== null && (rows[kind].length > 0 || kind === 'pauses' || !unheard.length)
   const isTicked = (kind: Kind) => (r: Found) => s.ticked.has(keyOf(kind, r))
   // What the filter hides is not cut, ticked or not.
-  const chosen = (['pauses', 'ums'] as const).flatMap((kind) => rows[kind].filter(isTicked(kind)).map((r) => ({ kind, r })))
+  const chosen = KINDS.flatMap((kind) => rows[kind].filter(isTicked(kind)).map((r) => ({ kind, r })))
   const all = shown.length > 0 && shown.every(isTicked(s.kind))
   const some = !all && shown.some(isTicked(s.kind))
   const length = (frames: number) => m.words.cut.seconds(Math.round(secs(frames) * 10) / 10)
-  const said = (r: Found) => (r.text ? r.text : [r.before, r.after].filter(Boolean).join(' … ') || p.pause)
+  const said = (kind: Kind, r: Found) => (r.text ? r.text : [r.before, r.after].filter(Boolean).join(' … ') || (kind === 'sounds' ? p.sound : p.pause))
   const play = (r: Found) => {
     const id = keyOf(s.kind, r)
     if (playing === id) return endPart()
@@ -60,7 +63,7 @@ export function PausesPanel() {
   const cut = () => {
     if (!found || !chosen.length) return
     endPart()
-    const list = chosen.map(({ kind, r }) => ({ id: keyOf(kind, r), start: r.start, text: said(r) })).sort((a, b) => a.start - b.start)
+    const list = chosen.map(({ kind, r }) => ({ id: keyOf(kind, r), start: r.start, text: said(kind, r) })).sort((a, b) => a.start - b.start)
     const ranges: Range[] = chosen.map(({ r }) => ({ start: r.start, end: r.end }))
     setCutting({
       ranges,
@@ -71,7 +74,7 @@ export function PausesPanel() {
       onCut: (created) => set((now) => ({ ticked: new Set(), clips: now.clips && [...now.clips, ...created] })),
     })
   }
-  const empty = failed ?? (!found ? null : found.tracks.length === 0 ? p.noSound : !found.speaks ? p.silent : s.kind === 'pauses' ? p.none : found.unheard.length ? null : p.noUms)
+  const empty = failed ?? (!found ? null : found.tracks.length === 0 ? p.noSound : !found.speaks ? p.silent : s.kind === 'pauses' ? p.none : unheard.length ? null : s.kind === 'ums' ? p.noUms : p.noSounds)
 
   return (
     <div className="words-panel pauses">
@@ -89,14 +92,17 @@ export function PausesPanel() {
             set({ clips: clips.length ? clips : null })
           }}
         />
-        <Choice label={p.what} value={s.kind} options={(['pauses', 'ums'] as const).map((id) => ({ id, name: counted(id) ? `${p[id]} ${rows[id].length}` : p[id] }))} held={false} onChange={(kind) => set({ kind })} />
+        <Choice label={p.what} value={s.kind} options={KINDS.map((id) => ({ id, name: counted(id) ? `${p[id]} ${rows[id].length}` : p[id] }))} held={false} onChange={(kind) => set({ kind })} />
         {s.kind === 'pauses' ? (
           <NumberRow label={p.atLeast} value={s.atLeast} min={SHORTEST} max={3} step={0.1} unit={p.unit} held={false} onLive={(atLeast) => set({ atLeast })} onChange={(atLeast) => set({ atLeast })} />
-        ) : (
+        ) : s.kind === 'ums' ? (
           <Words language={s.language ?? found?.language ?? null} lang={lang} />
+        ) : (
+          <p className="media-note">{p.soundsHint}</p>
         )}
       </div>
-      {s.kind === 'ums' && found && <Unheard files={found.unheard} />}
+      {s.kind !== 'pauses' && <Unheard files={unheard} ums />}
+      {s.kind === 'ums' && found && !unheard.length && <p className="media-note">{p.missed}</p>}
       {shown.length > 0 ? (
         <>
           <label className="pauses-all">
@@ -150,7 +156,7 @@ function Rows({ kind, rows, playing, at, length, onPlay }: { kind: Kind; rows: r
       {rows.map((r, i) => {
         const key = keyOf(kind, r)
         const on = playing === key
-        const name = r.text ? p.um(r.text, at(r)) : p.pauseAt(at(r), length(r))
+        const name = r.text ? p.um(r.text, at(r)) : kind === 'sounds' ? p.soundAt(at(r), length(r)) : p.pauseAt(at(r), length(r))
         return (
           <li key={key} data-testid="pause" className={on ? 'on' : undefined} onFocus={() => setHere(i)}>
             <input type="checkbox" aria-label={name} checked={ticked.has(key)} tabIndex={i === first ? 0 : -1} onChange={(e) => tick([key], e.target.checked)} />

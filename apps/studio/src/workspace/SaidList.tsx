@@ -140,8 +140,9 @@ export function SaidList({ said, assets, fps }: { said: Said; assets: readonly A
   )
 }
 
-export function Unheard({ files }: { files: string[] }) {
-  const w = useT().said
+/** The files nobody has listened to, with the button that has it done; `ums`: nobody has listened to them for those. */
+export function Unheard({ files, ums = false }: { files: string[]; ums?: boolean }) {
+  const { said: w, pauses: p } = useT()
   const { models } = useModels()
   const has = useHasModel('speech-to-text')
   const left = useListeningTo()
@@ -149,19 +150,20 @@ export function Unheard({ files }: { files: string[] }) {
   if (left > 0) return <p className="media-note" role="status">{w.listening(left)}</p>
   if (files.length === 0) return null
   const model = models?.find((x) => x.installed && x.kind === 'captions')
-  const need = { tool: w.listen, job: 'speech-to-text' }
+  const listen = ums ? p.listen : w.listen
+  const need = { tool: listen, job: 'speech-to-text' }
   const go = async () => {
     if (!model) return openNeedsModel(need)
     setAsked(true)
-    await listenTo(files, model)
+    await listenTo(files, model, ums ? 'ums' : 'file')
     setAsked(false)
   }
   return (
     <p className="media-note">
-      <span>{w.unheard(files.length)}</span>
+      <span>{ums ? p.unheard(files.length) : w.unheard(files.length)}</span>
       <NeedsModelMark need={need} />
       <button type="button" disabled={asked || (!model && has !== false)} onClick={() => void go()}>
-        {w.listen}
+        {listen}
       </button>
     </p>
   )

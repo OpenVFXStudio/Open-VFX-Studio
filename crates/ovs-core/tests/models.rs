@@ -346,7 +346,9 @@ fn recipes() -> Tmp {
                 {"id": "audio", "type": "asset", "label": "Audio", "required": true, "accepts": ["audio", "video"]},
                 {"id": "language", "type": "choice", "label": "Language", "options": ["auto", "en", "ko"], "default": "auto"}
             ],
-            "output": "captions"
+            "output": "captions",
+            "runner": "asr",
+            "repo": "openai/whisper-large-v3-turbo"
         })
         .to_string(),
     )
@@ -6052,6 +6054,22 @@ async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
         (&json!("One "), &json!("two three"), &json!(" four."))
     );
     assert_eq!((&f["inSec"], &f["outSec"]), (&json!(0.25), &json!(3.35)));
+
+    // Only who asks for the ums has the model listen for them.
+    let last = || {
+        let calls = s.engine.calls.lock().unwrap();
+        let jobs = calls
+            .iter()
+            .filter(|(_, a, _)| a.iter().any(|x| x == "generate"));
+        serde_json::from_str::<Value>(&jobs.last().unwrap().2).unwrap()
+    };
+    assert!(last()["inputs"].get("ums").is_none());
+    let body = json!({"model": "whisper-test", "inputs": {"audio": "talk"}, "wordsOf": "ums", "actor": human()});
+    let r = s.core.post("/api/generate", body).await;
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["result"]["captions"], 0, "{done}");
+    assert_eq!(s.core.contents().await, before);
+    assert_eq!(last()["inputs"]["ums"]["ko"]["words"][0], "음");
 
     std::fs::write(&file, "another one").unwrap();
     assert_eq!(ask("three").await["withoutWords"], json!(["talk"]));

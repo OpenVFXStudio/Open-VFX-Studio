@@ -75,3 +75,32 @@ class Colours(unittest.TestCase):
             {"color_range": "tv", "color_space": "bt709", "color_transfer": "bt709", "color_primaries": "bt709"},
         )
         self.near(frames.frame_at(str(dest), 0.1, self.tmp / "back.png"), "back")
+
+
+@unittest.skipUnless(os.environ.get("OVS_FFMPEG"), "needs OVS's ffmpeg (OVS_FFMPEG)")
+class Slides(unittest.TestCase):
+    """A recording that stands still: the core says where the picture shown at a time begins, and it is read from there."""
+
+    # As the core gives it for the seconds 19 to 23, and for the one picture at 11 s (crates/ovs-core/tests/vfx.rs).
+    PART = {"ss": "0.966667", "t": "22.033333", "filters": ["setpts=PTS+round(0.966667/TB)", "settb=1/30000", "fps=30:start_time=0.966667", "tpad=stop_mode=clone:stop=661", "trim=start_pts=570:end_pts=690"]}
+    ONE = {"ss": "0.966667", "t": "10.066667", "filters": ["setpts=PTS+round(0.966667/TB)", "settb=1/30000", "fps=30:start_time=0.966667", "tpad=stop_mode=clone:stop=302", "trim=start_pts=330:end_pts=331"]}
+
+    def grey(self, picture: Path) -> int:
+        """How bright the picture is, 0 to 255."""
+        args = [ffmpeg(), "-v", "error", "-i", str(picture), "-vf", "scale=1:1:flags=area,format=gray", "-f", "rawvideo", "-"]
+        return subprocess.run(args, check=True, capture_output=True).stdout[0]
+
+    def test_the_slide_that_stands_there_is_read(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="ovs 슬라이드 ")
+        self.addCleanup(tmp.cleanup)
+        folder = Path(tmp.name)
+        # Dark for a second, grey and still for twenty, then bright.
+        src = str(folder / "slides.mkv")
+        vf = "drawbox=enable='between(t,0.99,20.99)':color=0x787878:t=fill,drawbox=enable='gte(t,20.99)':color=0xE0E0E0:t=fill,select='lte(n,30)+gte(n,630)'"
+        args = [ffmpeg(), "-y", "-v", "error", "-f", "lavfi", "-i", "color=0x202020:s=64x36:r=30:d=23", "-vf", vf, "-fps_mode", "vfr", "-c:v", "mpeg4", "-g", "15", src]
+        subprocess.run(args, check=True)
+        made = frames.decode_range(src, 19, 23, 30, folder / "in", self.PART)
+        self.assertEqual(len(made), 120)
+        shown = [self.grey(made[i]) for i in (0, 30, 59, 60, 119)]
+        self.assertEqual([v > 170 for v in shown], [False, False, False, True, True], shown)
+        self.assertLess(self.grey(frames.frame_at(src, 11, folder / "one.png", self.ONE)), 170)

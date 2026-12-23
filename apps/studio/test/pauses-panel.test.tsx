@@ -25,6 +25,7 @@ const ANSWER = {
 }
 const LISTS = { lists: { en: ['um', 'uh'], ko: ['음'] }, changed: [] as string[] }
 let answer: unknown
+let models: unknown[]
 let gets: URL[]
 let sent: { path: string; body: any }[]
 let ops: Op[][]
@@ -32,6 +33,7 @@ const realApply = useStudio.getState().applyLocal
 
 beforeEach(() => {
   answer = ANSWER
+  models = []
   gets = []
   sent = []
   ops = []
@@ -50,7 +52,7 @@ beforeEach(() => {
     }
     if (url.pathname === '/api/audio/fillers') return reply(init?.method === 'PUT' ? { lists: { ...LISTS.lists, en: sent.at(-1)!.body.words ?? LISTS.lists.en }, changed: sent.at(-1)!.body.words ? ['en'] : [] } : LISTS)
     if (url.pathname === '/api/audio/cut-edges') return reply({ ranges: sent.at(-1)!.body.ranges.map((r: Range) => ({ start: r.start + 4, end: r.end - 4 })) })
-    if (url.pathname === '/api/models') return reply({ gpu: null, models: [] })
+    if (url.pathname === '/api/models') return reply({ gpu: null, models })
     return reply({})
   })
 })
@@ -206,12 +208,36 @@ describe('ums', () => {
   })
 
   it('need words: files nobody has listened to are counted, with the mark of the model it needs', async () => {
-    answer = { ...ANSWER, fillers: [], unheard: ['a'] }
+    answer = { ...ANSWER, fillers: [], sounds: [], unheard: ['a'] }
     render(<PausesPanel />)
     fireEvent.click(await screen.findByRole('radio', { name: 'Ums' }))
-    expect(await screen.findByText('1 file not listened to yet')).toBeTruthy()
-    expect(await screen.findByRole('button', { name: 'Find speech' })).toBeTruthy()
+    expect(await screen.findByText('1 file not searched for ums yet')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Find ums' })).toBeTruthy()
     // Not said to be none: nobody has looked.
-    expect(screen.queryByText(/None found/)).toBeNull()
+    expect(screen.queryByText(/None found|can be missed/)).toBeNull()
+  })
+
+  it('are looked for in a file that was heard for its words alone, by a model that is there', async () => {
+    models = [{ id: 'whisper', name: 'Whisper', kind: 'captions', capabilities: ['speech-to-text'], installed: true, inputs: [{ id: 'audio', type: 'asset' }] }]
+    answer = { ...ANSWER, noUms: ['a'] }
+    render(<PausesPanel />)
+    fireEvent.click(await screen.findByRole('radio', { name: 'Ums 1' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Find ums' }))
+    await waitFor(() => expect(sent.find((s) => s.path === '/api/generate')?.body).toMatchObject({ model: 'whisper', inputs: { audio: 'a' }, wordsOf: 'ums' }))
+  })
+})
+
+describe('the sounds without a word', () => {
+  it('are a list of their own, nothing in it ticked, and the ums say that some can be missed', async () => {
+    answer = { ...ANSWER, sounds: [{ start: 40, end: 50, before: 'so', after: 'I' }] }
+    await open()
+    fireEvent.click(screen.getByRole('radio', { name: 'Ums 1' }))
+    expect(screen.getByText('Some ums can be missed. Look in Sounds too.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: 'Sounds 1' }))
+    expect(boxes().map((b) => b.checked)).toEqual([false])
+    fireEvent.click(boxes()[0]!)
+    expect(boxes()[0]!.getAttribute('aria-label')).toMatch(/^Sound at /)
+    fireEvent.click(cutButton())
+    expect((await screen.findByRole('dialog')).textContent).toContain('so … I')
   })
 })

@@ -218,7 +218,7 @@ def track(model: dict, inputs: dict, out: Path, report) -> dict:
     fps = float(inputs["fps"])
     a, b = float(inputs["fromSec"]), float(inputs["toSec"])
     report.message("Reading the clip…")
-    files = frames.decode_range(src, a, b, fps, out / "in")
+    files = frames.decode_range(src, a, b, fps, out / "in", inputs["source"].get("read"))
     if not files:
         raise RuntimeError("That part of the clip has no frames.")
     # SAM works at most TRACK_SIZE px on the long side (memory stays small for long 4K clips); masks are scaled back.
@@ -268,7 +268,7 @@ def generate(model: dict, inputs: dict, out: Path, report) -> dict:
         return track(model, inputs, out, report)
     src = inputs["source"]["path"]
     report.message("Reading the picture…")
-    frame = frames.frame_at(src, float(inputs.get("atSec", 0) or 0), out / "source.png")
+    frame = frames.frame_at(src, float(inputs.get("atSec", 0) or 0), out / "source.png", inputs["source"].get("read"))
     image = Image.open(frame).convert("RGB")
     report.progress(0.2)
     report.message("Finding the object…")

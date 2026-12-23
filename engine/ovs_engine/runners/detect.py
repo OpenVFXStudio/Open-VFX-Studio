@@ -69,7 +69,7 @@ def generate(model: dict, inputs: dict, out: Path, report) -> dict:
     if "pictures" in inputs:
         return _in_pictures(model, inputs, report)
     src = inputs["source"]["path"]
-    frame = frames.frame_at(src, float(inputs.get("atSec", 0) or 0), out / "frame.png")
+    frame = frames.frame_at(src, float(inputs.get("atSec", 0) or 0), out / "frame.png", inputs["source"].get("read"))
     image = Image.open(frame).convert("RGB")
     report.progress(0.2)
     report.message("Looking for it…")
