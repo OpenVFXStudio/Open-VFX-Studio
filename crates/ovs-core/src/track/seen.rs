@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ovs_media::track::{FollowReq, Progress, follow_area};
-use ovs_media::{TempDir, frame_pattern, grid_read};
+use ovs_media::{TempDir, frame_pattern, read_shown};
 use ovs_project::AssetKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -487,7 +487,8 @@ async fn pictures(
     args.extend(ovs_media::KEEP_FILTERS.map(OsString::from));
     let mut vf = vec![];
     if !still {
-        let grid = grid_read(from, to - from + 2, f.fps);
+        let grid = (read_shown(&f.src_path, from, to - from + 2, f.fps).await)
+            .map_err(JobError::failed)?;
         args.extend(["-ss".into(), grid.ss.into(), "-t".into(), grid.t.into()]);
         vf = grid.filters;
         vf.push(format!("select='not(mod(n,{step}))'"));

@@ -24,7 +24,7 @@ use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
 use crate::smooth::Smoothed;
 use crate::speed_media::frame_pts;
-use ovs_media::{GridRead, grid_lead, grid_read, grid_read_held, lead_of};
+use ovs_media::{GridRead, grid_lead, grid_read, grid_read_held};
 
 /// Clears a frame's colour and washes (for a scene layer, whose chain has neither).
 fn without_look(v: &mut FrameValues) {
@@ -193,7 +193,7 @@ struct Mapped {
     first: i64,
     span: i64,
     pts: Vec<i64>,
-    /// How many frames early it is read ([`lead_of`]).
+    /// How many frames early it is read.
     lead: i64,
 }
 
@@ -533,11 +533,10 @@ pub(crate) fn source_part(
     };
     let last =
         (reading.and_then(|r| r.until)).map_or(i64::MAX, |end| ovs_media::last_frame(end, fps));
-    // What OVS makes itself has every frame; only the user's own file can be sparse.
-    let (lead, own_lead) = (
-        grid_lead(fps),
-        lead_of(reading.is_some_and(|r| r.sparse), fps),
-    );
+    // What OVS makes itself has every frame; only the user's own file can stand still, and then a read starts at the
+    // picture that stands there.
+    let stills = reading.and_then(|r| r.stills.as_ref());
+    let own_lead = |first| stills.map_or(grid_lead(fps), |s| s.lead(first, fps));
     let reverse = l.time_map().is_some_and(|tm| tm.reverse());
     let files = if reverse && shown.as_ref().is_some_and(|s| s.len() > 1) {
         Some(
@@ -564,12 +563,12 @@ pub(crate) fn source_part(
             Some(Mapped::new(
                 &r.file,
                 &s.iter().map(|&n| r.end - 1 - n).collect::<Vec<_>>(),
-                lead,
+                grid_lead(fps),
             ))
         }
         (Some(s), None) if s.len() > 1 => {
             let read: Vec<i64> = s.iter().map(|&n| n.min(last)).collect();
-            Some(Mapped::new(&file, &read, own_lead))
+            Some(Mapped::new(&file, &read, own_lead(read[0])))
         }
         _ => None,
     };
@@ -585,8 +584,11 @@ pub(crate) fn source_part(
     // before its last frame; `enable` cuts what is extra. Where the file has no more pictures, its last one is held.
     let straight = (mapped.is_none() && !image && !scene).then(|| {
         let (first, lead) = match smooth {
-            Some((_, first)) => (first, lead),
-            None => ((js_round(in_sec * fps) as i64).min(last), own_lead),
+            Some((_, first)) => (first, grid_lead(fps)),
+            None => {
+                let first = (js_round(in_sec * fps) as i64).min(last);
+                (first, own_lead(first))
+            }
         };
         grid_read_held(first, end - start + 2, fps, lead)
     });
@@ -686,11 +688,11 @@ pub(crate) fn source_part(
                                 what: " (mask)",
                             })?;
                         let js: Vec<i64> = s[ka..kb].iter().map(|&n| rm.end - 1 - n).collect();
-                        Mapped::new(&rm.file, &js, lead)
+                        Mapped::new(&rm.file, &js, grid_lead(fps))
                     }
                     None => {
                         let js: Vec<i64> = s[ka..kb].iter().map(|&n| n - win.from).collect();
-                        Mapped::new(&m.file, &js, lead)
+                        Mapped::new(&m.file, &js, grid_lead(fps))
                     }
                 };
                 inputs.push(mm.input(fps));

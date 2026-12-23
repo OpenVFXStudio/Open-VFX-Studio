@@ -95,7 +95,7 @@ async fn reversed_dest(
     }
     if info.sparse {
         // Those made before have the picture after a still stretch too early.
-        parts.push(b"sparse".into());
+        parts.push(b"stills".into());
     }
     if hdr || alpha {
         // Those made before kept the HDR signal, in eight bits; one with transparency was not read exactly.

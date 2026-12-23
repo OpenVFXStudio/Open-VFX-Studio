@@ -3,7 +3,7 @@
 use axum::extract::State;
 use axum::http::{Uri, header};
 use axum::response::{IntoResponse, Response};
-use ovs_media::{TempDir, grid_read};
+use ovs_media::{TempDir, read_shown};
 use ovs_project::AssetKind;
 
 use super::reframe::source_at;
@@ -27,7 +27,8 @@ pub(super) async fn picture(State(app): State<AppState>, uri: Uri) -> ApiResult<
     let mut args: Vec<std::ffi::OsString> = vec![];
     let mut vf = vec![];
     if f.src_kind != AssetKind::Image {
-        let grid = grid_read(source_at(&f, at), 2, f.fps);
+        let grid = (read_shown(&f.src_path, source_at(&f, at), 2, f.fps).await)
+            .map_err(|e| ApiError::internal(format!("the picture could not be read: {e}")))?;
         args.extend(["-ss".into(), grid.ss.into(), "-t".into(), grid.t.into()]);
         vf = grid.filters;
     }

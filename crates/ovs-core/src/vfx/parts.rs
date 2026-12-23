@@ -3,7 +3,7 @@
 //! stays as it was. The parts of a cut-out and of a larger picture go evenly from one to the next.
 use std::path::Path;
 
-use ovs_media::{PicturesIn, PicturesOut, Pixels, TempDir, grid_read};
+use ovs_media::{PicturesIn, PicturesOut, Pixels, TempDir};
 use ovs_project::AssetKind;
 
 use super::{Found, ffmpeg, unless_cancelled};
@@ -80,12 +80,13 @@ async fn source(f: &Found, over: &Range) -> Result<PicturesIn, JobError> {
         args.extend(["-i".into(), f.src_path.clone().into()]);
         read
     } else {
-        let grid = grid_read(over.first, n + 2, f.fps);
+        let grid = ovs_media::read_shown(&f.src_path, over.first, n + 2, f.fps)
+            .await
+            .map_err(JobError::failed)?;
         args.extend(["-ss".into(), grid.ss.into(), "-t".into(), grid.t.into()]);
         args.extend(["-i".into(), f.src_path.clone().into()]);
         let mut vf = grid.filters;
         vf.push(read);
-        vf.push(format!("tpad=stop_mode=clone:stop={n}"));
         vf.push("setpts=PTS-STARTPTS".into());
         vf.join(",")
     };

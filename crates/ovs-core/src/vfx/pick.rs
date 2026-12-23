@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ovs_project::AssetKind;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -150,22 +151,26 @@ impl Picks {
         let dir = f.dir.join("cache").join("pick");
         std::fs::create_dir_all(&dir).map_err(|e| ApiError::internal(e.to_string()))?;
         let frame = dir.join(format!("{id}-frame.png"));
-        let mut args: Vec<std::ffi::OsString> = vec![
-            "-ss".into(),
-            format!("{src_at:.6}").into(),
-            "-i".into(),
-            f.src_path.clone().into_os_string(),
-            "-frames:v".into(),
-            "1".into(),
-        ];
+        let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
+        let mut vf = vec![];
+        if f.src_kind != AssetKind::Image {
+            // The picture shown at that frame, which in a still stretch is an earlier one.
+            let first = (src_at * f.fps).round() as i64;
+            let grid = ovs_media::read_shown(&f.src_path, first, 1, f.fps)
+                .await
+                .map_err(|e| failed(e.to_string()))?;
+            args.extend(["-ss".into(), grid.ss.into(), "-t".into(), grid.t.into()]);
+            vf = grid.filters;
+        }
+        args.extend(["-i".into(), f.src_path.clone().into_os_string()]);
         // Its colours as they are shown: an HDR recording's own signal is pale, and the objects in it harder to tell apart.
         if let Ok(p) = ovs_media::probe(&f.src_path).await {
-            let read = p.colours().read_picture();
-            args.extend([
-                "-vf".into(),
-                read.map_err(|e| failed(e.to_string()))?.into(),
-            ]);
+            vf.push((p.colours().read_picture()).map_err(|e| failed(e.to_string()))?);
         }
+        if !vf.is_empty() {
+            args.extend(["-vf".into(), vf.join(",").into()]);
+        }
+        args.extend(["-frames:v".into(), "1".into()]);
         ffmpeg(&args, &frame)
             .await
             .map_err(|e| failed(format!("{e:?}")))?;

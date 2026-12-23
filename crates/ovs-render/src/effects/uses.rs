@@ -263,7 +263,7 @@ pub(crate) async fn span_req(
         use_proxies,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_str),
-        readings: crate::compose::matrix::readings([&u.layer]).await?,
+        readings: crate::compose::matrix::readings([&u.layer], use_proxies).await?,
         pages,
         cancel: cancel.clone(),
         progress: None,
