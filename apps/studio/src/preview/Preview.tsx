@@ -18,7 +18,7 @@ import { voiceTake } from '../voice/taking'
 import { stopVoice } from '../voice/take'
 import { VoiceButton } from '../voice/VoiceButton'
 import { VoiceOverPicture } from '../voice/VoiceOverPicture'
-import { endPart, usePart } from './part'
+import { endPart, partSpan, usePart } from './part'
 import { FoundBox, SubjectPicker } from './SubjectPicker'
 import { ControlEditor } from './ControlEditor'
 import { AdjustmentLayer } from './Adjustment'
@@ -703,7 +703,7 @@ export function Preview() {
   // A voice being recorded plays straight on: no loop, no end.
   const loop = useStudio((s) => s.loop && !voiceTake(s)) && !part
   const second = useTwins((s) => s.second)
-  const span = useMemo(() => part ?? playSpan(range, end), [part, range, end])
+  const span = useMemo(() => (part ? partSpan(part, end) : playSpan(range, end)), [part, range, end])
   const near = loop && nearLoop(playhead, rate, span, end, fps)
   const parked = useMemo(
     () => (near ? layersAt(span.from, { project, sequences, currentSequence, ducking }).filter((l): l is ParkedLayer => l.type === 'video' || l.type === 'audio' || l.type === 'scene') : []),
@@ -796,7 +796,7 @@ export function Preview() {
         part = null
       }
       const loop = st.loop && !taking && !part
-      const span = part ?? playSpan(range, end)
+      const span = part ? partSpan(part, end) : playSpan(range, end)
       const to = taking ? advance(pos.current, by, { from: 0, to: 0 }, 0, false) : advance(pos.current, by, span, end, loop)
       pos.current = to.pos
       if (to.stop) {
@@ -852,7 +852,7 @@ export function Preview() {
       playingPart.current = false
       return
     }
-    if (useStudio.getState().controlEdit || voiceTake(useStudio.getState())) return endPart()
+    if (locked() || voiceTake(useStudio.getState())) return endPart()
     playingPart.current = true
     pos.current = part.from
     useStudio.getState().setPlayhead(part.from)
