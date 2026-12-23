@@ -73,7 +73,7 @@ export const pausesFr: typeof pausesEn = {
   noSounds: 'Aucun trouvé.',
   missed: 'Il peut manquer des « euh ». Regardez aussi dans Sons.',
   soundsHint: 'Un son sans mot : un « euh », un souffle, un rire.',
-  unheard: (n) => (n < 2 ? `${n} fichier où chercher les « euh »` : `${n} fichiers où chercher les « euh »`),
+  unheard: (n) => (n < 2 ? `${n} fichier à analyser` : `${n} fichiers à analyser`),
   listen: 'Trouver les « euh »',
   allBreath: 'Rien à couper\u00a0: le souffle a besoin de tout.',
   more: (n) => `et ${n} de plus`,

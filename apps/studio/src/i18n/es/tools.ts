@@ -211,7 +211,7 @@ export const pausesEs: typeof pausesEn = {
   noSounds: 'No hay ninguno.',
   missed: 'Puede faltar alguna muletilla. Mira también en Sonidos.',
   soundsHint: 'Un sonido sin palabra: una muletilla, una respiración, una risa.',
-  unheard: (n) => (n === 1 ? 'Falta buscar muletillas en 1 archivo' : `Falta buscar muletillas en ${n} archivos`),
+  unheard: (n) => (n === 1 ? '1 archivo por analizar' : `${n} archivos por analizar`),
   listen: 'Buscar muletillas',
   allBreath: 'No hay nada que cortar: el respiro lo necesita todo.',
   more: (n) => `y ${n} más`,

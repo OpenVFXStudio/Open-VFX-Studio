@@ -227,7 +227,7 @@ export const pausesJa: typeof pausesEn = {
   noSounds: '見つかりませんでした。',
   missed: '見落としたフィラーがあるかもしれません。「音」も確認してください。',
   soundsHint: '言葉になっていない音です。フィラー、息、笑い声など。',
-  unheard: (n) => `まだフィラーを探していないファイル: ${n}件`,
+  unheard: (n) => `未検索のファイル: ${n}件`,
   listen: 'フィラーを探す',
   allBreath: '残す間より短いため、カットする部分がありません。',
   more: (n) => `ほか${n}件`,

@@ -515,7 +515,7 @@ export const pausesPtBR: typeof pausesEn = {
   noSounds: 'Nenhum encontrado.',
   missed: 'Algumas hesitações podem faltar. Veja também em Sons.',
   soundsHint: 'Um som sem palavra: uma hesitação, uma respiração, um riso.',
-  unheard: (n) => (n === 1 ? '1 arquivo ainda sem busca de hesitações' : `${n} arquivos ainda sem busca de hesitações`),
+  unheard: (n) => (n === 1 ? '1 arquivo a analisar' : `${n} arquivos a analisar`),
   listen: 'Encontrar hesitações',
   allBreath: 'Nada a cortar: o respiro precisa de tudo.',
   more: (n) => `e mais ${n}`,
