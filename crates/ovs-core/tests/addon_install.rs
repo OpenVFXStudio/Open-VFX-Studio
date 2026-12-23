@@ -581,7 +581,7 @@ async fn setup() -> Setup {
     }));
 
     let models = Arc::new(
-        Models::new(
+        crate::common::models(
             recipes,
             PathBuf::from("engine"),
             home.path().join("내 OVS 홈"),
@@ -1714,7 +1714,7 @@ async fn leftover_partial_folders_go_at_start() {
             .unwrap_or_default()
     };
     let new_models = |home: &Path| {
-        Arc::new(Models::new(
+        Arc::new(crate::common::models(
             home.join("recipes"),
             PathBuf::from("engine"),
             home.join("내 OVS 홈"),
@@ -1787,7 +1787,7 @@ async fn saved_preview_never_follows_a_link() {
 #[test]
 fn the_sweep_never_follows_a_linked_partial_folder() {
     let tmp = Tmp::new("ovs-addon-sweep-link-");
-    let m = Models::new(
+    let m = crate::common::models(
         tmp.path().join("recipes"),
         PathBuf::from("engine"),
         tmp.path().join("home"),

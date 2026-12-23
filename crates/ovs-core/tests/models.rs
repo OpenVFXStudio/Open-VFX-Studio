@@ -438,7 +438,7 @@ async fn setup_store(
 ) -> Setup {
     let engine = Arc::new(FakeEngine::default());
     let home = Tmp::new("ovs-home-");
-    let models = Arc::new(Models::new(
+    let models = Arc::new(crate::common::models(
         recipes_dir,
         PathBuf::from("engine"),
         home.path().to_path_buf(),
@@ -1625,7 +1625,7 @@ async fn captions_that_would_overlap_go_on_a_new_caption_track() {
 
 pub(crate) fn system(vram: f64, ram: f64, disk: f64) -> ovs_core::models::sysinfo::SystemInfo {
     ovs_core::models::sysinfo::SystemInfo {
-        os: std::env::consts::OS.to_string(),
+        os: crate::common::nvidia_pc().os.to_string(),
         gpu: ovs_core::models::gpu::Gpu {
             vendor: "nvidia".into(),
             name: "Test GPU".into(),
@@ -3052,6 +3052,69 @@ async fn without_a_usable_gpu_a_cpu_model_installs_pytorchs_cpu_build() {
             .any(|a| a.starts_with("torch==") && a.ends_with("+cu128")),
         "{args:?}"
     );
+}
+
+/// A Mac with Apple's chip: PyTorch comes from PyPI in the Mac's own build, one small wheel, and the job says so. A model
+/// nobody tried there is offered as untested; an Intel Mac gets the reason and nothing is installed.
+#[tokio::test(flavor = "multi_thread")]
+async fn on_a_mac_a_model_installs_the_macs_pytorch() {
+    use ovs_core::models::{gpu::Gpu, sysinfo::SystemInfo};
+    let mac = |gpu| SystemInfo {
+        os: "macos".into(),
+        gpu,
+        ..system(0.0, 32.0, 300.0)
+    };
+    let s = setup().await;
+    let recipe = s.recipes.path().join("whisper-test").join("recipe.json");
+    let mut r: Value = serde_json::from_str(&std::fs::read_to_string(&recipe).unwrap()).unwrap();
+    r["platforms"]["mac"] = json!("untested");
+    std::fs::write(&recipe, r.to_string()).unwrap();
+
+    s.models.set_system_for_tests(Some(mac(Gpu::none())));
+    let r = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text());
+    let why = r.json()["error"]["message"].as_str().unwrap().to_string();
+    assert!(why.contains("a Mac with an Apple chip"), "{why}");
+    assert!(s.engine.calls.lock().unwrap().is_empty());
+
+    let chip = Gpu::apple("Apple M1 Pro", 32.0).unwrap();
+    s.models.set_system_for_tests(Some(mac(chip)));
+    let job = s
+        .core
+        .api("POST", "/api/models/whisper-test/install", None)
+        .await
+        .json();
+    let done = job_done(&s.core, job["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let calls = s.engine.calls.lock().unwrap().clone();
+    let (_, args, _) = calls
+        .iter()
+        .find(|(_, a, _)| a.contains(&"torch".to_string()))
+        .expect("PyTorch installed");
+    let index = ovs_core::models::install::TORCH_INDEX_PYPI.to_string();
+    assert!(args.contains(&index), "{args:?}");
+    assert!(
+        args.iter()
+            .any(|a| a.starts_with("torch==") && !a.contains('+')),
+        "{args:?}"
+    );
+    let log = done["log"].to_string();
+    assert!(
+        log.contains("Installing PyTorch for your Mac (about 110 MB)"),
+        "{log}"
+    );
+    // What Apple's chip cannot do yet runs on the processor; without this PyTorch gives up.
+    let fallback = ("PYTORCH_ENABLE_MPS_FALLBACK".to_string(), "1".to_string());
+    let envs = s.engine.envs.lock().unwrap().clone();
+    let engine: Vec<_> = envs
+        .iter()
+        .filter(|(a, _, _)| a.contains(&"ovs_engine".to_string()))
+        .collect();
+    assert!(!engine.is_empty());
+    assert!(engine.iter().all(|(_, env, _)| env.contains(&fallback)));
 }
 
 /// The packages one install of `whisper-test` (which asks for transformers>=5) names, with the environment `freeze`.

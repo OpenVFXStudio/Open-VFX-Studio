@@ -167,7 +167,7 @@ fn env_with(verified: &[Value]) -> Env {
         )
         .unwrap();
     }
-    let m = Models::new(
+    let m = crate::common::models(
         tmp.path().join("recipes"),
         PathBuf::from("engine"),
         tmp.path().join("홈 home"),

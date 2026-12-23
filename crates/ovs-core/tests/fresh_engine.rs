@@ -365,7 +365,7 @@ fn bench() -> Bench {
     let root = model_root();
     let home = Tmp::new("ovs-fresh 홈-");
     let fake = Fake::new();
-    let m = Arc::new(Models::new(
+    let m = Arc::new(crate::common::models(
         root.path().join("recipes"),
         PathBuf::from("engine"),
         home.path().to_path_buf(),

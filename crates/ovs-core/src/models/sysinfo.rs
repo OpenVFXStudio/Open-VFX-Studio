@@ -6,6 +6,60 @@ use serde::Serialize;
 
 use super::gpu::Gpu;
 
+/// The system models are chosen, locked and judged for. What asks "which system is this" for a model asks the
+/// [`super::Models`] ([`super::Models::place`]), so that a test can play another PC than the one it runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// `windows`, `linux` or `macos`.
+    pub os: &'static str,
+    /// `x86_64` or `aarch64`.
+    pub arch: &'static str,
+}
+
+impl Place {
+    /// This one.
+    pub const HERE: Place = Place {
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+    };
+    pub const WINDOWS: Place = Place {
+        os: "windows",
+        arch: "x86_64",
+    };
+    pub const MAC: Place = Place {
+        os: "macos",
+        arch: "aarch64",
+    };
+
+    /// This one when it has the system `os`, else a usual PC with it.
+    pub fn named(os: &str) -> Place {
+        match os {
+            os if os == Place::HERE.os => Place::HERE,
+            "windows" => Place::WINDOWS,
+            "macos" => Place::MAC,
+            _ => Place {
+                os: "linux",
+                arch: "x86_64",
+            },
+        }
+    }
+}
+
+/// The processor's name (`Apple M1 Pro`) and the memory in GB; empty and 0 when the system does not say.
+pub fn chip_and_ram() -> (String, f64) {
+    let Ok(mut s) = sysinfo::System::new() else {
+        return (String::new(), 0.0);
+    };
+    s.refresh_memory();
+    s.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+    let chip = s.cpus().first().map(|c| c.brand().trim().to_string());
+    (chip.unwrap_or_default(), gb(s.total_memory()))
+}
+
+fn gb(b: u64) -> f64 {
+    (b as f64 / 1_073_741_824.0 * 10.0).round() / 10.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemInfo {
@@ -33,7 +87,7 @@ pub fn free_space_of(path: &Path, disks: &[(PathBuf, u64)]) -> u64 {
 }
 
 /// RAM and the free space for `home`, read now (they change while the app runs).
-pub fn read(home: &Path, gpu: Gpu) -> SystemInfo {
+pub fn read(home: &Path, os: &str, gpu: Gpu) -> SystemInfo {
     // Both can fail (a locked-down system): then 0, and the verdict says the space or memory is unknown-short.
     let ram = sysinfo::System::new()
         .map(|mut s| {
@@ -57,9 +111,8 @@ pub fn read(home: &Path, gpu: Gpu) -> SystemInfo {
             None => break,
         }
     }
-    let gb = |b: u64| (b as f64 / 1_073_741_824.0 * 10.0).round() / 10.0;
     SystemInfo {
-        os: std::env::consts::OS.to_string(),
+        os: os.to_string(),
         gpu,
         ram_gb: gb(ram),
         free_disk_gb: gb(free_space_of(&probe, &list)),
@@ -92,7 +145,7 @@ mod tests {
 
     #[test]
     fn reads_this_pc() {
-        let s = read(&std::env::temp_dir(), Gpu::none());
+        let s = read(&std::env::temp_dir(), Place::HERE.os, Gpu::none());
         assert!(s.ram_gb > 0.5, "{s:?}");
         assert!(s.free_disk_gb > 0.0, "{s:?}");
     }

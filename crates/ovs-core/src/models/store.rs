@@ -476,7 +476,11 @@ fn refuse_verdict(name: &str, repo: Option<&str>, v: &Verdict) -> ApiResult<()> 
         }
         Status::UnsupportedHere => (
             "UnsupportedHere",
-            if r.gpu.fit == "none" {
+            if r.gpu.fit == "none" && r.platform == "mac" {
+                format!(
+                    "{name} needs a Mac with an Apple chip (M1 or newer): PyTorch, which runs the models, has no version for Intel Macs."
+                )
+            } else if r.gpu.fit == "none" {
                 format!("{name} needs a graphics card OVS can use, and this PC has none.")
             } else {
                 format!("{name} does not run on this kind of PC ({}).", r.platform)

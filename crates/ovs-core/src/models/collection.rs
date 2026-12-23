@@ -121,7 +121,7 @@ pub fn here(m: &Models, r: Recipe) -> Recipe {
         return r;
     }
     if let Some(key) = installed_build(m, &r.id).filter(|k| r.entry.builds.contains_key(k)) {
-        let os = std::env::consts::OS;
+        let os = m.place().os;
         let platform = match key.rsplit('-').next() {
             Some("mps") => "mac".to_string(),
             Some("cuda") => format!("{os}-nvidia"),
@@ -130,7 +130,7 @@ pub fn here(m: &Models, r: Recipe) -> Recipe {
         return builds::with_build(r, &key, os, &platform);
     }
     match m.gpu_known() {
-        Some(gpu) => builds::for_pc(r, std::env::consts::OS, &gpu),
+        Some(gpu) => builds::for_pc(r, m.place().os, &gpu),
         None => r,
     }
 }
@@ -219,18 +219,18 @@ pub(super) fn newer(m: &Models, id: &str) -> Option<Recipe> {
         .map(listed)
         .find(|r| r.id == id)?;
     Some(match m.gpu_known() {
-        Some(gpu) => builds::for_pc(r, std::env::consts::OS, &gpu),
+        Some(gpu) => builds::for_pc(r, m.place().os, &gpu),
         None => r,
     })
 }
 
 /// Everything of the entry in `dir` that an install as build `key` puts on the PC or runs: two versions that agree in
 /// it differ in words only (another card was tried), which is no update to this PC. `None`: it does not read.
-fn material(dir: &Path, key: Option<&str>) -> Option<Value> {
+fn material(dir: &Path, key: Option<&str>, os: &str) -> Option<Value> {
     let text = std::fs::read_to_string(dir.join("recipe.json")).ok()?;
     let mut r: Recipe = serde_json::from_str(&text).ok()?;
     if let Some(key) = key {
-        r = builds::with_build(r, key, std::env::consts::OS, "");
+        r = builds::with_build(r, key, os, "");
     }
     let file = |name: &str| {
         std::fs::read(dir.join(name))
@@ -255,7 +255,8 @@ fn material(dir: &Path, key: Option<&str>) -> Option<Value> {
 /// Whether the fetched version of installed entry `id` (`new`) changes what this PC has of it (`old`).
 pub(super) fn is_update(m: &Models, id: &str, old: &Path, new: &Path) -> bool {
     let key = installed_build(m, id);
-    material(old, key.as_deref()) != material(new, key.as_deref())
+    let os = m.place().os;
+    material(old, key.as_deref(), os) != material(new, key.as_deref(), os)
 }
 
 const NOT_TRIED: &str = "NotTried";

@@ -12,6 +12,7 @@ use super::family::Family;
 use super::install::{self, Torch};
 use super::locks::{self, Lock, Pinned};
 use super::recipe::Recipe;
+use super::sysinfo::Place;
 use super::{Paths, builds};
 
 /// About what `uv` and Python themselves are.
@@ -83,7 +84,14 @@ pub fn of(
     backend: &str,
     files_gb: f64,
 ) -> Download {
-    let packages = packages(&m.paths, &install::env_for(m, r), r, family, backend);
+    let packages = packages(
+        &m.paths,
+        &install::env_for(m, r),
+        r,
+        family,
+        m.place(),
+        backend,
+    );
     Download::new(files_gb, packages)
 }
 
@@ -104,15 +112,16 @@ pub fn now(m: &Models, r: &Recipe) -> Download {
     }
 }
 
-/// What `r` still needs in the environment `env` and that `uv` has not kept from another model.
+/// What `r` still needs on `at` in the environment `env` and that `uv` has not kept from another model.
 pub fn packages(
     paths: &Paths,
     env: &Path,
     r: &Recipe,
     family: Option<&Family>,
+    at: Place,
     backend: &str,
 ) -> Packages {
-    let Some(lock) = locks::here(backend) else {
+    let Some(lock) = locks::of(at, backend) else {
         return Packages {
             more: true,
             ..Default::default()
@@ -122,6 +131,7 @@ pub fn packages(
     let mut need = Need {
         lock,
         there: &there,
+        os: at.os,
         fetch: BTreeMap::new(),
         unnamed: 0,
         more: false,
@@ -172,6 +182,7 @@ pub fn packages(
 struct Need<'a> {
     lock: &'static Lock,
     there: &'a BTreeMap<String, String>,
+    os: &'static str,
     /// Name and version → its size and hashes.
     fetch: BTreeMap<(String, String), (Option<u64>, Vec<String>)>,
     /// What the list says of packages whose names are not here yet.
@@ -233,13 +244,13 @@ impl Need<'_> {
         };
         let Ok(text) = std::fs::read_to_string(r.dir.join(file)) else {
             // Not here before the install: the list says what all of them weigh.
-            match r.python.lock_bytes.get(std::env::consts::OS) {
+            match r.python.lock_bytes.get(self.os) {
                 Some(n) => self.unnamed += n,
                 None => self.more = true,
             }
             return;
         };
-        let list = locks::pinned(&text);
+        let list = locks::pinned(&text, self.os);
         self.more |= list.is_empty();
         for Pinned {
             name,
@@ -341,9 +352,16 @@ mod tests {
 
     const CUDA: &str = "cuda";
 
+    /// The PC these play: a Mac has no lock for CUDA, so there it is one with Windows.
+    const PC: Place = if cfg!(target_os = "macos") {
+        Place::WINDOWS
+    } else {
+        Place::HERE
+    };
+
     /// A home on a PC with no lock (there is none for it) has nothing to test here.
     fn lock() -> Option<&'static Lock> {
-        locks::here(CUDA)
+        locks::of(PC, CUDA)
     }
 
     fn recipe(python: serde_json::Value, own: bool) -> Recipe {
@@ -430,7 +448,7 @@ mod tests {
         let (_t, paths) = home();
         let env = paths.envs().join("ovs.x");
         let r = recipe(json!({"torch": true, "packages": []}), true);
-        let first = packages(&paths, &env, &r, None, CUDA);
+        let first = packages(&paths, &env, &r, None, PC, CUDA);
         let names = lock.with_needs(["torch", "torchvision", "huggingface-hub"].map(String::from));
         let all: u64 = names.iter().map(|n| lock.packages[n].size).sum();
         assert_eq!((first.bytes, first.more), (all, false));
@@ -444,7 +462,7 @@ mod tests {
             let p = &lock.packages[n];
             keep(&paths, n, &p.version, &p.sha256[0]);
         }
-        let then = packages(&paths, &env, &r, None, CUDA);
+        let then = packages(&paths, &env, &r, None, PC, CUDA);
         assert!(then.none(), "{then:?}");
         assert_eq!(Download::new(0.0098, then).text, "10 MB");
     }
@@ -457,7 +475,7 @@ mod tests {
         let torch = &lock.packages["torch"];
         keep(&paths, "torch", &torch.version, &"0".repeat(64));
         let r = recipe(json!({"torch": true}), true);
-        let got = packages(&paths, &paths.envs().join("ovs.x"), &r, None, CUDA);
+        let got = packages(&paths, &paths.envs().join("ovs.x"), &r, None, PC, CUDA);
         assert!(got.bytes > torch.size);
     }
 
@@ -479,14 +497,14 @@ mod tests {
             .difference(&had)
             .map(|n| lock.packages[n].size)
             .sum();
-        let got = packages(&paths, &env, &r, None, CUDA);
+        let got = packages(&paths, &env, &r, None, PC, CUDA);
         assert_eq!((got.bytes, got.more), (more, false));
         assert!(more > 0);
 
         // PyTorch for another card is replaced.
         let plain = lock.packages["torch"].version.split('+').next().unwrap();
         put_in(&paths.envs().join("y"), "torch", &format!("{plain}+other"));
-        let own = packages(&paths, &paths.envs().join("y"), &r, None, CUDA);
+        let own = packages(&paths, &paths.envs().join("y"), &r, None, PC, CUDA);
         assert!(own.bytes >= lock.packages["torch"].size);
     }
 
@@ -500,7 +518,7 @@ mod tests {
             json!({"torch": false, "packages": ["some-rare-thing>=1"]}),
             false,
         );
-        let got = packages(&paths, &paths.env(), &r, None, CUDA);
+        let got = packages(&paths, &paths.env(), &r, None, PC, CUDA);
         assert!(got.more);
         let text = Download::new(2.0, got).text;
         assert!(
@@ -508,7 +526,7 @@ mod tests {
             "{text}"
         );
         put_in(&paths.env(), "some_rare_thing", "1.2");
-        assert!(!packages(&paths, &paths.env(), &r, None, CUDA).more);
+        assert!(!packages(&paths, &paths.env(), &r, None, PC, CUDA).more);
     }
 
     #[test]
@@ -529,22 +547,22 @@ mod tests {
             write(String::new());
             r.python.lock = None;
             r.python.packages.clear();
-            let n = packages(&paths, &env, &r, None, CUDA).bytes;
+            let n = packages(&paths, &env, &r, None, PC, CUDA).bytes;
             r.python.lock = Some("lock.txt".into());
             n
         };
         write(format!(
             "zzz==1.0 \\\n    --hash=sha256:{h}\n    # size 5000000\n"
         ));
-        let got = packages(&paths, &env, &r, None, CUDA);
+        let got = packages(&paths, &env, &r, None, PC, CUDA);
         assert_eq!((got.bytes, got.more), (hub + 5_000_000, false));
         write(format!("zzz==1.0 --hash=sha256:{h}\n"));
-        assert!(packages(&paths, &env, &r, None, CUDA).more);
+        assert!(packages(&paths, &env, &r, None, PC, CUDA).more);
         // One that another system takes only is not this PC's.
         write(format!(
             "zzz==1.0 ; sys_platform == 'emscripten' --hash=sha256:{h}\nyyy==1.0 --hash=sha256:{h}\n# size 7\n"
         ));
-        let got = packages(&paths, &env, &r, None, CUDA);
+        let got = packages(&paths, &env, &r, None, PC, CUDA);
         assert_eq!((got.bytes, got.more), (hub + 7, false));
     }
 
@@ -556,7 +574,7 @@ mod tests {
         let (_b, bare) = empty_home();
         let (_t, ready) = home();
         let r = recipe(json!({"torch": false}), false);
-        let n = |p: &Paths| packages(p, &p.env(), &r, None, CUDA).bytes;
+        let n = |p: &Paths| packages(p, &p.env(), &r, None, PC, CUDA).bytes;
         assert_eq!(n(&bare), n(&ready) + UV_BYTES + PYTHON_BYTES);
     }
 }

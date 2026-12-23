@@ -22,7 +22,7 @@ const KINDS: [ControlKind; 6] = [
 ];
 
 fn models(tmp: &Tmp) -> Models {
-    Models::new(
+    crate::common::models(
         repo_root().join("recipes"),
         PathBuf::from("engine"),
         tmp.path().join("홈 home"),

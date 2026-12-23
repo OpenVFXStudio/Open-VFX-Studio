@@ -58,7 +58,7 @@ fn fetches(req: &Value, files: f64) {
 fn models_in(home: PathBuf) -> Models {
     let shipped = home.join("shipped-recipes");
     std::fs::create_dir_all(&shipped).unwrap();
-    Models::new(
+    crate::common::models(
         shipped,
         PathBuf::from("engine"),
         home,
@@ -316,7 +316,7 @@ async fn core_with_account(
     let home = Tmp::new("ovs-agent-home-");
     let shipped = home.path().join("shipped-recipes");
     std::fs::create_dir_all(&shipped).unwrap();
-    let models = Arc::new(Models::new(
+    let models = Arc::new(crate::common::models(
         shipped,
         PathBuf::from("engine"),
         home.path().to_path_buf(),
@@ -862,7 +862,7 @@ async fn a_new_agent_model_waits_for_the_user_then_installs_and_tries() {
     // Its runs use the files at the commit the user allowed.
     assert_eq!(listed.files[0].revision.as_deref(), Some(SHA));
     // It worked here, so it is known to work on this PC's platform (an NVIDIA GPU in this test).
-    let here = format!("{}-nvidia", std::env::consts::OS);
+    let here = format!("{}-nvidia", crate::common::nvidia_pc().os);
     assert_eq!(
         listed.platforms.get(&here).map(String::as_str),
         Some("works"),

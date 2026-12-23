@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 
 use super::agent_family::{pep503, pypi_parts};
+use super::sysinfo::Place;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,9 +76,9 @@ pub fn all() -> &'static BTreeMap<&'static str, Lock> {
     })
 }
 
-/// This PC's lock for `backend` (`cuda`, `mps` or `cpu`); `None` where PyTorch has no build (Windows on ARM, Intel Macs).
-pub fn here(backend: &str) -> Option<&'static Lock> {
-    let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+/// The lock of `at` for `backend` (`cuda`, `mps` or `cpu`); `None` where PyTorch has no build (Windows on ARM, Intel Macs).
+pub fn of(at: Place, backend: &str) -> Option<&'static Lock> {
+    let Place { os, arch } = at;
     all().get(format!("{os}-{arch}-{backend}").as_str())
 }
 
@@ -217,9 +218,9 @@ pub struct Pinned {
     pub size: Option<u64>,
 }
 
-/// What a collection entry's list ([`plain_lock`]) names for this system.
-pub fn pinned(text: &str) -> Vec<Pinned> {
-    let system = match std::env::consts::OS {
+/// What a collection entry's list ([`plain_lock`]) names for the system `os`.
+pub fn pinned(text: &str, os: &str) -> Vec<Pinned> {
+    let system = match os {
         "windows" => "win32",
         "macos" => "darwin",
         os => os,

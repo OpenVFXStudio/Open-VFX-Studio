@@ -320,7 +320,7 @@ async fn setup() -> Setup {
     let home = Tmp::new("ovs-agent-family-");
     let shipped = home.path().join("shipped").join("recipes");
     std::fs::create_dir_all(&shipped).unwrap();
-    let models = Arc::new(Models::new(
+    let models = Arc::new(crate::common::models(
         shipped,
         PathBuf::from("engine"),
         home.path().join("내 OVS 홈"),
@@ -329,7 +329,7 @@ async fn setup() -> Setup {
         None,
     ));
     models.set_system_for_tests(Some(ovs_core::models::sysinfo::SystemInfo {
-        os: std::env::consts::OS.to_string(),
+        os: crate::common::nvidia_pc().os.to_string(),
         gpu: ovs_core::models::gpu::Gpu {
             vendor: "nvidia".into(),
             name: "Test GPU".into(),

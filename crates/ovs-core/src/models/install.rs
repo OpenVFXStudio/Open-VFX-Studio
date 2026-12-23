@@ -643,14 +643,24 @@ async fn ensure_env_at(
     let want = packages.join(" ");
     let index = torch_index(backend);
     if !torch_installed(&have, &want, index) {
-        ctx.log(if backend == "cpu" {
-            "Installing PyTorch for the CPU (about 300 MB)…".to_string()
-        } else {
-            "Installing PyTorch for your GPU (about 3 GB)…".to_string()
-        });
+        let what = match backend {
+            "cpu" => "the CPU (about 300 MB)",
+            "mps" => "your Mac (about 110 MB)",
+            _ => "your GPU (about 3 GB)",
+        };
+        ctx.log(format!("Installing PyTorch for {what}…"));
         let span = (0.08, 0.35);
         if *torch == Torch::Default {
-            install_locked(m, ctx, &python, lock_here(backend)?, &packages, true, span).await?;
+            install_locked(
+                m,
+                ctx,
+                &python,
+                lock_here(m, backend)?,
+                &packages,
+                true,
+                span,
+            )
+            .await?;
         } else {
             let mut args = pip_install(&python);
             args.extend(["--only-binary".to_string(), ":all:".into()]);
@@ -688,12 +698,12 @@ fn pip_install(python: &Path) -> Vec<String> {
 }
 
 /// The fixed versions for this PC and `backend`.
-fn lock_here(backend: &str) -> Result<&'static Lock, JobError> {
-    locks::here(backend).ok_or_else(|| {
+fn lock_here(m: &Models, backend: &str) -> Result<&'static Lock, JobError> {
+    let at = m.place();
+    locks::of(at, backend).ok_or_else(|| {
         JobError::failed(format!(
             "Local models aren't available on {} {} yet: PyTorch has no build for it.",
-            std::env::consts::OS,
-            std::env::consts::ARCH
+            at.os, at.arch
         ))
     })
 }
@@ -791,7 +801,7 @@ async fn install_packages(
     span: (f64, f64),
 ) -> Result<(), JobError> {
     let python = python_for(m, r);
-    let lock = lock_here(m.gpu().await.backend())?;
+    let lock = lock_here(m, m.gpu().await.backend())?;
     let (ours, mut others): (Vec<String>, Vec<String>) = reqs
         .iter()
         .cloned()
@@ -829,7 +839,7 @@ async fn install_lock_of(
     span: (f64, f64),
 ) -> Result<(), JobError> {
     let python = python_for(m, r);
-    let lock = lock_here(m.gpu().await.backend())?;
+    let lock = lock_here(m, m.gpu().await.backend())?;
     install_locked(m, ctx, &python, lock, &[HF_HUB.to_string()], false, span).await?;
     if r.python.packages.is_empty() && r.python.lock.is_none() {
         return Ok(());
@@ -1412,6 +1422,10 @@ pub(crate) fn engine_spec_with(m: &Models, python: &Path, cmd: &str, runs: Runs)
     // Files that were looked at are the ones it takes: nothing is downloaded beside them.
     if matches!(runs, Runs::Model(c) if c.offline) {
         s = s.env("HF_HUB_OFFLINE", "1");
+    }
+    if m.place().os == "macos" {
+        // An operation Apple's GPU does not have yet runs on the processor, instead of ending the run.
+        s = s.env("PYTORCH_ENABLE_MPS_FALLBACK", "1");
     }
     if let Ok(f) = ovs_media::ffmpeg_path() {
         s = s.env("OVS_FFMPEG", f.to_string_lossy().to_string());
