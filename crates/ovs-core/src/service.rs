@@ -208,6 +208,9 @@ struct Inner {
     dirty_project: bool,
     /// History log lines taken from `history` but not yet appended to history/history.jsonl.
     pending_history: Vec<HistoryRecord>,
+    /// What a save that was cut off holds and the project's files do not yet ([`LoadedProject::unsaved`]): goes with the first
+    /// edit. Not before: an opening alone writes nothing, and another OVS may have ended that save and gone on.
+    owed: (Vec<String>, Vec<HistoryRecord>),
     /// A save is waiting for its time (the delay after an edit, or the longer one after a save that failed).
     timer: bool,
     /// The newest revision that is on the disk, and why the last save failed when it did.
@@ -659,6 +662,7 @@ impl ProjectService {
             g.dirty_seqs.clear();
             g.dirty_project = false;
             g.pending_history.clear();
+            g.owed = loaded.unsaved;
             g.saved_rev = g.rev;
             g.save_problem = None;
             let rev = g.rev;
@@ -702,6 +706,7 @@ impl ProjectService {
             self.jobs.project_is(None);
             g.dir = None;
             g.state = None;
+            g.owed = Default::default();
             g.open_seq = None;
             g.restored.clear();
             g.rev += 1;
@@ -1818,23 +1823,23 @@ impl ProjectService {
             let (Some(dir), Some(state)) = (g.dir.clone(), g.state.clone()) else {
                 return Ok(());
             };
-            let mut lines = std::mem::take(&mut g.pending_history);
-            lines.extend(g.history.drain());
+            if !has_unsaved(&mut g) {
+                return Ok(());
+            }
+            let (owed, mut lines) = std::mem::take(&mut g.owed);
+            lines.append(&mut g.pending_history);
+            let proj = std::mem::take(&mut g.dirty_project) || !owed.is_empty();
+            g.dirty_seqs.extend(owed);
             let seqs: Vec<String> = std::mem::take(&mut g.dirty_seqs).into_iter().collect();
-            let proj = std::mem::take(&mut g.dirty_project);
             (dir, state, g.rev, seqs, proj, lines)
         };
-        if !proj && seqs.is_empty() && lines.is_empty() {
-            return Ok(());
-        }
         let (d, s, q, l) = (dir.clone(), state, seqs.clone(), lines.clone());
         let res = blocking(move || {
             folder_there(&d)?;
             let store = Store::new(d);
             if proj || !q.is_empty() {
-                store.save(&s, &q)?;
+                return store.save_with(&s, &q, &l);
             }
-            // Last step: when it fails, none of `l` was kept (append_history cuts a torn write back).
             store.append_history(&l)
         })
         .await;

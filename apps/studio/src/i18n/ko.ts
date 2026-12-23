@@ -1607,6 +1607,8 @@ export const ko: Messages = {
     crashed: 'OVS가 갑자기 꺼졌어요. 편집은 저장돼 있어요.',
     unfinished: '지난번에 멈춘 작업이 있어요. 편집은 저장돼 있어요.',
     restored: '손상된 프로젝트 파일을 되살렸어요.',
+    cutSave: '저장이 중간에 끊겼어요.',
+    cutSaveCheck: '최근 편집을 확인하세요. 일부가 빠졌을 수 있어요.',
     restoredLastSave: (file: string) => `손상된 파일을 편집까지 모두 되살렸어요: ${file}`,
     restoredLastOpened: (file: string) => `손상된 파일을 마지막으로 열었을 때로 되살렸어요: ${file}. 그 뒤 편집은 없어졌어요.`,
     showDamaged: '파일 보기',
