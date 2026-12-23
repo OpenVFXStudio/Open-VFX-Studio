@@ -87,6 +87,7 @@ mod styles_sources;
 mod styles_store;
 mod styles_tools_e2e;
 mod techniques;
+mod project_copy;
 mod timelines;
 mod undo_guard;
 mod units;

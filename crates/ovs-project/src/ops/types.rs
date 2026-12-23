@@ -1,5 +1,6 @@
 //! Public op types: the wire [`Op`] enum, its payloads, actors, state and apply options/results.
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -10,8 +11,8 @@ use crate::caption_words::CaptionWord;
 use crate::cuts::Transition;
 use crate::keys::Keyed;
 use crate::schema::{
-    Asset, Blend, BlurKind, BlurRegion, ClipEffect, Color, Comment, CommentStatus, Item, LookPin,
-    Marker, MarkerKind, Project, Region, Sequence, TechniquePin, TrackKind, num,
+    Asset, Blend, BlurKind, BlurRegion, ClipEffect, Color, Comment, CommentStatus, FrameSize, Item,
+    LookPin, Marker, MarkerKind, Project, Region, Sequence, TechniquePin, TrackKind, num,
 };
 
 // --- public types --------------------------------------------------------------------------------------
@@ -48,6 +49,23 @@ impl State {
             project,
             sequences: sequences.into_iter().map(|s| (s.id.clone(), s)).collect(),
         }
+    }
+
+    /// The size of the picture of sequence `id` (one that is not there: the project's).
+    pub fn frame_of(&self, id: &str) -> FrameSize {
+        let s = self.sequences.get(id);
+        s.map_or_else(|| self.project.size(), |s| self.project.frame_of(s))
+    }
+
+    /// The state as sequence `id` is shown and exported: where it has a size of its own, that is the project's.
+    pub fn shaped(self: &Arc<Self>, id: &str) -> Arc<Self> {
+        let size = self.frame_of(id);
+        if size == self.project.size() {
+            return self.clone();
+        }
+        let mut to = Self::clone(self);
+        (to.project.width, to.project.height) = (size.width, size.height);
+        Arc::new(to)
     }
 }
 
@@ -566,10 +584,17 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         main: bool,
     },
-    /// Renames a sequence.
+    /// The name and the own size of a sequence. A size fits what is on it into the new frame as `setProject` does, on
+    /// every sequence that lies in it or holds it: they have one size.
     SetSequence {
         sequence: String,
         patch: SequencePatch,
+        /// As in `setProject`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pictures: Option<crate::refit::PictureSizes>,
+        /// Written by inverses: this sequence's size and nothing else.
+        #[serde(rename = "asIs", default, skip_serializing_if = "std::ops::Not::not")]
+        as_is: bool,
     },
     /// Atomically sets several items back to snapshots (see [`RestoreEntry`]). Versions are never taken from
     /// the op (R14/R17): an existing item gets current+1, a re-created one snapshot+1.
@@ -593,6 +618,13 @@ pub enum Op {
 pub struct SequencePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// `Some(None)` (null): the project's size again.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::schema::present"
+    )]
+    pub size: Option<Option<FrameSize>>,
 }
 
 /// `setProject` patch: at least one field.

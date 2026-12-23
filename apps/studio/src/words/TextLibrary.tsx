@@ -5,6 +5,7 @@ import { getMediaToken } from '../api'
 import { textWords } from '../cardWords'
 import { useT, type Lang } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { useSizeQuery } from '../timeline/frame'
 import { lessMotion } from '../ui/motion'
 import { Icon } from './Icon'
 import { addText, oneAtATime, restFrame, templates, TEXT_DRAG_TYPE, type Template } from './templates'
@@ -78,7 +79,8 @@ function ScenePicture({ t, mt, W, H, fps, lang, play }: { t: Template; mt: strin
   const [round, setRound] = useState(0)
   const [over, setOver] = useState(false)
   const length = Math.max(1, Math.round((t.durationSec ?? 4) * fps))
-  const src = `/media/__ovs__/${encodeURIComponent(mt)}/__examples__/${encodeURIComponent(t.name)}?scene=1&duration=${length}&props=${encodeURIComponent(JSON.stringify(textWords(t, t.name, lang).props()))}`
+  const size = useSizeQuery()
+  const src = `/media/__ovs__/${encodeURIComponent(mt)}/__examples__/${encodeURIComponent(t.name)}?scene=1&duration=${length}${size}&props=${encodeURIComponent(JSON.stringify(textWords(t, t.name, lang).props()))}`
   useEffect(() => {
     if (!box.current || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width))

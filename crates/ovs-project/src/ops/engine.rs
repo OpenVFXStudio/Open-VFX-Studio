@@ -11,8 +11,8 @@ use crate::error::{OpError, codes};
 use crate::ids::new_id;
 use crate::refit;
 use crate::schema::{
-    Asset, AssetKind, ClipItem, Comment, Item, LookPin, Marker, Schema, Sequence, StylePin,
-    TechniquePin, Track, TrackKind, parse_json,
+    Asset, AssetKind, ClipItem, Comment, FrameSize, Item, LookPin, Marker, Schema, Sequence,
+    StylePin, TechniquePin, Track, TrackKind, parse_json,
 };
 
 /// Applies a batch of typed ops all-or-nothing (see [`apply_json`]).
@@ -444,6 +444,65 @@ fn track_place(tracks: &[Track], o: &Map<String, Value>) -> R<usize> {
         .unwrap_or(at))
 }
 
+/// A side of a frame (TS `sideIssue`). `as_is`: it had this one, whatever it is.
+fn side(k: &str, v: Option<&Value>, as_is: bool) -> R<i64> {
+    let (min, max) = if as_is {
+        (1, i64::MAX)
+    } else {
+        (refit::SIDE_MIN, refit::SIDE_MAX)
+    };
+    v.and_then(int_of)
+        .filter(|n| (min..=max).contains(n))
+        .ok_or_else(|| {
+            let (min, max) = (refit::SIDE_MIN, refit::SIDE_MAX);
+            invalid(format!("{k} must be a whole number from {min} to {max}"), None)
+        })
+}
+
+fn as_is(o: &Map<String, Value>) -> R<bool> {
+    o.get("asIs").map_or(Ok(false), |v| {
+        v.as_bool()
+            .ok_or_else(|| invalid("asIs must be true or false", None))
+    })
+}
+
+fn picture_sizes(o: &Map<String, Value>) -> R<refit::PictureSizes> {
+    o.get("pictures")
+        .map_or(Ok(IndexMap::new()), |v| serde_json::from_value(v.clone()))
+        .ok()
+        .filter(|p: &refit::PictureSizes| p.values().flatten().all(|n| *n > 0.0))
+        .ok_or_else(|| {
+            invalid(
+                "pictures must give a width and a height for each asset",
+                None,
+            )
+        })
+}
+
+/// A sequence with all that lie in it or that it lies in, and so on: they have one size. TS `oneSize`.
+fn one_size(sequences: &IndexMap<String, Sequence>, id: &str) -> IndexMap<String, Sequence> {
+    let mut group = HashSet::from([id]);
+    let mut n = 0;
+    while n != group.len() {
+        n = group.len();
+        for s in sequences.values() {
+            for it in s.tracks.iter().flat_map(|t| &t.items) {
+                if let Item::Sequence(i) = it
+                    && (group.contains(s.id.as_str()) || group.contains(i.sequence.as_str()))
+                {
+                    group.extend([s.id.as_str(), i.sequence.as_str()]);
+                }
+            }
+        }
+    }
+    let of = |(k, s): (&String, &Sequence)| {
+        group
+            .contains(k.as_str())
+            .then(|| (k.clone(), s.clone()))
+    };
+    sequences.iter().filter_map(of).collect()
+}
+
 /// A `setProject` op, checked (TS `projectEditIssue`).
 struct ProjectEdit {
     patch: ProjectPatch,
@@ -458,34 +517,17 @@ fn project_edit(o: &Map<String, Value>) -> R<ProjectEdit> {
         .and_then(Value::as_object)
         .filter(|p| !p.is_empty())
         .ok_or_else(|| invalid("setProject needs a patch: width, height or fps", None))?;
-    let as_is = match o.get("asIs") {
-        None => false,
-        Some(v) => v
-            .as_bool()
-            .ok_or_else(|| invalid("asIs must be true or false", None))?,
-    };
+    let as_is = as_is(o)?;
     let given = o.get("durations");
     let mut out = ProjectPatch::default();
     for (k, v) in patch {
         match k.as_str() {
             "width" | "height" => {
-                let (min, max) = if as_is {
-                    (1, i64::MAX)
-                } else {
-                    (refit::SIDE_MIN, refit::SIDE_MAX)
-                };
-                let side = int_of(v).filter(|n| (min..=max).contains(n));
-                need!(
-                    side.is_some(),
-                    None,
-                    "{k} must be a whole number from {} to {}",
-                    refit::SIDE_MIN,
-                    refit::SIDE_MAX
-                );
+                let side = side(k, Some(v), as_is)?;
                 if k == "width" {
-                    out.width = side;
+                    out.width = Some(side);
                 } else {
-                    out.height = side;
+                    out.height = Some(side);
                 }
             }
             "fps" => {
@@ -502,17 +544,7 @@ fn project_edit(o: &Map<String, Value>) -> R<ProjectEdit> {
             _ => return Err(invalid(format!("{k} cannot be set on the project"), None)),
         }
     }
-    let pictures: refit::PictureSizes = o
-        .get("pictures")
-        .map_or(Ok(IndexMap::new()), |v| serde_json::from_value(v.clone()))
-        .ok()
-        .filter(|p: &refit::PictureSizes| p.values().flatten().all(|n| *n > 0.0))
-        .ok_or_else(|| {
-            invalid(
-                "pictures must give a width and a height for each asset",
-                None,
-            )
-        })?;
+    let pictures = picture_sizes(o)?;
     let wrong = || {
         invalid(
             "durations must give a number of frames for each asset",
@@ -695,6 +727,10 @@ enum Undo {
     SequenceNamed {
         id: String,
         old: String,
+    },
+    SequenceSized {
+        id: String,
+        old: Option<FrameSize>,
     },
     MainSet {
         old: String,
@@ -930,6 +966,7 @@ impl Ctx<'_> {
                 }
                 Undo::SequenceIdRemoved { at, id } => st.project.sequence_ids.insert(at, id),
                 Undo::SequenceNamed { id, old } => st.sequences[&id].name = old,
+                Undo::SequenceSized { id, old } => st.sequences[&id].size = old,
                 Undo::MainSet { old } => st.project.main_sequence = old,
             }
         }
@@ -1155,6 +1192,18 @@ impl Ctx<'_> {
                     Some(id),
                     "sequence item {id} cannot nest {}: {seq} lies in it",
                     s.sequence
+                );
+                let size = |id: &str| self.st.project.frame_of(&self.st.sequences[id]);
+                let (a, b) = (size(&s.sequence), size(seq));
+                need!(
+                    a == b,
+                    Some(id),
+                    "sequence item {id} cannot nest {}: it is {}x{}, and {seq} is {}x{}",
+                    s.sequence,
+                    a.width,
+                    a.height,
+                    b.width,
+                    b.height
                 );
                 need!(
                     s.r#in >= 0,
@@ -2644,31 +2693,21 @@ impl Ctx<'_> {
         }
         let resized = to != from;
         let mut looks = vec![];
-        if resized && !e.as_is {
-            for (seq, at, look) in refit::refit_looks(&self.st.sequences, from, to) {
-                let t = &mut self.st.sequences[&seq].tracks[at];
-                let old = t.with_items(vec![]);
-                t.look = Some(look);
-                looks.push(Op::SetTrack {
-                    sequence: seq.clone(),
-                    track: old.id.clone(),
-                    patch: Box::new(TrackPatch {
-                        look: Some(old.look.clone()),
-                        ..Default::default()
-                    }),
-                });
-                self.mark_dirty(&seq);
-                self.journal.push(Undo::TrackSet { seq, at, old });
+        if resized {
+            if !e.as_is {
+                let all = self.st.sequences.iter();
+                let group = all.filter(|(_, s)| s.size.is_none());
+                let group = group.map(|(k, s)| (k.clone(), s.clone())).collect();
+                looks = self.resize(&group, from, to, &e.pictures)?;
             }
-            let assets = &self.st.project.assets;
-            for (seq, next) in refit::refit_items(&self.st.sequences, assets, from, to, &e.pictures)
-            {
-                let Some((ti, ii)) = self.locate(&seq, next.id()) else {
-                    continue;
-                };
-                let old = self.seq(&seq).tracks[ti].items[ii].clone();
-                self.check_access(None, &old)?;
-                self.replace(&seq, ti, old, next, ti)?;
+            // One whose own size is now the project's has none of its own any more.
+            let now = Some(FrameSize {
+                width: to.0,
+                height: to.1,
+            });
+            let same = self.st.sequences.values().filter(|s| s.size == now);
+            for id in same.map(|s| s.id.clone()).collect::<Vec<_>>() {
+                looks.push(self.size_sequence(&id, None));
             }
         }
         self.journal.push(Undo::ProjectSet {
@@ -2686,6 +2725,62 @@ impl Ctx<'_> {
         }];
         inverse.append(&mut looks);
         Ok(inverse)
+    }
+
+    /// Fits what is on `sequences` from one frame into another. Returns what puts the looks of their tracks back; the
+    /// items are noted.
+    fn resize(
+        &mut self,
+        sequences: &IndexMap<String, Sequence>,
+        from: (i64, i64),
+        to: (i64, i64),
+        pictures: &refit::PictureSizes,
+    ) -> R<Vec<Op>> {
+        let mut back = vec![];
+        for (seq, at, look) in refit::refit_looks(sequences, from, to) {
+            let t = &mut self.st.sequences[&seq].tracks[at];
+            let old = t.with_items(vec![]);
+            t.look = Some(look);
+            back.push(Op::SetTrack {
+                sequence: seq.clone(),
+                track: old.id.clone(),
+                patch: Box::new(TrackPatch {
+                    look: Some(old.look.clone()),
+                    ..Default::default()
+                }),
+            });
+            self.mark_dirty(&seq);
+            self.journal.push(Undo::TrackSet { seq, at, old });
+        }
+        let assets = &self.st.project.assets;
+        for (seq, next) in refit::refit_items(sequences, assets, from, to, pictures) {
+            let Some((ti, ii)) = self.locate(&seq, next.id()) else {
+                continue;
+            };
+            let old = self.seq(&seq).tracks[ti].items[ii].clone();
+            self.check_access(None, &old)?;
+            self.replace(&seq, ti, old, next, ti)?;
+        }
+        Ok(back)
+    }
+
+    /// Gives a sequence a size of its own (or none) and nothing else. Returns what puts it back.
+    fn size_sequence(&mut self, id: &str, size: Option<FrameSize>) -> Op {
+        let old = std::mem::replace(&mut self.st.sequences[id].size, size);
+        self.journal.push(Undo::SequenceSized {
+            id: id.to_string(),
+            old,
+        });
+        self.mark_dirty(id);
+        Op::SetSequence {
+            sequence: id.to_string(),
+            patch: SequencePatch {
+                size: Some(old),
+                ..Default::default()
+            },
+            pictures: None,
+            as_is: true,
+        }
     }
 
     fn add_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {
@@ -2706,6 +2801,7 @@ impl Ctx<'_> {
         for t in &mut empty.tracks {
             t.items.clear();
         }
+        empty.size = empty.size.filter(|s| *s != self.st.project.size());
         self.st.sequences.insert(id.clone(), empty);
         self.journal.push(Undo::SequenceInserted { id: id.clone() });
         self.index.remove(&id);
@@ -2749,25 +2845,73 @@ impl Ctx<'_> {
             None,
             "setSequence needs at least one field to set"
         );
+        let as_is = as_is(o)?;
+        let (mut name, mut size) = (None, None);
         for (k, v) in patch {
-            need!(k == "name", None, "{k} cannot be set on a sequence");
-            need!(
-                v.as_str().is_some_and(|n| !n.trim().is_empty()),
-                None,
-                "a sequence needs a name"
-            );
+            match k.as_str() {
+                "name" => {
+                    let given = v.as_str().filter(|n| !n.trim().is_empty());
+                    need!(given.is_some(), None, "a sequence needs a name");
+                    name = given;
+                }
+                "size" if v.is_null() => size = Some(None),
+                "size" => {
+                    let given = v
+                        .as_object()
+                        .filter(|s| s.keys().all(|k| k == "width" || k == "height"))
+                        .ok_or_else(|| {
+                            let want = "size must be a width and a height, or null for the project's";
+                            invalid(want, None)
+                        })?;
+                    size = Some(Some(FrameSize {
+                        width: side("width", given.get("width"), as_is)?,
+                        height: side("height", given.get("height"), as_is)?,
+                    }));
+                }
+                _ => return Err(invalid(format!("{k} cannot be set on a sequence"), None)),
+            }
         }
-        let name = patch["name"].as_str().unwrap_or_default().to_string();
-        let old = std::mem::replace(&mut self.st.sequences[&id].name, name);
-        self.journal.push(Undo::SequenceNamed {
-            id: id.clone(),
-            old: old.clone(),
-        });
-        self.mark_dirty(&id);
-        Ok(vec![Op::SetSequence {
-            sequence: id,
-            patch: SequencePatch { name: Some(old) },
-        }])
+        let mut inverse = vec![];
+        if let Some(name) = name {
+            let old = std::mem::replace(&mut self.st.sequences[&id].name, name.to_string());
+            self.journal.push(Undo::SequenceNamed {
+                id: id.clone(),
+                old: old.clone(),
+            });
+            self.mark_dirty(&id);
+            inverse.push(Op::SetSequence {
+                sequence: id.clone(),
+                patch: SequencePatch {
+                    name: Some(old),
+                    ..Default::default()
+                },
+                pictures: None,
+                as_is: false,
+            });
+        }
+        let Some(size) = size else {
+            return Ok(inverse);
+        };
+        let pictures = picture_sizes(o)?;
+        let whole = self.st.project.size();
+        let own = size.filter(|s| *s != whole);
+        if as_is {
+            inverse.push(self.size_sequence(&id, own));
+            return Ok(inverse);
+        }
+        let from = self.st.project.frame_of(self.seq(&id));
+        let to = own.unwrap_or(whole);
+        if from == to {
+            return Ok(inverse);
+        }
+        let group = one_size(&self.st.sequences, &id);
+        let sides = |s: FrameSize| (s.width, s.height);
+        let mut looks = self.resize(&group, sides(from), sides(to), &pictures)?;
+        for id in group.keys() {
+            inverse.push(self.size_sequence(id, own));
+        }
+        inverse.append(&mut looks);
+        Ok(inverse)
     }
 
     fn remove_sequence(&mut self, o: &Map<String, Value>) -> R<Vec<Op>> {

@@ -1,11 +1,12 @@
 // The project's timelines (sequences in code): their names, which is open, and making, copying, renaming, deleting and
 // opening them. The core does the work (/api/timelines); the store follows what it says is open.
-import type { Sequence } from '@ovs/project'
+import { frameOf, type Sequence } from '@ovs/project'
 import { api, ApiError } from '../api'
 import { plainError } from '../errors'
 import { t, type Messages } from '../i18n'
 import { agentBusy, HUMAN, useStudio, type StudioState } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
+import { inShape, type Shape } from '../workspace/projectSize'
 
 type Of = Pick<StudioState, 'project' | 'sequences'>
 
@@ -31,7 +32,10 @@ export function freeName(all: readonly Sequence[], m: Messages = t()): string {
 
 /** `Main copy`, `Main copy 2`… */
 export function copyName(all: readonly Sequence[], of: Sequence, m: Messages = t()): string {
-  const name = m.timelines.copyOf(timelineName(of, m))
+  return freeOf(all, m.timelines.copyOf(timelineName(of, m)))
+}
+
+function freeOf(all: readonly Sequence[], name: string): string {
   for (let n = 1; ; n++) {
     const tried = n === 1 ? name : `${name} ${n}`
     if (!all.some((q) => q.name === tried)) return tried
@@ -77,6 +81,15 @@ export async function newTimeline(): Promise<void> {
 export async function duplicateTimeline(of: Sequence): Promise<void> {
   if (useStudio.getState().refusedNow()) return
   await change({ do: 'duplicate', timeline: of.id, name: copyName(timelinesOf(useStudio.getState()), of) })
+}
+
+/** A version of it in another shape, fitted into the new frame, with its short side. */
+export async function duplicateAs(of: Sequence, shape: Shape): Promise<void> {
+  const s = useStudio.getState()
+  if (s.refusedNow() || !s.project) return
+  const all = timelinesOf(s)
+  const name = freeOf(all, `${timelineName(of)} ${shape.id}`)
+  await change({ do: 'duplicate', timeline: of.id, name, ...inShape(shape, frameOf(s.project, of)) })
 }
 
 export async function renameTimeline(of: Sequence, name: string): Promise<void> {

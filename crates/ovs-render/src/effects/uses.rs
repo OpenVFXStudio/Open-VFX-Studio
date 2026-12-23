@@ -267,15 +267,12 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
     let dir_str = project_dir.to_string_lossy().into_owned();
     let rig = Arc::new(EffectRig::new(1));
     let cancel = CancellationToken::new();
-    let project = (
-        state.project.width.max(1) as u32,
-        state.project.height.max(1) as u32,
-    );
     let mut hashes = HashMap::new();
     let mut keys = HashSet::new();
     let mut seqs: Vec<&String> = state.sequences.keys().collect();
     seqs.sort();
     for seq in seqs {
+        let size = state.frame_of(seq);
         let Ok(uses) = effect_uses(state, seq, &dir_str) else {
             continue;
         };
@@ -289,7 +286,7 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
                     u,
                     (first, first + 1),
                     proxies,
-                    Some((project.0, project.1, 1.0)),
+                    Some((size.width.max(1) as u32, size.height.max(1) as u32, 1.0)),
                     1,
                     &cancel,
                 )

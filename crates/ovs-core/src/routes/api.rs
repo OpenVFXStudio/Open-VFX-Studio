@@ -541,16 +541,16 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     let seq = f.opt_str("sequence")?;
     let preset = f.opt_str("preset")?.unwrap_or_else(|| "youtube".into());
     let out_file = f.str("outFile")?;
-    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality. The project's own size is
+    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality. The timeline's own size is
     // always one to choose, however small or large.
     let size = f.opt_num("size", Some(1))?.map(|s| s as i64);
     if let Some(s) = size
         && !(240..=4320).contains(&s)
     {
-        let p = &app.svc.require()?.1.project;
+        let p = app.svc.require()?.1.frame_of(&sequence_or_open(&app, seq.clone())?);
         if s != p.width.min(p.height) {
             return Err(ApiError::invalid(
-                "size: the short side, 240 to 4320 (or the project's own)",
+                "size: the short side, 240 to 4320 (or the timeline's own)",
             ));
         }
     }

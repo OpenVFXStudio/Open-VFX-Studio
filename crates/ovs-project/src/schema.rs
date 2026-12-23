@@ -2042,6 +2042,22 @@ pub struct Sequence {
         serialize_with = "num::ser_opt"
     )]
     pub master_db: Option<f64>,
+    /// Its own size, where it is not the project's (a vertical version beside the film). Absent: the project's.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub size: Option<FrameSize>,
+}
+
+/// The size of a picture in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameSize {
+    #[serde(deserialize_with = "num::de_int")]
+    pub width: i64,
+    #[serde(deserialize_with = "num::de_int")]
+    pub height: i64,
 }
 
 impl Sequence {
@@ -2078,6 +2094,10 @@ impl Schema for Sequence {
             c.check(is, &join(path, &format!("comments.{i}")));
         }
         check_fader(is, self.master_db, &join(path, "masterDb"));
+        if let Some(s) = self.size {
+            is.min(s.width, 1, &join(path, "size.width"));
+            is.min(s.height, 1, &join(path, "size.height"));
+        }
     }
 }
 
@@ -2313,6 +2333,20 @@ impl Schema for TechniquePin {
     }
 }
 
+impl Project {
+    pub fn size(&self) -> FrameSize {
+        FrameSize {
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    /// The size of the picture of a sequence: its own, else the project's. TS `frameOf`.
+    pub fn frame_of(&self, s: &Sequence) -> FrameSize {
+        s.size.unwrap_or_else(|| self.size())
+    }
+}
+
 impl Schema for Project {
     fn check(&self, is: &mut Issues, path: &str) {
         is.check(
@@ -2384,7 +2418,8 @@ fn pro_item(it: &Item) -> bool {
 
 /// The same for a whole sequence. The TS `proSequence`.
 fn pro_sequence(s: &Sequence) -> bool {
-    s.uses_sound()
+    s.size.is_some()
+        || s.uses_sound()
         || s.tracks
             .iter()
             .any(|t| t.look.is_some() || t.items.iter().any(pro_item))

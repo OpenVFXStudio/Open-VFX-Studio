@@ -173,3 +173,28 @@ async fn edit_timelines_says_whose_run_and_which_one() {
     call(&chain, &c, "add_marker", marker()).await;
     assert_eq!(c.edited(), "q2");
 }
+
+#[tokio::test]
+async fn a_version_in_another_shape_and_a_copy_of_the_project() {
+    let c = Two::new();
+    let s = session();
+    call(&s, &c, "begin_run", json!({"description": "short"})).await;
+    let tall = json!({"action": "duplicate", "width": 1080, "height": 1920});
+    call(&s, &c, "edit_timelines", tall).await;
+    let sent = c.body("/api/timelines");
+    assert_eq!(
+        (&sent["do"], &sent["timeline"], &sent["width"], &sent["height"]),
+        (&json!("duplicate"), &json!("q1"), &json!(1080), &json!(1920))
+    );
+    let copy = json!({"dir": "C:/v/Film 2", "name": "Film 2", "copyOf": "open"});
+    call(&s, &c, "new_project", copy).await;
+    let sent = c.body("/api/project/copy");
+    assert_eq!((&sent["to"], sent.get("dir")), (&json!("C:/v/Film 2"), None));
+    // The project that is open is still the one the run works in.
+    call(&s, &c, "add_marker", marker()).await;
+    assert_eq!(c.edited(), "q2");
+    let other = json!({"dir": "C:/v/B", "copyOf": "C:/v/A", "media": true});
+    call(&s, &c, "new_project", other).await;
+    let sent = c.body("/api/project/copy");
+    assert_eq!((&sent["dir"], &sent["media"]), (&json!("C:/v/A"), &json!(true)));
+}

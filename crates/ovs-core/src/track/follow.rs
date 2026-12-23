@@ -178,7 +178,8 @@ fn plan(svc: &ProjectService, ask: Ask) -> ApiResult<Plan> {
     if !covers(item, at) {
         return Err(apart());
     }
-    let out = (state.project.width as f64, state.project.height as f64);
+    let size = state.frame_of(sid);
+    let out = (size.width as f64, size.height as f64);
     let target = match (ask.target, shape) {
         (Some(At::Box(r)), _) => r,
         (Some(At::Point(x, y)), _) => {

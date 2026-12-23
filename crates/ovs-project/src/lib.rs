@@ -47,12 +47,12 @@ pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
     AdjustmentItem, Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels,
     ClipEffect, ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM,
-    Item, LookPin, Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings,
+    FrameSize, Item, LookPin, Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings,
     Project, Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
     TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
     schema_version,
 };
 pub use schema::{Chroma, SHAPES_MAX, Shape, ShapeKind, ShapePoint, Steady, Vec2};
 pub use store::{LoadedProject, Restored, RestoredTo, Store, StoreError};
-pub use timeline_copy::{copy_sequence, empty_sequence};
+pub use timeline_copy::{copy_sequence, copy_with_nested, empty_sequence};
 pub use timemap::{SpeedMap, TimeMap};

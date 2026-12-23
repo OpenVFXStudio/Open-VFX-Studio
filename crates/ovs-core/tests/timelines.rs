@@ -1,5 +1,5 @@
 //! Several timelines in one project: the list and the open one over HTTP, and what works on the open one.
-use crate::common::{Core, Resp, agent, asset_json, clip_op, human, items_of};
+use crate::common::{Core, Resp, agent, clip_op, human, items_of};
 use serde_json::{Value, json};
 
 async fn change(core: &Core, body: Value) -> Resp {
@@ -41,11 +41,7 @@ async fn undo_last(core: &Core) {
 /// A project whose main timeline holds clip `c1` of asset `av`.
 async fn with_clip(core: &Core) -> (std::path::PathBuf, String, String) {
     let (dir, seq, v1) = core.with_project().await;
-    ops(
-        core,
-        json!([{ "op": "addAsset", "asset": asset_json() }, clip_op(&seq, &v1, "c1", 0, 30)]),
-    )
-    .await;
+    ops(core, json!([clip_op(&seq, &v1, "c1", 0, 30)])).await;
     (dir, seq, v1)
 }
 
@@ -55,7 +51,7 @@ async fn a_new_one_opens_and_is_remembered_with_the_project() {
     let (dir, main, _) = with_clip(&core).await;
     assert_eq!(
         list(&core).await["timelines"],
-        json!([{ "id": main, "name": "Main", "lengthSec": 1.0, "clips": 1, "open": true, "main": true }])
+        json!([{ "id": main, "name": "Main", "width": 1920, "height": 1080, "lengthSec": 1.0, "clips": 1, "open": true, "main": true }])
     );
     let r = done(&core, json!({ "do": "new", "actor": human() })).await;
     let two = r["timeline"].as_str().unwrap().to_string();
@@ -257,4 +253,89 @@ async fn a_run_begins_on_the_open_one_and_a_person_may_look_at_another() {
     )
     .await;
     assert_eq!(list(&core).await["open"], main.as_str());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_in_another_shape_leaves_the_film_alone() {
+    let core = Core::boot().await;
+    let (dir, main, v1) = with_clip(&core).await;
+    // A timeline that lies in the film goes along as a copy, and keeps the film's shape itself.
+    let intro = done(&core, json!({ "do": "duplicate", "name": "Intro" })).await["timeline"].clone();
+    ops(
+        &core,
+        json!([{ "op": "addItem", "sequence": main, "track": v1, "item": { "id": "n1", "type": "sequence", "start": 100, "sequence": intro, "in": 0, "out": 30 } }]),
+    )
+    .await;
+    let before = core.get(&format!("/api/sequence/{main}")).await.json()["tracks"].clone();
+    let r = done(
+        &core,
+        json!({ "do": "duplicate", "timeline": main, "width": 1080, "height": 1920, "actor": human() }),
+    )
+    .await;
+    assert_eq!(names(&r), ["Main", "Main 9:16", "Intro 9:16", "Intro"]);
+    let sizes: Vec<_> = (r["timelines"].as_array().unwrap().iter())
+        .map(|t| (t["width"].clone(), t["height"].clone()))
+        .collect();
+    let (wide, tall) = ((json!(1920), json!(1080)), (json!(1080), json!(1920)));
+    assert_eq!(sizes, [wide.clone(), tall.clone(), tall, wide]);
+    let short = r["timeline"].as_str().unwrap().to_string();
+    assert_eq!(r["open"], short.as_str());
+    let made = core.get(&format!("/api/sequence/{short}")).await.json();
+    assert_eq!(made["size"], json!({ "width": 1080, "height": 1920 }));
+    // The picture fills the new frame.
+    let items = items_of(&made);
+    let clip = items.iter().find(|i| i["type"] == "clip").unwrap();
+    assert!(clip["transform"]["scale"].as_f64().unwrap() > 3.0, "{clip}");
+    let nested = items.iter().find(|i| i["type"] == "sequence").unwrap();
+    assert_eq!(nested["sequence"], r["timelines"][2]["id"]);
+    let after = core.get(&format!("/api/sequence/{main}")).await.json()["tracks"].clone();
+    assert_eq!(before, after);
+    let p = core.get("/api/project").await.json()["project"].clone();
+    assert_eq!((&p["width"], &p["schema"]), (&json!(1920), &json!(1)));
+
+    // Read again it is the same, and written as a project older versions do not take for one of theirs.
+    core.open(&dir).await;
+    assert_eq!(core.get(&format!("/api/sequence/{short}")).await.json()["size"], made["size"]);
+    let file: Value = serde_json::from_slice(&std::fs::read(dir.join("project.json")).unwrap()).unwrap();
+    assert_eq!(file["schema"], 3);
+
+    // The film cannot take one of another shape in.
+    let r = core
+        .post("/api/ops", json!({ "actor": human(), "ops": [{ "op": "addItem", "sequence": main, "track": v1, "item": { "type": "sequence", "start": 900, "sequence": short, "in": 0, "out": 30 } }] }))
+        .await;
+    assert!(r.status >= 400, "{}", r.text());
+
+    undo_last(&core).await;
+    assert_eq!(names(&list(&core).await), ["Main", "Intro"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_size_of_its_own_and_back() {
+    let core = Core::boot().await;
+    let (_, main, _) = with_clip(&core).await;
+    done(&core, json!({ "do": "new", "name": "Short", "actor": human() })).await;
+    let r = done(
+        &core,
+        json!({ "do": "resize", "width": 1080, "height": 1080, "actor": human() }),
+    )
+    .await;
+    assert_eq!(r["timelines"][1]["width"], 1080);
+    assert_eq!(r["timelines"][0]["width"], 1920);
+    // An export of it takes its shape: the short side it has is one to choose, whatever the project's is.
+    done(
+        &core,
+        json!({ "do": "resize", "width": 200, "height": 400, "actor": human() }),
+    )
+    .await;
+    let odd = json!({ "outFile": "x.mp4", "size": 200, "sequence": main });
+    assert_eq!(core.post("/api/render", odd).await.status, 400);
+    undo_last(&core).await;
+    assert_eq!(list(&core).await["timelines"][1]["width"], 1080);
+    for body in [
+        json!({ "do": "resize", "width": 1080 }),
+        json!({ "do": "resize" }),
+        json!({ "do": "duplicate", "width": 1080, "height": 9000 }),
+    ] {
+        assert_eq!(change(&core, body.clone()).await.status, 400, "{body}");
+    }
 }

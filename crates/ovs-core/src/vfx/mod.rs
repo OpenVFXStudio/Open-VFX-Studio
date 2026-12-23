@@ -221,16 +221,15 @@ fn locate(dir: &Path, state: &State, item: &str, sequence: Option<&str>) -> ApiR
                     return Err(ApiError::invalid(format!("{item} is sound, not a picture")));
                 }
                 let p = &state.project;
+                let size = p.frame_of(seq);
+                let (w, h) = (size.width as f64, size.height as f64);
                 return Ok(Found {
                     sequence: sid.clone(),
                     track: t.id.clone(),
                     clip: c.clone(),
                     fps: p.fps,
-                    out_size: (p.width as f64, p.height as f64),
-                    src_size: (
-                        a.width.unwrap_or(p.width as f64),
-                        a.height.unwrap_or(p.height as f64),
-                    ),
+                    out_size: (w, h),
+                    src_size: (a.width.unwrap_or(w), a.height.unwrap_or(h)),
                     src_path: crate::import::resolve(dir, &a.path),
                     src_kind: a.kind,
                     // Asset lengths are in project frames.

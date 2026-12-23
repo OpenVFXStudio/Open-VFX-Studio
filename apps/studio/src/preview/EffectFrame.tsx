@@ -34,6 +34,7 @@ import { formats } from '../i18n/format'
 import { effectWords } from '../cardWords'
 import { CARDS_RETRY_MS, resetEffectCatalog, useEffectCatalog, type EffectCard, type ProjectCards } from '../effectCatalog'
 import { useStudio } from '../store'
+import { useSizeQuery } from '../timeline/frame'
 import gradeFrag from './grade.frag?raw'
 import { gradeKey, gradeUniforms } from './GradedMedia'
 import { cutOut } from '../cut/keyer'
@@ -240,10 +241,10 @@ const enc = encodeURIComponent
  * folder effect's files resolve inside it. A folder effect loads at its folder with the trailing slash (the core
  * serves its `index.html` there); `version` makes a page written again a new URL.
  */
-export function effectPageUrl(path: string, mt: string, version?: string, origin = window.location.origin): string {
+export function effectPageUrl(path: string, mt: string, version?: string, origin = window.location.origin, size = ''): string {
   const folder = !path.endsWith('.html')
   const rel = path.split('/').map(enc).join('/')
-  return `${origin}/media/__ovs__/${enc(mt)}/${rel}${folder ? '/' : ''}?effect=1${version ? `&v=${enc(version)}` : ''}`
+  return `${origin}/media/__ovs__/${enc(mt)}/${rel}${folder ? '/' : ''}?effect=1${size}${version ? `&v=${enc(version)}` : ''}`
 }
 
 /** A project file's URL under /media with the media token, whole (the host's iframe has its own, opaque, origin), at
@@ -315,6 +316,7 @@ export function EffectFrame(props: EffectFrameProps) {
   const { cards, fresh: cardsFresh, error: cardsError } = useEffectCards()
   const versions = useStudio((s) => s.effectVersions)
   const lang = useStudio((s) => s.lang)
+  const size = useSizeQuery()
   const m = useT()
   useEffectHostState()
   const pages = layer.pages ?? []
@@ -402,7 +404,7 @@ export function EffectFrame(props: EffectFrameProps) {
         h: H,
         fps,
         input: source.kind,
-        effects: run.map((i) => pages[i]!).map((p) => ({ url: effectPageUrl(p.effect, mt, versions[p.effect], origin), specs: cards.get(p.effect)?.settings ?? [] })),
+        effects: run.map((i) => pages[i]!).map((p) => ({ url: effectPageUrl(p.effect, mt, versions[p.effect], origin, size), specs: cards.get(p.effect)?.settings ?? [] })),
         grade: { frag: gradeFrag },
       },
       ...(sourceUrl ? { source: { url: sourceUrl } } : {}),

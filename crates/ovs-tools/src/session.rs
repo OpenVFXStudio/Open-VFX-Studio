@@ -2929,6 +2929,22 @@ impl ToolSession {
                 };
                 Ok(json_result(&v))
             }
+            "new_project" if a.contains_key("copyOf") => {
+                let mut body = json!({"to": arg(a, "dir"), "actor": self.actor()});
+                for k in ["name", "media"] {
+                    if let Some(v) = a.get(k) {
+                        body[k] = v.clone();
+                    }
+                }
+                if let Some(d) = arg_str(a, "copyOf").filter(|d| d != "open") {
+                    body["dir"] = json!(d);
+                }
+                let mut r = c.request("POST", "/api/project/copy", Some(&body)).await?;
+                r["next"] = json!(
+                    "The copy is made and not opened: the open project and your run stay as they are. open_project opens it."
+                );
+                Ok(json_result(&r))
+            }
             "open_project" | "new_project" => {
                 let mut body = json!({"dir": arg(a, "dir"), "actor": self.actor()});
                 let path = if name == "new_project" {

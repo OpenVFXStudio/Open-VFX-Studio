@@ -79,7 +79,7 @@ pub fn check_public_ops(ops: &Value) -> ApiResult<&Vec<Value>> {
             let only = ["asIs", "durations"]
                 .into_iter()
                 .find(|k| o.contains_key(*k));
-            only.filter(|_| name.and_then(Value::as_str) == Some("setProject"))
+            only.filter(|_| matches!(name.and_then(Value::as_str), Some("setProject" | "setSequence")))
         });
         let internal = internal.or_else(|| {
             let main =
@@ -425,7 +425,16 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 /// Reads the project in `abs` ([`ProjectService::open`] says what its refusals are).
 async fn read_project(abs: &Path) -> ApiResult<LoadedProject> {
     let d = abs.to_path_buf();
-    match blocking(move || Store::new(d).open()).await? {
+    read(abs, blocking(move || Store::new(d).open()).await?)
+}
+
+/// The project in `dir` as it is on disk; nothing is written there. Blocking.
+pub(crate) fn read_project_file(dir: &Path) -> ApiResult<State> {
+    Ok(read(dir, Store::new(dir).load())?.state)
+}
+
+fn read(abs: &Path, got: Result<LoadedProject, StoreError>) -> ApiResult<LoadedProject> {
+    match got {
         Ok(l) => Ok(l),
         Err(StoreError::Io { path, source })
             if source.kind() == std::io::ErrorKind::NotFound
@@ -1261,6 +1270,7 @@ impl ProjectService {
                 markers: seq.markers.clone(),
                 comments: seq.comments.clone(),
                 master_db: seq.master_db,
+                size: seq.size,
             };
             for t in &seq.tracks {
                 let shown = t.items.iter().filter(|it| it.start() < hi && it.end() > lo);
@@ -1436,6 +1446,7 @@ impl ProjectService {
                 ids.join(", ")
             )));
         };
+        let state = state.shaped(sequence_id);
         let (pw, ph) = (
             state.project.width.max(1) as u32,
             state.project.height.max(1) as u32,

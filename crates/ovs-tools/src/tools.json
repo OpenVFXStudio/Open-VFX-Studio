@@ -38,7 +38,7 @@
   },
   {
     "name": "edit_timelines",
-    "description": "The project's timelines: one project holds as many as the user wants (the whole film, a short made of it, another version). The answer lists them: id, name, length, where one lies in another as a clip (usedIn), and which is open on the user's screen. new and duplicate make one, open it and move your run to it; open moves the user's view and your run; rename; delete (undo_run or the user's Ctrl+Z brings it back) is refused while the timeline lies in others, unless evenIfUsed takes those clips out too. A tool that takes sequence and gets none works on the timeline your run is on: the one that was open when it began, whatever the user looks at meanwhile; a tool that names an item finds it in any timeline. In parallel runs pass sequence. Make a timeline only when the user wants another version beside the one there is.",
+    "description": "The project's timelines: one project holds as many as the user wants (the whole film, a short made of it, another version). The answer lists them: id, name, size, length, where one lies in another as a clip (usedIn), and which is open on the user's screen. new and duplicate make one, open it and move your run to it; duplicate with width and height makes a version in another shape (1080 x 1920 for a Short): everything is fitted into the new frame, the original stays as it is, and you then look at frames and mend what the new shape cuts; resize gives a timeline a size of its own; open moves the user's view and your run; rename; delete (undo_run or the user's Ctrl+Z brings it back) is refused while the timeline lies in others, unless evenIfUsed takes those clips out too. A tool that takes sequence and gets none works on the timeline your run is on: the one that was open when it began, whatever the user looks at meanwhile; a tool that names an item finds it in any timeline. In parallel runs pass sequence. Make a timeline only when the user wants another version beside the one there is.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -48,6 +48,7 @@
             "list",
             "new",
             "duplicate",
+            "resize",
             "rename",
             "delete",
             "open"
@@ -63,6 +64,17 @@
           "minLength": 1,
           "maxLength": 80,
           "description": "The new one's name, or what to rename it to"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 8192,
+          "description": "new, duplicate, resize: its own size in pixels, with height (default: the project's; for duplicate the original's)"
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 8192
         },
         "evenIfUsed": {
           "type": "boolean",
@@ -5771,7 +5783,7 @@
   },
   {
     "name": "new_project",
-    "description": "Makes a new project and opens it in OVS (the user sees it). dir: absolute path of a new or empty folder; ask the user where, or when they leave it to you use a folder named after the project in their Videos folder. fps defaults to 30, size to 1920x1080.",
+    "description": "Makes a new project and opens it in OVS (the user sees it). dir: absolute path of a new or empty folder; ask the user where, or when they leave it to you use a folder named after the project in their Videos folder. fps defaults to 30, size to 1920x1080. With copyOf it saves a copy of a project instead, to keep a version before big changes or to start another video from this one: a project of its own that is not opened (open_project does); fps and size stay the original's. For the same film in another shape use edit_timelines duplicate, not a copy.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5783,6 +5795,15 @@
         "name": {
           "type": "string",
           "minLength": 1
+        },
+        "copyOf": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Save a copy of this project into dir: open for the one that is open now, or another project's folder (list_projects)"
+        },
+        "media": {
+          "type": "boolean",
+          "description": "With copyOf: also copy the media files, for a folder to move to another drive or computer (default: they are not doubled)"
         },
         "fps": {
           "type": "number",
@@ -5798,8 +5819,7 @@
         }
       },
       "required": [
-        "dir",
-        "name"
+        "dir"
       ],
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
