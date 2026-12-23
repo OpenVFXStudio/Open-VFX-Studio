@@ -34,6 +34,7 @@ import { agentBusy, useStudio } from '../store'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { AssetMenu } from './AssetMenu'
+import { carry } from '../timeline/incoming'
 import { addAsset, addAssets, ASSET_DRAG_TYPE, ASSETS_DRAG_TYPE, draggedIds, HoverVideo, Thumb } from './MediaPanel'
 import { RelinkDialog } from './RelinkDialog'
 import '../styles/media.css'
@@ -297,6 +298,7 @@ export function MediaList({ assets, fps, narrowed = false }: { assets: Asset[]; 
           if (!picked.includes(a.id)) choose(files, a.id, {})
           e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id)
           e.dataTransfer.setData(ASSETS_DRAG_TYPE, JSON.stringify(act(a.id)))
+          carry({ kind: 'assets', ids: act(a.id) })
           e.dataTransfer.effectAllowed = 'copyMove'
         },
       },

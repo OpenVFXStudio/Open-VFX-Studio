@@ -18,9 +18,9 @@ import '../styles/cut.css'
 const CORNERS: Corner[] = ['nw', 'ne', 'se', 'sw']
 /** How far a drag goes before it is one, how near the first point a click closes a pen shape, and how far the turning
  *  knob stands off the shape: pixels of the screen. */
-const MOVED_PX = 3
+export const MOVED_PX = 3
 const CLOSE_PX = 10
-const KNOB_PX = 22
+export const KNOB_PX = 22
 
 export function CutTools() {
   const tool = useCut((s) => s.tool)
@@ -52,7 +52,7 @@ export function CutTools() {
 }
 
 /** The overlay's own measure: where the pointer is on the frame, and how many project pixels one of the screen is. */
-function useFrame() {
+export function useFrame() {
   const ref = useRef<HTMLDivElement>(null)
   const project = useStudio((s) => s.project)!
   const { width: W, height: H } = project
@@ -73,7 +73,7 @@ function useFrame() {
 }
 
 /** A key that is for something else than the picture: a field, a menu, the agent's window, a dialog over it all. */
-const keyElsewhere = (e: KeyboardEvent, more = ''): boolean =>
+export const keyElsewhere = (e: KeyboardEvent, more = ''): boolean =>
   (e.target instanceof Element && e.target.closest(`input, textarea, select, [role="menu"], .agent-window${more}`) !== null) || document.querySelector('[aria-modal="true"]') !== null
 
 /** Keys while something is drawn, before the timeline takes them for the clip or the project. `back`: one step back, false
@@ -289,7 +289,7 @@ function carried(v: ReturnType<typeof placeOf>, s: ShapeAt): string {
   return `translate(${v.x + v.anchorX} ${v.y + v.anchorY}) scale(${v.scale * v.scaleX} ${v.scale * v.scaleY}) rotate(${v.rotation}) translate(${s.x - v.anchorX} ${s.y - v.anchorY}) rotate(${s.rotation})`
 }
 /** A line that shows on any picture: light over dark. */
-const Outline = ({ W, H, d, on }: { W: number; H: number; d: string; on?: string }) => (
+export const Outline = ({ W, H, d, on }: { W: number; H: number; d: string; on?: string }) => (
   <svg className="cut-line" viewBox={`${-W / 2} ${-H / 2} ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
     <path className="cut-under" d={d} transform={on} />
     <path className="cut-over" d={d} transform={on} />

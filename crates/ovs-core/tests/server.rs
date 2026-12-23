@@ -1476,6 +1476,9 @@ async fn serves_scene_pages_with_the_media_asset_base_r20() {
         "window.__ovs.setProps",
         "'ovs:seek'",
         "'ovs:seeked'",
+        // Where the page has something on it: the box around a title in the preview.
+        "function ovsParts",
+        "'ovs:parts'",
     ] {
         assert!(t.contains(s), "{s}");
     }
