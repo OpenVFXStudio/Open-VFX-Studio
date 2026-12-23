@@ -5,6 +5,7 @@ import { useMemo } from 'react'
 import type { Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { AgentWorkBar } from '../panels/AgentWorkBar'
+import { useSource } from '../source/shown'
 import { useStudio } from '../store'
 import { command, tooltip, type CommandId } from './commands'
 import { TimelinePanelButtons } from '../workspace/TimelinePanels'
@@ -34,6 +35,8 @@ function Tool({ id }: { id: CommandId }) {
   const m = useT()
   const c = command(id)
   const on = useStudio((s) => c.on?.(s))
+  // Undo and redo ask which file the viewer shows (act.ts, hasStep).
+  useSource((s) => s.asset)
   const off = useStudio((s) => !c.enabled(s) || (c.idle?.(s) ?? false))
   return (
     <button type="button" className="tl-tool" data-command={id} title={tooltip(id, m)} aria-label={c.title(m)} aria-pressed={on} aria-disabled={off || undefined} onClick={() => !off && c.run?.()}>

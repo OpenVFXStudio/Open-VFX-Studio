@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { snapPoints, type Asset, type Track } from '@ovs/project'
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
-import { agentBusy, useStudio } from '../store'
+import { agentBusy, sequenceNameOf, useStudio } from '../store'
 import { useCommandKeys } from './commands'
 import { cutName } from './cutPages'
 import { chosenCuts, heldOf, jointAt, putCut, type Joint } from './cuts'
@@ -101,7 +101,7 @@ export function Timeline() {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
     ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
-    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), beats: markedBeats, ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, cuts: { chosen, name: cutName, held: heldOf, over: over.current, ...(hover ? { hover } : {}) }, ...shown })
+    draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, sequenceName: sequenceNameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), beats: markedBeats, ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, cuts: { chosen, name: cutName, held: heldOf, over: over.current, ...(hover ? { hover } : {}) }, ...shown })
   }
   useEffect(() => {
     schedule()

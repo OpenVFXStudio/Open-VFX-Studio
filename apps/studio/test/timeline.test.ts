@@ -3,7 +3,7 @@ import type { Actor, ClipItem, Item, Track } from '@ovs/project'
 import { DARK_PALETTE, draw, itemKeyTimes, itemLabel, lightInkOn, paletteFrom, smallPicture, type AssetImages, type DrawOptions } from '../src/timeline/draw'
 import { contentEnd, fitFramesPerPx, hitTest, rowAtY, trackAtY, visibleRange, RULER_H, type View } from '../src/timeline/hitTest'
 import { buildRows, groupId } from '../src/timeline/rows'
-import { DragSession, conflictSummary, deleteOps, planDrag, redoLast, splitOps, undoLast, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
+import { DragSession, conflictSummary, deleteOps, nextStep, planDrag, redoLast, splitOps, undoLast, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
 import { ImageCache, imageKey } from '../src/timeline/imageCache'
 import type { Api } from '../src/api'
 
@@ -559,6 +559,14 @@ describe('draw', () => {
     const scene = (src: string) => itemLabel({ id: 's', type: 'scene', start: 0, version: 1, src, props: {}, in: 0, duration: 10, transform: T } as unknown as Item)
     expect(scene('scenes/intro-title.html')).toBe('intro-title')
     expect(scene('scenes/intro/index.html')).toBe('intro')
+    // A title is called by its words, whoever made its page; empty ones say nothing.
+    const title = (props: object) => itemLabel({ id: 's', type: 'scene', start: 0, version: 1, src: 'scenes/text-headline.html', props, in: 0, duration: 10, transform: T } as unknown as Item)
+    expect(title({ color: '#ffffff', title: '강가의\n 아침', sub: 'x' })).toBe('강가의 아침')
+    expect(title({ title: '  ', sub: 'x' })).toBe('text-headline')
+    expect(title({ title: 3 })).toBe('text-headline')
+    expect(title({ quote: 'Less is more', author: 'A' })).toBe('Less is more')
+    // Another timeline by its name.
+    expect(itemLabel({ id: 'n', type: 'sequence', start: 0, version: 1, sequence: 's2', in: 0, out: 5, transform: T } as unknown as Item, undefined, undefined, (id) => (id === 's2' ? 'Intro' : id))).toBe('Intro')
     // A caption of two lines is one line here.
     expect(itemLabel({ id: 'k', type: 'caption', start: 0, version: 1, duration: 5, text: 'one\n two', style: 'd' })).toBe('one two')
   })
@@ -567,7 +575,7 @@ describe('draw', () => {
 describe('undo / redo via the human actor history (R31)', () => {
   const human: Actor = { kind: 'human', name: 'user' }
   const agent: Actor = { kind: 'agent', name: 'claude' }
-  type E = { id: string; actor: Actor; runId: null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } }
+  type E = { id: string; actor: Actor; runId: null; description: string; at: string; undone: boolean; undoOf?: { entryId: string }; marks?: string }
   const e = (id: string, actor: Actor, description: string, extra: Partial<E> = {}): E => ({ id, actor, runId: null, description, at: '', undone: false, ...extra })
   /** A stateful fake core: /api/undo marks the target undone and appends an undo entry. */
   const core = (entries: E[], reply: unknown = null) => {
@@ -608,6 +616,33 @@ describe('undo / redo via the human actor history (R31)', () => {
     const { api, posts } = core([e('E', human, 'Move')])
     for (const f of [undoLast, redoLast, undoLast, redoLast]) await f(api, vi.fn())
     expect(posts.map((p) => p.body.entryId)).toEqual(['E', 'n1', 'n2', 'n3'])
+  })
+  it('after new work there is nothing to redo, though an older undo is still there', async () => {
+    const { api, posts, entries } = core([e('E', human, 'Move')])
+    await undoLast(api, vi.fn())
+    entries.push(e('N', human, 'Trim'))
+    const toast = vi.fn()
+    await redoLast(api, toast)
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E'])
+    expect(toast).toHaveBeenCalled()
+    expect(nextStep(entries, 1, null)).toBeUndefined()
+    // An agent's work between is no work of the user's.
+    expect(nextStep([...entries.slice(0, 2), e('a1', agent, 'x')], 1, null)?.id).toBe('n1')
+  })
+  it('two undos are redone one after the other', async () => {
+    const { api, posts } = core([e('E1', human, 'Move'), e('E2', human, 'Trim')])
+    for (const f of [undoLast, undoLast, redoLast, redoLast]) await f(api, vi.fn())
+    expect(posts.map((p) => p.body.entryId)).toEqual(['E2', 'E1', 'n2', 'n1'])
+  })
+  it('the marks of a file are undone and redone only while the viewer shows that file', () => {
+    const marked = [e('E', human, 'Move'), e('U', human, 'Undo: Move', { undoOf: { entryId: 'E' } }), e('M', human, 'Mark part of a file', { marks: 'a1' })]
+    marked[0]!.undone = true
+    expect(nextStep(marked, 0, null)).toBeUndefined()
+    expect(nextStep(marked, 0, 'b2')).toBeUndefined()
+    expect(nextStep(marked, 0, 'a1')?.id).toBe('M')
+    // Unseen, it is no new work either.
+    expect(nextStep(marked, 1, null)?.id).toBe('U')
+    expect(nextStep(marked, 1, 'a1')).toBeUndefined()
   })
   it('rapid presses are serialized (each sees the previous entry)', async () => {
     const { api, posts } = core([e('E', human, 'Move')])

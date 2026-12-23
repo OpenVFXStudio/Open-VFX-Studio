@@ -2104,7 +2104,7 @@ export const en = {
       splitItem: 'Split',
       trimItem: 'Trim',
     },
-    run: (agent: boolean, n: number, who: string, description: string) => `${agent ? 'Agent run' : 'Run'} #${n} (${who}): ${description}`,
+    run: (agent: boolean, n: number, who: string, description: string) => (agent ? `Agent run #${n} (${who}): ${description}` : `${who}: ${description}`),
     edits: (n: number) => s(n, 'edit', 'edits'),
     empty: 'Nothing yet.',
     undo: 'Undo',

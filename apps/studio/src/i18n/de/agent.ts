@@ -406,7 +406,7 @@ export const agent: Agent = {
       splitItem: 'Teilen',
       trimItem: 'Trimmen',
     },
-    run: (byAgent, x, who, description) => `${byAgent ? 'Agent-Durchgang' : 'Durchgang'} #${x} (${who}): ${description}`,
+    run: (byAgent, x, who, description) => (byAgent ? `Agent-Durchgang #${x} (${who}): ${description}` : `${who}: ${description}`),
     edits: (x) => n(x, 'Änderung', 'Änderungen'),
     empty: 'Noch nichts.',
     undo: 'Rückgängig',

@@ -222,9 +222,11 @@ export type AgentWork = {
   heardAt?: number
 }
 export const NO_AGENT_WORK: AgentWork = { editing: [], stopped: null }
+/** Another timeline as people know it. */
+export const sequenceNameOf = (id: string): string => useStudio.getState().sequences.get(id)?.name ?? id
 /** An agent is editing: project edits wait (comments, playback and the side panels do not). */
 export const agentBusy = (s: { agentWork: AgentWork }): boolean => s.agentWork.editing.length > 0
-export type HistoryEntry = { id: string; actor: Actor; runId: string | null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } | { runId: string }; /** The file names of the assets it added (an import's files). */ files?: string[] }
+export type HistoryEntry = { id: string; actor: Actor; runId: string | null; description: string; at: string; undone: boolean; undoOf?: { entryId: string } | { runId: string }; /** The file names of the assets it added (an import's files). */ files?: string[]; /** The file whose marked part is all it changed. */ marks?: string }
 export type HistoryRun = { id: string; actor: Actor; description: string; startedAt: string; endedAt: string | null; side?: 'inApp' | 'external' }
 export type History = { entries: HistoryEntry[]; runs: HistoryRun[] }
 export type StudioComment = Comment & { sequence: string }
@@ -499,7 +501,7 @@ export interface StudioState {
  *  opens that project), or the tracks that held a ripple up (its button leaves them out of it and closes the gap: act.ts;
  *  `by` is the command whose key does it too, pressed again while the playhead is at `at`), or what can be done next (its
  *  button does it). */
-export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void; offer?: { label: string; run: () => void }; by?: 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'; at?: number }
+export type ToastAbout = { assets?: string[]; pin?: { technique: string; version: number }; style?: { id: string | null }; open?: { dir: string }; leaveOut?: () => void; offer?: { label: string; run: () => void }; /** The timeline it is about. */ timeline?: string; by?: 'delete' | 'deleteClose' | 'trimBefore' | 'trimAfter'; at?: number }
 
 /** The toast when an agent changed the styles, in the user's language. */
 export function styleToast(who: string, news: StyleNews, m: (typeof MESSAGES)[Lang]): string {
@@ -532,7 +534,7 @@ export const madeBy = (j: Job): string[] => {
 
 /** Whether the toast about `about` should go between `prev` and `s` (the toast itself unchanged): a job that makes
  *  something started, the Generate or Technique form's choice or values changed, the assets it names left the project
- *  (all of them), or the technique pin it names is no longer at its version. */
+ *  (all of them), the timeline it names was deleted, or the technique pin it names is no longer at its version. */
 export function toastGone(about: ToastAbout, s: StudioState, prev: StudioState): boolean {
   // An agent's change of the styles is not about this project's work: it stays until it is read (or replaced).
   if (about.style || about.open) return false
@@ -541,6 +543,7 @@ export function toastGone(about: ToastAbout, s: StudioState, prev: StudioState):
   if (g.chosen !== pg.chosen || g.values !== pg.values || g.look !== pg.look) return true
   const t = s.techniqueForm, pt = prev.techniqueForm
   if (t.chosen !== pt.chosen || t.values !== pt.values) return true
+  if (about.timeline && prev.sequences.has(about.timeline) && !s.sequences.has(about.timeline)) return true
   if (s.project === prev.project || !s.project) return false
   const assets = about.assets ?? []
   // Gone now, having been there (a result whose import has not reached the project yet is not gone).

@@ -433,7 +433,7 @@ export const work: Pick<
       splitItem: '分割',
       trimItem: '修剪',
     },
-    run: (agent, n, who, description) => `${agent ? 'AI 代理執行' : '執行'} #${n}（${who}）：${description}`,
+    run: (agent, n, who, description) => (agent ? `AI 代理執行 #${n}（${who}）：${description}` : `${who}：${description}`),
     edits: (n) => `${n} 項編輯`,
     empty: '還沒有任何記錄。',
     undo: '復原',

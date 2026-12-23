@@ -330,7 +330,7 @@ export const projectSettings: Messages['projectSettings'] = {
   apply: '应用',
   range: '请输入 16 到 8192 之间的整数。',
   frameRate: '帧率',
-  rateFixed: '只有时间轴为空时才能更改。',
+  rateFixed: '只有所有时间轴都为空时才能更改。',
 }
 
 export const alerts: Pick<Messages, 'closing' | 'notify'> = {

@@ -76,6 +76,10 @@ pub struct EntrySummary {
     /// it is never read as two.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// The one file whose marked part is all this entry changed: nothing of the timeline, so Undo takes it back only
+    /// where that file is on screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<String>,
 }
 
 /// What [`History::record`] takes: an entry without `id`, `at` and `undone`.
@@ -187,7 +191,23 @@ pub fn summarize(e: &Entry) -> EntrySummary {
             .filter_map(|op| op["asset"]["path"].as_str())
             .map(|p| p.rsplit(['/', '\\']).next().unwrap_or(p).to_string())
             .collect(),
+        marks: only_marks(&e.ops),
     }
+}
+
+/// The asset of `ops` when they do nothing but set the marks of that one.
+fn only_marks(ops: &[Value]) -> Option<String> {
+    let of = |op: &Value| {
+        let patch = op["patch"].as_object()?;
+        (op["op"] == "setAsset" && patch.len() == 1 && patch.contains_key("marks"))
+            .then(|| op["asset"].as_str())
+            .flatten()
+            .map(str::to_string)
+    };
+    let first = of(ops.first()?)?;
+    ops.iter()
+        .all(|op| of(op).as_deref() == Some(first.as_str()))
+        .then_some(first)
 }
 
 /// `new Date().toISOString()`: UTC with milliseconds, e.g. `2026-12-06T09:30:00.123Z`.

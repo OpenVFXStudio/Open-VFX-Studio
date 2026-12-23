@@ -200,7 +200,7 @@ export const projectDe: typeof projectEn = {
   apply: 'Anwenden',
   range: 'Ganze Zahlen von 16 bis 8192.',
   frameRate: 'Framerate',
-  rateFixed: 'Nur änderbar, solange die Timeline leer ist.',
+  rateFixed: 'Nur änderbar, solange jede Timeline leer ist.',
 }
 
 export const alertsDe: typeof alertsEn = {

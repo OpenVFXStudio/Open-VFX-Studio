@@ -174,7 +174,7 @@ export const projectEs: Messages['projectSettings'] = {
   apply: 'Aplicar',
   range: 'Números enteros de 16 a 8192.',
   frameRate: 'Fotogramas por segundo',
-  rateFixed: 'Solo mientras la línea de tiempo está vacía.',
+  rateFixed: 'Solo mientras todas las líneas de tiempo están vacías.',
 }
 
 /** "hasta las 15:30", "hasta la 1:00", "hasta el mié 8:00". */

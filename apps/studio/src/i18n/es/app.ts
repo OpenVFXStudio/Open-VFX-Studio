@@ -382,7 +382,7 @@ export const appEs = {
       splitItem: 'Dividir',
       trimItem: 'Recortar',
     },
-    run: (agent, n, who, description) => `${agent ? 'Ejecución del agente' : 'Ejecución'} n.º ${n} (${who}): ${description}`,
+    run: (agent, n, who, description) => (agent ? `Ejecución del agente n.º ${n} (${who}): ${description}` : `${who}: ${description}`),
     edits: (n) => q(n, 'cambio', 'cambios'),
     empty: 'Aún no hay nada.',
     undo: 'Deshacer',

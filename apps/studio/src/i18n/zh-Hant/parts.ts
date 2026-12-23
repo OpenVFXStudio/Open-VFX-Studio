@@ -314,7 +314,7 @@ export const project: typeof projectEn = {
   apply: '套用',
   range: '請輸入 16 到 8192 的整數。',
   frameRate: '影格速率',
-  rateFixed: '只有時間軸是空的時候才能變更。',
+  rateFixed: '只有所有時間軸都是空的時候才能變更。',
 }
 
 export const alerts: typeof alertsEn = {

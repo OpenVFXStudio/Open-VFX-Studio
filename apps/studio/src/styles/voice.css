@@ -17,7 +17,8 @@
 .voice-bar {
   position: absolute;
   left: 50%;
-  bottom: 12px;
+  /* Above: the captions being read out are below. */
+  top: 12px;
   z-index: 1000;
   display: flex;
   align-items: center;

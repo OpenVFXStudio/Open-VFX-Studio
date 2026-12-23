@@ -643,15 +643,23 @@ textarea {
   display: flex;
   align-items: center;
 }
+/* Whole or not at all: where the words do not fit they wrap under the edge. */
 .tl-hint {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   overflow: hidden;
-  text-align: right;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-small);
   color: var(--tl-header-ink-3);
+}
+.tl-hint::before {
+  content: '';
+  height: 100%;
 }
 .tl-zoom {
   width: 110px;
@@ -914,7 +922,7 @@ textarea {
 /* Its name and colour (a double click). */
 .menu.mark-popover {
   box-sizing: border-box;
-  width: 248px;
+  width: 264px;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -4957,6 +4965,10 @@ input[type='range']:disabled {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+/* The gap is the row's, and the last button ends where everything above it ends. */
+.dialog .confirm-actions button {
+  margin-right: 0;
 }
 
 /* ---------- Conversations in the agent window (spec: 2026-12-08-agent-conversations-design.md) ----------

@@ -1982,7 +1982,7 @@ export const ko: Messages = {
       splitItem: '자르기',
       trimItem: '길이 조정',
     },
-    run: (agent: boolean, n: number, who: string, description: string) => `${agent ? '에이전트 실행' : '실행'} #${n} (${who}): ${description}`,
+    run: (agent: boolean, n: number, who: string, description: string) => (agent ? `에이전트 실행 #${n} (${who}): ${description}` : `${who}: ${description}`),
     edits: (n: number) => `편집 ${n}개`,
     empty: '아직 없어요.',
     undo: '실행 취소',
