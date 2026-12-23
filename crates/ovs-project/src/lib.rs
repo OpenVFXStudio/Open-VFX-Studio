@@ -25,6 +25,7 @@ pub mod schema;
 pub mod settings;
 pub mod sound;
 pub mod store;
+pub mod subtitles;
 pub mod timeline_copy;
 pub mod timemap;
 

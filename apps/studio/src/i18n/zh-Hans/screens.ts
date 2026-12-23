@@ -13,7 +13,7 @@ const timecode = (frame: number, fps: number): string => {
 
 type Screens =
   | 'app' | 'loading' | 'menu' | 'leaving' | 'saves' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
-  | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'usage'
+  | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'media' | 'usage'
   | 'record' | 'notices' | 'recovery' | 'jobs' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'updates' | 'windowButtons' | 'recording'
   | 'store' | 'errors' | 'chapters'
 
@@ -129,6 +129,8 @@ export const screens: Pick<Messages, Screens> = {
     split: '在播放头处分割',
     trimBefore: '波纹删除播放头之前的部分',
     trimAfter: '波纹删除播放头之后的部分',
+    freezeFrame: '定格画面',
+    saveFrame: '保存画面',
     transition: '添加默认转场',
     detach: '分离音频',
     link: '链接',
@@ -581,6 +583,17 @@ export const screens: Pick<Messages, Screens> = {
     areaHint: '在预览中移动方框或调整大小。',
   },
 
+  subtitles: {
+    bringIn: '导入字幕文件…',
+    fromFile: '导入文件',
+    save: '另存为字幕文件…',
+    saved: (name: string) => `已保存 ${name}。`,
+    beside: '字幕文件 (.srt)',
+    old: '这是较旧的文件，文字编码是猜测的。如果下面的文字不对，请选择其他编码。',
+    readAs: '文字编码',
+    letters: { korean: '韩语', japanese: '日语', chinese: '中文（简体）', 'chinese-traditional': '中文（繁体）', western: '西欧语言' },
+    add: '添加',
+  },
   drop: {
     noProject: '请先打开或新建项目，再把文件拖进来。',
   },
@@ -1114,6 +1127,11 @@ export const screens: Pick<Messages, Screens> = {
       NothingRecorded: '没有录制到任何内容。',
       Exists: '已有同名的内容。请换一个名称。',
       MissingTool: '这台电脑上的 OVS 缺少组件。请重新安装 Open VFX Studio。',
+      NoSubtitles: '该文件中没有 OVS 能读取的字幕。支持 SRT 和 WebVTT。',
+      NothingThere: '该位置没有画面：视频在此之前已结束。',
+      NothingToHold: '只能定格播放头处的视频片段。',
+      OldLetters: '该文件不是 Unicode 编码。请另存为 UTF-8 后重新导入。',
+      NoCaptions: '那里没有字幕。',
       NoEncoder: '此版本的 Windows 无法制作 MP4 视频。请在“Windows 设置 › 可选功能”中添加微软免费的媒体功能包，然后重启电脑。',
       NeedsModel: '需要一个尚未安装的模型。请在模型库中安装。',
       ModelNotInstalled: '需要一个尚未安装的模型。请在模型库中安装。',

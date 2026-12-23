@@ -1,5 +1,5 @@
-//! The five Windows functions behind [`crate::check`], declared by hand from Microsoft's documentation (wintrust.h,
-//! wincrypt.h). The only unsafe code in OVS.
+//! The five Windows functions behind [`crate::check`], and the one behind [`crate::decode`], declared by hand from
+//! Microsoft's documentation (wintrust.h, wincrypt.h, stringapiset.h). The only unsafe code in OVS.
 #![allow(unsafe_code)]
 use std::ffi::c_void;
 use std::fs::File;
@@ -191,4 +191,40 @@ fn signer_organisation(state: *mut c_void) -> Option<String> {
         return None;
     }
     String::from_utf16(&name[..n - 1]).ok()
+}
+
+#[link(name = "kernel32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn MultiByteToWideChar(
+        code_page: u32,
+        flags: u32,
+        bytes: *const u8,
+        len: i32,
+        wide: *mut u16,
+        size: i32,
+    ) -> i32;
+}
+
+pub fn decode(code_page: u32, bytes: &[u8]) -> Option<String> {
+    /// Bytes that are no letter there are an error, not a question mark.
+    const ERR_INVALID_CHARS: u32 = 8;
+    if bytes.is_empty() {
+        return Some(String::new());
+    }
+    let len = i32::try_from(bytes.len()).ok()?;
+    // No letter of these code pages takes more UTF-16 units than bytes.
+    let mut wide = vec![0u16; bytes.len()];
+    // SAFETY: `bytes` and `wide` live through the call, and the sizes given are theirs (the same number, checked above).
+    let n = unsafe {
+        MultiByteToWideChar(
+            code_page,
+            ERR_INVALID_CHARS,
+            bytes.as_ptr(),
+            len,
+            wide.as_mut_ptr(),
+            len,
+        )
+    };
+    let wide = wide.get(..usize::try_from(n).ok()?)?;
+    (!wide.is_empty()).then(|| String::from_utf16(wide).ok())?
 }

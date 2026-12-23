@@ -263,6 +263,8 @@ pub struct RenderOpts {
     /// What it is saved as, and whether the background stays transparent (stage 6 of the pro editor).
     pub format: ovs_render::Format,
     pub alpha: bool,
+    /// Its captions also as a file beside it, with the times of the part that is rendered.
+    pub subtitles: bool,
 }
 
 /// Where a waiting job goes: among those of its kind, or right before another in its lane (`None`: last).
@@ -1371,6 +1373,19 @@ impl ProjectService {
         .await
     }
 
+    /// Frame `at` of a sequence of `state`, to draw.
+    pub(crate) fn frame_of(&self, dir: &Path, state: Arc<State>, seq: &str, at: i64) -> FrameReq {
+        FrameReq {
+            project_dir: dir.to_path_buf(),
+            state,
+            sequence_id: seq.to_string(),
+            at,
+            width: None,
+            scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
+        }
+    }
+
     /// One composited frame as PNG bytes.
     pub async fn frame(
         &self,
@@ -1488,6 +1503,16 @@ impl ProjectService {
         if let (Some(p), true) = (part, opts.name_part) {
             out = ovs_render::part_file(&out, p, fps);
         }
+        // As they are now, like all of the video.
+        let subtitles = if opts.subtitles {
+            let part = part.map(|p| (p.start, p.end));
+            crate::subtitles::of_video(&state, sequence_id, part)?
+        } else {
+            None
+        };
+        if subtitles.is_some() {
+            out = crate::subtitles::free_pair(&out);
+        }
         let subject = out
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -1528,6 +1553,7 @@ impl ProjectService {
             }),
             format: (opts.format != ovs_render::Format::H264).then(|| opts.format.id().into()),
             alpha: opts.alpha,
+            subtitles: opts.subtitles,
         };
         let job_dir = jdir.clone();
         let job = self.jobs.add(
@@ -1563,6 +1589,14 @@ impl ProjectService {
                 })
                 .await;
                 let _ = drain.await;
+                // Before the journal lets go of it: a render cut off here is taken up again.
+                let beside = match (&r, subtitles) {
+                    (Ok(o), Some(text)) => {
+                        let file = crate::subtitles::beside_video(&o.out_file);
+                        Some(crate::export_otio::write_unique(&file, &text).await)
+                    }
+                    _ => None,
+                };
                 let (d, i) = (job_dir.clone(), ctx.id().to_string());
                 let cut = matches!(r, Err(ovs_render::RenderError::Cancelled));
                 let _ = tokio::task::spawn_blocking(move || {
@@ -1575,20 +1609,30 @@ impl ProjectService {
                 .await;
                 match r {
                     Ok(o) => {
-                        let mut r = json!({
+                        let mut done = json!({
                             "outFile": o.out_file.to_string_lossy(),
                             "chunks": o.chunks,
                             "resumed": o.resumed,
                             "seconds": seconds,
                         });
                         if let Some(l) = o.loudness {
-                            r["loudness"] = json!(l);
+                            done["loudness"] = json!(l);
                             // More than anyone hears: said, never kept quiet.
                             if l.target - l.lufs >= 0.5 {
-                                r["quieterBy"] = json!(((l.target - l.lufs) * 10.0).round() / 10.0);
+                                done["quieterBy"] = json!(((l.target - l.lufs) * 10.0).round() / 10.0);
                             }
                         }
-                        Ok(r)
+                        match beside {
+                            Some(Ok(file)) => done["subtitles"] = json!(file.to_string_lossy()),
+                            Some(Err(e)) => {
+                                return Err(JobError::failed(format!(
+                                    "The video is made ({}), but its subtitle file could not be written: {e}",
+                                    o.out_file.display()
+                                )));
+                            }
+                            None => {}
+                        }
+                        Ok(done)
                     }
                     Err(ovs_render::RenderError::Cancelled) => Err(JobError::Cancelled),
                     Err(ovs_render::RenderError::Media(e)) => Err(e.into()),
@@ -1652,6 +1696,7 @@ impl ProjectService {
                 .and_then(ovs_render::Format::parse)
                 .unwrap_or_default(),
             alpha: e.alpha,
+            subtitles: e.subtitles,
         };
         self.ready_folder(&e.out_file)?;
         let job = self.render(&e.sequence, &e.preset, &e.out_file, opts)?;

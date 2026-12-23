@@ -107,6 +107,8 @@ export const editorEs = {
     split: 'Dividir en el cabezal',
     trimBefore: 'Recortar el inicio hasta el cabezal',
     trimAfter: 'Recortar el final hasta el cabezal',
+    freezeFrame: 'Congelar fotograma',
+    saveFrame: 'Guardar fotograma',
     transition: 'Añadir la transición predeterminada',
     detach: 'Separar el sonido',
     link: 'Vincular',

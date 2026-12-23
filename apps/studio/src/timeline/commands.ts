@@ -21,6 +21,7 @@ import { focusTimeline } from './focus'
 import { redoLast, undoLast } from './interactions'
 import { addMarkerAtPlayhead, clearRange, nextMark, prevMark, setRangeIn, setRangeOut, toggleLoop } from './marks'
 import { putDefaultCut } from './cuts'
+import { clipToHold, freezeFrame, saveFrame } from './stills'
 import { canChangeTimelines, newTimeline, stepTimeline } from './timelines'
 import type { EditSwitch, Tool } from './tools'
 import { canExchange, exchangeWithFile } from './exchange'
@@ -137,6 +138,8 @@ export const COMMANDS = [
   { id: 'split', group: 'clip', timeline: true, title: (m) => m.commands.split, keys: ['s', 'mod+b'], enabled: act.canEdit, idle: (s) => !act.canSplit(s), run: act.split },
   { id: 'trimBefore', group: 'clip', timeline: true, title: (m) => m.commands.trimBefore, keys: ['q'], enabled: act.canEdit, idle: (s) => !act.overClip(s), run: () => act.trimHere('start') },
   { id: 'trimAfter', group: 'clip', timeline: true, title: (m) => m.commands.trimAfter, keys: ['w'], enabled: act.canEdit, idle: (s) => !act.overClip(s), run: () => act.trimHere('end') },
+  { id: 'freezeFrame', group: 'clip', timeline: true, title: (m) => m.commands.freezeFrame, keys: ['alt+f'], enabled: (s) => clipToHold(s) !== undefined, run: () => void freezeFrame() },
+  { id: 'saveFrame', group: 'clip', timeline: true, title: (m) => m.commands.saveFrame, keys: ['alt+s'], enabled: (s) => shows(s) && act.canEdit(s), run: () => void saveFrame() },
   { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
   { id: 'exchange', group: 'clip', timeline: true, title: (m) => m.pasted.exchange.command, enabled: canExchange, run: () => void exchangeWithFile() },
   { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },

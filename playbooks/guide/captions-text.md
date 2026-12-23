@@ -14,6 +14,13 @@ look of the whole track (`look`) or of one line (`lines[].look`): font, size, we
 width, align. A track with a look is drawn the same in the preview and the render, and long lines wrap (Korean between
 words); one without a look keeps the plain text of older projects. Change a look rather than writing a scene for subtitles.
 
+**Subtitle files** (.srt, .vtt): `set_captions({file})` brings one in as captions, on a track of its own (`atSec`: where its time 0
+lies). Use it for a file the user names or a transcript another program made; never retype its lines. `sure: false` in the
+answer means the file is old and its letters were guessed: when `first` is not real words, undo and give `encoding`. Out:
+`render` with `subtitles: true` puts `video.srt` beside `video.mp4`, `export_captions(path)` writes the file alone. When the
+user wants subtitles to switch on and off (YouTube, players), offer the file, and hide the caption track
+(`set_track` with `hidden: true`) if the words should not also be in the picture.
+
 **The word being said** (short-video style) is part of a look: `look: {spoken: "color" | "box" | "size", spokenColor?, reveal?}`; with
 `reveal` each word appears when it is said. Big and heavy reads best (`size` 72 to 110 at 1080p, `weight` 800, `outline` 7), a few
 words a line. It needs to know when each word is said. Captions made by `generate` with a speech model know it. For lines that

@@ -87,7 +87,7 @@ fn collect_scenes<'a>(
 }
 
 /// Writes `out` exclusively (create-new); on a name clash tries the next `-N`. Returns the path written.
-async fn write_unique(out: &Path, data: &str) -> io::Result<PathBuf> {
+pub(crate) async fn write_unique(out: &Path, data: &str) -> io::Result<PathBuf> {
     if let Some(dir) = out.parent() {
         tokio::fs::create_dir_all(dir).await?;
     }

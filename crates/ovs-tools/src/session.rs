@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::answers::{project_summary, short_job};
 use crate::models::{Unread, told};
 use crate::schema::validate;
+use crate::subtitles::is_subtitles;
 use crate::timeline::{
     add_seconds, add_tags, at_sec, blur_track, caption_track, chapters_told, locked_track_text,
     new_track, size_of,
@@ -1534,7 +1535,7 @@ fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 40] = [
+pub const READ_TOOLS: [&str; 41] = [
     "find_pauses",
     "measure_loudness",
     "list_luts",
@@ -1571,6 +1572,7 @@ pub const READ_TOOLS: [&str; 40] = [
     "cancel_job",
     "get_recipe",
     "export_otio",
+    "export_captions",
     "render",
     "export_queue",
     "list_recording_sources",
@@ -1668,7 +1670,9 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
         | "insert_gap" | "move_items" | "duplicate_items" | "copy_settings" | "replace_clip"
         | "detach_audio" | "set_marker" | "delete_marker" | "export_queue" | "move_to_folder"
         | "edit_folder" | "remove_media" | "relink_media" | "set_transition"
-        | "remove_transition" | "set_fade" => strict_keys(schema, args, &[]),
+        | "remove_transition" | "set_fade" | "export_captions" | "save_frame" => {
+            strict_keys(schema, args, &[])
+        }
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
             .and_then(|()| strict_keys(schema, args, &[])),
         "remove_noise" | "set_master" | "set_sound" | "set_ducking" | "mark_beats"
@@ -3055,6 +3059,13 @@ impl ToolSession {
                     .await
             }
             "import_media" => {
+                let paths = arg(a, "paths");
+                let mut paths = paths.as_array().into_iter().flatten().filter_map(Value::as_str);
+                if let Some(p) = paths.find(|p| is_subtitles(p)) {
+                    return Ok(fail(format!(
+                        "Invalid: {p} holds subtitles, not media: set_captions with file brings it in as captions."
+                    )));
+                }
                 let run = match self.pick_run(a) {
                     Ok(r) => r,
                     Err(m) => return Ok(fail(m)),
@@ -3270,6 +3281,8 @@ impl ToolSession {
                 })
                 .await
             }
+            "split_item" if a.contains_key("holdSec") => self.hold_frame(c, a).await,
+            "save_frame" => self.save_frame(c, a).await,
             "split_item" => {
                 self.item_tool(c, a, |seq, v, fps| {
                     json!({"op": "splitItem", "sequence": seq, "item": arg(a, "item"),
@@ -3444,7 +3457,9 @@ impl ToolSession {
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,
             "cut_range" => self.cut_range(c, a).await,
+            "set_captions" if a.contains_key("file") => self.import_captions(c, a).await,
             "set_captions" => self.set_captions(c, a).await,
+            "export_captions" => self.export_captions(c, a).await,
             "close_gap" => self.close_gap(c, a).await,
             "insert_gap" => self.insert_gap(c, a).await,
             "move_items" => self.move_items(c, a).await,
@@ -4578,7 +4593,7 @@ impl ToolSession {
             "render" => {
                 let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile"), "actor": self.actor()});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
-                for k in ["size", "quality", "format", "alpha"] {
+                for k in ["size", "quality", "format", "alpha", "subtitles"] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
                         body[k] = v.clone();
                     }
