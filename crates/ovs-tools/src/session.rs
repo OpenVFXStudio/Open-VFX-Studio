@@ -61,6 +61,15 @@ fn recovery_next(v: &Value) -> String {
         ));
     }
     for r in list("restored") {
+        if r["to"] == "asItIs" {
+            out.push(format!(
+                "A save of the project was cut off (a power cut can do this) and could not be finished: the project \
+                 opened as its files are, and the last edits may be missing. The list of that save is kept as {}. \
+                 Check the timeline (get_timeline) and tell the user.",
+                r["kept"].as_str().unwrap_or(""),
+            ));
+            continue;
+        }
         out.push(format!(
             "The project file {} was damaged (a power cut can do this) and was put back {}. The damaged file is kept as \
              {}. Check the timeline (get_timeline) and tell the user.",
@@ -5270,6 +5279,15 @@ mod tests {
         );
         assert!(said.contains("project.json was damaged"), "{said}");
         assert!(said.contains("later edits are lost"), "{said}");
+        let v = json!({ "restored": [
+            { "file": "C:/p/history/saving.json", "kept": "k3", "to": "asItIs" }
+        ] });
+        let said = recovery_next(&v);
+        assert!(
+            said.starts_with("A save of the project was cut off"),
+            "{said}"
+        );
+        assert!(said.contains("k3") && !said.contains("put back"), "{said}");
     }
 
     #[test]

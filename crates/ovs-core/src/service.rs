@@ -656,11 +656,17 @@ impl ProjectService {
             self.agent_work_changed(&g);
             g.locks.clear();
             g.index.clear();
-            g.dirty_seqs.clear();
-            g.dirty_project = false;
-            g.pending_history.clear();
-            g.saved_rev = g.rev;
+            // A save that was cut off and could not be ended now is done again, with what is edited from here on.
+            let (seqs, lines) = loaded.unsaved;
+            let unsaved = !seqs.is_empty() || !lines.is_empty();
+            g.dirty_seqs = seqs.into_iter().collect();
+            g.dirty_project = unsaved;
+            g.pending_history = lines;
+            g.saved_rev = g.rev - u64::from(unsaved);
             g.save_problem = None;
+            if unsaved {
+                self.schedule_save(&mut g);
+            }
             let rev = g.rev;
             self.bus.emit(&CoreEvent::Project { rev });
             self.bus.emit(&CoreEvent::History {
@@ -1832,9 +1838,8 @@ impl ProjectService {
             folder_there(&d)?;
             let store = Store::new(d);
             if proj || !q.is_empty() {
-                store.save(&s, &q)?;
+                return store.save_with(&s, &q, &l);
             }
-            // Last step: when it fails, none of `l` was kept (append_history cuts a torn write back).
             store.append_history(&l)
         })
         .await;

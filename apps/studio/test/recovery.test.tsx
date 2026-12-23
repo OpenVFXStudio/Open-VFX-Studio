@@ -87,6 +87,15 @@ describe('RecoveryNotice', () => {
     await waitFor(() => expect(posts()).toContain('/api/recovery/restored/seen'))
   })
 
+  it('says that a save was cut off when OVS could not finish it', async () => {
+    recovery = { crashes: [crash], renders: [], runs: [], restored: [{ file: 'C:\\p\\history\\saving.json', kept: 'k', to: 'asItIs' }] }
+    render(<RecoveryNotice />)
+    const n = await opened()
+    expect(n.querySelector('.notice-text')?.textContent).toBe('A save was cut off.')
+    const rows = within(n).getAllByRole('listitem').map((x) => x.textContent)
+    expect(rows).toEqual(['Check your last edits: some may be missing.'])
+  })
+
   it('has one main button at most, whatever a crash left', async () => {
     const rec = (id: string) => ({ id, dir: `C:\\rec\\${id}`, startedAt: 1765000000000, sources: ['screen'], bytes: 1 })
     const main = async () => [...(await opened()).querySelectorAll('button.primary')].map((b) => b.textContent)

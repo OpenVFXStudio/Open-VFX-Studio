@@ -708,6 +708,8 @@ export const screens: Pick<Messages, Screens> = {
     crashed: 'OVS 意外关闭。你的编辑已保存。',
     unfinished: '上次有任务中途停止。你的编辑已保存。',
     restored: '已恢复损坏的项目文件。',
+    cutSave: '上次保存中途中断。',
+    cutSaveCheck: '请检查最近的编辑，部分内容可能已丢失。',
     restoredLastSave: (file) => `“${file}”曾损坏，现已恢复，所有编辑都在。`,
     restoredLastOpened: (file) => `“${file}”曾损坏，现已恢复到上次打开时的状态，之后的编辑已丢失。`,
     showDamaged: '显示文件',

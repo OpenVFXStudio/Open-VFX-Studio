@@ -36,6 +36,8 @@ export const workJa: Pick<Messages, Part> = {
     crashed: 'OVS が予期せず終了しました。編集内容は保存されています。',
     unfinished: '前回、途中で止まった作業があります。編集内容は保存されています。',
     restored: '破損したプロジェクトファイルを復元しました。',
+    cutSave: '保存が途中で中断されました。',
+    cutSaveCheck: '最近の編集内容を確認してください。一部が失われている可能性があります。',
     restoredLastSave: (file) => `破損していた${mid(file)}を、すべての編集を含めて復元しました。`,
     restoredLastOpened: (file) => `破損していた${mid(file)}を、最後に開いた時点の状態に復元しました。それ以降の編集は失われました。`,
     showDamaged: 'ファイルを表示',

@@ -265,7 +265,7 @@ fn deletes_the_file_of_a_dirty_sequence_that_no_longer_exists() {
 }
 
 #[test]
-fn removing_a_sequence_a_crash_before_project_json_is_renamed_leaves_the_project_loadable() {
+fn removing_a_sequence_a_crash_before_project_json_is_renamed_is_ended_by_the_next_opening() {
     let t = Tmp::new();
     let mut store = t.store();
     store.init("Demo", CreateProjectOpts::default()).unwrap();
@@ -282,9 +282,10 @@ fn removing_a_sequence_a_crash_before_project_json_is_renamed_leaves_the_project
     assert!(err.to_string().contains("crash"), "{err}");
     store.hooks.before_rename = None;
     let again = store.load().unwrap().state;
-    assert!(again.project.sequence_ids.contains(&"q_extra".to_string()));
-    assert!(again.sequences.contains_key("q_extra"));
-    // the failed write left no temp file behind
+    assert!(!again.project.sequence_ids.contains(&"q_extra".to_string()));
+    assert!(!again.sequences.contains_key("q_extra"));
+    assert!(!ls(&t.dir.join("sequences")).contains(&"q_extra.json".to_string()));
+    // what it wrote beside has its name now
     assert!(ls(&t.dir).iter().all(|n| !n.ends_with(".tmp")));
 }
 

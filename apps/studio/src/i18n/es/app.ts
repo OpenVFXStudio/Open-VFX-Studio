@@ -15,6 +15,8 @@ export const appEs = {
     crashed: 'OVS se cerró de forma inesperada. Tus cambios están guardados.',
     unfinished: 'Algunas tareas se interrumpieron la última vez. Tus cambios están guardados.',
     restored: 'Se recuperó un archivo de proyecto dañado.',
+    cutSave: 'Un guardado quedó a medias.',
+    cutSaveCheck: 'Revisa tus últimos cambios: puede que falten algunos.',
     restoredLastSave: (file) => `${file} estaba dañado. Se recuperó con todos los cambios.`,
     restoredLastOpened: (file) => `${file} estaba dañado. Se recuperó como estaba al abrirlo por última vez; los cambios posteriores se perdieron.`,
     showDamaged: 'Mostrar archivo',
