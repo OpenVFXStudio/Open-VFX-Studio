@@ -765,6 +765,14 @@ export const en = {
     speedSection: 'Speed',
     speed: 'Speed',
     reverse: 'Reverse',
+    /** The frames in between of a slowed clip (panels/SmoothRow.tsx). `plain`: it is smooth, but this preview does not show it. */
+    smooth: {
+      title: 'Smooth',
+      hint: 'Makes the frames in between, so slow motion does not stutter.',
+      notYet: 'The frames for this speed are not made yet, so it still stutters.',
+      plain: 'With a mask or steadying it stutters here only. The exported video is smooth.',
+      exportNotYet: 'A smooth clip does not have all its frames yet. Switch Smooth off and on again in its Speed tab.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name: string) => `Add a key: ${name}`,
     removeKey: (name: string) => `Remove the key: ${name}`,
@@ -2107,6 +2115,9 @@ export const en = {
       'vfx-mask': (s: string) => `Mask: ${s}`,
       'vfx-remove': (s: string) => `Remove object: ${s}`,
       'vfx-upscale': (s: string) => `Upscale: ${s}`,
+      /** With a model, and with the file's own frames alone. */
+      smooth: (s: string) => `Smooth slow motion: ${s}`,
+      'smooth-own': (s: string) => `Smooth slow motion: ${s}`,
       'vfx-find': (s: string) => `Find: ${s}`,
       'vfx-preview': (s: string) => `Mask preview: ${s}`,
       chain: (s: string) => `Chain: ${s}`,

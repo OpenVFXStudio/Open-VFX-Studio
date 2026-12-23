@@ -223,6 +223,13 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     speedSection: '速度',
     speed: '速度',
     reverse: '倒放',
+    smooth: {
+      title: '流暢',
+      hint: '產生中間的影格，讓慢動作不再卡頓。',
+      notYet: '這個速度需要的影格還沒產生，所以看起來仍會卡頓。',
+      plain: '有遮罩或穩定畫面時，只有這裡看起來卡頓，匯出的影片是流暢的。',
+      exportNotYet: '有個開啟「流暢」的片段還缺少一些影格。請在它的「速度」裡關掉「流暢」，再重新開啟。',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `加入關鍵影格：${name}`,
     removeKey: (name) => `移除關鍵影格：${name}`,

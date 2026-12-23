@@ -357,6 +357,13 @@ export const editing: Editing = {
     speedSection: 'Tempo',
     speed: 'Tempo',
     reverse: 'Rückwärts',
+    smooth: {
+      title: 'Flüssig',
+      hint: 'Erzeugt die Zwischenbilder, damit die Zeitlupe nicht ruckelt.',
+      notYet: 'Die Bilder für dieses Tempo fehlen noch, deshalb ruckelt es noch.',
+      plain: 'Mit Maske oder Stabilisierung ruckelt es nur hier. Das exportierte Video ist flüssig.',
+      exportNotYet: 'Einem flüssigen Clip fehlen noch Bilder. Schalten Sie „Flüssig“ in seinem Tab „Tempo“ aus und wieder ein.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `Keyframe hinzufügen: ${name}`,
     removeKey: (name) => `Keyframe entfernen: ${name}`,

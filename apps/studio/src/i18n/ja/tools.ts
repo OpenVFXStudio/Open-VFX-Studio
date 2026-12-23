@@ -10,8 +10,8 @@ import { lead, mid } from './say'
 
 export const collectionJa: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング', 'remove-object': '物体の消去', 'upscale-video': '動画の高画質化' },
-    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする', 'remove-object': '動画から物体を消す', 'upscale-video': '動画をより大きく描き直す' },
+    cap: { 'clean-sound': 'ノイズ除去', 'track-points': '点のトラッキング', 'remove-object': '物体の消去', 'upscale-video': '動画の高画質化', 'frames-between': 'なめらかなスローモーション' },
+    ask: { 'clean-sound': '話し声からノイズを除去する', 'track-points': '動画の中の点をトラッキングする', 'remove-object': '動画から物体を消す', 'upscale-video': '動画をより大きく描き直す', 'frames-between': '2つのフレームの間のフレームを描く' },
     untried: 'この種類の PC では、まだ動作確認されていません。',
     tried: (work, card, date) => `動作確認済み: ${work} (${card}、${date})`,
     triedTook: (work, seconds, card, date) => `動作確認済み: ${work}、${seconds}秒 (${card}、${date})`,
@@ -62,6 +62,7 @@ export const needsJa: typeof needsEn = {
     detect: '言葉で指定した物体を探すモデルです。',
     'remove-object': '物体を消して、跡を自然に埋めるモデルです。',
     'upscale-video': '動画をより大きく細かく描き直すモデルです。',
+    'frames-between': '2つのフレームの間のフレームを描くモデルです。',
     'speech-to-text': '話し声を文字に起こすモデルです。',
     depth: '深度マップを作るモデルです。',
     pose: '体の関節を検出するモデルです。',

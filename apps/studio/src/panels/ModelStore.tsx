@@ -306,7 +306,7 @@ const SOURCES: Section[] = [{ id: 'all' }, { id: 'installed', source: 'installed
 const GROUPS = [
   { id: 'generate', caps: ['text-to-image', 'text-to-video', 'text-to-audio'] },
   { id: 'vfx', caps: ['segment', 'matte', 'remove-object', 'depth', 'track-points'] },
-  { id: 'quality', caps: ['upscale', 'upscale-video', 'interpolate'] },
+  { id: 'quality', caps: ['upscale', 'upscale-video', 'interpolate', 'frames-between'] },
   { id: 'audio', caps: ['speech-to-text', 'text-to-speech', 'music', 'clean-sound'] },
 ] as const
 

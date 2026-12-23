@@ -472,6 +472,8 @@ export const work: Pick<
       'vfx-mask': (s) => `遮罩：${s}`,
       'vfx-remove': (s) => `移除物件：${s}`,
       'vfx-upscale': (s) => `提升畫質：${s}`,
+      smooth: (s) => `流暢慢動作：${s}`,
+      'smooth-own': (s) => `流暢慢動作：${s}`,
       'vfx-find': (s) => `尋找：${s}`,
       'vfx-preview': (s) => `遮罩預覽：${s}`,
       chain: (s) => `連續工作：${s}`,

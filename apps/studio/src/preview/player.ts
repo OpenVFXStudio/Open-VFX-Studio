@@ -4,13 +4,14 @@
 import type { CSSProperties } from 'react'
 import { resolveTimeline, type Layer, type LayerMask } from '@ovs/project/resolve'
 import { layerPagePropsAt, layerShapesAt, layerValuesAt, type FrameValues, type PageProps, type ShapeAt } from '@ovs/project/values'
-import { pictureReach, rampGain, sequenceEdges, soundReach, type Edges, type LayerCut } from '@ovs/project/cuts'
+import { pictureReach, pictureSpan, rampGain, sequenceEdges, soundReach, type Edges, type LayerCut } from '@ovs/project/cuts'
 import { itemEnd, wordAt, type Blend, type CaptionLook, type Chroma, type ClipItem, type Color, type PageEffect, type Project, type Sequence, type Steady } from '@ovs/project'
 import { CURVE_KEYS, WHEEL_KEYS } from '@ovs/project/grade'
 import { isKeyed } from '@ovs/project/keys'
 import { ducksDb, mixMatrix, toneOf, withoutNoise, type Matrix } from '@ovs/project/sound'
-import { isReverse, keyTime, rate, shownFrame } from '@ovs/project/timemap'
+import { clipSpeedMap, isReverse, keyTime, rate, shownFrame, type SpeedMap } from '@ovs/project/timemap'
 import type { Ducking } from '../sound/ducking'
+import { firstOf } from '../smooth/made'
 import { useBefore } from '../sound/before'
 import { useStudio } from '../store'
 import { captionShift } from '../words/stack'
@@ -77,7 +78,13 @@ export type LayerSpeed = {
   sourceSec: number
   /** What the clip's media is made from besides its request (project fps, the asset's file): a new one is new media. */
   version: string
+  /** Smooth slow motion: what to ask for its file, and once that is made and its sound is there without it, the file. It has a
+   *  picture for every frame of the timeline, turned round already: the layer plays at rate 1. */
+  smooth?: { request: string; version: string; file?: SmoothFile }
 }
+/** `at`: the second of the file to show, which is second `source` of the source; `rate`: seconds of source that pass in one of
+ *  the file there (below 0: backwards). */
+type SmoothFile = { path: string; at: number; source: number; rate: number }
 /** What the mixer does to the layer's sound (stage 4; soundGraph.ts): the track of the open sequence it is on, and its
  *  strips as one mix (left out when they change nothing). */
 type Mixed = { track: string; mix?: Matrix }
@@ -232,8 +239,8 @@ export function framesPast(frame: number): number {
 }
 
 /** How an element's time is source time: `base + sign * currentTime` (a masked proxy is shifted; a reversed proxy runs
- *  backwards from the range's last frame). */
-export type Clock = { base: number; sign: 1 | -1 }
+ *  backwards from the range's last frame, a smooth one as slowly as its clip). */
+export type Clock = { base: number; sign: number }
 
 /** Playing video elements by item id with their clocks (Preview's Media fills it), so a linked copy, and its effect
  *  host's video, can follow its original's clock. */
@@ -259,12 +266,14 @@ export type MediaTiming = { at: number; play: number; clock: Clock; stepped: boo
 /**
  * The second of its file a video layer's element shows, for the file it plays: `asset` (the asset or its proxy),
  * `masked` (the masked preview proxy, which starts at the mask's first second: shifted by it) or `reversed` (the
- * reversed proxy, which counts its own time, `mediaSec`, back from the range's last frame). A reversed clip playing
+ * reversed proxy, which counts its own time, `mediaSec`, back from the range's last frame) or `smooth`. A reversed clip playing
  * the asset (no reversed proxy yet, or masked or steadied) is `stepped`: seeked to its source frame on every frame, never played.
  * One rule for the clip's own <video> (Preview's VideoLayer) and the effect host's video (`effectTiming`).
  */
-export function mediaTiming(l: Extract<PlayerLayer, { type: 'video' }>, file: 'asset' | 'masked' | 'reversed' | 'steadied', fps: number): MediaTiming {
+export function mediaTiming(l: Extract<PlayerLayer, { type: 'video' }>, file: 'asset' | 'masked' | 'reversed' | 'steadied' | 'smooth', fps: number): MediaTiming {
   const reverse = l.speed?.reverse ? l.speed : null
+  const smooth = file === 'smooth' ? l.speed?.smooth?.file : undefined
+  if (smooth) return { at: smooth.at, play: smooth.at, clock: { base: smooth.source - smooth.rate * smooth.at, sign: smooth.rate }, stepped: false }
   if (file === 'reversed' && reverse) return { at: l.mediaSec, play: l.playSec, clock: { base: (reverse.out - 1) / fps, sign: -1 }, stepped: !!l.held }
   const shift = file === 'masked' && l.mask ? l.mask.fromSec : file === 'steadied' && l.steady ? l.steady.from / fps : 0
   return { at: (reverse ? reverse.sourceSec : l.mediaSec) - shift, play: l.playSec - shift, clock: { base: shift, sign: 1 }, stepped: !!reverse || !!l.held }
@@ -276,7 +285,7 @@ export function mediaTiming(l: Extract<PlayerLayer, { type: 'video' }>, file: 'a
  */
 export function effectTiming(l: PlayerLayer, fps: number): MediaTiming | null {
   if (l.type !== 'video' || l.effectSource?.kind !== 'video') return null
-  return mediaTiming(l, l.steady ? 'steadied' : l.mask ? 'masked' : l.speed?.reverse ? 'reversed' : 'asset', fps)
+  return mediaTiming(l, l.speed?.smooth?.file ? 'smooth' : l.steady ? 'steadied' : l.mask ? 'masked' : l.speed?.reverse ? 'reversed' : 'asset', fps)
 }
 
 // The media the core has made (masked and reversed proxies, speed WAVs) as one version, so a layer's `effectSource`
@@ -382,6 +391,9 @@ export function speedRequest(l: PlayerLayer): string | null {
   return null
 }
 
+const smoothRequest = (asset: string, m: SpeedMap, shown: { from: number; to: number }): string =>
+  `/api/speed/smooth?asset=${encodeURIComponent(asset)}&speed=${encodeURIComponent(JSON.stringify(m.speed))}&from=${m.from}&cut=${m.cut}&start=${shown.from}&end=${shown.to}`
+
 /** The sound the core makes for a clip with a tone, as the Sound tab asks for it; null without one. */
 export function clipSoundRequest(project: Project, sequence: Sequence, clip: ClipItem): { request: string; version: string } | null {
   if (!toneOf(clip.sound)) return null
@@ -428,7 +440,8 @@ function effectSourceOf(l: Extract<PlayerLayer, { type: 'video' | 'image' }>, pr
   // A keyed clip: its picture is cut out here, on its way to the host.
   if (l.type === 'image' || l.chroma) return { kind: 'bitmap' }
   let path: string | null | undefined
-  if (l.steady) path = l.speed?.reverse ? null : speedReady.get(speedKey(steadyRequest(l)!, l.steady.version))
+  if (l.speed?.smooth?.file) path = l.speed.smooth.file.path
+  else if (l.steady) path = l.speed?.reverse ? null : speedReady.get(speedKey(steadyRequest(l)!, l.steady.version))
   else if (l.mask) path = l.speed?.reverse ? null : maskedReady.get(maskRequest(l))
   else if (l.speed?.reverse) path = speedReady.get(speedKey(speedRequest(l)!, l.speed.version))
   else path = proxy
@@ -639,6 +652,12 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
   const rated: Rated = { rate: 1, playSec: mediaSec }
   const version = soundVersion(project, s.assetId, tone?.clean)
   const seq = found ? sequences.get(found.sequence) : undefined
+  // Smooth slow motion. A masked or steadied clip's files are made of its source as it is: here it plays those, the export is
+  // smooth all the same.
+  const own = map && found?.clip.smooth && !l.mask && !l.steady ? clipSpeedMap(found.clip) : null
+  const smooth = own && found ? { request: smoothRequest(s.assetId, own, pictureSpan(found.clip, edges(seq, l.itemId))), version } : undefined
+  const smoothPath = smooth && speedReady.get(speedKey(smooth.request, smooth.version))
+  const smoothFrom = smoothPath ? firstOf(smoothPath) : null
   // Past its footage (a transition) the nearest frame stands still.
   const hold = l.hold
   const within = (f: number): number => (hold ? Math.min(hold.to - 1, Math.max(hold.from, f)) : f)
@@ -662,13 +681,13 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     mediaSec = reverse ? (clip.out - 1 - shown) / fps : sourceSec
     rated.playSec = reverse ? (clip.out - 1 - kt) / fps : kt / fps
     rated.rate = rate(map.speed, map.cut + t)
-    rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version: reverse ? `${version}${made}` : version }
+    rated.speed = { reverse, ramp, item: l.itemId, asset: s.assetId, in: clip.in, out: clip.out, wav: ramp || reverse, sourceSec, version: reverse ? `${version}${made}` : version, ...(smooth ? { smooth } : {}) }
   }
   // A keyed volume follows the playhead (the render ramps it every 10 ms; the preview sets it per frame).
   const volume = dbToVolume(base.values.volumeDb + ducksDb(sound?.ducks, (q, t) => src.ducking?.[q]?.[t], frame)) * rampGain(sound?.ramps, frame)
   const strip = mixed(all, l, sound, sequences.get(currentSequence))
-  // The sound the core makes for the clip: a speed clip's through its map, a clip's with its tone.
-  const speedSound = found && (tone || rated.speed?.wav) ? { sequence: found.sequence, item: l.itemId, map: soundMap(project, found.clip, edges(seq, l.itemId), before), version, ...(before ? { before } : {}) } : undefined
+  // The sound the core makes for the clip: a speed clip's through its map (a smooth file has none), a clip's with its tone.
+  const speedSound = found && (tone || rated.speed?.wav || (smoothFrom !== null && s.hasAudio)) ? { sequence: found.sequence, item: l.itemId, map: soundMap(project, found.clip, edges(seq, l.itemId), before), version, ...(before ? { before } : {}) } : undefined
   const toned = !!speedSound && speedReady.has(speedKey(soundRequest(speedSound), version))
   if (l.kind === 'audio') {
     if (found && speedSound && (toned || rated.speed?.wav)) {
@@ -696,8 +715,15 @@ function assetLayer(l: Layer, s: FileSource, frame: number, src: LayerSource, al
     const grid = Math.max(1, Math.round(STEADY_GRID_SEC * fps))
     extra.steady = { ...l.steady, from: Math.floor(a / grid) * grid, to: Math.min(asset.durationFrames, Math.ceil(b / grid) * grid), version }
   }
-  if (tone && toned) rated.made = true
+  if ((tone || smoothFrom !== null) && toned) rated.made = true
   if (s.hasAudio && (!sound || rated.held)) extra.silent = true
+  // Until its sound is there the clip plays as it is.
+  if (map && smooth && smoothFrom !== null && rated.speed && (!s.hasAudio || extra.silent || toned || rated.speed.wav)) {
+    const at = map.cut + (frame - l.start)
+    rated.speed.smooth = { ...smooth, file: { path: smoothPath!, at: (at - smoothFrom) / fps, source: keyTime(map, frame - l.start) / fps, rate: rated.rate * (rated.speed.reverse ? -1 : 1) } }
+    rated.rate = 1
+    delete rated.held
+  }
   const graded: Graded = gradesColour(l.color) || (l.effects ?? []).some((e) => e.effect === 'flash') ? { graded: true } : {}
   // Where the layer is in its clip: the frames it starts after the clip's first (`cut`; the resolved window may start
   // inside the clip), and the key time there (as `layerValuesAt` reads keys).

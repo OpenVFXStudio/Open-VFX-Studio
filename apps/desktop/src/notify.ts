@@ -103,6 +103,8 @@ const GROUPS: Record<string, Kind | 'chain'> = {
   steady: 'made',
   follow: 'made',
   'clean-sound': 'made',
+  smooth: 'made',
+  'smooth-own': 'made',
   chain: 'chain',
   'install-model': 'installs',
   'install-addon': 'installs',

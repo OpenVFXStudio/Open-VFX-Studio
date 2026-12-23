@@ -9,7 +9,7 @@ import { useStudio } from '../store'
 
 type Model = { id: string; name: string }
 /** The jobs' installed models, the one that would do it first. */
-export type JobModels = Partial<Record<'remove-object' | 'cut-out' | 'upscale-video', Model[]>>
+export type JobModels = Partial<Record<'remove-object' | 'cut-out' | 'upscale-video' | 'frames-between', Model[]>>
 
 export function useJobModels(): [JobModels, (job: keyof JobModels, model: string) => void] {
   const m = useT()

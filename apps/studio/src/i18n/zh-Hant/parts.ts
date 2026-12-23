@@ -134,6 +134,7 @@ export const needs: typeof needsEn = {
     detect: '能依文字描述找出物件的模型。',
     'remove-object': '能抹掉物件並補上背景的模型。',
     'upscale-video': '能把影片畫得更大、更細緻的模型。',
+    'frames-between': '能畫出兩個影格之間畫面的模型。',
     'speech-to-text': '能把語音轉成文字的模型。',
     depth: '能製作深度圖的模型。',
     pose: '能找出身體關節的模型。',
@@ -351,8 +352,8 @@ export const alerts: typeof alertsEn = {
 
 export const collection: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'upscale-video': '影片畫質提升' },
-    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'upscale-video': '把影片畫得更大' },
+    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'upscale-video': '影片畫質提升', 'frames-between': '流暢慢動作' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'upscale-video': '把影片畫得更大', 'frames-between': '畫出兩個影格之間的畫面' },
     untried: '還沒有在這類電腦上試過。',
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,

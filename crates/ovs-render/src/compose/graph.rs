@@ -22,6 +22,7 @@ use crate::caption_stack::shift_of;
 use crate::captions::{CaptionFile, key_of};
 use crate::effects::EffectFile;
 use crate::js::{js_num, js_round};
+use crate::smooth::Smoothed;
 use crate::speed_media::frame_pts;
 use ovs_media::{GridRead, grid_read};
 

@@ -2367,16 +2367,57 @@ impl ToolSession {
             Ok(x) => x,
             Err(e) => return Ok(e),
         };
-        self.speed_edit(
-            c,
-            a,
-            &seq,
-            &id,
-            &item,
-            version,
-            ("speed", a.get("speed").unwrap_or(&Value::Null)),
-        )
-        .await
+        let smooth = a.get("smooth").and_then(Value::as_bool);
+        let speed = a.get("speed");
+        if smooth.is_some() && speed.is_none() {
+            return self.smooth(c, a, &seq, &id, smooth == Some(true)).await;
+        }
+        let given = speed.unwrap_or(&Value::Null);
+        let done = self
+            .speed_edit(c, a, &seq, &id, &item, version, ("speed", given))
+            .await?;
+        let (Some(on), None | Some(false)) = (smooth, done.is_error) else {
+            return Ok(done);
+        };
+        // The speed is set: what becomes of the smooth part is told beside it, a refusal too.
+        let read = |r: &CallToolResult| -> String {
+            let texts = r.content.iter().filter_map(|c| c.as_text());
+            texts.map(|t| t.text.as_str()).collect()
+        };
+        let Ok(mut out) = serde_json::from_str::<Value>(&read(&done)) else {
+            return Ok(done);
+        };
+        match self.smooth(c, a, &seq, &id, on).await {
+            Ok(r) if r.is_error == Some(true) => out["smoothError"] = json!(read(&r)),
+            Ok(r) => out["smooth"] = serde_json::from_str(&read(&r)).unwrap_or(Value::Null),
+            Err(e) => out["smoothError"] = json!(read(&error_result(&e))),
+        }
+        Ok(json_result(&out))
+    }
+
+    /// Smooth of `set_speed`: a job that makes the frames in between, or `{applied}` when there is nothing to make.
+    async fn smooth<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        seq: &str,
+        id: &str,
+        on: bool,
+    ) -> Result<CallToolResult, ClientError> {
+        let mut body =
+            json!({ "sequence": seq, "items": [id], "on": on, "actor": self.actor() });
+        match self.pick_run(a) {
+            Ok(Some(r)) => body["runId"] = json!(r),
+            Ok(None) => {}
+            Err(m) => return Ok(fail(m)),
+        }
+        match c.request("POST", "/api/smooth", Some(&body)).await {
+            Ok(v) => Ok(json_result(&short_job(v))),
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => {
+                Ok(fail(refusal(&e)))
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// The one speed edit behind `set_speed` and `set_keys speed`. `given` is a number or `[{atSec, value, ease?}]`

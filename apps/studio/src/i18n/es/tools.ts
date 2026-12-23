@@ -13,6 +13,7 @@ export const needsEs: Messages['needs'] = {
     detect: 'Un modelo que busca objetos a partir de palabras.',
     'remove-object': 'Un modelo que borra un objeto de la imagen.',
     'upscale-video': 'Un modelo que dibuja un video más grande y con más detalle.',
+    'frames-between': 'Un modelo que dibuja los fotogramas entre dos fotogramas.',
     'speech-to-text': 'Un modelo que pasa la voz a texto.',
     depth: 'Un modelo que crea un mapa de profundidad.',
     pose: 'Un modelo que encuentra las articulaciones del cuerpo.',
@@ -128,9 +129,9 @@ export const noiseEs: Messages['noise'] = {
 }
 
 export const collectionEs: Messages['collection'] = {
-  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos', 'remove-object': 'Quitar objetos', 'upscale-video': 'Más resolución de video' },
+  cap: { 'clean-sound': 'Quitar ruido', 'track-points': 'Seguir puntos', 'remove-object': 'Quitar objetos', 'upscale-video': 'Más resolución de video', 'frames-between': 'Cámara lenta fluida' },
   // Inside modelStore.askAgentFor: "Busca un modelo que …".
-  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video', 'remove-object': 'quite objetos de un video', 'upscale-video': 'dibuje videos más grandes' },
+  ask: { 'clean-sound': 'quite el ruido de la voz', 'track-points': 'siga puntos en un video', 'remove-object': 'quite objetos de un video', 'upscale-video': 'dibuje videos más grandes', 'frames-between': 'dibuje los fotogramas entre dos fotogramas' },
   untried: 'Aún no se ha probado en este tipo de equipo.',
   tried: (work, card, date) => `Probado: ${work} (${card}, ${date})`,
   triedTook: (work, seconds, card, date) => `Probado: ${work}, ${seconds} s (${card}, ${date})`,

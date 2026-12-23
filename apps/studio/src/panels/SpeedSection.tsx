@@ -9,6 +9,7 @@ import { useT } from '../i18n'
 import { plainRefusal } from '../errors'
 import { useStudio } from '../store'
 import { KeyedRow } from './KeyedRow'
+import { SmoothRow } from './SmoothRow'
 
 /** Speed as shown, 10 %..1600 % in size; the slider stops at 400 % (typed values go to 1600). */
 const SPEED = { min: 10, max: 400, step: 1, factor: 100, lo: 10, hi: 1600 }
@@ -78,14 +79,11 @@ export function SpeedRows({ sequence, item, playhead, onItem, held }: { sequence
         keyFrameNow={() => speedKeyFrame(item, useStudio.getState().playhead - item.start)}
       />
       {/* On the rows' grid: under the slider, its label cell left empty. */}
-      <div className="prop-row">
-        <span className="prop-label" aria-hidden="true" />
-        <div className="prop-toggles">
-          <button type="button" aria-pressed={rev} className={rev ? 'prop-toggle on' : 'prop-toggle'} disabled={held} onClick={() => send(reversed)}>
-            {m.properties.reverse}
-          </button>
-        </div>
-      </div>
+      <SmoothRow sequence={sequence} item={item} held={held}>
+        <button type="button" aria-pressed={rev} className={rev ? 'prop-toggle on' : 'prop-toggle'} disabled={held} onClick={() => send(reversed)}>
+          {m.properties.reverse}
+        </button>
+      </SmoothRow>
     </>
   )
 }

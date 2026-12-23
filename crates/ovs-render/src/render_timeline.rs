@@ -43,6 +43,7 @@ use crate::render_work::{ChunkWork, Meter, RenderWork, SoundWork};
 use crate::scene::{
     RenderError, SceneBrowser, SceneRenderReq, prepare_scene, render_prepared, sha,
 };
+use crate::smooth::{SmoothReq, Smoothed};
 use crate::speed_media::{
     MediaHold, ReverseRun, reversed_cached, reversed_file_run, reversed_path,
 };

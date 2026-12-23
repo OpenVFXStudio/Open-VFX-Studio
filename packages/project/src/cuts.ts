@@ -293,6 +293,15 @@ export function pictureParts(item: CutItem, e: Edges): PicturePart[] {
   ]
 }
 
+/** The frames of a clip its picture is on screen, counted from its start (`to` not included), those of its transitions
+ *  among them. The Rust `picture_span`. */
+export function pictureSpan(item: CutItem, e: Edges | undefined): { from: number; to: number } {
+  const parts = e ? pictureParts(item, e) : []
+  const own = { from: 0, to: itemEnd(item) - item.start }
+  if (parts.length === 0) return own
+  return { from: Math.min(own.from, parts[0]!.start - item.start), to: Math.max(own.to, parts[parts.length - 1]!.end - item.start) }
+}
+
 /** The picture's fades, in frames of the sequence. */
 export function pictureRamps(item: CutItem, e: Edges): Ramp[] {
   const end = itemEnd(item)

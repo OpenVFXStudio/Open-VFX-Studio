@@ -103,6 +103,13 @@ export const editorJa: Pick<Messages, Part> = {
     speedSection: '速度',
     speed: '速度',
     reverse: '逆再生',
+    smooth: {
+      title: 'なめらか',
+      hint: '間のフレームを作り、スローモーションのカクつきをなくします。',
+      notYet: 'この速度のフレームはまだ作られていないため、カクついて見えます。',
+      plain: 'マスクや手ブレ補正があると、ここでだけカクついて見えます。書き出した動画はなめらかです。',
+      exportNotYet: '「なめらか」をオンにしたクリップに、まだ作られていないフレームがあります。「速度」タブで「なめらか」をオフにしてから、もう一度オンにしてください。',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `キーフレームを追加: ${name}`,
     removeKey: (name) => `キーフレームを削除: ${name}`,

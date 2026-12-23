@@ -80,6 +80,7 @@ pub fn holds_the_card(kind: &str) -> bool {
             | "vfx-mask"
             | "vfx-remove"
             | "vfx-upscale"
+            | "smooth"
             | "control-make"
             | "control-reference"
             | "clean-sound"

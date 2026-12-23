@@ -718,6 +718,13 @@ export const editorEs = {
     speedSection: 'Velocidad',
     speed: 'Velocidad',
     reverse: 'Al revés',
+    smooth: {
+      title: 'Fluido',
+      hint: 'Crea los fotogramas intermedios para que la cámara lenta no vaya a tirones.',
+      notYet: 'Aún no están creados los fotogramas para esta velocidad, así que todavía va a tirones.',
+      plain: 'Con una máscara o estabilización, solo va a tirones aquí. El video exportado es fluido.',
+      exportNotYet: 'A un clip fluido aún le faltan fotogramas. Desactiva y vuelve a activar Fluido en su pestaña Velocidad.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `Añadir fotograma clave: ${name}`,
     removeKey: (name) => `Eliminar fotograma clave: ${name}`,
