@@ -2019,6 +2019,7 @@ export const fr: Messages = {
     nextFrame: 'Image suivante',
     loopAll: 'Lire toute la vidéo en boucle',
     loopRange: 'Lire la plage en boucle',
+    speed: 'Vitesse de lecture',
     volume: 'Volume',
     mute: 'Couper le son',
     unmute: 'Rétablir le son',

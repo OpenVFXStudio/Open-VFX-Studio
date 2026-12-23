@@ -464,6 +464,7 @@ export const appEs = {
     previousFrame: 'Fotograma anterior',
     nextFrame: 'Fotograma siguiente',
     loopAll: 'Repetir todo el video',
+    speed: 'Velocidad de reproducción',
     loopRange: 'Repetir el rango',
     volume: 'Volumen',
     mute: 'Silenciar',

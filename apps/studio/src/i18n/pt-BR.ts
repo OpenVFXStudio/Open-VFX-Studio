@@ -2005,6 +2005,7 @@ export const ptBR: Messages = {
     nextFrame: 'Próximo quadro',
     loopAll: 'Repetir o vídeo inteiro',
     loopRange: 'Repetir o intervalo',
+    speed: 'Velocidade de reprodução',
     volume: 'Volume',
     mute: 'Silenciar',
     unmute: 'Ativar som',

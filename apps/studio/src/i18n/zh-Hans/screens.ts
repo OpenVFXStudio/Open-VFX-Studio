@@ -783,6 +783,7 @@ export const screens: Pick<Messages, Screens> = {
     nextFrame: '下一帧',
     loopAll: '循环播放整个视频',
     loopRange: '循环播放范围',
+    speed: '播放速度',
     volume: '音量',
     mute: '静音',
     unmute: '取消静音',

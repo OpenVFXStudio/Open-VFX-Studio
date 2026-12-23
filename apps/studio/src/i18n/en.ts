@@ -2139,6 +2139,8 @@ export const en = {
     loopAll: 'Loop the whole video',
     loopRange: 'Loop the range',
     volume: 'Volume',
+    /** How fast the preview plays (the choice beside Play). */
+    speed: 'Playback speed',
     mute: 'Mute',
     unmute: 'Unmute',
     /** Said next to the transport when Play, a frame step or a playhead move is refused while the control editor is open. */

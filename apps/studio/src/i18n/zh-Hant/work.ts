@@ -511,6 +511,7 @@ export const work: Pick<
     previousFrame: '上一個影格',
     nextFrame: '下一個影格',
     loopAll: '循環播放整部影片',
+    speed: '播放速度',
     loopRange: '循環播放範圍',
     volume: '音量',
     mute: '靜音',
