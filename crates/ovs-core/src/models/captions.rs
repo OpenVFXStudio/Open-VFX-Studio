@@ -640,8 +640,12 @@ pub(crate) fn place(
             open().find(had).or_else(|| open().next())
         }
     };
-    let ask = by_agent && at.typed.is_none() && found.is_none();
-    if ask && !typed.is_empty() {
+    let meets = |i: &Item| {
+        let over = |l: &Placed| l.start < i.end() && l.start + l.len > i.start();
+        typed.contains(&i.id()) && wanted.iter().any(over)
+    };
+    let mut there = seq.tracks.iter().flat_map(|t| &t.items);
+    if by_agent && at.typed.is_none() && there.any(meets) {
         return only_lines(&format!(
             "{} there that somebody typed or changed. Ask the user, then generate again with typed: \"replace\" (the new captions take their place) or \"newTrack\" (both stay).",
             match typed.len() {
