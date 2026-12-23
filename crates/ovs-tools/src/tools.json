@@ -432,7 +432,7 @@
   },
   {
     "name": "end_run",
-    "description": "Ends a run: the one named by runId, or the only open one. When the main sequence has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
+    "description": "Ends a run: the one named by runId, or the only open one. When its timeline has places with no picture, the answer has `black`: {gaps: [{startSec, endSec}], more?, note}.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
