@@ -177,8 +177,8 @@ in front of your titles. These use models from the library; green screen and mas
 - **To edit by hand:** Windows 10 or 11 (64-bit, x64). No graphics card, account or model.
 - **To have an agent edit:** the agent's own account. Claude Code needs a paid Claude plan or an API key; a free Claude account does
   not include it. Codex works with a ChatGPT account, and how much you can use depends on your plan.
-- **To use AI models:** room on your disk. The first one also brings Python and PyTorch, about 3.5 GB. After that, for
-  example, Whisper (captions from speech) takes 5 GB and Z-Image Turbo (pictures) up to 33 GB. OVS shows a model's size and
+- **To use AI models:** room on your disk. The first one also brings Python and PyTorch: about 3 GB to download, 5 GB on
+  your disk. After that, for example, Whisper (captions from speech) takes 1.6 GB and Z-Image Turbo (pictures) up to 33 GB. OVS shows a model's size and
   whether it runs on your PC before you install it.
 
 ## 🚀 Get started
