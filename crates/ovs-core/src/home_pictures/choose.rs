@@ -14,6 +14,8 @@ struct Look {
     light: f64,
     contrast: f64,
     detail: f64,
+    /// 0: smeared by movement or out of focus.
+    sharp: f64,
 }
 
 fn look(s: &Shot) -> Look {
@@ -25,15 +27,23 @@ fn look(s: &Shot) -> Look {
     let n = grey.len().max(1) as f64;
     let light = grey.iter().sum::<f64>() / n;
     let contrast = (grey.iter().map(|v| (v - light).powi(2)).sum::<f64>() / n).sqrt();
-    let steps = grey.chunks(s.wide.max(1)).flat_map(|row| {
-        let ahead = row.iter().skip(1);
-        row.iter().zip(ahead).map(|(a, b)| (a - b).abs())
-    });
-    let detail = steps.sum::<f64>() / n;
+    let steps = |apart: usize| {
+        let of_a_row = grey.chunks(s.wide.max(1)).flat_map(|row| {
+            let ahead = row.iter().skip(apart);
+            row.iter().zip(ahead).map(|(a, b)| (a - b).abs())
+        });
+        let (sum, pairs) = of_a_row.fold((0.0, 0.0f64), |(s, k), d| (s + d, k + 1.0));
+        sum / pairs.max(1.0)
+    };
+    let detail = steps(1);
+    // An edge is there at once; a smeared one takes several pixels, so four of them differ about four times as much as one.
+    // Real pictures at this size: 0.38 to 0.47, an explosion in full movement 0.32.
+    let sharp = ((detail / steps(4).max(1e-9) - 0.25) / 0.15).clamp(0.0, 1.0);
     Look {
         light,
         contrast,
         detail,
+        sharp,
     }
 }
 
@@ -51,7 +61,7 @@ impl Look {
         let light = (1.0 - (self.light - 0.45).abs() / 0.45).clamp(0.0, 1.0);
         let contrast = (self.contrast / 0.22).min(1.0);
         let detail = (self.detail / 0.04).min(1.0);
-        0.4 * light + 0.35 * contrast + 0.25 * detail
+        (0.4 * light + 0.35 * contrast + 0.25 * detail) * (0.6 + 0.4 * self.sharp)
     }
 }
 
@@ -124,6 +134,23 @@ mod tests {
             .map(|i| [if i / 4 % 2 == 0 { light } else { light + apart }; 3])
             .collect();
         Shot { at, wide: 64, px }
+    }
+
+    /// Smeared by movement: as light and as strong as the sharp one, or a little stronger, and yet not the cover.
+    #[test]
+    fn a_blurred_picture_is_not_the_cover_when_a_sharp_one_is_there() {
+        let blurred: Vec<[u8; 3]> = (0..64 * 36)
+            .map(|i| {
+                [(110.0 + 90.0 * (f64::from(i % 64) / 64.0 * std::f64::consts::TAU).sin()) as u8; 3]
+            })
+            .collect();
+        let sharp: Vec<[u8; 3]> = (0..64 * 36)
+            .map(|i| [if (i / 2) % 2 == 0 { 90 } else { 150 }; 3])
+            .collect();
+        let of = |at, px| Shot { at, wide: 64, px };
+        let (b, s) = (of(0, blurred), of(10, sharp));
+        assert!(look(&b).sharp < 0.2 && look(&s).sharp > 0.9);
+        assert_eq!(choose(&[b, s], None).unwrap().0, 1);
     }
 
     #[test]

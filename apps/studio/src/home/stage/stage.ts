@@ -7,7 +7,7 @@ import { layout as blocks } from '../glyphs'
 import { lightOf, mood, STUDIO, type Light } from '../mood'
 import { nameFont } from '../name'
 import { GREEN, nameIn, nextPicture } from '../opening'
-import { Pace } from '../pace'
+import { Pace, untilCover } from '../pace'
 import { loopOf, placesIn, roundOf, type Room } from '../place'
 import { clamp, hit, mix, PIC, GAP, smooth, start, type Cell, type Ground, type Letter, type Word } from './film'
 import { Swing, weigh, type Body, type Hand } from './swing'
@@ -548,7 +548,13 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     video.play().catch(() => (playing = false))
     wake()
     const look = () => {
-      if (playing && performance.now() < stopAt && !document.hidden) return void (watch = window.setTimeout(look, 250))
+      if (playing && !document.hidden) {
+        const over = performance.now() - stopAt
+        if (over < 0) return void (watch = window.setTimeout(look, 250))
+        // It comes to rest on the cover, not in the middle of a movement. (A video that hangs is not waited for.)
+        const left = untilCover(video.currentTime, subject?.loopFrom ?? 0, video.duration)
+        if (left > 40 && over < 8000) return void (watch = window.setTimeout(look, Math.min(left, 250)))
+      }
       video.pause()
       playing = false
     }

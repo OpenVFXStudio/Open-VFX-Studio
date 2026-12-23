@@ -6,7 +6,7 @@ import { GLYPHS, inBlocks, layout, reach } from '../src/home/glyphs'
 import { MESSAGES } from '../src/i18n/prefs'
 import { hang } from '../src/home/hang'
 import { lightOf, mood } from '../src/home/mood'
-import { beatOf, Pace } from '../src/home/pace'
+import { beatOf, Pace, untilCover } from '../src/home/pace'
 import { letters } from '../src/i18n/format'
 import { nameFont, setName, TALL } from '../src/home/name'
 import { awaitOpening, begin, firstPose, held, hold, nextPicture, onBegin, stands } from '../src/home/opening'
@@ -270,5 +270,15 @@ describe('the letters’ springs', () => {
     expect(Math.max(...s.all.map((l) => Math.abs(l.q[1]!)))).toBeGreaterThan(0.1)
     run(s, 6, null)
     expect(s.asleep).toBe(true)
+  })
+})
+
+describe('where the moving picture comes to rest', () => {
+  it('is the cover, which was chosen for being a good one, not wherever the time was up', () => {
+    expect(untilCover(1, 1.5, 4)).toBeCloseTo(500)
+    expect(untilCover(3.5, 1, 4)).toBeCloseTo(1500)
+    expect(untilCover(1.5, 1.5, 4)).toBe(0)
+    // The file says nothing of its length yet: at once.
+    expect(untilCover(1, 0, NaN)).toBe(0)
   })
 })

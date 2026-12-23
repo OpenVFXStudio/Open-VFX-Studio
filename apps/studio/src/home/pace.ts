@@ -42,3 +42,8 @@ export function listen(): () => number {
     return beatOf(bare.slice(-60))
   }
 }
+
+/** How long, in ms, until a loop `length` seconds long that is at `now` shows the moment `from` again. */
+export function untilCover(now: number, from: number, length: number): number {
+  return length > 0 ? ((((from - now) % length) + length) % length) * 1000 : 0
+}
