@@ -320,7 +320,8 @@ describe('several at once', () => {
     press(on(), 400, 200)
     go(420, 200)
     expect(drawn()[0]).toBe(520)
-    expect((screen.getByTestId('prop-x-field') as HTMLInputElement).value).toBe('520')
+    // Their places differ, so the inspector shows no number for them.
+    expect((screen.getByTestId('prop-x-field') as HTMLInputElement).value).toBe('')
     drop(420, 200)
     expect(applied).toHaveLength(1)
     expect(changes()).toEqual({ clipB: { x: 520 }, clipA: { x: -440 } })
