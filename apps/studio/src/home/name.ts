@@ -51,15 +51,16 @@ function* ways(p: { text: string; space: boolean }[], n: number): Generator<stri
 
 /**
  * The name in a room of `width` × `height` px. On one line wherever its letters are then at least `large` px; else on as
- * many as make them largest (at most three), set to one width where their sizes stay near each other.
+ * many as make them largest (at most three), set to one width where their sizes stay near each other. `tallness`: how
+ * high a letter is, of its size.
  */
-export function setName(name: string, room: { width: number; height: number }, large: number, measure: Measure): SetName {
+export function setName(name: string, room: { width: number; height: number }, large: number, measure: Measure, tallness = TALL): SetName {
   const all = letters(name.trim())
   const text = all.length > MOST ? `${all.slice(0, MOST - 1).join('').trim()}…` : all.join('')
   const words = pieces(text)
   const fit = (lines: string[]) => {
     const w = Math.max(...lines.map(measure), 0.01)
-    return Math.min(room.width / w, room.height / (lines.length * TALL + (lines.length - 1) * GAP))
+    return Math.min(room.width / w, room.height / (lines.length * tallness + (lines.length - 1) * GAP))
   }
   const whole = join(words)
   let best = { lines: [whole], size: fit([whole]) }
@@ -81,16 +82,16 @@ export function setName(name: string, room: { width: number; height: number }, l
   const gap = GAP * best.size
   let sizes = best.lines.map(() => best.size)
   if (best.lines.length > 1 && Math.max(...wide) / Math.min(...wide) <= 1.75) {
-    const tall = wide.reduce((n, w) => n + TALL / w, 0)
+    const tall = wide.reduce((n, w) => n + tallness / w, 0)
     const width = Math.min(room.width, (room.height - gap * (wide.length - 1)) / tall)
     sizes = wide.map((w) => width / w)
   }
-  const height = sizes.reduce((n, s) => n + s * TALL, 0) + gap * (sizes.length - 1)
+  const height = sizes.reduce((n, s) => n + s * tallness, 0) + gap * (sizes.length - 1)
   let y = height / 2
   const lines = best.lines.map((l, i) => {
     const size = sizes[i]!
-    const line = { text: l, size, y: y - (size * TALL) / 2, width: wide[i]! * size }
-    y -= size * TALL + gap
+    const line = { text: l, size, y: y - (size * tallness) / 2, width: wide[i]! * size }
+    y -= size * tallness + gap
     return line
   })
   return { lines, width: Math.max(...lines.map((l) => l.width)), height }

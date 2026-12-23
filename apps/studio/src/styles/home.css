@@ -1,5 +1,5 @@
 /* The home screen (home/Home.tsx). Large type, colour and motion are free here only (DESIGN.md, the home screen); the values
- * of its look are these, and home/look.ts for what is drawn. The same in dark and light: its walls are the green screen and
+ * of its look are these, and home/stage/shaders.ts and home/mood.ts for what is drawn. The same in dark and light: its walls are the green screen and
  * the person's own picture. */
 :root {
   --home-green: #0bcf7d;
@@ -12,11 +12,12 @@
   --home-over-btn-hi: #2c3834;
   --home-bar-hi: rgba(127, 127, 127, 0.28);
   --home-shade: linear-gradient(rgba(0, 0, 0, 0.5), transparent 14%, transparent 56%, rgba(0, 0, 0, 0.62) 82%, rgba(0, 0, 0, 0.72));
-  --home-film: #0b0d0c;
-  --home-film-hole: #e9efe9;
-  --home-film-clear: #15201b;
+  --home-film: #000;
+  --home-film-faint: #333;
   --home-letter: #f4f0dc;
   --home-letter-side: 0 0.012em 0 #b9b6a4, 0 0.026em 0 #8d8b7d, 0 0.06em 0.11em rgba(0, 0, 0, 0.5);
+  --home-letter-edge: #a3a192;
+  --home-letter-shadow: rgba(0, 0, 0, 0.5);
   /* All of it grows with the window. */
   --fs-home: clamp(12px, min(1.016vw, 1.625vh), 22px);
   --fs-invite: clamp(28px, min(3.35vw, 5.4vh), 80px);
@@ -84,19 +85,27 @@
 }
 .home-film path {
   fill: none;
+  stroke: var(--home-film);
   stroke-width: var(--film);
 }
-.home-film .body {
-  stroke: var(--home-film);
+/* What the masks keep (white) and cut out (black). */
+.home-film .edge {
+  stroke: var(--home-over);
+}
+.home-film .inner {
+  stroke-width: calc(var(--film) * 0.7);
 }
 .home-film .holes {
-  stroke: var(--home-film-hole);
-  stroke-width: calc(var(--film) * 0.86);
-  stroke-dasharray: calc(var(--film) * 0.07) calc(var(--film) * 0.09);
+  stroke-width: calc(var(--film) * 0.9);
+  stroke-dasharray: calc(var(--film) * 0.085) calc(var(--film) * 0.115);
 }
-.home-film .clear {
-  stroke: var(--home-film-clear);
+.home-film .lines {
+  stroke: var(--home-over);
   stroke-width: calc(var(--film) * 0.72);
+  stroke-dasharray: calc(var(--film) * 0.055) calc(var(--film) * 1.23);
+}
+.home-film .body {
+  fill: var(--home-film);
 }
 .home-name {
   position: absolute;
@@ -107,6 +116,31 @@
   letter-spacing: -0.03em;
   white-space: nowrap;
   text-shadow: var(--home-letter-side);
+}
+svg.home-name {
+  overflow: visible;
+  transform: translate(-50%, -50%);
+  fill: currentColor;
+  filter: drop-shadow(0 0.016em 0 var(--home-letter-edge)) drop-shadow(0 0.05em 0.06em var(--home-letter-shadow));
+}
+/* The same wall, drawn (home/stage). */
+.home-gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* The way into the editor: over it, never in its way (home/enter.ts). */
+.home-enter {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.home-enter > :is(img, canvas:not(.home-gl)) {
+  position: absolute;
+  max-width: none;
 }
 
 /* What stands on it: dark on the green, white on a picture; no glass. */
@@ -145,6 +179,7 @@
   white-space: nowrap;
 }
 .home .home-go {
+  transition: none;
   color: var(--go-fg);
 }
 .home-go:hover:not(:disabled) {
@@ -196,6 +231,10 @@
   align-items: flex-start;
   gap: 16px;
 }
+.home-shelf li,
+.home-all li {
+  flex: none;
+}
 .home-shelf ul,
 .home-all ul {
   display: flex;
@@ -208,8 +247,8 @@
 .home-card:hover:not(:disabled) {
   display: grid;
   justify-items: start;
-  width: min-content;
-  min-width: calc(6.54em * 0.95);
+  --high: 6.54em;
+  width: calc(var(--high) * max(0.95, var(--shape)));
   min-height: 0;
   height: auto;
   padding: 0;
@@ -223,7 +262,7 @@
 .home-shot {
   position: relative;
   display: block;
-  height: 6.54em;
+  height: var(--high);
   aspect-ratio: var(--shape);
   margin-bottom: 0.5em;
   overflow: hidden;
@@ -349,6 +388,7 @@
 }
 .home-invite {
   max-width: 11em;
+  text-wrap: balance;
   margin: 0;
   font-size: var(--fs-invite);
   font-weight: 800;
@@ -402,8 +442,11 @@
   gap: 22px 18px;
   padding-top: 4px;
 }
+.home-all .home-card,
+.home-all .home-card:hover:not(:disabled) {
+  --high: 8.6em;
+}
 .home-all .home-shot {
-  height: 8.6em;
   background: var(--raised);
 }
 @media (prefers-reduced-motion: reduce) {

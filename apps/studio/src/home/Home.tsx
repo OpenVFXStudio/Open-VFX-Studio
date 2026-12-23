@@ -1,20 +1,27 @@
 // The home screen (no project open): the website's first screen with the person's own work in it. The wall is the green
 // screen; the project they were in is keyed onto it, its name stands in front in large letters. At the foot their
 // projects, and what a new one starts from. (Spec: 2026-12-23-home-screen.)
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { perform, startAction } from '../actions'
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
 import { startProject, useFilesOver } from '../newProject'
+import { useStudio } from '../store'
 import { openRecord, useCanRecord } from '../recording'
 import { PathPrompt } from '../panels/PathPrompt'
 import { ContextMenu, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
+import { motionOn } from '../ui/motion'
 import { AllProjects, cardThatWay } from './AllProjects'
 import { projectMenu, ProjectCard } from './Card'
+import { enterEditor } from './enter'
 import { canFind, findRecent, isGone, shapeOf, useRecent, whenOpened, type Recent } from './recent'
+import { listen } from './pace'
 import { cardsThatFit } from './shelf'
-import { StillWall, type Room } from './Still'
+import { held, onBegin } from './opening'
+import type { Stage } from './stage/stage'
+import type { Room } from './place'
+import { StillWall } from './Still'
 import '../styles/home.css'
 
 /** How long the pointer rests on a project before its picture goes on the wall. */
@@ -32,10 +39,32 @@ export function lengthOf(seconds: number): string {
   return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`
 }
 
+/** Since the app was started: whether the opening was seen, and whether drawing was too slow here. */
+let greeted = false
+let gaveUp = false
+/** Our own check of the drawing where no card helps (a headless browser). */
+const weak = () => {
+  try {
+    return localStorage.getItem('ovs.devHome') !== null
+  } catch {
+    return false
+  }
+}
+const canMove = () => !gaveUp && motionOn() && typeof WebGL2RenderingContext !== 'undefined'
+
+type Point = { x: number; y: number }
+const middleOf = (e: Element): Point => {
+  const r = e.getBoundingClientRect()
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+}
+
 /** Words turn white over a picture and dark on the green: every block of the page, and of the title bar over it. */
 const BLOCKS = '.project-bar .brand, .project-bar .menubar, .project-bar .window-buttons, .home [data-block]'
-function dress(over: boolean): void {
-  for (const e of document.querySelectorAll('.studio')) for (const b of e.querySelectorAll(BLOCKS)) b.toggleAttribute('data-over', over)
+function dress(over: (p: Point) => boolean): void {
+  for (const b of document.querySelectorAll(BLOCKS)) {
+    const { x, y } = middleOf(b)
+    b.toggleAttribute('data-over', over({ x: x / innerWidth, y: 1 - y / innerHeight }))
+  }
 }
 
 export function Home() {
@@ -58,7 +87,7 @@ export function Home() {
   const green = fresh || files || !wall
   // A project without a picture is a green screen nothing is keyed onto yet.
   const picture = green ? null : (wall.picture?.cover ?? null)
-  const name = list === null ? '' : first ? m.app.name : green ? m.home.next : wall!.name
+  const name = list === null ? '' : first ? m.app.name.toUpperCase() : green ? m.home.next : wall!.name
 
   // ---- where everything stands
   const measure = useCallback(() => {
@@ -73,20 +102,111 @@ export function Home() {
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [measure])
-  useLayoutEffect(() => dress(picture !== null))
-  useEffect(() => () => dress(false), [])
+
+  // ---- in motion: the same wall drawn (stage/), loaded for this page only and given back with it
+  const lang = useStudio((s) => s.lang)
+  const [form, setForm] = useState<'still' | 'coming' | 'moving'>(() => (canMove() ? 'coming' : 'still'))
+  const host = useRef<HTMLDivElement>(null)
+  const stage = useRef<Stage | null>(null)
+  /** Where on the page the wall's picture was called from (none: from its place on the film). */
+  const called = useRef<Point | null>(null)
+  const id = green ? '' : wall!.dir
+  const loop = green ? null : (wall!.picture?.loop ?? null)
+  const loopFrom = wall?.picture?.loopFrom ?? 0
+  const show = useCallback(() => {
+    if (name) stage.current?.show({ id, name, cover: picture, loop, loopFrom }, called.current)
+    called.current = null
+  }, [id, name, picture, loop, loopFrom])
+  const now = useRef({ show, room, list, wall, picture })
+  now.current = { show, room, list, wall, picture }
+  const ready = list !== null
+  const dressed = useCallback(() => {
+    if (stage.current) stage.current.dress()
+    else dress(() => now.current.picture !== null)
+  }, [])
+  const hang = useCallback(() => {
+    const s = stage.current
+    const all = now.current.list
+    if (!s || !all) return
+    void s.reel(all.slice(0, 4).map((r) => ({ id: r.dir, aspect: shapeOf(r), pictures: [...new Set([r.picture?.small ?? r.picture?.cover, ...(r.picture?.moments ?? [])])].filter((p): p is string => !!p) })))
+    s.soon([...all.slice(1, 5).map((r) => ({ name: r.name, cover: r.picture?.cover ?? null })), { name: m.home.next, cover: null }])
+  }, [m])
+  const moves = form !== 'still'
+  useLayoutEffect(() => {
+    if (!moves || !ready) return
+    let live = true
+    const beat = listen()
+    // (A card that was taken away may be back the next time.)
+    const still = (why?: 'slow' | 'lost') => {
+      if (why !== 'lost') gaveUp = true
+      stage.current?.close()
+      stage.current = null
+      if (live) setForm('still')
+    }
+    void import('./stage/stage')
+      .then(({ openStage }) => {
+        if (!live || !host.current) return
+        const s = openStage(host.current, {
+          room: now.current.room,
+          lang,
+          first,
+          word: m.home.film,
+          greet: greeted ? 'none' : held() ? 'held' : 'fall',
+          beat: beat(),
+          weak: weak(),
+          onPoint: setOn,
+          onOpen: (dir) => void perform('open', [dir]),
+          onDress: dress,
+          onReady: () => setForm('moving'),
+          onGiveUp: still,
+        })
+        if (!s) return still()
+        stage.current = s
+        greeted = true
+        onBegin(s.begin)
+        now.current.show()
+        hang()
+      })
+      .catch(() => still())
+    return () => {
+      live = false
+      beat()
+      onBegin(null)
+      const s = stage.current
+      stage.current = null
+      const { project, dir } = useStudio.getState()
+      if (!project) return s?.close()
+      // Into the editor: only the picture of the project that opened goes along.
+      const { wall: w } = now.current
+      enterEditor(w?.dir === dir ? (s?.picture() ?? null) : null, new DOMRect(0, 0, innerWidth, innerHeight), s)
+    }
+  }, [moves, ready, first, lang, m, hang])
+  useLayoutEffect(show, [show])
+  useLayoutEffect(() => stage.current?.place(room), [room])
+  const film = list?.slice(0, 5).map((r) => `${r.dir} ${r.picture?.stamp ?? ''}`).join('|')
+  useEffect(hang, [hang, film])
+  useLayoutEffect(dressed)
+  useEffect(() => () => dress(() => false), [])
 
   // ---- the pointer and the keys
   const wait = useRef(0)
-  const point = useCallback((dir: string, over: boolean) => {
+  const point = useCallback((dir: string, over: boolean, el: HTMLElement) => {
     window.clearTimeout(wait.current)
-    if (over) wait.current = window.setTimeout(() => setOn(dir), REST)
+    if (!over) return
+    wait.current = window.setTimeout(() => {
+      called.current = middleOf(el.querySelector('.home-shot') ?? el)
+      setOn(dir)
+    }, REST)
   }, [])
   const start = useRef(0)
   const newOver = {
-    onPointerEnter: () => {
+    onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+      const el = e.currentTarget
       window.clearTimeout(start.current)
-      start.current = window.setTimeout(() => setFresh(true), REST)
+      start.current = window.setTimeout(() => {
+        called.current = middleOf(el)
+        setFresh(true)
+      }, REST)
     },
     onPointerLeave: () => {
       window.clearTimeout(start.current)
@@ -155,7 +275,8 @@ export function Home() {
 
   return (
     <main ref={page} data-testid="welcome" className={first ? 'home is-first' : 'home'}>
-      <StillWall room={room} name={name} picture={picture} first={first} />
+      <div ref={host} className="home-host" aria-hidden="true" />
+      {form === 'still' && <StillWall room={room} name={name} picture={picture} first={first} />}
       <h1 className="home-said">{first || !wall ? m.app.name : wall.name}</h1>
       <section ref={star} className="home-star">
         {first ? (
@@ -201,7 +322,7 @@ export function Home() {
               <>
                 <ul ref={shelf} data-block>
                   {list.slice(0, shown).map((r) => (
-                    <ProjectCard key={r.dir} of={r} current={!green && r === wall} onMenu={onMenu} onPoint={(over) => point(r.dir, over)} />
+                    <ProjectCard key={r.dir} of={r} current={!green && r === wall} onMenu={onMenu} onPoint={(over, el) => point(r.dir, over, el)} />
                   ))}
                 </ul>
                 {shown < list.length && (

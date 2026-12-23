@@ -1,9 +1,15 @@
 // The numbers of the home screen: how a name fills its room, how a picture hangs behind it, how many cards fit.
 import { describe, expect, it } from 'vitest'
+import { inBlocks, layout } from '../src/home/glyphs'
 import { hang } from '../src/home/hang'
+import { lightOf, mood } from '../src/home/mood'
+import { beatOf, Pace } from '../src/home/pace'
 import { letters } from '../src/i18n/format'
 import { nameFont, setName, TALL } from '../src/home/name'
+import { begin, firstPose, held, hold, onBegin } from '../src/home/opening'
+import { nameAt, placesIn } from '../src/home/place'
 import { cardsThatFit } from '../src/home/shelf'
+import { Swing, weigh } from '../src/home/stage/swing'
 
 const measure = (t: string) => letters(t).reduce((n, l) => n + (/[ -~]/.test(l) ? 0.55 : 0.95), 0)
 const room = { width: 800, height: 300 }
@@ -33,6 +39,14 @@ describe('a name on the wall', () => {
     expect(setName('Donaudampfschifffahrtsgesellschaft', room, 90, measure).lines.length).toBeGreaterThan(1)
     const long = setName('x '.repeat(200), room, 90, measure)
     expect(long.lines.at(-1)!.text.endsWith('…')).toBe(true)
+  })
+  it('is set in our own capitals only when all of it is in them', () => {
+    expect(inBlocks('Night voyage 2')).toBe(true)
+    for (const name of ['밤의 항해', 'Été', 'Привет', 'a/b', '']) expect(inBlocks(name), name).toBe(false)
+    // Capitals are as high as their size: two lines may stand closer.
+    const n = setName('CHANNEL INTRO', { width: 300, height: 300 }, 900, (x) => layout(x).width, 1)
+    expect(n.lines).toHaveLength(2)
+    expect(n.height).toBeLessThanOrEqual(300.5)
   })
   it('is there for no name too', () => {
     expect(setName('  ', room, 90, measure).lines).toHaveLength(1)
@@ -69,5 +83,113 @@ describe('the row of projects', () => {
     expect(cardsThatFit(wide, 4 * one + 3 * 16, 85, 16, 120)).toBe(3)
     expect(cardsThatFit(wide, 0, 85, 16, 120)).toBe(1)
     expect(cardsThatFit([], 500, 85, 16, 120)).toBe(0)
+  })
+})
+
+describe('the light of a picture', () => {
+  const flat = (r: number, g: number, b: number) => mood(Array.from({ length: 64 }, () => [r, g, b, 255]).flat())
+  it('takes the picture’s strongest colour', () => {
+    expect(flat(220, 60, 30).h).toBeLessThan(60)
+    const sea = flat(20, 60, 200)
+    expect(sea.h).toBeGreaterThan(230)
+    expect(sea.h).toBeLessThan(290)
+    // A blue room is lit blue, a dark one less than a light one.
+    const [r, , b] = lightOf(sea, 0.05).key
+    expect(b).toBeGreaterThan(r)
+    expect(lightOf(flat(20, 20, 20), 0.01).key[1]).toBeLessThan(lightOf(flat(230, 230, 230), 0.8).key[1])
+  })
+  it('a grey one stays grey, and the film behind the name is fainter on a bright one', () => {
+    const [r, g, b] = lightOf(flat(128, 128, 128), 0.2).key
+    expect(Math.abs(r - g) + Math.abs(g - b)).toBeLessThan(0.05)
+    expect(lightOf(flat(240, 240, 240), 0.8).faint).toBeLessThan(lightOf(flat(20, 20, 20), 0.01).faint)
+  })
+})
+
+describe('whether it draws fast enough', () => {
+  const told = (p: Pace, ms: number, n = 40) => Array.from({ length: n }, () => p.frame(ms)).filter(Boolean)
+  it('plainer pixels first, then the still page', () => {
+    const p = new Pace(1000 / 60)
+    expect(told(p, 17, 400)).toEqual([])
+    expect(told(p, 40)).toEqual(['calm'])
+    expect(told(p, 17)).toEqual([])
+    expect(told(p, 40)).toEqual(['stop'])
+  })
+  it('a screen of 30 pictures a second is not slow, and neither is a pause', () => {
+    const beat = beatOf([33.3, 33.4, 50, 33.3, 33.2, 80, 33.3, 33.3])
+    expect(beat).toBeCloseTo(33.3, 0)
+    expect(told(new Pace(beat), 33.4, 200)).toEqual([])
+    expect(told(new Pace(beat), 60)).toEqual(['calm'])
+    expect(told(new Pace(1000 / 60), 900, 200)).toEqual([])
+    expect(beatOf([16.7, 16.6, 34, 16.7, 16.7])).toBeCloseTo(16.7, 0)
+    expect(beatOf([33])).toBeCloseTo(16.7, 0)
+  })
+})
+
+describe('where things stand on the wall', () => {
+  it('the film never reaches the title bar, Continue or the page’s sides, in any window', () => {
+    for (const first of [false, true])
+      for (const [width, height, foot] of [[1024, 640, 440], [1600, 1000, 710], [2560, 1440, 1050], [1100, 1400, 1100], [2400, 700, 470]] as const) {
+        const { loop, middle, name } = placesIn({ width, height, top: 38, foot }, first)
+        const half = loop.B + loop.W / 2
+        const at = `${width}x${height} ${first}`
+        expect(middle - half, at).toBeGreaterThanOrEqual(38 - 1)
+        expect(middle + half, at).toBeLessThanOrEqual(foot + 1)
+        expect(loop.A + loop.W / 2, at).toBeLessThanOrEqual(width / 2)
+        const high = name.height
+        expect(nameAt({ width, height, top: 38, foot }, first, high) - high / 2, at).toBeGreaterThanOrEqual(38 - 1)
+      }
+  })
+})
+
+describe('the first picture, for the opening of the program', () => {
+  const at = { width: 1600, height: 1000, top: 38, foot: 710 }
+  it('is the green, the closed loop round the name, and the letters, in px from the page’s middle', () => {
+    for (const first of [true, false]) {
+      const { wall, film, letters } = firstPose(at, first, 'ko', first ? 'OPEN VFX STUDIO' : '밤의 항해')
+      expect(wall.green.map((v) => Math.round(v * 255))).toEqual([11, 207, 125])
+      const here = (k: number) => film.at((k / 12) * Math.PI * 2)
+      here(0).at.forEach((v, i) => expect(v).toBeCloseTo(here(12).at[i]!, 3))
+      for (let k = 0; k < 12; k++) {
+        expect(Math.abs(here(k).at[0]) + film.width / 2).toBeLessThanOrEqual(800)
+        expect(Math.abs(here(k).at[1]) + film.width / 2).toBeLessThanOrEqual(500)
+        expect(Math.hypot(...here(k).across)).toBeCloseTo(1, 3)
+        // All of it hangs before the wall.
+        expect(here(k).at[2]).toBeGreaterThan(wall.z)
+      }
+      expect(letters.block).toBe(first)
+      expect(letters.y).toBeCloseTo(500 - letters.middle)
+    }
+  })
+  it('stands still until the opening says so', () => {
+    let began = 0
+    onBegin(() => began++)
+    hold()
+    expect(held()).toBe(true)
+    begin()
+    begin()
+    expect([held(), began]).toEqual([false, 1])
+  })
+})
+
+describe('the letters’ springs', () => {
+  const word = () => {
+    const s = new Swing()
+    s.all = [...'STUDIO'].map((c, i) => ({ x: i * 1.6 - 4, y: 0, w: 1.4, h: 2.4, row: 0, order: i, heavy: weigh(c), q: [0, 0, 0, 0, 0, 0], v: [0, 0, 0, 0, 0, 0], quiet: 0 }))
+    return s
+  }
+  const run = (s: Swing, seconds: number, hand: Parameters<Swing['step']>[1]) => {
+    for (let i = 0; i < seconds * 60; i++) s.step(1 / 60, hand)
+  }
+  it('lean away from a hand that rests on them, and then stand still', () => {
+    const s = word()
+    const hand = { x: 0.4, y: 0.3, vx: 0, vy: 0 }
+    s.step(1 / 60, { ...hand, x: -3, vx: 8 })
+    s.step(1 / 60, { ...hand, vx: 8 })
+    expect(s.still).toBe(false)
+    run(s, 6, hand)
+    expect(s.still).toBe(true)
+    expect(Math.max(...s.all.map((l) => Math.abs(l.q[1]!)))).toBeGreaterThan(0.1)
+    run(s, 6, null)
+    expect(s.asleep).toBe(true)
   })
 })

@@ -52,7 +52,7 @@ afterEach(() => {
 })
 
 const page = () => within(screen.getByTestId('welcome'))
-const onWall = () => [...document.querySelectorAll('.home-name')].map((e) => e.textContent).join(' ')
+const onWall = () => [...document.querySelectorAll<HTMLElement>('.home-name')].map((e) => e.dataset.name).join(' ')
 const show = async () => {
   render(<Layout />)
   await act(async () => {})
@@ -62,7 +62,7 @@ const show = async () => {
 describe('the home screen', () => {
   it('the first start: OPEN VFX STUDIO on the green, one invitation, and every way to begin', async () => {
     await show()
-    expect(onWall()).toBe('Open VFX Studio')
+    expect(onWall()).toBe('OPEN VFX STUDIO')
     expect(page().getByText('Ready for your first video?')).toBeTruthy()
     for (const name of ['New project', 'Wide 16:9', 'Tall 9:16', 'Square 1:1', 'Open']) expect(page().getByRole('button', { name })).toBeTruthy()
     expect(page().queryByRole('button', { name: 'Continue' })).toBeNull()

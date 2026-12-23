@@ -24,6 +24,7 @@ export function ProjectCard({ of, current, lazy, onMenu, onPoint }: { of: Recent
       <button
         type="button"
         className={gone ? 'home-card is-gone' : 'home-card'}
+        style={{ '--shape': cardShape(shapeOf(of)) } as CSSProperties}
         data-dir={of.dir}
         aria-current={current || undefined}
         title={of.dir}
@@ -38,7 +39,7 @@ export function ProjectCard({ of, current, lazy, onMenu, onPoint }: { of: Recent
         onPointerLeave={(e) => onPoint?.(false, e.currentTarget)}
         onFocus={(e) => e.currentTarget.matches(':focus-visible') && onPoint?.(true, e.currentTarget)}
       >
-        <span className="home-shot" style={{ '--shape': cardShape(shapeOf(of)) } as CSSProperties}>
+        <span className="home-shot">
           {src && src !== broken && <img src={src} alt="" draggable={false} loading={lazy ? 'lazy' : undefined} onError={() => setBroken(src)} />}
         </span>
         <span className="home-card-name">{of.name}</span>
