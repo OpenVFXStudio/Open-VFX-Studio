@@ -28,8 +28,9 @@ pub const PUBLIC_ROUTES: [&str; 3] = ["/", "/assets/", "/assets/{*path}"];
 /// The WS route; the only one that also takes the API token as `?token=`.
 pub const EVENTS_ROUTE: &str = "/api/events";
 
-/// The one /media route that serves files from anywhere on disk: never CORS-readable.
+/// The /media routes that serve files from anywhere on disk, whole or a picture of one: never CORS-readable.
 pub const ASSET_ROUTE: &str = "/media/asset/{id}";
+pub const SOURCE_FRAME_ROUTE: &str = "/media/source-frame";
 pub const SCENE_PAGE_ROUTE: &str = "/media/scene-page";
 /// The preview's scene pages at their own path, with the media token in the path (`/media/__ovs__/<mt>/scenes/x/`),
 /// so a folder scene's relative URLs resolve inside its folder and carry the token (motion graphics 2).
@@ -330,8 +331,8 @@ pub async fn media_headers(req: Request, next: Next) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    // /media/asset/{id} serves files from anywhere on disk, so it must never be readable cross-origin by scene code.
-    if route != ASSET_ROUTE {
+    // These serve files from anywhere on disk, so they must never be readable cross-origin by scene code.
+    if route != ASSET_ROUTE && route != SOURCE_FRAME_ROUTE {
         h.insert(
             header::ACCESS_CONTROL_ALLOW_ORIGIN,
             HeaderValue::from_static("*"),

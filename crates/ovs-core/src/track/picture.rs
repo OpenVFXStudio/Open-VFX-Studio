@@ -1,7 +1,7 @@
 //! `/media/source-frame`: the whole picture a clip shows at a moment, as it is in its file. What lies outside the frame can
 //! only be pointed at there.
 use axum::extract::State;
-use axum::http::{Uri, header};
+use axum::http::{HeaderMap, Uri, header};
 use axum::response::{IntoResponse, Response};
 use ovs_media::{TempDir, read_shown};
 use ovs_project::AssetKind;
@@ -9,15 +9,21 @@ use ovs_project::AssetKind;
 use super::reframe::source_at;
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::JobError;
-use crate::routes::Query;
+use crate::routes::{Query, media::own_page};
 use crate::server::AppState;
 use crate::vfx::{ffmpeg_within, find_clip};
 
 /// Its longest side.
 const SIDE: u32 = 1280;
 
-/// `?item[&sequence]&at=<timeline frame>` → a JPEG.
-pub(super) async fn picture(State(app): State<AppState>, uri: Uri) -> ApiResult<Response> {
+/// `?item[&sequence]&at=<timeline frame>` → a JPEG. The file may lie anywhere, so only the studio's page reads it, as
+/// `/media/asset`.
+pub(super) async fn picture(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> ApiResult<Response> {
+    own_page(&headers)?;
     let q = Query::of(&uri);
     let item = (q.opt_str("item")?).ok_or_else(|| ApiError::invalid("item is required"))?;
     let at: i64 = (q.get("at")?.and_then(|v| v.parse().ok()))
