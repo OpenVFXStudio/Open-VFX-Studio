@@ -135,11 +135,13 @@ impl Who {
 fn in_file(f: &Found, at: &At, picture: bool, frame: i64) -> Option<[f64; 4]> {
     let ((w, h), (ow, oh)) = (f.src_size, f.out_size);
     if picture {
-        let r = match at {
-            At::Box(r) => *r,
-            At::Point(x, y) => about(*x, *y, ABOUT, ABOUT * w / h),
-        };
-        return Some([r.x * w, r.y * h, (r.x + r.w) * w, (r.y + r.h) * h]);
+        return Some(match at {
+            At::Box(r) => [r.x * w, r.y * h, (r.x + r.w) * w, (r.y + r.h) * h],
+            At::Point(x, y) => {
+                let half = ABOUT * w / 2.0;
+                [x * w - half, y * h - half, x * w + half, y * h + half]
+            }
+        });
     }
     let place = f.place_at(Some(frame as f64 / f.fps));
     match at {
@@ -377,6 +379,13 @@ async fn by_the_picture(
     } else {
         Steadying::of(f, (p.at, p.at + 1)).box_to_file(p.at, p.area)
     };
+    // What is about a point near the edge ends there.
+    let area = [
+        area[0].clamp(0.0, sw),
+        area[1].clamp(0.0, sh),
+        area[2].clamp(0.0, sw),
+        area[3].clamp(0.0, sh),
+    ];
     let nothing = || {
         refused(
             "NothingToHold",
