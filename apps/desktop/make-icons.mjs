@@ -3,10 +3,13 @@
 //   ../../node_modules/.pnpm/electron@45.6.1/node_modules/electron/dist/electron.exe make-icons.mjs <folder>
 // Without a folder it makes the sizes again from what is here.
 //
-// Copied from the folder as they are:
-//   icon-1024.png, ovs.ico                   assets/icon-master.png, icon-drawn.ico   the tile; the .ico's own sizes are used as drawn
-//   clear-20/24/32/40.png                    ../studio/src/mark     the title bar's
-//   rest-208.png, work-frames, done-frames   ../studio/src/mark     the orb's: at rest, at work, done (mark/player.ts)
+// Copied from the folder (the website repository's brand/mark) as they are:
+//   icons/icon-1024.png                 assets/icon-master.png   the tile
+//   icons/icon-16 ... 256.png           assets/icon-drawn.ico    the tile drawn for each size, used as drawn (the folder's own
+//                                       ovs.ico holds its small sizes as bitmaps, which nothing here reads)
+//   icons/clear-20/24/32/40.png         ../studio/src/mark     the title bar's
+// Made from it: app/*-frames.webp, frames.json   ../studio/src/mark     the orb's (mark/player.ts), its pictures half as large
+//   (104 px, for a button of 52: the sheets as they come are 20 MB in memory), and the first one, the mark at rest.
 // Made here: assets/icon.ico (16-256 px), icon-dev.ico (the same with a DEV band), icon.png (256 px), the studio's favicon and
 // the core's mark for the sign-in page in the browser. The outputs are committed.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -18,12 +21,37 @@ const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
 const MARK = '../studio/src/mark/'
 const COPIES = {
-  'icon-1024.png': 'assets/icon-master.png',
-  'ovs.ico': 'assets/icon-drawn.ico',
-  'rest-208.png': `${MARK}rest.png`,
-  'work-frames.webp': `${MARK}work-frames.webp`,
-  'done-frames.webp': `${MARK}done-frames.webp`,
-  ...Object.fromEntries([20, 24, 32, 40].map((n) => [`clear-${n}.png`, `${MARK}clear-${n}.png`])),
+  'icons/icon-1024.png': 'assets/icon-master.png',
+  ...Object.fromEntries([20, 24, 32, 40].map((n) => [`icons/clear-${n}.png`, `${MARK}clear-${n}.png`])),
+}
+const DRAWN = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+const PIECES = ['start', 'work', 'stop', 'done']
+const CELL = 104
+
+/** The orb's sheets, smaller, and what the player knows of them. */
+async function sheets(from) {
+  const made = JSON.parse(readFileSync(path.join(from, 'app/frames.json'), 'utf8'))
+  const win = new BrowserWindow({ show: false })
+  await win.loadURL('data:text/html,<canvas></canvas>')
+  const draw = (file, w, h, sx, sy, sw, sh, type) =>
+    win.webContents.executeJavaScript(`(async () => {
+      const img = new Image(); img.src = 'data:image/webp;base64,${readFileSync(path.join(from, 'app', file)).toString('base64')}'; await img.decode()
+      const c = document.querySelector('canvas'); c.width = ${w}; c.height = ${h}
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, ${sx}, ${sy}, ${sw}, ${sh}, 0, 0, ${w}, ${h})
+      return c.toDataURL('image/${type}', 0.92)
+    })()`).then((url) => Buffer.from(url.split(',')[1], 'base64'))
+  const known = {}
+  for (const p of PIECES) {
+    const { file, frames, rows } = made.files[p]
+    const { cell, columns } = made
+    writeFileSync(here(`${MARK}${p}-frames.webp`), await draw(file, columns * CELL, rows * CELL, 0, 0, columns * cell, rows * cell, 'webp'))
+    // The last picture of the start is the first of the work: it is shown once.
+    const shown = p === 'start' ? frames - 1 : frames
+    known[p] = { frames: shown, seconds: +(shown / made.fps).toFixed(4) }
+    if (p === 'done') writeFileSync(here(`${MARK}rest.png`), await draw(file, CELL, CELL, 0, 0, cell, cell, 'png'))
+  }
+  writeFileSync(here(`${MARK}frames.json`), JSON.stringify(known, null, 2) + '\n')
+  win.destroy()
 }
 
 /** An .ico whose entries are PNGs (Windows Vista and later). */
@@ -83,10 +111,12 @@ async function withBand(pngs) {
 async function make() {
   const from = process.argv.slice(2).find((a) => !a.startsWith('-') && !a.endsWith('make-icons.mjs'))
   if (from) {
-    const missing = Object.keys(COPIES).filter((f) => !existsSync(path.join(from, f)))
+    const missing = [...Object.keys(COPIES), ...DRAWN.map((n) => `icons/icon-${n}.png`), 'app/frames.json', ...PIECES.map((p) => `app/${p}-frames.webp`)].filter((f) => !existsSync(path.join(from, f)))
     if (missing.length) throw new Error(`${from} lacks ${missing.join(', ')}: nothing was changed`)
     mkdirSync(here(MARK), { recursive: true })
     for (const [file, to] of Object.entries(COPIES)) copyFileSync(path.join(from, file), here(to))
+    writeFileSync(here('assets/icon-drawn.ico'), ico(DRAWN.map((size) => ({ size, data: readFileSync(path.join(from, `icons/icon-${size}.png`)) }))))
+    await sheets(from)
   }
   const master = nativeImage.createFromPath(here('assets/icon-master.png'))
   if (master.isEmpty()) throw new Error('assets/icon-master.png is missing or unreadable')
@@ -100,10 +130,12 @@ async function make() {
   writeFileSync(here('../../crates/ovs-core/assets/app-mark-96.png'), at(96))
   console.log(`${from ? `copied from ${from}; ` : ''}icons written: ${SIZES.join(', ')} px${[...drawn.keys()].length ? `, drawn: ${[...drawn.keys()].join(', ')}` : ''}`)
 }
+// Electron quits by itself when its last window goes; here one goes between two steps.
+app.on('window-all-closed', () => {})
 app.whenReady().then(make).then(
   () => app.quit(),
   (e) => {
-    console.error(e.message)
+    console.error(e?.message ?? e)
     app.exit(1)
   },
 )
