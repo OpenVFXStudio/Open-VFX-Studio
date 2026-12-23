@@ -14,7 +14,7 @@ function ovsParts(doc, W, H) {
     if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return
     var css = getComputedStyle(el)
     if (el.ownerSVGElement) {
-      if (el.matches(SHAPES) && !el.closest('defs,mask,clipPath,symbol,pattern,marker') && !(clear(css.fill) && clear(css.stroke))) add(el.getBoundingClientRect())
+      if (el.matches(SHAPES) && !el.closest('defs,mask,clipPath,symbol,pattern,marker') && !(css.fill && clear(css.fill) && clear(css.stroke))) add(el.getBoundingClientRect())
       return
     }
     var tag = el.tagName.toLowerCase()

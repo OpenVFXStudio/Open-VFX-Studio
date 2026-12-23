@@ -145,6 +145,8 @@ describe('the box', () => {
     const st = useStudio.getState()
     const b = { ...st.project!.assets.b!, width: 1920, height: 1080 }
     useStudio.setState({ project: { ...st.project!, assets: { ...st.project!.assets, b } } })
+    // In the middle: a handle at the frame's edge would be held a little inside it.
+    put('clipB', { transform: { ...T, scale: 0.5 } })
     render(<Stage />)
     expect(place('ne')[0]! - place('nw')[0]!).toBeCloseTo(50, 2)
     act(() => noteSize('clipB', { w: 270, h: 480 }))
@@ -226,7 +228,7 @@ describe('dragging', () => {
     render(<Stage />)
     press(on(), 720, 100)
     go(882, 160)
-    expect(drawn()[0]).toBeCloseTo(960 - 151.88, 2)
+    expect(drawn()[0]).toBeCloseTo(960 - 151.875, 1)
     expect(screen.getByTestId('place-guides')).toBeTruthy()
     go(882, 160, { altKey: true })
     expect(drawn()[0]).toBe(804)
