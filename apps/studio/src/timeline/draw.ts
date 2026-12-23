@@ -538,7 +538,7 @@ function drawOpenEnd(f: Frame, box: { y: number; h: number }, x0: number, x1: nu
   const from = x0 + (x1 - x0) / 3
   const alpha = ctx.globalAlpha
   ctx.fillStyle = lane
-  const n = 24
+  const n = Math.min(128, Math.max(1, Math.round((x1 - from) / 2)))
   const at = (i: number) => snap(from + ((x1 - from) * i) / n)
   for (let i = 0; i < n; i++) {
     ctx.globalAlpha = (alpha * (i + 1)) / n
