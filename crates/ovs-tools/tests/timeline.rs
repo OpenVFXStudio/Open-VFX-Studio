@@ -165,7 +165,6 @@ impl Core for World {
                 "pauses": if path.contains("min=9&") { json!([]) } else { json!([{"start": 15, "end": 45, "before": "so", "after": "we go"}, {"start": 60, "end": 90}]) },
                 "fillers": [{"start": 50, "end": 60, "text": "um", "before": "we go"}], "language": "en", "words": ["um"],
                 "unheard": if path.contains("clips=") { json!(["av"]) } else { json!([]) }})),
-            ("POST", "/api/render") => Ok(json!({"id": "j1", "kind": "render", "state": "queued"})),
             // Every edge two frames on.
             ("POST", "/api/audio/cut-edges") => {
                 let list = body.unwrap()["ranges"].as_array().unwrap();

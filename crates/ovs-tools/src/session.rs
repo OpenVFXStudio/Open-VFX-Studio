@@ -3984,6 +3984,12 @@ impl ToolSession {
                 if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
                     body["sequence"] = json!(s);
                 }
+                if let Some(t) = a.get("typed").filter(|t| !t.is_null()) {
+                    if takes.is_some() || look.is_some() {
+                        return Ok(fail("typed goes with a speech model alone: leave takes and look out."));
+                    }
+                    body["typed"] = t.clone();
+                }
                 if let Some(v) = a.get("clips").filter(|v| !v.is_null()) {
                     if takes.is_some() || look.is_some() {
                         return Ok(fail("clips says where a speech model's captions go: leave takes and look out."));

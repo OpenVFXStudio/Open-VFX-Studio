@@ -209,7 +209,7 @@ describe('ums', () => {
     answer = { ...ANSWER, fillers: [], unheard: ['a'] }
     render(<PausesPanel />)
     fireEvent.click(await screen.findByRole('radio', { name: 'Ums' }))
-    expect(screen.getByText('1 file not listened to yet')).toBeTruthy()
+    expect(await screen.findByText('1 file not listened to yet')).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Find speech' })).toBeTruthy()
     // Not said to be none: nobody has looked.
     expect(screen.queryByText(/None found/)).toBeNull()

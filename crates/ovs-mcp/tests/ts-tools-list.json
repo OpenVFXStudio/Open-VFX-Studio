@@ -5632,6 +5632,14 @@
             "minLength": 1,
             "description": "For a speech model: the id of the timeline its captions go on, or that has the caption track of wordsOf (default: the one you work on, see edit_timelines)"
           },
+          "typed": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "newTrack"
+            ],
+            "description": "For a speech model: what the user said to do with captions somebody typed or changed there: replace them, or newTrack to keep both. Ask first; never pick it yourself."
+          },
           "clips": {
             "type": "array",
             "items": {
