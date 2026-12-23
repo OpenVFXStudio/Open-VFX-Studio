@@ -1867,7 +1867,7 @@ function projectSettings() {
   ops(F, 'and comes back', after(short), inverseOf(short))
   const film = ops(F, 'a size goes to every sequence nested with it', two, [own(SEQ, 1080, 1920)])
   ops(F, 'and they come back', after(film), inverseOf(film))
-  const words = (look: object): World => build(two, [{ op: 'setTrack', sequence: Q, track: 'st2', patch: { look } } as Op])
+  const words = (look: object): WireState => build(two, [{ op: 'setTrack', sequence: Q, track: 'st2', patch: { look } } as Op])
   const low = ops(F, 'words that stand where new ones do stand above the buttons of a tall frame', words({ size: 80 }), [own(Q, 1080, 1920)])
   ops(F, 'and low again in a wide one', after(low), [own(Q, 1920, 1080)])
   ops(F, 'words at the top stay there', words({ place: 'top' }), [own(Q, 1080, 1920)])
