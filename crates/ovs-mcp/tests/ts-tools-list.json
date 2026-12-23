@@ -3440,15 +3440,15 @@
       }
     },
     {
-      "name": "copy_grade",
-      "description": "Gives other clips the whole colour of one clip (its values, wheels, curves and LUT), in place of theirs, in one edit (one undo). Keys are not copied: a value that changes over time is copied as it is at atSec. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "name": "copy_settings",
+      "description": "Gives other clips what one clip has, in one edit (one undo): its place and size, opacity and blend, crop, colour (values, wheels, curves, LUT, pick), effects, masks (shapes and chroma key), sound (volume, tone, pan), fades and speed. Use it to make many clips alike once one of them is right. what names the parts to give; left out, all that the clip has but its speed, which changes how long a clip is. A part you name that the clip has nothing of is taken off the others. A clip takes only what it can have (a sound no colour). Keyframes come along, placed from each clip's start; with keys: false a value that changes over time goes on as it is at atSec. The sound clip linked to a clip gives and takes its part too. Answers {rev, entryId, parts, changed}: the parts given and the clips changed; stopped says what stayed as it was and why.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
             "minLength": 1,
-            "description": "The clip whose colour to copy."
+            "description": "The clip, scene or adjustment clip to copy from."
           },
           "to": {
             "type": "array",
@@ -3459,10 +3459,33 @@
             },
             "description": "The clips to give it to."
           },
+          "what": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "place",
+                "opacity",
+                "crop",
+                "color",
+                "effects",
+                "masks",
+                "sound",
+                "fades",
+                "speed"
+              ]
+            },
+            "description": "The parts to give (default: all that the clip has but speed). place: position, size, rotation, flip; opacity: with the blend mode."
+          },
+          "keys": {
+            "type": "boolean",
+            "description": "Whether keyframes come along (default true); false: values as they are at atSec."
+          },
           "atSec": {
             "type": "number",
             "minimum": 0,
-            "description": "Where on the timeline to read values that change over time (default: the middle of the clip)."
+            "description": "With keys false: where on the timeline to read values that change over time (default: the middle of the clip)."
           },
           "sequence": {
             "type": "string",

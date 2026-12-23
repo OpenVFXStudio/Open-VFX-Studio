@@ -133,7 +133,7 @@ export const workJa: Pick<Messages, Part> = {
       set_keys: 'キーフレームを設定',
       set_speed: '速度を変更',
       set_grade: 'カラーを変更',
-      copy_grade: 'カラーをクリップにコピー',
+      copy_settings: '設定をクリップにコピー',
       match_grade: '色を合わせる',
       add_lut: 'LUT を追加',
       list_luts: 'LUT の一覧を取得',

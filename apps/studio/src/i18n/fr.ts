@@ -1668,7 +1668,7 @@ export const fr: Messages = {
       set_keys: 'Placer des images clés',
       set_speed: 'Modifier la vitesse',
       set_grade: 'Modifier la couleur',
-      copy_grade: 'Copier la couleur sur des clips',
+      copy_settings: 'Copier les réglages sur des clips',
       match_grade: 'Harmoniser la couleur',
       add_lut: 'Ajouter une LUT',
       list_luts: 'Lister les LUT',

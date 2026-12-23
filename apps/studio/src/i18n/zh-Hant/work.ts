@@ -157,7 +157,7 @@ export const work: Pick<
       set_keys: '設定關鍵影格',
       set_speed: '變更速度',
       set_grade: '變更調色',
-      copy_grade: '把調色複製到片段',
+      copy_settings: '把設定複製到片段',
       match_grade: '配色',
       add_lut: '加入 LUT',
       list_luts: '列出 LUT',

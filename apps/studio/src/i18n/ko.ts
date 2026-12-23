@@ -1660,7 +1660,7 @@ export const ko: Messages = {
       set_keys: '키프레임 설정',
       set_speed: '속도 변경',
       set_grade: '색 보정',
-      copy_grade: '색 보정 복사',
+      copy_settings: '클립 설정 복사',
       match_grade: '색 맞춤',
       add_lut: 'LUT 추가',
       list_luts: 'LUT 목록 확인',

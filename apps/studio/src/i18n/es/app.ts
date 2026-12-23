@@ -110,7 +110,7 @@ export const appEs = {
       set_keys: 'Poner fotogramas clave',
       set_speed: 'Cambiar la velocidad',
       set_grade: 'Cambiar el color',
-      copy_grade: 'Copiar el color a otros clips',
+      copy_settings: 'Copiar los ajustes a otros clips',
       match_grade: 'Igualar el color',
       add_lut: 'Añadir un LUT',
       list_luts: 'Ver los LUT',

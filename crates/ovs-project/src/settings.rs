@@ -363,8 +363,7 @@ fn patch_for(
 ) -> Option<Map<String, Value>> {
     let mut patch = Map::new();
     let mut to = target.clone();
-    if let (Item::Clip(c), Some((_, s))) =
-        (target, sources.iter().find(|(part, _)| *part == Speed))
+    if let (Item::Clip(c), Some((_, s))) = (target, sources.iter().find(|(part, _)| *part == Speed))
         && let Item::Clip(src) = &s.item
         && (src.speed.is_some() || c.speed.is_some())
     {
@@ -404,12 +403,13 @@ fn patch_for(
             keys,
         };
         // The fields either has, with the copied one's value or `null`.
-        let fields = |names: &mut dyn Iterator<Item = &'static str>, block: &str| -> Map<String, Value> {
-            names
-                .filter(|n| src[block].get(*n).is_some() || had[block].get(*n).is_some())
-                .map(|n| (n.to_string(), v.num(&src[block][n])))
-                .collect()
-        };
+        let fields =
+            |names: &mut dyn Iterator<Item = &'static str>, block: &str| -> Map<String, Value> {
+                names
+                    .filter(|n| src[block].get(*n).is_some() || had[block].get(*n).is_some())
+                    .map(|n| (n.to_string(), v.num(&src[block][n])))
+                    .collect()
+            };
         match part {
             Place | Opacity | Crop => {
                 let t = patch.entry("transform").or_insert_with(|| json!({}));
@@ -490,10 +490,7 @@ pub fn paste_settings(
         .filter(|part| what.contains(part))
         .filter_map(|part| {
             let found = has.iter().find(|(p, _)| *p == part).map(|(_, i)| &from[*i]);
-            let s = found.or_else(|| {
-                from.iter()
-                    .find(|f| takes(&f.item, f.track, part, asset))
-            })?;
+            let s = found.or_else(|| from.iter().find(|f| takes(&f.item, f.track, part, asset)))?;
             Some((part, s))
         })
         .collect();

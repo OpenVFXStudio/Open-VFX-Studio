@@ -133,7 +133,7 @@ export const agent: Agent = {
       set_keys: 'Keyframes setzen',
       set_speed: 'Tempo ändern',
       set_grade: 'Farbe ändern',
-      copy_grade: 'Farbe auf Clips übertragen',
+      copy_settings: 'Einstellungen auf Clips übertragen',
       match_grade: 'Farbe angleichen',
       add_lut: 'LUT hinzufügen',
       list_luts: 'LUTs auflisten',

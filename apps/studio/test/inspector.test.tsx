@@ -1,7 +1,7 @@
 // The inspector's head and rows (workspace/Inspector.tsx, PropertiesPanel.tsx): what is shown, whether the playhead is on it,
 // and the sizes its rows are made of. Its tabs, sizes and folding: workspace-layout.test.tsx.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
