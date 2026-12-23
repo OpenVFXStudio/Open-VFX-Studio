@@ -22,7 +22,7 @@ const USES = {
 const OTHER = { en: 'Other', ko: '그 밖에', ask: 'use it on my video' }
 const use = (r) => USES[r.job?.id] ?? USES[r.capabilities.find((c) => USES[c])] ?? OTHER
 
-/** What a build runs on, as a person calls it, and as those who write connections do. */
+/** What a build runs on, as a person calls it, and as those who write adapters do. */
 const CARDS = { cuda: 'NVIDIA', rocm: 'AMD', xpu: 'Intel', mps: 'Mac', cpu: ['No card', '그래픽카드 없음'] }
 const BY = { cuda: 'CUDA', rocm: 'ROCm', xpu: 'XPU', mps: 'MPS' }
 const SYSTEMS = { windows: 'Windows', linux: 'Linux', macos: 'macOS' }
@@ -50,25 +50,26 @@ const MADE = '<!-- Made from the entries by scripts/collection.mjs in OpenVFXStu
 
 const WORDS = {
   en: {
-    head: `# Models for Open VFX Studio
+    head: `# Model adapters for Open VFX Studio
 
 [한국어](README.ko.md)
 
-Models that are ready to use in [Open VFX Studio](https://github.com/OpenVFXStudio/Open-VFX-Studio) (OVS). Each folder here holds only the
-small connection between OVS and a model. The model itself comes from the people who made it, from Hugging Face or GitHub, when you install it.
+An adapter is the small piece of code that lets [Open VFX Studio](https://github.com/OpenVFXStudio/Open-VFX-Studio) (OVS) run an AI model
+on your PC. **There are no models in here.** When you install one, OVS takes its adapter from this page and downloads the model itself from
+the people who made it, on Hugging Face or GitHub.
 
 ## Install
 
-1. In OVS, open the model library, pick a model and press **Install**. OVS takes the files for your graphics card and leaves the rest.
+1. In OVS, open the model library, pick a model and press **Install**. OVS takes the adapter for your graphics card and leaves the rest.
 2. Or find the model below and give your agent the one sentence on its page.
-3. Nothing here fits? Ask your agent for the model you want. It connects it on your PC.
+3. Nothing here fits? Ask your agent for the model you want. It writes an adapter for it on your PC.
 `,
     legend: '✓ tried on a real PC (its page says which) · ○ made for it, not tried yet: OVS asks before it installs · CPU: works without the card, slower · – does not run',
     cols: ['Model', 'Licence'],
-    jobs: ['For', 'Models', ''],
+    jobs: ['For', 'Adapters', ''],
     back: 'All models',
     more: (n) => `and ${n} more`,
-    shipped: 'OVS has the connection; the model is downloaded.',
+    shipped: 'OVS has the adapter; the model is downloaded.',
     withdrawn: 'Taken back',
     foot: `## How this list is kept
 
@@ -76,30 +77,30 @@ small connection between OVS and a model. The model itself comes from the people
 - Every file is pinned to one version and checked by its SHA-256 when it is downloaded. The list is signed, and OVS refuses a changed one.
 - Updates are offered in the library. OVS never takes one by itself.
 
-The connections are [AGPL-3.0](LICENSE), like OVS. Where one follows its makers' code, their LICENSE lies beside it. Each model
-keeps the licence of its makers, named above.
+The adapters are [AGPL-3.0](LICENSE), like OVS. Where one follows its makers' code, their LICENSE lies beside it. Each model
+keeps the licence of its makers, named on its page.
 `,
   },
   ko: {
-    head: `# Open VFX Studio 모델 모음
+    head: `# Open VFX Studio 모델 어댑터
 
 [English](README.md)
 
-[Open VFX Studio](https://github.com/OpenVFXStudio/Open-VFX-Studio)(OVS)에서 바로 쓸 수 있는 모델이에요. 여기에는 OVS와 모델을 잇는
-작은 파일만 있어요. 모델은 설치할 때 만든 사람들의 Hugging Face나 GitHub 페이지에서 받아요.
+어댑터는 [Open VFX Studio](https://github.com/OpenVFXStudio/Open-VFX-Studio)(OVS)가 내 PC에서 AI 모델을 돌릴 수 있게 이어 주는 작은 코드예요.
+**모델은 여기 없어요.** 설치를 누르면 OVS가 어댑터는 여기서, 모델은 만든 사람들의 Hugging Face나 GitHub 페이지에서 받아요.
 
 ## 설치
 
-1. OVS에서 모델 라이브러리를 열고, 모델을 골라 **설치**를 누르세요. 내 그래픽카드에 맞는 파일만 받아요.
+1. OVS에서 모델 라이브러리를 열고, 모델을 골라 **설치**를 누르세요. 내 그래픽카드에 맞는 어댑터만 받아요.
 2. 또는 아래에서 모델 페이지를 열고, 거기 있는 한 문장을 에이전트에게 그대로 전해 주세요.
-3. 맞는 모델이 없으면 에이전트에게 원하는 모델을 말하세요. 내 PC에서 직접 연결해 줘요.
+3. 맞는 모델이 없으면 에이전트에게 원하는 모델을 말하세요. 내 PC에서 어댑터를 직접 만들어 줘요.
 `,
     legend: '✓ 실제 PC에서 써 봤어요(어떤 PC인지는 모델 페이지에) · ○ 맞게 만들었지만 아직 써 보지 않았어요(설치하기 전에 OVS가 물어봐요) · CPU: 그래픽카드 없이 돌아가요(느려요) · – 안 돌아가요',
     cols: ['모델', '라이선스'],
-    jobs: ['하는 일', '모델 수', ''],
+    jobs: ['하는 일', '어댑터 수', ''],
     back: '모델 전체',
     more: (n) => `외 ${n}개`,
-    shipped: '연결부만 OVS에 있고, 모델은 설치할 때 받아요.',
+    shipped: '어댑터는 OVS에 있고, 모델은 설치할 때 받아요.',
     withdrawn: '내린 모델',
     foot: `## 이 목록은 이렇게 관리해요
 
@@ -107,8 +108,8 @@ keeps the licence of its makers, named above.
 - 파일마다 버전을 고정하고, 받을 때 SHA-256으로 확인해요. 목록에는 서명이 있어서, 누가 바꾼 목록은 OVS가 받지 않아요.
 - 업데이트는 라이브러리에서 알려만 줘요. OVS가 마음대로 바꾸지 않아요.
 
-연결 파일은 OVS와 같은 [AGPL-3.0](LICENSE)이에요. 만든 사람들의 코드를 따른 연결에는 그 LICENSE를 함께 넣어요.
-모델은 저마다 만든 사람들의 라이선스를 따르고, 위 표에 적혀 있어요.
+어댑터는 OVS와 같은 [AGPL-3.0](LICENSE)이에요. 만든 사람들의 코드를 따른 어댑터에는 그 LICENSE를 함께 넣어요.
+모델은 저마다 만든 사람들의 라이선스를 따르고, 모델 페이지에 적혀 있어요.
 `,
   },
 }
@@ -189,7 +190,7 @@ function page(r) {
     '',
     '## Use it',
     '',
-    `${r.shipped ? 'OVS has the connection already; the model is downloaded when you install it. In Open VFX Studio, open the model library and press **Install**.' : 'In Open VFX Studio, open the model library, pick it and press **Install**.'} Or give your agent this sentence:`,
+    `${r.shipped ? 'OVS has the adapter already; the model is downloaded when you install it. In Open VFX Studio, open the model library and press **Install**.' : 'In Open VFX Studio, open the model library, pick it and press **Install**.'} Or give your agent this sentence:`,
     '',
     `> In Open VFX Studio, install the model ${esc(r.name)} (\`${id}\`) from the model library, then ${use(r).ask}.`,
     '',

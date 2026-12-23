@@ -100,7 +100,7 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     if (JOBS[r.job.id] !== r.job.contract) say(`OVS has no job ${r.job.id} by contract ${r.job.contract}`)
     if (!r.capabilities?.includes(r.job.id)) say(`capabilities does not name its job, ${r.job.id}`)
   }
-  if (r.remoteCode) say('it runs Python out of its download (remoteCode); the collection holds only connections we wrote')
+  if (r.remoteCode) say('it runs Python out of its download (remoteCode); the collection holds only adapters we wrote')
   const own = !r.runner && !r.family
 
   const files = (what, list) => {

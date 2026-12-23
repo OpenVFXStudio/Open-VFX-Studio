@@ -3,7 +3,7 @@
 What OVS shows as **OVS verified** in its model store, published online so new models appear without an app update
 (spec: `Open-VFX-Studio-dev specs/2026-12-07-model-store-design.md`).
 
-- The model collection (`OpenVFXStudio/ovs-models`, its own repository) is such a list. It is checked, given its pages and
+- The model collection (`OpenVFXStudio/ovs-model-adapters`, its own repository) is such a list. It is checked, given its pages and
   signed in place by `scripts/collection.mjs`; the rest of this page is how the list itself works. `withdrawn` (`[{id, why}]`) names the entries
   taken back.
 - The index is `version` 3. Each entry has a `card` (its recipe without what only an install needs, the size of its package

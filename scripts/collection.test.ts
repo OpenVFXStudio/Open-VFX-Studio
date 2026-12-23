@@ -97,7 +97,7 @@ describe('checking an entry', () => {
     ['a job OVS does not have', { job: { id: 'clean-sound', contract: 9 } }, 'no job clean-sound by contract 9'],
     ['a file without its hash', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['m.safetensors'] }] }, 'm.safetensors has no SHA-256'],
     ['a pattern for files', { files: [{ repo: 'a/b', revision: 'a'.repeat(40), allow: ['*.json'] }] }, 'name each file'],
-    ['code out of the download', { remoteCode: true, revision: 'a'.repeat(40) }, 'only connections we wrote'],
+    ['code out of the download', { remoteCode: true, revision: 'a'.repeat(40) }, 'only adapters we wrote'],
     ['a branch for a commit', { files: [{ repo: 'a/b', revision: 'main', allow: [] }] }, 'not pinned to a commit'],
     ['a field nobody reads', { vram: 4 }, 'nobody reads: vram'],
     ['a file of one kind of PC with the name for all', { builds: { cuda: { state: 'not-tried' }, ...Object.fromEntries(['cpu', 'mps', 'rocm', 'xpu'].map((k) => [k, { state: 'does-not-run', why: 'No.' }])) } }, 'only cuda uses adapter.py: call it adapter-cuda.py'],
@@ -198,6 +198,9 @@ describe('the pages', () => {
     expect(writePages(root)).toEqual(['README.md', 'README.ko.md', 'jobs/clean-up-sound.md', 'jobs/clean-up-sound.ko.md', 'models/cleaner/README.md'])
     expect(writePages(root)).toEqual([])
     expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toContain('| [Clean up sound](jobs/clean-up-sound.md) | 1 | Cleaner |')
+    // It holds adapters, no models, and says so first.
+    expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toMatch(/# Model adapters for Open VFX Studio[\s\S]*There are no models in here\./)
+    expect(readFileSync(path.join(root, 'README.ko.md'), 'utf8')).toMatch(/# Open VFX Studio 모델 어댑터[\s\S]*모델은 여기 없어요\./)
     expect(readFileSync(path.join(root, 'README.ko.md'), 'utf8')).toContain('| [소리 깨끗하게](jobs/clean-up-sound.ko.md) | 1 | Cleaner |')
     const job = readFileSync(path.join(root, 'jobs', 'clean-up-sound.md'), 'utf8')
     expect(job).toContain('| [Cleaner](../models/cleaner/README.md)<br><sub>Takes noise out.</sub> | ✓ | CPU | CPU | ○ | ○ | MIT |')
@@ -229,13 +232,13 @@ describe('the pages', () => {
     expect(text).toContain("- [acme/net](https://github.com/acme/net/releases/tag/v1.2), its makers' release v1.2: net.pth")
   })
 
-  it('says of a model of the program that only its connection is there', () => {
+  it('says of a model of the program that only its adapter is there', () => {
     const { root, dir } = collection(recipe({ shipped: true }))
     writePages(root)
     const [en, ko, page] = [path.join(root, 'jobs', 'clean-up-sound.md'), path.join(root, 'jobs', 'clean-up-sound.ko.md'), path.join(dir, 'README.md')].map((f) => readFileSync(f, 'utf8'))
-    expect(en).toContain('Takes noise out. OVS has the connection; the model is downloaded.</sub>')
-    expect(ko).toContain('잡음을 지워요. 연결부만 OVS에 있고, 모델은 설치할 때 받아요.</sub>')
-    expect(page).toContain('OVS has the connection already; the model is downloaded when you install it.')
+    expect(en).toContain('Takes noise out. OVS has the adapter; the model is downloaded.</sub>')
+    expect(ko).toContain('잡음을 지워요. 어댑터는 OVS에 있고, 모델은 설치할 때 받아요.</sub>')
+    expect(page).toContain('OVS has the adapter already; the model is downloaded when you install it.')
     for (const text of [en, ko, page]) expect(text).not.toMatch(/[Cc]omes with O|OVS에 들어 있어요/)
   })
 

@@ -29,7 +29,7 @@ use super::collection::Seen;
 use super::list::{self, Index};
 use super::{Models, builds, folder, kept};
 
-/// The public collection's repository on GitHub (`OpenVFXStudio/ovs-models`); empty until it is online: OVS then
+/// The public collection's repository on GitHub (`OpenVFXStudio/ovs-model-adapters`); empty until it is online: OVS then
 /// fetches nothing. This is the one place that names it.
 pub const COLLECTION: &str = "";
 

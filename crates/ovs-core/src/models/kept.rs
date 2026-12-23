@@ -97,10 +97,11 @@ pub(super) fn read(dir: &Path) -> Option<Files> {
     out.contains_key("recipe.json").then_some(out)
 }
 
-/// Writes `files` into the new folder `dir`. Flushed: with it, as it is put in place ([`registry::swap_in`]).
+/// Writes `files` into the new folder `dir`, which [`registry::swap_in`] then puts in place.
 pub(super) fn write_all(dir: &Path, files: &Files) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     for (name, bytes) in files {
+        // Flushed: with the folder, by `swap_in`.
         std::fs::write(dir.join(name), bytes)?;
     }
     Ok(())
