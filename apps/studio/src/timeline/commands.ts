@@ -102,6 +102,8 @@ export const COMMANDS = [
   { id: 'nextCut', group: 'play', timeline: true, repeats: true, title: (m) => m.commands.nextCut, keys: ['arrowdown'], enabled: shows, run: () => act.goToCut(1) },
   { id: 'loop', group: 'play', timeline: true, title: (m) => m.commands.loop, enabled: shows, on: (s) => s.loop, run: toggleLoop },
 
+  { id: 'goStart', group: 'play', timeline: true, title: (m) => m.commands.goStart, keys: ['home'], enabled: shows, run: act.goToStart },
+  { id: 'goEnd', group: 'play', timeline: true, title: (m) => m.commands.goEnd, keys: ['end'], enabled: shows, run: act.goToEnd },
   { id: 'back', group: 'tools', timeline: true, title: (m) => m.commands.back, keys: ['escape'], enabled: shows, run: act.back },
   tool('select', 'v'),
   tool('blade', 'b'),
@@ -117,13 +119,16 @@ export const COMMANDS = [
   { id: 'copy', group: 'edit', timeline: true, title: (m) => m.commands.copy, keys: ['mod+c'], enabled: (s) => shows(s) && s.selection.length > 0, run: () => void act.copy() },
   { id: 'paste', group: 'edit', timeline: true, title: (m) => m.commands.paste, keys: ['mod+v'], enabled: (s) => act.canEdit(s) && s.clipboard !== null, run: () => act.paste() },
   { id: 'duplicate', group: 'edit', timeline: true, title: (m) => m.commands.duplicate, keys: ['mod+d'], enabled: chosen, run: act.duplicate },
-  { id: 'delete', group: 'edit', timeline: true, title: (m) => m.commands.delete, keys: ['delete', 'backspace'], enabled: chosenOrCut, run: () => act.remove() },
-  { id: 'deleteClose', group: 'edit', timeline: true, title: (m) => m.commands.deleteClose, keys: ['shift+delete', 'shift+backspace'], enabled: chosenOrCut, run: () => act.remove(true) },
+  { id: 'delete', group: 'edit', timeline: true, title: (m) => m.commands.delete, keys: ['delete', 'backspace'], enabled: act.canEdit, idle: (s) => !chosenOrCut(s), run: () => act.remove() },
+  { id: 'deleteClose', group: 'edit', timeline: true, title: (m) => m.commands.deleteClose, keys: ['shift+delete', 'shift+backspace'], enabled: act.canEdit, idle: (s) => !chosenOrCut(s) && !act.inGap(s), run: () => act.remove(true) },
+  { id: 'chooseHere', group: 'edit', timeline: true, title: (m) => m.commands.chooseHere, keys: ['d'], enabled: shows, run: act.chooseHere },
   { id: 'selectAll', group: 'edit', timeline: true, title: (m) => m.commands.selectAll, keys: ['mod+a'], enabled: shows, run: act.selectAll },
 
   { id: 'split', group: 'clip', timeline: true, title: (m) => m.commands.split, keys: ['s', 'mod+b'], enabled: act.canEdit, idle: (s) => !act.canSplit(s), run: act.split },
   { id: 'transition', group: 'clip', timeline: true, title: (m) => m.commands.transition, keys: ['mod+t'], enabled: act.canEdit, run: putDefaultCut },
   { id: 'detach', group: 'clip', timeline: true, title: (m) => m.commands.detach, enabled: act.canDetach, run: act.detach },
+  { id: 'trimBefore', group: 'clip', timeline: true, title: (m) => m.commands.trimBefore, keys: ['q'], enabled: act.canEdit, idle: (s) => !act.overClip(s), run: () => act.trimHere('start') },
+  { id: 'trimAfter', group: 'clip', timeline: true, title: (m) => m.commands.trimAfter, keys: ['w'], enabled: act.canEdit, idle: (s) => !act.overClip(s), run: () => act.trimHere('end') },
   { id: 'link', group: 'clip', timeline: true, title: (m) => m.commands.link, keys: ['mod+l'], enabled: act.canLink, run: act.link },
   { id: 'unlink', group: 'clip', timeline: true, title: (m) => m.commands.unlink, keys: ['mod+shift+l'], enabled: act.canUnlink, run: act.unlink },
   { id: 'resync', group: 'clip', timeline: true, title: (m) => m.commands.resync, enabled: (s) => act.canEdit(s) && act.outOfStep(s) !== null, run: act.resync },
@@ -166,7 +171,7 @@ export const command = (id: CommandId): Command => BY_ID.get(id)!
 /** A command that is not there now: Close project's key outside the desktop app, Record without a recorder. */
 const absentKeys = (c: Command): boolean => (c.id === 'closeProject' ? !inDesktopApp() || isMac : c.id === 'record' ? !canRecord() : false)
 
-const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' }
+const NAMES: Record<string, string> = { delete: 'Del', backspace: 'Backspace', comma: ',', period: '.', plus: '+', minus: '-', question: '?', backslash: '\\', space: 'Space', escape: 'Esc', home: 'Home', end: 'End', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→' }
 /** A key as it is written: 'mod+shift+z' is Ctrl+Shift+Z, or ⇧⌘Z on a Mac. */
 export function keyLabel(spec: string, mac = isMac): string {
   const parts = spec.split('+')
@@ -191,6 +196,12 @@ export const withKey = (words: string, spec: string): string => `${words} (${key
 
 /** The list of shortcuts, by group: what each does and all its keys. */
 export function shortcutList(m: Messages): { group: Group; rows: { id: string; title: string; keys: string }[] }[] {
+/** Words with a command's key after them. */
+export const withKeyOf = (words: string, id: CommandId): string => {
+  const keys = shortcutOf(id)
+  return keys ? `${words} (${keys})` : words
+}
+
   const out: ReturnType<typeof shortcutList> = []
   for (const c of COMMANDS as readonly Command[]) {
     const keys = absentKeys(c) ? '' : (c.shown?.(m) ?? (c.keys ?? []).filter((k) => !k.includes('backspace')).map((k) => keyLabel(k)).join(' / '))

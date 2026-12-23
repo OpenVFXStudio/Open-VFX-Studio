@@ -32,6 +32,7 @@ import { SaveStyleDialog } from './SaveStyleDialog'
 import { SaveTechniqueDialog } from './SaveTechniqueDialog'
 import { Welcome } from './Welcome'
 import { Leave } from '../ui/Leave'
+import { withKeyOf } from '../timeline/commands'
 import { useToastTime } from '../ui/toastTime'
 
 export function ProjectBar() {
@@ -118,6 +119,7 @@ export function Toast() {
   const style = useStudio((s) => s.toastAbout?.style)
   const project = useStudio((s) => s.toastAbout?.open)
   const leaveOut = useStudio((s) => s.toastAbout?.leaveOut)
+  const by = useStudio((s) => s.toastAbout?.by)
   const dismiss = useStudio((s) => s.dismissToast)
   const m = useT()
   const technical = toast ? technicalOf(toast) : null
@@ -170,7 +172,7 @@ export function Toast() {
                 leaveOut()
               }}
             >
-              {m.timeline.leaveOut}
+              {by ? withKeyOf(m.timeline.leaveOut, by) : m.timeline.leaveOut}
             </button>
           )}
           {project && (

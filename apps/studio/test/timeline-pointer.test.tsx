@@ -247,7 +247,7 @@ describe('dragging', () => {
     act(() => useStudio.setState({ selection: ['q'] }))
     act(() => remove(true))
     expect(at('r')).toEqual(['V1', 130, 230])
-    fireEvent.click(screen.getByRole('button', { name: 'Close gap' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close gap (Shift+Del)' }))
     await waitFor(() => expect(at('r')).toEqual(['V1', 100, 200]))
     expect(at('y')).toEqual(['A1', 200, 300])
   })
