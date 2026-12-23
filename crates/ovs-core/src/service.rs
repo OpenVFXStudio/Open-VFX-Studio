@@ -1827,8 +1827,9 @@ impl ProjectService {
                 return Ok(());
             }
             let (owed, mut lines) = std::mem::take(&mut g.owed);
+            let proj =
+                std::mem::take(&mut g.dirty_project) || !owed.is_empty() || !lines.is_empty();
             lines.append(&mut g.pending_history);
-            let proj = std::mem::take(&mut g.dirty_project) || !owed.is_empty();
             g.dirty_seqs.extend(owed);
             let seqs: Vec<String> = std::mem::take(&mut g.dirty_seqs).into_iter().collect();
             (dir, state, g.rev, seqs, proj, lines)
