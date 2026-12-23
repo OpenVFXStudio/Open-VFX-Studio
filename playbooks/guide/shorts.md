@@ -2,7 +2,7 @@
 # Shorts and vertical video
 
 **The timeline decides the shape, not the render.** `render(preset: "shorts")` of a wide timeline fits the whole wide picture
-into the tall file, with bars above and below. Have a tall timeline first, then render it with that preset.
+into the tall file, with bars above and below. Have a tall timeline first; a render without a preset has its shape.
 
 **A new one:** `new_project` with `width: 1080, height: 1920`.
 
@@ -17,7 +17,8 @@ into the tall file, with bars above and below. Have a tall timeline first, then 
    the result) can stay whole: `reframe(items, whole: "blur", atSec)`, the user's call. By hand: `set_transform(item, x)` in pixels
    of the frame (plus is right), or `set_keys(item, "transform.x", keys)`.
 4. Titles and scenes were laid out for the wide frame: look at each, and make those that do not fit again. The text templates
-   fit any size. Captions that stood low in the wide frame stand under the apps' buttons now: raise the track's look (`dy`).
+   fit any size. Captions at their usual place move up above the apps' buttons by themselves; ones that were moved by hand keep
+   that place, so look at those.
 
 **Length.** Pick the one part that stands by itself, with its first words the reason to stay, and take the rest out with
 `cut_range`, all in one call. `get_timeline` has the times of the captions' lines in seconds. Which part, and how long, is the
@@ -28,5 +29,5 @@ said". A few words a line, `size` 72 to 110. Keep them and every title out of th
 where the apps have their buttons, and off faces.
 
 **Before you say it is done:** one sheet over the whole length (nobody's head cut off, no black, words inside the frame and
-long enough to read), then the first second large. Render only when the user asks: `render(preset: "shorts", outFile)`; `black` in
+long enough to read), then the first second large. Render only when the user asks: `render(outFile)`; `black` in
 its answer names the places without a picture.

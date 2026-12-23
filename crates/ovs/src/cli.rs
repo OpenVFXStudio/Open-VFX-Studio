@@ -157,16 +157,16 @@ pub enum Cmd {
     },
     /// render the sequence and wait for it to finish
     Render {
-        /// youtube, shorts (Reels, TikTok), instagram or preview
-        #[arg(long, default_value = "youtube")]
-        preset: String,
+        /// youtube, shorts (Reels, TikTok), instagram or preview [default: the sequence's own shape and size]
+        #[arg(long)]
+        preset: Option<String>,
         /// output file (relative to the project) [default: out.mp4, or out-part-<from>-<to>.mp4 for a part]
         #[arg(short = 'o', long = "out")]
         out: Option<String>,
         /// h264 (.mp4), h265 (.mp4, needs a graphics card that can make it), prores (.mov), gif, wav or m4a (sound only); the file gets its ending
         #[arg(long)]
         format: Option<String>,
-        /// the short side in pixels, in the project's shape [default: the preset's size]
+        /// the short side in pixels, in the sequence's shape [default: the preset's size]
         #[arg(long)]
         size: Option<u32>,
         /// standard, high or small
@@ -790,7 +790,10 @@ pub async fn run(cli: Cli) -> R<()> {
             let c = need_core().await?;
             let named = out.is_some();
             let out = out.unwrap_or_else(|| "out.mp4".into());
-            let mut body = json!({"preset": preset, "outFile": out});
+            let mut body = json!({"outFile": out});
+            if let Some(p) = preset {
+                body["preset"] = json!(p);
+            }
             if let Some(s) = sequence.filter(|s| !s.is_empty()) {
                 body["sequence"] = Value::String(s);
             }

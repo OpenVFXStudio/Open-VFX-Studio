@@ -4582,9 +4582,9 @@ impl ToolSession {
                 r
             }
             "render" => {
-                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile"), "actor": self.actor()});
+                let mut body = json!({"outFile": arg(a, "outFile"), "actor": self.actor()});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
-                for k in ["size", "quality", "format", "alpha"] {
+                for k in ["preset", "size", "quality", "format", "alpha"] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
                         body[k] = v.clone();
                     }

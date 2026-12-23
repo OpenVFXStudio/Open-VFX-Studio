@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { cleanupTmp, createProject, hasFfmpeg, hasFfprobe, hasH264Encoder, human, skipUnless, itemsOf, makeMedia, probeDuration, startBinaryCore, tmpDir, TRANSFORM, until, type BinaryCore } from './harness.js'
+import { cleanupTmp, createProject, hasFfmpeg, hasFfprobe, hasH264Encoder, human, skipUnless, itemsOf, makeMedia, probeDuration, probeSize, startBinaryCore, tmpDir, TRANSFORM, until, type BinaryCore } from './harness.js'
 
 let core: BinaryCore
 
@@ -133,6 +133,20 @@ describe.skipIf(skipUnless(hasFfmpeg))('media: import, jobs, frames', { concurre
       expect(Math.abs(probeDuration(out) - 2)).toBeLessThan(0.2)
       expect((await core.api('POST', '/api/render', { preset: 'nope', outFile: 'x.mp4' })).status).toBe(400)
       expect((await core.api('POST', '/api/render', { sequence: 'nope', outFile: 'x.mp4' })).status).toBe(404)
+    }, 200_000)
+
+    it('renders a timeline of another shape in that shape when no preset is named', async () => {
+      const made = await core.api('POST', '/api/timelines', { do: 'duplicate', width: 360, height: 640, actor: human })
+      expect(made.status).toBe(200)
+      const job = await core.api('POST', '/api/render', { outFile: 'out/tall.mp4' })
+      expect(job.status).toBe(200)
+      await until('the render job', async () => {
+        const j = (await core.api('GET', `/api/jobs/${job.json.id}`)).json
+        if (j.state === 'failed' || j.state === 'cancelled') throw new Error(`render ${j.state}: ${j.error}`)
+        return j.state === 'done'
+      }, 180_000)
+      expect(probeSize(path.join(proj.dir, 'out', 'tall.mp4'))).toBe('360,640')
+      expect((await core.api('POST', '/api/timelines', { do: 'open', timeline: proj.seqId, actor: human })).status).toBe(200)
     }, 200_000)
 
     it('cancels a queued render job', async () => {

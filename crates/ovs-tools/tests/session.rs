@@ -1146,6 +1146,14 @@ async fn render_tool_renders_a_part() {
         .filter(|(m, p, _)| m == "POST" && p == "/api/render")
         .map(|(_, _, b)| b.unwrap())
         .collect();
+    // Nothing said of a preset: the timeline's own shape, which the core knows.
+    s.call(&core, "render", args(json!({"outFile": "C:/out/b.mp4"})))
+        .await;
+    let own = core.sent().into_iter().rev().find(|(m, ..)| m == "POST");
+    assert_eq!(
+        own.unwrap().2.unwrap(),
+        json!({"outFile": "C:/out/b.mp4", "actor": s.actor()})
+    );
     // The job says who asked for it.
     let plain = json!({"preset": "youtube", "outFile": "C:/out/a.mp4", "actor": s.actor()});
     let with = |range: Value| {

@@ -15,6 +15,7 @@
 // Nothing is stretched. Which rule holds is asked at each key, so a clip that goes from full to a corner does so again.
 import { isKeyed, valueAt, type Key, type Keyed } from './keys.js'
 import { itemKeyFrame } from './resolve.js'
+import { freshDy } from './caption-fresh.js'
 import { isPageEffect, itemEnd, type Asset, type BlurRegion, type CaptionLook, type ClipItem, type Item, type PresetEffect, type Sequence, type Shape, type Transform } from './schema.js'
 
 export type FrameSize = { width: number; height: number }
@@ -269,14 +270,20 @@ function lookBy(look: CaptionLook, by: number): CaptionLook {
   return next
 }
 
-/** The caption tracks whose look changes with the frame, as `refitItems` for the items. The Rust `refit_looks`. */
+/** The caption tracks whose look changes with the frame, as `refitItems` for the items. Words that stand where new ones do
+ *  go on doing so when the frame gets tall, or is no longer: above the buttons of the apps. The Rust `refit_looks`. */
 export function refitLooks(sequences: Iterable<Sequence>, from: FrameSize, to: FrameSize): { sequence: string; track: string; look: CaptionLook }[] {
   const by = Math.min(to.width, to.height) / Math.min(from.width, from.height)
+  const [was, now] = [freshDy('bottom', from), freshDy('bottom', to)]
   const out: { sequence: string; track: string; look: CaptionLook }[] = []
   for (const s of sequences)
     for (const t of s.tracks) {
       if (!t.look) continue
       const look = lookBy(t.look, by)
+      if ((was === 0) !== (now === 0) && (t.look.place ?? 'bottom') === 'bottom' && (t.look.dy ?? 0) === was) {
+        if (now) look.dy = now
+        else delete look.dy
+      }
       if (!same(look, t.look)) out.push({ sequence: s.id, track: t.id, look })
     }
   return out

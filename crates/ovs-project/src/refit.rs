@@ -6,7 +6,7 @@ use std::f64::consts::PI;
 
 use indexmap::IndexMap;
 
-use crate::caption_look::CaptionLook;
+use crate::caption_look::{CaptionLook, CaptionPlace};
 use crate::keys::{Handle, Key, Keyed, item_key_frame};
 use crate::schema::{
     Asset, BlurRegion, ClipEffect, ClipItem, Item, PresetEffect, Sequence, Shape, TrackKind,
@@ -450,19 +450,29 @@ fn look_by(look: &mut CaptionLook, by: f64) {
     }
 }
 
-/// The caption tracks whose look changes with the frame, as (sequence id, track's place, its new look). TS `refitLooks`.
+/// The caption tracks whose look changes with the frame, as (sequence id, track's place, its new look). Words that stand
+/// where new ones do go on doing so when the frame gets tall, or is no longer: above the buttons of the apps. TS
+/// `refitLooks`.
 pub fn refit_looks(
     sequences: &IndexMap<String, Sequence>,
     from: (i64, i64),
     to: (i64, i64),
 ) -> Vec<(String, usize, CaptionLook)> {
     let by = to.0.min(to.1) as f64 / from.0.min(from.1) as f64;
+    let fresh = |(w, h)| CaptionLook::fresh_dy(CaptionPlace::Bottom, w, h);
+    let (was, now) = (fresh(from), fresh(to));
     let mut out = vec![];
     for s in sequences.values() {
         for (at, t) in s.tracks.iter().enumerate() {
             let Some(old) = &t.look else { continue };
             let mut look = old.clone();
             look_by(&mut look, by);
+            if (was == 0) != (now == 0)
+                && old.place.unwrap_or(CaptionPlace::Bottom) == CaptionPlace::Bottom
+                && old.dy.unwrap_or(0) == was
+            {
+                look.dy = (now != 0).then_some(now);
+            }
             if look != *old {
                 out.push((s.id.clone(), at, look));
             }
