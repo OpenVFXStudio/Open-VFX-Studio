@@ -95,7 +95,7 @@ export async function duplicateAs(of: Sequence, shape: Shape): Promise<void> {
   // Whoever stands at the side of a clip is outside the new frame now.
   const project = { ...s.project, ...frame }
   const cutOff = of.tracks.some((x) => x.kind === 'video' && x.items.some((item) => item.type === 'clip' && canReframe({ item, asset: s.project!.assets[item.asset], project })))
-  if (made && cutOff) useStudio.getState().showToast(t().reframe.made(shape.id), { offer: { label: t().reframe.people, run: () => void findPerson(made) } })
+  if (made && cutOff) useStudio.getState().showToast(t().reframe.made(shape.id), { offer: { label: t().reframe.people, run: () => void findPerson(made) }, timeline: made })
 }
 
 export async function renameTimeline(of: Sequence, name: string): Promise<void> {
