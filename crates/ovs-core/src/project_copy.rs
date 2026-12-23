@@ -126,14 +126,16 @@ async fn blocking<T: Send + 'static>(
 impl Copy {
     fn make(&self) -> ApiResult<()> {
         let there = match std::fs::read_dir(&self.to) {
-            Ok(mut all) if all.next().is_some() => {
-                return Err(ApiError::new(
-                    axum::http::StatusCode::CONFLICT,
-                    "NotEmpty",
-                    format!("{} is not empty: choose a new folder", self.to.display()),
-                ));
+            Ok(mut all) => {
+                if all.next().is_some() {
+                    return Err(ApiError::new(
+                        axum::http::StatusCode::CONFLICT,
+                        "NotEmpty",
+                        format!("{} is not empty: choose a new folder", self.to.display()),
+                    ));
+                }
+                true
             }
-            Ok(_) => true,
             Err(e) if e.kind() == io::ErrorKind::NotFound => false,
             Err(e) => return Err(refused(&self.to, &e)),
         };
