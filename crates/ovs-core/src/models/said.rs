@@ -166,6 +166,14 @@ fn flow_of(dir: &Path, asset: &Asset) -> Option<Arc<Flow>> {
     flow
 }
 
+/// Each word of `asset` as `(start, end, text)`, in seconds of the file and in order; lines whose words have no times are
+/// left out. None when nobody has listened to the file it is now. Blocking.
+pub fn words_of(dir: &Path, asset: &Asset) -> Option<Vec<(f64, f64, String)>> {
+    let flow = flow_of(dir, asset)?;
+    let timed = flow.units.iter().filter(|u| !u.whole);
+    Some(timed.map(|u| (u.start, u.end, u.text.clone())).collect())
+}
+
 // --- finding ----------------------------------------------------------------------------------------------------------
 
 /// A word, or a whole line whose words have no times.
@@ -176,6 +184,8 @@ struct Unit {
     /// With the space before it, where there is one.
     text: String,
     first_of_line: bool,
+    /// A whole line: its words have no times of their own.
+    whole: bool,
 }
 
 /// One letter as the search sees it: which unit it is in, and where in its text (bytes).
@@ -248,6 +258,7 @@ impl Flow {
                     end: end.max(*start),
                     text: format!("{}{text}", if space { " " } else { "" }),
                     first_of_line: i == 0,
+                    whole: l.words.is_empty(),
                 });
             }
         }
@@ -346,9 +357,8 @@ impl Flow {
         // In a line without word times: by its letters.
         let timed = |l: Letter, at: usize| {
             let x = &u[l.unit];
-            let whole = x.text.split_whitespace().nth(1).is_some();
             let part = at as f64 / x.text.len().max(1) as f64;
-            whole.then_some(x.start + (x.end - x.start) * part)
+            x.whole.then_some(x.start + (x.end - x.start) * part)
         };
         let ms = |s: f64| (s * 1000.0).round() / 1000.0;
         // Another word may begin before the last one has ended: the part then holds to its own.
@@ -379,7 +389,8 @@ struct Ask {
     limit: Option<usize>,
 }
 
-fn speaks(a: &Asset) -> bool {
+/// Whether the search counts it as a file somebody may speak in.
+pub(crate) fn speaks(a: &Asset) -> bool {
     a.role.is_none() && (a.kind == AssetKind::Audio || a.has_audio)
 }
 
@@ -581,6 +592,11 @@ mod tests {
         let lines = vec![line(0.0, "Hello there.")];
         keep(dir, inputs.as_object().unwrap(), lines, "Whisper");
         assert_eq!(flow_of(dir, &a).unwrap().find("there").len(), 1);
+        let words = vec![
+            (0.0, 0.4, "Hello".to_string()),
+            (0.5, 0.9, " there.".into()),
+        ];
+        assert_eq!(words_of(dir, &a), Some(words));
         // The same file at another time (a copied project).
         std::fs::write(&file, vec![7u8; 200_000]).unwrap();
         std::fs::File::options()
