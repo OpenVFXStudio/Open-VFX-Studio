@@ -212,14 +212,14 @@ export function openStage(host: HTMLElement, o: StageOptions) {
       const n = Math.max(1, Math.round(len / 1.285))
       for (let i = 0; i < n; i++) cells.push({ aspect: Math.max(0.1, (len / n - GAP) / PIC), layer: -3, id: -1 })
     }
-    if (first) {
-      const word = signs(o.word)
-      const mid = (long(16 / 9) * word.length) / 2
-      word.forEach((_, i) => cells.push({ aspect: 16 / 9, layer: i, id: -1 }))
-      free(all - mid * 2)
-      f.fill(film, cells)
-      home = feed = mid
-      return
+    // Film may be spliced either way up: every picture is the right way up where it rests. (`from`: where the film begins.)
+    const upright = (from: number) => {
+      let x = from
+      for (const c of cells) {
+        const mid = x + long(c.aspect) / 2
+        x += long(c.aspect)
+        c.flip = mid > at(Math.PI / 2) && mid < at(1.5 * Math.PI)
+      }
     }
     const near = Math.asin(clamp(((shown?.wide ?? 0) / 2 + film.W * 0.35) / loop.A, 0.5, 0.8))
     const lobe = (space: number, ids: number[]) => {
@@ -236,6 +236,26 @@ export function openStage(host: HTMLElement, o: StageOptions) {
       }
       return { used, list: bag.flatMap((b) => b.got.map((layer) => ({ aspect: b.a, layer, id: b.id }))) }
     }
+    if (first) {
+      // The word before the letters, our pictures at both ends, clear film behind. They are nobody's projects: no id.
+      const word = signs(o.word)
+      const mid = (long(16 / 9) * word.length) / 2
+      word.forEach((_, i) => cells.push({ aspect: 16 / 9, layer: i, id: -1 }))
+      const ours = (space: number, ids: number[]) => {
+        const { used, list } = lobe(space, reel.length ? ids : [])
+        return { used, list: list.map((c) => ({ ...c, id: -1 })) }
+      }
+      const [a, b] = [at(Math.PI - 0.7), at(Math.PI + 0.7)]
+      const right = ours(a - mid, [0, 1])
+      const left = ours(all - mid - b, [2, 3])
+      cells.push(...right.list)
+      free(all - 2 * mid - right.used - left.used)
+      cells.push(...left.list)
+      upright(-mid)
+      f.fill(film, cells)
+      home = feed = mid
+      return
+    }
     // The newest two at the right, the next two at the left; fewer projects go round.
     const n = reel.length
     const r0 = at(near)
@@ -247,13 +267,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     free(l1 - left.used - r0 - right.used)
     cells.push(...left.list)
     free(all - l1)
-    // Film may be spliced either way up: every picture is the right way up where it rests.
-    let x = 0
-    for (const c of cells) {
-      const mid = x + long(c.aspect) / 2
-      x += long(c.aspect)
-      c.flip = mid > at(Math.PI / 2) && mid < at(1.5 * Math.PI)
-    }
+    upright(0)
     f.fill(film, cells)
     home = 0
   }
@@ -544,7 +558,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
   let stopAt = 0
   let watch = 0
   function play(ms: number) {
-    if (closed || first || !subject?.loop || !hung) return
+    if (closed || !subject?.loop || !hung) return
     stopAt = performance.now() + ms
     if (playing) return
     playing = true
@@ -686,7 +700,7 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     if (!shown) {
       if (greeted) sudden = true
       else ready = true
-      // The first name stands on the green until its picture is keyed in.
+      // The first name stands on the bare wall until its picture is keyed in.
       subject = to
       shown = nameOf(to.name)
       shown.word.alpha = 1
@@ -752,16 +766,17 @@ export function openStage(host: HTMLElement, o: StageOptions) {
     },
     /** What is on the film: the newest four, each with its pictures. */
     async reel(list: OnFilm[]) {
-      if (first) return
       const four = list.slice(0, 4)
-      const all = [...new Set(four.flatMap((p) => p.pictures))].slice(0, SHEET)
+      // The word's letters have the first places of the sheet.
+      const taken = first ? signs(o.word).length : 0
+      const all = [...new Set(four.flatMap((p) => p.pictures))].slice(0, SHEET - taken)
       const imgs = await Promise.all(all.map(load))
       if (closed) return
       sheet = new Map()
       imgs.forEach((img, i) => {
         if (!img) return
-        f.picture(i, img)
-        sheet.set(all[i]!, i)
+        f.picture(taken + i, img)
+        sheet.set(all[i]!, taken + i)
       })
       reel = four.map((p) => ({ ...p, pictures: p.pictures.filter((x) => sheet.has(x)) }))
       thread()

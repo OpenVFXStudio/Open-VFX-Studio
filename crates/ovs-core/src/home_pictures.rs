@@ -161,10 +161,12 @@ pub struct Pace {
 impl Default for Pace {
     fn default() -> Self {
         Pace {
-            start: Duration::from_secs(30),
+            // The opening is over and the home screen's film hangs.
+            start: Duration::from_secs(8),
             left: Duration::from_secs(2),
             open: Duration::from_secs(30),
-            home: Duration::from_secs(20),
+            // They look at it, and it has no picture.
+            home: Duration::from_secs(3),
         }
     }
 }
@@ -318,8 +320,8 @@ struct Maker {
     rig: Arc<FrameRig>,
     /// What cannot be made, until something in it changes: `<stamp>` for the stills, `<stamp> loop`.
     failed: Mutex<HashSet<String>>,
-    /// The projects of the list looked at since they were last open.
-    looked: Mutex<HashSet<PathBuf>>,
+    /// The projects of the list looked at since they were last open, for a cover and (true) for a loop.
+    looked: Mutex<HashSet<(PathBuf, bool)>>,
 }
 
 fn io(e: std::io::Error) -> ApiError {
@@ -450,8 +452,14 @@ impl Maker {
         Ok(())
     }
 
-    /// Makes what `s`, at place `rank` of the list, lacks. True when anything was tried.
-    async fn bring(&self, s: Subject, rank: usize, entry: &RecentProject) -> ApiResult<bool> {
+    /// Makes what `s`, at place `rank` of the list, lacks; the loop only if `moving`. True when anything was tried.
+    async fn bring(
+        &self,
+        s: Subject,
+        rank: usize,
+        entry: &RecentProject,
+        moving: bool,
+    ) -> ApiResult<bool> {
         let s = Arc::new(s);
         let of = {
             let s = s.clone();
@@ -483,18 +491,19 @@ impl Maker {
                 }
             }
         }
-        let moving = format!("{of} loop");
+        let of_loop = format!("{of} loop");
         if let Some(p) = have
+            && moving
             && p.loop_from.is_none()
             && rank < LOOPS
-            && !has_failed(&moving)
+            && !has_failed(&of_loop)
         {
             tried = true;
             match self.aside(LOOP_LIMIT, Box::pin(self.moving(&s, &p))).await {
                 Ok(Some(p)) => self.publish(&s.dir, p).await?,
                 r => {
                     self.tell("loop", &s.dir, r.err());
-                    failed(&moving);
+                    failed(&of_loop);
                 }
             }
         }
@@ -521,7 +530,7 @@ impl Maker {
                 state,
                 seq,
             };
-            return self.bring(s, i, &list[i]).await;
+            return self.bring(s, i, &list[i], true).await;
         }
         let read = |dir: PathBuf| async move { blocking(move || Subject::read(&dir)).await? };
         if let Some(dir) = left {
@@ -529,7 +538,7 @@ impl Maker {
                 return Ok(false);
             };
             return self
-                .bring(read(dir.to_path_buf()).await?, i, &list[i])
+                .bring(read(dir.to_path_buf()).await?, i, &list[i], true)
                 .await;
         }
         let newest: Vec<RecentProject> = list.iter().take(LOOK_AT).cloned().collect();
@@ -537,26 +546,32 @@ impl Maker {
             let (presence, newest) = (self.app.presence.clone(), newest.clone());
             blocking(move || presence.look(&newest, Duration::from_millis(250))).await?
         };
-        for (i, (p, seen)) in newest.iter().zip(there).enumerate() {
+        // The covers of all of them first: a loop takes far longer.
+        let there: Vec<bool> = (there.iter())
+            .map(|s| s.as_ref().is_some_and(|s| s.exists))
+            .collect();
+        for n in 0..newest.len() * 2 {
+            let (moving, i) = (n >= newest.len(), n % newest.len());
+            let p = &newest[i];
             let lacks = match &p.pictures {
-                None => true,
-                Some(h) => h.loop_from.is_none() && i < LOOPS,
+                None => !moving,
+                Some(h) => moving && h.loop_from.is_none() && i < LOOPS,
             };
             let dir = PathBuf::from(&p.dir);
             let new = || {
                 let looked = self.looked.lock().unwrap_or_else(|e| e.into_inner());
-                !looked.contains(&dir)
+                !looked.contains(&(dir.clone(), moving))
             };
-            if !lacks || !seen.is_some_and(|s| s.exists) || !new() {
+            if !lacks || !there[i] || !new() {
                 continue;
             }
             // Once looked at, it has what it can have; not when it was cut short.
             let done = match read(dir.clone()).await {
-                Ok(s) => self.bring(s, i, p).await,
+                Ok(s) => self.bring(s, i, p, moving).await,
                 Err(_) => Ok(false),
             };
             let mut looked = self.looked.lock().unwrap_or_else(|e| e.into_inner());
-            looked.insert(dir);
+            looked.insert((dir, moving));
             if done.unwrap_or(false) {
                 return Ok(true);
             }
@@ -590,7 +605,7 @@ impl Maker {
                 open = now;
                 if let Some(d) = &open {
                     let mut looked = self.looked.lock().unwrap_or_else(|e| e.into_inner());
-                    looked.remove(d);
+                    looked.retain(|(l, _)| l != d);
                 }
             }
             if self.busy() {

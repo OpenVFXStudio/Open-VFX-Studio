@@ -12,6 +12,7 @@
   --home-over-btn-hi: #2c3834;
   --home-bar-hi: rgba(127, 127, 127, 0.28);
   --home-shade: linear-gradient(rgba(0, 0, 0, 0.5), transparent 14%, transparent 56%, rgba(0, 0, 0, 0.62) 82%, rgba(0, 0, 0, 0.72));
+  --home-dark: radial-gradient(circle at 30% 24%, #235392, #122f5e 40%, #091833 75%, #050912);
   --home-film: #000;
   --home-film-faint: #333;
   --home-letter: #f4f0dc;
@@ -278,7 +279,7 @@ svg.home-name {
   margin-bottom: 0.5em;
   overflow: hidden;
   border-radius: var(--r-small);
-  background: var(--home-over-btn);
+  background: var(--home-dark);
 }
 .home-shot img {
   display: block;
@@ -456,9 +457,6 @@ svg.home-name {
 .home-all .home-card,
 .home-all .home-card:hover:not(:disabled) {
   --high: 8.6em;
-}
-.home-all .home-shot {
-  background: var(--raised);
 }
 @media (prefers-reduced-motion: reduce) {
   .home [data-block],

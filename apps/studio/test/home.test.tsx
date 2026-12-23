@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Layout } from '../src/panels/Layout'
 import { buildMenus } from '../src/panels/MenuBar'
+import { SAMPLE } from '../src/home/sample'
 import { cardThatWay, matching } from '../src/home/AllProjects'
 import { lengthOf } from '../src/home/Home'
 import { begin, hold } from '../src/home/opening'
@@ -71,14 +72,17 @@ describe('the home screen', () => {
     expect(waits()).toBe('comes')
   })
 
-  it('the first start: OPEN VFX STUDIO on the green, one invitation, and every way to begin', async () => {
+  it('the first start: OPEN VFX STUDIO before a film of ours, one invitation, and every way to begin', async () => {
     await show()
     expect(onWall()).toBe('OPEN VFX STUDIO')
     expect(page().getByText('Ready for your first video?')).toBeTruthy()
     for (const name of ['New project', 'Landscape 16:9', 'Vertical 9:16', 'Square 1:1', 'Open']) expect(page().getByRole('button', { name })).toBeTruthy()
     expect(page().queryByRole('button', { name: 'Continue' })).toBeNull()
     expect(page().queryByRole('textbox')).toBeNull()
-    expect(document.querySelector('.home-picture')).toBeNull()
+    expect(document.querySelector('.home-picture')!.getAttribute('src')).toBe(SAMPLE.cover)
+    expect(document.querySelector('.menubar')!.hasAttribute('data-over')).toBe(true)
+    // Nobody's project: nothing says it could be opened.
+    expect(document.querySelector('.home-card')).toBeNull()
   })
 
   it('the project they were in is on the wall, with its facts and Continue, which opens it', async () => {
@@ -110,8 +114,8 @@ describe('the home screen', () => {
     fireEvent.pointerLeave(card)
     act(() => void vi.advanceTimersByTime(1000))
     expect(onWall()).toBe('Sand')
-    // It has no picture yet: the green screen, dark words.
-    expect(document.querySelector('.menubar')!.hasAttribute('data-over')).toBe(false)
+    // It has no picture yet: a dark wall in the opening's blue light, white words.
+    expect(document.querySelector('.menubar')!.hasAttribute('data-over')).toBe(true)
   })
 
   it('passing over a card quickly changes nothing; a click on it opens that one at once', async () => {

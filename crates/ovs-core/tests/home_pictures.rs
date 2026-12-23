@@ -379,6 +379,48 @@ async fn projects_without_pictures_get_them_on_the_home_screen_in_time() {
 }
 
 /// They are pictures of other projects than the open one: only OVS's own page reads them.
+/// The wall of the home screen stands without a picture until the cover is there; a loop takes far longer.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_project_has_its_cover_before_the_first_loop_is_made() {
+    let core = boot(never()).await;
+    let mut dirs = Vec::new();
+    for name in ["하나", "둘", "셋"] {
+        dirs.push(filmed(&core, name, 3).await.0);
+        leave(&core).await;
+    }
+    let mut core = core;
+    core.close().await;
+    let list: Vec<Value> = (dirs.iter())
+        .map(|d| json!({ "dir": d, "name": "Old", "openedAt": "2026-12-01T00:00:00.000Z" }))
+        .collect();
+    let home = Tmp::new("ovs-home-");
+    std::fs::write(home.path().join("recent.json"), json!(list).to_string()).unwrap();
+    let next = Core::boot_with(Boot {
+        home: Some(home),
+        pictures: Some(Pace {
+            home: ms(50),
+            ..never()
+        }),
+        ..Default::default()
+    })
+    .await;
+    made(&next, &dirs[2], |p| !p.is_null()).await;
+    for d in &dirs {
+        let p = picture(&next, d).await;
+        assert!(!p.is_null() && p["loop"].is_null(), "{p}");
+    }
+    for d in &dirs {
+        made(&next, d, |p| !p["loop"].is_null()).await;
+    }
+}
+
+/// Somebody who opens OVS waits for the covers of an older one: they come while the first screen is looked at.
+#[test]
+fn covers_do_not_wait_long() {
+    let pace = Pace::default();
+    assert!(pace.start <= Duration::from_secs(8) && pace.home <= Duration::from_secs(3));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn only_our_own_page_reads_them() {
     let core = boot(Pace {

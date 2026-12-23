@@ -1,6 +1,6 @@
 // The home screen (no project open): the website's first screen with the person's own work in it. The wall is the green
 // screen; the project they were in is keyed onto it, its name stands in front in large letters. At the foot their
-// projects, and what a new one starts from. (Spec: 2026-12-23-home-screen.)
+// projects, and what a new one starts from. Before the first project a film of ours hangs there (sample/). (Spec: 2026-12-23-home-screen.)
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { perform, startAction } from '../actions'
 import { useT } from '../i18n'
@@ -14,6 +14,7 @@ import { Leave } from '../ui/Leave'
 import { motionOn } from '../ui/motion'
 import { AllProjects, cardThatWay } from './AllProjects'
 import { projectMenu, ProjectCard } from './Card'
+import { DARK_WALL } from './darkWall'
 import { enterEditor } from './enter'
 import { canFind, findRecent, isGone, shapeOf, useRecent, whenOpened, type Recent } from './recent'
 import { listen } from './pace'
@@ -21,6 +22,7 @@ import { cardsThatFit } from './shelf'
 import { held, onBegin, stands } from './opening'
 import type { Stage } from './stage/stage'
 import type { Room } from './place'
+import { SAMPLE } from './sample'
 import { StillWall } from './Still'
 import '../styles/home.css'
 
@@ -85,8 +87,7 @@ export function Home() {
   const first = list !== null && list.length === 0
   const wall = list?.find((r) => r.dir === on) ?? list?.[0] ?? null
   const green = fresh || files || !wall
-  // A project without a picture is a green screen nothing is keyed onto yet.
-  const picture = green ? null : (wall.picture?.cover ?? null)
+  const picture = first && !files ? SAMPLE.cover : green ? null : (wall.picture?.cover ?? DARK_WALL)
   const name = list === null ? '' : first ? m.app.name.toUpperCase() : green ? m.home.next : wall!.name
 
   // ---- where everything stands
@@ -114,7 +115,7 @@ export function Home() {
   /** Where on the page the wall's picture was called from (none: from its place on the film). */
   const called = useRef<Point | null>(null)
   const id = green ? '' : wall!.dir
-  const loop = green ? null : (wall!.picture?.loop ?? null)
+  const loop = first && !files ? SAMPLE.loop : green ? null : (wall!.picture?.loop ?? null)
   const loopFrom = wall?.picture?.loopFrom ?? 0
   const show = useCallback(() => {
     if (name) stage.current?.show({ id, name, cover: picture, loop, loopFrom }, called.current)
@@ -131,7 +132,9 @@ export function Home() {
     const s = stage.current
     const all = now.current.list
     if (!s || !all) return
-    void s.reel(all.slice(0, 4).map((r) => ({ id: r.dir, aspect: shapeOf(r), pictures: [...new Set([r.picture?.small ?? r.picture?.cover, ...(r.picture?.moments ?? [])])].filter((p): p is string => !!p) })))
+    if (!all.length) return void s.reel(SAMPLE.film)
+    const pictures = ({ picture: p }: Recent) => (p ? [...new Set([p.small ?? p.cover, ...(p.moments ?? [])])] : [DARK_WALL])
+    void s.reel(all.slice(0, 4).map((r) => ({ id: r.dir, aspect: shapeOf(r), pictures: pictures(r).filter((p): p is string => !!p) })))
     s.soon([...all.slice(1, 5).map((r) => ({ name: r.name, cover: r.picture?.cover ?? null })), { name: m.home.next, cover: null }])
   }, [m])
   const moves = form !== 'still'
