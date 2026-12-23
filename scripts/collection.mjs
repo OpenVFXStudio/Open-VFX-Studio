@@ -3,6 +3,7 @@
 //
 //   node scripts/collection.mjs check <folder>          every entry is complete and honest
 //   node scripts/collection.mjs pages <folder>          writes the front pages and each model's page from the entries
+//   node scripts/collection.mjs sizes <folder> <id>     writes the size of each package into the entry's lists (asks PyPI)
 //   node scripts/collection.mjs tried <folder> <id> <build> <record.json>
 //       writes a run into the entry and its page. The record: {"date", "system", "card", "driver", "work", "seconds"},
 //       and what the run showed of the build: "limits", "vramGb", "note". One that does not run: {"why": "..."}.
@@ -33,6 +34,8 @@ const RELEASE = ['url', 'size', 'sha256']
 const RELEASED = /^https:\/\/github\.com\/(?:[A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?\/){2}releases\/download\/[A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?\/([A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?)$/
 const released = (r) => (r.releases ?? []).map((f) => String(f.url).match(RELEASED)?.[1]).filter(Boolean)
 const PYTHON = ['torch', 'packages', 'lock']
+/** In a list of packages, after each: the bytes of its largest wheel. */
+const SIZE = /^\s*# size [1-9][0-9]*\s*$/
 const PICKLES = /\.(bin|pt|pth|ckpt|pkl|pickle|joblib)$/i
 /** Python that unpickles, or that would hide it. */
 const UNPICKLES = /\b(pickle|cPickle|joblib|dill|cloudpickle)\b|allow_pickle\s*=\s*True|torch\.jit\.load|\b(eval|exec|__import__)\s*\(/
@@ -126,12 +129,18 @@ export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
     if (!p?.lock) return p?.packages?.length ? say(`${what}: python.lock is missing (each package with its hash)`) : undefined
     if (!entryFiles(dir).includes(p.lock)) return say(`${what}: ${p.lock} is missing`)
     const lines = readFileSync(path.join(dir, p.lock), 'utf8').replace(/\\\n/g, ' ').split('\n')
-    const has = []
-    for (const line of lines.map((l) => l.replace(/(^| )#.*/, '').trim()).filter(Boolean)) {
+    const has = [], sized = new Set()
+    for (const whole of lines) {
+      // The size of the package above (`sizes` writes it): what an install fetches is shown from these.
+      if (SIZE.test(whole)) sized.add(has.at(-1))
+      const line = whole.replace(/(^| )#.*/, '').trim()
+      if (!line) continue
       const m = line.match(/^([A-Za-z0-9._-]+)==[A-Za-z0-9.+!_]+( ?;[^-]*(?:-(?!-)[^-]*)*)?( +--hash=sha256:[0-9a-f]{64})+$/)
       if (!m) say(`${p.lock}: this line is not name==version with its hashes: ${line.slice(0, 60)}`)
       else has.push(plain(m[1]))
     }
+    const unsized = has.filter((n) => !sized.has(n))
+    if (unsized.length) say(`${p.lock} does not say the size of ${unsized[0]}: node scripts/collection.mjs sizes <folder> ${r.id}`)
     for (const want of p.packages ?? []) {
       const name = plain(want.match(/^[A-Za-z0-9._-]+/)?.[0] ?? '')
       if (!has.includes(name)) say(`${p.lock} does not have ${want}`)
@@ -250,6 +259,44 @@ export function addRecord(root, id, key, record) {
   return wrong
 }
 
+/** `text` (a list of packages with their hashes) with the size of each after it. `ask`: PyPI's words about one version. */
+export async function sizedLock(text, ask = askPyPI) {
+  const nl = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(/\r?\n/).filter((l) => !SIZE.test(l))
+  const out = []
+  let block = []
+  for (const line of lines) {
+    out.push(line)
+    if (!line.trim() || line.trim().startsWith('#')) continue
+    block.push(line)
+    if (line.trimEnd().endsWith('\\')) continue
+    const what = block.join(' ')
+    block = []
+    const [, name, version] = what.match(/^([A-Za-z0-9._-]+)==([A-Za-z0-9.+!_]+)/) ?? []
+    if (!name) throw new Error(`This line is not name==version: ${what.slice(0, 60)}`)
+    const hashes = [...what.matchAll(/--hash=sha256:([0-9a-f]{64})/g)].map((m) => m[1])
+    const size = Math.max(0, ...(await ask(name, version)).filter((u) => u.packagetype === 'bdist_wheel' && hashes.includes(u.digests.sha256)).map((u) => u.size))
+    if (!size) throw new Error(`PyPI has no wheel of ${name} ${version} with one of these hashes.`)
+    out.push(`    # size ${size}`)
+  }
+  return out.join(nl)
+}
+
+async function askPyPI(name, version) {
+  const r = await fetch(`https://pypi.org/pypi/${name}/${version}/json`)
+  if (!r.ok) throw new Error(`PyPI does not know ${name} ${version} (${r.status}).`)
+  return (await r.json()).urls
+}
+
+/** Writes the sizes into the lists of entry `id`. */
+async function writeSizes(root, id) {
+  const dir = path.join(root, 'models', id)
+  const r = json(path.join(dir, 'recipe.json'))
+  const lists = [...new Set([r.python, ...Object.values(r.builds ?? {}).map((b) => b.python)].map((p) => p?.lock).filter(Boolean))]
+  for (const l of lists) writeFileSync(path.join(dir, l), await sizedLock(readFileSync(path.join(dir, l), 'utf8')))
+  return lists
+}
+
 /** The app's public key (hex), read from its source. */
 export function appKey() {
   const rs = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../crates/ovs-core/src/models/registry.rs'), 'utf8')
@@ -310,12 +357,17 @@ const told = (wrong) =>
     .map(([id, w]) => `${id}\n${w.map((s) => `  - ${s}`).join('\n')}`)
     .join('\n')
 
-function main([what, root, ...rest]) {
-  const known = ['check', 'pages', 'tried', 'release', 'verify']
+async function main([what, root, ...rest]) {
+  const known = ['check', 'pages', 'sizes', 'tried', 'release', 'verify']
   if (!known.includes(what) || !root || !existsSync(path.join(root, 'models'))) throw new Error(`usage: node scripts/collection.mjs ${known.join('|')} <the collection's folder>`)
   if (what === 'pages') {
     const changed = writePages(root)
     return console.log(changed.length ? `Written: ${changed.join(', ')}` : 'The pages are up to date.')
+  }
+  if (what === 'sizes') {
+    if (!rest[0]) throw new Error('usage: sizes <folder> <id>')
+    const lists = await writeSizes(root, rest[0])
+    return console.log(lists.length ? `Written: ${lists.join(', ')}` : `${rest[0]} has no list of packages.`)
   }
   if (what === 'tried') {
     const [id, key, record] = rest
@@ -351,7 +403,7 @@ function main([what, root, ...rest]) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
-    main(process.argv.slice(2))
+    await main(process.argv.slice(2))
   } catch (e) {
     console.error(e.message)
     process.exitCode = 1
