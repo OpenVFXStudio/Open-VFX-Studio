@@ -420,6 +420,8 @@ struct SceneJob {
     props: serde_json::Map<String, Value>,
     duration_frames: i64,
     frames: i64,
+    /// How it is placed: what decides the size it is drawn at.
+    placed: ovs_project::Transform,
     /// The frames the whole sequence shows of it, when the render is a part that shows fewer: a file with these is
     /// taken when the cache has one.
     whole_frames: Option<i64>,
@@ -532,6 +534,7 @@ fn scene_jobs(layers: &[Layer], fps: f64) -> Vec<SceneJob> {
                 props: props.clone(),
                 duration_frames: duration_frames.unwrap_or(0),
                 frames,
+                placed: l.transform.clone(),
                 whole_frames: None,
             }),
         }
@@ -1346,7 +1349,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
     for (k, s) in plan.scenes.iter().enumerate() {
         check(&cancel)?;
         let request = |frames: i64| {
-            // R37: lay out at the project size; the preset size is reached by scaling.
+            // R37: lay out at the project size; the preset size (a larger one, shown enlarged) is reached by scaling.
             let mut r = SceneRenderReq::new(
                 &project_dir,
                 s.src.clone(),
@@ -1355,8 +1358,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
                 project_h as u32,
                 s.duration_frames.max(s.whole_frames.unwrap_or(s.frames)) as u32,
             );
-            r.out_width = preset.width;
-            r.out_height = preset.height;
+            (r.out_width, r.out_height) =
+                crate::scene::scene_draw_size(&s.placed, (preset.width, preset.height));
             r.frames = Some(frames as u32);
             r.props = Value::Object(s.props.clone());
             r.cancel = Some(cancel.clone());

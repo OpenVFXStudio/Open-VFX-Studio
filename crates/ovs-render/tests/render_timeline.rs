@@ -4036,6 +4036,51 @@ async fn a_range_draws_a_scene_only_as_far_as_it_shows() {
     assert_eq!(ovs_media::frame_count(&mov[0]).await.unwrap(), 9);
 }
 
+/// A scene shown twice as large has the detail its page has at that size: lines half a pixel of the export wide are
+/// lines, not the grey they are at its own size.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_enlarged_scene_is_sharp() {
+    prerequisites().await;
+    let mut b = build(BuildOpts::default());
+    let page = add_scenes(&mut b, &[0]);
+    std::fs::write(
+        page,
+        "<!doctype html><body style=\"margin:0;background:#fff\"><svg width=1920 height=1080 style=\"display:block\"><line x1=0 x2=1920 y1=540 y2=540 stroke=#000 stroke-width=1080 stroke-dasharray=\"3 3\"/></svg></body>",
+    )
+    .unwrap();
+    for t in &mut b.seq_mut().tracks {
+        for i in &mut t.items {
+            if let Item::Scene(s) = i {
+                s.transform.scale = Keyed::Num(2.0);
+            }
+        }
+    }
+    let out = b.root().join("large.mp4");
+    render_part_high(&b, &out, (0, 3)).await;
+    let y = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+        .args(["-v", "error", "-i"])
+        .arg(&out)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            "extractplanes=y",
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .output()
+        .unwrap()
+        .stdout;
+    assert_eq!(y.len(), 320 * 180);
+    // How much each pixel differs from the one beside it, of what black beside white does.
+    let row = &y[90 * 320..91 * 320];
+    let steps: u32 = row.windows(2).map(|p| u32::from(p[0].abs_diff(p[1]))).sum();
+    let lines = f64::from(steps) / (319.0 * 219.0);
+    println!("lines {lines:.2}: {:?}", &row[..12]);
+    assert!(lines > 0.8, "{lines}: {:?}", &row[..24]);
+}
+
 /// A range past the end stops at the end; one that holds nothing of the video is refused; and only what the part uses
 /// has to be there.
 #[tokio::test(flavor = "multi_thread")]
