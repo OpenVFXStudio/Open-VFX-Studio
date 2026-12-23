@@ -117,6 +117,7 @@ async fn a_folder_that_cannot_be_made_is_said_before_anything_is_rendered() {
     let core = Core::boot().await;
     let (dir, _, _) = core.with_project().await;
     std::fs::write(dir.join("a file"), "x").unwrap();
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut nowhere = vec![("a file/in it.mp4".to_string(), "a file".to_string())];
     // The top of a drive that is not there.
     #[cfg(windows)]
