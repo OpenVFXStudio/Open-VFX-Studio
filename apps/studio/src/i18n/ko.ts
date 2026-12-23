@@ -1039,7 +1039,7 @@ export const ko: Messages = {
       cpu: '쓸 수 있는 GPU가 없어서 CPU로 돌려요.',
       cpuUntested: 'CPU에서는 아직 돌려 보지 않았어요. 설치하면 OVS가 한 번 돌려 봐요.',
       gated: 'Hugging Face 계정과 승인이 있어야 내려받을 수 있어요.',
-      disk: (need: string, free: string, env = '') => `${need} 필요${env ? `(처음 한 번 Python ${env} 포함)` : ''}, ${free} 남음`,
+      disk: (need: string, free: string, env = '') => `${need} 필요${env ? `(처음 한 번 파이썬 ${env} 포함)` : ''}, ${free} 남음`,
       tooBig: (need: number, have: number) => `GPU 메모리 ${gb(need)} 필요, 이 PC는 ${gb(have)}`,
       noGpu: 'OVS가 쓸 수 있는 GPU가 필요해요.',
       platform: (p: string) => `${p}에서는 아직 지원하지 않아요.`,
@@ -1048,7 +1048,7 @@ export const ko: Messages = {
     reason: {
       gpu: (name: string, have: number, need: number) => `GPU: ${name || '없음'}, ${gb(have)} (약 ${gb(need)} 필요)`,
       ram: (size: number) => `시스템 메모리: ${gb(size)}`,
-      disk: (need: string, free: string, env = '') => `다운로드: ${need}${env ? `, 처음 한 번 Python ${env} 포함` : ''} (${free} 남음)`,
+      disk: (need: string, free: string, env = '') => `다운로드: ${need}${env ? `, 처음 한 번 파이썬 ${env} 포함` : ''} (${free} 남음)`,
       platform: (p: string, s: string) => `이 PC: ${p} (${s})`,
       runner: (r: string) => `OVS ${r} 실행기로 실행`,
       license: (l: string, commercial: boolean | null) =>
