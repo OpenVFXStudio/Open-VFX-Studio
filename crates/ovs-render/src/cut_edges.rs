@@ -9,12 +9,14 @@ use ovs_project::{Item, Sequence, Track, TrackKind};
 
 use crate::compose::resolve::Range;
 use crate::scene::RenderError;
-use crate::speech::{STEPS, TrackSound, sound_of};
+use crate::speech::{STEPS, TrackSound, WORD, joined, runs, sound_of};
 
 /// What the whole way costs: a place that far off must be this much quieter (dB).
 const FAR_DB: f64 = 8.0;
 /// An edge leaves its place only for one this much quieter (dB).
 const GAIN_DB: f64 = 3.0;
+/// Steps of quiet inside a word: a "t" closes the mouth that long.
+const CLOSED: i64 = 10;
 /// Quieter than this against the level from which a file speaks is silence, and silence is all one.
 const SILENCE: f64 = 0.1;
 
@@ -60,12 +62,14 @@ impl Around {
 }
 
 /// The ranges (in frames; those that touch are one) with each edge at the quietest place within 0.15 s, never inside a
-/// word that stays, by what is heard on the tracks the cut goes through.
+/// word that stays, by what is heard on the tracks the cut goes through. `breath`: the seconds of quiet that stay at each
+/// cut ([`leave_breath`]).
 pub async fn word_edges(
     state: &State,
     sequence: &str,
     ranges: &[(i64, i64)],
     tracks: Option<&[String]>,
+    breath: Option<f64>,
     dir: &Path,
 ) -> Result<Vec<(i64, i64)>, RenderError> {
     let ranges = merge_ranges(ranges);
@@ -80,14 +84,74 @@ pub async fn word_edges(
         .map(|t| t.id.clone())
         .collect();
     let fps = state.project.fps;
-    let room = reach(fps) + 2;
+    let room = reach(fps).max((breath.unwrap_or(0.0) * fps).ceil() as i64) + 2;
     let around = Around::of(seq, tracks);
     let heard = Range {
         start: (first.0 - room).max(0),
         end: (last.1 + room).min(around.end.max(1)),
     };
     let sounds = sound_of(state, sequence, Some(&ear), heard, dir).await?;
-    Ok(quiet_edges(&ranges, &around, &sounds, fps))
+    let edges = quiet_edges(&ranges, &around, &sounds, fps);
+    Ok(match breath {
+        Some(b) => leave_breath(&edges, &sounds, fps, b),
+        None => edges,
+    })
+}
+
+/// The ranges with a breath left at each cut: the quiet that stays before and after it, counted together, is brought up
+/// to `breath` seconds by moving the edges back into the quiet that would go. Never into a sound, so there may be less;
+/// a range that is all needed for the breath goes. `ranges`: in order, none touching the next.
+pub fn leave_breath(
+    ranges: &[(i64, i64)],
+    sounds: &[TrackSound],
+    fps: f64,
+    breath: f64,
+) -> Vec<(i64, i64)> {
+    let on = sounds.iter().flat_map(|s| runs(&s.steps, s.from)).collect();
+    // A click is no word.
+    let words = joined(on, CLOSED)
+        .into_iter()
+        .filter(|(s, e)| e - s >= WORD);
+    let words: Vec<(f64, f64)> = words.map(|(s, e)| (s as f64, e as f64)).collect();
+    let far = breath * STEPS;
+    // What is known of it: the video ends there, or it is farther off than a breath.
+    let first = sounds.iter().map(|s| s.from).min().unwrap_or(0) as f64;
+    let last = sounds.iter().map(|s| s.from + s.steps.len() as i64).max();
+    let last = last.unwrap_or(0) as f64;
+    // The quiet from `at` on, and back from it.
+    let on_from = |at: f64| {
+        let next = words.iter().find(|w| w.1 > at);
+        (next.map_or(last, |w| w.0) - at).max(0.0)
+    };
+    let back_from = |at: f64| {
+        let before = words.iter().rev().find(|w| w.0 < at);
+        (at - before.map_or(first, |w| w.1)).max(0.0)
+    };
+    let one = |&(a, b): &(i64, i64)| {
+        let step = |f: i64| f as f64 / fps * STEPS;
+        let (from, to) = (step(a), step(b));
+        let (before, after) = (back_from(from), on_from(to));
+        let need = far - before - after;
+        if need <= 0.0 {
+            return Some((a, b));
+        }
+        let (mut head, mut tail) = (on_from(from), back_from(to));
+        if head >= to - from {
+            // Nothing but quiet.
+            if need >= to - from {
+                return None;
+            }
+            (head, tail) = (to - from, to - from);
+        }
+        // As much on both sides, as far as there is quiet.
+        let start = ((far / 2.0) - before).clamp(0.0, need.min(head));
+        let end = (need - start).min(tail);
+        let start = (need - end).min(head);
+        let frames = |s: f64| (s / STEPS * fps - 1e-6).ceil() as i64;
+        let (a, b) = (a + frames(start), b - frames(end));
+        (a < b).then_some((a, b))
+    };
+    ranges.iter().filter_map(one).collect()
 }
 
 fn reach(fps: f64) -> i64 {
@@ -253,6 +317,40 @@ mod tests {
         // Alone it changes nothing, and neither does no sound at all.
         assert_eq!(at((100, 200), &[], &[], &[music]), (100, 200));
         assert_eq!(at((100, 200), &[], &[], &[]), (100, 200));
+    }
+
+    #[test]
+    fn a_breath_stays_at_the_cut() {
+        // Two words, 200 of quiet between them (a frame is 10 ms).
+        let s = [track(&[(50, 100), (300, 380)], 0.0)];
+        let cut = |r: (i64, i64), breath: f64| leave_breath(&[r], &s, 100.0, breath);
+        // Half on each side; what stays outside of the cut counts.
+        assert_eq!(cut((100, 300), 0.3), [(115, 285)]);
+        assert_eq!(cut((105, 295), 0.3), [(115, 285)]);
+        assert_eq!(cut((140, 295), 0.3), [(140, 295)]);
+        assert_eq!(cut((110, 300), 0.3), [(115, 285)]);
+        // All of it is needed.
+        assert_eq!(cut((100, 300), 2.5), []);
+        assert_eq!(cut((100, 300), 0.0), [(100, 300)]);
+        // At the start and the end of the video too.
+        assert_eq!(cut((0, 50), 0.3), [(15, 35)]);
+        assert_eq!(cut((380, 400), 0.1), [(385, 395)]);
+        // A knock in the pause is no word.
+        let s = [track(&[(50, 100), (200, 205), (300, 380)], 0.0)];
+        assert_eq!(leave_breath(&[(100, 300)], &s, 100.0, 0.3), [(115, 285)]);
+    }
+
+    #[test]
+    fn a_word_that_goes_leaves_its_quiet_as_the_breath() {
+        // An um from 120 to 160 between two words.
+        let s = [track(&[(50, 100), (120, 160), (200, 300)], 0.0)];
+        let cut = |r: (i64, i64), breath: f64| leave_breath(&[r], &s, 100.0, breath);
+        assert_eq!(cut((100, 200), 0.3), [(115, 185)]);
+        // No more than there was beside it, and never a bit of the um.
+        assert_eq!(cut((100, 200), 0.8), [(120, 160)]);
+        // The words touch it: there is none to leave.
+        let s = [track(&[(50, 200)], 0.0)];
+        assert_eq!(leave_breath(&[(100, 140)], &s, 100.0, 0.3), [(100, 140)]);
     }
 
     #[test]

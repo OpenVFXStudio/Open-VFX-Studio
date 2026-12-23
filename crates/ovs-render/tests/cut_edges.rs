@@ -84,7 +84,9 @@ async fn no_edge_bites_a_word() {
         for (words, first, last) in [(true, 2, 3), (false, 2, 3), (true, 2, 2), (true, 1, 1)] {
             let st = state(fps, words);
             let asked = (frame(SAID[first].0, fps), frame(SAID[last].1, fps));
-            let got = word_edges(&st, "s1", &[asked], None, &dir).await.unwrap();
+            let got = word_edges(&st, "s1", &[asked], None, None, &dir)
+                .await
+                .unwrap();
             let (a, b) = (got[0].0 as f64 / fps, got[0].1 as f64 / fps);
             // Half a frame is as near as a frame can come.
             let half = 0.5 / fps;
@@ -95,10 +97,17 @@ async fn no_edge_bites_a_word() {
             assert!(b < HEARD[last + 1].0 + half, "{what}");
         }
     }
+    // The pause of 0.12 s after the third word, and the word after it, taken with a breath: that much stays.
+    let st = state(60.0, true);
+    let asked = [(frame(HEARD[2].1, 60.0), frame(HEARD[4].0, 60.0))];
+    let got = word_edges(&st, "s1", &asked, None, Some(0.1), &dir).await;
+    let got = got.unwrap()[0];
+    let stays = got.0 as f64 / 60.0 - HEARD[2].1 + HEARD[4].0 - got.1 as f64 / 60.0;
+    assert!((0.09..0.15).contains(&stays), "{got:?} {stays}");
     // A track the cut does not go through is not heard.
     let st = state(30.0, true);
     let asked = [(frame(SAID[2].0, 30.0), frame(SAID[3].1, 30.0))];
     let only = ["C1".to_string()];
-    let got = word_edges(&st, "s1", &asked, Some(&only), &dir).await;
+    let got = word_edges(&st, "s1", &asked, Some(&only), None, &dir).await;
     assert_eq!(got.unwrap(), asked);
 }
