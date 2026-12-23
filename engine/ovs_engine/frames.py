@@ -48,19 +48,24 @@ def to_709(codec: list[str]) -> list[str]:
     return args
 
 
-def _ffprobe(path: str, entries: str) -> dict:
-    """The first video stream's `entries` (ffprobe next to OVS's ffmpeg); empty when it cannot be read."""
+def _asked(path: str, entries: str) -> dict:
+    """What ffprobe (next to OVS's ffmpeg) says of the file and its first video stream; empty when it cannot be read."""
     probe = str(Path(ffmpeg()).with_name("ffprobe" + Path(ffmpeg()).suffix))
     out = subprocess.run(
-        [probe, "-v", "error", "-select_streams", "v:0", "-show_entries", f"stream={entries}", "-of", "json", path],
+        [probe, "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "json", path],
         capture_output=True,
         check=False,
         creationflags=_NO_WINDOW,
     )
     try:
-        return json.loads(out.stdout)["streams"][0]
+        return json.loads(out.stdout)
     except Exception:  # noqa: BLE001 - unreadable: whatever reads it next says what is wrong
         return {}
+
+
+def _ffprobe(path: str, entries: str) -> dict:
+    """The first video stream's `entries`; empty when it cannot be read."""
+    return next(iter(_asked(path, f"stream={entries}").get("streams", [])), {})
 
 
 def reader(path: str) -> str:
@@ -81,19 +86,68 @@ def reader(path: str) -> str:
     return f"scale={matrix}{_EXACT}"
 
 
-def fps_of(path: str) -> float:
-    """The video's frame rate (ffprobe next to OVS's ffmpeg)."""
+def _number(said: str | None) -> float:
+    """A rate ("30000/1001") or a time as ffprobe writes it; 0 when it says none."""
     try:
-        num, den = _ffprobe(path, "r_frame_rate")["r_frame_rate"].split("/")
+        num, _, den = str(said).partition("/")
         return float(num) / float(den or 1)
-    except Exception:  # noqa: BLE001 - unreadable rate: a common default
-        return 30.0
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def fps_of(path: str) -> float:
+    """The video's frame rate, as its header says it."""
+    return _number(_ffprobe(path, "r_frame_rate").get("r_frame_rate")) or 30.0
+
+
+def _even_rate(said: str, times: list[float]) -> str:
+    """The rate to put pictures on that come at `times`: the header's, unless it is a high one that they do not keep (what
+    a browser records says 1000 a second)."""
+    rate = _number(said)
+    gaps = sorted(b - a for a, b in zip(times, times[1:]) if b > a)
+    usual = gaps[len(gaps) // 2] if gaps else 0.0
+    if rate > 60 and usual > 1.5 / rate:
+        return str(min(60, max(1, round(1 / usual))))
+    return said if rate else "30"
+
+
+def _uneven(path: str) -> tuple[str, int] | None:
+    """For a video whose pictures do not each stand one frame (a recording of slides or of a still window): the rate of an
+    even grid, and how many frames of it the file lasts. Only one with a changing rate, or of a format that does not say, is
+    looked through: `Probe::sparse`, crates/ovs-media/src/probe.rs."""
+    said = _asked(path, "stream=r_frame_rate,avg_frame_rate:format=format_name,start_time,duration")
+    stream, file = next(iter(said.get("streams", [])), {}), said.get("format", {})
+    rate, avg, kind = _number(stream.get("r_frame_rate")), _number(stream.get("avg_frame_rate")), file.get("format_name", "")
+    changing = rate and avg and abs(rate - avg) / rate > 0.005
+    if not changing and "matroska" not in kind and kind != "gif":
+        return None
+    start = _number(file.get("start_time"))
+    packets = _asked(path, "packet=pts_time,flags").get("packets", [])
+    # What a cut left out of the film is in the file still, marked D.
+    times = sorted(_number(p["pts_time"]) - start for p in packets if "pts_time" in p and "D" not in p.get("flags", ""))
+    if not times:
+        return None
+    grid = _even_rate(stream.get("r_frame_rate", ""), times)
+    one = 1 / _number(grid)
+    end = max(_number(file.get("duration")), times[-1] + one)
+    even = rate == _number(grid) and all(abs(t - times[0] - k * one) <= one / 2 for k, t in enumerate(times))
+    if even and end - times[-1] - one <= max(0.1, one):
+        return None
+    return grid, max(1, round(end / one))
 
 
 def decode(path: str, folder: Path) -> tuple[list[Path], float]:
-    """Every frame of a video as PNG files in `folder`, and its frame rate."""
+    """Every frame of a video as PNG files in `folder`, and its frame rate. One whose pictures stand unevenly comes on an
+    even grid, each picture for as long as it stands, so that the frames last as long as the file. Every runner reads a
+    person's whole video with this."""
     folder.mkdir(parents=True, exist_ok=True)
-    _run(["-i", path, "-vf", f"{reader(path)},{_UNLABELLED}", "-vsync", "0", pattern(folder)])
+    graph, uneven = f"{reader(path)},{_UNLABELLED}", _uneven(path)
+    if uneven:
+        rate, frames = uneven
+        grid = f"settb=1/30000,fps={rate}:start_time=0,tpad=stop_mode=clone:stop=-1"
+        _run(["-i", path, "-vf", f"{graph},{grid}", "-frames:v", str(frames), pattern(folder)])
+        return sorted(folder.glob("*.png")), _number(rate)
+    _run(["-i", path, "-vf", graph, "-vsync", "0", pattern(folder)])
     return sorted(folder.glob("*.png")), fps_of(path)
 
 

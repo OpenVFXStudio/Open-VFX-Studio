@@ -283,8 +283,9 @@ made into one video. Check the result with `get_frame` (or by looking at the ass
   (`list_addons`; installed, each made for one of the models). The kit refuses anything else: a model or add-on the code
   did not declare is an error when it is called.
 - `inputs` is what the code reads. A picture or video of the project is `{"asset": "<id>"}` (anywhere in `inputs`):
-  the code gets its file path. `inputs["seed"]` is always set (OVS picks one when you give none): pass it to each
-  model, so Make again gives the same result.
+  the code gets its file path. For the pictures of a video: `from ovs_engine import frames`, then `files, fps =
+  frames.decode(path, kit.out / "in")` (PNG files, in step with its sound). `inputs["seed"]` is always set (OVS picks
+  one when you give none): pass it to each model, so Make again gives the same result.
 - It answers a job, as `generate` does: wait with `get_job({id, waitSec: 60})`. Its result names the new assets, one
   per file the code saved, added in one undoable step. Each has a recipe card with the code (`get_recipe`), and
   `make_again` works on it.
