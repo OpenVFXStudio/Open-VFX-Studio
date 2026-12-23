@@ -226,13 +226,12 @@ pub(super) async fn remove(
         let hidden = unless_cancelled(ctx, async {
             let (mut v, mut h) = (put(&video, Pixels::Rgb)?, put(&hides, Pixels::Grey)?);
             let mut hidden = false;
-            for k in 0..count {
-                let nothing = vec![0; last.len()];
-                if k < back {
-                    v.write(&kept[k]).await.map_err(JobError::failed)?;
-                    h.write(&nothing).await.map_err(JobError::failed)?;
-                    continue;
-                }
+            let nothing = vec![0; last.len()];
+            for picture in &kept {
+                v.write(picture).await.map_err(JobError::failed)?;
+                h.write(&nothing).await.map_err(JobError::failed)?;
+            }
+            for _ in back..count {
                 let picture = next(&mut frames, "the clip").await?;
                 if let Some(now) = masks.next().await.map_err(JobError::failed)? {
                     last = grown(&now, wide(size), by);
