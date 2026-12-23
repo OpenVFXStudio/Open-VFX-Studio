@@ -1,10 +1,11 @@
-# The Windows installer (NSIS) for Open VFX Studio. `pnpm --filter desktop run dist` builds everything it packs
-# (scripts/package.mjs) and then runs electron-builder with this file.
+# The Windows installer (NSIS) and the Mac app. `pnpm --filter desktop run dist` builds everything they pack (package.mjs)
+# and then runs electron-builder with this file; on a Mac, mac.mjs then signs the app and makes the disk image.
 #
 # Layout: the Electron shell is the app; everything the core needs sits in resources/ by name, where the shell
 # (src/resources.ts) and the core (exe dir lookups) find it:
 #   resources/ovs.exe, studio/, scene-runtime.js, scene-html-runtime.js, effect-runtime.js, effect-host.js, scene-libs/,
 #   ffmpeg/, chrome-headless-shell/, esbuild.exe, recipes/, addons/, families/, engine/, playbooks/
+# On a Mac the same in Contents/Resources, with `ovs` and `esbuild`.
 # uv, Python and models download on first use into <home>/.ovs.
 appId: studio.openvfx.app
 productName: Open VFX Studio
@@ -25,8 +26,6 @@ asarUnpack:
   - assets/loading.webp
   - assets/loading.png
 extraResources:
-  - from: ../../target/release/ovs.exe
-    to: ovs.exe
   - from: ../studio/dist
     to: studio
   - from: ../../packages/scene/dist/scene-runtime.js
@@ -50,8 +49,6 @@ extraResources:
   # OVS's own ffmpeg with its licence and notices, checked and put there by package.mjs (ffmpeg.mjs).
   - from: build/ffmpeg
     to: ffmpeg
-  - from: build/esbuild.exe
-    to: esbuild.exe
   - from: ../../recipes
     to: recipes
     filter: ['**/*', '!**/__pycache__/**']
@@ -69,11 +66,38 @@ extraResources:
   - from: ../../LICENSE
     to: LICENSE.txt
 win:
+  extraResources:
+    - from: ../../target/release/ovs.exe
+      to: ovs.exe
+    - from: build/esbuild.exe
+      to: esbuild.exe
   target:
     - target: nsis
       arch: [x64]
   icon: assets/icon.ico
   executableName: Open VFX Studio
+mac:
+  # A folder only: electron-builder would fetch tools of its own for an image, and look for a certificate to sign with.
+  target: dir
+  identity: null
+  icon: assets/icon.icns
+  category: public.app-category.video
+  minimumSystemVersion: '13.0'
+  extraResources:
+    - from: ../../target/release/ovs
+      to: ovs
+    - from: build/esbuild
+      to: esbuild
+    # What macOS says when it asks for the microphone and the like, by language.
+    - from: build/lproj
+      to: .
+  extendInfo:
+    NSMicrophoneUsageDescription: OVS records your voice when you start a recording with the microphone.
+    NSCameraUsageDescription: OVS shows and records your camera when you turn it on for a recording.
+    NSAudioCaptureUsageDescription: OVS records the sound of this Mac when you turn it on for a recording.
+    # Electron names these too, and OVS uses neither.
+    NSBluetoothAlwaysUsageDescription: null
+    NSBluetoothPeripheralUsageDescription: null
 nsis:
   oneClick: false
   perMachine: false

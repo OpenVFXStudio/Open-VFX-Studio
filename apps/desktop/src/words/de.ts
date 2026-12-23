@@ -56,6 +56,11 @@ export const de: ShellWords = {
     zoom: 'Zoomen',
     close: 'Schließen',
   },
+  permissions: {
+    microphone: 'OVS nimmt Ihre Stimme auf, wenn Sie eine Aufnahme mit dem Mikrofon starten.',
+    camera: 'OVS zeigt und filmt Ihre Kamera, wenn Sie sie für eine Aufnahme einschalten.',
+    sound: 'OVS nimmt den Ton dieses Mac auf, wenn Sie ihn für eine Aufnahme einschalten.',
+  },
   closing: {
     ask: { close: 'OVS arbeitet noch. Trotzdem schließen?', update: 'OVS arbeitet noch. Trotzdem aktualisieren?' },
     keep: 'Weiterarbeiten',

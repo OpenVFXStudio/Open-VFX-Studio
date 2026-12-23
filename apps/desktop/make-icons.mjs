@@ -11,7 +11,7 @@
 //   icons/icon-512.png, site/work.webp  assets/loading.png, loading.webp   the loading screen, still and moving (src/splash.ts)
 // Made from it: app/*-frames.webp, frames.json   ../studio/src/mark     the orb's (mark/player.ts), its pictures half as large
 //   (104 px, for a button of 52: the sheets as they come are 20 MB in memory), and the first one, the mark at rest.
-// Made here: assets/icon.ico (16-256 px), icon-dev.ico (the same with a DEV band), icon.png (256 px), the studio's favicon and
+// Made here: assets/icon.ico (16-256 px), icon-dev.ico (the same with a DEV band), icon.icns (the Mac's, with room around the tile), icon.png (256 px), the studio's favicon and
 // the core's mark for the sign-in page in the browser. The outputs are committed.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -111,6 +111,35 @@ async function withBand(pngs) {
   return out
 }
 
+/** The Mac's icon: its tiles fill 824 of 1024, so ours would stand out larger than every other in the Dock. */
+const ICNS = { icp4: 16, icp5: 32, ic11: 32, ic12: 64, ic07: 128, ic13: 256, ic08: 256, ic14: 512, ic09: 512, ic10: 1024 }
+async function icns(master) {
+  const win = new BrowserWindow({ show: false })
+  await win.loadURL('data:text/html,<canvas></canvas>')
+  const parts = []
+  for (const [type, n] of Object.entries(ICNS)) {
+    const url = await win.webContents.executeJavaScript(`(async () => {
+      const img = new Image(); img.src = 'data:image/png;base64,${master.toString('base64')}'; await img.decode()
+      const n = ${n}, c = document.querySelector('canvas'); c.width = c.height = n
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'
+      const w = Math.round(n * 824 / 1024 / 2) * 2, at = (n - w) / 2
+      g.drawImage(img, at, at, w, w)
+      return c.toDataURL('image/png')
+    })()`)
+    const png = Buffer.from(url.split(',')[1], 'base64')
+    const head = Buffer.alloc(8)
+    head.write(type, 0, 'latin1')
+    head.writeUInt32BE(png.length + 8, 4)
+    parts.push(head, png)
+  }
+  win.destroy()
+  const body = Buffer.concat(parts)
+  const head = Buffer.alloc(8)
+  head.write('icns', 0, 'latin1')
+  head.writeUInt32BE(body.length + 8, 4)
+  return Buffer.concat([head, body])
+}
+
 async function make() {
   const from = process.argv.slice(2).find((a) => !a.startsWith('-') && !a.endsWith('make-icons.mjs'))
   if (from) {
@@ -129,6 +158,7 @@ async function make() {
   writeFileSync(here('assets/icon.png'), at(256))
   writeFileSync(here('assets/icon.ico'), ico(pngs))
   writeFileSync(here('assets/icon-dev.ico'), ico(await withBand(pngs)))
+  writeFileSync(here('assets/icon.icns'), await icns(readFileSync(here('assets/icon-master.png'))))
   for (const n of [20, 24, 32, 40]) writeFileSync(here(`${MARK}icon-${n}.png`), at(n))
   writeFileSync(here('../../crates/ovs-core/assets/app-mark-96.png'), at(96))
   console.log(`${from ? `copied from ${from}; ` : ''}icons written: ${SIZES.join(', ')} px${[...drawn.keys()].length ? `, drawn: ${[...drawn.keys()].join(', ')}` : ''}`)

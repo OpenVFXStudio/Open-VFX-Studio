@@ -58,6 +58,11 @@ export const ptBR: ShellWords = {
     zoom: 'Zoom',
     close: 'Fechar',
   },
+  permissions: {
+    microphone: 'O OVS grava sua voz quando você inicia uma gravação com o microfone.',
+    camera: 'O OVS mostra e grava sua câmera quando você a ativa em uma gravação.',
+    sound: 'O OVS grava o som deste Mac quando você o ativa em uma gravação.',
+  },
   closing: {
     ask: { close: 'Ainda há trabalho em andamento. Fechar mesmo assim?', update: 'Ainda há trabalho em andamento. Atualizar mesmo assim?' },
     keep: 'Continuar trabalhando',

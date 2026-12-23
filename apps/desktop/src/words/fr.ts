@@ -59,6 +59,11 @@ export const fr: ShellWords = {
     zoom: 'Zoom',
     close: 'Fermer',
   },
+  permissions: {
+    microphone: 'OVS enregistre votre voix quand vous lancez un enregistrement avec le micro.',
+    camera: 'OVS affiche et enregistre votre caméra quand vous l’activez pour un enregistrement.',
+    sound: 'OVS enregistre le son de ce Mac quand vous l’activez pour un enregistrement.',
+  },
   closing: {
     ask: { close: 'Travail en cours. Fermer quand même ?', update: 'Travail en cours. Mettre à jour quand même ?' },
     keep: 'Continuer',

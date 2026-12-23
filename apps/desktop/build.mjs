@@ -2,6 +2,7 @@
 // The shell has no core code: it runs the Rust `ovs` binary as a child process (src/spawnCore.ts).
 import { build } from 'esbuild'
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
@@ -22,7 +23,17 @@ await build({ entryPoints: { opening: here('src/opening/page.ts') }, outdir: her
 copyFileSync(here('src/opening/page.html'), here('dist/opening.html'))
 
 // What the installer asks, in every language (src/installerWords.ts), as the NSIS file installer.nsh reads.
-const words = await build({ entryPoints: [here('src/installerWords.ts')], bundle: true, write: false, platform: 'node', format: 'esm' })
-const { installerNsh } = await import(`data:text/javascript;base64,${Buffer.from(words.outputFiles[0].contents).toString('base64')}`)
+const wordsOf = async (file) => {
+  const words = await build({ entryPoints: [here(file)], bundle: true, write: false, platform: 'node', format: 'esm' })
+  return import(`data:text/javascript;base64,${Buffer.from(words.outputFiles[0].contents).toString('base64')}`)
+}
+const { installerNsh } = await wordsOf('src/installerWords.ts')
 mkdirSync(here('build'), { recursive: true })
 writeFileSync(here('build/installer-words.nsh'), installerNsh())
+
+// Why OVS wants the microphone and the like, as a Mac asks for them (src/permissionWords.ts).
+const { permissionFiles } = await wordsOf('src/permissionWords.ts')
+for (const [file, text] of Object.entries(permissionFiles())) {
+  mkdirSync(path.dirname(here(`build/lproj/${file}`)), { recursive: true })
+  writeFileSync(here(`build/lproj/${file}`), text)
+}
