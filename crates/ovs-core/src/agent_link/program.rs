@@ -59,6 +59,14 @@ impl Maker {
         }
     }
 
+    /// The maker's page on its desktop app: OVS uses the program inside, so nobody needs a terminal to get one.
+    pub fn app_url(self) -> &'static str {
+        match self {
+            Maker::Claude => "https://code.claude.com/docs/en/desktop-quickstart",
+            Maker::Codex => "https://learn.chatgpt.com/docs/windows/windows-app",
+        }
+    }
+
     /// The maker's own page on installing it.
     pub fn install_url(self) -> &'static str {
         match self {
@@ -121,9 +129,17 @@ pub enum Problem {
 }
 
 impl Problem {
+    /// The maker's page that helps: the app for who has no program yet, else the one on installing and updating it.
+    pub fn page(&self, maker: Maker) -> &'static str {
+        match self {
+            Problem::Missing => maker.app_url(),
+            Problem::Refused { .. } | Problem::TooOld { .. } => maker.install_url(),
+        }
+    }
+
     /// What the person is told.
     pub fn sentence(&self, maker: Maker) -> String {
-        let (name, page) = (maker.label(), maker.install_url());
+        let (name, page) = (maker.label(), self.page(maker));
         match self {
             Problem::Missing => format!(
                 "{name} is not installed on this computer. Install it from {page}, then send your message again."

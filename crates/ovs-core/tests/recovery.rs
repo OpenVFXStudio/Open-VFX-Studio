@@ -332,6 +332,19 @@ async fn a_sequence_a_power_cut_emptied_is_put_back_and_told() {
 }
 
 #[tokio::test]
+async fn a_project_of_a_newer_ovs_has_a_refusal_of_its_own() {
+    let core = Core::boot().await;
+    let (dir, _) = closed_project(&core).await;
+    let file = dir.join("project.json");
+    let mut p: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    p["schema"] = json!(99);
+    std::fs::write(&file, p.to_string()).unwrap();
+    let r = core.post("/api/project/open", json!({ "dir": dir })).await;
+    let e = r.json()["error"].clone();
+    assert_eq!((r.status, &e["code"]), (409, &json!("ProjectNewer")), "{e}");
+}
+
+#[tokio::test]
 async fn a_damaged_project_that_cannot_be_put_back_is_named_and_not_written_over() {
     let core = Core::boot().await;
     let (dir, _) = closed_project(&core).await;

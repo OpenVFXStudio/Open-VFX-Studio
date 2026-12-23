@@ -92,7 +92,7 @@ pub struct AgentProblem {
     /// The file that was refused.
     pub path: Option<String>,
     pub agent: Maker,
-    /// The maker's own page on installing it.
+    /// The maker's own page that helps ([`Problem::page`](crate::agent_link::program::Problem::page)).
     pub install_url: &'static str,
 }
 

@@ -42,6 +42,7 @@ export const appJa: Pick<Messages, Part> = {
     showProjectFolder: 'プロジェクトのフォルダーを表示',
     settings: '設定…',
     keyboardShortcuts: 'キーボードショートカット',
+    report: '問題を報告',
   },
 
   shortcuts: {

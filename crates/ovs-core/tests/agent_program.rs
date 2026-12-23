@@ -341,11 +341,29 @@ fn versions_are_read_from_what_the_programs_print() {
     assert_eq!(numbers("99999999999999999999999.1.1"), None);
 }
 
+/// Who has no program yet is sent to the maker's app, which needs no terminal; who has one to mend, to the page about it.
+#[test]
+fn who_has_no_program_is_sent_to_the_app() {
+    for maker in [Maker::Claude, Maker::Codex] {
+        assert_ne!(maker.app_url(), maker.install_url());
+        assert_eq!(Problem::Missing.page(maker), maker.app_url());
+        let old = Problem::TooOld {
+            version: "0.1.0".into(),
+        };
+        assert_eq!(old.page(maker), maker.install_url());
+        let refused = Problem::Refused {
+            reason: Reason::Unsigned,
+            path: "C:/x/claude.exe".into(),
+        };
+        assert_eq!(refused.page(maker), maker.install_url());
+    }
+}
+
 #[test]
 fn every_problem_says_what_to_do() {
     for maker in [Maker::Claude, Maker::Codex] {
         let missing = Problem::Missing.sentence(maker);
-        assert!(missing.contains(maker.install_url()), "{missing}");
+        assert!(missing.contains(maker.app_url()), "{missing}");
         assert!(missing.contains(maker.label()), "{missing}");
         let refused = Problem::Refused {
             reason: Reason::WrongMaker,

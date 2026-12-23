@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use ovs_project::{
     Actor, ActorKind, ApplyOpts, CreateProjectOpts, History, HistoryRecord, NewEntry, State, Store,
-    Touched, UndoTarget, apply_json,
+    StoreError, Touched, UndoTarget, apply_json,
 };
 use serde_json::{Value, json};
 
@@ -198,6 +198,27 @@ fn writes_schema_2_only_while_a_stage_1_field_is_used() {
         let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(written["schema"], json!(3));
     }
+}
+
+/// A later OVS writes a higher number, and fields this one cannot even read: it is named as newer, not as broken.
+#[test]
+fn a_project_of_a_newer_ovs_is_named_as_such_and_left_alone() {
+    let t = Tmp::new();
+    let store = t.store();
+    store.init("Demo", CreateProjectOpts::default()).unwrap();
+    let file = t.dir.join("project.json");
+    let mut p: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    p["schema"] = json!(4);
+    p["fps"] = json!({ "of": "tomorrow" });
+    let newer = p.to_string();
+    fs::write(&file, &newer).unwrap();
+    let e = store.open().unwrap_err();
+    assert!(
+        matches!(&e, StoreError::Newer { path, schema: 4 } if path == &file),
+        "{e}"
+    );
+    assert!(e.to_string().contains("newer Open VFX Studio"), "{e}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
 }
 
 #[test]

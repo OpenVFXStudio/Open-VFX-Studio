@@ -14,7 +14,7 @@ pub enum AgentChoice {
     Claude,
     /// The person's own Codex, run in the in-app chat.
     Codex,
-    /// `custom_command`: the command of any agent that speaks the Agent Client Protocol (e.g. `gemini --experimental-acp`), run in the in-app chat.
+    /// `custom_command`: the command of any agent that speaks the Agent Client Protocol, run in the in-app chat.
     Custom,
 }
 

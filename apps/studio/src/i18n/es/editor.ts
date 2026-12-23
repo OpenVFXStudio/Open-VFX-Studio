@@ -53,6 +53,7 @@ export const editorEs = {
     showProjectFolder: 'Mostrar carpeta del proyecto',
     settings: 'Ajustes…',
     keyboardShortcuts: 'Atajos de teclado',
+    report: 'Informar de un problema',
   },
 
   shortcuts: {
