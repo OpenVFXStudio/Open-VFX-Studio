@@ -1344,7 +1344,14 @@ async fn a_voice_lands_where_it_began_and_the_next_one_silences_it() {
     assert_eq!(takes[1]["muted"], json!([takes[0]["clips"][0]["clip"]]));
     // One step: the older take is heard again (the new one's file stays in the media library).
     let h = core.get("/api/history").await.json();
-    let last = h["entries"].as_array().unwrap().last().unwrap()["id"].clone();
+    // (OVS may have written "Media ready" after it, once the sound's picture was drawn.)
+    let last = h["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|e| e["actor"]["kind"] == "human")
+        .unwrap()["id"]
+        .clone();
     let u = core
         .post(
             "/api/undo",

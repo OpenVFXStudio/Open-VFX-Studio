@@ -58,12 +58,17 @@ async function change(body: Record<string, unknown>): Promise<string | null> {
   }
 }
 
+/** The core is told of one opening at a time, so that the last one stays the last. */
+let telling: Promise<unknown> = Promise.resolve()
+let last = 0
 /** Shown at once; the core remembers it with the project and tells the other windows. */
 export function openTimeline(id: string): void {
   const st = useStudio.getState()
   if (st.currentSequence === id || !st.sequences.has(id)) return
-  st.setCurrentSequence(id)
-  void change({ do: 'open', timeline: id })
+  const mine = ++last
+  // One that another followed meanwhile is not worth telling.
+  telling = telling.then(() => (mine === last && useStudio.getState().dir === st.dir ? change({ do: 'open', timeline: id }) : undefined))
+  st.setCurrentSequence(id, telling)
 }
 
 /** The timeline before (-1) or after (1) the open one; at the end it goes round. */

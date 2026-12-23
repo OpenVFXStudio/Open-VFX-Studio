@@ -874,6 +874,7 @@ pub fn build_with(
             torch: true,
             torch_version: None,
             lock: None,
+            lock_bytes: Default::default(),
         },
         files: vec![base(shared.iter().map(|(f, _)| f.to_string()).collect())],
         releases: Vec::new(),

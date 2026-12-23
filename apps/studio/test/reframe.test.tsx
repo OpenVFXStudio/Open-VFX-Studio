@@ -16,6 +16,9 @@ import { ReframeSection } from '../src/track/ReframeSection'
 import { inspectedOf } from '../src/workspace/inspected'
 import { INSPECTOR } from '../src/workspace/panels'
 import { SHAPES } from '../src/workspace/projectSize'
+import { Thumb } from '../src/panels/MediaPanel'
+import { describeAsset } from '../src/media'
+import { useTiles } from '../src/shownSize'
 import { buildFixture } from './fixtures'
 
 // jsdom has no PointerEvent: a mouse event stands in for it.
@@ -71,6 +74,24 @@ describe('Reframe', () => {
     expect(shows()).toBe(false)
     put('clipB', { transform: { x: 0, y: 0, scale: 1.4, rotation: 0, opacity: 1 } })
     expect(shows()).toBe(true)
+  })
+
+  it('goes by the size a phone video is shown at, which its thumbnails tell', async () => {
+    const part = INSPECTOR.find((x) => x.id === 'reframe')!
+    const shows = () => part.shows!(useStudio.getState())
+    // Stored 1920x1080 and shown 1080x1920, in a tall project: it fills the frame.
+    const b = { ...useStudio.getState().project!.assets.b!, meta: { thumbs: 'cache/thumbs/b.jpg' } }
+    useStudio.setState((s) => ({ project: { ...s.project!, assets: { ...s.project!.assets, b } } }))
+    expect(shows()).toBe(true)
+    expect(describeAsset(b, 30)).toContain('1920×1080')
+    const other = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (String(url).includes('b.json') ? new Response(JSON.stringify({ sheets: ['b.jpg'], cols: 10, tileWidth: 160, tileHeight: 284 })) : other(url, init)))
+    render(<Thumb asset={b} />)
+    await waitFor(() => expect(shows()).toBe(false))
+    expect(describeAsset(b, 30)).toContain('1080×1920')
+    useStudio.setState((s) => ({ project: { ...s.project!, width: 1920, height: 1080 } }))
+    expect(shows()).toBe(true)
+    useTiles.setState({}, true)
   })
 
   it('Find person asks for this clip, says how far it is, and what did not fit; its button shows that shot whole', async () => {

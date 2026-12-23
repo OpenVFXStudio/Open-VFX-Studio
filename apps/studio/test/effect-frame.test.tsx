@@ -553,8 +553,8 @@ describe('the effect frame', () => {
     const orig = document.createElement('video')
     videoClocks.set('clipB', { el: orig, clock: { base: 0, sign: 1 } })
     try {
-      const { frame, posted, rerender } = await mount(l, { rate: 1 })
       handClock() // a slow PC would put the copy off its own clock too
+      const { frame, posted, rerender } = await mount(l, { rate: 1 })
       act(() => frame.dispatchEvent(new Event('load')))
       answer(frame, { type: 'ovs:host-ready' })
       // In step at first; then the original runs 0.2 s ahead: the copy's host video follows it.
@@ -570,8 +570,8 @@ describe('the effect frame', () => {
   it('a playing host video says where the picture it shows is, for a linked copy to follow', async () => {
     const s = paged(['effects/x.html'])
     const l = layerOf(s, 20) as Extract<PlayerLayer, { type: 'video' }>
-    const { frame, posted, rerender, unmount } = await mount(l, { rate: 1 })
     const clock = handClock()
+    const { frame, posted, rerender, unmount } = await mount(l, { rate: 1 })
     act(() => frame.dispatchEvent(new Event('load')))
     answer(frame, { type: 'ovs:host-ready' })
     rerender({ layer: layerOf(s, 21), rate: 1 })
@@ -597,8 +597,8 @@ describe('the effect frame', () => {
     videoClocks.set('clipB', { el: orig, clock: { base: 0, sign: 1 } })
     shownClocks.set('clipB', () => l.playSec + 0.2) // the original's effect host shows a picture 0.2 s on
     try {
-      const { frame, posted, rerender } = await mount(l, { rate: 1 })
       handClock() // a slow PC would put the copy off its own clock too
+      const { frame, posted, rerender } = await mount(l, { rate: 1 })
       act(() => frame.dispatchEvent(new Event('load')))
       answer(frame, { type: 'ovs:host-ready' })
       rerender({ layer: layerOf(s, 21), rate: 1 })

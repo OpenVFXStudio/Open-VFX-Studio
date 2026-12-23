@@ -1,6 +1,7 @@
 // A layer over a picture on which something is pointed at: a box is dragged around it, or a click says "this". Escape puts
 // it away.
 import { useEffect, useRef, useState } from 'react'
+import { takesEscape } from '../preview/toolEscape'
 import type { FrameBox } from '../store'
 import type { Place } from './follow'
 import '../styles/cut.css'
@@ -22,9 +23,7 @@ export function PointAt({ says, testId, onPlace, onEscape }: { says: string; tes
   away.current = onEscape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      away.current()
+      if (takesEscape(e)) away.current()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

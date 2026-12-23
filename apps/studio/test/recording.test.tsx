@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { ProjectBar } from '../src/panels/Layout'
 import { MediaPanel } from '../src/panels/MediaPanel'
 import { RecordingAsk } from '../src/panels/RecordingAsk'
-import { Welcome } from '../src/panels/Welcome'
+import { Home } from '../src/home/Home'
 import { canRecord, formatElapsed, loadChoices, RECORD_CHOICES_KEY } from '../src/recording'
 import { createStudioStore, HUMAN, useStudio } from '../src/store'
 import type { RecordingView } from '../src/recorder/bridge'
@@ -376,7 +376,7 @@ describe('Record buttons', () => {
     render(
       <>
         <ProjectBar />
-        <Welcome />
+        <Home />
       </>,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Record' }))

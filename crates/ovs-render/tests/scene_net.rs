@@ -255,3 +255,22 @@ async fn dropping_the_proxy_closes_its_open_tunnels() {
     .unwrap();
     assert!(closed, "the tunnel stayed open after the proxy stopped");
 }
+
+/// A name nobody answers for (a network without a way out) is given up on like a host that does not answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_proxy_gives_up_on_a_name_nobody_answers_for() {
+    let p = start_proxy(ProxyOptions {
+        resolver: Some(Arc::new(|_, _| futures::future::pending().boxed())),
+        connect_timeout: Duration::from_millis(300),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let port = p.port();
+    let line = tokio::task::spawn_blocking(move || {
+        ask(port, "CONNECT cdn.example:443 HTTP/1.1\r\n\r\n").0
+    })
+    .await
+    .unwrap();
+    assert!(line.starts_with("HTTP/1.1 504"), "{line:?}");
+}

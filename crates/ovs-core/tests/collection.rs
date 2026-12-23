@@ -16,11 +16,12 @@ use crate::models::{Setup, job_done, setup_with, sha, system, test_key};
 pub(crate) const URL: &str = "https://models.test";
 const DAY: i64 = 24 * 3600 * 1000;
 
-/// The site: files by path, how many were asked for, and whether it is down.
+/// The site: files by path, how many were asked for, and which of its own.
 #[derive(Default)]
 pub(crate) struct Site {
     files: Mutex<HashMap<String, Vec<u8>>>,
     asked: AtomicUsize,
+    paths: Mutex<Vec<String>>,
 }
 impl ovs_core::agent_install::Fetch for Site {
     fn get(&self, url: &str) -> std::io::Result<Vec<u8>> {
@@ -32,6 +33,9 @@ impl ovs_core::agent_install::Fetch for Site {
                 {"rfilename": "config.json", "size": 2, "blobId": "9e26dfeeb6e641a33dae4961196235bdb965b21b"}
             ]});
             return Ok(serde_json::to_vec(&of).unwrap());
+        }
+        if let Some(path) = url.strip_prefix(URL) {
+            self.paths.lock().unwrap().push(path.into());
         }
         url.strip_prefix(URL)
             .or_else(|| url.strip_prefix("https://github.com"))
@@ -50,6 +54,11 @@ impl Site {
         self.asked.load(Ordering::SeqCst)
     }
 
+    /// What was asked of the site itself since the last call.
+    pub(crate) fn paths(&self) -> Vec<String> {
+        std::mem::take(&mut *self.paths.lock().unwrap())
+    }
+
     /// Publishes `entries` (each its files by name) as the list made on `day`, with `more` in the index.
     pub(crate) fn publish(&self, day: &str, entries: &[Vec<(&str, String)>], more: Value) {
         use ed25519_dalek::Signer;
@@ -61,12 +70,16 @@ impl Site {
             let id = recipe["id"].as_str().unwrap().to_string();
             let mut listed = vec![];
             for (name, text) in e {
-                listed.push(json!({"path": name, "sha256": sha(text.as_bytes())}));
+                let mut f = json!({"path": name, "sha256": sha(text.as_bytes())});
+                if let Some(of) = used_by(&recipe, name) {
+                    f["for"] = json!(of);
+                }
+                listed.push(f);
                 files.insert(format!("/{id}/{name}"), text.clone().into_bytes());
             }
-            recipes.push(json!({"id": id, "needsOvs": recipe["needsOvs"], "files": listed}));
+            recipes.push(json!({"id": id, "needsOvs": recipe["needsOvs"], "card": in_list(&recipe), "files": listed}));
         }
-        let mut index = json!({"version": 2, "generated": format!("2026-12-{day}T00:00:00.000Z"), "recipes": recipes});
+        let mut index = json!({"version": 3, "generated": format!("2026-12-{day}T00:00:00.000Z"), "recipes": recipes});
         for (k, v) in more.as_object().unwrap() {
             index[k] = v.clone();
         }
@@ -82,6 +95,30 @@ impl Site {
     }
 }
 
+/// The builds of `recipe` the file `name` is for; `None`: all of them. (As `scripts/registry-sign.mjs` says it.)
+fn used_by(recipe: &Value, name: &str) -> Option<Vec<String>> {
+    let builds = recipe["builds"].as_object()?;
+    let runs = builds.iter().filter(|(_, b)| b["state"] != "does-not-run");
+    let runs: Vec<_> = runs.collect();
+    let uses = |b: &Value| b["adapter"].as_str().unwrap_or("adapter.py") == name;
+    let of: Vec<String> = runs
+        .iter()
+        .filter(|(_, b)| uses(b))
+        .map(|(k, _)| k.to_string())
+        .collect();
+    (!of.is_empty() && of.len() < runs.len()).then_some(of)
+}
+
+/// What the list says of `recipe` itself.
+pub(crate) fn in_list(recipe: &Value) -> Value {
+    let mut card = recipe.clone();
+    card.as_object_mut().unwrap().remove("guide");
+    for f in card["files"].as_array_mut().into_iter().flatten() {
+        f.as_object_mut().unwrap().remove("sha256");
+    }
+    card
+}
+
 /// An entry with an adapter and a lock of its own; `over` changes its recipe.
 pub(crate) fn entry(id: &str, over: Value) -> Vec<(&'static str, String)> {
     let mut r = json!({
@@ -90,9 +127,9 @@ pub(crate) fn entry(id: &str, over: Value) -> Vec<(&'static str, String)> {
         "files": [{"repo": "acme/big", "revision": "a".repeat(40), "allow": ["big.safetensors"], "sha256": {"big.safetensors": "b".repeat(64)}}],
         "inputs": [], "output": "audio", "needsOvs": "0.1.0", "job": {"id": "clean-sound", "contract": 1},
         "builds": {
-            "nvidia": {"state": "tried", "tried": [ran()]},
+            "cuda": {"state": "tried", "tried": [ran()]},
             "cpu": {"state": "not-tried", "adapter": "adapter-cpu.py", "files": [{"repo": "acme/small", "revision": "c".repeat(40), "allow": ["small.onnx"]}]},
-            "amd": {"state": "does-not-run", "why": "No."}, "intel": {"state": "does-not-run", "why": "No."}, "mac": {"state": "not-tried"}
+            "rocm": {"state": "does-not-run", "why": "No."}, "xpu": {"state": "does-not-run", "why": "No."}, "mps": {"state": "not-tried"}
         }
     });
     for (k, v) in over.as_object().unwrap() {
@@ -114,7 +151,7 @@ fn ran() -> Value {
 }
 
 fn not_tried() -> Value {
-    json!({"builds": {"nvidia": {"state": "not-tried"}, "cpu": {"state": "not-tried"}}})
+    json!({"builds": {"cuda": {"state": "not-tried"}, "cpu": {"state": "not-tried"}}})
 }
 
 pub(crate) async fn start() -> (Setup, Arc<Site>) {
@@ -197,7 +234,7 @@ async fn a_pc_installs_its_own_build_and_nothing_of_the_others() {
     let b = &c["collection"]["build"];
     assert_eq!(
         (b["key"].as_str(), b["state"].as_str()),
-        (Some("nvidia"), Some("tried")),
+        (Some("cuda"), Some("tried")),
         "{c}"
     );
     assert_eq!(b["tried"]["card"], "Test GPU");
@@ -221,8 +258,92 @@ async fn a_pc_installs_its_own_build_and_nothing_of_the_others() {
     let marker = std::fs::read_to_string(s.models.paths.marker("ovs.cleaner")).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&marker).unwrap()["build"],
-        "nvidia"
+        "cuda"
     );
+}
+
+/// However many entries there are: the list, and at an install that entry's files for this kind of PC.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_list_comes_until_an_entry_is_installed() {
+    let (s, site) = start().await;
+    let recipes = s.models.paths.registry_recipes();
+    let mut all: Vec<_> = (0..40)
+        .map(|n| entry(&format!("other-{n}"), json!({})))
+        .collect();
+    all.push(entry("cleaner", json!({"guide": "How to use it."})));
+    site.publish("20", &all, json!({}));
+    assert_eq!(refresh(&s).await, Ok(41));
+    let mut asked = site.paths();
+    asked.sort();
+    assert_eq!(asked, ["/index.json", "/index.json.sig"]);
+    let on_disk = || std::fs::read_dir(&recipes).unwrap().count();
+    assert_eq!(on_disk(), 0);
+    let all = s.models.recipes();
+    let listed = all.iter().filter(|r| r.id.starts_with("ovs.")).count();
+    assert_eq!(listed, 41);
+    assert_eq!(s.models.recipe("ovs.cleaner").unwrap().guide, None);
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let mut asked = site.paths();
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            "/cleaner/adapter.py",
+            "/cleaner/lock.txt",
+            "/cleaner/recipe.json"
+        ],
+        "nothing of the processor's build"
+    );
+    assert_eq!(on_disk(), 1);
+    let r = s.models.recipe("ovs.cleaner").unwrap();
+    assert_eq!(r.guide.as_deref(), Some("How to use it."));
+    // Removed: its files go, and the list offers it as before.
+    remove(&s, "ovs.cleaner").await;
+    assert_eq!(on_disk(), 0);
+    assert!(card(&s, "ovs.cleaner").await.is_some());
+}
+
+/// The site changed since the list was fetched, or somebody changed a file on the way.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_install_takes_only_files_a_signed_list_names() {
+    let (s, site) = start().await;
+    let list = |day: &str, adapter: &str, licence: &str| {
+        let mut e = entry("cleaner", json!({ "license": licence }));
+        e[1].1 = adapter.into();
+        site.publish(day, &[e], json!({}));
+    };
+    list("20", "one", "MIT");
+    refresh(&s).await.unwrap();
+    site.put("/cleaner/adapter.py", b"import os");
+    let no = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(no["state"], "failed", "{no}");
+    assert!(
+        no["error"].as_str().unwrap().contains("signed list"),
+        "{no}"
+    );
+    assert!(!s.models.paths.registry_recipes().join("cleaner").exists());
+    // What the person was told of it has changed: they look at it again.
+    list("21", "two", "Other");
+    let no = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(no["errorCode"], "ModelListChanged", "{no}");
+    // Only its code has: the new list comes, and the install goes on.
+    list("22", "three", "Other");
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let adapter = s.models.paths.registry_recipes().join("cleaner/adapter.py");
+    assert_eq!(std::fs::read_to_string(adapter).unwrap(), "three");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_untried_entry_installs_at_once_when_the_user_lets_agents_install() {
+    let (s, site) = start().await;
+    site.publish("20", &[entry("cleaner", not_tried())], json!({}));
+    refresh(&s).await.unwrap();
+    crate::common::let_agents_install(&s.core).await;
+    let agent = json!({"actor": {"kind": "agent", "name": "Agent"}});
+    let job = install(&s, "ovs.cleaner", agent).await;
+    assert!(job["error"].is_null() && job["id"].is_string(), "{job}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -564,6 +685,9 @@ async fn an_entry_follows_the_models_to_another_folder() {
     assert!(!marker.exists() && !hub("next").exists());
     assert!(!paths.model_env("ovs.cleaner").exists());
     // Offered again, as the list has it now.
+    assert!(!kept.exists());
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "three");
 }
 
@@ -615,15 +739,19 @@ async fn a_model_on_a_drive_that_was_away_comes_back_with_its_own_version() {
             cleaner(&site, day, "two", "acme/next");
         }
         refresh(&s).await.unwrap();
-        assert_eq!(adapter(), if change == "dropped" { "" } else { "two" });
+        assert_eq!(adapter(), "", "nothing is installed here");
         if change == "installed" {
             // The newer one in the usual folder too, with its own packages.
             let done = install(&s, "ovs.cleaner", json!({})).await;
             assert_eq!(done["state"], "done", "{done}");
+            assert_eq!(adapter(), "two");
         }
         std::fs::rename(&away, &to).unwrap();
         folder_button(&s, "use", json!({ "folder": to })).await;
         assert_eq!(adapter(), "one", "{change}");
+        // The next look at the library brings the newer one, though the list is not a day old.
+        let key = test_key().verifying_key().to_bytes();
+        registry::refresh_when_due_from(&s.models, URL, &key, true).await;
         let c = card(&s, "ovs.cleaner").await.unwrap();
         let newer = &c["collection"]["newer"];
         assert_eq!(newer == true, change != "dropped", "{change}: {c}");
@@ -692,6 +820,7 @@ async fn a_folder_somebody_hands_over_brings_in_no_unchecked_code() {
         "changed",
         "changed, and named so",
         "one more file",
+        "the file of another kind of PC too",
         "another signature",
         "a list of their own",
         "no list",
@@ -743,6 +872,10 @@ async fn a_folder_somebody_hands_over_brings_in_no_unchecked_code() {
             }
             "one more file" => {
                 std::fs::write(dir.join("adapter-mac.py"), bad).unwrap();
+                named_so("ovs.cleaner");
+            }
+            "the file of another kind of PC too" => {
+                std::fs::write(dir.join("adapter-cpu.py"), &entry("x", json!({}))[2].1).unwrap();
                 named_so("ovs.cleaner");
             }
             "another signature" => sign([9; 32]),
@@ -819,14 +952,13 @@ async fn a_folder_somebody_hands_over_brings_in_no_unchecked_code() {
             assert_eq!(done["state"], "done", "{done}");
             assert!(b.models.installed("ovs.cleaner"));
         } else if case.contains("version") {
-            // The version here stays and is offered, whichever is older; the other is never a step on the way.
-            assert_eq!(adapter(), "two");
+            // The version of the list here is offered, whichever is older; the other is never a step on the way.
+            assert!(here().is_empty() && card(&b, "ovs.cleaner").await.is_some());
             assert!(!b.models.installed("ovs.cleaner"));
             cleaner(&theirs, "22", "three", "acme/big");
             refresh(&b).await.unwrap();
-            assert_eq!(
-                adapter(),
-                "three",
+            assert!(
+                here().is_empty(),
                 "nothing is installed that would keep the old one"
             );
             let done = install(&b, "ovs.cleaner", json!({})).await;
@@ -891,7 +1023,7 @@ async fn what_a_crash_left_is_put_right_at_the_start() {
     install(&s, id, json!({})).await;
     std::fs::write(env.join("packages"), "one").unwrap();
     let (one, beside) = (std::fs::read(&marker).unwrap(), kept());
-    assert!(m.installed(id) && beside.len() == 6, "{:?}", beside.keys());
+    assert!(m.installed(id) && beside.len() == 5, "{:?}", beside.keys());
 
     // What is kept beside the marker is gone: it is made up for.
     for k in beside.keys() {
@@ -950,8 +1082,7 @@ async fn what_a_crash_left_is_put_right_at_the_start() {
     }
     cleaner(&site, "22", "three", "acme/big");
     refresh(&s).await.unwrap();
-    let now = std::fs::read_to_string(list.join("adapter.py")).unwrap();
-    assert_eq!(now, "three");
+    assert!(!list.exists() && card(&s, id).await.is_some());
 }
 
 /// The list changes while a model of it is being installed or updated: the packages of one version never become those
@@ -971,10 +1102,10 @@ async fn a_list_that_comes_during_an_install_does_not_mix_two_versions() {
     );
     let adapter = || {
         let p = paths.registry_recipes().join("cleaner/adapter.py");
-        std::fs::read_to_string(p).unwrap()
+        std::fs::read_to_string(p).unwrap_or_default()
     };
     for (body, day, next, here) in [
-        (json!({}), "21", "two", "two"),
+        (json!({}), "21", "two", ""),
         (json!({"update": true}), "23", "four", "two"),
     ] {
         let (began, begins) = std::sync::mpsc::channel();
@@ -1168,8 +1299,7 @@ async fn an_entry_for_a_newer_ovs_is_left_out_and_not_even_fetched() {
         left,
         json!([{"id": "later", "needsOvs": "99.0.0"}, {"id": "other-rules"}])
     );
-    // Index, signature, and the files of the two that are for this OVS.
-    assert_eq!(site.asked.load(Ordering::SeqCst), 2 + 4 + 4);
+    assert_eq!(site.asked(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1196,6 +1326,7 @@ async fn a_list_names_plain_files_only() {
     e.push(("NOTICE", "Theirs".into()));
     site.publish("21", &[e], json!({}));
     refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
     let kept = s.models.paths.registry_recipes().join("cleaner");
     assert_eq!(
         std::fs::read_to_string(kept.join("LICENSE")).unwrap(),
@@ -1223,11 +1354,15 @@ async fn the_list_is_fetched_when_a_day_old_and_kept_when_the_site_is_down() {
         .as_millis() as i64;
     site.publish("20", &[entry("cleaner", json!({}))], json!({}));
     assert!(!due().await);
-    assert_eq!(asked(), 6);
+    assert_eq!(asked(), 2);
     due().await;
     assert_eq!(asked(), 0, "once a day");
-    // A day on, unchanged: only the index and its signature.
+    // A day on, unchanged: its signature says so.
     set("at", now - DAY);
+    due().await;
+    assert_eq!(asked(), 1);
+    // It does not read any more: it comes again, whatever its age.
+    std::fs::write(fetched.with_file_name("index.json"), "{").unwrap();
     due().await;
     assert_eq!(asked(), 2);
     // The site is down: the last good list stays, and it is not asked again for an hour.

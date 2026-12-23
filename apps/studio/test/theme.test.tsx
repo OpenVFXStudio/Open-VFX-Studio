@@ -38,12 +38,14 @@ describe('theme setting', () => {
     expect(resolveTheme('light', true)).toBe('light')
   })
 
-  it('is remembered, and anything unknown reads as System', () => {
+  it('is Dark until another is chosen, then remembered; anything unknown reads as Dark', () => {
+    expect(loadThemePref(localStorage)).toBe('dark')
+    saveThemePref('system', localStorage)
     expect(loadThemePref(localStorage)).toBe('system')
     saveThemePref('light', localStorage)
     expect(loadThemePref(localStorage)).toBe('light')
     localStorage.setItem('ovs.theme', 'purple')
-    expect(loadThemePref(localStorage)).toBe('system')
+    expect(loadThemePref(localStorage)).toBe('dark')
   })
 
   it('in the desktop app, the choice the shell kept wins (its page origin changes every run)', () => {

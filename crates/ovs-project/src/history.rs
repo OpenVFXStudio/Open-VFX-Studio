@@ -15,6 +15,9 @@ use crate::ids::new_id;
 use crate::ops::{Actor, ActorKind, ApplyOpts, ApplyResult, State, Touched, apply_json};
 use crate::schema::Track;
 
+/// The name OVS's own edits carry (an agent's, as actors go): a preview is ready, a comment was sent.
+pub const OWN_NAME: &str = "ovs-core";
+
 /// What an undo is about: a whole run or one entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -719,9 +722,27 @@ impl History {
                     "moveTrack" => {
                         foreign.insert(format!("{}:index", label(op)));
                     }
+                    // What OVS notes of a file by itself (its preview is ready, it is missing) is nobody's edit.
+                    "setAsset" if self.list[i].actor.name != OWN_NAME => {
+                        let id = label(op);
+                        foreign.extend(patch_keys(op).map(|k| format!("{id}:{k}")));
+                        foreign.insert(id);
+                    }
+                    "setLookPin" | "removeLookPin" | "setTechniquePin" | "removeTechniquePin"
+                    | "setStylePin" | "removeStylePin" => {
+                        foreign.insert(pin(op));
+                    }
+                    // Its inverse names the files that were in a folder it removed.
+                    "editBins" => {
+                        let back = self.list[i].inverse.iter();
+                        let back = back.filter(|o| op_name(o) == "editBins");
+                        foreign.extend(std::iter::once(op).chain(back).flat_map(filed));
+                    }
                     "setProject" | "setSequence" => {
                         let id = label(op);
                         foreign.extend(patch_keys(op).map(|k| format!("{id}:{k}")));
+                        // A frame rate counts the files' lengths again.
+                        foreign.extend(self.list[i].inverse.iter().flat_map(lengths));
                         // A size takes the looks of caption tracks along, and that of nested sequences: its inverse
                         // says which.
                         for back in &self.list[i].inverse {
@@ -754,10 +775,22 @@ impl History {
         let changed_since = |op: &Value| -> bool {
             match op_name(op) {
                 "removeComment" | "removeSequence" | "removeTrack" | "removeMarker"
-                | "setMaster" | "setLoudness" => foreign.contains(&label(op)),
-                "setProject" | "setSequence" | "setTrack" | "setMarker" | "setComment" => {
+                | "removeAsset" | "setMaster" | "setLoudness" => foreign.contains(&label(op)),
+                "setProject" | "setSequence" | "setTrack" | "setMarker" | "setComment"
+                | "setAsset" => {
                     let id = label(op);
                     patch_keys(op).any(|k| foreign.contains(&format!("{id}:{k}")))
+                        || lengths(op).any(|k| foreign.contains(&k))
+                }
+                "setLookPin" | "removeLookPin" | "setTechniquePin" | "removeTechniquePin"
+                | "setStylePin" | "removeStylePin" => foreign.contains(&pin(op)),
+                "editBins" => {
+                    // A folder that goes takes along what was put in it since.
+                    let gone = op["removed"].as_array().into_iter().flatten();
+                    let held = gone
+                        .filter_map(|id| state.project.bins.iter().find(|b| *id == b.id[..]))
+                        .flat_map(|b| b.assets.iter().map(|a| format!("filed:{a}")));
+                    filed(op).chain(held).any(|k| foreign.contains(&k))
                 }
                 "moveTrack" => foreign.contains(&format!("{}:index", label(op))),
                 _ => false,
@@ -994,6 +1027,30 @@ fn patch_keys(op: &Value) -> impl Iterator<Item = &str> {
         .flat_map(|p| p.keys().map(String::as_str))
 }
 
+/// The file lengths a `setProject` puts back with a frame rate, as `asset:<id>:durationFrames`.
+fn lengths(op: &Value) -> impl Iterator<Item = String> {
+    let of = op.get("durations").and_then(Value::as_object);
+    of.into_iter()
+        .flat_map(|d| d.keys().map(|id| format!("asset:{id}:durationFrames")))
+}
+
+/// What an `editBins` changes: folders as `bin:<id>`, the files whose folder it sets as `filed:<asset>`.
+fn filed(op: &Value) -> impl Iterator<Item = String> {
+    let list = |k: &str| op.get(k).and_then(Value::as_array).into_iter().flatten();
+    let removed = (list("removed").filter_map(Value::as_str)).map(|id| format!("bin:{id}"));
+    let bins = list("bins").map(|b| format!("bin:{}", str_at(b, "id")));
+    let put = list("put").map(|p| format!("filed:{}", str_at(p, "asset")));
+    removed.chain(bins).chain(put)
+}
+
+/// The pin an op sets or removes; a project has one style.
+fn pin(op: &Value) -> String {
+    match op_name(op) {
+        "setStylePin" | "removeStylePin" => "style".into(),
+        _ => label(op),
+    }
+}
+
 /// The track a track op names, in `state`.
 fn track_at<'s>(state: &'s State, op: &Value) -> Option<&'s Track> {
     let tracks = &state.sequences.get(str_at(op, "sequence"))?.tracks;
@@ -1046,6 +1103,8 @@ fn label(op: &Value) -> String {
         "setLookPin" | "removeLookPin" => format!("look:{}", s(op.get("look"))),
         "setTechniquePin" | "removeTechniquePin" => format!("technique:{}", s(op.get("technique"))),
         "setStylePin" => format!("style:{}", s(op.get("style"))),
+        "removeStylePin" => "style".into(),
+        "editBins" => "folders".into(),
         "setProject" => "project".into(),
         _ => name.to_string(),
     }

@@ -6,8 +6,8 @@
 //! only what clips play is made, and a trim, a split or a move inside it costs nothing. The folder is named by what is in the
 //! source, not by its time: a source that changed has nothing here, a copied project has all of it.
 //!
-//! The mix comes before everything else done to a clip's sound (speed, reverse, tone): two sounds that went through
-//! `atempo` each on its own would not fit on each other any more.
+//! The mix comes before everything else done to a clip's sound (speed, reverse, tone): two sounds that were
+//! stretched each on its own would not fit on each other any more.
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::File;
@@ -345,6 +345,31 @@ impl Cells<'_> {
             _ => own,
         }
     }
+
+    /// Both channels of source sample `p` as the model left it, one cell faded into the next; `own` where there is none.
+    fn at(&mut self, p: i64, own: [f32; 2]) -> [f32; 2] {
+        let c = p.div_euclid(CELL);
+        // The border it is near, and how far over it, 0 to 1.
+        let border = (p + EDGE).div_euclid(CELL);
+        let over = (p - border * CELL + EDGE) as f32 / (2 * EDGE) as f32;
+        let fading = border > 0 && over < 1.0;
+        self.load(c);
+        if fading {
+            self.load(border - 1);
+            self.load(border);
+        }
+        [0, 1].map(|ch| {
+            if fading {
+                let (x, y) = (
+                    self.get(border - 1, p, ch, own[ch]),
+                    self.get(border, p, ch, own[ch]),
+                );
+                x + (y - x) * over
+            } else {
+                self.get(c, p, ch, own[ch])
+            }
+        })
+    }
 }
 
 /// Writes the WAV `dest`: `own` (raw samples from `from` on) with `amount` of it exchanged for the cells of `dir`.
@@ -361,37 +386,90 @@ fn mix(own: &Path, from: i64, dir: &Path, amount: f32, dest: &Path) -> io::Resul
         let n = ((from + len - p) as usize).min(4096);
         r.read_exact(&mut b[..n * 8])?;
         for (i, s) in b[..n * 8].as_chunks_mut::<8>().0.iter_mut().enumerate() {
-            let at = p + i as i64;
-            let c = at.div_euclid(CELL);
-            // The border it is near, and how far over it, 0 to 1.
-            let border = (at + EDGE).div_euclid(CELL);
-            let over = (at - border * CELL + EDGE) as f32 / (2 * EDGE) as f32;
-            let fading = border > 0 && over < 1.0;
-            cells.load(c);
-            if fading {
-                cells.load(border - 1);
-                cells.load(border);
-            }
+            let own = [0, 4].map(|o| f32::from_le_bytes([s[o], s[o + 1], s[o + 2], s[o + 3]]));
+            let clean = cells.at(p + i as i64, own);
             for ch in 0..2 {
-                let o = ch * 4;
-                let own = f32::from_le_bytes([s[o], s[o + 1], s[o + 2], s[o + 3]]);
-                let clean = if fading {
-                    let (x, y) = (
-                        cells.get(border - 1, at, ch, own),
-                        cells.get(border, at, ch, own),
-                    );
-                    x + (y - x) * over
-                } else {
-                    cells.get(c, at, ch, own)
-                };
-                let v = own + (clean - own) * amount;
-                s[o..o + 4].copy_from_slice(&v.to_le_bytes());
+                let v = own[ch] + (clean[ch] - own[ch]) * amount;
+                s[ch * 4..ch * 4 + 4].copy_from_slice(&v.to_le_bytes());
             }
         }
         w.write_all(&b[..n * 8])?;
         p += n as i64;
     }
     w.flush()
+}
+
+/// How far two sounds may lie apart that are one, as a share of its energy: what an encoder loses. (Noise a sample late: 2.)
+const SAME: f64 = 0.25;
+
+fn same(x: &[f32], y: &[f32]) -> bool {
+    let sum = |f: &dyn Fn(f64, f64) -> f64| -> f64 {
+        (x.iter().zip(y))
+            .map(|(a, b)| f(f64::from(*a), f64::from(*b)).powi(2))
+            .sum()
+    };
+    // Under -80 dB it is silence.
+    x.len() == y.len() && sum(&|a, b| a - b) <= SAME * sum(&|a, _| a) + 1e-8 * x.len() as f64
+}
+
+/// `new` is a file of `long` seconds with the sound of `req`'s source from its second `from_sec` on, encoded again: it gets
+/// what was cleaned of that sound, in cells of its own. Only cells that are cleaned whole, and only where the two do sound
+/// the same sample by sample; nothing when `req` is not cleaned. `work` is a folder for work files.
+pub async fn carry(
+    req: &ClipSoundReq,
+    project_dir: &Path,
+    new: &Path,
+    (from_sec, long): (f64, f64),
+    work: &Path,
+) -> Result<(), RenderError> {
+    let (r, project, file) = (req.clone(), project_dir.to_path_buf(), new.to_path_buf());
+    let found = blocking(move || {
+        let Ok(Some(Cleaned { dir, .. })) = of(&r, &project) else {
+            return Ok(None);
+        };
+        let one = r.tone.is_some_and(|t| t.one_voice == Some(true));
+        let to = folder(&project, &file, one)?.join(dir.file_name().unwrap_or_default());
+        Ok(Some((dir, to)))
+    });
+    let Some((dir, to)) = found.await? else {
+        return Ok(());
+    };
+    let samples = |s: f64| s * f64::from(RATE);
+    let (shift, end) = (
+        samples(from_sec).round() as i64,
+        samples(long).ceil() as i64,
+    );
+    let (own, its) = (work.join("own.raw"), work.join("new.raw"));
+    for n in cells((0.0, long)) {
+        let (a, b) = ((n * CELL - EDGE).max(0), ((n + 1) * CELL + EDGE).min(end));
+        let whole = (a + shift).div_euclid(CELL)..(b + shift - 1).div_euclid(CELL) + 1;
+        if a >= b || missing(&to, n..n + 1).is_empty() || !missing(&dir, whole).is_empty() {
+            continue;
+        }
+        decode(&req.src, a + shift, b - a, &own).await?;
+        decode(new, a, b - a, &its).await?;
+        let (dir, to, own, its) = (dir.clone(), to.clone(), own.clone(), its.clone());
+        let kept = blocking(move || {
+            let mut x = raw(&own)?;
+            if !same(&x, &raw(&its)?) {
+                return Ok(false);
+            }
+            let mut cells = Cells {
+                dir: &dir,
+                at: vec![],
+            };
+            for (i, s) in x.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                *s = cells.at(a + shift + i as i64, *s);
+            }
+            std::fs::create_dir_all(&to)?;
+            ovs_disk::write_whole(&cell_file(&to, n), wav(&x)?)?;
+            Ok(true)
+        });
+        if !kept.await? {
+            break;
+        }
+    }
+    Ok(())
 }
 
 impl Cleaned {

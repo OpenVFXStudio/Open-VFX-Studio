@@ -31,6 +31,12 @@ describe('the inspector', () => {
     expect(card()).toBe(before)
   })
 
+  it('says when the clip is there as the timeline writes it', () => {
+    useStudio.setState({ selection: ['clipB'] })
+    render(<Layout />)
+    expect(document.querySelector('.insp-meta')!.textContent).toMatch(/\d\d:\d\d:\d\d:\d\d – \d\d:\d\d:\d\d:\d\d/)
+  })
+
   it('with several selected it says so where only the one shown changes', () => {
     render(<Layout />)
     const said = 'Only this one changes'
@@ -46,6 +52,19 @@ describe('the inspector', () => {
     expect(own).not.toContain(section(within(card()).getByTestId('prop-x-field')))
     expect(own.map((s) => within(s as HTMLElement).queryByText('Fades') !== null)).toEqual([true])
     expect(within(card()).getByText('+1')).toBeTruthy()
+  })
+
+  it('the sound of a video on a sound track opens at Sound, and is called a sound', () => {
+    const st = useStudio.getState()
+    const seq = st.sequences.get(st.currentSequence!)!
+    const tracks = seq.tracks.map((t) => (t.items.some((i) => i.id === 'clipB') ? { ...t, kind: 'audio' as const, items: t.items.filter((i) => i.id === 'clipB') } : t))
+    useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks }]]), selection: ['clipB'] })
+    render(<Layout />)
+    const tabs = within(card()).getAllByRole('tab')
+    expect(tabs.filter((t) => !(t as HTMLButtonElement).disabled).map((t) => t.textContent)).toEqual(['Sound', 'Speed'])
+    expect(within(card()).getByRole('tab', { selected: true }).textContent).toBe('Sound')
+    expect(card().querySelector('.insp-meta')!.textContent).toMatch(/^Audio/)
+    expect(within(card()).queryByText('Steady')).toBeNull()
   })
 
   it('a reversed clip is "on" all along it (its key times run backwards)', () => {

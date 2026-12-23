@@ -1168,7 +1168,7 @@ fn still_listed(
     Err(list_changed(r))
 }
 
-fn list_changed(r: &Recipe) -> JobError {
+pub(super) fn list_changed(r: &Recipe) -> JobError {
     JobError::Refused {
         code: "ModelListChanged".into(),
         message: format!(

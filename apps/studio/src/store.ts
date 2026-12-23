@@ -25,12 +25,15 @@ import { loadLangPref, MESSAGES, saveLangPref, type Lang, type LangPref } from '
 import { viewOf, type RecordingView } from './recorder/bridge'
 import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type AgentSettings, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
 import { agentName, type ConnectedAgent } from './agents'
+import { takenOff } from './takenOff'
 import { voiceTake } from './voice/taking'
 
 /** The conflict toast in English (tests); the store shows it in the current language. */
 export const TOAST_CONFLICT = en.store.editFailed(en.errors.code.StaleVersion)
 /** Window event carrying an `account` core event to Settings > Accounts and the model store. */
 export const ACCOUNT_EVENT = 'ovs:account'
+/** Sent on `window` when the recent projects changed (home/recent.ts). */
+export const RECENT_EVENT = 'ovs:recent'
 /** Window event: the user's looks changed (a `looks` core event); the Generate tab and Settings read them again. */
 export const LOOKS_EVENT = 'ovs:looks'
 /** Window event: the user's techniques changed (a `techniques` core event); Generate and Settings read them again. */
@@ -261,6 +264,8 @@ export type CoreEvent =
   | ({ type: 'agent_work' } & AgentWork)
   /** Timeline `sequence` was opened (here, in another window, by an agent or an undo). */
   | { type: 'timeline'; sequence: string }
+  /** The recent projects changed, or a drive answered whether its projects are there (home/recent.ts reads them again). */
+  | { type: 'recent' }
   /** The account with another service changed (a sign-in ended: `signIn`; a token saved, a disconnect, a check);
    *  Settings > Accounts and the model store listen (`ovs:account`). */
   | { type: 'account'; provider: string; signIn?: string; account: unknown; error?: { code: string; message: string } }
@@ -404,6 +409,8 @@ export interface StudioState {
   agentSettings: AgentSettings | null
   /** A reply came (live, not a transcript loaded whole) while the agent window was closed: the orb shows a dot. */
   chatUnread: boolean
+  /** The user stopped the turn that runs or ran last: the orb gives no sign of work done. */
+  chatStopped: boolean
   /** The agent's conversations of the open project (or the welcome screen), and the open one. */
   conversations: Conversations
   /** A question waiting for a yes or no (ConfirmDialog). */
@@ -475,7 +482,8 @@ export interface StudioState {
   setTool(tool: Tool): void
   /** Turns one of the timeline's switches over, and keeps it. */
   toggleEdit(what: EditSwitch): void
-  setCurrentSequence(id: string): void
+  /** `told`: the core is being told; what it says of openings before this one is old until then (null: it refused). */
+  setCurrentSequence(id: string, told?: Promise<unknown>): void
   /** Shows a timeline without making it the open one: while a voice is recorded for it. */
   showSequence(id: string): void
   setTab(tab: SideTab): void
@@ -615,6 +623,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
   let heardSave: Extract<CoreEvent, { type: 'save' }> | null = null
   /** The timeline that is open, as the core last said. It can be one whose making is still on its way here. */
   let opened: string | null = null
+  /** A timeline opened here that the core does not know of yet, and those it said were opened meanwhile. */
+  let opening: { id: string; heard: string[] } | null = null
   let pending: Pending[] = []
   /** The batch in `pending` that is still being made, and which edit it is. */
   let held: { of: string; batch: Pending; name: string | undefined } | null = null
@@ -677,6 +687,14 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
     }
 
     const open = (id: string): void => set({ currentSequence: id, ...(whole && whole.id === get().project?.id ? { project: shownAs(get().sequences, id) } : {}) })
+
+    /** The core says which timeline is open. */
+    const follow = (id: string): void => {
+      opened = id
+      // While the project is read again, the answer says which one is open; this may be newer.
+      if (syncing) syncAgain = true
+      else if (get().sequences.has(id) && !voiceTake(get())) open(id)
+    }
 
     const rebase = (quiet = false): void => {
       if (!confirmed) return
@@ -758,9 +776,10 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             if (get().dir !== null && fresh.dir !== get().dir) {
               pending = []
               held = null
+              opening = null
             }
             confirmed = { project: fresh.project, sequences: fresh.sequences }
-            opened = fresh.openSequence ?? null
+            opened = opening?.id ?? fresh.openSequence ?? null
             confirmedRev = fresh.rev
             // A save that ended during the fetch is newer than what the snapshot says of it.
             const heard = heardSave as Extract<CoreEvent, { type: 'save' }> | null
@@ -929,6 +948,7 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       handedRequest: null,
       agentSettings: null,
       chatUnread: false,
+      chatStopped: false,
       conversations: NO_CONVERSATIONS,
       confirm: null,
       licenceCheck: null,
@@ -1050,7 +1070,9 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           case 'job': {
             const jobs = get().jobs
             const at = jobs.findIndex((j) => j.id === e.job.id)
-            set({ jobs: at >= 0 ? jobs.map((j, k) => (k === at ? e.job : j)) : [...jobs, e.job] })
+            // Said once, when it ends.
+            const gone = e.job.state === 'done' && jobs[at]?.state !== 'done' ? takenOff(e.job.result, MESSAGES[get().lang]) : null
+            set({ jobs: at >= 0 ? jobs.map((j, k) => (k === at ? e.job : j)) : [...jobs, e.job], ...(gone ? { toast: gone, toastAbout: null } : {}) })
             return
           }
           case 'agents':
@@ -1075,7 +1097,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             const before = get().chat
             const chat = applyChat(before, e)
             const replies = (c: Chat) => c.entries.filter((x) => x.role === 'agent').length
-            set({ chat, ...(!get().agentOpen && replies(chat) > replies(before) ? { chatUnread: true } : {}) })
+            const begins = chat.status.state === 'working' && before.status.state !== 'working'
+            set({ chat, ...(begins ? { chatStopped: false } : {}), ...(!get().agentOpen && replies(chat) > replies(before) ? { chatUnread: true } : {}) })
             return
           }
           case 'chat_conversations': {
@@ -1176,11 +1199,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             )
             return
           }
+          case 'recent':
+            window.dispatchEvent(new CustomEvent(RECENT_EVENT))
+            return
           case 'timeline':
-            // While the project is read again, the answer says which one is open; this may be newer.
-            opened = e.sequence
-            if (syncing) syncAgain = true
-            else if (get().sequences.has(e.sequence) && !voiceTake(get())) open(e.sequence)
+            if (opening) opening.heard.push(e.sequence)
+            else follow(e.sequence)
             return
           case 'agent_work':
             set({ agentWork: { editing: e.editing, stopped: e.stopped, heardAt: Date.now() } })
@@ -1204,10 +1228,19 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
         set({ [what]: on } as Pick<StudioState, EditSwitch>)
       },
       showSequence: open,
-      setCurrentSequence: (currentSequence) => {
+      setCurrentSequence: (currentSequence, told) => {
         if (voiceTake(get())) return
         opened = currentSequence
         open(currentSequence)
+        if (!told) return
+        const mine = (opening = { id: currentSequence, heard: opening?.heard ?? [] })
+        void told.then((answer) => {
+          if (opening !== mine) return
+          opening = null
+          // Somebody else opened one after it.
+          const last = mine.heard.at(-1)
+          if (last !== undefined && last !== mine.id && (answer === null || mine.heard.includes(mine.id))) follow(last)
+        })
       },
       setTab: (tab) => set({ tab }),
       setAgentOpen: (agentOpen) => set({ agentOpen, ...(agentOpen ? { chatUnread: false } : {}) }),

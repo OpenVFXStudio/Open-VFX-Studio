@@ -4,7 +4,7 @@
 //       makes the maintainer key pair: <folder>/private.pem (secret; readable by this account only; refused inside a git
 //       repository) and prints the public key as hex, for REGISTRY_PUBLIC_KEY in crates/ovs-core/src/models/registry.rs.
 //   node scripts/registry-sign.mjs <recipes-dir> <out-dir> --key <private.pem> [--addons <dir>] [--blocked <file>]
-//       writes <out-dir>/index.json (every recipe's files with SHA-256), <out-dir>/index.json.sig (Ed25519 over the
+//       writes <out-dir>/index.json (a card of every recipe, and its files with SHA-256), <out-dir>/index.json.sig (Ed25519 over the
 //       exact index bytes, hex) and copies each recipe folder's recipe.json, adapters and package locks next to them.
 //       (The model collection is signed in place by scripts/collection.mjs release, which uses this file.)
 //       --addons <dir>: every <id>.json in it (the verified add-ons; `addons/` in the repository) is listed in the
@@ -29,23 +29,80 @@ export const entryFiles = (dir) => [
     .sort(),
 ]
 
-/** The index for every recipe folder (sorted), and the files it lists. */
+/** The builds that use the adapters and package locks of the entry `r`, whose folder has `names`: file → builds. A build
+ *  that does not run uses none, and a file it names that is not there is not here either. */
+export function usedBy(r, names) {
+  const used = {}
+  for (const [key, b] of Object.entries(r.builds ?? {})) {
+    if (b.state === 'does-not-run') continue
+    for (const f of [b.adapter ?? 'adapter.py', (b.python ?? r.python)?.lock]) if (names.includes(f)) (used[f] ??= []).push(key)
+  }
+  return used
+}
+
+/** What the packages of a lock weigh on each system, from the sizes in it. */
+function lockBytes(text) {
+  const out = { windows: 0, linux: 0, macos: 0 }
+  const platform = { win32: 'windows', linux: 'linux', darwin: 'macos' }
+  let on = []
+  for (const line of text.replace(/\\\r?\n/g, ' ').split(/\r?\n/)) {
+    const size = line.match(/^\s*# size (\d+)/)
+    if (size) for (const s of on) out[s] += Number(size[1])
+    else if (/^[A-Za-z0-9]/.test(line)) {
+      const [, is, name] = line.match(/;\s*sys_platform\s*([!=]=)\s*['"](\w+)['"]/) ?? []
+      on = Object.keys(out).filter((s) => !is || (platform[name] === s) === (is === '=='))
+    }
+  }
+  return out
+}
+
+/** What the list itself says of the entry `r` in `dir`: what a person or an agent chooses by, and what an install will
+ *  fetch. The rest (the guide, the hints, the hashes of the weights) is in its recipe.json, which comes when it is installed. */
+export function cardOf(r, dir) {
+  const weights = (list) => list?.map(({ sha256, ...f }) => f)
+  const python = (p) => (p?.lock && existsSync(path.join(dir, p.lock)) ? { ...p, lockBytes: lockBytes(readFileSync(path.join(dir, p.lock), 'utf8')) } : p)
+  const { guide, ...card } = r
+  if (r.files) card.files = weights(r.files)
+  if (r.python) card.python = python(r.python)
+  if (r.inputs) card.inputs = r.inputs.map(({ hint, ...i }) => i)
+  if (r.builds)
+    card.builds = Object.fromEntries(
+      Object.entries(r.builds).map(([key, { settings, ...b }]) => {
+        if (b.files) b.files = weights(b.files)
+        if (b.python) b.python = python(b.python)
+        const newest = {}
+        for (const t of b.tried ?? []) if (!(newest[t.system]?.date >= t.date)) newest[t.system] = t
+        if (b.tried) b.tried = Object.values(newest)
+        return [key, b]
+      }),
+    )
+  return card
+}
+
+/** The index for every recipe folder (sorted): its card, and its files, each with the builds it is for (none named: all). */
 export function buildIndex(recipesDir, generated = new Date().toISOString()) {
   const recipes = []
-  let entries = false
   for (const id of readdirSync(recipesDir).sort()) {
     const dir = path.join(recipesDir, id)
     if (!existsSync(path.join(dir, 'recipe.json'))) continue
-    const files = entryFiles(dir).map((f) => ({
+    const recipe = JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8'))
+    const names = entryFiles(dir)
+    const used = usedBy(recipe, names)
+    const running = Object.values(recipe.builds ?? {}).filter((b) => b.state !== 'does-not-run').length
+    const files = names.map((f) => ({
       path: f,
       sha256: createHash('sha256').update(readFileSync(path.join(dir, f))).digest('hex'),
+      ...(used[f] && used[f].length < running ? { for: used[f] } : {}),
     }))
-    const recipe = JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8'))
-    if (recipe.builds) entries = true
-    recipes.push({ id, ...(recipe.needsOvs ? { needsOvs: recipe.needsOvs } : {}), files })
+    recipes.push({ id, ...(recipe.needsOvs ? { needsOvs: recipe.needsOvs } : {}), card: cardOf(recipe, dir), files })
   }
-  // 2: entries of the collection, which an OVS from before them must not read as plain recipes.
-  return { version: entries ? 2 : 1, generated, recipes }
+  return { version: 3, generated, recipes }
+}
+
+/** The bytes of a list: one line an entry, so that a change of one shows as one. */
+export function indexBytes(index) {
+  const fields = Object.entries(index).map(([k, v]) => `${JSON.stringify(k)}: ${k === 'recipes' ? `[\n${v.map((r) => JSON.stringify(r)).join(',\n')}\n]` : JSON.stringify(v)}`)
+  return Buffer.from(`{\n${fields.join(',\n')}\n}\n`)
 }
 
 const BLOCKED = 'blocked.json'
@@ -124,7 +181,7 @@ export function writeSigned(recipesDir, outDir, privatePem, generated, extra = {
   const index = buildIndex(recipesDir, generated)
   if (extra.addonsDir) index.addons = addonEntries(extra.addonsDir)
   if (extra.blockedFile) index.blocked = blockedList(extra.blockedFile)
-  const bytes = Buffer.from(JSON.stringify(index, null, 2) + '\n')
+  const bytes = indexBytes(index)
   mkdirSync(outDir, { recursive: true })
   writeFileSync(path.join(outDir, 'index.json'), bytes)
   writeFileSync(path.join(outDir, 'index.json.sig'), signBytes(bytes, privatePem) + '\n')

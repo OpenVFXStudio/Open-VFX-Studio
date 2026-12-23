@@ -499,7 +499,7 @@ async fn run_esbuild(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    cmd.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
+    cmd.creation_flags(ovs_media::quiet_flags());
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             missing_esbuild()

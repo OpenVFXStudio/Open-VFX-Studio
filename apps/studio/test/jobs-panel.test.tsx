@@ -45,6 +45,22 @@ describe('an export quieter than chosen', () => {
   })
 })
 
+describe('a new file that could not keep all of its clip', () => {
+  it('says what was taken off, in the list and once when it ends', () => {
+    const result = { applied: true, asset: 'x', takenOff: ['noise', 'smooth'] }
+    const line = 'Taken off, since it was made for the old file: noise removal, Smooth.'
+    useStudio.setState({ toast: null, jobs: [job('a', 'done', { kind: 'vfx-upscale', endedAt: 1, result }), job('b', 'done', { kind: 'vfx-upscale', endedAt: 2, result: { applied: true, asset: 'x' } })] })
+    render(<JobsPanel />)
+    expect(screen.getAllByText(line)).toHaveLength(1)
+    const ends = () => act(() => useStudio.getState().handleEvent({ type: 'job', job: job('c', 'done', { kind: 'vfx-remove', result }) }))
+    ends()
+    expect(useStudio.getState().toast).toBe(line)
+    useStudio.setState({ toast: null })
+    ends()
+    expect(useStudio.getState().toast).toBeNull()
+  })
+})
+
 describe('the parts', () => {
   it('what runs, what waits per queue in the order it starts, what ended newest first', () => {
     const p = partsOf([

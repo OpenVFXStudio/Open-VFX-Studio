@@ -88,6 +88,33 @@ async fn a_shipped_library_comes_from_ovs() {
     assert_eq!(r.status, 409, "{}", r.text());
 }
 
+/// With "install without asking" on, the version npm named installs at once, and nobody is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_package_installs_at_once_when_the_user_lets_agents_install() {
+    let (core, spawner, _) = boot().await;
+    let_agents_install(&core).await;
+    let body = json!({ "name": "pretty-charts", "actor": agent() });
+    let r = ask(&core, &spawner, body, "2.3.4").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["kind"], "install-scene-package", "{}", r.text());
+    let list = core.get("/api/models/approvals").await.json();
+    assert_eq!(list["approvals"], json!([]));
+    let call = spawner.wait_calls(2).await.remove(1);
+    let args = &call.args;
+    assert!(args.iter().any(|a| a == "pretty-charts@2.3.4"), "{args:?}");
+}
+
+/// Only the user turns it on: an agent's request is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_does_not_let_itself_install() {
+    let (core, _, _) = boot().await;
+    let body = json!({ "installWithoutAsking": true, "actor": agent() });
+    let r = core.api("PUT", "/api/settings", Some(body)).await;
+    assert_eq!(r.status, 403, "{}", r.text());
+    let now = core.get("/api/settings").await.json();
+    assert_eq!(now["installWithoutAsking"], false);
+}
+
 /// The versions named are those OVS's own build has.
 #[test]
 fn the_shipped_versions_are_the_built_ones() {

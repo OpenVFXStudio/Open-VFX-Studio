@@ -876,13 +876,13 @@ async fn a_token_opens_one_connection() {
     assert_eq!(transport.refused(), 4);
     // A big frame (above tungstenite's 16 MiB default) goes through whole.
     let big = vec![7u8; 3840 * 2160 * 4];
-    client
-        .send(tokio_tungstenite::tungstenite::Message::Binary(
-            big.clone().into(),
-        ))
-        .await
-        .unwrap();
-    match server.next().await {
+    // Both sides at once: the system need not keep it all until somebody reads.
+    let sent = client.send(tokio_tungstenite::tungstenite::Message::Binary(
+        big.clone().into(),
+    ));
+    let (sent, got) = tokio::join!(sent, server.next());
+    sent.unwrap();
+    match got {
         Some(Ok(tokio_tungstenite::tungstenite::Message::Binary(b))) => assert!(b[..] == big[..]),
         other => panic!("{other:?}"),
     }

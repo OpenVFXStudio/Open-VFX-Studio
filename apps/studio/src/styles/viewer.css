@@ -175,6 +175,12 @@
     display: none;
   }
 }
+/* The arrow keys step: at a speed other than 1x the bar needs their place. */
+@container viewer (max-width: 450px) {
+  .transport-group .step {
+    display: none;
+  }
+}
 @container viewer (max-width: 420px) {
   .viewer-head .review-tools > button[data-off],
   .viewer-head .tools-fold {

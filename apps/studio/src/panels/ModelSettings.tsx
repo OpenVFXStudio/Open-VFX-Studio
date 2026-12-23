@@ -13,12 +13,12 @@ import { TechniquesManager } from './TechniquesManager'
 import { Reason } from '../ui/Reason'
 
 type Quality = 'best' | 'balanced' | 'fastest'
-type Prefs = { modelQuality: Quality; engineIdleMinutes: number; engineRamShare: number; showAdultAddons: boolean }
+type Prefs = { modelQuality: Quality; engineIdleMinutes: number; engineRamShare: number; installWithoutAsking: boolean; showAdultAddons: boolean }
 type Part = { family: string; part: string; variant: string; place: 'gpu' | 'ram'; gb: number }
 type Engine = { running: boolean; parts: Part[]; busy?: boolean; refreshing?: boolean }
 
 /** What the core uses when nothing was chosen; shown only if the settings cannot be read. */
-const DEFAULTS: Prefs = { modelQuality: 'balanced', engineIdleMinutes: 15, engineRamShare: 0.5, showAdultAddons: false }
+const DEFAULTS: Prefs = { modelQuality: 'balanced', engineIdleMinutes: 15, engineRamShare: 0.5, installWithoutAsking: false, showAdultAddons: false }
 
 export function ModelSettings() {
   const t = useT()
@@ -115,6 +115,20 @@ export function ModelSettings() {
         options={[opt('0.25', m.less), opt('0.5', m.normal), opt('0.75', m.more)]}
         onPick={(v) => void save({ engineRamShare: Number(v) })}
       />
+      <fieldset className="settings-field" aria-label={m.installWithoutAsking} disabled={waiting} aria-busy={waiting || undefined}>
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={prefs?.installWithoutAsking === true}
+            aria-describedby="install-asking-hint"
+            onChange={(e) => void save({ installWithoutAsking: e.target.checked })}
+          />
+          <span>{m.installWithoutAsking}</span>
+        </label>
+        <p id="install-asking-hint" className="settings-hint">
+          {m.installWithoutAskingHint}
+        </p>
+      </fieldset>
       <fieldset className="settings-field" aria-label={m.adult} disabled={waiting} aria-busy={waiting || undefined}>
         <label className="settings-check">
           <input type="checkbox" checked={prefs?.showAdultAddons === true} onChange={(e) => void save({ showAdultAddons: e.target.checked })} />

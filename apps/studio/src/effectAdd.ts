@@ -3,10 +3,12 @@
 import { itemEnd, newId, type ClipEffect, type ClipItem, type Op, type PageEffect, type PresetEffect, type SettingValue } from '@ovs/project'
 import { itemKeyFrame } from '@ovs/project/resolve'
 import type { EffectHeader, SettingSpec } from '@ovs/scene/effect-protocol'
+import type { AgentRequest } from './agentRequest'
 import { api } from './api'
 import { refreshEffectCatalog, type EffectCard } from './effectCatalog'
 import { plainError } from './errors'
 import { t } from './i18n'
+import { assetName } from './media'
 import { sequenceShown } from './timeline/act'
 import { HUMAN, useStudio } from './store'
 
@@ -21,10 +23,19 @@ function settingsOf(specs: readonly SettingSpec[]): Record<string, SettingValue>
   return Object.fromEntries(specs.map((s) => [s.name, s.default]))
 }
 
-/** The key time of a clip at the playhead; off the clip, at its nearest end. */
-function keyTimeOf(item: ClipItem): number {
-  const at = Math.min(itemEnd(item) - 1, Math.max(item.start, useStudio.getState().playhead))
-  return itemKeyFrame(item, at - item.start)
+/** The playhead's place on a clip; off the clip, its nearest end. */
+const onClip = (item: ClipItem): number => Math.min(itemEnd(item) - 1, Math.max(item.start, useStudio.getState().playhead))
+
+/** The key time of a clip at the playhead. */
+const keyTimeOf = (item: ClipItem): number => itemKeyFrame(item, onClip(item) - item.start)
+
+/** What Make with agent asks for: a new effect for `clip`, or one for no clip yet. */
+export function effectRequest(clip: ClipItem | undefined, what: string): AgentRequest {
+  const st = useStudio.getState()
+  const m = t().effects
+  if (!clip) return { text: m.describeAny + what, at: st.playhead, itemIds: [] }
+  const asset = st.project?.assets[clip.asset]
+  return { text: m.describeDraft(asset ? assetName(asset) : clip.asset) + what, at: onClip(clip), itemIds: [clip.id] }
 }
 
 /** A preset by its kind, or a page by its card, on the clips selected. */

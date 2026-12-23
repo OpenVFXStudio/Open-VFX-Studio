@@ -8,6 +8,7 @@ import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
 import { pausesKo } from './pauses'
+import { homeKo } from './home'
 import { timelinesKo } from './timelines'
 import { saidKo } from './said'
 import { voiceKo } from './voice'
@@ -183,6 +184,7 @@ export const ko: Messages = {
     system: '시스템 설정',
     dark: '다크',
     light: '라이트',
+    openingAnimation: '시작 애니메이션',
     close: '닫기',
     developer: '개발자',
     developerMode: '개발자 모드',
@@ -279,6 +281,8 @@ export const ko: Messages = {
     busy: '생성 중이에요.',
     refreshing: '엔진을 다시 시작하는 중이에요.',
     saveFailed: '설정을 저장하지 못했어요.',
+    installWithoutAsking: '에이전트가 묻지 않고 설치하기',
+    installWithoutAskingHint: 'OVS가 확인하지 않은 모델과 코드도 바로 설치돼요.',
     adult: '성인용 애드온 표시',
     parts: { text_encoder: '텍스트 인코더', transformer: '이미지 모델', vae: '디코더' } as Record<string, string>,
   },
@@ -454,16 +458,12 @@ export const ko: Messages = {
     record: '녹화',
     openProject: '프로젝트 열기',
     newProject: '새 프로젝트',
-    tagline: 'AI 에이전트와 함께 영상을 편집하세요.',
-    recent: '최근 프로젝트',
     recentProjects: '최근 프로젝트',
     missing: '옮겨졌거나 삭제됨',
     today: '오늘',
     yesterday: '어제',
     daysAgo: (n: number) => `${n}일 전`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: '모두 보기',
-    showFewer: '접기',
   },
 
   leaving: {
@@ -478,6 +478,7 @@ export const ko: Messages = {
     name: '이름',
     folder: '폴더',
     folderHint: '새 폴더나 빈 폴더',
+    untitled: '새 영상',
     choose: '선택',
     format: '화면 크기',
     landscape: '가로 · 1920×1080',
@@ -821,7 +822,8 @@ export const ko: Messages = {
 
   effects: {
     describeHint: '어떤 효과인지 에이전트에게 말해요',
-    describeNew: '새 효과',
+    describeNew: '에이전트로 만들기',
+    example: '예: 옛날 필름처럼 긁힌 자국',
     moveToPlayheadHint: '재생 헤드로 옮겨요',
     title: '효과',
     add: '효과 추가',
@@ -845,7 +847,6 @@ export const ko: Messages = {
     inProject: '이 프로젝트',
     loadingList: '효과를 불러오는 중…',
     listFailed: '효과 목록을 읽지 못했어요',
-    describe: '새 효과 설명하기…',
     describeDraft: (clip: string) => `클립 "${clip}"에 쓸 새 효과를 만들어 주세요: `,
     describeAny: '새 효과를 만들어 주세요: ',
     search: '효과 검색',
@@ -949,6 +950,7 @@ export const ko: Messages = {
     pytorch: (size: string) => `파이썬 패키지 · ${size}`,
     showCode: '코드 보기',
     allow: '허락',
+    always: '항상 허용',
     dontAllow: '거부',
     scenePackage: (client: string, name: string) => `${client}의 설치 요청: npm 패키지 ${name} (이 프로젝트의 씬에 쓸 패키지)`,
     packageBy: (publisher: string) => `올린 사람: ${publisher}.`,
@@ -969,6 +971,8 @@ export const ko: Messages = {
   },
   drop: {
     noProject: '먼저 프로젝트를 열거나 만든 다음 파일을 끌어다 놓으세요.',
+    leftOut: (names: string, more: number) => `쓸 수 없는 파일이에요: ${names}${more ? ` 외 ${more}개` : ''}.`,
+    folder: '폴더 말고 그 안의 파일을 끌어다 놓으세요.',
   },
   modelStore: {
     refreshHint: '검증 목록을 새로 받아요',
@@ -997,17 +1001,16 @@ export const ko: Messages = {
       'speech-to-text': '음성 → 자막',
       'text-to-audio': '소리',
       upscale: '업스케일',
-      interpolate: '프레임 보간',
       'text-to-speech': '목소리',
       music: '음악',
     },
     groups: { generate: '생성', vfx: 'VFX', quality: '화질', audio: '오디오' },
     askAgent: '아직 맞는 모델이 없어요. 에이전트가 찾아서 쓸 수 있게 만들어 줄 수 있어요.',
+    noneVerified: '아직 OVS가 검증한 모델이 없어요.',
     search: '모델 검색',
     hfHint: 'Hugging Face에서 찾아보세요. 예: "sam", "background", "depth"',
     runsHere: '이 PC에서 실행 가능',
     commercial: '상업 사용 가능',
-    verifiedOnly: '검증된 것만',
     sort: '정렬',
     sortBy: { downloads: '다운로드 많은 순', trending: '요즘 인기', newest: '최신' },
     published: (days: number) =>
@@ -1096,7 +1099,6 @@ export const ko: Messages = {
       'speech-to-text': '음성 인식',
       'text-to-audio': '효과음 생성',
       upscale: '업스케일',
-      interpolate: '프레임 보간',
       'text-to-speech': '음성 합성',
       music: '음악 생성',
     },
@@ -1759,6 +1761,7 @@ export const ko: Messages = {
       install_addon: '애드온 설치 요청',
       list_addons: '애드온 목록',
       inspect_model: '이 PC에 맞는 모델인지 확인',
+      read_model_docs: '모델 설명서 읽기',
       write_family: '모델 연결하기',
       install_scene_package: '씬용 패키지 설치',
       get_scene_example: '예제 씬 보기',
@@ -1919,6 +1922,7 @@ export const ko: Messages = {
       yourRequest: '내 요청',
       pasteRequest: '에이전트에 붙여 넣으세요.',
       requestDone: '지우기',
+      doRequests: 'OVS에 남긴 요청을 처리해 주세요.',
     },
   },
 
@@ -2083,11 +2087,6 @@ export const ko: Messages = {
     mute: '음소거',
     unmute: '음소거 해제',
     closeEditor: '재생하려면 편집기를 닫아 주세요',
-    timecode: (frame: number, fps: number) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {
@@ -2165,6 +2164,7 @@ export const ko: Messages = {
   cuts: cutsKo,
   filters: filtersKo,
   noise: noiseKo,
+  home: homeKo,
   timelines: timelinesKo,
   voice: voiceKo,
   said: saidKo,
@@ -2428,6 +2428,7 @@ export const ko: Messages = {
     noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',
     code: {
       ...trackErrorsKo,
+      NoUsableFiles: '읽을 수 있는 영상, 사진, 소리가 없어요.',
       StaleVersion: '그사이에 바뀌었어요. 지금 보이는 것이 최신이니 다시 해 보세요.',
       Overlap: '그 자리에 이미 다른 것이 있어요. 빈 자리를 골라 주세요.',
       NoProject: '열린 프로젝트가 없어요. 프로젝트를 먼저 열어 주세요.',

@@ -210,6 +210,7 @@ export const work: Pick<
       install_addon: '要求安裝附加元件',
       list_addons: '列出附加元件',
       inspect_model: '檢查模型能否在這台電腦執行',
+      read_model_docs: '閱讀模型文件',
       write_family: '接上模型',
       install_scene_package: '安裝場景用的套件',
       get_scene_example: '查看範例場景',
@@ -370,6 +371,7 @@ export const work: Pick<
       yourRequest: '你的要求',
       pasteRequest: '把這段貼給你的 AI 代理。',
       requestDone: '清除',
+      doRequests: '請處理我留在 OVS 裡的要求。',
     },
   },
 
@@ -537,11 +539,6 @@ export const work: Pick<
     mute: '靜音',
     unmute: '取消靜音',
     closeEditor: '關閉編輯器才能播放',
-    timecode: (frame, fps) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {
@@ -762,7 +759,7 @@ export const work: Pick<
     otherAgent: '其他 AI 代理',
     messages: (n) => `${n} 則訊息`,
     earlier: (n, when) => `先前的對話 · ${n} 則訊息 · ${when}`,
-    continued: '從歡迎畫面接續',
+    continued: '從首頁接續',
     deleteAsk: '要刪除這段對話嗎？刪除後無法復原。',
     delete: '刪除',
     deleteOne: (title) => `刪除「${title}」`,
@@ -875,6 +872,7 @@ export const work: Pick<
     gpuMemory: '顯示卡的記憶體不足。請關閉其他使用顯示卡的應用程式，再試一次。',
     noAccess: 'Windows 不讓 OVS 使用某個檔案或資料夾。可能有其他應用程式開著它：請先在那裡關閉，再試一次。',
     code: {
+      NoUsableFiles: '沒有 OVS 能讀取的影片、圖片或聲音。',
       NotThere: '在這個時間點，它的下方沒有影片。請把播放磁頭移到兩者都看得到的地方。',
       TooLongToFollow: '太長了，無法一次追蹤完。請先把片段剪到兩分鐘以內。',
       StaleVersion: '這個項目剛剛變更過。現在看到的是最新內容：請再試一次。',

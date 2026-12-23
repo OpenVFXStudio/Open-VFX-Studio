@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
 import { api } from '../api'
 import { t } from '../i18n'
 import { usePreviewPrefs } from '../preview/prefs'
+import { useViewer } from '../preview/viewer'
 import { failText } from '../recorder/RecorderBar'
 import { useStudio } from '../store'
 import { commandFor } from '../timeline/commands'
@@ -56,7 +57,8 @@ export function useVoiceTake({ rate, setRate, pos, fps }: { rate: number; setRat
     if (seq && seq !== s.currentSequence) s.showSequence(seq)
     go(voice.at)
     const onKey = (e: KeyboardEvent) => {
-      if (dialogOpen()) return
+      // Full screen goes first, and the recording goes on.
+      if (dialogOpen() || (e.key === 'Escape' && (e.defaultPrevented || useViewer.getState().full))) return
       const what = voiceKey(e)
       if (!what) return
       e.preventDefault()

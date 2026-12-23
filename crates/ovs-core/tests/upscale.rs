@@ -226,6 +226,12 @@ async fn a_clip_is_drawn_larger_in_parts_and_keeps_what_it_shows() {
         list["jobs"]["upscale-video"],
         json!([{ "id": "big", "name": "Larger big" }])
     );
+    // The library has one row for both: it lists this beside the models that draw a picture larger.
+    for cap in ["upscale", "upscale-video"] {
+        let at = format!("/api/models/store?noHf=1&capability={cap}");
+        let found = p.core.get(&at).await.json();
+        assert_eq!(found["cards"][0]["id"], "big", "{cap}: {found}");
+    }
 
     // The clip stands small, turned, cropped, slowed, with a drawn mask: none of it changes.
     let looks = json!({ "transform": { "x": 40, "y": -10, "scale": { "keys": [{ "f": 0, "v": 0.25 }, { "f": 59, "v": 0.5 }] },
@@ -447,4 +453,154 @@ async fn an_upscaler_that_breaks_the_contract_is_not_taken() {
         assert!(e.contains(says), "{way:?}: {e}");
     }
     assert_eq!(p.asks("upscale", json!({})).await.status, 409);
+}
+
+/// The clip shows a file with sound, half as fast and smooth, its noise removed.
+async fn cleaned_and_smooth(p: &Project) -> PathBuf {
+    let media = p.dir.join("media");
+    let (from, to) = (media.join("밝기 light.mkv"), media.join("소리 loud.mkv"));
+    let sound = "aevalsrc='0.3*sin(2*PI*220*t)*(1+sin(2*PI*1.7*t))':s=48000:d=5";
+    let args = [
+        "-i",
+        from.to_str().unwrap(),
+        "-f",
+        "lavfi",
+        "-i",
+        sound,
+        "-c:v",
+        "copy",
+        "-c:a",
+        "pcm_s16le",
+        to.to_str().unwrap(),
+    ];
+    ffmpeg(&args, &[]);
+    edit(p, json!([
+        { "op": "addAsset", "asset": { "id": "b", "path": "media/소리 loud.mkv", "kind": "video", "durationFrames": 150, "srcFps": 30,
+            "width": 320, "height": 180, "hasAudio": true, "vfr": false, "proxy": null, "meta": {} } },
+        { "op": "setItem", "sequence": p.seq, "item": "c", "patch": { "asset": "b", "in": 30, "out": 90, "speed": 0.5, "speedFrom": 30, "duration": 120,
+            "smooth": true, "sound": { "clean": 1 } } }
+    ]))
+    .await;
+    to
+}
+
+/// The clip without the number that counts its changes.
+async fn as_set(p: &Project) -> Value {
+    let mut c = clip(p).await;
+    c.as_object_mut().unwrap().remove("version");
+    c
+}
+
+/// What an export of the timeline is refused for.
+fn missing(p: &Project) -> Vec<String> {
+    let (dir, state) = p.core.handle().service().require().unwrap();
+    let found = ovs_render::preflight(&state, &p.seq, &dir.to_string_lossy());
+    found.errors.iter().map(|e| format!("{e:?}")).collect()
+}
+
+/// A larger file has the same sound, so what was cleaned of it stays; the pictures in between were made of the old one and
+/// go, in the same undo step. An export is not refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cleaned_sound_stays_and_smooth_goes() {
+    use ovs_render::clean;
+    let p = setup().await;
+    brings(&p, upscaler("big", None), Way::Right).await;
+    let src = cleaned_and_smooth(&p).await;
+    let raw = p.dir.join("work.raw");
+    let (from, to) = clean::span(&(0..1), 5 * 48_000);
+    clean::decode(&src, from, to - from, &raw).await.unwrap();
+    let made: Vec<f32> = (clean::raw(&raw).unwrap().iter())
+        .map(|v| v * 0.25)
+        .collect();
+    let dir = clean::folder(&p.dir, &src, false).unwrap().join("quiet-1");
+    clean::keep(&dir, 0..1, from, &made).unwrap();
+    let before = as_set(&p).await;
+    let first = done(&p, json!({ "size": "2x" })).await;
+    let taken_off = |r: &Value| {
+        assert_eq!(
+            (&r["applied"], &r["takenOff"]),
+            (&json!(true), &json!(["smooth"])),
+            "{r}"
+        );
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("smooth") && !note.contains("noise"), "{note}");
+    };
+    taken_off(&first);
+    let after = clip(&p).await;
+    assert_eq!(
+        (&after["sound"], &after["smooth"]),
+        (&json!({ "clean": 1 }), &Value::Null),
+        "{after}"
+    );
+    let new = clean::folder(&p.dir, &p.file(false).await, false).unwrap();
+    assert!(new.join("quiet-1").join("0.wav").is_file());
+    assert_eq!(missing(&p), Vec::<String>::new());
+    p.undo().await;
+    assert_eq!(as_set(&p).await, before);
+    // The same with the file that is there already.
+    std::fs::remove_dir_all(&new).unwrap();
+    let r = p.asks("upscale", json!({ "size": "2x" })).await;
+    taken_off(&r.json());
+    assert!(new.join("quiet-1").join("0.wav").is_file());
+    assert_eq!(missing(&p), Vec::<String>::new());
+}
+
+/// Where there is nothing to keep, noise removal goes too, and one undo brings both back.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_cannot_stay_is_taken_off_and_said() {
+    let p = setup().await;
+    brings(&p, upscaler("big", None), Way::Right).await;
+    cleaned_and_smooth(&p).await;
+    let before = as_set(&p).await;
+    let r = done(&p, json!({ "size": "2x" })).await;
+    assert_eq!(r["takenOff"], json!(["noise", "smooth"]), "{r}");
+    let note = r["note"].as_str().unwrap();
+    assert!(
+        note.starts_with("Taken off") && note.contains("remove_noise"),
+        "{note}"
+    );
+    let after = clip(&p).await;
+    assert!(
+        after["sound"]["clean"].is_null() && after["smooth"].is_null(),
+        "{after}"
+    );
+    assert_eq!(missing(&p), Vec::<String>::new());
+    p.undo().await;
+    assert_eq!(as_set(&p).await, before);
+}
+
+/// An agent need not wait for the job before it ends its run: the larger file goes on the clip all the same, outside the
+/// run; not on a clip that is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_larger_file_goes_on_its_clip_after_the_run_it_was_asked_in() {
+    let p = setup().await;
+    brings(&p, upscaler("big", None), Way::Right).await;
+    for gone in [false, true] {
+        let run = p.core.run_of(agent()).await;
+        let held = p.core.hold_the_queue();
+        let ask = json!({ "size": "2x", "actor": agent(), "runId": run });
+        let r = p.asks("upscale", ask).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        p.core.end_run(&run).await;
+        if gone {
+            edit(
+                &p,
+                json!([{ "op": "deleteItem", "sequence": p.seq, "item": "c" }]),
+            )
+            .await;
+        }
+        held.let_go();
+        let j = job_done(&p.core, r.json()["id"].as_str().unwrap()).await;
+        assert_eq!(j["state"], "done", "{j}");
+        assert_eq!(j["result"]["applied"], json!(!gone), "{j}");
+        if gone {
+            assert!(j["result"]["reason"].is_string(), "{j}");
+        } else {
+            assert_eq!(clip(&p).await["asset"], j["result"]["asset"]);
+            p.undo().await;
+            assert_eq!(clip(&p).await["asset"], "a");
+            // Another source range, so that it is made anew.
+            edit(&p, json!([{ "op": "trimItem", "sequence": p.seq, "item": "c", "edge": "end", "to": 100 }])).await;
+        }
+    }
 }

@@ -21,6 +21,7 @@ import { DragSession } from './interactions'
 import { trackCalled, visibleRows, type Row } from './rows'
 import { signedTime, shortTime } from './time'
 import type { TimelineView } from './useTimelineView'
+import { voiceTake } from '../voice/taking'
 
 const DRAG_THRESHOLD_PX = 3
 /** How near (pixels) an edge catches a cut, a marker or the playhead. */
@@ -525,7 +526,8 @@ export function useTimelinePointer(o: { tv: TimelineView; sequence: Sequence | u
       const c = commandFor(e)
       if (e.key === 'Escape') calls.current.cancel()
       else if (c?.id === 'snapping') return latest.current.schedule()
-      else if (!c || (!c.timeline && c.group !== 'edit')) return
+      // Space plays nothing under what is in hand; a voice being recorded it ends.
+      else if (e.key === ' ' ? voiceTake(useStudio.getState()) !== null : !c || (!c.timeline && c.group !== 'edit')) return
       e.preventDefault()
       e.stopImmediatePropagation()
     }

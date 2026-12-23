@@ -3,11 +3,11 @@
 // inspector's Effects tab then has its settings.
 import { useState, type DragEvent } from 'react'
 import { PRESET_EFFECTS } from '@ovs/project'
-import { addEffectToSelected, pictureClips } from '../effectAdd'
+import { addEffectToSelected, effectRequest, pictureClips } from '../effectAdd'
 import { effectWords } from '../cardWords'
 import { useEffectCatalog, type EffectCard } from '../effectCatalog'
 import { useT } from '../i18n'
-import { assetName } from '../media'
+import { MakeWithAgent } from '../panels/agent/MakeLine'
 import { projectChoices } from '../panels/EffectsList'
 import { agentBusy, useStudio } from '../store'
 import { isCutCard } from '../timeline/cutPages'
@@ -51,18 +51,10 @@ export function EffectsLibrary() {
     { name: m.kept, list: found(fine(catalog?.kept.filter((c) => !isCutCard(c)))) },
     { name: m.inProject, list: found(catalog ? projectChoices(catalog).map(page) : []) },
   ].filter((g) => g.list.length > 0)
-  const describe = () => {
-    const st = useStudio.getState()
-    const clip = pictureClips()[0]
-    const asset = clip && st.project?.assets[clip.asset]
-    st.askAgent(asset ? m.describeDraft(assetName(asset)) : m.describeAny)
-  }
   return (
     <div className="lib-list">
       <div className="media-head">
-        <button type="button" title={m.describeHint} onClick={describe}>
-          {m.describeNew}
-        </button>
+        <MakeWithAgent name={m.describeNew} label={m.describeHint} example={m.example} disabled={held} request={(what) => effectRequest(pictureClips()[0], what)} />
       </div>
       <input type="search" aria-label={m.search} placeholder={m.search} value={text} onChange={(e) => setText(e.target.value)} />
       {onto === 0 && <p className="lib-note">{m.selectFirst}</p>}

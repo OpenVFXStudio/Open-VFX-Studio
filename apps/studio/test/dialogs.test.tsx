@@ -9,6 +9,7 @@ import { ProjectBar } from '../src/panels/Layout'
 import { GeneratePanel } from '../src/panels/GeneratePanel'
 import { AgentDock } from '../src/panels/AgentDock'
 import { openSettings, SHOW_SETTINGS } from '../src/panels/SettingsDialog'
+import { readDraftsAgain } from '../src/panels/agent/drafts'
 import { useStudio } from '../src/store'
 import { EMPTY_CHAT } from '../src/chat'
 
@@ -48,11 +49,13 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  readDraftsAgain(true)
   vi.unstubAllGlobals()
 })
 
 describe('focus when a dialog closes (motion on)', () => {
   it('Library › Ask the agent: the agent’s message box keeps the focus after the library has faded', async () => {
+    useStudio.setState({ agents: [] })
     render(
       <>
         <ProjectBar />
@@ -74,6 +77,30 @@ describe('focus when a dialog closes (motion on)', () => {
     expect(document.activeElement).toBe(box)
     // The request reads as a sentence: what the model does, not the section's title.
     expect(box.value).toBe('Find a model that removes backgrounds and runs on this PC, then make it work in OVS')
+  })
+
+  it('Library › Ask the agent: with an agent in its own app the request stands there to copy, and the focus is in the agent’s window', async () => {
+    render(
+      <>
+        <ProjectBar />
+        <GeneratePanel />
+        <AgentDock />
+      </>,
+    )
+    const browse = await screen.findByRole('button', { name: 'Browse' })
+    browse.focus()
+    fireEvent.click(browse)
+    const lib = await screen.findByRole('dialog', { name: 'Model library' })
+    fireEvent.click(within(lib).getByRole('tab', { name: 'Background removal' }))
+    const ask = await within(lib).findByRole('button', { name: 'Ask agent' })
+    ask.focus()
+    fireEvent.click(ask)
+    await wait(200)
+    expect(screen.queryByRole('dialog', { name: 'Model library' })).toBeNull()
+    const win = screen.getByRole('dialog', { name: 'Agent' })
+    expect(win.contains(document.activeElement)).toBe(true)
+    expect(within(win).getByRole('region', { name: 'Your request' }).textContent).toContain('Find a model that removes backgrounds')
+    expect(within(win).getByRole('button', { name: 'Copy your request' })).toBeTruthy()
   })
 
   it('Settings closed with Escape: focus is back on what opened it at once, and stays there', async () => {
@@ -119,6 +146,28 @@ describe('focus when a dialog closes (motion on)', () => {
     const dlg = screen.getByRole('dialog', { name: 'Settings' })
     expect(within(dlg).getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true')
     expect(within(dlg).getByRole('tabpanel').textContent).not.toBe('')
+  })
+
+  it('the opening animation is on until it is switched off, and the shell keeps that; not in a browser', () => {
+    const kept: Record<string, string> = {}
+    render(<ProjectBar />)
+    const show = () => act(() => void window.dispatchEvent(new CustomEvent(SHOW_SETTINGS, { detail: 'appearance' })))
+    show()
+    expect(screen.queryByRole('checkbox', { name: 'Startup animation' })).toBeNull()
+    cleanup()
+    ;(window as any).ovsDesktop = { shell: 'electron', uiPrefs: {}, setUiPref: (k: string, v: string) => void (kept[k] = v) }
+    try {
+      render(<ProjectBar />)
+      show()
+      const box = screen.getByRole('checkbox', { name: 'Startup animation' }) as HTMLInputElement
+      expect(box.checked).toBe(true)
+      fireEvent.click(box)
+      expect([box.checked, kept['ovs.openingAnimation']]).toEqual([false, 'off'])
+      fireEvent.click(box)
+      expect([box.checked, kept['ovs.openingAnimation']]).toEqual([true, ''])
+    } finally {
+      delete (window as any).ovsDesktop
+    }
   })
 
   it('Settings opened again while it fades is a new one: the section asked for, and the focus inside', async () => {

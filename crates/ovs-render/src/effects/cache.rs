@@ -30,7 +30,7 @@ pub(crate) const FORMAT: &str = "effect-span-1";
 
 /// `<project>/cache/effects`.
 pub fn effects_dir(project_dir: &Path) -> PathBuf {
-    project_dir.join("cache").join("effects")
+    ovs_media::cache_of(project_dir).join("effects")
 }
 
 /// A span of a clip after its page effects, ready to place: `file` holds clip frames from `first` (file frame `k` is

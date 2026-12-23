@@ -259,6 +259,19 @@ describe('the library', () => {
     fireEvent.contextMenu(document.querySelector('[data-kind="effects/ink.html"]')!)
     expect(screen.queryByText('Use as the default')).toBeNull()
   })
+  it('an agent’s transition into a scene says that it dissolves there; into a clip it says nothing', async () => {
+    const scene = { id: 'n', type: 'scene', start: 200, version: 1, duration: 100, src: 'scenes/n.tsx', props: {}, transform: T }
+    await open([track('V1', 'video', [clip('p', 0, 100), clip('q', 100, 100), scene as never])], { selection: ['q', 'n'] })
+    render(<TransitionsPanel />)
+    await screen.findByText('Ink')
+    fireEvent.click(screen.getByRole('button', { name: /^Add Ink/ }))
+    expect(item('q').transition?.to).toBe('n')
+    expect(useStudio.getState().toast).toBe('This transition does not work on scenes, so it dissolves here.')
+    act(() => useStudio.setState({ selection: ['p', 'q'], cuts: [], toast: null }))
+    fireEvent.click(screen.getByRole('button', { name: /^Add Ink/ }))
+    expect(item('p').transition?.to).toBe('q')
+    expect(useStudio.getState().toast).toBeNull()
+  })
   it('a right-click makes a kind the default', async () => {
     await open(pair({}))
     render(<TransitionsPanel />)

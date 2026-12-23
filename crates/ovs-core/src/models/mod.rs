@@ -13,6 +13,7 @@ pub mod addons;
 pub mod again;
 pub mod agent;
 pub mod agent_family;
+pub(crate) mod allowed;
 pub mod between;
 pub mod builds;
 mod caption_times;
@@ -20,6 +21,7 @@ pub(crate) mod captions;
 pub mod checked;
 pub mod collection;
 pub mod contract;
+pub mod documents;
 pub mod download;
 pub mod engine;
 pub mod family;
@@ -37,8 +39,10 @@ pub mod hub;
 pub mod inspect;
 pub mod install;
 pub mod kept;
+pub mod list;
 pub mod locks;
 pub mod notes;
+mod once;
 pub mod pictures;
 pub mod points;
 pub(crate) mod reads;
@@ -229,6 +233,14 @@ impl Paths {
     }
 }
 
+/// The repository a model is from: that of its first files.
+pub fn makers_repo(r: &Recipe) -> Option<&str> {
+    r.files
+        .first()
+        .map(|f| f.repo.as_str())
+        .filter(|r| store::plain_repo(r))
+}
+
 /// A recipe as the studio and the agent see it: the recipe, whether it is installed, and whether it fits this PC.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -311,6 +323,9 @@ pub struct Models {
     pub(crate) approvals: std::sync::Mutex<Vec<store::Approval>>,
     /// One refresh of the verified list at a time (the startup check and the store button can overlap).
     pub(crate) registry_lock: tokio::sync::Mutex<()>,
+    /// The list here, and what is known of it ([`list::here`], [`collection::seen`]).
+    list: once::Once<list::List>,
+    seen: once::Once<collection::Seen>,
     /// One look at the online list when it is due ([`registry::refresh_when_due`]): a second waits and finds it done.
     pub(crate) registry_due: tokio::sync::Mutex<()>,
     /// Agent-made model id → its last install-and-try job.
@@ -324,6 +339,8 @@ pub struct Models {
     pub(crate) hashes: checked::Hashes,
     /// The repositories an install is downloading into now ([`checked::fetch`]).
     pub(crate) fetching: checked::Fetching,
+    /// The makers' documents agents were given ([`documents`]).
+    pub(crate) shelf: documents::Shelf,
     /// Whose signature a list of the collection needs, when it is not [`registry::REGISTRY_PUBLIC_KEY`] (tests).
     registry_key: std::sync::OnceLock<[u8; 32]>,
     /// Where the user's Hugging Face account is kept (the server hands it over at start; none: no account).
@@ -375,6 +392,9 @@ impl Models {
             storage: Default::default(),
             hashes: Default::default(),
             fetching: Default::default(),
+            shelf: Default::default(),
+            list: Default::default(),
+            seen: Default::default(),
             registry_key: std::sync::OnceLock::new(),
             secrets: std::sync::OnceLock::new(),
         }
@@ -523,17 +543,22 @@ impl Models {
     }
 
     /// Lays `given` over the notes saved for model `id` ([`notes::patched`]), one still being made to work too.
-    /// `Err(None)`: no such model.
-    pub fn set_notes(&self, id: &str, given: &Value) -> Result<notes::Notes, Option<String>> {
+    /// `Err(None)`: no such model. With the examples no document given has ([`documents`]).
+    pub async fn set_notes(
+        &self,
+        id: &str,
+        given: &Value,
+    ) -> Result<(notes::Notes, Vec<usize>), Option<String>> {
         let r = self
             .recipe(id)
             .or_else(|| agent::next_recipe(&self.paths, id).map(|(r, _)| r))
             .ok_or(None)?;
         let inputs: Vec<&str> = r.inputs.iter().map(|i| i.id.as_str()).collect();
         let n = notes::patched(notes::read(&self.paths, id), given, &inputs)?;
+        let (n, odd) = self.check_notes(makers_repo(&r), n).await;
         notes::save(&self.paths, id, &n)
             .map_err(|e| format!("the notes could not be saved: {e}"))?;
-        Ok(n)
+        Ok((n, odd))
     }
 
     /// Installed: its marker is there, this home put it there or checked it ([`checked`]), in the version the home's

@@ -19,13 +19,18 @@ no error. Read them, change your inputs to follow them, and call again (once per
 are `"none yet"`, writing them is your first task, before its first use: Notes on a model, below.
 
 **Notes on a model.** What its makers know about using it, saved once with `set_model_guide(model, notes)` (or `notes` in
-`write_model` and `write_family`) for every agent after you. Read the makers' own documents, not other people's summaries:
-the model card, the repository's README and example scripts, the prompting guide, the paper or blog post where it speaks of
-use (`inspect_model` gives the links it knows). Write only what they say, or what you saw here and say so; leave a field
-out rather than guess. Every field is optional:
+`write_model` and `write_family`) for every agent after you. **Read the makers' own documents to the end**, not a summary of
+them: `read_model_docs({"model": id})` (or `repo`) lists the model card, the prompting and usage guides and those on the
+GitHub page; `read_model_docs({"url": url, "part": 1})` gives their text as it stands, part by part. Read every document
+marked `needed` to its last part, and the others where they speak of prompts or settings. Your own web reader often answers
+with a summary: use it only for a page that is not in the list (the makers' own site, a paper), and ask it for the whole
+text. OVS keeps which parts it gave: notes saved before the last one are `"partly read"`, and so are those from before OVS gave
+documents. For such notes read what is missing and add it before the model's next use. Write only what the makers say, or what
+you saw here and say so; leave a field out rather than guess. Every field is optional:
 - `prompting`: how to write for it: structure, order, length, language, tags and where they go, words that help or hurt.
 - `examples`: the makers' own examples, whole and word for word, not shortened, as inputs of this model
   (`{what, inputs: {prompt: "...", steps: 30}, source: link}`): two or three that differ. The most useful part: imitate them.
+  OVS looks whether they stand in the documents. One of your own that worked here has `source: "tried here"`.
 - `settings`: what each input does to the result, its recommended value and range, and what goes wrong outside it.
 - `weaknesses`: what it gets wrong (hands, long text, a language, a cut-off last word), with the way round it if they give one.
 - `takes`: how to pick a take: what to look or listen for, and what to change when none is good (another seed first, or a
@@ -55,9 +60,11 @@ say which option it used.
 Voice lines a model makes can come out at very
 different loudness (20 dB apart): after adding narration, or when the user says lines are too quiet or too loud, call
 `level_audio` on the narration track (or the clips) to set every line to one loudness. `find_models(capability?, query?)` also searches Hugging Face (masks/SAM, depth, background removal, more) and gives
-each model's status on this PC; install only `installable` or `slow` ones, and never try to get around a refusal.
+each model's status on this PC, ten at a time, those that run here first (`more`: how many are left; `page: 2` for the
+next). With neither it says which jobs there are models for; a capability nobody has gets the names there are; install only `installable` or `slow` ones, and never try to get around a refusal.
 A model OVS has not verified goes through `install_hf_model(repo)`: OVS asks the user in the studio, so tell them what
-you asked for and why, and check `list_models` once they answered. For a Hugging Face image or video model (or
+you asked for and why, and check `list_models` once they answered. (With "Let agents install without asking" on in
+Settings, nothing waits: the answer is the install job. Say what you installed.) For a Hugging Face image or video model (or
 whether one runs on this PC), follow `get_guide("bring-models-in")` first: `inspect_model` says how it runs here and
 which version to take before anything downloads. For a LoRA, ControlNet or IP-Adapter, follow
 `get_guide("addons")`; `generate(model, inputs, addons?)`
@@ -188,7 +195,8 @@ so, and they say yes in the studio. Write one yourself only when none there does
    generator it draws from, after loading, and leaves nothing behind that changes the next call (a cache is emptied or
    keyed by its input; nothing patched or set per call stays). Check it once: a pipeline that makes line A, line B and A
    again with the same seed gives the same file for both A. Without `keepLoaded` nothing changes.
-4. OVS asks the user (`waitingForUser`): tell them and wait. Then `get_status` / `get_job` on the install job:
+4. OVS asks the user (`waitingForUser`): tell them and wait; when they let agents install without asking, the answer is
+   the job itself. Then `get_status` / `get_job` on the install job:
    `works: true` with what the try made, or the error and `logTail`. While it is being made, fix and call
    `write_model` again with the same id: a fix that downloads nothing new goes straight to a try; one that downloads
    more asks the user again. If the answer has a `note` saying your version was not taken, the previous one is still being

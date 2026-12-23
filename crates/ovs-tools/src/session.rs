@@ -1160,6 +1160,25 @@ const CHOOSING: &str = "OVS has no default model: do not take one because it is 
     first, then sort: \"newest\"; judge by createdAt, likes and downloads; inspect_model for two or three), then ask the user in your chat reply which one to use, \
     with your suggestion and why, before anything downloads. get_guide(\"models\"), Choosing a model.";
 
+/// How many models `find_models` answers with at once: an agent reads every one of them.
+const FOUND_AT_ONCE: usize = 10;
+
+/// How many of the store's `cards` there are for each capability, and how many of them run on this PC.
+fn by_job(cards: &[Value]) -> Value {
+    let mut jobs = std::collections::BTreeMap::<&str, (usize, usize)>::new();
+    for m in cards {
+        let status = m["verdict"]["status"].as_str();
+        let runs = matches!(status, Some("ready" | "installable" | "slow"));
+        for c in m["capabilities"].as_array().into_iter().flatten() {
+            let of = jobs.entry(c.as_str().unwrap_or_default()).or_default();
+            of.0 += 1;
+            of.1 += usize::from(runs);
+        }
+    }
+    let of = |(job, (all, here))| json!({ "capability": job, "models": all, "runHere": here });
+    jobs.into_iter().map(of).collect()
+}
+
 /// The note `find_models` adds when none of the models it found can run in OVS (or it found none).
 fn find_note(models: &[Value]) -> Option<String> {
     let runs = |m: &Value| matches!(m["status"].as_str(), Some("ready" | "installable" | "slow"));
@@ -1552,7 +1571,7 @@ pub(crate) fn transform() -> Value {
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 41] = [
+pub const READ_TOOLS: [&str; 42] = [
     "find_pauses",
     "measure_loudness",
     "list_luts",
@@ -1571,6 +1590,7 @@ pub const READ_TOOLS: [&str; 41] = [
     "write_model",
     "write_family",
     "inspect_model",
+    "read_model_docs",
     "get_status",
     "list_models",
     "find_models",
@@ -1955,7 +1975,12 @@ impl ToolSession {
     }
 
     /// A model was written: this session knows the notes it gave, or hears that it gave none.
-    fn wrote_model(&self, a: &Map<String, Value>, r: CallToolResult) -> CallToolResult {
+    async fn wrote_model<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        r: CallToolResult,
+    ) -> CallToolResult {
         let answer = r.content.first().and_then(|c| c.as_text());
         let Some(mut answer) = answer
             .filter(|_| r.is_error != Some(true))
@@ -1967,6 +1992,13 @@ impl ToolSession {
         let id = recipe["id"].as_str().unwrap_or_default();
         if a.get("notes").is_some_and(|n| !n.is_null()) {
             self.note_read(id);
+            let repo = recipe["files"][0]["repo"].as_str().unwrap_or_default();
+            if let Some(left) = crate::models::unread_docs(c, repo).await {
+                answer["notes"] = json!(format!(
+                    "Saved, but nobody read all its makers wrote. Not read: {left}. Read that with read_model_docs while this \
+                     installs, and add what the notes lack with set_model_guide."
+                ));
+            }
         } else {
             answer["notes"] = json!(format!(
                 "None came with it. Unless {id} has some already, save what its makers' documents say (you have just read \
@@ -3028,6 +3060,19 @@ impl ToolSession {
             "get_project" => Ok(json_result(&c.request("GET", "/api/project", None).await?)),
             "edit_timelines" => self.edit_timelines(c, a).await,
             "list_projects" => {
+                if let Some(dir) = arg_str(a, "remove") {
+                    let r = c
+                        .request("POST", "/api/recent/remove", Some(&json!({ "dir": dir })))
+                        .await?;
+                    if r["removed"] != true {
+                        return Ok(fail(format!(
+                            "NotFound: {dir} is not in the list. Take dir from list_projects."
+                        )));
+                    }
+                }
+                if let Some(find) = a.get("find") {
+                    c.request("POST", "/api/recent/find", Some(find)).await?;
+                }
                 let mut v = c.request("GET", "/api/recent", None).await?;
                 v["open"] = match c.request("GET", "/api/project", None).await {
                     Ok(p) => p["dir"].clone(),
@@ -3037,6 +3082,16 @@ impl ToolSession {
                 Ok(json_result(&v))
             }
             "new_project" if a.contains_key("copyOf") => {
+                if !a.contains_key("dir") {
+                    return Ok(fail(
+                        "Invalid: a copy needs dir, the new or empty folder it goes into.".to_string(),
+                    ));
+                }
+                if a.contains_key("files") {
+                    return Ok(fail(
+                        "Invalid: files are for a new project, not for a copy (copyOf).".to_string(),
+                    ));
+                }
                 let mut body = json!({"to": arg(a, "dir"), "actor": self.actor()});
                 for k in ["name", "media"] {
                     if let Some(v) = a.get(k) {
@@ -3060,9 +3115,17 @@ impl ToolSession {
                 Ok(json_result(&r))
             }
             "open_project" | "new_project" => {
-                let mut body = json!({"dir": arg(a, "dir"), "actor": self.actor()});
+                let mut body = json!({"actor": self.actor()});
+                if let Some(d) = a.get("dir") {
+                    body["dir"] = d.clone();
+                }
                 let path = if name == "new_project" {
-                    for k in ["name", "fps", "width", "height"] {
+                    if !["dir", "name", "files"].iter().any(|k| a.contains_key(*k)) {
+                        return Ok(fail(
+                            "Invalid: give the project a name, or files to make it of.".to_string(),
+                        ));
+                    }
+                    for k in ["name", "fps", "width", "height", "files"] {
                         if let Some(v) = a.get(k) {
                             body[k] = v.clone();
                         }
@@ -3082,7 +3145,11 @@ impl ToolSession {
                         sequences.push(s);
                     }
                 }
-                Ok(json_result(&project_summary(&r, &sequences)))
+                let mut said = project_summary(&r, &sequences);
+                if r["refused"].as_array().is_some_and(|l| !l.is_empty()) {
+                    said["refused"] = r["refused"].clone();
+                }
+                Ok(json_result(&said))
             }
             "get_timeline" => {
                 let p = self.project(c).await?;
@@ -3474,7 +3541,8 @@ impl ToolSession {
                         "path": path, "version": w["version"],
                         "next": format!(
                             "It is a transition: put it on a cut with set_transition({{\"items\": [...], \"kind\": \"{path}\"}}) \
-                             and check it with get_frame at three moments; cuts that already have it show the new page."
+                             and check it with get_frame at three moments; cuts that already have it show the new page. \
+                             It draws clips, not scenes (get_guide(\"effects\"), On a scene)."
                         ),
                     })));
                 }
@@ -3671,9 +3739,33 @@ impl ToolSession {
                         (verified, fit(m) == 3, untried, fit(m), std::cmp::Reverse(m["downloads"].as_u64().unwrap_or(0)))
                     }),
                 }
-                let models: Vec<Value> = cards.iter().map(model_card).collect();
+                // Asked for nothing in particular: what is installed, and how many there are for each job.
+                let asked = ["capability", "query", "source", "sort"]
+                    .iter()
+                    .any(|k| arg_str(a, k).is_some_and(|v| !v.is_empty()));
+                let jobs = (!asked).then(|| by_job(&cards));
+                if !asked {
+                    cards.retain(|m| fit(m) == 0);
+                }
+                let page = a.get("page").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
+                let from = (page - 1).saturating_mul(FOUND_AT_ONCE);
+                let models: Vec<Value> =
+                    cards.iter().skip(from).take(FOUND_AT_ONCE).map(model_card).collect();
                 let mut out = json!({ "system": r["system"], "models": models });
-                if let Some(n) = find_note(&models) {
+                let more = cards.len().saturating_sub(from.saturating_add(FOUND_AT_ONCE));
+                if more > 0 {
+                    out["more"] = json!(more);
+                    out["next"] = json!(format!("page: {} has the next ones; narrower words find it sooner.", page + 1));
+                }
+                if let Some(jobs) = jobs {
+                    out["jobs"] = jobs;
+                    out["next"] = json!("Ask again with the capability of one of these jobs, or words (query), for its models.");
+                }
+                if let Some(names) = r.get("capabilities") {
+                    out["capabilities"] = names.clone();
+                }
+                // What runs here comes first, so the first page tells.
+                if let Some(n) = find_note(&models).filter(|_| asked && page == 1) {
                     out["note"] = json!(n);
                 }
                 if let Some(n) = collection_note(&r["list"]) {
@@ -3826,7 +3918,7 @@ impl ToolSession {
                     body["notes"] = n.clone();
                 }
                 let r = install_answer(c.request("POST", "/api/models/agent", Some(&body)).await)?;
-                Ok(self.wrote_model(a, r))
+                Ok(self.wrote_model(c, a, r).await)
             }
             // What a model's makers say about using it: every agent gets it before it first uses the model.
             "set_model_guide" => {
@@ -3835,10 +3927,7 @@ impl ToolSession {
                 match c.request("PUT", &format!("/api/models/{}/guide", enc(&id)), Some(&body)).await {
                     Ok(v) => {
                         self.note_read(&id);
-                        Ok(json_result(&json!({
-                            "model": v["model"], "notes": v["notes"],
-                            "next": "Saved (this is the whole of the notes now): every agent gets them before it first uses the model.",
-                        })))
+                        Ok(json_result(&crate::models::saved(&v)))
                     }
                     Err(ClientError::Core(e)) if matches!(e.status, 400 | 404) => Ok(fail(format!("{} (list_models has the ids)", e.message))),
                     Err(e) => Err(e),
@@ -3935,6 +4024,10 @@ impl ToolSession {
                 let path = format!("/api/models/hf/inspect?repo={}", enc(&repo));
                 install_answer(c.request("GET", &path, None).await)
             }
+            "read_model_docs" => Ok(match crate::models::docs(c, a).await? {
+                Ok(t) => text(t),
+                Err(e) => fail(e),
+            }),
             "write_family" => {
                 let mut body = json!({
                     "family": arg(a, "family"), "familyPy": arg(a, "familyPy"), "recipe": arg(a, "recipe"), "example": arg(a, "example"),
@@ -3944,7 +4037,7 @@ impl ToolSession {
                     body["notes"] = n.clone();
                 }
                 let r = install_answer(c.request("POST", "/api/models/families/agent", Some(&body)).await)?;
-                Ok(self.wrote_model(a, r))
+                Ok(self.wrote_model(c, a, r).await)
             }
             "get_scene_example" => {
                 let path = match a.get("name").and_then(Value::as_str) {

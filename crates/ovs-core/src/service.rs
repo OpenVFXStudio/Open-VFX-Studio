@@ -40,7 +40,7 @@ const CLOSE_WAIT: Duration = Duration::from_millis(2500);
 pub fn system_actor() -> Actor {
     Actor {
         kind: ActorKind::Agent,
-        name: "ovs-core".into(),
+        name: ovs_project::history::OWN_NAME.into(),
     }
 }
 
@@ -499,6 +499,52 @@ fn has_unsaved(g: &mut Inner) -> bool {
         && (g.dirty_project || !g.dirty_seqs.is_empty() || !g.pending_history.is_empty())
 }
 
+/// How often opening or closing a project writes what came in meanwhile and looks again. After that it does the last
+/// write with the project held.
+const TURNS: u32 = 4;
+
+/// Edits taken out of the open project to be written.
+struct Unsaved {
+    dir: PathBuf,
+    state: Arc<State>,
+    rev: u64,
+    seqs: Vec<String>,
+    proj: bool,
+    lines: Vec<HistoryRecord>,
+}
+
+impl Unsaved {
+    /// Blocking.
+    fn write(&self) -> Result<(), StoreError> {
+        folder_there(&self.dir)?;
+        let store = Store::new(&self.dir);
+        if self.proj || !self.seqs.is_empty() {
+            return store.save_with(&self.state, &self.seqs, &self.lines);
+        }
+        store.append_history(&self.lines)
+    }
+}
+
+/// The open project's edits that are not written yet; none are left in `g`.
+fn take_unsaved(g: &mut Inner) -> Option<Unsaved> {
+    let (dir, state) = (g.dir.clone()?, g.state.clone()?);
+    if !has_unsaved(g) {
+        return None;
+    }
+    let (owed, mut lines) = std::mem::take(&mut g.owed);
+    let proj = std::mem::take(&mut g.dirty_project) || !owed.is_empty() || !lines.is_empty();
+    lines.append(&mut g.pending_history);
+    g.dirty_seqs.extend(owed);
+    Some(Unsaved {
+        dir,
+        state,
+        rev: g.rev,
+        seqs: std::mem::take(&mut g.dirty_seqs).into_iter().collect(),
+        proj,
+        lines,
+    })
+}
+
 impl ProjectService {
     pub fn new(bus: EventBus, opts: ServiceOpts) -> Arc<Self> {
         let now = opts.now.unwrap_or_else(|| Arc::new(crate::jobs::now_ms));
@@ -662,19 +708,27 @@ impl ProjectService {
         let abs = resolve(Path::new("."), dir);
         // The damaged files put back, by whichever turn of the loop read them first.
         let mut restored = Vec::new();
-        loop {
+        for turn in 1.. {
             // Write pending changes first: reopening the same folder must see them.
             self.flush().await?;
-            let loaded = read_project(&abs).await?;
+            let mut loaded = read_project(&abs).await?;
             let d = abs.clone();
             let open_seq = blocking(move || crate::timelines::remembered(&d)).await?;
-            restored.extend(loaded.restored);
+            restored.append(&mut loaded.restored);
             // No save under way: one that failed now could not keep what it took any more.
             let _turn = self.save_lock.lock().await;
             let mut g = self.lock();
             // An edit of the project that is open (an agent's, a job's result) that came in meanwhile: written first.
             if has_unsaved(&mut g) {
-                continue;
+                if turn < TURNS {
+                    continue;
+                }
+                let same = g.dir.as_deref() == Some(abs.as_path());
+                self.write_now(&mut g)?;
+                if same {
+                    loaded = read(&abs, Store::new(&abs).open())?;
+                    restored.append(&mut loaded.restored);
+                }
             }
             g.restored = restored;
             self.jobs.project_is(Some(&abs));
@@ -723,7 +777,7 @@ impl ProjectService {
     /// Closes the open project (the welcome screen): its pending changes are written first (a failed write keeps it
     /// open), then nothing is open. False when nothing was. Jobs are not touched: callers decide what may still run.
     pub async fn close_project(&self) -> ApiResult<bool> {
-        loop {
+        for turn in 1.. {
             self.flush().await?;
             let _turn = self.save_lock.lock().await;
             let mut g = self.lock();
@@ -732,7 +786,10 @@ impl ProjectService {
             }
             // An edit (or a run's history line) that came in during the write: write again before closing.
             if has_unsaved(&mut g) {
-                continue;
+                if turn < TURNS {
+                    continue;
+                }
+                self.write_now(&mut g)?;
             }
             self.jobs.project_is(None);
             g.dir = None;
@@ -758,6 +815,7 @@ impl ProjectService {
             });
             return Ok(true);
         }
+        unreachable!("the last turn waits for nobody")
     }
 
     pub async fn create(&self, dir: &Path, name: &str, opts: CreateProjectOpts) -> ApiResult<()> {
@@ -1850,42 +1908,48 @@ impl ProjectService {
 
     async fn write_pending(&self) -> ApiResult<()> {
         let _turn = self.save_lock.lock().await;
-        let (dir, state, rev, seqs, proj, lines) = {
-            let mut g = self.lock();
-            let (Some(dir), Some(state)) = (g.dir.clone(), g.state.clone()) else {
-                return Ok(());
-            };
-            if !has_unsaved(&mut g) {
-                return Ok(());
-            }
-            let (owed, mut lines) = std::mem::take(&mut g.owed);
-            let proj =
-                std::mem::take(&mut g.dirty_project) || !owed.is_empty() || !lines.is_empty();
-            lines.append(&mut g.pending_history);
-            g.dirty_seqs.extend(owed);
-            let seqs: Vec<String> = std::mem::take(&mut g.dirty_seqs).into_iter().collect();
-            (dir, state, g.rev, seqs, proj, lines)
+        let Some(work) = take_unsaved(&mut self.lock()) else {
+            return Ok(());
         };
-        let (d, s, q, l) = (dir.clone(), state, seqs.clone(), lines.clone());
-        let res = blocking(move || {
-            folder_there(&d)?;
-            let store = Store::new(d);
-            if proj || !q.is_empty() {
-                return store.save_with(&s, &q, &l);
-            }
-            store.append_history(&l)
-        })
-        .await;
-        let mut g = self.lock();
+        let work = Arc::new(work);
+        let w = work.clone();
+        let res = blocking(move || w.write()).await;
+        self.written(&mut self.lock(), &work, res)
+    }
+
+    /// The same with the project held, for edits that leave no moment without one: nobody reads or edits it until it is
+    /// written. The caller has the turn to save.
+    fn write_now(&self, g: &mut Inner) -> ApiResult<()> {
+        match take_unsaved(g) {
+            Some(work) => self.written(g, &work, Ok(work.write())),
+            None => Ok(()),
+        }
+    }
+
+    /// What follows a write: it is told, and one that failed keeps its work for the next.
+    fn written(
+        &self,
+        g: &mut Inner,
+        work: &Unsaved,
+        res: ApiResult<Result<(), StoreError>>,
+    ) -> ApiResult<()> {
+        let Unsaved {
+            dir,
+            rev,
+            seqs,
+            proj,
+            lines,
+            ..
+        } = work;
         let still_open = g.dir.as_deref() == Some(dir.as_path());
         let (problem, failed) = match res {
             Ok(Ok(())) => {
                 if still_open {
-                    self.save_told(&mut g, rev, None);
+                    self.save_told(g, *rev, None);
                 }
                 return Ok(());
             }
-            Ok(Err(e)) => (SaveProblem::of(&dir, &e), format!("save failed: {e}")),
+            Ok(Err(e)) => (SaveProblem::of(dir, &e), format!("save failed: {e}")),
             // The write itself broke off.
             Err(e) => (
                 SaveProblem {
@@ -1897,16 +1961,14 @@ impl ProjectService {
         };
         // Keep the work marked dirty so the next save retries it.
         if still_open {
-            for s in seqs {
-                g.dirty_seqs.insert(s);
-            }
+            g.dirty_seqs.extend(seqs.iter().cloned());
             g.dirty_project |= proj;
-            let mut all = lines;
+            let mut all = lines.clone();
             all.append(&mut g.pending_history);
             g.pending_history = all;
             let saved = g.saved_rev;
-            self.save_told(&mut g, saved, Some(problem));
-            self.save_in(&mut g, self.save_delay * SAVE_AGAIN);
+            self.save_told(g, saved, Some(problem));
+            self.save_in(g, self.save_delay * SAVE_AGAIN);
         }
         Err(ApiError::internal(failed))
     }
@@ -1938,5 +2000,38 @@ impl ProjectService {
         let records = self.jobs.records().clone();
         let _ = tokio::task::spawn_blocking(move || records.settled(CLOSE_WAIT)).await;
         saved
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The last write, with the project held: one that fails leaves it open with its edits, and the next one writes them.
+    #[tokio::test]
+    async fn a_last_write_that_fails_keeps_the_project_open_with_its_edits() {
+        let root = std::env::temp_dir().join(format!("ovs-last-write-{}", std::process::id()));
+        let (dir, away) = (root.join("project"), root.join("away"));
+        let svc = ProjectService::new(EventBus::new(), ServiceOpts::new(PathBuf::new()));
+        svc.create(&dir, "p", CreateProjectOpts::default())
+            .await
+            .unwrap();
+        svc.flush().await.unwrap();
+        let _turn = svc.save_lock.lock().await;
+        std::fs::rename(&dir, &away).unwrap();
+        {
+            let mut g = svc.lock();
+            g.dirty_project = true;
+            assert!(svc.write_now(&mut g).is_err());
+            assert_eq!(g.dir.as_deref(), Some(dir.as_path()));
+            assert!(g.state.is_some() && has_unsaved(&mut g));
+            assert!(g.save_problem.is_some());
+        }
+        std::fs::rename(&away, &dir).unwrap();
+        let mut g = svc.lock();
+        svc.write_now(&mut g).unwrap();
+        assert!(!has_unsaved(&mut g) && g.save_problem.is_none());
+        drop(g);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -1192,6 +1192,24 @@ async fn masked_preview_is_made_once_and_served() {
         .await
         .json();
     assert_eq!(r3["state"], "making");
+    // So is one of another file at the same place, the clip's or the mask's.
+    let dir = s.core.tmp.path().join("내 100% 프로젝트");
+    let masks = s.api("GET", "/api/project", None).await.json();
+    let masks = &masks["project"]["assets"][&mask]["path"];
+    let mut keys = vec![r2["key"].clone()];
+    for file in ["media/clip.mp4", masks.as_str().unwrap()] {
+        let file = dir.join(file);
+        let was = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let f = std::fs::File::options().write(true).open(&file).unwrap();
+        f.set_modified(was + std::time::Duration::from_secs(60))
+            .unwrap();
+        drop(f);
+        let r = s.api("GET", &url, None).await.json();
+        assert_eq!(r["state"], "making", "{} is another", file.display());
+        assert!(!keys.contains(&r["key"]), "{r}");
+        keys.push(r["key"].clone());
+        job_done(&s, r["job"].as_str().unwrap()).await;
+    }
 }
 
 // --- picking on the preview (Task 9) ----------------------------------------------------------------------

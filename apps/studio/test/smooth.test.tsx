@@ -65,6 +65,18 @@ describe('the switch', () => {
     expect(screen.getByRole('button', { name: 'Reverse' })).toBeTruthy()
   })
 
+  it('is not there for the sound of a video on a sound track', async () => {
+    const row = show(0.5)
+    const s = useStudio.getState()
+    const seq = s.sequences.get(s.currentSequence!)!
+    useStudio.setState({ sequences: new Map([[seq.id, { ...seq, tracks: seq.tracks.map((t) => ({ ...t, kind: 'audio' as const })) }]]), selection: ['clipB'] })
+    render(row)
+    await settle(50)
+    expect(api.get).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: words.title })).toBeNull()
+    useStudio.setState({ selection: [] })
+  })
+
   it('makes it with one press, shows how far that is, and goes back with one press', async () => {
     status = { ...status, seconds: 41 }
     const { rerender } = render(show(0.5))

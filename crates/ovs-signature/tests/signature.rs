@@ -1,4 +1,6 @@
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 
 use ovs_signature::{Refusal, check};
 
@@ -12,6 +14,7 @@ impl Tmp {
         std::fs::create_dir_all(&d).unwrap();
         Tmp(d)
     }
+    #[cfg(windows)]
     fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let p = self.0.join(name);
         std::fs::write(&p, bytes).unwrap();

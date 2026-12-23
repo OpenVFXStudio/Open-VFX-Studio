@@ -180,6 +180,7 @@ export const workJa: Pick<Messages, Part> = {
       install_addon: 'アドオンのインストールを申請',
       list_addons: 'アドオンの一覧を取得',
       inspect_model: 'この PC で動くモデルか確認',
+      read_model_docs: 'モデルの説明書を読む',
       write_family: 'モデルを組み込む',
       install_scene_package: 'シーン用パッケージをインストール',
       get_scene_example: 'シーンの例を確認',
@@ -340,6 +341,7 @@ export const workJa: Pick<Messages, Part> = {
       yourRequest: '依頼文',
       pasteRequest: 'エージェントにペーストしてください。',
       requestDone: '消去',
+      doRequests: 'OVS に残した依頼を対応してください。',
     },
   },
 
@@ -496,7 +498,7 @@ export const workJa: Pick<Messages, Part> = {
     otherAgent: '別のエージェント',
     messages: (n) => `メッセージ${n}件`,
     earlier: (n, when) => `以前の会話 · メッセージ${n}件 · ${when}`,
-    continued: 'ようこそ画面からの続き',
+    continued: 'ホーム画面からの続き',
     deleteAsk: 'この会話を削除しますか？この操作は元に戻せません。',
     delete: '削除',
     deleteOne: (title) => `「${title}」を削除`,
@@ -611,6 +613,7 @@ export const workJa: Pick<Messages, Part> = {
     noAccess: 'Windows がファイルまたはフォルダーの使用を許可しませんでした。別のアプリで開いている場合は閉じてから、もう一度お試しください。',
     code: {
       ...trackErrorsJa,
+      NoUsableFiles: '読み込める動画、画像、音声がありません。',
       StaleVersion: 'その間に変更されていました。今は最新の状態が表示されています。もう一度お試しください。',
       Overlap: 'その場所にはすでに別のものがあります。空いている場所を選んでください。',
       NoProject: 'プロジェクトが開かれていません。先に開いてください。',

@@ -1,6 +1,6 @@
 //! Masked preview proxies (spec § Using masks): the browser cannot mask a video with another frame-accurately, so
 //! the core makes the clip's source with its mask applied, as VP9 with alpha at preview size, covering the mask's
-//! whole range. Keyed by (source, mask, invert, feather, grow); kept in the project cache, never in the project.
+//! whole range. Keyed by (source, mask, their files, invert, feather, grow); kept in the project cache, never in the project.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -49,13 +49,13 @@ pub struct Ask {
     pub grow: f64,
 }
 
-/// The proxy's project-relative path. `sparse`: its source's pictures may come unevenly ([`ovs_media::Probe::sparse`]).
-pub fn path_of(a: &Ask, sparse: bool) -> String {
+/// The proxy's project-relative path. `files`: the size and time of the source's file and of the mask's. `sparse`: its source's pictures may come unevenly ([`ovs_media::Probe::sparse`]).
+pub fn path_of(a: &Ask, files: &[Option<String>; 2], sparse: bool) -> String {
     // "709-2": files made before were BT.601, or kept an HDR clip's signal (see `ovs_media::Colours`); they are made
     // again when next shown. "held": those of a recording that stands still could show the picture after a cut.
     let how = if sparse { "709-2 held" } else { "709-2" };
     let h = Sha256::digest(format!(
-        "{how}|{}|{}|{}|{}|{}",
+        "{how}|{}|{}|{}|{}|{}|{files:?}",
         a.asset, a.mask, a.invert, a.feather, a.grow
     ));
     let key: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
@@ -73,7 +73,14 @@ pub fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     let source = crate::import::resolve(&dir, &src.path);
     let image = src.kind == AssetKind::Image;
     let sparse = !image && ovs_media::picture_facts(&source).is_some_and(|f| f.sparse);
-    let rel = path_of(&a, sparse);
+    let m = state
+        .project
+        .assets
+        .get(&a.mask)
+        .ok_or_else(|| ApiError::not_found(format!("mask {} not found", a.mask)))?;
+    let mask_file = crate::import::resolve(&dir, &m.path);
+    let files = [&source, &mask_file].map(|f| ovs_render::scene::file_stamp(f));
+    let rel = path_of(&a, &files, sparse);
     let key = Path::new(&rel)
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -90,11 +97,6 @@ pub fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     {
         return Ok(json!({ "state": "making", "job": j.id, "key": key, "path": rel }));
     }
-    let m = state
-        .project
-        .assets
-        .get(&a.mask)
-        .ok_or_else(|| ApiError::not_found(format!("mask {} not found", a.mask)))?;
     if m.role.as_deref() != Some("mask") || m.of.as_deref() != Some(a.asset.as_str()) {
         return Err(ApiError::invalid(format!(
             "{} is not a mask of {}",
@@ -105,7 +107,6 @@ pub fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mask_file = crate::import::resolve(&dir, &m.path);
     let (from, to) = (m.mask_from_sec.unwrap_or(0.0), m.mask_to_sec.unwrap_or(0.0));
     let (fps, alpha, has_audio) = (state.project.fps, src.alpha == Some(true), src.has_audio);
     let dest = dir.join(&rel);
@@ -180,9 +181,16 @@ async fn make(
     let read = colours
         .read(Some(&format!("w=-2:h={HEIGHT}")))
         .map_err(JobError::failed)?;
+    // Where the source's last picture stands still, so does the mask's of it.
+    let held = if image {
+        String::new()
+    } else {
+        let d = to - from;
+        format!(",tpad=stop_mode=clone:stop_duration={d:.6},trim=duration={d:.6}")
+    };
     let to = ovs_media::picture_to_709("yuva420p");
     let graph = format!(
-        "[0:v]{grid},{read},format=rgba[s];[1:v]{filters},fps={fps}[m];[m][s]scale2ref[mr][sr];[mr]format=gray[mg];[sr][mg]alphamerge,{to}[v]"
+        "[0:v]{grid},{read},format=rgba[s];[1:v]{filters},fps={fps}{held}[m];[m][s]scale2ref[mr][sr];[mr]format=gray[mg];[sr][mg]alphamerge,{to}[v]"
     );
     args.extend([
         "-filter_complex".into(),

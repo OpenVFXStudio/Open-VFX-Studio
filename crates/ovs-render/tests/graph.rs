@@ -269,6 +269,19 @@ fn a_preset_takes_a_size_in_the_projects_shape_and_a_quality() {
     assert!(mf(None, Quality::Small).contains("-b:v 8000k"));
     assert!(mf(Some(720), Quality::Small).contains("-b:v 8000k"));
     assert!(mf(Some(2160), Quality::Standard).contains("-b:v 64000k"));
+    // A Mac's: a constant quality (more is better), the same at every size.
+    for (short, q, n) in [
+        (None, Quality::Small, 50),
+        (None, Quality::Standard, 70),
+        (Some(2160), Quality::Standard, 70),
+        (None, Quality::High, 75),
+    ] {
+        let p = sized(y, short, 1920, 1080, q);
+        assert_eq!(
+            p.video_args("h264_videotoolbox").unwrap().join(" "),
+            format!("-c:v h264_videotoolbox -q:v {n} -g 60 -pix_fmt yuv420p")
+        );
+    }
     assert_eq!(Quality::parse("high"), Some(Quality::High));
     assert_eq!(Quality::parse("best"), None);
 }
@@ -1882,31 +1895,10 @@ fn speed_sound_of(file: &str, cut: i64) -> ovs_render::compose::graph::SpeedSoun
 }
 
 #[test]
-fn atempo_factors_are_the_fewest_equal_ones_within_half_and_double() {
-    use ovs_render::speed_sound::atempo_factors;
-    let close = |got: Vec<f64>, want: &[f64]| {
-        assert_eq!(got.len(), want.len(), "{got:?}");
-        for (g, w) in got.iter().zip(want) {
-            assert!((g - w).abs() < 1e-12, "{got:?} want {want:?}");
-        }
-    };
-    close(atempo_factors(0.1), &[0.1f64.powf(0.25); 4]);
-    close(atempo_factors(2.0), &[2.0]);
-    close(atempo_factors(16.0), &[2.0; 4]);
-    close(atempo_factors(0.5), &[0.5]);
-    close(atempo_factors(3.0), &[3f64.sqrt(); 2]);
-    for s in [0.1, 0.25, 0.3, 0.75, 1.5, 2.5, 7.0, 16.0] {
-        let f = atempo_factors(s);
-        assert!(f.iter().all(|x| (0.5..=2.0).contains(x)), "{s}: {f:?}");
-        assert!((f.iter().product::<f64>() - s).abs() < 1e-9, "{s}: {f:?}");
-    }
-}
-
-#[test]
 fn every_clip_with_speed_reads_its_speed_sound_from_its_place_in_the_clip() {
     let mut o = opts();
     o.range = Range { start: 32, end: 90 };
-    // Constant speeds too: stretched per chunk, atempo restarts at every boundary and real sound clicks there.
+    // Constant speeds too: stretched per chunk, real sound clicks at every boundary.
     for speed in [
         Keyed::Num(2.0),
         Keyed::Num(0.5),

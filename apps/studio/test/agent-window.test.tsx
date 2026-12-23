@@ -454,6 +454,39 @@ describe('In your own app', () => {
     expect(screen.getAllByTestId('doing-done').map((r) => r.querySelector('.doing-what')!.textContent)).toEqual(['Add titles'])
   })
 
+  it('a request goes to the agent that is there: to Copy when one is connected from its own app and the one here has not started', async () => {
+    settings = { ...settings, talk: 'here' }
+    useStudio.setState({ agents: [session('a1', 'claude-code')] })
+    useStudio.getState().askAgent('Make a new transition page: ')
+    const { unmount } = render(<ChatPanel />)
+    expect((await screen.findByRole('region', { name: 'Your request' })).textContent).toContain('Make a new transition page:')
+    expect(tab(/In your own app/).getAttribute('aria-selected')).toBe('true')
+    // OVS turned the tab, not the user: their own choice stays.
+    expect(puts()).toEqual([])
+    // The window opened again shows the request that waits.
+    unmount()
+    render(<ChatPanel />)
+    expect(await screen.findByRole('region', { name: 'Your request' })).toBeTruthy()
+  })
+
+  it.each([
+    ['only the chat here is connected', () => useStudio.setState({ agents: [session('a1', 'claude-code', true)] })],
+    ['the agent here has started', () => useStudio.setState({ agents: [session('a1', 'claude-code')], chat: { ...EMPTY_CHAT, status: status() } })],
+    ['the user is writing here', () => {
+      useStudio.setState({ agents: [session('a1', 'claude-code')] })
+      render(<ChatPanel />)
+      fireEvent.change(screen.getByTestId('chat-input'), { target: { value: 'make it shorter' } })
+      cleanup()
+    }],
+  ])('a request goes into the message box when %s', async (_, given) => {
+    settings = { ...settings, talk: 'here' }
+    given()
+    useStudio.getState().askAgent('Make a new transition page: ')
+    render(<ChatPanel />)
+    await waitFor(() => expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toContain('Make a new transition page: '))
+    expect(screen.queryByRole('region', { name: 'Your request' })).toBeNull()
+  })
+
   it('a handed-over request stays with Copy until it is cleared, and goes to the chat when the user goes there', async () => {
     useStudio.getState().askAgent('Bring in acme/odd for this PC')
     const { unmount } = render(<ChatPanel />)

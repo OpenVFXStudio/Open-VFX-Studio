@@ -24,7 +24,8 @@ import { shownIn } from '../workspace/registry'
 import { toggleTimelinePanel, useWorkspace } from '../workspace/state'
 import { Leave } from '../ui/Leave'
 
-type Recent = { dir: string; name: string; exists: boolean }
+/** `exists` null: its drive has not answered, so it may be there. */
+type Recent = { dir: string; name: string; exists: boolean | null }
 /** `on`: a switch, ticked while it is on. */
 type Item = { label: string; shortcut?: string | undefined; enabled: boolean; on?: boolean; run: () => void }
 type Entry = Item | 'separator' | { heading: string }
@@ -53,7 +54,7 @@ function entriesOf(ids: readonly (CommandId | 'separator')[], s: StudioState, m:
 /** The menus for the current state, in the current language (pure apart from the actions it wires). */
 export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t()): Menu[] {
   const open = st.project !== null
-  const others = recent.filter((r) => r.exists && r.dir !== st.dir).slice(0, 5)
+  const others = recent.filter((r) => r.exists !== false && r.dir !== st.dir).slice(0, 5)
   const sep = st.dir && /\\/.test(st.dir) && !st.dir.includes('/') ? '\\' : '/'
   return [
     {

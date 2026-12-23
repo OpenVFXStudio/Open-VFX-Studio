@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::builds::{self, Here, JobOf, LeftOut, State};
 use super::recipe::{self, Recipe};
-use super::{Models, agent, download, install, kept, registry, store};
+use super::{Models, agent, download, install, kept, list, registry, store};
 use crate::agent_install::InstallDeps;
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobCtx, JobError, JobSpec, LANE_INSTALL};
@@ -44,7 +44,7 @@ pub(super) fn entry_id(id: &str) -> &str {
 }
 
 /// `r` as read from the list, with its id here.
-fn listed(mut r: Recipe) -> Recipe {
+pub(super) fn listed(mut r: Recipe) -> Recipe {
     if !r.entry.builds.is_empty() {
         r.id = format!("{PREFIX}{}", r.id);
     }
@@ -72,7 +72,14 @@ pub struct Seen {
     /// When fetching failed last: not asked again for an hour.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed_at: Option<i64>,
+    /// An installed model came back from another folder and the list has another version of it, whose files are not
+    /// here: the next look at the library asks for them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
     pub count: usize,
+    /// The address the list came from: the files of its entries are beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// When the maintainers made it (ISO 8601 UTC).
     pub generated: Option<String>,
     /// The public key that list was signed with.
@@ -87,10 +94,17 @@ pub struct Seen {
 }
 
 pub fn seen(m: &Models) -> Seen {
-    std::fs::read_to_string(registry::fetched_file(m))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    (*seen_here(m)).clone()
+}
+
+fn seen_here(m: &Models) -> Arc<Seen> {
+    let file = registry::fetched_file(m);
+    m.seen.get(&file, || {
+        std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    })
 }
 
 /// The build an installed model was installed as (its marker says).
@@ -109,8 +123,8 @@ pub fn here(m: &Models, r: Recipe) -> Recipe {
     if let Some(key) = installed_build(m, &r.id).filter(|k| r.entry.builds.contains_key(k)) {
         let os = std::env::consts::OS;
         let platform = match key.rsplit('-').next() {
-            Some("mac") => "mac".to_string(),
-            Some("nvidia") => format!("{os}-nvidia"),
+            Some("mps") => "mac".to_string(),
+            Some("cuda") => format!("{os}-nvidia"),
             _ => format!("{os}-none"),
         };
         return builds::with_build(r, &key, os, &platform);
@@ -121,12 +135,16 @@ pub fn here(m: &Models, r: Recipe) -> Recipe {
     }
 }
 
-/// The list's entries for this PC. One this OVS cannot run (since OVS itself changed), and one OVS brings itself
+/// The list's entries for this PC: as installed, else as the list says of them. One this OVS cannot run (since OVS itself changed), and one OVS brings itself
 /// (`shipped`), is left out unless it is installed.
 pub fn entries(m: &Models, shipped: &[Recipe]) -> Vec<Recipe> {
-    recipe::load_recipes(&m.paths.registry_recipes())
-        .0
-        .into_iter()
+    let here_whole = recipe::load_recipes(&m.paths.registry_recipes()).0;
+    let mut all: std::collections::BTreeMap<String, Recipe> =
+        here_whole.into_iter().map(|r| (r.id.clone(), r)).collect();
+    for (id, e) in &list::here(m).entries {
+        all.entry(id.clone()).or_insert_with(|| e.card.clone());
+    }
+    all.into_values()
         .map(listed)
         .filter(|r| {
             (left_out(&r.id, r).is_none() && !shipped.iter().any(|s| s.id == entry_id(&r.id)))
@@ -136,25 +154,13 @@ pub fn entries(m: &Models, shipped: &[Recipe]) -> Vec<Recipe> {
         .collect()
 }
 
-fn left_out(id: &str, r: &Recipe) -> Option<LeftOut> {
+pub(super) fn left_out(id: &str, r: &Recipe) -> Option<LeftOut> {
     builds::left_out(
         id,
         r.entry.needs_ovs.as_deref(),
         r.entry.job.as_ref(),
         env!("CARGO_PKG_VERSION"),
     )
-}
-
-/// [`left_out`] of an entry's `recipe.json` as fetched. One that does not read as a recipe is left out too: a later OVS
-/// may know what it says.
-pub(super) fn left_out_file(id: &str, recipe_json: &[u8]) -> Option<LeftOut> {
-    match serde_json::from_slice::<Recipe>(recipe_json) {
-        Ok(r) => left_out(id, &r),
-        Err(_) => Some(LeftOut {
-            id: id.into(),
-            needs_ovs: None,
-        }),
-    }
 }
 
 /// What a card says of an entry beyond the recipe.
@@ -198,7 +204,8 @@ pub(super) fn withdrawn(m: &Models, r: &Recipe) -> Option<Withdrawn> {
         return None;
     }
     let id = entry_id(&r.id);
-    seen(m).withdrawn.into_iter().find(|w| w.id == id)
+    let seen = seen_here(m);
+    seen.withdrawn.iter().find(|w| w.id == id).cloned()
 }
 
 /// The version of installed entry `id` that waits for the user, as this PC's build.
@@ -259,13 +266,7 @@ pub const UNTRIED: &str = "untried";
 /// What the collection adds to the rules of an install ([`store::check_install`] comes first): a withdrawn entry is not
 /// installed, and one nobody tried on this kind of PC only when the user, told so, says yes (`untried`; an agent's
 /// request goes to the user as a card).
-pub fn check_install(
-    m: &Models,
-    svc: &ProjectService,
-    r: &Recipe,
-    actor: &Actor,
-    untried: bool,
-) -> ApiResult<()> {
+pub fn check_install(m: &Models, r: &Recipe, actor: &Actor, untried: bool) -> ApiResult<()> {
     let conflict = |code: &str, msg: String| Err(ApiError::new(StatusCode::CONFLICT, code, msg));
     if let Some(w) = withdrawn(m, r) {
         return conflict(
@@ -282,7 +283,7 @@ pub fn check_install(
         return Ok(());
     }
     if actor.kind == ActorKind::Agent {
-        return Err(store::request_untried(m, svc, r, actor));
+        return Err(store::request_untried(m, r, actor));
     }
     if untried {
         return Ok(());
@@ -300,8 +301,8 @@ pub async fn approved(m: Arc<Models>, svc: &ProjectService, id: &str) -> ApiResu
         .recipe(id)
         .ok_or_else(|| ApiError::not_found(format!("model {id} not found")))?;
     let user = crate::service::default_actor();
-    store::check_install(&m, svc, &r, &user).await?;
-    check_install(&m, svc, &r, &user, true)?;
+    store::check_install(&m, &r, &user).await?;
+    check_install(&m, &r, &user, true)?;
     Ok(start_install(m, svc, r))
 }
 
@@ -323,6 +324,7 @@ pub fn start_install(m: Arc<Models>, svc: &ProjectService, r: Recipe) -> Job {
             if update {
                 install_update(m, deps, r, ctx).await
             } else {
+                let r = list::bring(&m, r).await?;
                 install::install(m, deps, None, r, ctx).await
             }
         })
@@ -363,7 +365,7 @@ pub async fn take_update(
             format!("The newer version does not run on this kind of PC. {why}"),
         ));
     }
-    store::check_install(&m, svc, &r, actor).await?;
+    store::check_install(&m, &r, actor).await?;
     room_for_update(&m, &r).await?;
     Ok(start_install(m, svc, r))
 }
@@ -472,24 +474,18 @@ async fn put_in_place(m: &Models, r: &Recipe, ready: install::Ready) -> Result<(
     Ok(())
 }
 
-/// An installed entry was removed: what the list says of it now takes the place of the version that was kept for it.
+/// An installed entry was removed: its files go, and the list offers it as it is now (or not any more).
 pub(super) fn removed(m: &Models, id: &str) {
     // A list coming in at this moment sees that it is not installed any more, and does the same.
     let Ok(_one_at_a_time) = m.registry_lock.try_lock() else {
         return;
     };
     let id = entry_id(id);
-    let (kept, newer) = (
-        m.paths.registry_recipes().join(id),
-        m.paths.registry_newer().join(id),
-    );
-    if !registry::plain(id) || !kept.is_dir() {
+    if !registry::plain(id) {
         return;
     }
-    if newer.is_dir() {
-        let _ = registry::swap_in(&newer, &kept);
-    } else if seen(m).withdrawn.iter().any(|w| w.id == id) {
-        let _ = std::fs::remove_dir_all(&kept);
+    for of in [m.paths.registry_newer(), m.paths.registry_recipes()] {
+        let _ = std::fs::remove_dir_all(of.join(id));
     }
 }
 

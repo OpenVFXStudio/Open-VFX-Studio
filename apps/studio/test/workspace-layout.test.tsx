@@ -97,6 +97,26 @@ describe('the library', () => {
   })
 })
 
+describe('the line between two panels', () => {
+  it('gives the keys back to what had them once it was dragged; a press alone keeps them, for the arrow keys', () => {
+    render(<Layout />)
+    const sep = screen.getByRole('separator', { name: 'Resize the library' })
+    const viewer = screen.getByTestId('preview')
+    const drag = (to: number) => {
+      pointer(sep, 'pointerdown', { clientX: 400 })
+      pointer(sep, 'mousedown', { clientX: 400 })
+      expect(document.activeElement).toBe(sep)
+      if (to !== 400) pointer(sep, 'pointermove', { clientX: to })
+      pointer(sep, 'pointerup', { clientX: to })
+    }
+    viewer.focus()
+    drag(440)
+    expect(document.activeElement).toBe(viewer)
+    drag(400)
+    expect(document.activeElement).toBe(sep)
+  })
+})
+
 describe('the inspector', () => {
   it('shows the project with nothing selected, and the tabs that fit what is selected', () => {
     render(<Layout />)

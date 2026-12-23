@@ -58,6 +58,7 @@ import { SourceViewer } from '../source/SourceViewer'
 import { useOrbBeside } from '../workspace/orbRoom'
 import { useWorkspace } from '../workspace/state'
 import '../styles/viewer.css'
+import { timeCode } from '../timeline/time'
 
 const MAX_RATE = 8
 
@@ -1026,14 +1027,14 @@ export function Preview() {
       </div>
       <div ref={bar} className="transport">
         <div className="transport-time">
-          <span data-testid="timecode" className="timecode">{m.preview.timecode(playhead, fps)}</span>
-          <span className="timecode-total">/ {m.preview.timecode(end, fps).split(' (')[0]}</span>
+          <span data-testid="timecode" className="timecode">{timeCode(playhead, fps)}</span>
+          <span className="timecode-total">/ {timeCode(end, fps)}</span>
           <LockHint />
         </div>
         <div role="group" aria-label={m.preview.playback} className="transport-group">
           <Go id="rangeIn" d="M9 5H6v14h3M11 12h8" extra />
           <Go id="prevCut" d="M6 6v12M18 6l-8 6 8 6z" />
-          <button className="icon" aria-label={m.preview.previousFrame} title={withKey(m.preview.previousFrame, 'arrowleft')} onClick={() => step(-1)}>
+          <button className="icon step" aria-label={m.preview.previousFrame} title={withKey(m.preview.previousFrame, 'arrowleft')} onClick={() => step(-1)}>
             <Icon d="M15 6l-7 6 7 6" />
           </button>
           <button
@@ -1045,7 +1046,7 @@ export function Preview() {
           >
             <Icon d={rate === 0 ? 'M8 5.5v13l11-6.5z' : 'M8 5h3v14H8zM13 5h3v14h-3z'} filled />
           </button>
-          <button className="icon" aria-label={m.preview.nextFrame} title={withKey(m.preview.nextFrame, 'arrowright')} onClick={() => step(1)}>
+          <button className="icon step" aria-label={m.preview.nextFrame} title={withKey(m.preview.nextFrame, 'arrowright')} onClick={() => step(1)}>
             <Icon d="M9 6l7 6-7 6" />
           </button>
           <Go id="nextCut" d="M18 6v12M6 6l8 6-8 6z" />

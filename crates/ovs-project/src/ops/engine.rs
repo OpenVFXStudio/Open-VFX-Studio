@@ -1141,8 +1141,9 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// Source-range rules for clips and sequence items (media must stay inside the source).
-    fn check_source(&self, seq: &str, item: &Item) -> R<()> {
+    /// Source-range rules for clips and sequence items (media must stay inside the source). `reach`: a clip may show its
+    /// source up to there though the file is shorter (one put in its place since), so that it can still be edited.
+    fn check_source(&self, seq: &str, item: &Item, reach: i64) -> R<()> {
         let id = item.id();
         match item {
             Item::Clip(c) => {
@@ -1188,7 +1189,7 @@ impl Ctx<'_> {
                 // Stills have no intrinsic length and may be held for any duration.
                 if a.kind != AssetKind::Image {
                     need!(
-                        c.out <= a.duration_frames,
+                        c.out <= a.duration_frames.max(reach),
                         Some(id),
                         "clip {id} out ({}) is past the end of {} ({})",
                         c.out,
@@ -1270,7 +1271,11 @@ impl Ctx<'_> {
         next.set_id(id.clone());
         next.set_version(old.version() + 1);
         let item = validated(in_step_item(next), &id)?;
-        self.check_source(seq, &item)?;
+        let reach = match (&old, &item) {
+            (Item::Clip(was), Item::Clip(c)) if was.asset == c.asset => was.out,
+            _ => 0,
+        };
+        self.check_source(seq, &item, reach)?;
         if to != from {
             let t = &self.seq(seq).tracks[to];
             check_kind(&item, t.kind, &t.id)?;
@@ -1602,7 +1607,7 @@ impl Ctx<'_> {
         let item = item_from(in_step(m), &id)?;
         let t = &self.seq(&seq).tracks[ti];
         check_kind(&item, t.kind, &t.id)?;
-        self.check_source(&seq, &item)?;
+        self.check_source(&seq, &item, 0)?;
         self.note(&seq, &id, None);
         self.insert_item(&seq, ti, item)?;
         self.touched.insert(id, 1);
@@ -1720,7 +1725,8 @@ impl Ctx<'_> {
             }
             let t = &self.seq(&p.seq).tracks[ti];
             check_kind(&item, t.kind, &t.id)?;
-            self.check_source(&p.seq, &item)?;
+            // It was so before: an undo is not refused for a file that got shorter since.
+            self.check_source(&p.seq, &item, i64::MAX)?;
             let version = item.version();
             self.insert_item(&p.seq, ti, item)?;
             self.touched.insert(id.to_string(), version);
@@ -2849,7 +2855,7 @@ impl Ctx<'_> {
                     ));
                 }
                 check_kind(&it, t.kind, &t.id)?;
-                self.check_source(&id, &it)?;
+                self.check_source(&id, &it, 0)?;
                 let ti = self.track_idx(&id, Some(&Value::String(t.id.clone())))?;
                 self.insert_item(&id, ti, it)?;
             }

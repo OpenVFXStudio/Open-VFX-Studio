@@ -184,16 +184,12 @@ export const editing: Editing = {
     record: 'Aufnehmen',
     openProject: 'Projekt öffnen',
     newProject: 'Neues Projekt',
-    tagline: 'Videos schneiden, zusammen mit Ihrem KI-Agenten.',
-    recent: 'Zuletzt geöffnet',
     recentProjects: 'Zuletzt geöffnete Projekte',
     missing: 'Nicht gefunden',
     today: 'Heute',
     yesterday: 'Gestern',
     daysAgo: (x) => `Vor ${n(x, 'Tag', 'Tagen')}`,
-    format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: 'Alle anzeigen',
-    showFewer: 'Weniger',
   },
 
   saves: {
@@ -221,6 +217,7 @@ export const editing: Editing = {
     name: 'Name',
     folder: 'Ordner',
     folderHint: 'Ein neuer oder leerer Ordner',
+    untitled: 'Neues Video',
     choose: 'Wählen',
     format: 'Format',
     landscape: 'Querformat · 1920×1080',
@@ -442,7 +439,8 @@ export const editing: Editing = {
 
   effects: {
     describeHint: 'Sagen Sie dem Agenten, was der Effekt tun soll',
-    describeNew: 'Neuer Effekt',
+    describeNew: 'Vom Agenten erstellen',
+    example: 'Z. B.: Kratzer wie auf altem Film',
     moveToPlayheadHint: 'Zum Abspielkopf verschieben',
     title: 'Effekte',
     add: 'Effekt hinzufügen',
@@ -466,7 +464,6 @@ export const editing: Editing = {
     inProject: 'In diesem Projekt',
     loadingList: 'Effekte werden geladen…',
     listFailed: 'Die Effekte konnten nicht gelesen werden',
-    describe: 'Neuen Effekt beschreiben…',
     describeDraft: (clip) => `Erstell einen neuen Effekt für den Clip „${clip}“: `,
     describeAny: 'Erstell einen neuen Effekt: ',
     search: 'Effekte suchen',
@@ -565,6 +562,8 @@ export const editing: Editing = {
   },
   drop: {
     noProject: 'Öffnen oder erstellen Sie zuerst ein Projekt und ziehen Sie dann Ihre Dateien hinein.',
+    leftOut: (names, more) => `OVS kann diese Dateien nicht verwenden: ${names}${more ? ` und ${more} weitere` : ''}.`,
+    folder: 'Ziehen Sie die Dateien selbst hinein, nicht ihren Ordner.',
   },
 
   media: {
@@ -661,11 +660,6 @@ export const editing: Editing = {
     mute: 'Stummschalten',
     unmute: 'Ton einschalten',
     closeEditor: 'Schließen Sie den Editor für die Wiedergabe',
-    timecode: (frame, fps) => {
-      const sec = frame / fps
-      const min = Math.floor(sec / 60)
-      return `${String(min).padStart(2, '0')}:${(sec - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

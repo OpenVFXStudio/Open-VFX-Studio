@@ -41,11 +41,6 @@
 .agent-window-head > span {
   flex: 1;
 }
-.agent-window-mark {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--r-small);
-}
 .agent-window-head button.icon {
   width: 28px;
   height: 28px;
@@ -571,9 +566,9 @@ div.agent-option-more {
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid var(--tally-line);
+  border: 1px solid var(--field-line);
   border-radius: var(--r-card);
-  background: var(--tally-wash);
+  background: var(--field-bg);
 }
 .handed-text {
   font-weight: 600;

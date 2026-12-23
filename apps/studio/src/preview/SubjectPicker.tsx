@@ -10,6 +10,8 @@ import { clipValuesAt } from '@ovs/project/values'
 import { clipLength } from '@ovs/project/timemap'
 import { clipPoint, cancelPick, pickAt, trackPick, type PickPoint, type PickTarget } from '../vfx'
 import { placeStyle } from './player'
+import { shownSize } from '../shownSize'
+import { takesEscape } from './toolEscape'
 
 const r4 = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4
 const pct = (n: number) => `${Math.round(n * 1e6) / 1e4}%`
@@ -31,10 +33,10 @@ export function SubjectPicker() {
   useEffect(() => {
     void getMediaToken().then(setMt).catch(() => undefined)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && useStudio.getState().vfxPick) void cancelPick()
+      if (useStudio.getState().vfxPick && takesEscape(e)) void cancelPick()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
   // Each pick starts clean: the clicks of the last one (maybe on another clip) are not sent again. The same start
@@ -54,8 +56,9 @@ export function SubjectPicker() {
   const W = project.width
   const H = project.height
   // The picture's shape: the frame SAM got once it has loaded (a phone video's turn is in it), else the file's.
-  const aw = frameSize?.w ?? asset?.width ?? W
-  const ah = frameSize?.h ?? asset?.height ?? H
+  const file = shownSize(asset)
+  const aw = frameSize?.w ?? file?.w ?? W
+  const ah = frameSize?.h ?? file?.h ?? H
   // Where the clip is on the frame it picks on (its values there, at the frame the core takes: clamped to the clip),
   // with its flips: the frame shown is placed as the preview draws the clip and where a click lands, as the core's
   // vfx::geometry maps it, so what is clicked is what is picked. Shown whole (no fade) and unblended.

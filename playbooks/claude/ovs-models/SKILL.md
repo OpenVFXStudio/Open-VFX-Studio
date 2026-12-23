@@ -16,7 +16,8 @@ downloads. Music, voice and other kinds that are not image or video go through `
 1. **Ask.** Take the repository the user names (`org/name`). For a goal rather than a name, search with
    `find_models(capability, query)` (`"text-to-image"`, `"text-to-video"`). When OVS's model collection has one for it
    (`source: "verified"`), its connection is ready and picked for this PC's card: `install_model(id)`, no wiring; if it says
-   it was not tried on this kind of PC yet, tell the user. Write a connection only when none there fits. Else pick two or three candidates (downloads,
+   it was not tried on this kind of PC yet, tell the user. Answers come ten at a time (`more`, `page`), and without a
+   capability or query you get the jobs there are models for. Write a connection only when none there fits. Else pick two or three candidates (downloads,
    licence, size) and say why.
 2. **Look before downloading.** `inspect_model(repo)` reads metadata only, no weights: `connect`, `why`, `task`,
    `versions`, `best`, `license`, `commercial`, `gated`. It has already found the repository's smaller versions on
@@ -57,7 +58,8 @@ downloads. Music, voice and other kinds that are not image or video go through `
      with `write_family` (see "Writing a family").
    - `"cantRun"` (**Can't run here**): stop; see "When to stop".
 5. **Try it small.** Either tool may answer `waitingForUser`: OVS is asking the user in the studio; tell them what you
-   asked for and why, and wait. Then follow the install job (`get_status` lists jobs; `get_job(id, waitSec: 120)`).
+   asked for and why, and wait. Without `waitingForUser` it has started already (a yes was not needed, or the user lets
+   agents install without asking). Then follow the install job (`get_status` lists jobs; `get_job(id, waitSec: 120)`).
    Every install of a family OVS did not ship ends with a trial, one small run (256×256, 2 steps; a video 9 frames).
    The job's result says `trial`: `"ok"` or `"failed: <why>"`; for a family OVS made, `"skipped"` when the user
    stopped the trial (the install is kept). Your own family's job also says `works`; stopping its trial cancels the
@@ -195,7 +197,8 @@ downloads. Music, voice and other kinds that are not image or video go through `
   the example says; its other inputs (the prompt, a seed, your model's own settings) are used as given.
 
 Read the model card first (its pipeline, recommended steps, guidance and sizes) and apply its settings. Read how to
-use it too (the card's prompt section and examples, the maker's prompting guide) and pass that as `notes` to `write_family`
+use it too (the card's prompt section and examples, the maker's prompting guide: `read_model_docs({"repo": repo})` gives them
+whole, part by part; read those marked needed to the end) and pass that as `notes` to `write_family`
 (for a model from `install_hf_model`: `set_model_guide(model, notes)` once it is in): every agent gets the notes before it
 first uses the model. `get_guide("models")`, Notes on a model, says what to write. OVS asks the
 user before anything downloads or runs (`waitingForUser`; the code runs inside the OVS engine), and again after any

@@ -64,13 +64,36 @@ pub fn clip(id: &str, start: i64, len: i64) -> Value {
         "transform": transform()})
 }
 
+/// No test asks a real server.
+struct Offline;
+
+impl ovs_core::agent_install::Fetch for Offline {
+    fn get(&self, url: &str) -> std::io::Result<Vec<u8>> {
+        Err(std::io::Error::other(format!("offline: {url}")))
+    }
+}
+
 pub async fn core_in(home: &Path, project_dir: Option<PathBuf>) -> CoreHandle {
     let home = home.to_path_buf();
-    let opts = tokio::task::spawn_blocking(move || CoreOpts {
-        port: Some(0),
-        ovs_home: Some(home),
-        project_dir,
-        ..CoreOpts::default()
+    let opts = tokio::task::spawn_blocking(move || {
+        use ovs_core::server::{resolve_engine, resolve_families, resolve_recipes};
+        let models = ovs_core::models::Models::new(
+            resolve_recipes(),
+            resolve_engine(),
+            home.clone(),
+            ovs_core::process::real_spawner(),
+            Arc::new(Offline),
+            None,
+        )
+        .with_families_dir(resolve_families());
+        let models = Arc::new(models);
+        CoreOpts {
+            port: Some(0),
+            ovs_home: Some(home),
+            project_dir,
+            models: Some(models),
+            ..CoreOpts::default()
+        }
     })
     .await
     .unwrap();

@@ -5,6 +5,7 @@ import { useT } from '../i18n'
 import { useStudio, type StudioComment } from '../store'
 import { openTimeline, timelineName, timelinesOf } from '../timeline/timelines'
 import { EmptyState } from './EmptyState'
+import { timeCode } from '../timeline/time'
 
 /** Comments the agent still has to do: open, or with the agent and not done yet. */
 export const openComments = (comments: StudioComment[]): number => comments.filter((c) => c.status === 'pending' || c.status === 'sent').length
@@ -51,7 +52,7 @@ export function EditsPanel() {
           <li key={c.id} data-testid="edit-row" className={`row status-${c.status}`} onClick={() => go(c)}>
             <span className="row-head">
               <span className={`pill pill-${c.status}`}>{m.comments.status[c.status]}</span>
-              <span className="timecode">{m.preview.timecode(c.at, fps)}</span>
+              <span className="timecode">{timeCode(c.at, fps)}</span>
             </span>
             <span className="row-text">{c.text || m.comments.markOnly}</span>
             {c.status === 'resolved' && c.resolution && <span className="note">{c.resolution}</span>}

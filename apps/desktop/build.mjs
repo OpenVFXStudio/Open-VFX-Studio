@@ -1,12 +1,12 @@
 // Bundles the Electron main + preload (CJS, as Electron's sandboxed preload requires) into dist/.
 // The shell has no core code: it runs the Rust `ovs` binary as a child process (src/spawnCore.ts).
 import { build } from 'esbuild'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 await build({
-  entryPoints: { main: here('src/main.ts'), preload: here('src/preload.ts'), recorderPreload: here('src/recorderPreload.ts') },
+  entryPoints: { main: here('src/main.ts'), preload: here('src/preload.ts'), recorderPreload: here('src/recorderPreload.ts'), openingPreload: here('src/opening/preload.ts') },
   outdir: here('dist'),
   outExtension: { '.js': '.cjs' },
   bundle: true,
@@ -16,6 +16,10 @@ await build({
   external: ['electron'],
   logLevel: 'warning',
 })
+
+// The opening's page: a plain script, as a page from a file cannot load a module.
+await build({ entryPoints: { opening: here('src/opening/page.ts') }, outdir: here('dist'), bundle: true, platform: 'browser', format: 'iife', target: 'chrome140', minify: true, loader: { '.glsl': 'text' }, logLevel: 'warning' })
+copyFileSync(here('src/opening/page.html'), here('dist/opening.html'))
 
 // What the installer asks, in every language (src/installerWords.ts), as the NSIS file installer.nsh reads.
 const words = await build({ entryPoints: [here('src/installerWords.ts')], bundle: true, write: false, platform: 'node', format: 'esm' })

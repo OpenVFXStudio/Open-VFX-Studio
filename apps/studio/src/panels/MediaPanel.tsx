@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Asset, Marks } from '@ovs/project'
 import { assetUrl, getMediaToken, mediaUrl } from '../api'
 import { startAction } from '../actions'
-import { dropOps } from '../dropFiles'
+import { noteTile } from '../shownSize'
+import { dropOps, useFilesOver } from '../dropFiles'
 import { addToTimelineOps } from '../media'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
@@ -121,6 +122,7 @@ function useFirstTile(asset: Asset): { tile: Tile | null; waiting: boolean } {
       try {
         const mt = await getMediaToken()
         const meta = (await (await fetch(mediaUrl(thumbs.replace(/\.[^./]+$/, '.json'), mt))).json()) as { sheets: string[]; tileWidth: number; tileHeight: number; cols: number }
+        noteTile(thumbs, meta.tileWidth, meta.tileHeight)
         const sheet = meta.sheets[0]
         if (!live) return
         if (!sheet) return setDone(thumbs)
@@ -202,6 +204,7 @@ export function MediaPanel() {
   const project = useStudio((s) => s.project)
   const fps = project?.fps ?? 30
   const m = useT()
+  const over = useFilesOver((s) => s.over)
   const recordable = useCanRecord()
   // One recording at a time, as File › Record….
   const recordingBusy = useStudio((s) => isBusy(s.recording?.phase))
@@ -232,7 +235,7 @@ export function MediaPanel() {
 
   if (assets.length === 0)
     return (
-      <div className="media-empty">
+      <div className={over ? 'media-empty dropping' : 'media-empty'}>
         <EmptyState
           icon="media"
           text={m.media.empty}
@@ -249,7 +252,7 @@ export function MediaPanel() {
     )
 
   return (
-    <div className={heard ? 'swap-in media-lib finding' : 'swap-in media-lib'}>
+    <div className={`swap-in media-lib${heard ? ' finding' : ''}${over ? ' dropping' : ''}`}>
       {/* One quiet row on top: the ways in (Import, Record) side by side, the count across from them (DESIGN.md §5). */}
       <div className="media-head">
         <button type="button" onClick={() => void startAction('import')}>

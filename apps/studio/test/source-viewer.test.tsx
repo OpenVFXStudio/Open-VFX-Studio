@@ -44,6 +44,9 @@ it('in a narrow viewer the frame steps make room for Insert and Overwrite', () =
   expect([...document.querySelectorAll('.source-transport .step')].map((e) => e.getAttribute('aria-label'))).toEqual(['Previous frame', 'Next frame'])
   const narrow = /@container viewer \(max-width: 450px\) \{([\s\S]*?)\n\}/.exec(readFileSync(join(__dirname, '../src/styles/source.css'), 'utf8').replace(/\r/g, ''))
   expect(narrow?.[1]).toMatch(/\.source-transport \.step \{\s*display: none;/)
+  // viewer.css, read after it, gives .transport its columns: one class would lose, and a long time push Overwrite out.
+  expect(narrow?.[1]).toMatch(/\.transport\.source-transport \{\s*grid-template-columns: minmax\(0, 1fr\)/)
+  expect(document.querySelector('.source-transport .timecode')!.textContent).toBe('00:00:00:00')
 })
 
 describe('the file and the timeline take turns in the viewer', () => {
@@ -181,6 +184,16 @@ describe('marking a part', () => {
     expect([part.style.left, part.style.width]).toEqual(['25%', '75%'])
     expect(screen.getByTestId('media-part').style.left).toBe('25%')
     const grip = screen.getByRole('slider', { name: 'Mark in' })
+    // Pressed without being moved, each shows its own picture: the last one of the part for the out mark.
+    for (const [name, shown] of [['Mark out', marks()!.out * 30 - 1], ['Mark in', marks()!.in * 30]] as const) {
+      const was = marks()
+      const g = screen.getByRole('slider', { name })
+      at(3)
+      fireEvent.pointerDown(g, { button: 0, pointerId: 1 })
+      expect(useSource.getState().at, name).toBe(Math.round(shown))
+      fireEvent.pointerUp(g, { button: 0, pointerId: 1 })
+      expect(marks()).toEqual(was)
+    }
     fireEvent.keyDown(grip, { key: 'ArrowRight', shiftKey: true })
     fireEvent.keyUp(grip, { key: 'ArrowRight' })
     await waitFor(() => expect(Math.round(marks()!.in * 30)).toBe(235))

@@ -7,7 +7,8 @@ import { plainError } from '../errors'
 import { t as words, LANGUAGES, useT, type LangPref } from '../i18n'
 import { resolveLang, systemLanguages } from '../i18n/prefs'
 import { useStudio } from '../store'
-import { updatesBridge } from '../desktop'
+import { inDesktopApp, updatesBridge } from '../desktop'
+import { forgetKept, readKept, writeKept } from '../kept'
 import type { ThemePref } from '../theme'
 import { AccountSettings } from './AccountSettings'
 import { ModelSettings } from './ModelSettings'
@@ -222,6 +223,7 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
             ) : section === 'updates' ? (
               <Updates />
             ) : (
+              <>
               <Choices<ThemePref>
                 name="theme"
                 label={m.settings.theme}
@@ -233,6 +235,8 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
                 ]}
                 onPick={(v) => useStudio.getState().setTheme(v)}
               />
+              {inDesktopApp() && <OpeningChoice />}
+              </>
             )}
           </div>
         </div>
@@ -243,6 +247,30 @@ export function SettingsDialog({ onClose, initial = 'general' }: { onClose: () =
         </div>
       </div>
     </Backdrop>
+  )
+}
+
+/** Settings › Appearance: whether film winds into the window when OVS starts (the shell reads it: apps/desktop
+ *  src/opening). Without it the logo stands there while OVS loads. */
+const OPENING_KEY = 'ovs.openingAnimation'
+function OpeningChoice() {
+  const m = useT().settings
+  const [on, setOn] = useState(() => readKept(OPENING_KEY) !== 'off')
+  return (
+    <fieldset className="settings-field">
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => {
+            setOn(e.target.checked)
+            if (e.target.checked) forgetKept(OPENING_KEY)
+            else writeKept(OPENING_KEY, 'off')
+          }}
+        />
+        <span>{m.openingAnimation}</span>
+      </label>
+    </fieldset>
   )
 }
 

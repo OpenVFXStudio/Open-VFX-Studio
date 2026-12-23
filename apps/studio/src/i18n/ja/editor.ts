@@ -175,7 +175,8 @@ export const editorJa: Pick<Messages, Part> = {
 
   effects: {
     describeHint: 'どんな効果にするかをエージェントに伝えます',
-    describeNew: '新規エフェクト',
+    describeNew: 'エージェントで作成',
+    example: '例: 古いフィルムのような傷',
     moveToPlayheadHint: '再生ヘッドの位置に移動',
     title: 'エフェクト',
     add: 'エフェクトを追加',
@@ -199,7 +200,6 @@ export const editorJa: Pick<Messages, Part> = {
     inProject: 'このプロジェクト',
     loadingList: 'エフェクトを読み込み中…',
     listFailed: 'エフェクトを読み込めませんでした',
-    describe: '新しいエフェクトを説明…',
     describeDraft: (clip) => `クリップ「${clip}」に新しいエフェクトを作ってください: `,
     describeAny: '新しいエフェクトを作ってください: ',
     search: 'エフェクトを検索',
@@ -298,6 +298,8 @@ export const editorJa: Pick<Messages, Part> = {
   },
   drop: {
     noProject: '先にプロジェクトを開くか作成してから、ファイルをドロップしてください。',
+    leftOut: (names, more) => `使えないファイルです: ${names}${more ? ` ほか${more}件` : ''}。`,
+    folder: 'フォルダーではなく、中のファイルをドロップしてください。',
   },
 
   preview: {
@@ -324,11 +326,6 @@ export const editorJa: Pick<Messages, Part> = {
     mute: 'ミュート',
     unmute: 'ミュート解除',
     closeEditor: '再生するにはエディターを閉じてください',
-    timecode: (frame, fps) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {

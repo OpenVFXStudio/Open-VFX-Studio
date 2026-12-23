@@ -1,0 +1,18 @@
+{
+  "start": {
+    "frames": 29,
+    "seconds": 0.9667
+  },
+  "work": {
+    "frames": 120,
+    "seconds": 4
+  },
+  "stop": {
+    "frames": 43,
+    "seconds": 1.4333
+  },
+  "done": {
+    "frames": 28,
+    "seconds": 0.9333
+  }
+}

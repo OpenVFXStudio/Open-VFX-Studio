@@ -38,6 +38,13 @@ impl Drop for Tmp {
     }
 }
 
+/// The user lets agents install without asking (Settings › Models).
+pub async fn let_agents_install(core: &Core) {
+    let on = json!({ "installWithoutAsking": true });
+    let r = core.api("PUT", "/api/settings", Some(on)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
@@ -265,6 +272,8 @@ pub struct Boot {
     pub fetch: Option<std::sync::Arc<dyn ovs_core::agent_install::Fetch>>,
     /// OVS's playbooks folder (built-in effects; default the workspace's).
     pub playbooks: Option<PathBuf>,
+    /// When the pictures for the home screen are made.
+    pub pictures: Option<ovs_core::home_pictures::Pace>,
 }
 
 /// The home whose agent settings (`.claude.json`, `.codex`) this core writes.
@@ -307,6 +316,7 @@ impl Core {
             models: b.models,
             fetch: b.fetch,
             playbooks: b.playbooks,
+            pictures: b.pictures,
         })
         .await
         .unwrap();

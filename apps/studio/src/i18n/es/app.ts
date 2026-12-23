@@ -159,6 +159,7 @@ export const appEs = {
       install_addon: 'Pedir la instalación de un complemento',
       list_addons: 'Ver los complementos',
       inspect_model: 'Comprobar un modelo para este equipo',
+      read_model_docs: 'Leer los documentos de un modelo',
       write_family: 'Integrar un modelo',
       install_scene_package: 'Instalar un paquete para las escenas',
       get_scene_example: 'Mirar una escena de ejemplo',
@@ -319,6 +320,7 @@ export const appEs = {
       yourRequest: 'Tu petición',
       pasteRequest: 'Pega esto en tu agente.',
       requestDone: 'Borrar',
+      doRequests: 'Haz las peticiones que dejé en OVS.',
     },
   },
 
@@ -486,11 +488,6 @@ export const appEs = {
     mute: 'Silenciar',
     unmute: 'Activar sonido',
     closeEditor: 'Cierra el editor para reproducir',
-    timecode: (frame, fps) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {
@@ -825,6 +822,7 @@ export const appEs = {
     gpuMemory: 'La tarjeta gráfica se quedó sin memoria. Cierra otras apps que la usen e inténtalo de nuevo.',
     noAccess: 'Windows no dejó que OVS usara un archivo o una carpeta. Puede que otra app lo tenga abierto: ciérralo allí e inténtalo de nuevo.',
     code: {
+      NoUsableFiles: 'OVS no ha encontrado ningún vídeo, imagen o sonido que pueda leer.',
       NotThere: 'En este punto no hay ningún video debajo. Lleva el cabezal a donde se vean los dos.',
       TooLongToFollow: 'Es demasiado largo para seguirlo de una vez. Primero recorta el clip a dos minutos o menos.',
       StaleVersion: 'Esto cambió mientras tanto. Ahora ves lo más reciente: inténtalo de nuevo.',

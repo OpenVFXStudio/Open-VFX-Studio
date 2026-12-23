@@ -320,3 +320,24 @@ async fn a_file_in_the_place_of_another_is_made_anew_a_moved_one_is_not() {
     let third = made(&core, &v).await;
     assert_ne!(files_of(&third), files_of(&first));
 }
+
+/// The undo of an older relink would take the newer one back with it: it asks first, as with a clip.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_relink_is_not_undone_over_a_newer_one() {
+    let core = Core::boot().await;
+    let (_, folder, v, _) = shoot(&core).await;
+    let (one, two) = (folder.join("one.mp4"), folder.join("two.mp4"));
+    regraded(&folder.join("bars.mp4"), &one);
+    regraded(&one, &two);
+    relink(&core, &v, &one).await;
+    let h = core.get("/api/history").await.json();
+    let last = |e: &&Value| e["actor"]["name"] != "ovs-core";
+    let older = h["entries"].as_array().unwrap().iter().rfind(last).unwrap()["id"].clone();
+    relink(&core, &v, &two).await;
+    let path = project(&core).await["assets"][&v]["path"].clone();
+    let ask = json!({ "entryId": older, "actor": human() });
+    let r = core.post("/api/undo", ask).await.json();
+    let same = json!([format!("asset:{v}")]);
+    assert_eq!((&r["undone"], &r["conflicts"]), (&json!(0), &same), "{r}");
+    assert_eq!(project(&core).await["assets"][&v]["path"], path);
+}

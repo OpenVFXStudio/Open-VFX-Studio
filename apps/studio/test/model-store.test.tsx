@@ -212,6 +212,48 @@ describe('Model library', () => {
     await waitFor(() => expect(storeUrls().at(-1)).toContain('capability=segment'))
   })
 
+  it('says that the library is loading, not that nothing matches, while the first list is on its way', async () => {
+    const list = { generated: null, at: 0, leftOut: [] }
+    reply = () => ({ system: SYSTEM, cards: [], list: { ...list, coming: true } })
+    render(<ModelStore onClose={() => {}} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy())
+    expect(screen.queryByText('No models match.')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('Loading the model library')
+    reply = () => ({ system: SYSTEM, cards: [], list: { ...list, coming: false } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Commercial use' }))
+    await screen.findByText('No models match.')
+  })
+
+  it('OVS verified is a check that stays on from one kind of model to the next, not a place of its own', async () => {
+    reply = (url) => ({ system: SYSTEM, cards: url.includes('verifiedOnly=1') && url.includes('capability=music') ? [] : [card({ id: 'lama', name: 'LaMa' })] })
+    render(<ModelStore onClose={() => {}} />)
+    await screen.findAllByTestId('store-card')
+    expect(screen.queryByRole('tab', { name: 'OVS verified' })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'OVS verified' }))
+    await waitFor(() => expect(storeUrls().at(-1)).toContain('verifiedOnly=1'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Masks' }))
+    await waitFor(() => expect(storeUrls().at(-1)).toMatch(/capability=segment.*verifiedOnly=1/))
+
+    // None here: says so, and one click shows the others.
+    fireEvent.click(screen.getByRole('tab', { name: 'Music' }))
+    const empty = (await screen.findByText('No OVS verified model for this yet.')).closest('.empty-state') as HTMLElement
+    fireEvent.click(within(empty).getByRole('button', { name: 'Show all' }))
+    await waitFor(() => expect(storeUrls().at(-1)).not.toContain('verifiedOnly'))
+    expect((screen.getByRole('checkbox', { name: 'OVS verified' }) as HTMLInputElement).checked).toBe(false)
+  })
+
+  it("Hugging Face's own list has no such check: nothing there is verified", async () => {
+    render(<ModelStore onClose={() => {}} />)
+    await screen.findAllByTestId('store-card')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'OVS verified' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Hugging Face' }))
+    await waitFor(() => expect(storeUrls().at(-1)).toContain('source=hf'))
+    expect(storeUrls().at(-1)).not.toContain('verifiedOnly')
+    expect(screen.queryByRole('checkbox', { name: 'OVS verified' })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'All' }))
+    expect((screen.getByRole('checkbox', { name: 'OVS verified' }) as HTMLInputElement).checked).toBe(true)
+  })
+
   it('a Hugging Face result says under Details that OVS did not check it; a model with code asks first, then installs with allowCode', async () => {
     reply = (url) =>
       url.includes('source=hf')
@@ -407,8 +449,10 @@ describe('Model library', () => {
     await screen.findAllByTestId('store-card')
     const nav = screen.getByRole('tablist', { name: 'Model library sections' })
     for (const heading of ['Generate', 'VFX', 'Quality', 'Audio']) expect(nav.textContent).toContain(heading)
-    for (const tab of ['Images', 'Video', 'Sound', 'Masks', 'Background removal', 'Depth', 'Upscale', 'Video upscaling', 'Frame interpolation', 'Speech to text', 'Voice', 'Music'])
+    for (const tab of ['Images', 'Video', 'Sound', 'Masks', 'Background removal', 'Depth', 'Upscale', 'Smooth slow motion', 'Speech to text', 'Voice', 'Music'])
       expect(within(nav).getByRole('tab', { name: tab })).toBeTruthy()
+    // One row a job: not a second one for what Hugging Face calls it.
+    for (const twin of ['Video upscaling', 'Frame interpolation']) expect(within(nav).queryByRole('tab', { name: twin })).toBeNull()
     reply = () => ({ system: SYSTEM, cards: [] })
     fireEvent.click(within(nav).getByRole('tab', { name: 'Music' }))
     await waitFor(() => expect(storeUrls().some((u) => u.includes('capability=music'))).toBe(true))

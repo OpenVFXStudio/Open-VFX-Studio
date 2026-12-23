@@ -42,6 +42,9 @@ pub struct Notes {
     /// The documents that were read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<Source>,
+    /// What OVS knows of the reading behind them (never from the agent). None: saved before OVS gave the documents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<super::documents::Checked>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { agent, cleanupTmp, createProject, hasFfmpeg, human, skipUnless, startBinaryCore, tmpDir, until, type BinaryCore } from './harness.js'
@@ -156,7 +156,8 @@ describe('send to agent', () => {
       const seen = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
       const newSession = seen.find((s) => s.m.method === 'session/new')
       expect(path.resolve(newSession.m.params.cwd).toLowerCase()).toBe(path.resolve(dir).toLowerCase())
-      expect(path.resolve(newSession.cwd).toLowerCase()).toBe(path.resolve(dir).toLowerCase())
+      // A process says its folder without links (a Mac's temporary folder is behind one).
+      expect(realpathSync(newSession.cwd).toLowerCase()).toBe(realpathSync(dir).toLowerCase())
       expect(newSession.m.params.mcpServers[0]).toMatchObject({ name: 'ovs', args: ['mcp'] })
       const prompt = seen.find((s) => s.m.method === 'session/prompt').m.params.prompt[0].text
       expect(prompt).toContain('get_pending_edits')

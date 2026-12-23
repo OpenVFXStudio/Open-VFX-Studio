@@ -1,5 +1,6 @@
 // Deutsch. Terms and style: docs/i18n/de.md (Open-VFX-Studio-dev). The editor, generating and the agent are files of their own (de/).
 import type { Messages } from './en'
+import { homeDe } from './home'
 import { timelinesDe } from './timelines'
 import { agent } from './de/agent'
 import { editing } from './de/editing'
@@ -36,6 +37,7 @@ export const de: Messages = {
   projectSettings: projectDe,
   filters: filtersDe,
   noise: noiseDe,
+  home: homeDe,
   timelines: timelinesDe,
   voice: voiceDe,
   said: saidDe,
@@ -67,6 +69,7 @@ export const de: Messages = {
     system: 'System',
     dark: 'Dunkel',
     light: 'Hell',
+    openingAnimation: 'Startanimation',
     close: 'Schließen',
     developer: 'Entwicklung',
     developerMode: 'Entwicklermodus',
@@ -203,6 +206,7 @@ export const de: Messages = {
     gpuMemory: 'Der Speicher der Grafikkarte ist voll. Schließen Sie andere Apps, die sie verwenden, und versuchen Sie es dann erneut.',
     noAccess: 'Windows lässt OVS nicht auf eine Datei oder einen Ordner zugreifen. Vielleicht ist die Datei in einer anderen App geöffnet: Schließen Sie sie dort und versuchen Sie es erneut.',
     code: {
+      NoUsableFiles: 'Darin ist kein Video, Bild oder Ton, den OVS lesen kann.',
       NotThere: 'An dieser Stelle liegt kein Video darunter. Setzen Sie den Abspielkopf dorthin, wo beide zu sehen sind.',
       TooLongToFollow: 'Das ist zu lang, um es auf einmal zu verfolgen. Kürzen Sie den Clip zuerst auf höchstens zwei Minuten.',
       StaleVersion: 'Dies wurde inzwischen geändert. Jetzt sehen Sie den neuesten Stand: Versuchen Sie es erneut.',

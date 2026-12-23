@@ -24,15 +24,17 @@ import { plainError } from '../errors'
 import { effectWords } from '../cardWords'
 import { refreshEffectCatalog, useEffectCatalog, type EffectCard, type EffectCatalog } from '../effectCatalog'
 import { useT } from '../i18n'
-import { assetName } from '../media'
+import { effectRequest } from '../effectAdd'
 import { HUMAN, useStudio } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { isCutCard } from '../timeline/cutPages'
+import { MakeLine } from './agent/MakeLine'
 import { ColourField } from './ColourField'
 import { KeyedRow } from './KeyedRow'
 import { PageEffectSettings } from './PageEffectSettings'
+import { timeCode } from '../timeline/time'
 
 type Kind = PresetEffect['effect']
 type Settings = PresetEffect['settings']
@@ -181,12 +183,8 @@ export function EffectsList(p: EffectsListProps) {
     const now = latest()
     if (now) write(now, [...(now.effects ?? []), { id: newId('fx'), effect: answer.path as PageEffect['effect'], on: true, settings: headerDefaults(answer.header.settings) }])
   }
-  const describe = () => {
-    const st = useStudio.getState()
-    if (p.item.type !== 'clip') return
-    const asset = st.project?.assets[p.item.asset]
-    st.askAgent(m.describeDraft(asset ? assetName(asset) : p.item.asset))
-  }
+  /** The clip a new effect is being asked for (Make with agent): its line shows under the heading. */
+  const [asking, setAsking] = useState<string | null>(null)
   const keep = async (fx: PageEffect, title: string) => {
     try {
       await api.post('/api/effects/keep', { path: fx.effect, actor: HUMAN })
@@ -283,6 +281,17 @@ export function EffectsList(p: EffectsListProps) {
           {m.add}
         </button>
       </div>
+      {asking === p.item.id && p.item.type === 'clip' && (
+        <MakeLine
+          label={m.describeHint}
+          example={m.example}
+          request={(what) => effectRequest(p.item as ClipItem, what)}
+          onClose={() => {
+            setAsking(null)
+            addRef.current?.focus()
+          }}
+        />
+      )}
       {list.length > 0 && (
         <ul className="fx-list" ref={listRef}>
           {list.map((fx, i) => {
@@ -456,8 +465,8 @@ export function EffectsList(p: EffectsListProps) {
     </>
   )
 
-  /** Add effect's items: Built in (presets and built-in pages, by title), Kept, In this project, then Describe a new
-   *  effect… after a line. Until the catalog is read (or when it cannot be), the presets and one greyed line. */
+  /** Add effect's items: Built in (presets and built-in pages, by title), Kept, In this project, then Make with
+   *  agent after a line. Until the catalog is read (or when it cannot be), the presets and one greyed line. */
   function addItems(): MenuItem[] {
     const byTitle = (a: MenuItem, b: MenuItem) => a.label.localeCompare(b.label, lang)
     const page = (c: EffectCard): MenuItem => ({ id: c.use, label: effectWords(c, lang).title, run: () => void addPage(c) })
@@ -474,7 +483,7 @@ export function EffectsList(p: EffectsListProps) {
       ...(catalog ? [] : [{ id: 'catalog', label: catalogError ? m.listFailed : m.loadingList, disabled: true, run: () => undefined }]),
       ...head(kept, m.kept),
       ...head(mine, m.inProject),
-      { id: 'describe', label: m.describe, separatorBefore: true, run: describe },
+      { id: 'describe', label: m.describeNew, separatorBefore: true, run: () => setAsking(p.item.id) },
     ]
   }
 
@@ -485,7 +494,7 @@ export function EffectsList(p: EffectsListProps) {
     const lo = minFrames(fx.effect)
     // A clip with speed may never show the effect's start (null): it then says on which side of the clip it is.
     const startFrame = itemTimelineFrame(p.item, s.at)
-    const start = startFrame === null ? null : t.preview.timecode(startFrame, p.fps)
+    const start = startFrame === null ? null : timeCode(startFrame, p.fps)
     const before = reversed ? s.at > p.range.to : s.at < p.range.from
     return (
       <>

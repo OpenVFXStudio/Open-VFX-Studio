@@ -51,10 +51,11 @@ pub async fn render_still(o: FrameReq, clear: bool) -> ApiResult<Vec<u8>> {
     render_as(o, View::Kept { clear }, &["-c:v", "png", "-f", "image2"]).await
 }
 
-/// What a frame is made for: a look now (from the proxies, at most 3840 wide), or a file to keep.
+/// What frames are made for: a look now (from the proxies, at most 3840 wide), the same as a video, or a file to keep.
 #[derive(Clone, Copy, PartialEq)]
 enum View {
     Quick,
+    Moving,
     Kept { clear: bool },
 }
 
@@ -69,9 +70,35 @@ pub async fn render_frame_rgb(o: FrameReq) -> ApiResult<Vec<[u8; 3]>> {
     Ok(raw.as_chunks::<3>().0.to_vec())
 }
 
+/// `frames` frames from `o.at` on, as a small WebM without sound: from the proxies, at most 30 frames a second. The file is
+/// in the folder it comes with, and goes with it.
+pub(crate) async fn render_loop(
+    o: FrameReq,
+    frames: i64,
+) -> ApiResult<(ovs_media::TempDir, PathBuf)> {
+    // Two threads: nobody waits for it.
+    let code = "-c:v libvpx-vp9 -crf 34 -b:v 3M -deadline good -cpu-used 5 -row-mt 1 -threads 2 -g 60 -an -f webm";
+    let code: Vec<&str> = code.split(' ').collect();
+    Box::pin(draw(o, View::Moving, frames.max(1), &code)).await
+}
+
 /// The frame as ffmpeg writes it with these output options.
-async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8>> {
-    let quick = view == View::Quick;
+async fn render_as(o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8>> {
+    let (_scratch, out) = Box::pin(draw(o, view, 1, output)).await?;
+    tokio::fs::read(&out)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+/// Draws `frames` frames from `o.at` on into a file of its own folder. Large: its callers box it, or it fills the stack of
+/// a thread that is some calls deep.
+async fn draw(
+    mut o: FrameReq,
+    view: View,
+    frames: i64,
+    output: &[&str],
+) -> ApiResult<(ovs_media::TempDir, PathBuf)> {
+    let quick = !matches!(view, View::Kept { .. });
     let clear = view == View::Kept { clear: true };
     o.state = o.state.shaped(&o.sequence_id);
     let project = &o.state.project;
@@ -80,22 +107,35 @@ async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Ve
         return Err(ApiError::invalid("at must be a frame number >= 0"));
     }
     let want = match view {
-        View::Quick => o.width.unwrap_or(project.width.min(1920)).min(3840),
+        View::Quick | View::Moving => o.width.unwrap_or(project.width.min(1920)).min(3840),
         View::Kept { .. } => project.width,
     };
     let (width, height) = size_at(project, want);
     let range = Range {
         start: o.at,
-        end: o.at + 1,
+        end: o.at + frames,
     };
     let dir_str = o.project_dir.to_string_lossy().into_owned();
     let mut layers = resolve_timeline(&o.state, &o.sequence_id, range, &dir_str)
         .map_err(|e| ApiError::invalid(e.to_string()))?;
     layers.retain(|l| l.kind != LayerKind::Audio);
 
-    // R37: each scene renders only the one frame shown (single-frame path), laid out at the project size and scaled
+    // R37: each scene renders only the frames shown (single-frame path), laid out at the project size and scaled
     // to the output width, so a 640 px capture shows the same composition as a full-size render.
     let mut scene_files: HashMap<String, String> = HashMap::new();
+    // From which frame of a scene to which its file goes: it may be shown twice (its sequence is there twice).
+    let shown = |in_sec: f64, l: &(i64, i64)| {
+        let from = js_round(in_sec * fps).max(0.0) as i64;
+        (from, from + (l.1 - l.0).max(1))
+    };
+    let mut parts: HashMap<String, (i64, i64)> = HashMap::new();
+    for l in &layers {
+        if let LayerSource::Scene { in_sec, .. } = &l.source {
+            let (a, b) = shown(*in_sec, &(l.start, l.end));
+            let p = parts.entry(l.item_id.clone()).or_insert((a, b));
+            *p = (p.0.min(a), p.1.max(b));
+        }
+    }
     for l in layers.iter_mut() {
         let LayerSource::Scene {
             scene,
@@ -106,8 +146,13 @@ async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Ve
         else {
             continue;
         };
-        let scene_frame = js_round(*in_sec * fps).max(0.0) as i64;
-        let duration = duration_frames.unwrap_or(0).max(scene_frame + 1);
+        let (from, to) = parts[&l.item_id];
+        // The file starts at `from`.
+        *in_sec = (js_round(*in_sec * fps).max(0.0) as i64 - from) as f64 / fps;
+        if scene_files.contains_key(&l.item_id) {
+            continue;
+        }
+        let duration = duration_frames.unwrap_or(0).max(to);
         let mut req = SceneRenderReq::new(
             &o.project_dir,
             scene.clone(),
@@ -119,12 +164,11 @@ async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Ve
         req.props = Value::Object(props.clone());
         (req.out_width, req.out_height) =
             ovs_render::scene::scene_draw_size(&l.transform, (width as u32, height as u32));
-        req.start_frame = scene_frame as u32;
-        req.frames = Some(1);
+        req.start_frame = from as u32;
+        req.frames = Some((to - from) as u32);
         req.runtime_js = Some(o.scene_runtime.clone());
         let r = render_scene(req).await?;
         scene_files.insert(l.item_id.clone(), r.out_file.to_string_lossy().into_owned());
-        *in_sec = 0.0; // the file starts at that frame
     }
 
     // Clips with page effects show the frame their pages draw: from the effect cache, or drawn now through the
@@ -203,19 +247,26 @@ async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Ve
         .await
         .map_err(|e| ApiError::internal(e.to_string()))??;
     // Gone with everything in it, also when nobody waits for the frame any more.
-    let scratch = ovs_media::TempDir::new_in(&o.project_dir.join("cache").join("frames"), "frame")
+    let scratch = ovs_media::cache_of(&o.project_dir).join("frames");
+    let scratch = ovs_media::TempDir::new_in(&scratch, "frame")
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
     let script = scratch.path().join("graph.txt");
     let out = scratch.path().join("frame.png");
-    let filter = format!(
-        "{};{}{},format={},{}[still]",
-        g.filter,
-        g.video_out,
-        ovs_render::compose::matrix::READ,
-        if clear { "rgba" } else { "rgb24" },
-        ovs_media::UNLABELLED
-    );
+    let last = match view {
+        // The picture is BT.709 already.
+        View::Moving => {
+            let rate = fps / (fps / 30.0).ceil().max(1.0);
+            format!("fps={rate},format=yuv420p,{}", ovs_media::TAG_709)
+        }
+        _ => format!(
+            "{},format={},{}",
+            ovs_render::compose::matrix::READ,
+            if clear { "rgba" } else { "rgb24" },
+            ovs_media::UNLABELLED
+        ),
+    };
+    let filter = format!("{};{}{last}[still]", g.filter, g.video_out);
     // Not flushed: scratch of one frame.
     tokio::fs::write(&script, filter.as_bytes())
         .await
@@ -234,12 +285,12 @@ async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Ve
     args.extend(ovs_render::compose::graph::input_args(&g.inputs));
     args.push("-/filter_complex".into());
     args.push(script.clone().into_os_string());
-    for a in ["-map", "[still]", "-frames:v", "1"].iter().chain(output) {
-        args.push(a.into());
+    args.extend(["-map", "[still]"].map(OsString::from));
+    if view != View::Moving {
+        args.extend(["-frames:v", "1"].map(OsString::from));
     }
+    args.extend(output.iter().map(OsString::from));
     args.push(out.clone().into_os_string());
     ovs_media::run(&ffmpeg, &args, ovs_media::RunOpts::default()).await?;
-    tokio::fs::read(&out)
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))
+    Ok((scratch, out))
 }

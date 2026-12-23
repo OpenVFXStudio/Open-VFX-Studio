@@ -294,7 +294,8 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
 
   effects: {
     describeHint: '告訴 AI 代理你想要的特效',
-    describeNew: '新特效',
+    describeNew: '請 AI 代理製作',
+    example: '例如：像老電影一樣的刮痕',
     moveToPlayheadHint: '移到播放磁頭處',
     title: '特效',
     add: '加入特效',
@@ -318,7 +319,6 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     inProject: '這個專案',
     loadingList: '正在載入特效…',
     listFailed: '無法讀取特效',
-    describe: '描述新的特效…',
     describeDraft: (clip) => `為片段「${clip}」製作一個新特效：`,
     describeAny: '製作一個新特效：',
     search: '搜尋特效',

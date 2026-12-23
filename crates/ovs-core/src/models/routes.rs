@@ -4,6 +4,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
+use super::allowed::or_ask;
 use super::{again, generate, install, status_json};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::JobSpec;
@@ -25,6 +26,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/models/store", get(store_list))
         .route("/api/models/hf/install", post(hf_install))
         .route("/api/models/hf/inspect", get(hf_inspect))
+        .route("/api/models/documents", get(documents))
+        .route("/api/models/documents/text", get(document))
         .route("/api/models/registry/refresh", post(registry_refresh))
         .route("/api/models/approvals", get(approvals))
         .route("/api/models/approvals/{id}", post(decide))
@@ -196,9 +199,8 @@ async fn addons_install(State(app): State<AppState>, Body(b): Body) -> J {
         family: f.str("family")?,
     };
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
-    let job =
-        super::addon_install::install_addon(app.models.clone(), &app.svc, req, &actor).await?;
-    Ok(Json(json!(job)))
+    let done = super::addon_install::install_addon(app.models.clone(), &app.svc, req, &actor).await;
+    Ok(Json(json!(or_ask(&app, done).await?)))
 }
 
 /// Only the user adds or removes add-ons themselves: an agent asks to install one instead.
@@ -291,7 +293,7 @@ async fn hf_install(State(app): State<AppState>, Body(b): Body) -> J {
     let version = f.opt_str("version")?;
     let allow = f.opt_bool("allowCode")?.unwrap_or(false);
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
-    let job = super::store::hf_install(
+    let done = super::store::hf_install(
         app.models.clone(),
         &app.svc,
         &repo,
@@ -300,8 +302,8 @@ async fn hf_install(State(app): State<AppState>, Body(b): Body) -> J {
         None,
         version.as_deref(),
     )
-    .await?;
-    Ok(Json(json!(job)))
+    .await;
+    Ok(Json(json!(or_ask(&app, done).await?)))
 }
 
 /// `?repo=org/name` → the repository inspected for this PC: `{repo, connect, why, task, versions, best, license,
@@ -321,6 +323,49 @@ async fn hf_inspect(State(app): State<AppState>, uri: axum::http::Uri) -> J {
     Ok(Json(json!(i)))
 }
 
+/// `?model=` or `?repo=` → `{documents: [{url, title, needed, characters?, left?}]}`: what its makers wrote about using it
+/// ([`super::documents`]).
+async fn documents(State(app): State<AppState>, uri: axum::http::Uri) -> J {
+    let q = crate::routes::Query::of(&uri);
+    let repo = match q.get("model")?.filter(|m| !m.is_empty()) {
+        Some(id) => {
+            let r = app
+                .models
+                .recipe(&id)
+                .or_else(|| super::agent::next_recipe(&app.models.paths, &id).map(|(r, _)| r))
+                .ok_or_else(|| ApiError::not_found(format!("model {id} not found")))?;
+            match super::makers_repo(&r) {
+                Some(r) => r.to_string(),
+                None => return Ok(Json(json!({ "documents": [] }))),
+            }
+        }
+        None => q.get("repo")?.unwrap_or_default(),
+    };
+    if !super::store::plain_repo(&repo) {
+        return Err(ApiError::invalid(format!(
+            "{repo:?} is not a Hugging Face model id (org/name)"
+        )));
+    }
+    let docs = app.models.documents(&repo).await;
+    let docs =
+        docs.map_err(|e| ApiError::new(axum::http::StatusCode::BAD_GATEWAY, "HubUnavailable", e))?;
+    Ok(Json(json!({ "documents": app.models.shown(&docs) })))
+}
+
+/// `?url=&part=` → one part of a document as it stands: `{url, part, parts, text, left}`.
+async fn document(State(app): State<AppState>, uri: axum::http::Uri) -> J {
+    let q = crate::routes::Query::of(&uri);
+    let url = q.get("url")?.unwrap_or_default();
+    let part = match q.get("part")?.filter(|p| !p.is_empty()) {
+        None => 1,
+        Some(p) => p
+            .parse()
+            .map_err(|_| ApiError::invalid("part: a number from 1"))?,
+    };
+    let given = app.models.document(&url, part).await;
+    Ok(Json(json!(given.map_err(ApiError::invalid)?)))
+}
+
 /// The agents' install requests waiting for the user: `{approvals: [...]}`.
 async fn approvals(State(app): State<AppState>) -> J {
     Ok(Json(
@@ -331,33 +376,14 @@ async fn approvals(State(app): State<AppState>) -> J {
 /// `{approve}` → the install job when approved, else `{declined: true}`.
 async fn decide(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
     let approve = Fields::of(&b)?.opt_bool("approve")?.unwrap_or(false);
-    let package = app
-        .models
-        .approvals
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|a| a.id == id && a.kind == "scenePackage")
-        .cloned();
-    if let Some(a) = package {
-        // A yes that cannot start yet (no project) keeps the request, so the user can answer it again.
-        let answer = if approve {
-            json!(crate::scene_packages::approved(&app, &a)?)
-        } else {
-            json!({ "declined": true })
-        };
-        app.models.approvals.lock().unwrap().retain(|x| x.id != id);
-        super::store::announce_approvals(&app.models, &app.svc);
-        return Ok(Json(answer));
-    }
-    match super::store::decide_approval(app.models.clone(), &app.svc, &id, approve).await? {
+    match super::allowed::answer(&app, &id, approve).await? {
         Some(job) => Ok(Json(json!(job))),
         None => Ok(Json(json!({ "declined": true }))),
     }
 }
 
 /// The `notes` of a model being written, checked against its recipe's inputs before anything else happens.
-fn notes_given(
+async fn notes_given(
     app: &AppState,
     b: &Value,
 ) -> Result<Option<(String, super::notes::Notes)>, ApiError> {
@@ -374,7 +400,9 @@ fn notes_given(
         .collect();
     let now = super::notes::read(&app.models.paths, &id);
     let n = super::notes::patched(now, given, &inputs).map_err(ApiError::invalid)?;
-    Ok(Some((id, n)))
+    let repo = r["files"][0]["repo"].as_str();
+    let repo = repo.filter(|r| super::store::plain_repo(r));
+    Ok(Some((id, app.models.check_notes(repo, n).await.0)))
 }
 
 /// Saves them once the model was taken: its job started, or the user is asked.
@@ -394,6 +422,25 @@ fn save_notes<T>(
     }
 }
 
+/// What a model being written answers: its job, with the `note` to pass on.
+async fn submitted(
+    app: &AppState,
+    done: Result<(crate::jobs::Job, Option<String>), ApiError>,
+) -> J {
+    let (done, note) = match done {
+        Ok((job, note)) => (Ok(job), note.map(Value::String)),
+        Err(e) => {
+            let note = e.fields.as_deref().and_then(|f| f.get("note")).cloned();
+            (Err(e), note)
+        }
+    };
+    let mut v = json!(or_ask(app, done).await?);
+    if let Some(n) = note {
+        v["note"] = n;
+    }
+    Ok(Json(v))
+}
+
 /// `write_model`: `{recipe, adapter, example, notes?, actor}` → the install-and-try job, or 409 `NeedsApproval` (the user is
 /// asked first), `Stopped`, `NeedsAccount`; 400 `Invalid` with what to fix.
 async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
@@ -406,7 +453,7 @@ async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
         .cloned()
         .unwrap_or_default();
     let recipe = b.get("recipe").cloned().unwrap_or(Value::Null);
-    let notes = notes_given(&app, &b)?;
+    let notes = notes_given(&app, &b).await?;
     let s = super::agent::Submitted {
         recipe,
         adapter,
@@ -414,12 +461,7 @@ async fn write_model(State(app): State<AppState>, Body(b): Body) -> J {
     };
     let done = super::agent::submit(app.models.clone(), &app.svc, s, &actor).await;
     save_notes(&app, notes, &done)?;
-    let done = done?;
-    let mut v = json!(done.job);
-    if let Some(n) = done.note {
-        v["note"] = json!(n);
-    }
-    Ok(Json(v))
+    submitted(&app, done.map(|d| (d.job, d.note))).await
 }
 
 /// `write_family`: `{family, familyPy, recipe, example, notes?, actor}` → the install-and-trial job, or 409 `NeedsApproval`
@@ -433,7 +475,7 @@ async fn write_family(State(app): State<AppState>, Body(b): Body) -> J {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let notes = notes_given(&app, &b)?;
+    let notes = notes_given(&app, &b).await?;
     let s = super::agent_family::FamilySubmitted {
         family: b.get("family").cloned().unwrap_or(Value::Null),
         family_py,
@@ -442,12 +484,7 @@ async fn write_family(State(app): State<AppState>, Body(b): Body) -> J {
     };
     let done = super::agent_family::submit(app.models.clone(), &app.svc, s, &actor).await;
     save_notes(&app, notes, &done)?;
-    let done = done?;
-    let mut v = json!(done.job);
-    if let Some(n) = done.note {
-        v["note"] = json!(n);
-    }
-    Ok(Json(v))
+    submitted(&app, done.map(|d| (d.job, d.note))).await
 }
 
 async fn list(State(app): State<AppState>) -> J {
@@ -476,12 +513,12 @@ async fn list(State(app): State<AppState>) -> J {
 /// ([`super::notes`]).
 async fn set_guide(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
     let given = b.get("notes").cloned().unwrap_or(Value::Null);
-    match app.models.set_notes(&id, &given) {
+    match app.models.set_notes(&id, &given).await {
         Err(None) => Err(ApiError::not_found(format!("model {id} not found"))),
         Err(Some(e)) => Err(ApiError::invalid(e)),
-        Ok(n) => Ok(Json(
-            json!({ "model": id, "promptNotes": n.prompting, "notes": n }),
-        )),
+        Ok((n, odd)) => Ok(Json(json!({
+            "model": id, "promptNotes": n.prompting, "notes": n, "notQuoted": odd,
+        }))),
     }
 }
 
@@ -510,10 +547,12 @@ async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body
     let r = m
         .recipe(&id)
         .ok_or_else(|| crate::errors::ApiError::not_found(format!("model {id} not found")))?;
-    super::store::check_install(&m, &app.svc, &r, &actor).await?;
-    super::collection::check_install(&m, &app.svc, &r, &actor, untried == Some(true))?;
-    let job = super::collection::start_install(m, &app.svc, r);
-    Ok(Json(json!(job)))
+    let checked = match super::store::check_install(&m, &r, &actor).await {
+        Ok(()) => super::collection::check_install(&m, &r, &actor, untried == Some(true)),
+        no => no,
+    };
+    let done = checked.map(|()| super::collection::start_install(m, &app.svc, r));
+    Ok(Json(json!(or_ask(&app, done).await?)))
 }
 
 async fn remove_model(State(app): State<AppState>, Path(id): Path<String>) -> J {

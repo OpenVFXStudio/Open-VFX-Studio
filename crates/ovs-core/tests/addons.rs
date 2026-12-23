@@ -404,8 +404,9 @@ fn publish(site: &Site, ids: &[&str], blocked: &[&str], tamper: bool, with_addon
     .to_string()
     .into_bytes();
     files.insert("/reg-a/recipe.json".into(), recipe.clone());
-    let mut index = json!({"version": 1, "generated": "2026-12-10T00:00:00.000Z",
-        "recipes": [{"id": "reg-a", "files": [{"path": "recipe.json", "sha256": digest(&recipe)}]}]});
+    let card: Value = serde_json::from_slice(&recipe).unwrap();
+    let mut index = json!({"version": 3, "generated": "2026-12-10T00:00:00.000Z",
+        "recipes": [{"id": "reg-a", "card": card, "files": [{"path": "recipe.json", "sha256": digest(&recipe)}]}]});
     if with_addons {
         let mut entries = vec![];
         for (n, id) in ids.iter().enumerate() {
@@ -448,6 +449,7 @@ async fn registry_index_with_addons_and_blocked_verifies() {
     let site = Arc::new(Site(Default::default()));
     let m = models_with(&tmp, site.clone());
     let k = key().verifying_key().to_bytes();
+    m.use_registry_key(k);
 
     publish(&site, &["lcm", "pixel"], &["e"], false, true);
     ovs_core::models::registry::refresh_with_key(&m, "https://reg.test", &k)
@@ -459,7 +461,7 @@ async fn registry_index_with_addons_and_blocked_verifies() {
     assert!(m.recipes().iter().any(|r| r.id == "reg-a"));
 
     // A changed add-on file: the whole list is ignored (recipes, add-ons and blocked hashes stay as they were).
-    publish(&site, &["lcm", "other"], &["f"], true, true);
+    publish(&site, &["other", "lcm"], &["f"], true, true);
     let e = ovs_core::models::registry::refresh_with_key(&m, "https://reg.test", &k)
         .await
         .unwrap_err();

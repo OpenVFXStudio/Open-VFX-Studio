@@ -111,12 +111,13 @@ fn clip_of(s: &Timeline, seq: &str, id: &str) -> ApiResult<ClipItem> {
     }
 }
 
-/// The picture of `clip` alone `t` frames after its start, as raw rgb24: its colour as it is in `clip`, without its
-/// place, mask and effects.
+/// The picture of `clip` of the sequence `on` alone, `t` frames after its start, as raw rgb24: its colour as it is in
+/// `clip`, without its place, mask and effects.
 async fn picture(
     app: &AppState,
     dir: &std::path::Path,
     s: &Timeline,
+    on: &str,
     clip: &ClipItem,
     t: i64,
 ) -> ApiResult<Vec<[u8; 3]>> {
@@ -139,24 +140,20 @@ async fn picture(
             (project.width, project.height) = (w, h);
         }
     }
-    let main = project.main_sequence.clone();
-    let mut seq = s.sequences[&main].clone();
+    // The main one of a project of its own: another may be, and need not have a video track.
+    project.main_sequence = on.into();
+    project.sequence_ids = vec![on.into()];
+    let mut seq = s.sequences[on].clone();
     seq.size = None;
     seq.tracks.retain(|t| t.kind == TrackKind::Video);
     seq.tracks.truncate(1);
     let Some(track) = seq.tracks.first_mut() else {
-        return Err(ApiError::invalid("the project has no video track"));
+        return Err(ApiError::invalid("the timeline has no video track"));
     };
     (track.muted, track.solo) = (false, false);
     track.items = vec![Item::Clip(c)];
     app.svc
-        .frame_rgb(
-            dir,
-            Arc::new(Timeline::new(project, vec![seq])),
-            &main,
-            t,
-            320,
-        )
+        .frame_rgb(dir, Arc::new(Timeline::new(project, vec![seq])), on, t, 320)
         .await
 }
 
@@ -211,8 +208,8 @@ async fn match_clip(State(app): State<AppState>, Body(b): Body) -> J {
         }
         _ => None,
     };
-    let mine = picture(&app, &dir, &s, &c, ct).await?;
-    let theirs = picture(&app, &dir, &s, &r, rt).await?;
+    let mine = picture(&app, &dir, &s, &seq, &c, ct).await?;
+    let theirs = picture(&app, &dir, &s, &seq, &r, rt).await?;
     let wheels = blocking(move || Ok(matching::fit(&mine, &theirs, &after, lut.as_ref()))).await?;
     let color: Map<String, Value> = WHEEL_KEYS
         .iter()

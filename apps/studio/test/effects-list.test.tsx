@@ -137,8 +137,8 @@ describe('Effects list', () => {
     fireEvent.click(within(effects()).getByRole('button', { name: 'Add effect' }))
     const menu = screen.getByRole('menu', { name: 'Add effect' })
     // Built in (presets and built-in pages, by title), Kept, In this project (not the copy of a built-in, not one
-    // whose header has an error), then Describe a new effect….
-    await waitFor(() => expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Flash', 'Glitch', 'Push-in', 'Shake', 'Vignette', 'Zoom punch', 'Soft glow', 'Ripple', 'Describe a new effect…']))
+    // whose header has an error), then Make with agent.
+    await waitFor(() => expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Flash', 'Glitch', 'Push-in', 'Shake', 'Vignette', 'Zoom punch', 'Soft glow', 'Ripple', 'Make with agent']))
     expect([...menu.querySelectorAll('.menu-heading')].map((h) => h.textContent)).toEqual(['Built in', 'Kept', 'In this project'])
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Shake' }))
     await waitFor(() => expect(applied).toHaveLength(1))
@@ -191,7 +191,7 @@ describe('Effects list', () => {
     expect((within(rows[1]!).getByLabelText('Colour') as HTMLInputElement).value).toBe('#ffffff')
     expect(within(rows[0]!).queryByLabelText('Colour')).toBeNull()
     // Where it starts, on the timeline (key frame 60 is timeline frame 130).
-    expect(within(rows[0]!).getByRole('button', { name: /^Starts at/ }).textContent).toContain('(f130)')
+    expect(within(rows[0]!).getByRole('button', { name: /^Starts at/ }).textContent).toContain('00:00:04:10')
   })
 
   it('changing strength asks for new channels and sends one edit', async () => {
@@ -370,7 +370,7 @@ describe('Effects list', () => {
     patchItem('clipB', { speed: 2, speedFrom: 30, duration: 150, out: 329, effects: [SHAKE] })
     render(<PropertiesPanel />)
     const start = screen.getByRole('button', { name: /^Starts at/ })
-    expect(start.textContent).toContain('(f115)')
+    expect(start.textContent).toContain('00:00:03:25')
     fireEvent.click(start)
     expect(useStudio.getState().playhead).toBe(115)
     cleanup()
@@ -436,7 +436,7 @@ describe('Effects list', () => {
 })
 
 // Stage 3 (Task 15 of Open-VFX-Studio-dev plans/2026-12-18-effect-pages): page effects in the same list; Add effect
-// lists built-in, kept and project effects (GET /api/effects) and "Describe a new effect…".
+// lists built-in, kept and project effects (GET /api/effects) and "Make with agent".
 describe('Page effects in the list', () => {
   const PAGE: PageEffect = { id: 'p1', effect: 'effects/물결.html', on: true, settings: {} }
   const openAdd = async () => {
@@ -501,16 +501,19 @@ describe('Page effects in the list', () => {
     expect(applied).toEqual([])
   })
 
-  it('"Describe a new effect…" opens the agent with a draft naming the clip', async () => {
-    const ask = vi.fn()
-    useStudio.setState({ askAgent: ask })
+  it('"Make with agent" asks what it should be, and the request names the clip', async () => {
+    // No agent can start here (no command): the request waits in the message box.
+    useStudio.setState({ agentSettings: { agent: 'custom', talk: 'here', customCommand: null } as never })
     render(<PropertiesPanel />)
     const menu = await openAdd()
-    const describe = within(menu).getByRole('menuitem', { name: 'Describe a new effect…' })
+    const describe = within(menu).getByRole('menuitem', { name: 'Make with agent' })
     // After a line, at the end.
     expect(describe.previousElementSibling?.getAttribute('role')).toBe('separator')
     fireEvent.click(describe)
-    expect(ask).toHaveBeenCalledWith('Make a new effect for the clip "한 글.mp4": ')
+    const line = await screen.findByRole('textbox', { name: 'Tell the agent what it should do' })
+    fireEvent.change(line, { target: { value: 'old film' } })
+    fireEvent.submit(line.closest('form')!)
+    await waitFor(() => expect(useStudio.getState().agentDraft).toBe('Make a new effect for the clip "한 글.mp4": old film'))
     expect(applied).toEqual([])
   })
 
@@ -550,7 +553,7 @@ describe('Page effects in the list', () => {
     render(<PropertiesPanel />)
     const menu = await openAdd()
     const items = [...menu.querySelectorAll('.menu-heading, [role=menuitem]')].map((e) => e.textContent)
-    expect(items.slice(items.indexOf('In this project'))).toEqual(['In this project', 'Ripple', 'Vignette', 'Describe a new effect…'])
+    expect(items.slice(items.indexOf('In this project'))).toEqual(['In this project', 'Ripple', 'Vignette', 'Make with agent'])
     // Choosing it adds the project's own page.
     fireEvent.click(within(menu).getAllByRole('menuitem', { name: 'Vignette' }).at(-1)!)
     await waitFor(() => expect(applied).toHaveLength(1))
@@ -684,7 +687,7 @@ describe('Page effects in the list', () => {
     await waitFor(() => expect(within(list).getByRole('heading', { level: 4 }).textContent).toBe('비네트'))
     fireEvent.click(within(list).getByRole('button', { name: '효과 추가' }))
     const menu = screen.getByRole('menu', { name: '효과 추가' })
-    await waitFor(() => within(menu).getByRole('menuitem', { name: '새 효과 설명하기…' }))
+    await waitFor(() => within(menu).getByRole('menuitem', { name: '에이전트로 만들기' }))
     expect([...menu.querySelectorAll('.menu-heading')].map((h) => h.textContent)).toEqual(['기본 제공', '보관한 효과', '이 프로젝트'])
     expect(within(menu).getByRole('menuitem', { name: '비네트' })).toBeTruthy()
   })

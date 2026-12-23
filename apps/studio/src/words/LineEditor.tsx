@@ -8,6 +8,7 @@ import type { EditName } from '../timeline/editNames'
 import { edit, lineNow, sequenceNow } from './edit'
 import { Icon } from './Icon'
 import { joinLine, lineTime, nextLine, parseTime, retime, setText, splitLine, type Line } from './lines'
+import { useWordsKept } from './waiting'
 
 type Props = {
   line: Line
@@ -52,15 +53,13 @@ export function LineEditor({ line, top, fps, held, tag, onDone, onRemove }: Prop
     }
     return true
   }
-  const saveRef = useRef(save)
-  saveRef.current = save
   useEffect(() => {
     const el = area.current
     el?.focus({ preventScroll: true })
     el?.setSelectionRange(el.value.length, el.value.length)
-    // Left by a click on another line, or with the panel: what was typed stays.
-    return () => void saveRef.current()
   }, [])
+  // Left by a click on another line, or with the panel or the timeline: what was typed stays.
+  useWordsKept({ item: line.id }, () => (draft.current === saved.current ? null : draft.current))
 
   /** Its words are saved, then the plan runs on what is there now. */
   const act = (plan: (s: Sequence, l: Line) => Plan | null, name: EditName) => {

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { JSDOM } from 'jsdom'
 import { CAPTION_DEFAULTS, captionSize, drawCaption, shownLook } from '../src/caption'
-import { drawPlain } from '../src/caption-plain'
+import { drawPlain, lineOf } from '../src/caption-plain'
 
 const frame = { width: 1920, height: 1080 }
 function drawn(text: string, look = {}, size = frame) {
@@ -12,6 +12,11 @@ function drawn(text: string, look = {}, size = frame) {
   const box = root.firstElementChild as HTMLElement
   return { root, box, words: box.firstElementChild as HTMLElement }
 }
+
+it('takes the font each system has, with its own height of a line', () => {
+  expect(drawn('a').words.style.fontFamily).toMatch(/Malgun Gothic.*Apple SD Gothic Neo.*sans-serif/)
+  expect([lineOf('Win32'), lineOf('MacIntel')]).toEqual([1.33, 1.2])
+})
 
 describe('a caption with a look', () => {
   it('is sized for the frame: the same share of a wide and of a tall picture', () => {

@@ -252,6 +252,25 @@ impl Core for FakeCore {
                     entry("ovs.tried", "slow", json!({"state": "tried", "tried": run, "limits": "One voice."})),
                 ]})
             }
+            p if p.starts_with("/api/models/store") && p.contains("capability=upscale-video") => {
+                let of = |n: usize| {
+                    let status = if n < 4 { "tooBig" } else { "installable" };
+                    json!({"id": format!("ovs.m{n}"), "source": "verified", "capabilities": ["upscale-video"],
+                        "verdict": {"status": status, "reasons": {}}})
+                };
+                json!({ "cards": (0..23).map(of).collect::<Vec<_>>() })
+            }
+            p if p.starts_with("/api/models/store") && p.contains("capability=upscale") => {
+                json!({"cards": [], "capabilities": ["clean-sound", "upscale-video"]})
+            }
+            p if p.starts_with("/api/models/store") && !p.contains("capability") => {
+                json!({"cards": [
+                    {"id": "hissy", "source": "agent", "capabilities": ["music"], "verdict": {"status": "ready"}, "note": "Load the decoder in float32."},
+                    {"id": "clean", "source": "agent", "capabilities": ["music"], "verdict": {"status": "ready"}},
+                    {"id": "ovs.a", "source": "verified", "capabilities": ["clean-sound"], "verdict": {"status": "installable"}},
+                    {"id": "ovs.b", "source": "verified", "capabilities": ["clean-sound"], "verdict": {"status": "unsupportedHere"}}
+                ]})
+            }
             p if p.starts_with("/api/models/store") => json!({"cards": [
                 {"id": "hissy", "source": "agent", "verdict": {"status": "ready"}, "note": "Load the decoder in float32."},
                 {"id": "clean", "source": "agent", "verdict": {"status": "ready"}}
@@ -750,6 +769,58 @@ async fn find_models_says_what_is_known_of_a_collection_entry() {
         v["collection"].as_str().unwrap().contains("newer OVS"),
         "{v}"
     );
+}
+
+/// A collection of thousands is read ten at a time: what runs here first, and how many more there are.
+#[tokio::test]
+async fn find_models_gives_ten_at_a_time() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let mut seen = Vec::new();
+    for (page, more) in [(1, json!(13)), (2, json!(3)), (3, Value::Null)] {
+        let a = json!({"capability": "upscale-video", "page": page});
+        let r = s.call(&core, "find_models", args(a)).await;
+        let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(v["more"], more, "{v}");
+        assert!(v.get("note").is_none(), "{v}");
+        for m in v["models"].as_array().unwrap() {
+            seen.push(m["status"] == "installable");
+        }
+        assert_eq!(seen.len(), (page * 10).min(23));
+    }
+    assert!(seen[..19].iter().all(|runs| *runs) && !seen[19]);
+}
+
+/// Asked for nothing in particular: what is installed, and the jobs there are models for, not every model.
+#[tokio::test]
+async fn find_models_without_a_filter_says_what_there_is_by_job() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let r = s.call(&core, "find_models", Map::new()).await;
+    let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+    let ids: Vec<&Value> = v["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["id"])
+        .collect();
+    assert_eq!(ids, ["hissy", "clean"], "{v}");
+    assert_eq!(
+        v["jobs"],
+        json!([{"capability": "clean-sound", "models": 2, "runHere": 1}, {"capability": "music", "models": 2, "runHere": 2}])
+    );
+    assert!(v["next"].as_str().unwrap().contains("capability"), "{v}");
+}
+
+/// A name nobody uses found nothing and said nothing (measuring, 2026-12-24): the answer says which there are.
+#[tokio::test]
+async fn find_models_says_the_names_when_one_is_wrong() {
+    let core = FakeCore::default();
+    let s = ToolSession::new("external");
+    let a = json!({"capability": "upscale"});
+    let r = s.call(&core, "find_models", args(a)).await;
+    let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+    assert_eq!(v["capabilities"], json!(["clean-sound", "upscale-video"]));
 }
 
 /// "Look for the newest models" (the user, 2026-12-14): find_models with sort "newest" asks the store for Hugging
@@ -2041,7 +2112,7 @@ async fn the_tools_marked_as_reading_only_ask_the_core() {
             "get_job" => json!({"id": "p1"}),
             "get_scene_example" => json!({"name": "text-title"}),
             "get_guide" => json!({"topic": "sound"}),
-            "inspect_model" => json!({"repo": "a/b"}),
+            "inspect_model" | "read_model_docs" => json!({"repo": "a/b"}),
             "find_addons" => json!({"family": "sdxl"}),
             "get_control_map" => json!({"asset": "m1", "model": "sdxl"}),
             "get_recipe" => json!({"asset": "a1"}),

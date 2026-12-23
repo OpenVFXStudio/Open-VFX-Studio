@@ -56,6 +56,10 @@ pub struct Settings {
     /// only the user changes it.
     #[serde(default)]
     pub record_without_asking: bool,
+    /// What an agent asks to install (models OVS has not verified, ones it made, add-ons, npm packages) installs at
+    /// once, as if the user had said yes ([`crate::models::allowed`]). Off by default; only the user changes it.
+    #[serde(default)]
+    pub install_without_asking: bool,
     /// Add-on searches list adult ones (Hugging Face's `not-for-all-audiences` tag, or a name that says so). Off by
     /// default; only the user changes it.
     #[serde(default)]
@@ -98,6 +102,7 @@ impl Default for Settings {
             engine_idle_minutes: DEFAULT_IDLE_MINUTES,
             engine_ram_share: DEFAULT_RAM_SHARE,
             record_without_asking: false,
+            install_without_asking: false,
             show_adult_addons: false,
             job_models: BTreeMap::new(),
             fillers: BTreeMap::new(),
@@ -165,6 +170,10 @@ pub fn load_settings(home: &Path) -> Settings {
         .get("recordWithoutAsking")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let install_without_asking = v
+        .get("installWithoutAsking")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let show_adult_addons = v
         .get("showAdultAddons")
         .and_then(Value::as_bool)
@@ -191,6 +200,7 @@ pub fn load_settings(home: &Path) -> Settings {
         engine_idle_minutes,
         engine_ram_share,
         record_without_asking,
+        install_without_asking,
         show_adult_addons,
         job_models,
         fillers,

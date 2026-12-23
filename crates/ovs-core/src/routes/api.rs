@@ -18,8 +18,10 @@ use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 use super::{Body, Fields, Query};
 use crate::errors::{ApiError, ApiResult};
+use crate::events::CoreEvent;
 use crate::import::{import_media, is_inside_rel, relative, resolve};
 use crate::jobs::CancelOwn;
+use crate::new_project;
 use crate::project_settings;
 use crate::server::AppState;
 use crate::service::{MoveTo, check_public_ops, default_actor};
@@ -31,9 +33,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/events", get(events))
         .route("/api/project/open", post(project_open))
         .route("/api/project/create", post(project_create))
+        .route("/api/project/suggest", get(project_suggest))
         .route("/api/project/close", post(project_close))
         .route("/api/project", get(project))
         .route("/api/recent", get(recent))
+        .route("/api/recent/remove", post(recent_remove))
+        .route("/api/recent/find", post(recent_find))
         .route("/api/sequence/{id}", get(sequence))
         .route("/api/item/{id}", get(item))
         .route("/api/ops", post(ops))
@@ -70,7 +75,7 @@ async fn session(State(app): State<AppState>) -> Json<Value> {
 
 fn project_reply(app: &AppState) -> J {
     let (dir, state) = app.svc.require()?;
-    crate::recent::remember(&app.home, &dir, &state.project.name);
+    crate::recent::remember(&app.home, &dir, &state.project);
     app.crash.note("project", json!(dir.to_string_lossy()));
     Ok(Json(
         json!({ "dir": dir.to_string_lossy(), "project": state.project, "openSequence": app.svc.open_sequence()? }),
@@ -194,10 +199,20 @@ async fn project_close(State(app): State<AppState>, Body(b): Body) -> J {
     Ok(Json(json!({ "closed": closed })))
 }
 
+/// `POST /api/project/create {name?, dir?, files?, fps?, width?, height?, style?, actor?}`: makes a project and opens it.
+/// Without `dir` it gets a free name and folder ([`project_suggest`]). With `files` it is made of them: the name, shape and
+/// rate of the first video where none are given, the files on its timeline, and `refused` (`[{path, why}]`) in the answer.
 async fn project_create(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
-    let dir = f.str("dir")?;
-    let name = f.str("name")?;
+    let dir = f.opt_str("dir")?;
+    let files = match f.raw("files") {
+        Some(_) => f.str_array("files")?,
+        None => vec![],
+    };
+    let name = match files.is_empty() {
+        true => Some(f.str("name")?),
+        false => f.opt_str("name")?,
+    };
     let style = f.opt_str("style")?;
     may_switch_project(&app)?;
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
@@ -210,12 +225,34 @@ async fn project_create(State(app): State<AppState>, Body(b): Body) -> J {
         ),
         None => None,
     };
-    let opts = CreateProjectOpts {
+    let mut opts = CreateProjectOpts {
         fps: f.opt_num("fps", None)?,
         width: f.opt_num("width", Some(1))?.map(|x| x as i64),
         height: f.opt_num("height", Some(1))?.map(|x| x as i64),
     };
-    app.svc.create(Path::new(&dir), &name, opts).await?;
+    // Files that cannot be used refuse before any project is made.
+    let made_of = match files.is_empty() {
+        true => None,
+        false => Some(new_project::look(&files).await?),
+    };
+    if let Some(l) = &made_of {
+        opts.fps = opts.fps.or(l.opts.fps);
+        // A size is given whole or not at all.
+        if opts.width.is_none() && opts.height.is_none() {
+            (opts.width, opts.height) = (l.opts.width, l.opts.height);
+        }
+    }
+    let name = name
+        .or(made_of.as_ref().map(|l| l.name.clone()))
+        .unwrap_or_default();
+    let at = match dir {
+        Some(d) => new_project::Suggested {
+            name,
+            dir: d.into(),
+        },
+        None => suggested(&app, name).await?,
+    };
+    app.svc.create(&at.dir, &at.name, opts).await?;
     if let Some(s) = pin {
         app.svc.apply(
             &[json!({ "op": "setStylePin", "style": s.id, "version": s.version })],
@@ -225,33 +262,102 @@ async fn project_create(State(app): State<AppState>, Body(b): Body) -> J {
             None,
         )?;
     }
-    project_reply(&app)
+    let Some(l) = made_of else {
+        return project_reply(&app);
+    };
+    let open = app.svc.require()?.0;
+    new_project::fill(&app.svc, &open, &l.used, &actor).await?;
+    let Json(mut r) = project_reply(&app)?;
+    r["refused"] = new_project::Refused::json(&l.refused);
+    Ok(Json(r))
 }
 
-/// Recent projects, newest first; `exists` is false for a folder that has moved or been deleted. `fps`, `width` and
-/// `height` come from each project.json (null when it cannot be read), so the welcome screen shows the format.
+/// A free name and folder for a project called `name`, where the person's projects are.
+async fn suggested(app: &AppState, name: String) -> ApiResult<new_project::Suggested> {
+    let app = app.clone();
+    blocking(move || {
+        let list = crate::recent::load_recent(&app.home);
+        let seen = app.presence.look(&list, LOOK);
+        new_project::suggest(&list, &seen, &name)
+    })
+    .await
+}
+
+/// `GET /api/project/suggest?name=`: the name and folder a new project gets when it is made without `dir`: `{name, dir,
+/// parent}`. Makes nothing.
+async fn project_suggest(State(app): State<AppState>, uri: Uri) -> J {
+    let name = Query::of(&uri).opt_str("name")?.unwrap_or_default();
+    let s = suggested(&app, name).await?;
+    let parent = s.dir.parent().unwrap_or(&s.dir).to_string_lossy();
+    Ok(Json(
+        json!({ "name": s.name, "dir": s.dir.to_string_lossy(), "parent": parent }),
+    ))
+}
+
+/// How long the home screen's list waits for the drives its projects are on.
+const LOOK: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Recent projects, newest first. `exists`: whether the folder still holds a project; null while its drive has not
+/// answered (a `recent` event follows when it has). `fps`, `width` and `height` are null when they are not known,
+/// `picture` while there is none (see [`crate::home_pictures`]).
 async fn recent(State(app): State<AppState>) -> J {
-    let home = app.home.clone();
-    let projects = tokio::task::spawn_blocking(move || {
-        crate::recent::load_recent(&home)
-            .into_iter()
-            .map(|p| {
-                let file = Path::new(&p.dir).join("project.json");
-                let exists = file.is_file();
-                let meta: Value = std::fs::read(&file)
-                    .ok()
-                    .and_then(|b| serde_json::from_slice(&b).ok())
-                    .unwrap_or(Value::Null);
+    let projects = blocking(move || {
+        let list = crate::recent::load_recent(&app.home);
+        let seen = app.presence.look(&list, LOOK);
+        list.into_iter()
+            .zip(seen)
+            .map(|(p, s)| {
+                let known = s.clone().unwrap_or_default();
                 json!({
-                    "dir": p.dir, "name": p.name, "openedAt": p.opened_at, "exists": exists,
-                    "fps": meta["fps"], "width": meta["width"], "height": meta["height"],
+                    "dir": p.dir, "name": p.name, "openedAt": p.opened_at, "id": p.id,
+                    "exists": s.map(|s| s.exists),
+                    "fps": p.fps.or(known.fps).map(whole),
+                    "width": p.width.or(known.width), "height": p.height.or(known.height),
+                    "picture": crate::home_pictures::wire(&app.home, &app.tokens.media, p.pictures.as_ref()),
                 })
             })
             .collect::<Vec<Value>>()
     })
-    .await
-    .map_err(|e| ApiError::internal(e.to_string()))?;
+    .await?;
     Ok(Json(json!({ "projects": projects })))
+}
+
+/// 24, not 24.0, as project.json has it.
+fn whole(n: f64) -> Value {
+    if n.fract() == 0.0 {
+        json!(n as i64)
+    } else {
+        json!(n)
+    }
+}
+
+async fn blocking<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> ApiResult<R> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+/// `POST /api/recent/remove {dir}`: takes a project off the list. Its files stay.
+async fn recent_remove(State(app): State<AppState>, Body(b): Body) -> J {
+    let dir = Fields::of(&b)?.str("dir")?;
+    let bus = app.svc.bus().clone();
+    let removed = blocking(move || crate::recent::remove(&app.home, &dir)).await?;
+    if removed {
+        bus.emit(&CoreEvent::Recent {});
+    }
+    Ok(Json(json!({ "removed": removed })))
+}
+
+/// `POST /api/recent/find {dir, to}`: the project that was in `dir` is in `to` now. 404 when `to` holds no project,
+/// 409 `OtherProject` when it holds another one.
+async fn recent_find(State(app): State<AppState>, Body(b): Body) -> J {
+    let f = Fields::of(&b)?;
+    let (dir, to) = (f.str("dir")?, f.str("to")?);
+    let bus = app.svc.bus().clone();
+    let at = to.clone();
+    blocking(move || crate::recent::find(&app.home, &dir, Path::new(&to))).await??;
+    bus.emit(&CoreEvent::Recent {});
+    Ok(Json(json!({ "dir": at })))
 }
 
 async fn project(State(app): State<AppState>) -> J {

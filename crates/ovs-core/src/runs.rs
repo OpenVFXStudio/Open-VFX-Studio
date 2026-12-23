@@ -46,7 +46,7 @@ async fn end(State(app): State<AppState>, UrlPath(id): UrlPath<String>) -> J {
 
 /// `{ runId | entryId, force?, actor? }` -> `{ undone, conflicts }`. With conflicts and no `force`, nothing is
 /// applied; `force` applies the non-conflicting part. Conflict ids are item ids, or `track:`/`comment:`/`marker:`/
-/// `sequence:`/`asset:` prefixed ids for non-item effects (R35).
+/// `sequence:`/`asset:`/`look:`/`technique:` prefixed ids, or `project`/`style`/`folders`, for non-item effects (R35).
 async fn undo(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let run_id = f.opt_str("runId")?;

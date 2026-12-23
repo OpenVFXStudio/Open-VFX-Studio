@@ -13,8 +13,10 @@ import { sequenceShown } from '../timeline/act'
 import { shortcutOf } from '../timeline/commands'
 import { defaultCut, jointsMeant, putCut, setDefaultCut, type CutChoice } from '../timeline/cuts'
 import { useCutPages } from '../timeline/cutPages'
+import { timeCode } from '../timeline/time'
 import { ContextMenu, isMenuKey, menuAtElement, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
+import { MakeWithAgent } from './agent/MakeLine'
 import { giveCutDrag } from './cutDrag'
 import '../styles/cuts.css'
 
@@ -57,6 +59,13 @@ function Sample({ kind, playing }: { kind: string; playing: boolean }) {
       {wash && <span className="cut-sample-wash" style={{ background: wash.color, opacity: wash.amount }} />}
     </span>
   )
+}
+
+/** The cuts a request (or a tile's +) is for now. */
+function cutsMeant() {
+  const s = useStudio.getState()
+  const seq = sequenceShown(s)
+  return seq ? jointsMeant(seq, s) : []
 }
 
 export function TransitionsPanel() {
@@ -132,9 +141,24 @@ export function TransitionsPanel() {
       </ul>
       {pages.length > 0 && <h4 className="cut-head">{m.cuts.pages}</h4>}
       {pages.length > 0 && <ul className="cut-tiles">{pages.map((p) => tile(p.use))}</ul>}
-      <button type="button" className="cut-describe" title={m.cuts.describeHint} disabled={held} onClick={() => useStudio.getState().askAgent(m.cuts.describeDraft)}>
-        {m.cuts.describe}
-      </button>
+      <MakeWithAgent
+        name={m.cuts.describe}
+        label={m.cuts.describeHint}
+        example={m.cuts.example}
+        disabled={held}
+        ready={() => {
+          const there = cutsMeant().length > 0
+          if (!there) useStudio.getState().showToast(m.cuts.noCut)
+          return there
+        }}
+        request={(what) => {
+          const on = cutsMeant()
+          const fps = useStudio.getState().project?.fps ?? 30
+          const at = on[0]?.at ?? useStudio.getState().playhead
+          const times = formats().list([...new Set((on.length ? on.map((j) => j.at) : [at]).map((x) => timeCode(x, fps)))])
+          return { at, itemIds: [...new Set(on.flatMap((j) => [j.from.id, j.to.id]))], text: m.cuts.describeDraft(times) + what }
+        }}
+      />
       <Leave>
         {menu && (
           <ContextMenu

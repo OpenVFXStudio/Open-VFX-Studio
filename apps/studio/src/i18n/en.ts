@@ -10,6 +10,7 @@ import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
 import { pausesEn } from './pauses'
+import { homeEn } from './home'
 import { timelinesEn } from './timelines'
 import { saidEn } from './said'
 import { voiceEn } from './voice'
@@ -183,6 +184,8 @@ export const en = {
     system: 'System',
     dark: 'Dark',
     light: 'Light',
+    /** Film winds into the window when OVS starts; a switch. */
+    openingAnimation: 'Startup animation',
     close: 'Close',
     developer: 'Developer',
     developerMode: 'Developer mode',
@@ -283,6 +286,8 @@ export const en = {
     busy: 'A generation is running.',
     refreshing: 'Starting the engine again.',
     saveFailed: 'Could not save that setting.',
+    installWithoutAsking: 'Let agents install without asking',
+    installWithoutAskingHint: 'This includes models and code OVS has not checked.',
     adult: 'Show adult add-ons',
     parts: { text_encoder: 'Text encoder', transformer: 'Image model', vae: 'Decoder' } as Record<string, string>,
   },
@@ -468,16 +473,12 @@ export const en = {
     record: 'Record',
     openProject: 'Open project',
     newProject: 'New project',
-    tagline: 'Edit video together with your AI agent.',
-    recent: 'Recent',
     recentProjects: 'Recent projects',
     missing: 'Moved or deleted',
     today: 'Today',
     yesterday: 'Yesterday',
     daysAgo: (n: number) => `${n} days ago`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: 'Show all',
-    showFewer: 'Show fewer',
   },
 
   /** One question before another project is opened or made, or this one closed: all that it would cost. */
@@ -493,6 +494,7 @@ export const en = {
     name: 'Name',
     folder: 'Folder',
     folderHint: 'A new or empty folder',
+    untitled: 'New video',
     choose: 'Choose',
     format: 'Format',
     landscape: 'Landscape · 1920×1080',
@@ -864,7 +866,9 @@ export const en = {
   /** The Effects part of the Properties section: the built-in effects of a clip, in order. */
   effects: {
     describeHint: 'Tell the agent what it should do',
-    describeNew: 'New effect',
+    /** The library's button and the last item of Add effect: the agent gets a draft (it does not make one by itself). */
+    describeNew: 'Make with agent',
+    example: 'Such as: scratches like old film',
     moveToPlayheadHint: 'Move to the playhead',
     title: 'Effects',
     add: 'Add effect',
@@ -892,8 +896,7 @@ export const en = {
     /** While the effects to choose from are read, and when they could not be. */
     loadingList: 'Loading effects…',
     listFailed: 'Could not read the effects',
-    /** The last item of Add effect: opens the agent with a draft naming the clip, for the user to finish. */
-    describe: 'Describe a new effect…',
+    /** The request, before what the user said. */
     describeDraft: (clip: string) => `Make a new effect for the clip "${clip}": `,
     /** The library's Effects. */
     describeAny: 'Make a new effect: ',
@@ -1003,6 +1006,7 @@ export const en = {
     pytorch: (size: string) => `Python packages · ${size}`,
     showCode: 'Show code',
     allow: 'Allow',
+    always: 'Always allow',
     dontAllow: 'Deny',
     scenePackage: (client: string, name: string) => `${client} wants to install the npm package ${name} for this project's scenes.`,
     packageBy: (publisher: string) => `Published by ${publisher}.`,
@@ -1027,6 +1031,8 @@ export const en = {
   },
   drop: {
     noProject: 'Open or make a project first, then drop your files in.',
+    leftOut: (names: string, more: number) => `OVS could not use these: ${names}${more ? ` and ${more} more` : ''}.`,
+    folder: 'Drop the files themselves, not their folder.',
   },
   modelStore: {
     refreshHint: 'Gets the newest verified list',
@@ -1055,17 +1061,16 @@ export const en = {
       'speech-to-text': 'Speech to text',
       'text-to-audio': 'Sound',
       upscale: 'Upscale',
-      interpolate: 'Frame interpolation',
       'text-to-speech': 'Voice',
       music: 'Music',
     },
     groups: { generate: 'Generate', vfx: 'VFX', quality: 'Quality', audio: 'Audio' },
     askAgent: 'No model for this yet. Your agent can find one and make it work.',
+    noneVerified: 'No OVS verified model for this yet.',
     search: 'Search models',
     hfHint: 'Search Hugging Face, e.g. "sam", "background", "depth".',
     runsHere: 'Runs on this PC',
     commercial: 'Commercial use',
-    verifiedOnly: 'Verified only',
     sort: 'Sort',
     sortBy: { downloads: 'Most downloaded', trending: 'Trending', newest: 'Newest' },
     published: (days: number) =>
@@ -1157,8 +1162,7 @@ export const en = {
       depth: 'estimates depth',
       'speech-to-text': 'turns speech into text',
       'text-to-audio': 'makes sound',
-      upscale: 'upscales pictures',
-      interpolate: 'adds frames between frames',
+      upscale: 'draws pictures and video larger',
       'text-to-speech': 'speaks text aloud',
       music: 'makes music',
     },
@@ -1871,6 +1875,7 @@ export const en = {
       install_addon: 'Ask to install an add-on',
       list_addons: 'List the add-ons',
       inspect_model: 'Check a model for this PC',
+      read_model_docs: "Read a model's documents",
       write_family: 'Wire a model',
       install_scene_package: 'Install a package for scenes',
       get_scene_example: 'Look at an example scene',
@@ -2039,6 +2044,8 @@ export const en = {
       yourRequest: 'Your request',
       pasteRequest: 'Paste this into your agent.',
       requestDone: 'Clear',
+      /** Pasted into the agent, which then reads the comments (get_pending_edits). */
+      doRequests: 'Do the requests I left in OVS.',
     },
   },
 
@@ -2228,12 +2235,6 @@ export const en = {
     unmute: 'Unmute',
     /** Said next to the transport when Play, a frame step or a playhead move is refused while the control editor is open. */
     closeEditor: 'Close the editor to play',
-    /** The transport's timecode (minutes:seconds.hundredths and the frame), also each comment's time. */
-    timecode: (frame: number, fps: number) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {
@@ -2315,6 +2316,7 @@ export const en = {
   cuts: cutsEn,
   filters: filtersEn,
   noise: noiseEn,
+  home: homeEn,
   timelines: timelinesEn,
   voice: voiceEn,
   said: saidEn,
@@ -2484,7 +2486,7 @@ export const en = {
     otherAgent: 'Another agent',
     messages: (n: number) => (n === 1 ? '1 message' : `${n} messages`),
     earlier: (n: number, when: string) => `Earlier conversation · ${n === 1 ? '1 message' : `${n} messages`} · ${when}`,
-    continued: 'Continued from the welcome screen',
+    continued: 'Continued from the home screen',
     deleteAsk: "Delete this conversation? This can't be undone.",
     delete: 'Delete',
     deleteOne: (title: string) => `Delete “${title}”`,
@@ -2609,6 +2611,7 @@ export const en = {
     /** By the core's code. */
     code: {
       ...trackErrorsEn,
+      NoUsableFiles: 'OVS found no video, picture or sound that it can read.',
       StaleVersion: 'This was changed meanwhile. You see the latest now: try again.',
       Overlap: 'Something is already in that place. Choose a free one.',
       NoProject: 'No project is open. Open one first.',

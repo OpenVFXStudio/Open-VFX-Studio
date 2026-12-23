@@ -1,12 +1,9 @@
-//! Speed sound: the cached sound of a clip with speed (through its time map), the tempo grid, and the probe that
-//! chose how the sound is stretched. Needs ffmpeg (OVS_FFMPEG or PATH); without it the ffmpeg tests print a skip
-//! reason and return.
+//! Speed sound: the cached sound of a clip with speed (through its time map). Needs ffmpeg (OVS_FFMPEG or
+//! PATH); without it the ffmpeg tests print a skip reason and return.
 
 use ovs_media::{RunOpts, ffmpeg_path, run};
 use ovs_project::{Key, Keyed, SpeedMap, TimeMap};
-use ovs_render::speed_sound::{
-    SoundReq, reverse_pcm, speed_sound, speed_sound_run, tempo_commands,
-};
+use ovs_render::speed_sound::{SoundReq, reverse_pcm, speed_sound, speed_sound_run};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -93,6 +90,18 @@ fn burst_centre(s: &[f32]) -> f64 {
     (first + last) as f64 / 2.0 / SR as f64
 }
 
+/// Where the energy of a sound's loud part lies, in seconds.
+fn energy_centre(s: &[f32]) -> f64 {
+    let (mut all, mut at) = (0.0, 0.0);
+    for (i, v) in s.iter().enumerate().filter(|(_, v)| v.abs() > 0.1) {
+        let e = f64::from(*v).powi(2);
+        all += e;
+        at += e * i as f64;
+    }
+    assert!(all > 0.0, "nothing to hear");
+    at / all / SR as f64
+}
+
 fn req(src: &Path, speed: f64, from: i64, len: i64, range: (i64, i64)) -> SoundReq {
     SoundReq {
         src: src.to_path_buf(),
@@ -123,48 +132,6 @@ fn ramp(keys: &[(i64, f64)]) -> Keyed {
 }
 
 #[test]
-fn tempo_commands_follow_a_ramp() {
-    let map = SpeedMap {
-        speed: ramp(&[(0, 1.0), (30, 0.25)]),
-        from: 0,
-        cut: 0,
-    }
-    .prepare();
-    let c = tempo_commands(&map, 60, FPS);
-    assert_eq!(c[0], (0.0, 1.0));
-    assert!((c.last().unwrap().1 - 0.25).abs() < 1e-9, "{:?}", c.last());
-    assert!(c.iter().all(|&(_, t)| (0.1..=16.0).contains(&t)));
-    assert!(c.windows(2).all(|w| w[1].0 > w[0].0), "times ascend");
-    assert!(
-        c.windows(2).all(|w| w[1].1 != w[0].1),
-        "only where the tempo changes"
-    );
-    assert!(
-        c.windows(2).all(|w| w[1].0 - w[0].0 > 0.01 - 1e-9),
-        "on a 10 ms grid of source"
-    );
-    // Source seconds played: 30 frames of the ramp, then 30 at 0.25.
-    let total =
-        (0..30).map(|i| 1.0 - 0.75 * i as f64 / 30.0).sum::<f64>() / FPS + 30.0 * 0.25 / FPS;
-    assert!(c.last().unwrap().0 < total);
-    // A constant speed has one tempo; a reversed one too.
-    let one = |speed: f64, from| {
-        tempo_commands(
-            &SpeedMap {
-                speed: Keyed::Num(speed),
-                from,
-                cut: 0,
-            }
-            .prepare(),
-            60,
-            FPS,
-        )
-    };
-    assert_eq!(one(0.5, 15), vec![(0.0, 0.5)]);
-    assert_eq!(one(-2.0, 200), vec![(0.0, 2.0)]);
-}
-
-#[test]
 fn reverse_pcm_reverses_frames_not_bytes() {
     let dir = tmp("pcm");
     let src = dir.join("앞.raw");
@@ -188,68 +155,6 @@ fn reverse_pcm_reverses_frames_not_bytes() {
             "frame {i}"
         );
     }
-}
-
-/// The probe the plan asked for first: does `atempo` follow `tempo` sent through `asendcmd` on OVS's ffmpeg? It takes
-/// the command (flag T), but every change throws away part of a window of sound: 4 s of pink noise ramped from tempo
-/// 1 to 0.5 by a command every 10 ms should last 8 ln 2 = 5.55 s and comes out more than a tenth shorter (4.0 s when
-/// measured; a sine lost 5 %, sound with silence in it lost more). So a ramp's sound is not one `atempo` steered by
-/// `asendcmd`: it is made in pieces (see `ovs_render::speed_media`). If this starts failing, ffmpeg's `atempo` keeps
-/// its sound through commands now, and the simpler path is open again.
-#[tokio::test]
-async fn atempo_tempo_through_asendcmd_drops_sound() {
-    if ffmpeg_path().is_err() {
-        eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
-        return;
-    }
-    let dir = tmp("probe");
-    let out = dir.join("probe.raw");
-    let len = |af: String| {
-        let out = out.clone();
-        async move {
-            ff(
-                os(&[
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "anoisesrc=d=4:c=pink:r=48000:a=0.3",
-                    "-af",
-                    &af,
-                    "-f",
-                    "s16le",
-                    "-ac",
-                    "1",
-                ]),
-                &out,
-            )
-            .await;
-            std::fs::metadata(&out).unwrap().len() as f64 / 2.0 / 48000.0
-        }
-    };
-    // Without commands a constant tempo keeps its length.
-    let plain = len("atempo=0.75".into()).await;
-    assert!((plain - 4.0 / 0.75).abs() < 0.05, "{plain}");
-    // Cell k (10 ms) plays at 1 - 0.5 k / 400, sent half a cell before it starts.
-    let tempo = |k: i32| 1.0 - 0.5 * f64::from(k) / 400.0;
-    let cmds: Vec<String> = (1..400)
-        .map(|k| {
-            format!(
-                "{:.3} atempo@a tempo {:.5}",
-                (f64::from(k) - 0.5) / 100.0,
-                tempo(k)
-            )
-        })
-        .collect();
-    let ideal: f64 = (0..400).map(|k| 0.01 / tempo(k)).sum();
-    let steered = len(format!(
-        "asetnsamples=n=480:p=0,asendcmd=c='{}',atempo@a=tempo=1",
-        cmds.join(";")
-    ))
-    .await;
-    assert!(
-        steered < 0.9 * ideal,
-        "commands keep the sound now: {steered} s of {ideal} s"
-    );
 }
 
 #[tokio::test]
@@ -375,7 +280,7 @@ fn timeline_sec(map: &TimeMap, len: i64, x: f64) -> f64 {
 }
 
 /// Clicks every 0.25 s of source land within a frame of where the map plays them, and a steady tone keeps its level
-/// across every join of the pieces (no 5 ms stretch loses much of it).
+/// all through (no 5 ms stretch loses much of it).
 async fn ramp_holds(name: &str, map: SpeedMap, len: i64, secs: u32) {
     let dir = tmp(name);
     let project = dir.join("프로젝트");
@@ -392,35 +297,51 @@ async fn ramp_holds(name: &str, map: SpeedMap, len: i64, secs: u32) {
     let (p0, p1) = (edge(0.0), edge(len as f64));
     let (lo, hi) = (p0.min(p1), p0.max(p1));
 
-    let clicks = source(
-        &dir,
-        "딸깍 여러번.wav",
-        "if(lt(mod(t,0.25),0.01)*gt(t,0.1),0.9*sin(2*PI*1000*t),0)",
-        secs,
-    )
-    .await;
-    let s = wav_left(&speed_sound(&r(&clicks), &project).await.unwrap());
-    assert_eq!(s.len(), (len as f64 / FPS * SR as f64) as usize);
-    let mut checked = 0;
-    for k in 1.. {
-        let at = 0.25 * k as f64;
-        if at > hi {
-            break;
+    // Each kind of sound, every quarter of a second: its length, and what it is. One level of a click over silence says
+    // little: the stretch may move it with the last digit of its level.
+    let click =
+        |level: f64| format!("if(lt(mod(t,0.25),0.01)*gt(t,0.1),{level}*sin(2*PI*1000*t),0)");
+    let kinds = [
+        ("click", 0.01, click(0.9)),
+        ("click a hair softer", 0.01, click(0.8999)),
+        ("soft click", 0.01, click(0.5)),
+        ("click over noise", 0.01, format!("{}+0.01*(2*random(0)-1)", click(0.9))),
+        (
+            "syllable",
+            0.08,
+            "if(lt(mod(t,0.25),0.08)*gt(t,0.1),sin(PI*mod(t,0.25)/0.08)*(0.4*sin(2*PI*140*t)+0.25*sin(2*PI*420*t)+0.2*sin(2*PI*1260*t)),0)".to_string(),
+        ),
+    ];
+    for (n, (kind, long, expr)) in kinds.iter().enumerate() {
+        let src = source(&dir, &format!("소리 {n}.wav"), expr, secs).await;
+        let s = wav_left(&speed_sound(&r(&src), &project).await.unwrap());
+        assert_eq!(s.len(), (len as f64 / FPS * SR as f64) as usize);
+        let mut checked = 0;
+        for k in 1.. {
+            let at = 0.25 * k as f64;
+            if at > hi {
+                break;
+            }
+            if at < lo + 0.02 || at + long + 0.02 > hi {
+                continue;
+            }
+            let (t0, t1) = (
+                timeline_sec(&tm, len, at),
+                timeline_sec(&tm, len, at + long),
+            );
+            let want = (t0 + t1) / 2.0;
+            let half = 0.15f64.max((t1 - t0).abs() * 0.8);
+            let a = ((want - half).max(0.0) * SR as f64) as usize;
+            let b = (((want + half) * SR as f64) as usize).min(s.len());
+            let got = a as f64 / SR as f64 + energy_centre(&s[a..b]);
+            assert!(
+                (got - want).abs() < 0.02,
+                "{name}, {kind}: at source {at} s plays at {got} s, the map says {want} s"
+            );
+            checked += 1;
         }
-        if at < lo + 0.02 || at + 0.03 > hi {
-            continue;
-        }
-        let want = (timeline_sec(&tm, len, at) + timeline_sec(&tm, len, at + 0.01)) / 2.0;
-        let a = ((want - 0.15).max(0.0) * SR as f64) as usize;
-        let b = (((want + 0.15) * SR as f64) as usize).min(s.len());
-        let got = a as f64 / SR as f64 + burst_centre(&s[a..b]);
-        assert!(
-            (got - want).abs() < 1.0 / FPS,
-            "{name}: click at source {at} s plays at {got} s, the map says {want} s"
-        );
-        checked += 1;
+        assert!(checked > 4, "{name}, {kind}: {checked} checked");
     }
-    assert!(checked > 4, "{name}: {checked} clicks checked");
 
     let tone = source(&dir, "삐 소리.wav", "0.5*sin(2*PI*440*t)", secs).await;
     let s = wav_left(&speed_sound(&r(&tone), &project).await.unwrap());
@@ -432,6 +353,104 @@ async fn ramp_holds(name: &str, map: SpeedMap, len: i64, secs: u32) {
         worst = worst.min(rms / full);
     }
     assert!(worst > 0.7, "{name}: the tone dips to {worst} of its level");
+}
+
+/// A file whose sound ends before its picture, played backwards from the picture's end: the silence comes first.
+#[tokio::test]
+async fn a_reversed_clip_waits_out_the_silence_after_its_sound() {
+    if ffmpeg_path().is_err() {
+        eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
+        return;
+    }
+    let dir = tmp("short sound");
+    let src = source(&dir, "짧은 소리.wav", CLICK, 2).await;
+    for speed in [-1.0, -0.5] {
+        // Backwards from source 3.0 s: the click at 1.0 s is two seconds of source away.
+        let len = (90.0 / f64::abs(speed)) as i64;
+        let r = req(&src, speed, 90, len, (0, 90));
+        let s = wav_left(&speed_sound(&r, &dir.join("프로젝트")).await.unwrap());
+        let (got, want) = (burst_centre(&s), (3.0 - 1.005) / f64::abs(speed));
+        assert!(
+            (got - want).abs() < 1.0 / FPS,
+            "{speed}: click at {got} s, not {want} s"
+        );
+    }
+}
+
+/// A chord (three tones that share no short period) keeps its level when it is slowed.
+#[tokio::test]
+async fn a_slowed_chord_does_not_waver() {
+    if ffmpeg_path().is_err() {
+        eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
+        return;
+    }
+    let dir = tmp("chord");
+    let src = source(
+        &dir,
+        "화음.wav",
+        "0.2*sin(2*PI*220*t)+0.2*sin(2*PI*277.2*t)+0.2*sin(2*PI*329.6*t)",
+        4,
+    )
+    .await;
+    let level =
+        |s: &[f32]| (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / s.len() as f64).sqrt();
+    for speed in [0.75, 0.5, 0.25, -0.5] {
+        let from = if speed < 0.0 { 90 } else { 0 };
+        let s = wav_left(
+            &speed_sound(&req(&src, speed, from, 90, (0, 120)), &dir.join("프로젝트"))
+                .await
+                .unwrap(),
+        );
+        // Whole periods of the chord's beat (55 Hz, near enough), past the ends.
+        let w = (SR / 55) as usize;
+        let l: Vec<f64> = s[8192..s.len() - 8192].chunks_exact(w).map(level).collect();
+        let whole = level(&s[8192..s.len() - 8192]);
+        let (lo, hi) = (
+            l.iter().copied().fold(f64::MAX, f64::min),
+            l.iter().copied().fold(0.0, f64::max),
+        );
+        assert!(
+            lo > 0.9 * whole && hi < 1.1 * whole,
+            "{speed}: {} to {}",
+            lo / whole,
+            hi / whole
+        );
+    }
+}
+
+/// Where a ramp plays at normal speed the sound is the source's own, to the last bit.
+#[tokio::test]
+async fn sound_at_normal_speed_is_left_alone() {
+    if ffmpeg_path().is_err() {
+        eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
+        return;
+    }
+    let dir = tmp("same");
+    let src = source(
+        &dir,
+        "소음.wav",
+        "0.3*(2*random(0)-1)+0.3*sin(2*PI*333*t)",
+        5,
+    )
+    .await;
+    let r = SoundReq {
+        map: SpeedMap {
+            speed: ramp(&[(0, 1.0), (60, 1.0), (90, 0.5)]),
+            from: 0,
+            cut: 0,
+        },
+        ..req(&src, 1.0, 0, 120, (0, 150))
+    };
+    let s = wav_left(&speed_sound(&r, &dir.join("프로젝트")).await.unwrap());
+    let whole = wav_left(&src);
+    for i in 0..2 * SR as usize - 4096 {
+        assert!(
+            (s[i] - whole[i]).abs() < 2.0 / 32767.0,
+            "sample {i}: {} for {}",
+            s[i],
+            whole[i]
+        );
+    }
 }
 
 #[tokio::test]
@@ -455,7 +474,7 @@ async fn a_reversed_ramp_keeps_its_clicks_and_its_tone() {
         eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
         return;
     }
-    // Backwards from source 2.5 s, from -100 % to -25 %: the sound is reversed and cut in several pieces.
+    // Backwards from source 2.5 s, from -100 % to -25 %.
     let map = SpeedMap {
         speed: ramp(&[(0, -1.0), (30, -0.25)]),
         from: 75,
@@ -465,12 +484,12 @@ async fn a_reversed_ramp_keeps_its_clicks_and_its_tone() {
 }
 
 #[tokio::test]
-async fn a_long_ramp_is_made_in_batches_and_stays_on_the_map() {
+async fn a_long_ramp_stays_on_the_map() {
     if ffmpeg_path().is_err() {
         eprintln!("SKIP: ffmpeg not found (set OVS_FFMPEG)");
         return;
     }
-    // Ten seconds of timeline easing from 100 % to 50 %: three batches of about four seconds each.
+    // Ten seconds of timeline easing from 100 % to 50 %.
     let map = SpeedMap {
         speed: ramp(&[(0, 1.0), (300, 0.5)]),
         from: 0,
@@ -567,8 +586,8 @@ async fn speed_sound_refuses_what_has_no_map() {
     }
 }
 
-/// Making a sound reports how far it is: rising, inside 0..1 on the way, done at the end; for one piece streamed by
-/// ffmpeg (a constant speed) and for a ramp made in batches.
+/// Making a sound reports how far it is: rising, inside 0..1 on the way, done at the end; for a constant speed and for a
+/// ramp.
 #[tokio::test]
 async fn speed_sound_reports_its_progress() {
     if ffmpeg_path().is_err() {

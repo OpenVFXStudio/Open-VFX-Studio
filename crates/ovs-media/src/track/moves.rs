@@ -149,7 +149,7 @@ const AT_ONCE: usize = 8;
 
 /// Where the moves of a file are kept in a project: `key` names the file, its stamp and the frame rate.
 pub fn moves_dir(project_dir: &Path, key: &str) -> PathBuf {
-    project_dir.join("cache").join("track").join(key)
+    crate::cache_of(project_dir).join("track").join(key)
 }
 
 /// What [`moves_of`] is asked for.

@@ -8,7 +8,7 @@ import { EditsPanel } from '../src/panels/EditsPanel'
 import { RenderDialog } from '../src/panels/RenderDialog'
 import { onCommandKey } from '../src/timeline/commands'
 import { TimelineSwitch } from '../src/timeline/TimelineSwitch'
-import { copyName, freeName } from '../src/timeline/timelines'
+import { copyName, freeName, stepTimeline } from '../src/timeline/timelines'
 import { sizeQuery } from '../src/timeline/frame'
 import { sizeOps } from '../src/workspace/projectSize'
 import { useStudio } from '../src/store'
@@ -192,6 +192,43 @@ describe('what goes with the open timeline', () => {
     expect(useStudio.getState().playhead).toBe(50)
     st.setCurrentSequence('q2')
     expect(useStudio.getState().playhead).toBe(20)
+  })
+
+  it('stepped through fast, the last press wins, whatever the core says late', async () => {
+    show(main, short, seq('q3', 'Third'))
+    const plain = globalThis.fetch
+    const answers: (() => void)[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const r = await plain(url, init)
+      if (String(url) === '/api/timelines') await new Promise<void>((go) => answers.push(go))
+      return r
+    })
+    const now = () => useStudio.getState().currentSequence
+    const says = (sequence: string) => useStudio.getState().handleEvent({ type: 'timeline', sequence })
+    stepTimeline(1)
+    await waitFor(() => expect(answers).toHaveLength(1))
+    stepTimeline(1)
+    expect(now()).toBe('q3')
+    says('q2')
+    expect(now()).toBe('q3')
+    answers[0]!()
+    // One at a time, so the core ends on the last one too.
+    await waitFor(() => expect(answers).toHaveLength(2))
+    expect(sent().map((b) => b.timeline)).toEqual(['q2', 'q3'])
+    says('q3')
+    answers[1]!()
+    await act(async () => void (await new Promise((r) => setTimeout(r))))
+    expect(now()).toBe('q3')
+    says('q1')
+    expect(now()).toBe('q1')
+  })
+
+  it('one that somebody else opened after it is followed', async () => {
+    show(main, short, seq('q3', 'Third'))
+    stepTimeline(1)
+    useStudio.getState().handleEvent({ type: 'timeline', sequence: 'q2' })
+    useStudio.getState().handleEvent({ type: 'timeline', sequence: 'q3' })
+    await waitFor(() => expect(useStudio.getState().currentSequence).toBe('q3'))
   })
 
   it('follows the one the core says is open', () => {

@@ -9,6 +9,7 @@ import { t } from '../i18n'
 import { formats } from '../i18n/format'
 import { clock } from '../media'
 import { askedForModel, type Need } from '../needs/state'
+import { shownSize } from '../shownSize'
 import { HUMAN, useStudio, type Job, type StudioState } from '../store'
 import type { Inspected } from '../workspace/inspected'
 import { live, whenEnded, type Method, type Place } from './follow'
@@ -30,8 +31,9 @@ export const reframeJob = (jobs: Job[], of: ReframeState['jobs'], item: string, 
 /** Whether the clip's picture has another shape than the frame, or is larger: else there is nothing to choose from. */
 export function canReframe({ item, asset, project }: Pick<Inspected, 'item' | 'asset' | 'project'>): boolean {
   if (item.type !== 'clip' || !asset || asset.kind === 'audio') return false
-  if (!asset.width || !asset.height) return true
-  const shapes = asset.width / asset.height / (project.width / project.height)
+  const seen = shownSize(asset)
+  if (!seen) return true
+  const shapes = seen.w / seen.h / (project.width / project.height)
   return Math.abs(shapes - 1) > 0.02 || clipValuesAt(item as ClipItem, item.start).scale > 1.01 || typeof item.transform.scale !== 'number'
 }
 

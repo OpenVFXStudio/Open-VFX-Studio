@@ -1,6 +1,7 @@
 //! ffmpeg/ffprobe tooling: tool lookup, probing, preview proxies, thumbnail sheets, waveforms, encoder detection.
 //! Output formats match the TypeScript `@ovs/media` package exactly (the studio and core read them).
 
+mod aside;
 mod atomic;
 mod beats;
 mod bin;
@@ -31,6 +32,9 @@ mod thumbs;
 pub mod track;
 mod waveform;
 
+#[cfg(windows)]
+pub use aside::quiet_flags;
+pub use aside::{aside, cache_of};
 pub use atomic::{TempDir, remove_dir_soon, with_temp_output};
 pub use beats::{Beats, find_beats};
 pub use bin::{

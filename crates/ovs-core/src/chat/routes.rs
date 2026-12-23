@@ -332,9 +332,11 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
             "Only the user changes this, in Settings › Recording.",
         ));
     }
+    let install_without_asking = f.opt_bool("installWithoutAsking")?;
     let show_adult_addons = f.opt_bool("showAdultAddons")?;
-    // Only the user shows adult add-ons (the studio sends no actor; an agent names itself).
-    if show_adult_addons.is_some()
+    // Only the user lets agents install without asking and shows adult add-ons (the studio sends no actor; an agent
+    // names itself).
+    if (show_adult_addons.is_some() || install_without_asking.is_some())
         && f.opt_actor("actor")?
             .is_some_and(|a| a.kind == ovs_project::ActorKind::Agent)
     {
@@ -375,6 +377,9 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         }
         if let Some(r) = record_without_asking {
             s.record_without_asking = r;
+        }
+        if let Some(i) = install_without_asking {
+            s.install_without_asking = i;
         }
         if let Some(a) = show_adult_addons {
             s.show_adult_addons = a;

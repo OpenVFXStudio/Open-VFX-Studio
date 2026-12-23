@@ -12,8 +12,10 @@ use serde_json::Value;
 use super::gpu::{Gpu, platform_key};
 use super::recipe::{ModelFiles, PythonNeeds, Recipe};
 
-/// The kinds of PC an entry must speak of.
-pub const CARDS: [&str; 5] = ["nvidia", "amd", "intel", "mac", "cpu"];
+/// What models run on, by PyTorch's names: NVIDIA, AMD, Intel, Apple, and no card. An entry speaks of each; a build is
+/// for one of these, or for one on one system (`linux-rocm`). One this OVS does not know is passed over, so a later OVS
+/// can have more. `scripts/collection.mjs` has the same list.
+pub const RUNS_ON: [&str; 5] = ["cuda", "rocm", "xpu", "mps", "cpu"];
 
 /// The jobs of OVS that a model can do for it, and the version of what each asks (its inputs and output) this OVS
 /// speaks. An entry made for another version is left out. `scripts/collection.mjs` has the same table.
@@ -36,7 +38,7 @@ pub struct Entry {
     /// The oldest OVS that reads and runs it (`0.2.0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs_ovs: Option<String>,
-    /// `nvidia`, `amd`, `intel`, `mac`, `cpu`, or one of a system (`windows-nvidia`): the narrower one wins. Empty once
+    /// By what they run on ([`RUNS_ON`]), or that on one system (`windows-cuda`): the narrower one wins. Empty once
     /// this PC's was laid over the recipe.
     #[serde(default, skip_serializing)]
     pub builds: BTreeMap<String, Build>,
@@ -131,25 +133,24 @@ pub struct Here {
     pub settings: Option<Value>,
 }
 
-/// The card whose build a PC takes. The engine has PyTorch for NVIDIA, Apple Silicon and the CPU: a PC with an AMD or
-/// Intel card takes the CPU's. When the engine gets one of them, its vendor goes here.
-fn card_of(os: &str, gpu: &Gpu) -> &'static str {
-    match (os, gpu.backend()) {
-        ("macos", _) => "mac",
-        (_, "cuda") => "nvidia",
-        _ => "cpu",
+/// What a PC's models run on. The engine has PyTorch for NVIDIA, Apple Silicon and the CPU: a PC with an AMD or Intel
+/// card takes the CPU's build until [`Gpu::backend`] says `rocm` or `xpu`.
+fn runs_on(os: &str, gpu: &Gpu) -> &'static str {
+    match os {
+        "macos" => "mps",
+        _ => gpu.backend(),
     }
 }
 
 /// `r` with the build of a PC with `os` and `gpu` laid over it. A recipe without builds, or one that has its build
 /// already, is returned as it is.
 pub fn for_pc(r: Recipe, os: &str, gpu: &Gpu) -> Recipe {
-    let card = card_of(os, gpu);
-    let narrow = format!("{os}-{card}");
+    let on = runs_on(os, gpu);
+    let narrow = format!("{os}-{on}");
     let key = if r.entry.builds.contains_key(&narrow) {
         narrow
     } else {
-        card.to_string()
+        on.to_string()
     };
     with_build(r, &key, os, &platform_key(os, gpu))
 }
@@ -319,7 +320,7 @@ mod tests {
     #[test]
     fn a_pc_gets_its_own_build_and_nothing_of_the_others() {
         let r = entry(json!({
-            "nvidia": {"state": "tried", "tried": [ran("windows")]},
+            "cuda": {"state": "tried", "tried": [ran("windows")]},
             "cpu": {"state": "not-tried", "vramGb": 2, "adapter": "adapter-cpu.py", "settings": {"tile": 256},
                 "files": [{"repo": "a/b", "revision": "c1", "allow": ["small.onnx"]}],
                 "python": {"packages": ["onnxruntime"]}},
@@ -345,8 +346,8 @@ mod tests {
     #[test]
     fn the_build_of_a_system_wins_over_the_cards() {
         let r = entry(json!({
-            "nvidia": {"state": "tried", "tried": [ran("windows")]},
-            "linux-nvidia": {"state": "does-not-run", "why": "No wheel."},
+            "cuda": {"state": "tried", "tried": [ran("windows")]},
+            "linux-cuda": {"state": "does-not-run", "why": "No wheel."},
         }));
         let l = for_pc(r.clone(), "linux", &gpu("nvidia"));
         assert_eq!(l.entry.build.unwrap().why.as_deref(), Some("No wheel."));
@@ -357,13 +358,13 @@ mod tests {
                 .build
                 .unwrap()
                 .key,
-            "nvidia"
+            "cuda"
         );
     }
 
     #[test]
     fn a_run_on_windows_does_not_count_on_linux() {
-        let r = entry(json!({"nvidia": {"state": "tried", "tried": [ran("windows")]}}));
+        let r = entry(json!({"cuda": {"state": "tried", "tried": [ran("windows")]}}));
         let l = for_pc(r, "linux", &gpu("nvidia"));
         assert_eq!(l.platforms["linux-nvidia"], "untested");
         let b = l.entry.build.unwrap();
@@ -374,7 +375,7 @@ mod tests {
     #[test]
     fn amd_and_intel_take_the_cpu_build_until_the_engine_knows_them() {
         let r = entry(json!({
-            "amd": {"state": "not-tried"}, "intel": {"state": "not-tried"},
+            "rocm": {"state": "not-tried"}, "xpu": {"state": "not-tried"},
             "cpu": {"state": "tried", "tried": [ran("windows")]},
         }));
         for vendor in ["amd", "intel"] {
@@ -386,7 +387,7 @@ mod tests {
 
     #[test]
     fn a_pc_the_entry_does_not_mention_cannot_install_it() {
-        let r = entry(json!({"nvidia": {"state": "not-tried"}}));
+        let r = entry(json!({"cuda": {"state": "not-tried"}}));
         let c = for_pc(r, "windows", &gpu("none"));
         assert_eq!(c.entry.build.unwrap().state, State::DoesNotRun);
         assert_eq!(c.platforms["windows-none"], "unsupported");
@@ -418,7 +419,7 @@ mod tests {
 
     #[test]
     fn only_an_entry_with_its_own_adapter_has_its_own_environment() {
-        let mut r = entry(json!({"nvidia": {"state": "not-tried"}}));
+        let mut r = entry(json!({"cuda": {"state": "not-tried"}}));
         assert!(own_env(&r));
         r.runner = Some("matte".into());
         assert!(!own_env(&r));

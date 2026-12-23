@@ -152,6 +152,7 @@ export const cuts: Messages['cuts'] = {
   heldFrom: (a) => `前一个片段后面没有剩余素材，会定格 ${a} 秒。`,
   heldTo: (b) => `后一个片段前面没有剩余素材，会定格 ${b} 秒。`,
   holds: (still, of) => (of === 1 ? '片段在剪辑点外没有剩余素材，边缘的画面会定格。修剪片段即可留出素材。' : `${of} 个剪辑点中有 ${still} 个没有剩余素材，边缘的画面会定格。`),
+  notOnScenes: '这个转场不能用于场景，这里会改为叠化。',
   noCut: '这里没有剪辑点。两个片段相接才能添加转场。',
   locked: '此轨道已锁定。解锁后才能更改转场。',
   menu: '此剪辑点的操作',
@@ -162,8 +163,9 @@ export const cuts: Messages['cuts'] = {
   addTo: (count) => (count === 1 ? '添加到剪辑点' : `添加到选中的 ${count} 个剪辑点`),
   add: (name) => `添加：${name}`,
   pages: '为你制作',
-  describe: '新建转场',
-  describeDraft: '制作一个新的转场页面，放到播放头处的剪辑点上：',
+  describe: '让智能体制作',
+  example: '例如：像纸一样撕开',
+  describeDraft: (times) => `制作一个新的转场页面，放到 ${times} 处的剪辑点上：`,
   edit: { transition: '转场', transitionOff: '删除转场', fade: '淡入淡出' },
 }
 
@@ -295,8 +297,8 @@ export const needs: Messages['needs'] = {
 }
 
 export const collection: Messages['collection'] = {
-  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体', 'upscale-video': '视频画质提升', 'frames-between': '流畅慢动作' },
-  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体', 'upscale-video': '放大视频并提升细节', 'frames-between': '画出两帧之间的画面' },
+  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体', 'frames-between': '流畅慢动作' },
+  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体', 'frames-between': '画出两帧之间的画面' },
   untried: '尚未在这类电脑上试过。',
   tried: (work, card, date) => `已试过：${work}（${card}，${date}）`,
   triedTook: (work, seconds, card, date) => `已试过：${work}，${seconds} 秒（${card}，${date}）`,

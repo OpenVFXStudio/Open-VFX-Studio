@@ -1,6 +1,7 @@
 // Português (Brasil). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev (você, short sentences, the infinitive on
 // buttons). The parts that stand in files of their own in English are in pt-BR/parts.ts.
 import type { Messages, WhyParams } from './en'
+import { homePtBR } from './home'
 import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
 import { alertsPtBR, collectionPtBR, cutsPtBR, filtersPtBR, needsPtBR, noiseJobsPtBR, noisePtBR, pausesPtBR, saidPtBR, voicePtBR, ownPtBR, projectPtBR, spokenPtBR, trackErrorsPtBR, trackJobsPtBR, trackPtBR, who, wordsPtBR } from './pt-BR/parts'
@@ -168,6 +169,7 @@ export const ptBR: Messages = {
     system: 'Sistema',
     dark: 'Escuro',
     light: 'Claro',
+    openingAnimation: 'Animação de inicialização',
     close: 'Fechar',
     developer: 'Desenvolvedor',
     developerMode: 'Modo de desenvolvedor',
@@ -261,6 +263,8 @@ export const ptBR: Messages = {
     busy: 'Há uma geração em andamento.',
     refreshing: 'Reiniciando o mecanismo.',
     saveFailed: 'Não foi possível salvar essa configuração.',
+    installWithoutAsking: 'Permitir que agentes instalem sem perguntar',
+    installWithoutAskingHint: 'Inclui modelos e código que o OVS não verificou.',
     adult: 'Mostrar complementos adultos',
     parts: { text_encoder: 'Codificador de texto', transformer: 'Modelo de imagem', vae: 'Decodificador' },
   },
@@ -436,16 +440,12 @@ export const ptBR: Messages = {
     record: 'Gravar',
     openProject: 'Abrir projeto',
     newProject: 'Novo projeto',
-    tagline: 'Edite vídeos junto com seu agente de IA.',
-    recent: 'Recentes',
     recentProjects: 'Projetos recentes',
     missing: 'Movido ou excluído',
     today: 'Hoje',
     yesterday: 'Ontem',
     daysAgo: (x) => `há ${n(x, 'dia', 'dias')}`,
-    format: (width, height, fps) => `${width}×${height} · ${f.num(fps, 3)} fps`,
     showAll: 'Mostrar todos',
-    showFewer: 'Mostrar menos',
   },
 
   saves: {
@@ -473,6 +473,7 @@ export const ptBR: Messages = {
     name: 'Nome',
     folder: 'Pasta',
     folderHint: 'Uma pasta nova ou vazia',
+    untitled: 'Vídeo novo',
     choose: 'Escolher',
     format: 'Formato',
     landscape: 'Paisagem · 1920×1080',
@@ -816,7 +817,8 @@ export const ptBR: Messages = {
 
   effects: {
     describeHint: 'Diga ao agente o que ele deve fazer',
-    describeNew: 'Novo efeito',
+    describeNew: 'Criar com o agente',
+    example: 'Ex.: riscos de filme antigo',
     moveToPlayheadHint: 'Mover para o indicador de reprodução',
     title: 'Efeitos',
     add: 'Adicionar efeito',
@@ -840,7 +842,6 @@ export const ptBR: Messages = {
     inProject: 'Neste projeto',
     loadingList: 'Carregando efeitos…',
     listFailed: 'Não foi possível ler os efeitos',
-    describe: 'Descrever um novo efeito…',
     describeDraft: (clip) => `Crie um novo efeito para o clipe “${clip}”: `,
     describeAny: 'Crie um novo efeito: ',
     search: 'Buscar efeitos',
@@ -943,6 +944,7 @@ export const ptBR: Messages = {
     pytorch: (size) => `Pacotes Python · ${size}`,
     showCode: 'Mostrar código',
     allow: 'Permitir',
+    always: 'Permitir sempre',
     dontAllow: 'Negar',
     scenePackage: (client, name) => `${who(client)} quer instalar o pacote npm ${name} para as cenas deste projeto.`,
     packageBy: (publisher) => `Publicado por ${publisher}.`,
@@ -963,6 +965,8 @@ export const ptBR: Messages = {
   },
   drop: {
     noProject: 'Abra ou crie um projeto primeiro e depois solte seus arquivos aqui.',
+    leftOut: (names, more) => `O OVS não consegue usar estes arquivos: ${names}${more ? ` e mais ${int(more)}` : ''}.`,
+    folder: 'Solte os próprios arquivos, não a pasta deles.',
   },
   modelStore: {
     refreshHint: 'Busca a lista verificada mais recente',
@@ -991,17 +995,16 @@ export const ptBR: Messages = {
       'speech-to-text': 'Fala em texto',
       'text-to-audio': 'Sons',
       upscale: 'Ampliação',
-      interpolate: 'Interpolação de quadros',
       'text-to-speech': 'Voz',
       music: 'Música',
     },
     groups: { generate: 'Geração', vfx: 'VFX', quality: 'Qualidade', audio: 'Áudio' },
     askAgent: 'Ainda não há modelo para isto. Seu agente pode encontrar um e fazê-lo funcionar.',
+    noneVerified: 'Ainda não há modelo verificado pelo OVS para isto.',
     search: 'Buscar modelos',
     hfHint: 'Busque no Hugging Face, por exemplo “sam”, “background”, “depth”.',
     runsHere: 'Roda neste PC',
     commercial: 'Uso comercial',
-    verifiedOnly: 'Só verificados',
     sort: 'Ordenar',
     sortBy: { downloads: 'Mais baixados', trending: 'Em alta', newest: 'Mais recentes' },
     published: (days) =>
@@ -1089,8 +1092,7 @@ export const ptBR: Messages = {
       depth: 'estime a profundidade',
       'speech-to-text': 'transforme fala em texto',
       'text-to-audio': 'crie sons',
-      upscale: 'aumente a resolução de imagens',
-      interpolate: 'crie quadros intermediários',
+      upscale: 'aumente a resolução de imagens e vídeos',
       'text-to-speech': 'leia textos em voz alta',
       music: 'crie música',
     },
@@ -1751,6 +1753,7 @@ export const ptBR: Messages = {
       install_addon: 'Pedir para instalar um complemento',
       list_addons: 'Listar os complementos',
       inspect_model: 'Verificar um modelo para este PC',
+      read_model_docs: 'Ler os documentos de um modelo',
       write_family: 'Integrar um modelo',
       install_scene_package: 'Instalar um pacote para cenas',
       get_scene_example: 'Ver uma cena de exemplo',
@@ -1911,6 +1914,7 @@ export const ptBR: Messages = {
       yourRequest: 'Seu pedido',
       pasteRequest: 'Cole isto no seu agente.',
       requestDone: 'Limpar',
+      doRequests: 'Faça os pedidos que deixei no OVS.',
     },
   },
 
@@ -2075,11 +2079,6 @@ export const ptBR: Messages = {
     mute: 'Silenciar',
     unmute: 'Ativar som',
     closeEditor: 'Feche o editor para reproduzir',
-    timecode: (frame, fps) => {
-      const s = frame / fps
-      const min = Math.floor(s / 60)
-      return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {
@@ -2156,6 +2155,7 @@ export const ptBR: Messages = {
   cuts: cutsPtBR,
   filters: filtersPtBR,
   noise: noisePtBR,
+  home: homePtBR,
   timelines: timelinesPtBR,
   voice: voicePtBR,
   said: saidPtBR,
@@ -2417,6 +2417,7 @@ export const ptBR: Messages = {
     gpuMemory: 'A placa de vídeo ficou sem memória. Feche outros aplicativos que a usam e tente de novo.',
     noAccess: 'O Windows não deixou o OVS usar um arquivo ou pasta. Outro aplicativo pode estar com ele aberto: feche-o lá e tente de novo.',
     code: {
+      NoUsableFiles: 'O OVS não encontrou nenhum vídeo, imagem ou som que consiga ler.',
       StaleVersion: 'Isto mudou nesse meio-tempo. Agora você vê a versão mais recente: tente de novo.',
       Overlap: 'Já há algo nesse lugar. Escolha um lugar livre.',
       NoProject: 'Nenhum projeto aberto. Abra um primeiro.',

@@ -10,7 +10,7 @@ export interface Inspected {
   item: Item
   /** A clip's file. */
   asset?: Asset
-  /** It has a picture (a clip of a video or an image, a scene). */
+  /** It has a picture (a clip of a video or an image, a scene); on a sound track a video is only heard. */
   picture: boolean
   /** It has a look: colour and effects (a clip with a picture, an adjustment clip). */
   looks: boolean
@@ -37,7 +37,7 @@ function look(project: Project, sequence: Sequence, id: string): Inspected | nul
     const item = track.items.find((i) => i.id === id)
     if (!item) continue
     const asset = item.type === 'clip' ? project.assets[item.asset] : undefined
-    const seen = asset !== undefined && asset.kind !== 'audio'
+    const seen = asset !== undefined && asset.kind !== 'audio' && track.kind !== 'audio'
     return {
       project,
       sequence,

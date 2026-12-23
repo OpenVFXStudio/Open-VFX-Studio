@@ -64,6 +64,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::scene_packages::router())
         .merge(crate::scene_examples::router())
         .merge(crate::guide::router())
+        .merge(crate::home_pictures::router())
         .merge(crate::audio_info::router())
         .merge(crate::audio_level::router())
         .merge(crate::vfx::routes::router())
@@ -126,7 +127,15 @@ pub async fn agent_of(State(app): State<AppState>, req: Request, next: Next) -> 
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.is_empty())
         .map(str::to_string);
+    // Somebody does something, or has a frame made: no time for the pictures of the home screen.
+    let works = req.method() != Method::GET || req.uri().path().starts_with("/api/frame");
+    if works {
+        app.activity.touch();
+    }
     let mut answer = crate::jobs::started_by(agent.clone(), next.run(req)).await;
+    if works {
+        app.activity.touch();
+    }
     let failed = agent.map_or_else(Vec::new, |a| app.svc.jobs().failed_of(&a));
     if !failed.is_empty() {
         let last = &failed[failed.len().saturating_sub(FAILED_TOLD)..];

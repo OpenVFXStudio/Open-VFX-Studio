@@ -291,11 +291,24 @@ fn even(n: f64) -> f64 {
     js_round(n).max(2.0)
 }
 
-pub(crate) fn default_font() -> String {
+/// The systems' own fonts with Korean and Latin letters: Windows', a Mac's.
+const FONTS: [&str; 2] = [
+    "C:/Windows/Fonts/malgun.ttf",
+    "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+];
+
+/// The font file for letters without a look: `OVS_FONT`, else the first of the systems' own that is there.
+pub fn default_font() -> String {
     match std::env::var("OVS_FONT") {
         Ok(f) if !f.is_empty() => f,
-        _ => "C:/Windows/Fonts/malgun.ttf".to_string(),
+        _ => first_there(&FONTS, |f| std::path::Path::new(f).is_file()).to_string(),
     }
+}
+
+/// The first of `files` that is there; the first of all when none is, so that what fails names it.
+fn first_there<'a>(files: &[&'a str], there: impl Fn(&str) -> bool) -> &'a str {
+    let found = files.iter().copied().find(|f| there(f));
+    found.unwrap_or(files[0])
 }
 
 struct Clipped<'a> {
@@ -670,7 +683,8 @@ pub(crate) fn source_part(
         // The mask through the same map: mask frame `n - from` for source frame `n` (a reversed clip's from its own
         // reversed intermediate), black where the mask does not reach. Source frames shown never go back, so the frames
         // the mask reaches are one run `ka..kb`.
-        let win = m.window(fps);
+        let stands = m.window(fps).reaches(last);
+        let win = m.window(fps).held(last);
         let reaches = |n: i64| win.reaches(n);
         match s.iter().position(|&n| reaches(n)) {
             None => filters.push(format!(
@@ -691,7 +705,8 @@ pub(crate) fn source_part(
                         Mapped::new(&rm.file, &js, grid_lead(fps))
                     }
                     None => {
-                        let js: Vec<i64> = s[ka..kb].iter().map(|&n| n - win.from).collect();
+                        let of = |n: i64| if stands { n.min(last) } else { n } - win.from;
+                        let js: Vec<i64> = s[ka..kb].iter().map(|&n| of(n)).collect();
                         Mapped::new(&m.file, &js, grid_lead(fps))
                     }
                 };
@@ -709,12 +724,30 @@ pub(crate) fn source_part(
             }
         }
     } else {
+        // Where the last picture stands still, so does the mask's of it.
+        let win = m.window(fps);
+        let stands = !image
+            && win.to.is_some()
+            && win.reaches(last)
+            && js_round(in_sec * fps) as i64 + end - start - 1 > last;
         // Source time of the first frame shown, against the mask's own start.
-        let off = in_sec - m.from_sec;
+        let first = if stands {
+            in_sec.min(last as f64 / fps)
+        } else {
+            in_sec
+        };
+        let off = first - m.from_sec;
         let mut pad = 0.0;
         // On the grid from the mask file's start, as the picture (a mask that starts later is read from its start).
-        let grid =
-            (!image && off >= 0.0).then(|| grid_read(js_round(off * fps) as i64, end - start, fps));
+        let grid = (!image && off >= 0.0).then(|| {
+            let first = js_round(off * fps) as i64;
+            if stands {
+                grid_read_held(first, end - start, fps, grid_lead(fps))
+            } else {
+                grid_read(first, end - start, fps)
+            }
+        });
+        let from_start = grid.is_none();
         inputs.push(if image {
             ["-loop", "1", "-framerate", &fps_s, "-t", d, "-i", &m.file]
                 .map(String::from)
@@ -736,6 +769,9 @@ pub(crate) fn source_part(
             None => {}
         }
         mc.push("setpts=PTS-STARTPTS".into());
+        if stands && from_start {
+            mc.push(format!("tpad=stop_mode=clone:stop_duration={d}"));
+        }
         // Outside the mask's range nothing is kept: black before and after it.
         mc.push(format!(
             "tpad=start_duration={}:stop_mode=add:stop_duration={d}:color=black",
@@ -1399,8 +1435,8 @@ pub fn build_graph_on(
         let idx = inputs.len();
         // A clip with speed (Clip speed, stage 2 plan in Open-VFX-Studio-dev, 2026-12-17-clip-speed) reads its part of
         // its clip's speed sound, made once through the whole map before the render's chunks (pitch kept, the same file
-        // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: `atempo` starts
-        // every run afresh, and real sound clicked at every chunk boundary. A clip with a tone (`crate::tone`) is read
+        // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: real sound
+        // clicked at every chunk boundary. A clip with a tone (`crate::tone`) is read
         // the same way: its file has the tone, and the time map if there is one.
         let (read_file, read_at, lead) = match (&l.speed, &l.tone) {
             (None, Some(_)) => {
@@ -1490,4 +1526,23 @@ pub fn build_graph_on(
         ));
     }
     Ok(done(inputs, parts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_letters_come_from_a_font_that_is_there() {
+        let f = default_font();
+        assert!(std::path::Path::new(&f).is_file(), "{f}");
+    }
+
+    #[test]
+    fn each_system_takes_its_own_font() {
+        let on = |root: &'static str| first_there(&FONTS, move |f| f.starts_with(root));
+        assert_eq!(on("C:/"), "C:/Windows/Fonts/malgun.ttf");
+        assert_eq!(on("/System/"), "/System/Library/Fonts/AppleSDGothicNeo.ttc");
+        assert_eq!(on("nowhere"), FONTS[0]);
+    }
 }

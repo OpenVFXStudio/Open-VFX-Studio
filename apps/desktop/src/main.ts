@@ -5,11 +5,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session as sessions, shell } from 'electron'
 import { appMenuTemplate } from './appMenu.js'
-import { chooseCore, ovsHome, pidAlive, sessionFile, type CoreSession } from './chooseCore.js'
+import { chooseCore, ovsHome, pidAlive, sessionFile, videosDir, type CoreSession } from './chooseCore.js'
 import { appLaunch, lastProject, restartAllowed, watchProcess, windowCrashReport, writeAppFile, writeCrashReport } from './recovery.js'
 import { STAGE_CHANNEL, STAGE_WIDTH, stageRect, toRgba, type StagePicture } from './stagePicture.js'
 import { dialogPlan, PICK_CHANNEL, REVEAL_CHANNEL, revealTarget } from './pickers.js'
-import { parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
+import { parseSavedPref, parseSavedTheme, THEME_CHANNEL, THEME_COLORS, THEME_PREF_CHANNEL, themeFromPage, themeSourceFor, themeText, WINDOW_CHANNEL, WINDOW_STATE_CHANNEL, windowAction, windowChrome, type Theme } from './chrome.js'
 import { prepareCore, startUpdates, type Updates } from './updater.js'
 import { setIdentity, startAlerts, who, type Alerts } from './alerts.js'
 import { iconFile } from './identity.js'
@@ -22,8 +22,12 @@ import { LANGUAGE_CHANNEL, LANGUAGE_PREF_CHANNEL, langFromPage, parseSavedLangua
 import { blockLocalWeb } from './net.js'
 import { resolveResources } from './resources.js'
 import { parseUiPrefs, UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL, withUiPref, type UiPrefs } from './uiPrefs.js'
-import { splashHold, splashMedia, splashOptions, splashPage } from './splash.js'
+import { SPLASH_RISE, splashHold, splashMedia, splashOptions, splashPage, splashWait } from './splash.js'
 import { devUserDataDir, onSecondInstance, projectArg } from './instance.js'
+import { STUDIO_AWAITED, STUDIO_SEEN, STUDIO_STANDS } from './opening/channels.js'
+import { startOpening, type Opening } from './opening/opening.js'
+import { filmWanted, OPENING_PREF } from './opening/place.js'
+import { lessMotion, openFilm, pictureOf, whereToOpen } from './opening/window.js'
 import { ChildStartError, coreHealth, startCoreChild, type CoreChild } from './spawnCore.js'
 import { staleCore } from './staleCore.js'
 
@@ -47,7 +51,14 @@ let session: CoreSession | null = null
 let win: BrowserWindow | null = null
 /** The loading screen, from start until the studio window is ready. */
 let splash: BrowserWindow | null = null
-let splashShownAt: number | null = null
+let splashSeenAt: number | null = null
+/** The opening (opening/opening.ts), from start until the studio stands there; and where it stands. */
+let opening: Opening | null = null
+let place: ReturnType<typeof whereToOpen> | null = null
+/** This start has the film, which waits for the studio's own picture. */
+let awaited = false
+/** A project a second start asked for before the core was there. */
+let askedFor: string | null = null
 /** The studio's origin (http://127.0.0.1:<port>): a restarted core listens on a new port. */
 let origin = ''
 /** When this shell restarted a core that died (crash-loop guard, recovery.ts). */
@@ -126,8 +137,7 @@ function handleTheme(): void {
     nativeTheme.themeSource = themeSourceFor(pref, theme)
     win.setBackgroundColor(THEME_COLORS[theme])
     try {
-      const keep = pref === 'system' || pref === 'dark' || pref === 'light' ? pref : undefined
-      writeFileSync(themeFile(), JSON.stringify({ theme, pref: keep }))
+      writeFileSync(themeFile(), themeText(theme, pref))
     } catch {
       /* not saved: the next start opens dark until the studio reports again */
     }
@@ -281,14 +291,23 @@ function guard(wc: Electron.WebContents): void {
   wc.on('did-create-window', (child) => guard(child.webContents))
 }
 
-/** Shows the loading screen at once (the core can take seconds to start). */
+/** Makes the loading screen; it comes up when the start takes a while (the core can take seconds). */
 function openSplash(): void {
   const assets = path.join(__dirname, '..', 'assets')
   try {
-    splash = new BrowserWindow({ ...splashOptions(assets), ...devIcon(assets) })
+    const madeAt = Date.now()
+    const made = new BrowserWindow({ ...splashOptions(assets), ...devIcon(assets) })
+    splash = made
     splash.setMenuBarVisibility(false)
-    splashShownAt = Date.now()
     splash.on('closed', () => (splash = null))
+    splash.once('ready-to-show', () =>
+      setTimeout(() => {
+        if (splash !== made || made.isDestroyed()) return // the studio was there first
+        void made.webContents.insertCSS(SPLASH_RISE).catch(() => undefined)
+        made.show()
+        splashSeenAt = Date.now()
+      }, splashWait(madeAt, Date.now())),
+    )
     // A file page (not a data: URL) so it may play the loop from the app's files; removed when the window closes.
     const page = path.join(app.getPath('temp'), `ovs-splash-${process.pid}.html`)
     writeFileSync(page, splashPage(splashMedia(assets, isPackaged())))
@@ -302,6 +321,60 @@ function openSplash(): void {
 function closeSplash(): void {
   if (splash && !splash.isDestroyed()) splash.close()
   splash = null
+}
+
+/** Film winds into the studio's window, or the logo stands there until the studio does (opening/). */
+function beginOpening(): void {
+  place = whereToOpen()
+  let film = filmWanted(readUiPrefs()[OPENING_PREF] ?? null, lessMotion())
+  let over: ReturnType<typeof openFilm> | null = null
+  if (film) {
+    try {
+      over = openFilm(place, { lang: langNow(), theme: savedTheme() }, (s) => {
+        if (s.kind === 'failed') process.stderr.write(`ovs opening: no film (${s.why})\n`)
+        opening?.said(s)
+      })
+    } catch {
+      film = false
+    }
+  }
+  awaited = film
+  opening = startOpening(
+    {
+      back: (p) => over?.back(p),
+      through: () => {
+        over?.through()
+        win?.webContents.send(STUDIO_SEEN)
+      },
+      raise: () => over?.raise(),
+      close: () => over?.close(),
+      capture: () => pictureOf(win),
+      showStudio: () => {
+        over?.deaf()
+        win?.show()
+      },
+      raiseStudio: () => win?.moveTop(),
+      logo: openSplash,
+      logoHold: () => splashHold(splashSeenAt, Date.now()),
+      closeLogo: closeSplash,
+      after: (ms, then) => void setTimeout(then, ms),
+    },
+    film,
+    () => {
+      win?.webContents.send(STUDIO_SEEN)
+      win?.webContents.setBackgroundThrottling(true)
+    },
+  )
+}
+
+/** The studio asks once, while its page loads, whether the film waits for its first picture (`project`: one is open, so the
+ *  home screen is not it), and says when that stands. */
+function handleOpening(hasProject: () => boolean): void {
+  const mine = (e: Electron.IpcMainEvent) => !!win && BrowserWindow.fromWebContents(e.sender) === win
+  ipcMain.on(STUDIO_AWAITED, (e) => {
+    e.returnValue = mine(e) && awaited && opening && !opening.over ? { project: hasProject() } : null
+  })
+  ipcMain.on(STUDIO_STANDS, (e) => mine(e) && opening?.ready())
 }
 
 /** Whether closing goes ahead without a question (it was asked, or there is nothing to ask with). */
@@ -358,10 +431,22 @@ function openRecorder(): void {
   })
 }
 
+/** From the studio's first paint until its first whole picture, at most. */
+const STANDS_MS = 1500
+
+/** The window is ready to show with its first paint, which may be the bare ground: this waits for the studio itself, at most
+ *  0.3 s. */
+const studioPainted = (wc: Electron.WebContents): Promise<unknown> =>
+  Promise.race([
+    wc
+      .executeJavaScript("new Promise((r) => new PerformanceObserver((l) => l.getEntriesByName('first-contentful-paint').length && r()).observe({ type: 'paint', buffered: true }))")
+      .catch(() => undefined),
+    new Promise((r) => setTimeout(r, 300)),
+  ])
+
 function openWindow(url: string): void {
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    ...(place?.bounds ?? { width: 1440, height: 900 }),
     // Shown when its first paint is ready, so the loading screen hands over without a blank window.
     show: false,
     // Our own title bar: the studio's project bar (see chrome.ts). dist/ → ../assets.
@@ -372,6 +457,8 @@ function openWindow(url: string): void {
       nodeIntegration: false,
       sandbox: true,
       preload: path.join(__dirname, 'preload.cjs'),
+      // It draws its first picture while nobody sees it (put back when the opening is over).
+      backgroundThrottling: !awaited,
     },
   })
   // The menu stays for its shortcuts (Ctrl+N/O/I, reload, dev tools) but is never drawn, not even on Alt.
@@ -381,10 +468,8 @@ function openWindow(url: string): void {
   guard(wc)
   watchWindow(wc)
   win.once('ready-to-show', () => {
-    setTimeout(() => {
-      if (!smoke) win?.show()
-      closeSplash()
-    }, splashHold(splashShownAt, Date.now()))
+    // With the film the studio says itself when its first picture stands (STUDIO_STANDS); should it not, it is shown all the same.
+    void studioPainted(wc).then(() => setTimeout(() => opening?.ready(), awaited ? STANDS_MS : 0))
   })
   wc.once('did-finish-load', () => {
     if (smoke) {
@@ -412,6 +497,7 @@ function openWindow(url: string): void {
   })
   win.on('closed', () => {
     win = null
+    opening?.end()
     // The hidden recorder window would keep the app running: closing the studio is quitting.
     if (!quitting) app.quit()
   })
@@ -583,20 +669,28 @@ async function startChild(atBoot = false): Promise<CoreChild> {
   try {
     const old = atBoot && !isPackaged() ? staleCore(res.ovsBin, repoRoot) : null
     if (old) throw new Error(old)
-    return await startCoreChild(res)
+    const videos = videosDir(process.env, isPackaged(), () => app.getPath('videos'))
+    return await startCoreChild(res, videos ? { env: { ...process.env, OVS_VIDEOS: videos } } : {})
   } catch (e) {
     const detail = e instanceof ChildStartError ? e.message : `${res.ovsBin}: ${e instanceof Error ? e.message : String(e)}`
     if (smoke) process.stdout.write(`${smokeTag} core failed to start ${detail.replace(/\s+/g, ' ')}\n`)
     else {
-      closeSplash()
+      opening?.end()
       dialog.showErrorBox(words().coreFailed, detail)
     }
     throw e
   }
 }
 
+/** Whether the running core has a project open. */
+const projectOpen = (): Promise<boolean> =>
+  fetch(`${origin}/api/project`, { headers: { Authorization: `Bearer ${session?.token}` } }).then(
+    (r) => r.ok,
+    () => false,
+  )
+
 async function boot(): Promise<void> {
-  if (!smoke) openSplash()
+  if (!smoke) beginOpening()
   // An update that did not finish may have left no ovs.exe: the retired core goes back before anything starts one.
   prepareCore()
   // How an agent opens this window when OVS is closed (it no longer starts a hidden core).
@@ -623,7 +717,7 @@ async function boot(): Promise<void> {
     watchCore(core)
   }
   origin = `http://127.0.0.1:${session.port}`
-  const projectDir = projectArg(process.argv, isPackaged())
+  const projectDir = askedFor ?? projectArg(process.argv, isPackaged())
   if (projectDir && !smoke) await api('/api/project/open', { dir: path.resolve(projectDir) })
   blockLocalWeb(sessions.defaultSession, () => origin)
   buildMenu()
@@ -644,6 +738,8 @@ async function boot(): Promise<void> {
   alerts.setSession(session)
   handleLanguage()
   handleUiPrefs()
+  const open = !!projectDir || (choice.action === 'reuse' && (await projectOpen()))
+  handleOpening(() => open)
   openWindow(studioUrl(session))
   openRecorder()
 }
@@ -670,6 +766,7 @@ app.on('before-quit', (e) => {
     return
   }
   quitting = true
+  opening?.end()
   updates?.beforeQuit()
   alerts?.stop()
   recorder?.allowClose()
@@ -698,18 +795,22 @@ app.on('will-quit', () => {
 // One OVS at a time: a second launch hands its project to this one and quits (smoke checks run beside a real OVS).
 const first = smoke || app.requestSingleInstanceLock()
 if (!first) app.quit()
-app.on('second-instance', (_e, argv) =>
-  onSecondInstance(win, argv, isPackaged(), (dir) => {
+// While OVS still opens, the studio comes as soon as it can; it is not shown beneath the film.
+app.on('second-instance', (_e, argv) => {
+  const opens = opening && !opening.over
+  if (opens) opening!.said({ kind: 'skip' })
+  onSecondInstance(opens ? null : win, argv, isPackaged(), (dir) => {
     if (origin) void api('/api/project/open', { dir }).catch(() => undefined)
-  }),
-)
+    else askedFor = dir
+  })
+})
 
 if (first) {
   app
     .whenReady()
     .then(boot)
     .catch((e) => {
-      closeSplash()
+      opening?.end()
       process.stderr.write(`ovs desktop failed to start: ${e instanceof Error ? e.stack : String(e)}\n`)
       process.exitCode = 1
       app.quit()

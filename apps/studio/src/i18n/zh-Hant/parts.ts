@@ -257,6 +257,7 @@ export const cuts: typeof cutsEn = {
   heldFrom: (a) => `前一個片段後面沒有多的畫面：會停格 ${a} 秒。`,
   heldTo: (b) => `後一個片段前面沒有多的畫面：會停格 ${b} 秒。`,
   holds: (still, of) => (of === 1 ? '有片段在剪接點之外沒有多的畫面，邊緣的影格會停格。修剪片段就能留出畫面。' : `${of} 個剪接點中，有 ${still} 個的片段沒有多的畫面，邊緣的影格會停格。`),
+  notOnScenes: '這個轉場不能用在場景上，這裡會改成溶接。',
   noCut: '這裡沒有剪接點。兩個片段要相連才能加入轉場。',
   locked: '這條軌道已鎖定。解除鎖定才能變更轉場。',
   menu: '這個剪接點的動作',
@@ -267,8 +268,9 @@ export const cuts: typeof cutsEn = {
   addTo: (count) => (count === 1 ? '加到剪接點' : `加到選取的 ${count} 個剪接點`),
   add: (name) => `加入「${name}」`,
   pages: '為你製作',
-  describe: '新轉場',
-  describeDraft: '製作一個新的轉場頁面，放到播放磁頭處的剪接點上：',
+  describe: '請 AI 代理製作',
+  example: '例如：像紙一樣撕開',
+  describeDraft: (times) => `製作一個新的轉場頁面，放到 ${times} 處的剪接點上：`,
   edit: { transition: '轉場', transitionOff: '移除轉場', fade: '淡入淡出' },
 }
 
@@ -359,8 +361,8 @@ export const alerts: typeof alertsEn = {
 
 export const collection: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'upscale-video': '影片畫質提升', 'frames-between': '流暢慢動作' },
-    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'upscale-video': '放大影片並提升細節', 'frames-between': '畫出兩個影格之間的畫面' },
+    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'frames-between': '流暢慢動作' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'frames-between': '畫出兩個影格之間的畫面' },
     untried: '還沒有在這類電腦上試過。',
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,

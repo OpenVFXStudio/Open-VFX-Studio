@@ -43,6 +43,8 @@ impl ChildProc for Done {
         })
     }
     fn start_kill(&mut self) -> std::io::Result<()> {
+        // Gone at once, as a real one: also when the kill comes before the first wait.
+        self.0 = None;
         Ok(())
     }
 }
@@ -1358,6 +1360,24 @@ async fn refuses_inputs_the_form_does_not_allow_and_removes_an_install() {
     );
 }
 
+/// What the card says is to be fetched starts from this number: it is what the files weigh at the entry's commit.
+#[test]
+fn shipped_recipes_say_what_their_files_weigh() {
+    let all = ovs_core::models::recipe::load_recipes(&repo_root().join("recipes")).0;
+    for (id, bytes) in [
+        ("big-lama", 206_134_115.0),
+        ("birefnet", 444_566_344.0),
+        ("depth-anything-v2-small", 99_175_385.0),
+        ("grounding-dino-tiny", 690_305_545.0),
+        ("sam2-hiera-large", 897_904_604.0),
+        ("vitpose", 515_857_047.0),
+        ("whisper-turbo", 1_622_443_339.0),
+    ] {
+        let said = all.iter().find(|r| r.id == id).unwrap().disk_gb;
+        assert!((said - bytes / 1e9).abs() < 0.1, "{id} says {said} GB");
+    }
+}
+
 /// The recipes OVS ships all read (one generator, Z-Image Turbo; Wan 2.1 left: spec 2026-12-19-retire-wan-design.md
 /// in ovs-dev), each has its family, adapter or runner, and every one is free for commercial use except DWPose (its
 /// training data is non-commercial, and its recipe says so).
@@ -1990,6 +2010,22 @@ async fn hf_unavailable_message() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_code_model_installs_at_once_when_the_user_lets_agents_install() {
+    let s = setup_with(Arc::new(hub())).await;
+    s.models
+        .set_system_for_tests(Some(system(32.0, 64.0, 300.0)));
+    let_agents_install(&s.core).await;
+    let body = json!({"repo": "ZhengPeng7/BiRefNet", "actor": agent()});
+    let r = s
+        .core
+        .api("POST", "/api/models/hf/install", Some(body))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let done = job_done(&s.core, r.json()["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn code_model_needs_the_users_allowance() {
     let s = setup_with(Arc::new(hub())).await;
     s.models
@@ -2538,7 +2574,8 @@ fn publish_full(site: &FakeSite, ids: &[&str], tamper: bool, version: &str, gene
     for id in ids {
         let body = json!({"id": id, "name": format!("{id}{version}"), "kind": "image", "license": "MIT", "commercial": true, "reviewed": true, "vramGb": 4, "diskGb": 1,
             "python": {"torch": true}, "inputs": [], "output": "image"}).to_string().into_bytes();
-        recipes.push(json!({"id": id, "files": [{"path": "recipe.json", "sha256": sha(&body)}]}));
+        let card: Value = serde_json::from_slice(&body).unwrap();
+        recipes.push(json!({"id": id, "card": card, "files": [{"path": "recipe.json", "sha256": sha(&body)}]}));
         let served = if tamper {
             b"{\"id\":\"evil\"}".to_vec()
         } else {
@@ -2547,7 +2584,7 @@ fn publish_full(site: &FakeSite, ids: &[&str], tamper: bool, version: &str, gene
         files.insert(format!("/{id}/recipe.json"), served);
     }
     let index =
-        serde_json::to_vec(&json!({"version": 1, "generated": generated, "recipes": recipes}))
+        serde_json::to_vec(&json!({"version": 3, "generated": generated, "recipes": recipes}))
             .unwrap();
     let sig: String = test_key()
         .sign(&index)
@@ -2561,7 +2598,10 @@ fn publish_full(site: &FakeSite, ids: &[&str], tamper: bool, version: &str, gene
 
 async fn registry_setup() -> (Setup, Arc<FakeSite>) {
     let site = Arc::new(FakeSite(std::sync::Mutex::new(Default::default())));
-    (setup_with(site.clone()).await, site)
+    let s = setup_with(site.clone()).await;
+    s.models
+        .use_registry_key(test_key().verifying_key().to_bytes());
+    (s, site)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2601,15 +2641,21 @@ async fn registry_rejects_bad_signature() {
 async fn registry_rejects_a_changed_file() {
     let (s, site) = registry_setup().await;
     publish(&site, &["reg-a"], true);
-    let e = ovs_core::models::registry::refresh_with_key(
-        &s.models,
-        "https://reg.test",
-        &test_key().verifying_key().to_bytes(),
-    )
-    .await
-    .unwrap_err();
-    assert!(e.contains("does not match"), "{e}");
-    assert!(!s.models.paths.registry_recipes().exists());
+    let key = test_key().verifying_key().to_bytes();
+    ovs_core::models::registry::refresh_with_key(&s.models, "https://reg.test", &key)
+        .await
+        .unwrap();
+    let job = s
+        .core
+        .api("POST", "/api/models/reg-a/install", None)
+        .await
+        .json();
+    let done = job_done(&s.core, job["id"].as_str().unwrap()).await;
+    assert!(
+        done["error"].as_str().unwrap().contains("does not match"),
+        "{done}"
+    );
+    assert!(!s.models.paths.registry_recipes().join("reg-a").exists());
 }
 
 /// A list older than the one already accepted (a replayed old list) is refused; the newer list stays.
@@ -3526,6 +3572,21 @@ async fn unreadable_results_are_reported() {
         .collect();
     assert_eq!(ids, vec!["hf--facebook--sam2.1-hiera-large"]);
     assert_eq!(r["hfMissing"], 1, "{r}");
+}
+
+/// A capability nothing has: the answer names those there are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_capability_nobody_has_answers_with_the_names() {
+    let s = setup().await;
+    let of = |cap: &str| format!("/api/models/store?capability={cap}&noHf=1");
+    let none = s.core.api("GET", &of("nothing-like-it"), None).await.json();
+    let names = none["capabilities"].as_array().unwrap();
+    assert!(
+        names.contains(&json!("depth")) && names.contains(&json!("clean-sound")),
+        "{none}"
+    );
+    let some = s.core.api("GET", &of("speech-to-text"), None).await.json();
+    assert!(some.get("capabilities").is_none(), "{some}");
 }
 
 /// `noHf=1`: only what is here and verified, at once (the studio shows these while Hugging Face is searched).

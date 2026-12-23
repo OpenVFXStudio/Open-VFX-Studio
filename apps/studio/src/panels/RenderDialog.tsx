@@ -20,6 +20,7 @@ import { barsIn, FORMATS, hasPicture, hasQuality, PLACE_SHAPE, PLACE_SIZE, PLACE
 import { useJobs } from './jobParts'
 import { Backdrop } from '../ui/Backdrop'
 import '../styles/media.css'
+import { timeCode } from '../timeline/time'
 
 /** A size is the output's short side; 0 is the project's own size. */
 type Size = 0 | 360 | 480 | 720 | 1440 | 2160
@@ -130,7 +131,7 @@ export function RenderDialog({ onClose }: { onClose: () => void }) {
   const about = sizeOf({ format, quality, alpha, width: outW, height: outH, fps, seconds: frames / fps })
   const bars = hasPicture(format) ? barsIn(place, pw, ph) : null
 
-  const clock = (frame: number) => m.preview.timecode(frame, fps).split(' ')[0]
+  const clock = (frame: number) => timeCode(frame, fps)
 
   const choose = async () => {
     const [p] = await pick({ kind: 'renderTo', lang, ...(format === 'h264' ? {} : { format }), ...(path.trim() ? { defaultPath: path.trim() } : {}) })

@@ -31,7 +31,7 @@ fn with_release(id: &str, over: Value) -> Vec<(&'static str, String)> {
     }
     entry(
         id,
-        json!({"files": [], "releases": [f], "builds": {"nvidia": {"state": "not-tried"}, "cpu": {"state": "not-tried"}}}),
+        json!({"files": [], "releases": [f], "builds": {"cuda": {"state": "not-tried"}, "cpu": {"state": "not-tried"}}}),
     )
 }
 
@@ -346,10 +346,12 @@ async fn a_file_on_the_blocked_list_is_not_fetched() {
     )
     .unwrap();
     let before = site.asked();
+    site.paths();
     let done = takes(&s, "ovs.cleaner").await;
     assert_eq!(done["state"], "failed", "{done}");
     assert!(done.to_string().contains("It is not theirs."), "{done}");
-    assert_eq!(site.asked(), before);
+    // Only the entry's own files.
+    assert_eq!(site.asked(), before + site.paths().len());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import { NeedsModelMark } from '../needs/NeedsModel'
 import { askedForModel, openNeedsModel, useModelsAt, type Need } from '../needs/state'
 import { smoothingOf, useSmoothStatus } from '../smooth/state'
 import { HUMAN, useStudio } from '../store'
+import { useInspected } from '../workspace/inspected'
 import { othersOf } from '../workspace/together'
 import { JobModel, useJobModels } from './JobModel'
 
@@ -24,7 +25,7 @@ const begun = new Set<string>()
 
 /** The other chosen clips that play at a speed of their own; with `smooth`, only those that are smooth already. */
 const besides = (item: string, smooth?: true): string[] =>
-  othersOf(useStudio.getState(), item, ({ item: c, asset }) => c.type === 'clip' && c.speed !== undefined && asset?.kind === 'video' && (!smooth || c.smooth === true)).map((c) => c.item.id)
+  othersOf(useStudio.getState(), item, ({ item: c, asset, picture }) => c.type === 'clip' && picture && c.speed !== undefined && asset?.kind === 'video' && (!smooth || c.smooth === true)).map((c) => c.item.id)
 const asked = (sequence: string, items: string[], on: boolean) => api.post('/api/smooth', { sequence, items, on, actor: HUMAN }).catch((e) => askedForModel(e, need()) || toast(e))
 
 /** `children`: the toggles it stands beside. */
@@ -34,7 +35,9 @@ export function SmoothRow({ sequence, item, held, children }: { sequence: string
   const { status, now } = useSmoothStatus(sequence, item, useModelsAt())
   const job = useStudio((s) => smoothingOf(s.jobs, item))
   const on = !!item.smooth
-  const useful = !!status?.useful
+  // The sound of a video on a sound track shows no frames.
+  const heard = useInspected()?.track.kind === 'audio'
+  const useful = !!status?.useful && !heard
   const lacks = useful && status.needsModel && !status.ready && !status.model
   const missing = useful && on && !status.ready && !job
   const shows = JSON.stringify([sequence, item.id, item.asset, item.speed, item.speedFrom, item.speedCut, item.duration, item.in, item.out])

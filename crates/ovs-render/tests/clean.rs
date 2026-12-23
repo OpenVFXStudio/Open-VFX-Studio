@@ -163,6 +163,63 @@ async fn a_sound_that_is_not_cleaned_is_said_to_be_and_never_made_another_way() 
     assert_ne!(preflight(&state, &id, &dir).errors, refused);
 }
 
+/// A new file with the same sound from its third second on, encoded again, has what was cleaned of it; one whose sound
+/// lies five milliseconds later has not, nor one that goes on where nothing was cleaned.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_file_with_the_same_sound_takes_what_was_cleaned_along() {
+    prerequisites().await;
+    let tmp = TempDir::new();
+    let (src, dir) = (source(&tmp.0).await, &tmp.0);
+    cleaned(&src, dir, false, 0.25).await;
+    let from = src.to_string_lossy();
+    let r = req(&src, Some(1.0), None);
+    let late = "adelay=5:all=1";
+    for (name, start, secs, filter, has) in [
+        ("same.mp4", 3.0, 9.0, "anull", vec![0]),
+        ("late.mp4", 3.0, 9.0, late, vec![]),
+        ("both.mp4", 3.0, 15.0, "anull", vec![0, 1]),
+        ("on.mp4", 10.5, 10.5, "anull", vec![]),
+    ] {
+        let new = dir.join(name);
+        let (at, t) = (start.to_string(), secs.to_string());
+        let make = [
+            "-ss", &at, "-t", &t, "-i", &from, "-af", filter, "-c:a", "aac", "-b:a", "192k",
+        ];
+        ffmpeg_make(&make, &new).await;
+        let work = dir.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        clean::carry(&r, dir, &new, (start, secs), &work)
+            .await
+            .unwrap();
+        let to = clean::folder(dir, &new, false).unwrap().join("quiet-1");
+        let missing = clean::missing(&to, 0..2);
+        let there: Vec<i64> = (0..2).filter(|n| !missing.contains(n)).collect();
+        assert_eq!(there, has, "{name}");
+        for n in has {
+            // As it was played before, sample for sample.
+            let first = (n * clean::CELL - clean::EDGE).max(0);
+            let cell = std::fs::read(to.join(format!("{n}.wav"))).unwrap();
+            let len = (cell.len() as i64 - 44) / 8;
+            let own = work.join("compare.raw");
+            clean::decode(&src, first + 3 * 48_000, len, &own)
+                .await
+                .unwrap();
+            let own = clean::raw(&own).unwrap();
+            let cell = cell[44..]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b));
+            let worst = (cell.zip(&own))
+                .map(|(c, o)| (c - o * 0.25).abs())
+                .fold(0.0, f32::max);
+            assert!(worst < 1e-5, "{name} {n}: {worst}");
+        }
+        // Files with the same in them share it.
+        let _ = std::fs::remove_dir_all(&to);
+    }
+}
+
 /// Of two models' sounds the one made last is heard, and another one has another file.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_file_is_named_by_what_it_is_made_of() {

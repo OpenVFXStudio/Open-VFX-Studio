@@ -150,6 +150,7 @@ export const cutsEs: Messages['cuts'] = {
     of === 1
       ? 'A un clip no le queda material más allá del corte, así que el fotograma del borde se queda fijo. Recórtalo para darle margen.'
       : `En ${still} de ${of} cortes a un clip no le queda material, así que el fotograma del borde se queda fijo.`,
+  notOnScenes: 'Esta transición no funciona con escenas; aquí se hace una disolución.',
   noCut: 'Aquí no hay ningún corte. Para una transición, dos clips tienen que tocarse.',
   locked: 'Esa pista está bloqueada. Desbloquéala para cambiar sus transiciones.',
   menu: 'Acciones de este corte',
@@ -160,8 +161,9 @@ export const cutsEs: Messages['cuts'] = {
   addTo: (count) => (count === 1 ? 'Añadir al corte' : `Añadir a ${count} cortes seleccionados`),
   add: (name) => `Añadir: ${name}`,
   pages: 'Hechas para ti',
-  describe: 'Nueva transición',
-  describeDraft: 'Haz una nueva página de transición y ponla en el corte del cabezal: ',
+  describe: 'Crear con el agente',
+  example: 'P. ej.: se rasga como papel',
+  describeDraft: (times) => `Haz una nueva página de transición y ponla en el corte de ${times}: `,
   edit: { transition: 'Transición', transitionOff: 'Eliminar transición', fade: 'Fundido' },
 }
 

@@ -8,6 +8,7 @@ import { cutsFr } from './fr/cuts'
 import { filtersFr } from './fr/filters'
 import { needsFr } from './fr/needs'
 import { noiseFr, noiseJobsFr, pausesFr, saidFr, voiceFr } from './fr/noise'
+import { homeFr } from './home'
 import { timelinesFr } from './timelines'
 import { ownFr } from './fr/own'
 import { projectFr } from './fr/project'
@@ -173,6 +174,7 @@ export const fr: Messages = {
     system: 'Système',
     dark: 'Sombre',
     light: 'Clair',
+    openingAnimation: 'Animation de démarrage',
     close: 'Fermer',
     developer: 'Développeur',
     developerMode: 'Mode développeur',
@@ -267,6 +269,8 @@ export const fr: Messages = {
     busy: 'Une génération est en cours.',
     refreshing: 'Redémarrage du moteur.',
     saveFailed: 'Impossible d’enregistrer ce paramètre.',
+    installWithoutAsking: 'Laisser les agents installer sans demander',
+    installWithoutAskingHint: 'Y compris les modèles et le code qu’OVS n’a pas vérifiés.',
     adult: 'Afficher les extensions pour adultes',
     parts: { text_encoder: 'Encodeur de texte', transformer: 'Modèle d’image', vae: 'Décodeur' },
   },
@@ -442,16 +446,12 @@ export const fr: Messages = {
     record: 'Capturer',
     openProject: 'Ouvrir un projet',
     newProject: 'Nouveau projet',
-    tagline: 'Montez vos vidéos avec votre agent IA.',
-    recent: 'Récents',
     recentProjects: 'Projets récents',
     missing: 'Déplacé ou supprimé',
     today: 'Aujourd’hui',
     yesterday: 'Hier',
     daysAgo: (n: number) => `Il y a ${s(n, 'jour', 'jours')}`,
-    format: (width: number, height: number, fps: number) => `${width}×${height} · ${fps} fps`,
     showAll: 'Tout afficher',
-    showFewer: 'Afficher moins',
   },
 
   saves: {
@@ -479,6 +479,7 @@ export const fr: Messages = {
     name: 'Nom',
     folder: 'Dossier',
     folderHint: 'Un dossier nouveau ou vide',
+    untitled: 'Nouvelle vidéo',
     choose: 'Choisir',
     format: 'Format',
     landscape: 'Paysage · 1920×1080',
@@ -825,7 +826,8 @@ export const fr: Messages = {
 
   effects: {
     describeHint: 'Décrivez-le à l’agent',
-    describeNew: 'Nouvel effet',
+    describeNew: 'Créer avec l’agent',
+    example: 'Ex. : rayures de vieux film',
     moveToPlayheadHint: 'Déplacer à la tête de lecture',
     title: 'Effets',
     add: 'Ajouter un effet',
@@ -849,7 +851,6 @@ export const fr: Messages = {
     inProject: 'Dans ce projet',
     loadingList: 'Chargement des effets…',
     listFailed: 'Impossible de lire les effets',
-    describe: 'Décrire un nouvel effet…',
     describeDraft: (clip: string) => `Créer un nouvel effet pour le clip « ${clip} » : `,
     describeAny: 'Créer un nouvel effet : ',
     search: 'Rechercher un effet',
@@ -953,6 +954,7 @@ export const fr: Messages = {
     pytorch: (size: string) => `Paquets Python · ${size}`,
     showCode: 'Afficher le code',
     allow: 'Autoriser',
+    always: 'Toujours autoriser',
     dontAllow: 'Refuser',
     scenePackage: (client: string, name: string) => `${client} veut installer le paquet npm ${name} pour les scènes de ce projet.`,
     packageBy: (publisher: string) => `Publié par ${publisher}.`,
@@ -973,6 +975,8 @@ export const fr: Messages = {
   },
   drop: {
     noProject: 'Ouvrez ou créez d’abord un projet, puis déposez vos fichiers.',
+    leftOut: (names: string, more: number) => `OVS ne peut pas utiliser ces fichiers\u00a0: ${names}${more ? ` et ${f.num(more)} de plus` : ''}.`,
+    folder: 'Déposez les fichiers eux-mêmes, pas leur dossier.',
   },
   modelStore: {
     refreshHint: 'Récupère la liste vérifiée la plus récente',
@@ -1001,17 +1005,16 @@ export const fr: Messages = {
       'speech-to-text': 'Transcription',
       'text-to-audio': 'Son',
       upscale: 'Agrandissement',
-      interpolate: 'Images intermédiaires',
       'text-to-speech': 'Voix',
       music: 'Musique',
     },
     groups: { generate: 'Générer', vfx: 'VFX', quality: 'Qualité', audio: 'Audio' },
     askAgent: 'Pas encore de modèle pour cela. Votre agent peut en trouver un et le faire fonctionner.',
+    noneVerified: 'Pas encore de modèle vérifié par OVS pour cela.',
     search: 'Rechercher un modèle',
     hfHint: 'Recherchez sur Hugging Face, p. ex. « sam », « background », « depth ».',
     runsHere: 'Tourne sur ce PC',
     commercial: 'Usage commercial',
-    verifiedOnly: 'Vérifiés seulement',
     sort: 'Trier',
     sortBy: { downloads: 'Les plus téléchargés', trending: 'Tendances', newest: 'Les plus récents' },
     published: (days: number) =>
@@ -1099,8 +1102,7 @@ export const fr: Messages = {
       depth: 'estime la profondeur',
       'speech-to-text': 'transcrit la parole',
       'text-to-audio': 'crée des sons',
-      upscale: 'agrandit les images',
-      interpolate: 'ajoute des images intermédiaires',
+      upscale: 'agrandit les images et les vidéos',
       'text-to-speech': 'lit un texte à voix haute',
       music: 'crée de la musique',
     },
@@ -1764,6 +1766,7 @@ export const fr: Messages = {
       install_addon: 'Demander l’installation d’une extension',
       list_addons: 'Lister les extensions',
       inspect_model: 'Vérifier un modèle pour ce PC',
+      read_model_docs: 'Lire les documents d’un modèle',
       write_family: 'Raccorder un modèle',
       install_scene_package: 'Installer un paquet pour les scènes',
       get_scene_example: 'Regarder un exemple de scène',
@@ -1924,6 +1927,7 @@ export const fr: Messages = {
       yourRequest: 'Votre demande',
       pasteRequest: 'Collez ceci dans votre agent.',
       requestDone: 'Effacer',
+      doRequests: 'Traite les demandes que j’ai laissées dans OVS.',
     },
   },
 
@@ -2089,11 +2093,6 @@ export const fr: Messages = {
     mute: 'Couper le son',
     unmute: 'Rétablir le son',
     closeEditor: 'Fermez l’éditeur pour lire',
-    timecode: (frame: number, fps: number) => {
-      const sec = frame / fps
-      const min = Math.floor(sec / 60)
-      return `${String(min).padStart(2, '0')}:${(sec - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-    },
   },
 
   overlay: {
@@ -2170,6 +2169,7 @@ export const fr: Messages = {
   cuts: cutsFr,
   filters: filtersFr,
   noise: noiseFr,
+  home: homeFr,
   timelines: timelinesFr,
   voice: voiceFr,
   said: saidFr,
@@ -2433,6 +2433,7 @@ export const fr: Messages = {
     noAccess: 'Windows n’a pas laissé OVS utiliser un fichier ou un dossier. S’il est ouvert dans une autre application, fermez-le là-bas et réessayez.',
     code: {
       ...trackErrorsFr,
+      NoUsableFiles: 'OVS n’a trouvé ni vidéo, ni image, ni son qu’il puisse lire.',
       StaleVersion: 'Ceci a été modifié entre-temps. Vous voyez maintenant la dernière version : réessayez.',
       Overlap: 'Il y a déjà quelque chose ici. Choisissez un endroit libre.',
       NoProject: 'Aucun projet n’est ouvert. Ouvrez-en un d’abord.',

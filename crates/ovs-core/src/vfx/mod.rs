@@ -834,7 +834,33 @@ pub(crate) async fn encode_mask(
         .await?;
     }
     clear_frames(out, frames);
+    let ends = (!image)
+        .then(|| ovs_media::picture_facts(&f.src_path)?.pictures_end)
+        .flatten();
+    let to = mask_end(to, f.mask_range().1, ends, fps);
     Ok(mask_asset(f, format!("{rel}/{name}"), n, fps, (from, to)))
+}
+
+/// Up to which second of the source a mask holds that was asked for up to `asked` and has pictures up to `to`: all of it
+/// when the source has no more pictures either (`ends`), for its last one stands still there.
+fn mask_end(to: f64, asked: f64, ends: Option<f64>, fps: f64) -> f64 {
+    if ends.is_some_and(|end| to + 1.5 / fps > end) {
+        to.max(asked)
+    } else {
+        to
+    }
+}
+
+#[cfg(test)]
+mod mask_end {
+    #[test]
+    fn a_mask_of_the_last_picture_holds_as_long_as_it_stands() {
+        use super::mask_end;
+        assert_eq!(mask_end(2.0, 2.06, Some(2.0), 30.0), 2.06);
+        // It stopped before, or it is not known where the pictures end.
+        assert_eq!(mask_end(1.0, 2.06, Some(2.0), 30.0), 1.0);
+        assert_eq!(mask_end(2.0, 2.06, None, 30.0), 2.0);
+    }
 }
 
 /// Changes or removes a clip's mask (`setItem`).
@@ -965,10 +991,7 @@ pub async fn find(
 /// The detector's frame with each box drawn and numbered (1, 2, …), as base64 PNG.
 async fn numbered(out: &Path, r: &Value) -> Result<String, JobError> {
     let frame = out.join(r["frame"].as_str().unwrap_or("frame.png"));
-    let font = std::env::var("OVS_FONT")
-        .ok()
-        .filter(|f| !f.is_empty())
-        .unwrap_or_else(|| "C:/Windows/Fonts/malgun.ttf".into());
+    let font = ovs_render::default_font();
     let font = crate::vfx::escape(&font.replace('\\', "/"));
     let mut draw: Vec<String> = Vec::new();
     for (i, o) in r["objects"].as_array().into_iter().flatten().enumerate() {

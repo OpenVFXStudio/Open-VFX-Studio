@@ -47,6 +47,11 @@ describe('ffmpeg recipe', () => {
       for (const e of features.encoders) expect(flags.join(' ')).toContain(e)
     }
   })
+  it('lets FreeType take nothing from the system it is built on', () => {
+    // What it finds there is linked into it, and ffmpeg's configure then ends with "freetype2 not found" (HVF: Apple's).
+    const from = readFileSync(path.join(HERE, 'build.sh'), 'utf8').split('build_freetype() {')[1]!.split('\n}')[0]!
+    for (const part of ['ZLIB', 'BZIP2', 'PNG', 'HARFBUZZ', 'BROTLI', 'HVF']) expect(from).toContain(`-DFT_DISABLE_${part}=ON`)
+  })
   it('leaves scale_cuda out only when there is no clang', () => {
     expect(configureFlags('win32-x64', { clang: true })).toContain('--enable-cuda-llvm')
     expect(configureFlags('win32-x64', { clang: false })).not.toContain('--enable-cuda-llvm')

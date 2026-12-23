@@ -4,9 +4,13 @@
 // is; what the press does then starts from the project with the words in it. Escape is the field's own: it has nothing
 // left to save by then.
 import { flushSync } from 'react-dom'
+import { focusTimeline } from '../timeline/focus'
 
 /** Kinds of input that are not typed in. */
 const NOT_TYPED = /^(range|checkbox|radio|color|file|button|submit|reset|image)$/
+
+/** The number fields beside the timeline: the inspector's, the graph's and the mixer's. */
+const NUMBERS = ':is([data-panel="inspector"], [data-panel="graph"], [data-panel="mixer"]) input[inputmode="decimal"]'
 
 /** The field being typed in, or null. */
 function typedIn(): HTMLElement | null {
@@ -39,6 +43,14 @@ export function keepTyped(): () => void {
   }
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'F4' && e.altKey) leaveField()
+    // Enter keeps a number: the next key is the timeline's, so Ctrl+Z takes the change back and Space plays. After the
+    // field's own Enter, which saves it.
+    if (e.key === 'Enter' && !e.isComposing && e.target instanceof HTMLInputElement && e.target.matches(NUMBERS)) {
+      const field = e.target
+      setTimeout(() => {
+        if (document.activeElement === field) focusTimeline()
+      })
+    }
   }
   window.addEventListener('pointerdown', onPress, true)
   // The window closes with the focus in a field: by its key, or from the taskbar.

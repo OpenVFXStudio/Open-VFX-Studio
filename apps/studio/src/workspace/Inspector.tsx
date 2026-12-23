@@ -12,8 +12,10 @@ import { Thumb } from '../panels/MediaPanel'
 import { BlurSettings, VfxPanel } from '../panels/VfxPanel'
 import { PropertiesPanel, Section, useFolds } from '../panels/PropertiesPanel'
 import { SHOW_PROPERTIES } from '../panels/showProperties'
+import { useTiles } from '../shownSize'
 import { useStudio, type StudioState } from '../store'
 import { sceneLabel } from '../timeline/draw'
+import { timeCode } from '../timeline/time'
 import { useInspected, type Inspected } from './inspected'
 import { OnlyThis } from './OnlyThis'
 import { useOrbRoom } from './orbRoom'
@@ -38,6 +40,8 @@ function fits(tab: BaseTab, is: Inspected): boolean {
 
 /** The parts' sections there are now, made again only when one comes or goes. */
 function useExtras(): InspectorSection[] {
+  // Some go by the size a file is shown at.
+  useTiles()
   const ids = useStudio((s) => shownIn(INSPECTOR, s).map((x) => x.id).join(' ')).split(' ')
   return INSPECTOR.filter((x) => ids.includes(x.id))
 }
@@ -146,12 +150,6 @@ function Extras({ of, extras, first = false }: { of: string; extras: InspectorSe
   )
 }
 
-const clock = (frames: number, fps: number): string => {
-  const s = frames / fps
-  const whole = Math.floor(s + 1e-6)
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}.${Math.floor((s - whole) * 10 + 1e-6)}`
-}
-
 const shownName = (is: Inspected): string | null => {
   const { item } = is
   if (item.type === 'clip') return is.asset ? assetName(is.asset) : item.asset
@@ -169,12 +167,14 @@ function Head({ is }: { is: Inspected }) {
   const end = itemEnd(item)
   // In timeline frames: frames just off a slowed clip round to its end key times.
   const on = useStudio((s: StudioState) => s.playhead >= item.start && s.playhead < end)
-  const kind = item.type === 'clip' ? m.workspace.kind[is.asset?.kind ?? 'video'] : m.workspace.kind[item.type]
+  // A video on a sound track is only heard.
+  const heard = item.type === 'clip' && is.asset !== undefined && !is.picture
+  const kind = item.type === 'clip' ? m.workspace.kind[heard ? 'audio' : (is.asset?.kind ?? 'video')] : m.workspace.kind[item.type]
   const name = shownName(is) ?? kind
   const fps = is.project.fps
   return (
     <header className="insp-head">
-      {is.asset && is.asset.kind !== 'audio' ? <Thumb asset={is.asset} /> : <span className={`insp-swatch kind-${item.type === 'clip' ? 'sound' : item.type}`} aria-hidden="true" />}
+      {is.asset && !heard ? <Thumb asset={is.asset} /> : <span className={`insp-swatch kind-${item.type === 'clip' ? 'sound' : item.type}`} aria-hidden="true" />}
       <div className="insp-what">
         <div className="insp-name">
           <span title={name}>{name}</span>
@@ -186,7 +186,7 @@ function Head({ is }: { is: Inspected }) {
         </div>
         <div className="insp-meta">
           <span>
-            {kind} · {clock(item.start, fps)} – {clock(end, fps)}
+            {kind} · {timeCode(item.start, fps)} – {timeCode(end, fps)}
           </span>
           {!on && (
             <span className="props-off" title={m.properties.offItemWhy}>

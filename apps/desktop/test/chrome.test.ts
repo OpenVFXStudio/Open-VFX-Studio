@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { drawsOwnButtons, parseSavedPref, parseSavedTheme, THEME_COLORS, themeFromPage, themeSourceFor, TITLE_BAR_H, windowAction, windowChrome } from '../src/chrome.js'
+import { drawsOwnButtons, parseSavedPref, parseSavedTheme, THEME_COLORS, themeFromPage, themeSourceFor, themeText, TITLE_BAR_H, windowAction, windowChrome } from '../src/chrome.js'
 
 describe('windowChrome', () => {
   it('Windows: a solid window with no system buttons (the studio draws its own)', () => {
@@ -69,7 +69,12 @@ describe('themeSource', () => {
 
 describe('the saved choice', () => {
   it('keeps System / Dark / Light across restarts (the page origin changes every run, so localStorage cannot)', () => {
-    expect(parseSavedPref('{"theme":"light","pref":"system"}')).toBe('system')
+    expect(parseSavedPref(themeText('light', 'system'))).toBe('system')
+    // Before 0.2.0 System was written down although nobody had chosen it: the start is Dark now.
+    expect(parseSavedPref('{"theme":"light","pref":"system"}')).toBeNull()
+    expect(parseSavedTheme('{"theme":"light","pref":"system"}')).toBe('dark')
+    expect(parseSavedTheme(themeText('light', 'system'))).toBe('light')
+    expect(parseSavedPref('{"theme":"light","pref":"light"}')).toBe('light')
     expect(parseSavedPref('{"theme":"dark","pref":"dark"}')).toBe('dark')
     expect(parseSavedPref('{"theme":"dark"}')).toBeNull()
     expect(parseSavedPref('junk')).toBeNull()

@@ -17,7 +17,15 @@ import { useReframe } from '../src/track/reframe'
 import { CutDialog } from '../src/words/CutDialog'
 import { useMediaFind } from '../src/workspace/find'
 import { freezeFrame } from '../src/timeline/stills'
-import { clean, clip, core, openProject, posts, track } from './pressed'
+import { useCommandKeys } from '../src/timeline/commands'
+import { useViewer } from '../src/preview/viewer'
+import { CaptionInspector } from '../src/words/CaptionInspector'
+import { forgetWords } from '../src/words/waiting'
+import { clean, clip, core, item, openProject, posts, track } from './pressed'
+
+/** With a token the viewer draws the layers. */
+const media = vi.hoisted(() => ({ token: undefined as string | undefined }))
+vi.mock('../src/api', async (real) => ({ ...(await real<typeof import('../src/api')>()), getMediaToken: async () => media.token }))
 
 let frames = new Map<number, FrameRequestCallback>()
 let now = 0
@@ -53,6 +61,11 @@ afterEach(() => {
   act(() => {
     clearShown()
     endPart()
+    forgetWords()
+    media.token = undefined
+    useViewer.setState({ full: false })
+    setTool(null)
+    useStudio.setState({ vfxPick: null, agentWork: { editing: [], stopped: null } as never })
     useFollow.setState({ pointing: null })
     useReframe.setState({ pointing: null })
   })
@@ -197,5 +210,131 @@ describe('Freeze frame', () => {
     answer()
     await done
     expect(studio().selection).toEqual(['r'])
+  })
+})
+
+describe('words being typed', () => {
+  const line = { id: 'k', type: 'caption', start: 0, duration: 60, version: 1, text: 'One', style: 'default' }
+  const other = () => ({ ...createProject('U').sequence, id: 's2', name: 'Other', tracks: [track('W1', 'video', [])] })
+  const begin = async (chosen: string[] = []) => {
+    await openProject([track('V1', 'video', [clip('p', 0)]), track('C1', 'caption', [line as never])], chosen)
+    useStudio.setState((s) => ({ sequences: new Map([...s.sequences, ['s2', other()]]), project: { ...s.project!, sequenceIds: ['s', 's2'] } }))
+  }
+  const typeOnPicture = async (words: string) => {
+    media.token = 'mt'
+    render(<Preview />)
+    await waitFor(() => expect(document.querySelector('[data-caption="k"]')).toBeTruthy())
+    fireEvent.dblClick(screen.getByTestId('preview-stage'), { clientX: 0, clientY: 0 })
+    await waitFor(() => expect(document.querySelector('.words-on-picture textarea')).toBeTruthy())
+    fireEvent.change(document.querySelector('.words-on-picture textarea')!, { target: { value: words } })
+  }
+  const opens = (sequence: string) => act(() => studio().handleEvent({ type: 'timeline', sequence }))
+  const busy = (on: boolean) => act(async () => useStudio.setState({ agentWork: { editing: on ? [{ name: 'a' }] : [], stopped: null } as never }))
+  /** What the line says on its own timeline. */
+  const written = () => item('k').text
+
+  it('on the picture are kept on their timeline when an agent or another window opens another', async () => {
+    await begin()
+    await typeOnPicture('Two')
+    opens('s2')
+    expect(document.querySelector('.words-on-picture')).toBeNull()
+    expect(written()).toBe('Two')
+  })
+
+  it('wait for the agent that opened it, then go where they were typed', async () => {
+    await begin()
+    await typeOnPicture('Two')
+    await busy(true)
+    opens('s2')
+    expect(written()).toBe('One')
+    await busy(false)
+    expect(written()).toBe('Two')
+  })
+
+  it('never go into a copy of the project, whose lines have the same ids; they come with their own', async () => {
+    await begin()
+    await typeOnPicture('Two')
+    const mine = studio().dir
+    await act(async () => useStudio.setState({ dir: '/copy' }))
+    expect(document.querySelector('.words-on-picture')).toBeNull()
+    expect(written()).toBe('One')
+    await act(async () => useStudio.setState({ dir: mine }))
+    expect(written()).toBe('Two')
+  })
+
+  it('in the inspector are kept in the same way; given up with Escape they are not', async () => {
+    await begin(['k'])
+    render(<CaptionInspector />)
+    const field = () => screen.getByRole('textbox', { name: 'Caption text' })
+    fireEvent.change(field(), { target: { value: 'No' } })
+    fireEvent.keyDown(field(), { key: 'Escape' })
+    opens('s2')
+    expect(written()).toBe('One')
+    opens('s')
+    act(() => studio().setSelection(['k']))
+    fireEvent.change(field(), { target: { value: 'Three' } })
+    opens('s2')
+    expect(written()).toBe('Three')
+  })
+})
+
+describe('Select', () => {
+  it('tells the core to stop when the timeline is left, once, so that the card is free', async () => {
+    const stops = () => posts.filter((p) => p.url === '/api/vfx/pick/stop').map((p) => (p.body as { session?: string }).session)
+    act(() => useStudio.setState({ vfxPick: { item: 'p', session: 'e1', mask: null, atSec: 0, attempt: 1, queued: null } as never }))
+    act(() => studio().setCurrentSequence('s2'))
+    expect(studio().vfxPick).toBeNull()
+    await waitFor(() => expect(stops()).toEqual(['e1']))
+  })
+})
+
+describe('Escape', () => {
+  const escape = (el: Element | Window = window) => act(() => void fireEvent.keyDown(el, { key: 'Escape' }))
+  const tool = () => useCut.getState().tool?.kind
+  beforeEach(() => act(() => studio().setSelection(['p'])))
+
+  it.each(['tool first', 'full screen first'])('leaves full screen, then the tool (%s)', (order) => {
+    render(<Preview />)
+    const both = [() => setTool({ kind: 'pick', item: 'p' }), () => useViewer.setState({ full: true })]
+    for (const f of order === 'tool first' ? both : both.reverse()) act(f)
+    escape()
+    expect([useViewer.getState().full, tool()]).toEqual([false, 'pick'])
+    escape()
+    expect(tool()).toBeUndefined()
+    expect(studio().selection).toEqual(['p'])
+  })
+
+  it('leaves full screen, then Select', () => {
+    render(<Preview />)
+    act(() => useStudio.setState({ vfxPick: { item: 'p', session: 'e2', mask: null, atSec: 0, attempt: 1, queued: null } as never }))
+    act(() => useViewer.setState({ full: true }))
+    escape()
+    expect([useViewer.getState().full, studio().vfxPick?.session]).toEqual([false, 'e2'])
+    escape()
+    expect(studio().vfxPick).toBeNull()
+  })
+
+  it('in a dialog is only the dialog’s', () => {
+    render(<><Preview /><div role="dialog" aria-modal="true"><button>In it</button></div></>)
+    act(() => setTool({ kind: 'pick', item: 'p' }))
+    escape(screen.getByText('In it'))
+    expect(tool()).toBe('pick')
+  })
+})
+
+describe('Delete in the viewer', () => {
+  function Window() {
+    useCommandKeys()
+    return <Preview />
+  }
+  it('takes no clip off the timeline while a file is shown', () => {
+    render(<Window />)
+    act(() => studio().setSelection(['p']))
+    act(() => void showSource('a'))
+    for (const shiftKey of [false, true]) fireEvent.keyDown(screen.getByTestId('preview'), { key: 'Delete', shiftKey })
+    expect(item('p')).toBeTruthy()
+    act(() => clearShown())
+    fireEvent.keyDown(screen.getByTestId('preview'), { key: 'Delete' })
+    expect(item('p')).toBeUndefined()
   })
 })

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { pidAlive } from '../src/chooseCore.js'
 import type { Resources } from '../src/resources.js'
-import { ChildStartError, DEFAULT_STOP_GRACE_MS, startCoreChild } from '../src/spawnCore.js'
+import { ChildStartError, DEFAULT_STOP_GRACE_MS, startCoreChild, waitUntilReady } from '../src/spawnCore.js'
 
 // Every process the shell spawns, so a test can show that stopping the core starts no helper (no PowerShell).
 const spawned = vi.hoisted(() => [] as string[])
@@ -55,6 +55,17 @@ const exited = (pid: number) => expect.poll(() => pidAlive(pid), { timeout: 5000
 afterEach(async () => {
   for (const s of stops.splice(0)) await s().catch(() => undefined)
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+})
+
+describe('waitUntilReady', () => {
+  it('asks often: the answer is there within a moment of the core being ready', async () => {
+    const child = { hasExited: () => false, exited: new Promise<void>(() => undefined), stderrTail: () => '', child: {} } as never
+    const at = Date.now() + 200
+    let asked = 0
+    await waitUntilReady(child, async () => (asked++, Date.now() >= at ? true : undefined), { name: 'x', timeoutMs: 5000 })
+    // Every 15 ms (Windows' timer rounds it up): never the two or three times of a 100 ms wait.
+    expect(asked).toBeGreaterThanOrEqual(5)
+  })
 })
 
 describe('startCoreChild', () => {

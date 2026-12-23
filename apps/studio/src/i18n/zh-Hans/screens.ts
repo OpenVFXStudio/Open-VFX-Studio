@@ -4,12 +4,6 @@ import { formatsOf } from '../intl'
 import { z } from './space'
 
 const f = formatsOf('zh-Hans')
-/** The timecode reads the same in every language. */
-const timecode = (frame: number, fps: number): string => {
-  const s = frame / fps
-  const min = Math.floor(s / 60)
-  return `${String(min).padStart(2, '0')}:${(s - min * 60).toFixed(2).padStart(5, '0')} (f${frame})`
-}
 
 type Screens =
   | 'app' | 'loading' | 'menu' | 'leaving' | 'saves' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
@@ -181,6 +175,7 @@ export const screens: Pick<Messages, Screens> = {
     system: '跟随系统',
     dark: '深色',
     light: '浅色',
+    openingAnimation: '启动动画',
     close: '关闭',
     developer: '开发者',
     developerMode: '开发者模式',
@@ -257,16 +252,12 @@ export const screens: Pick<Messages, Screens> = {
     record: '录制',
     openProject: '打开项目',
     newProject: '新建项目',
-    tagline: '和你的 AI 智能体一起剪视频。',
-    recent: '最近',
     recentProjects: '最近的项目',
     missing: '已移动或删除',
     today: '今天',
     yesterday: '昨天',
     daysAgo: (n) => `${n} 天前`,
-    format: (width, height, fps) => `${width}×${height} · ${fps} fps`,
     showAll: '显示全部',
-    showFewer: '收起',
   },
 
   newProject: {
@@ -274,6 +265,7 @@ export const screens: Pick<Messages, Screens> = {
     name: '名称',
     folder: '文件夹',
     folderHint: '新文件夹或空文件夹',
+    untitled: '新视频',
     choose: '选择',
     format: '画面格式',
     landscape: '横屏 · 1920×1080',
@@ -495,7 +487,8 @@ export const screens: Pick<Messages, Screens> = {
 
   effects: {
     describeHint: '告诉智能体你想要什么效果',
-    describeNew: '新建效果',
+    describeNew: '让智能体制作',
+    example: '例如：像老电影一样的划痕',
     moveToPlayheadHint: '移到播放头处',
     title: '效果',
     add: '添加效果',
@@ -519,7 +512,6 @@ export const screens: Pick<Messages, Screens> = {
     inProject: '此项目中',
     loadingList: '正在加载效果…',
     listFailed: '无法读取效果',
-    describe: '描述一个新效果…',
     describeDraft: (clip) => `为片段“${clip}”制作一个新效果：`,
     describeAny: '制作一个新效果：',
     search: '搜索效果',
@@ -618,6 +610,8 @@ export const screens: Pick<Messages, Screens> = {
   },
   drop: {
     noProject: '请先打开或新建项目，再把文件拖进来。',
+    leftOut: (names, more) => `无法使用这些文件：${names}${more ? `，还有 ${more} 个` : ''}。`,
+    folder: '请拖入文件本身，而不是文件夹。',
   },
 
   media: {
@@ -841,7 +835,6 @@ export const screens: Pick<Messages, Screens> = {
     mute: '静音',
     unmute: '取消静音',
     closeEditor: '关闭编辑器后才能播放',
-    timecode,
   },
 
   overlay: {
@@ -1143,6 +1136,7 @@ export const screens: Pick<Messages, Screens> = {
     gpuMemory: '显存不足。请关闭其他占用显卡的应用后重试。',
     noAccess: 'Windows 不允许 OVS 使用某个文件或文件夹。它可能正被其他应用打开，请在那里关闭后重试。',
     code: {
+      NoUsableFiles: '没有 OVS 能读取的视频、图片或声音。',
       StaleVersion: '此内容在此期间已更改。现在显示的是最新状态，请重试。',
       Overlap: '该位置已有内容。请选择空闲的位置。',
       NoProject: '没有打开的项目。请先打开一个。',

@@ -584,8 +584,9 @@ function oneSize(sequences: ReadonlyMap<string, Sequence>, id: string): Map<stri
   return new Map([...sequences].filter(([k]) => group.has(k)))
 }
 
-/** Source-range rules for clips and sequence items (media must stay inside the source). */
-function checkSource(d: Draft, seqId: string, item: Item) {
+/** Source-range rules for clips and sequence items (media must stay inside the source). `reach`: a clip may show its source
+ *  up to there though the file is shorter (one put in its place since), so that it can still be edited. */
+function checkSource(d: Draft, seqId: string, item: Item, reach = 0) {
   if (item.type === 'clip') {
     const a = d.project.assets[item.asset]
     if (!a) fail('NotFound', `asset ${item.asset} not found`, item.id)
@@ -601,7 +602,7 @@ function checkSource(d: Draft, seqId: string, item: Item) {
       need(a.kind === 'video' || a.kind === 'audio', `clip ${item.id} has speed, but ${a.id} is a still image (speed is for video and audio clips)`, item.id)
     // Stills have no intrinsic length and may be held for any duration.
     if (a.kind !== 'image') {
-      need(item.out <= a.durationFrames, `clip ${item.id} out (${item.out}) is past the end of ${a.id} (${a.durationFrames})`, item.id)
+      need(item.out <= Math.max(a.durationFrames, reach), `clip ${item.id} out (${item.out}) is past the end of ${a.id} (${a.durationFrames})`, item.id)
     }
   } else if (item.type === 'sequence') {
     if (!d.sequences.has(item.sequence)) fail('NotFound', `sequence ${item.sequence} not found`, item.id)
@@ -824,7 +825,7 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
   // Replace an item with a changed copy: version+1, re-validated, re-inserted at its (possibly new) place.
   const replace = (seqId: string, fromTrack: Track, old: Item, next: Record<string, unknown>, toTrack = fromTrack.id): Item => {
     const item = validItem(inStep({ ...next, id: old.id, version: old.version + 1 }), old.id)
-    checkSource(d, seqId, item)
+    checkSource(d, seqId, item, old.type === 'clip' && item.type === 'clip' && old.asset === item.asset ? old.out : 0)
     if (toTrack !== fromTrack.id) checkKind(item, d.track(seqId, toTrack))
     note(seqId, old.id, { track: fromTrack.id, item: old })
     d.removeItem(seqId, fromTrack.id, old)
@@ -982,7 +983,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
           note(e.sequence, e.id, null)
         }
         checkKind(item, t)
-        checkSource(d, e.sequence, item)
+        // It was so before: an undo is not refused for a file that got shorter since.
+        checkSource(d, e.sequence, item, Infinity)
         d.insertItem(e.sequence, t.id, item)
         touched[e.id] = item.version
       }

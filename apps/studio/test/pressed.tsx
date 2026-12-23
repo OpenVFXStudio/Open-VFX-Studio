@@ -39,6 +39,7 @@ export async function openProject(tracks: Track[], chosen: string[] = []) {
     if (u === '/api/project') return ok({ dir: '/p', project, rev: 0 })
     if (u.startsWith('/api/sequence/')) return ok({ ...seq, rev: 0 })
     if (u.startsWith('/api/history')) return ok({ entries: edits().map((_, i) => ({ id: `h${i}`, actor: { kind: 'human', name: 'user' }, runId: null, description: '', at: '', undone: false })), runs: [] })
+    if (u.startsWith('/api/noise')) return ok({ unsteady: null, model: null, cleaned: { everyone: false, oneVoice: false }, older: false, seconds: { everyone: null, oneVoice: null } })
     return ok({ jobs: [], comments: [], agents: [], entries: [], runs: [] })
   })
   await useStudio.getState().load()

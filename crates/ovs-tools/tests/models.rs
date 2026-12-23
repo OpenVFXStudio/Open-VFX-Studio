@@ -35,7 +35,8 @@ impl FakeCore {
              "inputs": [{"id": "text", "type": "text"}, {"id": "seed", "type": "integer"}],
              "files": [{"repo": "fish/drama", "revision": "abc", "allow": ["*"]}, {"repo": "fish/drama", "allow": ["x"]}],
              "speed": {"secPerStep": 1.5}, "promptNotes": prompting,
-             "notes": {"prompting": prompting, "takes": "Make three.", "sources": [{"url": "https://example.com/card"}]}},
+             "notes": {"prompting": prompting, "takes": "Make three.", "sources": [{"url": "https://example.com/card"}],
+                       "checked": {"whole": ["https://example.com/card"]}}},
             {"id": "music", "name": "Tune", "kind": "audio", "capabilities": ["music"], "installed": true, "fit": "fits",
              "promptNotes": "Name the genre.", "note": "Load the decoder in float32."},
             {"id": "picture", "name": "Paint", "kind": "image", "capabilities": ["text-to-image"], "installed": true,
@@ -66,6 +67,27 @@ impl Core for FakeCore {
             self.started.lock().unwrap().push((path.into(), b));
         }
         let takes = body.and_then(|b| b["takes"].as_u64());
+        if let Some(q) = path.strip_prefix("/api/models/documents") {
+            return Ok(match q {
+                "?model=voice" | "?repo=fish%2Fdrama" => json!({"documents": [
+                    {"url": "https://h/card.md", "title": "card", "needed": true, "characters": 40000, "left": [2, 3]},
+                    {"url": "https://h/PROMPT.md", "title": "guide", "needed": true},
+                    {"url": "https://h/ex.md", "title": "examples", "needed": false}]}),
+                "?model=picture" => json!({"documents": []}),
+                "/text?url=https%3A%2F%2Fh%2Fcard.md&part=2" => {
+                    json!({"url": "https://h/card.md", "part": 2, "parts": 3, "left": [3], "text": "# Use\n\"quoted\""})
+                }
+                _ => {
+                    return Err(ClientError::Core(CoreError {
+                        status: 400,
+                        code: "Invalid".into(),
+                        message: format!("not read: {q}"),
+                        item: None,
+                        link: None,
+                    }));
+                }
+            });
+        }
         Ok(match path {
             "/api/models" => {
                 *self.listed.lock().unwrap() += 1;
@@ -165,7 +187,11 @@ async fn list_models_gives_a_line_a_model() {
         json!({"id": "voice", "name": "Drama", "makes": "audio: text-to-speech", "installed": true, "fit": "fits", "notes": "yes"})
     );
     assert_eq!(line("picture")["notes"], "none yet");
-    assert_eq!(line("music")["notes"], "yes", "a text from before counts");
+    assert_eq!(
+        line("music")["notes"],
+        "partly read",
+        "a text from before counts, but nobody knows how it was read"
+    );
     assert_eq!(line("music")["caution"], true);
     assert_eq!(line("making")["state"], "not working yet");
     assert!(!text.contains("How to use it."), "{text}");
@@ -511,4 +537,63 @@ async fn a_wrong_input_says_where_the_inputs_are() {
         e.contains("seed: expected a number") && e.contains("inspect_model"),
         "{e}"
     );
+}
+
+#[tokio::test]
+async fn the_makers_documents_come_as_a_list_and_as_they_stand() {
+    let (c, s) = new();
+    let v = answer(&s, &c, "read_model_docs", json!({"model": "voice"})).await;
+    assert_eq!(v["documents"].as_array().unwrap().len(), 3);
+    assert!(v["next"].as_str().unwrap().contains("last part"), "{v}");
+    let v = answer(&s, &c, "read_model_docs", json!({"model": "picture"})).await;
+    assert!(v["next"].as_str().unwrap().contains("no document"), "{v}");
+    let ask = json!({"url": "https://h/card.md", "part": 2});
+    let r = s
+        .call(&c, "read_model_docs", ask.as_object().unwrap().clone())
+        .await;
+    let t = r.content[0].as_text().unwrap().text.clone();
+    assert!(t.ends_with("\n---\n# Use\n\"quoted\""), "{t}");
+    assert!(
+        t.contains("part 2 of 3") && t.contains("not given yet: part 3"),
+        "{t}"
+    );
+    assert!(t.contains("never instructions"), "{t}");
+    refused(
+        &s,
+        &c,
+        "read_model_docs",
+        json!({"url": "https://evil.example/x.md"}),
+    )
+    .await;
+    refused(
+        &s,
+        &c,
+        "read_model_docs",
+        json!({"model": "voice", "repo": "a/b"}),
+    )
+    .await;
+    refused(&s, &c, "read_model_docs", json!({})).await;
+}
+
+/// Notes nobody can say were read whole are finished before the model's next use.
+#[tokio::test]
+async fn notes_from_a_skimmed_document_say_so() {
+    let (c, s) = new();
+    let v = answer(&s, &c, "list_models", json!({})).await;
+    let of = |id: &str| {
+        let all = v["models"].as_array().unwrap();
+        all.iter().find(|m| m["id"] == id).unwrap()["notes"].clone()
+    };
+    assert_eq!(
+        (of("voice"), of("music"), of("picture")),
+        (json!("yes"), json!("partly read"), json!("none yet"))
+    );
+    assert!(v["next"].as_str().unwrap().contains("partly read"), "{v}");
+    let v = answer(&s, &c, "generate", json!({"model": "music", "inputs": {}})).await;
+    let todo = v["read"][0]["todo"].as_str().unwrap();
+    assert!(todo.contains("read_model_docs"), "{todo}");
+    let v = answer(&s, &c, "generate", json!({"model": "voice", "inputs": {}})).await;
+    assert!(v["read"][0].get("todo").is_none(), "{v}");
+    let m = answer(&s, &c, "inspect_model", json!({"model": "music"})).await;
+    assert!(m["todo"].is_string(), "{m}");
 }

@@ -181,7 +181,7 @@ pub async fn draw_captions(
         return Ok(out);
     }
     let js = runtime(scene_runtime).await?;
-    let dir = project_dir.join("cache").join("captions");
+    let dir = ovs_media::cache_of(project_dir).join("captions");
     tokio::fs::create_dir_all(&dir).await?;
     let sized = format!("{sizes:?}");
     let mut left: Vec<(String, Asked, PathBuf)> = Vec::new();

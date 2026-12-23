@@ -1,5 +1,5 @@
-//! H.265 encoders: a graphics card's only. Our ffmpeg has none in software (libx265 is GPL), so a PC without such a
-//! card is not offered H.265.
+//! H.265 encoders: a Mac's own, else a graphics card's only. Our ffmpeg has none in software (libx265 is GPL), so a PC
+//! without such a card is not offered H.265.
 use std::collections::HashSet;
 use std::future::Future;
 
@@ -9,8 +9,8 @@ use crate::bin::{ffmpeg_path, os, run};
 use crate::encoders::{listed_encoders, makes_size, software_only, to_try};
 use crate::{MediaError, Result, RunOpts};
 
-/// In preference order.
-pub const HEVC_CANDIDATES: [&str; 3] = ["hevc_nvenc", "hevc_qsv", "hevc_amf"];
+/// In preference order. ffmpeg lists the first only on a Mac, and none of the others there.
+pub const HEVC_CANDIDATES: [&str; 4] = ["hevc_videotoolbox", "hevc_nvenc", "hevc_qsv", "hevc_amf"];
 
 static CACHE: Mutex<Option<String>> = Mutex::const_new(None);
 
@@ -107,12 +107,16 @@ mod tests {
     async fn the_first_card_that_works_is_taken_and_none_is_none() {
         let all = HEVC_CANDIDATES;
         let (got, tried) = picked(&all, &all, false).await;
+        assert_eq!(got.as_deref(), Some("hevc_videotoolbox"));
+        assert_eq!(tried, ["hevc_videotoolbox"], "the others are not tried");
+        // On Windows ffmpeg does not list a Mac's.
+        let (got, tried) = picked(&["hevc_nvenc", "hevc_qsv", "hevc_amf"], &all, false).await;
         assert_eq!(got.as_deref(), Some("hevc_nvenc"));
-        assert_eq!(tried, ["hevc_nvenc"], "the others are not tried");
+        assert_eq!(tried, ["hevc_nvenc"]);
         let (got, _) = picked(&all, &["hevc_amf"], false).await;
         assert_eq!(got.as_deref(), Some("hevc_amf"));
         let (got, tried) = picked(&all, &[], false).await;
-        assert_eq!((got, tried.len()), (None, 3));
+        assert_eq!((got, tried.len()), (None, 4));
         let (got, tried) = picked(&["hevc_amf"], &all, false).await;
         assert_eq!(got.as_deref(), Some("hevc_amf"));
         assert_eq!(tried, ["hevc_amf"], "one that is not in ffmpeg is skipped");
@@ -120,8 +124,13 @@ mod tests {
 
     #[tokio::test]
     async fn software_only_never_tries_the_card() {
-        let (got, tried) = picked(&HEVC_CANDIDATES, &HEVC_CANDIDATES, true).await;
+        let cards = ["hevc_nvenc", "hevc_qsv", "hevc_amf"];
+        let (got, tried) = picked(&cards, &cards, true).await;
         assert_eq!((got, tried.len()), (None, 0));
+        // A Mac's is the system's, not a card's.
+        let mac = ["hevc_videotoolbox"];
+        let (got, _) = picked(&mac, &mac, true).await;
+        assert_eq!(got.as_deref(), Some("hevc_videotoolbox"));
     }
 
     #[test]

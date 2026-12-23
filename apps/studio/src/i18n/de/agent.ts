@@ -182,6 +182,7 @@ export const agent: Agent = {
       install_addon: 'Um Installation eines Add-ons bitten',
       list_addons: 'Add-ons auflisten',
       inspect_model: 'Modell für diesen PC prüfen',
+      read_model_docs: 'Unterlagen eines Modells lesen',
       write_family: 'Modell anbinden',
       install_scene_package: 'Paket für Szenen installieren',
       get_scene_example: 'Beispielszene ansehen',
@@ -343,6 +344,7 @@ export const agent: Agent = {
       yourRequest: 'Ihre Anfrage',
       pasteRequest: 'Fügen Sie dies bei Ihrem Agenten ein.',
       requestDone: 'Leeren',
+      doRequests: 'Erledige die Aufträge, die ich in OVS hinterlassen habe.',
     },
   },
 

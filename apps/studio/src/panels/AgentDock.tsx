@@ -3,18 +3,18 @@
 // Escape closes it; it can be dragged by its header and stays where it was put, and resized from its top and left
 // edges (it sits above the orb, so it grows up and left); its size is kept.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import mark from '../app-mark.png'
-import loop from '../brand-loop.webm'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
+import type { ChatState } from '../chat'
+import { LiveMark } from '../mark/LiveMark'
+import type { Sign } from '../mark/player'
+import { AppMark } from './AppMark'
 import { forgetKept, readKept, writeKept } from '../kept'
 import { newConversation } from '../conversations'
 import { ChatPanel } from './ChatPanel'
 import { ConversationList } from './ConversationList'
 import { dialogOpen } from '../ui/dialogKeys'
-import { Video } from '../ui/Video'
 import { Leave } from '../ui/Leave'
-import { lessMotion } from '../ui/motion'
 import { ORB, useOrb } from '../workspace/orbRoom'
 
 /** Where the dock sits: its distance from the window's right and bottom edges. */
@@ -66,10 +66,30 @@ function loadPos(): DockPos {
 
 const view = () => ({ w: window.innerWidth || 1440, h: window.innerHeight || 900 })
 
+/** What the mark on the orb shows: the light goes round while the agent works; the short sign says it finished by itself (not
+ *  stopped by the user, not failed). */
+export function signAfter(now: Sign, was: ChatState, is: ChatState, stopped: boolean): Sign {
+  if (is === 'working') return 'working'
+  if (was === 'working') return is === 'ready' && !stopped ? 'done' : 'rest'
+  return now === 'done' ? 'done' : 'rest'
+}
+function useSign(): Sign {
+  const is = useStudio((s) => s.chat.status.state)
+  const [sign, setSign] = useState<Sign>(is === 'working' ? 'working' : 'rest')
+  const was = useRef(is)
+  useEffect(() => {
+    const before = was.current
+    was.current = is
+    setSign((now) => signAfter(now, before, is, useStudio.getState().chatStopped))
+  }, [is])
+  return sign
+}
+
 export function AgentDock() {
   const m = useT()
   const open = useStudio((s) => s.agentOpen)
   const working = useStudio((s) => s.chat.status.state === 'working')
+  const sign = useSign()
   const unread = useStudio((s) => s.chatUnread && !s.agentOpen)
   // Where the orb was put. While open, the dock moves only as far as it must to keep the window on screen, and goes
   // back when it closes.
@@ -83,7 +103,8 @@ export function AgentDock() {
   const shown = clampDock(pos, size(), view())
   // Where the orb is, for the panels it floats over (workspace/orbRoom.ts: nothing ends under it).
   useLayoutEffect(() => useOrb.setState({ at: { right: shown.right, bottom: shown.bottom } }), [shown.right, shown.bottom])
-  useEffect(() => () => useOrb.setState({ at: null }), [])
+  // A layout effect too: when a project opens, another dock takes this one's place, and its place must be the last word.
+  useLayoutEffect(() => () => useOrb.setState({ at: null }), [])
   const drag = useRef<{ x: number; y: number; from: DockPos; to?: DockPos; moved: boolean } | null>(null)
   // Smooth moves: while held, the dock glides toward the pointer by transform only (no re-render of the chat, no
   // re-layout); its place (right/bottom) changes once, on the drop, and the glide settles from there.
@@ -266,7 +287,7 @@ export function AgentDock() {
             }}
           >
             <header className="agent-window-head" onPointerDown={startDrag} onPointerMove={onDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
-              <img src={mark} alt="" className="agent-window-mark" draggable={false} />
+              <AppMark />
               <span>{pane === 'list' ? m.conversations.list : m.agentDock.title}</span>
               <button
                 type="button"
@@ -333,7 +354,7 @@ export function AgentDock() {
           useStudio.getState().toggleAgent()
         }}
       >
-        {working && !lessMotion() ? <Video src={loop} autoPlay loop muted playsInline disablePictureInPicture /> : <img src={mark} alt="" draggable={false} />}
+        <LiveMark sign={sign} />
       </button>
     </div>
   )

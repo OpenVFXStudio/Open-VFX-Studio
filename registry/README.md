@@ -3,15 +3,23 @@
 What OVS shows as **OVS verified** in its model store, published online so new models appear without an app update
 (spec: `Open-VFX-Studio-dev specs/2026-12-07-model-store-design.md`).
 
-- The model collection (`OpenVFXStudio/ovs-models`, its own repository) is such a list. It is checked, given its pages and
-  signed in place by `scripts/collection.mjs`; the rest of this page is how the list itself works. An entry's `builds` make
-  the index `version` 2, each with its `needsOvs`; `withdrawn` (`[{id, why}]`) names the entries taken back.
+- The model collection (`OpenVFXStudio/ovs-model-adapters`, its own repository) is such a list. It is checked, given its pages and
+  signed in place by `scripts/collection.mjs`; the rest of this page is how the list itself works. `withdrawn` (`[{id, why}]`) names the entries
+  taken back.
+- The index is `version` 3. Each entry has a `card` (its recipe without what only an install needs, the size of its package
+  lists as `lockBytes`, its `needsOvs`) and its `files` (`path`, `sha256`, and `for`: the builds a file is for, absent when all).
+  OVS fetches the index alone, keeps it in memory, and takes an entry's files when it is installed: those for this PC only.
+- `builds` are named by what the model runs on, by PyTorch's names: `cuda` (NVIDIA), `rocm` (AMD), `xpu` (Intel), `mps`
+  (Mac), `cpu` (no card), or one of these on one system (`linux-rocm`). The narrower one wins.
+- A file that one build uses is named after it (`adapter-cuda.py`, `lock-linux-rocm.txt`), one that all of a system use
+  after that (`adapter-windows.py`), one that several kinds use has no such ending (`adapter.py`, `lock.txt`).
 - Source: the recipe folders in `recipes/` (one per model: `recipe.json`, `adapter.py`), reviewed by the maintainers.
 - Publish: `node scripts/registry-sign.mjs recipes <out-dir> --key <private.pem>` writes `index.json` (each file with
   its SHA-256), `index.json.sig` (Ed25519 over the exact index bytes, hex) and the recipe files. Upload `<out-dir>`
   to the address the app reads from (`OVS_REGISTRY_URL`, else `COLLECTION` in `registry.rs`, e.g. a GitHub repository's raw files).
 - Trust: the app accepts a list only when the signature matches `REGISTRY_PUBLIC_KEY`
-  (`crates/ovs-core/src/models/registry.rs`) and every file matches its hash; otherwise it keeps the last good list. A list older than the
+  (`crates/ovs-core/src/models/registry.rs`), and every file it takes only when it matches its hash in that list; otherwise
+  the last good list stays and nothing is installed. A list older than the
   last one, or than `REGISTRY_FLOOR`, is refused; one signed by a key this OVS does not know only says that a newer OVS is
   needed.
 - The private key never goes in this repository. A new key: `node scripts/registry-sign.mjs --new-key <folder>`, then

@@ -43,7 +43,7 @@ The loop: **find** (`list_effects`: OVS's built-in pages, kept ones, the project
 The page's **first line** is its header, one line of JSON in a comment:
 
 ```html
-<!-- ovs-effect: {"title": "Glow", "about": "A soft light around the bright parts.", "settings": [{"name": "amount", "kind": "number", "min": 0, "max": 2, "default": 0.6, "step": 0.01, "label": "Amount"}, {"name": "tint", "kind": "color", "default": "#ffd080", "label": "Tint"}], "i18n": {"ko": {"title": "글로우", "about": "밝은 부분 주위에 부드러운 빛을 더해요.", "labels": {"amount": "양", "tint": "색"}}}} -->
+<!-- ovs-effect: {"title": "Glow", "about": "A soft light around the bright parts.", "settings": [{"name": "amount", "kind": "number", "min": 0, "max": 2, "default": 0.6, "step": 0.01, "label": "Amount"}, {"name": "tint", "kind": "color", "default": "#ffd080", "label": "Tint"}], "i18n": {"es": {"title": "Resplandor", "about": "Una luz suave alrededor de las partes brillantes.", "labels": {"amount": "Cantidad", "tint": "Tinte"}}}} -->
 ```
 
 - `title` (up to 80 characters) and `about` are what the user sees in the Add effect list; `i18n` gives them (and the
@@ -156,7 +156,7 @@ cut goes through the page as `from` (0 in a shader) and the one after it as `to`
 is laid over the first. So `to` starts transparent and ends whole, and what it leaves transparent shows `from`.
 
 ```html
-<!-- ovs-effect: {"title": "Iris", "about": "The next picture opens from the middle.", "alpha": true, "settings": [{"name": "progress", "kind": "number", "min": 0, "max": 1, "default": 0.5}, {"name": "side", "kind": "choice", "options": ["from", "to"], "default": "to"}, {"name": "softness", "kind": "number", "min": 0, "max": 0.5, "default": 0.05, "label": "Softness"}], "i18n": {"ko": {"title": "아이리스", "about": "다음 화면이 가운데에서 열려요.", "labels": {"softness": "부드러움"}}}} -->
+<!-- ovs-effect: {"title": "Iris", "about": "The next picture opens from the middle.", "alpha": true, "settings": [{"name": "progress", "kind": "number", "min": 0, "max": 1, "default": 0.5}, {"name": "side", "kind": "choice", "options": ["from", "to"], "default": "to"}, {"name": "softness", "kind": "number", "min": 0, "max": 0.5, "default": 0.05, "label": "Softness"}], "i18n": {"es": {"title": "Iris", "about": "La imagen siguiente se abre desde el centro.", "labels": {"softness": "Suavidad"}}}} -->
 <!doctype html>
 <html><head><meta charset="utf-8"></head><body>
 <script>
@@ -179,7 +179,18 @@ void main() {
 - Check three frames: near the start (almost all `from`), the middle, near the end (almost all `to`). `progress` is
   never quite 0 or 1, so make both ends whole pictures or the cut to the plain clip jumps.
 - A page never sees both pictures at once. The clip's own effect pages come before it, its colour, crop, place and scale
-  after. A scene has no pages: as the second one it comes in as a dissolve.
+  after.
+
+### On a scene
+
+A transition page draws clips only. Into a scene it is a dissolve; out of a scene, the scene stands as it is under the clip
+that comes in. The built-in kinds do scenes too. For the page's own look between scenes, leave the cut hard and lay the first
+picture over the second:
+
+1. `save_frame` the last frame before the cut, and `add_clip` that picture on a video track above, from the cut on, as long as
+   the transition.
+2. `add_effect` the page on it with `side: "from"`, and `set_keys` its `progress` from 0 to 1 (here they are ordinary settings).
+3. The page must leave what it takes away transparent, so the scene below shows, moving. Check three frames.
 
 ## Where it acts on the clip
 

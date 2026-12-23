@@ -1073,7 +1073,7 @@ pub(super) fn spawn(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    cmd.creation_flags(ovs_media::platform::CREATE_NO_WINDOW);
+    cmd.creation_flags(ovs_media::quiet_flags());
     let child =
         (cmd.spawn()).map_err(|e| RenderError::Ffmpeg(format!("cannot start ffmpeg: {e}")))?;
     ovs_media::started::note(ffmpeg, child.id());

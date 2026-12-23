@@ -16,6 +16,7 @@ import { timeCode } from './time'
 import { TRACK_COLORS } from './trackEdits'
 import { useFollow } from './useFollow'
 import type { TimelineView } from './useTimelineView'
+import { voiceTake } from '../voice/taking'
 
 const DRAG_PX = 3
 /** How near (pixels) a dragged marker or range end catches a cut, the playhead or another marker. */
@@ -89,10 +90,11 @@ function useRulerDrag(tv: TimelineView, box: React.RefObject<HTMLElement>) {
     }
     const cancel = (e: PointerEvent) => e.pointerId === drag.current?.pointer && end(false)
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !drag.current) return
+      const gives = e.key === 'Escape'
+      if (!drag.current || (!gives && (e.key !== ' ' || voiceTake(useStudio.getState())))) return
       e.preventDefault()
       e.stopPropagation()
-      end(false)
+      if (gives) end(false)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)

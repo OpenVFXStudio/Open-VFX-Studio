@@ -1,6 +1,7 @@
 // Imported media → timeline: which track a file goes on, where, and how it is described in the Media tab.
 import { t } from './i18n'
 import { DEFAULT_TRANSFORM, itemEnd, markedPart, newId, type Asset, type Marks, type NewClip, type Op, type Sequence, type Track } from '@ovs/project'
+import { uprightSize } from './shownSize'
 import { hasBoth, sidesOf } from './source/shown'
 import { newTrackName, newTrackOps } from './timeline/trackEdits'
 
@@ -94,6 +95,7 @@ export function describeAsset(a: Asset, fps: number): string {
     const part = markedPart(a.marks, fps, a.durationFrames)
     parts.push(`${part ? `${clock(part.out - part.in, fps)} / ` : ''}${clock(a.durationFrames, fps)}`)
   }
-  if (a.width && a.height) parts.push(`${a.width}×${a.height}`)
+  const size = uprightSize(a)
+  if (size) parts.push(`${size.w}×${size.h}`)
   return parts.join(' · ')
 }

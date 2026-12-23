@@ -64,6 +64,8 @@ pub struct CoreOpts {
     /// The home whose agent settings (`.claude.json`, `.claude`, `.codex`) connecting writes; `None` = env
     /// `OVS_AGENT_HOME`, else the user's.
     pub agents_home: Option<PathBuf>,
+    /// When the pictures for the home screen are made; `None` = [`crate::home_pictures::Pace`]'s own times.
+    pub pictures: Option<crate::home_pictures::Pace>,
 }
 
 impl Default for CoreOpts {
@@ -83,6 +85,7 @@ impl Default for CoreOpts {
             fetch: None,
             playbooks: None,
             agents_home: None,
+            pictures: None,
         }
     }
 }
@@ -134,6 +137,10 @@ pub struct AppState {
     pub playbooks: PathBuf,
     /// Another home for what connecting writes ([`CoreOpts::agents_home`]); `None`: the user's.
     pub agents_home: Option<PathBuf>,
+    /// When somebody last did something (also one of `ws_listeners`).
+    pub activity: Arc<crate::home_pictures::Activity>,
+    /// Whether the recent projects are still in their folders.
+    pub presence: crate::recent::Presence,
     /// The app's own router, once built: chains call tools through it, in process.
     pub router: Arc<std::sync::OnceLock<Router>>,
 }
@@ -365,6 +372,7 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
             }
         }));
     }
+    let activity: Arc<crate::home_pictures::Activity> = Arc::default();
     let state = AppState {
         svc: service.clone(),
         tokens: Arc::new(Tokens {
@@ -377,6 +385,7 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         ws_listeners: Arc::new(vec![
             agents.clone() as Arc<dyn WsListener>,
             recording.clone() as Arc<dyn WsListener>,
+            activity.clone() as Arc<dyn WsListener>,
         ]),
         agents: agents.clone(),
         spawner,
@@ -397,12 +406,20 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
             .agents_home
             .clone()
             .or_else(crate::claude_connect::agents_home_from_env),
+        activity,
+        presence: {
+            let bus = service.bus().clone();
+            crate::recent::Presence::new(crate::recent::look_at, move || {
+                bus.emit(&crate::events::CoreEvent::Recent {});
+            })
+        },
         router: Arc::new(std::sync::OnceLock::new()),
     };
     let own = state.router.clone();
     note_jobs(&service, &crash);
     // Scene files changed on disk (not only through write_scene) reload in the studio's preview.
     crate::scene_watch::start(&service, stop.clone());
+    crate::home_pictures::start(state.clone(), opts.pictures.unwrap_or_default());
     let router = app(state);
     let _ = own.set(router.clone());
     let until = stop.clone();

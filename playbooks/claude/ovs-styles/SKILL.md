@@ -1,6 +1,6 @@
 ---
 name: ovs-styles
-description: Use when the user wants a style in OVS made, saved, changed, used or shared, in any language ("make a style", "save this as a style", "change the style", "use the style X", "save as a new style", "share this style", "스타일로 저장해줘", "스타일 바꿔줘", "이 스타일로 만들자", "스타일 만들어줘", "새 스타일로 저장해줘"), or when the OVS project uses a style (get_status shows one) and a video is to be made in it. A style is how a video is made: a document of steps and rules, prompt words, reference pictures and what it needs; no code.
+description: Use when the user wants a style in OVS made, saved, changed, used or shared, in any language ("make a style", "save this as a style", "change the style", "use the style X", "save as a new style", "share this style"), or when the OVS project uses a style (get_status shows one) and a video is to be made in it. A style is how a video is made: a document of steps and rules, prompt words, reference pictures and what it needs; no code.
 ---
 
 # Styles in OVS
@@ -13,14 +13,14 @@ carry, and how to meet its needs on this PC.
 Never change a style silently: show the draft or the change in the chat and save it only when the user agrees. Every
 save is a new version, and the old ones stay. Only the user deletes styles.
 
-## Make a style ("make a style", "스타일 만들어줘")
+## Make a style ("make a style")
 
 1. Ask what the videos are for (topics, length, wide or tall, language), unless the conversation already says.
 2. Write the draft in the chat: name, one-line description, the document's six parts (What it is for, Look, Cast, How
    a video is made, Rules, Checks), the prompt words, the reference pictures and why, the needs.
 3. When the user agrees: `create_style`. Offer `use_style` to use it in this project.
 
-## Save this project as a style ("save this as a style", "스타일로 저장해줘")
+## Save this project as a style ("save this as a style")
 
 1. `get_style_sources`: what made the project's media, the timeline, its conversations, edits, runs and comments, and
    the style it already uses.
@@ -28,7 +28,7 @@ save is a new version, and the old ones stay. Only the user deletes styles.
 3. Write the draft in the chat, and say what you left out because it belongs to this video only.
 4. When the user agrees: `create_style` with `fromProject: true`.
 
-## Change a style ("change the style", "스타일 바꿔줘")
+## Change a style ("change the style")
 
 1. `edit_style` changes the newest version: read that one (`list_styles({style, version: <newest>})`; `list_styles`
    names the newest). If the project uses an older one, say so in the proposal.
@@ -39,14 +39,14 @@ save is a new version, and the old ones stay. Only the user deletes styles.
 
 When the user corrects something the style says while you make a video, do the same: say so, propose, wait.
 
-## Save as a new style ("save as a new style", "새 스타일로 저장해줘")
+## Save as a new style ("save as a new style")
 
 Start from the style's document (`list_styles({style})`; from a project that uses one, also `get_style_sources`),
 draft the changes in the chat, then `save_style_as({style, name, version, ...changes})`. It copies the newest version
 unless told otherwise: from a project, pass `version` = the version the project uses. Changed fields replace whole
 fields, as with `edit_style`. The old style stays as it was.
 
-## Use a style ("use the style X", "이 스타일로 만들자")
+## Use a style ("use the style X")
 
 1. `list_styles` to find it; `use_style({style})` pins this project to its newest version (`style: null` stops).
 2. `list_styles({style})`: read the document, look at its pictures, and check `have` for what this PC lacks. Meet the

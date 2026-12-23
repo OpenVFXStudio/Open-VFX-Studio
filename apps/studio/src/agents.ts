@@ -1,7 +1,7 @@
 // Who the agents are, in the words the studio uses: where one talks to them (the two tabs of the agent window), which of
 // them OVS offers for the chat, what a connected one calls itself, and what an agent in its own app has done here.
 // No import of './i18n' (index) here: the store imports this file.
-import type { AgentSettings } from './chat'
+import type { AgentSettings, Chat } from './chat'
 import type { AgentWork, History } from './store'
 import type { Messages } from './i18n/en'
 
@@ -15,6 +15,11 @@ export const inOwnApp = (a: ConnectedAgent): boolean => !a.inApp
 export type ChatAgent = 'claude' | 'codex' | 'custom'
 /** The agents offered for the chat here: only what has been tried for real. */
 export const CHAT_AGENTS: readonly ChatAgent[] = ['claude', 'codex', 'custom']
+
+/** Whether a request made elsewhere in OVS (a New effect button, the model library) goes to an agent in its own app: the
+ *  user talks to one there, or one is connected from there and the agent here has not started. */
+export const asksOwnApp = (s: { agentSettings: AgentSettings | null; agents: ConnectedAgent[]; chat: Chat }): boolean =>
+  s.agentSettings?.talk === 'ownApp' || (s.agents.some(inOwnApp) && !['starting', 'ready', 'working'].includes(s.chat.status.state))
 
 /** What a chat with these settings still lacks before a message can start it. */
 export function lacks(s: AgentSettings): 'key' | 'command' | null {
