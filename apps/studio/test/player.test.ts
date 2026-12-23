@@ -732,6 +732,11 @@ describe('page effects in the player model (stage 3)', () => {
     expect(v.effectSource).toEqual({ kind: 'bitmap' })
     maskedReady.set(maskRequest(v), 'cache/vfx/masked.webm')
     expect(vid(layersAt(111, s)).effectSource).toEqual({ kind: 'video', path: 'cache/vfx/masked.webm' })
+    // Another file took the clip's place: its masked proxy is asked for anew.
+    const b = { ...s.project!.assets.b!, meta: { madeOf: 'f2' } }
+    const now = vid(layersAt(112, { ...s, project: { ...s.project!, assets: { ...s.project!.assets, b } } }))
+    expect(maskRequest(now)).not.toBe(maskRequest(v))
+    expect(now.effectSource).toEqual({ kind: 'bitmap' })
     maskedReady.clear()
   })
 
