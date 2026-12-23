@@ -707,7 +707,7 @@
     },
     {
       "name": "set_captions",
-      "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. spoken in a look makes the word being said stand out; it needs the words' times: captions made from speech have them, else give words with a line (even when nobody measured), or generate with wordsOf. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids.",
+      "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. spoken in a look makes the word being said stand out; it needs the words' times: captions made from speech have them, else give words with a line (even when nobody measured), or generate with wordsOf. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids. file instead of lines: brings a subtitle file in (.srt, .vtt; one the user has, or that another program made) as captions on a track of its own, lines at the same time on further ones; answers {tracks, lines, startSec, endSec, encoding, sure, first}. sure false: the file is not Unicode and its letters are a guess; when the lines in first are not real words, undo and bring it in again with encoding.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -1003,6 +1003,27 @@
             ],
             "description": "Every line of the track"
           },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A subtitle file (.srt or .vtt, absolute or project-relative) to bring in, instead of lines, look and track"
+          },
+          "atSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "With file: where its time 0 lies on the timeline (default 0)"
+          },
+          "encoding": {
+            "type": "string",
+            "enum": [
+              "korean",
+              "japanese",
+              "chinese",
+              "chinese-traditional",
+              "western"
+            ],
+            "description": "With file: how its letters are written, when the guess was wrong. Unicode is found by itself"
+          },
           "track": {
             "type": "string",
             "minLength": 1,
@@ -1108,7 +1129,7 @@
     },
     {
       "name": "split_item",
-      "description": "Splits an item in two at atSec on the timeline. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+      "description": "Splits an item in two at atSec on the timeline. With holdSec the picture stands still there (a freeze frame): a video clip is split and the picture at the cut lies between for that long, with the clip's place, crop, colour and effects; the rest of its track, its linked sound and the tracks that follow cuts move on, so its sound pauses. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}); with holdSec also asset (the picture in Media), item (the held clip) and right (the clip's part after it).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1116,6 +1137,43 @@
             "type": "string",
             "minLength": 1
           },
+          "atSec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "holdSec": {
+            "type": "number",
+            "minimum": 0.04,
+            "maximum": 600,
+            "description": "Freeze frame: hold the picture at atSec for so many seconds (2 is usual). Only for a video clip."
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+          }
+        },
+        "required": [
+          "item",
+          "atSec"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "save_frame",
+      "description": "Saves the frame at atSec as a picture in Media: at the project's size and as the export shows it, captions and effects included. Answers {asset, name, path}: give the asset id to generate as an input picture (the last frame of a clip as the first picture of the next one), to add_clip, or use the file as a thumbnail. To look at a frame use get_frame, which keeps nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
           "atSec": {
             "type": "number",
             "minimum": 0
@@ -1131,7 +1189,6 @@
           }
         },
         "required": [
-          "item",
           "atSec"
         ],
         "additionalProperties": false,
@@ -2031,7 +2088,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           }
         },
         "additionalProperties": false
@@ -3705,7 +3762,7 @@
           },
           "sequence": {
             "type": "string",
-            "description": "Sequence id (default: the main sequence)"
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
           },
           "runId": {
             "type": "string",
@@ -4878,6 +4935,10 @@
           "endSec": {
             "$ref": "#/properties/startSec"
           },
+          "subtitles": {
+            "type": "boolean",
+            "description": "Also writes the captions as an .srt file with the video's name beside it (for YouTube and players), with the times of the rendered part. The captions stay in the picture too, unless their track is hidden."
+          },
           "sequence": {
             "type": "string",
             "description": "Timeline id (default: the one you work on, see edit_timelines)"
@@ -4999,6 +5060,45 @@
             "type": "string",
             "minLength": 1,
             "description": "Output .otio path (absolute or project-relative)"
+          },
+          "sequence": {
+            "type": "string",
+            "description": "Timeline id (default: the one you work on, see edit_timelines)"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "export_captions",
+      "description": "Writes the captions as a subtitle file, without a render: .vtt (WebVTT) by the path's ending, else .srt. An existing file is never overwritten (-2, -3 appended). Without track: the captions the video shows, or the hidden ones when all are hidden. Answers {path, lines}. For a file beside a rendered video: render with subtitles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Output .srt or .vtt path (absolute or project-relative)"
+          },
+          "track": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Only this caption track: tag (C1), name or id"
+          },
+          "startSec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Only the part from this second (default: the start) to endSec (default: the end); the file's times count from it."
+          },
+          "endSec": {
+            "$ref": "#/properties/startSec"
           },
           "sequence": {
             "type": "string",

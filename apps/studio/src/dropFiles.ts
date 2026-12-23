@@ -8,6 +8,7 @@ import { plainError } from './errors'
 import { t } from './i18n'
 import { addToTimelineOps, type Part } from './media'
 import { HUMAN, useStudio } from './store'
+import { bringIn, isSubtitles } from './subtitles/files'
 import { showAllMedia } from './workspace/find'
 import { openLibrary } from './workspace/state'
 
@@ -61,10 +62,14 @@ export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at
   return all
 }
 
-/** Imports `paths` into the open project; with `place`, puts them on the timeline there, else shows the Media tab. */
-export async function importDropped(paths: string[], place?: { at: number; track?: string }): Promise<void> {
+/** Imports the dropped files into the open project; with `place`, puts them on the timeline there, else shows the Media
+ *  tab. A subtitle file becomes captions wherever it is dropped. */
+export async function importDropped(dropped: string[], place?: { at: number; track?: string }): Promise<void> {
   const st = useStudio.getState()
   if (!st.project) return st.showToast(t().drop.noProject)
+  const subtitles = dropped.filter(isSubtitles)
+  if (subtitles.length) await bringIn(subtitles, place?.at)
+  const paths = dropped.filter((p) => !isSubtitles(p))
   if (!paths.length) return
   try {
     const { assets } = await api.post<{ assets: Asset[] }>('/api/import', { paths, actor: HUMAN })

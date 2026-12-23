@@ -87,7 +87,7 @@ describe('Effects', () => {
   it('with no clip selected it says what to do and adds nothing', async () => {
     render(<EffectsLibrary />)
     fireEvent.click(tile('Shake'))
-    expect(useStudio.getState().toast).toBe('Select a video or image clip first.')
+    expect(useStudio.getState().toast).toBe('Select a video or image clip, or drag an effect onto one.')
     expect(ops).toEqual([])
   })
 })

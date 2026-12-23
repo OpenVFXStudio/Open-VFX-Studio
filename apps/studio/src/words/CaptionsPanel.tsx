@@ -8,6 +8,7 @@ import { useT } from '../i18n'
 import { typedNumber } from '../i18n/format'
 import { EmptyState } from '../panels/EmptyState'
 import { agentBusy, useStudio } from '../store'
+import { chooseSubtitles, saveSubtitles } from '../subtitles/files'
 import { applyPlan, note } from '../timeline/act'
 import { deletePlan } from '../timeline/edits'
 import { trackCalled } from '../timeline/rows'
@@ -130,6 +131,8 @@ export function CaptionsPanel() {
       items: [
         ...(speech ? [{ id: 'speech', label: speech.need ? w.speech.needs : speech.name, disabled: speech.off, run: speech.run }] : []),
         { id: 'shift', label: w.shift, disabled: held || !lines.length, run: () => setShifting(true) },
+        { id: 'bringIn', label: m.subtitles.bringIn, separatorBefore: true, disabled: held, run: () => void chooseSubtitles() },
+        { id: 'save', label: m.subtitles.save, disabled: !all.length, run: () => void saveSubtitles(track) },
       ],
     })
   const replaceAll = (to: string) => {
@@ -198,9 +201,14 @@ export function CaptionsPanel() {
                     <FromSpeechButton tool={speech} />
                   </div>
                 )}
-                <button type="button" className={speech && !speech.need ? undefined : 'primary'} disabled={held} onClick={addLine}>
-                  {w.add}
-                </button>
+                <div className="words-empty-actions">
+                  <button type="button" className={speech && !speech.need ? undefined : 'primary'} disabled={held} onClick={addLine}>
+                    {w.add}
+                  </button>
+                  <button type="button" disabled={held} onClick={() => void chooseSubtitles()}>
+                    {m.subtitles.fromFile}
+                  </button>
+                </div>
               </>
             )
           }

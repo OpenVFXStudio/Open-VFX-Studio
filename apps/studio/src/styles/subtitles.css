@@ -1,0 +1,33 @@
+.dialog.read-as {
+  width: min(420px, calc(100vw - 32px));
+}
+.read-as .hint {
+  margin: 0 0 12px;
+  color: var(--ink-2);
+}
+.read-as-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.read-as-row select {
+  flex: 1;
+}
+/* Three lines tall whatever is read, so that the buttons stay where they are. */
+.read-as-lines {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-height: 116px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: var(--field-bg);
+  border-radius: var(--r-small);
+  list-style: none;
+}
+.read-as-lines li {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  user-select: text;
+}

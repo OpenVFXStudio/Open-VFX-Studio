@@ -508,7 +508,9 @@ function drawDrag(f: Frame, rows: readonly Row[], drag: DragShown): void {
       const row = i === undefined ? null : rowOfTrack(rows, i)
       const track = i === undefined ? ({ id: g.track, kind: g.fresh ?? 'video', name: '', muted: false, items: [] } as Track) : tracks[i]!
       const box = row ? lane(f, row) : g.fresh ? { ...freshBand(f, rows, g.fresh, fresh.indexOf(g.track)), strip: false } : null
-      if (box) drawItem(f, g.item, track, box.y, box.h, box.strip, row?.height ?? FRESH_H, false, g)
+      if (!box) continue
+      drawItem(f, g.item, track, box.y, box.h, box.strip, row?.height ?? FRESH_H, false, g)
+      if (g.open) drawOpenEnd(f, box, xOf(view, g.start), xOf(view, g.end), g.fresh ? pal.laneGroup : pal.lane)
     }
   if (drag.onto !== undefined) {
     const i = tracks.findIndex((t) => t.items.some((x) => x.id === drag.onto))
@@ -530,6 +532,21 @@ function drawDrag(f: Frame, rows: readonly Row[], drag: DragShown): void {
     ctx.fillRect(x - hair, RULER_H, 2 * hair, opts.height - RULER_H)
   }
   drawTag(f, drag.tag)
+}
+
+/** A clip whose length is not known yet runs out into its lane. */
+function drawOpenEnd(f: Frame, box: { y: number; h: number }, x0: number, x1: number, lane: string): void {
+  const { ctx, snap } = f
+  const from = x0 + (x1 - x0) / 3
+  const alpha = ctx.globalAlpha
+  ctx.fillStyle = lane
+  const n = Math.min(128, Math.max(1, Math.round((x1 - from) / 2)))
+  const at = (i: number) => snap(from + ((x1 - from) * i) / n)
+  for (let i = 0; i < n; i++) {
+    ctx.globalAlpha = (alpha * (i + 1)) / n
+    ctx.fillRect(at(i), box.y, at(i + 1) - at(i), box.h)
+  }
+  ctx.globalAlpha = alpha
 }
 
 /** An amber bar inside the edge of a clip whose source ends there. */

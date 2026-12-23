@@ -2,7 +2,7 @@
 // in the words of the command's menu entry; an edit without a name is listed by its ops ("Trim, Move ×12").
 import type { Messages } from '../i18n'
 
-export const EDIT_NAMES = { deleteClose: 'Ripple delete', trimBefore: 'Trim start to playhead', trimAfter: 'Trim end to playhead', closeGap: 'Close gap', paste: 'Paste', duplicate: 'Duplicate', detach: 'Detach sound', link: 'Link', unlink: 'Unlink', resync: 'Put back in sync', keys: 'Edit keyframes', splitLine: 'Split caption', joinLine: 'Join captions', replaceText: 'Replace in captions', shiftLines: 'Shift captions', cutWords: 'Cut from the video', captionLook: 'Caption look', wordTimes: 'Word times', textFields: 'Text settings', addText: 'Add a text', transition: 'Transition', transitionOff: 'Remove transition', fade: 'Fade', pasteSettings: 'Paste settings', exchange: 'Replace clip' } as const
+export const EDIT_NAMES = { deleteClose: 'Ripple delete', trimBefore: 'Trim start to playhead', trimAfter: 'Trim end to playhead', closeGap: 'Close gap', paste: 'Paste', duplicate: 'Duplicate', detach: 'Detach sound', freezeFrame: 'Freeze frame', link: 'Link', unlink: 'Unlink', resync: 'Put back in sync', keys: 'Edit keyframes', splitLine: 'Split caption', joinLine: 'Join captions', replaceText: 'Replace in captions', shiftLines: 'Shift captions', cutWords: 'Cut from the video', captionLook: 'Caption look', wordTimes: 'Word times', textFields: 'Text settings', addText: 'Add a text', transition: 'Transition', transitionOff: 'Remove transition', fade: 'Fade', pasteSettings: 'Paste settings', exchange: 'Replace clip' } as const
 export type EditName = keyof typeof EDIT_NAMES
 
 const BY_TEXT = new Map<string, EditName>(Object.entries(EDIT_NAMES).map(([id, text]) => [text, id as EditName]))

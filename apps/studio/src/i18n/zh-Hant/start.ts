@@ -124,6 +124,8 @@ export const start: Pick<
     split: '在播放磁頭處分割',
     trimBefore: '刪除播放磁頭之前的部分並補上空隙',
     trimAfter: '刪除播放磁頭之後的部分並補上空隙',
+    freezeFrame: '定格畫面',
+    saveFrame: '儲存畫面',
     transition: '加入預設轉場',
     detach: '分離聲音',
     link: '連結',

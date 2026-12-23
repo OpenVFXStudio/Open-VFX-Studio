@@ -58,7 +58,7 @@ impl World {
         user(&mut self.state.lock().unwrap(), ops);
     }
 
-    fn edits(&self) -> Vec<Value> {
+    pub(crate) fn edits(&self) -> Vec<Value> {
         self.edits.lock().unwrap().clone()
     }
 
@@ -144,12 +144,25 @@ impl Core for World {
             ("POST", "/api/audio/loudness") => {
                 Ok(json!({"sequence": "s1", "items": [], "skipped": []}))
             }
+            ("POST", "/api/subtitles/import") => Ok(
+                json!({"tracks": ["t9"], "lines": 2, "start": 45, "end": 100,
+                "encoding": "korean", "sure": false, "first": ["안녕"]}),
+            ),
+            ("POST", "/api/subtitles/export") => Ok(json!({"path": "C:/x/a.srt", "lines": 3})),
+            ("POST", "/api/frames/save") => Ok(
+                json!({"asset": "a9", "name": "Film 0m01s15.png", "path": "media/frames/Film 0m01s15.png"}),
+            ),
+            ("POST", "/api/frames/hold") => Ok(
+                json!({"asset": "a9", "item": "i9", "right": "i8", "touched": {"i9": 1}, "rev": 4, "entryId": "e4"}),
+            ),
+            ("POST", "/api/render") => {
+                Ok(json!({"id": "j1", "kind": "render", "state": "queued", "log": []}))
+            }
             ("POST", "/api/control/claim") => Ok(json!({})),
             ("POST", "/api/runs") => Ok(json!({"id": "r1"})),
             ("POST", "/api/runs/r1/end") => Ok(json!({"id": "r1", "endedAt": "now"})),
             ("GET", "/api/audio/pauses") => Ok(json!({"tracks": ["tp"], "speaks": true,
                 "pauses": if path.contains("min=9&") { json!([]) } else { json!([[15, 45], [60, 90]]) }})),
-            ("POST", "/api/render") => Ok(json!({"id": "j1", "kind": "render", "state": "queued"})),
             // Every edge two frames on.
             ("POST", "/api/audio/cut-edges") => {
                 let list = body.unwrap()["ranges"].as_array().unwrap();
@@ -2083,7 +2096,7 @@ async fn set_captions_gives_words_their_times() {
 async fn set_captions_says_why_it_did_nothing() {
     let (w, s) = (lines(), agent());
     for (args, why) in [
-        (json!({}), "lines or look"),
+        (json!({}), "lines, look or file"),
         (json!({"lines": [{"startSec": 0, "endSec": 1}]}), "text"),
         (
             json!({"lines": [{"text": "x", "startSec": 1, "endSec": 1}]}),

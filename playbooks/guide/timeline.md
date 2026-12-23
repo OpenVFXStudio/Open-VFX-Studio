@@ -10,6 +10,13 @@
   `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every track that
   follows cuts (all but locked ones and those with `ripple: false`), with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
   call: it closes each gap, and it is one undo.
+- **Hold a moment (freeze frame):** `split_item(item, atSec, holdSec: 2)` on a video clip. The picture stands still that long with
+  the clip's place, crop, colour and effects; its sound pauses, and everything after it moves on as with `insert_gap`. The answer's
+  `item` is the held picture, a clip like any other: put a title or an effect over it, or `trim_item` it longer or shorter. Its
+  last moment is the frame the video goes on with, so the cut out of it does not show.
+- **Take a frame as a picture:** `save_frame(atSec)` answers an `asset`. The last frame of a clip saved this way and given to `generate`
+  as the first picture lets a video model go on where the clip ends; it also makes a thumbnail. Take it where nothing is over the
+  picture (no caption or title), or that is in it too.
 - **Close a gap that is there:** `close_gap(track, atSec)`, with any time in the gap. Everything after it moves earlier
   in the same way, as far as the other tracks have room: a title that runs into the gap holds back what follows it there.
 - **Make room:** `insert_gap(atSec, durationSec)` moves everything that starts there or later. An item running through that
