@@ -61,7 +61,7 @@ pub struct Settings {
     #[serde(default)]
     pub show_adult_addons: bool,
     /// The model the person picked for a tool's job (`remove-object`, `cut-out`), when several can do it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub job_models: BTreeMap<String, String>,
 }
 
