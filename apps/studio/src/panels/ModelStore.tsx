@@ -8,16 +8,18 @@
 // the best version for this PC and the other versions, each with its verdict.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
-import { plainError, storeRefusal } from '../errors'
+import { knownCause, plainError, storeRefusal } from '../errors'
 import { inOwnApp, lacks } from '../agents'
 import { t as words, useT, type Messages } from '../i18n'
 import type { WhyParams } from '../i18n/en'
 import { formats } from '../i18n/format'
+import { Choice } from '../words/rows'
 import { forgetKept, readKept, writeKept } from '../kept'
 import { changed, toStorage, useFolderChanges } from '../modelsFolder'
+import { originOf, removeAsk } from '../removeAsk'
 import { ACCOUNT_EVENT, ACCOUNT_REFUSALS, accountUsable, HUMAN, useStudio, type Job } from '../store'
 import { Grow } from '../ui/Grow'
-import { Leave, useFocusBack } from '../ui/Leave'
+import { useFocusBack } from '../ui/Leave'
 import { labelOf, LicenceBadge, type Label } from '../ui/LicenceBadge'
 import { Skeleton } from '../ui/Skeleton'
 import { modelSummary } from '../cardWords'
@@ -26,7 +28,9 @@ import { AddonStore, type AddonKind } from './AddonStore'
 import { EntryDetails, EntryLines, ListDate, ListNote, unproven, untried, UntriedAsk, type CollectionList, type Entry } from './Collection'
 import { openSettings } from './SettingsDialog'
 import { EmptyState } from './EmptyState'
+import { Ask, Over } from '../ui/Ask'
 import { Backdrop } from '../ui/Backdrop'
+import { Reason } from '../ui/Reason'
 import { askConfirm } from '../ui/ConfirmDialog'
 
 export type Status = 'ready' | 'installable' | 'slow' | 'needsAccount' | 'notEnoughDisk' | 'tooBig' | 'unsupportedHere' | 'unsupportedModel'
@@ -54,6 +58,8 @@ export type StoreCard = {
   capabilities: string[]
   runner: string | null
   repo: string | null
+  /** Of a model with no Hugging Face repository: the page of the GitHub release its files are in. */
+  releasePage?: string
   sizeGb: number
   vramGb: number
   license: string | null
@@ -81,6 +87,8 @@ export type StoreCard = {
   rulesBehind?: string[]
   /** An entry of the public model collection: what is known of it on this kind of PC. */
   collection?: Entry | null
+  /** Its files are in the models' folder, but this OVS did not put them there and has not checked them: Install does. */
+  unchecked?: boolean
 }
 /** The orders the store lists Hugging Face's results in (`sort` of `GET /api/models/store`). */
 type Sort = 'downloads' | 'trending' | 'newest'
@@ -299,8 +307,8 @@ const SOURCES: Section[] = [{ id: 'all' }, { id: 'installed', source: 'installed
 /** What models do, grouped as the store's design has them (spec: model store › Studio). */
 const GROUPS = [
   { id: 'generate', caps: ['text-to-image', 'text-to-video', 'text-to-audio'] },
-  { id: 'vfx', caps: ['segment', 'matte', 'depth', 'track-points'] },
-  { id: 'quality', caps: ['upscale', 'interpolate'] },
+  { id: 'vfx', caps: ['segment', 'matte', 'remove-object', 'depth', 'track-points'] },
+  { id: 'quality', caps: ['upscale', 'upscale-video', 'interpolate', 'frames-between'] },
   { id: 'audio', caps: ['speech-to-text', 'text-to-speech', 'music', 'clean-sound'] },
 ] as const
 
@@ -385,10 +393,20 @@ type CardProps = {
   onUpdateRules: (c: StoreCard) => void
 }
 
+/** Why a model did not run here: the cause where it is known, and what the program said behind Details. */
+function TryError({ text, say }: { text: string; say: (why: string | null) => string }) {
+  return (
+    <p className="store-error">
+      <Reason said={say(knownCause(text, useT()))} technical={text} />
+    </p>
+  )
+}
+
 function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onUpdate, onAskAgent, onUpdateRules }: CardProps) {
   const m = useT()
   const lang = useStudio((s) => s.lang)
   const summary = modelSummary(c, lang)
+  const firstTry = (why: string | null) => formats().sentences([m.modelStore.firstTryFailed, why])
   const [details, setDetails] = useState(false)
   const jobs = useStudio((s) => s.jobs)
   const job = installJob(jobs, c)
@@ -462,6 +480,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           {!unfinished && blocked && !c.collection?.build?.why && <p className="store-because">{mainReason(c, m)}</p>}
         </>
       )}
+      {c.unchecked && !job && !c.collection?.withdrawn && <p className="store-because">{m.storage.notCheckedHint}</p>}
       {c.collection && <EntryLines entry={c.collection} installed={st === 'ready'} />}
       {st === 'needsAccount' && (!i || i.connect === 'ready') && !refusal && !job && (
         <p className="store-refusal">
@@ -483,10 +502,10 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           </button>
         </p>
       )}
-      {c.agentError && <p className="store-error">{m.modelStore.lastTry(c.agentError)}</p>}
+      {c.agentError && <TryError text={c.agentError} say={(why) => m.modelStore.lastTry(why ?? m.jobs.failed)} />}
       <LicenceBadge label={label} />
-      {c.smokeError && <p className="store-error">{m.modelStore.smokeFailed(c.smokeError)}</p>}
-      {c.trialError && <p className="store-error">{m.modelStore.trialFailed(c.trialError)}</p>}
+      {c.smokeError && <TryError text={c.smokeError} say={firstTry} />}
+      {c.trialError && <TryError text={c.trialError} say={firstTry} />}
       {c.note && <p className="store-error">{m.modelStore.decoderHalf}</p>}
       {!!c.rulesBehind?.length && (
         <div className="store-rules">
@@ -534,12 +553,12 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
               ))}
             </ul>
           )}
-          {c.repo && (
+          {(c.repo || c.releasePage) && (
             <p className="store-meta">
               {c.createdAt && <span>{m.modelStore.published(daysSince(c.createdAt))}</span>}
               {c.downloads != null && <span>{m.modelStore.downloads(c.downloads)}</span>}
               {c.likes != null && <span>{m.modelStore.likes(c.likes)}</span>}
-              <a href={`https://huggingface.co/${c.repo}`} target="_blank" rel="noopener noreferrer">
+              <a href={c.repo ? `https://huggingface.co/${c.repo}` : c.releasePage} target="_blank" rel="noopener noreferrer">
                 {m.modelStore.page}
               </a>
             </p>
@@ -807,7 +826,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     onClose()
   }
   const remove = async (c: StoreCard) => {
-    if (!(await askConfirm(m.modelStore.removeAsk(c.name, c.source === 'agent'), m.modelStore.remove, undefined, true))) return
+    if (!(await askConfirm(removeAsk(m, c.name, originOf(c)), m.modelStore.remove, undefined, true))) return
     await api
       .delete(`/api/models/${encodeURIComponent(c.id)}`)
       .then(changed)
@@ -834,8 +853,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return
           e.stopPropagation()
-          if (confirm) setConfirm(null)
-          else onClose()
+          onClose()
         }}
       >
         {/* The title and the Models / Add-ons switch share the header row. */}
@@ -886,16 +904,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                   <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
                   {m.modelStore.verifiedOnly}
                 </label>
-                <label>
-                  {m.modelStore.sort}
-                  <select aria-label={m.modelStore.sort} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-                    {SORTS.map((s) => (
-                      <option key={s} value={s}>
-                        {m.modelStore.sortBy[s]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <Choice<Sort> label={m.modelStore.sort} value={sort} options={SORTS.map((id) => ({ id, name: m.modelStore.sortBy[id] }))} held={false} onChange={setSort} />
               </div>
               {section.source !== 'hf' && <ListNote list={data?.list} />}
               {section.source === 'hf' && <HfExplainer connected={connected} onConnect={connectAgent} />}
@@ -949,7 +958,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
             {m.modelStore.close}
           </button>
         </div>
-        <Leave>
+        <Over>
           {confirm && (untried(confirm.collection) ? (
             <UntriedAsk
               name={confirm.name}
@@ -960,10 +969,12 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
               onCancel={() => setConfirm(null)}
             />
           ) : (
-            <div role="alertdialog" aria-modal="true" aria-labelledby="store-confirm-title" className="store-confirm">
-              <h3 id="store-confirm-title">{m.modelStore.confirmTitle}</h3>
+            <Ask title={m.modelStore.confirmTitle} onClose={() => setConfirm(null)}>
               <p>{m.modelStore.confirmBody(confirm.repo ?? confirm.name)}</p>
-              <div className="actions">
+              <div className="confirm-actions">
+                <button type="button" onClick={() => setConfirm(null)}>
+                  {m.modelStore.cancel}
+                </button>
                 <button
                   type="button"
                   className="primary"
@@ -974,13 +985,10 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                 >
                   {m.modelStore.installAnyway}
                 </button>
-                <button type="button" onClick={() => setConfirm(null)}>
-                  {m.modelStore.cancel}
-                </button>
               </div>
-            </div>
+            </Ask>
           ))}
-        </Leave>
+        </Over>
       </div>
     </Backdrop>
   )

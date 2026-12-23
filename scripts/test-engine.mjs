@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { useTestTemp } from './test-temp.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const home = process.env.OVS_HOME || join(homedir(), '.ovs')
@@ -17,6 +18,7 @@ if (!existsSync(python)) {
   process.exit(1)
 }
 
+useTestTemp()
 // No -I: the tests import our own ovs_engine from the cwd (engine/). -s keeps user site packages out.
 const r = spawnSync(python, ['-s', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', ...process.argv.slice(2)], {
   cwd: join(root, 'engine'),
@@ -28,4 +30,4 @@ if (r.error) {
   console.error(`Could not start ${python}: ${r.error.message}`)
   process.exit(1)
 }
-process.exit(r.status ?? 1)
+process.exitCode = r.status ?? 1

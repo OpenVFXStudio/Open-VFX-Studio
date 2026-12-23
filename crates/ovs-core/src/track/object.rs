@@ -4,17 +4,20 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use ovs_media::TempDir;
 use ovs_media::track::{Followed, follow_points};
-use ovs_media::{TempDir, grid_read};
-use serde_json::json;
+use serde_json::{Map, json};
 
 use crate::errors::ApiResult;
 use crate::jobs::{JobCtx, JobError};
 use crate::models::Models;
 use crate::models::contract;
 use crate::models::points::{self, Ask};
-use crate::models::recipe::Recipe;
+use crate::models::recipe::{Recipe, check_inputs};
 use crate::vfx::{Found, engine, ffmpeg, pick_model, unless_cancelled};
+
+/// What the outline is asked of: any model that finds a thing pointed at in a picture.
+const SEGMENT: &str = "segment";
 
 /// The two models.
 pub struct Followers {
@@ -26,8 +29,20 @@ pub struct Followers {
 pub fn pick(m: &Models) -> ApiResult<Followers> {
     Ok(Followers {
         points: contract::pick(m, points::TRACK_POINTS)?,
-        outline: pick_model(m, "sam-mask")?,
+        outline: outliner(m)?,
     })
+}
+
+/// The installed model that outlines: any with `segment` that can be told where the thing is as OVS says it (`source`, and
+/// `box` or `points`: the inputs of SAM 2.1's recipe), of several the one installed last. Without one, 409 `NeedsModel`
+/// that names SAM 2.1.
+fn outliner(m: &Models) -> ApiResult<Recipe> {
+    let has =
+        |r: &Recipe, id: &str, kind: &str| r.inputs.iter().any(|i| i.id == id && i.kind == kind);
+    contract::newest(m, SEGMENT, |r| {
+        has(r, "source", "asset") && has(r, "box", "text") && has(r, "points", "text")
+    })
+    .map_or_else(|| pick_model(m, "sam-mask"), Ok)
 }
 
 /// What was pointed at, in the file's pixels.
@@ -63,7 +78,7 @@ pub async fn follow(
     let size = (even(w), even(h));
     let frames = over.1 - over.0;
     let video = dir.join("video.mkv");
-    unless_cancelled(ctx, cut(f, over, size, &video)).await?;
+    unless_cancelled(ctx, cut(&f.src_path, f.fps, over, size, &video)).await?;
 
     let picture = dir.join("frame.png");
     let one = format!("select='eq(n,{})'", at - over.0);
@@ -76,25 +91,32 @@ pub async fn follow(
         "1".into(),
     ];
     unless_cancelled(ctx, ffmpeg(&args, &picture)).await?;
-    let mut inputs = json!({ "source": { "asset": f.clip.asset, "path": picture.to_string_lossy() }, "atSec": 0 });
-    match hint {
+    let told = match hint {
         Hint::Box([a, b, c, d]) => {
-            inputs["box"] = json!(format!(
+            let whole = format!(
                 "{:.5},{:.5},{:.5},{:.5}",
                 a / w,
                 b / h,
                 (c - a) / w,
                 (d - b) / h
-            ));
+            );
+            ("box", whole)
         }
-        Hint::Point(x, y) => inputs["points"] = json!(format!("{:.5},{:.5}", x / w, y / h)),
-    }
+        Hint::Point(x, y) => ("points", format!("{:.5},{:.5}", x / w, y / h)),
+    };
+    let given = Map::from_iter([
+        ("source".into(), json!(f.clip.asset)),
+        (told.0.into(), json!(told.1)),
+    ]);
+    let mut inputs = check_inputs(&with.outline, &given).map_err(JobError::failed)?;
+    // As every asset input reaches an adapter.
+    inputs["source"] = json!({ "asset": f.clip.asset, "path": picture.to_string_lossy() });
     let made = engine(
         m,
         ctx,
         &with.outline,
         &dir.join("outline"),
-        inputs,
+        inputs.into(),
         (0.02, 0.2),
     )
     .await?;
@@ -115,27 +137,37 @@ pub async fn follow(
         points: &points,
     };
     let given = points::track(m, ctx, &with.points, &ask, &dir.join("points"), (0.2, 0.98)).await?;
-    let (sx, sy) = (w / f64::from(size.0), h / f64::from(size.1));
-    Ok(follow_points(at, over.0, &given, h / w, over)
+    let (fw, fh) = (f64::from(size.0), f64::from(size.1));
+    let (sx, sy) = (w / fw, h / fh);
+    let area = [l / fw, t / fh, r / fw, b / fh];
+    Ok(follow_points(at, over.0, &given, area, h / w, over)
         .map(|p| (p, [l * sx, t * sy, r * sx, b * sy])))
 }
 
 /// Exactly the source frames `[a, b)` as a lossless video of `size`; the last frame stands where the file ends before.
-async fn cut(f: &Found, (a, b): (i64, i64), size: (u32, u32), dest: &Path) -> Result<(), JobError> {
+async fn cut(
+    src: &Path,
+    fps: f64,
+    (a, b): (i64, i64),
+    size: (u32, u32),
+    dest: &Path,
+) -> Result<(), JobError> {
     let n = b - a;
-    let grid = grid_read(a, n + 2, f.fps);
+    let grid = ovs_media::read_shown(src, a, n + 2, fps)
+        .await
+        .map_err(JobError::failed)?;
     let mut vf = grid.filters;
     vf.push(format!("scale={}:{}:flags=area", size.0, size.1));
     vf.push("format=yuv420p".into());
-    vf.push(format!("tpad=stop_mode=clone:stop={n}"));
     vf.push("setpts=PTS-STARTPTS".into());
-    let args = [
+    let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
+    args.extend([
         "-ss".into(),
         grid.ss.into(),
         "-t".into(),
         grid.t.into(),
         "-i".into(),
-        f.src_path.clone().into_os_string(),
+        src.into(),
         "-map".into(),
         "0:v:0".into(),
         "-an".into(),
@@ -145,7 +177,7 @@ async fn cut(f: &Found, (a, b): (i64, i64), size: (u32, u32), dest: &Path) -> Re
         n.to_string().into(),
         "-c:v".into(),
         "ffv1".into(),
-    ];
+    ]);
     ffmpeg(&args, dest).await
 }
 
@@ -228,6 +260,83 @@ fn inside(mask: &[u8], (w, h): (u32, u32)) -> Option<Inside> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run(args: &[&str]) -> Vec<u8> {
+        let ff = ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+        let o = std::process::Command::new(ff)
+            .args(["-nostdin", "-y", "-loglevel", "error"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        o.stdout
+    }
+
+    /// A file joined from two parts of other sizes, every frame 8 lighter than the one before: a tracker gets each frame
+    /// once and in its place. ffmpeg built its filters again at the change, and copies of one frame stood for the rest.
+    #[tokio::test]
+    async fn a_size_that_changes_part_way_keeps_every_frame() {
+        let dir = std::env::temp_dir().join(format!("ovs-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |n: &str| dir.join(n).to_str().unwrap().to_string();
+        let mut joined = vec![];
+        for (size, from) in [("320x180", 0), ("160x90", 12)] {
+            let grey = format!(
+                "color=gray:s={size}:r=30,format=gray,geq=lum='16+(N+{from})*8',format=yuvj420p"
+            );
+            joined.extend(run(&[
+                "-f",
+                "lavfi",
+                "-i",
+                &grey,
+                "-frames:v",
+                "12",
+                "-c:v",
+                "mjpeg",
+                "-q:v",
+                "2",
+                "-f",
+                "rawvideo",
+                "-",
+            ]));
+        }
+        std::fs::write(at("joined.mjpeg"), joined).unwrap();
+        let times = "setts=ts=N/(30*TB):duration=1/(30*TB)";
+        let src = at("두 크기.mkv");
+        run(&[
+            "-f",
+            "mjpeg",
+            "-framerate",
+            "30",
+            "-i",
+            &at("joined.mjpeg"),
+            "-c",
+            "copy",
+            "-bsf:v",
+            times,
+            &src,
+        ]);
+        let dest = dir.join("cut.mkv");
+        (cut(Path::new(&src), 30.0, (3, 22), (160, 90), &dest).await).unwrap();
+        let shown = run(&[
+            "-i",
+            &at("cut.mkv"),
+            "-vf",
+            "crop=2:2:20:20,scale=1:1,format=gray",
+            "-f",
+            "rawvideo",
+            "-",
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let frames: Vec<i64> = (shown.iter())
+            .map(|v| (i64::from(*v) - 16 + 4).div_euclid(8))
+            .collect();
+        assert_eq!(frames, (3..22).collect::<Vec<i64>>(), "{shown:?}");
+    }
 
     #[test]
     fn points_lie_in_the_outline_and_off_its_edge() {

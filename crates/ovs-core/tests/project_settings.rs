@@ -152,6 +152,95 @@ async fn a_video_stored_on_its_side_goes_by_the_size_it_is_shown_at() {
     assert!((now.as_f64().unwrap() - 1.0).abs() < 0.001, "{now}");
 }
 
+/// Everything measured on a phone's video goes by the picture as it is shown: a point on it, its preview's height, and
+/// its colours without bars beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_stored_on_its_side_is_measured_as_it_is_shown() {
+    let ffmpeg = ovs_media::ffmpeg_path().expect("ffmpeg (set OVS_FFMPEG)");
+    let core = Core::boot().await;
+    let (dir, _, _) = core.with_project().await;
+    let files = dir.parent().unwrap().to_path_buf();
+    let (wide, phone) = (files.join("가로 wide.mp4"), files.join("세로 phone.mp4"));
+    // Upright 180x320, bright all over; the phone's is the same picture, stored 320x180 with a turn.
+    let picture = "gradients=s=180x320:r=30:d=1:c0=0xa0b0c0:c1=0xf0e8e0:n=2:seed=4:x0=0:y0=0:x1=180:y1=320:speed=0.00001";
+    let run = |args: &[&str], out: &std::path::Path| {
+        let mut c = std::process::Command::new(&ffmpeg);
+        let r = c
+            .args(["-v", "error"])
+            .args(args)
+            .arg(out)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{r:?}");
+    };
+    let coder = ["-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p"];
+    let input = ["-f", "lavfi", "-i", picture];
+    run(&[&input[..], &coder[..]].concat(), &wide);
+    let on_side = files.join("side.mp4");
+    let turned = ["-vf", "transpose=clock"];
+    run(&[&input[..], &turned[..], &coder[..]].concat(), &on_side);
+    let side = on_side.to_string_lossy().into_owned();
+    run(
+        &["-display_rotation", "90", "-i", &side, "-c", "copy"],
+        &phone,
+    );
+    let shown = ovs_media::probe(&phone).await.unwrap();
+    assert!(shown.turned, "{shown:?}");
+
+    let tall = json!([{ "op": "setProject", "patch": { "width": 180, "height": 320 } }]);
+    assert_eq!(ops(&core, tall).await.status, 200);
+    let r = core
+        .post(
+            "/api/import",
+            json!({ "paths": [phone, wide], "actor": human() }),
+        )
+        .await
+        .json();
+    let id = |n: usize| r["assets"][n]["id"].as_str().unwrap().to_string();
+    let seq = project(&core).await["mainSequence"].clone();
+    let path = format!("/api/sequence/{}", seq.as_str().unwrap());
+    let track = core.get(&path).await.json()["tracks"][0]["id"].clone();
+    let add = |name: &str, start: i64, asset: String| {
+        let clip = json!({ "id": name, "type": "clip", "start": start, "asset": asset, "in": 0, "out": 30, "volumeDb": 0, "transform": transform() });
+        json!({ "op": "addItem", "sequence": seq, "track": track, "item": clip })
+    };
+    let r2 = ops(
+        &core,
+        json!([add("phone", 0, id(0)), add("wide", 30, id(1))]),
+    )
+    .await;
+    assert_eq!(r2.status, 200, "{}", r2.text());
+
+    // It fills the frame, so a place on the frame is that place of the picture.
+    let svc = core.handle().service();
+    let f = ovs_core::vfx::find_clip(svc, "phone", None).unwrap();
+    assert_eq!(f.src_size, (180.0, 320.0));
+    let at = |x: f64, y: f64| {
+        let target =
+            serde_json::from_value(json!({ "points": [{ "x": x, "y": y, "keep": true }] }));
+        let hint = ovs_core::vfx::resolve_target(svc, &f, Some(&target.unwrap()), None).unwrap();
+        (hint.points[0].0.round(), hint.points[0].1.round())
+    };
+    assert_eq!(at(0.5, 0.2), (90.0, 64.0));
+    assert_eq!(at(0.25, 0.9), (45.0, 288.0));
+
+    // The preview is as high as the picture shown (it was 180, a third of the picture).
+    let a = preview_at(&core, &id(0), 320.0, 30.0).await;
+    assert_eq!(size_on_disk(&core, &a["proxy"]).await.0, Some(320));
+
+    // The same picture needs no change to look the same.
+    let m = core
+        .post(
+            "/api/colour/match",
+            json!({ "item": "phone", "to": "wide" }),
+        )
+        .await;
+    assert_eq!(m.status, 200, "{}", m.text());
+    for (k, v) in m.json()["color"].as_object().unwrap() {
+        assert!(v.as_f64().unwrap_or(0.0).abs() < 0.03, "{k}: {}", m.text());
+    }
+}
+
 #[tokio::test]
 async fn a_rate_with_clips_and_what_only_an_undo_sends_are_refused() {
     let core = Core::boot().await;

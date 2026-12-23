@@ -52,6 +52,12 @@ export function SaveLookDialog() {
     } else if ('exists' in r) setExists(r.exists)
     else setError(r.error)
   }
+  // In both steps: a new version can be refused too.
+  const failure = error && (
+    <p className="error-text" role="alert">
+      <Reason said={error} />
+    </p>
+  )
   const submit = (e: FormEvent) => {
     e.preventDefault()
     void send(false)
@@ -76,6 +82,7 @@ export function SaveLookDialog() {
           {exists ? (
             <>
               <p>{m.exists(exists.name, exists.version)}</p>
+              {failure}
               <div className="confirm-actions">
                 <button ref={cancelRef} type="button" onClick={() => setExists(null)}>
                   {m.cancel}
@@ -92,11 +99,7 @@ export function SaveLookDialog() {
                 <input ref={nameRef} type="text" aria-label={m.name} placeholder={m.namePlaceholder} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
               </label>
               <p className="muted save-look-hint">{m.saveHint}</p>
-              {error && (
-                <p className="error-text" role="alert">
-                  <Reason said={error} />
-                </p>
-              )}
+              {failure}
               <div className="confirm-actions">
                 <button type="button" onClick={close}>
                   {m.cancel}

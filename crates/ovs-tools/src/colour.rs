@@ -1,9 +1,8 @@
-//! A clip's colour for an agent (pro editor, stage 4): `set_grade`, `copy_grade`, `match_grade`, `add_lut`,
+//! A clip's colour for an agent (pro editor, stage 4): `set_grade`, `match_grade`, `add_lut`,
 //! `list_luts` and `read_scopes`. Every change is a `setItem` with a `color` patch, as in the studio's Colour tab;
 //! keys over time go through `set_keys color.<value>`.
 use ovs_project::grade::WHEEL_KEYS;
 use ovs_project::pick::PICK_KEYS;
-use ovs_project::{ClipItem, Item, Keyed};
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{Map, Value, json};
 
@@ -11,9 +10,8 @@ use crate::session::{ToolSession, arg, arg_num, arg_str, enc, fail, frames, json
 use crate::{ClientError, Core};
 
 /// The tools of this module.
-pub(crate) const TOOLS: [&str; 6] = [
+pub(crate) const TOOLS: [&str; 5] = [
     "set_grade",
-    "copy_grade",
     "match_grade",
     "add_lut",
     "list_luts",
@@ -99,29 +97,6 @@ fn grade_patch(a: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     Ok(out)
 }
 
-/// The colour of `c` at its key time `k` as plain values, and `null` for every field it has none of: a patch that
-/// makes another clip's colour the same.
-fn copied(c: &ClipItem, k: f64) -> Map<String, Value> {
-    let had = serde_json::to_value(&c.color).unwrap_or_default();
-    fields()
-        .map(|name| {
-            let v = match had.get(name) {
-                Some(v) if v.get("keys").is_some() => {
-                    match serde_json::from_value::<Keyed>(v.clone()) {
-                        Ok(keyed) => json!((keyed.at(k) * 1000.0).round() / 1000.0),
-                        Err(_) => Value::Null,
-                    }
-                }
-                Some(v) => v.clone(),
-                None => Value::Null,
-            };
-            let zero_counts = name == "lutStrength" || PICK_KEYS.contains(&name);
-            let gone = v.as_f64() == Some(0.0) && !zero_counts;
-            (name.to_string(), if gone { Value::Null } else { v })
-        })
-        .collect()
-}
-
 /// `get_frame`'s `picked`: the frame with what clip `item`'s one colour picks shown.
 pub(crate) async fn picked_frame<C: Core>(
     c: &C,
@@ -161,43 +136,6 @@ impl ToolSession {
                 let id = arg_str(a, "item").unwrap_or_default();
                 let version = self.expected_version(c, &seq, &id).await?;
                 self.apply(c, a, vec![set(&id, &color, version)]).await
-            }
-            "copy_grade" => {
-                let from = arg_str(a, "from").unwrap_or_default();
-                let clip = match self.item_for_keys(c, &seq, &from).await? {
-                    Ok((Item::Clip(clip), _)) => clip,
-                    Ok(_) => {
-                        return Ok(fail(format!(
-                            "Invalid: {from} is not a clip; only clips have colour."
-                        )));
-                    }
-                    Err(e) => return Ok(e),
-                };
-                // Its colour where its picture is asked for, else in its middle.
-                let cut = match arg_num(a, "atSec") {
-                    Some(s) => frames(s, fps) - clip.start,
-                    None => clip.len() / 2,
-                };
-                if !(0..clip.len()).contains(&cut) {
-                    return Ok(fail(format!("Invalid: atSec is not inside {from}.")));
-                }
-                let color = copied(
-                    &clip,
-                    ovs_project::item_key_frame(&Item::Clip(clip.clone()), cut) as f64,
-                );
-                let mut ops = vec![];
-                for id in a.get("to").and_then(Value::as_array).into_iter().flatten() {
-                    let id = id.as_str().unwrap_or_default();
-                    if id == from {
-                        continue;
-                    }
-                    let version = self.expected_version(c, &seq, id).await?;
-                    ops.push(set(id, &color, version));
-                }
-                if ops.is_empty() {
-                    return Ok(fail("Invalid: to names the other clips to give it to."));
-                }
-                self.apply(c, a, ops).await
             }
             "match_grade" => {
                 let item = arg_str(a, "item").unwrap_or_default();

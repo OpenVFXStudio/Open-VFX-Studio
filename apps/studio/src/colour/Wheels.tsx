@@ -7,7 +7,8 @@ import { isKeyed, keyFrames } from '@ovs/project/keys'
 import { useT } from '../i18n'
 import { typedNumber } from '../i18n/format'
 import { toggleKey } from '../keyed'
-import { useColourClip, type ColourTools } from './clip'
+import { differs } from '../workspace/together'
+import { anyHas, colours, useColourClip, type ColourTools } from './clip'
 import { clearPatch, puckOf, tidy, valuesOf, wheelAt, wheelKeys, wheelPatch, type ColorPatch, type Rgb } from './edit'
 import { useDropWhenHeld } from '../ui/half'
 import { endDraft, showDraft } from './live'
@@ -52,9 +53,10 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
     setDraftState(null)
     endDraft()
   }
+  // Dragged: the others move by the same amount.
   const commit = (next?: Rgb, key?: string) => {
     const now = next ? { at: moving.current?.at ?? c.keyFrame, v: next } : moving.current
-    if (now && !locked) c.send(wheelPatch(color, Object.fromEntries(keys.map((k, i) => [k, now.v[i]!])), now.at), key)
+    if (now && !locked) c.send(wheelPatch(color, Object.fromEntries(keys.map((k, i) => [k, now.v[i]!])), now.at), { f: now.at, how: 'by' }, key)
     drop()
   }
   // An agent starting drops the half-made change; so does leaving.
@@ -128,15 +130,17 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
       const to = toggleKey(cur, c.keyFrame)
       patch[k] = to === 0 ? null : to
     }
-    c.send(patch)
+    c.send(patch, { how: 'key' })
   }
-  const neutral = keys.every((k) => color?.[k] === undefined || color[k] === 0)
+  const neutral = !anyHas(c, keys)
+  const typed = (i: number, n: number) => c.send(wheelPatch(color, { [keys[i]!]: tidy(n) }, c.keyFrame, c.others.length > 0))
+  const mixed = keys.map((k, i) => differs(v[i]!, c.others, 'color', k, c.playhead))
 
   return (
     <div className="colour-wheel" role="group" aria-label={name} data-testid={`wheel-${wheel}`}>
       <div className="colour-wheel-head">
         <span title={m.colour.wheelWhat[wheel]}>{name}</span>
-        <ResetButton label={m.colour.resetOne(name)} disabled={c.held || neutral} onClick={() => c.send(clearPatch(color, keys))} />
+        <ResetButton label={m.colour.resetOne(name)} disabled={c.held || neutral} onClick={() => c.send(clearPatch(color, keys, colours(c)), { how: 'clear' })} />
       </div>
       <div
         className={locked ? 'colour-disc off' : 'colour-disc'}
@@ -180,7 +184,7 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
       />
       <div className="colour-numbers">
         {CHANNELS.map((ch, i) => (
-          <NumberField key={ch} channel={ch} label={`${name} ${m.colour.channel[ch]}`} testid={`wheel-${wheel}-${ch}`} value={v[i]!} disabled={locked} onChange={(n) => commit(v.map((x, j) => (j === i ? tidy(n) : x)) as Rgb)} />
+          <NumberField key={ch} channel={ch} label={`${name} ${m.colour.channel[ch]}`} testid={`wheel-${wheel}-${ch}`} value={v[i]!} mixed={mixed[i]! && !draft} disabled={locked} onChange={(n) => typed(i, n)} />
         ))}
       </div>
       <div className="prop-keys colour-keys">
@@ -210,7 +214,7 @@ function WheelColumn({ wheel, clip: c }: { wheel: Wheel; clip: ColourTools }) {
 }
 
 /** One channel's number, typed. */
-function NumberField({ channel, label, testid, value, disabled, onChange }: { channel: string; label: string; testid: string; value: number; disabled: boolean; onChange(n: number): void }) {
+function NumberField({ channel, label, testid, value, mixed, disabled, onChange }: { channel: string; label: string; testid: string; value: number; mixed: boolean; disabled: boolean; onChange(n: number): void }) {
   const [text, setText] = useState<string | null>(null)
   const typed = useRef<string | null>(null)
   const set = (t: string | null) => {
@@ -237,13 +241,14 @@ function NumberField({ channel, label, testid, value, disabled, onChange }: { ch
         inputMode="decimal"
         aria-label={label}
         data-testid={testid}
-        value={text ?? (Number(shown) === 0 ? '0.00' : shown)}
+        value={text ?? (mixed ? '' : Number(shown) === 0 ? '0.00' : shown)}
+        placeholder={mixed ? '–' : undefined}
         disabled={disabled}
         onChange={(e) => set(e.target.value)}
         onBlur={done}
         onKeyDown={(e) => {
           if (e.key === 'Enter') done()
-          else if (e.key === 'Escape') {
+          else if (e.key === 'Escape' && text !== null) {
             set(null)
             e.stopPropagation()
           }

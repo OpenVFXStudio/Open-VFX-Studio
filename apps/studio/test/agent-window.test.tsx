@@ -8,6 +8,7 @@ import { en } from '../src/i18n/en'
 import { ko } from '../src/i18n/ko'
 import { ChatPanel } from '../src/panels/ChatPanel'
 import { readDraftsAgain } from '../src/panels/agent/drafts'
+import { usePrograms } from '../src/panels/agent/programs'
 import { useStudio } from '../src/store'
 
 type Call = { method: string; url: string; body: any }
@@ -48,6 +49,7 @@ beforeEach(() => {
     if (app) return method === 'POST' ? connectReply(app) : ok(setups[app])
     return ok({})
   })
+  usePrograms.setState({ programs: {} })
   useStudio.setState({
     lang: 'en',
     chat: EMPTY_CHAT,
@@ -225,12 +227,47 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     await act(async () => new Promise((r) => setTimeout(r, 20)))
     expect(box.value).toBe('hello')
   })
+  it('says before the first message that the program is not on this computer, and offers the other agent', async () => {
+    usePrograms.setState({ programs: null })
+    let tell = (_: unknown) => {}
+    const fetchNow = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok(await new Promise((r) => (tell = r))) : fetchNow(url, init)))
+    useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } })
+    render(<ChatPanel />)
+    await screen.findByTestId('chat-billing')
+    // Not known yet: not called ready.
+    expect(screen.queryByTestId('chat-state')).toBeNull()
+    await act(async () => tell({ claude: { state: 'missing', installUrl: 'https://example.test/install' }, codex: { state: 'ready' } }))
+    expect(screen.getByTestId('chat-state').textContent).toBe('Not installed')
+    const card = screen.getByRole('region', { name: 'Claude Code is not on this computer' })
+    fireEvent.click(within(card).getByRole('button', { name: 'Use Codex' }))
+    await waitFor(() => expect(puts()).toEqual([{ agent: 'codex' }]))
+    // Codex is here: ready, and no card.
+    await waitFor(() => expect(screen.getByTestId('chat-state').textContent).toBe('Ready'))
+    expect(screen.queryByRole('region', { name: /not on this computer/ })).toBeNull()
+  })
+  it('offers no other agent that is not here either, and looks again when the window comes back', async () => {
+    let here = false
+    const fetchNow = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok({ claude: { state: here ? 'ready' : 'missing', installUrl: '' }, codex: { state: 'missing', installUrl: '' } }) : fetchNow(url, init)))
+    useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } })
+    render(<ChatPanel />)
+    const card = await screen.findByRole('region', { name: 'Claude Code is not on this computer' })
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Install'])
+    here = true
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(screen.getByTestId('chat-state').textContent).toBe('Ready'))
+  })
   it('the choice marks an agent whose program is not on this computer', async () => {
     render(<ChatPanel />)
     await screen.findByTestId('chat-billing')
     vi.stubGlobal('fetch', async (url: string) => ok(url === '/api/chat/programs' ? { claude: { state: 'missing', installUrl: '' }, codex: { state: 'ready' } } : settings))
     fireEvent.click(line())
-    expect((await screen.findByText('Not installed')).closest('label')!.textContent).toContain('Claude Code')
+    expect((await screen.findAllByText('Not installed')).at(-1)!.closest('label')!.textContent).toContain('Claude Code')
+    // And the line over it does not call it ready before the first message.
+    act(() => useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } }))
+    expect(screen.getByTestId('chat-state').textContent).toBe('Not installed')
+    expect(screen.getByTestId('chat-billing').textContent).toBe('')
   })
 
   it('names the answers to a question by what they do, not by the agent\'s own words', async () => {
@@ -261,14 +298,31 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     expect(screen.getByRole('textbox', { name: 'Message Claude Code' })).toBeTruthy()
   })
 
+  it('signing in says what the account must have: no free Claude account has Claude Code', async () => {
+    const authMethods = [{ id: 'x', name: 'x', description: null, kind: { type: 'agent' } }] as unknown as ChatStatus['authMethods']
+    useStudio.setState({ chat: { status: status({ state: 'needsSignIn', authMethods }), entries: [] } })
+    render(<ChatPanel />)
+    const card = await screen.findByTestId('chat-sign-in')
+    expect(card.textContent).toContain('Claude Code needs a paid plan.')
+    act(() => useStudio.setState({ chat: { status: status({ state: 'needsSignIn', agent: 'Codex', authMethods }), entries: [] } }))
+    expect(card.textContent).toContain('How much you can use depends on your plan.')
+    // An agent of the person's own: OVS knows nothing of its plans.
+    settings.agent = 'custom'
+    await act(async () => useStudio.getState().loadAgentSettings())
+    act(() => useStudio.setState({ chat: { status: status({ state: 'needsSignIn', agent: 'mine', authMethods }), entries: [] } }))
+    expect(card.textContent).not.toMatch(/plan/)
+  })
+
   it('another agent without its command opens on the field for it', async () => {
     settings.agent = 'custom'
     render(<ChatPanel />)
     const field = (await screen.findByLabelText(en.agentWindow.command)) as HTMLInputElement
     expect(screen.getByTestId('chat-state').textContent).toBe('Needs a command')
-    fireEvent.change(field, { target: { value: 'gemini --experimental-acp' } })
+    // No program is named as an example: which one works for whom changes with its maker's plans.
+    expect(field.placeholder).toBe('')
+    fireEvent.change(field, { target: { value: 'my-agent --acp' } })
     fireEvent.submit(field.closest('form')!)
-    await waitFor(() => expect(puts()).toEqual([{ customCommand: 'gemini --experimental-acp' }]))
+    await waitFor(() => expect(puts()).toEqual([{ customCommand: 'my-agent --acp' }]))
   })
 
   it('changing the agent while it works asks first', async () => {
@@ -332,6 +386,14 @@ describe('In your own app', () => {
     render(<ChatPanel />)
     fireEvent.click(await within(await row('claude')).findByRole('button', { name: 'Update Claude Code' }))
     await waitFor(async () => expect(within(await row('claude')).queryByRole('button')).toBeNull())
+  })
+
+  it('an entry an older OVS wrote for Codex is updated with one button', async () => {
+    setups.codex = { mcp: 'outdated', skill: 'ok', cli: false, found: true }
+    render(<ChatPanel />)
+    const codex = await row('codex')
+    fireEvent.click(await within(codex).findByRole('button', { name: 'Update Codex' }))
+    await waitFor(() => expect(within(codex).queryByRole('button')).toBeNull())
   })
 
   it('connected: how many sessions when more than one, and which one works', async () => {

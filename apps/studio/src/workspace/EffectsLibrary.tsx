@@ -1,6 +1,7 @@
 // The library's Effects: the presets and the effect pages there are (built in, kept, in this project), with a search. A
-// click puts one on the clips selected; the inspector's Effects tab then has its settings.
-import { useState } from 'react'
+// click puts one on the clips selected (a double click no second one), a drag on the clip it is let go on; the
+// inspector's Effects tab then has its settings.
+import { useState, type DragEvent } from 'react'
 import { PRESET_EFFECTS } from '@ovs/project'
 import { addEffectToSelected, pictureClips } from '../effectAdd'
 import { effectWords } from '../cardWords'
@@ -10,6 +11,8 @@ import { assetName } from '../media'
 import { projectChoices } from '../panels/EffectsList'
 import { agentBusy, useStudio } from '../store'
 import { isCutCard } from '../timeline/cutPages'
+import { carry, EFFECT_DRAG_TYPE } from '../timeline/incoming'
+import { Skeleton } from '../ui/Skeleton'
 import '../styles/library.css'
 
 interface Choice {
@@ -17,6 +20,13 @@ interface Choice {
   title: string
   about: string
   use: Parameters<typeof addEffectToSelected>[0]
+}
+
+/** An effect can be put on a clip in the timeline by dragging it there. */
+function give(e: DragEvent, c: Choice): void {
+  e.dataTransfer.setData(EFFECT_DRAG_TYPE, c.id)
+  e.dataTransfer.effectAllowed = 'copy'
+  carry({ kind: 'effect', title: c.title, use: c.use })
 }
 
 export function EffectsLibrary() {
@@ -62,7 +72,7 @@ export function EffectsLibrary() {
           <ul>
             {g.list.map((c) => (
               <li key={c.id}>
-                <button type="button" className="lib-row" aria-label={m.addOne(c.title)} title={c.about || undefined} disabled={held} onClick={() => void addEffectToSelected(c.use)}>
+                <button type="button" className="lib-row" aria-label={m.addOne(c.title)} title={c.about || undefined} disabled={held} draggable={!held} onDragStart={(e) => give(e, c)} onClick={(e) => e.detail < 2 && void addEffectToSelected(c.use)}>
                   <span className="lib-name">{c.title}</span>
                   {c.about && <span className="lib-about">{c.about}</span>}
                 </button>
@@ -71,7 +81,7 @@ export function EffectsLibrary() {
           </ul>
         </section>
       ))}
-      {!catalog && <p className="lib-note">{error ? m.listFailed : m.loadingList}</p>}
+      {!catalog && (error ? <p className="lib-note">{m.listFailed}</p> : <Skeleton label={m.loadingList} />)}
       {catalog && groups.length === 0 && <p className="lib-note">{t.media.noneFound}</p>}
     </div>
   )

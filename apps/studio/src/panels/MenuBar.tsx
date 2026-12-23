@@ -1,20 +1,23 @@
-// The title bar's File, Edit, Clip, View and Help dropdowns, and the list of shortcuts. What the entries of Edit and Clip do,
+// The title bar's File, Edit, Clip, Playback, View and Help dropdowns, and the list of shortcuts. What the entries do,
 // their keys and when they can run come from the table of commands (timeline/commands.ts), and so do all keys.
 import { useEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { api } from '../api'
 import { closeProject, perform, startAction } from '../actions'
 import { canReveal, reveal } from '../desktop'
-import { command, COMMANDS, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
+import { command, COMMANDS, playPause, shortcutOf, SHOW_SHORTCUTS, useCommandKeys, type CommandId } from '../timeline/commands'
 import { useStudio, type StudioState } from '../store'
+import { reportProblem } from '../report'
 import { checkForUpdates } from '../updates'
 import { t, useT, type Messages } from '../i18n'
 import { NewProjectDialog } from './NewProjectDialog'
 import { RenderDialog } from './RenderDialog'
+import { SaveCopyDialog } from './SaveCopyDialog'
 import { openSaveStyle } from '../styles'
 import { openSettings, SettingsDialog, SHOW_SETTINGS, type Section } from './SettingsDialog'
 import { ModelStore, SHOW_MODEL_STORE, type StoreStart } from './ModelStore'
 import { RecordDialog } from './RecordDialog'
 import { canRecord, isBusy, openRecord, SHOW_RECORD } from '../recording'
+import { fileShown } from '../source/shown'
 import { TIMELINE_PANELS } from '../workspace/panels'
 import { ShortcutsDialog } from '../workspace/ShortcutsDialog'
 import { shownIn } from '../workspace/registry'
@@ -27,15 +30,19 @@ type Item = { label: string; shortcut?: string | undefined; enabled: boolean; on
 type Entry = Item | 'separator' | { heading: string }
 type Menu = { name: string; entries: Entry[] }
 
-/** Edit and Clip, as the table of commands has them. */
-const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'separator', 'marker', 'rangeIn', 'rangeOut', 'clearRange', 'loop', 'separator', 'snapping', 'linking', 'closeGaps']
-const CLIP: readonly (CommandId | 'separator')[] = ['split', 'transition', 'separator', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+/** The menus as the table of commands has them. None longer than the smallest window (640 px) is high. */
+const EDIT: readonly (CommandId | 'separator')[] = ['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'pasteSettings', 'duplicate', 'delete', 'deleteClose', 'separator', 'selectAll', 'chooseHere', 'separator', 'select', 'blade', 'ripple', 'slip', 'separator', 'snapping', 'linking', 'closeGaps']
+const CLIP: readonly (CommandId | 'separator')[] = ['split', 'trimBefore', 'trimAfter', 'pauses', 'separator', 'freezeFrame', 'saveFrame', 'separator', 'transition', 'adjustment', 'separator', 'copyKeys', 'pasteKeys', 'separator', 'exchange', 'detach', 'link', 'unlink', 'resync', 'separator', 'nudgeBack', 'nudgeOn', 'nudgeBack10', 'nudgeOn10']
+const PLAYBACK: readonly (CommandId | 'separator')[] = ['goStart', 'goEnd', 'prevCut', 'nextCut', 'separator', 'marker', 'prevMarker', 'nextMarker', 'separator', 'rangeIn', 'rangeOut', 'clearRange', 'loop']
+/** What takes the place of a command while a file is in the viewer: the menus have what the keys mean then. */
+const OF_FILE: Partial<Record<CommandId | 'separator', CommandId>> = { rangeIn: 'sourceIn', rangeOut: 'sourceOut', clearRange: 'sourceClear', nudgeBack: 'insert', nudgeOn: 'overwrite' }
 /** View: the panels, then the timeline's zoom. The timeline's own panels are put between (buildMenus). */
 const PANELS: readonly CommandId[] = ['library', 'inspector']
-const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'safeAreas', 'before', 'fitViewer', 'fullScreen', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
+const VIEW: readonly (CommandId | 'separator')[] = ['history', 'jobs', 'separator', 'previousTimeline', 'nextTimeline', 'separator', 'safeAreas', 'before', 'fitViewer', 'fullScreen', 'separator', 'fit', 'zoomIn', 'zoomOut', 'separator', 'resetLayout']
 
 function entriesOf(ids: readonly (CommandId | 'separator')[], s: StudioState, m: Messages): Entry[] {
-  return ids.map((id): Entry => {
+  return ids.map((was): Entry => {
+    const id = (fileShown() && OF_FILE[was]) || was
     if (id === 'separator') return id
     const c = command(id)
     const on = c.on?.(s)
@@ -55,9 +62,11 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
         { label: m.menu.newProject, shortcut: shortcutOf('newProject'), enabled: true, run: () => void startAction('new') },
         { label: m.menu.openProject, shortcut: shortcutOf('openProject'), enabled: true, run: () => void startAction('open') },
         ...(others.length ? [{ heading: m.menu.recent } as Entry, ...others.map((r): Entry => ({ label: r.name, enabled: true, run: () => void perform('open', [r.dir]) }))] : []),
+        { label: m.timelines.saveCopy.menu, enabled: open && !!st.dir, run: () => st.setSaveCopyOf({ dir: st.dir!, name: st.project!.name }) },
         // Back to the welcome screen (a running recording goes on and is saved into this project).
         { label: m.menu.closeProject, shortcut: shortcutOf('closeProject'), enabled: open, run: () => void closeProject() },
         'separator',
+        ...entriesOf(['newTimeline'], st, m),
         { label: m.menu.importMedia, shortcut: shortcutOf('importMedia'), enabled: open, run: () => void startAction('import') },
         { label: m.menu.export, shortcut: shortcutOf('render'), enabled: open, run: () => void startAction('render') },
         { label: m.menu.saveAsStyle, enabled: open, run: openSaveStyle },
@@ -74,6 +83,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
     },
     { name: m.menu.edit, entries: entriesOf(EDIT, st, m) },
     { name: m.menu.clip, entries: entriesOf(CLIP, st, m) },
+    { name: m.shortcuts.groups.play, entries: [{ label: m.shortcuts.playPause, shortcut: shortcutOf('play'), enabled: open, run: playPause }, ...entriesOf(canRecord() ? ['recordVoice'] : [], st, m), 'separator', ...entriesOf(PLAYBACK, st, m)] },
     {
       name: m.menu.view,
       entries: [
@@ -88,6 +98,7 @@ export function buildMenus(st: StudioState, recent: Recent[], m: Messages = t())
       entries: [
         { label: m.menu.keyboardShortcuts, shortcut: shortcutOf('shortcuts'), enabled: true, run: () => window.dispatchEvent(new Event(SHOW_SHORTCUTS)) },
         'separator',
+        { label: m.menu.report, enabled: true, run: reportProblem },
         { label: m.updates.check, enabled: true, run: () => checkForUpdates() },
       ],
     },
@@ -108,6 +119,7 @@ export function MenuBar() {
   const [help, setHelp] = useState(false)
   const [settings, setSettings] = useState<{ section?: Section } | null>(null)
   const newProjectOpen = useStudio((s) => s.newProjectOpen)
+  const saveCopyOf = useStudio((s) => s.saveCopyOf)
   const renderOpen = useStudio((s) => s.renderOpen)
   const [store, setStore] = useState<false | { start?: StoreStart }>(false)
   const [record, setRecord] = useState(false)
@@ -116,12 +128,13 @@ export function MenuBar() {
   useStudio((s) => s.recording)
   const root = useRef<HTMLDivElement>(null)
 
-  // Edit and Clip show what can be done now: read when one opens, and again while it is open.
+  // They show what can be done now: read when one opens, and again while it is open.
   const [, look] = useReducer((n: number) => n + 1, 0)
   useEffect(() => (openName === null ? undefined : useStudio.subscribe((s, prev) => (s.playhead === prev.playhead ? look() : undefined))), [openName])
 
   const showHelp = useRef(() => setHelp(true)).current
-  const showSettings = useRef((e?: Event) => setSettings({ section: (e as CustomEvent<Section | undefined> | undefined)?.detail })).current
+  // An event without a section has `null` for its detail: then Settings opens where it always does.
+  const showSettings = useRef((e?: Event) => setSettings({ section: (e as CustomEvent<Section | null> | undefined)?.detail ?? undefined })).current
   useCommandKeys()
   useEffect(() => {
     window.addEventListener(SHOW_SHORTCUTS, showHelp)
@@ -239,6 +252,7 @@ export function MenuBar() {
       {/* Each fades out before it goes (ui/Leave.tsx, DESIGN.md §9). */}
       <Leave>{help && <ShortcutsDialog onClose={() => setHelp(false)} />}</Leave>
       <Leave>{newProjectOpen && <NewProjectDialog onClose={() => useStudio.getState().setNewProjectOpen(false)} />}</Leave>
+      <Leave>{saveCopyOf && <SaveCopyDialog of={saveCopyOf} onClose={() => useStudio.getState().setSaveCopyOf(null)} />}</Leave>
       <Leave>{renderOpen && <RenderDialog onClose={() => useStudio.getState().setRenderOpen(false)} />}</Leave>
       <Leave>{store && <ModelStore key={JSON.stringify(store.start ?? null)} start={store.start} onClose={() => setStore(false)} />}</Leave>
       <Leave>{record && <RecordDialog onClose={() => setRecord(false)} />}</Leave>

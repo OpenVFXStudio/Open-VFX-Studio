@@ -38,6 +38,13 @@ afterEach(() => {
 const tile = (name: string) => screen.getByRole('button', { name: `Add effect: ${name}` })
 
 describe('Effects', () => {
+  it('waits for the list with its shape, not with words', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => undefined))
+    const { container } = render(<EffectsLibrary />)
+    expect(container.querySelector('.skeleton[aria-busy=true]')).toBeTruthy()
+    expect([...container.querySelectorAll('.lib-note')].map((n) => n.textContent)).not.toContain('Loading effects…')
+  })
+
   it('lists the presets and the pages by where they come from, and finds them by name or by what they do', async () => {
     render(<EffectsLibrary />)
     await waitFor(() => expect(tile('Glow')).toBeTruthy())
@@ -67,10 +74,20 @@ describe('Effects', () => {
     expect(posts.filter((p) => p.url === '/api/effects/use')).toHaveLength(1)
   })
 
+  it('a double click adds it once', async () => {
+    useStudio.setState({ selection: ['clipA'] })
+    render(<EffectsLibrary />)
+    await waitFor(() => expect(tile('Glow')).toBeTruthy())
+    fireEvent.click(tile('Glow'), { detail: 1 })
+    fireEvent.click(tile('Glow'), { detail: 2 })
+    await waitFor(() => expect(ops).toHaveLength(1))
+    expect(posts.filter((p) => p.url === '/api/effects/use')).toHaveLength(1)
+  })
+
   it('with no clip selected it says what to do and adds nothing', async () => {
     render(<EffectsLibrary />)
     fireEvent.click(tile('Shake'))
-    expect(useStudio.getState().toast).toBe('Select a video or image clip first.')
+    expect(useStudio.getState().toast).toBe('Select a video or image clip, or drag an effect onto one.')
     expect(ops).toEqual([])
   })
 })

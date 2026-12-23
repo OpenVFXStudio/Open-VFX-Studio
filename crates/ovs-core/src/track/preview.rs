@@ -47,11 +47,11 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     }
     let alpha = a.mask.is_some() || src.alpha == Some(true);
     let ext = ovs_media::proxy_ext(alpha, false).await;
-    let height = crate::import::proxy_height(state.project.height, src.height);
+    let height = crate::import::proxy_height_of(&dir, state.project.height, src);
     let file = crate::import::resolve(&dir, &src.path);
     let stamp = ovs_render::scene::file_stamp(&file).unwrap_or_default();
-    let what = json!([
-        "steady-1",
+    let mut what = json!([
+        "steady-2",
         a.asset,
         stamp,
         range,
@@ -61,6 +61,14 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
         height,
         ext
     ]);
+    // Those of a file whose pictures end early or stand still for long were read another way before.
+    let facts = ovs_media::picture_facts(&file);
+    let early = |end: f64| range.1 > ovs_media::last_frame(end, state.project.fps) + 1;
+    if facts.is_some_and(|f| f.sparse || f.pictures_end.is_some_and(early))
+        && let Some(w) = what.as_array_mut()
+    {
+        w.push(json!("held-2"));
+    }
     let hash = Sha256::digest(what.to_string());
     let key: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
     let rel = format!("cache/steady/{key}.{ext}");
@@ -73,9 +81,9 @@ pub async fn ask(svc: &Arc<ProjectService>, a: Ask) -> ApiResult<Value> {
     if let Some(why) = failed(&dest) {
         return Ok(json!({ "state": "unavailable", "message": why }));
     }
-    let encoder = (ovs_media::detect_encoders().await)
-        .map(|e| e.h264)
-        .unwrap_or_default();
+    let (w, h) = facts.map_or((16, 9), |f| f.shown);
+    let width = (f64::from(height) * f64::from(w) / f64::from(h.max(1))).round() as u32;
+    let encoder = (ovs_media::h264_for(width, height).await).unwrap_or_default();
     let subject = (file.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();

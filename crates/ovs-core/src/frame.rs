@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ovs_project::State;
+use ovs_render::compose::graph::build_graph_on;
 use ovs_render::{
-    GraphOptions, LayerKind, LayerSource, Only, Range, SceneRenderReq, build_graph, render_scene,
+    GraphOptions, LayerKind, LayerSource, Only, Range, SceneRenderReq, render_scene,
     resolve_timeline,
 };
 use serde_json::Value;
@@ -33,15 +34,36 @@ fn even(n: f64) -> i64 {
     (2.0 * js_round(n / 2.0)).max(2.0) as i64
 }
 
+/// The size of a frame about `width` wide.
+pub(crate) fn size_at(project: &ovs_project::Project, width: i64) -> (i64, i64) {
+    let w = even(width as f64);
+    let h = even(w as f64 * project.height as f64 / project.width as f64);
+    (w, h)
+}
+
 /// The frame as a PNG.
 pub async fn render_frame(o: FrameReq) -> ApiResult<Vec<u8>> {
-    render_as(o, &["-c:v", "png", "-f", "image2"]).await
+    render_as(o, View::Quick, &["-c:v", "png", "-f", "image2"]).await
+}
+
+/// The frame as a PNG to keep: at the project's size and from the files themselves, as an export has it. With `clear`,
+/// transparent where nothing is drawn.
+pub async fn render_still(o: FrameReq, clear: bool) -> ApiResult<Vec<u8>> {
+    render_as(o, View::Kept { clear }, &["-c:v", "png", "-f", "image2"]).await
+}
+
+/// What a frame is made for: a look now (from the proxies, at most 3840 wide), or a file to keep.
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Quick,
+    Kept { clear: bool },
 }
 
 /// The frame's pixels.
 pub async fn render_frame_rgb(o: FrameReq) -> ApiResult<Vec<[u8; 3]>> {
     let raw = render_as(
         o,
+        View::Quick,
         &["-c:v", "rawvideo", "-pix_fmt", "rgb24", "-f", "rawvideo"],
     )
     .await?;
@@ -49,15 +71,20 @@ pub async fn render_frame_rgb(o: FrameReq) -> ApiResult<Vec<[u8; 3]>> {
 }
 
 /// The frame as ffmpeg writes it with these output options.
-async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
+async fn render_as(mut o: FrameReq, view: View, output: &[&str]) -> ApiResult<Vec<u8>> {
+    let quick = view == View::Quick;
+    let clear = view == View::Kept { clear: true };
+    o.state = o.state.shaped(&o.sequence_id);
     let project = &o.state.project;
     let fps = project.fps;
     if o.at < 0 {
         return Err(ApiError::invalid("at must be a frame number >= 0"));
     }
-    let want = o.width.unwrap_or(project.width.min(1920)).min(3840);
-    let width = even(want as f64);
-    let height = even(width as f64 * project.height as f64 / project.width as f64);
+    let want = match view {
+        View::Quick => o.width.unwrap_or(project.width.min(1920)).min(3840),
+        View::Kept { .. } => project.width,
+    };
+    let (width, height) = size_at(project, want);
     let range = Range {
         start: o.at,
         end: o.at + 1,
@@ -91,8 +118,8 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
             duration as u32,
         );
         req.props = Value::Object(props.clone());
-        req.out_width = width as u32;
-        req.out_height = height as u32;
+        (req.out_width, req.out_height) =
+            ovs_render::scene::scene_draw_size(&l.transform, (width as u32, height as u32));
         req.start_frame = scene_frame as u32;
         req.frames = Some(1);
         req.runtime_js = Some(o.scene_runtime.clone());
@@ -112,7 +139,7 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
         &o.sequence_id,
         &o.project_dir,
         &layers,
-        true,
+        quick,
         &cancel,
         &o.effect_rig,
     )
@@ -140,15 +167,21 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     )
     .await?;
 
+    let smooth = {
+        let (state, of, dir) = (o.state.clone(), layers.clone(), o.project_dir.clone());
+        tokio::task::spawn_blocking(move || ovs_render::smooth::files_of(&state, &of, &dir))
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
+    };
     stack.shifts(&caption_files).apply(&mut layers);
-    let g = build_graph(
+    let g = build_graph_on(
         &layers,
         &GraphOptions {
             fps,
             width: width as f64,
             height: height as f64,
             range,
-            use_proxies: true,
+            use_proxies: quick,
             scene_files,
             project_width: Some(project.width as f64),
             project_height: Some(project.height as f64),
@@ -156,14 +189,15 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
             font_file: None,
             only: Some(Only::Video),
             alpha_files: ovs_render::compose::resolve::alpha_files(&o.state.project, &dir_str),
-            speed_files: Default::default(),
+            speed_files: smooth,
             speed_sounds: Default::default(),
             effect_files,
-            readings: ovs_render::compose::matrix::readings(&layers).await?,
+            readings: ovs_render::compose::matrix::readings(&layers, quick).await?,
             ducking: Default::default(),
             lut_files,
             caption_files,
         },
+        clear,
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;
     let ffmpeg = tokio::task::spawn_blocking(ovs_media::ffmpeg_path)
@@ -178,10 +212,12 @@ async fn render_as(o: FrameReq, output: &[&str]) -> ApiResult<Vec<u8>> {
     let out = dir.join(format!("{id}.png"));
     let result = async {
         let filter = format!(
-            "{};{}{},format=rgb24[still]",
+            "{};{}{},format={},{}[still]",
             g.filter,
             g.video_out,
-            ovs_render::compose::matrix::READ
+            ovs_render::compose::matrix::READ,
+            if clear { "rgba" } else { "rgb24" },
+            ovs_media::UNLABELLED
         );
         // Not flushed: scratch of one frame.
         tokio::fs::write(&script, filter.as_bytes())

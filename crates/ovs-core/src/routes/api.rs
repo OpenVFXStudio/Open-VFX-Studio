@@ -42,6 +42,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/locks/{item}", axum::routing::delete(locks_release))
         .route("/api/import", post(import))
         .route("/api/frame", get(frame))
+        .route("/api/frame/sheet", get(frame_sheet))
         .route("/api/scenes", post(scenes))
         .route("/api/jobs", get(jobs_list))
         .route("/api/jobs/{id}", get(jobs_get))
@@ -72,7 +73,7 @@ fn project_reply(app: &AppState) -> J {
     crate::recent::remember(&app.home, &dir, &state.project.name);
     app.crash.note("project", json!(dir.to_string_lossy()));
     Ok(Json(
-        json!({ "dir": dir.to_string_lossy(), "project": state.project }),
+        json!({ "dir": dir.to_string_lossy(), "project": state.project, "openSequence": app.svc.open_sequence()? }),
     ))
 }
 
@@ -132,10 +133,9 @@ async fn project_open(State(app): State<AppState>, Body(b): Body) -> J {
     project_reply(&app)
 }
 
-/// Jobs that are not the open project's: they go on whatever is open (model, add-on, ffmpeg and scene-package
-/// installs, and the agent making a model work). Every other kind reads or writes the project.
-const APP_WIDE_JOBS: [&str; 6] = [
-    "install",
+/// Jobs that are not the open project's: they go on whatever is open (model, add-on and scene-package installs,
+/// the models moving to another folder, and the agent making a model work). Every other kind reads or writes the project.
+const APP_WIDE_JOBS: [&str; 5] = [
     "install-model",
     "install-addon",
     "install-scene-package",
@@ -256,7 +256,9 @@ async fn recent(State(app): State<AppState>) -> J {
 
 async fn project(State(app): State<AppState>) -> J {
     let (dir, state, rev) = app.svc.snapshot()?;
-    let mut v = json!({ "dir": dir.to_string_lossy(), "project": state.project, "rev": rev });
+    let mut v = json!({
+        "dir": dir.to_string_lossy(), "project": state.project, "rev": rev, "openSequence": app.svc.open_sequence()?,
+    });
     if let (Some(o), Ok(Value::Object(saved))) =
         (v.as_object_mut(), serde_json::to_value(app.svc.saved()))
     {
@@ -287,16 +289,18 @@ fn with_stopped(app: &AppState, v: &mut Value) {
     }
 }
 
-fn main_sequence(app: &AppState, given: Option<String>) -> ApiResult<String> {
-    match given {
-        Some(s) => Ok(s),
-        None => Ok(app.svc.require()?.1.project.main_sequence.clone()),
-    }
+/// The timeline a request names, else the open one.
+fn sequence_or_open(app: &AppState, given: Option<String>) -> ApiResult<String> {
+    given.map_or_else(|| app.svc.open_sequence(), Ok)
 }
 
 async fn item(State(app): State<AppState>, UrlPath(id): UrlPath<String>, uri: Uri) -> J {
     let q = Query::of(&uri);
-    let seq = main_sequence(&app, q.opt_str("sequence")?)?;
+    // Without one: the timeline that holds the item.
+    let seq = match q.opt_str("sequence")? {
+        Some(s) => s,
+        None => app.svc.sequence_of(&id)?,
+    };
     let found = app.svc.find_item(&seq, &id)?;
     Ok(Json(
         json!({ "item": found.item, "track": found.track, "sequence": seq }),
@@ -395,9 +399,24 @@ async fn frame(State(app): State<AppState>, uri: Uri) -> ApiResult<Response> {
     let seq = q.opt_str("sequence")?;
     let at = q.int("at", 0, true)?.unwrap_or(0);
     let width = q.int("width", 16, false)?;
-    let seq = main_sequence(&app, seq)?;
+    let seq = sequence_or_open(&app, seq)?;
     let png = app.svc.frame(&seq, at, width).await?;
     Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
+}
+
+/// `at`: frame numbers with commas between them, in the order they are laid out.
+async fn frame_sheet(State(app): State<AppState>, uri: Uri) -> ApiResult<Response> {
+    let q = Query::of(&uri);
+    let seq = q.opt_str("sequence")?;
+    let at = q.opt_str("at")?.unwrap_or_default();
+    let at: Vec<i64> = at
+        .split(',')
+        .map(|n| n.trim().parse().ok().filter(|n| *n >= 0))
+        .collect::<Option<_>>()
+        .ok_or_else(|| ApiError::invalid("at: frame numbers >= 0 with commas between them"))?;
+    let seq = sequence_or_open(&app, seq)?;
+    let jpg = app.svc.frame_sheet(&seq, &at).await?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg")], jpg).into_response())
 }
 
 /// Scene source files: agents may only write under <project>/scenes/ (atomic write).
@@ -533,54 +552,62 @@ async fn jobs_move(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Bo
     Ok(Json(json!(job)))
 }
 
+/// `range {in?, out?}`: only frames [in, out) of the video; without one of them, from its start or to its end.
+pub(crate) fn range_of(f: &Fields) -> ApiResult<Option<crate::service::RenderRange>> {
+    let Some(v) = f.raw("range").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let r = Fields::at(v, "range")?;
+    Ok(Some(crate::service::RenderRange {
+        r#in: r.opt_num("in", Some(0))?.unwrap_or(0.0) as i64,
+        out: r.opt_num("out", Some(0))?.map_or(i64::MAX, |x| x as i64),
+    }))
+}
+
 async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let seq = f.opt_str("sequence")?;
-    let preset = f.opt_str("preset")?.unwrap_or_else(|| "youtube".into());
+    let named = f.opt_str("preset")?;
     let out_file = f.str("outFile")?;
-    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality. The project's own size is
+    // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality. The timeline's own size is
     // always one to choose, however small or large.
     let size = f.opt_num("size", Some(1))?.map(|s| s as i64);
     if let Some(s) = size
         && !(240..=4320).contains(&s)
     {
-        let p = &app.svc.require()?.1.project;
+        let p = app
+            .svc
+            .require()?
+            .1
+            .frame_of(&sequence_or_open(&app, seq.clone())?);
         if s != p.width.min(p.height) {
             return Err(ApiError::invalid(
-                "size: the short side, 240 to 4320 (or the project's own)",
+                "size: the short side, 240 to 4320 (or the timeline's own)",
             ));
         }
     }
-    let size = size.map(|s| s as u32);
+    let mut size = size.map(|s| s as u32);
     let quality = match f.opt_str("quality")? {
         None => ovs_render::Quality::default(),
         Some(q) => ovs_render::Quality::parse(&q)
             .ok_or_else(|| ApiError::invalid("quality: standard, high or small"))?,
     };
-    // Only frames [in, out) of the video; without one of them, from its start or to its end.
-    let range = match f.raw("range") {
-        None | Some(Value::Null) => None,
-        Some(v) => {
-            let r = Fields::at(v, "range")?;
-            Some(crate::service::RenderRange {
-                r#in: r.opt_num("in", Some(0))?.unwrap_or(0.0) as i64,
-                out: r.opt_num("out", Some(0))?.map_or(i64::MAX, |x| x as i64),
-            })
-        }
-    };
+    let range = range_of(&f)?;
     let name_part = f.opt_bool("namePart")?.unwrap_or(false);
     let (format, alpha) = export_format(&f)?;
-    if format == ovs_render::Format::H265 {
-        // Said now, not when its turn in the queue comes.
-        ovs_media::detect_hevc().await?;
-    }
     if format == ovs_render::Format::H264
         // Any other trouble with ffmpeg is the job's to tell.
         && let Err(e @ ovs_media::MediaError::NoEncoder) = ovs_media::h264_encoder().await
     {
         return Err(e.into());
     }
-    let seq = main_sequence(&app, seq)?;
+    let seq = sequence_or_open(&app, seq)?;
+    if named.is_none() && size.is_none() && format != ovs_render::Format::Gif {
+        // Nothing said about the picture: the timeline as it is, whatever its shape. (A GIF has a size of its own.)
+        let own = app.svc.require()?.1.frame_of(&seq);
+        size = Some(own.width.min(own.height).max(1) as u32);
+    }
+    let preset = named.unwrap_or_else(|| "youtube".into());
     let opts = crate::service::RenderOpts {
         size,
         quality,
@@ -588,7 +615,13 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         name_part,
         format,
         alpha,
+        subtitles: f.opt_bool("subtitles")?.unwrap_or(false),
     };
+    if format == ovs_render::Format::H265 {
+        // Said now, not when its turn in the queue comes.
+        let (w, h) = app.svc.render_size(&seq, &preset, &opts)?;
+        ovs_media::hevc_for(w, h).await?;
+    }
     // Only this off the task: the job is made on it, where it is known who asked.
     let (svc, file) = (app.svc.clone(), out_file.clone());
     tokio::task::spawn_blocking(move || svc.ready_folder(&file))
@@ -672,7 +705,7 @@ async fn client(socket: WebSocket, app: AppState, mut rx: Receiver<Arc<str>>) {
 /// What the generated media on a sequence's timeline was made with, for the licence check before a render.
 async fn render_licences(State(app): State<AppState>, uri: Uri) -> J {
     let q = Query::of(&uri);
-    let seq = main_sequence(&app, q.opt_str("sequence")?)?;
+    let seq = sequence_or_open(&app, q.opt_str("sequence")?)?;
     let (_, state) = app.svc.require()?;
     if !state.sequences.contains_key(&seq) {
         return Err(ApiError::not_found(format!("sequence {seq} not found")));

@@ -1,0 +1,169 @@
+/* A file in the viewer, in place of the timeline (source/SourceViewer.tsx). What it covers stays laid out behind it. */
+.preview-root {
+  position: relative;
+}
+.preview-root.has-source > :not(.source-viewer) {
+  visibility: hidden;
+}
+.source-viewer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+.source-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  min-height: 0;
+  padding: 0 8px 0 4px;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.source-back svg,
+.source-do svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.source-name {
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-area > :is(video, img) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.source-area > :is(video, img)[hidden] {
+  display: none;
+}
+.source-area.is-sound {
+  padding: 16px 0;
+}
+
+/* The whole file as a line. */
+.source-line {
+  position: relative;
+  flex: none;
+  height: 30px;
+  margin: 6px 12px 0;
+  border-radius: var(--r-small);
+  background: var(--g2);
+  cursor: pointer;
+  outline: none;
+  touch-action: none;
+}
+.source-line:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.is-sound > .source-line {
+  flex: 1;
+  height: 100%;
+  margin: 0 12px;
+}
+.source-line canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--ink-3);
+}
+.is-sound > .source-line canvas {
+  color: var(--tl-sound-wave);
+}
+.source-line > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.source-off {
+  background: var(--tl-range-off);
+}
+.source-part {
+  background: var(--tl-range);
+  box-shadow: inset 0 2px 0 var(--brand);
+}
+.source-line > .source-at {
+  width: 2px;
+  margin-left: -1px;
+  background: var(--tl-playhead);
+}
+.source-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  background: var(--brand);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.source-grip.in {
+  margin-left: -9px;
+  border-radius: var(--r-small) 0 0 var(--r-small);
+}
+.source-grip.out {
+  border-radius: 0 var(--r-small) var(--r-small) 0;
+}
+.source-grip:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.source-put {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 6px;
+}
+.source-do {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  min-height: 0;
+  padding: 0 8px;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.source-sides button[aria-pressed='true'] {
+  background: var(--chosen);
+  color: var(--chosen-ink);
+}
+.source-sides button[aria-pressed='false'] {
+  color: var(--ink-3);
+}
+@container viewer (max-width: 860px) {
+  .source-transport .transport-volume input[type='range'] {
+    display: none;
+  }
+  .source-transport .transport-volume {
+    padding-right: 0;
+  }
+}
+@container viewer (max-width: 720px) {
+  .source-do span {
+    display: none;
+  }
+}
+@container viewer (max-width: 520px) {
+  .source-transport .timecode-total,
+  .source-transport .transport-volume {
+    display: none;
+  }
+}

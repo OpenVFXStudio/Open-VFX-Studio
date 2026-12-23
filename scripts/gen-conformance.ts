@@ -134,6 +134,13 @@ const rich = (): WireState =>
     { op: 'addMarker', sequence: SEQ, marker: { id: 'mk0', at: 3, label: 'start', kind: 'marker' } },
   ])
 
+/** twoClips + a child sequence that holds a clip. */
+const filled = (): WireState =>
+  build(twoClips(), [
+    { op: 'addSequence', sequence: { id: 'q-child', name: 'Child', tracks: [{ id: 'ct1', kind: 'video', name: 'V1', muted: false, items: [] }], markers: [], comments: [comment('mc')] } },
+    { op: 'addItem', sequence: 'q-child', track: 'ct1', item: clip('inner', 0, 0, 60) },
+  ])
+
 /** twoClips + a child sequence and one item of every type (scene, caption, nested sequence). */
 const mixed = (): WireState =>
   build(twoClips(), [
@@ -565,7 +572,12 @@ function errors() {
     ['Invalid: addAsset with a negative duration', { op: 'addAsset', asset: asset('a5', -1) }, 'Invalid'],
     ['Invalid: setAsset that tries to change the id', { op: 'setAsset', asset: 'a1', patch: { id: 'a2' } } as unknown as Op, 'Invalid'],
     ['Invalid: addSequence with an id that exists', { op: 'addSequence', sequence: emptySeq(SEQ) }, 'Invalid'],
-    ['Invalid: removeSequence of the main sequence', { op: 'removeSequence', sequence: SEQ }, 'Invalid'],
+    ['Invalid: removeSequence of the last sequence', { op: 'removeSequence', sequence: SEQ }, 'Invalid'],
+    ['NotFound: setSequence of a missing sequence', { op: 'setSequence', sequence: 'nope', patch: { name: 'X' } }, 'NotFound'],
+    ['Invalid: setSequence without a patch', { op: 'setSequence', sequence: SEQ } as unknown as Op, 'Invalid'],
+    ['Invalid: setSequence that sets nothing', { op: 'setSequence', sequence: SEQ, patch: {} }, 'Invalid'],
+    ['Invalid: setSequence with an empty name', { op: 'setSequence', sequence: SEQ, patch: { name: ' ' } }, 'Invalid'],
+    ['Invalid: setSequence with a field it does not have', { op: 'setSequence', sequence: SEQ, patch: { tracks: [] } } as unknown as Op, 'Invalid'],
   ]
   for (const [name, op, want] of bad) ops(F, name, two, [op], { want })
   ops(F, 'a failing op in a batch of three leaves the state unchanged (all-or-nothing)', two, [
@@ -632,6 +644,9 @@ function context() {
   const opaque = build(two, [{ op: 'setAsset', asset: 'a1', patch: { alpha: null, role: null } } as unknown as Op])
   const clear = ops(G, 'setAsset gives an asset a field it lacked', opaque, [{ op: 'setAsset', asset: 'a1', patch: { alpha: true, width: null } }])
   ops(G, 'its inverse takes the field away again', after(clear), inverseOf(clear))
+  const part = ops(G, 'setAsset marks a part of the file, in seconds', two, [{ op: 'setAsset', asset: 'a1', patch: { marks: { in: 1.5, out: 4 } } }])
+  ops(G, 'its inverse takes the marks away again', after(part), inverseOf(part))
+  ops(G, 'setAsset of marks that end before they begin is Invalid', two, [{ op: 'setAsset', asset: 'a1', patch: { marks: { in: 2, out: 2 } } }], { want: 'Invalid' })
   ops(G, 'setAsset with null where a value must be is Invalid', two, [{ op: 'setAsset', asset: 'a1', patch: { hasAudio: null } } as unknown as Op], { want: 'Invalid' })
   ops(G, 'setAsset with a wrongly typed value is Invalid', two, [{ op: 'setAsset', asset: 'a1', patch: { durationFrames: 'long' } } as unknown as Op], { want: 'Invalid' })
   ops(G, 'removeAsset removes an unused asset', r, [{ op: 'removeAsset', asset: 'a9' }])
@@ -659,6 +674,10 @@ function context() {
   ops(G, 'addSequence at an index (internal)', r, [{ op: 'addSequence', sequence: emptySeq('qI'), index: 1 }])
   ops(G, 'removeSequence removes an unused sequence', r, [{ op: 'removeSequence', sequence: 'q9' }])
   ops(G, 'removeSequence of a sequence a nested item still uses is Invalid', mixed(), [{ op: 'removeSequence', sequence: 'q-child' }], { want: 'Invalid' })
+  ops(G, 'removeSequence of the main one makes the first of the rest the main one', r, [{ op: 'removeSequence', sequence: SEQ }])
+  ops(G, 'setSequence renames', r, [{ op: 'setSequence', sequence: 'q9', patch: { name: '예고편' } }])
+  ops(G, 'a sequence cannot nest one it lies in', mixed(), [{ op: 'addItem', sequence: 'q-child', track: 'ct1', item: { id: 'loop', type: 'sequence', start: 0, sequence: SEQ, in: 0, out: 10 } }], { want: 'Invalid' })
+  ops(G, 'removeSequence with an item another holds the lock of is Locked', filled(), [{ op: 'removeSequence', sequence: 'q-child' }], { locks: { inner: agent }, want: 'Locked' })
   ops(G, 'dirtySequences lists every touched sequence once, in first-touched order', r, [
     { op: 'addSequence', sequence: emptySeq('qA') },
     { op: 'addMarker', sequence: SEQ, marker: { id: 'mm', at: 1, label: 'x', kind: 'marker' } },
@@ -695,6 +714,14 @@ const inverseTable = (): Array<[string, WireState, Op[]]> => {
     ['setAsset', b, [{ op: 'setAsset', asset: 'a1', patch: { proxy: 'cache/a1.mp4', missing: true } }]],
     ['addSequence', b, [{ op: 'addSequence', sequence: nested }]],
     ['removeSequence', b, [{ op: 'removeSequence', sequence: 'q9' }]],
+    ['removeSequence of the main one, with its clips', b, [{ op: 'removeSequence', sequence: SEQ }]],
+    ['removeSequence after its clip was moved, and of the clip that held it', filled(), [
+      { op: 'addItem', sequence: SEQ, track: V1, item: { id: 'n1', type: 'sequence', start: 200, sequence: 'q-child', in: 0, out: 60 } },
+      { op: 'moveItem', sequence: 'q-child', item: 'inner', start: 40 },
+      { op: 'deleteItem', sequence: SEQ, item: 'n1' },
+      { op: 'removeSequence', sequence: 'q-child' },
+    ]],
+    ['setSequence', b, [{ op: 'setSequence', sequence: 'q9', patch: { name: 'Teaser' } }]],
     ['removeTrack', b, [{ op: 'deleteItem', sequence: SEQ, item: 'k' }, { op: 'removeTrack', sequence: SEQ, track: CC }]],
     ['a mixed batch touching one item repeatedly', b, [
       mv('c1', 100),
@@ -903,6 +930,16 @@ function speedOps() {
 
   ops(F, 'speed on an image clip is refused', build(base, [{ op: 'addItem', sequence: SEQ, track: V1, item: clip('p', 100, 0, 30, 'im') }]), [set('p', { speed: 0.5, speedFrom: 0, duration: 60 })], { want: 'Invalid' })
   ops(F, 'a speed clip running into the next is Overlap', half, [set('c1', { duration: 200 })], { want: 'Overlap' })
+  const smooth = ops(F, 'smooth on a slowed clip', half, [set('c1', { smooth: true })])
+  ops(F, 'undo of smooth', after(smooth), inverseOf(smooth))
+  const flowing = after(smooth)
+  ops(F, 'smooth comes with the speed', base, [set('c1', { speed: 0.5, speedFrom: 10, duration: 60, smooth: true })])
+  ops(F, 'smooth on a clip without speed is Invalid', base, [set('c1', { smooth: true })], { want: 'Invalid' })
+  ops(F, 'smooth false is Invalid', half, [set('c1', { smooth: false })], { want: 'Invalid' })
+  ops(F, 'smooth null removes it', flowing, [set('c1', { smooth: null })])
+  ops(F, 'smooth stays with another speed', flowing, [set('c1', { speed: 0.25 })])
+  ops(F, 'speed null removes smooth too', flowing, [set('c1', { speed: null })])
+  ops(F, 'both halves of a split stay smooth', flowing, [cut('c1', 41, 'r')])
   ops(F, 'asset swap on a speed clip moves speedFrom', half, [set('c1', { asset: 'a2', in: 50, out: 80 })])
   ops(F, 'asset swap on a speed clip must keep out - in', half, [set('c1', { asset: 'a2', in: 50, out: 81 })], { want: 'Invalid' })
   ops(F, 'asset swap with speedFrom given and the range it shows takes it', half, [set('c1', { asset: 'a2', in: 52, out: 82, speedFrom: 52 })])
@@ -930,6 +967,8 @@ function speedOps() {
   ops(F, 'a linked copy starting later takes speedCut plus its offset', linked(10), [speedSet])
   ops(F, 'a copy held by another run refuses the speed edit', linked(0), [speedSet], { actor: agent, locks: { k1: human }, want: 'Locked' })
   const both = after(follow)
+  ops(F, 'a linked copy is smooth with its original', both, [set('c1', { smooth: true })])
+  ops(F, 'a linked copy stops being smooth with its original', build(both, [set('c1', { smooth: true })]), [set('c1', { smooth: null })])
   ops(F, 'a linked copy takes the timing of a speed change whatever its own length', build(both, [trim('k1', 'end', 60)]), [set('c1', { speed: 0.25 })])
   ops(F, 'a copy whose source is another asset refuses the speed edit', linked(0, 's40'), [set('c1', { speed: 2, speedFrom: 10, duration: 30 })], { want: 'Invalid' })
   ops(F, 'a copy starting after its original ends refuses the speed edit', linked(25), [set('c1', { speed: 2, speedFrom: 10, duration: 15 })], { want: 'Invalid' })
@@ -1228,6 +1267,26 @@ function history() {
     hist(G, 'R35 force skips the edited sequence', w, { runId: 'r1' }, { force: true })
   }
   {
+    // A run that fills a sequence and removes another: its undo brings that one back with its clips.
+    const w = new World()
+    w.apply([{ op: 'addSequence', sequence: { id: 'q2', name: 'Two', tracks: [{ id: 't2', kind: 'video', name: 'V', muted: false, items: [] }], markers: [], comments: [] } }, { op: 'addItem', sequence: 'q2', track: 't2', item: clip('d1', 0, 0, 30) }], human, 'add q2', null)
+    w.beginRun('r1', agent, 'tidy')
+    w.apply([{ op: 'moveItem', sequence: 'q2', item: 'd1', start: 50 }], agent, 'move d1', 'r1')
+    w.apply([{ op: 'removeSequence', sequence: 'q2' }], agent, 'delete Two', 'r1')
+    hist(G, 'a run that changed a sequence and removed it undoes both', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.undo({ runId: 'r1' })
+    hist(G, 'the undo of a removed sequence can be undone', w, { entryId: w.entries.at(-1)!.id }, { check: (e) => assertEq(e.conflicts, []) })
+  }
+  {
+    const w = new World()
+    w.beginRun('r1', agent, 'rename')
+    w.apply([{ op: 'setSequence', sequence: SEQ, patch: { name: 'Film' } }], agent, 'rename', 'r1')
+    w.apply([mv('c1', 100)], human, 'move c1', null)
+    hist(G, 'undoing a name keeps later edits in that sequence', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, []) })
+    w.apply([{ op: 'setSequence', sequence: SEQ, patch: { name: 'My film' } }], human, 'rename again', null)
+    hist(G, 'R35 a sequence renamed again afterwards is a conflict', w, { runId: 'r1' }, { check: (e) => assertEq(e.conflicts, [`sequence:${SEQ}`]) })
+  }
+  {
     const w = new World()
     w.beginRun('r1', agent, 'markers')
     w.apply([{ op: 'addMarker', sequence: SEQ, marker: { id: 'm1', at: 1, label: 'a', kind: 'chapter' } }], agent, 'add m1', 'r1')
@@ -1439,6 +1498,23 @@ function trackFields() {
   ops(W, 'a look that shows the word being said, on the track and on the line', said, [st(CC, { look: lit }), li({ look: { spoken: 'size', reveal: false } })])
   for (const [name, bad] of [['there is not', { spoken: 'glow' }], ['in no colour', { spokenColor: 'red' }], ['neither true nor false', { reveal: 1 }]] as const) ops(W, `such a look ${name} is Invalid`, said, [li({ look: bad })], { want: 'Invalid' })
   ops(W, 'words on a clip are Invalid', two, [li({ words }, 'c1')], { want: 'Invalid' })
+
+  // A line a speech model wrote (`heard`), until somebody changes it.
+  const H = 'caption-heard'
+  const wrote = (id: string, start: number) => ({ op: 'addItem', sequence: SEQ, track: CC, item: { type: 'caption', id, start, duration: 30, text: 'One two three', style: 'default', words, heard: 'a1' } }) as Op
+  const heard = after(ops(H, 'addItem takes captions with the file they were heard in', two, [wrote('line', 0), wrote('next', 100)]))
+  const own = ops(H, 'a new text makes the line somebody\'s own', heard, [li({ text: 'One, three!' })])
+  ops(H, 'and its inverse makes it the model\'s again', after(own), inverseOf(own))
+  ops(H, 'so does a look', heard, [li({ look: { size: 40 } })])
+  ops(H, 'the times of its words do not', heard, [li({ words: null })])
+  ops(H, 'a caption moved alone is somebody\'s own', heard, [onLine({ op: 'moveItem', start: 40 })])
+  const cutEnd = ops(H, 'and one trimmed alone', heard, [onLine({ op: 'trimItem', edge: 'end', to: 20 })])
+  ops(H, 'the inverse gives that one back to the model', after(cutEnd), inverseOf(cutEnd))
+  ops(H, 'and both halves of one split alone', heard, [onLine({ op: 'splitItem', at: 13, rightId: 'half' })])
+  ops(H, 'captions that move along with a clip stay the model\'s', heard, [mv('c2', 200), onLine({ op: 'moveItem', start: 40 })])
+  ops(H, 'and those split along with one', heard, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 13, rightId: 'c1b' }, onLine({ op: 'splitItem', at: 13, rightId: 'half' })])
+  ops(H, 'a line taken out leaves the others the model\'s', heard, [onLine({ op: 'deleteItem' })])
+  ops(H, 'a file that is not text is Invalid', heard, [li({ heard: 3 })], { want: 'Invalid' })
 
   const move = (track: string, index: number, extra: Record<string, unknown> = {}): Op => ({ op: 'moveTrack', sequence: SEQ, track, index, ...extra }) as Op
   const down = ops(F, 'moveTrack puts a track at its index after the move', two, [move(V1, 1)])
@@ -1815,6 +1891,36 @@ function projectSettings() {
   const redrawn = ops(F, 'drawn masks and the looks of captions follow', drawn, [size(2560, 1440)])
   ops(F, 'and come back, the track\'s look too', after(redrawn), inverseOf(redrawn))
   ops(F, 'drawn masks and looks in a smaller frame of another shape', drawn, [size(320, 568)])
+  const own = (sequence: string, width: number, height: number, more: Record<string, unknown> = {}): Op => ({ op: 'setSequence', sequence, patch: { size: { width, height } }, ...more }) as Op
+  const Q = 'q-short'
+  const alone: Op = { op: 'addSequence', sequence: { id: Q, name: 'Short', tracks: [{ id: 'st1', kind: 'video', name: 'V1', muted: false, items: [{ ...clip('short', 0, 0, 60), ...tr({ x: 100, scale: 1.2 }), version: 1 }] }, { id: 'st2', kind: 'caption', name: 'CC', muted: false, look: captions, items: [] }], markers: [], comments: [] } } as Op
+  const two = build(drawn, [alone])
+  const short = ops(F, 'a sequence with a size of its own leaves the others alone', two, [own(Q, 1080, 1920)])
+  ops(F, 'and comes back', after(short), inverseOf(short))
+  const film = ops(F, 'a size goes to every sequence nested with it', two, [own(SEQ, 1080, 1920)])
+  ops(F, 'and they come back', after(film), inverseOf(film))
+  const words = (look: object): WireState => build(two, [{ op: 'setTrack', sequence: Q, track: 'st2', patch: { look } } as Op])
+  const low = ops(F, 'words that stand where new ones do stand above the buttons of a tall frame', words({ size: 80 }), [own(Q, 1080, 1920)])
+  ops(F, 'and low again in a wide one', after(low), [own(Q, 1920, 1080)])
+  ops(F, 'words at the top stay there', words({ place: 'top' }), [own(Q, 1080, 1920)])
+  ops(F, 'a size and a name in one', two, [{ op: 'setSequence', sequence: Q, patch: { name: 'Vertical', size: { width: 720, height: 1280 } } } as Op])
+  ops(F, 'the size it has changes nothing', two, [own(Q, 1920, 1080)])
+  const has = after(short)
+  ops(F, 'back to the size of the project', has, [{ op: 'setSequence', sequence: Q, patch: { size: null } } as Op])
+  ops(F, 'the size of the project given in numbers is none of its own', has, [own(Q, 1920, 1080)])
+  const wide = ops(F, 'the size of the project leaves a sequence with its own alone', has, [size(2560, 1440)])
+  ops(F, 'and the project comes back', after(wide), inverseOf(wide))
+  const met = ops(F, 'a project that gets the size a sequence has: it is none of its own any more', has, [size(1080, 1920)])
+  ops(F, 'and it has its own again', after(met), inverseOf(met))
+  ops(F, 'a sequence of another size cannot be nested', has, [{ op: 'addItem', sequence: SEQ, track: V1, item: { id: 'n2', type: 'sequence', start: 900, sequence: Q, in: 0, out: 30 } }], { want: 'Invalid' })
+  ops(F, 'addSequence with a size, and one of the same size nested in it', has, [
+    { op: 'addSequence', sequence: { id: 'q-outer', name: 'Outer', size: { width: 1080, height: 1920 }, tracks: [{ id: 'ot1', kind: 'video', name: 'V1', muted: false, items: [{ id: 'n3', type: 'sequence', start: 0, sequence: Q, in: 0, out: 30, version: 1 }] }], markers: [], comments: [] } } as Op,
+  ])
+  ops(F, 'addSequence with the size of the project has none of its own', two, [{ op: 'addSequence', sequence: { id: 'q-same', name: 'Same', size: { width: 1920, height: 1080 }, tracks: [], markers: [], comments: [] } } as Op])
+  ops(F, 'a sequence size with only one side is Invalid', two, [{ op: 'setSequence', sequence: Q, patch: { size: { width: 1080 } } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'a sequence size with something else in it is Invalid', two, [{ op: 'setSequence', sequence: Q, patch: { size: { width: 1080, height: 1920, fps: 24 } } } as unknown as Op], { want: 'Invalid' })
+  ops(F, 'a sequence side above 8192 is Invalid', two, [own(Q, 1080, 8193)], { want: 'Invalid' })
+  ops(F, 'a clip someone else holds refuses the size of its sequence', two, [own(Q, 1080, 1920)], { actor: agent, locks: { short: human }, want: 'Locked' })
   ops(F, 'a video stored on its side goes by the size it is shown at', pictures, [size(1080, 1920, { pictures: { tall: [1920, 1080] } })])
   ops(F, 'a size and an edit of an item in one batch', pictures, [size(1080, 1080), { op: 'setItem', sequence: SEQ, item: 'corner', patch: { transform: { x: 0 } } }])
   ops(F, 'clips on a locked track follow too', build(pictures, [{ op: 'setTrack', sequence: SEQ, track: V2, patch: { locked: true } }]), [size(1080, 1920)])
@@ -1867,6 +1973,15 @@ function projectSettingsHistory() {
   hist(F, 'undo of a size gives a caption track its look back', looks, { entryId: 'h2' })
   looks.apply([size(480, 270)], agent, 'quarter', null)
   hist(F, 'a caption track whose look went with a later size is a conflict', looks, { entryId: 'h2' }, { force: true })
+  const own = (width: number, height: number): Op => ({ op: 'setSequence', sequence: SEQ, patch: { size: { width, height } } })
+  const seq = new World()
+  seq.apply([corner], human, 'corner', null)
+  seq.apply([own(1080, 1920)], human, 'upright', null)
+  hist(F, 'undo of a sequence size puts back the size and the clips', seq, { entryId: 'h3' })
+  seq.apply([{ op: 'setSequence', sequence: SEQ, patch: { name: 'Vertical' } }], agent, 'name', null)
+  hist(F, 'undo of a sequence size after it was named since is not a conflict', seq, { entryId: 'h3' })
+  seq.apply([own(1080, 1080)], agent, 'square', null)
+  hist(F, 'undo of a sequence size set again since is a conflict', seq, { entryId: 'h3' })
   const empty = new World(false)
   empty.apply([{ op: 'setProject', patch: { fps: 24 } }], human, 'rate', null)
   hist(F, 'undo of a frame rate', empty, { entryId: 'h1' })
@@ -2492,6 +2607,10 @@ function cuts() {
   ] as const) ops(F, `a transition with ${name} is Invalid`, twoClips(), [set('c1', { transition: t('c2', bad) })], { want: 'Invalid' })
   const both = ops(F, 'fades on a clip', twoClips(), [set('c1', { fadeIn: 5, fadeOut: 8, transition: t('c2') })])
   ops(F, 'null takes one fade off', after(both), [set('c1', { fadeIn: null })])
+  const quiet = ops(F, 'fades of the sound alone', twoClips(), [set('c1', { soundFadeIn: 2, soundFadeOut: 1 })])
+  ops(F, 'a split leaves them with the piece whose end they are on', after(quiet), [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 12, rightId: 'r1' }])
+  ops(F, 'null takes one of them off', after(quiet), [set('c1', { soundFadeIn: null })])
+  ops(F, 'a scene has no sound to fade alone', mixed(), [set('s1', { soundFadeIn: 1 })], { want: 'Invalid' })
   ops(F, 'a fade of 0 is Invalid', twoClips(), [set('c1', { fadeIn: 0 })], { want: 'Invalid' })
   ops(F, 'a transition on a caption is Invalid', mixed(), [set('k1', { transition: t('c2') })], { want: 'Invalid' })
   ops(F, 'a fade on a nested sequence is Invalid', mixed(), [set('n1', { fadeIn: 5 })], { want: 'Invalid' })
@@ -2514,6 +2633,7 @@ function cuts() {
   const three = (over: Record<string, unknown> = {}) => [v('a', 0, 40, 60, { transition: t('b', over), fadeIn: 10 }), v('b', 60, 100, 30, { transition: t('c', { length: 31, align: 'end' }) }), v('c', 90, 20, 60, { fadeOut: 12, fadeIn: 5 })]
   res(F, 'three clips with a transition on each cut', project, [mk([T('v', 'video', three())])], all)
   res(F, 'the sound cut hard', project, [mk([T('v', 'video', three({ sound: false }))])], all)
+  res(F, 'fades of the sound alone leave the picture, and wait where the clip has a fade or a transition', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { soundFadeIn: 1, soundFadeOut: 1 }), v('b', 60, 100, 30, { soundFadeIn: 1, soundFadeOut: 1, fadeIn: 9, transition: t('c') }), v('c', 90, 20, 60, { soundFadeIn: 1 })])])], all)
   res(F, 'a range that starts and ends inside transitions', project, [mk([T('v', 'video', three())])], { start: 55, end: 82 })
   res(F, 'no footage past either edge', project, [mk([T('v', 'video', [v('a', 0, 200, 100, { transition: t('b') }), v('b', 100, 0, 100)])])], all)
   res(F, 'a transition that waits resolves as none', project, [mk([T('v', 'video', [v('a', 0, 40, 60, { transition: t('b') }), v('b', 70, 100, 30)])])], all)

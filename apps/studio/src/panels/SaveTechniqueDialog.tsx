@@ -63,6 +63,12 @@ export function SaveTechniqueDialog() {
       <textarea aria-label={m.description} rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
     </label>
   )
+  // In both steps: a new version can be refused too.
+  const failure = error && (
+    <p className="error-text" role="alert">
+      <Reason said={error} />
+    </p>
+  )
   const submit = (e: FormEvent) => {
     e.preventDefault()
     void send(false)
@@ -88,6 +94,7 @@ export function SaveTechniqueDialog() {
             <>
               <p>{m.exists(exists.name, exists.version)}</p>
               {descriptionField}
+              {failure}
               <div className="confirm-actions">
                 <button ref={cancelRef} type="button" onClick={() => setExists(null)}>
                   {m.cancel}
@@ -105,11 +112,7 @@ export function SaveTechniqueDialog() {
               </label>
               {descriptionField}
               <p className="muted save-look-hint">{m.saveHint}</p>
-              {error && (
-                <p className="error-text" role="alert">
-                  <Reason said={error} />
-                </p>
-              )}
+              {failure}
               <div className="confirm-actions">
                 <button type="button" onClick={close}>
                   {m.cancel}

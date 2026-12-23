@@ -6,8 +6,8 @@
 //!
 //! **No file is deleted here unless an equal one is in the folder that is in use at that moment** ([`equal`]). That one
 //! rule stands for every deletion of a move, whatever the notes say; what does not pass it stays and is named. Each
-//! folder is known by the id in its mark, not by its path: another disk may have the letter now. And one whose mark says
-//! that it is whole is never a stopped copy.
+//! folder is known by the id in its mark and the home that uses it, not by its path: another disk may have the letter
+//! now, and another OVS may use the folder by now. And one whose mark says that it is whole is never a stopped copy.
 //!
 //! `<home>/models-move.json` ([`Journal`]) is written before the first copy: what a stopped move left can be gone on
 //! with or deleted, also by the next OVS. Which of the two folders it speaks of as "left" follows from where the
@@ -25,10 +25,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::folder::{self, Alone, InUse, Layout, MARK, Mark, Note, Place};
+use super::{checked, kept};
 
 const JOURNAL: &str = "models-move.json";
 /// A file being copied.
-const PART: &str = ".ovs-part";
+pub(super) const PART: &str = ".ovs-part";
+/// A file that was in the way of a copy and is not the same, with a number after it: it may be the better of the two.
+const ASIDE: &str = ".ovs-aside";
 const BUFFER: usize = 8 << 20;
 
 /// One file: its path in a [`Layout`] (`hf/hub/…`), its size and when it was last written.
@@ -88,18 +91,18 @@ impl Journal {
         self.files.iter().map(|f| f.size).sum()
     }
 
-    /// The folder the files were in is there, and is that one.
-    fn old_there(&self) -> bool {
-        self.from
-            .as_deref()
-            .is_none_or(|f| folder::mark_of(f).is_some_and(|m| Some(m.id) == self.from_id))
+    /// The folder the files were in is there, is that one, and is still of this home.
+    fn old_there(&self, home: &Path) -> bool {
+        self.from.as_deref().is_none_or(|f| {
+            folder::mark_of(f).is_some_and(|m| Some(m.id) == self.from_id && m.home == home)
+        })
     }
 
-    /// The folder with what a stopped move copied is there, and is that one.
-    fn copy_there(&self) -> bool {
-        self.to
-            .as_deref()
-            .is_none_or(|f| folder::mark_of(f).is_some_and(|m| m.id == self.id && !m.whole))
+    /// The folder with what a stopped move copied is there, is that one, and is still of this home.
+    fn copy_there(&self, home: &Path) -> bool {
+        self.to.as_deref().is_none_or(|f| {
+            folder::mark_of(f).is_some_and(|m| m.id == self.id && !m.whole && m.home == home)
+        })
     }
 
     /// Every file to write, what says that a model is installed last: of a stopped move no half one looks whole.
@@ -139,7 +142,10 @@ impl Journal {
 }
 
 fn says_installed(rel: &str) -> bool {
-    rel.starts_with("installed/") || (rel.starts_with("addons/") && rel.ends_with("/addon.json"))
+    // Not what is kept beside a marker, which is there before it ([`kept`]).
+    rel.strip_prefix("installed/")
+        .is_some_and(|n| !n.contains('/'))
+        || (rel.starts_with("addons/") && rel.ends_with("/addon.json"))
 }
 
 fn layout(home: &Path, folder: Option<&Path>) -> Layout {
@@ -203,13 +209,25 @@ pub fn left(home: &Path) -> Left {
 }
 
 impl Left {
-    /// Whether the folder it speaks of is there now. While it is not, nothing is done to it and it stays remembered.
-    pub fn there(&self) -> bool {
+    /// Whether the folder it speaks of is there now, and still of `home`. While it is not, nothing is done to it and it
+    /// stays remembered.
+    pub fn there(&self, home: &Path) -> bool {
         match self {
             Left::Nothing => false,
-            Left::Old(j) => j.old_there(),
-            Left::Copy(j) => j.copy_there(),
+            Left::Old(j) => j.old_there(home),
+            Left::Copy(j) => j.copy_there(home),
         }
+    }
+
+    /// Whether the folder it speaks of is there and another OVS uses it by now ([`adopt`]).
+    pub fn taken(&self, home: &Path) -> bool {
+        let at = match self {
+            Left::Nothing => None,
+            Left::Old(j) => j.from.as_deref(),
+            Left::Copy(j) => j.to.as_deref(),
+        };
+        let mark = at.and_then(folder::mark_of);
+        mark.is_some_and(|m| m.home != home && m.whole)
     }
 }
 
@@ -229,7 +247,8 @@ pub fn keep_left(home: &Path) -> io::Result<()> {
 
 /// Back to the usual place without moving anything (the drive is not there, and the person does not wait for it). What
 /// the last move left is forgotten first: it was said from the folder that is given up here. Its files stay; those a
-/// stopped move had copied to the usual place are found by a download.
+/// stopped move had copied to the usual place are found by a download, and are no better known than in that folder
+/// ([`checked`]).
 pub fn go_usual(home: &Path, _alone: &Alone) -> io::Result<()> {
     drop_journal(home)?;
     folder::point(home, None)
@@ -237,25 +256,32 @@ pub fn go_usual(home: &Path, _alone: &Alone) -> io::Result<()> {
 
 /// Uses `to`, a folder that already holds OVS's downloads, without copying. When it is one the last move speaks of
 /// (under a new drive letter), what that move left is still asked about.
+///
+/// A folder of another home gets a new id: whatever that one still remembers of it is no longer this folder.
 pub fn adopt(home: &Path, to: &Path, _alone: &Alone) -> io::Result<()> {
     let mark = folder::mark_of(to)
         .filter(|m| m.whole)
         .ok_or_else(|| io::Error::other("not a folder with OVS's models"))?;
-    if mark.home != home {
+    let id = if mark.home == home {
+        mark.id
+    } else {
+        let id = crate::jobs::random_uuid();
         folder::write_mark(
             to,
             &Mark {
+                id: id.clone(),
                 home: home.to_path_buf(),
-                ..mark.clone()
+                whole: true,
             },
         )?;
-    }
+        id
+    };
     if let Some(mut j) = read_journal(home) {
         let at = Some(to.to_path_buf());
-        if j.id == mark.id && j.to.is_some() && j.to != at {
+        if j.id == id && j.to.is_some() && j.to != at {
             j.to = at;
             write_journal(home, &j)?;
-        } else if j.from_id.as_ref() == Some(&mark.id) && j.from != at {
+        } else if j.from_id.as_ref() == Some(&id) && j.from != at {
             j.from = at;
             write_journal(home, &j)?;
         }
@@ -264,7 +290,7 @@ pub fn adopt(home: &Path, to: &Path, _alone: &Alone) -> io::Result<()> {
         home,
         Some(&Note {
             folder: to.to_path_buf(),
-            id: mark.id,
+            id,
         }),
     )
 }
@@ -319,13 +345,22 @@ fn ours(rel: &[&str], path: &Path, dir: bool) -> bool {
         ["hf", "hub", repo, n] if repo != ".locks" => {
             dir && matches!(n, "blobs" | "refs" | "snapshots" | "trees" | ".no_exist")
         }
-        ["installed", n] => !dir && n.ends_with(".json"),
+        ["files", n] => dir && super::release::is_sha256(n),
+        ["files", _, _] => !dir,
+        ["installed", n] if dir => kept::is_folder(n),
+        ["installed", n] => unaside(n).ends_with(".json"),
+        ["installed", _, n] => !dir && kept::is_file(unaside(n)),
         ["addons", ".partial"] => dir,
         ["addons", _] => {
             dir && std::fs::symlink_metadata(path.join("addon.json")).is_ok_and(|m| m.is_file())
         }
         _ => true,
     }
+}
+
+/// The name of the file that was put aside as `rel`; any other is its own.
+fn unaside(rel: &str) -> &str {
+    rel.split_once(ASIDE).map_or(rel, |(name, _)| name)
 }
 
 fn written_at(m: &Metadata) -> u64 {
@@ -583,7 +618,7 @@ impl Move<'_> {
         // Not another disk that has the letter now, nor somebody's folder that came there since the look.
         if let Some(f) = self.to {
             match &earlier {
-                Some(e) if !e.copy_there() => return Err(Stop::Gone(f.to_path_buf())),
+                Some(e) if !e.copy_there(self.home) => return Err(Stop::Gone(f.to_path_buf())),
                 None if std::fs::symlink_metadata(f.join(MARK)).is_ok() => {
                     return Err(Stop::NotEmpty(f.join(MARK)));
                 }
@@ -633,7 +668,11 @@ impl Move<'_> {
                     files: j.files.len(),
                     bytes: j.bytes(),
                     others: {
-                        let stay = j.stay.iter().filter_map(|r| to.of(r));
+                        // Also what this very try put aside.
+                        let aside = scan(&to).into_iter().flat_map(|f| f.files);
+                        let aside = aside.map(|f| f.rel).filter(|r| r.contains(ASIDE));
+                        let stay: BTreeSet<String> = j.stay.iter().cloned().chain(aside).collect();
+                        let stay = stay.iter().filter_map(|r| to.of(r));
                         found.others.into_iter().chain(stay).collect()
                     },
                 })
@@ -692,6 +731,10 @@ impl Move<'_> {
         let at = |rel: &str| to.of(rel).unwrap_or_default();
         let (mut go, mut stay) = (Vec::new(), Vec::new());
         for f in &there.files {
+            if f.rel.contains(ASIDE) && mine.contains(unaside(&f.rel)) {
+                stay.push(f.rel.clone());
+                continue;
+            }
             let name = f.rel.strip_suffix(PART).unwrap_or(&f.rel);
             if !mine.contains(name) {
                 return Err(Stop::NotEmpty(at(&f.rel)));
@@ -729,6 +772,10 @@ impl Move<'_> {
     fn begin(&self, j: &Journal) -> Result<(), Stop> {
         write_journal(self.home, j)
             .map_err(|e| Stop::Write(self.home.join(JOURNAL), e.to_string()))?;
+        if self.to.is_none() {
+            checked::comes_home(self.home, j.from_id.as_deref())
+                .map_err(|e| Stop::Write(self.home.to_path_buf(), e.to_string()))?;
+        }
         self.mark(j, false)
             .map_err(|e| self.write_stop(j, self.to.unwrap_or(self.home), e))
     }
@@ -740,15 +787,22 @@ impl Move<'_> {
         let total = copies.iter().map(|c| c.size).sum::<u64>() * 2;
         let mut done = 0;
         let mut buf = Aligned::new();
+        // What each file holds, for the home's record ([`checked`]).
+        let mut sums = Vec::new();
         for c in &copies {
-            self.copy(j, c, from, to, &mut buf, &mut |n| {
+            let sum = self.copy(j, c, from, to, &mut buf, &mut |n| {
                 done += n;
                 (self.said)(done, total);
             })?;
+            sums.push((c.to.clone(), c.size, sum));
         }
         if !j.flat {
             for l in &j.links {
                 self.link(j, l, to)?;
+                let of = sums.iter().find(|(rel, ..)| *rel == l.to);
+                if let Some((_, size, sum)) = of.cloned() {
+                    sums.push((l.rel.clone(), size, sum));
+                }
             }
         }
         // What was copied is still what is there: nothing came, went or was written meanwhile.
@@ -782,7 +836,9 @@ impl Move<'_> {
                     done: true,
                     ..j.clone()
                 };
+                let to = self.to.map(|_| j.id.as_str());
                 write_journal(self.home, &done)
+                    .and_then(|()| checked::moved(self.home, j.from_id.as_deref(), to, sums))
                     .and_then(|()| folder::point(self.home, note.as_ref()))
                     .map_err(|e| Stop::Write(self.home.to_path_buf(), e.to_string()))
             });
@@ -817,7 +873,7 @@ impl Move<'_> {
 
     fn read_stop(&self, j: &Journal, path: &Path, e: io::Error) -> Stop {
         match &j.from {
-            Some(f) if !j.old_there() => Stop::Gone(f.clone()),
+            Some(f) if !j.old_there(self.home) => Stop::Gone(f.clone()),
             _ => Stop::Read(path.to_path_buf(), e.to_string()),
         }
     }
@@ -830,7 +886,7 @@ impl Move<'_> {
         to: &Layout,
         buf: &mut Aligned,
         did: &mut dyn FnMut(u64),
-    ) -> Result<(), Stop> {
+    ) -> Result<[u8; 32], Stop> {
         if (self.cancelled)() {
             return Err(Stop::Cancelled);
         }
@@ -855,13 +911,13 @@ impl Move<'_> {
                 .read_back(&dst, c.size, buf, did)
                 .map_err(|e| e.or(write))?;
             if a == b && same(f.metadata()) {
-                return Ok(());
+                return Ok(a);
             }
             return Err(if a == b {
                 Stop::Changed(src)
             } else {
-                // It has the right name and is not right: the next try copies it anew.
-                let _ = std::fs::remove_file(&dst);
+                // One of the two is not right, and nobody knows which: the next try copies it anew beside this one.
+                aside(&dst).map_err(write)?;
                 Stop::Differs(src)
             });
         }
@@ -904,8 +960,13 @@ impl Move<'_> {
         if back != <[u8; 32]>::from(hash.finalize()) {
             return Err(Stop::Differs(src));
         }
+        // An earlier try copied it before it was written again.
+        if std::fs::symlink_metadata(&dst).is_ok_and(|m| m.is_file()) {
+            aside(&dst).map_err(write)?;
+        }
         publish(&part, &dst).map_err(write)?;
-        self.step(Step::Named(&c.to)).map_err(write)
+        self.step(Step::Named(&c.to)).map_err(write)?;
+        Ok(back)
     }
 
     fn link(&self, j: &Journal, l: &Link, to: &Layout) -> Result<(), Stop> {
@@ -958,6 +1019,27 @@ impl Move<'_> {
             did(n as u64);
         }
         Ok(hash.finalize().into())
+    }
+}
+
+/// Whether [`aside`] gave this name.
+pub(super) fn is_aside(name: &str) -> bool {
+    name.rsplit_once(ASIDE)
+        .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Gives `file` another name beside its own, one nothing has.
+pub(super) fn aside(file: &Path) -> io::Result<()> {
+    let mut n = 1;
+    loop {
+        let mut to = file.as_os_str().to_owned();
+        to.push(format!("{ASIDE}{n}"));
+        let to = PathBuf::from(to);
+        if std::fs::symlink_metadata(&to).is_err() {
+            // Not flushed: its bytes are on the disk since it was copied.
+            return std::fs::rename(file, to);
+        }
+        n += 1;
     }
 }
 
@@ -1066,15 +1148,14 @@ pub enum NotDeleted {
     Same,
 }
 
-/// Whether two times are the same, one of them perhaps kept by a drive that rounds it (exFAT to 10 ms, FAT to 2 s).
+/// Whether two times say that nothing was written since the two were compared: the very same, and known. A drive that
+/// rounds them (exFAT to 10 ms, FAT to 2 s) or keeps none makes that slower, never less sure.
 fn same_time(a: u64, b: u64) -> bool {
-    const ROUND: u64 = 10_000_000;
-    let rounded = a.is_multiple_of(ROUND) || b.is_multiple_of(ROUND);
-    a == b || (rounded && a.abs_diff(b) <= 2_000_000_000)
+    a == b && a != 0
 }
 
 /// Whether two files hold the same bytes. A copy gets the time of its file when the two have been compared, so the same
-/// size and time are enough; where the times differ (a drive that keeps none, a file written since) both are read.
+/// size and time are enough; where the times differ (a drive that rounds them, a file written since) both are read.
 fn equal(a: &Path, b: &Path) -> bool {
     let (Ok(x), Ok(y)) = (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) else {
         return false;
@@ -1115,7 +1196,7 @@ fn overlap(a: &Layout, b: &Layout) -> bool {
 /// copied and its copy is in the folder in use, the same.
 pub fn delete_old(home: &Path, _in_use: &InUse) -> Result<Deleted, NotDeleted> {
     let l = left(home);
-    let away = !l.there();
+    let away = !l.there(home);
     let Left::Old(j) = l else {
         return Err(NotDeleted::Nothing);
     };
@@ -1160,12 +1241,8 @@ pub fn delete_old(home: &Path, _in_use: &InUse) -> Result<Deleted, NotDeleted> {
     for l in &j.links {
         remove_link(&old, &l.rel, &new);
     }
-    // A model without its copy stays: then the folder stays one OVS can go back to.
-    let whole = j
-        .files
-        .iter()
-        .all(|f| old.of(&f.rel).is_none_or(|p| !d.kept.contains(&p)));
-    finish(home, &old, j.from.as_deref(), whole, &mut d);
+    finish(&old, j.from.as_deref(), &[], &mut d);
+    let _ = drop_journal(home);
     Ok(d)
 }
 
@@ -1179,11 +1256,42 @@ pub(super) fn delete_left(home: &Path, alone: &Alone) -> Option<Deleted> {
     }
 }
 
-/// Deletes the downloads in use: the person said so of these. Only OVS's files, and never through a link.
-pub(super) fn delete_in_use(home: &Path, _alone: &Alone) -> Deleted {
+/// The add-ons of `l` that were made from the person's own files, by id with their names. One that does not say where it
+/// is from counts as one: only what surely was downloaded can be downloaded again.
+pub(super) fn own_addons(l: &Layout) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(&l.addons).into_iter().flatten().flatten() {
+        let id = e.file_name().to_string_lossy().into_owned();
+        let file = e.path().join("addon.json");
+        if id.starts_with('.') || std::fs::symlink_metadata(&file).is_err() {
+            continue;
+        }
+        let v: serde_json::Value = std::fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        if !matches!(v["source"].as_str(), Some("verified" | "huggingface")) {
+            let name = v["name"].as_str().unwrap_or(&id).to_string();
+            out.push((id, name));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Whether `rel` is a file of one of `own`.
+pub(super) fn of_own(own: &[(String, String)], rel: &str) -> bool {
+    let mut at = rel.split('/');
+    at.next() == Some("addons") && at.next().is_some_and(|a| own.iter().any(|(id, _)| id == a))
+}
+
+/// Deletes the downloads in use, or (`own`) the add-ons from the person's own files among them: the person said so of
+/// these. Only OVS's files, and never through a link.
+pub(super) fn delete_in_use(home: &Path, own: bool, _alone: &Alone) -> Deleted {
     let place = folder::place(home);
     let l = place.layout(home);
     let mut d = Deleted::default();
+    let theirs = own_addons(&l);
     let found = match scan(&l) {
         Ok(f) => f,
         Err(Unlisted::Leads(p) | Unlisted::Read(p, _)) => {
@@ -1192,6 +1300,9 @@ pub(super) fn delete_in_use(home: &Path, _alone: &Alone) -> Deleted {
         }
     };
     for f in &found.files {
+        if of_own(&theirs, &f.rel) != own {
+            continue;
+        }
         let Some(p) = l.of(&f.rel) else { continue };
         if real_folders(&l, &p) && std::fs::remove_file(&p).is_ok() {
             d.files += 1;
@@ -1201,13 +1312,20 @@ pub(super) fn delete_in_use(home: &Path, _alone: &Alone) -> Deleted {
         }
     }
     for x in &found.links {
-        if let Some(p) = l.of(&x.rel)
+        if of_own(&theirs, &x.rel) == own
+            && let Some(p) = l.of(&x.rel)
             && real_folders(&l, &p)
         {
             let _ = std::fs::remove_file(&p);
         }
     }
-    finish(home, &l, place.folder(), d.kept.is_empty(), &mut d);
+    finish(
+        &l,
+        place.folder(),
+        if own { &[][..] } else { &theirs },
+        &mut d,
+    );
+    let _ = drop_journal(home);
     if place.folder().is_some_and(|f| folder::mark_of(f).is_none()) {
         let _ = folder::point(home, None);
     }
@@ -1218,7 +1336,7 @@ pub(super) fn delete_in_use(home: &Path, _alone: &Alone) -> Deleted {
 /// same.
 pub fn delete_copy(home: &Path, _in_use: &InUse) -> Result<Deleted, NotDeleted> {
     let l = left(home);
-    let away = !l.there();
+    let away = !l.there(home);
     let Left::Copy(j) = l else {
         return Err(NotDeleted::Nothing);
     };
@@ -1268,7 +1386,10 @@ pub fn delete_copy(home: &Path, _in_use: &InUse) -> Result<Deleted, NotDeleted> 
             remove_link(&to, &l.rel, &from);
         }
     }
-    finish(home, &to, j.to.as_deref(), true, &mut d);
+    // What stayed may be the last there is of it: the move can still go on from there.
+    if !finish(&to, j.to.as_deref(), &[], &mut d) {
+        let _ = drop_journal(home);
+    }
     Ok(d)
 }
 
@@ -1297,24 +1418,30 @@ fn remove_link(l: &Layout, rel: &str, in_use: &Layout) {
     }
 }
 
-/// The empty folders, the mark and the journal go; what is still there is named.
-fn finish(home: &Path, l: &Layout, folder: Option<&Path>, unmark: bool, d: &mut Deleted) {
+/// The empty folders go, and the mark once none of OVS's files is there: a folder with one stays a folder OVS can use.
+/// What is still there is named, but for the add-ons `own`. → whether OVS's files are still there.
+fn finish(l: &Layout, folder: Option<&Path>, own: &[(String, String)], d: &mut Deleted) -> bool {
     for (_, root) in l.parts() {
         if std::fs::symlink_metadata(root).is_ok_and(|m| m.is_dir()) {
             prune(root);
         }
     }
     let mut kept: BTreeSet<PathBuf> = d.kept.drain(..).collect();
+    // Not readable: there may be some.
+    let mut some = true;
     if let Ok(f) = scan(l) {
-        kept.extend(f.files.iter().filter_map(|f| l.of(&f.rel)));
+        some = !f.files.is_empty();
+        let named = f.files.iter().filter(|f| !of_own(own, &f.rel));
+        kept.extend(named.filter_map(|f| l.of(&f.rel)));
         // Not a folder whose files are named already (an add-on of which only a file could not go).
         let of_kept = |o: &PathBuf| kept.iter().any(|k| k.starts_with(o));
         let others: Vec<PathBuf> = f.others.into_iter().filter(|o| !of_kept(o)).collect();
         kept.extend(others);
     }
     if let Some(f) = folder {
-        if unmark {
-            let _ = std::fs::remove_file(f.join(MARK));
+        let mark = f.join(MARK);
+        if !some {
+            let _ = std::fs::remove_file(&mark);
         }
         // Only when nothing else is in it.
         if std::fs::remove_dir(f).is_err()
@@ -1324,12 +1451,12 @@ fn finish(home: &Path, l: &Layout, folder: Option<&Path>, unmark: bool, d: &mut 
             kept.extend(
                 rd.flatten()
                     .map(|e| e.path())
-                    .filter(|p| !parts.contains(p)),
+                    .filter(|p| !parts.contains(p) && *p != mark),
             );
         }
     }
     d.kept = kept.into_iter().collect();
-    let _ = drop_journal(home);
+    some
 }
 
 /// Removes the folders below `dir` that hold nothing, and `dir`. The system refuses to remove one that holds a file.
@@ -1347,12 +1474,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_drive_that_rounds_times_keeps_the_same_one_and_a_later_write_is_another() {
+    fn only_the_very_same_known_time_stands_for_the_same_bytes() {
         let at = 1_797_970_871_864_757_200;
         assert!(same_time(at, at));
-        assert!(same_time(at, at / 10_000_000 * 10_000_000), "exFAT");
-        assert!(same_time(at, 1_797_970_872_000_000_000), "FAT");
+        assert!(!same_time(at, at / 10_000_000 * 10_000_000), "exFAT");
         assert!(!same_time(at, at + 100), "written again at once");
-        assert!(!same_time(at, 1_797_970_880_000_000_000));
+        assert!(!same_time(0, 0), "a drive that keeps none");
     }
 }

@@ -1144,6 +1144,13 @@ pub struct ClipItem {
         deserialize_with = "present_int"
     )]
     pub duration: Option<i64>,
+    /// `Some(true)`: where it plays slowly it shows the frames in between, not each one again (only with `speed`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub smooth: Option<bool>,
     /// The transition on the cut at its end ([`crate::cuts`]).
     #[serde(
         default,
@@ -1164,6 +1171,19 @@ pub struct ClipItem {
         deserialize_with = "present_int"
     )]
     pub fade_out: Option<i64>,
+    /// Fades of its sound alone, in frames: a frame at a join made by a cut at words, so that it makes no click.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub sound_fade_in: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_int"
+    )]
+    pub sound_fade_out: Option<i64>,
 }
 
 impl ClipItem {
@@ -1323,6 +1343,13 @@ pub struct CaptionItem {
         deserialize_with = "present"
     )]
     pub words: Option<Vec<CaptionWord>>,
+    /// The file (asset id) a speech model heard this line in; gone once somebody changes the line (`ops/engine.rs`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub heard: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1669,6 +1696,16 @@ impl Schema for Item {
                     c.speed_cut.is_none() || c.speed.is_some(),
                     &join(path, "speedCut"),
                     "speedCut needs speed",
+                );
+                is.check(
+                    c.smooth != Some(false),
+                    &join(path, "smooth"),
+                    "Invalid literal value, expected true",
+                );
+                is.check(
+                    c.smooth.is_none() || c.speed.is_some(),
+                    &join(path, "smooth"),
+                    "smooth needs speed",
                 );
             }
             Item::Scene(s) => {
@@ -2042,6 +2079,22 @@ pub struct Sequence {
         serialize_with = "num::ser_opt"
     )]
     pub master_db: Option<f64>,
+    /// Its own size, where it is not the project's (a vertical version beside the film). Absent: the project's.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub size: Option<FrameSize>,
+}
+
+/// The size of a picture in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameSize {
+    #[serde(deserialize_with = "num::de_int")]
+    pub width: i64,
+    #[serde(deserialize_with = "num::de_int")]
+    pub height: i64,
 }
 
 impl Sequence {
@@ -2078,6 +2131,10 @@ impl Schema for Sequence {
             c.check(is, &join(path, &format!("comments.{i}")));
         }
         check_fader(is, self.master_db, &join(path, "masterDb"));
+        if let Some(s) = self.size {
+            is.min(s.width, 1, &join(path, "size.width"));
+            is.min(s.height, 1, &join(path, "size.height"));
+        }
     }
 }
 
@@ -2162,12 +2219,42 @@ pub struct Asset {
         deserialize_with = "present"
     )]
     pub alpha: Option<bool>,
+    /// The part of the file that is meant when it is put on a timeline; none: all of it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub marks: Option<Marks>,
+}
+
+/// From where to where of a file, in seconds: `out` is where the first frame after the part begins.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Marks {
+    #[serde(serialize_with = "num::ser")]
+    pub r#in: f64,
+    #[serde(serialize_with = "num::ser")]
+    pub out: f64,
+}
+
+impl Marks {
+    /// The part in frames, of a file with `length` of them; none when nothing of it is in the file. TS `markedPart`.
+    pub fn frames(self, fps: f64, length: i64) -> Option<(i64, i64)> {
+        let frame = |s: f64| (s * fps).round() as i64;
+        let (from, to) = (frame(self.r#in), frame(self.out).min(length));
+        (to > from).then_some((from, to))
+    }
 }
 
 impl Schema for Asset {
     fn check(&self, is: &mut Issues, path: &str) {
         is.id(&self.id, &join(path, "id"));
         is.min(self.duration_frames, 0, &join(path, "durationFrames"));
+        if let Some(m) = self.marks {
+            let at = join(path, "marks");
+            is.check(m.r#in >= 0.0, &join(&at, "in"), "must not be below 0");
+            is.check(m.out > m.r#in, &join(&at, "out"), "out must be after in");
+        }
     }
 }
 
@@ -2313,6 +2400,20 @@ impl Schema for TechniquePin {
     }
 }
 
+impl Project {
+    pub fn size(&self) -> FrameSize {
+        FrameSize {
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    /// The size of the picture of a sequence: its own, else the project's. TS `frameOf`.
+    pub fn frame_of(&self, s: &Sequence) -> FrameSize {
+        s.size.unwrap_or_else(|| self.size())
+    }
+}
+
 impl Schema for Project {
     fn check(&self, is: &mut Issues, path: &str) {
         is.check(
@@ -2375,16 +2476,18 @@ fn pro_item(it: &Item) -> bool {
         || it.transition().is_some()
         || it.fades() != (None, None)
         || matches!(it, Item::Clip(c) if c.color.as_ref().is_some_and(|c| c.has_grade() || c.has_pick()))
-        || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some())
+        || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some() || c.smooth.is_some())
+        || it.sound_fades() != (None, None)
         || matches!(it, Item::Scene(s) if s.shapes.is_some())
-        || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some())
+        || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some() || c.heard.is_some())
         // A curve with handles, wherever the item keeps its keys.
         || serde_json::to_string(it).is_ok_and(|s| s.contains(r#""ease":"bezier""#))
 }
 
 /// The same for a whole sequence. The TS `proSequence`.
 fn pro_sequence(s: &Sequence) -> bool {
-    s.uses_sound()
+    s.size.is_some()
+        || s.uses_sound()
         || s.tracks
             .iter()
             .any(|t| t.look.is_some() || t.items.iter().any(pro_item))
@@ -2438,35 +2541,7 @@ pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> 
 }
 
 pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence) {
-    let track = |kind: TrackKind, name: &str| Track {
-        id: new_id("t"),
-        kind,
-        name: name.to_string(),
-        muted: false,
-        locked: false,
-        solo: false,
-        ripple: true,
-        height: None,
-        color: None,
-        group: None,
-        volume_db: None,
-        pan: None,
-        duck: None,
-        look: None,
-        items: vec![],
-    };
-    let sequence = Sequence {
-        id: new_id("q"),
-        name: "Main".to_string(),
-        tracks: vec![
-            track(TrackKind::Video, "V1"),
-            track(TrackKind::Audio, "A1"),
-            track(TrackKind::Caption, "CC"),
-        ],
-        markers: vec![],
-        comments: vec![],
-        master_db: None,
-    };
+    let sequence = crate::timeline_copy::empty_sequence("Main");
     let project = Project {
         schema: 1,
         id: new_id("p"),

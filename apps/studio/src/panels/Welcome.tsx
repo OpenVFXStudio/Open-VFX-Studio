@@ -1,6 +1,7 @@
 // Shown while no project is open: start a project, open one, or pick up a recent one.
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { Video } from '../ui/Video'
 import { perform, startAction } from '../actions'
 import { t, useT } from '../i18n'
 import { formats } from '../i18n/format'
@@ -73,7 +74,7 @@ export function Welcome() {
     <main data-testid="welcome" className="welcome">
       <section className="welcome-start">
         <div className="welcome-hero" aria-hidden="true">
-          <video src={loop} poster={still} autoPlay loop muted playsInline disablePictureInPicture />
+          <Video src={loop} poster={still} autoPlay loop muted playsInline disablePictureInPicture />
           <img className="still" src={still} alt="" />
         </div>
         <h1>{m.app.name}</h1>

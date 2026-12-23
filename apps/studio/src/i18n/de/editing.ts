@@ -1,11 +1,11 @@
 // The German of the editor's screen: menus, commands, the library, the inspector, the viewer, colour, sound, effects, the timeline.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { f, n, von } from './say'
 
 type Editing = Pick<
   Messages,
   | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'saves' | 'newProject' | 'renderDialog'
-  | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
+  | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
 >
 
 export const editing: Editing = {
@@ -31,6 +31,7 @@ export const editing: Editing = {
     showProjectFolder: 'Projektordner anzeigen',
     settings: 'Einstellungen…',
     keyboardShortcuts: 'Tastenkürzel',
+    report: 'Problem melden',
   },
 
   shortcuts: {
@@ -54,7 +55,7 @@ export const editing: Editing = {
     noneFound: 'Nichts gefunden.',
     zoomKeys: (mod) => `${mod}Mausrad`,
     close: 'Schließen',
-    groups: { app: 'App', play: 'Wiedergabe', tools: 'Werkzeuge', edit: 'Bearbeiten', clip: 'Clip', marks: 'Marker und Bereich', view: 'Ansicht' },
+    groups: { app: 'App', play: 'Wiedergabe', tools: 'Werkzeuge', edit: 'Bearbeiten', clip: 'Clip', marks: 'Marker und Bereich', source: 'Datei in der Vorschau', view: 'Ansicht' },
   },
 
   commands: {
@@ -68,6 +69,9 @@ export const editing: Editing = {
     closeGaps: 'Lücken automatisch schließen',
     prevCut: 'Voriger Schnitt',
     nextCut: 'Nächster Schnitt',
+    goStart: 'Zum Anfang',
+    goEnd: 'Zum Ende',
+    chooseHere: 'Clip am Abspielkopf auswählen',
     loop: 'Schleife',
     cut: 'Ausschneiden',
     copy: 'Kopieren',
@@ -77,6 +81,10 @@ export const editing: Editing = {
     deleteClose: 'Löschen und Lücke schließen',
     selectAll: 'Alles auswählen',
     split: 'Am Abspielkopf teilen',
+    trimBefore: 'Anfang bis zum Abspielkopf kürzen',
+    trimAfter: 'Ende bis zum Abspielkopf kürzen',
+    freezeFrame: 'Standbild',
+    saveFrame: 'Bild speichern',
     transition: 'Standardübergang hinzufügen',
     detach: 'Ton abtrennen',
     link: 'Verknüpfen',
@@ -92,6 +100,11 @@ export const editing: Editing = {
     rangeIn: 'In-Point setzen',
     rangeOut: 'Out-Point setzen',
     clearRange: 'In- und Out-Point löschen',
+    sourceIn: 'Anfang markieren',
+    sourceOut: 'Ende markieren',
+    sourceClear: 'Markierung löschen',
+    insert: 'Einsetzen',
+    overwrite: 'Überschreiben',
     mixer: 'Mixer',
     graph: 'Keyframe-Kurven',
     adjustment: 'Anpassungsclip darüber hinzufügen',
@@ -139,8 +152,9 @@ export const editing: Editing = {
     saving: 'Wird gespeichert…',
     closePanel: (name) => `Schließen: ${name}`,
     tabs: { video: 'Video', effects: 'Effekte', colour: 'Farbe', sound: 'Ton', speed: 'Tempo' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Bild', scene: 'Grafik', caption: 'Untertitel', sequence: 'Sequenz', blur: 'Verdeckter Bereich', adjustment: 'Anpassungsclip' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Bild', scene: 'Grafik', caption: 'Untertitel', sequence: 'Timeline', blur: 'Verdeckter Bereich', adjustment: 'Anpassungsclip' },
     moreSelected: (x) => `${f.num(x)} weitere ausgewählt`,
+    onlyThis: 'Nur dieser wird geändert',
     nothingToSet: 'Hier gibt es nichts einzustellen.',
     project: 'Projekt',
     projectName: 'Name',
@@ -252,6 +266,7 @@ export const editing: Editing = {
     places: { project: 'Wie das Projekt', youtube: 'YouTube', shorts: 'Shorts, Reels, TikTok', instagram: 'Instagram-Beitrag' },
     placeSize: (w, h, shape) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Balken links und rechts.', top: 'Balken oben und unten.' },
+    noBars: (shape) => `Ohne Balken: Bildgröße des Projekts auf ${shape} stellen.`,
     alpha: 'Transparenter Hintergrund',
     sizeAbout: (size) => `Etwa ${size}.`,
     sizeMost: (size) => `Bis zu ${size}.`,
@@ -355,6 +370,13 @@ export const editing: Editing = {
     speedSection: 'Tempo',
     speed: 'Tempo',
     reverse: 'Rückwärts',
+    smooth: {
+      title: 'Flüssig',
+      hint: 'Erzeugt die Zwischenbilder, damit die Zeitlupe nicht ruckelt.',
+      notYet: 'Die Bilder für dieses Tempo fehlen noch, deshalb ruckelt es noch.',
+      plain: 'Mit Maske oder Stabilisierung ruckelt es nur hier. Das exportierte Video ist flüssig.',
+      exportNotYet: 'Einem flüssigen Clip fehlen noch Bilder. Schalten Sie „Flüssig“ in seinem Tab „Tempo“ aus und wieder ein.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `Keyframe hinzufügen: ${name}`,
     removeKey: (name) => `Keyframe entfernen: ${name}`,
@@ -449,7 +471,7 @@ export const editing: Editing = {
     describeAny: 'Erstell einen neuen Effekt: ',
     search: 'Effekte suchen',
     addOne: (name) => `Effekt hinzufügen: ${name}`,
-    selectFirst: 'Wählen Sie zuerst einen Video- oder Bildclip aus.',
+    selectFirst: 'Wählen Sie einen Video- oder Bildclip aus oder ziehen Sie einen Effekt darauf.',
     about: { shake: 'Das Bild wackelt und beruhigt sich', zoomPunch: 'Kurz hinein und wieder zurück', pushIn: 'Ein langsamer Zoom über den ganzen Clip', flash: 'Ein Lichtblitz' },
     pageMissing: 'Effektseite nicht gefunden',
     pageError: 'Effektseite enthält einen Fehler',
@@ -500,10 +522,22 @@ export const editing: Editing = {
     replaceBg: 'Hintergrund ersetzen',
     noBackgrounds: 'Noch keine Bilder oder Videos für den Hintergrund.',
     removeObject: 'Objekt entfernen',
+    model: 'Modell',
+    modelIs: (name) => `Modell: ${name}`,
     removeNone: 'Wählen Sie zuerst das Objekt aus.',
     removePicked: 'Entfernt das ausgewählte Motiv.',
     removeFound: (x) => `Entfernt das gefundene Objekt ${x}.`,
     makeBg: 'Generieren',
+    upscale: {
+      title: 'Bildqualität',
+      go: 'Hochskalieren',
+      size: 'Neue Größe',
+      project: 'Projektgröße',
+      hint: 'Zeichnet feinere Details. Vergleiche kleine Gesichter mit dem Original.',
+      enough: 'Dieser Clip hat in seiner jetzigen Größe genug Pixel.',
+      seeThrough: 'Eine Datei mit durchsichtigen Teilen kann nicht hochskaliert werden.',
+      tooLarge: 'Dieses Bild ist zu groß, um es weiter zu vergrößern.',
+    },
     offer: (by) => `Für diesen Clip liegt eine Maske bereit, erstellt ${von(by)}.`,
     applyOffer: 'Maske anwenden',
     dismiss: 'Schließen',
@@ -518,6 +552,17 @@ export const editing: Editing = {
     areaHint: 'Verschieben und skalieren Sie den Rahmen in der Vorschau.',
   },
 
+  subtitles: {
+    bringIn: 'Untertitel importieren…',
+    fromFile: 'Datei importieren',
+    save: 'Als Untertitel speichern…',
+    saved: (name: string) => `${name} ist gespeichert.`,
+    beside: 'Untertiteldatei (.srt)',
+    old: 'Die Datei ist älter, OVS hat ihre Buchstaben erraten. Wenn diese Zeilen falsch aussehen, wählen Sie etwas anderes.',
+    readAs: 'Lesen als',
+    letters: { korean: 'Koreanisch', japanese: 'Japanisch', chinese: 'Chinesisch (vereinfacht)', 'chinese-traditional': 'Chinesisch (traditionell)', western: 'Westeuropäisch' },
+    add: 'Hinzufügen',
+  },
   drop: {
     noProject: 'Öffnen oder erstellen Sie zuerst ein Projekt und ziehen Sie dann Ihre Dateien hinein.',
   },
@@ -532,6 +577,7 @@ export const editing: Editing = {
     add: 'Zur Timeline hinzufügen',
     addAtEnd: 'Nach dem letzten Clip hinzufügen',
     howToAdd: 'Doppelklicken: am Abspielkopf hinzufügen',
+    source: { timeline: 'Timeline', back: 'Zurück zur Timeline', take: 'Was verwendet wird', picture: 'Bild', sound: 'Ton', place: 'Stelle in der Datei', marks: 'Teil einer Datei markieren', cannotPlay: 'Diese Datei lässt sich hier nicht abspielen.' },
     search: 'Medien suchen',
     show: 'Anzeigen',
     all: 'Alle',
@@ -609,6 +655,7 @@ export const editing: Editing = {
     previousFrame: 'Voriger Frame',
     nextFrame: 'Nächster Frame',
     loopAll: 'Ganzes Video in Schleife',
+    speed: 'Wiedergabetempo',
     loopRange: 'Bereich in Schleife',
     volume: 'Lautstärke',
     mute: 'Stummschalten',
@@ -712,6 +759,8 @@ export const editing: Editing = {
     noPlace: (name) => `Kein Platz mehr: Auf Spur ${name} schließt gleich der nächste Clip an.`,
     splitNotHere: 'Setzen Sie den Abspielkopf auf den ausgewählten Clip, um ihn zu teilen.',
     splitNothing: 'Am Abspielkopf gibt es nichts zu teilen.',
+    noClipHere: 'Am Abspielkopf ist kein Clip.',
+    noGapHere: 'Wählen Sie einen Clip zum Löschen aus oder setzen Sie den Abspielkopf in eine Lücke.',
     toolbar: 'Timeline-Werkzeuge',
     hint: {
       select: 'Clip ziehen zum Verschieben, Kante ziehen für die Länge',
@@ -736,7 +785,7 @@ export const editing: Editing = {
     captions: 'Untertitel',
     groupLabel: (name, x) => `Gruppe ${name}: ${n(x, 'Spur', 'Spuren')}`,
     trackCount: (x) => n(x, 'Spur', 'Spuren'),
-    made: { behindSubject: 'Hinter dem Motiv', subject: 'Motiv', background: 'Hintergrund', screen: 'Bildschirm', screenSound: 'Computerton', webcam: 'Webcam', mic: 'Mikrofon' },
+    made: { behindSubject: 'Hinter dem Motiv', subject: 'Motiv', background: 'Hintergrund', backgroundBlur: 'Hintergrundunschärfe', screen: 'Bildschirm', screenSound: 'Computerton', webcam: 'Webcam', mic: 'Mikrofon' },
     openGroup: (name) => `Gruppe ${name} aufklappen`,
     closeGroup: (name) => `Gruppe ${name} zuklappen`,
     open: 'Aufklappen',
@@ -798,7 +847,7 @@ export const editing: Editing = {
       track: (x) => n(x, 'Spur', 'Spuren'),
       comment: (x) => n(x, 'Kommentar', 'Kommentare'),
       marker: (x) => n(x, 'Marker', 'Marker'),
-      sequence: (x) => n(x, 'Sequenz', 'Sequenzen'),
+      sequence: (x) => n(x, 'Timeline', 'Timelines'),
       asset: (x) => n(x, 'Mediendatei', 'Mediendateien'),
     },
     list: (parts) => f.and(parts),

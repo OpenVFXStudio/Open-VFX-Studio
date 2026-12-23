@@ -99,8 +99,9 @@ pub fn mode_for(addon: &Addon, kind: ControlKind) -> Option<String> {
 }
 
 /// Whether `addon` takes a guide of `kind` (Decision 6): an IP-Adapter takes the reference; a ControlNet whose
-/// `modes` include the kind's mode; a single-kind ControlNet whose id, name or class says the kind; a union
-/// ControlNet without `modes` takes pose, depth, edges and soft edges.
+/// `modes` include the kind's mode; a single-kind ControlNet whose id, name or class says the kind; one that
+/// only calls itself a union takes pose, depth, edges and soft edges. A union by its class (`…UnionModel`) that names no
+/// `modes` takes none: it cannot run without one.
 pub fn serves(addon: &Addon, kind: ControlKind) -> bool {
     match (addon.kind, kind) {
         (AddonKind::Ipadapter, ControlKind::Reference) => true,

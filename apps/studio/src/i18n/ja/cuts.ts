@@ -1,9 +1,8 @@
 // Transitions and fades in Japanese (cuts.ts). `title` is the library's name on the narrow left rail, so it is the short word
 // there; everywhere else it is トランジション.
-import type { Partly } from '../waiting'
 import type { cutsEn } from '../cuts'
 
-export const cutsJa: Partly<typeof cutsEn> = {
+export const cutsJa: typeof cutsEn = {
   describeHint: 'どんな動きにするかをエージェントに伝えます',
   title: 'トランジション',
   rail: '切り替え',
@@ -25,7 +24,7 @@ export const cutsJa: Partly<typeof cutsEn> = {
   length: '長さ',
   seconds: '秒',
   place: '位置',
-  align: { end: '編集点の前', center: '編集点の中央', start: '編集点の後' },
+  align: { end: '前', center: '中央', start: '後' },
   sound: '音声もクロスフェード',
   fadeIn: 'フェードイン',
   fadeOut: 'フェードアウト',

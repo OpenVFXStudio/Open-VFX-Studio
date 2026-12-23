@@ -62,7 +62,7 @@ async fn a_format_names_the_file_and_is_kept_for_a_render_taken_up_again() {
     let _held = hold(&core);
     let j = render(
         &core,
-        json!({ "outFile": "a.mp4", "format": "prores", "alpha": true, "quality": "high" }),
+        json!({ "outFile": "a.mp4", "format": "prores", "alpha": true, "quality": "high", "subtitles": true }),
     )
     .await;
     assert!(
@@ -76,7 +76,9 @@ async fn a_format_names_the_file_and_is_kept_for_a_render_taken_up_again() {
         (&list[0]["format"], &list[0]["alpha"]),
         (&json!("prores"), &json!(true))
     );
+    assert_eq!(list[0]["subtitles"], true);
     let plain = list[1].as_object().unwrap();
+    assert!(!plain.contains_key("subtitles"));
     assert!(
         !plain.contains_key("format") && !plain.contains_key("alpha"),
         "written as before: {plain:?}"
@@ -154,6 +156,34 @@ async fn h265_is_offered_and_taken_only_where_a_card_makes_it() {
     assert_eq!(r.json()["error"]["code"], "NoH265");
     assert!(r.text().contains("graphics card"), "{}", r.text());
     assert!(queued(&core).await.is_empty(), "nothing waits to fail");
+}
+
+/// Only a card makes H.265, and it refuses very small pictures: said at once, not after the wait in the queue.
+#[tokio::test]
+async fn h265_of_a_picture_too_small_for_the_card_is_refused_before_it_waits() {
+    let core = Core::boot().await;
+    core.with_project().await;
+    let _held = hold(&core);
+    let small = json!([{ "op": "setProject", "patch": { "width": 64, "height": 36 } }]);
+    let r = core
+        .post("/api/ops", json!({ "ops": small, "actor": human() }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let can = ovs_media::detect_hevc().await.is_ok();
+    let fits = ovs_media::hevc_for(64, 36).await.is_ok();
+    let body = json!({ "outFile": "a.mp4", "format": "h265", "size": 36 });
+    let r = core.post("/api/render", body).await;
+    if fits {
+        assert_eq!(r.status, 200, "{}", r.text());
+        return;
+    }
+    assert_eq!(r.status, 409);
+    let code = if can { "H265TooSmall" } else { "NoH265" };
+    assert_eq!(r.json()["error"]["code"], code);
+    assert!(r.text().contains("h264"), "{}", r.text());
+    assert!(queued(&core).await.is_empty(), "nothing waits to fail");
+    let plain = json!({ "outFile": "a.mp4", "size": 36 });
+    assert_eq!(core.post("/api/render", plain).await.status, 200);
 }
 
 #[tokio::test]

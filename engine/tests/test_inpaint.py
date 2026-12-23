@@ -1,0 +1,40 @@
+"""Object removal: how far a mask grows before the masked part is painted."""
+
+import unittest
+from unittest import mock
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+from ovs_engine.runners import inpaint
+
+
+def masks():
+    """An empty one, one in the middle, one in a corner, two parts far apart, soft edges."""
+    for boxes in ([], [(30, 20, 40, 30)], [(0, 0, 5, 4), (118, 76, 120, 80)], [(10, 10, 12, 60), (100, 5, 110, 9)]):
+        m = np.zeros((80, 120), dtype=np.uint8)
+        for k, (a, b, c, d) in enumerate(boxes):
+            m[b:d, a:c] = 255 - 90 * k
+        yield Image.fromarray(m)
+
+
+class GrownMask(unittest.TestCase):
+    def test_it_grows_as_far_everywhere(self):
+        for m in masks():
+            for by in (0, 1, 8):
+                want = m.filter(ImageFilter.MaxFilter(2 * by + 1)) if by else m
+                self.assertEqual(inpaint.grown(m, by).tobytes(), want.tobytes(), (m.getbbox(), by))
+
+    def test_only_the_masked_part_is_worked_on(self):
+        # On a whole 1080p frame it took a second, more than the painting.
+        m = Image.new("L", (1920, 1080), 0)
+        m.paste(255, (900, 500, 1000, 560))
+        seen = []
+        real = ImageFilter.MaxFilter.filter
+        with mock.patch.object(ImageFilter.MaxFilter, "filter", lambda f, im: seen.append(im.size) or real(f, im)):
+            inpaint.grown(m, 8)
+        self.assertEqual(seen, [(116, 76)])
+
+
+if __name__ == "__main__":
+    unittest.main()

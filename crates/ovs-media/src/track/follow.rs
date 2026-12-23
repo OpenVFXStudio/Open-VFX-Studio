@@ -6,6 +6,7 @@ use std::path::Path;
 use super::fit::{Pair, fit_points, off};
 use super::frames::{grey_frames, small_size};
 use super::{Grey, Motion, Progress};
+use crate::grid::last_frame;
 use crate::{CancellationToken, MediaError, Result, probe};
 
 /// Where the thing is on a frame: its motion from the frame it was pointed at (as [`Motion`]: about the picture's
@@ -23,7 +24,7 @@ pub struct Followed {
     pub at: i64,
     pub first: i64,
     pub steps: Vec<Step>,
-    /// The frames where it was lost, going back and going on: it was asked for there and is not in `steps`.
+    /// The frames where it was lost inside the picture, going back and going on: it was asked for there and is not in `steps`.
     pub lost: (Option<i64>, Option<i64>),
 }
 
@@ -38,8 +39,15 @@ impl Followed {
     }
 
     /// From what was found going back from `at` (nearest first) and going on from it; `None` where it was not seen. What
-    /// ends unseen is cut off, what is unseen in between is filled in.
-    fn of(at: i64, back: Vec<Option<Step>>, on: Vec<Option<Step>>, asked: (i64, i64)) -> Followed {
+    /// ends unseen is cut off, or goes on out of the picture when it was leaving it ([`Shown::leaving`]); what is unseen
+    /// in between is filled in.
+    pub(super) fn of(
+        at: i64,
+        back: Vec<Option<Step>>,
+        on: Vec<Option<Step>>,
+        shown: &Shown,
+        asked: (i64, i64),
+    ) -> Followed {
         let seen = |v: Vec<Option<Step>>| {
             let mut v = v;
             while v.last().is_some_and(Option::is_none) {
@@ -48,8 +56,7 @@ impl Followed {
             v
         };
         let (back, on) = (seen(back), seen(on));
-        let first = at - back.len() as i64;
-        let end = at + 1 + on.len() as i64;
+        let before = back.len() as i64;
         let start = Step {
             motion: Motion::STILL,
             sure: 1.0,
@@ -58,10 +65,29 @@ impl Followed {
             .chain([Some(start)])
             .chain(on)
             .collect();
+        let mut steps = bridged(&raw, shown);
+        let mut first = at - before;
+        let mut end = first + steps.len() as i64;
+        let gone = |run: &[Option<Step>], frames: i64| {
+            let frames = usize::try_from(frames).ok().filter(|n| *n > 0)?;
+            let on = shown.onward(&shown.leaving(run)?, frames);
+            Some(on.into_iter().map(unseen))
+        };
+        let (forth, mut back) = (raw.clone(), raw);
+        if let Some(more) = gone(&forth, asked.1 - end) {
+            steps.extend(more);
+            end = asked.1;
+        }
+        back.reverse();
+        if let Some(more) = gone(&back, first - asked.0) {
+            let more: Vec<Step> = more.collect();
+            steps.splice(0..0, more.into_iter().rev());
+            first = asked.0;
+        }
         Followed {
             at,
             first,
-            steps: bridged(&raw),
+            steps,
             lost: (
                 (first > asked.0).then_some(first - 1),
                 (end < asked.1).then_some(end),
@@ -70,8 +96,134 @@ impl Followed {
     }
 }
 
-/// Every gap filled in a straight line from its neighbours; the ends are seen.
-fn bridged(raw: &[Option<Step>]) -> Vec<Step> {
+/// The picture and the thing's box in it on the frame it was pointed at; lengths as [`Motion`]'s.
+pub(super) struct Shown {
+    /// Left, top, right, bottom.
+    area: [f64; 4],
+    /// Half the picture's height over its width.
+    half: f64,
+}
+
+/// The last movement: from where, and how far a frame.
+struct Going {
+    last: Motion,
+    by: (f64, f64),
+}
+
+/// The last movement is taken over so many frames.
+const LAST: usize = 8;
+/// It leaves the picture when its box is over an edge within so many frames,
+const SOON: f64 = 3.0;
+/// and wholly beyond that edge within so many: what stands cut by an edge and only sways does not leave by it.
+const GONE: f64 = 120.0;
+/// So far beyond the edge (in widths of the picture) it stops: whatever was put beside it is outside then too.
+const FAR: f64 = 1.0;
+
+fn unseen(motion: Motion) -> Step {
+    Step { motion, sure: 0.0 }
+}
+
+impl Shown {
+    /// `area` in 0..1 of the picture, `tall` its height over its width.
+    pub(super) fn new([l, t, r, b]: [f64; 4], tall: f64) -> Shown {
+        Shown {
+            area: [l - 0.5, (t - 0.5) * tall, r - 0.5, (b - 0.5) * tall],
+            half: tall / 2.0,
+        }
+    }
+
+    fn middle(&self, m: &Motion) -> (f64, f64) {
+        let [l, t, r, b] = self.area;
+        m.apply(((l + r) / 2.0, (t + b) / 2.0))
+    }
+
+    /// For the left, upper, right and lower edge: how far the box's nearer and its farther side are beyond it.
+    fn beyond(&self, m: &Motion) -> [(f64, f64); 4] {
+        let [l, t, r, b] = self.area;
+        let corners = [(l, t), (r, t), (l, b), (r, b)].map(|p| m.apply(p));
+        let (mut lo, mut hi) = (corners[0], corners[0]);
+        for (x, y) in corners {
+            lo = (lo.0.min(x), lo.1.min(y));
+            hi = (hi.0.max(x), hi.1.max(y));
+        }
+        let h = self.half;
+        [
+            (-0.5 - lo.0, -0.5 - hi.0),
+            (-h - lo.1, -h - hi.1),
+            (hi.0 - 0.5, lo.0 - 0.5),
+            (hi.1 - h, lo.1 - h),
+        ]
+    }
+
+    /// How far the whole box is outside the picture; nothing or less: some of it is inside.
+    fn outside(&self, m: &Motion) -> f64 {
+        self.beyond(m).iter().fold(f64::MIN, |o, e| o.max(e.1))
+    }
+
+    /// The last movement of a run that ends seen, when it takes the thing out of the picture.
+    fn leaving(&self, run: &[Option<Step>]) -> Option<Going> {
+        let seen: Vec<Motion> = (run.iter().rev())
+            .map_while(|s| s.map(|s| s.motion))
+            .take(LAST + 1)
+            .collect();
+        let (last, from) = (*seen.first()?, seen.last()?);
+        let frames = seen.len() as f64 - 1.0;
+        if frames < 1.0 {
+            return None;
+        }
+        let (a, b) = (self.middle(from), self.middle(&last));
+        let by = ((b.0 - a.0) / frames, (b.1 - a.1) / frames);
+        let out = [-by.0, -by.1, by.0, by.1];
+        (self.beyond(&last).iter().zip(out))
+            .any(|((near, far), v)| v > 0.0 && near + v * SOON > 0.0 && far + v * GONE > 0.0)
+            .then_some(Going { last, by })
+    }
+
+    /// Where it is on the next `frames` frames when it goes on like that.
+    fn onward(&self, going: &Going, frames: usize) -> Vec<Motion> {
+        let step = Motion {
+            x: going.by.0,
+            y: going.by.1,
+            ..Motion::STILL
+        };
+        let mut m = going.last;
+        (0..frames)
+            .map(|_| {
+                if self.outside(&m) < FAR {
+                    m = m.then(&step);
+                }
+                m
+            })
+            .collect()
+    }
+
+    /// Its way through a gap of `frames` frames that it spent outside the picture: out as it left before the gap, and in as it
+    /// came after it. `None` when it was not outside.
+    fn away(
+        &self,
+        before: &[Option<Step>],
+        after: &[Option<Step>],
+        frames: usize,
+    ) -> Option<Vec<Motion>> {
+        let out = self.onward(&self.leaving(before)?, frames);
+        let back: Vec<Option<Step>> = after.iter().rev().copied().collect();
+        let Some(came) = self.leaving(&back) else {
+            // Found again inside only: outside until then.
+            return (self.outside(out.last()?) > 0.0).then_some(out);
+        };
+        let mut way = self.onward(&came, frames);
+        way.reverse();
+        let turn = (0..frames).find(|&k| self.outside(&way[k]) <= self.outside(&out[k]))?;
+        if self.outside(&way[turn]) <= 0.0 || self.outside(&out[turn]) <= 0.0 {
+            return None;
+        }
+        way[..turn].copy_from_slice(&out[..turn]);
+        Some(way)
+    }
+}
+
+/// Every gap filled: outside the picture when it left it, else in a straight line from its neighbours; the ends are seen.
+fn bridged(raw: &[Option<Step>], shown: &Shown) -> Vec<Step> {
     let mut out: Vec<Step> = Vec::with_capacity(raw.len());
     let mut k = 0;
     while k < raw.len() {
@@ -84,20 +236,22 @@ fn bridged(raw: &[Option<Step>]) -> Vec<Step> {
         let (Some(a), Some(j)) = (out.last().copied(), next) else {
             break;
         };
+        if let Some(way) = shown.away(&raw[..k], &raw[j..], j - k) {
+            out.extend(way.into_iter().map(unseen));
+            k = j;
+            continue;
+        }
         let b = raw[j].map_or(a.motion, |s| s.motion);
         let gap = (j - k + 1) as f64;
         for i in k..j {
             let t = (i - k + 1) as f64 / gap;
             let mix = |p: f64, q: f64| p + (q - p) * t;
-            out.push(Step {
-                motion: Motion {
-                    x: mix(a.motion.x, b.x),
-                    y: mix(a.motion.y, b.y),
-                    turn: mix(a.motion.turn, b.turn),
-                    size: mix(a.motion.size.ln(), b.size.ln()).exp(),
-                },
-                sure: 0.0,
-            });
+            out.push(unseen(Motion {
+                x: mix(a.motion.x, b.x),
+                y: mix(a.motion.y, b.y),
+                turn: mix(a.motion.turn, b.turn),
+                size: mix(a.motion.size.ln(), b.size.ln()).exp(),
+            }));
         }
         k = j;
     }
@@ -107,7 +261,7 @@ fn bridged(raw: &[Option<Step>]) -> Vec<Step> {
 /// Points agree when they are this near, in measured pixels.
 const NEAR: f64 = 0.8;
 /// Fewer agreeing places than this, or than this share of them, is not the thing any more.
-const FEWEST: usize = 4;
+pub(super) const FEWEST: usize = 4;
 const SHARE: f64 = 0.3;
 /// A place that went another way on so many frames running counts no more until it goes along again: it lies on the
 /// thing's edge and shows what is behind it, or something stands before it.
@@ -360,13 +514,12 @@ const BACK: i64 = 120;
 /// Follows an area of frame `at` both ways. `None` when it has nothing to hold on to (a flat wall, one straight edge).
 pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
     let info = probe(req.src).await?;
-    let (Some(w), Some(h)) = (info.width, info.height) else {
+    let Some((w, h)) = info.shown() else {
         return Err(MediaError::Invalid(format!(
             "{} has no picture",
             req.src.display()
         )));
     };
-    let (w, h) = if info.turned { (h, w) } else { (w, h) };
     let small = small_size(w, h);
     let scale = Scale {
         w: f64::from(small.0),
@@ -383,7 +536,11 @@ pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
     let (x0, x1) = side(req.area[0], req.area[2], scale.w);
     let (y0, y1) = side(req.area[1], req.area[3], scale.h);
     let area = [x0, y0, x1, y1];
-    let (from, to) = (req.range.0.max(0).min(req.at), req.range.1.max(req.at + 1));
+    // After the last picture (the file's sound goes on) that one stands still, and what is followed with it.
+    let pictures = (info.pictures_end).map_or(i64::MAX, |end| last_frame(end, req.fps) + 1);
+    let at = req.at.min(pictures - 1);
+    let (from, asked) = (req.range.0.max(0).min(at), req.range.1.max(req.at + 1));
+    let to = asked.min(pictures);
     let total = (to - from).max(1) as f64;
     let may_hide = (HIDDEN_SEC * req.fps).round() as usize;
     let grey = move |b: &[u8]| Grey::new(small.0 as usize, small.1 as usize, b);
@@ -404,7 +561,7 @@ pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
         following: None,
         found: vec![],
     };
-    let (at, progress) = (req.at, req.progress.clone());
+    let progress = req.progress.clone();
     let each = move |s: &mut Ahead, k: i64, bytes: Vec<u8>| {
         if k == at {
             s.following = Following::new(scale, area, grey(&bytes), may_hide);
@@ -483,126 +640,16 @@ pub async fn follow_area(req: FollowReq<'_>) -> Result<Option<Followed>> {
         end = a;
         told(to - end);
     }
-    Ok(Some(Followed::of(at, back, on, (from, to))))
-}
-
-/// A point a model gave back: where it is (0..1 of the picture) and whether it is seen.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Seen {
-    pub x: f64,
-    pub y: f64,
-    pub seen: bool,
-}
-
-/// The way most of the points agree on. `frames[k]` has every point on frame `first + k`, in one order; `at` is the
-/// frame they started on, `tall` the picture's height over its width. `None` when they agree on nothing there.
-pub fn follow_points(
-    at: i64,
-    first: i64,
-    frames: &[Vec<Seen>],
-    tall: f64,
-    asked: (i64, i64),
-) -> Option<Followed> {
-    let share = |p: &Seen| (p.x - 0.5, (p.y - 0.5) * tall);
-    let k = usize::try_from(at - first).ok()?;
-    let start = frames.get(k)?;
-    let known: Vec<(f64, f64)> = start.iter().filter(|p| p.seen).map(share).collect();
-    if known.is_empty() {
-        return None;
+    let shown = Shown::new(
+        [x0 / scale.w, y0 / scale.h, x1 / scale.w, y1 / scale.h],
+        scale.tall,
+    );
+    let mut path = Followed::of(at, back, on, &shown, (from, to));
+    if path.end() == to
+        && let Some(last) = path.steps.last().copied()
+    {
+        let more = (asked - to) as usize;
+        path.steps.extend(std::iter::repeat_n(last, more));
     }
-    // Points agree within a seventh of the thing's own reach: an arm may swing, the thing still goes one way.
-    let n = known.len() as f64;
-    let mid = known
-        .iter()
-        .fold((0.0, 0.0), |m, p| (m.0 + p.0 / n, m.1 + p.1 / n));
-    let reach = known
-        .iter()
-        .map(|p| (p.0 - mid.0).hypot(p.1 - mid.1))
-        .sum::<f64>()
-        / n;
-    let near = (reach / 7.0).max(0.002);
-    let need = (known.len() / 5).max(FEWEST.min(known.len()));
-    let step = |f: &Vec<Seen>| -> Option<Step> {
-        let pairs: Vec<Pair> = (start.iter().zip(f))
-            .filter(|(a, b)| a.seen && b.seen)
-            .map(|(a, b)| (share(a), share(b)))
-            .collect();
-        if pairs.len() < need {
-            return None;
-        }
-        let fit = fit_points(&pairs, near)?;
-        (fit.agree >= need).then_some(Step {
-            motion: fit.motion,
-            sure: fit.agree as f64 / known.len() as f64,
-        })
-    };
-    let back = frames[..k].iter().rev().map(step).collect();
-    let on = frames[k + 1..].iter().map(step).collect();
-    Some(Followed::of(at, back, on, asked))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn went(x: f64, y: f64, turn: f64, size: f64) -> Motion {
-        Motion { x, y, turn, size }
-    }
-
-    fn cloud(m: &Motion, hidden: usize) -> Vec<Seen> {
-        (0..20)
-            .map(|i| {
-                let p = ((i % 5) as f64 * 0.02 - 0.2, (i / 5) as f64 * 0.02);
-                // The last two stay behind: they were on the wall, not on the thing.
-                let (x, y) = if i >= 18 { p } else { m.apply(p) };
-                Seen {
-                    x: x + 0.5,
-                    y: y / 0.5625 + 0.5,
-                    seen: i >= hidden,
-                }
-            })
-            .collect()
-    }
-
-    #[test]
-    fn points_give_the_way_most_of_them_went_through_a_gap() {
-        let true_way: Vec<Motion> = (0..6)
-            .map(|k| {
-                went(
-                    0.02 * k as f64,
-                    -0.01 * k as f64,
-                    0.01 * k as f64,
-                    1.0 + 0.02 * k as f64,
-                )
-            })
-            .collect();
-        let start = true_way[2];
-        let frames: Vec<Vec<Seen>> = (true_way.iter().enumerate())
-            // Wholly hidden on frame 13, and on the last.
-            .map(|(k, m)| cloud(m, if k == 3 || k == 5 { 20 } else { 0 }))
-            .collect();
-        let f = follow_points(12, 10, &frames, 0.5625, (10, 16)).unwrap();
-        assert_eq!((f.first, f.end(), f.lost), (10, 15, (None, Some(15))));
-        assert_eq!(f.step(12).unwrap().motion, Motion::STILL);
-        assert_eq!(f.step(13).unwrap().sure, 0.0);
-        let p = (0.03, 0.02);
-        for k in [0usize, 1, 3, 4] {
-            let is = f.step(10 + k as i64).unwrap().motion.apply(start.apply(p));
-            let should = true_way[k].apply(p);
-            assert!(
-                (is.0 - should.0).hypot(is.1 - should.1) < 1.5e-3,
-                "frame {k}: {is:?} for {should:?}"
-            );
-        }
-        assert_eq!(f.step(15), None);
-    }
-
-    #[test]
-    fn no_seen_points_are_no_way() {
-        assert_eq!(
-            follow_points(0, 0, &[cloud(&Motion::STILL, 20)], 0.5, (0, 1)),
-            None
-        );
-        assert_eq!(follow_points(5, 0, &[], 0.5, (0, 9)), None);
-    }
+    Ok(Some(path))
 }

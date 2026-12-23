@@ -10,30 +10,48 @@ use ovs_core::models::{collection, registry};
 use serde_json::{Value, json};
 
 use crate::common::Tmp;
-use crate::model_move::{moved, put};
+use crate::model_move::{files, moved, put};
 use crate::models::{Setup, job_done, setup_with, sha, system, test_key};
 
-const URL: &str = "https://models.test";
+pub(crate) const URL: &str = "https://models.test";
 const DAY: i64 = 24 * 3600 * 1000;
 
 /// The site: files by path, how many were asked for, and whether it is down.
 #[derive(Default)]
-struct Site {
+pub(crate) struct Site {
     files: Mutex<HashMap<String, Vec<u8>>>,
     asked: AtomicUsize,
 }
 impl ovs_core::agent_install::Fetch for Site {
     fn get(&self, url: &str) -> std::io::Result<Vec<u8>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        // Hugging Face, for the check of a folder: the fake engine downloads this one file or nothing.
+        if let Some(rev) = url.strip_prefix("https://huggingface.co/api/models/") {
+            let rev = rev.split("/revision/").nth(1).unwrap_or_default();
+            let of = json!({"sha": rev.split('?').next(), "siblings": [
+                {"rfilename": "config.json", "size": 2, "blobId": "9e26dfeeb6e641a33dae4961196235bdb965b21b"}
+            ]});
+            return Ok(serde_json::to_vec(&of).unwrap());
+        }
         url.strip_prefix(URL)
+            .or_else(|| url.strip_prefix("https://github.com"))
             .and_then(|p| self.files.lock().unwrap().get(p).cloned())
             .ok_or_else(|| std::io::Error::other("404"))
     }
 }
 
 impl Site {
+    /// The file of a release: `path` is what follows `https://github.com`. After [`publish`](Self::publish), which clears.
+    pub(crate) fn put(&self, path: &str, bytes: &[u8]) {
+        self.files.lock().unwrap().insert(path.into(), bytes.into());
+    }
+
+    pub(crate) fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+
     /// Publishes `entries` (each its files by name) as the list made on `day`, with `more` in the index.
-    fn publish(&self, day: &str, entries: &[Vec<(&str, String)>], more: Value) {
+    pub(crate) fn publish(&self, day: &str, entries: &[Vec<(&str, String)>], more: Value) {
         use ed25519_dalek::Signer;
         let mut files = self.files.lock().unwrap();
         files.clear();
@@ -65,7 +83,7 @@ impl Site {
 }
 
 /// An entry with an adapter and a lock of its own; `over` changes its recipe.
-fn entry(id: &str, over: Value) -> Vec<(&'static str, String)> {
+pub(crate) fn entry(id: &str, over: Value) -> Vec<(&'static str, String)> {
     let mut r = json!({
         "id": id, "name": format!("{id} of the collection"), "kind": "audio", "capabilities": ["clean-sound"], "license": "MIT",
         "commercial": true, "vramGb": 8, "diskGb": 3, "python": {"packages": ["numpy"], "lock": "lock.txt"},
@@ -99,19 +117,21 @@ fn not_tried() -> Value {
     json!({"builds": {"nvidia": {"state": "not-tried"}, "cpu": {"state": "not-tried"}}})
 }
 
-async fn start() -> (Setup, Arc<Site>) {
+pub(crate) async fn start() -> (Setup, Arc<Site>) {
     let site = Arc::new(Site::default());
     let s = setup_with(site.clone()).await;
+    s.models
+        .use_registry_key(test_key().verifying_key().to_bytes());
     s.models
         .set_system_for_tests(Some(system(24.0, 64.0, 500.0)));
     (s, site)
 }
 
-async fn refresh(s: &Setup) -> Result<usize, String> {
+pub(crate) async fn refresh(s: &Setup) -> Result<usize, String> {
     registry::refresh_with_key(&s.models, URL, &test_key().verifying_key().to_bytes()).await
 }
 
-async fn install(s: &Setup, id: &str, body: Value) -> Value {
+pub(crate) async fn install(s: &Setup, id: &str, body: Value) -> Value {
     let r = s
         .core
         .api("POST", &format!("/api/models/{id}/install"), Some(body))
@@ -122,7 +142,7 @@ async fn install(s: &Setup, id: &str, body: Value) -> Value {
     job_done(&s.core, r.json()["id"].as_str().unwrap()).await
 }
 
-async fn remove(s: &Setup, id: &str) {
+pub(crate) async fn remove(s: &Setup, id: &str) {
     let r = s
         .core
         .api("DELETE", &format!("/api/models/{id}"), None)
@@ -130,7 +150,7 @@ async fn remove(s: &Setup, id: &str) {
     assert_eq!(r.status, 200, "{}", r.text());
 }
 
-async fn card(s: &Setup, id: &str) -> Option<Value> {
+pub(crate) async fn card(s: &Setup, id: &str) -> Option<Value> {
     let v = s
         .core
         .api("GET", "/api/models/store?noHf=1", None)
@@ -257,12 +277,23 @@ async fn a_withdrawn_entry_is_said_and_not_installed() {
     refresh(&s).await.unwrap();
     install(&s, "ovs.cleaner", json!({})).await;
     let gone = json!({"withdrawn": [{"id": "cleaner", "why": "It cuts words.", "date": "2026-12-21"}, {"id": "other", "why": "Licence."}]});
-    site.publish("21", &[], gone);
+    site.publish("21", &[], gone.clone());
     refresh(&s).await.unwrap();
     // Installed: it stays, and says so. Not installed: it is gone.
     let c = card(&s, "ovs.cleaner").await.unwrap();
     assert_eq!(c["collection"]["withdrawn"]["why"], "It cuts words.");
     assert!(card(&s, "ovs.other").await.is_none());
+    let from = || {
+        let sizes = ovs_core::models::storage::measure(&s.models);
+        let row = sizes.rows.into_iter().find(|r| r.id == "ovs.cleaner");
+        serde_json::to_value(row.unwrap()).unwrap()["from"].clone()
+    };
+    assert_eq!(from(), "takenBack", "removing it is final");
+    site.publish("22", &both, json!({"withdrawn": []}));
+    refresh(&s).await.unwrap();
+    assert_eq!(from(), Value::Null, "its own Python makes it no agent's");
+    site.publish("23", &[], gone);
+    refresh(&s).await.unwrap();
     remove(&s, "ovs.cleaner").await;
     assert!(card(&s, "ovs.cleaner").await.is_none());
 }
@@ -351,6 +382,66 @@ async fn a_failed_update_leaves_the_old_version_working() {
             .join("ovs.cleaner.next")
             .exists()
     );
+}
+
+/// Old and new lie side by side until the switch, so all the new version brings has to fit: its files where the models
+/// are, its Python in the home. The files it shares with the old one are here already.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_that_does_not_fit_is_refused_and_changes_nothing() {
+    let (s, site) = start().await;
+    let python = json!({"packages": ["numpy"], "lock": "lock.txt", "torch": true});
+    let v1 = entry("cleaner", json!({ "python": python }));
+    site.publish("20", std::slice::from_ref(&v1), json!({}));
+    refresh(&s).await.unwrap();
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    // The Python all models share is no help to one with its own.
+    let shared = ovs_core::models::Paths::python_in(&s.models.paths.env());
+    std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
+    std::fs::write(shared, "").unwrap();
+    let torch = "torch torchvision";
+    std::fs::write(s.models.paths.env().join(".ovs-torch"), torch).unwrap();
+
+    let files = json!([{"repo": "acme/big", "revision": "e".repeat(40), "allow": ["big.safetensors"], "sha256": {"big.safetensors": "f".repeat(64)}}]);
+    let v2 = entry("cleaner", json!({ "python": python, "files": files }));
+    site.publish("21", &[v2], json!({}));
+    refresh(&s).await.unwrap();
+    let free = |gb: f64| s.models.set_system_for_tests(Some(system(24.0, 64.0, gb)));
+    let update = || install(&s, "ovs.cleaner", json!({"update": true}));
+    // 3 GB of files and 3.5 GB of Python on one drive.
+    free(7.0);
+    let e = update().await["error"].clone();
+    assert_eq!(e["code"], "NotEnoughDisk", "{e}");
+    assert_eq!(e["needGb"], 6.5, "{e}");
+    assert_eq!(e["python"], false);
+    let r = s.models.recipe("ovs.cleaner").unwrap();
+    assert_eq!(r.files[0].revision, Some("a".repeat(40)), "the old one");
+    assert!(!s.models.paths.envs().join("ovs.cleaner.next").exists());
+    let c = card(&s, "ovs.cleaner").await.unwrap();
+    assert_eq!(c["collection"]["newer"], true, "it still waits: {c}");
+
+    // The same files, another adapter: only the Python is new.
+    let mut words = v1.clone();
+    words[1].1 = "def generate(i, o, r): return 2".into();
+    site.publish("22", &[words], json!({}));
+    refresh(&s).await.unwrap();
+    free(3.0);
+    assert_eq!(update().await["error"]["needGb"], 3.5);
+    free(4.0);
+    let done = update().await;
+    assert_eq!(done["state"], "done", "{done}");
+
+    // The models on another drive: the Python counts at the home, not there.
+    let elsewhere = Tmp::new("ovs-models-");
+    moved(&s.models.paths.home, &elsewhere.path().join("ovs-models"));
+    let v4 = entry("cleaner", json!({ "python": python, "files": files }));
+    site.publish("23", &[v4], json!({}));
+    refresh(&s).await.unwrap();
+    free(3.0);
+    assert_eq!(update().await["error"]["needGb"], 3.0);
+    free(4.0);
+    let done = update().await;
+    assert_eq!(done["state"], "done", "{done}");
 }
 
 /// The case of pro-track: the user's agent made "alltracker" before the collection had one. Each keeps its id, folder,
@@ -474,6 +565,536 @@ async fn an_entry_follows_the_models_to_another_folder() {
     assert!(!paths.model_env("ovs.cleaner").exists());
     // Offered again, as the list has it now.
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "three");
+}
+
+/// `cleaner` with this adapter and this repository, as the list of `day`.
+fn cleaner(site: &Site, day: &str, adapter: &str, repo: &str) {
+    let file = json!({"repo": repo, "revision": "a".repeat(40), "allow": ["big.safetensors"]});
+    let mut e = entry("cleaner", json!({ "files": [file] }));
+    e[1].1 = adapter.into();
+    let mut other = entry("other", json!({"license": "Other"}));
+    other[1].1 = "other".into();
+    site.publish(day, &[e, other], json!({}));
+}
+
+async fn folder_button(s: &Setup, what: &str, body: Value) {
+    let r = s
+        .core
+        .api("POST", &format!("/api/models/folder/{what}"), Some(body))
+        .await;
+    assert_eq!(r.status, 200, "{what}: {}", r.text());
+}
+
+/// The drive is away, the person goes back to the usual folder, the list changes, and the drive comes back: the model
+/// there runs with the files it was installed with, its downloads are known, and the newer version waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_on_a_drive_that_was_away_comes_back_with_its_own_version() {
+    let (s, site) = start().await;
+    let paths = &s.models.paths;
+    cleaner(&site, "20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    install(&s, "ovs.other", json!({})).await;
+    put(&paths.repo_dir("acme/big").join("refs/main"), b"a");
+    let t = Tmp::new("ovs-다른 drive-");
+    let (to, away) = (t.path().join("ovs-models"), t.path().join("away"));
+    moved(&paths.home, &to);
+    ovs_core::models::folder_move::keep_left(&paths.home).unwrap();
+    // Old ones: the usual folder is empty when the person goes back to it.
+    std::fs::remove_dir_all(paths.home.join("models")).unwrap();
+    let recipe = paths.registry_recipes().join("cleaner");
+    let adapter = || std::fs::read_to_string(recipe.join("adapter.py")).unwrap_or_default();
+    let env = paths.model_env("ovs.cleaner");
+    std::fs::write(env.join("one"), "").unwrap();
+    for (day, change) in [("21", "changed"), ("22", "dropped"), ("23", "installed")] {
+        std::fs::rename(&to, &away).unwrap();
+        folder_button(&s, "usual", json!({})).await;
+        if change == "dropped" {
+            site.publish(day, &[], json!({}));
+        } else {
+            cleaner(&site, day, "two", "acme/next");
+        }
+        refresh(&s).await.unwrap();
+        assert_eq!(adapter(), if change == "dropped" { "" } else { "two" });
+        if change == "installed" {
+            // The newer one in the usual folder too, with its own packages.
+            let done = install(&s, "ovs.cleaner", json!({})).await;
+            assert_eq!(done["state"], "done", "{done}");
+        }
+        std::fs::rename(&away, &to).unwrap();
+        folder_button(&s, "use", json!({ "folder": to })).await;
+        assert_eq!(adapter(), "one", "{change}");
+        let c = card(&s, "ovs.cleaner").await.unwrap();
+        let newer = &c["collection"]["newer"];
+        assert_eq!(newer == true, change != "dropped", "{change}: {c}");
+        // Never with another version's packages.
+        assert_eq!(s.models.installed("ovs.cleaner"), change != "installed");
+        assert_eq!(env.join("one").exists(), change != "installed");
+    }
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    // Another model with the same download is removed: this one's stays.
+    remove(&s, "ovs.other").await;
+    let hub = to.join("hf/hub/models--acme--big");
+    assert!(hub.is_dir());
+    // The person takes the newer version: what is kept beside it is that one's.
+    let done = install(&s, "ovs.cleaner", json!({"update": true})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let kept = || {
+        let all = std::fs::read_dir(to.join("installed")).unwrap().flatten();
+        let mut l: Vec<PathBuf> = all.map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        l.sort();
+        l
+    };
+    assert_eq!(kept().len(), 1, "{:?}", kept());
+    let text = std::fs::read_to_string(kept()[0].join("adapter.py")).unwrap();
+    assert_eq!((text.as_str(), adapter().as_str()), ("two", "two"));
+    remove(&s, "ovs.cleaner").await;
+    assert!(kept().is_empty());
+}
+
+/// What the name of the folder beside the marker is made of, worked out here on its own.
+fn digest_of(id: &str, dir: &std::path::Path) -> String {
+    use sha2::Digest;
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with("index.json"))
+        .collect();
+    names.sort();
+    let mut all = id.as_bytes().to_vec();
+    for n in names {
+        all.push(0);
+        all.extend(n.as_bytes());
+        all.push(0);
+        all.extend(sha2::Sha256::digest(std::fs::read(dir.join(&n)).unwrap()));
+    }
+    sha(&all)
+}
+
+/// A folder may come from anybody. What is in it is used as a recipe only when the collection signed just that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_somebody_hands_over_brings_in_no_unchecked_code() {
+    use ed25519_dalek::Signer;
+    let (s, site) = start().await;
+    cleaner(&site, "20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    let home = &s.models.paths.home;
+    let t = Tmp::new("ovs-handed-");
+    let from = t.path().join("from");
+    moved(home, &from);
+    // They do not use it any more.
+    std::fs::remove_file(home.join("models-folder.json")).unwrap();
+    for case in [
+        "as it was",
+        "changed",
+        "changed, and named so",
+        "one more file",
+        "another signature",
+        "a list of their own",
+        "no list",
+        "another id",
+        "a link",
+        "withdrawn",
+        "older than the list here",
+        "of a list that is here in a newer version",
+        "newer than the version here",
+    ] {
+        let (b, theirs) = start().await;
+        let to = t.path().join(case.replace(' ', "-"));
+        for (rel, bytes) in files(&from) {
+            put(&to.join(rel), &bytes);
+        }
+        let installed = to.join("installed");
+        let marker = installed.join("ovs.cleaner.json");
+        let v: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+        let dir = installed.join(format!(
+            "ovs.cleaner@{}",
+            &v["list"].as_str().unwrap()[..16]
+        ));
+        assert_eq!(v["list"], digest_of("cleaner", &dir));
+        // The marker and the folder's name fit what is in it now.
+        let named_so = |id: &str| {
+            let d = digest_of(id.strip_prefix("ovs.").unwrap_or(id), &dir);
+            let mut v = v.clone();
+            v["list"] = json!(d);
+            v["id"] = json!(id);
+            std::fs::rename(&dir, installed.join(format!("{id}@{}", &d[..16]))).unwrap();
+            std::fs::remove_file(&marker).unwrap();
+            put(
+                &installed.join(format!("{id}.json")),
+                v.to_string().as_bytes(),
+            );
+        };
+        let bad = b"import os".as_slice();
+        let sign = |key: [u8; 32]| {
+            let index = std::fs::read(dir.join("index.json")).unwrap();
+            let sig = ed25519_dalek::SigningKey::from_bytes(&key).sign(&index);
+            let hex: String = sig.to_bytes().iter().map(|x| format!("{x:02x}")).collect();
+            std::fs::write(dir.join("index.json.sig"), hex).unwrap();
+        };
+        match case {
+            "changed" => std::fs::write(dir.join("adapter.py"), bad).unwrap(),
+            "changed, and named so" => {
+                std::fs::write(dir.join("adapter.py"), bad).unwrap();
+                named_so("ovs.cleaner");
+            }
+            "one more file" => {
+                std::fs::write(dir.join("adapter-mac.py"), bad).unwrap();
+                named_so("ovs.cleaner");
+            }
+            "another signature" => sign([9; 32]),
+            "a list of their own" => {
+                let index = std::fs::read_to_string(dir.join("index.json")).unwrap();
+                let old = sha(&std::fs::read(dir.join("adapter.py")).unwrap());
+                std::fs::write(dir.join("adapter.py"), bad).unwrap();
+                std::fs::write(dir.join("index.json"), index.replace(&old, &sha(bad))).unwrap();
+                sign([9; 32]);
+                named_so("ovs.cleaner");
+            }
+            "no list" => std::fs::remove_file(dir.join("index.json.sig")).unwrap(),
+            "another id" => named_so("cleaner"),
+            "a link" => {
+                let real = t.path().join("real.py");
+                std::fs::rename(dir.join("adapter.py"), &real).unwrap();
+                #[cfg(windows)]
+                let made = std::os::windows::fs::symlink_file(&real, dir.join("adapter.py"));
+                #[cfg(not(windows))]
+                let made = std::os::unix::fs::symlink(&real, dir.join("adapter.py"));
+                if made.is_err() {
+                    eprintln!("skipped: no links here");
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        // The list this home has: it does not name the entry, and is older than the one that came with the folder.
+        match case {
+            "as it was" => {}
+            "withdrawn" => {
+                let gone = json!({"withdrawn": [{"id": "cleaner", "why": "It cuts words."}]});
+                theirs.publish("19", &[], gone);
+            }
+            "older than the list here" => theirs.publish("21", &[], json!({})),
+            "of a list that is here in a newer version" => {
+                cleaner(&theirs, "21", "two", "acme/big")
+            }
+            "newer than the version here" => cleaner(&theirs, "19", "two", "acme/big"),
+            _ => theirs.publish("19", &[], json!({})),
+        }
+        if case != "as it was" {
+            refresh(&b).await.unwrap();
+        }
+        // A model somebody's agent made is a marker, whatever stands beside it.
+        put(&installed.join("mine.json"), br#"{"id":"mine","files":[]}"#);
+        let paths = &b.models.paths;
+        let alone = ovs_core::models::folder::alone(&paths.home)
+            .unwrap()
+            .unwrap();
+        ovs_core::models::folder_move::adopt(&paths.home, &to, &alone).unwrap();
+        ovs_core::models::kept::bring_back(&b.models);
+        drop(alone);
+        let recipes = paths.registry_recipes();
+        let here = || -> Vec<PathBuf> {
+            let all = std::fs::read_dir(&recipes).into_iter().flatten().flatten();
+            all.map(|e| e.path()).collect()
+        };
+        let adapter = || std::fs::read_to_string(recipes.join("cleaner/adapter.py")).unwrap();
+        if case == "as it was" {
+            // This home knows of no list, so not of a withdrawal either: it waits for one.
+            assert!(here().is_empty() && b.models.recipe("ovs.cleaner").is_none());
+            theirs.publish("19", &[], json!({}));
+            refresh(&b).await.unwrap();
+            assert_eq!(here(), [recipes.join("cleaner")]);
+            assert_eq!(adapter(), "one");
+            let c = card(&b, "ovs.cleaner").await.unwrap();
+            assert_ne!(
+                c["verdict"]["status"], "ready",
+                "its Python is not here: {c}"
+            );
+            assert_eq!(c["unchecked"], true, "{c}");
+            let done = install(&b, "ovs.cleaner", json!({})).await;
+            assert_eq!(done["state"], "done", "{done}");
+            assert!(b.models.installed("ovs.cleaner"));
+        } else if case.contains("version") {
+            // The version here stays and is offered, whichever is older; the other is never a step on the way.
+            assert_eq!(adapter(), "two");
+            assert!(!b.models.installed("ovs.cleaner"));
+            cleaner(&theirs, "22", "three", "acme/big");
+            refresh(&b).await.unwrap();
+            assert_eq!(
+                adapter(),
+                "three",
+                "nothing is installed that would keep the old one"
+            );
+            let done = install(&b, "ovs.cleaner", json!({})).await;
+            assert_eq!(done["state"], "done", "{done}");
+            assert!(b.models.installed("ovs.cleaner"));
+            assert_eq!(adapter(), "three");
+        } else {
+            let here = here();
+            assert!(here.is_empty(), "{case}: {here:?}");
+            assert!(b.models.recipe("ovs.cleaner").is_none(), "{case}");
+        }
+        assert!(b.models.recipe("mine").is_none());
+    }
+}
+
+/// An install that did not end leaves packages of no version: the model of the folder does not run with them.
+#[tokio::test(flavor = "multi_thread")]
+async fn half_installed_packages_are_no_versions() {
+    let (s, site) = start().await;
+    let paths = &s.models.paths;
+    cleaner(&site, "20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.cleaner", json!({})).await;
+    assert!(s.models.installed("ovs.cleaner"));
+    let t = Tmp::new("ovs-drive-");
+    let (to, away) = (t.path().join("ovs-models"), t.path().join("away"));
+    moved(&paths.home, &to);
+    ovs_core::models::folder_move::keep_left(&paths.home).unwrap();
+    std::fs::remove_dir_all(paths.home.join("models")).unwrap();
+    std::fs::rename(&to, &away).unwrap();
+    folder_button(&s, "usual", json!({})).await;
+    // Version two: its packages go in, its download fails.
+    cleaner(&site, "21", "two", "fail/next");
+    refresh(&s).await.unwrap();
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    let env = paths.model_env("ovs.cleaner");
+    assert!(env.is_dir() && !env.join("ovs-list").exists());
+    std::fs::rename(&away, &to).unwrap();
+    folder_button(&s, "use", json!({ "folder": to })).await;
+    assert!(!s.models.installed("ovs.cleaner"));
+    let done = install(&s, "ovs.cleaner", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert!(s.models.installed("ovs.cleaner"));
+}
+
+/// OVS ended anywhere in an install or an update: at the next start there is the old version or the new one, whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_crash_left_is_put_right_at_the_start() {
+    let (s, site) = start().await;
+    let (m, paths) = (&s.models, &s.models.paths);
+    let (id, env) = ("ovs.cleaner", paths.model_env("ovs.cleaner"));
+    let (list, marker) = (paths.registry_recipes().join("cleaner"), paths.marker(id));
+    let installed = marker.parent().unwrap().to_path_buf();
+    let kept = || {
+        let all = files(&installed).into_iter();
+        all.filter(|(k, _)| k.contains('@'))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    cleaner(&site, "20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    install(&s, id, json!({})).await;
+    std::fs::write(env.join("packages"), "one").unwrap();
+    let (one, beside) = (std::fs::read(&marker).unwrap(), kept());
+    assert!(m.installed(id) && beside.len() == 6, "{:?}", beside.keys());
+
+    // What is kept beside the marker is gone: it is made up for.
+    for k in beside.keys() {
+        std::fs::remove_file(installed.join(k)).unwrap();
+    }
+    ovs_core::models::kept::bring_back(m);
+    assert_eq!(kept(), beside);
+
+    // All of an update was in its place, but the marker was not written.
+    let (env_one, note) = (Tmp::new("ovs-env-"), "ovs-list");
+    for (k, v) in files(&env) {
+        put(&env_one.path().join(k), &v);
+    }
+    let d: Value = serde_json::from_slice(&one).unwrap();
+    let old_env = paths
+        .envs()
+        .join(format!("{id}@{}", &d["list"].as_str().unwrap()[..16]));
+    cleaner(&site, "21", "two", "acme/big");
+    refresh(&s).await.unwrap();
+    let done = install(&s, id, json!({"update": true})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(
+        std::fs::read_to_string(list.join("adapter.py")).unwrap(),
+        "two"
+    );
+    assert!(!old_env.exists() && m.installed(id));
+    std::fs::write(&marker, &one).unwrap();
+    for (k, v) in &beside {
+        put(&installed.join(k), v);
+    }
+    for (k, v) in files(env_one.path()) {
+        put(&old_env.join(k), &v);
+    }
+    assert!(!m.installed(id), "a mix is not installed");
+    ovs_core::models::kept::bring_back(m);
+    assert_eq!(
+        std::fs::read_to_string(list.join("adapter.py")).unwrap(),
+        "one"
+    );
+    assert_eq!(
+        std::fs::read_to_string(env.join("packages")).unwrap(),
+        "one"
+    );
+    assert!(m.installed(id) && env.join(note).is_file());
+    assert_eq!(card(&s, id).await.unwrap()["collection"]["newer"], true);
+
+    // The packages of the old one were half replaced.
+    std::fs::remove_file(env.join(note)).unwrap();
+    ovs_core::models::kept::bring_back(m);
+    assert!(!m.installed(id));
+
+    // What is in the list is not what the marker names, and that is nowhere: it is not kept in the list's way.
+    std::fs::write(list.join("adapter.py"), "other").unwrap();
+    for k in kept().keys() {
+        std::fs::remove_file(installed.join(k)).unwrap();
+    }
+    cleaner(&site, "22", "three", "acme/big");
+    refresh(&s).await.unwrap();
+    let now = std::fs::read_to_string(list.join("adapter.py")).unwrap();
+    assert_eq!(now, "three");
+}
+
+/// The list changes while a model of it is being installed or updated: the packages of one version never become those
+/// of another. What was downloaded is known and stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_that_comes_during_an_install_does_not_mix_two_versions() {
+    let (s, site) = start().await;
+    let (id, paths) = ("ovs.cleaner", &s.models.paths);
+    cleaner(&site, "20", "one", "acme/big");
+    refresh(&s).await.unwrap();
+    let t = Tmp::new("ovs-drive-");
+    let to = t.path().join("models");
+    moved(&paths.home, &to);
+    let config = format!(
+        "hf/hub/models--acme--big/snapshots/{}/config.json",
+        "a".repeat(40)
+    );
+    let adapter = || {
+        let p = paths.registry_recipes().join("cleaner/adapter.py");
+        std::fs::read_to_string(p).unwrap()
+    };
+    for (body, day, next, here) in [
+        (json!({}), "21", "two", "two"),
+        (json!({"update": true}), "23", "four", "two"),
+    ] {
+        let (began, begins) = std::sync::mpsc::channel();
+        let (go, goes) = std::sync::mpsc::channel::<()>();
+        let goes = Mutex::new(goes);
+        *s.engine.download.lock().unwrap() = Some(Box::new(move |_, hf| {
+            put(
+                &hf.join("hub/models--acme--big/snapshots")
+                    .join("a".repeat(40))
+                    .join("config.json"),
+                b"{}",
+            );
+            let _ = began.send(());
+            let _ = goes.lock().unwrap().recv();
+        }));
+        let list_comes = async {
+            tokio::task::spawn_blocking(move || begins.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            cleaner(&site, day, next, "acme/big");
+            refresh(&s).await.unwrap();
+            drop(go);
+        };
+        let (done, ()) = tokio::join!(install(&s, id, body.clone()), list_comes);
+        assert_eq!(done["errorCode"], "ModelListChanged", "{done}");
+        let was = body == json!({"update": true});
+        assert_eq!((s.models.installed(id), adapter().as_str()), (was, here));
+        let known = std::fs::read(paths.home.join("registry/model-files.json")).unwrap();
+        let known: Value = serde_json::from_slice(&known).unwrap();
+        let of = known.as_object().unwrap().values().next().unwrap();
+        assert!(of["files"].get(&config).is_some(), "{known}");
+        *s.engine.download.lock().unwrap() = None;
+        let done = install(&s, id, body).await;
+        assert_eq!(done["state"], "done", "{done}");
+        assert!(s.models.installed(id));
+        assert_eq!(adapter(), next);
+        if !was {
+            cleaner(&site, "22", "three", "acme/big");
+            refresh(&s).await.unwrap();
+        }
+    }
+}
+
+/// A model an older OVS installed from the list has no files kept beside it: they are, before a drive can go away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_of_an_older_ovs_gets_its_files_kept() {
+    let (s, site) = start().await;
+    let plain = json!({"id": "plain", "name": "Plain", "kind": "audio", "license": "MIT", "commercial": true, "vramGb": 1,
+        "diskGb": 1, "python": {"packages": ["numpy"]}, "files": [{"repo": "acme/big", "revision": "a".repeat(40)}],
+        "inputs": [], "output": "audio"});
+    let e = vec![
+        ("recipe.json", plain.to_string()),
+        ("adapter.py", "one".into()),
+    ];
+    site.publish("20", &[e], json!({}));
+    refresh(&s).await.unwrap();
+    let id = s
+        .models
+        .recipes()
+        .into_iter()
+        .find(|r| r.name == "Plain")
+        .unwrap()
+        .id;
+    install(&s, &id, json!({})).await;
+    let marker = s.models.paths.marker(&id);
+    let installed = marker.parent().unwrap().to_path_buf();
+    let was = files(&installed);
+    assert_eq!(was.len(), 1 + 4, "{:?}", was.keys());
+    for k in was.keys().filter(|k| k.contains('@')) {
+        std::fs::remove_file(installed.join(k)).unwrap();
+    }
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("list").unwrap();
+    std::fs::write(&marker, old.to_string()).unwrap();
+    assert!(s.models.installed(&id));
+    ovs_core::models::kept::bring_back(&s.models);
+    assert_eq!(
+        files(&installed).keys().collect::<Vec<_>>(),
+        was.keys().collect::<Vec<_>>()
+    );
+    let now: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+    assert_eq!(now["list"].as_str().unwrap().len(), 64);
+    assert!(s.models.installed(&id));
+}
+
+/// The power went between the two renames that put a list in its place: the old one is there again at the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_that_was_moved_aside_is_put_back_at_the_start() {
+    let h = Tmp::new("ovs-home-");
+    let reg = h.path().join("registry");
+    let id = "0b0e7c1a-1111-4222-8333-444455556666";
+    put(
+        &reg.join(format!(".old-recipes-{id}/cleaner/recipe.json")),
+        b"{}",
+    );
+    put(
+        &reg.join(format!(".old-recipes-{id}/.old-other-{id}/recipe.json")),
+        b"[]",
+    );
+    // The new one was in place already.
+    put(&reg.join("newer/x/recipe.json"), b"new");
+    put(&reg.join(format!(".old-newer-{id}/x/recipe.json")), b"old");
+    put(&reg.join(".old-/y"), b"mine");
+    let mut core = crate::model_folder::core_at(h, crate::common::FakeSpawner::new()).await;
+    let now = crate::model_move::files(&core.home.path().join("registry"));
+    let now: Vec<(&str, &[u8])> = now
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    assert_eq!(
+        now,
+        [
+            (".old-/y", b"mine".as_slice()),
+            ("newer/x/recipe.json", b"new"),
+            ("recipes/cleaner/recipe.json", b"{}"),
+            ("recipes/other/recipe.json", b"[]"),
+        ]
+    );
+    core.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

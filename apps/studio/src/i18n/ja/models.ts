@@ -1,6 +1,6 @@
 // Making things with models: Generate, the control editor, install requests, the model library, media, what the PC is doing, recipes,
 // looks, techniques and styles.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { f, lead, mid } from './say'
 
 type Part = 'generate' | 'control' | 'approvals' | 'modelStore' | 'media' | 'usage' | 'recipe' | 'looks' | 'techniques' | 'styles'
@@ -32,9 +32,8 @@ export const modelsJa: Pick<Messages, Part> = {
     done: 'メディアに追加しました。',
     doneCaptions: (n) => `字幕${n}件をタイムラインに追加しました。`,
     keptInProject: (name) => `「${name}」用に生成しました。このプロジェクトは今開いていないため、次に開いたときにメディアに追加されます。`,
-    failed: '生成できませんでした:',
     empty: 'モデルが見つかりませんでした。',
-    noneInstalled: 'モデルはまだありません。',
+    noneInstalled: 'モデルはまだありません。モデルがあれば、言葉から画像、動画、音を作れます。',
     why: {
       field: (label) => `「${label}」が空です。`,
       guide: (kind, why) => `${kind}: ${why}`,
@@ -123,7 +122,6 @@ export const modelsJa: Pick<Messages, Part> = {
     loadFailed: 'マップを読み込めませんでした。',
     busy: 'このマップは変更中です。終わってからもう一度お試しください。',
     saving: '新しいマップを描いています…',
-    failed: '処理できませんでした:',
     changed: 'このマップは編集中に別の場所で変更されました。',
     loadNew: '読み込む',
     discard: 'ポーズの変更を破棄しますか？',
@@ -237,6 +235,7 @@ export const modelsJa: Pick<Messages, Part> = {
     install: 'インストール',
     remove: '削除',
     removeAsk: (name, agentMade) => `${lead(name)}をこのコンピューターから削除しますか？${agentMade ? 'エージェントが作ったモデルのため、もう一度ダウンロードすることはできません。' : ''}`,
+    removeTakenBackAsk: (name) => `${lead(name)}をこのコンピューターから削除しますか？OVS が提供を取りやめたモデルのため、もう一度インストールすることはできません。`,
     installing: (percent) => `インストール中 · ${f.percent(percent)}`,
     verifiedBadge: '検証済み',
     downloads: (n) => `${f.num(n)}回ダウンロード`,
@@ -250,7 +249,7 @@ export const modelsJa: Pick<Messages, Part> = {
     refreshed: (n) => `検証済みリストは最新です (モデル${n}個)。`,
     hfMissing: (n) => `Hugging Face の検索結果のうち${n}件を読み込めませんでした。`,
     searching: 'Hugging Face を検索中…',
-    smokeFailed: (why) => `この PC での最初の動作確認でエラーが発生しました: ${why}`,
+    firstTryFailed: 'この PC での最初の動作確認でエラーが発生しました。',
     decoderHalf: 'ノイズが加わります。デコーダーが半精度で動いているためです。エージェントに float32 にするよう頼んでください。',
     olderRules: '古いモデルルールで作られています。足りない項目:',
     updateWithAgent: '更新',
@@ -332,7 +331,6 @@ export const modelsJa: Pick<Messages, Part> = {
       platform: (p) => `この PC の GPU (${p.platform}) では、OVS はまだ動かせません。`,
       notStandard: () => '標準的な diffusers のリポジトリではありません。',
     },
-    trialFailed: (why) => `この PC での最初の動作確認でエラーが発生しました: ${why}`,
     refused: {
       UnsupportedHere: 'このモデルは、この PC の OVS では動かせません。',
       AlreadyInstalled: 'すでにインストールされていて、使える状態です。',
@@ -352,6 +350,7 @@ export const modelsJa: Pick<Messages, Part> = {
     add: 'タイムラインに追加',
     addAtEnd: '最後のクリップの後に追加',
     howToAdd: 'ダブルクリック: 再生ヘッドの位置に追加',
+    source: { timeline: 'タイムライン', back: 'タイムラインに戻る', take: '使うもの', picture: '映像', sound: '音声', place: 'ファイル内の位置', marks: 'ファイルの使う部分を指定', cannotPlay: 'このファイルはここでは再生できません。' },
     search: 'メディアを検索',
     show: '表示',
     all: 'すべて',
@@ -398,7 +397,7 @@ export const modelsJa: Pick<Messages, Part> = {
     replaceTitle: 'ファイルを置き換え',
     whereIs: (name) => `${lead(name)}の現在の場所 (フルパス)`,
     next: '次へ',
-    use: 'このファイルを使う',
+    use: 'ファイルを使う',
     notTheSame: '元のファイルと違います:',
     differs: {
       length: (was, now) => `長さが ${was} ではなく ${now} です。`,
@@ -464,7 +463,7 @@ export const modelsJa: Pick<Messages, Part> = {
       change: '編集',
       more: '似たもの',
       title: 'レシピ',
-      back: 'メディアに戻る',
+      back: '戻る',
       model: 'モデル',
       parts: 'バージョン',
       addons: 'アドオン',

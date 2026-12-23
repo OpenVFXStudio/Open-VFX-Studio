@@ -179,6 +179,37 @@ async fn a_line_has_one_place_wherever_the_timeline_is_cut() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Two new caption tracks of a tall picture stand higher by themselves: still nobody put them there by hand.
+#[test]
+fn new_captions_of_a_tall_picture_step_aside_too() {
+    let size = (1080, 1920);
+    let waits = |look: CaptionLook| {
+        let (mut state, id) = two_tracks(
+            vec![line("a", 0, 30, "one")],
+            vec![line("b", 10, 30, "two")],
+            Some(look),
+        );
+        (state.project.width, state.project.height) = size;
+        let sizes = CaptionSizes {
+            width: 1080,
+            height: 1920,
+            out_width: 1080,
+            out_height: 1920,
+        };
+        let stack = CaptionStack::of(&state, &id, sizes).unwrap();
+        let layers = resolve_timeline(&state, &id, Range { start: 0, end: 40 }, "").unwrap();
+        stack.needed(&layers).len()
+    };
+    let fresh = CaptionLook::fresh(size.0, size.1);
+    assert_eq!(fresh.dy, Some(-230));
+    assert_eq!(waits(fresh.clone()), 1);
+    let by_hand = CaptionLook {
+        dy: Some(-200),
+        ..fresh
+    };
+    assert_eq!(waits(by_hand), 0);
+}
+
 #[tokio::test]
 async fn plain_captions_move_only_when_they_meet() {
     let dir = std::env::temp_dir();

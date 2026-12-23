@@ -10,6 +10,9 @@ export const es: ShellWords = {
     findMedia: 'Dónde está ahora el archivo',
     addonFile: 'Añadir un archivo LoRA',
     addonFilter: 'Archivos LoRA (.safetensors)',
+    subtitleFile: 'Importar subtítulos',
+    subtitlesTo: 'Guardar como subtítulos',
+    subtitleFilter: 'Subtítulos (.srt, .vtt)',
     lutFile: 'Añadir un LUT',
     lutFilter: 'Archivos LUT (.cube)',
     modelsFolder: 'Carpeta de modelos',
@@ -73,7 +76,7 @@ export const es: ShellWords = {
   },
   installer: {
     deleteModels: '¿Eliminar también los modelos de IA que descargó Open VFX Studio y el Python que instaló para ellos?',
-    deleteMade: '¿Eliminar también lo que hizo tu agente para los modelos de este equipo? No se puede volver a descargar.',
+    deleteMade: '¿Eliminar también los complementos que añadiste desde tus propios archivos y lo que hizo tu agente para los modelos? No se pueden volver a descargar.',
     modelsStayed: 'Esto no se eliminó:',
   },
 }

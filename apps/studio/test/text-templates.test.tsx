@@ -164,6 +164,15 @@ describe('the fields in the inspector', () => {
     expect(props()).toEqual({ text: 'Hello', size: 100, box: true, place: 'bottom-right' })
     expect(edits.length).toBe(3)
   })
+  it('a place of the nine is a label to click, and the one taken shows', async () => {
+    await shown()
+    const at = (name: string) => screen.getByRole('radio', { name }).closest('label')!
+    expect(screen.getByRole('radiogroup').querySelectorAll('label').length).toBe(9)
+    fireEvent.click(at('Top left'))
+    expect(props()).toMatchObject({ place: 'top-left' })
+    expect(at('Top left').className).toBe('on')
+    expect(at('Bottom right').className).toBe('')
+  })
   it('Escape puts back what was there', async () => {
     const text = await shown()
     fireEvent.change(text, { target: { value: 'Hello' } })
@@ -202,6 +211,16 @@ describe('A title just added', () => {
 })
 
 describe('A tile', () => {
+  it('stands still for someone who asked for less motion', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
+    open([track('V1', 'video', [])], { lang: 'en' })
+    render(<TextLibrary />)
+    const tile = (await screen.findByRole('button', { name: 'Hook' })).closest('.words-tile')!
+    await waitFor(() => expect(tile.querySelectorAll('iframe')).toHaveLength(1))
+    fireEvent.pointerEnter(tile)
+    expect(tile.querySelectorAll('iframe')).toHaveLength(1)
+  })
+
   it('rests on a page of its own; the pointer lays a fresh one over it, played from the start each round', async () => {
     open([track('V1', 'video', [])], { lang: 'en' })
     render(<TextLibrary />)

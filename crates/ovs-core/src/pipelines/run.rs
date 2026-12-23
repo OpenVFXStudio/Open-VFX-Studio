@@ -26,9 +26,10 @@ use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::licence;
 use crate::models::Models;
 use crate::models::addons::{Addon, AddonKind, controlnet_pairs, fits};
+use crate::models::checked::before_run;
 use crate::models::engine::{AnswerAsk, PipelineRun};
 use crate::models::generate::{Made, engine_job, import_files, model_version, names_in};
-use crate::models::install::{add_peft, engine_spec_with, python_for, run_step};
+use crate::models::install::{Runs, add_peft, engine_spec_with, python_for, run_step};
 use crate::models::recipe::Recipe;
 use crate::models::recipe_card::{
     AgainMode, Approximate, CARD_VERSION, CardEngine, CardFrom, CardPipeline, PipelineAddon,
@@ -274,7 +275,8 @@ fn made_of(card: &RecipeCard, models: &[Recipe], addons: &[Addon]) -> Map<String
                 .repo
                 .as_ref()
                 .or_else(|| r.files.first().map(|f| &f.repo))
-                .map(|repo| format!("https://huggingface.co/{repo}"));
+                .map(|repo| format!("https://huggingface.co/{repo}"))
+                .or_else(|| crate::models::release::page_of(r));
             (
                 label,
                 made_item(
@@ -722,13 +724,14 @@ async fn one_shot(
             .collect(),
     );
     let python = python_for(m, r);
+    let runs = Runs::Model(before_run(m, r, None).await?);
     if r.kept_loaded() {
-        let spec = engine_spec_with(m, &python, "keep").env("HF_HUB_OFFLINE", "1");
+        let spec = engine_spec_with(m, &python, "keep", runs).env("HF_HUB_OFFLINE", "1");
         return keeper.run(m, ctx, r, spec, &job, &dest).await;
     }
     // This model needs the GPU: another one kept loaded goes first.
     keeper.end(ctx).await;
-    let spec = engine_spec_with(m, &python, "generate").env("HF_HUB_OFFLINE", "1");
+    let spec = engine_spec_with(m, &python, "generate", runs).env("HF_HUB_OFFLINE", "1");
     // The bar stays where the pipeline is: the engine reports the run's progress, the model only its own.
     let at = ctx.progress_now();
     run_step(m, ctx, spec, Some(job.to_string()), (at, at))

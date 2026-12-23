@@ -3,10 +3,29 @@
   width: 100%;
   height: 4px;
 }
+/* A file's whole picture over the preview, to point at who stays in the frame. */
+.reframe-whole {
+  position: absolute;
+  inset: 0;
+  z-index: 1003;
+  display: grid;
+  place-items: center;
+  background: var(--stage-bg);
+  container-type: size;
+}
+.reframe-picture {
+  position: relative;
+}
+.reframe-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 /* The box dragged around what is to be followed. */
 .follow-box {
   position: absolute;
   border: 1.5px solid var(--brand);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 1px var(--mark-edge);
   pointer-events: none;
 }

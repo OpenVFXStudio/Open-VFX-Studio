@@ -1,8 +1,7 @@
 // French: Steady and Follow, their refusals and their jobs (track.ts).
-import type { Partly } from '../waiting'
 import type { trackEn, trackErrorsEn, trackJobsEn } from '../track'
 
-export const trackFr: Partly<typeof trackEn> = {
+export const trackFr: typeof trackEn = {
   steady: {
     title: 'Stabilisation',
     hint: 'Retire les tremblements d’un plan filmé à la main.',
@@ -47,13 +46,14 @@ export const trackFr: Partly<typeof trackEn> = {
   },
 }
 
-export const trackErrorsFr: Partly<typeof trackErrorsEn> = {
+export const trackErrorsFr: typeof trackErrorsEn = {
   NotThere: 'Il n’y a pas de vidéo en dessous à ce moment. Placez la tête de lecture là où les deux sont visibles.',
   TooLongToFollow: 'C’est trop long à suivre en une fois. Raccourcissez d’abord le clip à deux minutes ou moins.',
 }
 
-export const trackJobsFr: Partly<typeof trackJobsEn> = {
+export const trackJobsFr: typeof trackJobsEn = {
   steady: (s) => `Stabilisation : ${s}`,
   follow: (s) => `Suivi : ${s}`,
+  reframe: (s) => `Recadrage : ${s}`,
   'steady-preview': (s) => `Préparation pour la lecture : ${s}`,
 }

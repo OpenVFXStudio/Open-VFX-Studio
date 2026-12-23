@@ -97,17 +97,19 @@ const GROUPS: Record<string, Kind | 'chain'> = {
   pipeline: 'made',
   'vfx-mask': 'made',
   'vfx-remove': 'made',
+  'vfx-upscale': 'made',
   'control-make': 'made',
   'control-reference': 'made',
   steady: 'made',
   follow: 'made',
   'clean-sound': 'made',
+  smooth: 'made',
+  'smooth-own': 'made',
   chain: 'chain',
   'install-model': 'installs',
   'install-addon': 'installs',
   'install-scene-package': 'installs',
   'agent-model': 'installs',
-  install: 'installs',
 }
 /** What a job counts as; null for the previews' own small work and what nobody waits for. A chain is its steps. */
 export const groupOf = (kind: string): Kind | 'chain' | null => (Object.hasOwn(GROUPS, kind) ? GROUPS[kind]! : null)

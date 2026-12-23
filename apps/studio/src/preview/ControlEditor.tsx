@@ -8,7 +8,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { api, assetUrl, getMediaToken } from '../api'
 import { useT } from '../i18n'
-import { useStudio } from '../store'
+import { JobWhy } from '../panels/JobFailure'
+import { useStudio, type Job } from '../store'
 import { askConfirm } from '../ui/ConfirmDialog'
 import { NumberField } from '../ui/NumberField'
 import {
@@ -56,7 +57,7 @@ function Editor({ asset, model, guideKey }: { asset: string; model?: string; gui
   /** Done's post is on its way, then the redraw job it started (the editor leaves when it ends). */
   const [sending, setSending] = useState(false)
   const [saving, setSaving] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Job | null>(null)
   /** Asked to read the map again (its path changed from outside, or Load the new map). */
   const [reads, setReads] = useState(0)
   /** The map changed from outside while the person had edits of their own: they choose. */
@@ -177,12 +178,12 @@ function Editor({ asset, model, guideKey }: { asset: string; model?: string; gui
     const s = saving ? jobs.find((j) => j.id === saving) : undefined
     if (s?.state === 'done') closeControlEditor()
     else if (s?.state === 'failed') {
-      setError(s.error ?? '')
+      setError(s)
       setSaving(null)
     }
     const r = remaking ? jobs.find((j) => j.id === remaking) : undefined
     if (r?.state === 'failed') {
-      setError(r.error ?? '')
+      setError(r)
       setRemaking(null)
     }
   }, [jobs, saving, remaking])
@@ -450,7 +451,7 @@ function Editor({ asset, model, guideKey }: { asset: string; model?: string; gui
         )}
         {error !== null && (
           <span className="control-error error-text" role="alert">
-            {m.failed} {error}
+            <JobWhy job={error} />
           </span>
         )}
         <button type="button" onClick={() => void leave()}>

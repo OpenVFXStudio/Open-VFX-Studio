@@ -23,6 +23,8 @@ use crate::models::recipe_card::RecipeCard;
 use crate::noise::Asked;
 use crate::service::ProjectService;
 use crate::track::follow::Pin;
+use crate::track::reframe::Reframed;
+use crate::vfx::new_file::New;
 use crate::vfx::{After, MadeFor, Vfx};
 
 /// The file a result waits in, inside its job's folder.
@@ -75,20 +77,15 @@ pub(crate) enum What {
         asset: Value,
         after: After,
     },
-    /// `crate::vfx::effects::land_cleaned`.
-    Cleaned {
-        made_for: MadeFor,
-        file: String,
-        from_sec: f64,
-    },
+    /// `crate::vfx::new_file`.
+    Cleaned(New),
     /// `crate::models::captions::place`.
     Captions {
         inputs: Map<String, Value>,
         segments: Value,
         label: String,
-        /// The caption track whose words get their times.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        words_of: Option<String>,
+        #[serde(flatten)]
+        at: crate::models::captions::CaptionsAt,
     },
     /// `crate::track::steady::land`.
     Steady { made_for: MadeFor, steady: Steady },
@@ -98,8 +95,12 @@ pub(crate) enum What {
         path: Followed,
         area: [f64; 4],
     },
+    /// `crate::track::reframe::put`.
+    Reframe(Reframed),
     /// `crate::noise::put`: the cleaned sound is in the project already.
     CleanSound(Asked),
+    /// `crate::smooth::put`: the smooth pictures are in the project already.
+    Smooth(crate::smooth::Asked),
 }
 
 /// Checked as a job starts: the project it was asked in may have been deleted, or be on a drive that is gone, while the
@@ -253,30 +254,25 @@ async fn land(
             asset,
             after,
         } => crate::vfx::land_mask(vfx, svc, project, &made_for, asset, &after, actor, run_id),
-        What::Cleaned {
-            made_for,
-            file,
-            from_sec,
-        } => {
-            crate::vfx::effects::land_cleaned(
-                svc, project, &made_for, &file, from_sec, actor, run_id,
-            )
-            .await
-        }
+        What::Cleaned(new) => new.put(svc, project, actor, run_id).await,
         What::Captions {
             inputs,
             segments,
             label,
-            words_of,
+            at,
         } => {
             let heard = crate::models::captions::Heard {
                 inputs: &inputs,
                 segments: &segments,
                 label: &label,
-                words_of: words_of.as_deref(),
+                at: &at,
             };
             let r = crate::models::captions::place(svc, project, heard, actor, run_id, Vec::new());
-            if words_of.is_some() { or_gone(r) } else { r }
+            if at == Default::default() {
+                r
+            } else {
+                or_gone(r)
+            }
         }
         What::Steady { made_for, steady } => {
             let run = svc.open_run(run_id);
@@ -301,9 +297,24 @@ async fn land(
                 run.as_deref(),
             ))
         }
+        What::Reframe(made) => {
+            let run = svc.open_run(run_id);
+            or_gone(crate::track::reframe::put(
+                svc,
+                project,
+                &made,
+                actor,
+                run.as_deref(),
+            ))
+        }
         What::CleanSound(asked) => {
             let run = svc.open_run(run_id);
             crate::noise::put(svc, project, &asked, actor, run.as_deref())
+                .map(|items| json!({ "applied": items }))
+        }
+        What::Smooth(asked) => {
+            let run = svc.open_run(run_id);
+            crate::smooth::put(svc, project, &asked, actor, run.as_deref())
                 .map(|items| json!({ "applied": items }))
         }
     };

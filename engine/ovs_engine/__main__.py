@@ -35,7 +35,6 @@ Commands:
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import sys
@@ -43,6 +42,8 @@ import threading
 import time
 import traceback
 from pathlib import Path
+
+from ovs_engine.util import python_file
 
 
 def say(**kw) -> None:
@@ -205,6 +206,8 @@ def _model(job: dict) -> dict:
         "revision": job.get("revision"),
         "remoteCode": bool(job.get("remoteCode")),
         "files": dict(job.get("modelFiles") or {}),
+        "recipe": job.get("recipe"),
+        "adapter": job.get("adapter"),
     }
 
 
@@ -237,15 +240,8 @@ def _adapter(job: dict):
         os.environ["OVS_MODEL_FILES"] = json.dumps(job.get("modelFiles") or {})
     # A collection entry: this PC's build of it may have its own adapter file and settings (util.build_settings).
     os.environ["OVS_BUILD_SETTINGS"] = json.dumps(job.get("settings") or {})
-    recipe_dir = Path(job["recipe"])
-    name = job.get("adapter") or "adapter.py"
-    module = "ovs_recipe_" + job["model"].replace("-", "_").replace(".", "_")
-    spec = importlib.util.spec_from_file_location(module, recipe_dir / name)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"no {name} in {recipe_dir}")
-    adapter = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(adapter)
-    return adapter
+    os.environ["OVS_RELEASE_FILES"] = json.dumps(job.get("releaseFiles") or {})  # util.model_file
+    return python_file(Path(job["recipe"]) / (job.get("adapter") or "adapter.py"), job["model"])
 
 
 def _made(adapter, job: dict) -> dict:

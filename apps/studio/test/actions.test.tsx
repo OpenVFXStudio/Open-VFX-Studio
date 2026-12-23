@@ -16,7 +16,7 @@ beforeEach(() => {
     if (init?.method === 'POST') posts.push(String(url))
     // The project stays closed for these tests: only the order of calls matters.
     if (String(url) === '/api/project') return new Response(JSON.stringify({ error: { code: 'NoProject', message: 'no project' } }), { status: 400 })
-    return new Response(JSON.stringify({}), { status: 200 })
+    return new Response(JSON.stringify(String(url) === '/api/jobs' ? { jobs: [] } : {}), { status: 200 })
   })
   useStudio.setState({ lang: 'en', project: null, chat: { ...EMPTY_CHAT, status: { ...EMPTY_CHAT.status, state: 'working' } }, confirm: null, toast: null })
 })

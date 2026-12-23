@@ -356,6 +356,7 @@ function StyleRow({ x, pin, open, onToggle, projectOpen }: { x: StyleEntry; pin:
             type="button"
             className="style-more"
             aria-label={m.more(x.name)}
+            title={m.more(x.name)}
             aria-haspopup="menu"
             aria-expanded={!!menu}
             onClick={own(() => {
@@ -373,6 +374,7 @@ function StyleRow({ x, pin, open, onToggle, projectOpen }: { x: StyleEntry; pin:
             type="button"
             className="style-toggle"
             aria-label={x.name}
+            title={x.name}
             aria-expanded={open}
             aria-controls={viewId}
             onClick={own(() => !editing && onToggle())}

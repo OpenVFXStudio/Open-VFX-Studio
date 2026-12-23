@@ -1,12 +1,11 @@
 // French: the Captions panel, cutting by the words, caption looks and text templates (words.ts).
-import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { wordsEn } from '../words'
 
 const f = formatsOf('fr')
 const n = (x: number, one: string, many: string) => `${f.num(x)} ${f.count(x, { one, other: many })}`
 
-export const wordsFr: Partly<typeof wordsEn> = {
+export const wordsFr: typeof wordsEn = {
   captions: 'Sous-titres',
   list: 'Lignes de sous-titres',
   allTracks: 'Toutes les pistes',
@@ -17,7 +16,17 @@ export const wordsFr: Partly<typeof wordsEn> = {
   add: 'Ajouter une ligne',
   addHint: 'Ajouter une ligne à la tête de lecture',
   more: 'Plus',
-  empty: 'Pas encore de sous-titres. Ajoutez une ligne ou demandez à l’agent de transcrire ce qui est dit.',
+  empty: 'Pas encore de sous-titres.',
+  speech: {
+    name: 'Depuis la voix',
+    needs: 'Depuis la voix (modèle nécessaire)',
+    whole: 'Transcrit ce qui est dit sur la timeline',
+    chosen: (clips) => (clips <= 1 ? 'Transcrit ce qui est dit dans le clip sélectionné' : `Transcrit ce qui est dit dans les ${clips} clips sélectionnés`),
+    silent: 'Aucun clip de la timeline n’a de son',
+    writing: 'Création des sous-titres…',
+    nothing: 'Aucune parole trouvée : aucun sous-titre n’a été ajouté.',
+    typed: (lines) => `Ici, ${lines <= 1 ? `${lines} ligne a été écrite ou modifiée` : `${lines} lignes ont été écrites ou modifiées`} à la main.`,
+  },
   emptyTrack: 'Pas encore de lignes sur cette piste.',
   nothingFound: 'Aucune ligne ne contient ces mots.',
   search: 'Rechercher un sous-titre',

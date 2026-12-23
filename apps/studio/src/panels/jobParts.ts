@@ -66,6 +66,12 @@ function writtenFile(j: Job): string | null {
   return (j.kind === 'render' || j.kind === 'export-otio') && typeof out === 'string' ? out : null
 }
 
+/** How many whole dB quieter than chosen an export came out, where its loud moments left no more room; else `null`. */
+export function quieterBy(j: Job): number | null {
+  const by = (j.result as { quieterBy?: unknown } | null)?.quieterBy
+  return j.kind === 'render' && typeof by === 'number' ? Math.max(1, Math.round(by)) : null
+}
+
 const KEY = { cleared: 'ovs.jobs.cleared', seen: 'ovs.jobs.seen' } as const
 const kept = (key: string): number => Number(readKept(key)) || 0
 /** When Clear was last pressed, and when the panel was last open (ms). */

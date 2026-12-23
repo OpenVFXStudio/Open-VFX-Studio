@@ -142,6 +142,9 @@ pub(crate) fn check_recipe(
             .collect();
         check_files("recipe.files", repo, &allow)?;
     }
+    if obj.contains_key("releases") {
+        return Err("recipe.releases: only a model of OVS's own list takes files from a GitHub release; name a Hugging Face repository in recipe.files".into());
+    }
     for p in obj
         .get("python")
         .and_then(|p| p.get("packages"))
@@ -820,7 +823,8 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
                 let result = super::install::gpu_step(
                     &m,
                     &ctx,
-                    super::install::engine_spec_with(&m, &python, "generate"),
+                    &r,
+                    |runs| super::install::engine_spec_with(&m, &python, "generate", runs),
                     Some(job.to_string()),
                     (0.99, 1.0),
                 )

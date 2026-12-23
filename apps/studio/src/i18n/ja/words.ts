@@ -1,9 +1,8 @@
 // The Captions panel, cutting by the words, caption looks and titles, in Japanese (words.ts).
-import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { wordsEn } from '../words'
 
-export const wordsJa: Partly<typeof wordsEn> = {
+export const wordsJa: typeof wordsEn = {
   captions: '字幕',
   list: '字幕の行',
   allTracks: 'すべての字幕トラック',
@@ -14,7 +13,17 @@ export const wordsJa: Partly<typeof wordsEn> = {
   add: '行を追加',
   addHint: '再生ヘッドの位置に行を追加',
   more: 'その他',
-  empty: '字幕はまだありません。行を追加するか、エージェントに文字起こしを頼んでください。',
+  empty: '字幕はまだありません。',
+  speech: {
+    name: '音声から作成',
+    needs: '音声から作成 (モデルが必要)',
+    whole: 'タイムラインで話されている内容を書き起こします',
+    chosen: (clips) => (clips === 1 ? '選択したクリップの話を書き起こします' : `選択した${clips}個のクリップの話を書き起こします`),
+    silent: 'タイムラインに音のあるクリップがありません',
+    writing: '字幕を作成中…',
+    nothing: '話し声が見つからなかったため、字幕は追加していません。',
+    typed: (lines) => `ここには手で入力または変更した字幕が${lines}行あります。`,
+  },
   emptyTrack: 'このトラックにはまだ行がありません。',
   nothingFound: 'この言葉を含む行はありません。',
   search: '字幕を検索',

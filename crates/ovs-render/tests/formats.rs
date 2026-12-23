@@ -185,6 +185,7 @@ fn asset(id: &str, path: &Path, kind: AssetKind) -> Asset {
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: None,
+        marks: None,
     }
 }
 
@@ -212,10 +213,13 @@ fn clip(id: &str, asset: &str, scale: f64) -> ClipItem {
         speed: None,
         speed_from: None,
         speed_cut: None,
+        smooth: None,
         duration: None,
         transition: None,
         fade_in: None,
         fade_out: None,
+        sound_fade_in: None,
+        sound_fade_out: None,
         sound: None,
         beats: None,
     }

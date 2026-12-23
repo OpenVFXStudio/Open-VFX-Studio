@@ -275,7 +275,7 @@ describe('the inspector', () => {
     render(<CutInspector />)
     fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'wipe' } })
     fireEvent.change(screen.getByLabelText('Direction'), { target: { value: 'down' } })
-    fireEvent.change(screen.getByLabelText('Place'), { target: { value: 'end' } })
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Place' })).getByRole('radio', { name: 'Before' }))
     fireEvent.click(screen.getByLabelText('Crossfade the sound'))
     const field = screen.getByTestId('prop-cut-length-field')
     expect((field as HTMLInputElement).value).toBe('1.33')

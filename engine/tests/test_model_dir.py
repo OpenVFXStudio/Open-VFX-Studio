@@ -64,5 +64,20 @@ class ModelDirTest(unittest.TestCase):
                 self.assertEqual(util.model_dir("org/name"), Path(cache) / "ok")
 
 
+class ModelFileTest(unittest.TestCase):
+    def test_a_release_file_is_found_beside_the_cache_by_its_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as models:
+            file = Path(models) / "files" / "ab12" / "net.pth"
+            env = {"HF_HOME": str(Path(models) / "hf"), "OVS_RELEASE_FILES": json.dumps({"net.pth": "ab12"})}
+            with mock.patch.dict(os.environ, env):
+                with self.assertRaisesRegex(RuntimeError, "install the model again"):
+                    util.model_file("net.pth")
+                file.parent.mkdir(parents=True)
+                file.write_bytes(b"x")
+                self.assertEqual(util.model_file("net.pth"), file)
+                with self.assertRaisesRegex(RuntimeError, "not one of"):
+                    util.model_file("../net.pth")
+
+
 if __name__ == "__main__":
     unittest.main()

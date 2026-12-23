@@ -1,5 +1,5 @@
 // 简体中文: the window itself, from the menus and Settings to the panels of a clip, export, recording and errors.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { formatsOf } from '../intl'
 import { z } from './space'
 
@@ -13,9 +13,9 @@ const timecode = (frame: number, fps: number): string => {
 
 type Screens =
   | 'app' | 'loading' | 'menu' | 'leaving' | 'saves' | 'shortcuts' | 'commands' | 'settings' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions'
-  | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'usage'
+  | 'welcome' | 'newProject' | 'renderDialog' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'media' | 'usage'
   | 'record' | 'notices' | 'recovery' | 'jobs' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'updates' | 'windowButtons' | 'recording'
-  | 'store' | 'errors'
+  | 'store' | 'errors' | 'chapters'
 
 export const screens: Pick<Messages, Screens> = {
   app: { name: 'Open VFX Studio' },
@@ -57,6 +57,7 @@ export const screens: Pick<Messages, Screens> = {
     showProjectFolder: '打开项目文件夹',
     settings: '设置…',
     keyboardShortcuts: '键盘快捷键',
+    report: '报告问题',
   },
 
   saves: {
@@ -100,7 +101,7 @@ export const screens: Pick<Messages, Screens> = {
     noneFound: '没有匹配的快捷键。',
     zoomKeys: (mod) => `${mod}滚轮`,
     close: '关闭',
-    groups: { app: '应用', play: '播放', tools: '工具', edit: '编辑', clip: '片段', marks: '标记与范围', view: '视图' },
+    groups: { app: '应用', play: '播放', tools: '工具', edit: '编辑', clip: '片段', marks: '标记与范围', source: '窗口中的文件', view: '视图' },
   },
 
   commands: {
@@ -114,6 +115,9 @@ export const screens: Pick<Messages, Screens> = {
     closeGaps: '自动消除空隙',
     prevCut: '上一个剪辑点',
     nextCut: '下一个剪辑点',
+    goStart: '转到开头',
+    goEnd: '转到结尾',
+    chooseHere: '选择播放头处的片段',
     loop: '循环播放',
     cut: '剪切',
     copy: '复制',
@@ -123,6 +127,10 @@ export const screens: Pick<Messages, Screens> = {
     deleteClose: '波纹删除',
     selectAll: '全选',
     split: '在播放头处分割',
+    trimBefore: '波纹删除播放头之前的部分',
+    trimAfter: '波纹删除播放头之后的部分',
+    freezeFrame: '定格画面',
+    saveFrame: '保存画面',
     transition: '添加默认转场',
     detach: '分离音频',
     link: '链接',
@@ -138,6 +146,11 @@ export const screens: Pick<Messages, Screens> = {
     rangeIn: '设置入点',
     rangeOut: '设置出点',
     clearRange: '清除入点和出点',
+    sourceIn: '标记入点',
+    sourceOut: '标记出点',
+    sourceClear: '清除标记的部分',
+    insert: '插入',
+    overwrite: '覆盖',
     mixer: '调音台',
     graph: '关键帧曲线',
     adjustment: '在上方添加调整片段',
@@ -213,8 +226,9 @@ export const screens: Pick<Messages, Screens> = {
     saving: '正在保存…',
     closePanel: (name) => z`关闭${name}`,
     tabs: { video: '视频', effects: '效果', colour: '调色', sound: '音频', speed: '速度' },
-    kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '序列', blur: '遮挡区域', adjustment: '调整片段' },
+    kind: { video: '视频', audio: '音频', image: '图片', scene: '图形', caption: '字幕', sequence: '时间轴', blur: '遮挡区域', adjustment: '调整片段' },
     moreSelected: (n) => `另选中 ${n} 个`,
+    onlyThis: '只会更改这一个',
     nothingToSet: '这里没有可更改的内容。',
     project: '项目',
     projectName: '名称',
@@ -305,6 +319,7 @@ export const screens: Pick<Messages, Screens> = {
     places: { project: '与项目相同', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram 帖子' },
     placeSize: (w, h, shape) => `${w}×${h}，${shape}。`,
     bars: { sides: '左右有黑边。', top: '上下有黑边。' },
+    noBars: (shape) => `要去掉黑边，请把项目尺寸改为 ${shape}。`,
     alpha: '透明背景',
     sizeAbout: (size) => `约 ${size}。`,
     sizeMost: (size) => `最大 ${size}。`,
@@ -408,6 +423,13 @@ export const screens: Pick<Messages, Screens> = {
     speedSection: '速度',
     speed: '速度',
     reverse: '倒放',
+    smooth: {
+      title: '流畅',
+      hint: '生成中间的帧，让慢动作不再卡顿。',
+      notYet: '这个速度所需的帧尚未生成，所以看起来仍会卡顿。',
+      plain: '有蒙版或防抖时，只在这里显得卡顿，导出的视频是流畅的。',
+      exportNotYet: '有一个开启了“流畅”的片段还缺少一些帧。请在它的“速度”中关闭“流畅”，再重新打开。',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `添加关键帧：${name}`,
     removeKey: (name) => `删除关键帧：${name}`,
@@ -502,7 +524,7 @@ export const screens: Pick<Messages, Screens> = {
     describeAny: '制作一个新效果：',
     search: '搜索效果',
     addOne: (name) => `添加效果：${name}`,
-    selectFirst: '请先选择一个视频或图片片段。',
+    selectFirst: '请选择视频或图片片段，或将效果拖到片段上。',
     about: { shake: '画面抖动后恢复平稳', zoomPunch: '快速推近再拉回', pushIn: '在整个片段中缓慢推近', flash: '亮光一闪' },
     pageMissing: '找不到效果页面',
     pageError: '效果页面有错误',
@@ -553,10 +575,22 @@ export const screens: Pick<Messages, Screens> = {
     replaceBg: '替换背景',
     noBackgrounds: '还没有可放在后面的图片或视频。',
     removeObject: '去除物体',
+    model: '模型',
+    modelIs: (name) => `模型：${name}`,
     removeNone: '请先选择物体。',
     removePicked: '去除你选中的主体。',
     removeFound: (n) => `去除找到的物体 ${n}。`,
     makeBg: '生成',
+    upscale: {
+      title: '画质',
+      go: '提升画质',
+      size: '新尺寸',
+      project: '项目尺寸',
+      hint: '会画出更细的细节。请把小的人脸与原片对比。',
+      enough: '此片段在当前大小下像素已经足够。',
+      seeThrough: '带有透明部分的文件无法提升画质。',
+      tooLarge: '此画面太大，无法再放大。',
+    },
     offer: (by) => z`${by}为此片段制作的蒙版已就绪。`,
     applyOffer: '应用蒙版',
     dismiss: '关闭',
@@ -571,6 +605,17 @@ export const screens: Pick<Messages, Screens> = {
     areaHint: '在预览中移动方框或调整大小。',
   },
 
+  subtitles: {
+    bringIn: '导入字幕文件…',
+    fromFile: '导入文件',
+    save: '另存为字幕文件…',
+    saved: (name: string) => `已保存 ${name}。`,
+    beside: '字幕文件 (.srt)',
+    old: '这是较旧的文件，文字编码是猜测的。如果下面的文字不对，请选择其他编码。',
+    readAs: '文字编码',
+    letters: { korean: '韩语', japanese: '日语', chinese: '中文（简体）', 'chinese-traditional': '中文（繁体）', western: '西欧语言' },
+    add: '添加',
+  },
   drop: {
     noProject: '请先打开或新建项目，再把文件拖进来。',
   },
@@ -585,6 +630,7 @@ export const screens: Pick<Messages, Screens> = {
     add: '添加到时间轴',
     addAtEnd: '添加到最后一个片段之后',
     howToAdd: '双击：添加到播放头处',
+    source: { timeline: '时间轴', back: '返回时间轴', take: '使用的内容', picture: '画面', sound: '声音', place: '在文件中的位置', marks: '标记文件的一部分', cannotPlay: '无法在这里播放此文件。' },
     search: '搜索媒体',
     show: '显示',
     all: '全部',
@@ -631,7 +677,7 @@ export const screens: Pick<Messages, Screens> = {
     replaceTitle: '替换文件',
     whereIs: (name) => `“${name}”现在在哪里？请输入完整路径`,
     next: '下一步',
-    use: '使用此文件',
+    use: '使用文件',
     notTheSame: '此文件与原来的不同：',
     differs: {
       length: (was, now) => `时长是 ${now}，原来是 ${was}。`,
@@ -685,6 +731,8 @@ export const screens: Pick<Messages, Screens> = {
     crashed: 'OVS 意外关闭。你的编辑已保存。',
     unfinished: '上次有任务中途停止。你的编辑已保存。',
     restored: '已恢复损坏的项目文件。',
+    cutSave: '上次保存中途中断。',
+    cutSaveCheck: '请检查最近的编辑，部分内容可能已丢失。',
     restoredLastSave: (file) => `“${file}”曾损坏，现已恢复，所有编辑都在。`,
     restoredLastOpened: (file) => `“${file}”曾损坏，现已恢复到上次打开时的状态，之后的编辑已丢失。`,
     showDamaged: '显示文件',
@@ -739,13 +787,16 @@ export const screens: Pick<Messages, Screens> = {
       technique: (s) => `技法：${s}`,
       'vfx-mask': (s) => `蒙版：${s}`,
       'vfx-remove': (s) => `去除物体：${s}`,
+      'vfx-upscale': (s) => `提升画质：${s}`,
+      smooth: (s) => `流畅慢动作：${s}`,
+      'smooth-own': (s) => `流畅慢动作：${s}`,
       'vfx-find': (s) => `查找：${s}`,
       'vfx-preview': (s) => `蒙版预览：${s}`,
-      install: (s) => `下载：${s}`,
       chain: (s) => `多步任务：${s}`,
       'export-otio': (s) => `导出 OTIO：${s}`,
       steady: (s) => `防抖：${s}`,
       follow: (s) => `跟踪：${s}`,
+      reframe: (s) => `重新构图：${s}`,
       'steady-preview': (s) => `准备播放：${s}`,
       'clean-sound': (s) => `降噪：${s}`,
     },
@@ -753,6 +804,7 @@ export const screens: Pick<Messages, Screens> = {
     secondsLeft: (n) => `剩余 ${n} 秒`,
     about: (n) => (n >= 90 ? `约 ${Math.round(n / 60)} 分钟` : `约 ${Math.round(n)} 秒`),
     step: { waiting: '等待中', running: '进行中', done: '已完成', failed: '失败', stopped: '已停止', notRun: '未运行' },
+    quieter: (db: number) => `比所选响度低约 ${db} dB：有瞬间的大声，无法再提高`,
     cancelled: '已取消',
     cancel: '取消',
     showInFolder: '打开文件夹',
@@ -783,6 +835,7 @@ export const screens: Pick<Messages, Screens> = {
     previousFrame: '上一帧',
     nextFrame: '下一帧',
     loopAll: '循环播放整个视频',
+    speed: '播放速度',
     loopRange: '循环播放范围',
     volume: '音量',
     mute: '静音',
@@ -855,6 +908,13 @@ export const screens: Pick<Messages, Screens> = {
     },
   },
 
+  chapters: {
+    copy: '复制章节',
+    few: 'YouTube 至少需要 3 个章节。',
+    first: 'YouTube 要求 00:00 处有一个章节。',
+    name: (at: string) => `${at} 的章节需要名称。`,
+    short: (at: string) => `${at} 的章节不足 10 秒，对 YouTube 来说太短。`,
+  },
   timeline: {
     tracks: '轨道',
     resize: '调整时间轴大小',
@@ -882,6 +942,8 @@ export const screens: Pick<Messages, Screens> = {
     noPlace: (name) => `没有空间了：轨道“${name}”上的下一个片段紧挨着。`,
     splitNotHere: '请把播放头放到选中的片段上再分割。',
     splitNothing: '播放头处没有可分割的内容。',
+    noClipHere: '播放头处没有片段。',
+    noGapHere: '请选择要删除的片段，或把播放头放到空隙中。',
     toolbar: '时间轴工具',
     hint: {
       select: '拖动片段可移动，拖动边缘可改变时长',
@@ -906,7 +968,7 @@ export const screens: Pick<Messages, Screens> = {
     captions: '字幕',
     groupLabel: (name, n) => `组“${name}”：${n} 条轨道`,
     trackCount: (n) => `${n} 条轨道`,
-    made: { behindSubject: '主体后面', subject: '主体', background: '背景', screen: '屏幕', screenSound: '电脑声音', webcam: '摄像头', mic: '麦克风' },
+    made: { behindSubject: '主体后面', subject: '主体', background: '背景', backgroundBlur: '背景模糊', screen: '屏幕', screenSound: '电脑声音', webcam: '摄像头', mic: '麦克风' },
     openGroup: (name) => `展开组：${name}`,
     closeGroup: (name) => `收起组：${name}`,
     open: '展开',
@@ -968,7 +1030,7 @@ export const screens: Pick<Messages, Screens> = {
       track: (n) => `${n} 条轨道`,
       comment: (n) => `${n} 条批注`,
       marker: (n) => `${n} 个标记`,
-      sequence: (n) => `${n} 个序列`,
+      sequence: (n) => `${n} 个时间轴`,
       asset: (n) => `${n} 个媒体文件`,
     },
     // "2 项内容和 1 条轨道": every part begins with its number
@@ -989,7 +1051,7 @@ export const screens: Pick<Messages, Screens> = {
     devOnlyWith: (v) => `更新仅在安装版应用中可用。当前版本：${v}。`,
     section: '更新',
     auto: '自动检查更新',
-    autoHint: '安装前会先询问你。',
+    autoHint: '新版本会在关闭 OVS 时安装。',
     beta: '接收测试版',
     betaHint: '抢先使用新功能，但可能不够完善。',
     version: (v) => `已安装的版本：${v}`,
@@ -1075,6 +1137,7 @@ export const screens: Pick<Messages, Screens> = {
     lutBroken: (file) => `“${file}”不是 OVS 能读取的 3D LUT。它可能已损坏。`,
     notFromNpm: (name) => `没有安装任何内容。“${name}”来自 Git 或网址，而不是 npm，这类包在安装过程中可以在这台电脑上运行程序，因此 OVS 不会安装它。`,
     needsModel: (model, gb) => `需要一个尚未安装的模型：${model}（需下载 ${gb}）。`,
+    noPackage: (list) => `代码需要 OVS 没有的 Python 包：${list}。请让你的智能体改写代码，不使用这个包。`,
     diskFull: '磁盘已满。请清理一些空间后重试。',
     gpuMemory: '显存不足。请关闭其他占用显卡的应用后重试。',
     noAccess: 'Windows 不允许 OVS 使用某个文件或文件夹。它可能正被其他应用打开，请在那里关闭后重试。',
@@ -1082,6 +1145,7 @@ export const screens: Pick<Messages, Screens> = {
       StaleVersion: '此内容在此期间已更改。现在显示的是最新状态，请重试。',
       Overlap: '该位置已有内容。请选择空闲的位置。',
       NoProject: '没有打开的项目。请先打开一个。',
+      ProjectNewer: '此项目由较新版本的 OVS 创建。请先更新 OVS 再打开。',
       ProjectChanged: '在此期间打开了另一个项目，因此没有执行任何操作。',
       AgentWorking: '智能体正在工作。请等它完成或将它停止，然后重试。',
       NotInControl: '另一个智能体正在编辑此项目。请先在智能体窗口中回答它的问题。',
@@ -1092,6 +1156,11 @@ export const screens: Pick<Messages, Screens> = {
       NothingRecorded: '没有录制到任何内容。',
       Exists: '已有同名的内容。请换一个名称。',
       MissingTool: '这台电脑上的 OVS 缺少组件。请重新安装 Open VFX Studio。',
+      NoSubtitles: '该文件中没有 OVS 能读取的字幕。支持 SRT 和 WebVTT。',
+      NothingThere: '该位置没有画面：视频在此之前已结束。',
+      NothingToHold: '只能定格播放头处的视频片段。',
+      OldLetters: '该文件不是 Unicode 编码。请另存为 UTF-8 后重新导入。',
+      NoCaptions: '那里没有字幕。',
       NoEncoder: '此版本的 Windows 无法制作 MP4 视频。请在“Windows 设置 › 可选功能”中添加微软免费的媒体功能包，然后重启电脑。',
       NeedsModel: '需要一个尚未安装的模型。请在模型库中安装。',
       ModelNotInstalled: '需要一个尚未安装的模型。请在模型库中安装。',
@@ -1101,6 +1170,7 @@ export const screens: Pick<Messages, Screens> = {
       UnknownAsset: '该文件已不在此项目中。',
       InUse: '视频仍在使用它，因此没有移除任何内容。请先从时间轴上删除。',
       NoH265: '这台电脑没有能制作 H.265 的显卡。请改为导出普通 MP4（H.264）。',
+      H265TooSmall: '此视频的画面尺寸太小，无法使用 H.265。请改为导出普通 MP4（H.264）。',
       OtherKind: '该文件的类型不同。视频只能换成视频，音频只能换成音频。',
       Unauthorized: '此窗口与 OVS 的连接已断开。请关闭 OVS 后重新打开。',
       NotThere: '播放头所在位置的下方没有视频。请把播放头移到两者都显示的地方。',

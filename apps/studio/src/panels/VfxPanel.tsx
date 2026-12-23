@@ -1,6 +1,6 @@
 // Masks and compositing, in the inspector's Effects tab under the clip's effects (spec: Open-VFX-Studio-dev specs/2026-12-07-vfx-compositing-design.md): for the selected clip, its mask
 // (settings, range, remove), the ways to make one (Select subject on the preview, Cut out person, find by words),
-// and the effects (Subject on top, Replace background, Remove object). The same core actions the agent's tools use.
+// the effects (Subject on top, Replace background, Remove object) and Upscale. The same core actions the agent's tools use.
 import { useEffect, useState } from 'react'
 import { agentName } from '../agents'
 import { api } from '../api'
@@ -16,8 +16,10 @@ import { addBlurOps, middleRegion } from '../blur'
 import { clipLength, type BlurItem } from '@ovs/project'
 import { openLibrary } from '../workspace/state'
 import { EmptyState } from './EmptyState'
+import { JobModel, useJobModels } from './JobModel'
 import { KeyedRow } from './KeyedRow'
 import { Thumb } from './MediaPanel'
+import { UpscaleSection } from './UpscaleSection'
 
 type Found = { id: number; label: string; score: number; box: FrameBox; /** The object's box on the found picture (0..1). */ crop?: FrameBox }
 type FoundSet = { item: string; /** The moment of the frame that was searched: the boxes are of that one. */ atSec: number; objects: Found[]; image: string; /** The found picture's size. */ size?: { w: number; h: number } }
@@ -44,6 +46,7 @@ export function VfxPanel() {
   const [bg, setBg] = useState('')
   const selected = s.selection[0] ?? null
   const canPick = useHasModel('segment')
+  const [models, pickModel] = useJobModels()
 
   // Leaving the clip (or the tab) takes its found object's mark off the preview, and what Remove object would act on.
   useEffect(
@@ -64,11 +67,11 @@ export function VfxPanel() {
   // What each tool asks a model for (`need`): the mark beside it, and the card when it is pressed without one.
   const needs = {
     pick: { tool: m.vfx.tool, job: 'segment' },
-    cutout: { tool: m.vfx.cutout, job: 'matte' },
+    cutout: { tool: m.vfx.cutout, job: 'cut-out' },
     find: { tool: m.vfx.find, job: 'detect' },
-    onTop: { tool: m.vfx.subjectOnTop, job: 'matte' },
-    replace: { tool: m.vfx.replaceBg, job: 'matte' },
-    remove: { tool: m.vfx.removeObject, job: canPick === false ? 'segment' : 'inpaint' },
+    onTop: { tool: m.vfx.subjectOnTop, job: 'cut-out' },
+    replace: { tool: m.vfx.replaceBg, job: 'cut-out' },
+    remove: { tool: m.vfx.removeObject, job: canPick === false ? 'segment' : 'remove-object' },
   } satisfies Record<string, Need>
 
   const run = async (fn: () => Promise<unknown>, started = true, need?: Need) => {
@@ -155,6 +158,7 @@ export function VfxPanel() {
           </button>
           <NeedsModelMark need={needs.cutout} />
         </div>
+        <JobModel tool={m.vfx.cutout} models={models['cut-out']} held={busy} onPick={(id) => pickModel('cut-out', id)} />
         <form
           className="vfx-find"
           onSubmit={(e) => {
@@ -199,7 +203,8 @@ export function VfxPanel() {
                 )
               })}
             </ul>
-            <p className="muted">{m.vfx.flicker}</p>
+            {/* LaMa paints each frame by itself. */}
+            {(models['remove-object']?.[0]?.id ?? 'big-lama') === 'big-lama' && <p className="muted">{m.vfx.flicker}</p>}
           </div>
         )}
       </section>
@@ -237,8 +242,11 @@ export function VfxPanel() {
           </button>
           <NeedsModelMark need={needs.remove} />
         </div>
+        <JobModel tool={m.vfx.removeObject} models={models['remove-object']} held={busy} onPick={(id) => pickModel('remove-object', id)} />
         <p className="muted">{!target ? m.vfx.removeNone : target.from === 'pick' ? m.vfx.removePicked : m.vfx.removeFound(target.n ?? 0)}</p>
       </section>
+
+      <UpscaleSection key={clip.id} clip={clip} models={models['upscale-video']} held={busy} onModel={(id) => pickModel('upscale-video', id)} run={(fn, need) => void run(fn, false, need)} />
 
       <section aria-label={m.vfx.hideArea}>
         <h3>{m.vfx.hideArea}</h3>

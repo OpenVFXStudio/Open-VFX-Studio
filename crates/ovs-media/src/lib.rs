@@ -9,11 +9,14 @@ mod colour;
 mod encoders;
 mod encoders_hevc;
 pub mod fft;
+mod frames;
 pub mod grid;
 mod hdr;
 mod hwdecode;
 pub mod js;
+pub mod left;
 mod loudness;
+mod pipes;
 pub mod platform;
 mod probe;
 mod proxy;
@@ -23,6 +26,7 @@ mod sound_place;
 mod sound_profile;
 mod stall;
 pub mod started;
+mod stills;
 mod thumbs;
 pub mod track;
 mod waveform;
@@ -35,23 +39,31 @@ pub use bin::{
 };
 pub use channels::{SoundShape, channels, sound_shape};
 pub use colour::{
-    Colours, READ, READ_AS_709, TAG_709, escape_filter_text, picture_to_709, rgb_to_709,
+    Colours, READ, READ_AS_709, TAG_709, UNLABELLED, escape_filter_text, picture_to_709, rgb_to_709,
 };
 pub use encoders::{
-    Encoders, H264_CANDIDATES, detect_encoders, h264_encoder, pick_h264, proxy_encoder_args,
-    software_h264,
+    Encoders, H264_CANDIDATES, detect_encoders, h264_encoder, h264_for, makes_size, pick_h264,
+    proxy_encoder_args, software_h264,
 };
-pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc};
-pub use grid::{GridRead, grid_lead, grid_read};
+pub use encoders_hevc::{HEVC_CANDIDATES, detect_hevc, hevc_for};
+pub use frames::{own_pictures, picture_times, seen_size};
+pub use grid::{GridRead, grid_lead, grid_read, grid_read_held, grid_read_led, last_frame};
 pub use hdr::Hdr;
-pub use loudness::{Loudness, measure_joined, measure_loudness, measure_loudness_span};
-pub use probe::{MediaKind, Probe, frame_count, probe, sound_seconds};
+pub use loudness::{
+    Loudness, READ_LOUDNESS, measure_joined, measure_loudness, measure_loudness_span, read_loudness,
+};
+pub use pipes::{PicturesIn, PicturesOut, Pixels};
+pub use probe::{
+    MediaKind, PictureFacts, Probe, SQUARE_PIXELS, frame_count, picture_facts, probe, shown_size,
+    sound_seconds,
+};
 pub use proxy::{OPUS_ARGS, ProxyOpts, alpha_decoder_args, make_proxy, processor_share, proxy_ext};
 pub use remux::{final_name, remux};
 pub use reverse::{ReverseOpts, reverse_range};
-pub use sound_place::{KEEP_PLACE, sound_starts_late};
+pub use sound_place::{KEEP_PLACE, SOUND_LEAD, sound_from, sound_starts_late};
 pub use sound_profile::{NOISE_BANDS, SoundProfile, sound_profile};
 pub use stall::STALL_LIMIT;
+pub use stills::{Stills, read_shown, stills};
 
 /// An ffmpeg numbered-file pattern (`frames/%05d.png`) under `dir`: a `%` in the folder's own name is written `%%`,
 /// so a project folder like "100% 프로젝트" still works.
@@ -100,6 +112,10 @@ pub enum MediaError {
         "H.265 needs a graphics card that can make it, and this PC has none in use; export as h264 instead"
     )]
     NoHevcEncoder,
+    #[error(
+        "{width}x{height} is too small for H.265 on this PC's graphics card; export as h264 instead"
+    )]
+    HevcTooSmall { width: u32, height: u32 },
     #[error("encoder {0} is not an allowed H.264 encoder")]
     EncoderNotAllowed(String),
     #[error("{0}")]

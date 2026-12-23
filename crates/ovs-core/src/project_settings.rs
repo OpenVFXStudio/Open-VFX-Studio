@@ -15,11 +15,13 @@ use crate::service::ProjectService;
 const AT_ONCE: usize = 8;
 
 fn resizes(op: &Value) -> bool {
-    op["op"] == "setProject"
-        && ["width", "height"]
-            .iter()
-            .any(|k| op["patch"].get(k).is_some())
-        && op.get("pictures").is_none()
+    let patch = &op["patch"];
+    let sizes = match op["op"].as_str() {
+        Some("setProject") => patch.get("width").or(patch.get("height")).is_some(),
+        Some("setSequence") => patch.get("size").is_some(),
+        _ => false,
+    };
+    sizes && op.get("pictures").is_none()
 }
 
 /// The videos whose picture is on a timeline.
@@ -43,7 +45,8 @@ fn shown(state: &State) -> BTreeMap<&str, &ovs_project::Asset> {
         .collect()
 }
 
-/// `ops` with, in each change of the project's size, the size that videos stored on their side (phones) are shown at:
+/// `ops` with, in each change of the project's or a timeline's size, the size that videos stored on their side (phones),
+/// or with pixels that are not square, are shown at:
 /// their assets have the stored one. The op carries it, so the studio and a redo come to the same places. A file that
 /// is not there counts as its asset says.
 pub async fn with_pictures(svc: &ProjectService, ops: &[Value]) -> Vec<Value> {
@@ -56,10 +59,11 @@ pub async fn with_pictures(svc: &ProjectService, ops: &[Value]) -> Vec<Value> {
         .map(|(id, a)| {
             let (id, file) = (id.to_string(), resolve(&dir, &a.path));
             let side = |v: Option<f64>| js_json_number(v.unwrap_or_default());
-            let picture = json!([side(a.height), side(a.width)]);
+            let stored = (side(a.width), side(a.height));
             async move {
-                let turned = ovs_media::probe(&file).await.is_ok_and(|p| p.turned);
-                turned.then_some((id, picture))
+                let (w, h) = ovs_media::probe(&file).await.ok()?.shown()?;
+                let shown = (side(Some(w.into())), side(Some(h.into())));
+                (shown != stored).then(|| (id, json!([shown.0, shown.1])))
             }
         })
         .collect();

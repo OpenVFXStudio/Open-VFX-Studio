@@ -1,9 +1,12 @@
 // Deutsch. Terms and style: docs/i18n/de.md (Open-VFX-Studio-dev). The editor, generating and the agent are files of their own (de/).
-import type { Messages } from './waiting'
+import type { Messages } from './en'
+import { timelinesDe } from './timelines'
 import { agent } from './de/agent'
 import { editing } from './de/editing'
 import { making } from './de/making'
-import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
+import { alertsDe, collectionDe, cutsDe, filtersDe, needsDe, noiseDe, pausesDe, saidDe, voiceDe, ownDe, projectDe, spokenDe, trackDe, wordsDe } from './de/parts'
+import { pastedDe } from './pasted'
+import { reframeDe } from './reframe'
 import { f } from './de/say'
 import { storageDe } from './de/storage'
 
@@ -20,10 +23,23 @@ export const de: Messages = {
   track: trackDe,
   words: wordsDe,
   spoken: spokenDe,
+  pasted: pastedDe,
+  reframe: reframeDe,
+  chapters: {
+    copy: 'Kapitel kopieren',
+    few: 'YouTube braucht mindestens drei Kapitel.',
+    first: 'YouTube braucht ein Kapitel bei 00:00.',
+    name: (at: string) => `Das Kapitel bei ${at} braucht einen Namen.`,
+    short: (at: string) => `Das Kapitel bei ${at} ist kürzer als 10 Sekunden, zu kurz für YouTube.`,
+  },
   cuts: cutsDe,
   projectSettings: projectDe,
   filters: filtersDe,
   noise: noiseDe,
+  timelines: timelinesDe,
+  voice: voiceDe,
+  said: saidDe,
+  pauses: pausesDe,
 
   loading: {
     recent: 'Letzte Projekte werden geladen',
@@ -86,7 +102,6 @@ export const de: Messages = {
     check: 'Prüfen',
     invalidSignIn: 'Hugging Face akzeptiert diese Anmeldung nicht mehr.',
     invalidToken: 'Hugging Face akzeptiert dieses Token nicht mehr.',
-    signInAgain: 'Neu anmelden',
     pasteNewToken: 'Token ersetzen',
     signInFailed: 'Die Anmeldung hat nicht funktioniert. Versuchen Sie es erneut.',
     signInErrors: {
@@ -140,7 +155,7 @@ export const de: Messages = {
     devOnlyWith: (v) => `Updates gibt es nur in der installierten App. Dies ist Version ${v}.`,
     section: 'Updates',
     auto: 'Automatisch nach Updates suchen',
-    autoHint: 'Fragt vor dem Installieren.',
+    autoHint: 'Eine neue Version wird installiert, wenn Sie OVS schließen.',
     beta: 'Beta-Versionen erhalten',
     betaHint: 'Neues früher, aber noch nicht ausgereift.',
     version: (v) => `Installierte Version: ${v}`,
@@ -182,6 +197,7 @@ export const de: Messages = {
     lutBroken: (file) => `${file} ist keine 3D-LUT, die OVS lesen kann. Vielleicht ist die Datei beschädigt.`,
     notFromNpm: (name) => `„${name}“ wurde ausgelassen, und es wurde nichts installiert: Das Paket kommt aus Git oder von einer Webadresse, nicht von npm, und solche Pakete können beim Installieren Programme auf diesem PC ausführen.`,
     needsModel: (model, gb) => `Dies braucht ein Modell, das noch nicht installiert ist: ${model} (${gb} Download).`,
+    noPackage: (list) => `Der Code braucht ein Python-Paket, das OVS nicht hat: ${list}. Bitten Sie Ihren Agenten, ihn ohne dieses Paket zu schreiben.`,
     diskFull: 'Der Datenträger ist voll. Geben Sie Speicherplatz frei und versuchen Sie es dann erneut.',
     gpuMemory: 'Der Speicher der Grafikkarte ist voll. Schließen Sie andere Apps, die sie verwenden, und versuchen Sie es dann erneut.',
     noAccess: 'Windows lässt OVS nicht auf eine Datei oder einen Ordner zugreifen. Vielleicht ist die Datei in einer anderen App geöffnet: Schließen Sie sie dort und versuchen Sie es erneut.',
@@ -191,6 +207,7 @@ export const de: Messages = {
       StaleVersion: 'Dies wurde inzwischen geändert. Jetzt sehen Sie den neuesten Stand: Versuchen Sie es erneut.',
       Overlap: 'An dieser Stelle liegt schon etwas. Wählen Sie eine freie.',
       NoProject: 'Es ist kein Projekt offen. Öffnen Sie zuerst eines.',
+      ProjectNewer: 'Dieses Projekt stammt aus einem neueren OVS. Aktualisieren Sie OVS, um es zu öffnen.',
       ProjectChanged: 'Inzwischen wurde ein anderes Projekt geöffnet, daher ist nichts geschehen.',
       AgentWorking: 'Der Agent arbeitet. Warten Sie, bis er fertig ist, oder stoppen Sie ihn, und versuchen Sie es dann erneut.',
       NotInControl: 'Ein anderer Agent bearbeitet dieses Projekt. Beantworten Sie zuerst seine Frage im Agentenfenster.',
@@ -201,6 +218,11 @@ export const de: Messages = {
       NothingRecorded: 'Es wurde nichts aufgenommen.',
       Exists: 'Diesen Namen gibt es schon. Wählen Sie einen anderen.',
       MissingTool: 'Ein Teil von OVS fehlt auf diesem Computer. Installieren Sie Open VFX Studio neu.',
+      NoSubtitles: 'Diese Datei enthält keine Untertitel, die OVS lesen kann. Möglich sind SRT und WebVTT.',
+      NothingThere: 'Dort gibt es kein Bild: Das Video endet vorher.',
+      NothingToHold: 'Nur ein Videoclip am Abspielkopf kann als Standbild stehen.',
+      OldLetters: 'Diese Datei ist nicht in Unicode. Speichern Sie sie als UTF-8 und importieren Sie sie noch einmal.',
+      NoCaptions: 'Dort gibt es keine Untertitel.',
       NoEncoder: 'Dieses Windows kann kein MP4-Video erstellen. Fügen Sie in den Windows-Einstellungen unter „Optionale Features“ das kostenlose Media Feature Pack von Microsoft hinzu und starten Sie den Computer neu.',
       NeedsModel: 'Dies braucht ein Modell, das nicht installiert ist. Installieren Sie es in der Modellbibliothek.',
       ModelNotInstalled: 'Dies braucht ein Modell, das nicht installiert ist. Installieren Sie es in der Modellbibliothek.',
@@ -210,6 +232,7 @@ export const de: Messages = {
       UnknownAsset: 'Diese Datei ist nicht mehr in diesem Projekt.',
       InUse: 'Das Video verwendet es noch, daher wurde nichts entfernt. Nehmen Sie es zuerst aus der Timeline.',
       NoH265: 'Dieser PC hat keine Grafikkarte, die H.265 erstellen kann. Exportieren Sie stattdessen als normales MP4 (H.264).',
+      H265TooSmall: 'Die Bildgröße dieses Videos ist zu klein für H.265. Exportieren Sie stattdessen als normales MP4 (H.264).',
       OtherKind: 'Diese Datei ist von anderer Art. Wählen Sie ein Video für ein Video, Ton für Ton.',
       Unauthorized: 'Dieses Fenster hat die Verbindung zu OVS verloren. Schließen Sie OVS und öffnen Sie es wieder.',
     },

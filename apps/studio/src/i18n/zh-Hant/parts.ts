@@ -1,6 +1,5 @@
 // 繁體中文（台灣）: the parts of the dictionary (words.ts, cuts.ts, project.ts, alerts.ts, own.ts, needs.ts, track.ts, spoken.ts,
 // filters.ts, noise.ts, collection.ts). Style and terms: docs/i18n/zh-Hant.md (Open-VFX-Studio-dev).
-import type { Partly } from '../waiting'
 import type { alertsEn } from '../alerts'
 import type { collectionEn } from '../collection'
 import type { cutsEn } from '../cuts'
@@ -13,12 +12,15 @@ import type { projectEn } from '../project'
 import type { spokenEn } from '../spoken'
 import type { trackEn } from '../track'
 import type { wordsEn } from '../words'
+import type { pausesEn } from '../pauses'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const F = formatsOf('zh-Hant')
 /** A size the core sends as a plain number, up to two digits after the point. */
 export const gb = (n: number): string => F.gb(n, 2)
 
-export const words: Partly<typeof wordsEn> = {
+export const words: typeof wordsEn = {
   captions: '字幕',
   list: '字幕行',
   allTracks: '所有字幕軌道',
@@ -29,7 +31,17 @@ export const words: Partly<typeof wordsEn> = {
   add: '新增一行',
   addHint: '在播放磁頭處新增一行',
   more: '更多',
-  empty: '還沒有字幕。新增一行，或請 AI 代理聽寫影片裡說的話。',
+  empty: '還沒有字幕。',
+  speech: {
+    name: '從語音產生',
+    needs: '從語音產生（需要模型）',
+    whole: '聽寫時間軸上說的話',
+    chosen: (clips) => (clips === 1 ? '聽寫所選片段裡說的話' : `聽寫所選 ${clips} 個片段裡說的話`),
+    silent: '時間軸上沒有帶聲音的片段',
+    writing: '正在產生字幕…',
+    nothing: '沒有找到語音，所以沒有加入字幕。',
+    typed: (lines) => `這裡有 ${lines} 行手動輸入或改過的字幕。`,
+  },
   emptyTrack: '這條軌道還沒有字幕。',
   nothingFound: '沒有字幕包含這些字。',
   search: '搜尋字幕',
@@ -116,15 +128,17 @@ export const words: Partly<typeof wordsEn> = {
   edits: { splitLine: '分割字幕', joinLine: '合併字幕', replaceText: '取代字幕文字', shiftLines: '平移字幕時間', cutWords: '從影片中剪掉', captionLook: '字幕外觀', textFields: '文字設定', addText: '加入標題' },
 }
 
-export const needs: Partly<typeof needsEn> = {
+export const needs: typeof needsEn = {
   mark: '需要模型',
   markOf: (tool) => `${tool}：需要模型`,
   title: (tool) => `「${tool}」需要模型`,
   kind: {
     segment: '能描出所指物件的輪廓，並持續追蹤的模型。',
-    matte: '能把影片中的人物去背的模型。',
+    'cut-out': '能把影片中的人物去背的模型。',
     detect: '能依文字描述找出物件的模型。',
-    inpaint: '能抹掉物件並補上背景的模型。',
+    'remove-object': '能抹掉物件並補上背景的模型。',
+    'upscale-video': '能把影片畫得更大、更細緻的模型。',
+    'frames-between': '能畫出兩個影格之間畫面的模型。',
     'speech-to-text': '能把語音轉成文字的模型。',
     depth: '能製作深度圖的模型。',
     pose: '能找出身體關節的模型。',
@@ -142,10 +156,13 @@ export const needs: Partly<typeof needsEn> = {
     `我想在專案「${project}」使用「${tool}」，需要一個能做「${job}」工作的模型。模型庫裡有 ${name}（${id}）：請安裝它；如果 OVS 收錄的模型中有更適合這台電腦的，也可以改裝那個。安裝前請先告訴我大小和授權。`,
   requestFind: (kind, job, tool, project, pc) =>
     `我想在專案「${project}」使用「${tool}」，需要的是：${kind}工作名稱是「${job}」。請先從 OVS 收錄的模型中尋找（find_models）。如果沒有能在這台電腦（${pc}）上執行的，請另外找一個，告訴我它是什麼、大小和授權，然後用 write_model 讓它能夠運作。它會收到什麼、要傳回什麼，寫在 get_guide("models") 的 "A model for one of OVS's tools"。`,
+  older: (list) => `已有的模型：${list}。這是在此功能推出前連接的，需要先由 AI 代理重新連接。`,
+  requestOlder: (ids, job) =>
+    `已安裝的模型：${ids}。它們是在「${job}」工作有規則之前連接的，所以 OVS 無法在這裡使用。如果其中有適合這台電腦的，請不要另找模型，改用 write_model 以相同的 id 為「${job}」重寫它的連接程式。`,
   noGpu: '沒有 OVS 能用的顯示卡',
 }
 
-export const track: Partly<typeof trackEn> = {
+export const track: typeof trackEn = {
   steady: {
     title: '穩定畫面',
     hint: '去除手持拍攝的晃動。',
@@ -190,7 +207,7 @@ export const track: Partly<typeof trackEn> = {
   },
 }
 
-export const spoken: Partly<typeof spokenEn> = {
+export const spoken: typeof spokenEn = {
   title: '正在說的字詞',
   shows: '突顯',
   ways: { none: '無', color: '顏色', box: '底框', size: '放大' },
@@ -205,7 +222,7 @@ export const spoken: Partly<typeof spokenEn> = {
   edit: '字詞時間',
 }
 
-export const cuts: Partly<typeof cutsEn> = {
+export const cuts: typeof cutsEn = {
   describeHint: '告訴 AI 代理你想要的轉場',
   title: '轉場',
   rail: '轉場',
@@ -227,7 +244,7 @@ export const cuts: Partly<typeof cutsEn> = {
   length: '長度',
   seconds: '秒',
   place: '位置',
-  align: { end: '剪接點之前', center: '剪接點中央', start: '剪接點之後' },
+  align: { end: '之前', center: '置中', start: '之後' },
   sound: '聲音也交叉淡化',
   fadeIn: '淡入',
   fadeOut: '淡出',
@@ -255,7 +272,7 @@ export const cuts: Partly<typeof cutsEn> = {
   edit: { transition: '轉場', transitionOff: '移除轉場', fade: '淡入淡出' },
 }
 
-export const filters: Partly<typeof filtersEn> = {
+export const filters: typeof filtersEn = {
   oneColour: {
     title: '單一顏色',
     hint: '調色只會影響接近所選顏色的部分。',
@@ -270,7 +287,7 @@ export const filters: Partly<typeof filtersEn> = {
   motionBlur: '動態模糊',
 }
 
-export const noise: Partly<typeof noiseEn> = {
+export const noise: typeof noiseEn = {
   title: '雜訊',
   remove: '去除雜訊',
   removeHint: '保留人聲，去除其他聲音：車聲、風聲、打字聲、人群的嘈雜聲。',
@@ -288,7 +305,7 @@ export const noise: Partly<typeof noiseEn> = {
   beforeHint: '播放沒有套用雜訊工具的片段，再按一次就恢復',
 }
 
-export const project: Partly<typeof projectEn> = {
+export const project: typeof projectEn = {
   openFolder: '開啟資料夾',
   size: '畫面大小',
   shapes: { '16:9': '橫向', '9:16': '直向（Shorts、Reels）', '1:1': '正方形', '4:5': '直向（Instagram）', '21:9': '電影寬螢幕' },
@@ -297,11 +314,10 @@ export const project: Partly<typeof projectEn> = {
   apply: '套用',
   range: '請輸入 16 到 8192 的整數。',
   frameRate: '影格速率',
-  fps: (n) => `${n} fps`,
   rateFixed: '只有時間軸是空的時候才能變更。',
 }
 
-export const alerts: Partly<typeof alertsEn> = {
+export const alerts: typeof alertsEn = {
   closing: {
     ask: { close: '還有工作在進行，要關閉嗎？', update: '還有工作在進行，要更新嗎？' },
     done: '工作已完成。',
@@ -341,10 +357,10 @@ export const alerts: Partly<typeof alertsEn> = {
   },
 }
 
-export const collection: Partly<typeof collectionEn> = {
+export const collection: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點' },
-    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點' },
+    cap: { 'clean-sound': '去除雜訊', 'track-points': '追蹤點', 'remove-object': '移除物件', 'upscale-video': '影片畫質提升', 'frames-between': '流暢慢動作' },
+    ask: { 'clean-sound': '去除語音中的雜訊', 'track-points': '追蹤影片中的點', 'remove-object': '移除影片中的物件', 'upscale-video': '把影片畫得更大', 'frames-between': '畫出兩個影格之間的畫面' },
     untried: '還沒有在這類電腦上試過。',
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,
@@ -370,7 +386,7 @@ export const collection: Partly<typeof collectionEn> = {
   },
 }
 
-export const own: Partly<typeof ownEn> = {
+export const own: typeof ownEn = {
   effects: {
     'chromatic-aberration': {
       title: '色差',
@@ -431,4 +447,56 @@ export const own: Partly<typeof ownEn> = {
       props: { where: '台北，大稻埕', when: '上午 7:40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voice: typeof voiceEn = {
+  record: '錄製人聲',
+  which: '選擇麥克風',
+  silent: '您說話時，影片播放沒有聲音。',
+  micGone: '麥克風已中斷連線。已說的內容會保留。',
+}
+
+/** said.ts: the search in what is said. */
+export const said: typeof saidEn = {
+  title: '說過的話',
+  play: '播放這一段',
+  stop: '停止',
+  noFile: '沒有這個名稱的檔案',
+  unheard: (n) => `還有 ${n} 個檔案沒有聽過`,
+  listen: '尋找語音',
+  listening: (n) => `正在聽 ${n} 個檔案…`,
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pauses: typeof pausesEn = {
+  title: '停頓和贅詞',
+  where: '範圍',
+  all: '整個時間軸',
+  clips: '所選片段',
+  what: '內容',
+  pauses: '停頓',
+  ums: '贅詞',
+  atLeast: '最短',
+  breath: '保留停頓',
+  unit: '秒',
+  every: '全選',
+  ticked: (n, time) => `已選 ${n} 處 · ${time}`,
+  nothing: '未選擇',
+  pause: '停頓',
+  pauseAt: (at, time) => `停頓：${at}，${time}`,
+  um: (word, at) => `「${word}」：${at}`,
+  play: (name) => `播放：${name}`,
+  stop: (name) => `停止：${name}`,
+  noSound: '這裡沒有聲音。',
+  silent: '這裡沒有人說話。',
+  none: '沒有這麼長的停頓。',
+  noUms: '沒有找到。有些語音模型會略去贅詞。',
+  allBreath: '沒有可剪的：比保留的停頓還短。',
+  more: (n) => `還有 ${n} 處`,
+  language: '語言',
+  words: '要找的詞',
+  wordsHint: '用逗號隔開',
+  reset: '還原',
+  resetHint: '回到最初的詞',
 }

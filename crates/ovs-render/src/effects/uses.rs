@@ -16,7 +16,7 @@ use ovs_project::{ClipItem, Item, State};
 use super::EffectFile;
 use super::cache::SpanHold;
 use super::pump::{EffectRig, EffectSpanReq, effect_span, effect_span_key, effect_use_key_of};
-use super::size::{draw_scale, effect_draw_size, page_draws_smaller};
+use super::size::{draw_scale, effect_draw_size, page_draws_smaller, plain_draw_size};
 use crate::compose::graph::{Reversed, SpeedFiles, effect_use};
 use crate::compose::resolve::{
     Layer, LayerKind, LayerSource, Range, alpha_files, resolve_timeline,
@@ -117,21 +117,26 @@ pub(crate) fn effect_uses(
     Ok(uses)
 }
 
-/// The reversed intermediates a reversed clip with page effects is decoded from (`None` for any other clip), at the
-/// paths the render makes them (`speed_media::reversed_path`): its shown range, and the part of it its mask covers.
+/// The files a clip with page effects is decoded from that is smooth, when they are made, or reversed (`None` for any
+/// other clip): its intermediates at the paths the render makes them (`speed_media::reversed_path`): its shown range, and
+/// the part of it its mask covers.
 pub(crate) async fn speed_file_paths(
     state: &State,
     project_dir: &Path,
     l: &Layer,
 ) -> Result<Option<SpeedFiles>, RenderError> {
-    if !l.time_map().is_some_and(|tm| tm.reverse()) {
-        return Ok(None);
-    }
-    let (LayerSource::File { file, asset_id, .. }, Some(c)) =
-        (&l.source, clip_of(state, &l.item_id))
+    let (Some(tm), LayerSource::File { file, asset_id, .. }, Some(c)) =
+        (l.time_map(), &l.source, clip_of(state, &l.item_id))
     else {
         return Ok(None);
     };
+    let smooth = crate::smooth::smoothed(state, c, project_dir);
+    if !tm.reverse() {
+        return Ok(smooth.map(|s| SpeedFiles {
+            smooth: Some(s),
+            ..SpeedFiles::default()
+        }));
+    }
     let fps = state.project.fps;
     let alpha = state
         .project
@@ -158,12 +163,15 @@ pub(crate) async fn speed_file_paths(
             end: r.end,
         })
     };
-    let clip = made(clip).await?;
+    let clip = match smooth {
+        Some(_) => None,
+        None => Some(made(clip).await?),
+    };
     let mask = match mask {
         Some(m) => Some(made(m).await?),
         None => None,
     };
-    Ok(Some(SpeedFiles { clip, mask }))
+    Ok(Some(SpeedFiles { clip, mask, smooth }))
 }
 
 /// Whether every page of `l`'s chain draws the same picture, made smaller, when drawn smaller than the project
@@ -190,7 +198,7 @@ fn largest_zoom(u: &EffectUse, (a, b): (i64, i64)) -> f64 {
 
 /// The size and scale the pages of `u` draw span `span` at: for a render to an output of `out`, the size the clip
 /// shows at there when every page is written for it (`super::effect_draw_size`); else (a frame preview, `out`
-/// `None`, or a page that gives lengths in pixels) the project size.
+/// `None`, or a page that gives lengths in pixels) the project size. A clip without pages: [`plain_draw_size`].
 pub(crate) async fn draw_size(
     state: &State,
     project_dir: &Path,
@@ -202,8 +210,12 @@ pub(crate) async fn draw_size(
         state.project.width.max(1) as u32,
         state.project.height.max(1) as u32,
     );
-    let (w, h) = match out {
-        Some(out) if effect_draw_size(project, out, 1.0) != project => {
+    let (w, h) = match (out, &u.layer.source) {
+        (Some(out), LayerSource::File { file, .. }) if u.layer.pages.is_empty() => {
+            let shown = ovs_media::picture_facts(Path::new(file)).map_or(project, |f| f.shown);
+            plain_draw_size(project, out, largest_zoom(u, span), shown)
+        }
+        (Some(out), _) if effect_draw_size(project, out, 1.0) != project => {
             if chain_scales(project_dir, &u.layer).await {
                 effect_draw_size(project, out, largest_zoom(u, span))
             } else {
@@ -251,7 +263,7 @@ pub(crate) async fn span_req(
         use_proxies,
         speed_files,
         alpha_files: alpha_files(&state.project, &dir_str),
-        readings: crate::compose::matrix::readings([&u.layer]).await?,
+        readings: crate::compose::matrix::readings([&u.layer], use_proxies).await?,
         pages,
         cancel: cancel.clone(),
         progress: None,
@@ -267,15 +279,12 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
     let dir_str = project_dir.to_string_lossy().into_owned();
     let rig = Arc::new(EffectRig::new(1));
     let cancel = CancellationToken::new();
-    let project = (
-        state.project.width.max(1) as u32,
-        state.project.height.max(1) as u32,
-    );
     let mut hashes = HashMap::new();
     let mut keys = HashSet::new();
     let mut seqs: Vec<&String> = state.sequences.keys().collect();
     seqs.sort();
     for seq in seqs {
+        let size = state.frame_of(seq);
         let Ok(uses) = effect_uses(state, seq, &dir_str) else {
             continue;
         };
@@ -289,7 +298,7 @@ pub async fn effect_spans_in_use(state: &State, project_dir: &Path) -> HashSet<S
                     u,
                     (first, first + 1),
                     proxies,
-                    Some((project.0, project.1, 1.0)),
+                    Some((size.width.max(1) as u32, size.height.max(1) as u32, 1.0)),
                     1,
                     &cancel,
                 )

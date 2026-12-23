@@ -63,6 +63,23 @@ describe('the preview’s mixing desk', () => {
     expect(FakeContext.made[0]!.resumed).toBe(was + 1)
   })
 
+  it('rests when nothing plays, and wakes for the next sound, also when that comes before it has gone to rest', async () => {
+    vi.stubGlobal('AudioContext', FakeContext)
+    const { playSound, resumeAudio, restAudio } = await load()
+    restAudio()
+    const el = document.createElement('audio')
+    playSound(el, { gain: 1, mix: whole, track: 'a' }, true)
+    const ctx = FakeContext.made[0]!
+    restAudio()
+    restAudio()
+    expect(ctx.suspended).toBe(1)
+    const was = ctx.resumed
+    playSound(el, { gain: 1, mix: whole, track: 'a' }, true)
+    expect(ctx.resumed).toBe(was + 1)
+    resumeAudio()
+    expect(ctx.resumed).toBe(was + 1)
+  })
+
   it('the preview’s own volume and mute come last, after the meters', async () => {
     vi.stubGlobal('AudioContext', FakeContext)
     const { playSound, peaks, usePreviewPrefs } = await load()

@@ -4,11 +4,11 @@ import { useState } from 'react'
 import { technicalOf } from '../errors'
 import { useT } from '../i18n'
 
-export function Reason({ said }: { said: string }) {
+/** `technical`: a job's own error, where the caller has it (JobFailure.tsx: jobFailure); else what errors.ts kept. */
+export function Reason({ said, technical = technicalOf(said) }: { said: string; technical?: string | null }) {
   const m = useT()
   // The one whose Details are open: another one starts closed.
   const [opened, setOpened] = useState<string | null>(null)
-  const technical = technicalOf(said)
   return (
     <>
       {said}

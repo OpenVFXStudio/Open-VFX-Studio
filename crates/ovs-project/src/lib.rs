@@ -4,10 +4,12 @@
 pub mod bins;
 pub mod caption_look;
 pub mod caption_words;
+pub mod chapters;
 pub mod cut_range;
 pub mod cuts;
 pub mod effect_page;
 pub mod error;
+pub mod gaps;
 pub mod grade;
 pub mod history;
 pub mod ids;
@@ -15,12 +17,17 @@ pub mod keys;
 pub mod ops;
 pub mod otio;
 pub mod pick;
+pub mod place;
 pub mod plan;
 pub mod presets;
 pub mod refit;
+pub mod replace;
 pub mod schema;
+pub mod settings;
 pub mod sound;
 pub mod store;
+pub mod subtitles;
+pub mod timeline_copy;
 pub mod timemap;
 
 pub use bins::{BIN_NAME_MAX, Bin, BinEdit, BinName, BinPut, edit_bins};
@@ -28,6 +35,7 @@ pub use caption_look::{CaptionAlign, CaptionLook, CaptionPlace, CaptionSpoken};
 pub use caption_words::CaptionWord;
 pub use cuts::{CutAlign, CutSettings, Transition};
 pub use error::{OpError, SchemaError, codes};
+pub use gaps::black_gaps;
 pub use history::{
     Entry, EntrySummary, History, HistoryError, HistoryJson, HistoryRecord, NewEntry, Run, RunSide,
     UndoOutcome, UndoPlan, UndoTarget, current_versions, summarize,
@@ -39,18 +47,19 @@ pub use keys::{
 pub use ops::{
     Actor, ActorKind, ApplyOpts, ApplyResult, AssetPatch, CommentPatch, Edge, INTERNAL_OPS,
     InversePhase, ItemPatch, Locks, MarkerPatch, NewComment, NewItem, NewMarker, Op, ProjectPatch,
-    RestoreEntry, RestorePut, State, Touched, TrackPatch, TransformPatch, apply, apply_json,
-    inverse_phase, is_internal_op, room_after, with_ids,
+    RestoreEntry, RestorePut, SequencePatch, State, Touched, TrackPatch, TransformPatch, apply,
+    apply_json, holds, inverse_phase, is_internal_op, room_after, with_ids,
 };
 pub use otio::{OtioError, OtioOptions, file_url, to_otio};
 pub use schema::{
     AdjustmentItem, Asset, AssetKind, Blend, BlurItem, BlurKind, BlurRegion, CaptionItem, Channels,
     ClipEffect, ClipItem, Color, Comment, CommentStatus, CreateProjectOpts, DEFAULT_TRANSFORM,
-    Item, LookPin, Marker, MarkerKind, Mask, PageEffect, PresetEffect, PresetKind, PresetSettings,
-    Project, Region, SceneItem, Schema, Sequence, SequenceItem, SettingValue, Settings, StylePin,
-    TechniqueModelPin, TechniquePin, Track, TrackKind, Transform, create_project, parse_json,
-    schema_version,
+    FrameSize, Item, LookPin, Marker, MarkerKind, Marks, Mask, PageEffect, PresetEffect,
+    PresetKind, PresetSettings, Project, Region, SceneItem, Schema, Sequence, SequenceItem,
+    SettingValue, Settings, StylePin, TechniqueModelPin, TechniquePin, Track, TrackKind, Transform,
+    create_project, parse_json, schema_version,
 };
 pub use schema::{Chroma, SHAPES_MAX, Shape, ShapeKind, ShapePoint, Steady, Vec2};
 pub use store::{LoadedProject, Restored, RestoredTo, Store, StoreError};
+pub use timeline_copy::{copy_sequence, copy_with_nested, empty_sequence};
 pub use timemap::{SpeedMap, TimeMap};

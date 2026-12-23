@@ -1,7 +1,10 @@
 // 简体中文: the parts that stand in files of their own in English too (words.ts, spoken.ts, cuts.ts,
 // filters.ts, noise.ts, track.ts, needs.ts, collection.ts, project.ts, alerts.ts, own.ts).
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { z } from './space'
+import type { pausesEn } from '../pauses'
+import type { saidEn } from '../said'
+import type { voiceEn } from '../voice'
 
 export const words: Messages['words'] = {
   captions: '字幕',
@@ -14,7 +17,17 @@ export const words: Messages['words'] = {
   add: '添加字幕',
   addHint: '在播放头处添加一条字幕',
   more: '更多',
-  empty: '还没有字幕。添加一条，或让智能体听写。',
+  empty: '还没有字幕。',
+  speech: {
+    name: '从语音生成',
+    needs: '从语音生成（需要模型）',
+    whole: '听写时间线上说的话',
+    chosen: (clips) => (clips === 1 ? '听写所选片段里说的话' : `听写所选 ${clips} 个片段里说的话`),
+    silent: '时间线上没有带声音的片段',
+    writing: '正在生成字幕…',
+    nothing: '没有找到语音，所以没有添加字幕。',
+    typed: (lines) => `这里有 ${lines} 行手动输入或改过的字幕。`,
+  },
   emptyTrack: '此轨道还没有字幕。',
   nothingFound: '没有字幕包含这些文字。',
   search: '搜索字幕',
@@ -126,7 +139,7 @@ export const cuts: Messages['cuts'] = {
   length: '时长',
   seconds: '秒',
   place: '位置',
-  align: { end: '剪辑点之前', center: '剪辑点居中', start: '剪辑点之后' },
+  align: { end: '之前', center: '居中', start: '之后' },
   sound: '音频同时交叉淡化',
   fadeIn: '淡入',
   fadeOut: '淡出',
@@ -253,9 +266,11 @@ export const needs: Messages['needs'] = {
   title: (tool) => `“${tool}”需要模型`,
   kind: {
     segment: '能描出你所指物体的轮廓，并持续跟踪的模型。',
-    matte: '能从视频中抠出人物的模型。',
+    'cut-out': '能从视频中抠出人物的模型。',
     detect: '能按文字描述查找物体的模型。',
-    inpaint: '能去除物体并补全画面的模型。',
+    'remove-object': '能去除物体并补全画面的模型。',
+    'upscale-video': '能把视频画得更大、更细致的模型。',
+    'frames-between': '能画出两帧之间画面的模型。',
     'speech-to-text': '能把语音转成文字的模型。',
     depth: '能生成深度图的模型。',
     pose: '能识别人体关节的模型。',
@@ -273,12 +288,15 @@ export const needs: Messages['needs'] = {
     z`我想在项目“${project}”中使用“${tool}”，需要一个用于“${job}”任务的模型。模型库中有 ${name}（${id}）：请安装它。如果 OVS 自己的模型合集中有更适合这台电脑的，也可以换成那个。安装前请先告诉我模型的大小和许可证。`,
   requestFind: (kind, job, tool, project, pc) =>
     `我想在项目“${project}”中使用“${tool}”，需要：${kind}任务名称是“${job}”。请先在 OVS 自己的模型合集中查找（find_models）。如果其中没有能在这台电脑（${pc}）上运行的，请另找一个，告诉我它是什么模型、有多大、用什么许可证，然后用 write_model 让它可用。模型会收到什么、必须返回什么，见 get_guide("models") 中的“A model for one of OVS's tools”。`,
+  older: (list) => `已有的模型：${list}。它是在此功能推出前接入的，需要先由智能体重新接入。`,
+  requestOlder: (ids, job) =>
+    `已安装的模型：${ids}。它们是在“${job}”任务有规则之前接入的，所以 OVS 无法在这里使用。如果其中有适合这台电脑的，请不要另找模型，而是用 write_model 以相同的 id 为“${job}”重写它的接入代码。`,
   noGpu: '没有 OVS 可用的显卡',
 }
 
 export const collection: Messages['collection'] = {
-  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪' },
-  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点' },
+  cap: { 'clean-sound': '降噪', 'track-points': '点跟踪', 'remove-object': '去除物体', 'upscale-video': '视频画质提升', 'frames-between': '流畅慢动作' },
+  ask: { 'clean-sound': '去除语音中的噪声', 'track-points': '跟踪视频中的点', 'remove-object': '去除视频中的物体', 'upscale-video': '把视频画得更大', 'frames-between': '画出两帧之间的画面' },
   untried: '尚未在这类电脑上试过。',
   tried: (work, card, date) => `已试过：${work}（${card}，${date}）`,
   triedTook: (work, seconds, card, date) => `已试过：${work}，${seconds} 秒（${card}，${date}）`,
@@ -312,7 +330,6 @@ export const projectSettings: Messages['projectSettings'] = {
   apply: '应用',
   range: '请输入 16 到 8192 之间的整数。',
   frameRate: '帧率',
-  fps: (n) => `${n} fps`,
   rateFixed: '只有时间轴为空时才能更改。',
 }
 
@@ -417,4 +434,56 @@ export const own: Messages['own'] = {
       props: { where: '上海·武康路', when: '早上 7:40' },
     },
   },
+}
+
+/** voice.ts: a voice recorded while the timeline plays. */
+export const voice: typeof voiceEn = {
+  record: '录制人声',
+  which: '选择麦克风',
+  silent: '您说话时，视频播放不出声。',
+  micGone: '麦克风已断开。已说的内容已保留。',
+}
+
+/** said.ts: the search in what is said. */
+export const said: typeof saidEn = {
+  title: '说过的话',
+  play: '播放这一段',
+  stop: '停止',
+  noFile: '没有这个名称的文件',
+  unheard: (n) => `还有 ${n} 个文件没有听过`,
+  listen: '查找语音',
+  listening: (n) => `正在听 ${n} 个文件…`,
+}
+
+/** pauses.ts: the list of pauses and ums. */
+export const pauses: typeof pausesEn = {
+  title: '停顿和口头语',
+  where: '范围',
+  all: '整个时间轴',
+  clips: '所选片段',
+  what: '内容',
+  pauses: '停顿',
+  ums: '口头语',
+  atLeast: '最短',
+  breath: '保留停顿',
+  unit: '秒',
+  every: '全选',
+  ticked: (n, time) => `已选 ${n} 处 · ${time}`,
+  nothing: '未选择',
+  pause: '停顿',
+  pauseAt: (at, time) => `停顿：${at}，${time}`,
+  um: (word, at) => `“${word}”：${at}`,
+  play: (name) => `播放：${name}`,
+  stop: (name) => `停止：${name}`,
+  noSound: '这里没有声音。',
+  silent: '这里没有人说话。',
+  none: '没有这么长的停顿。',
+  noUms: '没有找到。有些语音模型会略去口头语。',
+  allBreath: '没有可剪的：比保留的停顿还短。',
+  more: (n) => `还有 ${n} 处`,
+  language: '语言',
+  words: '要找的词',
+  wordsHint: '用逗号隔开',
+  reset: '还原',
+  resetHint: '恢复最初的词',
 }

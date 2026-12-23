@@ -10,7 +10,7 @@ import { assetName } from '../media'
 import { useStudio } from '../store'
 import { ContextMenu, menuAtAnchor, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
-import { colourClip, hasPicture, useColourClip, type ColourTools } from './clip'
+import { anyHas, colourClip, colours, hasPicture, useColourClip, type ColourTools } from './clip'
 import { clearPatch, COLOUR_KEYS, gradeCopy, isPlain, pasteOps, type ColorPatch } from './edit'
 import { showBefore, useColourLive } from './live'
 import '../styles/colour.css'
@@ -60,7 +60,7 @@ export function GradeBar() {
       const now = colourClip(useStudio.getState())
       if (now?.item.id !== c.item.id) return
       const patch = Object.fromEntries(Object.entries(r.color).filter(([k, v]) => v !== null || now.item.color?.[k as keyof Color] !== undefined)) as ColorPatch
-      if (Object.keys(patch).length) c.send(patch)
+      if (Object.keys(patch).length) c.sendOne(patch)
       else setSaid({ text: m.colour.matchedAlready })
     } catch (e) {
       setSaid({ text: m.colour.matchFailed(plainError(e, m)), bad: true })
@@ -84,7 +84,7 @@ export function GradeBar() {
         <button type="button" aria-haspopup="menu" aria-expanded={menu !== null} disabled={c.held || matching || c.item.type !== 'clip' || c.item.color?.pick !== undefined} title={m.colour.matchHelp} onClick={(e) => setMenu(menuAtAnchor(e.currentTarget))}>
           {matching ? m.colour.matching : m.colour.match}
         </button>
-        <button type="button" disabled={plain || c.held} title={m.colour.resetAllHelp} onClick={() => c.send(clearPatch(color, COLOUR_KEYS))}>
+        <button type="button" disabled={(plain && !anyHas(c, COLOUR_KEYS)) || c.held} title={m.colour.resetAllHelp} onClick={() => c.send(clearPatch(color, COLOUR_KEYS, colours(c)), { how: 'clear' })}>
           {m.colour.resetAll}
         </button>
       </div>

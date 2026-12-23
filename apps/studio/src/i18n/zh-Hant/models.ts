@@ -1,8 +1,8 @@
 // 繁體中文（台灣）: approvals, the model library, media, and what this PC is using.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { F, gb } from './parts'
 
-export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media' | 'usage'> = {
+export const models: Pick<Messages, 'approvals' | 'subtitles' | 'drop' | 'modelStore' | 'media' | 'usage'> = {
   approvals: {
     region: '模型安裝要求',
     asks: (client, name, size) => `${client} 想安裝 ${name}（${size}，未經 OVS 驗證）。`,
@@ -27,6 +27,17 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     packageCode: '它的程式碼只會在你的場景中執行。',
   },
 
+  subtitles: {
+    bringIn: '匯入字幕檔…',
+    fromFile: '匯入檔案',
+    save: '另存為字幕檔…',
+    saved: (name: string) => `已儲存 ${name}。`,
+    beside: '字幕檔 (.srt)',
+    old: '這是較舊的檔案，文字編碼是推測的。如果下面的文字不對，請選擇其他編碼。',
+    readAs: '文字編碼',
+    letters: { korean: '韓文', japanese: '日文', chinese: '中文（簡體）', 'chinese-traditional': '中文（繁體）', western: '西歐語言' },
+    add: '加入',
+  },
   drop: {
     noProject: '請先開啟或建立專案，再把檔案拖進來。',
   },
@@ -112,6 +123,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     install: '安裝',
     remove: '移除',
     removeAsk: (name, agentMade) => `要從這台電腦移除 ${name} 嗎？${agentMade ? '它是你的 AI 代理製作的，無法重新下載。' : ''}`,
+    removeTakenBackAsk: (name) => `要從這台電腦移除 ${name} 嗎？OVS 已下架這個模型，移除後無法再安裝。`,
     installing: (percent) => `安裝中 · ${F.percent(percent)}`,
     verifiedBadge: '已驗證',
     downloads: (n) => `${F.num(n)} 次下載`,
@@ -125,7 +137,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     refreshed: (n) => `驗證清單已是最新（${n} 個模型）。`,
     hfMissing: (n) => `有 ${n} 項 Hugging Face 的結果無法讀取。`,
     searching: '正在搜尋 Hugging Face…',
-    smokeFailed: (why) => `在這台電腦上第一次嘗試失敗：${why}`,
+    firstTryFailed: '在這台電腦上第一次試執行失敗。',
     decoderHalf: '會產生雜訊：它的解碼器以半精度執行。請 AI 代理改用 float32。',
     olderRules: '依照較舊的模型規則製作。缺少：',
     updateWithAgent: '更新',
@@ -207,7 +219,6 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
       platform: (p) => `OVS 還不能在這台電腦的 GPU 上執行它（${p.platform}）。`,
       notStandard: () => '這不是標準的 diffusers 儲存庫。',
     },
-    trialFailed: (why) => `在這台電腦上第一次嘗試失敗：${why}`,
     refused: {
       UnsupportedHere: 'OVS 無法在這台電腦上執行這個模型。',
       AlreadyInstalled: '已經安裝好，可以使用了。',
@@ -227,6 +238,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     add: '加入時間軸',
     addAtEnd: '加到最後一個片段之後',
     howToAdd: '按兩下：加到播放磁頭處',
+    source: { timeline: '時間軸', back: '返回時間軸', take: '使用的內容', picture: '畫面', sound: '聲音', place: '在檔案中的位置', marks: '標記檔案的一部分', cannotPlay: '無法在這裡播放此檔案。' },
     search: '搜尋媒體',
     show: '顯示',
     all: '全部',
@@ -273,7 +285,7 @@ export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media
     replaceTitle: '更換檔案',
     whereIs: (name) => `「${name}」現在在哪裡？請輸入完整路徑`,
     next: '下一步',
-    use: '使用這個檔案',
+    use: '使用檔案',
     notTheSame: '這個檔案和原本的不一樣：',
     differs: {
       length: (was, now) => `長度是 ${now}，原本是 ${was}。`,

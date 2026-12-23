@@ -7,8 +7,10 @@ import { useT } from '../i18n'
 import { clock, displayName } from '../media'
 import { EmptyState } from '../panels/EmptyState'
 import { addAsset, ASSET_DRAG_TYPE } from '../panels/MediaPanel'
+import { carry } from '../timeline/incoming'
 import { useStudio } from '../store'
 import { findMedia } from './find'
+import { letGo } from '../ui/letGo'
 import '../styles/library.css'
 
 export function SoundLibrary() {
@@ -20,7 +22,7 @@ export function SoundLibrary() {
   const ask = useRef(0)
   const stop = () => {
     ask.current++
-    player.current?.pause()
+    if (player.current) letGo(player.current)
     player.current = null
     setHeard(null)
   }
@@ -76,13 +78,14 @@ export function SoundLibrary() {
               draggable={!a.missing}
               onDragStart={(e) => {
                 e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id)
+                carry({ kind: 'assets', ids: [a.id] })
                 e.dataTransfer.effectAllowed = 'copy'
               }}
               onDoubleClick={(e) => {
                 if (!(e.target as Element).closest('button')) addAsset(a, { at: useStudio.getState().playhead })
               }}
             >
-              <button type="button" className="icon" aria-label={on ? m.soundFiles.stop(name) : m.soundFiles.play(name)} aria-pressed={on} disabled={a.missing === true} onClick={() => (on ? stop() : void listen(a))}>
+              <button type="button" className="icon" aria-label={on ? m.soundFiles.stop(name) : m.soundFiles.play(name)} title={on ? m.soundFiles.stop(name) : m.soundFiles.play(name)} aria-pressed={on} disabled={a.missing === true} onClick={() => (on ? stop() : void listen(a))}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" className="filled">
                   <path d={on ? 'M7 7h10v10H7z' : 'M8 5.5v13l11-6.5z'} />
                 </svg>

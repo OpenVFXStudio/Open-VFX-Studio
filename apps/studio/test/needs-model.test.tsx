@@ -14,6 +14,7 @@ const SAM = {
 }
 let calls: { method: string; url: string }[] = []
 let models: unknown[] = []
+let cards: unknown[] = []
 let storage: unknown
 const agent = (talk: 'chat' | 'ownApp') => useStudio.setState({ agentSettings: { talk } as never, agents: [] })
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   calls = []
   models = [{ id: 'sam2-hiera-large', name: 'SAM', installed: false, capabilities: ['segment'] }]
   storage = undefined
+  cards = [SAM]
   forgetModels()
   const fx = buildFixture()
   useStudio.setState({ project: { ...fx.project, name: '바다 영상' }, sequences: fx.sequences, currentSequence: fx.seqId, lang: 'en', jobs: [], agentOpen: false, agentDraft: '' as never })
@@ -29,7 +31,7 @@ beforeEach(() => {
     calls.push({ method: init?.method ?? 'GET', url: String(url) })
     const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
     if (String(url) === '/api/models') return ok({ gpu: { vendor: 'nvidia', name: 'RTX 5080', vramGb: 15.9 }, models, storage })
-    if (String(url).startsWith('/api/models/store')) return ok({ cards: [SAM] })
+    if (String(url).startsWith('/api/models/store')) return ok({ cards })
     if (String(url) === '/api/settings') return ok(useStudio.getState().agentSettings)
     return ok({})
   })
@@ -67,6 +69,34 @@ describe('Needs model', () => {
     expect(calls.some((c) => /install/.test(c.url))).toBe(false)
   })
 
+  it('names a model that was connected before the job had rules, and asks the agent to connect it anew', async () => {
+    cards = []
+    const old = { installed: true, output: 'video', capabilities: ['video-upscale', 'video-to-video'] }
+    models = [{ id: 'seedvr2-3b', name: 'SeedVR2 3B', ...old }, { id: 'pictures', name: 'Pictures', ...old, output: 'image' }, { id: 'gone', name: 'Gone', ...old, installed: false }]
+    const upscale: Need = { tool: 'Upscale', job: 'upscale-video' }
+    show(upscale)
+    fireEvent.click(await screen.findByRole('button', { name: 'Upscale: needs a model' }))
+    expect((await screen.findByText(/^Already here, /)).textContent).toContain('from before this tool: SeedVR2 3B. ')
+    fireEvent.click(screen.getByRole('button', { name: /agent$/ }))
+    const asked = String(useStudio.getState().agentDraft)
+    expect(asked).toContain('Already installed: seedvr2-3b, ')
+    expect(asked).toContain('rewrite its connection for "upscale-video" with write_model')
+  })
+
+  it("asks for the library's own model where it has one, and still names the older one", async () => {
+    models = [{ id: 'seedvr2-3b', name: 'SeedVR2 3B', installed: true, output: 'video', capabilities: ['video-upscale', 'video-to-video'] }]
+    cards = [{ ...SAM, id: 'ovs.real-esrgan', name: 'Real-ESRGAN (fast)', capabilities: ['upscale-video'], sizeGb: 0.01 }]
+    const need = { tool: 'Upscale', job: 'upscale-video' }
+    show(need)
+    act(() => openNeedsModel(need))
+    expect(await screen.findByText('Real-ESRGAN (fast)')).toBeTruthy()
+    expect((await screen.findByText(/^Already here, /)).textContent).toContain('SeedVR2 3B')
+    fireEvent.click(screen.getByRole('button', { name: /agent$/ }))
+    const asked = String(useStudio.getState().agentDraft)
+    expect(asked).toContain('Real-ESRGAN (fast) (ovs.real-esrgan)')
+    expect(asked).not.toContain('Already installed')
+  })
+
   it('has the keyboard at once: Escape puts it away while it still reads, and the main button has it once it is ready', async () => {
     show(pick)
     act(() => openNeedsModel(pick))
@@ -75,13 +105,36 @@ describe('Needs model', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     act(() => openNeedsModel(pick))
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Connect an agent'))
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Connect agent'))
+  })
+
+  // Two of the collection clean a voice: one on the graphics card, one small enough for any processor.
+  const cleaner = (name: string, needGb: number, fit: string, status = 'installable') => ({
+    ...SAM, id: name, name, capabilities: ['denoise'], vramGb: needGb, verdict: { status, reasons: { gpu: { needGb, haveGb: 0, name: '', fit } } },
+  })
+  const offered = async (list: unknown[]) => {
+    cards = list
+    show({ tool: 'Remove noise', job: 'denoise' })
+    act(() => openNeedsModel({ tool: 'Remove noise', job: 'denoise' }))
+    return (await waitFor(() => document.querySelector('.needs-name') ?? Promise.reject(new Error('no card yet'))))?.textContent
+  }
+
+  it('with a graphics card it fits, the one for the card comes first', async () => {
+    expect(await offered([cleaner('Small', 0, 'fits'), cleaner('Large', 4, 'fits')])).toBe('Large')
+  })
+
+  it.each([
+    ['without a graphics card', 'cpu', 'slow'],
+    ['with too small a card', 'tight', 'slow'],
+    ['on a PC it does not run on', 'none', 'unsupportedHere'],
+  ])('%s, the one that needs none comes first', async (_, fit, status) => {
+    expect(await offered([cleaner('Large', 4, fit, status), cleaner('Small', 0, fit === 'tight' ? 'fits' : 'cpu', 'slow')])).toBe('Small')
   })
 
   it('without an agent the button says so', async () => {
     show(pick)
     act(() => openNeedsModel(pick))
-    expect(await screen.findByRole('button', { name: 'Connect an agent' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Connect agent' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Ask agent' })).toBeNull()
   })
 
@@ -90,7 +143,7 @@ describe('Needs model', () => {
     show(need)
     fireEvent.click(await screen.findByRole('button', { name: 'Follow object: needs a model' }))
     expect(await screen.findByText('A model that follows points through a video.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Connect an agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect agent' }))
     const draft = String(useStudio.getState().agentDraft)
     for (const t of ['track-points', 'collection', 'Follow object', '바다 영상', 'RTX 5080, 16\u00a0GB', 'write_model', "A model for one of OVS's tools"]) expect(draft).toContain(t)
     expect(draft).not.toMatch(/SAM|AllTracker/)

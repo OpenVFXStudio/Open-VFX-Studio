@@ -17,7 +17,7 @@ use crate::jobs::{Job, JobCtx, JobError, JobSpec};
 use crate::landing::{Edit as WaitingEdit, Landing, What, or_wait, still_there};
 use crate::licence;
 use crate::models::Models;
-use crate::models::install::{engine_spec_with, gpu_step, python_for, run_step};
+use crate::models::install::{Runs, engine_spec_with, gpu_step, python_for, run_step};
 use crate::models::recipe::Recipe;
 use crate::service::ProjectService;
 use crate::vfx::{Found, find_clip, unless_cancelled};
@@ -254,20 +254,28 @@ async fn grab_reference(
 ) -> Result<Asset, JobError> {
     std::fs::create_dir_all(out).map_err(JobError::failed)?;
     let file = out.join("reference.png");
-    let mut args: Vec<std::ffi::OsString> = vec![
+    // The picture shown at that frame, which in a still stretch is an earlier one.
+    let grid = ovs_media::read_shown(&f.src_path, (src_sec * f.fps).round() as i64, 1, f.fps)
+        .await
+        .map_err(JobError::failed)?;
+    let mut args: Vec<std::ffi::OsString> = ovs_media::KEEP_FILTERS.map(Into::into).into();
+    args.extend([
         "-ss".into(),
-        format!("{src_sec:.6}").into(),
+        grid.ss.into(),
+        "-t".into(),
+        grid.t.into(),
         "-i".into(),
         f.src_path.clone().into_os_string(),
         "-frames:v".into(),
         "1".into(),
-    ];
+    ]);
     let read = ovs_media::probe(&f.src_path)
         .await
         .map_or(ovs_media::Colours::Said, |p| p.colours())
-        .read(None)
+        .read_picture()
         .map_err(JobError::failed)?;
-    args.extend(["-vf", &read].map(Into::into));
+    let vf = format!("{},{read}", grid.filters.join(","));
+    args.extend(["-vf", &vf].map(Into::into));
     crate::vfx::ffmpeg(&args, &file).await.map_err(|e| {
         JobError::failed(format!(
             "no frame at {src_sec:.2} s of the clip's source ({})",
@@ -477,14 +485,12 @@ async fn run_engine(
         Some(r) => python_for(m, r),
         None => m.paths.python(),
     };
-    let mut spec = engine_spec_with(m, &python, "generate");
-    if r.is_some() {
-        // A detector's files were installed with consent: a run never downloads (a missing file is an error).
-        spec = spec.env("HF_HUB_OFFLINE", "1".to_string());
-    }
+    let spec = |runs| engine_spec_with(m, &python, "generate", runs);
+    // A detector's files were installed with consent: a run never downloads (a missing file is an error).
+    let offline = |runs| spec(runs).env("HF_HUB_OFFLINE", "1".to_string());
     let result = match r {
-        Some(_) => gpu_step(m, ctx, spec, Some(job), (0.05, 0.9)).await?,
-        None => run_step(m, ctx, spec, Some(job), (0.05, 0.9)).await?,
+        Some(r) => gpu_step(m, ctx, r, offline, Some(job), (0.05, 0.9)).await?,
+        None => run_step(m, ctx, spec(Runs::NoModel), Some(job), (0.05, 0.9)).await?,
     }
     .ok_or_else(|| JobError::failed("the engine finished without a result"))?;
     if !out.join(MAP_FILE).is_file() {

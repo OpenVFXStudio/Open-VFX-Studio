@@ -9,6 +9,9 @@ export const de: ShellWords = {
     findMedia: 'Wo die Datei jetzt liegt',
     addonFile: 'LoRA-Datei hinzufügen',
     addonFilter: 'LoRA-Dateien (.safetensors)',
+    subtitleFile: 'Untertitel importieren',
+    subtitlesTo: 'Als Untertitel speichern',
+    subtitleFilter: 'Untertitel (.srt, .vtt)',
     lutFile: 'LUT hinzufügen',
     lutFilter: 'LUT-Dateien (.cube)',
     modelsFolder: 'Modellordner',
@@ -73,7 +76,7 @@ export const de: ShellWords = {
   },
   installer: {
     deleteModels: 'Auch die KI-Modelle löschen, die Open VFX Studio heruntergeladen hat, und deren Python?',
-    deleteMade: 'Auch löschen, was Ihr Agent für Modelle auf diesem PC erstellt hat? Es lässt sich nicht noch einmal herunterladen.',
+    deleteMade: 'Auch löschen, was Ihr Agent für Modelle erstellt hat, und die Add-ons, die Sie aus eigenen Dateien hinzugefügt haben? Beides lässt sich nicht noch einmal herunterladen.',
     modelsStayed: 'Diese wurden nicht gelöscht:',
   },
 }

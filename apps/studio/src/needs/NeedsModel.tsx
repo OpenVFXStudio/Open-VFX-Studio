@@ -13,7 +13,7 @@ import { useStudio } from '../store'
 import { Backdrop } from '../ui/Backdrop'
 import { Leave } from '../ui/Leave'
 import { LicenceBadge, labelOf, licenceName } from '../ui/LicenceBadge'
-import { closeNeedsModel, openNeedsModel, useHasModel, useNeeds, type Need } from './state'
+import { closeNeedsModel, doesJob, openNeedsModel, olderFor, useHasModel, useNeeds, type Need } from './state'
 import '../styles/needs.css'
 
 /** The mark beside a tool's button while no installed model does its job; a press opens the card. */
@@ -27,18 +27,32 @@ export function NeedsModelMark({ need }: { need: Need }) {
   )
 }
 
-/** The library's model for `need`: the one the core named, else the first verified one that does the job. */
-const pick = (cards: StoreCard[], need: Need) => cards.find((c) => c.id === need.model) ?? cards.find((c) => c.source === 'verified' && c.capabilities.includes(need.job))
+/** How well a model suits this PC, the best 0: one for the graphics card there is, one that needs none, one that runs
+ *  slowly here, one that does not run. */
+const suits = ({ verdict: { status, reasons } }: StoreCard): number => {
+  const gpu = reasons.gpu as StoreCard['verdict']['reasons']['gpu'] | undefined
+  if (status === 'unsupportedHere' || status === 'unsupportedModel' || status === 'tooBig') return 3
+  if (!gpu?.needGb) return 1
+  return gpu.fit === 'fits' ? 0 : 2
+}
+
+/** The library's model for `need`: the one the core named, else the verified one for the job that suits this PC best. */
+const pick = (cards: StoreCard[], need: Need) =>
+  cards.find((c) => c.id === need.model) ?? cards.filter((c) => c.source === 'verified' && doesJob(c.capabilities, need.job)).sort((a, b) => suits(a) - suits(b))[0]
 
 /** What the agent is asked for: the job, with the model the library knows for it, else this PC and where the contract is.
  *  Our own collection of models comes first either way. */
 export function requestFor(need: Need, card: Pick<StoreCard, 'id' | 'name'> | undefined): string {
   const m = words()
   const project = useStudio.getState().project?.name ?? ''
+  // The library's own does the job at once; the card still names the older ones.
   if (card) return m.needs.request(card.name, card.id, need.job, need.tool, project)
+  const older = olderFor(useNeeds.getState().models, need.job)
+  const ids = formats().list(older.map((o) => o.id))
+  const more = older.length ? ` ${m.needs.requestOlder(ids, need.job)}` : ''
   const gpu = useNeeds.getState().gpu
   const pc = gpu && gpu.vramGb > 0 ? `${gpu.name}, ${formats().gb(Math.round(gpu.vramGb))}` : m.needs.noGpu
-  return m.needs.requestFind(kindOf(need.job), need.job, need.tool, project, pc)
+  return m.needs.requestFind(kindOf(need.job), need.job, need.tool, project, pc) + more
 }
 
 const kindOf = (job: string): string => {
@@ -57,6 +71,7 @@ function Card({ need }: { need: Need }) {
   const connected = useAgentConnected()
   // Also reads this PC for the request.
   useHasModel(need.job)
+  const older = olderFor(useNeeds((s) => s.models), need.job)
   const [card, setCard] = useState<StoreCard | null | undefined>(null)
   const main = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
@@ -119,6 +134,7 @@ function Card({ need }: { need: Need }) {
           ) : (
             <p>{kindOf(need.job)}</p>
           )}
+          {card !== null && older.length > 0 && <p className="needs-older">{m.needs.older(formats().list(older.map((o) => o.name)))}</p>}
         </div>
         <div className="confirm-actions">
           <button

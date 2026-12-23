@@ -166,10 +166,11 @@ async fn effect_at_path(
         .map_err(|e| ApiError::internal(format!("reading the effect page failed: {e}")))?
         .map_err(|why| ApiError::invalid(format!("{path}: {why}")))?;
     let p = &state.project;
+    let (width, height) = page_size(&Query::of(uri), p)?;
     let config = json!({
         "fps": js_json_number(p.fps),
-        "width": p.width,
-        "height": p.height,
+        "width": width,
+        "height": height,
     });
     let html = inject_effect_page(&text, &origin_of(headers), &token_query(mt), &config);
     Ok((
@@ -216,6 +217,9 @@ fn lit(v: &Value) -> String {
         .replace('<', "\\u003c")
 }
 
+/// `ovsParts`: where the page has something on it.
+const PARTS: &str = include_str!("scene_parts.js");
+
 /// Prepends the preview-page globals to a bundled scene page: absolute asset base, the media-token query suffix (R26),
 /// the scene config (C2: the bundle stub mounts with `globalThis.__OVS_CONFIG__`), and a postMessage bridge so the
 /// studio (the sandboxed iframe's parent) can call `window.__ovs.seek(frame)` (optionally `setProps` first) and learn
@@ -231,6 +235,8 @@ pub fn inject_scene_page(
         "window.addEventListener('message',function(e){var d=e.data;if(e.source!==window.parent||!d)return;",
         // Where the page's own texts are (the elements that name a prop in data-text), for editing them on the picture.
         "if(d.type==='ovs:texts'){window.parent.postMessage({type:'ovs:texts',id:d.id,texts:Array.prototype.map.call(document.querySelectorAll('[data-text]'),function(el){var r=el.getBoundingClientRect();return{name:el.dataset.text,x:r.x,y:r.y,w:r.width,h:r.height}})},'*');return}",
+        // Where it has something at all, for the handles on the picture.
+        "if(d.type==='ovs:parts'){window.parent.postMessage({type:'ovs:parts',id:d.id,parts:ovsParts(document,innerWidth,innerHeight)},'*');return}",
         "if(d.type!=='ovs:seek')return;",
         "var done=function(err){window.parent.postMessage({type:'ovs:seeked',id:d.id,frame:d.frame,error:err?String(err):null,forwardOnly:!!(window.__ovs&&window.__ovs.forwardOnly)},'*')};",
         "Promise.resolve(window.__ovs&&window.__ovs.ready).catch(function(){}).then(function(){return d.props?window.__ovs.setProps(d.props):0}).then(function(){return window.__ovs.seek(d.frame)}).then(function(){done()},done)});",
@@ -239,7 +245,7 @@ pub fn inject_scene_page(
         .map(|c| format!("globalThis.__OVS_CONFIG__={};", lit(c)))
         .unwrap_or_default();
     let inject = format!(
-        "<script>globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{cfg}{bridge}</script>",
+        "<script>globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{cfg}{PARTS}{bridge}</script>",
         lit(&json!(asset_base)),
         lit(&json!(asset_query)),
     );
@@ -322,6 +328,17 @@ async fn scene_page(
     scene_page_for(&app, &headers, &uri, &dir, src, mt).await
 }
 
+/// The frame a page is laid out in: `?size=1080x1920`, a timeline's own, else the project's.
+fn page_size(q: &Query, p: &ovs_project::Project) -> ApiResult<(i64, i64)> {
+    let Some(size) = q.get("size")? else {
+        return Ok((p.width, p.height));
+    };
+    let side = |s: &str| s.parse::<i64>().ok().filter(|n| (1..=16384).contains(n));
+    size.split_once('x')
+        .and_then(|(w, h)| Some((side(w)?, side(h)?)))
+        .ok_or_else(|| ApiError::invalid("size: <width>x<height>"))
+}
+
 async fn scene_page_for(
     app: &AppState,
     headers: &HeaderMap,
@@ -349,12 +366,13 @@ async fn scene_page_for(
             _ => return Err(ApiError::invalid("props must be a JSON object")),
         },
     };
-    // R37: scenes lay out at the project size; the studio scales the iframe.
+    // R37: scenes lay out at the size of their timeline; the studio scales the iframe.
     let p = &state.project;
+    let (width, height) = page_size(&q, p)?;
     let config = json!({
         "fps": js_json_number(p.fps),
-        "width": p.width,
-        "height": p.height,
+        "width": width,
+        "height": height,
         "durationInFrames": duration.unwrap_or(1),
         "props": props,
     });

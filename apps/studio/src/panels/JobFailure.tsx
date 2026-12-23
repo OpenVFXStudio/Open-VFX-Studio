@@ -10,6 +10,8 @@ import { useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
 import type { Job } from '../store'
 import { outcome } from '../track/follow'
+import { reframed } from '../track/reframe'
+import { Reason } from '../ui/Reason'
 
 /** Text of a program, not a sentence for the person: ffmpeg's and Python's output, a crash, or simply too much of it. */
 const isLog = (text: string): boolean => text.length > 200 || /\n|exited with|encoding failed|panicked|Traceback|0x[0-9a-f]{6}/i.test(text)
@@ -18,12 +20,19 @@ const isLog = (text: string): boolean => text.length > 200 || /\n|exited with|en
  *  Retry button is shown, so the sentence does not end in "try again". */
 export function jobFailure(j: Pick<Job, 'kind' | 'error' | 'errorCode' | 'state' | 'result'>, m: Messages, retry: boolean): { say: string; log: string | null } {
   if (j.kind === 'follow') return { say: outcome({ ...j, state: 'failed' })!, log: j.error }
+  if (j.kind === 'reframe') return { say: reframed({ ...j, state: 'failed' })!.say, log: j.error }
   const text = j.error?.trim() ?? ''
   const cause = knownCause(text, m, retry)
   if (cause) return { say: formats().sentences([j.kind === 'render' && m.jobs.exportFailed, cause]), log: text }
   if (text && !isLog(text)) return { say: text, log: null }
   const failed = j.kind === 'render' ? m.jobs.exportFailed : m.jobs.failed
   return { say: formats().sentences([failed, !retry && m.jobs.failedAgain]), log: text || null }
+}
+
+/** The same in one line, for the form the job was started from (its button is there). */
+export function JobWhy({ job }: { job: Pick<Job, 'kind' | 'error' | 'errorCode' | 'state' | 'result'> }) {
+  const { say, log } = jobFailure(job, useT(), true)
+  return <Reason said={say} technical={log} />
 }
 
 /** Where a failed job is started again: its form as it was left (an export's keeps the size and quality chosen last), or

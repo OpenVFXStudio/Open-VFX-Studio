@@ -46,7 +46,11 @@ async fn loudness(State(app): State<AppState>, Body(b): Body) -> ApiResult<Json<
         return Err(ApiError::invalid("give items (clip ids) or a track"));
     }
     let (dir, state) = app.svc.require()?;
-    let seq_id = sequence.unwrap_or_else(|| state.project.main_sequence.clone());
+    let seq_id = match (sequence, items.as_ref().and_then(|i| i.first())) {
+        (Some(s), _) => s,
+        (None, Some(item)) => app.svc.sequence_of(item)?,
+        (None, None) => app.svc.open_sequence()?,
+    };
     let seq = state
         .sequences
         .get(&seq_id)

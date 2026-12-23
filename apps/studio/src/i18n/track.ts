@@ -101,7 +101,7 @@ export const trackErrorsEn = {
   TooLongToFollow: 'That is too long to follow at once. Cut the clip to two minutes or less first.',
 }
 export const trackErrorsKo: typeof trackErrorsEn = {
-  NotThere: '지금 이 순간 아래에 영상이 없어요. 둘 다 보이는 곳으로 재생 위치를 옮겨 주세요.',
+  NotThere: '지금 이 순간 아래에 영상이 없어요. 둘 다 보이는 곳으로 재생 헤드를 옮겨 주세요.',
   TooLongToFollow: '한 번에 따라가기에는 너무 길어요. 먼저 클립을 2분 이하로 잘라 주세요.',
 }
 
@@ -109,11 +109,13 @@ export const trackErrorsKo: typeof trackErrorsEn = {
 export const trackJobsEn = {
   steady: (s: string) => `Steady ${s}`,
   follow: (s: string) => `Follow something in ${s}`,
+  reframe: (s: string) => `Reframe ${s}`,
   /** The steadied file the preview plays. */
   'steady-preview': (s: string) => `Preparing ${s} for playback`,
 }
 export const trackJobsKo: typeof trackJobsEn = {
   steady: (s: string) => `손떨림 보정: ${s}`,
   follow: (s: string) => `따라가기: ${s}`,
+  reframe: (s: string) => `화면 맞추기: ${s}`,
   'steady-preview': (s: string) => `재생 준비: ${s}`,
 }

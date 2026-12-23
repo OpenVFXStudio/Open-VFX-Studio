@@ -5,9 +5,10 @@ pub(crate) mod bundle;
 pub mod net;
 mod render_scene;
 pub(crate) mod sandbox;
+mod size;
 
 pub use browser::{
-    SceneBrowser, chrome_path, chrome_platform, clear_left_of, resolve_chrome, scene_gpu,
+    SceneBrowser, chrome_path, chrome_platform, clear_left_of, ended, resolve_chrome, scene_gpu,
     system_chrome_paths,
 };
 pub use bundle::{
@@ -22,6 +23,7 @@ pub use render_scene::{
 pub use sandbox::{
     SCENE_ASSET_BASE, SCENE_ORIGIN, SCENE_PAGE_URL, project_file_for, scene_page_url,
 };
+pub use size::scene_draw_size;
 
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;

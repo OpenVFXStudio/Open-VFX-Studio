@@ -14,7 +14,11 @@ use serde_json::{Map, Value, json};
 use crate::answers::{project_summary, short_job};
 use crate::models::{Unread, told};
 use crate::schema::validate;
-use crate::timeline::{add_tags, blur_track, caption_track, locked_track_text, new_track};
+use crate::subtitles::is_subtitles;
+use crate::timeline::{
+    add_seconds, add_tags, at_sec, blur_track, caption_track, chapters_told, locked_track_text,
+    new_track, size_of,
+};
 use crate::{ClientError, Core, CoreError};
 
 /// What an agent is told when the user has pressed Stop in OVS.
@@ -57,6 +61,15 @@ fn recovery_next(v: &Value) -> String {
         ));
     }
     for r in list("restored") {
+        if r["to"] == "asItIs" {
+            out.push(format!(
+                "A save of the project was cut off (a power cut can do this) and could not be finished: the project \
+                 opened as its files are, and the last edits may be missing. The list of that save is kept as {}. \
+                 Check the timeline (get_timeline) and tell the user.",
+                r["kept"].as_str().unwrap_or(""),
+            ));
+            continue;
+        }
         out.push(format!(
             "The project file {} was damaged (a power cut can do this) and was put back {}. The damaged file is kept as \
              {}. Check the timeline (get_timeline) and tell the user.",
@@ -186,13 +199,19 @@ fn text(t: impl Into<String>) -> CallToolResult {
     ok_result(vec![ContentBlock::text(t)])
 }
 
-/// `JSON.stringify(v, null, 2)`.
+/// JSON for a person to read, as the terminal's `--json` prints it (`JSON.stringify(v, null, 2)`).
 pub fn pretty(v: &Value) -> String {
     serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
+/// JSON in an agent's answer, without line breaks and indents: they made more than half of a long timeline's characters
+/// (200 clips: 82,800 with them, 38,900 without), which the agent pays for and its app cuts off.
+pub(crate) fn compact(v: &Value) -> String {
+    v.to_string()
+}
+
 pub(crate) fn json_result(v: &Value) -> CallToolResult {
-    text(pretty(v))
+    text(compact(v))
 }
 
 /// A scene path as write_scene and add_scene take it: a bare name ("title.tsx") is the file under scenes/. Absolute
@@ -248,6 +267,7 @@ fn vfx_request(
         "set_mask" => "/api/vfx/mask/set",
         "subject_on_top" => "/api/vfx/subject-on-top",
         "replace_background" => "/api/vfx/replace-background",
+        "upscale_clip" => "/api/vfx/upscale",
         _ => "/api/vfx/remove-object",
     };
     let mut body = Value::Object(a.clone());
@@ -1520,12 +1540,13 @@ pub(crate) fn arg_num(a: &Map<String, Value>, k: &str) -> Option<f64> {
     a.get(k).and_then(Value::as_f64)
 }
 
-fn transform() -> Value {
+pub(crate) fn transform() -> Value {
     json!({"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1})
 }
 
 /// Tools that only read the project (or write files outside it): they never need control.
-pub const READ_TOOLS: [&str; 39] = [
+pub const READ_TOOLS: [&str; 41] = [
+    "find_pauses",
     "measure_loudness",
     "list_luts",
     "read_scopes",
@@ -1561,17 +1582,24 @@ pub const READ_TOOLS: [&str; 39] = [
     "cancel_job",
     "get_recipe",
     "export_otio",
+    "export_captions",
     "render",
     "export_queue",
     "list_recording_sources",
     "get_recording",
 ];
 
+#[derive(Clone)]
 struct FpsInfo {
     fps: f64,
-    main: String,
+    /// The timeline that is open, and all there are.
+    open: String,
+    timelines: Vec<String>,
     at: Instant,
 }
+
+/// Tools that look for their item in every timeline themselves.
+const FIND_THEIR_ITEM: [&str; 2] = ["set_steady", "track_object"];
 
 /// Tools a chain step may not be: runs belong to the chain, and chains do not nest.
 /// Switching the project mid-chain would leave the chain's run behind in the other project. Pipelines and techniques
@@ -1612,6 +1640,9 @@ pub struct ToolSession {
     seen: Mutex<HashMap<String, Value>>,
     /// fps rarely changes: cached briefly so each item edit costs one lookup, not two.
     fps: Mutex<Option<FpsInfo>>,
+    /// The timeline each run works on where a call names none: the one that was open when it began, or that it opened
+    /// itself since. What a person looks at meanwhile does not move it.
+    timelines: Mutex<HashMap<String, String>>,
     /// Models whose notes this session was given (or that had none when it first used them).
     pub(crate) read: Mutex<HashSet<String>>,
     /// The failed jobs of this connection the agent has heard of.
@@ -1646,9 +1677,10 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
             strict_keys(schema, args, &[])
         }
         "set_track" | "move_track" | "delete_track" | "ripple_delete" | "close_gap"
-        | "insert_gap" | "move_items" | "duplicate_items" | "detach_audio" | "set_marker"
-        | "delete_marker" | "export_queue" | "move_to_folder" | "edit_folder" | "remove_media"
-        | "relink_media" | "set_transition" | "remove_transition" | "set_fade" => {
+        | "insert_gap" | "move_items" | "duplicate_items" | "copy_settings" | "replace_clip"
+        | "detach_audio" | "set_marker" | "delete_marker" | "export_queue" | "move_to_folder"
+        | "edit_folder" | "remove_media" | "relink_media" | "set_transition"
+        | "remove_transition" | "set_fade" | "export_captions" | "save_frame" => {
             strict_keys(schema, args, &[])
         }
         "cut_range" => crate::schema::strict_items(schema, args, "ranges")
@@ -1669,6 +1701,36 @@ pub fn check_args(name: &str, args: &Map<String, Value>) -> Option<CallToolResul
             "MCP error -32602: Input validation error: Invalid arguments for tool {name}: {msg}"
         ))
     })
+}
+
+/// The arguments of a call that its tool does not know, and those it does. Most tools go on without them ([`validate`]
+/// leaves them alone); the answer then says so, for `in` instead of `inSec` changes what the edit does.
+fn left_out(name: &str, args: &Map<String, Value>) -> Option<(Vec<String>, Vec<String>)> {
+    let known = schema_of(name)?.get("properties")?.as_object()?;
+    let left: Vec<String> = args
+        .keys()
+        .filter(|k| !known.contains_key(*k))
+        .cloned()
+        .collect();
+    (!left.is_empty()).then(|| (left, known.keys().cloned().collect()))
+}
+
+/// `r` with `ignored` and `takes` in its JSON, or beside it where it has none.
+fn with_left_out(name: &str, args: &Map<String, Value>, mut r: CallToolResult) -> CallToolResult {
+    let Some((left, known)) = left_out(name, args) else {
+        return r;
+    };
+    let said = json!({ "ignored": left, "takes": known });
+    for c in &mut r.content {
+        let Some(text) = c.as_text() else { continue };
+        if let Ok(Value::Object(mut o)) = serde_json::from_str(&text.text) {
+            o.extend(said.as_object().cloned().unwrap_or_default());
+            *c = ContentBlock::text(compact(&Value::Object(o)));
+            return r;
+        }
+    }
+    r.content.push(ContentBlock::text(compact(&said)));
+    r
 }
 
 /// The look, technique and style tools refuse a key their schema does not name (top level, and inside the objects
@@ -1710,6 +1772,7 @@ impl ToolSession {
             pinned: None,
             seen: Mutex::new(HashMap::new()),
             fps: Mutex::new(None),
+            timelines: Mutex::new(HashMap::new()),
             read: Mutex::new(HashSet::new()),
             failed_told: Mutex::new(HashSet::new()),
         }
@@ -1719,6 +1782,17 @@ impl ToolSession {
     pub fn with_run(mut self, run: String) -> ToolSession {
         self.pinned = Some(run);
         self
+    }
+
+    /// Run `run` works on `timeline` where a call names none.
+    pub fn with_timeline(self, run: &str, timeline: String) -> ToolSession {
+        self.works_on(run, &timeline);
+        self
+    }
+
+    pub(crate) fn works_on(&self, run: &str, timeline: &str) {
+        let mut on = self.timelines.lock().unwrap();
+        on.insert(run.to_string(), timeline.to_string());
     }
 
     /// Starts from these last-seen versions (the agent's, when it hands over a chain).
@@ -1765,26 +1839,109 @@ impl ToolSession {
         Ok(c.request("GET", "/api/project", None).await?["project"].take())
     }
 
+    /// The project's frame rate, and the timeline that is open.
     pub(crate) async fn fps_info<C: Core>(&self, c: &C) -> Result<(f64, String), ClientError> {
+        let f = self.look(c).await?;
+        Ok((f.fps, f.open))
+    }
+
+    async fn look<C: Core>(&self, c: &C) -> Result<FpsInfo, ClientError> {
         if let Some(f) = self.fps.lock().unwrap().as_ref()
             && f.at.elapsed() < Duration::from_secs(2)
         {
-            return Ok((f.fps, f.main.clone()));
+            return Ok(f.clone());
         }
-        let p = self.project(c).await?;
-        let fps = p["fps"].as_f64().unwrap_or(30.0);
-        let main = p["mainSequence"].as_str().unwrap_or_default().to_string();
-        *self.fps.lock().unwrap() = Some(FpsInfo {
-            fps,
-            main: main.clone(),
+        let r = c.request("GET", "/api/project", None).await?;
+        let p = &r["project"];
+        let ids = p["sequenceIds"].as_array().into_iter().flatten();
+        let f = FpsInfo {
+            fps: p["fps"].as_f64().unwrap_or(30.0),
+            open: (r["openSequence"].as_str())
+                .or_else(|| p["mainSequence"].as_str())
+                .unwrap_or_default()
+                .to_string(),
+            timelines: ids.filter_map(|i| i.as_str().map(str::to_string)).collect(),
             at: Instant::now(),
-        });
-        Ok((fps, main))
+        };
+        *self.fps.lock().unwrap() = Some(f.clone());
+        Ok(f)
+    }
+
+    /// The list of timelines, or which one is open, has changed.
+    pub(crate) fn forget_timelines(&self) {
+        *self.fps.lock().unwrap() = None;
+    }
+
+    /// The run whose timeline a call works on: the one it names, else the chain's, else the one begun last.
+    pub(crate) fn run_named(&self, a: &Map<String, Value>) -> Option<String> {
+        arg_str(a, "runId")
+            .filter(|r| !r.is_empty())
+            .or_else(|| self.pinned.clone())
+            .or_else(|| self.runs.lock().unwrap().last().cloned())
+    }
+
+    /// The timeline a call works on that names none: its run's, else the open one.
+    pub(crate) async fn work_timeline<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+    ) -> Result<String, ClientError> {
+        let f = self.look(c).await?;
+        let Some(run) = self.run_named(a) else {
+            return Ok(f.open);
+        };
+        let mut on = self.timelines.lock().unwrap();
+        if let Some(t) = on.get(&run).filter(|t| f.timelines.contains(t)) {
+            return Ok(t.clone());
+        }
+        on.insert(run, f.open.clone());
+        Ok(f.open)
+    }
+
+    /// `a` with the timeline it is about as its `sequence`, for a tool that takes one and a call that names none: the
+    /// one its item lies in, else [`Self::work_timeline`]. With one timeline in the project there is nothing to say.
+    async fn with_sequence<C: Core>(
+        &self,
+        c: &C,
+        name: &str,
+        mut a: Map<String, Value>,
+    ) -> Result<Map<String, Value>, ClientError> {
+        let takes = schema_of(name).is_some_and(|s| s["properties"]["sequence"].is_object());
+        let named = arg_str(&a, "sequence").is_some_and(|s| !s.is_empty());
+        // The caption track named says where it is.
+        let by_track = name == "generate" && arg_str(&a, "wordsOf").is_some();
+        if !takes || named || by_track || FIND_THEIR_ITEM.contains(&name) {
+            return Ok(a);
+        }
+        if self.look(c).await?.timelines.len() < 2 {
+            return Ok(a);
+        }
+        let item = (["item", "from", "picked"].iter())
+            .find_map(|k| arg_str(&a, k))
+            .or_else(|| {
+                let several = a.get("items").or_else(|| a.get("clips"))?;
+                several.get(0)?.as_str().map(str::to_string)
+            });
+        let of_item = match item {
+            Some(id) => {
+                let path = format!("/api/item/{}", enc(&id));
+                let r = c.request("GET", &path, None).await.ok();
+                r.and_then(|r| r["sequence"].as_str().map(str::to_string))
+            }
+            None => None,
+        };
+        let seq = match of_item {
+            Some(s) => s,
+            None => self.work_timeline(c, &a).await?,
+        };
+        a.insert("sequence".into(), Value::String(seq));
+        Ok(a)
     }
 
     /// Drops what this session remembered about the open project (after it switched to another).
     fn forget_project(&self) {
-        *self.fps.lock().unwrap() = None;
+        self.forget_timelines();
+        self.timelines.lock().unwrap().clear();
         self.seen.lock().unwrap().clear();
         // Its open runs stay with it: an edit of the new project cannot be in one.
         self.forget_runs();
@@ -2019,8 +2176,11 @@ impl ToolSession {
                 Err(_) => {}
             }
         }
-        let r = match self.run(name, &args, c).await {
-            Ok(r) => r,
+        let r = match self.with_sequence(c, name, args).await {
+            Ok(args) => {
+                let r = self.run(name, &args, c).await;
+                with_left_out(name, &args, r.unwrap_or_else(|e| error_result(&e)))
+            }
             Err(e) => error_result(&e),
         };
         self.with_failures(c, r).await
@@ -2327,16 +2487,56 @@ impl ToolSession {
             Ok(x) => x,
             Err(e) => return Ok(e),
         };
-        self.speed_edit(
-            c,
-            a,
-            &seq,
-            &id,
-            &item,
-            version,
-            ("speed", a.get("speed").unwrap_or(&Value::Null)),
-        )
-        .await
+        let smooth = a.get("smooth").and_then(Value::as_bool);
+        let speed = a.get("speed");
+        if smooth.is_some() && speed.is_none() {
+            return self.smooth(c, a, &seq, &id, smooth == Some(true)).await;
+        }
+        let given = speed.unwrap_or(&Value::Null);
+        let done = self
+            .speed_edit(c, a, &seq, &id, &item, version, ("speed", given))
+            .await?;
+        let (Some(on), None | Some(false)) = (smooth, done.is_error) else {
+            return Ok(done);
+        };
+        // The speed is set: what becomes of the smooth part is told beside it, a refusal too.
+        let read = |r: &CallToolResult| -> String {
+            let texts = r.content.iter().filter_map(|c| c.as_text());
+            texts.map(|t| t.text.as_str()).collect()
+        };
+        let Ok(mut out) = serde_json::from_str::<Value>(&read(&done)) else {
+            return Ok(done);
+        };
+        match self.smooth(c, a, &seq, &id, on).await {
+            Ok(r) if r.is_error == Some(true) => out["smoothError"] = json!(read(&r)),
+            Ok(r) => out["smooth"] = serde_json::from_str(&read(&r)).unwrap_or(Value::Null),
+            Err(e) => out["smoothError"] = json!(read(&error_result(&e))),
+        }
+        Ok(json_result(&out))
+    }
+
+    /// Smooth of `set_speed`: a job that makes the frames in between, or `{applied}` when there is nothing to make.
+    async fn smooth<C: Core>(
+        &self,
+        c: &C,
+        a: &Map<String, Value>,
+        seq: &str,
+        id: &str,
+        on: bool,
+    ) -> Result<CallToolResult, ClientError> {
+        let mut body = json!({ "sequence": seq, "items": [id], "on": on, "actor": self.actor() });
+        match self.pick_run(a) {
+            Ok(Some(r)) => body["runId"] = json!(r),
+            Ok(None) => {}
+            Err(m) => return Ok(fail(m)),
+        }
+        match c.request("POST", "/api/smooth", Some(&body)).await {
+            Ok(v) => Ok(json_result(&short_job(v))),
+            Err(ClientError::Core(e)) if matches!(e.status, 400 | 404 | 409) => {
+                Ok(fail(refusal(&e)))
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// The one speed edit behind `set_speed` and `set_keys speed`. `given` is a number or `[{atSec, value, ease?}]`
@@ -2652,7 +2852,7 @@ impl ToolSession {
         let op = json!({"op": "setItem", "sequence": seq, "item": id, "patch": {"effects": list}, "expect": version});
         let mut r = self.apply(c, a, vec![op]).await?;
         if r.is_error != Some(true) {
-            r.content.push(ContentBlock::text(pretty(&extra)));
+            r.content.push(ContentBlock::text(compact(&extra)));
         }
         Ok(r)
     }
@@ -2819,6 +3019,7 @@ impl ToolSession {
         let fps_of = |p: &Value| p["fps"].as_f64().unwrap_or(30.0);
         match name {
             "get_project" => Ok(json_result(&c.request("GET", "/api/project", None).await?)),
+            "edit_timelines" => self.edit_timelines(c, a).await,
             "list_projects" => {
                 let mut v = c.request("GET", "/api/recent", None).await?;
                 v["open"] = match c.request("GET", "/api/project", None).await {
@@ -2827,6 +3028,22 @@ impl ToolSession {
                     Err(e) => return Err(e),
                 };
                 Ok(json_result(&v))
+            }
+            "new_project" if a.contains_key("copyOf") => {
+                let mut body = json!({"to": arg(a, "dir"), "actor": self.actor()});
+                for k in ["name", "media"] {
+                    if let Some(v) = a.get(k) {
+                        body[k] = v.clone();
+                    }
+                }
+                if let Some(d) = arg_str(a, "copyOf").filter(|d| d != "open") {
+                    body["dir"] = json!(d);
+                }
+                let mut r = c.request("POST", "/api/project/copy", Some(&body)).await?;
+                r["next"] = json!(
+                    "The copy is made and not opened: the open project and your run stay as they are. open_project opens it."
+                );
+                Ok(json_result(&r))
             }
             "open_project" | "new_project" => {
                 let mut body = json!({"dir": arg(a, "dir"), "actor": self.actor()});
@@ -2869,11 +3086,27 @@ impl ToolSession {
                 let mut seq = c.request("GET", &path, None).await?;
                 self.note_items(&seq);
                 add_tags(&mut seq);
+                add_seconds(&mut seq, fps_of(&p));
+                // Of the whole video, however little of it was asked for.
+                let part = a.contains_key("startSec") || a.contains_key("endSec");
+                let whole = match part {
+                    true => Some(self.sequence(c, &seq_or(&p)).await?),
+                    false => None,
+                };
+                if let Some(chapters) = chapters_told(whole.as_ref().unwrap_or(&seq), fps_of(&p)) {
+                    seq["chapters"] = chapters;
+                }
                 Ok(json_result(&seq))
             }
             "get_frame" => {
                 let p = self.project(c).await?;
-                let at = frames(arg_num(a, "atSec").unwrap_or(0.0), fps_of(&p));
+                let Some(at) = arg_num(a, "atSec") else {
+                    return self.frame_sheet(c, a, &seq_or(&p), fps_of(&p)).await;
+                };
+                if ["atSecs", "startSec", "endSec", "count"].iter().any(|k| a.contains_key(*k)) {
+                    return Ok(fail("Invalid: atSec is one moment. Leave it out for several (atSecs, or startSec, endSec and count)."));
+                }
+                let at = frames(at, fps_of(&p));
                 if let Some(item) = arg_str(a, "picked") {
                     return crate::colour::picked_frame(c, &seq_or(&p), &item, at).await;
                 }
@@ -2895,6 +3128,13 @@ impl ToolSession {
                     .await
             }
             "import_media" => {
+                let paths = arg(a, "paths");
+                let mut paths = paths.as_array().into_iter().flatten().filter_map(Value::as_str);
+                if let Some(p) = paths.find(|p| is_subtitles(p)) {
+                    return Ok(fail(format!(
+                        "Invalid: {p} holds subtitles, not media: set_captions with file brings it in as captions."
+                    )));
+                }
                 let run = match self.pick_run(a) {
                     Ok(r) => r,
                     Err(m) => return Ok(fail(m)),
@@ -2932,6 +3172,9 @@ impl ToolSession {
                 let run = c.request("POST", "/api/runs", Some(&body)).await?;
                 if let Some(id) = run["id"].as_str() {
                     self.runs.lock().unwrap().push(id.to_string());
+                    if let Some(t) = run["timeline"].as_str() {
+                        self.works_on(id, t);
+                    }
                 }
                 Ok(json_result(&run))
             }
@@ -2946,10 +3189,16 @@ impl ToolSession {
                     .await;
                 // One the core did not end stays open here too, to be ended again.
                 let gone = |e: &ClientError| e.core().is_some_and(|c| c.status == 404);
+                let mut on = None;
                 if ended.as_ref().map_or_else(gone, |_| true) {
                     self.runs.lock().unwrap().retain(|r| r != &id);
+                    on = self.timelines.lock().unwrap().remove(&id);
                 }
-                Ok(json_result(&ended?))
+                let mut run = ended?;
+                if let Some(b) = self.black_gaps(c, on, (0.0, f64::INFINITY)).await {
+                    run["black"] = b;
+                }
+                Ok(json_result(&run))
             }
             "undo_run" => {
                 let mut body = Map::new();
@@ -2963,34 +3212,7 @@ impl ToolSession {
                         .await?,
                 ))
             }
-            "add_clip" => {
-                let p = self.project(c).await?;
-                let fps = fps_of(&p);
-                let asset_id = arg_str(a, "asset").unwrap_or_default();
-                let Some(asset) = p["assets"].get(&asset_id) else {
-                    return Ok(fail(format!("NotFound: asset {asset_id} not found")));
-                };
-                let in_f = arg_num(a, "inSec").map(|s| frames(s, fps)).unwrap_or(0);
-                let out = match arg_num(a, "outSec") {
-                    Some(s) => json!(frames(s, fps)),
-                    None => asset["durationFrames"].clone(),
-                };
-                if out.as_f64().unwrap_or(0.0) <= in_f as f64 {
-                    return Ok(fail(
-                        "Invalid: outSec is required (and must be after inSec) for assets without a duration",
-                    ));
-                }
-                let start = frames(arg_num(a, "startSec").unwrap_or(0.0), fps);
-                let track = match self.track_of(c, &seq_or(&p), &arg(a, "track")).await? {
-                    Ok(t) => t,
-                    Err(e) => return Ok(e),
-                };
-                let op = json!({"op": "addItem", "sequence": seq_or(&p), "track": track.id, "item": {
-                    "type": "clip", "start": start, "asset": asset_id, "in": in_f, "out": out, "volumeDb": 0,
-                    "transform": transform(),
-                }});
-                self.apply_with(c, a, vec![op], track.extra()).await
-            }
+            "add_clip" => self.add_clip(c, a).await,
             "add_scene" => {
                 let (src, card) = match arg_str(a, "example") {
                     Some(name) => {
@@ -3060,7 +3282,7 @@ impl ToolSession {
                         match caption_track(&sq, start, start + duration, fps) {
                             Ok(Some(t)) => t,
                             Ok(None) => {
-                                let (new, track) = new_track(&sq, "caption", None);
+                                let (new, track) = new_track(&sq, "caption", None, size_of(&p, &sq));
                                 ops.extend(new);
                                 track
                             }
@@ -3101,6 +3323,8 @@ impl ToolSession {
                 })
                 .await
             }
+            "split_item" if a.contains_key("holdSec") => self.hold_frame(c, a).await,
+            "save_frame" => self.save_frame(c, a).await,
             "split_item" => {
                 self.item_tool(c, a, |seq, v, fps| {
                     json!({"op": "splitItem", "sequence": seq, "item": arg(a, "item"),
@@ -3192,7 +3416,7 @@ impl ToolSession {
                 }
                 let mut r = self.apply(c, a, ops).await?;
                 if r.is_error != Some(true) {
-                    r.content.insert(0, ContentBlock::text(pretty(&summary)));
+                    r.content.insert(0, ContentBlock::text(compact(&summary)));
                 }
                 Ok(r)
             }
@@ -3215,7 +3439,7 @@ impl ToolSession {
             "set_keys" => self.set_keys(c, a).await,
             "set_chroma_key" => self.set_chroma_key(c, a).await,
             "set_shape_masks" => self.set_shape_masks(c, a).await,
-            "set_steady" | "track_object" => self.track_tool(name, c, a).await,
+            "set_steady" | "track_object" | "reframe" => self.track_tool(name, c, a).await,
             "set_speed" => self.set_speed(c, a).await,
             n if crate::colour::TOOLS.contains(&n) => self.colour_tool(n, c, a).await,
             "add_effect" | "set_effect" | "remove_effect" => self.effect_tool(name, c, a).await,
@@ -3269,16 +3493,21 @@ impl ToolSession {
             "set_ducking" => self.set_ducking(c, a).await,
             "mark_beats" => self.mark_beats(c, a).await,
             "measure_loudness" => self.measure_loudness(c, a).await,
+            "find_pauses" => self.find_pauses(c, a).await,
             "set_loudness" => self.set_loudness(c, a).await,
             "move_track" => self.move_track(c, a).await,
             "delete_track" => self.delete_track(c, a).await,
             "ripple_delete" => self.ripple_delete(c, a).await,
             "cut_range" => self.cut_range(c, a).await,
+            "set_captions" if a.contains_key("file") => self.import_captions(c, a).await,
             "set_captions" => self.set_captions(c, a).await,
+            "export_captions" => self.export_captions(c, a).await,
             "close_gap" => self.close_gap(c, a).await,
             "insert_gap" => self.insert_gap(c, a).await,
             "move_items" => self.move_items(c, a).await,
             "duplicate_items" => self.duplicate_items(c, a).await,
+            "copy_settings" => self.copy_settings(c, a).await,
+            "replace_clip" => self.replace_clip(c, a).await,
             "detach_audio" => self.detach_audio(c, a).await,
             "set_transition" => self.set_transition(c, a).await,
             "remove_transition" => self.remove_transition(c, a).await,
@@ -3301,7 +3530,7 @@ impl ToolSession {
                         let sq = self.sequence(c, &seq_id).await?;
                         blur_track(&sq, start, start + duration).unwrap_or_else(|| {
                             let called = if blur { "Blur" } else { "Adjustment" };
-                            let (new, track) = new_track(&sq, "video", Some(called));
+                            let (new, track) = new_track(&sq, "video", Some(called), size_of(&p, &sq));
                             ops.extend(new);
                             track
                         })
@@ -3363,7 +3592,7 @@ impl ToolSession {
                 let sq = self.sequence(c, &seq_or(&p)).await?;
                 let kind = arg_str(a, "kind").unwrap_or_default();
                 let name = arg_str(a, "name").filter(|s| !s.is_empty());
-                let (ops, t) = new_track(&sq, &kind, name.as_deref());
+                let (ops, t) = new_track(&sq, &kind, name.as_deref(), size_of(&p, &sq));
                 let r = self.apply(c, a, ops).await?;
                 if r.is_error == Some(true) {
                     return Ok(r);
@@ -3456,7 +3685,7 @@ impl ToolSession {
                 let body = json!({ "item": arg(a, "item"), "query": arg(a, "query"), "atSec": a.get("atSec") });
                 match c.request("POST", "/api/vfx/find", Some(&body)).await {
                     Ok(v) => {
-                        let mut blocks = vec![ContentBlock::text(pretty(&json!({ "objects": v["objects"] })))];
+                        let mut blocks = vec![ContentBlock::text(compact(&json!({ "objects": v["objects"] })))];
                         if let Some(img) = v["image"].as_str().filter(|s| !s.is_empty()) {
                             blocks.push(ContentBlock::image(img.to_string(), "image/png"));
                         }
@@ -3466,7 +3695,7 @@ impl ToolSession {
                     Err(e) => Err(e),
                 }
             }
-            "make_mask" | "set_mask" | "subject_on_top" | "replace_background" | "remove_object" => {
+            "make_mask" | "set_mask" | "subject_on_top" | "replace_background" | "remove_object" | "upscale_clip" => {
                 let run = match self.pick_run(a) {
                     Ok(r) => r,
                     Err(m) => return Ok(fail(m)),
@@ -3781,6 +4010,21 @@ impl ToolSession {
                         return Ok(fail("wordsOf goes with a speech model alone: leave takes and look out."));
                     }
                     body["wordsOf"] = t.clone();
+                }
+                if let Some(s) = arg_str(a, "sequence").filter(|s| !s.is_empty()) {
+                    body["sequence"] = json!(s);
+                }
+                if let Some(t) = a.get("typed").filter(|t| !t.is_null()) {
+                    if takes.is_some() || look.is_some() {
+                        return Ok(fail("typed goes with a speech model alone: leave takes and look out."));
+                    }
+                    body["typed"] = t.clone();
+                }
+                if let Some(v) = a.get("clips").filter(|v| !v.is_null()) {
+                    if takes.is_some() || look.is_some() {
+                        return Ok(fail("clips says where a speech model's captions go: leave takes and look out."));
+                    }
+                    body["clips"] = v.clone();
                 }
                 if let Some(r) = run {
                     body["runId"] = json!(r);
@@ -4401,9 +4645,16 @@ impl ToolSession {
                 r
             }
             "render" => {
-                let mut body = json!({"preset": arg(a, "preset"), "outFile": arg(a, "outFile"), "actor": self.actor()});
+                let mut body = json!({"outFile": arg(a, "outFile"), "actor": self.actor()});
                 // Render options (spec 2026-12-12-render-dialog), passed on as given.
-                for k in ["size", "quality", "format", "alpha"] {
+                for k in [
+                    "preset",
+                    "size",
+                    "quality",
+                    "format",
+                    "alpha",
+                    "subtitles",
+                ] {
                     if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
                         body[k] = v.clone();
                     }
@@ -4430,6 +4681,15 @@ impl ToolSession {
                 {
                     o.insert("licences".into(), notes);
                 }
+                // A sound has no picture, and a transparent one is not black.
+                let sound = ["wav", "m4a"].iter().any(|f| body["format"] == *f);
+                if !sound && body["alpha"] != json!(true) {
+                    let part = (from.unwrap_or(0.0), to.unwrap_or(f64::INFINITY));
+                    let seq = body["sequence"].as_str().map(str::to_string);
+                    if let Some(b) = self.black_gaps(c, seq, part).await {
+                        job["black"] = b;
+                    }
+                }
                 Ok(json_result(&job))
             }
             "export_queue" => self.export_queue(c, a).await,
@@ -4443,7 +4703,7 @@ impl ToolSession {
                 };
                 let body = json!({
                     "label": arg(a, "label"), "steps": steps, "actor": self.actor(), "side": self.side,
-                    "seen": self.seen(),
+                    "seen": self.seen(), "timeline": self.work_timeline(c, a).await?,
                 });
                 let mut r = c.request("POST", "/api/chains", Some(&body)).await?;
                 let wait = arg_num(a, "waitSec").unwrap_or(0.0).clamp(0.0, 300.0);
@@ -4520,6 +4780,7 @@ impl ToolSession {
                 &c.request("GET", "/api/recorder/sources", None).await?,
             )),
             "start_recording" => {
+                let voice = arg_num(a, "voiceAtSec");
                 let mut sources = Map::new();
                 for k in ["screen", "systemSound", "webcam", "mic"] {
                     if let Some(v) = a.get(k) {
@@ -4527,6 +4788,13 @@ impl ToolSession {
                     }
                 }
                 let mut body = Map::new();
+                if let Some(sec) = voice {
+                    // The microphone alone: nothing else is recorded unless it was asked for (the core then refuses it).
+                    sources.entry("screen").or_insert_with(|| json!("none"));
+                    sources.entry("mic").or_insert_with(|| json!("default"));
+                    let (fps, _) = self.fps_info(c).await?;
+                    body.insert("voice".into(), json!({ "at": frames(sec, fps) }));
+                }
                 if !sources.is_empty() {
                     body.insert("sources".into(), Value::Object(sources));
                 }
@@ -4543,6 +4811,8 @@ impl ToolSession {
                 let waiting = rec["phase"] == "asking" || r["waitingForUser"] == true;
                 let message = if waiting {
                     "OVS asked the user to allow this recording. Tell them what you will record and why, then wait: get_recording says when they answered and when it runs. Never stop it before the user says they are done."
+                } else if voice.is_some() {
+                    "The timeline plays after a 3-second countdown and the user speaks along. Tell them, and never stop it before they say they are done."
                 } else {
                     "Recording starts after a 3-second countdown. Tell the user, and never stop it before they say they are done."
                 };
@@ -4685,7 +4955,7 @@ impl ToolSession {
         if !next.is_empty() {
             s["next"] = json!(next.join(" "));
         }
-        let mut blocks = vec![ContentBlock::text(pretty(&s))];
+        let mut blocks = vec![ContentBlock::text(compact(&s))];
         for (i, r) in refs.iter().enumerate() {
             let file = r["file"].as_str().unwrap_or_default();
             let kind = r["kind"].as_str().unwrap_or("other");
@@ -4765,14 +5035,18 @@ impl ToolSession {
 
     async fn pending_edits<C: Core>(&self, c: &C) -> Result<CallToolResult, ClientError> {
         let r = c.request("GET", "/api/comments", None).await?;
-        let open: Vec<Value> = r["comments"]
+        let mut open: Vec<Value> = r["comments"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|x| x["status"] == "pending" || x["status"] == "sent")
             .cloned()
             .collect();
-        let mut content = vec![ContentBlock::text(pretty(&Value::Array(open.clone())))];
+        if !open.is_empty() {
+            let (fps, _) = self.fps_info(c).await?;
+            open.iter_mut().for_each(|cm| at_sec(cm, fps));
+        }
+        let mut content = vec![ContentBlock::text(compact(&Value::Array(open.clone())))];
         if r["stopped"].is_object() {
             content.insert(0, ContentBlock::text(STOPPED_TEXT));
         }
@@ -4947,6 +5221,7 @@ mod tests {
             ("subject_on_top", "/api/vfx/subject-on-top"),
             ("replace_background", "/api/vfx/replace-background"),
             ("remove_object", "/api/vfx/remove-object"),
+            ("upscale_clip", "/api/vfx/upscale"),
         ] {
             assert_eq!(
                 vfx_request(tool, a.as_object().unwrap(), &actor, None).0,
@@ -5048,6 +5323,15 @@ mod tests {
         );
         assert!(said.contains("project.json was damaged"), "{said}");
         assert!(said.contains("later edits are lost"), "{said}");
+        let v = json!({ "restored": [
+            { "file": "C:/p/history/saving.json", "kept": "k3", "to": "asItIs" }
+        ] });
+        let said = recovery_next(&v);
+        assert!(
+            said.starts_with("A save of the project was cut off"),
+            "{said}"
+        );
+        assert!(said.contains("k3") && !said.contains("put back"), "{said}");
     }
 
     #[test]

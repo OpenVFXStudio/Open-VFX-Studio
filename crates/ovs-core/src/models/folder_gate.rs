@@ -27,6 +27,7 @@ const POSTS: &[&str] = &[
     "/api/vfx/find",
     "/api/vfx/pick/start",
     "/api/vfx/remove-object",
+    "/api/vfx/upscale",
     "/api/controls/make",
     "/api/controls/remake",
 ];
@@ -51,7 +52,12 @@ pub async fn gate(State(app): State<AppState>, req: Request, next: Next) -> Resp
     let home = app.models.paths.home.clone();
     match tokio::task::spawn_blocking(move || folder::use_in(&home)).await {
         Ok(Ok(_held)) => next.run(req).await,
-        Ok(Err(closed)) => ApiError::from(closed).into_response(),
+        Ok(Err(closed)) => {
+            if matches!(closed, folder::Closed::Away(_)) {
+                super::checked::seen_away(&app.models);
+            }
+            ApiError::from(closed).into_response()
+        }
         Err(e) => ApiError::internal(e.to_string()).into_response(),
     }
 }

@@ -29,7 +29,7 @@ describe('closeQuestion', () => {
         const q = closeQuestion(why, [], lang)
         expect(q).toEqual({ message: w.ask[why], detail: '', buttons: [w.keep, w.whenDone[why], w.now[why]] })
         for (const fate of ['lost', 'startsOver', 'restNotMade'] as const) expect(closeQuestion(why, [piece('a', { fate })], lang).detail).toBe(`• a (42%): ${w.lost[why]}`)
-        for (const fate of ['goesOn', 'filesKept', 'byItself', 'agentStops', 'agentOutside'] as const) expect(closeQuestion(why, [piece('a', { fate })], lang).detail).toBe('• a (42%)')
+        for (const fate of ['goesOn', 'filesKept', 'agentStops', 'agentOutside'] as const) expect(closeQuestion(why, [piece('a', { fate })], lang).detail).toBe('• a (42%)')
         expect(closeQuestion(why, [piece('a', { waiting: true }), piece('b', { kind: 'agent' }), piece('c'), piece('d')], lang).detail).toBe(`• a (${w.waiting})\n• b (${w.working})\n• c (42%)\n${w.more(1)}`)
       }
   })

@@ -34,6 +34,8 @@ class Colours(unittest.TestCase):
 
         got = Image.open(picture).convert("RGB").getpixel((20, 20))
         self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(got, COLOUR)), f"{what}: {got}")
+        # A browser would show a picture that says "BT.709's curve" darker than the video.
+        self.assertFalse([w for w in (b"cICP", b"gAMA", b"cHRM", b"iCCP") if w in picture.read_bytes()[:200]], what)
 
     def test_frames_are_read_in_the_colours_players_show(self) -> None:
         for size, matrix, tags in [("1280x720", "bt709", UNKNOWN), ("640x360", "bt601", UNKNOWN), ("1280x720", "bt601", SMPTE)]:

@@ -49,7 +49,7 @@ function shifts(project: Project, sequences: Map<string, Sequence>, seq: string)
     return NONE // something elsewhere in the timeline is missing: what is here still shows
   }
   const said = (l: Layer) => l.source as { text: string; look?: CaptionLook }
-  const at = stackShifts(all.map((l) => stackLine(l, said(l).look)), (i) => boxOf(said(all[i]!).text, said(all[i]!).look, project), project.height)
+  const at = stackShifts(all.map((l) => stackLine(l, said(l).look, project)), (i) => boxOf(said(all[i]!).text, said(all[i]!).look, project), project.height)
   const by = new Map<string, number[]>()
   all.forEach((l, i) => by.set(l.itemId, [...(by.get(l.itemId) ?? []), i]))
   return (l) => {

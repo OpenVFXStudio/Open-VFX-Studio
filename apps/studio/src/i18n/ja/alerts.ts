@@ -1,9 +1,8 @@
 // Closing while work runs, and notifications, in Japanese (alerts.ts). The question's own words are also in
 // apps/desktop/src/words/ja.ts: change both.
-import type { Partly } from '../waiting'
 import type { alertsEn } from '../alerts'
 
-export const alertsJa: Partly<typeof alertsEn> = {
+export const alertsJa: typeof alertsEn = {
   closing: {
     ask: { close: '作業中です。閉じますか？', update: '作業中です。更新しますか？' },
     done: '作業が終わりました。',

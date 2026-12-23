@@ -3,7 +3,7 @@
 //! chunks met; ARCHITECTURE.md, "The output's colour space", in Open-VFX-Studio-dev).
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use ovs_media::Colours;
 use ovs_project::AssetKind;
@@ -42,19 +42,31 @@ pub const READ: &str = ovs_media::READ;
 
 /// How a clip's picture is read, where that is not simply [`READ`]: the filters before `format=rgba`
 /// ([`Colours::read`]) by the file it is read from.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reading {
     pub own_file: String,
     pub proxy: String,
     /// Its reversed intermediate ([`crate::speed_media::reversed_file`]).
     pub reversed: String,
+    /// Where its pictures end, in seconds, when that is well before the file does ([`pictures_until`]): the last one is
+    /// held from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<f64>,
+    /// Its pixels are not square: the picture is made as wide or high as it is shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oblong: bool,
+    /// Where it stands still, when its pictures may come unevenly ([`ovs_media::Probe::sparse`]) and it is read itself, not
+    /// its proxy.
+    #[serde(skip)]
+    pub stills: Option<Arc<ovs_media::Stills>>,
 }
 
 /// How the clips among `layers` are read, by their own file: those that are not in it, with [`READ`]. One that cannot be
-/// probed is not (whatever reads it next says what is wrong with it).
+/// probed is not (whatever reads it next says what is wrong with it). `use_proxies`: a clip that has a proxy is read there.
 pub async fn readings<'a>(
     layers: impl IntoIterator<Item = &'a Layer>,
+    use_proxies: bool,
 ) -> Result<HashMap<String, Reading>, RenderError> {
     let files: HashMap<&str, Option<&str>> = layers
         .into_iter()
@@ -75,17 +87,33 @@ pub async fn readings<'a>(
             (Colours::Hdr(_), Some(p)) => colours(Path::new(p)).await,
             _ => own,
         };
-        (file, own, of_proxy)
+        let until = pictures_until(Path::new(file)).await;
+        let seen = seen(Path::new(file)).await;
+        let oblong = seen.as_ref().is_some_and(|p| p.pixel_shape != 1.0);
+        let itself = !(use_proxies && proxy.is_some());
+        let stills = match seen {
+            Some(p) if p.sparse && itself => Some(ovs_media::stills(Path::new(file)).await),
+            _ => None,
+        };
+        (file, own, of_proxy, until, oblong, stills.transpose())
     }))
     .await;
     let mut out = HashMap::new();
-    for (file, own, of_proxy) in asked {
-        if own != Colours::Said {
+    for (file, own, of_proxy, until, oblong, stills) in asked {
+        let stills = stills?;
+        if own != Colours::Said || until.is_some() || oblong || stills.is_some() {
             let reading = Reading {
                 own_file: own.read(None)?,
                 proxy: of_proxy.read(None)?,
                 // Made with the conversion.
-                reversed: READ_AS_709.into(),
+                reversed: if own == Colours::Said {
+                    READ.into()
+                } else {
+                    READ_AS_709.into()
+                },
+                until,
+                oblong,
+                stills,
             };
             out.insert(file.to_string(), reading);
         }
@@ -93,26 +121,34 @@ pub async fn readings<'a>(
     Ok(out)
 }
 
-/// The colours of the video `file`. It is probed once while it does not change.
+/// The colours of the video `file`.
 pub async fn colours(file: &Path) -> Colours {
+    seen(file).await.map_or(Colours::Said, |p| p.colours())
+}
+
+/// Where the pictures of the video `file` end, in seconds, when a read at the file's end would not find the last of them
+/// any more ([`ovs_media::grid_lead`]): its sound goes on that much longer.
+pub async fn pictures_until(file: &Path) -> Option<f64> {
+    let p = seen(file).await?;
+    p.pictures_end.filter(|end| p.duration_sec - end > 0.2)
+}
+
+/// What the probe of the video `file` says. It is probed once while it does not change.
+async fn seen(file: &Path) -> Option<ovs_media::Probe> {
     /// By file, size and time.
-    static KNOWN: Mutex<Option<HashMap<String, Colours>>> = Mutex::new(None);
+    static KNOWN: Mutex<Option<HashMap<String, ovs_media::Probe>>> = Mutex::new(None);
     // Few at once: a long project names hundreds of files.
     static PLACES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
     let known = || KNOWN.lock().unwrap_or_else(|p| p.into_inner());
-    let Some(stamp) = crate::scene::file_stamp(file) else {
-        return Colours::Said;
-    };
+    let stamp = crate::scene::file_stamp(file)?;
     let key = format!("{}|{stamp}", file.display());
-    if let Some(c) = known().as_ref().and_then(|m| m.get(&key).copied()) {
-        return c;
+    if let Some(p) = known().as_ref().and_then(|m| m.get(&key).cloned()) {
+        return Some(p);
     }
     let _place = PLACES.acquire().await;
-    let Ok(p) = ovs_media::probe(file).await else {
-        return Colours::Said;
-    };
+    let p = ovs_media::probe(file).await.ok()?;
     known()
         .get_or_insert_with(HashMap::new)
-        .insert(key, p.colours());
-    p.colours()
+        .insert(key, p.clone());
+    Some(p)
 }

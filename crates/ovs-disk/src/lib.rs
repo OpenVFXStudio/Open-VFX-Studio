@@ -41,6 +41,17 @@ pub fn write_whole_then(
     bytes: impl AsRef<[u8]>,
     before_rename: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
+    let tmp = write_beside(file, bytes)?;
+    let written = before_rename().and_then(|()| rename(&tmp, file));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// The first half of [`write_whole`]: `bytes` in a temporary file beside `file`, on the disk. The caller gives it its
+/// name with [`put`], or removes it.
+pub fn write_beside(file: &Path, bytes: impl AsRef<[u8]>) -> io::Result<PathBuf> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -53,15 +64,20 @@ pub fn write_whole_then(
             f.set_permissions(old.permissions())?;
         }
         f.write_all(bytes.as_ref())?;
-        sync(&f, &tmp)?;
-        drop(f);
-        before_rename()?;
-        rename(&tmp, file)
+        sync(&f, &tmp)
     })();
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
+    match written {
+        Ok(()) => Ok(tmp),
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            Err(e)
+        }
     }
-    written
+}
+
+/// The second half of [`write_whole`]: a file [`write_beside`] made gets its name.
+pub fn put(tmp: &Path, file: &Path) -> io::Result<()> {
+    rename(tmp, file)
 }
 
 /// Gives `from` (a file, or a folder with everything in it) the name `to`, once its bytes are on the disk.

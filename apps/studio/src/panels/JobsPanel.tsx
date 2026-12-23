@@ -13,7 +13,7 @@ import { useStudio, type Job } from '../store'
 import { Refusal } from './AccountSettings'
 import { EmptyState } from './EmptyState'
 import { JobFailure } from './JobFailure'
-import { beforeWhich, chainOf, GPU_LANE, markJobs, outcome, partsOf, railState, useJobMarks, useJobs } from './jobParts'
+import { beforeWhich, chainOf, GPU_LANE, markJobs, outcome, partsOf, quieterBy, railState, useJobMarks, useJobs } from './jobParts'
 import { Thumb } from './MediaPanel'
 import '../styles/jobs.css'
 
@@ -41,6 +41,9 @@ const timeLeft = (j: Job, m: Messages): string | null => {
   if (eta == null) return null
   return c?.guess ? m.jobs.about(eta) : fmtEta(eta, m)
 }
+
+/** "40% · 42s left". */
+export const howFar = (j: Job, m: Messages): string => [formats().percent(j.progress * 100), timeLeft(j, m)].filter(Boolean).join(' · ')
 
 const post = async (j: Job, what: 'cancel' | 'move', body?: unknown): Promise<void> => {
   try {
@@ -131,6 +134,7 @@ function DoneRow({ job, jobs }: { job: Job; jobs: Job[] }) {
   const { file, assets } = outcome(job, jobs)
   const made = assets.flatMap((id) => media?.[id] ?? [])
   const waitsIn = (job.result as { waitingFor?: unknown; waitingForName?: unknown } | null)?.waitingForName
+  const quieter = quieterBy(job)
   const picture = made.find((a) => a.kind !== 'audio')
   const failed = job.state === 'failed'
   const show = (says: string) => `${says}: ${jobLine(job, m)}`
@@ -142,7 +146,7 @@ function DoneRow({ job, jobs }: { job: Job; jobs: Job[] }) {
           <span className="job-name" title={file ?? jobLine(job, m)}>
             {jobLine(job, m)}
           </span>
-          <Notes of={[askedBy(job, m), job.state === 'cancelled' ? m.jobs.cancelled : null, typeof waitsIn === 'string' && waitsIn ? m.generate.keptInProject(waitsIn) : null]} />
+          <Notes of={[askedBy(job, m), job.state === 'cancelled' ? m.jobs.cancelled : null, quieter === null ? null : m.jobs.quieter(quieter), typeof waitsIn === 'string' && waitsIn ? m.generate.keptInProject(waitsIn) : null]} />
         </span>
         {file && canReveal() ? (
           <Act icon="folder" says={m.jobs.showInFolder} called={show(m.jobs.showInFolder)} onClick={() => void showFile(file)} />
@@ -176,7 +180,7 @@ export function JobsPanel() {
             {now.map((j) => (
               <Row key={j.id} job={j} acts={<Cancel job={j} />}>
                 <progress value={j.progress} max={1} aria-label={jobLine(j, m)} />
-                <Notes of={[formats().percent(j.progress * 100), timeLeft(j, m), askedBy(j, m)]} />
+                <Notes of={[howFar(j, m), askedBy(j, m)]} />
                 <Steps job={j} jobs={jobs} />
               </Row>
             ))}

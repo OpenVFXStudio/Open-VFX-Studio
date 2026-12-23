@@ -9,10 +9,12 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
+use super::checked;
 use super::engine::EngineHold;
 use super::folder::{self, Alone, Place};
 use super::folder_look::{self, Look, Pc, Refusal, Slow, drives};
 use super::folder_move::{self, Left, Move, NotDeleted, Stop};
+use super::kept;
 use super::storage::{self, Storage};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{Job, JobError, JobSpec, LANE_INSTALL};
@@ -88,7 +90,8 @@ impl From<Refusal> for ApiError {
     }
 }
 
-/// `{folder, usual, there, moving, left?: {state: old|copy, folder, there, bytes, why?, file?}}`. Blocking.
+/// `{folder, usual, there, moving, left?: {state: old|copy, folder, there, taken, bytes, why?, file?}}` (`taken`: another OVS
+/// uses it now). Blocking.
 pub fn status_of(home: &Path) -> Value {
     let place = folder::place(home);
     let usual = || home.join("models").to_string_lossy().into_owned();
@@ -103,7 +106,8 @@ pub fn status_of(home: &Path) -> Value {
         "moving": folder::moving(home),
     });
     let left = folder_move::left(home);
-    let left_there = left.there();
+    let left_there = left.there(home);
+    let taken = !left_there && left.taken(home);
     let left = match left {
         Left::Nothing => None,
         Left::Old(j) => Some(("old", j.from.clone(), j)),
@@ -115,6 +119,7 @@ pub fn status_of(home: &Path) -> Value {
             "folder": at.map_or_else(usual, |f| f.to_string_lossy().into_owned()),
             "usual": at_usual(state, &j),
             "there": left_there,
+            "taken": taken,
             "bytes": j.bytes(),
             "why": j.why,
             "file": j.file,
@@ -132,7 +137,14 @@ fn at_usual(state: &str, j: &folder_move::Journal) -> bool {
 }
 
 async fn status(State(app): State<AppState>) -> J {
-    Ok(Json(blocking(move || status_of(&app.home)).await?))
+    let look = move || {
+        let v = status_of(&app.home);
+        if v["there"] == false {
+            checked::seen_away(&app.models);
+        }
+        v
+    };
+    Ok(Json(blocking(look).await?))
 }
 
 /// `{folder?}` (none: the usual place) → [`Look`], or 409 with why not.
@@ -379,11 +391,26 @@ async fn adopt(State(app): State<AppState>, Body(b): Body) -> J {
         return Err(ApiError::invalid("That folder holds no models of OVS."));
     }
     let (alone, hold) = take(&app).await?;
+    let models = app.models.clone();
     changed(&app, move |home| {
         let _hold = hold;
-        folder_move::adopt(home, &look.folder, &alone).map_err(internal)
+        folder_move::adopt(home, &look.folder, &alone).map_err(internal)?;
+        kept::bring_back(&models);
+        checked::look_again(&models);
+        Ok(())
     })
     .await
+    .inspect(|_| fetch_list(&app))
+}
+
+/// An entry that came with the folder waits for this home's first list: it is asked for now, not waited for.
+fn fetch_list(app: &AppState) {
+    let models = app.models.clone();
+    tokio::spawn(async move {
+        if kept::waits(&models) {
+            super::registry::refresh_when_due(&models, false).await;
+        }
+    });
 }
 
 /// Looks for the folder again, also under another drive letter.
@@ -399,10 +426,15 @@ async fn again(State(app): State<AppState>, Body(b): Body) -> J {
     .await?;
     if let Some(at) = there {
         let (alone, _hold) = take(&app).await?;
+        let models = app.models.clone();
         return changed(&app, move |home| {
-            folder_move::adopt(home, &at, &alone).map_err(internal)
+            folder_move::adopt(home, &at, &alone).map_err(internal)?;
+            kept::bring_back(&models);
+            checked::look_again(&models);
+            Ok(())
         })
-        .await;
+        .await
+        .inspect(|_| fetch_list(&app));
     }
     changed(&app, |_| Ok(())).await
 }
@@ -411,6 +443,7 @@ async fn again(State(app): State<AppState>, Body(b): Body) -> J {
 async fn usual(State(app): State<AppState>, Body(b): Body) -> J {
     person_only(&Fields::of(&b)?)?;
     let (alone, hold) = take(&app).await?;
+    let models = app.models.clone();
     changed(&app, move |home| {
         let _hold = hold;
         if folder::place(home).there() {
@@ -420,7 +453,10 @@ async fn usual(State(app): State<AppState>, Body(b): Body) -> J {
                 "The folder with the models is there. Move them instead.",
             ));
         }
-        folder_move::go_usual(home, &alone).map_err(internal)
+        folder_move::go_usual(home, &alone).map_err(internal)?;
+        kept::bring_back(&models);
+        checked::look_again(&models);
+        Ok(())
     })
     .await
 }

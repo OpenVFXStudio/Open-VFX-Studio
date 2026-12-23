@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Preview, resetSpeedMedia } from '../src/preview/Preview'
 import { framesPast, transportClock } from '../src/preview/player'
 import { usePreviewPrefs } from '../src/preview/prefs'
@@ -91,7 +91,7 @@ describe('Preview', () => {
     const frame = container.querySelector('iframe')!
     const sent: { frame: number }[] = []
     const win = frame.contentWindow!
-    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    win.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(frame)
     await waitFor(() => expect(sent).toHaveLength(1))
     const first = sent[0]!.frame
@@ -103,7 +103,7 @@ describe('Preview', () => {
     await waitFor(() => expect(container.querySelector('iframe')!.getAttribute('src')).toBe(`${src}&r=1`))
     expect(sent).toHaveLength(1)
     const again = container.querySelector('iframe')!
-    again.contentWindow!.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    again.contentWindow!.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(again)
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]!.frame).toBe(first - 10)
@@ -115,7 +115,7 @@ describe('Preview', () => {
     const frame = container.querySelector('iframe')!
     const sent: { frame: number }[] = []
     const win = frame.contentWindow!
-    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    win.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(frame)
     await waitFor(() => expect(sent).toHaveLength(1))
     const first = sent[0]!.frame
@@ -128,7 +128,7 @@ describe('Preview', () => {
     }
     await waitFor(() => expect(container.querySelector('iframe')!.getAttribute('src')).toBe(`${src}&r=1`))
     const again = container.querySelector('iframe')!
-    again.contentWindow!.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    again.contentWindow!.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(again)
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]!.frame).toBe(first - 5)
@@ -140,7 +140,7 @@ describe('Preview', () => {
     const frame = container.querySelector('iframe')!
     const sent: { frame: number }[] = []
     const win = frame.contentWindow!
-    win.postMessage = ((m: { frame: number }) => sent.push(m)) as never
+    win.postMessage = ((m: { type: string; frame: number }) => m.type === 'ovs:seek' && sent.push(m)) as never
     fireEvent.load(frame)
     await waitFor(() => expect(sent).toHaveLength(1))
     act(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'ovs:seeked', frame: sent[0]!.frame, forwardOnly: false }, source: win })))
@@ -171,6 +171,8 @@ describe('Preview', () => {
       expect(b.textContent).toBe('')
       expect(b.title.startsWith(b.getAttribute('aria-label')!)).toBe(true)
     }
+    const tip = (name: string) => within(group).getByRole('button', { name }).title
+    expect([tip('Previous frame'), tip('Play'), tip('Next frame')]).toEqual(['Previous frame (←)', 'Play (Space)', 'Next frame (→)'])
   })
 
   it('arrow keys step a frame, space toggles play, K pauses', async () => {
@@ -194,8 +196,13 @@ describe('Preview', () => {
         <Preview />
         <textarea data-testid="msg" />
         <button data-testid="other">Other</button>
+        <input type="range" data-testid="slider" />
       </>,
     )
+    // A slider has no use for it.
+    fireEvent.keyDown(screen.getByTestId('slider'), { key: ' ' })
+    expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')
+    fireEvent.keyDown(screen.getByTestId('slider'), { key: ' ' })
     expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Play')
     fireEvent.keyDown(document.body, { key: ' ' })
     expect(screen.getByTestId('btn-play').getAttribute('aria-label')).toBe('Pause')

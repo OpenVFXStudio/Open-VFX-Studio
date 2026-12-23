@@ -123,7 +123,8 @@ export function shownRange(map: SpeedMap, len: number): { in: number; out: numbe
   const n = Math.max(len, 1)
   const first = shownFrame(rev, keyTime(map, 0))
   const last = shownFrame(rev, keyTime(map, n - 1))
-  return rev ? { in: last, out: first + 1 } : { in: first, out: last + 1 }
+  // `+ 0`: never a minus zero.
+  return rev ? { in: last + 0, out: first + 1 } : { in: first + 0, out: last + 1 }
 }
 
 /** The timeline frame (from the clip's start) of a source-time key stored on source frame `f`: the first frame whose
@@ -213,8 +214,8 @@ function withoutSpeed(c: ClipItem): ClipItem {
  *  same direction keeps the map's start (`speedFrom`, `speedCut`), so editing a ramp key does not move the picture.
  *  Anything else (a constant speed before or after, a first speed, a switch of direction) starts the map again at the
  *  range (`speedFrom` = `in`, or `out` when
- *  reversed), its keys moved by the old `-speedCut` so they stay on their timeline frames. A plain 1 removes all four
- *  fields. Throws for a speed the schema refuses. See "Calls made in this plan" in Open-VFX-Studio-dev
+ *  reversed), its keys moved by the old `-speedCut` so they stay on their timeline frames. A plain 1 removes all of
+ *  them, `smooth` too. Throws for a speed the schema refuses. See "Calls made in this plan" in Open-VFX-Studio-dev
  *  (plans/2026-12-17-clip-speed). The Rust `ClipItem::with_speed`. */
 export function withSpeed(c: ClipItem, speed: Keyed, room: number | null): ClipItem {
   const bad = speedIssues(speed)
@@ -223,7 +224,10 @@ export function withSpeed(c: ClipItem, speed: Keyed, room: number | null): ClipI
   const frames = c.out - c.in
   const fit = (len: number): number => Math.max(1, room === null ? len : Math.min(len, room))
   const plain = withoutSpeed(c)
-  if (!isKeyed(speed) && speed === 1) return { ...plain, out: plain.in + fit(frames) }
+  if (!isKeyed(speed) && speed === 1) {
+    const { smooth: _smooth, ...whole } = plain
+    return { ...whole, out: plain.in + fit(frames) }
+  }
   const old = clipSpeedMap(c)
   const rev = isReverse(speed)
   let map: SpeedMap

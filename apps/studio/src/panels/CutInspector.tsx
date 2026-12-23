@@ -12,6 +12,7 @@ import { sequenceShown } from '../timeline/act'
 import { changeCut, chosenCuts, edgesOn, heldOf, putCut, jointsOf, removeCut, setFade, settingsOf } from '../timeline/cuts'
 import { cutCardSettings, useCutPages } from '../timeline/cutPages'
 import { itemLabel } from '../timeline/draw'
+import { Choice } from '../words/rows'
 import { ColourField } from './ColourField'
 import { KeyedRow } from './KeyedRow'
 import { autoStep } from './PageEffectSettings'
@@ -113,11 +114,7 @@ export function CutInspector() {
       <KeyedRow key={cut.from.id} {...NO_KEYS} id="cut-length" label={m.cuts.length} keyed={tr.length} factor={1 / fps} min={1 / fps} max={Math.min(3, most / fps)} hi={most / fps} step={0.01} unit={m.cuts.seconds} held={held} onChange={(n) => typeof n === 'number' && changeCut({ length: Math.min(most, Math.max(1, Math.round(n))) })} />
       <div className="prop-row">
         <span className="prop-label" title={m.cuts.place}>{m.cuts.place}</span>
-        <select className="prop-select" aria-label={m.cuts.place} value={tr.align ?? 'center'} disabled={held} onChange={(e) => changeCut({ align: e.target.value as 'start' | 'center' | 'end' })}>
-          {(['end', 'center', 'start'] as const).map((a) => (
-            <option key={a} value={a}>{m.cuts.align[a]}</option>
-          ))}
-        </select>
+        <Choice label={m.cuts.place} value={tr.align ?? 'center'} options={(['end', 'center', 'start'] as const).map((id) => ({ id, name: m.cuts.align[id] }))} held={held} onChange={(align) => changeCut({ align })} />
       </div>
       {specs.map(settingRow)}
       {!sound && (

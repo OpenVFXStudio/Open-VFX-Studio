@@ -409,8 +409,12 @@ describe('Save as look…', () => {
     fireEvent.click(save)
     await waitFor(() => expect(posts('/api/looks')[0]?.body).toEqual({ from: { asset: 'gen1' }, name: 'Neon noir', actor: HUMAN }))
     expect(await within(dialog).findByText('There is already a look named Neon noir. Save this as its version 4? Version 3 is kept.')).toBeTruthy()
+    // Refused: said there, and it can be pressed again.
+    saveReplies = [{ status: 500, body: { error: { code: 'Io', message: 'No space left on device (os error 112)' } } }]
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save version 4' }))
-    await waitFor(() => expect(posts('/api/looks')[1]?.body).toEqual({ from: { asset: 'gen1' }, name: 'Neon noir', overwrite: true, actor: HUMAN }))
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('The disk is full')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save version 4' }))
+    await waitFor(() => expect(posts('/api/looks')[2]?.body).toEqual({ from: { asset: 'gen1' }, name: 'Neon noir', overwrite: true, actor: HUMAN }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(useStudio.getState().toast).toBe('Saved the look Neon noir. Choose it in Generate.')
   })

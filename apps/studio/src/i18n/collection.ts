@@ -2,9 +2,9 @@
 // kind of PC, its update, and the state of the list itself.
 export const collectionEn = {
   collection: {
-    cap: { 'clean-sound': 'Noise removal', 'track-points': 'Follow points' } as Record<string, string>,
+    cap: { 'clean-sound': 'Noise removal', 'track-points': 'Follow points', 'remove-object': 'Object removal', 'upscale-video': 'Video upscaling', 'frames-between': 'Smooth slow motion' } as Record<string, string>,
     /** What such a model does, as it reads inside modelStore.askAgentFor. */
-    ask: { 'clean-sound': 'removes noise from speech', 'track-points': 'follows points in video' } as Record<string, string>,
+    ask: { 'clean-sound': 'removes noise from speech', 'track-points': 'follows points in video', 'remove-object': 'takes objects out of video', 'upscale-video': 'draws video larger', 'frames-between': 'draws the frames between two frames' } as Record<string, string>,
     untried: 'Not tried on this kind of PC yet.',
     tried: (work: string, card: string, date: string) => `Tried: ${work} (${card}, ${date})`,
     triedTook: (work: string, seconds: string, card: string, date: string) => `Tried: ${work}, ${seconds} s (${card}, ${date})`,
@@ -32,8 +32,8 @@ export const collectionEn = {
 
 export const collectionKo: typeof collectionEn = {
   collection: {
-    cap: { 'clean-sound': '잡음 제거', 'track-points': '점 따라가기' },
-    ask: { 'clean-sound': '말소리에서 잡음을 지우는', 'track-points': '영상에서 점을 따라가는' },
+    cap: { 'clean-sound': '잡음 제거', 'track-points': '점 따라가기', 'remove-object': '물체 지우기', 'upscale-video': '영상 화질 높이기', 'frames-between': '부드러운 슬로 모션' },
+    ask: { 'clean-sound': '말소리에서 잡음을 지우는', 'track-points': '영상에서 점을 따라가는', 'remove-object': '영상에서 물체를 지우는', 'upscale-video': '영상을 더 크게 그리는', 'frames-between': '두 프레임 사이의 프레임을 그리는' },
     untried: '이런 PC에서는 아직 써 보지 않았어요.',
     tried: (work, card, date) => `써 본 기록: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `써 본 기록: ${work}, ${seconds}초 (${card}, ${date})`,

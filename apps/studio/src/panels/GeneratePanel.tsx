@@ -7,6 +7,8 @@ import { useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
 import { useFolderChanges } from '../modelsFolder'
 import { HUMAN, useStudio, type GenerateForm, type Job } from '../store'
+import { JobWhy } from './JobFailure'
+import { howFar } from './JobsPanel'
 import { openModelStore } from './ModelStore'
 import { EmptyState } from './EmptyState'
 import { addonRefusal, type Support } from './AddonStore'
@@ -200,7 +202,7 @@ export function JobLine({ job }: { job: Job }) {
   return (
     <div className={`gen-job is-${job.state}`} aria-live="polite">
       {live && <progress value={job.progress} max={1} />}
-      {live && job.log.at(-1) && <span className="gen-job-log">{job.log.at(-1)}</span>}
+      {live && <span className="gen-job-log">{job.state === 'queued' ? m.jobs.parts.waiting : howFar(job, m)}</span>}
       {job.state === 'done' && (job.kind === 'generate' || job.kind === 'pipeline') && (
         <span className="gen-job-done">
           {waitsIn ? m.generate.keptInProject(waitsIn) : typeof r?.captions === 'number' ? m.generate.doneCaptions(r.captions) : m.generate.done}
@@ -208,7 +210,7 @@ export function JobLine({ job }: { job: Job }) {
       )}
       {job.state === 'failed' && (
         <span className="error-text">
-          {m.generate.failed} {job.error}
+          <JobWhy job={job} />
         </span>
       )}
     </div>

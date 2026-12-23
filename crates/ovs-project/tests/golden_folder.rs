@@ -219,7 +219,11 @@ fn ts_made_project_opens_undoes_its_agent_run_saves_and_reopens() {
 
 #[test]
 fn ts_made_project_otio_matches_the_ts_export() {
-    let loaded = Store::new(fixture()).load().unwrap();
+    // A copy: whoever loads a project holds its lock file.
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/golden-otio");
+    let _ = fs::remove_dir_all(&dir);
+    copy_dir(&fixture(), &dir);
+    let loaded = Store::new(dir).load().unwrap();
     let opts = OtioOptions {
         scene_files: [("s1".to_string(), "C:/renders/내 렌더/title.mov".to_string())]
             .into_iter()

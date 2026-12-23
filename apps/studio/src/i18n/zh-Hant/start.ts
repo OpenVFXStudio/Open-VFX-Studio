@@ -1,5 +1,5 @@
 // 繁體中文（台灣）: menus, shortcuts, settings, accounts, add-ons, the screen's frame, welcome, new project, export.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { F, needs, own, spoken, track, words } from './parts'
 
 export const start: Pick<
@@ -72,6 +72,7 @@ export const start: Pick<
     showProjectFolder: '顯示專案資料夾',
     settings: '設定…',
     keyboardShortcuts: '鍵盤快速鍵',
+    report: '回報問題',
   },
 
   shortcuts: {
@@ -95,7 +96,7 @@ export const start: Pick<
     noneFound: '找不到符合的項目。',
     zoomKeys: (mod) => `${mod}滾輪`,
     close: '關閉',
-    groups: { app: '應用程式', play: '播放', tools: '工具', edit: '編輯', clip: '片段', marks: '標記與範圍', view: '檢視' },
+    groups: { app: '應用程式', play: '播放', tools: '工具', edit: '編輯', clip: '片段', marks: '標記與範圍', source: '檢視器中的檔案', view: '檢視' },
   },
 
   commands: {
@@ -109,6 +110,9 @@ export const start: Pick<
     closeGaps: '自動補上空隙',
     prevCut: '上一個剪接點',
     nextCut: '下一個剪接點',
+    goStart: '移到開頭',
+    goEnd: '移到結尾',
+    chooseHere: '選取播放磁頭處的片段',
     loop: '循環播放',
     cut: '剪下',
     copy: '複製',
@@ -118,6 +122,10 @@ export const start: Pick<
     deleteClose: '刪除並補上空隙',
     selectAll: '全選',
     split: '在播放磁頭處分割',
+    trimBefore: '刪除播放磁頭之前的部分並補上空隙',
+    trimAfter: '刪除播放磁頭之後的部分並補上空隙',
+    freezeFrame: '定格畫面',
+    saveFrame: '儲存畫面',
     transition: '加入預設轉場',
     detach: '分離聲音',
     link: '連結',
@@ -133,6 +141,11 @@ export const start: Pick<
     rangeIn: '設定入點',
     rangeOut: '設定出點',
     clearRange: '清除入點和出點',
+    sourceIn: '標記入點',
+    sourceOut: '標記出點',
+    sourceClear: '清除標記的部分',
+    insert: '插入',
+    overwrite: '覆寫',
     mixer: '混音器',
     graph: '關鍵影格曲線圖',
     adjustment: '在上方加入調整圖層',
@@ -198,7 +211,6 @@ export const start: Pick<
     check: '檢查',
     invalidSignIn: 'Hugging Face 不再接受這次登入。',
     invalidToken: 'Hugging Face 不再接受這個 Token。',
-    signInAgain: '重新登入',
     pasteNewToken: '更換 Token',
     signInFailed: '登入沒有成功。請再試一次。',
     signInErrors: {
@@ -396,8 +408,9 @@ export const start: Pick<
     saving: '儲存中…',
     closePanel: (name) => `關閉${name}`,
     tabs: { video: '影片', effects: '特效', colour: '調色', sound: '聲音', speed: '速度' },
-    kind: { video: '影片', audio: '音訊', image: '圖片', scene: '動態圖像', caption: '字幕', sequence: '序列', blur: '遮蔽區域', adjustment: '調整圖層' },
+    kind: { video: '影片', audio: '音訊', image: '圖片', scene: '動態圖像', caption: '字幕', sequence: '時間軸', blur: '遮蔽區域', adjustment: '調整圖層' },
     moreSelected: (n) => `另外選取了 ${n} 個`,
+    onlyThis: '只會變更這一個',
     nothingToSet: '這裡沒有可以變更的項目。',
     project: '專案',
     projectName: '名稱',
@@ -511,6 +524,7 @@ export const start: Pick<
     places: { project: '與專案相同', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram 貼文' },
     placeSize: (w, h, shape) => `${w}×${h}，${shape}。`,
     bars: { sides: '左右有黑邊。', top: '上下有黑邊。' },
+    noBars: (shape) => `要去掉黑邊，請把專案的畫面大小改為 ${shape}。`,
     alpha: '透明背景',
     sizeAbout: (size) => `約 ${size}。`,
     sizeMost: (size) => `最多 ${size}。`,

@@ -98,6 +98,25 @@ pub struct CaptionLook {
 }
 
 impl CaptionLook {
+    /// How far from its place's own line the words of a fresh look stand. On a tall picture (9:16) the apps that show it
+    /// lay their buttons and the title over its foot, so words at the bottom begin a fifth of the height up, not 8 %.
+    /// `packages/project/src/caption-fresh.ts` is the same.
+    pub fn fresh_dy(place: CaptionPlace, width: i64, height: i64) -> i64 {
+        if place != CaptionPlace::Bottom || height * 2 < width * 3 {
+            return 0;
+        }
+        -((height as f64 * 0.12).round() as i64)
+    }
+
+    /// The look a new caption track gets.
+    pub fn fresh(width: i64, height: i64) -> CaptionLook {
+        let dy = Self::fresh_dy(CaptionPlace::Bottom, width, height);
+        CaptionLook {
+            dy: (dy != 0).then_some(dy),
+            ..Default::default()
+        }
+    }
+
     /// The look a line is drawn with: its own fields over its track's; `None` when neither has a look.
     pub fn of(track: Option<&CaptionLook>, line: Option<&CaptionLook>) -> Option<CaptionLook> {
         let (Some(t), Some(l)) = (track, line) else {

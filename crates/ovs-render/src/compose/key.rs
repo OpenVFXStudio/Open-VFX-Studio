@@ -1,6 +1,6 @@
 //! A clip's chroma key as ffmpeg filters. The numbers behind `range`, `edge` and `spill` are the ones of
 //! packages/project/src/chroma.ts, which the preview's shader (`apps/studio/src/preview/key.frag`) takes;
-//! `tests/key_parity.rs` compares the two pictures.
+//! `tests/cut_parity.rs` compares the two pictures.
 use super::graph::sec;
 use ovs_project::Chroma;
 

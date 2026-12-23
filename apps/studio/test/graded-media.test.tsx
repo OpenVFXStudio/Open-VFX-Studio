@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { NEUTRAL, type FrameValues } from '@ovs/project/values'
 import { Preview } from '../src/preview/Preview'
-import { GradedMedia, type GradeUniforms } from '../src/preview/GradedMedia'
+import { GradedMedia, gradeUniforms, MAX_WASHES, type GradeUniforms } from '../src/preview/GradedMedia'
 import type { HostGrade } from '../../../packages/scene/src/effect-protocol'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -178,6 +178,31 @@ describe('GradedMedia', () => {
     expect(u.uWashes).toBe(1)
     expect([...(u.uWashColor as Float32Array)].slice(0, 3)).toEqual([1, 0, 0])
     expect((u.uWashAmount as Float32Array)[0]).toBe(0.5)
+  })
+
+  it('more flashes at once than the shader draws look as the export does, which draws them all', () => {
+    // One wash of the render on a level (compose/chain.rs `wash_filter`; grade.frag `wash`).
+    const washed = (c: number, color: number, amount: number) => {
+      const a = Math.floor(amount * 255 + 1e-3) / 255
+      return Math.floor((1 - a) * c + a * Math.floor(color * 255 + 0.5) + 1e-3)
+    }
+    const colors = ['#ff0000', '#ffffff', '#00ff80', '#101010', '#ffcc00', '#0040ff', '#ffffff']
+    for (const amounts of [
+      [0.3, 0.2, 0.4, 0.1, 0.25, 0.3, 0.15],
+      [0.9, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05],
+      [0.001, 0.001, 0.5, 0.02, 0.6, 0.01, 0.3],
+      [1, 1, 0.2, 0.2, 0.2, 0.2, 0.2],
+    ]) {
+      const u = gradeUniforms({ ...NEUTRAL, washes: amounts.map((amount, i) => ({ color: colors[i]!, amount })) })
+      expect(u.uWashes).toBe(MAX_WASHES)
+      for (const ch of [0, 1, 2])
+        for (let level = 0; level < 256; level += 5) {
+          const all = amounts.reduce((c, a, i) => washed(c, parseInt(colors[i]!.slice(1 + ch * 2, 3 + ch * 2), 16) / 255, a), level)
+          let shown = level
+          for (let i = 0; i < u.uWashes; i++) shown = washed(shown, u.uWashColor[i * 3 + ch]!, u.uWashAmount[i]!)
+          expect(Math.abs(shown - all), `${amounts}: level ${level} is ${shown}, exported ${all}`).toBeLessThanOrEqual(2)
+        }
+    }
   })
 
   it('leaving the screen gives the context back and leaves the video as it was', () => {

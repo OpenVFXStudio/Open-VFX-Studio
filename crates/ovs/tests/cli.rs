@@ -55,6 +55,7 @@ async fn ovs(home: &Path, args: &[&str], o: Opt<'_>) -> Run {
     let mut cmd = Command::new(OVS);
     cmd.args(args)
         .env("OVS_HOME", home)
+        .env("OVS_SECRETS", "memory")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -521,6 +522,7 @@ async fn core_headless_starts_writes_the_session_file_and_stops_on_kill() {
     let mut p = Command::new(OVS)
         .args(["core", "--headless", "--port", "0"])
         .env("OVS_HOME", h2.path())
+        .env("OVS_SECRETS", "memory")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -595,6 +597,7 @@ async fn core_sigterm_removes_the_session_file() {
     let mut p = Command::new(OVS)
         .args(["core", "--headless", "--port", "0"])
         .env("OVS_HOME", h2.path())
+        .env("OVS_SECRETS", "memory")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -621,6 +624,7 @@ async fn core_with_stdin_pipe(home: &Path, extra: &[&str]) -> std::process::Chil
         .args(["core", "--headless", "--port", "0"])
         .args(extra)
         .env("OVS_HOME", home)
+        .env("OVS_SECRETS", "memory")
         .env_remove("OVS_PORT")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -809,6 +813,7 @@ async fn p40_new_auto_starts_a_detached_core_the_reader_sees_eof_and_the_core_ou
         let mut child = Command::new(OVS)
             .args(["new", pr.to_str().unwrap(), "--name", "P40"])
             .env("OVS_HOME", &h)
+            .env("OVS_SECRETS", "memory")
             .env("OVS_PORT", "0")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -1021,6 +1026,11 @@ async fn models_folder_answers_the_uninstaller() {
     let made = home.path().join("models/agent/my-model/recipe.json");
     std::fs::create_dir_all(made.parent().unwrap()).unwrap();
     std::fs::write(&made, "{}").unwrap();
+    // So is an add-on from the person's own file.
+    let ink = home.path().join("addons/ink/addon.json");
+    std::fs::create_dir_all(ink.parent().unwrap()).unwrap();
+    let addon = serde_json::json!({"id": "ink", "name": "내 잉크", "source": "file"});
+    std::fs::write(&ink, addon.to_string()).unwrap();
     let r = ovs(
         home.path(),
         &["models-folder", "--text", &at],
@@ -1035,12 +1045,12 @@ async fn models_folder_answers_the_uninstaller() {
     let args = ["models-folder", "--text", &at, "--delete"];
     let r = ovs(home.path(), &args, Opt::default()).await;
     assert_eq!((r.code, read()), (Some(0), String::new()), "{}", r.err);
-    assert!(!weights.exists() && made.exists());
+    assert!(!weights.exists() && made.exists() && ink.exists());
     let args = ["models-folder", "--text", &at, "--made"];
     let r = ovs(home.path(), &args, Opt::default()).await;
     assert_eq!(
         (r.code, read().as_str()),
-        (Some(0), "my-model"),
+        (Some(0), "my-model\r\n내 잉크"),
         "{}",
         r.err
     );
@@ -1048,7 +1058,7 @@ async fn models_folder_answers_the_uninstaller() {
     let args = ["models-folder", "--text", &at, "--made", "--delete"];
     let r = ovs(home.path(), &args, Opt::default()).await;
     assert_eq!((r.code, read()), (Some(0), String::new()), "{}", r.err);
-    assert!(!models.exists());
+    assert!(!models.exists() && !ink.exists());
     assert!(mine.exists());
     let args = ["models-folder", "--text", &at, "--made"];
     let r = ovs(home.path(), &args, Opt::default()).await;

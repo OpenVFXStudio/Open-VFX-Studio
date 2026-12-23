@@ -1,25 +1,42 @@
 // The library's Media: the project's files (MediaList.tsx) with a search and kinds (workspace/MediaFinder.tsx). The +
 // puts one after what is on the timeline, a double click at the playhead, and dragging one where it is dropped.
 import { useEffect, useRef, useState } from 'react'
-import type { Asset } from '@ovs/project'
+import type { Asset, Marks } from '@ovs/project'
 import { assetUrl, getMediaToken, mediaUrl } from '../api'
 import { startAction } from '../actions'
 import { dropOps } from '../dropFiles'
 import { addToTimelineOps } from '../media'
 import { useT } from '../i18n'
 import { useStudio, type Job } from '../store'
+import { lessMotion } from '../ui/motion'
+import { Video } from '../ui/Video'
 import { isBusy, openRecord, useCanRecord } from '../recording'
 import { EmptyState } from './EmptyState'
 import { MediaList } from './MediaList'
 import { RecipeCardView } from './RecipeCard'
 import { findMedia, showAllMedia, useMediaFind } from '../workspace/find'
 import { MediaFinder } from '../workspace/MediaFinder'
+import { useSaid } from '../workspace/said'
+import { SaidList } from '../workspace/SaidList'
 import '../styles/media.css'
 
 /** dataTransfer type a dragged asset carries (its id). */
 export const ASSET_DRAG_TYPE = 'application/x-ovs-asset'
 /** Beside it when several are dragged: the ids of all of them (JSON). */
 export const ASSETS_DRAG_TYPE = 'application/x-ovs-assets'
+
+/** Beside it when only a part of the file is dragged: `Marks` (JSON). */
+export const PART_DRAG_TYPE = 'application/x-ovs-part'
+
+/** The part a drag carries; undefined for the whole file. */
+export function draggedPart(dt: Pick<DataTransfer, 'getData'>): Marks | undefined {
+  try {
+    const p = JSON.parse(dt.getData(PART_DRAG_TYPE)) as Marks
+    return Number.isFinite(p.in) && Number.isFinite(p.out) ? { in: p.in, out: p.out } : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** The files a drag from the library carries. */
 export function draggedIds(dt: Pick<DataTransfer, 'getData'>): string[] {
@@ -33,8 +50,8 @@ export function draggedIds(dt: Pick<DataTransfer, 'getData'>): string[] {
   return one ? [one] : []
 }
 
-/** Adds `asset` to the current sequence (at `at` on `track` when given). */
-export function addAsset(asset: Asset, opts: { at?: number; track?: string } = {}): void {
+/** Adds `asset` (or a part of it) to the current sequence (at `at` on `track` when given). */
+export function addAsset(asset: Asset, opts: { at?: number; track?: string; part?: Marks } = {}): void {
   const st = useStudio.getState()
   const seq = st.currentSequence ? st.sequences.get(st.currentSequence) : undefined
   if (!seq || !st.project) return
@@ -192,6 +209,10 @@ export function MediaPanel() {
   const assets = project ? Object.values(project.assets).filter((a) => a.role !== 'mask') : []
   const { text, kind } = useMediaFind()
   const found = findMedia(assets, text, kind)
+  const said = useSaid(text)
+  // The kind counts for the places too.
+  const speaking = findMedia(assets, '', kind)
+  const heard = said !== null && speaking.some((a) => said.found.some((p) => p.asset === a.id) || said.withoutWords.includes(a.id))
   // Show recipe: the card in place of the list, until Back (or the asset goes).
   const recipeView = useStudio((s) => s.recipeView)
   const shown = recipeView ? project?.assets[recipeView] : undefined
@@ -228,7 +249,7 @@ export function MediaPanel() {
     )
 
   return (
-    <div className="swap-in media-lib">
+    <div className={heard ? 'swap-in media-lib finding' : 'swap-in media-lib'}>
       {/* One quiet row on top: the ways in (Import, Record) side by side, the count across from them (DESIGN.md §5). */}
       <div className="media-head">
         <button type="button" onClick={() => void startAction('import')}>
@@ -242,12 +263,15 @@ export function MediaPanel() {
         <MediaList assets={found} fps={fps} narrowed={text.trim() !== '' || kind !== 'all'} />
       ) : (
         <div className="media-none">
-          <p className="muted">{m.media.noneFound}</p>
-          <button type="button" onClick={showAllMedia}>
-            {m.media.showAll}
-          </button>
+          <p className="muted">{heard ? m.said.noFile : m.media.noneFound}</p>
+          {!heard && (
+            <button type="button" onClick={showAllMedia}>
+              {m.media.showAll}
+            </button>
+          )}
         </div>
       )}
+      {heard && <SaidList said={said} assets={speaking} fps={fps} />}
     </div>
   )
 }
@@ -260,6 +284,7 @@ export function HoverVideo({ asset }: { asset: Asset }) {
   const [ready, setReady] = useState(false)
   const el = useRef<HTMLVideoElement>(null)
   useEffect(() => {
+    if (lessMotion()) return
     let live = true
     const wait = setTimeout(() => {
       getMediaToken()
@@ -275,5 +300,5 @@ export function HoverVideo({ asset }: { asset: Asset }) {
     // React sets `muted` as a property only; a video that is not silent may not start by itself.
     if (src && el.current) void Promise.resolve(el.current.play()).catch(() => undefined)
   }, [src])
-  return src ? <video ref={el} src={src} muted loop playsInline className={ready ? 'ready' : undefined} onPlaying={() => setReady(true)} /> : null
+  return src ? <Video ref={el} src={src} muted loop playsInline className={ready ? 'ready' : undefined} onPlaying={() => setReady(true)} /> : null
 }

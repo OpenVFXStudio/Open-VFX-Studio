@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use ovs_project::{
     Actor, ActorKind, ApplyOpts, CreateProjectOpts, History, HistoryRecord, NewEntry, State, Store,
-    Touched, UndoTarget, apply_json,
+    StoreError, Touched, UndoTarget, apply_json,
 };
 use serde_json::{Value, json};
 
@@ -200,6 +200,27 @@ fn writes_schema_2_only_while_a_stage_1_field_is_used() {
     }
 }
 
+/// A later OVS writes a higher number, and fields this one cannot even read: it is named as newer, not as broken.
+#[test]
+fn a_project_of_a_newer_ovs_is_named_as_such_and_left_alone() {
+    let t = Tmp::new();
+    let store = t.store();
+    store.init("Demo", CreateProjectOpts::default()).unwrap();
+    let file = t.dir.join("project.json");
+    let mut p: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    p["schema"] = json!(4);
+    p["fps"] = json!({ "of": "tomorrow" });
+    let newer = p.to_string();
+    fs::write(&file, &newer).unwrap();
+    let e = store.open().unwrap_err();
+    assert!(
+        matches!(&e, StoreError::Newer { path, schema: 4 } if path == &file),
+        "{e}"
+    );
+    assert!(e.to_string().contains("newer Open VFX Studio"), "{e}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+}
+
 #[test]
 fn saves_only_dirty_sequence_files() {
     let t = Tmp::new();
@@ -244,7 +265,7 @@ fn deletes_the_file_of_a_dirty_sequence_that_no_longer_exists() {
 }
 
 #[test]
-fn removing_a_sequence_a_crash_before_project_json_is_renamed_leaves_the_project_loadable() {
+fn removing_a_sequence_a_crash_before_project_json_is_renamed_is_ended_by_the_next_opening() {
     let t = Tmp::new();
     let mut store = t.store();
     store.init("Demo", CreateProjectOpts::default()).unwrap();
@@ -261,9 +282,10 @@ fn removing_a_sequence_a_crash_before_project_json_is_renamed_leaves_the_project
     assert!(err.to_string().contains("crash"), "{err}");
     store.hooks.before_rename = None;
     let again = store.load().unwrap().state;
-    assert!(again.project.sequence_ids.contains(&"q_extra".to_string()));
-    assert!(again.sequences.contains_key("q_extra"));
-    // the failed write left no temp file behind
+    assert!(!again.project.sequence_ids.contains(&"q_extra".to_string()));
+    assert!(!again.sequences.contains_key("q_extra"));
+    assert!(!ls(&t.dir.join("sequences")).contains(&"q_extra.json".to_string()));
+    // what it wrote beside has its name now
     assert!(ls(&t.dir).iter().all(|n| !n.ends_with(".tmp")));
 }
 

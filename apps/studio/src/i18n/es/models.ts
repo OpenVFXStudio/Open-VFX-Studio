@@ -1,5 +1,5 @@
 // The Spanish of installs, the model library, media, recipes, looks, techniques, styles and the Record dialog.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { El, el, f, q } from './say'
 import { collectionEs } from './tools'
 
@@ -33,6 +33,17 @@ export const modelsEs = {
     packageCode: 'Su código solo se ejecuta dentro de tus escenas.',
   },
 
+  subtitles: {
+    bringIn: 'Importar subtítulos…',
+    fromFile: 'Importar archivo',
+    save: 'Guardar como subtítulos…',
+    saved: (name: string) => `Se ha guardado ${name}.`,
+    beside: 'Archivo de subtítulos (.srt)',
+    old: 'Es un archivo antiguo y OVS ha supuesto cómo están escritas sus letras. Si estas líneas se ven mal, elige otra opción.',
+    readAs: 'Leer como',
+    letters: { korean: 'Coreano', japanese: 'Japonés', chinese: 'Chino (simplificado)', 'chinese-traditional': 'Chino (tradicional)', western: 'Europeo occidental' },
+    add: 'Añadir',
+  },
   drop: {
     noProject: 'Primero abre o crea un proyecto y luego suelta aquí tus archivos.',
   },
@@ -127,6 +138,7 @@ export const modelsEs = {
     install: 'Instalar',
     remove: 'Quitar',
     removeAsk: (name, agentMade) => `¿Quitar ${name} de este equipo?${agentMade ? ' Lo hizo tu agente, así que no se puede volver a descargar.' : ''}`,
+    removeTakenBackAsk: (name) => `¿Quitar ${name} de este equipo? OVS lo retiró, así que no se puede volver a instalar.`,
     installing: (percent) => `Instalando · ${f.percent(percent)}`,
     verifiedBadge: 'Verificado',
     downloads: (n) => q(n, 'descarga', 'descargas'),
@@ -140,7 +152,7 @@ export const modelsEs = {
     refreshed: (n) => `La lista verificada está al día (${q(n, 'modelo', 'modelos')}).`,
     hfMissing: (n) => `No se ${f.count(n, { one: 'pudo', other: 'pudieron' })} leer ${q(n, 'resultado', 'resultados')} de Hugging Face.`,
     searching: 'Buscando en Hugging Face…',
-    smokeFailed: (why) => `Su primera prueba en este equipo falló: ${why}`,
+    firstTryFailed: 'Su primera prueba en este equipo falló.',
     decoderHalf: 'Añade ruido: su decodificador funciona en media precisión. Pide float32 a tu agente.',
     olderRules: 'Hecho con reglas de modelos anteriores. Falta:',
     updateWithAgent: 'Actualizar',
@@ -222,7 +234,6 @@ export const modelsEs = {
       platform: (p) => `OVS aún no lo ejecuta en la GPU de este equipo (${p.platform}).`,
       notStandard: () => 'No es un repositorio estándar de diffusers.',
     },
-    trialFailed: (why) => `Su primera prueba en este equipo falló: ${why}`,
     refused: {
       UnsupportedHere: 'OVS no puede usar este modelo en este equipo.',
       AlreadyInstalled: 'Ya está instalado y listo.',
@@ -242,6 +253,7 @@ export const modelsEs = {
     add: 'Añadir a la línea de tiempo',
     addAtEnd: 'Añadir después del último clip',
     howToAdd: 'Doble clic: añadir en el cabezal',
+    source: { timeline: 'Línea de tiempo', back: 'Volver a la línea de tiempo', take: 'Qué usar', picture: 'Imagen', sound: 'Sonido', place: 'Posición en el archivo', marks: 'Marcar una parte de un archivo', cannotPlay: 'Este archivo no se puede reproducir aquí.' },
     search: 'Buscar medios',
     show: 'Mostrar',
     all: 'Todo',
@@ -289,7 +301,7 @@ export const modelsEs = {
     replaceTitle: 'Reemplazar un archivo',
     whereIs: (name) => `¿Dónde está ahora ${name}? La ruta completa`,
     next: 'Siguiente',
-    use: 'Usar este',
+    use: 'Usar archivo',
     notTheSame: 'Este archivo no es igual:',
     differs: {
       length: (was, now) => `Dura ${now}, no ${was}.`,
@@ -355,7 +367,7 @@ export const modelsEs = {
       change: 'Editar prompt',
       more: 'Parecidos',
       title: 'Receta',
-      back: 'Volver a Medios',
+      back: 'Volver',
       model: 'Modelo',
       parts: 'Versiones',
       addons: 'Complementos',
@@ -580,7 +592,7 @@ export const modelsEs = {
     usedBy: (n) => `Lo usa este proyecto · versión ${n}`,
     updateTo: (n) => `Actualizar a la versión ${n}`,
     useHere: 'Usar',
-    useThisVersion: 'Usar esta versión',
+    useThisVersion: 'Usar versión',
     stopUsing: 'Dejar de usar',
     deletedPin: (name) => `Este proyecto usaba el estilo ${name}, que se eliminó.`,
     more: (name) => `Más acciones: ${name}`,

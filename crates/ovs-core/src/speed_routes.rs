@@ -129,7 +129,7 @@ pub async fn prune_caches(svc: &ProjectService) {
             && let Some(a) = state.project.assets.get(&c.asset)
         {
             let src = source_of(&dir, &a.path);
-            let height = crate::import::proxy_height(state.project.height, a.height);
+            let height = crate::import::proxy_height_of(&dir, state.project.height, a);
             used.insert(dir.join(proxy_rel(
                 &c.asset,
                 &src,
@@ -147,7 +147,10 @@ pub async fn prune_caches(svc: &ProjectService) {
         dir.join("cache").join("speed"),
         dir.join("cache").join("reversed"),
     );
+    let cache = dir.join("cache");
     tokio::task::spawn_blocking(move || {
+        // A crash's half-made files, gigabytes of them for a long clip.
+        ovs_media::left::clear_cache(&cache);
         prune(&reversed, "mp4", KEEP, u64::MAX, Duration::ZERO, &names);
         prune(&speed, "wav", KEEP, u64::MAX, MIN_AGE, &names);
         prune(&speed, "mkv", KEEP, KEEP_MKV_BYTES, MIN_AGE, &names);
@@ -283,7 +286,7 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
     }
     let fps = state.project.fps;
     let src = source_of(&dir, &a.path);
-    let height = crate::import::proxy_height(state.project.height, a.height);
+    let height = crate::import::proxy_height_of(&dir, state.project.height, a);
     let rel = proxy_rel(id, &src, (from, to), fps, height);
     let dest = dir.join(&rel);
     if dest.is_file() {
@@ -295,14 +298,18 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
     }
     // Never libx264 (not in OVS's ffmpeg): the machine's H.264 encoder, or no proxy. Found before the job check, so
     // two requests at once reach the unique add the same way.
-    let encoder = ovs_media::detect_encoders()
-        .await
-        .map_err(|e| {
+    let stored = (a.width.unwrap_or(16.0), a.height.unwrap_or(9.0));
+    let shown = ovs_media::shown_size(&src).map_or(stored, |(w, h)| (w.into(), h.into()));
+    let shape = shown.0 / shown.1.max(1.0);
+    let width = (f64::from(height) * shape).round() as u32;
+    let encoder = match ovs_media::h264_for(width, height).await {
+        Err(MediaError::NoEncoder) => String::new(),
+        found => found.map_err(|e| {
             ApiError::internal(format!(
                 "OVS could not look up this computer's video encoders: {e}"
             ))
-        })?
-        .h264;
+        })?,
+    };
     // A source with transparency has no H.264 form (the preview shows the frame under the playhead too).
     if encoder.is_empty() || a.alpha == Some(true) {
         let why = if a.alpha == Some(true) {
@@ -312,8 +319,6 @@ async fn ask_reversed(svc: &Arc<ProjectService>, id: &str, from: i64, to: i64) -
         };
         return Ok(json!({ "state": "unavailable", "message": why }));
     }
-    let shape = a.width.unwrap_or(16.0) / a.height.unwrap_or(9.0).max(1.0);
-    let width = (f64::from(height) * shape).round() as u32;
     let quality: Vec<String> =
         without_codec(proxy_encoder_args(&encoder, width, height).map_err(|e| {
             ApiError::internal(format!("OVS has no preview settings for {encoder}: {e}"))

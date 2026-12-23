@@ -6,7 +6,7 @@
   border-radius: var(--r-small);
   background: none;
   color: var(--ink-2);
-  font-size: 11px;
+  font-size: var(--fs-tiny);
   line-height: 16px;
   white-space: nowrap;
 }
@@ -21,7 +21,7 @@
 }
 /* Up to four buttons in one row, none of them broken; on a narrow window they wrap whole. */
 .dialog.confirm.needs-card {
-  width: min(500px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
 }
 .needs-card .confirm-actions {
   flex-wrap: wrap;
@@ -40,6 +40,9 @@
 }
 .needs-name {
   font-weight: 600;
+}
+.needs-older {
+  margin-top: 8px;
 }
 .needs-facts {
   display: flex;

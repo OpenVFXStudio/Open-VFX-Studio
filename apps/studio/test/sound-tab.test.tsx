@@ -53,7 +53,7 @@ describe('the Sound tab', () => {
     drag('Clarity', 60)
     expect(sent).toEqual([[edit('x', { pan: -0.3 })], [edit('x', { low: -4.5 })], [edit('x', { clarity: 0.6 })]])
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset' })[1]!)
-    expect(sent.at(-1)).toEqual([edit('x', { low: 0, mid: 0, high: 0 })])
+    expect(sent.at(-1)).toEqual([edit('x', { low: 0 })])
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset' })[0]!)
     expect(sent.at(-1)).toEqual([edit('x', { denoise: 0 })])
   })

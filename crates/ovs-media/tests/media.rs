@@ -38,6 +38,9 @@ impl Fixtures {
     fn tone(&self) -> PathBuf {
         self.dir.join("tone-3s.wav")
     }
+    fn alpha(&self) -> PathBuf {
+        self.dir.join("투명 alpha.webm")
+    }
     fn vfr(&self) -> PathBuf {
         self.dir.join("vfr-4s.mp4")
     }
@@ -54,9 +57,19 @@ async fn ff(a: &[&str]) {
 async fn fixtures() -> &'static Fixtures {
     static FX: OnceCell<Fixtures> = OnceCell::const_new();
     FX.get_or_init(|| async {
-        let dir = std::env::temp_dir()
-            .join(format!("ovs-media-fixtures-{}", std::process::id()))
-            .join("내 영상 프로젝트");
+        // Made once for this copy of the repository (in target/tmp, so `cargo clean` takes it). Another recipe below:
+        // another number. Under a name of its own until it is whole, for tests that run at the same time.
+        let kept = Path::new(env!("CARGO_TARGET_TMPDIR")).join("media-fixtures-1");
+        let sub = "내 영상 프로젝트";
+        if kept.is_dir() {
+            return Fixtures {
+                dir: kept.join(sub),
+            };
+        }
+        let mut making = TempDir::new_in(kept.parent().unwrap(), "media-fixtures")
+            .await
+            .unwrap();
+        let dir = making.path().join(sub);
         tokio::fs::create_dir_all(dir.join("테스트 폴더 (1)"))
             .await
             .unwrap();
@@ -122,21 +135,56 @@ async fn fixtures() -> &'static Fixtures {
         ])
         .await;
         tokio::fs::copy(&bars, &kclip).await.unwrap();
-        // Long source so mid-encode cancellation tests are deterministic (never finishes within a test): the short
-        // one, copied over and over.
+        ff(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red@0.5:s=64x64:r=30:d=1,format=rgba",
+            "-c:v",
+            "libvpx-vp9",
+            "-pix_fmt",
+            "yuva420p",
+            "-auto-alt-ref",
+            "0",
+            &s(&fx.alpha()),
+        ])
+        .await;
+        // Long source so mid-encode cancellation tests are deterministic (never finishes within a test): a short small
+        // one, copied over and over. A proxy of it is as large as of any other, so it takes as long to make.
+        let small = making.path().join("small.mp4");
+        ff(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=30:duration=2",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            &s(&small),
+        ])
+        .await;
         ff(&[
             "-stream_loop",
             "299",
             "-i",
-            &s(&bars),
-            "-map",
-            "0:v",
+            &s(&small),
             "-c",
             "copy",
             &s(&fx.dir.join("long-600s.mp4")),
         ])
         .await;
-        fx
+        tokio::fs::remove_file(&small).await.unwrap();
+        // Another run may have been first: its set is as good, and this one goes.
+        match std::fs::rename(making.path(), &kept) {
+            Ok(()) => making.keep(),
+            Err(e) => assert!(kept.is_dir(), "{e}"),
+        }
+        Fixtures {
+            dir: kept.join(sub),
+        }
     })
     .await
 }
@@ -254,6 +302,23 @@ async fn detect_encoders_picks_an_allowed_encoder() {
     );
 }
 
+/// A graphics card's encoder refuses very small pictures ("Frame Dimension less than the minimum supported value").
+#[tokio::test]
+async fn a_picture_of_any_size_has_an_encoder_that_makes_it() {
+    require_ffmpeg!();
+    for (w, h) in [(64, 36), (100, 100), (640, 40), (640, 360)] {
+        let enc = ovs_media::h264_for(w, h).await.unwrap();
+        let size = format!("color=c=red:s={w}x{h}:r=30:d=0.2");
+        let made = std::process::Command::new(ovs_media::ffmpeg_path().unwrap())
+            .args(["-v", "error", "-f", "lavfi", "-i", &size, "-c:v", &enc])
+            .args(["-f", "null", "-"])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&made.stderr);
+        assert!(made.status.success(), "{w}x{h} with {enc}: {said}");
+    }
+}
+
 #[tokio::test]
 async fn makes_a_540p_cfr_proxy_from_a_korean_space_path() {
     require_ffmpeg!();
@@ -295,7 +360,8 @@ async fn a_proxy_made_on_the_processor_is_like_the_others() {
 async fn a_rotated_clip_keeps_its_rotation_in_the_proxy() {
     require_ffmpeg!();
     let fx = fixtures().await;
-    let src = fx.dir.join("세로 rotated.mp4");
+    let src = out_dir("rotated 원본").join("세로 rotated.mp4");
+    std::fs::create_dir_all(src.parent().unwrap()).unwrap();
     let (bars, s) = (
         fx.bars().to_str().unwrap().to_owned(),
         src.to_str().unwrap().to_owned(),
@@ -311,8 +377,8 @@ async fn a_rotated_clip_keeps_its_rotation_in_the_proxy() {
 #[tokio::test]
 async fn a_codec_the_gpu_cannot_decode_still_gets_a_proxy() {
     require_ffmpeg!();
-    let fx = fixtures().await;
-    let src = fx.dir.join("프로레스 prores.mov");
+    let src = out_dir("prores 원본").join("프로레스 prores.mov");
+    std::fs::create_dir_all(src.parent().unwrap()).unwrap();
     let s = src.to_str().unwrap().to_owned();
     ff(&[
         "-f",
@@ -374,6 +440,40 @@ async fn makes_a_thumbnail_sheet_with_a_tile_count() {
     assert!(dest.exists());
 }
 
+/// A phone's video is stored on its side: its tiles have the shape it is shown in.
+#[tokio::test]
+async fn the_tiles_of_a_turned_video_are_upright() {
+    require_ffmpeg!();
+    let dir = out_dir("turned thumbs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (side, src) = (dir.join("side.mp4"), dir.join("세로.mp4"));
+    let picture = "color=white:s=320x180:r=30:d=1";
+    let coder = ["-c:v", "mpeg4", side.to_str().unwrap()];
+    ff(&[&["-y", "-f", "lavfi", "-i", picture], &coder[..]].concat()).await;
+    let (from, to) = (side.to_str().unwrap(), src.to_str().unwrap());
+    ff(&[
+        "-y",
+        "-display_rotation",
+        "90",
+        "-i",
+        from,
+        "-c",
+        "copy",
+        to,
+    ])
+    .await;
+    let dest = dir.join("sheet.jpg");
+    make_thumbs(&src, &dest, ThumbOpts::default())
+        .await
+        .unwrap();
+    let meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dest.with_extension("json")).unwrap()).unwrap();
+    assert_eq!(
+        (&meta["tileWidth"], &meta["tileHeight"]),
+        (&160.into(), &284.into())
+    );
+}
+
 /// A file joined from parts with different colour tags: ffmpeg started the sheet over at the change, and the tiles
 /// before it were lost.
 #[tokio::test]
@@ -411,6 +511,83 @@ async fn a_colour_tag_that_changes_part_way_keeps_every_tile() {
         .await
         .unwrap();
     assert_eq!(frame_count(&proxy).await.unwrap(), 120);
+}
+
+/// A file joined from two parts of other sizes, every frame 8 lighter than the one before: a VP9 proxy (where nothing
+/// makes H.264, and of a picture with transparency) shows each frame once, in its place.
+#[tokio::test]
+async fn a_size_that_changes_part_way_keeps_every_frame_of_a_vp9_proxy() {
+    let dir = out_dir("resized");
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |n: &str| dir.join(n).to_str().unwrap().to_string();
+    let mut joined = Vec::new();
+    for (size, from) in [("320x180", 0), ("160x90", 12)] {
+        let part = at(&format!("{size}.mjpeg"));
+        let grey = format!(
+            "color=gray:s={size}:r=30,format=gray,geq=lum='16+(N+{from})*8',format=yuvj420p"
+        );
+        ff(&[
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &grey,
+            "-frames:v",
+            "12",
+            "-c:v",
+            "mjpeg",
+            "-q:v",
+            "2",
+            "-f",
+            "rawvideo",
+            &part,
+        ])
+        .await;
+        joined.extend(std::fs::read(&part).unwrap());
+    }
+    std::fs::write(at("joined.mjpeg"), joined).unwrap();
+    let times = "setts=ts=N/(30*TB):duration=1/(30*TB)";
+    let src = at("두 크기.mkv");
+    ff(&[
+        "-y",
+        "-f",
+        "mjpeg",
+        "-framerate",
+        "30",
+        "-i",
+        &at("joined.mjpeg"),
+        "-c",
+        "copy",
+        "-bsf:v",
+        times,
+        &src,
+    ])
+    .await;
+    let mut opts = ProxyOpts::new(30.0);
+    opts.height = Some(90);
+    make_proxy(Path::new(&src), Path::new(&at("p.webm")), opts)
+        .await
+        .unwrap();
+    let raw = at("p.gray");
+    let one = "crop=2:2:20:20,scale=1:1,format=gray";
+    ff(&[
+        "-y",
+        "-i",
+        &at("p.webm"),
+        "-vf",
+        one,
+        "-f",
+        "rawvideo",
+        &raw,
+    ])
+    .await;
+    let shown = std::fs::read(&raw).unwrap();
+    let steps: Vec<i32> = shown
+        .windows(2)
+        .map(|w| i32::from(w[1]) - i32::from(w[0]))
+        .collect();
+    assert_eq!(shown.len(), 24, "{shown:?}");
+    assert!(steps.iter().all(|s| (5..=11).contains(s)), "{shown:?}");
 }
 
 /// 60 white frames, then 60 dark grey ones (30 fps) tagged with another colour matrix, joined without re-encoding.
@@ -472,9 +649,9 @@ pub(crate) async fn retagged(dir: &Path) -> PathBuf {
 #[tokio::test]
 async fn makes_a_one_tile_thumbnail_of_a_picture_and_keeps_its_alpha() {
     require_ffmpeg!();
-    let fx = fixtures().await;
     // A tall picture with alpha, as a generated cut-out would be.
-    let pic = fx.dir.join("세로 그림.png");
+    let pic = out_dir("picture 원본").join("세로 그림.png");
+    std::fs::create_dir_all(pic.parent().unwrap()).unwrap();
     ff(&[
         "-f",
         "lavfi",
@@ -611,34 +788,11 @@ async fn cancelling_a_running_proxy_returns_cancelled_and_cleans_up() {
 
 // --- transparency (VFX spec) ----------------------------------------------------------------------------
 
-async fn alpha_webm() -> PathBuf {
-    let fx = fixtures().await;
-    let p = fx.dir.join("투명 alpha.webm");
-    if !p.exists() {
-        let s = p.to_str().unwrap().to_owned();
-        ff(&[
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=red@0.5:s=64x64:r=30:d=1,format=rgba",
-            "-c:v",
-            "libvpx-vp9",
-            "-pix_fmt",
-            "yuva420p",
-            "-auto-alt-ref",
-            "0",
-            &s,
-        ])
-        .await;
-    }
-    p
-}
-
 #[tokio::test]
 async fn probe_reads_alpha() {
     require_ffmpeg!();
     let fx = fixtures().await;
-    assert!(probe(&alpha_webm().await).await.unwrap().alpha);
+    assert!(probe(&fx.alpha()).await.unwrap().alpha);
     assert!(!probe(&fx.bars()).await.unwrap().alpha);
 }
 
@@ -646,7 +800,8 @@ async fn probe_reads_alpha() {
 async fn alpha_source_gets_alpha_proxy() {
     require_ffmpeg!();
     let dest = out_dir("alpha proxy").join("a proxy.webm");
-    make_proxy(&alpha_webm().await, &dest, ProxyOpts::new(30.0))
+    let fx = fixtures().await;
+    make_proxy(&fx.alpha(), &dest, ProxyOpts::new(30.0))
         .await
         .unwrap();
     let p = probe(&dest).await.unwrap();

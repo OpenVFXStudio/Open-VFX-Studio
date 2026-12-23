@@ -72,7 +72,7 @@ describe('RecorderBar', () => {
     useStudio.setState({ lang: 'ko' })
     render(<RecorderBar client={client({ mode: 'asking', view: view() })} now={now} />)
     const t = bar().textContent!
-    expect(t).toContain('Claude Code이(가) 녹화하려고 해요')
+    expect(t).toContain('에이전트(Claude Code)가 녹화하려고 해요')
     expect(t).toContain('컴퓨터 소리')
     expect(t).toContain('웹캠: HD Webcam')
     expect(t).toContain('마이크: USB Mic')

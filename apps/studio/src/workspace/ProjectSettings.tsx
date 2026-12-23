@@ -3,6 +3,8 @@ import { nothingPlaced } from '@ovs/project'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
+import { formats } from '../i18n/format'
+import { Choice } from '../words/rows'
 import { changeProject, inShape, pixels, RATES, SHAPES, shapeOf } from './projectSize'
 
 export function ProjectSettings() {
@@ -67,16 +69,8 @@ export function ProjectSettings() {
         {(w === null || h === null) && <p className="muted">{m.range}</p>}
       </form>
       <div className="ps-rate">
-        <label className="ps-label" htmlFor="ps-fps">
-          {m.frameRate}
-        </label>
-        <select id="ps-fps" value={fps} disabled={off || !empty} aria-describedby={empty ? undefined : 'ps-fps-why'} onChange={(e) => void change({ fps: Number(e.target.value) })}>
-          {rates.map((r) => (
-            <option key={r} value={r}>
-              {m.fps(Math.round(r * 1000) / 1000)}
-            </option>
-          ))}
-        </select>
+        <span className="ps-label">{m.frameRate}</span>
+        <Choice label={m.frameRate} value={fps} options={rates.map((r) => ({ id: r, name: formats().num(r, 3) }))} held={off || !empty} why={empty ? undefined : 'ps-fps-why'} onChange={(r) => void change({ fps: r })} />
         {!empty && (
           <p id="ps-fps-why" className="muted">
             {m.rateFixed}

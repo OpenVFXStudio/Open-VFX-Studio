@@ -1,7 +1,7 @@
 // Português (Brasil): what models take on the disk, and moving their folder (storage.ts in English). Remover: a model goes from the
 // disk. Excluir: the old folder's models, or a copy.
 import { formatsOf } from '../intl'
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 
 const f = formatsOf('pt-BR')
 
@@ -23,10 +23,13 @@ export const storagePtBR: Messages['storage'] = {
   leftOf: (models) => `Ainda sem uso: ${models}`,
   other: 'Cache de downloads',
   withPython: (size) => `Inclui ${size} do Python dele`,
+  notChecked: 'Não conferido',
+  notCheckedHint: 'Os arquivos já estão aqui, mas não foram conferidos. “Instalar” confere os arquivos; é preciso ter internet.',
   remove: 'Remover',
   removeOf: (name) => `Remover: ${name}`,
   removeAsk: (name, size) => `Remover ${name} do disco? Isso libera ${size}. Para usar de novo, será preciso baixar de novo.`,
   removeAgentAsk: (name, size) => `Remover ${name} do disco? Isso libera ${size}. Foi feito pelo seu agente, então não pode ser baixado de novo.`,
+  removeTakenBackAsk: (name, size) => `Remover ${name} do disco? Isso libera ${size}. O OVS retirou este modelo, então não é possível instalá-lo de novo.`,
   removeFileAsk: (name, size) => `Remover ${name} do disco? Isso libera ${size}. Veio de um arquivo deste PC. Para usar de novo, você vai precisar desse arquivo.`,
   clearAsk: (name, size) => `Remover estes arquivos do disco: ${name}? Isso libera ${size}. Nenhum modelo instalado usa esses arquivos.`,
   stops: 'Isto vai deixar de funcionar:',
@@ -77,6 +80,7 @@ export const storagePtBR: Messages['storage'] = {
   deleteCopy: 'Excluir cópia',
   deleteCopyAsk: (folder) => `Excluir o que foi copiado para ${folder}? Os modelos em uso continuam onde estão.`,
   leftAway: (folder) => `Uma transferência anterior deixou arquivos em ${folder}, mas essa unidade não está conectada agora.`,
+  leftTaken: (folder) => `Agora outro OVS usa ${folder}.`,
   forget: 'Esquecer',
   forgetHint: 'O OVS não pergunta mais sobre esses arquivos. Eles continuam na unidade.',
   deleted: (size) => `${size} liberados.`,
@@ -121,6 +125,11 @@ export const storagePtBR: Messages['storage'] = {
     ModelsAway: 'A unidade com os modelos não está conectada. Conecte-a ou escolha o que fazer em Configurações › Modelos.',
     ModelsMoving: 'Os modelos estão sendo movidos. Tente de novo quando terminar.',
     ModelsInUse: 'Um modelo está em uso. Tente de novo quando ele terminar.',
+    ModelNotChecked: 'Os arquivos deste modelo foram alterados ou não foram conferidos. Instale-o de novo; os arquivos corretos são mantidos.',
+    ModelCheckOffline: 'Não foi possível conferir os arquivos que já estão aqui. Conecte-se à internet e instale de novo.',
+    ModelListChanged: 'A lista de modelos mudou nesse meio-tempo. Instale este modelo de novo; o que já foi baixado será aproveitado.',
+    ModelDownloadDiffers: 'Um arquivo baixado não corresponde ao que o Hugging Face informa. Tente de novo mais tarde.',
+    AddonNotUsed: 'Este complemento não é usado porque o arquivo dele está bloqueado ou foi alterado. Remova-o.',
     OtherOvs: 'Outro OVS está aberto. Feche-o e tente de novo.',
     FolderIsThere: 'A pasta dos modelos foi encontrada de novo.',
     NothingToDelete: 'Não há nada para excluir.',

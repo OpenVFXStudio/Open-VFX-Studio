@@ -1,10 +1,9 @@
 // Storage in Japanese (storage.ts): what models take on the disk, and moving them. A move has a 移動元 and a 移動先; the usual
 // folder is 既定の場所. 移動 always moves files, 使う only says which folder is used.
 import type { storageEn } from '../storage'
-import type { Partly } from '../waiting'
 import { lead, mid } from './say'
 
-export const storageJa: Partly<typeof storageEn> = {
+export const storageJa: typeof storageEn = {
   storage: {
     title: 'ストレージ',
     used: (used, free) => `${used} 使用、空き ${free}`,
@@ -23,10 +22,13 @@ export const storageJa: Partly<typeof storageEn> = {
     leftOf: (models) => `まだ使われていないファイル: ${models}`,
     other: 'ダウンロードキャッシュ',
     withPython: (size) => `このうち ${size} は専用の Python`,
+    notChecked: '未確認',
+    notCheckedHint: 'ファイルはありますが、まだ確認されていません。「インストール」を押すと確認します。インターネット接続が必要です。',
     remove: '削除',
     removeOf: (name) => `${lead(name)}を削除`,
     removeAsk: (name, size) => `${lead(name)}を削除しますか？空きが ${size} 増えます。もう一度使うには、ダウンロードし直す必要があります。`,
     removeAgentAsk: (name, size) => `${lead(name)}を削除しますか？空きが ${size} 増えます。エージェントが作ったため、もう一度ダウンロードすることはできません。`,
+    removeTakenBackAsk: (name, size) => `${lead(name)}を削除しますか？空きが ${size} 増えます。OVS が提供を取りやめたモデルのため、もう一度インストールすることはできません。`,
     removeFileAsk: (name, size) => `${lead(name)}を削除しますか？空きが ${size} 増えます。この PC のファイルから追加したものです。もう一度使うには、そのファイルが必要です。`,
     clearAsk: (name, size) => `${lead(name)}のファイルを削除しますか？空きが ${size} 増えます。インストール済みのモデルでは使われていないファイルです。`,
     stops: '次のものは使えなくなります:',
@@ -77,6 +79,7 @@ export const storageJa: Partly<typeof storageEn> = {
     deleteCopy: 'コピーを削除',
     deleteCopyAsk: (folder) => `${lead(folder)}にコピーしたファイルを削除しますか？モデルは移動元にそのまま残り、これまでどおり使えます。`,
     leftAway: (folder) => `以前の移動で ${folder} に残ったファイルがありますが、そのドライブは今、接続されていません。`,
+    leftTaken: (folder) => `${folder} は現在、別の OVS が使っています。`,
     forget: '今後表示しない',
     forgetHint: 'このファイルについての案内は、今後表示されません。ファイルはドライブに残ります。',
     deleted: (size) => `空きが ${size} 増えました。`,
@@ -120,6 +123,11 @@ export const storageJa: Partly<typeof storageEn> = {
       ModelsAway: 'モデルのあるドライブが接続されていません。接続するか、「設定 › モデル」で使う場所を選んでください。',
       ModelsMoving: 'モデルを移動中です。終わってからもう一度お試しください。',
       ModelsInUse: 'モデルを使用中です。終わってからもう一度お試しください。',
+      ModelNotChecked: 'このモデルのファイルは、変更されているか、まだ確認されていません。もう一度インストールしてください。正しいファイルはそのまま使われます。',
+      ModelCheckOffline: 'すでにあるファイルを確認できませんでした。インターネットに接続してから、もう一度インストールしてください。',
+      ModelListChanged: 'その間にモデルの一覧が更新されました。このモデルをもう一度インストールしてください。ダウンロード済みのファイルはそのまま使われます。',
+      ModelDownloadDiffers: 'ダウンロードしたファイルが、Hugging Face の示す情報と一致しません。時間をおいて、もう一度お試しください。',
+      AddonNotUsed: 'ファイルがブロックされているか変更されているため、このアドオンは使用されません。削除してください。',
       OtherOvs: '別の OVS が起動しています。終了してからもう一度お試しください。',
       FolderIsThere: 'モデルのフォルダーが見つかりました。',
       NothingToDelete: '削除するものはありません。',

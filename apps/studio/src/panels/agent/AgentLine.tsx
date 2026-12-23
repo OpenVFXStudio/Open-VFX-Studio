@@ -3,13 +3,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { CHAT_AGENTS, lacks, pays, type ChatAgent } from '../../agents'
 import { api } from '../../api'
-import { chosenName, keyProvider, type AgentProgram, type AgentSettings, type ClaudeAuth } from '../../chat'
+import { chosenName, keyProvider, type AgentSettings, type ClaudeAuth } from '../../chat'
 import { plainError } from '../../errors'
 import { t, useT } from '../../i18n'
 import { useStudio } from '../../store'
 import { askConfirm } from '../../ui/ConfirmDialog'
 import { Grow } from '../../ui/Grow'
 import { AgentLogo } from './AgentLogo'
+import { readPrograms, usePrograms, wrongWith } from './programs'
 
 const toastError = (e: unknown) => useStudio.getState().showToast(plainError(e, t()))
 
@@ -23,32 +24,31 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
   useEffect(() => {
     if (missing) setOpen(true)
   }, [missing])
-  // Which agents' programs are on this computer: asked when the choice opens (it takes a few seconds), and only what is
-  // wrong is said, at the end of its row.
-  const [programs, setPrograms] = useState<Partial<Record<ChatAgent, AgentProgram>>>({})
-  useEffect(() => {
-    if (!open) return
-    let live = true
-    api
-      .get<Partial<Record<ChatAgent, AgentProgram>>>('/api/chat/programs')
-      .then((p) => live && setPrograms(p))
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [open])
+  // Which agents' programs are on this computer: asked when the chat opens and again with the choice; only what is wrong
+  // is said, on the line and at the end of its row.
+  const programs = usePrograms((s) => s.programs)
+  useEffect(readPrograms, [open])
   const wrong = (a: ChatAgent) => {
-    const s = programs[a]?.state
-    return s && s !== 'ready' ? m.agentWindow.problem[s].state : null
+    const p = wrongWith(programs, a)
+    return p && m.agentWindow.problem[p.kind].state
   }
   const line = useRef<HTMLButtonElement>(null)
   const [command, setCommand] = useState(settings.customCommand ?? '')
   useEffect(() => setCommand(settings.customCommand ?? ''), [settings.customCommand])
   const name = chosenName(settings, status.agent, m.agentWindow.anotherAgent)
   const lacksNow = missing && (status.state === 'idle' || status.state === 'error')
+  // Found out before a first message did. Until it is known, the line does not say that the agent is ready.
+  const cannot = !lacksNow && status.state === 'idle' ? wrong(settings.agent) : null
+  // Back from the maker's page: it may be there now.
+  useEffect(() => {
+    if (!cannot) return
+    window.addEventListener('focus', readPrograms)
+    return () => window.removeEventListener('focus', readPrograms)
+  }, [cannot])
+  const unknown = !lacksNow && status.state === 'idle' && programs === null && settings.agent !== 'custom'
   // Not started is ready too: it starts with the first message.
-  const state = lacksNow ? 'needsSignIn' : status.state === 'idle' ? 'ready' : status.state
-  const said = lacksNow ? m.agentWindow.lacks[missing] : status.problem ? m.agentWindow.problem[status.problem.kind].state : m.chat.state[status.state]
+  const state = lacksNow ? 'needsSignIn' : cannot ? 'error' : status.state === 'idle' ? 'ready' : status.state
+  const said = lacksNow ? m.agentWindow.lacks[missing] : cannot ? cannot : status.problem ? m.agentWindow.problem[status.problem.kind].state : m.chat.state[status.state]
 
   /** Changing the agent or who pays starts it anew: work under way is asked about first. */
   const change = async (patch: Partial<AgentSettings>) => {
@@ -73,11 +73,13 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
       <button ref={line} type="button" className="agent-line" aria-expanded={open} aria-controls={id} title={m.agentWindow.change} onClick={() => setOpen(!open)}>
         <AgentLogo of={settings.agent} />
         <span className="agent-line-name">{name}</span>
-        <span data-testid="chat-state" className={`state state-${state}`}>
-          {said}
-        </span>
+        {!unknown && (
+          <span data-testid="chat-state" className={`state state-${state}`}>
+            {said}
+          </span>
+        )}
         <span data-testid="chat-billing" className="agent-line-pays">
-          {!lacksNow && !status.problem && pays(settings, m)}
+          {!lacksNow && !cannot && !status.problem && pays(settings, m)}
         </span>
         <svg className="agent-line-more" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M4 6l4 4 4-4" />
@@ -105,7 +107,7 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
                 >
                   <label>
                     {m.agentWindow.command}
-                    <input value={command} spellCheck={false} placeholder="gemini --experimental-acp" onChange={(e) => setCommand(e.target.value)} />
+                    <input value={command} spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
                   </label>
                   <button type="submit" disabled={!command.trim() || command.trim() === settings.customCommand}>
                     {m.chat.save}

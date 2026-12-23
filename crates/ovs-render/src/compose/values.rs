@@ -160,12 +160,7 @@ pub fn page_props_at_layer(layer: &Layer, frame: f64) -> Vec<Map<String, Value>>
 /// `clipValuesAt` (`packages/project/src/values.ts`); the core's picking geometry places the clip with it, so a click
 /// lands where the preview and the render draw.
 pub fn clip_values_at(clip: &ClipItem, frame: f64) -> FrameValues {
-    let t = frame - clip.start as f64;
-    // A map the schema refuses (input never checked) is read as no speed rather than panic.
-    let k = match clip.speed_map().and_then(|m| m.try_prepare().ok()) {
-        Some(tm) => tm.key_time(t),
-        None => clip_key_frame(clip, 0) as f64 + t,
-    };
+    let k = clip_key_time(clip, frame);
     let on = clip
         .effects
         .iter()
@@ -173,6 +168,16 @@ pub fn clip_values_at(clip: &ClipItem, frame: f64) -> FrameValues {
         .filter_map(ClipEffect::as_preset)
         .filter(|e| e.on);
     values_of(&clip.transform, clip.color.as_ref(), &clip.volume_db, on, k)
+}
+
+/// The key time a clip reads its keys at on `frame` of the sequence it is in.
+pub fn clip_key_time(clip: &ClipItem, frame: f64) -> f64 {
+    let t = frame - clip.start as f64;
+    // A map the schema refuses (input never checked) is read as no speed rather than panic.
+    match clip.speed_map().and_then(|m| m.try_prepare().ok()) {
+        Some(tm) => tm.key_time(t),
+        None => clip_key_frame(clip, 0) as f64 + t,
+    }
 }
 
 /// The values at key time `k`.

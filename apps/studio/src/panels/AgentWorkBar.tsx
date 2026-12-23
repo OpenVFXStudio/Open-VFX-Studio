@@ -1,6 +1,6 @@
-// While an agent edits, a bar over the timeline says who and what, and offers Stop; after Stop it offers to let agents
-// edit again (spec: Open-VFX-Studio-dev specs/2026-12-07-agent-chains-design.md). Not a dialog: playback, comments and
-// the side panels keep working.
+// While an agent edits, the middle of the timeline's bar says who and what, and offers Stop; after Stop it offers to let
+// agents edit again (spec: Open-VFX-Studio-dev specs/2026-12-07-agent-chains-design.md). It takes the hint's place, so
+// nothing moves. Not a dialog: playback, comments and the side panels keep working.
 import { useEffect, useState } from 'react'
 import { agentName } from '../agents'
 import { api } from '../api'
@@ -33,7 +33,9 @@ export function AgentWorkBar() {
     return (
       <Leave>
         <div className="agent-bar agent-bar-stopped" role="status">
-          <span className="agent-bar-text">{m.stopped}</span>
+          <span className="agent-bar-text" title={m.stopped}>
+            {m.stopped}
+          </span>
           <button className="primary" onClick={() => void post('/api/agent-work/resume')}>
             {m.resume}
           </button>

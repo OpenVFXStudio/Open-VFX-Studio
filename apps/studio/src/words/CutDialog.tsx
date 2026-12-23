@@ -1,8 +1,10 @@
 // "Cut it from the video": before a spoken line is cut out of the picture and the sound, what goes is shown, track by
-// track, and any track can be left as it is (music that should run on). Nothing happens until Cut is pressed.
+// track, and any track can be left as it is (music that should run on). Nothing happens until Cut is pressed. The pauses
+// and ums ticked in their list (pauses/) go the same way.
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cutParts, cutRanges, cutTracks, mergeRanges, type CutPart, type Plan, type Range, type Sequence } from '@ovs/project'
+import { api } from '../api'
 import { plainError } from '../errors'
 import { useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
@@ -22,13 +24,41 @@ export const firstTracks = (seq: Sequence, lines: readonly Line[]): string[] => 
   return [...new Set([...cutTracks(seq).map((t) => t.id), ...seq.tracks.filter((t) => own.has(t.id) && !t.locked).map((t) => t.id)])]
 }
 
-export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(): void }) {
+/** What is cut when it is not caption lines. */
+export type Cutting = {
+  ranges: readonly Range[]
+  /** What each of them is called in the dialog. */
+  list: readonly { id: string; start: number; text: string }[]
+  /** The tracks ticked at first. */
+  through: readonly string[]
+  /** Seconds of quiet that stay at each cut. */
+  breath: number
+  /** It was cut; the clips it made. */
+  onCut(created: string[]): void
+}
+
+export function CutDialog({ lines = [], cut: other, onClose }: { lines?: readonly Line[]; cut?: Cutting; onClose(): void }) {
   const m = useT()
   const w = m.words
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const fps = useStudio((s) => s.project?.fps ?? 30)
   const held = useStudio(agentBusy)
-  const [through, setThrough] = useState<ReadonlySet<string>>(() => new Set(seq ? firstTracks(seq, lines) : []))
+  const [through, setThrough] = useState<ReadonlySet<string>>(() => new Set(other ? other.through : seq ? firstTracks(seq, lines) : []))
+  /** Where a cut with a breath goes, as the core heard it: only that says how much there is to cut. */
+  const [edges, setEdges] = useState<Range[] | null>(null)
+  const edgesOf = (sequence: string, ranges: readonly Range[], tracks: readonly string[]) =>
+    api.post<{ ranges: Range[] }>('/api/audio/cut-edges', { sequence, ranges, tracks, ...(other ? { breath: other.breath } : {}) })
+  const sequence = seq?.id
+  useEffect(() => {
+    if (!other || !sequence) return
+    let live = true
+    edgesOf(sequence, mergeRanges(other.ranges), [...through])
+      .then((r) => live && setEdges(r.ranges))
+      .catch(() => live && setEdges(null))
+    return () => {
+      live = false
+    }
+  }, [sequence, through])
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null
@@ -36,11 +66,13 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
     return () => back?.focus?.()
   }, [])
   if (!seq) return null
-  const ranges: Range[] = mergeRanges(lines)
-  const frames = ranges.reduce((n, r) => n + r.end - r.start, 0)
-  const length = w.cut.seconds(Math.round((frames / fps) * 100) / 100)
+  const ranges: Range[] = mergeRanges(other ? other.ranges : lines)
+  const goes = edges ?? ranges
+  const seconds = (of: readonly Range[]) => w.cut.seconds(Math.round((of.reduce((n, r) => n + r.end - r.start, 0) / fps) * 100) / 100)
+  const length = seconds(goes)
+  const list = other?.list ?? lines
   const rows: Row[] = []
-  for (const p of cutParts(seq, ranges, [...through])) {
+  for (const p of cutParts(seq, goes, [...through])) {
     const i = seq.tracks.findIndex((t) => t.id === p.track)
     const caption = seq.tracks[i]!.kind === 'caption'
     const row = caption && p.state !== 'locked' ? rows.find((r) => r.id === CAPTIONS) : undefined
@@ -60,21 +92,33 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
     for (const id of ids) on ? next.add(id) : next.delete(id)
     setThrough(next)
   }
-  const cut = () => {
+  const cut = async () => {
+    const asked = sequenceNow()?.id
+    if (!asked || agentBusy(useStudio.getState())) return
+    onClose()
+    const tracks = [...through]
+    // Each edge where it is quietest beside the words. Without an answer the lines' own times do; pauses would go whole.
+    const heard = await edgesOf(asked, ranges, tracks).catch((e: unknown) => {
+      if (other) note(plainError(e, m))
+      return null
+    })
+    if (other && !heard) return
+    if (other && !heard!.ranges.length) return note(m.pauses.allBreath)
     const s = useStudio.getState()
     const now = sequenceNow()
-    if (!now || !s.project || agentBusy(s)) return
-    onClose()
+    if (now?.id !== asked || !s.project || agentBusy(s)) return
+    const at = heard?.ranges.length ? heard.ranges : ranges
     let plan: Plan
     try {
-      plan = cutRanges({ project: s.project, sequences: s.sequences }, now.id, ranges, { tracks: [...through] })
+      plan = cutRanges({ project: s.project, sequences: s.sequences }, now.id, at, { tracks, soft: true })
     } catch (e) {
       return note(plainError(e, m))
     }
     if (applyPlan(now, plan, 'gap', 'cutWords')) {
+      other?.onCut(plan.ops.flatMap((o) => (o.op === 'splitItem' && o.rightId ? [o.rightId] : [])))
       s.setSelection([])
-      s.setPlayhead(ranges[0]!.start)
-      if (!plan.stopped) note(w.cut.done(length))
+      s.setPlayhead(at[0]!.start)
+      if (!plan.stopped) note(w.cut.done(seconds(at)))
     }
   }
   return createPortal(
@@ -94,15 +138,15 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
         <h2 id="words-cut-title">{w.cut.title}</h2>
         <div className="dialog-body scroll-area">
           <ul className="words-cut-lines">
-            {lines.slice(0, 4).map((l) => (
+            {list.slice(0, 4).map((l) => (
               <li key={l.id}>
                 <span className="words-when">{lineTime(l.start, fps)}</span>
                 <span>{l.text || w.text}</span>
               </li>
             ))}
-            {lines.length > 4 && <li className="more">{w.cut.more(lines.length - 4)}</li>}
+            {list.length > 4 && <li className="more">{other ? m.pauses.more(list.length - 4) : w.cut.more(list.length - 4)}</li>}
           </ul>
-          <p className="hint">{w.cut.what(length)}</p>
+          <p className="hint">{goes.length ? w.cut.what(length) : m.pauses.allBreath}</p>
           <fieldset className="words-cut-tracks">
             <legend>{w.cut.tracks}</legend>
             {rows.map((r) => (
@@ -118,7 +162,7 @@ export function CutDialog({ lines, onClose }: { lines: readonly Line[]; onClose(
           <button ref={cancel} type="button" onClick={onClose}>
             {m.conversations.cancel}
           </button>
-          <button type="button" className="primary" disabled={held || !rows.some((r) => r.state === 'cut')} onClick={cut}>
+          <button type="button" className="primary" disabled={held || !goes.length || !rows.some((r) => r.state === 'cut')} onClick={() => void cut()}>
             {w.cut.go}
           </button>
         </div>

@@ -7,15 +7,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { withSpeed, type ClipItem, type Item, type Keyed, type Track } from '../packages/project/src/index.js'
-import { ASSETS, cap, capWords, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
+import { itemEnd, withShownRange, withSpeed, type ClipItem, type Item, type Keyed, type NewClip, type PlaceMode, type Setting, type Track } from '../packages/project/src/index.js'
+import { ASSETS, TR, asset, cap, capWords, clip, commented, marked, projectOf, runPlanCase, scene, sequence, track, type PlanCall, type PlanCase } from '../packages/project/test/plan-kit.js'
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'conformance', 'plan')
 
 const cases: PlanCase[] = []
 /** `markers`, `comments`: the frames of the sequence's markers and review comments. */
-function add(name: string, tracks: Track[], call: PlanCall, markers: number[] = [], comments: number[] = []) {
-  const input = { name, state: { project: projectOf(ASSETS), sequences: [commented(marked(sequence(...tracks), ...markers), ...comments)] }, sequence: 'q1', call }
+function add(name: string, tracks: Track[], call: PlanCall, markers: number[] = [], comments: number[] = [], assets = ASSETS) {
+  const input = { name, state: { project: projectOf(assets), sequences: [commented(marked(sequence(...tracks), ...markers), ...comments)] }, sequence: 'q1', call }
   cases.push({ ...input, expect: runPlanCase(structuredClone(input)) })
 }
 const V = (id: string, items: Item[] = [], over: Partial<Track> = {}) => track(id, 'video', items, over)
@@ -230,6 +230,40 @@ function duplicates() {
   add('duplicate of nothing', [V('V1', [clip('a', 0, 10)])], { fn: 'duplicateItems', items: ['gone'] })
 }
 
+function places() {
+  const place = (mode: PlaceMode, track: string, start: number, over: Partial<NewClip> = {}, linked?: boolean): PlanCall => ({
+    fn: 'placeClip', track, mode, clip: { type: 'clip', asset: 'a1', start, in: 40, out: 60, volumeDb: 0, transform: { ...TR }, ...over }, ...(linked === undefined ? {} : { linked }),
+  })
+  const talk = (a = 0, over: Partial<Track> = {}) => {
+    const p = pair('1', 0, 100)
+    return [V('V1', [p.v, clip('n', 100, 130)]), V('V2', [scene('t', 20, 90)]), A('A1', [clip('a1', a, 100, { link: 'l1', in: 100 + a })], over), A('A2', [clip('m', 0, 200, { asset: 'song' })]), C('C1', [cap('x', 40, 60), cap('y', 70, 90)])]
+  }
+  add('insert at a cut', talk(), place('insert', 'V1', 100), [99, 100], [99, 100])
+  add('insert in the middle: all but captions is split', talk(), place('insert', 'V1', 50), [50], [49])
+  add('insert: tracks that do not follow cuts, but for what is linked', [...talk(0, STAYS), V('V3', [clip('w', 0, 200)], STAYS)], place('insert', 'V1', 50))
+  add('insert on a track that does not follow cuts', [V('V1', [clip('a', 0, 100), clip('b', 100, 200)], STAYS), V('V2', [clip('t', 100, 120)])], place('insert', 'V1', 100))
+  add('insert: a sound that begins later goes with the second half', talk(60), place('insert', 'V1', 50))
+  add('insert: a sound that begins before its picture is not cut', [V('V1', [clip('v', 60, 100, { link: 'l' })]), A('A1', [clip('s', 40, 100, { link: 'l' })])], place('insert', 'V1', 50))
+  add('insert of a sound', talk(), place('insert', 'A2', 50, { asset: 'song' }))
+  add('insert: locked tracks stay', [...talk(0, LOCKED), V('V3', [clip('w', 0, 200)], LOCKED)], place('insert', 'V1', 50))
+  add('insert on a locked track', [V('V1', [clip('a', 0, 100)], LOCKED)], place('insert', 'V1', 50))
+  add('insert: a cut-out on a locked track holds its clip together', [V('V1', [clip('a', 0, 100)]), V('V2', [clip('top', 0, 100, { linkedTo: 'a' })], LOCKED)], place('insert', 'V1', 50))
+  add('insert: the same on another track leaves it whole', [V('V1', [clip('a', 0, 100)]), V('V2', [clip('top', 0, 100, { linkedTo: 'a' })], LOCKED), V('V3')], place('insert', 'V3', 50))
+  add('insert: a cut-out is split with its clip', [V('V1', [sped(clip('a', 0, 100), 2)]), V('V2', [sped(clip('top', 0, 50, { out: 200, linkedTo: 'a' }), 2)])], place('insert', 'V1', 30))
+  add('overwrite: over the ends of two clips and all of a third', [V('V1', [clip('a', 0, 100), clip('b', 100, 110), clip('c', 110, 200)]), V('V2', [clip('t', 0, 200)])], place('overwrite', 'V1', 95), [100], [150])
+  add('overwrite inside one clip', [V('V1', [clip('a', 0, 100, { audio: false })])], place('overwrite', 'V1', 40))
+  add('overwrite: picture and sound', talk(), place('overwrite', 'V1', 40))
+  add('overwrite with linking off', talk(), place('overwrite', 'V1', 40, {}, false))
+  add('overwrite: the picture only', talk(), place('overwrite', 'V1', 40, { audio: false }))
+  add('overwrite: the picture only, over a clip with its own sound', [V('V1', [clip('a', 0, 100)]), A('A1', [clip('m', 0, 50, { asset: 'song' })])], place('overwrite', 'V1', 40, { audio: false }))
+  add('overwrite with a still', [V('V1', [clip('a', 0, 50), clip('b', 50, 100)])], place('overwrite', 'V1', 40, { asset: 'still', in: 0, out: 20 }))
+  add('overwrite: a sound never touches the picture', talk(), place('overwrite', 'A1', 40))
+  add('overwrite: a linked sound on a locked track stays', talk(0, LOCKED), place('overwrite', 'V1', 40))
+  add('overwrite: a sound that ends later is cut where the place ends', [V('V1', [clip('v', 40, 60, { link: 'l', audio: false })]), A('A1', [clip('s', 30, 70, { link: 'l' })])], place('overwrite', 'V1', 40))
+  add('overwrite a clip with a cut-out, and its transition', [V('V1', [clip('a', 0, 40, { transition: { to: 'b', kind: 'dissolve', length: 6 } }), clip('b', 40, 60), clip('c', 60, 90)]), V('V2', [clip('top', 40, 60, { linkedTo: 'b' })])], place('overwrite', 'V1', 40))
+  add('overwrite in an empty place', [V('V1', [clip('a', 0, 40)])], place('overwrite', 'V1', 40))
+}
+
 function moves() {
   const abc = [clip('a', 10, 20), clip('b', 20, 30), clip('c', 30, 40)]
   const move = (items: string[], delta: number, trackDelta = 0, over: { kind?: Track['kind']; keepTracks?: boolean } = {}): PlanCall => ({ fn: 'moveItems', items, delta, trackDelta, ...over })
@@ -255,6 +289,109 @@ function moves() {
   add('move keeping tracks to the left', [V('V1', [clip('a', 5, 10), clip('b', 13, 20), clip('c', 20, 25)])], move(['b', 'c'], -10, 0, { keepTracks: true }))
 }
 
+function settings() {
+  const TR = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+  const LOOK: Setting[] = ['place', 'opacity', 'crop', 'color', 'effects', 'masks', 'sound', 'fades']
+  const paste = (from: string[], items: string[], what: Setting[] = LOOK, over: { keys?: boolean; at?: number } = {}): PlanCall => ({ fn: 'pasteSettings', from, items, what, keys: true, ...over })
+  const eased: Keyed = { keys: [{ f: 104, v: 0, ease: 'in' }, { f: 112, v: 40, ease: 'hold' }, { f: 118, v: -10, ease: 'bezier', out: { x: 0.3, v: 12 } }, { f: 131, v: 25.5, ease: 'inOut', in: { x: 0.6, v: -3 } }, { f: 160, v: 3 }] }
+  const shake = { id: 'e1', effect: 'shake', on: true, settings: { at: 108, length: 9, strength: 20, speed: 12, seed: 1 }, channels: { x: [{ f: 108, v: 0 }, { f: 110, v: 8.25 }, { f: 117, v: 0 }], y: [{ f: 108, v: 0 }, { f: 117, v: 0 }] } }
+  const page = { id: 'e2', effect: 'effects/glow.html', on: false, settings: { amount: { keys: [{ f: 100, v: 0, ease: 'out' }, { f: 129, v: 1 }] }, tint: '#ffcc00', soft: true, size: 3 } }
+  const full = {
+    transform: { ...TR, x: eased, y: -20, scale: 1.25, scaleX: 2, anchorX: 10, flipX: true, opacity: { keys: [{ f: 100, v: 0 }, { f: 110, v: 1 }] }, blend: 'screen', cropLeft: 0.1, cropTop: { keys: [{ f: 90, v: 0 }, { f: 150, v: 0.5 }] } },
+    color: { exposure: { keys: [{ f: 105, v: -1, ease: 'inOut' }, { f: 125, v: 1 }] }, contrast: 0.2, gainR: 0.1, curve: [[0, 0], [0.5, 0.6], [1, 1]], lut: 'luts/a.cube', lutStrength: 0, pick: '#ff0000', pickInvert: true },
+    effects: [shake, page],
+    chroma: { color: '#00ff00', range: 0.4, edge: 0.2, spill: 0.5 },
+    shapes: [{ id: 's1', kind: 'ellipse', x: eased, y: 0, w: 200, h: 100, rotation: { keys: [{ f: 100, v: 0 }, { f: 130, v: 90 }] }, feather: 12 }],
+    volumeDb: { keys: [{ f: 100, v: -60, ease: 'out' }, { f: 115, v: 0 }] },
+    sound: { pan: -0.5, high: 3, clean: 1, oneVoice: true },
+    fadeIn: 6,
+  }
+  const adj = (id: string, start: number, end: number, over: object = {}) => ({ id, type: 'adjustment', version: 1, start, duration: end - start, ...over }) as Item
+  const a = clip('a', 0, 40, full)
+  const plain = [clip('b', 40, 80, { in: 300 }), clip('c', 80, 90, { transform: { ...TR, cropRight: 0.2, scaleY: 0.5 }, color: { saturation: -1 }, sound: { low: 2, clean: 0.5 }, fadeOut: 3 })]
+  add('paste settings: everything but speed, with the keys', [V('V1', [a, ...plain])], paste(['a'], ['b', 'c']))
+  add('paste settings: without keys, the values under the playhead', [V('V1', [a, ...plain])], paste(['a'], ['b', 'c'], LOOK, { keys: false, at: 9 }))
+  add('paste settings: without keys and no playhead on it, the values of its middle', [V('V1', [a, ...plain])], paste(['a'], ['b'], LOOK, { keys: false, at: 40 }))
+  add('paste settings: only the parts asked for', [V('V1', [a, ...plain])], paste(['a'], ['b', 'c'], ['crop', 'fades']))
+  add('paste settings: scenes, stills, adjustment clips and sounds take what they can', [V('V1', [a, scene('s', 40, 60, 7), clip('i', 60, 80, { asset: 'still' })]), V('V2', [adj('j', 5, 45, { in: 3, color: { contrast: 1 } })]), A('A1', [clip('m', 0, 50, { asset: 'song' }), clip('q', 50, 60, { asset: 'silent' })]), C('C1', [cap('x', 0, 9)])], paste(['a'], ['s', 'i', 'j', 'm', 'q', 'x']))
+  add('paste settings: from an adjustment clip', [V('V1', [clip('b', 0, 40)]), V('V2', [adj('j', 5, 45, { in: 3, color: { contrast: { keys: [{ f: 8, v: 0 }, { f: 20, v: 1 }] } }, effects: [{ ...shake, settings: { ...shake.settings, at: 5 }, channels: { wash: [{ f: 5, v: 1 }, { f: 9, v: 0 }] } }] })])], paste(['j'], ['b'], ['color', 'effects']))
+  add('paste settings: the picture gives its own, the sound its own', [V('V1', [clip('p', 0, 20, { audio: false, link: 'l1', color: { exposure: 1 } }), clip('q', 20, 40, { audio: false, link: 'l2' })]), A('A1', [clip('s', 0, 20, { link: 'l1', volumeDb: -9, sound: { even: 0.5 } }), clip('t', 20, 40, { link: 'l2' })])], paste(['p', 's'], ['q', 't'], ['color', 'sound']))
+  add('paste settings: a copy follows its original, locked tracks and the copied one are left out', [V('V1', [clip('a', 0, 10, { color: { exposure: 1 }, volumeDb: -5 }), clip('b', 10, 20)]), V('V2', [clip('top', 10, 20, { linkedTo: 'b' })]), V('V3', [clip('l', 0, 10)], LOCKED)], paste(['a'], ['a', 'b', 'top', 'l'], ['color', 'sound', 'opacity']))
+  add('paste settings: what the copied one has not is taken off', [V('V1', [clip('n', 0, 40), { ...a, id: 'f', start: 40 } as Item])], paste(['n'], ['f']))
+  const speeds: [string, Keyed, Keyed][] = [['fast onto plain', 2, 1], ['plain onto slow', 1, 0.5], ['plain onto backwards', 1, -1.5], ['backwards onto plain', -1, 1], ['backwards onto backwards', -2, -0.7], ['a ramp onto plain', { keys: [{ f: 0, v: 0.5 }, { f: 20, v: 3, ease: 'in' }] }, 1]]
+  const at = (c: Item, speed: Keyed): Item => (speed === 1 ? c : sped(c, speed))
+  for (const [name, mine, theirs] of speeds) add(`paste settings: keys stay where they are on the timeline, ${name}`, [V('V1', [at(clip('a', 0, 40, full), mine)]), V('V2', [at(clip('b', 0, 60, { in: 200 }), theirs)])], paste(['a'], ['b']))
+  const ramp: Keyed = { keys: [{ f: 4, v: 2 }, { f: 16, v: 0.5 }] }
+  add('paste settings: speed, and the keys on the clip as it is then', [V('V1', [at(clip('a', 0, 40, full), 2), clip('b', 40, 100), clip('c', 110, 130)])], paste(['a'], ['b', 'c'], [...LOOK, 'speed']))
+  add('paste settings: a slower speed stops at the next clip', [V('V1', [at(clip('a', 0, 20), 0.5), clip('b', 40, 80), clip('c', 100, 130)])], paste(['a'], ['b', 'c'], ['speed']))
+  add('paste settings: a ramp onto a plain clip and another ramp', [V('V1', [at(clip('a', 0, 40), ramp)]), V('V2', [clip('b', 0, 40), at(clip('c', 100, 140), { keys: [{ f: 0, v: 1 }, { f: 9, v: 3 }] })])], paste(['a'], ['b', 'c'], ['speed']))
+  add('paste settings: speed back to plain, not on a still', [V('V1', [clip('a', 0, 40)]), V('V2', [at(clip('b', 0, 40), 2), clip('i', 60, 80, { asset: 'still' })])], paste(['a'], ['b', 'i'], ['speed']))
+  add('paste settings onto nothing', [V('V1', [a])], paste(['a'], ['gone']))
+}
+
+function exchanges() {
+  const TR = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+  const more = {
+    take2: asset('take2', 1001),
+    other: asset('other', 400),
+    tiny: asset('tiny', 30),
+    mute: asset('mute', 1000, { hasAudio: false }),
+    cut: asset('cut', 1000, { hasAudio: false, role: 'mask', of: 'a1' }),
+  }
+  const put = (item: string, file: string, over: { linked?: boolean; from?: number; short?: 'cut' | 'slow' } = {}): PlanCall => ({ fn: 'replaceClip', item, asset: file, ...over })
+  const go = (name: string, tracks: Track[], call: PlanCall) => add(`exchange: ${name}`, tracks, call, [], [], { ...ASSETS, ...more })
+  const eased: Keyed = { keys: [{ f: 104, v: 0, ease: 'in' }, { f: 131, v: 25.5 }, { f: 160, v: 3 }] }
+  const full = {
+    transform: { ...TR, x: eased, scale: 1.25, opacity: { keys: [{ f: 100, v: 0 }, { f: 110, v: 1 }] } },
+    color: { exposure: { keys: [{ f: 105, v: -1 }, { f: 125, v: 1 }] }, contrast: 0.2 },
+    effects: [
+      { id: 'e1', effect: 'shake', on: true, settings: { at: 108, length: 9, strength: 20, speed: 12, seed: 1 }, channels: { x: [{ f: 108, v: 0 }, { f: 117, v: 0 }] } },
+      { id: 'e2', effect: 'effects/glow.html', on: false, settings: { amount: { keys: [{ f: 100, v: 0 }, { f: 129, v: 1 }] }, tint: '#ffcc00' } },
+    ],
+    volumeDb: { keys: [{ f: 100, v: -60 }, { f: 115, v: 0 }] },
+    fadeIn: 6,
+  }
+  const tied = { mask: { asset: 'cut', invert: false, feather: 2, grow: 0 }, steady: { amount: 0.5, zoom: 1.1 }, sound: { clean: 1, oneVoice: true, low: 2 }, shapes: [{ id: 's1', kind: 'ellipse', x: eased, y: 0, w: 200, h: 100 }] }
+  const next = clip('n', 40, 60, { asset: 'song', in: 0 })
+  const trans = { transition: { to: 'b', kind: 'dissolve', length: 8 } }
+  go('a file as long goes on at the same moment', [V('V1', [clip('a', 0, 40, { ...full, ...trans }), clip('b', 40, 60)])], put('a', 'take2'))
+  go('another file starts at its beginning, the keys with it', [V('V1', [clip('a', 0, 40, full), clip('b', 40, 60)])], put('a', 'other'))
+  go('from a moment asked for', [V('V1', [clip('a', 0, 40, full)])], put('a', 'other', { from: 77 }))
+  go('from a moment too late', [V('V1', [clip('a', 0, 40)])], put('a', 'other', { from: 380 }))
+  go('too short: nothing is done', [V('V1', [clip('a', 0, 40, full)])], put('a', 'tiny'))
+  go('too short: the clip ends with the file', [V('V1', [clip('a', 0, 40, full), clip('b', 40, 60)])], put('a', 'tiny', { short: 'cut' }))
+  go('too short: slowed down', [V('V1', [clip('a', 0, 40, full), clip('b', 40, 60)])], put('a', 'tiny', { short: 'slow' }))
+  go('too short by more than a clip can be slowed', [V('V1', [clip('a', 0, 400)])], put('a', 'tiny', { short: 'slow' }))
+  go('what belongs to the old picture goes, with the cut-out', [V('V1', [clip('a', 0, 40, tied)]), V('V2', [clip('top', 0, 40, { linkedTo: 'a', mask: tied.mask }), clip('other', 40, 50)])], put('a', 'take2'))
+  go('named by its cut-out', [V('V1', [clip('a', 0, 40)]), V('V2', [clip('top', 0, 40, { linkedTo: 'a' })])], put('top', 'take2'))
+  go('a cut-out on a locked track', [V('V1', [clip('a', 0, 40)]), V('V2', [clip('top', 0, 40, { linkedTo: 'a' })], LOCKED)], put('a', 'take2'))
+  const pair = (over: object = {}) => [V('V1', [clip('p', 10, 40, { audio: false, link: 'l1' })]), A('A1', [clip('s', 4, 46, { in: 94, link: 'l1', volumeDb: -9, ...over })])]
+  go('the linked sound gets the file too, as far from the picture as it was', pair(), put('p', 'take2'))
+  go('a linked sound that starts earlier', pair(), put('p', 'other'))
+  go('a linked sound that goes on past the end of the file', pair(), put('p', 'tiny', { short: 'cut' }))
+  go('a linked sound slowed down with the picture', pair(), put('p', 'tiny', { short: 'slow' }))
+  go('the picture alone', pair(), put('p', 'other', { linked: false }))
+  go('a file without sound leaves the linked sound', pair(), put('p', 'mute'))
+  go('a linked sound on a locked track stays', [V('V1', [clip('p', 10, 40, { link: 'l1' })]), A('A1', [clip('s', 10, 40, { link: 'l1' })], LOCKED)], put('p', 'take2'))
+  go('a locked track', [V('V1', [clip('a', 0, 40)], LOCKED)], put('a', 'take2'))
+  go('no picture for a picture, no sound for a sound', [V('V1', [clip('a', 0, 40)]), A('A1', [next])], put('a', 'song'))
+  go('a sound clip takes no silent file', [A('A1', [next])], put('n', 'mute'))
+  go('a sound clip takes the sound of a video', [A('A1', [next])], put('n', 'other'))
+  go('a still, and back', [V('V1', [clip('a', 0, 40, full)])], put('a', 'still'))
+  go('a video for a still', [V('V1', [clip('a', 0, 40, { asset: 'still', in: 0 })])], put('a', 'other'))
+  const speeds: [string, Keyed][] = [['fast', 2], ['slow', 0.5], ['backwards', -1.5], ['a ramp', { keys: [{ f: 4, v: 2 }, { f: 16, v: 0.5 }] }], ['a ramp backwards', { keys: [{ f: 0, v: -0.5 }, { f: 20, v: -3, ease: 'in' }] }]]
+  for (const [name, speed] of speeds) {
+    const c = sped(clip('a', 0, 40, full), speed) as ClipItem
+    const tracks = () => [V('V1', [c])]
+    go(`${name}: another file`, tracks(), put('a', 'other'))
+    go(`${name}: a file as long`, tracks(), put('a', 'take2'))
+    go(`${name}: too short, cut`, tracks(), put('a', 'tiny', { short: 'cut' }))
+    go(`${name}: too short, slowed`, tracks(), put('a', 'tiny', { short: 'slow' }))
+    go(`${name}: a still`, [V('V1', [c, clip('b', itemEnd(c) + 3, itemEnd(c) + 9)])], put('a', 'still'))
+    if (c.duration! > 9) go(`${name}, its start trimmed: another file`, [V('V1', [withShownRange({ ...c, start: 7, speedCut: 7, duration: c.duration! - 7 })])], put('a', 'other'))
+  }
+}
+
 const realRandom = Math.random
 Math.random = () => {
   throw new Error('Math.random during corpus generation: ids come from the counter')
@@ -269,7 +406,10 @@ try {
   splitCuts()
   detaches()
   duplicates()
+  places()
   moves()
+  settings()
+  exchanges()
 } finally {
   Math.random = realRandom
 }

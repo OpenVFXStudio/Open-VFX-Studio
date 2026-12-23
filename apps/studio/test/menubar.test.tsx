@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ProjectBar, Toast } from '../src/panels/Layout'
 import { ConfirmDialog } from '../src/ui/ConfirmDialog'
+import { buildMenus } from '../src/panels/MenuBar'
+import { clearShown, useSource } from '../src/source/shown'
+import { COMMANDS, shortcutOf } from '../src/timeline/commands'
+import { MESSAGES } from '../src/i18n/prefs'
 import { Timeline } from '../src/timeline/Timeline'
 import { useStudio } from '../src/store'
 import { buildFixture } from './fixtures'
@@ -32,6 +36,7 @@ beforeEach(() => {
     if (u === '/api/project' && closed) return new Response(JSON.stringify({ error: { code: 'NoProject', message: 'no project is open' } }), { status: 400 })
     if (u === '/api/recent') return ok({ projects: [{ dir: 'C:/work/Trailer', name: 'Trailer', openedAt: '', exists: true }] })
     if (u === '/api/history?summary=1') return ok({ entries: [{ id: 'h1', actor: { kind: 'human', name: 'user' }, runId: null, description: 'Move', at: '', undone: false }], runs: [] })
+    if (u === '/api/jobs') return ok({ jobs: [] })
     if (u === '/api/undo') return ok({ undone: 1, conflicts: [] })
     return ok({})
   })
@@ -60,7 +65,7 @@ describe('title bar', () => {
     expect(bar.querySelector('.app-mark')).toBeTruthy()
     // The name stands beside the logo only until a project is open.
     expect(within(bar).queryByText('Open VFX Studio')).toBeNull()
-    expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'View', 'Help'])
+    expect(within(bar).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['File', 'Edit', 'Clip', 'Playback', 'View', 'Help'])
     expect(within(bar).getByTitle('C:/work/Fx').textContent).toBe('Fx')
     expect(within(bar).getByRole('button', { name: 'Export' })).toBeTruthy()
   })
@@ -332,6 +337,50 @@ describe('the window has no full screen of its own; the picture has (View, F)', 
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     openMenu('Clip')
     expect(item(/transition/).textContent).toMatch(/Ctrl\+T$/)
+  })
+
+  it('every command is in a menu with its key; only what has no place in one is not', () => {
+    withProject()
+    // The keys of the panel that has them, the agent's own button, the wheel, and what records without the app's recorder.
+    const without = ['back', 'shuttle', 'frames', 'tenFrames', 'agent', 'wheelZoom', 'record', 'recordVoice']
+    const shownNow = () => buildMenus(useStudio.getState(), []).flatMap((m) => m.entries).flatMap((e) => (e === 'separator' || 'heading' in e ? [] : [`${e.label.replace('…', '')} ${e.shortcut ?? ''}`]))
+    // With a file in the viewer, its commands stand where those with the same keys do.
+    const shown = shownNow()
+    useSource.setState({ asset: 'a' })
+    shown.push(...shownNow())
+    clearShown()
+    const missing = COMMANDS.filter((c) => !without.includes(c.id) && !shown.some((s) => s === `${c.title(MESSAGES.en).replace('…', '')} ${shortcutOf(c.id) ?? ''}` || (shortcutOf(c.id) && s.endsWith(` ${shortcutOf(c.id)}`))))
+    expect(missing.map((c) => c.id)).toEqual([])
+  })
+
+  it('a voice is recorded from the Playback menu, with the app’s recorder', () => {
+    withProject()
+    const has = () => buildMenus(useStudio.getState(), []).some((m) => m.name === 'Playback' && m.entries.some((e) => e !== 'separator' && 'label' in e && e.shortcut === 'Shift+R'))
+    expect(has()).toBe(false)
+    ;(window as any).ovsDesktop.recorder = {}
+    useStudio.setState({ recorderAvailable: true })
+    expect(has()).toBe(true)
+    useStudio.setState({ recorderAvailable: false })
+  })
+
+  it('no menu is longer than the smallest window is high', () => {
+    withProject()
+    for (const m of buildMenus(useStudio.getState(), Array.from({ length: 9 }, (_, i) => ({ dir: `C:/p${i}`, name: `p${i}`, exists: true }))))
+      expect(m.entries.reduce((h, e) => h + (e === 'separator' ? 9 : 28), 8 + 38), m.name).toBeLessThan(640)
+  })
+
+  it('Play or pause in the Playback menu plays, and pauses again', async () => {
+    withProject()
+    const played: string[] = []
+    render(
+      <>
+        <ProjectBar />
+        <div data-testid="preview" onKeyDown={(e) => played.push(e.key)} />
+      </>,
+    )
+    openMenu('Playback')
+    fireEvent.click(item(/^Play \/ pause/))
+    expect(played).toEqual([' '])
   })
 
   it('the list of shortcuts is searched by what a key does or by the key itself', () => {

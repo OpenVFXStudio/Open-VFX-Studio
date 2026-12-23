@@ -119,6 +119,7 @@ async fn mark_beats_marks_them_and_tells_where_they_are() {
     let marked = |w: &World| w.seq()["tracks"][1]["items"][0].get("beats").cloned();
     let r = ok(&s, &w, "mark_beats", json!({"item": "s"})).await;
     assert_eq!((&r["bpm"], &r["beats"]), (&json!(120), &json!([15, 30])));
+    assert_eq!(r["beatsSec"], json!([0.5, 1.0]));
     assert_eq!(marked(&w), Some(json!(true)));
     ok(&s, &w, "mark_beats", json!({"item": "s", "off": true})).await;
     assert_eq!(marked(&w), None);

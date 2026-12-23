@@ -33,8 +33,8 @@ function stereo<T extends AudioNode>(n: T): T {
 }
 
 const listening = (): number => {
-  const { volume, muted } = usePreviewPrefs.getState()
-  return muted ? 0 : volume
+  const { volume, muted, hushed } = usePreviewPrefs.getState()
+  return muted || hushed ? 0 : volume
 }
 
 function theDesk(): Desk | null {
@@ -107,7 +107,7 @@ export function playSound(el: HTMLMediaElement, s: Strip, playing: boolean, was 
     const [a, b, c, e] = s.mix
     // Both sides as one: what the strips leave of a sound of the same power left and right.
     el.volume = Math.min(1, g * Math.sqrt((a * a + b * b + c * c + e * e) / 2) * usePreviewPrefs.getState().volume)
-    el.muted = usePreviewPrefs.getState().muted
+    el.muted = listening() === 0
     return
   }
   el.volume = 1
@@ -132,9 +132,20 @@ export function dropSound(el: HTMLMediaElement): void {
   for (const n of routes.get(el)?.nodes ?? []) n.disconnect()
 }
 
+let resting = false
 /** A routed element is silent while the audio context is suspended (it starts so until a click): wake it to play. */
 export function resumeAudio(): void {
-  if (desk?.ctx.state === 'suspended') void desk.ctx.resume().catch(() => undefined)
+  // (Its state still says it runs for a moment after it was sent to rest.)
+  if (!desk || !(resting || desk.ctx.state === 'suspended')) return
+  resting = false
+  void desk.ctx.resume().catch(() => undefined)
+}
+/** Nothing plays: the audio context rests until something does. While it runs, the browser keeps every element it has
+ *  ever carried, also those that are gone from the page (over a hundred page nodes for each cut that was played). */
+export function restAudio(): void {
+  if (!desk || resting) return
+  resting = true
+  void desk.ctx.suspend().catch(() => undefined)
 }
 
 const samples = new Float32Array(2048)

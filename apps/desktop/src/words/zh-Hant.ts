@@ -9,6 +9,9 @@ export const zhHant: ShellWords = {
     findMedia: '檔案現在的位置',
     addonFile: '加入 LoRA 檔案',
     addonFilter: 'LoRA 檔案 (.safetensors)',
+    subtitleFile: '匯入字幕檔',
+    subtitlesTo: '另存為字幕檔',
+    subtitleFilter: '字幕 (.srt, .vtt)',
     lutFile: '加入 LUT',
     modelsFolder: '模型資料夾',
     lutFilter: 'LUT 檔案 (.cube)',
@@ -72,7 +75,7 @@ export const zhHant: ShellWords = {
   },
   installer: {
     deleteModels: '要一併刪除 Open VFX Studio 下載的 AI 模型和它們的 Python 嗎？',
-    deleteMade: '也要刪除你的 AI 代理為這台電腦上的模型製作的東西嗎？這些無法重新下載。',
+    deleteMade: '也要刪除你的 AI 代理為模型製作的東西，以及你用自己的檔案加入的附加元件嗎？這些無法重新下載。',
     modelsStayed: '這些沒有刪除：',
   },
 }

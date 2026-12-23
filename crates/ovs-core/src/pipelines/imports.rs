@@ -1,7 +1,8 @@
 //! Whether a pipeline's code can import what it imports, asked of the engine's own Python before the run waits in the
 //! queue (`python -m ovs_engine imports`, `engine/ovs_engine/imports.py`): a run that cannot start says so at once, not
-//! behind an hour of other work. Nothing of the code runs. When the question cannot be asked (no environment yet, a
-//! slow disk), the run goes ahead and its own error names the line.
+//! behind an hour of other work. Asked whoever starts it: a pipeline, a technique, Make again, a step of a chain. Nothing
+//! of the code runs. When the question cannot be asked (no environment yet, a slow disk), the run goes ahead and its own
+//! error names the line.
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -11,7 +12,7 @@ use super::run::Request;
 use crate::errors::{ApiError, ApiResult};
 use crate::models::Models;
 use crate::models::agent::own_env;
-use crate::models::install::{engine_spec_with, env_for, parse_engine_line};
+use crate::models::install::{Runs, engine_spec_with, env_for, parse_engine_line};
 use crate::process::{run_to_end, spawn_with};
 
 /// How long the question may take.
@@ -74,7 +75,7 @@ pub async fn check(m: &Models, req: &Request) -> ApiResult<()> {
 }
 
 async fn answer(m: &Models, job: String) -> Option<Value> {
-    let spec = engine_spec_with(m, &m.paths.python(), "imports").stdin_piped();
+    let spec = engine_spec_with(m, &m.paths.python(), "imports", Runs::NoModel).stdin_piped();
     let mut sp = spawn_with(m.spawner.clone(), m.paths.apply_env(spec))
         .await
         .ok()?;

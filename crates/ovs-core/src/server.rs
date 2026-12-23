@@ -22,7 +22,7 @@ use crate::events::EventBus;
 use crate::jobs::{hex, random_bytes};
 use crate::mcp_launch::McpLaunchOpts;
 use crate::process::{Spawner, real_spawner};
-use crate::secrets::{KeychainSecrets, Secrets};
+use crate::secrets::Secrets;
 use crate::service::{ProjectService, ServiceOpts};
 use crate::session::{Session, remove_session, write_session};
 
@@ -247,6 +247,12 @@ impl Drop for CoreHandle {
     }
 }
 
+/// The last thing a process does that ran a core: whatever it leaves running ends with it. Blocking, 5 s at most.
+pub fn before_exit() {
+    // A browser dropped a moment ago (the frame previews', a cancelled render's) takes its profile with it.
+    ovs_render::scene::ended(std::time::Duration::from_secs(5));
+}
+
 fn new_token() -> io::Result<String> {
     Ok(hex(&random_bytes(32)?))
 }
@@ -306,19 +312,30 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
             .with_families_dir(resolve_families()),
         )
     });
-    let secrets: Arc<dyn Secrets> = opts
-        .secrets
-        .clone()
-        .unwrap_or_else(|| Arc::new(KeychainSecrets));
+    let secrets: Arc<dyn Secrets> = opts.secrets.clone().unwrap_or_else(|| {
+        let place = std::env::var(crate::secrets::PLACE_ENV).ok();
+        crate::secrets::store(place.as_deref())
+    });
     models.use_secrets(secrets.clone());
     // What add-on jobs of an earlier run left half done. Only when no other core runs on this home (its jobs may be
     // using them); before anything is served, so no job of this core has started.
     if crash.others_running == 0 {
         let m = models.clone();
-        let _ =
-            tokio::task::spawn_blocking(move || crate::models::addon_install::clear_leftovers(&m))
-                .await;
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::models::addon_install::clear_leftovers(&m);
+            crate::models::registry::put_back(&m);
+            // OVS ended between a change of the folder and this.
+            crate::models::kept::bring_back(&m);
+        })
+        .await;
     }
+    // Not waited for: the temporary folder may hold thousands of other programs' files.
+    drop(tokio::task::spawn_blocking(ovs_media::left::clear_temp));
+    // A folder may have been changed while OVS was not running. Not waited for: a run looks by itself.
+    let m = models.clone();
+    drop(tokio::task::spawn_blocking(move || {
+        crate::models::checked::look_again(&m);
+    }));
     let chat = ChatHub::new(ChatDeps {
         svc: service.clone(),
         home: home.clone(),

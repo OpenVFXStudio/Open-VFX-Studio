@@ -87,13 +87,14 @@ class Engine:
         self._to_engine.write(json.dumps(msg) + "\n")
         self._to_engine.flush()
 
-    def next(self, timeout: float = 10.0) -> dict:
+    # The first test that reports versions imports torch, which takes a busy PC a while.
+    def next(self, timeout: float = 60.0) -> dict:
         line = self.lines.get(timeout=timeout)
         if line is EOF:
             raise AssertionError("the engine closed its output")
         return line
 
-    def until(self, pred, timeout: float = 10.0) -> list[dict]:
+    def until(self, pred, timeout: float = 60.0) -> list[dict]:
         """Every line up to and including the first one `pred` accepts."""
         seen = []
         while True:

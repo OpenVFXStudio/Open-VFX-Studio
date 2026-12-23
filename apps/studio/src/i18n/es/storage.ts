@@ -1,6 +1,6 @@
 // The Spanish of Settings › Models › Storage: what the models take on the disk, and moving them to another drive (storage.ts). Some of these
 // texts ask before files are deleted: what goes and what stays has to be as plain here as in the English.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { q } from './say'
 
 export const storageEs: Pick<Messages, 'storage'> = {
@@ -22,10 +22,13 @@ export const storageEs: Pick<Messages, 'storage'> = {
     leftOf: (models) => `Aún sin usar: ${models}`,
     other: 'Caché de descargas',
     withPython: (size) => `Incluye ${size} de su propio Python`,
+    notChecked: 'Sin comprobar',
+    notCheckedHint: 'Los archivos ya están aquí, pero sin comprobar. Al instalar se comprueban; hace falta internet.',
     remove: 'Quitar',
     removeOf: (name) => `Quitar ${name}`,
     removeAsk: (name, size) => `¿Quitar ${name} de este equipo? Esto libera ${size}. Para volver a usarlo, hay que descargarlo de nuevo.`,
     removeAgentAsk: (name, size) => `¿Quitar ${name} de este equipo? Esto libera ${size}. Lo hizo tu agente, así que no se puede volver a descargar.`,
+    removeTakenBackAsk: (name, size) => `¿Quitar ${name} de este equipo? Esto libera ${size}. OVS lo retiró, así que no se puede volver a instalar.`,
     removeFileAsk: (name, size) => `¿Quitar ${name} de este equipo? Esto libera ${size}. Vino de un archivo de este equipo. Para volver a usarlo, necesitas ese archivo.`,
     clearAsk: (name, size) => `¿Quitar los archivos de ${name}? Esto libera ${size}. Ningún modelo instalado los usa.`,
     stops: 'Esto deja de funcionar:',
@@ -77,6 +80,7 @@ export const storageEs: Pick<Messages, 'storage'> = {
     deleteCopy: 'Eliminar copia',
     deleteCopyAsk: (folder) => `¿Eliminar lo que se copió en ${folder}? Los modelos que usa OVS están en otra carpeta y se quedan.`,
     leftAway: (folder) => `Un traslado anterior dejó archivos en ${folder}. Esa unidad no está conectada ahora.`,
+    leftTaken: (folder) => `Otro OVS usa ahora ${folder}.`,
     forget: 'Olvidar',
     forgetHint: 'OVS no vuelve a preguntar por ellos. Los archivos se quedan en la unidad.',
     deleted: (size) => `Espacio liberado: ${size}.`,
@@ -120,6 +124,11 @@ export const storageEs: Pick<Messages, 'storage'> = {
       ModelsAway: 'La unidad con los modelos no está conectada. Conéctala o elige qué hacer en Ajustes › Modelos.',
       ModelsMoving: 'Los modelos se están moviendo. Inténtalo de nuevo cuando termine.',
       ModelsInUse: 'Hay un modelo en uso. Inténtalo de nuevo cuando termine.',
+      ModelNotChecked: 'Los archivos de este modelo han cambiado o no se han comprobado. Instálalo de nuevo; los archivos correctos se conservan.',
+      ModelCheckOffline: 'No se pudieron comprobar los archivos que ya están aquí. Conéctate a internet e instala de nuevo.',
+      ModelListChanged: 'La lista de modelos ha cambiado mientras tanto. Instala de nuevo este modelo; se aprovecha lo que ya se descargó.',
+      ModelDownloadDiffers: 'Un archivo descargado no coincide con lo que indica Hugging Face. Inténtalo de nuevo más tarde.',
+      AddonNotUsed: 'Este complemento no se usa porque su archivo está bloqueado o ha cambiado. Quítalo.',
       OtherOvs: 'Hay otro OVS en marcha. Ciérralo e inténtalo de nuevo.',
       FolderIsThere: 'Los modelos vuelven a estar disponibles.',
       NothingToDelete: 'No hay nada que eliminar.',

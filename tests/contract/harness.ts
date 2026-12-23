@@ -137,8 +137,8 @@ export type EventStream = { messages: any[]; ws: WebSocket; waitFor(pred: (m: an
  * key replaces every inherited key that differs only in case (e.g. `PATH` replaces `Path`) — never two of them.
  */
 export function childEnv(home: string, extra: Record<string, string | undefined> = {}): Record<string, string> {
-  // No test reads the online model collection.
-  const over: Record<string, string | undefined> = { OVS_HOME: home, OVS_REGISTRY_URL: '', ...extra }
+  // No test reads the online model collection, nor the keychain, which is the computer's own.
+  const over: Record<string, string | undefined> = { OVS_HOME: home, OVS_REGISTRY_URL: '', OVS_SECRETS: 'memory', ...extra }
   const same = (a: string, b: string) => (process.platform === 'win32' ? a.toUpperCase() === b.toUpperCase() : a === b)
   const base = Object.entries(process.env).filter(([k]) => !Object.keys(over).some((o) => same(o, k)))
   return Object.fromEntries([...base, ...Object.entries(over)].filter((e): e is [string, string] => e[1] !== undefined))
@@ -277,6 +277,11 @@ export function ffmpeg(args: string[]): void {
 }
 
 /** Container duration in seconds via ffprobe (OVS_FFPROBE or PATH). */
+/** The picture's width and height. */
+export function probeSize(file: string): string {
+  return spawnSync(ffprobeBin(), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8', windowsHide: true }).stdout.trim()
+}
+
 export function probeDuration(file: string): number {
   const r = spawnSync(ffprobeBin(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], { windowsHide: true, encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`ffprobe failed: ${r.stderr}`)

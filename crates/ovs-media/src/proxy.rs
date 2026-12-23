@@ -1,6 +1,6 @@
 use crate::bin::{ffmpeg_path, os, run};
 use crate::colour::{stream_tags, to_709};
-use crate::encoders::{detect_encoders, h264_encoder, proxy_encoder_args, software_h264};
+use crate::encoders::{detect_encoders, h264_for, proxy_encoder_args, software_h264};
 use crate::hwdecode::{Decode, cuda_if, with_cpu_fallback};
 use crate::probe::{Probe, probe};
 use crate::{CancellationToken, MediaError, ProgressFn, Result, RunOpts, js_num, with_temp_output};
@@ -91,12 +91,12 @@ pub async fn make_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()> 
         return make_alpha_proxy(src, dest, opts).await;
     }
     let height = opts.height.unwrap_or(540);
+    let info = probe(src).await?;
     let encoder = match opts.encoder {
         Some(e) => e,
         None if opts.processor.is_some() => software_h264().await.ok_or(MediaError::NoEncoder)?,
-        None => h264_encoder().await?,
+        None => h264_for(proxy_width(&info, height), height).await?,
     };
-    let info = probe(src).await?;
     if let Some(dir) = dest.parent() {
         tokio::fs::create_dir_all(dir).await?;
     }
@@ -143,7 +143,7 @@ pub(crate) fn proxy_decode(encoder: &str, info: &Probe) -> Decode {
 
 /// The width of the `height` high proxy of a source (16:9 when its size is unknown).
 fn proxy_width(info: &Probe, height: u32) -> u32 {
-    let (w, h) = (info.width.unwrap_or(16), info.height.unwrap_or(9));
+    let (w, h) = info.shown().unwrap_or((16, 9));
     (f64::from(height) * f64::from(w) / f64::from(h.max(1))).round() as u32
 }
 
@@ -231,6 +231,7 @@ async fn make_alpha_proxy(src: &Path, dest: &Path, opts: ProxyOpts) -> Result<()
     if info.alpha {
         args.extend(alpha_decoder_args(src));
     }
+    args.extend(crate::KEEP_FILTERS.map(os));
     args.extend([
         os("-i"),
         src.as_os_str().to_owned(),

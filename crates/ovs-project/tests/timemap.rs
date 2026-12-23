@@ -82,6 +82,14 @@ fn fast_speed_drops_the_frames_it_never_shows() {
 }
 
 #[test]
+fn smooth_stays_with_another_speed_and_goes_with_a_plain_100_percent() {
+    let mut slow = clip(json!({})).with_speed(Keyed::Num(0.5), None);
+    slow.smooth = Some(true);
+    assert_eq!(slow.with_speed(Keyed::Num(0.25), None).smooth, Some(true));
+    assert_eq!(slow.with_speed(Keyed::Num(1.0), None), clip(json!({})));
+}
+
+#[test]
 fn back_to_a_plain_100_percent_removes_all_four_fields() {
     let mut slow = clip(json!({})).with_speed(Keyed::Num(0.5), None);
     assert_eq!(slow.duration, Some(60));

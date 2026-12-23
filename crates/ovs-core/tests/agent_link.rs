@@ -413,6 +413,16 @@ fn who_pays_is_never_mixed() {
     assert_eq!(provider["base_url"], "https://api.openai.com/v1");
 }
 
+/// The time a tool call may take that the person set in Codex's own settings goes before OVS's.
+#[test]
+fn codex_keeps_the_persons_own_tool_time() {
+    let mut l = CodexLink::new(open(None), true).tool_timeout(Some(1200.0));
+    let id = l.open()[0]["id"].clone();
+    let sent = l.receive(&json!({ "id": id, "result": {} })).send;
+    let ovs = &sent.last().unwrap()["params"]["config"]["mcp_servers.ovs"];
+    assert_eq!(ovs["tool_timeout_sec"], 1200.0);
+}
+
 fn codex_working() -> CodexLink {
     let mut l = CodexLink::new(open(None), false);
     let id = l.open()[0]["id"].clone();
@@ -426,6 +436,8 @@ fn codex_working() -> CodexLink {
     assert_eq!(p["approvalPolicy"], "on-request");
     assert_eq!(p["sandbox"], "workspace-write");
     assert_eq!(p["approvalsReviewer"], "user", "the person answers");
+    // Codex would end a tool call after 60 seconds.
+    assert_eq!(p["config"]["mcp_servers.ovs"]["tool_timeout_sec"], 600.0);
     assert!(p.get("modelProvider").is_none());
     let e = events(
         &mut l,
@@ -1009,7 +1021,7 @@ async fn a_missing_refused_or_old_program_is_said_with_the_way_out_and_nothing_s
             let path = (kind == "refused").then_some("C:/x.exe");
             assert_eq!(
                 s["problem"],
-                json!({ "kind": kind, "reason": reason, "path": path, "agent": maker.command(), "installUrl": maker.install_url() })
+                json!({ "kind": kind, "reason": reason, "path": path, "agent": maker.command(), "installUrl": problem.page(maker) })
             );
             assert_eq!(c.agent.spawned(), 0);
         }
@@ -1117,7 +1129,10 @@ fn the_sign_in_state_is_read_from_what_the_programs_say() {
         (SignedIn, Some("key"))
     );
     assert_eq!(
-        codex_sign_in(false, "WARNING: x\nNot logged in\n"),
+        codex_sign_in(
+            false,
+            &format!("WARNING: {}\nNot logged in\n", "x".repeat(500))
+        ),
         (SignedOut, None)
     );
     assert_eq!(codex_sign_in(false, "panic"), (Unknown, None));

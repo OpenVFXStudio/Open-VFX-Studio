@@ -876,6 +876,7 @@ pub fn build_with(
             lock: None,
         },
         files: vec![base(shared.iter().map(|(f, _)| f.to_string()).collect())],
+        releases: Vec::new(),
         inputs: inputs(p.task),
         output: task.to_string(),
         family: Some(id.clone()),

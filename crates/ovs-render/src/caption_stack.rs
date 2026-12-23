@@ -41,13 +41,16 @@ pub struct StackLine {
 }
 
 impl StackLine {
-    fn of(l: &Layer, look: Option<&CaptionLook>) -> StackLine {
+    /// `size`: the project's picture; where a new track's words stand in it is nobody's own choice.
+    fn of(l: &Layer, look: Option<&CaptionLook>, size: (i64, i64)) -> StackLine {
+        let place = look.and_then(|k| k.place).unwrap_or(CaptionPlace::Bottom);
         let moved = |v: Option<i64>| v.unwrap_or(0) != 0;
+        let fresh = CaptionLook::fresh_dy(place, size.0, size.1);
         StackLine {
             start: l.start,
             end: l.end,
-            place: look.and_then(|k| k.place).unwrap_or(CaptionPlace::Bottom),
-            fixed: look.is_some_and(|k| moved(k.dx) || moved(k.dy)),
+            place,
+            fixed: look.is_some_and(|k| moved(k.dx) || (moved(k.dy) && k.dy != Some(fresh))),
         }
     }
 }
@@ -187,19 +190,20 @@ impl CaptionStack {
         let mut lines = resolve_timeline(state, seq_id, whole, "")?;
         lines.retain(|l| l.kind == LayerKind::Caption);
         wrap_plain(&mut lines, sizes);
-        let under = stack_under(&Self::seen(&lines, state.project.height));
-        Ok(CaptionStack {
-            lines,
-            under,
-            size: (state.project.width, state.project.height),
-        })
+        let frame = state.frame_of(seq_id);
+        let size = (frame.width, frame.height);
+        let under = stack_under(&Self::seen(&lines, size));
+        Ok(CaptionStack { lines, under, size })
     }
 
-    fn seen(lines: &[Layer], height: i64) -> Vec<StackLine> {
+    fn seen(lines: &[Layer], size: (i64, i64)) -> Vec<StackLine> {
         // The look a wide caption without one is wrapped with has its place from us, not from a person.
-        let plain = plain_look(height as u32);
+        let plain = plain_look(size.1 as u32);
         let look = |l| text_of(l).and_then(|(_, k)| k).filter(|k| **k != plain);
-        lines.iter().map(|l| StackLine::of(l, look(l))).collect()
+        lines
+            .iter()
+            .map(|l| StackLine::of(l, look(l), size))
+            .collect()
     }
 
     fn at(&self, l: &Layer) -> Option<usize> {
@@ -246,7 +250,7 @@ impl CaptionStack {
         let boxes: Vec<_> = self.lines.iter().map(measured).collect();
         Shifts {
             stack: self,
-            by: stack_shifts(&Self::seen(&self.lines, self.size.1), &boxes, self.size.1),
+            by: stack_shifts(&Self::seen(&self.lines, self.size), &boxes, self.size.1),
         }
     }
 }

@@ -70,6 +70,19 @@ describe('the export dialog', () => {
     expect(names).toEqual(['h264', 'prores', 'gif', 'wav', 'm4a'])
   })
 
+  it('says at once that the picture is too small for H.265, and stays open', async () => {
+    const onClose = vi.fn()
+    render(<RenderDialog onClose={onClose} />)
+    fireEvent.click(await screen.findByRole('radio', { name: 'MP4 (H.265)' }))
+    const error = { code: 'H265TooSmall', message: "64x36 is too small for H.265 on this PC's graphics card; export as h264 instead" }
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error }), { status: 409 }))
+    const showToast = vi.fn()
+    useStudio.setState({ showToast })
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('The picture is too small for H.265. Export as plain MP4 (H.264) instead.'))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('a name the user gave keeps its name and gets the ending', () => {
     render(<RenderDialog onClose={() => {}} />)
     fireEvent.change(screen.getByLabelText('Save to'), { target: { value: 'D:/a/cut v1.2.mp4' } })
@@ -102,7 +115,7 @@ describe('the export dialog', () => {
     pick('YouTube')
     expect(screen.getByText('1920×1080, 16:9.')).toBeTruthy()
     pick('Shorts · Reels · TikTok')
-    expect(screen.getByText('1080×1920, 9:16. Bars above and below.')).toBeTruthy()
+    expect(screen.getByText("1080×1920, 9:16. Bars above and below. To avoid them, set the project's size to 9:16.")).toBeTruthy()
     expect(await go()).toEqual({ outFile: 'C:/v/Film-shorts.mp4', preset: 'shorts', quality: 'standard' })
   })
 

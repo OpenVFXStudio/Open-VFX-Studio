@@ -1,4 +1,4 @@
-"""Object removal (LaMa, TorchScript): the masked part of every frame is painted from its surroundings.
+"""Object removal (LaMa, its network in the recipe's adapter.py): the masked part of every frame is painted from its surroundings.
 
 Inputs: `source` (image or video), `mask` (a mask asset: white = remove; for video, timed in source seconds from
 `maskFromSec`), the source seconds `fromSec`..`toSec` at `fps`, and `dilate` (pixels the mask grows first, so no
@@ -10,29 +10,39 @@ from __future__ import annotations
 from pathlib import Path
 
 from ovs_engine import frames
-from ovs_engine.runners import test_image
+from ovs_engine.runners import own_network, test_image
 from ovs_engine.util import device
 
 
 def _load(model: dict):
-    import torch
-    from huggingface_hub import hf_hub_download
+    net = own_network(model)
+    if net is None:
+        raise RuntimeError("This recipe has no adapter.py with the model's network.")
+    return net.to(device())
 
-    if model.get("remoteCode"):
-        raise RuntimeError("LaMa runs as TorchScript and needs no code allowance")
-    path = hf_hub_download(model["repo"], "lama.pt", revision=model.get("revision"))
-    return torch.jit.load(path, map_location=device()).eval()
+
+def grown(mask, by: int):
+    """`mask` grown by `by` pixels to each side; only round its masked part, as a whole frame takes a second."""
+    from PIL import ImageFilter
+
+    box = mask.getbbox()
+    if by <= 0 or box is None:
+        return mask
+    w, h = mask.size
+    box = (max(0, box[0] - by), max(0, box[1] - by), min(w, box[2] + by), min(h, box[3] + by))
+    out = mask.copy()
+    out.paste(mask.crop(box).filter(ImageFilter.MaxFilter(2 * by + 1)), box)
+    return out
 
 
 def paint(net, image, mask, dilate: int = 8):
     """One frame: `image` RGB, `mask` L (white = remove) → RGB."""
     import numpy as np
     import torch
-    from PIL import Image, ImageFilter
+    from PIL import Image
 
-    if dilate > 0:
-        mask = mask.filter(ImageFilter.MaxFilter(2 * dilate + 1))
-    m = np.asarray(mask.convert("L"), dtype=np.float32) / 255.0
+    mask = grown(mask.convert("L"), dilate)
+    m = np.asarray(mask, dtype=np.float32) / 255.0
     if m.max() < 0.5:
         return image
     x = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0

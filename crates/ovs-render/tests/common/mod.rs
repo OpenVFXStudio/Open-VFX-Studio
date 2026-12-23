@@ -29,10 +29,13 @@ pub fn clip(id: &str, start: i64, len: i64, asset: &str) -> Item {
         sound: None,
         beats: None,
         speed_cut: None,
+        smooth: None,
         duration: None,
         transition: None,
         fade_in: None,
         fade_out: None,
+        sound_fade_in: None,
+        sound_fade_out: None,
     })
 }
 
@@ -67,6 +70,7 @@ pub fn asset(id: &str, path: &str, kind: AssetKind, has_audio: bool, proxy: Opti
         mask_from_sec: None,
         mask_to_sec: None,
         alpha: None,
+        marks: None,
     }
 }
 
@@ -104,6 +108,7 @@ pub fn empty_seq(id: &str, items: Vec<Item>) -> Sequence {
         markers: vec![],
         comments: vec![],
         master_db: None,
+        size: None,
     }
 }
 

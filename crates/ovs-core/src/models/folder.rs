@@ -1,4 +1,4 @@
-//! Where the downloads are: the weights (`hf`), which models are installed (`installed`) and the add-ons (`addons`).
+//! Where the downloads are: the weights (`hf`, and `files` from GitHub releases), which models are installed (`installed`) and the add-ons (`addons`).
 //! In the OVS home, or in a folder the person moved them to ([`super::folder_move`]). Everything that builds a path to
 //! one of them asks [`super::Paths`], which asks here; nothing else knows the place.
 //!
@@ -44,11 +44,13 @@ fn yes() -> bool {
     true
 }
 
-/// The three folders, wherever they are.
+/// The four folders, wherever they are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     /// `HF_HOME`: the Hugging Face cache, `hub/models--org--name/…`.
     pub hf: PathBuf,
+    /// `<sha256>/<name>` for each file from a GitHub release ([`super::release`]). Beside `hf`: the engine looks there.
+    pub files: PathBuf,
     /// `<id>.json` for each installed model.
     pub installed: PathBuf,
     /// `<id>/` for each add-on.
@@ -60,6 +62,7 @@ impl Layout {
     pub fn usual(home: &Path) -> Layout {
         Layout {
             hf: home.join("models").join("hf"),
+            files: home.join("models").join("files"),
             installed: home.join("models").join("installed"),
             addons: home.join("addons"),
         }
@@ -69,15 +72,17 @@ impl Layout {
     pub fn at(folder: &Path) -> Layout {
         Layout {
             hf: folder.join("hf"),
+            files: folder.join("files"),
             installed: folder.join("installed"),
             addons: folder.join("addons"),
         }
     }
 
-    /// The three with the name each has in a folder of their own.
-    pub fn parts(&self) -> [(&'static str, &Path); 3] {
+    /// The four with the name each has in a folder of their own.
+    pub fn parts(&self) -> [(&'static str, &Path); 4] {
         [
             ("hf", &self.hf),
+            ("files", &self.files),
             ("installed", &self.installed),
             ("addons", &self.addons),
         ]

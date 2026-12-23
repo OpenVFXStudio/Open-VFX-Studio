@@ -3,10 +3,16 @@
 // Strings that take numbers or names are functions, so each language can order and pluralize them its own way.
 
 import { wordsEn } from './words'
+import { pastedEn } from './pasted'
+import { reframeEn } from './reframe'
 import { spokenEn } from './spoken'
 import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
+import { pausesEn } from './pauses'
+import { timelinesEn } from './timelines'
+import { saidEn } from './said'
+import { voiceEn } from './voice'
 import { projectEn } from './project'
 import { alertsEn } from './alerts'
 import { collectionEn } from './collection'
@@ -71,6 +77,7 @@ export const en = {
     showProjectFolder: 'Show project folder',
     settings: 'Settings…',
     keyboardShortcuts: 'Keyboard shortcuts',
+    report: 'Report a problem',
   },
 
   shortcuts: {
@@ -95,7 +102,7 @@ export const en = {
     zoomKeys: (mod: string) => `${mod}scroll`,
     close: 'Close',
     /** The list's groups. */
-    groups: { app: 'App', play: 'Playback', tools: 'Tools', edit: 'Edit', clip: 'Clip', marks: 'Markers and range', view: 'View' } as Record<'app' | 'play' | 'tools' | 'edit' | 'clip' | 'marks' | 'view', string>,
+    groups: { app: 'App', play: 'Playback', tools: 'Tools', edit: 'Edit', clip: 'Clip', marks: 'Markers and range', source: 'File in the viewer', view: 'View' } as Record<'app' | 'play' | 'tools' | 'edit' | 'clip' | 'marks' | 'source' | 'view', string>,
   },
 
   /** The timeline's commands (timeline/commands.ts), as the menus, the tooltips and the list of shortcuts name them. */
@@ -110,6 +117,9 @@ export const en = {
     closeGaps: 'Close gaps automatically',
     prevCut: 'Previous cut',
     nextCut: 'Next cut',
+    goStart: 'Go to the start',
+    goEnd: 'Go to the end',
+    chooseHere: 'Select the clip at the playhead',
     loop: 'Loop',
     cut: 'Cut',
     copy: 'Copy',
@@ -119,6 +129,10 @@ export const en = {
     deleteClose: 'Delete and close the gap',
     selectAll: 'Select all',
     split: 'Split at playhead',
+    trimBefore: 'Trim start to playhead',
+    trimAfter: 'Trim end to playhead',
+    freezeFrame: 'Freeze frame',
+    saveFrame: 'Save frame',
     transition: 'Add the default transition',
     detach: 'Detach sound',
     link: 'Link',
@@ -134,6 +148,11 @@ export const en = {
     rangeIn: 'Set in point',
     rangeOut: 'Set out point',
     clearRange: 'Clear in and out',
+    sourceIn: 'Mark in',
+    sourceOut: 'Mark out',
+    sourceClear: 'Clear marks',
+    insert: 'Insert',
+    overwrite: 'Overwrite',
     mixer: 'Mixer',
     graph: 'Keyframe graph',
     adjustment: 'Add an adjustment clip above',
@@ -203,7 +222,6 @@ export const en = {
     check: 'Check',
     invalidSignIn: 'Hugging Face no longer accepts this sign-in.',
     invalidToken: 'Hugging Face no longer accepts this token.',
-    signInAgain: 'Sign in again',
     pasteNewToken: 'Replace token',
     signInFailed: 'Signing in did not work. Try again.',
     signInErrors: {
@@ -409,8 +427,10 @@ export const en = {
     saving: 'Saving…',
     closePanel: (name: string) => `Close ${name}`,
     tabs: { video: 'Video', effects: 'Effects', colour: 'Colour', sound: 'Sound', speed: 'Speed' },
-    kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Sequence', blur: 'Hidden area', adjustment: 'Adjustment clip' },
+    kind: { video: 'Video', audio: 'Audio', image: 'Image', scene: 'Graphics', caption: 'Caption', sequence: 'Timeline', blur: 'Hidden area', adjustment: 'Adjustment clip' },
     moreSelected: (n: number) => `${n} more selected`,
+    /** Several are selected, and what the inspector changes is this one alone. */
+    onlyThis: 'Only this one changes',
     nothingToSet: 'Nothing to change here.',
     project: 'Project',
     projectName: 'Name',
@@ -426,6 +446,10 @@ export const en = {
   words: wordsEn,
   /** The word being said in a caption (spoken.ts). */
   spoken: spokenEn,
+  /** Paste settings (pasted.ts). */
+  pasted: pastedEn,
+  /** Reframe (reframe.ts). */
+  reframe: reframeEn,
 
   tabs: { media: 'Media', generate: 'Generate', captions: 'Captions', vfx: 'VFX', agent: 'Agent', comments: 'Comments', history: 'History', jobs: 'Jobs' },
 
@@ -514,6 +538,8 @@ export const en = {
     places: { project: 'Same as the project', youtube: 'YouTube', shorts: 'Shorts · Reels · TikTok', instagram: 'Instagram post' },
     placeSize: (w: number, h: number, shape: string) => `${w}×${h}, ${shape}.`,
     bars: { sides: 'Bars left and right.', top: 'Bars above and below.' },
+    /** After either: the project's size is changed in the inspector while nothing is selected. */
+    noBars: (shape: string) => `To avoid them, set the project's size to ${shape}.`,
     alpha: 'Transparent background',
     sizeAbout: (size: string) => `About ${size}.`,
     sizeMost: (size: string) => `Up to ${size}.`,
@@ -548,9 +574,8 @@ export const en = {
     done: 'Added to Media.',
     doneCaptions: (n: number) => `${s(n, 'caption', 'captions')} added to the timeline.`,
     keptInProject: (name: string) => `Made for ${name}, which isn't open: it's added to ${name}'s media when you open it.`,
-    failed: 'It did not work:',
     empty: 'No models found.',
-    noneInstalled: 'No models yet.',
+    noneInstalled: 'No models yet. With one, you make images, video and sound from words.',
     /** Next to a Generate button that is shut: why. */
     why: {
       field: (label: string) => `${label} is empty.`,
@@ -650,7 +675,6 @@ export const en = {
     loadFailed: 'Could not read the map.',
     busy: 'This map is being changed. Try again when that is done.',
     saving: 'Drawing the new map…',
-    failed: 'It did not work:',
     /** The open map was changed from outside while the person had edits of their own. */
     changed: 'This map was changed meanwhile.',
     loadNew: 'Load',
@@ -765,6 +789,14 @@ export const en = {
     speedSection: 'Speed',
     speed: 'Speed',
     reverse: 'Reverse',
+    /** The frames in between of a slowed clip (panels/SmoothRow.tsx). `plain`: it is smooth, but this preview does not show it. */
+    smooth: {
+      title: 'Smooth',
+      hint: 'Makes the frames in between, so slow motion does not stutter.',
+      notYet: 'The frames for this speed are not made yet, so it still stutters.',
+      plain: 'With a mask or steadying it stutters here only. The exported video is smooth.',
+      exportNotYet: 'A smooth clip does not have all its frames yet. Switch Smooth off and on again in its Speed tab.',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name: string) => `Add a key: ${name}`,
     removeKey: (name: string) => `Remove the key: ${name}`,
@@ -868,7 +900,7 @@ export const en = {
     describeAny: 'Make a new effect: ',
     search: 'Search effects',
     addOne: (name: string) => `Add effect: ${name}`,
-    selectFirst: 'Select a video or image clip first.',
+    selectFirst: 'Select a video or image clip, or drag an effect onto one.',
     about: { shake: 'The picture shakes, then settles', zoomPunch: 'A quick zoom in and back', pushIn: 'A slow zoom over the clip', flash: 'A flash of light' },
     /** Under a page effect whose file is not in the project, or whose header cannot be read. */
     pageMissing: 'Effect page not found',
@@ -922,10 +954,24 @@ export const en = {
     replaceBg: 'Replace background',
     noBackgrounds: 'No pictures or videos to put behind it yet.',
     removeObject: 'Remove object',
+    /** The model that does a tool's job: beside a choice of several, or its name alone. */
+    model: 'Model',
+    modelIs: (name: string) => `Model: ${name}`,
     removeNone: 'Select the object first.',
     removePicked: 'Removes the subject you picked.',
     removeFound: (n: number) => `Removes found object ${n}.`,
     makeBg: 'Generate',
+    /** A clip's picture drawn larger by a model. */
+    upscale: {
+      title: 'Picture quality',
+      go: 'Upscale',
+      size: 'New size',
+      project: 'Project size',
+      hint: 'Draws finer detail. Compare small faces with the original.',
+      enough: 'This clip has enough pixels where it stands.',
+      seeThrough: 'A file with see-through parts cannot be upscaled.',
+      tooLarge: 'This picture is too large to be made larger.',
+    },
     offer: (by: string) => `A mask made by ${by} is ready for this clip.`,
     applyOffer: 'Apply mask',
     dismiss: 'Dismiss',
@@ -965,6 +1011,21 @@ export const en = {
     packageCode: 'Its code runs only inside your scenes.',
   },
 
+  /** Subtitle files (subtitles/). */
+  subtitles: {
+    bringIn: 'Import subtitles…',
+    /** The same on a button in the empty Captions panel. */
+    fromFile: 'Import file',
+    save: 'Save as subtitles…',
+    saved: (name: string) => `Saved ${name}.`,
+    /** The tick in the export window: a file beside the video. */
+    beside: 'Subtitle file (.srt)',
+    /** The question about a file from before Unicode (ReadAsDialog). */
+    old: 'This is an older file, so OVS guessed its letters. If these lines look wrong, choose another.',
+    readAs: 'Read as',
+    letters: { korean: 'Korean', japanese: 'Japanese', chinese: 'Chinese (Simplified)', 'chinese-traditional': 'Chinese (Traditional)', western: 'Western European' },
+    add: 'Add',
+  },
   drop: {
     noProject: 'Open or make a project first, then drop your files in.',
   },
@@ -1060,6 +1121,8 @@ export const en = {
     remove: 'Remove',
     /** Asked before Remove. `agentMade`: its code goes too, and is nowhere else. */
     removeAsk: (name: string, agentMade: boolean) => `Remove ${name} from this computer?${agentMade ? " Your agent made it, so it can't be downloaded again." : ''}`,
+    /** The same for a model OVS has taken back from the collection since. */
+    removeTakenBackAsk: (name: string) => `Remove ${name} from this computer? OVS took it back, so it can't be installed again.`,
     installing: (percent: number) => `Installing · ${percent}%`,
     verifiedBadge: 'Verified',
     downloads: (n: number) => `${n.toLocaleString('en')} downloads`,
@@ -1073,7 +1136,7 @@ export const en = {
     refreshed: (n: number) => `The verified list is up to date (${s(n, 'model', 'models')}).`,
     hfMissing: (n: number) => `${s(n, 'result', 'results')} from Hugging Face could not be read.`,
     searching: 'Searching Hugging Face…',
-    smokeFailed: (why: string) => `Its first try on this PC failed: ${why}`,
+    firstTryFailed: 'Its first try on this PC failed.',
     decoderHalf: 'Adds noise: its decoder runs in half precision. Ask your agent for float32.',
     olderRules: 'Made with older model rules. Missing:',
     updateWithAgent: 'Update',
@@ -1158,7 +1221,6 @@ export const en = {
       platform: (p: WhyParams) => `OVS does not run it on this PC's GPU yet (${p.platform}).`,
       notStandard: () => 'It is not a standard diffusers repository.',
     },
-    trialFailed: (why: string) => `Its first try on this PC failed: ${why}`,
     // What the core refuses an install or a removal with, said in the user's language (the core's own words are English).
     refused: {
       UnsupportedHere: "OVS can't run this model on this PC.",
@@ -1182,6 +1244,8 @@ export const en = {
     addAtEnd: 'Add after the last clip',
     /** The tile's tooltip. */
     howToAdd: 'Double-click: add at the playhead',
+    /** A file in the viewer, in place of the timeline (source/SourceViewer.tsx). `take`: what of it goes on the timeline; `marks`: the edit's name in History. */
+    source: { timeline: 'Timeline', back: 'Back to the timeline', take: 'What to take', picture: 'Picture', sound: 'Sound', place: 'Place in the file', marks: 'Mark part of a file', cannotPlay: 'This file cannot be played here.' },
     search: 'Search media',
     /** The kinds to show, as a group. */
     show: 'Show',
@@ -1231,7 +1295,7 @@ export const en = {
     replaceTitle: 'Replace a file',
     whereIs: (name: string) => `Where is ${name} now? The whole path`,
     next: 'Next',
-    use: 'Use this file',
+    use: 'Use file',
     notTheSame: 'This file is not the same:',
     differs: {
       length: (was: string, now: string) => `Its length is ${now}, not ${was}.`,
@@ -1305,7 +1369,7 @@ export const en = {
       change: 'Edit prompt',
       more: 'Similar',
       title: 'Recipe',
-      back: 'Back to Media',
+      back: 'Back',
       model: 'Model',
       parts: 'Versions',
       addons: 'Add-ons',
@@ -1552,7 +1616,7 @@ export const en = {
     usedBy: (n: number) => `Used by this project · version ${n}`,
     updateTo: (n: number) => `Update to version ${n}`,
     useHere: 'Use',
-    useThisVersion: 'Use this version',
+    useThisVersion: 'Use version',
     stopUsing: 'Stop using',
     deletedPin: (name: string) => `This project used the style ${name}, which was deleted.`,
     /** The card's ⋯ button and its menu. */
@@ -1660,6 +1724,8 @@ export const en = {
     crashed: 'OVS closed unexpectedly. Your edits are saved.',
     unfinished: 'Some work stopped last time. Your edits are saved.',
     restored: 'A damaged project file was put back.',
+    cutSave: 'A save was cut off.',
+    cutSaveCheck: 'Check your last edits: some may be missing.',
     restoredLastSave: (file: string) => `${file} was damaged. It is back with every edit.`,
     restoredLastOpened: (file: string) => `${file} was damaged. It is back as it was when last opened; later edits are lost.`,
     showDamaged: 'Show file',
@@ -1735,6 +1801,7 @@ export const en = {
       move_item: 'Move a clip',
       trim_item: 'Trim a clip',
       split_item: 'Split a clip',
+      save_frame: 'Save a frame as a picture',
       delete_item: 'Delete a clip',
       move_items: 'Move clips together',
       ripple_delete: 'Delete clips and close the gap',
@@ -1751,15 +1818,18 @@ export const en = {
       set_master: 'Change the master level',
       set_sound: 'Change how clips sound',
       remove_noise: 'Remove noise',
+      edit_timelines: 'Edit timelines',
       set_ducking: 'Make music quieter under speech',
       mark_beats: 'Mark the beats of the music',
       measure_loudness: 'Measure the loudness',
+      find_pauses: 'Find the pauses in the speech',
       set_loudness: 'Set the export loudness',
       set_transform: 'Change position or size',
       set_keys: 'Set keys',
       set_speed: 'Change speed',
       set_grade: 'Change colour',
-      copy_grade: 'Copy colour to clips',
+      copy_settings: 'Copy settings to clips',
+      replace_clip: "Replace a clip's file",
       match_grade: 'Match colour',
       add_lut: 'Add a LUT',
       list_luts: 'List the LUTs',
@@ -1777,6 +1847,7 @@ export const en = {
       set_shape_masks: 'Draw masks',
       set_steady: 'Steady a clip',
       track_object: 'Follow an object',
+      reframe: 'Keep a person in the frame',
       set_blur: 'Change a blurred area',
       add_marker: 'Add a marker',
       set_marker: 'Change a marker',
@@ -1790,6 +1861,7 @@ export const en = {
       cancel_job: 'Cancel its own job',
       export_queue: 'Look after the export queue',
       export_otio: 'Export for another editor',
+      export_captions: 'Save the captions as a file',
       list_models: 'Look at the models',
       find_models: 'Look for models',
       install_model: 'Install a model',
@@ -1825,6 +1897,7 @@ export const en = {
       subject_on_top: 'Put the subject on top',
       replace_background: 'Replace the background',
       remove_object: 'Remove an object',
+      upscale_clip: 'Upscale a clip',
       run_chain: 'Run steps in order',
       get_status: 'Check what OVS is doing',
       list_projects: 'List recent projects',
@@ -1860,8 +1933,8 @@ export const en = {
     stopped: 'Stop',
     dontAllow: 'Deny',
     signInTitle: (agent: string) => `Sign in to ${agent}`,
-    signInCodex: 'Once, with your ChatGPT account.',
-    signInClaude: 'Once, with your Claude account. Your plan covers it.',
+    signInCodex: 'Once, with your ChatGPT account. How much you can use depends on your plan.',
+    signInClaude: 'Once, with your Claude account. Claude Code needs a paid plan.',
     finishInBrowser: 'Finish signing in with your browser.',
     useKeyInstead: 'Use API key',
     apiKey: 'API key',
@@ -1898,7 +1971,7 @@ export const en = {
       missing: {
         state: 'Not installed',
         title: (agent: string) => `${agent} is not on this computer`,
-        what: 'Install it, then send your message again.',
+        what: 'This agent edits your video as you ask. Install it, then send your message.',
       },
       refused: {
         state: 'Not started',
@@ -1908,11 +1981,13 @@ export const en = {
       tooOld: {
         state: 'Too old',
         title: (agent: string) => `This ${agent} is too old for OVS`,
-        what: 'Update it, then send your message again.',
+        what: 'Update it, then send your message.',
       },
       install: 'Install',
       update: 'Update',
       page: "Opens the maker's page in your browser",
+      /** Under Install, when the other agent is on this computer. */
+      takeOther: (agent: string) => `Use ${agent}`,
     },
     stopsWork: (agent: string) => `${agent} is working. Changing this stops it.`,
     stopAndChange: 'Change',
@@ -2000,14 +2075,15 @@ export const en = {
       addComment: 'Add comment',
       addItem: 'Add to timeline',
       addMarker: 'Add marker',
-      addSequence: 'Add sequence',
+      addSequence: 'New timeline',
       addTrack: 'Add track',
       deleteItem: 'Delete',
       moveItem: 'Move',
       removeAsset: 'Remove media',
       removeComment: 'Remove comment',
       removeMarker: 'Remove marker',
-      removeSequence: 'Remove sequence',
+      removeSequence: 'Delete timeline',
+      setSequence: 'Rename timeline',
       removeTrack: 'Remove track',
       moveTrack: 'Move track',
       setMarker: 'Change marker',
@@ -2087,9 +2163,12 @@ export const en = {
       technique: (s: string) => `Technique: ${s}`,
       'vfx-mask': (s: string) => `Mask: ${s}`,
       'vfx-remove': (s: string) => `Remove object: ${s}`,
+      'vfx-upscale': (s: string) => `Upscale: ${s}`,
+      /** With a model, and with the file's own frames alone. */
+      smooth: (s: string) => `Smooth slow motion: ${s}`,
+      'smooth-own': (s: string) => `Smooth slow motion: ${s}`,
       'vfx-find': (s: string) => `Find: ${s}`,
       'vfx-preview': (s: string) => `Mask preview: ${s}`,
-      install: (s: string) => `Download ${s}`,
       chain: (s: string) => `Chain: ${s}`,
       'export-otio': (s: string) => `Export OTIO: ${s}`,
       ...trackJobsEn,
@@ -2099,6 +2178,8 @@ export const en = {
     secondsLeft: (n: number) => `${n}s left`,
     about: (n: number) => (n >= 90 ? `about ${Math.round(n / 60)} min` : `about ${Math.round(n)} s`),
     step: { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped', notRun: 'Not run' },
+    /** An export that could not be made as loud as chosen. */
+    quieter: (db: number): string => `About ${db} dB quieter than chosen: loud moments leave no more room`,
     cancelled: 'Cancelled',
     cancel: 'Cancel',
     showInFolder: 'Open folder',
@@ -2140,6 +2221,8 @@ export const en = {
     nextFrame: 'Next frame',
     /** The loop button: what it repeats. */
     loopAll: 'Loop the whole video',
+    /** How fast the preview plays (the choice beside Play). */
+    speed: 'Playback speed',
     loopRange: 'Loop the range',
     volume: 'Volume',
     mute: 'Mute',
@@ -2222,9 +2305,21 @@ export const en = {
     },
   },
 
+  /** The chapter markers as YouTube takes them (timeline/CopyChapters.tsx), and what is still missing. */
+  chapters: {
+    copy: 'Copy chapters',
+    few: 'YouTube needs three chapters or more.',
+    first: 'YouTube needs a chapter at 00:00.',
+    name: (at: string) => `The chapter at ${at} needs a name.`,
+    short: (at: string) => `The chapter at ${at} is under 10 seconds, too short for YouTube.`,
+  },
   cuts: cutsEn,
   filters: filtersEn,
   noise: noiseEn,
+  timelines: timelinesEn,
+  voice: voiceEn,
+  said: saidEn,
+  pauses: pausesEn,
   projectSettings: projectEn,
   ...alertsEn,
   ...collectionEn,
@@ -2267,6 +2362,8 @@ export const en = {
     noPlace: (name: string) => `No more room: the next clip on track ${name} is right there.`,
     splitNotHere: 'Put the playhead on the selected clip to split it.',
     splitNothing: 'There is nothing to split at the playhead.',
+    noClipHere: 'There is no clip at the playhead.',
+    noGapHere: 'Choose a clip to delete, or put the playhead in a gap.',
     /** The bar over the timeline: what the tool in hand does, and the zoom. */
     toolbar: 'Timeline tools',
     hint: {
@@ -2297,7 +2394,7 @@ export const en = {
     groupLabel: (name: string, n: number) => `Group ${name}: ${s(n, 'track', 'tracks')}`,
     trackCount: (n: number) => s(n, 'track', 'tracks'),
     /** Tracks the core makes and names in English (timeline/rows.ts, trackName); their name in the project stays. */
-    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
+    made: { behindSubject: 'Behind subject', subject: 'Subject', background: 'Background', backgroundBlur: 'Background blur', screen: 'Screen', screenSound: 'Screen sound', webcam: 'Webcam', mic: 'Mic' },
     openGroup: (name: string) => `Open group ${name}`,
     closeGroup: (name: string) => `Close group ${name}`,
     open: 'Open',
@@ -2365,7 +2462,7 @@ export const en = {
       track: (n: number) => s(n, 'track', 'tracks'),
       comment: (n: number) => s(n, 'comment', 'comments'),
       marker: (n: number) => s(n, 'marker', 'markers'),
-      sequence: (n: number) => s(n, 'sequence', 'sequences'),
+      sequence: (n: number) => s(n, 'timeline', 'timelines'),
       asset: (n: number) => s(n, 'asset', 'assets'),
     },
     /** "a", "a and b", "a, b and c". */
@@ -2412,7 +2509,7 @@ export const en = {
     devOnlyWith: (v: string) => `Updates work in the installed app. This is version ${v}.`,
     section: 'Updates',
     auto: 'Check for updates automatically',
-    autoHint: 'Asks before installing.',
+    autoHint: 'A new version is installed when you close OVS.',
     beta: 'Get beta versions',
     betaHint: 'New features early, with rough edges.',
     version: (v: string) => `Installed version: ${v}`,
@@ -2504,6 +2601,7 @@ export const en = {
     /** An npm package for a scene, asked for from Git or a web address (crates/ovs-core/src/scene_packages.cjs). */
     notFromNpm: (name: string) => `“${name}” was left out and nothing was installed: it comes from Git or a web address, not from npm, and such a package can run programs on this PC while it is installed.`,
     needsModel: (model: string, gb: string) => `This needs a model that is not installed yet: ${model} (${gb} download).`,
+    noPackage: (list: string) => `The code needs a Python package that OVS does not have: ${list}. Ask your agent to write it without.`,
     diskFull: 'The disk is full. Free some space, then try again.',
     gpuMemory: 'The graphics card ran out of memory. Close other apps that use it, then try again.',
     noAccess: 'Windows did not let OVS use a file or folder. Another app may have it open: close it there and try again.',
@@ -2513,6 +2611,7 @@ export const en = {
       StaleVersion: 'This was changed meanwhile. You see the latest now: try again.',
       Overlap: 'Something is already in that place. Choose a free one.',
       NoProject: 'No project is open. Open one first.',
+      ProjectNewer: 'This project was made with a newer OVS. Update OVS to open it.',
       ProjectChanged: 'Another project was opened meanwhile, so nothing was done.',
       AgentWorking: 'The agent is working. Wait until it is done or stop it, then try again.',
       NotInControl: 'Another agent is editing this project. Answer its question in the agent window first.',
@@ -2525,6 +2624,11 @@ export const en = {
       /** ffmpeg or Chrome: a damaged installation, or OVS built from source. */
       MissingTool: 'A part of OVS is missing on this computer. Install Open VFX Studio again.',
       /** Nothing here makes H.264 (Windows N and KN). */
+      NoSubtitles: 'That file has no subtitles OVS can read. It takes SRT and WebVTT.',
+      NothingThere: 'There is no picture there: the video ends before it.',
+      NothingToHold: 'Only a video clip at the playhead can stand still.',
+      OldLetters: 'That file is not in Unicode. Save it as UTF-8, then import it again.',
+      NoCaptions: 'There are no captions there.',
       NoEncoder: "This Windows cannot make MP4 video. Add Microsoft's free Media Feature Pack in Windows Settings › Optional features, then restart the computer.",
       NeedsModel: 'This needs a model that is not installed. Install it in the model library.',
       ModelNotInstalled: 'This needs a model that is not installed. Install it in the model library.',
@@ -2534,6 +2638,7 @@ export const en = {
       UnknownAsset: 'That file is not in this project any more.',
       InUse: 'The video still uses it, so nothing was removed. Take it off the timeline first.',
       NoH265: 'This PC has no graphics card that can make H.265. Export as plain MP4 (H.264) instead.',
+      H265TooSmall: 'The picture is too small for H.265. Export as plain MP4 (H.264) instead.',
       OtherKind: 'That file is of another kind. Choose a video for a video, a sound for a sound.',
       Unauthorized: 'This window lost its connection to OVS. Close OVS and open it again.',
     },

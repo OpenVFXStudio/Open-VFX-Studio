@@ -1,5 +1,5 @@
 // 繁體中文（台灣）: Generate, the control map editor, the keyframe graph, and what the inspector changes.
-import type { Messages } from '../waiting'
+import type { Messages } from '../en'
 import { F, gb } from './parts'
 
 export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx'> = {
@@ -29,9 +29,8 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     done: '已加入媒體。',
     doneCaptions: (n) => `已在時間軸加入 ${n} 行字幕。`,
     keptInProject: (name) => `這是為「${name}」生成的，但專案沒有開啟。開啟「${name}」時會加入它的媒體。`,
-    failed: '沒有成功：',
     empty: '找不到模型。',
-    noneInstalled: '還沒有模型。',
+    noneInstalled: '還沒有模型。有了模型，就能用文字產生圖片、影片和聲音。',
     why: {
       field: (label) => `「${label}」是空的。`,
       guide: (kind, why) => `${kind}：${why}`,
@@ -120,7 +119,6 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     loadFailed: '無法讀取控制圖。',
     busy: '這張控制圖正在變更中。請等它完成後再試。',
     saving: '正在繪製新的控制圖…',
-    failed: '沒有成功：',
     changed: '這張控制圖剛才在別處變更過。',
     loadNew: '載入',
     discard: '要捨棄姿勢的變更嗎？',
@@ -225,6 +223,13 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     speedSection: '速度',
     speed: '速度',
     reverse: '倒放',
+    smooth: {
+      title: '流暢',
+      hint: '產生中間的影格，讓慢動作不再卡頓。',
+      notYet: '這個速度需要的影格還沒產生，所以看起來仍會卡頓。',
+      plain: '有遮罩或穩定畫面時，只有這裡看起來卡頓，匯出的影片是流暢的。',
+      exportNotYet: '有個開啟「流暢」的片段還缺少一些影格。請在它的「速度」裡關掉「流暢」，再重新開啟。',
+    },
     unit: { px: 'px', percent: '%', degrees: '°', db: 'dB' },
     addKey: (name) => `加入關鍵影格：${name}`,
     removeKey: (name) => `移除關鍵影格：${name}`,
@@ -319,7 +324,7 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     describeAny: '製作一個新特效：',
     search: '搜尋特效',
     addOne: (name) => `加入特效：${name}`,
-    selectFirst: '請先選取影片或圖片片段。',
+    selectFirst: '請選取影片或圖片片段，或將效果拖曳到片段上。',
     about: { shake: '畫面晃動後恢復穩定', zoomPunch: '快速推近再彈回', pushIn: '在整個片段中慢慢推近', flash: '一道閃光' },
     pageMissing: '找不到特效頁面',
     pageError: '特效頁面有錯誤',
@@ -370,10 +375,22 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     replaceBg: '更換背景',
     noBackgrounds: '還沒有可以放在後面的圖片或影片。',
     removeObject: '移除物件',
+    model: '模型',
+    modelIs: (name) => `模型：${name}`,
     removeNone: '請先選取物件。',
     removePicked: '移除你選取的主體。',
     removeFound: (n) => `移除找到的物件 ${n}。`,
     makeBg: '生成',
+    upscale: {
+      title: '畫質',
+      go: '提升畫質',
+      size: '新尺寸',
+      project: '專案尺寸',
+      hint: '會畫出更細的細節。請把小的人臉與原片比較。',
+      enough: '此片段在目前大小下像素已經足夠。',
+      seeThrough: '有透明部分的檔案無法提升畫質。',
+      tooLarge: '此畫面太大，無法再放大。',
+    },
     offer: (by) => `${by} 為這個片段製作的遮罩已準備好。`,
     applyOffer: '套用遮罩',
     dismiss: '關閉',

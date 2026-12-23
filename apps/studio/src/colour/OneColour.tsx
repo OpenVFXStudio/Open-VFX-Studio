@@ -1,12 +1,14 @@
 // "One colour only": what the clip's colour changes, kept to the parts of the picture near one colour (@ovs/project
 // pick.ts). The colour is picked on the picture (cut/CutTools.tsx, the chroma key's eyedropper).
 import { useEffect } from 'react'
+import { valueAt } from '@ovs/project/keys'
 import { PICK_DEFAULTS, PICK_KEYS } from '@ovs/project/pick'
 import { setTool, useCut } from '../cut/state'
 import { useT } from '../i18n'
 import { ColourField } from '../panels/ColourField'
 import { KeyedRow } from '../panels/KeyedRow'
-import { useColourClip } from './clip'
+import { differs } from '../workspace/together'
+import { colours, useColourClip } from './clip'
 import { clearPatch, isPlain } from './edit'
 import { showPicked, useColourLive } from './live'
 import { ResetButton } from './ResetButton'
@@ -58,7 +60,7 @@ export function OneColour() {
             disabled={c.held}
             onClick={() => {
               showPicked(null)
-              c.send(clearPatch(color, PICK_KEYS))
+              c.send(clearPatch(color, PICK_KEYS, colours(c)), { how: 'clear' })
             }}
           />
         )}
@@ -70,6 +72,7 @@ export function OneColour() {
             id={key}
             label={m.cut[name]}
             keyed={color[key] ?? PICK_DEFAULTS[name]}
+            mixed={differs(valueAt(color[key] ?? PICK_DEFAULTS[name], c.keyFrame), c.others, 'color', key, c.playhead)}
             keyFrame={c.keyFrame}
             range={c.range}
             onItem={c.onItem}
@@ -82,7 +85,7 @@ export function OneColour() {
             timelineOf={c.timelineOf}
             playhead={c.playhead}
             onJump={c.jump}
-            onChange={(next) => c.send({ [key]: next })}
+            onChange={(next, change) => c.send({ [key]: next }, change)}
           />
         ))}
       {on && isPlain(color) && <p className="colour-hint">{t.next}</p>}

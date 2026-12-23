@@ -11,6 +11,9 @@ export const ja: ShellWords = {
     findMedia: 'ファイルの現在の場所',
     addonFile: 'LoRA ファイルを追加',
     addonFilter: 'LoRA ファイル (.safetensors)',
+    subtitleFile: '字幕ファイルを読み込む',
+    subtitlesTo: '字幕ファイルとして保存',
+    subtitleFilter: '字幕 (.srt, .vtt)',
     lutFile: 'LUT を追加',
     lutFilter: 'LUT ファイル (.cube)',
     mediaFilter: '動画、オーディオ、画像',
@@ -74,7 +77,7 @@ export const ja: ShellWords = {
   },
   installer: {
     deleteModels: 'Open VFX Studio がダウンロードした AI モデルと、モデル用の Python も削除しますか？',
-    deleteMade: 'エージェントがこの PC のモデル用に作ったものも削除しますか？もう一度ダウンロードすることはできません。',
+    deleteMade: 'エージェントがモデル用に作ったものと、自分のファイルから追加したアドオンも削除しますか？もう一度ダウンロードすることはできません。',
     modelsStayed: '次のものは削除されていません:',
   },
 }

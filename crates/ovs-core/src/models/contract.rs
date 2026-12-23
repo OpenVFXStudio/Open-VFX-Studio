@@ -2,9 +2,9 @@
 //! installed recipe has it does the work (the user's agent makes one with `write_model`). What such a model is given and
 //! what it must give back is fixed here, checked when the recipe comes in, at its try run and at every run after.
 //!
-//! Two jobs: [`CLEAN_SOUND`] (Remove noise in the Sound tab, `crate::noise`), here, and `track-points` (Follow object),
-//! in [`super::points`]. The words an agent reads are in
-//! `playbooks/guide/models.md`, "A model for one of OVS's tools": keep the two alike.
+//! [`CLEAN_SOUND`] (Remove noise in the Sound tab, `crate::noise`) is here, `track-points` (Follow object) in
+//! [`super::points`], `remove-object`, `cut-out` and `upscale-video` (the VFX tools) in [`super::pictures`], `frames-between`
+//! (Smooth in the Speed tab) in [`super::between`]. The words an agent reads are in `playbooks/guide/models.md`, "A model for one of OVS's tools": keep the two alike.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -14,8 +14,9 @@ use ovs_render::clean as sound;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::install::Runs;
 use super::recipe::{Input, Recipe, check_inputs};
-use super::{Models, install, points};
+use super::{Models, between, install, pictures, points};
 use crate::errors::{ApiError, ApiResult};
 use crate::jobs::{JobCtx, JobError};
 
@@ -45,12 +46,17 @@ pub fn does(r: &Recipe, capability: &str) -> bool {
 
 /// Whether `r` does one of these jobs, so that its try run is OVS's own.
 pub fn is_ours(r: &Recipe) -> bool {
-    does(r, CLEAN_SOUND) || does(r, points::TRACK_POINTS)
+    does(r, CLEAN_SOUND)
+        || does(r, points::TRACK_POINTS)
+        || does(r, between::BETWEEN)
+        || pictures::job_of(r).is_some()
 }
 
 /// Checks the form of a recipe that names one of these capabilities.
 pub fn check(r: &Recipe) -> Result<(), String> {
     points::check(r)?;
+    pictures::check(r)?;
+    between::check(r)?;
     if !does(r, CLEAN_SOUND) {
         return Ok(());
     }
@@ -87,7 +93,8 @@ pub fn check(r: &Recipe) -> Result<(), String> {
 
 /// The example of a recipe whose try run is OVS's own: what the agent gave, with what OVS makes for it named.
 pub fn example(recipe: &Value, given: &Map<String, Value>) -> Map<String, Value> {
-    let mut e = points::example(recipe, given);
+    let e = pictures::example(recipe, &points::example(recipe, given));
+    let mut e = between::example(recipe, &e);
     let ours = recipe["capabilities"]
         .as_array()
         .is_some_and(|c| c.iter().any(|c| c == CLEAN_SOUND));
@@ -103,27 +110,67 @@ pub fn keeps_one(r: &Recipe) -> bool {
     input(r, KEEP, "choice").is_some_and(|i| i.options.iter().any(|o| o == KEEPS[1]))
 }
 
-/// The installed model that does `capability`: of several the one installed last. Without one, 409 `NeedsModel`.
-pub fn pick(m: &Models, capability: &str) -> ApiResult<Recipe> {
+/// The installed model that does `capability` and `fits`: of several the one installed last.
+pub fn newest(m: &Models, capability: &str, fits: impl Fn(&Recipe) -> bool) -> Option<Recipe> {
     m.recipes()
         .into_iter()
-        .filter(|r| does(r, capability) && r.family.is_none() && check(r).is_ok() && m.installed(&r.id))
+        .filter(|r| does(r, capability) && r.family.is_none() && fits(r) && m.installed(&r.id))
         .max_by_key(|r| {
             std::fs::metadata(m.paths.marker(&r.id))
                 .and_then(|f| f.modified())
                 .ok()
         })
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "NeedsModel",
-                format!(
-                    "No installed model can do this job ({capability}). OVS brings none: find one that fits this PC and the user's \
-                     work, write it with write_model and let the user allow it. What it gets and must give back: \
-                     get_guide(\"models\"), \"A model for one of OVS's tools\"."
-                ),
-            )
+}
+
+/// [`newest`] that keeps the form of its job. Without one, 409 `NeedsModel`.
+pub fn pick(m: &Models, capability: &str) -> ApiResult<Recipe> {
+    newest(m, capability, |r| check(r).is_ok()).ok_or_else(|| none_for(m, capability))
+}
+
+/// The installed models that do this kind of work under another name: an agent brought them before `capability` had rules,
+/// so OVS cannot call them for it. The words are the studio's too (`needs/state.ts`).
+fn older(m: &Models, capability: &str) -> Vec<String> {
+    let alike: &[&str] = match capability {
+        pictures::UPSCALE => &["upscal", "superres", "super-res"],
+        between::BETWEEN => &["interpol"],
+        _ => return Vec::new(),
+    };
+    m.recipes()
+        .into_iter()
+        .filter(|r| {
+            let named = |c: &String| alike.iter().any(|a| c.to_lowercase().contains(a));
+            r.output == "video"
+                && !does(r, capability)
+                && r.capabilities.iter().any(named)
+                && m.installed(&r.id)
         })
+        .map(|r| r.id)
+        .collect()
+}
+
+/// 409 `NeedsModel`: nothing here does `capability`, and OVS has none to offer by name. A model that was connected before
+/// the job had rules is named, or the agent would bring another one beside it.
+pub fn none_for(m: &Models, capability: &str) -> ApiError {
+    let older = older(m, capability);
+    let first = if older.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " Installed here already: {}, connected before this job had rules, so OVS cannot call it for this. If one suits \
+             this PC, write its connection anew for {capability} with write_model, under the same id, instead of bringing \
+             another model.",
+            older.join(", ")
+        )
+    };
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "NeedsModel",
+        format!(
+            "No installed model can do this job ({capability}).{first} OVS brings none: find one that fits this PC and the user's \
+             work, write it with write_model and let the user allow it. What it gets and must give back: \
+             get_guide(\"models\"), \"A model for one of OVS's tools\"."
+        ),
+    )
 }
 
 /// A model and its version, as a folder's name: another adapter or other weights make another sound.
@@ -137,6 +184,9 @@ pub fn version(r: &Recipe) -> String {
             f.repo,
             f.revision.as_deref().unwrap_or("")
         ));
+    }
+    for f in &r.releases {
+        h.update(format!("|{}", f.sha256));
     }
     let d: String = h.finalize()[..4]
         .iter()
@@ -183,11 +233,12 @@ pub(crate) async fn clean(
     {
         return Err(JobError::Cancelled);
     }
+    let runs = Runs::Model(super::checked::before_run(m, r, None).await?);
     let began = Instant::now();
     let result = install::run_step(
         m,
         ctx,
-        install::engine_spec_with(m, &install::python_for(m, r), "generate"),
+        install::engine_spec_with(m, &install::python_for(m, r), "generate", runs),
         Some(super::generate::engine_job(r, &inputs, &out).to_string()),
         span,
     )
@@ -278,6 +329,14 @@ pub(crate) async fn try_out(
 ) -> Result<Value, JobError> {
     if does(r, points::TRACK_POINTS) {
         points::try_out(m, ctx, r, dir).await
+    } else if does(r, between::BETWEEN) {
+        between::try_out(m, ctx, r, dir).await
+    } else if pictures::job_of(r).is_some() {
+        let mut told = json!(null);
+        for job in pictures::JOBS.into_iter().filter(|j| does(r, j)) {
+            told = pictures::try_out(m, ctx, r, job, dir).await?;
+        }
+        Ok(told)
     } else {
         try_sound(m, ctx, r, dir).await
     }

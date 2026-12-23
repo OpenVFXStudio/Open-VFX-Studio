@@ -1,11 +1,10 @@
 // French: what models take on the disk, and moving their folder (storage.ts).
-import type { Partly } from '../waiting'
 import { formatsOf } from '../intl'
 import type { storageEn } from '../storage'
 
 const f = formatsOf('fr')
 
-export const storageFr: Partly<typeof storageEn> = {
+export const storageFr: typeof storageEn = {
   storage: {
     title: 'Stockage',
     used: (used, free) => `Espace utilisé : ${used}, espace libre : ${free}`,
@@ -24,11 +23,14 @@ export const storageFr: Partly<typeof storageEn> = {
     leftOf: (models) => `Pas encore utilisé : ${models}`,
     other: 'Cache de téléchargement',
     withPython: (size) => `Dont ${size} pour son Python`,
+    notChecked: 'Fichiers non vérifiés',
+    notCheckedHint: 'Les fichiers sont là, mais pas encore vérifiés. « Installer » les vérifie ; il faut une connexion Internet.',
     remove: 'Supprimer',
     removeOf: (name) => `Supprimer « ${name} »`,
     // A model or an add-on: no "le" or "la" for it.
     removeAsk: (name, size) => `Supprimer « ${name} » ? Cela libérera ${size}. Pour vous en resservir, il faudra refaire le téléchargement.`,
     removeAgentAsk: (name, size) => `Supprimer « ${name} » ? Cela libérera ${size}. Créé par votre agent : impossible de le retélécharger.`,
+    removeTakenBackAsk: (name, size) => `Supprimer « ${name} » ? Cela libérera ${size}. Retiré par OVS : impossible de le réinstaller.`,
     removeFileAsk: (name, size) => `Supprimer « ${name} » ? Cela libérera ${size}. Il provient d’un fichier de ce PC. Pour vous en resservir, il vous faudra ce fichier.`,
     clearAsk: (name, size) => `Supprimer ces fichiers : « ${name} » ? Cela libérera ${size}. Aucun modèle installé ne les utilise.`,
     stops: 'Ceci ne fonctionnera plus :',
@@ -82,6 +84,7 @@ export const storageFr: Partly<typeof storageEn> = {
     deleteCopy: 'Supprimer la copie',
     deleteCopyAsk: (folder) => `Supprimer ce qui a été copié dans ${folder} ? Les modèles qu’OVS utilise restent là où ils sont.`,
     leftAway: (folder) => `Un déplacement précédent a laissé des fichiers dans ${folder}, sur un disque qui n’est pas connecté actuellement.`,
+    leftTaken: (folder) => `Un autre OVS utilise maintenant ${folder}.`,
     forget: 'Oublier',
     forgetHint: 'OVS ne posera plus de question à leur sujet. Les fichiers restent sur le disque.',
     deleted: (size) => `Espace libéré : ${size}.`,
@@ -126,6 +129,11 @@ export const storageFr: Partly<typeof storageEn> = {
       ModelsAway: 'Le disque où se trouvent les modèles n’est pas connecté. Connectez-le, ou faites votre choix dans Paramètres › Modèles.',
       ModelsMoving: 'Les modèles sont en cours de déplacement. Réessayez quand ce sera terminé.',
       ModelsInUse: 'Un modèle est en cours d’utilisation. Réessayez quand ce sera terminé.',
+      ModelNotChecked: 'Les fichiers de ce modèle ont été modifiés ou n’ont pas été vérifiés. Réinstallez-le : les fichiers corrects seront gardés.',
+      ModelCheckOffline: 'Impossible de vérifier les fichiers déjà présents. Connectez-vous à Internet, puis relancez l’installation.',
+      ModelListChanged: 'La liste des modèles a changé entre-temps. Réinstallez ce modèle : les fichiers déjà téléchargés seront utilisés.',
+      ModelDownloadDiffers: 'Un fichier téléchargé ne correspond pas à ce qu’indique Hugging Face. Réessayez plus tard.',
+      AddonNotUsed: 'Cette extension n’est pas utilisée, car son fichier est bloqué ou a été modifié. Supprimez-la.',
       OtherOvs: 'Un autre OVS est ouvert. Fermez-le, puis réessayez.',
       FolderIsThere: 'Les modèles sont de nouveau là.',
       NothingToDelete: 'Il n’y a rien à supprimer.',

@@ -1082,11 +1082,12 @@ export function rippleOn(seq: Sequence, target: Sequence): Plan {
 }
 
 /** Opens `length` empty frames at `at`: everything that starts there or later moves right on every track that
- *  follows cuts, and the markers and comments with it; or on `tracks` only, and those stay. An item spanning `at` stays whole where it is. */
-export function insertGap(seq: Sequence, at: number, length: number, o: { tracks?: readonly string[] } = {}): Plan {
+ *  follows cuts (and on the track `on`, which the edit is made on, unless it is locked), and the markers and comments with it; or on `tracks` only, and those stay. An item spanning `at` stays whole where it is. */
+export function insertGap(seq: Sequence, at: number, length: number, o: { tracks?: readonly string[]; on?: string } = {}): Plan {
   const b = new Board(seq)
   const n = whole(length)
   if (n <= 0) return b.plan()
+  for (const r of b.rows) if (!r.locked && r.id === o.on) r.ripples = r.own = true
   const rows = o.tracks && b.rows.filter((r) => o.tracks!.includes(r.id))
   for (const r of rows ?? []) if (r.locked) b.stop('locked', r)
   b.shift(whole(at), n, rows)
@@ -1200,7 +1201,7 @@ export function detachAudio(seq: Sequence, ids: readonly string[], hasAudio: (as
     b.ops.push({ op: 'setItem', ...b.name(c), patch: { audio: false, link } })
     const row = b.ofKind('audio').find((r) => !r.locked && !r.muted && r.solo === c.row.solo && !inTheWay(r, c.start, c.len, () => false)) ?? b.addRow('audio', c.row.solo)
     const speed = it.speed === undefined ? {} : { speed: it.speed, speedFrom: it.speedFrom, ...(it.speedCut === undefined ? {} : { speedCut: it.speedCut }), duration: it.duration }
-    b.add(row, { id, type: 'clip', start: it.start, asset: it.asset, in: it.in, out: it.out, ...speed, volumeDb: it.volumeDb, transform: { ...DEFAULT_TRANSFORM }, link, ...(it.sound === undefined ? {} : { sound: it.sound }), ...(it.beats === undefined ? {} : { beats: it.beats }), ...(it.fadeIn === undefined ? {} : { fadeIn: it.fadeIn }), ...(it.fadeOut === undefined ? {} : { fadeOut: it.fadeOut }) })
+    b.add(row, { id, type: 'clip', start: it.start, asset: it.asset, in: it.in, out: it.out, ...speed, volumeDb: it.volumeDb, transform: { ...DEFAULT_TRANSFORM }, link, ...(it.sound === undefined ? {} : { sound: it.sound }), ...(it.beats === undefined ? {} : { beats: it.beats }), ...(it.fadeIn === undefined ? {} : { fadeIn: it.fadeIn }), ...(it.fadeOut === undefined ? {} : { fadeOut: it.fadeOut }), ...(it.soundFadeIn === undefined ? {} : { soundFadeIn: it.soundFadeIn }), ...(it.soundFadeOut === undefined ? {} : { soundFadeOut: it.soundFadeOut }) })
     created.push(id)
     soundOf.set(it.id, b.cells.get(id)!)
   }
