@@ -734,7 +734,11 @@ async fn captions_somebody_changed_go_only_when_asked() {
     let s = with_clips(&[("video", json!({"start": 300, "in": 0, "out": 200}))]).await;
     from_speech(&s, human(), json!({})).await;
     let mine = caption_tracks(&s).await.concat()[0].0.clone();
-    by_hand(&s, json!([{"op": "setItem", "sequence": s.seq, "item": mine, "patch": {"text": "Mine"}}])).await;
+    by_hand(
+        &s,
+        json!([{"op": "setItem", "sequence": s.seq, "item": mine, "patch": {"text": "Mine"}}]),
+    )
+    .await;
     let before = caption_tracks(&s).await;
     let has = |all: &[Vec<(String, i64, String)>]| all.iter().flatten().any(|l| l.0 == mine);
 
@@ -742,7 +746,10 @@ async fn captions_somebody_changed_go_only_when_asked() {
     let r = from_speech(&s, agent(), json!({})).await;
     assert_eq!(r["captions"], 0, "{r}");
     let note = r["note"].as_str().unwrap();
-    assert!(note.contains("1 caption stands") && note.contains("Ask the user"), "{note}");
+    assert!(
+        note.contains("1 caption stands") && note.contains("Ask the user"),
+        "{note}"
+    );
     assert_eq!(r["lines"].as_array().unwrap().len(), 2);
     assert_eq!(caption_tracks(&s).await, before);
 
@@ -763,9 +770,14 @@ async fn captions_somebody_changed_go_only_when_asked() {
     let now = caption_tracks(&s).await;
     assert!(!has(&now) && now.iter().flatten().count() == 2, "{now:?}");
 
-    for bad in [json!({"typed": "all"}), json!({"typed": "replace", "wordsOf": "x"})] {
+    for bad in [
+        json!({"typed": "all"}),
+        json!({"typed": "replace", "wordsOf": "x"}),
+    ] {
         let mut b = json!({"model": "whisper-test", "inputs": {"audio": "av"}, "actor": human()});
-        b.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        b.as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
         let r = s.core.post("/api/generate", b).await;
         assert_eq!(r.status, 400, "{}", r.text());
         assert!(r.text().contains("typed"), "{}", r.text());

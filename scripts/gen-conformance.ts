@@ -1450,7 +1450,7 @@ function trackFields() {
   ops(H, 'the times of its words do not', heard, [li({ words: null })])
   ops(H, 'a caption moved alone is somebody\'s own', heard, [onLine({ op: 'moveItem', start: 40 })])
   const cutEnd = ops(H, 'and one trimmed alone', heard, [onLine({ op: 'trimItem', edge: 'end', to: 20 })])
-  ops(H, 'the inverse of that', after(cutEnd), inverseOf(cutEnd))
+  ops(H, 'the inverse gives that one back to the model', after(cutEnd), inverseOf(cutEnd))
   ops(H, 'and both halves of one split alone', heard, [onLine({ op: 'splitItem', at: 13, rightId: 'half' })])
   ops(H, 'captions that move along with a clip stay the model\'s', heard, [mv('c2', 200), onLine({ op: 'moveItem', start: 40 })])
   ops(H, 'and those split along with one', heard, [{ op: 'splitItem', sequence: SEQ, item: 'c1', at: 13, rightId: 'c1b' }, onLine({ op: 'splitItem', at: 13, rightId: 'half' })])
