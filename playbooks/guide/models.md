@@ -176,6 +176,8 @@ so, and they say yes in the studio. Write one yourself only when none there does
    The adapter applies the documentation's recommended settings, defines `generate(inputs, out, report)`, writes its files into `out` (nowhere else) and returns
    `{"kind": ..., "files": [names in out]}`. Load model files with `ovs_engine.util.model_dir(repo)` (runs are
    offline: anything the recipe does not list fails), and use `ovs_engine.util.ffmpeg()`, never an ffmpeg from pip.
+   Read the pictures of a video the user picks with `ovs_engine.frames.decode(path, folder)`: `(PNG files, fps)`, in step with its
+   sound. In a screen recording one picture may stand for many seconds; taken one by one they come out as a far too short video.
    Load the decoder (VAE or vocoder) in float32 (`torch.float32`), never bfloat16 or float16: in half precision it
    adds noise (hiss in audio, banding in pictures). The rest of the model may stay in half precision.
 
