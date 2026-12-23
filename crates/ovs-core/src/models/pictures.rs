@@ -23,14 +23,14 @@ pub const CUT_OUT: &str = "cut-out";
 /// Not `upscale`: that is what models for single pictures are listed under in the library.
 pub const UPSCALE: &str = "upscale-video";
 pub const JOBS: [&str; 3] = [REMOVE_OBJECT, CUT_OUT, UPSCALE];
-const VIDEO: &str = "video";
+pub(super) const VIDEO: &str = "video";
 const MASK: &str = "mask";
 /// The size wanted, for `upscale-video`.
 const SIDES: [&str; 2] = ["width", "height"];
 /// The longest side a picture is made.
 pub const LONGEST: u32 = 4096;
 /// How many frames `video` has; its `max` is the most the model takes at once.
-const FRAMES: &str = "frames";
+pub(super) const FRAMES: &str = "frames";
 /// The least a model must take at once: fewer leaves nothing for two parts to share.
 const FEWEST: f64 = 5.0;
 
@@ -71,14 +71,7 @@ fn check_as(r: &Recipe, job: &str) -> Result<(), String> {
     } else {
         &[VIDEO]
     };
-    let has = |id: &str| {
-        (r.inputs.iter()).any(|i| {
-            i.id == id
-                && i.kind == "asset"
-                && (i.accepts.is_empty() || i.accepts.iter().any(|a| a == "video"))
-        })
-    };
-    if let Some(id) = ours.iter().find(|id| !has(id)) {
+    if let Some(id) = ours.iter().find(|id| !takes_video(r, id)) {
         return Err(format!(
             "has an input {{id: {id:?}, type: \"asset\"}} that accepts video"
         ));
@@ -109,17 +102,29 @@ fn check_as(r: &Recipe, job: &str) -> Result<(), String> {
             ));
         }
     }
+    needs_more(r, &[ours, sides].concat()).map_or(Ok(()), Err)
+}
+
+/// Whether `r` takes a video as its input `id`.
+pub(super) fn takes_video(r: &Recipe, id: &str) -> bool {
+    r.inputs.iter().any(|i| {
+        i.id == id
+            && i.kind == "asset"
+            && (i.accepts.is_empty() || i.accepts.iter().any(|a| a == "video"))
+    })
+}
+
+/// What is wrong with an input besides `ours` that OVS would not know what to give.
+pub(super) fn needs_more(r: &Recipe, ours: &[&str]) -> Option<String> {
     let other = |i: &&Input| {
-        let ours = ours.iter().chain(sides).any(|id| i.id == **id);
-        i.required && i.default.is_none() && i.id != FRAMES && !ours
+        i.required && i.default.is_none() && i.id != FRAMES && !ours.contains(&i.id.as_str())
     };
-    if let Some(i) = r.inputs.iter().find(other) {
-        return Err(format!(
+    r.inputs.iter().find(other).map(|i| {
+        format!(
             "needs no other input that has no default, as OVS runs it by itself: {:?}",
             i.id
-        ));
-    }
-    Ok(())
+        )
+    })
 }
 
 /// The example of a recipe whose try run is OVS's own: what the agent gave, with OVS's inputs named.
@@ -176,11 +181,7 @@ pub(crate) async fn run(
     out: &Path,
     span: (f64, f64),
 ) -> Result<PathBuf, JobError> {
-    std::fs::create_dir_all(out).map_err(JobError::failed)?;
-    let mut given = Map::from_iter([(VIDEO.into(), json!("frames"))]);
-    if ask.mask.is_some() {
-        given.insert(MASK.into(), json!("mask"));
-    }
+    let mut given = Map::new();
     if ask.job == UPSCALE {
         given.insert(SIDES[0].into(), json!(ask.wanted.0));
         given.insert(SIDES[1].into(), json!(ask.wanted.1));
@@ -188,12 +189,43 @@ pub(crate) async fn run(
     if r.inputs.iter().any(|i| i.id == FRAMES) {
         given.insert(FRAMES.into(), json!(ask.frames));
     }
+    let files: Vec<(&str, &Path)> = std::iter::once((VIDEO, ask.video))
+        .chain(ask.mask.map(|m| (MASK, m)))
+        .collect();
+    let wants = Wants {
+        job: ask.job,
+        size: ask.wanted,
+        frames: ask.frames,
+    };
+    run_job(m, ctx, r, &wants, given, &files, out, span).await
+}
+
+/// The video that must come back.
+pub(super) struct Wants {
+    pub job: &'static str,
+    pub size: (u32, u32),
+    pub frames: usize,
+}
+
+/// Runs `r` on `given` and `files`: the one video it made, as `wants` says it must be. `out` is an empty folder of the
+/// caller's.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_job(
+    m: &Models,
+    ctx: &JobCtx,
+    r: &Recipe,
+    wants: &Wants,
+    mut given: Map<String, Value>,
+    files: &[(&str, &Path)],
+    out: &Path,
+    span: (f64, f64),
+) -> Result<PathBuf, JobError> {
+    std::fs::create_dir_all(out).map_err(JobError::failed)?;
+    given.extend(files.iter().map(|(id, _)| (id.to_string(), json!(id))));
     let mut inputs = check_inputs(r, &given).map_err(JobError::failed)?;
     // As every asset input reaches an adapter.
-    let asset = |p: &Path| json!({ "asset": "", "path": p.to_string_lossy() });
-    inputs[VIDEO] = asset(ask.video);
-    if let Some(mask) = ask.mask {
-        inputs[MASK] = asset(mask);
+    for (id, file) in files {
+        inputs[*id] = json!({ "asset": "", "path": file.to_string_lossy() });
     }
     let spec = |runs| install::engine_spec_with(m, &install::python_for(m, r), "generate", runs);
     let job = super::generate::engine_job(r, &inputs, out).to_string();
@@ -203,11 +235,11 @@ pub(crate) async fn run(
     let unfit = |what: String| {
         JobError::failed(format!(
             "What {} made does not fit the job {}: {what}.",
-            r.name, ask.job
+            r.name, wants.job
         ))
     };
     let made = one_video(&result, out).map_err(unfit)?;
-    unless_cancelled(ctx, async { fits(&made, ask).await.map_err(unfit) }).await?;
+    unless_cancelled(ctx, async { fits(&made, wants).await.map_err(unfit) }).await?;
     Ok(made)
 }
 
@@ -229,26 +261,31 @@ fn one_video(result: &Value, out: &Path) -> Result<PathBuf, String> {
 }
 
 /// Whether `file` has the size and the frames of what was asked.
-async fn fits(file: &Path, ask: &Ask<'_>) -> Result<(), String> {
+async fn fits(file: &Path, wants: &Wants) -> Result<(), String> {
     let read = |e: ovs_media::MediaError| format!("its video does not read ({e})");
     let p = ovs_media::probe(file).await.map_err(read)?;
     let (w, h) = (p.width.unwrap_or(0), p.height.unwrap_or(0));
-    if (w, h) != ask.wanted {
-        let what = if ask.job == UPSCALE {
+    if (w, h) != wants.size {
+        let what = if wants.job == UPSCALE {
             "the size asked for (width, height)"
         } else {
             "the one it was given"
         };
         return Err(format!(
             "its video is {w} x {h}, and {what} is {} x {}",
-            ask.wanted.0, ask.wanted.1
+            wants.size.0, wants.size.1
         ));
     }
     let n = ovs_media::frame_count(file).await.map_err(read)?;
-    if n != ask.frames as u64 {
+    if n != wants.frames as u64 {
+        let what = if wants.job == super::between::BETWEEN {
+            "the pictures asked for are"
+        } else {
+            "the one it was given has"
+        };
         return Err(format!(
-            "its video has {n} frames, and the one it was given has {}",
-            ask.frames
+            "its video has {n} frames, and {what} {}",
+            wants.frames
         ));
     }
     Ok(())

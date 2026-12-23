@@ -535,6 +535,12 @@ fn prepare_with(
             recipe.name
         )));
     }
+    if super::contract::does(&recipe, super::between::BETWEEN) {
+        return Err(ApiError::invalid(format!(
+            "{} makes nothing by itself: it draws the frames in between for a slowed clip (set_speed with smooth).",
+            recipe.name
+        )));
+    }
     if let Some(job) = super::pictures::job_of(&recipe) {
         return Err(ApiError::invalid(format!(
             "{} does a VFX tool's work ({job}) on a clip: use remove_object, make_mask with cutout, or upscale_clip.",

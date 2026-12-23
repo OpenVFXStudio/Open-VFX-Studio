@@ -1,16 +1,21 @@
-//! Which model does a VFX tool's job when several can (spec: Open-VFX-Studio-dev specs/2026-12-23-jobs-for-vfx-tools.md):
+//! Which model does the job of a VFX tool, or of Smooth, when several can (spec: Open-VFX-Studio-dev
+//! specs/2026-12-23-jobs-for-vfx-tools.md):
 //! the one the call names, the one the person picked, the one OVS ships, the one installed last.
 use serde_json::{Value, json};
 
 use super::pick_model;
 use crate::errors::{ApiError, ApiResult};
 use crate::models::Models;
+use crate::models::between::BETWEEN;
 use crate::models::contract;
-use crate::models::pictures::{self, JOBS};
+use crate::models::pictures::{self, CUT_OUT, REMOVE_OBJECT, UPSCALE};
 use crate::models::recipe::Recipe;
 use crate::settings::{load_settings, save_settings};
 
-/// The runner of the model OVS ships for `job`; it ships none for `upscale-video`.
+/// The jobs a person can pick a model for.
+const JOBS: [&str; 4] = [REMOVE_OBJECT, CUT_OUT, UPSCALE, BETWEEN];
+
+/// The runner of the model OVS ships for `job`; it ships none for `upscale-video` and `frames-between`.
 fn runner(job: &str) -> Option<&'static str> {
     pictures::other_name(job)
 }
@@ -33,7 +38,7 @@ fn all(m: &Models, job: &str) -> Vec<Recipe> {
             let keeps = contract::does(r, job)
                 && r.family.is_none()
                 && r.runner.is_none()
-                && pictures::check(r).is_ok();
+                && contract::check(r).is_ok();
             (by_runner(r, job) || keeps) && m.installed(&r.id)
         })
         .collect();
@@ -48,7 +53,7 @@ fn all(m: &Models, job: &str) -> Vec<Recipe> {
 
 /// The model for `job`: `asked`, when the call names one. Without any, 409 `NeedsModel` that names the one OVS ships, if it
 /// does.
-pub(super) fn choose(m: &Models, job: &str, asked: Option<&str>) -> ApiResult<Recipe> {
+pub(crate) fn choose(m: &Models, job: &str, asked: Option<&str>) -> ApiResult<Recipe> {
     let mut all = all(m, job);
     if let Some(id) = asked {
         return match all.iter().position(|r| r.id == id) {
@@ -78,7 +83,7 @@ fn not_one(all: &[Recipe], job: &str, id: &str) -> ApiError {
 }
 
 /// A model as answers name it.
-pub(super) fn named(r: &Recipe) -> Value {
+pub(crate) fn named(r: &Recipe) -> Value {
     json!({ "id": r.id, "name": r.name })
 }
 
