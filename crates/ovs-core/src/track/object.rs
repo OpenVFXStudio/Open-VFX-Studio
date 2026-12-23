@@ -137,8 +137,10 @@ pub async fn follow(
         points: &points,
     };
     let given = points::track(m, ctx, &with.points, &ask, &dir.join("points"), (0.2, 0.98)).await?;
-    let (sx, sy) = (w / f64::from(size.0), h / f64::from(size.1));
-    Ok(follow_points(at, over.0, &given, h / w, over)
+    let (fw, fh) = (f64::from(size.0), f64::from(size.1));
+    let (sx, sy) = (w / fw, h / fh);
+    let area = [l / fw, t / fh, r / fw, b / fh];
+    Ok(follow_points(at, over.0, &given, area, h / w, over)
         .map(|p| (p, [l * sx, t * sy, r * sx, b * sy])))
 }
 
