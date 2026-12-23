@@ -6066,10 +6066,10 @@ async fn what_a_file_says_is_searched_once_a_model_has_heard_it() {
     // Only who asks for the ums has the model listen for them.
     let last = || {
         let calls = s.engine.calls.lock().unwrap();
-        let jobs = calls
+        let mut jobs = calls
             .iter()
             .filter(|(_, a, _)| a.iter().any(|x| x == "generate"));
-        serde_json::from_str::<Value>(&jobs.last().unwrap().2).unwrap()
+        serde_json::from_str::<Value>(&jobs.next_back().unwrap().2).unwrap()
     };
     assert!(last()["inputs"].get("ums").is_none());
     let body = json!({"model": "whisper-test", "inputs": {"audio": "talk"}, "wordsOf": "ums", "actor": human()});
