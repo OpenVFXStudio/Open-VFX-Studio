@@ -43,6 +43,8 @@ export function PausesPanel() {
   const long = (r: Found) => r.end - r.start >= Math.round(s.atLeast * fps)
   const rows: Record<Kind, Found[]> = { pauses: (found?.pauses ?? []).filter(long), ums: found?.fillers ?? [] }
   const shown = rows[s.kind]
+  /** No ums where nobody has listened is not "0". */
+  const counted = (kind: Kind) => found !== null && (rows[kind].length > 0 || kind === 'pauses' || !found.unheard.length)
   const isTicked = (kind: Kind) => (r: Found) => s.ticked.has(keyOf(kind, r))
   // What the filter hides is not cut, ticked or not.
   const chosen = (['pauses', 'ums'] as const).flatMap((kind) => rows[kind].filter(isTicked(kind)).map((r) => ({ kind, r })))
@@ -79,15 +81,15 @@ export function PausesPanel() {
           value={s.clips ? 'clips' : 'all'}
           options={[
             { id: 'all', name: p.all },
-            { id: 'clips', name: p.clips },
+            { id: 'clips', name: p.clips, off: !canChoose && !s.clips },
           ]}
-          held={!canChoose && !s.clips}
+          held={false}
           onChange={(v) => {
             const clips = v === 'clips' ? soundChosen(useStudio.getState()) : []
             set({ clips: clips.length ? clips : null })
           }}
         />
-        <Choice label={p.what} value={s.kind} options={(['pauses', 'ums'] as const).map((id) => ({ id, name: found ? `${p[id]} ${rows[id].length}` : p[id] }))} held={false} onChange={(kind) => set({ kind })} />
+        <Choice label={p.what} value={s.kind} options={(['pauses', 'ums'] as const).map((id) => ({ id, name: counted(id) ? `${p[id]} ${rows[id].length}` : p[id] }))} held={false} onChange={(kind) => set({ kind })} />
         {s.kind === 'pauses' ? (
           <NumberRow label={p.atLeast} value={s.atLeast} min={SHORTEST} max={3} step={0.1} unit={p.unit} held={false} onLive={(atLeast) => set({ atLeast })} onChange={(atLeast) => set({ atLeast })} />
         ) : (

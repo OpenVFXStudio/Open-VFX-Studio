@@ -1,8 +1,13 @@
 /* Pauses and ums (pauses/PausesPanel.tsx): the choices above, the rows between, the breath and Cut below. */
+.pauses {
+  --prop-label: 84px;
+  --prop-field: 64px;
+  padding-right: 10px;
+}
 .pauses-top {
   display: grid;
   gap: 8px;
-  padding-bottom: 8px;
+  padding: 8px 0;
 }
 .pauses-top .gen-pills {
   display: flex;
@@ -40,7 +45,7 @@
   flex: 1 1 0;
   min-height: 60px;
   margin: 0 -12px;
-  padding: 0 12px;
+  padding: 4px 12px;
   overflow: hidden auto;
   list-style: none;
 }
@@ -49,6 +54,8 @@
   align-items: center;
   gap: 8px;
   height: 30px;
+  margin: 0;
+  padding: 0;
   content-visibility: auto;
   contain-intrinsic-height: 30px;
 }
@@ -109,7 +116,7 @@
 .pauses-end {
   display: grid;
   gap: 8px;
-  padding: 8px 0 var(--scroll-end, 0px);
+  padding: 8px 0 12px;
   border-top: 1px solid var(--line);
 }
 .pauses-go {

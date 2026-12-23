@@ -208,7 +208,7 @@ describe('ums', () => {
   it('need words: files nobody has listened to are counted, with the mark of the model it needs', async () => {
     answer = { ...ANSWER, fillers: [], unheard: ['a'] }
     render(<PausesPanel />)
-    fireEvent.click(await screen.findByRole('radio', { name: 'Ums 0' }))
+    fireEvent.click(await screen.findByRole('radio', { name: 'Ums' }))
     expect(screen.getByText('1 file not listened to yet')).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Find speech' })).toBeTruthy()
     // Not said to be none: nobody has looked.
