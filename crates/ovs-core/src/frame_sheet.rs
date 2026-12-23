@@ -158,33 +158,32 @@ async fn jpeg(project_dir: &std::path::Path, sheet: Sheet) -> ApiResult<Vec<u8>>
     let ffmpeg = tokio::task::spawn_blocking(ovs_media::ffmpeg_path)
         .await
         .map_err(|e| ApiError::internal(e.to_string()))??;
+    // Gone with everything in it, also when nobody waits for the sheet any more.
     let dir = project_dir.join("cache").join("frames");
-    tokio::fs::create_dir_all(&dir).await.map_err(internal)?;
-    let id = crate::jobs::random_uuid();
-    let (raw, out) = (dir.join(format!("{id}.rgb")), dir.join(format!("{id}.jpg")));
-    let made = async {
-        // Not flushed: scratch of one sheet.
-        tokio::fs::write(&raw, &sheet.px).await.map_err(internal)?;
-        let size = format!("{}x{}", sheet.w, sheet.h);
-        let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error", "-f", "rawvideo"]
-            .into_iter()
-            .chain(["-pix_fmt", "rgb24", "-s", &size, "-i"])
-            .map(OsString::from)
-            .collect();
-        args.push(raw.clone().into_os_string());
-        // A JPEG's own colours: BT.601, full range.
-        let to = "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p";
-        for a in ["-vf", to, "-frames:v", "1", "-q:v", "3", "-f", "image2"] {
-            args.push(a.into());
-        }
-        args.push(out.clone().into_os_string());
-        ovs_media::run(&ffmpeg, &args, ovs_media::RunOpts::default()).await?;
-        tokio::fs::read(&out).await.map_err(internal)
+    let scratch = ovs_media::TempDir::new_in(&dir, "sheet")
+        .await
+        .map_err(internal)?;
+    let (raw, out) = (
+        scratch.path().join("sheet.rgb"),
+        scratch.path().join("sheet.jpg"),
+    );
+    // Not flushed: scratch of one sheet.
+    tokio::fs::write(&raw, &sheet.px).await.map_err(internal)?;
+    let size = format!("{}x{}", sheet.w, sheet.h);
+    let mut args: Vec<OsString> = ["-y", "-hide_banner", "-v", "error", "-f", "rawvideo"]
+        .into_iter()
+        .chain(["-pix_fmt", "rgb24", "-s", &size, "-i"])
+        .map(OsString::from)
+        .collect();
+    args.push(raw.clone().into_os_string());
+    // A JPEG's own colours: BT.601, full range.
+    let to = "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p";
+    for a in ["-vf", to, "-frames:v", "1", "-q:v", "3", "-f", "image2"] {
+        args.push(a.into());
     }
-    .await;
-    let _ = tokio::fs::remove_file(&raw).await;
-    let _ = tokio::fs::remove_file(&out).await;
-    made
+    args.push(out.clone().into_os_string());
+    ovs_media::run(&ffmpeg, &args, ovs_media::RunOpts::default()).await?;
+    tokio::fs::read(&out).await.map_err(internal)
 }
 
 #[cfg(test)]
