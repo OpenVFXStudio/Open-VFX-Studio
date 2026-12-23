@@ -143,7 +143,6 @@ async fn lines_at_one_time_stand_on_tracks_of_their_own() {
     ops(&core, json!([
         caption("mine", "Mine", json!({ "look": look })),
         { "op": "addItem", "sequence": seq, "track": "mine", "item": { "type": "caption", "start": 0, "duration": 30, "text": "mine", "style": "default" } },
-        caption("empty", "Empty", json!({ "look": {} })),
         caption("locked", "Locked", json!({ "locked": true })),
     ])).await;
     let both = "00:01.000 --> 00:03.000 align:left\nOne\n\n00:02.000 --> 00:04.000\nTwo\n";
