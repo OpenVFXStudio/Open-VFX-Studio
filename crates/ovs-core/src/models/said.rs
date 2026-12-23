@@ -127,11 +127,7 @@ fn write(
         model: model.to_string(),
         lines,
     };
-    std::fs::create_dir_all(to.parent().unwrap_or(dir))?;
-    // Whole or not at all.
-    let part = to.with_extension("json.part");
-    std::fs::write(&part, serde_json::to_vec(&kept)?)?;
-    std::fs::rename(&part, &to)
+    ovs_disk::write_whole(&to, serde_json::to_vec(&kept)?)
 }
 
 type Known = (SystemTime, u64, u64, Option<Arc<Flow>>);

@@ -4,7 +4,8 @@
 //!   project's recordings that never finished (`[{id, dir, startedAt, sources, bytes}]`, newest first; not the live
 //!   one, nor one being saved, nor one a recorder may still be writing: `RecorderHub::may_be_capturing`);
 //!   `restored`: the project files found damaged as the open project was opened and put back from its history
-//!   (`[{file, kept, to}]`: `kept` the damaged file, `to` `lastSave` or `lastOpened`), until
+//!   (`[{file, kept, to}]`: `kept` the damaged file, `to` `lastSave` or `lastOpened`; `asItIs`: a save that was cut off could not be
+//!   finished, nothing was put back, `kept` is its list), until
 //!   `POST /api/recovery/restored/seen`;
 //! - `POST /api/crashes/{id}/seen`, `POST /api/recovery/renders/{id}/resume` and `.../dismiss`;
 //! - `POST /api/recovery/recordings/{id}/place {sequence?}` (remux what was saved, import it and put it on the

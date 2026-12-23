@@ -65,6 +65,8 @@ export const work: Pick<
     crashed: 'OVS 意外關閉了。你的編輯已儲存。',
     unfinished: '上次有些工作中斷了。你的編輯已儲存。',
     restored: '已救回一個損壞的專案檔案。',
+    cutSave: '上次儲存時中斷了。',
+    cutSaveCheck: '請檢查最近的編輯，部分內容可能遺失了。',
     restoredLastSave: (file) => `${file} 損壞了。已救回，所有編輯都在。`,
     restoredLastOpened: (file) => `${file} 損壞了。已救回到上次開啟時的狀態，之後的編輯遺失了。`,
     showDamaged: '顯示檔案',

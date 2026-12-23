@@ -38,6 +38,7 @@ pub fn remembered(project: &Path) -> Option<String> {
 pub(crate) fn remember(project: &Path, id: &str) {
     let to = file(project);
     let _ = to.parent().map(std::fs::create_dir_all);
+    // Not flushed: when it cannot be read back the project opens on its main timeline.
     let _ = std::fs::write(to, json!({ "open": id }).to_string());
 }
 
