@@ -147,3 +147,38 @@ async fn overwriting_what_the_user_just_changed_is_refused() {
     let t = refused(&s, &w, "add_clip", a).await;
     assert!(t.contains("The user changed c"), "{t}");
 }
+
+/// The timeline of [`cut`] with another one of the project placed in it, at 90 to 150 on the first track.
+fn with_another_in_it() -> World {
+    let w = cut();
+    let mut st = w.state.lock().unwrap();
+    let mut inner = st.sequences["s1"].clone();
+    inner.id = "s2".into();
+    st.project.sequence_ids.push("s2".into());
+    st.sequences.insert("s2".into(), inner);
+    drop(st);
+    let item =
+        json!({"id": "n", "type": "sequence", "sequence": "s2", "start": 90, "in": 0, "out": 60});
+    w.user(json!([{ "op": "addItem", "sequence": "s1", "track": "tp", "item": item }]));
+    w
+}
+
+#[tokio::test]
+async fn a_timeline_placed_in_it_makes_room_and_is_cut_like_a_clip() {
+    let (w, s) = (with_another_in_it(), agent());
+    let a = json!({"sequence": "s1", "asset": "v", "track": "V1", "startSec": 1, "outSec": 1, "mode": "insert"});
+    ok(&s, &w, "add_clip", a).await;
+    assert!(w.picture()[0].ends_with("n@120+60"), "{:?}", w.picture());
+
+    let (w, s) = (with_another_in_it(), agent());
+    let a = json!({"sequence": "s1", "asset": "v", "track": "V1", "startSec": 4, "outSec": 2, "mode": "overwrite"});
+    ok(&s, &w, "add_clip", a).await;
+    assert!(w.picture()[0].contains("n@90+30 "), "{:?}", w.picture());
+
+    let (w, s) = (with_another_in_it(), agent());
+    let ranges = json!([{"startSec": 0.5, "endSec": 1.5}, {"startSec": 3.5, "endSec": 4}]);
+    let a = json!({"sequence": "s1", "ranges": ranges});
+    let r = ok(&s, &w, "cut_range", a).await;
+    assert_eq!(r["closedSec"], 1.5, "{r}");
+    assert!(w.picture()[0].contains("n@60+15 "), "{:?}", w.picture());
+}
