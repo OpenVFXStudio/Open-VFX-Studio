@@ -4823,7 +4823,7 @@
         "preset": {
           "type": "string",
           "minLength": 1,
-          "description": "The shape and size: youtube (16:9, 1920x1080), shorts (9:16, 1080x1920, also for Reels and TikTok), instagram (4:5, 1080x1350) or preview (small). With size, the project's own shape is kept instead."
+          "description": "Leave it out for the timeline's own shape and size, which is nearly always right. Else the shape and size: youtube (16:9, 1920x1080), shorts (9:16, 1080x1920, also for Reels and TikTok), instagram (4:5, 1080x1350) or preview (small). With size, the project's own shape is kept instead."
         },
         "outFile": {
           "type": "string",
@@ -4849,7 +4849,7 @@
           "type": "integer",
           "minimum": 240,
           "maximum": 4320,
-          "description": "The output's short side in pixels (e.g. 720, 1080, 1440, 2160); the long side follows the project's shape. Default: the preset's size."
+          "description": "The output's short side in pixels (e.g. 720, 1080, 1440, 2160); the long side follows the timeline's shape. Default: the preset's size."
         },
         "quality": {
           "type": "string",
@@ -4874,7 +4874,6 @@
         }
       },
       "required": [
-        "preset",
         "outFile"
       ],
       "additionalProperties": false,

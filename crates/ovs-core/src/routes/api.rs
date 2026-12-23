@@ -555,7 +555,7 @@ async fn jobs_move(State(app): State<AppState>, UrlPath(id): UrlPath<String>, Bo
 async fn render(State(app): State<AppState>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let seq = f.opt_str("sequence")?;
-    let preset = f.opt_str("preset")?.unwrap_or_else(|| "youtube".into());
+    let named = f.opt_str("preset")?;
     let out_file = f.str("outFile")?;
     // Render options (spec 2026-12-12-render-dialog): the output's short side, and a quality. The timeline's own size is
     // always one to choose, however small or large.
@@ -574,7 +574,7 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
             ));
         }
     }
-    let size = size.map(|s| s as u32);
+    let mut size = size.map(|s| s as u32);
     let quality = match f.opt_str("quality")? {
         None => ovs_render::Quality::default(),
         Some(q) => ovs_render::Quality::parse(&q)
@@ -604,6 +604,12 @@ async fn render(State(app): State<AppState>, Body(b): Body) -> J {
         return Err(e.into());
     }
     let seq = sequence_or_open(&app, seq)?;
+    if named.is_none() && size.is_none() && format != ovs_render::Format::Gif {
+        // Nothing said about the picture: the timeline as it is, whatever its shape. (A GIF has a size of its own.)
+        let own = app.svc.require()?.1.frame_of(&seq);
+        size = Some(own.width.min(own.height).max(1) as u32);
+    }
+    let preset = named.unwrap_or_else(|| "youtube".into());
     let opts = crate::service::RenderOpts {
         size,
         quality,
