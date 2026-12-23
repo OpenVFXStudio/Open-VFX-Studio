@@ -72,7 +72,7 @@ impl World {
         put(&file, note.to_string().as_bytes());
         let site = Arc::new(Site::default());
         let ovs = HOMES.iter().map(|(home, _)| {
-            let m = Models::new(
+            let m = crate::common::models(
                 t.path().join("no recipes"),
                 PathBuf::from("engine"),
                 t.path().join(home),

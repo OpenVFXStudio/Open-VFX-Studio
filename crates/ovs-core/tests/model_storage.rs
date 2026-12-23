@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use common::*;
-use ovs_core::models::Models;
 use ovs_core::models::folder;
 use ovs_core::models::gpu::Gpu;
 use serde_json::{Value, json};
@@ -80,7 +79,7 @@ async fn pc() -> Pc {
     );
     let s = json!({"id": "film", "name": "Film", "version": 1, "at": "2026-12-23T00:00:00Z", "needs": {"looks": [{"name": "Noir"}]}});
     put(&h.join("styles/film/style.json"), s.to_string().as_bytes());
-    let models = Arc::new(Models::new(
+    let models = Arc::new(crate::common::models(
         dir,
         PathBuf::from("engine"),
         h.to_path_buf(),
@@ -307,7 +306,7 @@ async fn removing_a_model_takes_no_files_that_may_be_anothers() {
 
 fn room_of(free: f64) -> ovs_core::models::sysinfo::SystemInfo {
     ovs_core::models::sysinfo::SystemInfo {
-        os: std::env::consts::OS.to_string(),
+        os: crate::common::nvidia_pc().os.to_string(),
         gpu: Gpu::none(),
         ram_gb: 32.0,
         free_disk_gb: free,
@@ -319,7 +318,7 @@ fn room_of(free: f64) -> ovs_core::models::sysinfo::SystemInfo {
 async fn an_install_that_does_not_fit_is_refused_with_what_is_short() {
     use ovs_core::models::storage::room;
     let home = Tmp::new("ovs-home-");
-    let m = Models::new(
+    let m = crate::common::models(
         PathBuf::from("recipes"),
         PathBuf::from("engine"),
         home.path().to_path_buf(),

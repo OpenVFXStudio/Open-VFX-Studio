@@ -83,7 +83,8 @@ export const studioRecorder = (): RecorderBridge | null => bridge()?.recorder ??
 export const closingBridge = (): ClosingBridge | null => bridge()?.closing ?? null
 export const notifyBridge = (): NotifyBridge | null => bridge()?.notify ?? null
 
-/** What the shell's updater is doing (apps/desktop/src/updates.ts). `off`: no updater (dev, a browser, macOS for now). */
+/** What the shell's updater is doing (apps/desktop/src/updates.ts). `off`: no updater (dev, a browser).
+ *  `available`: a newer version is out, to be downloaded by hand (a Mac). */
 export type UpdateState =
   | { kind: 'off' }
   | { kind: 'idle' }
@@ -91,15 +92,18 @@ export type UpdateState =
   | { kind: 'upToDate' }
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
+  | { kind: 'available'; version: string }
   | { kind: 'error'; message: string }
 export type UpdatePrefs = { auto: boolean; beta: boolean }
 export type ReleaseNotes = { version: string; notes: string }
-export type UpdateInfo = { state: UpdateState; prefs: UpdatePrefs; version: string; whatsNew: ReleaseNotes | null; reopen: string | null }
+export type UpdateInfo = { state: UpdateState; prefs: UpdatePrefs; version: string; whatsNew: ReleaseNotes | null; reopen: string | null; /** Whether OVS installs a new version by itself. */ installs: boolean }
 export type UpdatesBridge = {
   get(): UpdateInfo | null
   onState(cb: (s: UpdateState) => void): () => void
   check(): void
   install(reopenDir: string | null): void
+  /** The page of the version that is out, in the system's browser. */
+  openPage(): void
   setPrefs(p: Partial<UpdatePrefs>): void
   seenWhatsNew(): void
 }

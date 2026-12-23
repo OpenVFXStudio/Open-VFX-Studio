@@ -1315,7 +1315,7 @@ fn a_refused_refresh_token_that_cannot_be_dropped_says_keychain() {
     assert!(matches!(e, oauth::RenewError::Keychain(_)), "{e:?}");
     assert_eq!(e.code(), "Keychain");
     assert!(
-        e.message().contains("Windows Credential Manager"),
+        e.message().contains(ovs_core::secrets::keeper()),
         "{}",
         e.message()
     );
@@ -1786,7 +1786,7 @@ async fn a_check_says_keychain_when_the_renewed_sign_in_could_not_be_saved() {
     assert_eq!(c.status, 500, "{}", c.text());
     assert_eq!(c.json()["error"]["code"], "Keychain");
     let m = c.json()["error"]["message"].as_str().unwrap().to_string();
-    assert!(m.contains("Windows Credential Manager"), "{m}");
+    assert!(m.contains(ovs_core::secrets::keeper()), "{m}");
     assert!(!m.contains("token could not"), "{m}");
     // Downloads still use the renewed token.
     assert_eq!(

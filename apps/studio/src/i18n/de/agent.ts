@@ -553,6 +553,7 @@ export const agent: Agent = {
     coreRestarted: 'OVS wurde neu gestartet. Das bisher Aufgenommene bleibt erhalten.',
     recordingEnded: 'OVS hat die Aufnahme beendet. Das bisher Aufgenommene bleibt erhalten.',
     noScreen: 'Der Bildschirm oder das Fenster konnte nicht aufgenommen werden. Vielleicht wurde es geschlossen.',
+    noScreenPermission: 'OVS darf den Bildschirm nicht aufnehmen. Erlauben Sie es in den Systemeinstellungen unter Datenschutz & Sicherheit › Aufnahme von Bildschirm & Systemaudio und öffnen Sie OVS dann erneut.',
     screenBusy: 'Der Bildschirm konnte gerade nicht aufgenommen werden. Versuchen Sie es erneut.',
     nothingToRecord: 'Es wurde nichts zum Aufnehmen gewählt.',
     busy: 'Es läuft bereits eine Aufnahme.',

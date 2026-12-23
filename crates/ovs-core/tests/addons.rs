@@ -26,7 +26,7 @@ impl ovs_core::agent_install::Fetch for Site {
 }
 
 fn models_with(tmp: &Tmp, fetch: Arc<Site>) -> Models {
-    Models::new(
+    crate::common::models(
         tmp.path().join("recipes"),
         PathBuf::from("engine"),
         tmp.path().join("홈 home"),

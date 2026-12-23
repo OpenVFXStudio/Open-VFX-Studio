@@ -531,7 +531,11 @@ async fn run_esbuild(
         .map_err(|e| io("esbuild wrote no metafile", e))?;
     let meta: Meta = serde_json::from_str(&meta_text)
         .map_err(|e| SceneError::Bundle(format!("cannot parse the esbuild metafile: {e}")))?;
-    check_imports(&meta, project, &shims)?;
+    let allowed: Vec<&str> = RUNTIME_SPECIFIERS
+        .into_iter()
+        .chain(libs.iter().map(|(name, _)| *name))
+        .collect();
+    check_imports(&meta, project, &shims, &allowed)?;
 
     let js = tokio::fs::read_to_string(&out_js)
         .await
@@ -562,7 +566,12 @@ struct MetaImport {
 /// Every import must be a runtime specifier (resolved to a shim), one of OVS's checked libraries, or a file inside the
 /// project folder (its `node_modules` included). esbuild's
 /// metafile paths are relative to the project folder (its working dir), with `/` separators.
-fn check_imports(meta: &Meta, project: &Path, shims: &[PathBuf]) -> Result<(), SceneError> {
+fn check_imports(
+    meta: &Meta,
+    project: &Path,
+    shims: &[PathBuf],
+    allowed: &[&str],
+) -> Result<(), SceneError> {
     let mut errors = Vec::new();
     for (importer, input) in &meta.inputs {
         let importer = if importer == "<stdin>" {
@@ -573,6 +582,11 @@ fn check_imports(meta: &Meta, project: &Path, shims: &[PathBuf]) -> Result<(), S
         for imp in &input.imports {
             let spec = imp.original.as_deref().unwrap_or(&imp.path);
             if imp.external {
+                // Each of these has a file of ours, so none is ever left outside the page. esbuild calls an import
+                // "external" too when nothing in the file uses it, and drops it.
+                if allowed.contains(&spec) {
+                    continue;
+                }
                 errors.push(format!(
                     "{importer}: cannot import \"{spec}\": a scene may import only {} and files inside its project",
                     RUNTIME_SPECIFIERS.join(", ")

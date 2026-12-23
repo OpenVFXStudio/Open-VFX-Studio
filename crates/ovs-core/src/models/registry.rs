@@ -258,7 +258,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
             let Some(entry) = entry.filter(|_| installed) else {
                 continue;
             };
-            let now = builds::for_pc(entry.card.clone(), std::env::consts::OS, &gpu);
+            let now = builds::for_pc(entry.card.clone(), m.place().os, &gpu);
             let waits = newer_target.join(&id);
             let mut latest = kept::Files::new();
             for f in entry.files_for(now.entry.build.as_ref().map(|b| b.key.as_str())) {

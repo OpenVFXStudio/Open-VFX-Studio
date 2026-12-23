@@ -9,7 +9,7 @@ use common::{Tmp, repo_root};
 use ovs_core::models::family::{self, Precision, Role};
 use ovs_core::models::generated::{self, Standard, Task};
 use ovs_core::models::hub::{HfModel, HfRepo};
-use ovs_core::models::{Models, recipe};
+use ovs_core::models::recipe;
 use serde_json::{Map, Value, json};
 
 const FLUX: &str = "black-forest-labs/FLUX.1-dev";
@@ -855,7 +855,7 @@ fn home_families_are_found_and_shipped_wins() {
         shipped.join("z-image-turbo").join("family.json"),
     )
     .unwrap();
-    let models = Models::new(
+    let models = crate::common::models(
         tmp.path().join("recipes"),
         PathBuf::from("engine"),
         home.clone(),

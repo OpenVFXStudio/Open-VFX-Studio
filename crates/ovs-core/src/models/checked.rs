@@ -21,8 +21,8 @@
 //!   stays there, the others each time. The run then downloads nothing.
 //! - **When a folder comes into use** ([`look_again`]): the same for every known model, the large files by their size only.
 //!
-//! Python's own copies of the code (`__pycache__`) go before each look, and transformers' copies are kept in the home
-//! (`HF_MODULES_CACHE`), for neither would be seen here.
+//! Python's own copies of the code are kept in the home (`PYTHONPYCACHEPREFIX`; older ones, `__pycache__`, go before each
+//! look), and so are transformers' (`HF_MODULES_CACHE`), for neither would be seen here.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};

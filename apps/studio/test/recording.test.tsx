@@ -211,6 +211,22 @@ describe('the Record dialog', () => {
     expect(within(d).queryByRole('radiogroup')).toBeNull()
   })
 
+  it('a Mac that keeps the screen from OVS: says where to allow it, and the mic alone can still be recorded', async () => {
+    withProject()
+    bridge.sources.mockRejectedValueOnce({ code: 'NoPermission', device: 'screen', message: 'x' })
+    render(<ProjectBar />)
+    recordKeys()
+    const d = await screen.findByRole('dialog', { name: 'Record' })
+    expect(await within(d).findByText(/Screen & System Audio Recording/)).toBeTruthy()
+    fireEvent.click(within(d).getByRole('radio', { name: 'No screen' }))
+    const mic = within(d).getByRole('combobox', { name: 'Mic' }) as HTMLSelectElement
+    await waitFor(() => expect(mic.options.length).toBe(3))
+    fireEvent.change(mic, { target: { value: 'mic1' } })
+    fireEvent.click(within(d).getByRole('button', { name: 'Start recording' }))
+    await waitFor(() => expect(bridge.start).toHaveBeenCalledTimes(1))
+    expect(bridge.start.mock.calls[0]![0].sources).toMatchObject({ screen: 'none', mic: 'mic1' })
+  })
+
   it('starts with Put on the timeline on, and sends the chosen sources and the open sequence through the bridge', async () => {
     const fx = withProject()
     render(<ProjectBar />)

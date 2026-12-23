@@ -1,9 +1,9 @@
-// The update strip ("OVS x is ready", Update / Later) and the what's-new dialog after an update (spec:
+// The update strip ("OVS x is ready", Update / Later; on a Mac "OVS x is out", Download page / Later) and the what's-new dialog after an update (spec:
 // 2026-12-08-in-app-updates-design.md). A question, so the strip has the amber edge (DESIGN.md §5).
 import { useEffect, useRef } from 'react'
 import { useT } from '../i18n'
 import { useStudio } from '../store'
-import { closeWhatsNew, installUpdate, watchUpdates } from '../updates'
+import { closeWhatsNew, installUpdate, openDownloadPage, watchUpdates } from '../updates'
 import { Leave, useFocusBack } from '../ui/Leave'
 import { NoticeCard } from '../ui/NoticeCard'
 import { Backdrop } from '../ui/Backdrop'
@@ -17,16 +17,16 @@ export function UpdateNotice() {
   return (
     <>
       <Leave>
-        {update.kind === 'ready' && !later && (
+        {(update.kind === 'ready' || update.kind === 'available') && !later && (
           <NoticeCard
             label={m.updates.region}
             tone="ask"
             className="update-notice"
-            text={m.updates.ready(update.version)}
+            text={update.kind === 'ready' ? m.updates.ready(update.version) : m.updates.available(update.version)}
             actions={
               <>
-                <button type="button" className="primary" onClick={installUpdate}>
-                  {m.updates.restart}
+                <button type="button" className="primary" onClick={update.kind === 'ready' ? installUpdate : openDownloadPage}>
+                  {update.kind === 'ready' ? m.updates.restart : m.updates.page}
                 </button>
                 <button type="button" onClick={() => useStudio.setState({ updateLater: true })}>
                   {m.updates.later}

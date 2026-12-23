@@ -1074,7 +1074,7 @@ async fn save_look_refuses_a_pipeline_card_and_names_save_technique() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queued_pipeline_is_made_in_the_project_it_was_asked_in() {
     let b = bench().await;
-    let held = b.core.hold_the_queue();
+    let held = b.core.hold_the_queue().await;
     let job = b
         .started(json!({"code": CODE, "models": ["fam-test"], "inputs": {"prompt": "a cat"}, "actor": human()}))
         .await;
@@ -1095,7 +1095,7 @@ async fn a_queued_pipeline_is_made_in_the_project_it_was_asked_in() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queued_pipeline_whose_project_is_gone_runs_nothing() {
     let b = bench().await;
-    let held = b.core.hold_the_queue();
+    let held = b.core.hold_the_queue().await;
     let job = b
         .started(json!({"code": CODE, "models": ["fam-test"], "inputs": {"prompt": "a cat"}, "actor": human()}))
         .await;

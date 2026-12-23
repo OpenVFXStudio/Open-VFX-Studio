@@ -42,11 +42,14 @@ impl Maker {
         }
     }
 
-    /// The organisation in the certificate the maker signs with, exactly.
+    /// Whom the certificate the maker signs with was issued to, exactly: on a Mac the name and team Apple gave, read from
+    /// the makers' own apps, elsewhere the organisation.
     pub fn publisher(self) -> &'static str {
-        match self {
-            Maker::Claude => "Anthropic, PBC",
-            Maker::Codex => "OpenAI OpCo, LLC",
+        match (self, cfg!(target_os = "macos")) {
+            (Maker::Claude, false) => "Anthropic, PBC",
+            (Maker::Claude, true) => "Anthropic PBC (Q6L2SF6YDW)",
+            (Maker::Codex, false) => "OpenAI OpCo, LLC",
+            (Maker::Codex, true) => "OpenAI OpCo, LLC (2DC432GLL2)",
         }
     }
 
@@ -63,7 +66,8 @@ impl Maker {
     pub fn app_url(self) -> &'static str {
         match self {
             Maker::Claude => "https://code.claude.com/docs/en/desktop-quickstart",
-            Maker::Codex => "https://learn.chatgpt.com/docs/windows/windows-app",
+            Maker::Codex if cfg!(windows) => "https://learn.chatgpt.com/docs/windows/windows-app",
+            Maker::Codex => "https://learn.chatgpt.com/docs/app",
         }
     }
 
@@ -147,7 +151,7 @@ impl Problem {
             Problem::Refused {
                 reason: Reason::CannotCheck,
                 ..
-            } if cfg!(not(windows)) => format!(
+            } if cfg!(not(any(windows, target_os = "macos"))) => format!(
                 "Open VFX Studio can't check yet who made a program on this system, so it does not start {name}."
             ),
             Problem::Refused { reason, path } => {
@@ -204,12 +208,16 @@ pub fn own_installation(maker: Maker, home: &Path) -> Option<Program> {
 pub struct Places {
     pub path: Option<OsString>,
     pub home: Option<PathBuf>,
-    /// `%APPDATA%`.
+    /// Where apps keep their data: `%APPDATA%`, on a Mac `~/Library/Application Support`.
     pub roaming: Option<PathBuf>,
     /// `%LOCALAPPDATA%`.
     pub local: Option<PathBuf>,
     /// The folders of the maker's Store app, newest first.
     pub store: Vec<PathBuf>,
+    /// Folders for programs that may be missing in the PATH this process got.
+    pub usual: Vec<PathBuf>,
+    /// The folders apps are in (a Mac), the computer's before the person's.
+    pub apps: Vec<PathBuf>,
 }
 
 impl Places {
@@ -219,15 +227,29 @@ impl Places {
                 .map(PathBuf::from)
                 .filter(|p| p.is_absolute())
         };
+        let mac = cfg!(target_os = "macos");
+        let home = std::env::home_dir();
+        let of_home = |rel: &str| home.as_ref().filter(|_| mac).map(|h| h.join(rel));
         Places {
             path: std::env::var_os("PATH"),
-            home: std::env::home_dir(),
-            roaming: dir("APPDATA"),
+            roaming: of_home("Library/Application Support").or_else(|| dir("APPDATA")),
             local: dir("LOCALAPPDATA"),
             store: match maker {
                 Maker::Codex => store_folders("OpenAI.Codex_"),
                 Maker::Claude => Vec::new(),
             },
+            // Homebrew's folder on an Apple chip, and the one of Intel Macs and other installers: an app that is opened
+            // from the Dock gets a PATH without them.
+            usual: ["/opt/homebrew/bin", "/usr/local/bin"]
+                .iter()
+                .filter(|_| mac)
+                .map(PathBuf::from)
+                .collect(),
+            apps: std::iter::once(PathBuf::from("/Applications"))
+                .filter(|_| mac)
+                .chain(of_home("Applications"))
+                .collect(),
+            home,
         }
     }
 }
@@ -257,6 +279,9 @@ pub fn candidates(maker: Maker, p: &Places) -> Vec<Candidate> {
             own(d.join(format!("{name}.cmd")));
         }
     }
+    for d in &p.usual {
+        own(d.join(&exe));
+    }
     if let Some(h) = &p.home {
         own(h.join(".local").join("bin").join(&exe));
     }
@@ -275,6 +300,10 @@ pub fn candidates(maker: Maker, p: &Places) -> Vec<Candidate> {
                     Source::DesktopApp,
                 ));
             }
+            for a in &p.apps {
+                let cli = a.join("ChatGPT.app/Contents/Resources/codex-cli");
+                files.push((cli.join(CODEX_APP), Source::DesktopApp));
+            }
         }
     }
     let mut seen = Vec::new();
@@ -288,6 +317,8 @@ pub fn candidates(maker: Maker, p: &Places) -> Vec<Candidate> {
             Candidate {
                 program: if shim {
                     behind_shim(maker, &found)
+                } else if is_script(&found) {
+                    behind_script(maker, &found)
                 } else {
                     Some(found.clone())
                 },
@@ -305,7 +336,7 @@ pub fn candidates(maker: Maker, p: &Places) -> Vec<Candidate> {
 }
 
 /// The copies the Claude desktop app keeps for its Code tab, newest first: `claude-code\<version>\claude.exe`, in newer
-/// apps one folder deeper.
+/// apps one folder deeper; on a Mac the program is inside an app of its own there.
 fn claude_desktop(p: &Places, exe: &str) -> Vec<(PathBuf, Source)> {
     let mut roots = Vec::new();
     if let Some(l) = &p.local {
@@ -324,8 +355,10 @@ fn claude_desktop(p: &Places, exe: &str) -> Vec<(PathBuf, Source)> {
             let Some(n) = v.file_name().and_then(|n| numbers(&n.to_string_lossy())) else {
                 continue;
             };
-            found.push((n, v.join(exe)));
-            found.extend(folders(&v).into_iter().map(|d| (n, d.join(exe))));
+            for d in std::iter::once(v.clone()).chain(folders(&v)) {
+                found.push((n, d.join(exe)));
+                found.push((n, d.join("claude.app/Contents/MacOS").join(exe)));
+            }
         }
     }
     found.sort_by_key(|a| std::cmp::Reverse(a.0));
@@ -417,14 +450,40 @@ fn behind_shim(maker: Maker, shim: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The program in OpenAI's own package for a Mac, beside its `bin` folder.
+const CODEX_APP: &str = "CodexCLI.app/Contents/MacOS/codex";
+
+/// Whether a command is a text that another program runs (`#!`), as macOS and Linux have them.
+fn is_script(file: &Path) -> bool {
+    let mut start = [0; 2];
+    std::fs::File::open(file).is_ok_and(|mut f| f.read_exact(&mut start).is_ok()) && start == *b"#!"
+}
+
+/// The program that a maker's script starts, by where the script really lies (the command is a link to it). Its text is not
+/// followed. The script itself is never run: only the program behind it is signed.
+fn behind_script(maker: Maker, script: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(script).ok()?;
+    if maker != Maker::Codex {
+        return None;
+    }
+    let package = real.parent()?.parent()?;
+    let mut places = vec![package.join(CODEX_APP)];
+    if real.ends_with("@openai/codex/bin/codex.js") {
+        places.extend(codex_in(package));
+    }
+    places.into_iter().find(|p| p.is_file())
+}
+
 /// Where the npm package of Codex keeps the program for this computer.
 fn codex_in(package: &Path) -> Vec<PathBuf> {
-    let (own, target) = if cfg!(target_arch = "aarch64") {
-        ("codex-win32-arm64", "aarch64-pc-windows-msvc")
-    } else {
-        ("codex-win32-x64", "x86_64-pc-windows-msvc")
+    let (own, target) = match (cfg!(target_os = "macos"), cfg!(target_arch = "aarch64")) {
+        (false, true) => ("codex-win32-arm64", "aarch64-pc-windows-msvc"),
+        (false, false) => ("codex-win32-x64", "x86_64-pc-windows-msvc"),
+        (true, true) => ("codex-darwin-arm64", "aarch64-apple-darwin"),
+        (true, false) => ("codex-darwin-x64", "x86_64-apple-darwin"),
     };
-    let inside = |p: PathBuf| p.join("vendor").join(target).join("bin").join("codex.exe");
+    let exe = format!("codex{}", std::env::consts::EXE_SUFFIX);
+    let inside = |p: PathBuf| p.join("vendor").join(target).join("bin").join(&exe);
     let mut v = vec![inside(
         package.join("node_modules").join("@openai").join(own),
     )];

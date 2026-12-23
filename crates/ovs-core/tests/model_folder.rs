@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use common::*;
-use ovs_core::models::{Models, Paths, folder};
+use ovs_core::models::{Paths, folder};
 use ovs_core::process::{SpawnSpec, Spawner, spawn_with};
 use serde_json::{Value, json};
 
@@ -30,7 +30,7 @@ pub fn mark(folder: &Path, home: &Path, id: &str) {
 
 /// A core on `home` whose engine is `spawner`.
 pub async fn core_at(home: Tmp, spawner: Arc<dyn Spawner>) -> Core {
-    let models = Arc::new(Models::new(
+    let models = Arc::new(crate::common::models(
         repo_root().join("recipes"),
         PathBuf::from("engine"),
         home.path().to_path_buf(),

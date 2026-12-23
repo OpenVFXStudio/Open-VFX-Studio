@@ -27,8 +27,8 @@ use super::{CheckError, check_token};
 use crate::agent_install::Fetch;
 use crate::events::{CoreEvent, EventBus};
 use crate::secrets::{
-    HfCredential, HfVia, Secrets, hf_entry_lock, hf_forget_unsaved, hf_save, hf_unsaved, now_ms,
-    read_hf_now, write_hf,
+    HfCredential, HfVia, Secrets, hf_entry_lock, hf_forget_unsaved, hf_save, hf_unsaved, keeper,
+    now_ms, read_hf_now, write_hf,
 };
 
 /// The OVS app registered on Hugging Face (public: no secret).
@@ -179,7 +179,8 @@ impl RenewError {
         match self {
             RenewError::Unreachable => RENEW_FAILED.to_string(),
             RenewError::Keychain(e) => format!(
-                "Could not save your Hugging Face sign-in in Windows Credential Manager: {e}. Try again; if it keeps failing, sign in again."
+                "Could not save your Hugging Face sign-in in {}: {e}. Try again; if it keeps failing, sign in again.",
+                keeper()
             ),
         }
     }
@@ -359,7 +360,8 @@ fn complete(
     write_hf(secrets, &c).map_err(|e| SignInError {
         code: "Keychain",
         message: format!(
-            "Could not save your Hugging Face sign-in in Windows Credential Manager: {e}"
+            "Could not save your Hugging Face sign-in in {}: {e}",
+            keeper()
         ),
     })?;
     hf_forget_unsaved(secrets);

@@ -97,6 +97,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
   const [choices, setChoices] = useState<RecordChoices>(loadChoices)
   const [sources, setSources] = useState<CaptureSource[] | null>(null)
   const [sourcesFailed, setSourcesFailed] = useState(false)
+  const [screenRefused, setScreenRefused] = useState(false)
   const [devices, setDevices] = useState<{ cameras: Device[]; mics: Device[] } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -110,7 +111,13 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
     studioRecorder()
       ?.sources()
       .then((list) => live && setSources(list))
-      .catch(() => live && setSourcesFailed(true))
+      .catch((e: unknown) => {
+        if (!live) return
+        // A Mac that keeps the screen from OVS: say where to allow it, and leave No screen to choose, for the camera or the mic alone.
+        if ((e as { code?: unknown } | null)?.code !== 'NoPermission') return setSourcesFailed(true)
+        setScreenRefused(true)
+        setSources([])
+      })
     const md = media()
     const look = () => {
       if (md?.enumerateDevices)
@@ -215,6 +222,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
               <fieldset className="record-field">
                 <legend id="record-screen-label">{r.screen}</legend>
                 {sourcesFailed ? <p className="settings-hint">{r.noSources}</p> : null}
+                {screenRefused ? <p className="record-trouble">{rec.noScreenPermission}</p> : null}
                 {!sources && !sourcesFailed ? <Skeleton kind="tile" label={r.finding} className="record-sources" /> : null}
                 {sources ? (
                   <div role="radiogroup" aria-labelledby="record-screen-label" className="record-sources scroll-area">

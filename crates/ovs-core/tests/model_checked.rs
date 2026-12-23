@@ -297,6 +297,9 @@ async fn in_a_folder_somebody_hands_over_nothing_runs_before_it_was_checked() {
     assert_eq!(env["HF_HUB_OFFLINE"], "1");
     let modules = Path::new(&env["HF_MODULES_CACHE"]);
     assert!(modules.starts_with(&b.models.paths.home), "{modules:?}");
+    // So do Python's own: beside the engine they would lie in the installed app, whose signature on a Mac counts every file.
+    let copies = Path::new(&env["PYTHONPYCACHEPREFIX"]);
+    assert!(copies.starts_with(&b.models.paths.home), "{copies:?}");
 }
 
 /// Of two models that load the same files only the one that was installed here is known, and the other needs no download.

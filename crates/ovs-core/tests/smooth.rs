@@ -495,7 +495,7 @@ async fn a_clip_is_smooth_after_the_run_it_was_asked_in() {
     )
     .await;
     let run = p.core.run_of(agent()).await;
-    let held = p.core.hold_the_queue();
+    let held = p.core.hold_the_queue().await;
     let r = asks(&p, json!({ "actor": agent(), "runId": run })).await;
     assert_eq!(r.status, 200, "{}", r.text());
     p.core.end_run(&run).await;

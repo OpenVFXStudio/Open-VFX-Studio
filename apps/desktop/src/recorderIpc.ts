@@ -46,7 +46,8 @@ const isSettled = (p: Phase): boolean => !needsStop(p)
 export type UiMode = 'hidden' | 'asking' | 'bar'
 export const uiModeOf = (v: unknown): UiMode | null => (v === 'hidden' || v === 'asking' || v === 'bar' ? v : null)
 
-export type RecError = { code: string; message: string }
+/** `device`: what the system keeps from OVS (`NoPermission`). */
+export type RecError = { code: string; message: string; device?: 'screen' }
 /** What a main-process handler answers: the page's side unwraps it (`unwrap`). */
 export type IpcResult<T> = { value: T } | { error: RecError }
 
@@ -152,6 +153,23 @@ export function mediaAllowed(permission: string, requestingUrl: string, coreOrig
   }
 }
 
+/**
+ * The system's own word on a camera or a microphone, after ours (`mediaAllowed`). macOS asks the user once for each program and each device (Chromium itself
+ * may have made it ask by now); a device opened after a no may give black pictures and silence instead of an error, so the answer is looked at first. `ask`
+ * is null where the system does not ask for programs.
+ */
+export async function systemAllows(permission: string, kinds: readonly ('video' | 'audio')[] | undefined, ask: ((device: 'camera' | 'microphone') => Promise<boolean>) | null): Promise<boolean> {
+  if (permission !== 'media' || !ask) return true
+  for (const kind of kinds ?? []) if (!(await ask(kind === 'video' ? 'camera' : 'microphone').catch(() => false))) return false
+  return true
+}
+
+/** What a screen list is worth on a Mac: without the user's yes it is empty, or windows without names or pictures. `status` as Electron reports it. */
+export const screenRefused = (platform: NodeJS.Platform, status: string): RecError | null =>
+  platform !== 'darwin' || status === 'granted'
+    ? null
+    : { code: 'NoPermission', device: 'screen', message: 'OVS may not record the screen. Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then open OVS again.' }
+
 export const recorderUrl = (s: CoreSessionInfo): string => `http://127.0.0.1:${s.port}/?view=recorder&token=${encodeURIComponent(s.token)}`
 
 /** The recorder window's size per mode (DIP); the page draws its bar inside. */
@@ -170,7 +188,7 @@ export function recError(e: unknown): RecError {
   const o = e as { code?: unknown; message?: unknown } | null
   if (o && typeof o === 'object') {
     const message = typeof o.message === 'string' ? o.message : String(e)
-    return { code: typeof o.code === 'string' && o.code ? o.code : 'Error', message }
+    return { code: typeof o.code === 'string' && o.code ? o.code : 'Error', message, ...((o as { device?: unknown }).device === 'screen' ? { device: 'screen' as const } : {}) }
   }
   return { code: 'Error', message: String(e) }
 }

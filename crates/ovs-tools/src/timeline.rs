@@ -107,7 +107,7 @@ fn tagged<'a>(tracks: impl Iterator<Item = (&'a str, &'a str, &'a str)>) -> Vec<
         .collect()
 }
 
-fn tracks_of(seq: &Value) -> &[Value] {
+pub(crate) fn tracks_of(seq: &Value) -> &[Value] {
     seq["tracks"].as_array().map_or(&[], Vec::as_slice)
 }
 

@@ -48,7 +48,7 @@ export function failText(e: BarError, m: Messages): string {
   const device = e.device ?? 'camera'
   switch (e.code) {
     case 'NoPermission':
-      return r.noPermission(device)
+      return device === 'screen' ? r.noScreenPermission : r.noPermission(device)
     case 'NoDevice':
       return r.noDevice(device)
     case 'DeviceBusy':

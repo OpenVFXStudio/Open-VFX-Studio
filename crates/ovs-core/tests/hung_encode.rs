@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use ovs_core::jobs::{JobSpec, JobState};
-use ovs_core::models::Models;
 use ovs_core::process::{BoxFuture, ChildProc, SpawnSpec, Spawned, Spawner};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -297,7 +296,7 @@ async fn setup() -> (Core, PathBuf) {
         )
         .unwrap();
     }
-    let models = Arc::new(Models::new(
+    let models = Arc::new(crate::common::models(
         rec.path().to_path_buf(),
         PathBuf::from("engine"),
         home.path().to_path_buf(),

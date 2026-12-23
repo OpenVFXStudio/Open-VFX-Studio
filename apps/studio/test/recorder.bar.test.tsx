@@ -143,6 +143,11 @@ describe('RecorderBar', () => {
     expect(screen.getByRole('button', { name: '닫기' })).toBeTruthy()
   })
 
+  it('failed because the Mac keeps the screen from OVS: where to allow it', () => {
+    render(<RecorderBar client={client({ mode: 'failed', error: { code: 'NoPermission', device: 'screen', message: 'x' } })} now={now} />)
+    expect(bar().textContent).toContain('Screen & System Audio Recording')
+  })
+
   it('failed after a core restart, and nothing recorded', () => {
     render(<RecorderBar client={client({ mode: 'failed', error: { code: 'CoreRestarted', message: 'x' } })} now={now} />)
     expect(bar().textContent).toContain('OVS restarted. What was recorded is kept.')

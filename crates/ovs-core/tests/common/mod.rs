@@ -14,6 +14,31 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
+/// The PC with an NVIDIA card that the model tests play: one with this system, but on a Mac, which never has such a card,
+/// one with Windows. Folders and programs stay this system's own.
+pub fn nvidia_pc() -> ovs_core::models::sysinfo::Place {
+    use ovs_core::models::sysinfo::Place;
+    if cfg!(target_os = "macos") {
+        Place::WINDOWS
+    } else {
+        Place::HERE
+    }
+}
+
+/// The models of [`nvidia_pc`]. (A `gpu` of `None` is asked for as there: `nvidia-smi`, through the spawner.)
+pub fn models(
+    recipes_dir: PathBuf,
+    engine_src: PathBuf,
+    home: PathBuf,
+    spawner: std::sync::Arc<dyn ovs_core::process::Spawner>,
+    fetch: std::sync::Arc<dyn ovs_core::agent_install::Fetch>,
+    gpu: Option<ovs_core::models::gpu::Gpu>,
+) -> ovs_core::models::Models {
+    let m = ovs_core::models::Models::new(recipes_dir, engine_src, home, spawner, fetch, gpu);
+    m.play_for_tests(nvidia_pc());
+    m
+}
+
 /// A temp folder removed on drop.
 pub struct Tmp(pub PathBuf);
 
@@ -25,7 +50,13 @@ impl Tmp {
             fastrand::u32(..)
         ));
         std::fs::create_dir_all(&d).unwrap();
-        Tmp(d)
+        // By its own name: a Mac's temp folder is under `/var`, a link to `/private/var`, which is what OVS keeps of a
+        // folder that was chosen. (Windows' answer has a prefix of its own.)
+        Tmp(if cfg!(windows) {
+            d
+        } else {
+            d.canonicalize().unwrap()
+        })
     }
     pub fn path(&self) -> &Path {
         &self.0
@@ -693,7 +724,22 @@ impl Core {
         assert_eq!(r.status, 200, "{}", r.text());
     }
 
-    pub fn hold_the_queue(&self) -> Held {
+    /// What came before is done first: an import's own work that ended while a copy of the project is made would be in one
+    /// of the two only, which looks like a result that landed.
+    pub async fn hold_the_queue(&self) -> Held {
+        let mut left = Vec::new();
+        for _ in 0..3000 {
+            let all = self.get("/api/jobs").await.json()["jobs"].clone();
+            left = (all.as_array().unwrap().iter())
+                .filter(|j| j["state"] == "queued" || j["state"] == "running")
+                .map(|j| j["label"].clone())
+                .collect();
+            if left.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(left.is_empty(), "still at work: {left:?}");
         let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
         for gpu in [true, false, false] {
             let gate = gate.clone();
@@ -727,9 +773,24 @@ impl Core {
         copy
     }
 
-    /// The open project and its sequences, as they are now.
+    /// The open project and its sequences, as they are now. Without what OVS makes by itself of a file for the preview when a
+    /// project opens (`import::make_missing_previews`): that is no result that landed.
     pub async fn contents(&self) -> Value {
-        let p = self.get("/api/project").await.json()["project"].clone();
+        let mut p = self.get("/api/project").await.json()["project"].clone();
+        for a in p["assets"].as_object_mut().unwrap().values_mut() {
+            a["proxy"] = Value::Null;
+            if let Some(meta) = a["meta"].as_object_mut() {
+                for k in [
+                    "thumbs",
+                    "waveform",
+                    "proxyHeight",
+                    "proxyFps",
+                    "proxyColour",
+                ] {
+                    meta.remove(k);
+                }
+            }
+        }
         let main = p["mainSequence"].as_str().unwrap();
         let s = self.get(&format!("/api/sequence/{main}")).await.json();
         json!([p["assets"], s["tracks"]])

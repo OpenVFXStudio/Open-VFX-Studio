@@ -52,6 +52,7 @@ import { dialogOpen } from '../ui/dialogKeys'
 import { inField } from '../ui/field'
 import { letGo } from '../ui/letGo'
 import { Video } from '../ui/Video'
+import { wheelZoom } from '../ui/wheel'
 import { fileShown, useSource } from '../source/shown'
 import { sourceKey, toggleSource } from '../source/act'
 import { SourceViewer } from '../source/SourceViewer'
@@ -633,11 +634,12 @@ export function Preview() {
     }
     const onWheel = (e: WheelEvent) => {
       const zoomed = useViewer.getState().zoom !== null
-      if (!e.ctrlKey && (!zoomed || (e.target as Element | null)?.closest?.('.comment-form'))) return
+      const zoom = wheelZoom(e)
+      if (zoom === null && (!zoomed || (e.target as Element | null)?.closest?.('.comment-form'))) return
       e.preventDefault()
-      if (!e.ctrlKey) return e.shiftKey ? move(-e.deltaY, 0) : move(-e.deltaX, -e.deltaY)
+      if (zoom === null) return e.shiftKey ? move(-e.deltaY, 0) : move(-e.deltaX, -e.deltaY)
       const r = box.getBoundingClientRect()
-      goToZoom((z) => z * Math.exp(-e.deltaY * 0.002), { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 })
+      goToZoom((z) => z * Math.exp(-zoom * 0.002), { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 })
     }
     const onDown = (e: PointerEvent) => {
       if (e.button !== 1 || useViewer.getState().zoom === null) return

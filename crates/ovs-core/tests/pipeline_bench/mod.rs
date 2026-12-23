@@ -532,7 +532,7 @@ impl ovs_core::agent_install::Fetch for NoFetch {
 
 pub fn system() -> ovs_core::models::sysinfo::SystemInfo {
     ovs_core::models::sysinfo::SystemInfo {
-        os: std::env::consts::OS.to_string(),
+        os: crate::common::nvidia_pc().os.to_string(),
         gpu: ovs_core::models::gpu::Gpu {
             vendor: "nvidia".into(),
             name: "NVIDIA Test GPU".into(),
@@ -656,7 +656,7 @@ pub async fn bench() -> Bench {
     let fake = Fake {
         got: Arc::new(Mutex::new(Vec::new())),
     };
-    let m = Arc::new(Models::new(
+    let m = Arc::new(crate::common::models(
         root.path().join("recipes"),
         PathBuf::from("engine"),
         home.path().to_path_buf(),

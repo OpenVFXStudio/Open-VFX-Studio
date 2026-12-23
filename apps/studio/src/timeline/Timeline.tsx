@@ -61,6 +61,7 @@ export function Timeline() {
     return paletteFrom((t) => css.getPropertyValue(t))
   }, [resolvedTheme, lang])
   const fps = project?.fps ?? 30
+  const assets = project?.assets
   const sequence = currentSequence ? sequences.get(currentSequence) : undefined
   const seq = sequence?.id ?? ''
   const tracks: readonly Track[] = useMemo(() => sequence?.tracks ?? [], [sequence])
@@ -103,10 +104,11 @@ export function Timeline() {
     ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0)
     draw(ctx, view, tracks, rows, { width: size.w, height: size.h, dpr: size.dpr, images, assetName: nameOf, sequenceName: sequenceNameOf, covered: useMarks.getState().covered, ...(drift ? { drift } : {}), beats: markedBeats, ducking: useDucking.getState().ducking[sequence?.id ?? ''] ?? {}, ...o, cuts: { chosen, name: cutName, held: heldOf, over: over.current, ...(hover ? { hover } : {}) }, ...shown })
   }
+  // `assets`: the pictures and waveforms of a file are made after its clip was placed.
   useEffect(() => {
     schedule()
     return () => cancelAnimationFrame(raf.current)
-  }, [view, tracks, rows, size, fps, selection, chosen, palette, blurKind, speedRamp, images, changed, schedule])
+  }, [view, tracks, rows, size, fps, assets, selection, chosen, palette, blurKind, speedRamp, images, changed, schedule])
 
   // The graphics process ended and started again: the canvas comes back empty.
   useEffect(() => {

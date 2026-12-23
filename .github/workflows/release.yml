@@ -1,11 +1,12 @@
-# Builds the Windows installer and publishes it to this repository's GitHub Releases, where the installed app finds
-# its updates (spec: Open-VFX-Studio-dev specs/2026-12-08-in-app-updates-design.md). Free on a public repository.
+# Builds the Windows installer and the Mac's disk image and publishes both, or none, to this repository's GitHub Releases,
+# where the installed app finds its updates (spec: Open-VFX-Studio-dev specs/2026-12-08-in-app-updates-design.md). Free on a public repository.
 #
 # Release: set the same version in apps/desktop/package.json and in Cargo.toml [workspace.package] (e.g. 0.2.0),
 #          commit, then push the tag v0.2.0.
 # Beta:    version 0.2.0-beta.1 and tag v0.2.0-beta.1: published as a pre-release, for users who turned on betas.
 #
-# Code signing (SignPath) goes here once set up; until then the installer is unsigned.
+# Code signing (SignPath) goes here once set up; until then the installer is unsigned. The Mac app is signed without a
+# certificate (apps/desktop/mac.mjs).
 #
 # `ffmpeg` builds our ffmpeg (ffmpeg.yml). Then two jobs, so that nothing other people wrote can publish: `build` runs their
 # packages and may only read; `publish` may write releases, installs nothing, and takes only the files scripts/release-files.mjs knows. What is used is fixed:
@@ -29,9 +30,15 @@ jobs:
     permissions:
       contents: read
 
+  # Once for each system; publish waits for all and does not start when one failed.
   build:
     needs: ffmpeg
-    runs-on: windows-2025
+    strategy:
+      matrix:
+        include:
+          - { runs-on: windows-2025, platform: win32-x64 }
+          - { runs-on: macos-26, platform: darwin-arm64 }
+    runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
     env:
       # The exact release of the channel in rust-toolchain.toml.
@@ -73,29 +80,29 @@ jobs:
       # Without the packages of the suites in tests/.
       - run: pnpm install --frozen-lockfile --filter studio... --filter @ovs/scene... --filter desktop...
 
-      # What the installer packs; apps/desktop/ffmpeg.mjs checks it against ffmpeg.json.
+      # What goes into the app; apps/desktop/ffmpeg.mjs checks it against ffmpeg.json.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ffmpeg-win32-x64
-          path: .cache/ffmpeg/win32-x64
+          name: ffmpeg-${{ matrix.platform }}
+          path: .cache/ffmpeg/${{ matrix.platform }}
 
-      - name: Build the installer
+      - name: Build the installer or the disk image
         run: pnpm --filter desktop run dist -- --publish never
 
       - name: Take what a release holds
         run: |
           mkdir out
-          cp apps/desktop/release/Open-VFX-Studio-Setup-*.exe apps/desktop/release/Open-VFX-Studio-Setup-*.exe.blockmap out/
-          for f in latest beta; do if [ -f "apps/desktop/release/$f.yml" ]; then cp "apps/desktop/release/$f.yml" out/; fi; done
-          node scripts/release-files.mjs out "${GITHUB_REF_NAME#v}"
+          shopt -s nullglob
+          cp apps/desktop/release/{Open-VFX-Studio-*.{exe,exe.blockmap,dmg},latest*.yml,beta*.yml} out/
+          node scripts/release-files.mjs out "${GITHUB_REF_NAME#v}" --only "${{ matrix.platform }}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer
+          name: installer-${{ matrix.platform }}
           path: out/
           if-no-files-found: error
           retention-days: 3
-          # The installer is compressed already.
+          # Compressed already.
           compression-level: 0
 
   publish:
@@ -112,10 +119,11 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer
+          pattern: installer-*
+          merge-multiple: true
           path: out
 
-      # The sources of the ffmpeg inside the installer, beside it.
+      # The sources of the ffmpeg inside both, beside them.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ffmpeg-source

@@ -364,7 +364,7 @@ async fn setup_with(family: bool) -> Setup {
     }
     let engine = Arc::new(FakeEngine::default());
     let home = Tmp::new("ovs-home-");
-    let mut models = Models::new(
+    let mut models = crate::common::models(
         rec.path().to_path_buf(),
         PathBuf::from("engine"),
         home.path().to_path_buf(),
@@ -2121,7 +2121,7 @@ async fn remove_object_on_a_slowed_clip_moves_its_map_with_its_range() {
 /// job run there, and opens the project again. Returns the job, the copy's contents and the project's, once it landed.
 async fn over_a_switch(s: &Setup, path: &str, body: Value) -> (Value, Value, Value) {
     let dir = s.core.tmp.path().join("내 100% 프로젝트");
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let r = s.api("POST", path, Some(body)).await;
     assert_eq!(r.status, 200, "{}", r.text());
     let copy = s.core.open_a_copy(&dir).await;
@@ -2195,7 +2195,7 @@ async fn a_queued_mask_of_a_run_that_ended_is_offered_in_its_own_project() {
         .await
         .json();
     let run = run["id"].as_str().unwrap();
-    let held = s.core.hold_the_queue();
+    let held = s.core.hold_the_queue().await;
     let body = json!({"item": "c1", "method": "cutout", "actor": agent(), "runId": run});
     let r = s.api("POST", "/api/vfx/mask", Some(body)).await;
     assert_eq!(r.status, 200, "{}", r.text());

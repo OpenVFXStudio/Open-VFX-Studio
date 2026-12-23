@@ -16,6 +16,7 @@ import { rowOfTrack } from '../timeline/rows'
 import { useShownView } from '../timeline/viewHandle'
 import { ContextMenu, isMenuKey, menuAtAnchor, menuAtElement, type MenuAt, type MenuItem } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
+import { wheelMove, wheelZoom } from '../ui/wheel'
 import { curvePath, dots, fitSpans, grips, scrolled, spanOf, ticks, zoomed, type Plot, type Span, type Spans } from './geometry'
 import { CurveButtons, Icon, pace, Readings, Steps, written } from './GraphBar'
 import { GRAPH_ICON } from './icon'
@@ -144,10 +145,14 @@ function Graph({ found, fps }: { found: Found; fps: number }) {
     e.preventDefault()
     const r = box.current!.getBoundingClientRect()
     const every = (f: (s: Span) => Span) => ownSpans(Object.fromEntries(Object.entries(at).map(([k, s]) => [k, f(s)])))
-    if (e.ctrlKey) tv?.setView((v) => zoomView(v, e.deltaY, e.clientX - r.left, fps, size.w))
+    const zoom = wheelZoom(e)
+    if (zoom !== null) tv?.setView((v) => zoomView(v, zoom, e.clientX - r.left, fps, size.w))
     else if (e.altKey) every((s) => zoomed(s, size.h, Math.exp(-e.deltaY * 0.002), e.clientY - r.top))
-    else if (e.shiftKey || e.deltaX) tv?.setView((v) => ({ ...v, startFrame: v.startFrame + (e.deltaX || e.deltaY) * v.framesPerPx }))
-    else every((s) => scrolled(s, size.h, e.deltaY * 0.5))
+    else {
+      const { x, y } = wheelMove(e)
+      if (x) tv?.setView((v) => ({ ...v, startFrame: v.startFrame + x * v.framesPerPx }))
+      else if (y) every((s) => scrolled(s, size.h, y * 0.5))
+    }
   }
   useEffect(() => {
     const el = box.current

@@ -577,7 +577,7 @@ async fn a_larger_file_goes_on_its_clip_after_the_run_it_was_asked_in() {
     brings(&p, upscaler("big", None), Way::Right).await;
     for gone in [false, true] {
         let run = p.core.run_of(agent()).await;
-        let held = p.core.hold_the_queue();
+        let held = p.core.hold_the_queue().await;
         let ask = json!({ "size": "2x", "actor": agent(), "runId": run });
         let r = p.asks("upscale", ask).await;
         assert_eq!(r.status, 200, "{}", r.text());

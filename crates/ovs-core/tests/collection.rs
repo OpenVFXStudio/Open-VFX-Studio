@@ -147,7 +147,7 @@ pub(crate) fn entry(id: &str, over: Value) -> Vec<(&'static str, String)> {
 }
 
 fn ran() -> Value {
-    json!({"date": "2026-12-20", "system": std::env::consts::OS, "card": "Test GPU", "work": "10 s of sound", "seconds": 2})
+    json!({"date": "2026-12-20", "system": crate::common::nvidia_pc().os, "card": "Test GPU", "work": "10 s of sound", "seconds": 2})
 }
 
 fn not_tried() -> Value {

@@ -645,7 +645,7 @@ async fn a_clip_is_reframed_after_the_run_it_was_asked_in() {
     p.models(|_| vec![]);
     let was = p.item("c").await;
     let run = p.core.run_of(agent()).await;
-    let held = p.core.hold_the_queue();
+    let held = p.core.hold_the_queue().await;
     let r = p
         .ask(json!({ "find": "person", "actor": agent(), "runId": run }))
         .await;

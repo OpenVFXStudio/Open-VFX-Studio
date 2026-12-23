@@ -790,4 +790,46 @@ describe('the socket says why it failed', () => {
       expect.stringMatching(/closed \(code 1006: gone\)/),
     ])
   })
+
+  it('one that never opened is tried again, a few times; one that was open is not', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let made: (FakeSocket & { onclose: (e: unknown) => void })[] = []
+    class Counted extends FakeSocket {
+      constructor(url: string) {
+        super(url)
+        made.push(this as never)
+      }
+    }
+    const next = async (n: number) => {
+      for (let i = 0; i < 100 && made.length < n; i++) await sleep(20)
+      return made.length
+    }
+    await connecting(Counted)
+    expect(await next(1)).toBe(1)
+    for (let n = 1; n < 4; n++) {
+      made[n - 1]!.onclose({ code: 1006, reason: '' })
+      expect(await next(n + 1)).toBe(n + 1)
+    }
+    expect(new Set(made.map((s) => s.url)).size).toBe(1)
+    made[3]!.onclose({ code: 1006, reason: '' })
+    await sleep(600)
+    expect(made).toHaveLength(4)
+
+    made = []
+    const h = await connecting(Counted)
+    await next(1)
+    made[0]!.onopen!()
+    made[0]!.onclose({ code: 1006, reason: '' })
+    await sleep(600)
+    expect(made).toHaveLength(1)
+
+    made = []
+    h.handle.dispose()
+    const gone = await connecting(Counted)
+    await next(1)
+    made[0]!.onclose({ code: 1006, reason: '' })
+    gone.handle.dispose()
+    await sleep(600)
+    expect(made).toHaveLength(1)
+  })
 })

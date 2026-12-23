@@ -7,6 +7,7 @@ import { rowsHeight, type Row } from './rows'
 import { horizontalRange, verticalRange } from './scrollbars'
 import { orbRoom, useOrb } from '../workspace/orbRoom'
 import { useStudio } from '../store'
+import { wheelMove, wheelZoom } from '../ui/wheel'
 
 /** The canvas: CSS pixels, and screen pixels per CSS pixel (as the display really scales it, so lines stay sharp). */
 export interface CanvasSize {
@@ -139,10 +140,11 @@ export function useTimelineView(what: string | null, tracks: readonly Track[], r
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       const { size, fps, tracks } = latest.current
+      const zoom = wheelZoom(e)
       setView((v) => {
-        if (e.ctrlKey) return zoomView(v, e.deltaY, e.offsetX, fps, size.w, fitFramesPerPx(tracks, fps, size.w))
-        if (e.shiftKey || e.deltaX) return { ...v, startFrame: v.startFrame + (e.deltaX || e.deltaY) * v.framesPerPx }
-        return { ...v, scrollY: v.scrollY + e.deltaY }
+        if (zoom !== null) return zoomView(v, zoom, e.offsetX, fps, size.w, fitFramesPerPx(tracks, fps, size.w))
+        const { x, y } = wheelMove(e)
+        return { ...v, startFrame: v.startFrame + x * v.framesPerPx, scrollY: v.scrollY + y }
       })
     }
     el.addEventListener('wheel', onWheel, { passive: false })

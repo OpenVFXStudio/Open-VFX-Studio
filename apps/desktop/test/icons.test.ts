@@ -28,3 +28,14 @@ it('no picture of the marked icon is one of the installed app’s', () => {
   const ours = entries('icon.ico')
   entries('icon-dev.ico').forEach((e, i) => expect(e.png.equals(ours[i]!.png), String(e.size)).toBe(false))
 })
+
+it('the Mac’s icon has every size macOS wants, each a picture of that size', () => {
+  const b = readFileSync(path.join(__dirname, '../assets/icon.icns'))
+  expect([b.toString('latin1', 0, 4), b.readUInt32BE(4)]).toEqual(['icns', b.length])
+  const sizes: Record<string, number> = {}
+  for (let at = 8; at < b.length; at += b.readUInt32BE(at + 4)) {
+    expect(b.toString('latin1', at + 9, at + 12)).toBe('PNG')
+    sizes[b.toString('latin1', at, at + 4)] = b.readUInt32BE(at + 8 + 16)
+  }
+  expect(sizes).toEqual({ icp4: 16, icp5: 32, ic07: 128, ic08: 256, ic09: 512, ic10: 1024, ic11: 32, ic12: 64, ic13: 256, ic14: 512 })
+})

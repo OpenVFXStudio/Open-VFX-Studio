@@ -1,7 +1,7 @@
-// In-app updates, wired to Electron and electron-updater (the pure logic is in updates.ts). Windows, installed app only
-// (macOS needs a signed, notarized app to update itself; in dev there is nothing to update). OVS_UPDATE_FEED points the
+// In-app updates, wired to Electron and electron-updater (the pure logic is in updates.ts). Installed app only (in dev there
+// is nothing to update); on a Mac it only looks and tells (`installsItself`). OVS_UPDATE_FEED points the
 // updater at a generic feed (a folder served over HTTP) to check the flow without a GitHub release.
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import electronUpdater from 'electron-updater'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -10,6 +10,8 @@ import { isPackaged } from './packaged.js'
 import { setAppFileAside } from './recovery.js'
 import {
   cleanupOldCore,
+  downloadPage,
+  installsItself,
   nextState,
   notesText,
   parseUpdatesFile,
@@ -19,6 +21,7 @@ import {
   UPDATE_CHECK_CHANNEL,
   UPDATE_GET_CHANNEL,
   UPDATE_INSTALL_CHANNEL,
+  UPDATE_PAGE_CHANNEL,
   UPDATE_PREFS_CHANNEL,
   UPDATE_SEEN_CHANNEL,
   UPDATE_STATE_CHANNEL,
@@ -84,7 +87,8 @@ export type Updates = { install: (stayed: () => void) => void; beforeQuit: () =>
  *  `askClose` closes for the update, asking first while work runs. */
 export function startUpdates(window: () => BrowserWindow | null, words: () => ShellText, home: () => string, askClose: () => void): Updates {
   const feed = process.env.OVS_UPDATE_FEED
-  const enabled = (isPackaged() && process.platform === 'win32') || !!feed
+  const installs = installsItself(process.platform)
+  const enabled = (isPackaged() && ['win32', 'darwin'].includes(process.platform)) || !!feed
   const resources = process.resourcesPath
 
   let kept = load()
@@ -102,7 +106,7 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
   let downloaded: { version: string; notes: string } | null = null
   const tell = () => window()?.webContents.send(UPDATE_STATE_CHANNEL, state)
   const on = (e: UpdaterEvent) => {
-    state = nextState(state, e)
+    state = nextState(state, e, installs)
     tell()
   }
 
@@ -112,8 +116,8 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
   }
 
   if (enabled) {
-    autoUpdater.autoDownload = true
-    autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.autoDownload = installs
+    autoUpdater.autoInstallOnAppQuit = installs
     autoUpdater.allowPrerelease = kept.beta
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = null
@@ -155,13 +159,17 @@ export function startUpdates(window: () => BrowserWindow | null, words: () => Sh
   let reopenAfter: string | null = null
 
   ipcMain.on(UPDATE_GET_CHANNEL, (e) => {
-    const info: UpdateInfo = { state, prefs: { auto: kept.auto, beta: kept.beta }, version: app.getVersion(), whatsNew: pending, reopen: reopenOnce }
+    const info: UpdateInfo = { state, prefs: { auto: kept.auto, beta: kept.beta }, version: app.getVersion(), whatsNew: pending, reopen: reopenOnce, installs }
     reopenOnce = null
     e.returnValue = info
   })
   /** Only the studio's own window may change something here. */
   const mine = (e: Electron.IpcMainEvent) => !!window() && BrowserWindow.fromWebContents(e.sender) === window()
   ipcMain.on(UPDATE_CHECK_CHANNEL, (e) => mine(e) && check())
+  ipcMain.on(UPDATE_PAGE_CHANNEL, (e) => {
+    const page = mine(e) ? downloadPage(state) : null
+    if (page) void shell.openExternal(page)
+  })
   ipcMain.on(UPDATE_INSTALL_CHANNEL, (e, reopenDir: unknown) => {
     if (!mine(e) || state.kind !== 'ready') return
     reopenAfter = typeof reopenDir === 'string' ? reopenDir : null

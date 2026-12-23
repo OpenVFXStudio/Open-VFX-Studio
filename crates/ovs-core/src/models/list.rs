@@ -239,11 +239,7 @@ pub async fn bring(m: &Models, r: Recipe) -> Result<Recipe, JobError> {
             let Some(e) = list.entries.get(entry_id(&r.id)) else {
                 return Err(install::list_changed(&r));
             };
-            let now = builds::for_pc(
-                collection::listed(e.card.clone()),
-                std::env::consts::OS,
-                &gpu,
-            );
+            let now = builds::for_pc(collection::listed(e.card.clone()), m.place().os, &gpu);
             if told(&now) != told(&r) {
                 return Err(install::list_changed(&r));
             }
@@ -253,7 +249,7 @@ pub async fn bring(m: &Models, r: Recipe) -> Result<Recipe, JobError> {
                     let whole = recipe::load(&r.dir).map_err(JobError::failed)?;
                     return Ok(builds::for_pc(
                         collection::listed(whole),
-                        std::env::consts::OS,
+                        m.place().os,
                         &gpu,
                     ));
                 }

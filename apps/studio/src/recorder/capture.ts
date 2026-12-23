@@ -4,6 +4,7 @@
 // window) split into two streams. Pause and resume act on every recorder together. A source whose track ends (a
 // window closed, a camera unplugged) stops only its own recorder. The browser is injected (CaptureDeps) so tests use
 // fakes; `browserCaptureDeps` is the real one.
+import { MESSAGES } from '../i18n/prefs'
 import { recError, type CaptureSource, type OpenSource, type OvsRecorder, type RecError, type RecSources, type SourceKind } from './bridge'
 import { AUDIO, AUDIO_BPS, CHUNK_MS, pickVideo, rawFile, screenBitrate, WEBCAM_BPS, type Codec } from './codecs'
 
@@ -58,10 +59,9 @@ export function micDelay(t: TrackLike | undefined): number {
   return ms > 0 && ms < 1000 ? ms : 0
 }
 
-/** A device the user's Windows settings refuse, missing or busy: the code says which, `device` which one. */
+/** A device the system's settings refuse, missing or busy: the code says which, `device` which one. */
 export type DeviceError = RecError & { device: 'camera' | 'mic' }
 
-const WINDOWS_PLACE = { camera: 'Camera', mic: 'Microphone' } as const
 const DEVICE_WORD = { camera: 'camera', mic: 'microphone' } as const
 
 /** getUserMedia's failure in plain words (English: it goes to the core; the bar shows its own language by code). */
@@ -69,7 +69,7 @@ export function deviceError(device: 'camera' | 'mic', e: unknown): DeviceError |
   const name = (e as { name?: unknown } | null)?.name
   const word = DEVICE_WORD[device]
   if (name === 'NotAllowedError' || name === 'SecurityError')
-    return { code: 'NoPermission', device, message: `OVS may not use the ${word}. Allow it in Windows Settings › Privacy & security › ${WINDOWS_PLACE[device]}.` }
+    return { code: 'NoPermission', device, message: MESSAGES.en.recording.noPermission(device) }
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return { code: 'NoDevice', device, message: `The ${word} is not connected.` }
   if (name === 'NotReadableError' || name === 'AbortError') return { code: 'DeviceBusy', device, message: `The ${word} is in use by another app. Close it there and try again.` }
   return recError(e)
