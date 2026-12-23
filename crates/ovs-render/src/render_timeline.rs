@@ -363,15 +363,14 @@ pub fn part_file(out_file: &Path, range: Range, fps: f64) -> PathBuf {
     out_file.with_file_name(format!("{stem}{mark}{ext}"))
 }
 
-/// mtime+size of each distinct source file, so replaced media at the same path invalidates the hash. Blocking.
+/// mtime+size of each distinct source file and mask, so replaced media at the same path invalidates the hash. Blocking.
 fn stamp_files(layers: &[Layer]) -> String {
-    let mut files: Vec<&str> = layers
-        .iter()
-        .filter_map(|l| match &l.source {
-            LayerSource::File { file, .. } => Some(file.as_str()),
-            _ => None,
-        })
-        .collect();
+    let sources = layers.iter().filter_map(|l| match &l.source {
+        LayerSource::File { file, .. } => Some(file.as_str()),
+        _ => None,
+    });
+    let masks = (layers.iter()).filter_map(|l| Some(l.mask.as_ref()?.file.as_str()));
+    let mut files: Vec<&str> = sources.chain(masks).collect();
     files.sort_unstable();
     files.dedup();
     files
@@ -1574,6 +1573,8 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
         )
     };
     let size = format!("{}x{}@{}", preset.width, preset.height, js_num(fps));
+    // What sizes in the project's pixels (a caption without a look) are measured by.
+    let of_size = format!("of {project_w}x{project_h}");
     let video_args = &code.args;
 
     // 2. Video chunks.
@@ -1619,6 +1620,7 @@ pub async fn render_timeline(req: TimelineRenderReq) -> Result<RenderOutput, Ren
             // The encoder's arguments, its quality among them: a chunk of another quality is not reused.
             &args_s,
             &size,
+            &of_size,
             &scenes_s,
             // How it is made: a chunk from before its sources were read with KEEP_FILTERS may show layers out of time.
             // "bt709-1": one from before every chunk was BT.709 is made again. "held-1": one from before a clip's last

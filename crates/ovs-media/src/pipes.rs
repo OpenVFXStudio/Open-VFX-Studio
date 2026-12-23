@@ -143,8 +143,8 @@ impl PicturesIn {
 
 /// Writes pictures into a file.
 pub struct PicturesOut {
-    program: Program,
-    to: ChildStdin,
+    /// None once a write failed.
+    open: Option<(Program, ChildStdin)>,
 }
 
 impl PicturesOut {
@@ -182,20 +182,42 @@ impl PicturesOut {
         args.push(file.into());
         let (program, to, _) = Program::start(&args, Stdio::piped(), Stdio::null())?;
         Ok(PicturesOut {
-            program,
-            to: to.expect("piped stdin"),
+            open: Some((program, to.expect("piped stdin"))),
         })
     }
 
     pub async fn write(&mut self, picture: &[u8]) -> Result<()> {
-        Ok(self.to.write_all(picture).await?)
+        let Some((_, to)) = &mut self.open else {
+            return Err(MediaError::Invalid("the file is not being written".into()));
+        };
+        match to.write_all(picture).await {
+            Ok(()) => Ok(()),
+            Err(e) => Err(self.why(e).await),
+        }
+    }
+
+    /// Why a write failed: what ffmpeg said when it ended by itself (a full disk), not that its pipe is closed.
+    async fn why(&mut self, e: std::io::Error) -> MediaError {
+        let Some((program, to)) = self.open.take() else {
+            return e.into();
+        };
+        drop(to);
+        program.end().await.err().unwrap_or(e.into())
     }
 
     /// The file is whole after this.
-    pub async fn finish(self) -> Result<()> {
-        let PicturesOut { program, mut to } = self;
-        to.shutdown().await?;
-        drop(to);
-        program.end().await
+    pub async fn finish(mut self) -> Result<()> {
+        if let Some((_, to)) = &mut self.open
+            && let Err(e) = to.shutdown().await
+        {
+            return Err(self.why(e).await);
+        }
+        match self.open.take() {
+            Some((program, to)) => {
+                drop(to);
+                program.end().await
+            }
+            None => Err(MediaError::Invalid("the file was not written".into())),
+        }
     }
 }

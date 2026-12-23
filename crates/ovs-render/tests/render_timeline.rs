@@ -575,6 +575,54 @@ async fn i7_an_edit_in_the_last_chunk_re_renders_only_that_chunk() {
     assert!((duration(&r2.out_file).await - 2.0).abs() < 0.1);
 }
 
+/// A caption without a look is written in the project's pixels: in a project of another size the same export is another
+/// picture, so the chunks of before are not taken again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_of_another_size_is_rendered_again() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 2,
+        ..Default::default()
+    });
+    let out_file = b.root().join("out.mp4");
+    assert_eq!(render(&b, &out_file, SHOT_SEC).await.unwrap().resumed, 0);
+    b.state.project.width *= 2;
+    b.state.project.height *= 2;
+    assert_eq!(render(&b, &out_file, SHOT_SEC).await.unwrap().resumed, 0);
+}
+
+/// Another mask file at the same path: the chunks that show it are made again, as for another source.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_mask_file_is_seen() {
+    prerequisites().await;
+    let mut b = build(BuildOpts {
+        clips: 2,
+        ..Default::default()
+    });
+    let mask = b.project_dir.join("media").join("mask.mp4");
+    std::fs::copy(fixtures().join("bars-5s.mp4"), &mask).unwrap();
+    let mut m = asset("m", "media/mask.mp4", AssetKind::Video, 150);
+    m.role = serde_json::from_value(serde_json::json!("mask")).unwrap();
+    m.of = Some("v".into());
+    b.state.project.assets.insert("m".into(), m);
+    if let Item::Clip(c) = &mut b.seq_mut().tracks[0].items[0] {
+        c.mask = serde_json::from_value(
+            serde_json::json!({ "asset": "m", "invert": false, "feather": 0, "grow": 0 }),
+        )
+        .unwrap();
+    }
+    let out_file = b.root().join("out.mp4");
+    render(&b, &out_file, SHOT_SEC).await.unwrap();
+    let again = render(&b, &out_file, SHOT_SEC).await.unwrap();
+    assert_eq!((again.chunks, again.resumed), (2, 2));
+    // The same pictures, a few bytes more.
+    let mut bytes = std::fs::read(&mask).unwrap();
+    bytes.extend([0, 0, 0, 8, b'f', b'r', b'e', b'e']);
+    std::fs::write(&mask, bytes).unwrap();
+    let r = render(&b, &out_file, SHOT_SEC).await.unwrap();
+    assert_eq!((r.chunks, r.resumed), (2, 1), "the masked one again");
+}
+
 /// What a power cut leaves of a file whose bytes never reached the disk: its name, length and time, and zeros.
 fn zero(file: &Path) {
     let m = std::fs::metadata(file).unwrap();
