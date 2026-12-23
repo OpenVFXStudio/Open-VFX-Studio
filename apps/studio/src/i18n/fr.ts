@@ -479,6 +479,7 @@ export const fr: Messages = {
     name: 'Nom',
     folder: 'Dossier',
     folderHint: 'Un dossier nouveau ou vide',
+    untitled: 'Nouvelle vidéo',
     choose: 'Choisir',
     format: 'Format',
     landscape: 'Paysage · 1920×1080',
@@ -973,6 +974,8 @@ export const fr: Messages = {
   },
   drop: {
     noProject: 'Ouvrez ou créez d’abord un projet, puis déposez vos fichiers.',
+    leftOut: (names: string, more: number) => `OVS ne peut pas utiliser ces fichiers : ${names}${more ? ` et ${f.num(more)} de plus` : ''}.`,
+    folder: 'Déposez les fichiers eux-mêmes, pas leur dossier.',
   },
   modelStore: {
     refreshHint: 'Récupère la liste vérifiée la plus récente',
@@ -2432,6 +2435,7 @@ export const fr: Messages = {
     noAccess: 'Windows n’a pas laissé OVS utiliser un fichier ou un dossier. S’il est ouvert dans une autre application, fermez-le là-bas et réessayez.',
     code: {
       ...trackErrorsFr,
+      NoUsableFiles: 'OVS n’a trouvé ni vidéo, ni image, ni son qu’il puisse lire.',
       StaleVersion: 'Ceci a été modifié entre-temps. Vous voyez maintenant la dernière version : réessayez.',
       Overlap: 'Il y a déjà quelque chose ici. Choisissez un endroit libre.',
       NoProject: 'Aucun projet n’est ouvert. Ouvrez-en un d’abord.',

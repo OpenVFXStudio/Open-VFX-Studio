@@ -40,6 +40,8 @@ export const models: Pick<Messages, 'approvals' | 'subtitles' | 'drop' | 'modelS
   },
   drop: {
     noProject: '請先開啟或建立專案，再把檔案拖進來。',
+    leftOut: (names, more) => `無法使用這些檔案：${names}${more ? ` 和另外 ${more} 個` : ''}。`,
+    folder: '請拖入檔案本身，而不是資料夾。',
   },
   modelStore: {
     refreshHint: '取得最新的驗證清單',

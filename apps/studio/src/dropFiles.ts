@@ -1,5 +1,5 @@
 // Files dropped from the system's file manager (Explorer, Finder) onto OVS: imported into the project; dropped on the
-// timeline, also placed there, one after another from the drop point. The desktop shell says each file's path
+// timeline, also placed there, one after another from the drop point; with no project open they make one. The desktop shell says each file's path
 // (webUtils.getPathForFile); a browser has none, so a drop there does nothing.
 import { useEffect } from 'react'
 import { itemEnd, type Asset, type Marks, type Op, type Sequence } from '@ovs/project'
@@ -7,6 +7,7 @@ import { api } from './api'
 import { plainError } from './errors'
 import { t } from './i18n'
 import { addToTimelineOps } from './media'
+import { projectFromFiles } from './newProject'
 import { HUMAN, useStudio } from './store'
 import { bringIn, isSubtitles } from './subtitles/files'
 import { showAllMedia } from './workspace/find'
@@ -66,7 +67,10 @@ export function dropOps(seq: Sequence, assets: Asset[], fps: number, place: { at
  *  tab. A subtitle file becomes captions wherever it is dropped. */
 export async function importDropped(dropped: string[], place?: { at: number; track?: string }): Promise<void> {
   const st = useStudio.getState()
-  if (!st.project) return st.showToast(t().drop.noProject)
+  if (!st.project) {
+    if (dropped.length) await projectFromFiles(dropped)
+    return
+  }
   const subtitles = dropped.filter(isSubtitles)
   if (subtitles.length) await bringIn(subtitles, place?.at)
   const paths = dropped.filter((p) => !isSubtitles(p))

@@ -473,6 +473,7 @@ export const ptBR: Messages = {
     name: 'Nome',
     folder: 'Pasta',
     folderHint: 'Uma pasta nova ou vazia',
+    untitled: 'Vídeo novo',
     choose: 'Escolher',
     format: 'Formato',
     landscape: 'Paisagem · 1920×1080',
@@ -963,6 +964,8 @@ export const ptBR: Messages = {
   },
   drop: {
     noProject: 'Abra ou crie um projeto primeiro e depois solte seus arquivos aqui.',
+    leftOut: (names, more) => `O OVS não consegue usar estes arquivos: ${names}${more ? ` e mais ${int(more)}` : ''}.`,
+    folder: 'Solte os próprios arquivos, não a pasta deles.',
   },
   modelStore: {
     refreshHint: 'Busca a lista verificada mais recente',
@@ -2416,6 +2419,7 @@ export const ptBR: Messages = {
     gpuMemory: 'A placa de vídeo ficou sem memória. Feche outros aplicativos que a usam e tente de novo.',
     noAccess: 'O Windows não deixou o OVS usar um arquivo ou pasta. Outro aplicativo pode estar com ele aberto: feche-o lá e tente de novo.',
     code: {
+      NoUsableFiles: 'O OVS não encontrou nenhum vídeo, imagem ou som que consiga ler.',
       StaleVersion: 'Isto mudou nesse meio-tempo. Agora você vê a versão mais recente: tente de novo.',
       Overlap: 'Já há algo nesse lugar. Escolha um lugar livre.',
       NoProject: 'Nenhum projeto aberto. Abra um primeiro.',

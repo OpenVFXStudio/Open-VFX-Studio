@@ -493,6 +493,7 @@ export const en = {
     name: 'Name',
     folder: 'Folder',
     folderHint: 'A new or empty folder',
+    untitled: 'New video',
     choose: 'Choose',
     format: 'Format',
     landscape: 'Landscape · 1920×1080',
@@ -1027,6 +1028,8 @@ export const en = {
   },
   drop: {
     noProject: 'Open or make a project first, then drop your files in.',
+    leftOut: (names: string, more: number) => `OVS could not use these: ${names}${more ? ` and ${more} more` : ''}.`,
+    folder: 'Drop the files themselves, not their folder.',
   },
   modelStore: {
     refreshHint: 'Gets the newest verified list',
@@ -2607,6 +2610,7 @@ export const en = {
     /** By the core's code. */
     code: {
       ...trackErrorsEn,
+      NoUsableFiles: 'OVS found no video, picture or sound that it can read.',
       StaleVersion: 'This was changed meanwhile. You see the latest now: try again.',
       Overlap: 'Something is already in that place. Choose a free one.',
       NoProject: 'No project is open. Open one first.',

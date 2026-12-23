@@ -1859,6 +1859,55 @@ async fn an_agent_makes_and_opens_projects() {
     s.close().await;
 }
 
+/// A project of the user's files without a folder (it goes beside their others), and the list of recent ones put right:
+/// one found again after it was moved, one taken off.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_starts_from_files_and_tidies_the_list() {
+    let s = setup("claude-test").await;
+    let photo = s.root.path().join("해변.png");
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    std::fs::write(&photo, base64::engine::general_purpose::STANDARD
+        .decode(png)
+        .unwrap()).unwrap();
+    let gone = s.root.path().join("gone.mp4");
+    let r = s
+        .tool("new_project", json!({"files": [photo, gone]}))
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    let made = r.json();
+    let beside = s.dir.parent().unwrap().join("해변");
+    assert_eq!(
+        (&made["name"], &made["dir"], &made["assets"]),
+        (&json!("해변"), &json!(beside), &json!(1)),
+        "{made}"
+    );
+    assert_eq!(made["sequences"][0]["clips"], 1, "{made}");
+    assert_eq!(made["refused"][0]["why"], "missing", "{made}");
+    let r = s.tool("new_project", json!({"fps": 24})).await;
+    assert!(r.is_error && r.text.contains("name"), "{}", r.text);
+    let r = s.tool("new_project", json!({"copyOf": "open"})).await;
+    assert!(r.is_error && r.text.contains("dir"), "{}", r.text);
+
+    let first = s.dir.to_string_lossy().into_owned();
+    s.tool("open_project", json!({"dir": first})).await;
+    let moved = s.root.path().join("옮긴 곳");
+    std::fs::rename(&beside, &moved).unwrap();
+    let find = json!({"find": {"dir": beside, "to": moved}});
+    let r = s.tool("list_projects", find).await;
+    assert!(!r.is_error, "{}", r.text);
+    let dirs = |v: &Value| -> Vec<Value> {
+        let l = v["projects"].as_array().unwrap();
+        l.iter().map(|p| p["dir"].clone()).collect()
+    };
+    assert!(dirs(&r.json()).contains(&json!(moved)), "{}", r.text);
+    let r = s.tool("list_projects", json!({"remove": moved})).await;
+    assert!(!dirs(&r.json()).contains(&json!(moved)), "{}", r.text);
+    assert!(moved.join("project.json").exists(), "its files stay");
+    let r = s.tool("list_projects", json!({"remove": moved})).await;
+    assert!(r.is_error && r.text.contains("not in the list"), "{}", r.text);
+    s.close().await;
+}
+
 /// With no project open, the error says how to go on.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_project_says_how_to_open_or_make_one() {

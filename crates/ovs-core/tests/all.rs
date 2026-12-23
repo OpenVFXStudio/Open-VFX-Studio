@@ -58,6 +58,7 @@ mod model_move;
 mod model_states;
 mod model_storage;
 mod models;
+mod new_project;
 mod no_encoder;
 mod noise;
 mod old_waveforms;

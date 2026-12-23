@@ -3028,6 +3028,19 @@ impl ToolSession {
             "get_project" => Ok(json_result(&c.request("GET", "/api/project", None).await?)),
             "edit_timelines" => self.edit_timelines(c, a).await,
             "list_projects" => {
+                if let Some(dir) = arg_str(a, "remove") {
+                    let r = c
+                        .request("POST", "/api/recent/remove", Some(&json!({ "dir": dir })))
+                        .await?;
+                    if r["removed"] != true {
+                        return Ok(fail(format!(
+                            "NotFound: {dir} is not in the list. Take dir from list_projects."
+                        )));
+                    }
+                }
+                if let Some(find) = a.get("find") {
+                    c.request("POST", "/api/recent/find", Some(find)).await?;
+                }
                 let mut v = c.request("GET", "/api/recent", None).await?;
                 v["open"] = match c.request("GET", "/api/project", None).await {
                     Ok(p) => p["dir"].clone(),
@@ -3037,6 +3050,16 @@ impl ToolSession {
                 Ok(json_result(&v))
             }
             "new_project" if a.contains_key("copyOf") => {
+                if !a.contains_key("dir") {
+                    return Ok(fail(
+                        "Invalid: a copy needs dir, the new or empty folder it goes into.".into(),
+                    ));
+                }
+                if a.contains_key("files") {
+                    return Ok(fail(
+                        "Invalid: files are for a new project, not for a copy (copyOf).".into(),
+                    ));
+                }
                 let mut body = json!({"to": arg(a, "dir"), "actor": self.actor()});
                 for k in ["name", "media"] {
                     if let Some(v) = a.get(k) {
@@ -3053,9 +3076,17 @@ impl ToolSession {
                 Ok(json_result(&r))
             }
             "open_project" | "new_project" => {
-                let mut body = json!({"dir": arg(a, "dir"), "actor": self.actor()});
+                let mut body = json!({"actor": self.actor()});
+                if let Some(d) = a.get("dir") {
+                    body["dir"] = d.clone();
+                }
                 let path = if name == "new_project" {
-                    for k in ["name", "fps", "width", "height"] {
+                    if !["dir", "name", "files"].iter().any(|k| a.contains_key(*k)) {
+                        return Ok(fail(
+                            "Invalid: give the project a name, or files to make it of.".into(),
+                        ));
+                    }
+                    for k in ["name", "fps", "width", "height", "files"] {
                         if let Some(v) = a.get(k) {
                             body[k] = v.clone();
                         }
@@ -3075,7 +3106,11 @@ impl ToolSession {
                         sequences.push(s);
                     }
                 }
-                Ok(json_result(&project_summary(&r, &sequences)))
+                let mut said = project_summary(&r, &sequences);
+                if r["refused"].as_array().is_some_and(|l| !l.is_empty()) {
+                    said["refused"] = r["refused"].clone();
+                }
+                Ok(json_result(&said))
             }
             "get_timeline" => {
                 let p = self.project(c).await?;

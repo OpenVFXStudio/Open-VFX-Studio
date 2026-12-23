@@ -478,6 +478,7 @@ export const ko: Messages = {
     name: '이름',
     folder: '폴더',
     folderHint: '새 폴더나 빈 폴더',
+    untitled: '새 영상',
     choose: '선택',
     format: '화면 크기',
     landscape: '가로 · 1920×1080',
@@ -969,6 +970,8 @@ export const ko: Messages = {
   },
   drop: {
     noProject: '먼저 프로젝트를 열거나 만든 다음 파일을 끌어다 놓으세요.',
+    leftOut: (names: string, more: number) => `쓸 수 없는 파일이에요: ${names}${more ? ` 외 ${more}개` : ''}.`,
+    folder: '폴더 말고 그 안의 파일을 끌어다 놓으세요.',
   },
   modelStore: {
     refreshHint: '검증 목록을 새로 받아요',
@@ -2427,6 +2430,7 @@ export const ko: Messages = {
     noAccess: 'Windows가 파일이나 폴더를 쓰지 못하게 했어요. 다른 앱에서 열려 있으면 닫고 다시 해 보세요.',
     code: {
       ...trackErrorsKo,
+      NoUsableFiles: '읽을 수 있는 영상, 사진, 소리가 없어요.',
       StaleVersion: '그사이에 바뀌었어요. 지금 보이는 것이 최신이니 다시 해 보세요.',
       Overlap: '그 자리에 이미 다른 것이 있어요. 빈 자리를 골라 주세요.',
       NoProject: '열린 프로젝트가 없어요. 프로젝트를 먼저 열어 주세요.',

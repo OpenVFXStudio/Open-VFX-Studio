@@ -1,9 +1,11 @@
-// New project: name, folder (typed, or the system folder picker in the desktop app), format and frame rate.
-import { useRef, useState, type FormEvent } from 'react'
+// New project: name, folder (typed, or the system folder picker in the desktop app), format and frame rate. It opens
+// filled in: a free name, and a folder of that name where the person's projects are.
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useFocusBack } from '../ui/Leave'
 import { createProject } from '../actions'
 import { baseName, hasPickers, pick } from '../desktop'
 import { useT } from '../i18n'
+import { DEFAULT_FPS, suggestProject } from '../newProject'
 import { useStudio } from '../store'
 import { useStylesList } from '../styles'
 import { Backdrop } from '../ui/Backdrop'
@@ -29,22 +31,45 @@ const pixels = (v: string): number | null => {
 export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const m = useT()
   const lang = useStudio((s) => s.lang)
-  const [name, setName] = useState('')
+  const [name, setName] = useState(m.newProject.untitled)
   const [named, setNamed] = useState(false)
   const [dir, setDir] = useState('')
+  /** The person said a folder; until then it follows the name. */
+  const [placed, setPlaced] = useState(false)
   const [format, setFormat] = useState<Format>('landscape')
   const [width, setWidth] = useState('1920')
   const [height, setHeight] = useState('1080')
-  const [fps, setFps] = useState(30)
+  const [fps, setFps] = useState(DEFAULT_FPS)
   const [busy, setBusy] = useState(false)
   const [style, setStyle] = useState('')
   const styles = useStylesList()?.styles ?? []
   const ref = useRef<HTMLDivElement>(null)
   useFocusBack(ref, () => ref.current?.querySelector<HTMLInputElement>('input'))
 
+  useEffect(() => ref.current?.querySelector<HTMLInputElement>('#np-name')?.select(), [])
+  useEffect(() => {
+    if (placed || !name.trim()) return
+    let here = true
+    // After a pause in the typing.
+    const wait = setTimeout(() => {
+      suggestProject(name.trim())
+        .then((s) => {
+          if (!here || !s.dir) return
+          setDir(s.dir)
+          if (!named) setName(s.name)
+        })
+        .catch(() => {})
+    }, named ? 150 : 0)
+    return () => {
+      here = false
+      clearTimeout(wait)
+    }
+  }, [name, named, placed])
+
   /** A new folder also names the project, until the user types a name of their own. */
   const takeDir = (d: string) => {
     setDir(d)
+    setPlaced(true)
     if (!named) setName(baseName(d.trim()))
   }
   const choose = async () => {
@@ -53,13 +78,13 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   }
   const size: [number, number] | null =
     format === 'custom' ? (pixels(width) !== null && pixels(height) !== null ? [pixels(width)!, pixels(height)!] : null) : SIZES[format]
-  const ready = dir.trim() !== '' && name.trim() !== '' && size !== null && !busy
+  const ready = (dir.trim() !== '' || !placed) && name.trim() !== '' && size !== null && !busy
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!ready || !size) return
     setBusy(true)
-    const ok = await createProject({ dir: dir.trim(), name: name.trim(), fps, width: size[0], height: size[1], ...(style && styles.some((s) => s.id === style) ? { style } : {}) })
+    const ok = await createProject({ ...(placed ? { dir: dir.trim() } : {}), name: name.trim(), fps, width: size[0], height: size[1], ...(style && styles.some((s) => s.id === style) ? { style } : {}) })
     setBusy(false)
     if (ok) onClose()
   }

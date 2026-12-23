@@ -6306,15 +6306,38 @@
     },
     {
       "name": "list_projects",
-      "description": "Recent projects, newest first (dir, name, openedAt, exists: whether the folder still holds a project), and open: the folder of the project open in OVS now (null when none).",
+      "description": "Recent projects, newest first (dir, name, openedAt, fps, width, height, exists: whether the folder still holds a project, null while its drive has not answered), and open: the folder of the project open in OVS now (null when none). remove takes a project off this list (nothing is deleted); find says where one that was moved is now. Both answer the list.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
-        "properties": {},
+        "properties": {
+          "remove": {
+            "type": "string",
+            "minLength": 1,
+            "description": "dir of the project to take off the list, as listed. Its files stay."
+          },
+          "find": {
+            "type": "object",
+            "properties": {
+              "dir": {
+                "type": "string",
+                "minLength": 1,
+                "description": "dir as listed (exists: false)"
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Absolute path of the folder it is in now; it must hold that same project"
+              }
+            },
+            "required": [
+              "dir",
+              "to"
+            ],
+            "additionalProperties": false
+          }
+        },
         "additionalProperties": false
-      },
-      "annotations": {
-        "readOnlyHint": true
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -6344,18 +6367,28 @@
     },
     {
       "name": "new_project",
-      "description": "Makes a new project and opens it in OVS (the user sees it). dir: absolute path of a new or empty folder; ask the user where, or when they leave it to you use a folder named after the project in their Videos folder. fps defaults to 30, size to 1920x1080. With copyOf it saves a copy of a project instead, to keep a version before big changes or to start another video from this one: a project of its own that is not opened (open_project does); fps and size stay the original's. For the same film in another shape use edit_timelines duplicate, not a copy.",
+      "description": "Makes a new project and opens it in OVS (the user sees it). dir: absolute path of a new or empty folder, when the user said where; without it OVS makes a folder named after the project where their other projects are. files makes the project of these videos, pictures and sounds: laid one after another (sounds under them), with the name, size and fps of the first video; the answer's refused names files that cannot be used. Else fps defaults to 30, size to 1920x1080. With copyOf it saves a copy of a project instead, to keep a version before big changes or to start another video from this one: a project of its own that is not opened (open_project does); fps and size stay the original's. For the same film in another shape use edit_timelines duplicate, not a copy.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "dir": {
             "type": "string",
             "minLength": 1,
-            "description": "Absolute path of a new or empty folder."
+            "description": "Absolute path of a new or empty folder (needed with copyOf)."
           },
           "name": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Needed without dir and files"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "description": "Absolute paths of the files to start from, in the order they are to play"
           },
           "copyOf": {
             "type": "string",
@@ -6379,9 +6412,6 @@
             "minimum": 1
           }
         },
-        "required": [
-          "dir"
-        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
