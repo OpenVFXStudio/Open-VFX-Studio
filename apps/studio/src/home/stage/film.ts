@@ -230,8 +230,10 @@ export function start(canvas: HTMLCanvasElement, opts: { light: Three; eye: (w: 
     const rows = w.lines.map((l) => {
       x.font = `800 ${U}px ${l.font}`
       const units: { ch: string; x: number; w: number; b?: Placed }[] = l.block ? l.block.map((b) => ({ ch: b.char, x: b.x * U, w: b.glyph.width * U, b })) : l.units.map((ch, i) => ({ ch, x: x.measureText(l.units.slice(0, i).join('')).width * 0.95, w: x.measureText(ch).width }))
-      const wide = units.length ? Math.max(...units.map((u) => u.x + u.w)) : 1, r = { l, units, wide, y }
-      W = Math.max(W, units.reduce((s, u) => s + u.w + pad * 2, 0)); y += U * 1.3 + pad
+      const wide = units.length ? Math.max(...units.map((u) => u.x + u.w)) : 1
+      // Marks stand over the capitals: this row is that much higher.
+      const up = Math.max(0, ...(l.block ?? []).flatMap((b) => b.glyph.parts.flatMap((p) => p.outer.map((q) => q[1] - 1)))) * U, r = { l, units, wide, y, up }
+      W = Math.max(W, units.reduce((s, u) => s + u.w + pad * 2, 0)); y += U * 1.3 + up + pad
       return r
     })
     c.width = Math.min(8192, Math.ceil(W + pad * 2)); c.height = Math.ceil(y)
@@ -244,13 +246,15 @@ export function start(canvas: HTMLCanvasElement, opts: { light: Three; eye: (w: 
       for (const u of r.units) {
         if (u.ch.trim()) {
           if (u.b) {
-            x.save(); x.translate(px, r.y + U); x.scale(U, -U); x.beginPath()
+            x.save(); x.translate(px, r.y + r.up + U); x.scale(U, -U); x.beginPath()
             for (const p of u.b.glyph.parts) for (const o of [p.outer, ...p.holes]) { o.forEach((q, i) => (i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]))); x.closePath() }
             x.fill(); x.restore()
           } else x.fillText(u.ch, px, r.y + U)
           // The letter's box: its baseline is `U + 6` below the box's top.
-          const top = r.y - 6, tall = U * 1.3 + 12, bw = u.w + pad * 1.6
-          all.push({ char: u.ch, row, wide: u.w * k, x: (u.x + u.w / 2 - r.wide / 2) * k, y: r.l.y + (U + 6 - U * r.l.mid - tall / 2) * k, w: bw * k, h: tall * k, uv: [(px - pad * 0.8) / c.width, top / c.height, (px - pad * 0.8 + bw) / c.width, (top + tall) / c.height], q: [0, 0, 0, 0], on: 1 })
+          const top = r.y - 6, tall = U * 1.3 + r.up + 12
+          // A mark may be wider than its letter (Ï).
+          const out = u.b ? Math.max(0, ...u.b.glyph.parts.flatMap((p) => p.outer.map((q) => -q[0]))) * U : 0, left = px - pad * 0.8 - out, bw = u.w + pad * 1.6 + out * 2
+          all.push({ char: u.ch, row, wide: u.w * k, x: (u.x + u.w / 2 - r.wide / 2) * k, y: r.l.y + (U + r.up + 6 - U * r.l.mid - tall / 2) * k, w: bw * k, h: tall * k, uv: [left / c.width, top / c.height, (left + bw) / c.width, (top + tall) / c.height], q: [0, 0, 0, 0], on: 1 })
         }
         px += u.w + pad * 2
       }

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GLYPHS, inBlocks, layout } from '../src/home/glyphs'
+import { GLYPHS, inBlocks, layout, reach } from '../src/home/glyphs'
 import { MESSAGES } from '../src/i18n/prefs'
 import { hang } from '../src/home/hang'
 import { lightOf, mood } from '../src/home/mood'
@@ -55,20 +55,30 @@ describe('a name on the wall', () => {
     for (const l of ['en', 'de', 'fr', 'es', 'pt-BR'] as const) expect(inBlocks(MESSAGES[l].home.next), l).toBe(true)
     for (const name of ['Straßenfest in Köln', 'L’été à Saint-Malo', 'Cœur, où ça?', '¿Qué hacemos, señor?', '¡Olé!', 'São João, avô e avó', 'E\u0301te\u0301']) expect(inBlocks(name), name).toBe(true)
   })
-  it('a mark stays under the height of a capital and off its letter, so lines may stand as close', () => {
-    const top = (c: string) => Math.max(...GLYPHS[c]!.parts.flatMap((p) => p.outer.map((q) => q[1])))
+  it('a capital with a mark is as high as every other, and its mark stands over it', () => {
+    const ys = (c: string, from: number, to?: number) => GLYPHS[c]!.parts.slice(from, to).flatMap((p) => p.outer.map((q) => q[1]))
     for (const c of 'ÄÖÜÀÂÁÃÅÉÈÊËÍÌÎÏÓÒÔÕÚÙÛÑŸÝ') {
-      expect(top(c), c).toBeLessThanOrEqual(1.0001)
-      expect(top(c), c).toBeGreaterThan(0.95)
-      const parts = GLYPHS[c]!.parts, plain = GLYPHS[c.normalize('NFD')[0]!]!.parts.length
-      const letter = Math.max(...parts.slice(0, plain).flatMap((p) => p.outer.map((q) => q[1])))
-      const mark = Math.min(...parts.slice(plain).flatMap((p) => p.outer.map((q) => q[1])))
-      expect(mark - letter, c).toBeGreaterThan(0.02)
-      for (const p of parts) for (const q of p.outer) {
-        expect(q[0], c).toBeGreaterThanOrEqual(-0.0001)
-        expect(q[0], c).toBeLessThanOrEqual(GLYPHS[c]!.width + 0.0001)
-      }
+      const plain = GLYPHS[c.normalize('NFD')[0]!]!
+      expect(GLYPHS[c]!.parts.slice(0, plain.parts.length), c).toEqual(plain.parts)
+      expect(GLYPHS[c]!.width, c).toBe(plain.width)
+      expect(Math.min(...ys(c, plain.parts.length)), c).toBeGreaterThan(1.02)
+      expect(Math.max(...ys(c, plain.parts.length)), c).toBeLessThan(1.24)
     }
+    expect(layout('VIDÉO').width).toBeCloseTo(layout('VIDEO').width)
+  })
+  it('makes room for marks: over the first line inside the room, and between two lines', () => {
+    const wide = (x: string) => layout(x).width
+    const set = (t: string) => setName(t, { width: 300, height: 220 }, 900, wide, 1, reach)
+    for (const t of ['Expedição à Amazônia', 'Été à Paris', 'Notre été']) {
+      const n = set(t)
+      expect(n.lines.length, t).toBeGreaterThan(1)
+      expect(n.height, t).toBeLessThanOrEqual(220.5)
+      const ends = n.lines.map((l) => ({ up: l.y + l.size * (0.5 + reach(l.text).up), down: l.y - l.size * (0.5 + reach(l.text).down) }))
+      expect(ends[0]!.up, t).toBeLessThanOrEqual(n.height / 2 + 0.01)
+      ends.slice(1).forEach((l, i) => expect(l.up, t).toBeLessThan(ends[i]!.down))
+    }
+    // A name without marks stands as it always did.
+    expect(set('Channel intro')).toEqual(setName('Channel intro', { width: 300, height: 220 }, 900, wide, 1))
   })
   it('is there for no name too', () => {
     expect(setName('  ', room, 90, measure).lines).toHaveLength(1)

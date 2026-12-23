@@ -1,7 +1,7 @@
 // Where the program's opening ends and the home screen begins: the first picture of this page as numbers, and the word
 // that lets its own motion start. The opening calls hold() before the page is loaded and begin() once the window stands
 // there; nobody calls: the page opens by itself, its film falling in. (Spec: 2026-12-23-opening.)
-import { inBlocks, layout } from './glyphs'
+import { inBlocks, layout, reach } from './glyphs'
 import { measureIn, nameFont, setName, TALL, type SetName } from './name'
 import { loopOf, nameAt, placesIn, roundOf, type Room } from './place'
 
@@ -13,7 +13,7 @@ export function nameIn(room: Room, first: boolean, lang: string, name: string): 
   const block = inBlocks(name)
   const box = placesIn(room, first).name
   const font = nameFont(lang)
-  const set = setName(name, box, box.large, block ? (t) => layout(t).width : measureIn(font), block ? 1 : TALL)
+  const set = setName(name, box, box.large, block ? (t) => layout(t).width : measureIn(font), block ? 1 : TALL, block ? reach : undefined)
   return { ...set, font, block, middle: nameAt(room, first, set.height) }
 }
 
