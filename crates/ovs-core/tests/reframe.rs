@@ -426,9 +426,10 @@ async fn what_is_pointed_at_is_followed_through_its_shot_alone() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_whole_picture_of_a_moment_can_be_looked_at() {
     let p = setup().await;
+    let core = &p.core;
     let ask = |q: String| {
-        let path = format!("/media/source-frame?{q}&mt={}", p.core.media_token);
-        async move { p.core.get(&path).await }
+        let path = format!("/media/source-frame?{q}&mt={}", core.media_token);
+        async move { core.get(&path).await }
     };
     let a = ask(format!("item=c&sequence={}&at=70", p.seq)).await;
     assert_eq!(a.status, 200, "{}", a.text());
