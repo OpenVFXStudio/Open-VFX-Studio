@@ -60,7 +60,8 @@ say which option it used.
 Voice lines a model makes can come out at very
 different loudness (20 dB apart): after adding narration, or when the user says lines are too quiet or too loud, call
 `level_audio` on the narration track (or the clips) to set every line to one loudness. `find_models(capability?, query?)` also searches Hugging Face (masks/SAM, depth, background removal, more) and gives
-each model's status on this PC; install only `installable` or `slow` ones, and never try to get around a refusal.
+each model's status on this PC, ten at a time, those that run here first (`more`: how many are left; `page: 2` for the
+next). With neither it says which jobs there are models for; a capability nobody has gets the names there are; install only `installable` or `slow` ones, and never try to get around a refusal.
 A model OVS has not verified goes through `install_hf_model(repo)`: OVS asks the user in the studio, so tell them what
 you asked for and why, and check `list_models` once they answered. (With "Let agents install without asking" on in
 Settings, nothing waits: the answer is the install job. Say what you installed.) For a Hugging Face image or video model (or
