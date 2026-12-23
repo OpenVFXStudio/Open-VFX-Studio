@@ -147,13 +147,13 @@ fn the_folders_an_app_does_not_get_in_its_path_are_looked_in_after_it() {
     assert!(c.iter().all(|c| c.source == Source::Installed));
 }
 
-/// As the ChatGPT app has it on a Mac.
+/// As the ChatGPT app has it on a Mac: the name has no ending there, whatever this test runs on.
 #[test]
 fn codex_is_found_inside_the_chatgpt_app() {
     let pc = Pc::new();
     let inside = "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
-    let own = pc.exe(&format!("home/Applications/{inside}"));
-    let all = pc.exe(&format!("Applications/{inside}"));
+    let own = pc.file(&format!("home/Applications/{inside}"), "");
+    let all = pc.file(&format!("Applications/{inside}"), "");
     assert_eq!(programs(Maker::Codex, &pc.places()), vec![all, own]);
     let c = candidates(Maker::Codex, &pc.places());
     assert!(c.iter().all(|c| c.source == Source::DesktopApp));
