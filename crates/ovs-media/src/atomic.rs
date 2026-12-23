@@ -68,7 +68,7 @@ impl TempDir {
             std::process::id(),
             fastrand::u32(..)
         ));
-        tokio::fs::create_dir_all(&p).await?;
+        // Not awaited: given up in between, the folder would be there with nobody to remove it.
         TempDir::at(p)
     }
 
@@ -164,6 +164,28 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!("{} is left behind", file.display());
+    }
+
+    /// Nobody waits any more just when the folder is being made: it goes too.
+    #[tokio::test]
+    async fn a_work_folder_given_up_while_it_is_made_goes_too() {
+        let parent = std::env::temp_dir().join(format!("ovs-given-up-{:08x}", fastrand::u32(..)));
+        tokio::select! {
+            biased;
+            _ = TempDir::new_in(&parent, "work") => {}
+            _ = std::future::ready(()) => {}
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let left = || std::fs::read_dir(&parent).unwrap().count();
+        for _ in 0..40 {
+            if left() == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let stayed = left();
+        std::fs::remove_dir_all(&parent).unwrap();
+        assert_eq!(stayed, 0);
     }
 
     /// What an encode or a render wrote is on the disk before it gets its name; when it cannot be, there is no file.
