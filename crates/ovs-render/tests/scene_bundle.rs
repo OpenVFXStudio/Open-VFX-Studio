@@ -164,6 +164,30 @@ async fn react_default_import_maps_to_the_runtime() {
     );
 }
 
+/// People and agents write `import React` by habit; JSX does not need it, so nothing uses it and esbuild drops it.
+#[tokio::test]
+async fn an_allowed_import_nobody_uses_is_no_error() {
+    let t = TempDir::new("p");
+    t.write(
+        "s.tsx",
+        "import React from 'react'\nimport * as THREE from 'three'\nexport default function S() { return <i>x</i> }\n",
+    );
+    let b = bundle_scene(t.path(), "s.tsx", &runtime_js())
+        .await
+        .unwrap();
+    assert_common_structure(&b.html, &runtime_text());
+    // One a scene may not have is still named, used or not.
+    t.write(
+        "t.tsx",
+        "import _ from 'lodash'\nexport default function S() { return <i>x</i> }\n",
+    );
+    let e = bundle_scene(t.path(), "t.tsx", &runtime_js())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("cannot import \"lodash\""), "{e}");
+}
+
 #[tokio::test]
 async fn react_namespace_import_maps_to_the_runtime() {
     let t = TempDir::new("p");
