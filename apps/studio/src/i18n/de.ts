@@ -22,6 +22,13 @@ export const de: Messages = {
   words: wordsDe,
   spoken: spokenDe,
   pasted: pastedDe,
+  chapters: {
+    copy: 'Kapitel kopieren',
+    few: 'YouTube braucht mindestens drei Kapitel.',
+    first: 'YouTube braucht ein Kapitel bei 00:00.',
+    name: (at: string) => `Das Kapitel bei ${at} braucht einen Namen.`,
+    short: (at: string) => `Das Kapitel bei ${at} ist kürzer als 10 Sekunden, zu kurz für YouTube.`,
+  },
   cuts: cutsDe,
   projectSettings: projectDe,
   filters: filtersDe,

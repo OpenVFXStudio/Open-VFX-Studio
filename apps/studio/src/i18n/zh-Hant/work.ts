@@ -16,6 +16,7 @@ export const work: Pick<
   | 'preview'
   | 'overlay'
   | 'sound'
+  | 'chapters'
   | 'cuts'
   | 'filters'
   | 'noise'
@@ -514,6 +515,7 @@ export const work: Pick<
     previousFrame: '上一個影格',
     nextFrame: '下一個影格',
     loopAll: '循環播放整部影片',
+    speed: '播放速度',
     loopRange: '循環播放範圍',
     volume: '音量',
     mute: '靜音',
@@ -596,6 +598,13 @@ export const work: Pick<
   projectSettings: project,
   ...alerts,
   ...collection,
+  chapters: {
+    copy: '複製章節',
+    few: 'YouTube 至少需要 3 個章節。',
+    first: 'YouTube 要求 00:00 處有一個章節。',
+    name: (at: string) => `${at} 的章節需要名稱。`,
+    short: (at: string) => `${at} 的章節不到 10 秒，對 YouTube 來說太短。`,
+  },
   timeline: {
     tracks: '軌道',
     resize: '調整時間軸大小',

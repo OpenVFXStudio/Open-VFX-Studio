@@ -2024,6 +2024,7 @@ export const ko: Messages = {
     previousFrame: '이전 프레임',
     nextFrame: '다음 프레임',
     loopAll: '영상 전체 반복 재생',
+    speed: '재생 속도',
     loopRange: '구간 반복 재생',
     volume: '볼륨',
     mute: '음소거',
@@ -2101,6 +2102,13 @@ export const ko: Messages = {
     },
   },
 
+  chapters: {
+    copy: '챕터 복사',
+    few: '유튜브에는 챕터가 3개 이상 필요해요.',
+    first: '유튜브에는 00:00에 챕터가 있어야 해요.',
+    name: (at: string) => `${at} 챕터에 이름이 필요해요.`,
+    short: (at: string) => `${at} 챕터가 10초보다 짧아 유튜브에서 쓸 수 없어요.`,
+  },
   cuts: cutsKo,
   filters: filtersKo,
   noise: noiseKo,

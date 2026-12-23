@@ -1,0 +1,12 @@
+[
+{"name":"three chapters, out of order, beside an ordinary marker","fps":30,"from":0,"to":3000,"markers":[[1950,"The end","chapter"],[0,"Hello","chapter"],[900,"A note","marker"],[620,"  How it\nworks ","chapter"]],"expect":{"text":"00:00 Hello\n00:20 How it works\n01:05 The end"}},
+{"name":"no chapters","fps":30,"from":0,"to":3000,"markers":[[0,"x","marker"]],"expect":null},
+{"name":"two are too few","fps":30,"from":0,"to":3000,"markers":[[0,"A","chapter"],[900,"B","chapter"]],"expect":{"text":"00:00 A\n00:30 B","problem":{"why":"few"}}},
+{"name":"the first is not at the start","fps":30,"from":0,"to":3000,"markers":[[30,"A","chapter"],[900,"B","chapter"],[1800,"C","chapter"]],"expect":{"text":"00:01 A\n00:30 B\n01:00 C","problem":{"why":"first"}}},
+{"name":"a few frames in is still 00:00","fps":30,"from":0,"to":3000,"markers":[[29,"A","chapter"],[900,"B","chapter"],[1800,"C","chapter"]],"expect":{"text":"00:00 A\n00:30 B\n01:00 C"}},
+{"name":"one without a name","fps":30,"from":0,"to":3000,"markers":[[0,"A","chapter"],[900," ","chapter"],[1800,"C","chapter"]],"expect":{"text":"00:00 A\n00:30\n01:00 C","problem":{"why":"name","at":"00:30"}}},
+{"name":"one that is too short","fps":30,"from":0,"to":3000,"markers":[[0,"A","chapter"],[900,"B","chapter"],[1170,"C","chapter"]],"expect":{"text":"00:00 A\n00:30 B\n00:39 C","problem":{"why":"short","at":"00:30"}}},
+{"name":"the last one too short before the video ends","fps":30,"from":0,"to":2000,"markers":[[0,"A","chapter"],[900,"B","chapter"],[1800,"C","chapter"]],"expect":{"text":"00:00 A\n00:30 B\n01:00 C","problem":{"why":"short","at":"01:00"}}},
+{"name":"past an hour, at 23.976","fps":23.976023976023978,"from":0,"to":100000,"markers":[[0,"A","chapter"],[1439,"B","chapter"],[86400,"C","chapter"]],"expect":{"text":"00:00 A\n01:00 B\n1:00:03 C"}},
+{"name":"a part of the video begins with the chapter that runs there","fps":30,"from":1000,"to":2700,"markers":[[0,"A","chapter"],[900,"B","chapter"],[1600,"C","chapter"],[2200,"D","chapter"],[2700,"E","chapter"]],"expect":{"text":"00:00 B\n00:20 C\n00:40 D"}}
+]

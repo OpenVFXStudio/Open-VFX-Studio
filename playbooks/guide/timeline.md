@@ -3,8 +3,8 @@
 
 ## Taking time out, making room
 
-- **Take a sentence, a pause or a mistake out:** `cut_range(ranges: [{startSec, endSec}, …])`, with a caption line's times
-  from `get_timeline`. It cuts through every track that follows cuts, trims or splits what lies there and closes the gap, all as one undo. Give every stretch
+- **Take a sentence, a pause or a mistake out:** `cut_range(ranges: [{startSec, endSec}, …], words: true)`, with a caption line's times
+  from `get_timeline`. `words` moves each edge to the quietest place within 0.15 s, so no word is bitten; leave it out when the user gave exact times. It cuts through every track that follows cuts, trims or splits what lies there and closes the gap, all as one undo. Give every stretch
   of the pass in one call, with the times as they are before it. The words of a caption that is only partly cut stay: change them with `apply_ops` (`setItem`, `patch: {text}`).
 - **Take a part out:** `split_item` at both ends of the part (the clip, and its linked sound at the same times), then
   `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every track that
@@ -101,6 +101,8 @@ or the user's words come first.
 
 `add_marker(atSec, label, kind?, color?)` marks a beat or a chapter, `set_marker` changes the fields you give, `delete_marker`
 takes it away. They follow a ripple by themselves: do not move them after one.
+`get_timeline` gives the chapters as the text for a YouTube description (`chapters.text`), and in `chapters.problem` why YouTube
+would not take them.
 
 ## The media library
 

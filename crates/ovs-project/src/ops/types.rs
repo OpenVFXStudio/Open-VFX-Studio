@@ -197,6 +197,19 @@ pub struct ItemPatch {
         deserialize_with = "some_or_null"
     )]
     pub fade_out: Option<Option<i64>>,
+    /// Fades of a clip's sound alone, in frames; null removes one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub sound_fade_in: Option<Option<i64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_or_null"
+    )]
+    pub sound_fade_out: Option<Option<i64>>,
 }
 
 /// `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least

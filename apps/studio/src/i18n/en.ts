@@ -2157,6 +2157,8 @@ export const en = {
     nextFrame: 'Next frame',
     /** The loop button: what it repeats. */
     loopAll: 'Loop the whole video',
+    /** How fast the preview plays (the choice beside Play). */
+    speed: 'Playback speed',
     loopRange: 'Loop the range',
     volume: 'Volume',
     mute: 'Mute',
@@ -2239,6 +2241,14 @@ export const en = {
     },
   },
 
+  /** The chapter markers as YouTube takes them (timeline/CopyChapters.tsx), and what is still missing. */
+  chapters: {
+    copy: 'Copy chapters',
+    few: 'YouTube needs three chapters or more.',
+    first: 'YouTube needs a chapter at 00:00.',
+    name: (at: string) => `The chapter at ${at} needs a name.`,
+    short: (at: string) => `The chapter at ${at} is under 10 seconds, too short for YouTube.`,
+  },
   cuts: cutsEn,
   filters: filtersEn,
   noise: noiseEn,
