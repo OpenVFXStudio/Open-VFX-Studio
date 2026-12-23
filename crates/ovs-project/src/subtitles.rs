@@ -99,8 +99,9 @@ fn number(line: &str) -> Option<i64> {
         .flatten()
 }
 
-/// Takes the number of the next line off the end of what stands before its times. `last`: the number before it.
-fn take_number(before: &mut Vec<&str>, last: Option<i64>) -> Option<i64> {
+/// Takes the number of the next line off the end of what stands before its times. `last`: the number before it; `first`:
+/// these are the file's first times.
+fn take_number(before: &mut Vec<&str>, last: Option<i64>, first: bool) -> Option<i64> {
     let at = before.iter().rposition(|l| !l.trim().is_empty())?;
     let n = number(before[at])?;
     let next = last.is_some_and(|l| l + 1 == n);
@@ -111,7 +112,8 @@ fn take_number(before: &mut Vec<&str>, last: Option<i64>) -> Option<i64> {
     let is = if beside {
         next || (apart && (at > 0 || last.is_none())) || (last.is_some() && at > 0)
     } else {
-        next && apart
+        // Every line has an empty one after it. Before the first times nothing is said, so there it is the number.
+        apart && (next || first)
     };
     if is {
         before.truncate(at);
@@ -153,9 +155,10 @@ fn srt_cues<'a>(lines: &[&'a str]) -> Vec<Raw<'a>> {
     let mut head = vec![];
     let mut last = None;
     for &l in lines {
+        let first = out.is_empty();
         let before = out.last_mut().map_or(&mut head, |c| &mut c.2);
         if let Some((start, end)) = timing(l) {
-            last = take_number(before, last);
+            last = take_number(before, last, first);
             out.push((start, end, vec![]));
         } else {
             before.push(l);

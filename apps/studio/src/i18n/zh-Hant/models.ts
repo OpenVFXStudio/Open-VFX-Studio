@@ -2,7 +2,7 @@
 import type { Messages } from '../en'
 import { F, gb } from './parts'
 
-export const models: Pick<Messages, 'approvals' | 'drop' | 'modelStore' | 'media' | 'usage'> = {
+export const models: Pick<Messages, 'approvals' | 'subtitles' | 'drop' | 'modelStore' | 'media' | 'usage'> = {
   approvals: {
     region: '模型安裝要求',
     asks: (client, name, size) => `${client} 想安裝 ${name}（${size}，未經 OVS 驗證）。`,

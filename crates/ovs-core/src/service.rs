@@ -1285,6 +1285,19 @@ impl ProjectService {
         .await
     }
 
+    /// Frame `at` of a sequence of `state`, to draw.
+    pub(crate) fn frame_of(&self, dir: &Path, state: Arc<State>, seq: &str, at: i64) -> FrameReq {
+        FrameReq {
+            project_dir: dir.to_path_buf(),
+            state,
+            sequence_id: seq.to_string(),
+            at,
+            width: None,
+            scene_runtime: self.scene_runtime.clone(),
+            effect_rig: self.frame_rig.clone(),
+        }
+    }
+
     /// One composited frame as PNG bytes.
     pub async fn frame(
         &self,

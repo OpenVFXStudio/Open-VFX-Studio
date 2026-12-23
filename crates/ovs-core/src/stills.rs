@@ -17,14 +17,14 @@ use ovs_project::{
 };
 use ovs_render::Range;
 use ovs_render::compose::values::{clip_key_time, clip_values_at};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::errors::{ApiError, ApiResult};
-use crate::frame::{FrameReq, render_still};
+use crate::frame::render_still;
 use crate::import::{probe_asset, queue_media_jobs};
 use crate::routes::{Body, Fields};
 use crate::server::AppState;
-use crate::service::{ProjectService, default_actor};
+use crate::service::default_actor;
 
 /// Where the pictures lie in the project.
 const FOLDER: &str = "media/frames";
@@ -59,11 +59,11 @@ fn file_name(of: &str, at: i64, fps: f64) -> String {
 /// Writes `png` into the project under the first free name, and its asset.
 async fn keep(dir: &Path, fps: f64, name: &str, png: Vec<u8>) -> ApiResult<(PathBuf, Asset)> {
     let first = dir.join(FOLDER).join(name);
+    let file = ovs_render::unique_out_file(&first).await;
     let file = tokio::task::spawn_blocking(move || -> std::io::Result<PathBuf> {
-        if let Some(folder) = first.parent() {
+        if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        let file = ovs_render::unique_out_file(&first);
         ovs_disk::write_whole(&file, png)?;
         Ok(file)
     })
@@ -78,20 +78,6 @@ async fn keep(dir: &Path, fps: f64, name: &str, png: Vec<u8>) -> ApiResult<(Path
 async fn forget(files: &[PathBuf]) {
     for f in files {
         let _ = tokio::fs::remove_file(f).await;
-    }
-}
-
-impl ProjectService {
-    fn still_of(&self, dir: &Path, state: Arc<State>, seq: &str, at: i64) -> FrameReq {
-        FrameReq {
-            project_dir: dir.to_path_buf(),
-            state,
-            sequence_id: seq.to_string(),
-            at,
-            width: None,
-            scene_runtime: self.scene_runtime.clone(),
-            effect_rig: self.frame_rig.clone(),
-        }
     }
 }
 
@@ -123,7 +109,7 @@ async fn save(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Json<
         true => state.project.name.clone(),
         false => format!("{} {}", state.project.name, seq.name),
     };
-    let png = render_still(svc.still_of(&dir, state.clone(), &seq.id, at), false).await?;
+    let png = render_still(svc.frame_of(&dir, state.clone(), &seq.id, at), false).await?;
     let (file, asset) = keep(&dir, fps, &file_name(&of, at, fps), png).await?;
     let name = name_of(&file);
     let ops = [json!({ "op": "addAsset", "asset": asset })];
@@ -317,7 +303,7 @@ async fn hold(AxState(app): AxState<AppState>, Body(b): Body) -> ApiResult<Json<
         let of = Path::new(&asset.path).file_stem().unwrap_or_default();
         let name = file_name(&of.to_string_lossy(), at, fps);
         let made = async {
-            let png = render_still(svc.still_of(&dir, one, &seq.id, at), cut_out).await?;
+            let png = render_still(svc.frame_of(&dir, one, &seq.id, at), cut_out).await?;
             keep(&dir, fps, &name, png).await
         };
         let (file, still) = match made.await {

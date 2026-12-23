@@ -1819,7 +1819,7 @@ async fn set_captions_gives_words_their_times() {
 async fn set_captions_says_why_it_did_nothing() {
     let (w, s) = (lines(), agent());
     for (args, why) in [
-        (json!({}), "lines or look"),
+        (json!({}), "lines, look or file"),
         (json!({"lines": [{"startSec": 0, "endSec": 1}]}), "text"),
         (
             json!({"lines": [{"text": "x", "startSec": 1, "endSec": 1}]}),

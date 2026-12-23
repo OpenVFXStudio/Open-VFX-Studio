@@ -3,7 +3,7 @@
 import type { Messages } from '../en'
 import { f, lead } from './say'
 
-type Part = 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'store'
+type Part = 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'preview' | 'overlay' | 'sound' | 'timeline' | 'store'
 
 export const editorJa: Pick<Messages, Part> = {
   graph: {

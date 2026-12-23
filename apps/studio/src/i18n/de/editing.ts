@@ -5,7 +5,7 @@ import { f, n, von } from './say'
 type Editing = Pick<
   Messages,
   | 'menu' | 'shortcuts' | 'commands' | 'bar' | 'soundFiles' | 'viewer' | 'workspace' | 'tabs' | 'actions' | 'welcome' | 'leaving' | 'saves' | 'newProject' | 'renderDialog'
-  | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
+  | 'graph' | 'cut' | 'properties' | 'colour' | 'effects' | 'vfx' | 'subtitles' | 'drop' | 'media' | 'preview' | 'overlay' | 'sound' | 'timeline'
 >
 
 export const editing: Editing = {
