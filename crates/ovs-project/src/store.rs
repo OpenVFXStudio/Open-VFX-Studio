@@ -608,12 +608,12 @@ impl Store {
     fn mend_log(&self) -> R<()> {
         let file = self.history_log();
         let whole = File::open(&file).and_then(|mut f| {
-            let mut last = [b'\n'];
+            let mut last = *b"\n";
             if f.metadata()?.len() > 0 {
                 f.seek(SeekFrom::End(-1))?;
                 f.read_exact(&mut last)?;
             }
-            Ok(last == [b'\n'])
+            Ok(last == *b"\n")
         });
         match whole {
             Ok(true) => Ok(()),
