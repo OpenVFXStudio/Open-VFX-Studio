@@ -105,6 +105,9 @@ export type ItemPatch = Partial<{
   duration: number | null
 }>
 
+/** What `setSequence` sets: its name. */
+export type SequencePatch = { name?: string }
+
 /** `setTrack` patch: `muted` is the track's off switch (hidden for video and caption tracks, muted for audio). At least
  *  one field; false (`locked`, `solo`), true (`ripple`) and null are stored as absent. */
 export type TrackPatch = Partial<{
@@ -182,7 +185,10 @@ export type Op =
   /** Changes the project's size (what is placed goes on filling the frame as it did, refit.ts) or, while nothing stands
    *  at a frame, its frame rate. */
   | ({ op: 'setProject' } & ProjectEdit)
-  | ({ op: 'addSequence'; sequence: Sequence } & At)
+  /** `main` is written by inverses: the sequence was the main one, and is again. */
+  | ({ op: 'addSequence'; sequence: Sequence; main?: true } & At)
+  /** Renames a sequence. */
+  | { op: 'setSequence'; sequence: string; patch: SequencePatch }
   // The ops below exist so every op has an exact inverse; `inverse` arrays use them (R15: internal only).
   /**
    * Atomically sets several items back to snapshots: every entry's current item (if any) is
@@ -414,6 +420,13 @@ class Draft {
     return t!
   }
 
+  removeSequence(seqId: string) {
+    this.sequences.delete(seqId)
+    this.index.delete(seqId)
+    this.copiedSeqs.delete(seqId)
+    this.markDirty(seqId)
+  }
+
   removeItem(seqId: string, trackId: string, item: Item) {
     const t = this.trackMut(seqId, trackId)
     t.items.splice(indexOfItem(t.items, item.id, item.start), 1)
@@ -534,6 +547,23 @@ function validItem(raw: unknown, id: string): Item {
 }
 
 /** Source-range rules for clips and sequence items (media must stay inside the source). */
+/** Whether `other` lies in sequence `id`, in it or in one nested in it. */
+export function holds(sequences: ReadonlyMap<string, Sequence>, id: string, other: string): boolean {
+  const seen = new Set<string>()
+  const look = [id]
+  for (let at = look.pop(); at !== undefined; at = look.pop()) {
+    if (seen.has(at)) continue
+    seen.add(at)
+    for (const t of sequences.get(at)?.tracks ?? [])
+      for (const it of t.items)
+        if (it.type === 'sequence') {
+          if (it.sequence === other) return true
+          look.push(it.sequence)
+        }
+  }
+  return false
+}
+
 function checkSource(d: Draft, seqId: string, item: Item) {
   if (item.type === 'clip') {
     const a = d.project.assets[item.asset]
@@ -555,6 +585,7 @@ function checkSource(d: Draft, seqId: string, item: Item) {
   } else if (item.type === 'sequence') {
     if (!d.sequences.has(item.sequence)) fail('NotFound', `sequence ${item.sequence} not found`, item.id)
     need(item.sequence !== seqId, `sequence item ${item.id} cannot nest its own sequence`, item.id)
+    need(!holds(d.sequences, item.sequence, seqId), `sequence item ${item.id} cannot nest ${item.sequence}: ${seqId} lies in it`, item.id)
     need(item.in >= 0, `sequence item ${item.id} in (${item.in}) is before the start of the source`, item.id)
   }
 }
@@ -1051,6 +1082,8 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         if (words) next.words = words
         else delete next.words
       }
+      // A line somebody rewrote or gave a look is theirs, no longer what the model wrote.
+      if (item.type === 'caption' && ['text', 'style', 'look'].some((k) => k in op.patch)) delete next.heard
       if (isObj(op.patch.transition)) {
         const t = op.patch.transition as Transition
         need(t.to !== item.id, 'a transition leads to another item', item.id)
@@ -1336,19 +1369,42 @@ function applyOne(ctx: Ctx, op: Op): Op[] {
         d.insertItem(seq.id, t.id, it)
       }
       d.projectMut().sequenceIds.splice(at, 0, seq.id)
+      if (op.main) d.projectMut().mainSequence = seq.id
       return [{ op: 'removeSequence', sequence: seq.id }]
+    }
+    case 'setSequence': {
+      const s = d.seq(op.sequence)
+      need(isObj(op.patch), 'setSequence needs a patch')
+      const given = Object.entries(op.patch).filter(([, v]) => v !== undefined)
+      need(given.length > 0, 'setSequence needs at least one field to set')
+      for (const [k, v] of given) {
+        need(k === 'name', `${k} cannot be set on a sequence`)
+        need(typeof v === 'string' && v.trim() !== '', 'a sequence needs a name')
+      }
+      const back = { name: s.name }
+      d.seqMut(s.id).name = op.patch.name!
+      return [{ op: 'setSequence', sequence: s.id, patch: back }]
     }
     case 'removeSequence': {
       const s = d.seq(op.sequence)
-      need(s.id !== d.project.mainSequence, 'the main sequence cannot be removed')
+      const main = s.id === d.project.mainSequence
+      const next = d.project.sequenceIds.find((id) => id !== s.id && d.sequences.has(id))
+      need(next !== undefined, 'the last sequence cannot be removed')
       const i = d.project.sequenceIds.indexOf(s.id)
       for (const other of d.sequences.values())
         for (const t of other.tracks)
           for (const it of t.items) need(!(it.type === 'sequence' && it.sequence === s.id), `sequence ${s.id} is used by item ${it.id}`, it.id)
-      d.sequences.delete(s.id)
+      for (const t of s.tracks) for (const it of t.items) checkAccess({}, it, actor, locks)
+      // Its items go like a removed track's: undo brings them back as items (R14), after the sequence itself.
+      for (const t of s.tracks)
+        for (const it of t.items) {
+          note(s.id, it.id, { track: t.id, item: it })
+          delete touched[it.id]
+        }
+      d.removeSequence(s.id)
       d.projectMut().sequenceIds.splice(i, 1)
-      d.markDirty(s.id)
-      return [{ op: 'addSequence', sequence: s, index: i }]
+      if (main) d.projectMut().mainSequence = next
+      return [{ op: 'addSequence', sequence: { ...s, tracks: s.tracks.map((t) => ({ ...t, items: [] })) }, index: i, ...(main ? { main: true as const } : {}) }]
     }
     default:
       fail('Invalid', `unknown op ${String((op as { op?: unknown }).op)}`)
@@ -1399,8 +1455,27 @@ export function applyOps(state: OpState, ops: Op[], actor: Actor, locks: Locks):
       return { ok: false, error: { code: 'Invalid', message: `op ${i} (${opName(ops[i])}): ${e instanceof Error ? e.message : String(e)}` } }
     }
   }
+  settleHeard(ctx, ops)
   const { d, touched } = ctx
   return { ok: true, state: { project: d.project, sequences: d.sequences }, inverse: buildInverse(ctx, inverses), touched, dirtySequences: d.dirty }
+}
+
+/** A line from speech is somebody's own once a batch that touches nothing but captions moves, trims or splits it: `heard`
+ *  comes off. Along with clips (a cut, a gap closed, a clip dragged with its captions) it only follows them, and an undo
+ *  brings a line back as it was. Rust `settle_heard`. */
+function settleHeard({ d, log }: Ctx, ops: readonly Op[]): void {
+  if (ops.some((o) => o.op === 'restoreItems')) return
+  const now = [...log].map(([id, e]) => ({ sequence: e.sequence, before: e.before?.item, at: d.sequences.has(e.sequence) ? d.locate(e.sequence, id) : undefined }))
+  if (now.some(({ before, at }) => (at?.item ?? before ?? { type: 'caption' }).type !== 'caption')) return
+  const split = ops.some((o) => o.op === 'splitItem')
+  for (const { sequence, before, at } of now) {
+    if (at?.item.type !== 'caption' || at.item.heard === undefined) continue
+    const c = at.item
+    if (before?.type === 'caption' ? before.start === c.start && before.duration === c.duration && before.text === c.text : !split) continue
+    const { heard: _, ...own } = c
+    d.removeItem(sequence, at.track.id, c)
+    d.insertItem(sequence, at.track.id, own)
+  }
 }
 
 /** Inverses that take away context items may depend on; they must run after items are restored. */

@@ -339,7 +339,7 @@ type Placement = (
     Vec<String>,
 );
 
-/// Imports the files in run `run` and, with a `sequence`, places them on it (the main one if it is gone). `voice`: the
+/// Imports the files in run `run` and, with a `sequence`, places them on it (the open one if it is gone). `voice`: the
 /// frame it began at and the ms of its file before that ([`manifest::Manifest::voice_place`]).
 async fn import_and_place(
     app: &AppState,
@@ -381,7 +381,7 @@ async fn import_and_place(
     let sequence = if state.sequences.contains_key(sequence) {
         sequence.to_string()
     } else {
-        state.project.main_sequence.clone()
+        app.svc.open_sequence()?
     };
     let p = match (voice, assets.first()) {
         (Some((at, before_ms)), Some((_, asset))) => {

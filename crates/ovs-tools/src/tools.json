@@ -1,7 +1,7 @@
 [
   {
     "name": "get_project",
-    "description": "Project settings, fps/size, sequences and assets.",
+    "description": "Project settings, fps/size, timelines (sequences; openSequence is the one on the user's screen) and assets.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -22,7 +22,7 @@
       "properties": {
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "startSec": {
           "type": "number",
@@ -37,6 +37,54 @@
     },
     "annotations": {
       "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "edit_timelines",
+    "description": "The project's timelines: one project holds as many as the user wants (the whole film, a short made of it, another version). The answer lists them: id, name, length, where one lies in another as a clip (usedIn), and which is open on the user's screen. new and duplicate make one, open it and move your run to it; open moves the user's view and your run; rename; delete (undo_run or the user's Ctrl+Z brings it back) is refused while the timeline lies in others, unless evenIfUsed takes those clips out too. A tool that takes sequence and gets none works on the timeline your run is on: the one that was open when it began, whatever the user looks at meanwhile; a tool that names an item finds it in any timeline. In parallel runs pass sequence. Make a timeline only when the user wants another version beside the one there is.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "new",
+            "duplicate",
+            "rename",
+            "delete",
+            "open"
+          ]
+        },
+        "timeline": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Its id or name (default: the one you work on)"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "The new one's name, or what to rename it to"
+        },
+        "evenIfUsed": {
+          "type": "boolean",
+          "description": "delete: also take out the clips it is in other timelines"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -86,7 +134,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "additionalProperties": false,
@@ -451,7 +499,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -511,7 +559,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -624,7 +672,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -646,7 +694,7 @@
   },
   {
     "name": "set_captions",
-    "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. spoken in a look makes the word being said stand out; it needs the words' times: captions made from speech have them, else give words with a line (even when nobody measured), or generate with wordsOf. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids.",
+    "description": "Writes, changes and deletes many caption lines and sets how captions look, as one undo. Use this instead of add_caption for more than one line. lines: with item, that line changes (only what is given: text, times, look; delete: true deletes it); without item, a new line (text, startSec, endSec). Give all lines of one job in one call, with the times as they should end up. look: how every line of the track is drawn; a line's own look goes over it. In a look the fields given change and the others stay; null takes it off. A track without a look has the plain old text: give it a look ({} is the clean default) so the preview and the render match. spoken in a look makes the word being said stand out; it needs the words' times: captions made from speech have them, else give words with a line (even when nobody measured), or generate with wordsOf. Without track: the first unlocked, visible caption track, or a new one when there is none. Answers {track, created, changed, deleted}: item ids. file instead of lines: brings a subtitle file in (.srt, .vtt; one the user has, or that another program made) as captions on a track of its own, lines at the same time on further ones; answers {tracks, lines, startSec, endSec, encoding, sure, first}. sure false: the file is not Unicode and its letters are a guess; when the lines in first are not real words, undo and bring it in again with encoding.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -942,6 +990,27 @@
           ],
           "description": "Every line of the track"
         },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A subtitle file (.srt or .vtt, absolute or project-relative) to bring in, instead of lines, look and track"
+        },
+        "atSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "With file: where its time 0 lies on the timeline (default 0)"
+        },
+        "encoding": {
+          "type": "string",
+          "enum": [
+            "korean",
+            "japanese",
+            "chinese",
+            "chinese-traditional",
+            "western"
+          ],
+          "description": "With file: how its letters are written, when the guess was wrong. Unicode is found by itself"
+        },
         "track": {
           "type": "string",
           "minLength": 1,
@@ -949,7 +1018,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -983,7 +1052,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1025,7 +1094,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1047,7 +1116,7 @@
   },
   {
     "name": "split_item",
-    "description": "Splits an item in two at atSec on the timeline. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}).",
+    "description": "Splits an item in two at atSec on the timeline. With holdSec the picture stands still there (a freeze frame): a video clip is split and the picture at the cut lies between for that long, with the clip's place, crop, colour and effects; the rest of its track, its linked sound and the tracks that follow cuts move on, so its sound pauses. Answers {touched, rev, entryId, created}: the items it changed with their new versions, and the ids of what it made (created; a run_chain step reaches one as {\"$from\": <step id>, \"path\": \"created.0\"}); with holdSec also asset (the picture in Media), item (the held clip) and right (the clip's part after it).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1059,9 +1128,15 @@
           "type": "number",
           "minimum": 0
         },
+        "holdSec": {
+          "type": "number",
+          "minimum": 0.04,
+          "maximum": 600,
+          "description": "Freeze frame: hold the picture at atSec for so many seconds (2 is usual). Only for a video clip."
+        },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1071,6 +1146,36 @@
       },
       "required": [
         "item",
+        "atSec"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "save_frame",
+    "description": "Saves the frame at atSec as a picture in Media: at the project's size and as the export shows it, captions and effects included. Answers {asset, name, path}: give the asset id to generate as an input picture (the last frame of a clip as the first picture of the next one), to add_clip, or use the file as a thumbnail. To look at a frame use get_frame, which keeps nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "atSec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The run this belongs to (the id begin_run returned). Needed only when several runs are open, as when subagents work in parallel."
+        }
+      },
+      "required": [
         "atSec"
       ],
       "additionalProperties": false,
@@ -1092,7 +1197,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1140,7 +1245,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1180,7 +1285,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1248,7 +1353,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1284,7 +1389,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1328,7 +1433,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1368,7 +1473,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1403,7 +1508,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1482,7 +1587,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1521,7 +1626,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1570,7 +1675,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1602,7 +1707,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1648,7 +1753,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1678,7 +1783,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1764,7 +1869,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1817,7 +1922,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1868,7 +1973,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1902,7 +2007,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -1934,7 +2039,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "additionalProperties": false
@@ -2012,7 +2117,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "additionalProperties": false
@@ -2043,7 +2148,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -2133,7 +2238,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -2299,7 +2404,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -2356,7 +2461,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -2971,7 +3076,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3236,7 +3341,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3564,7 +3669,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3632,7 +3737,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3686,7 +3791,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3733,7 +3838,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -3807,7 +3912,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "required": [
@@ -3944,7 +4049,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4092,7 +4197,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4128,7 +4233,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4293,7 +4398,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4328,7 +4433,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4364,7 +4469,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4443,7 +4548,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4515,7 +4620,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4586,7 +4691,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4630,7 +4735,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4689,7 +4794,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4720,7 +4825,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4758,7 +4863,7 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         },
         "runId": {
           "type": "string",
@@ -4807,7 +4912,7 @@
   },
   {
     "name": "render",
-    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item. `black` ({gaps: [{startSec, endSec}], more?, note}) names the places where the video is black because no clip lies there; the render goes on all the same.",
+    "description": "Starts a render job for a sequence; poll with get_job. Several renders line up and run one after the other (export_queue). The result also has `licences`: the licence notes for the models and add-ons that made the generated media on the timeline; tell the user about any non-commercial or unclear item. `loudness` is how loud it came out (lufs) beside what the project asks for (target); `quieterBy` (dB) is there when short loud moments left no room to reach it: tell the user, and that turning those moments down lets the whole be louder. `black` ({gaps: [{startSec, endSec}], more?, note}) names the places where the video is black because no clip lies there; the render goes on all the same.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4859,9 +4964,13 @@
         "endSec": {
           "$ref": "#/properties/startSec"
         },
+        "subtitles": {
+          "type": "boolean",
+          "description": "Also writes the captions as an .srt file with the video's name beside it (for YouTube and players), with the times of the rendered part. The captions stay in the picture too, unless their track is hidden."
+        },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "required": [
@@ -4984,7 +5093,46 @@
         },
         "sequence": {
           "type": "string",
-          "description": "Sequence id (default: the main sequence)"
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "export_captions",
+    "description": "Writes the captions as a subtitle file, without a render: .vtt (WebVTT) by the path's ending, else .srt. An existing file is never overwritten (-2, -3 appended). Without track: the captions the video shows, or the hidden ones when all are hidden. Answers {path, lines}. For a file beside a rendered video: render with subtitles.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Output .srt or .vtt path (absolute or project-relative)"
+        },
+        "track": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only this caption track: tag (C1), name or id"
+        },
+        "startSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Only the part from this second (default: the start) to endSec (default: the end); the file's times count from it."
+        },
+        "endSec": {
+          "$ref": "#/properties/startSec"
+        },
+        "sequence": {
+          "type": "string",
+          "description": "Timeline id (default: the one you work on, see edit_timelines)"
         }
       },
       "required": [
@@ -5453,7 +5601,7 @@
   },
   {
     "name": "generate",
-    "description": "Makes media with an installed model: inputs as the model lists them (an asset input takes an asset id). An input marked ask (quality or speed: a Turbo LoRA, fewer steps) is the user's to pick: before the first run with the model in a project, ask them, telling them exactly what each option is from its hint (what it does, who made it, what gets worse, how long each takes here); with no one to ask, keep its default. Write the prompt and inputs the way the model's notes say (inspect_model). The first generate in a session with a model whose notes you have not read starts nothing and answers started: false with the notes: this is on purpose, not an error (results made without the makers' advice were clearly worse). Read them, change your inputs to follow them, call again; it comes once per model. A model with no notes yet runs, but first read its makers' documents and save them with set_model_guide. takes: 2 to 4 makes that many at once with different seeds, to pick the best from (speech above all): jobs has their ids, get_job({ids}) answers with all of them together. Returns the job; when get_job says done, its result names the new asset ids (images, videos) or how many captions were added under its clips on the timeline (speech in a file that is not there, that no clip plays, or captioned already: nothing is added, the result has the lines; its note says what was left out and why). Results also appear in the Media tab. Optional addons: LoRAs (a style or subject, up to 5), one ControlNet (image: an image asset id, the control map, fitted to the run's size with its aspect kept (letterboxed); mode: required for a union ControlNet, one of its modes from list_addons) and one IP-Adapter (image: the reference picture's asset id), each by id from list_addons. Only add-ons that fit the model and are installed work; get_guide(\"addons\"). With look: a look's id (list_looks): generate with its model, add-ons, style text, reference pictures and defaults; inputs are yours (the prompt is joined with the look's style; your inputs and add-ons win over the look's), model may be left out (a different model is refused: a look belongs to one model). The first generation with a look in a project pins that look version for the project (update_look moves it). The answer's look says what the look did, and tell lists what to tell the user (a pinned version that is gone, add-ons left out, parts not exact, the model changed since the project started using the look, defaults dropped). A look add-on that is missing is refused (LookAddonMissing): install it, or with withoutMissing: true (only after the user agreed) generate without it.",
+    "description": "Makes media with an installed model: inputs as the model lists them (an asset input takes an asset id). An input marked ask (quality or speed: a Turbo LoRA, fewer steps) is the user's to pick: before the first run with the model in a project, ask them, telling them exactly what each option is from its hint (what it does, who made it, what gets worse, how long each takes here); with no one to ask, keep its default. Write the prompt and inputs the way the model's notes say (inspect_model). The first generate in a session with a model whose notes you have not read starts nothing and answers started: false with the notes: this is on purpose, not an error (results made without the makers' advice were clearly worse). Read them, change your inputs to follow them, call again; it comes once per model. A model with no notes yet runs, but first read its makers' documents and save them with set_model_guide. takes: 2 to 4 makes that many at once with different seeds, to pick the best from (speech above all): jobs has their ids, get_job({ids}) answers with all of them together. Returns the job; when get_job says done, its result names the new asset ids (images, videos) or how many captions were added under its clips on the timeline (captions made from speech there before are replaced: replaced says how many; speech in a file that is not there, that no clip plays, or where somebody typed captions: nothing is added, the result has the lines; its note says why, and what to ask the user). Results also appear in the Media tab. Optional addons: LoRAs (a style or subject, up to 5), one ControlNet (image: an image asset id, the control map, fitted to the run's size with its aspect kept (letterboxed); mode: required for a union ControlNet, one of its modes from list_addons) and one IP-Adapter (image: the reference picture's asset id), each by id from list_addons. Only add-ons that fit the model and are installed work; get_guide(\"addons\"). With look: a look's id (list_looks): generate with its model, add-ons, style text, reference pictures and defaults; inputs are yours (the prompt is joined with the look's style; your inputs and add-ons win over the look's), model may be left out (a different model is refused: a look belongs to one model). The first generation with a look in a project pins that look version for the project (update_look moves it). The answer's look says what the look did, and tell lists what to tell the user (a pinned version that is gone, add-ons left out, parts not exact, the model changed since the project started using the look, defaults dropped). A look add-on that is missing is refused (LookAddonMissing): install it, or with withoutMissing: true (only after the user agreed) generate without it.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5481,7 +5629,7 @@
         "sequence": {
           "type": "string",
           "minLength": 1,
-          "description": "For a speech model: the sequence the captions go on, or that has the caption track of wordsOf (default: the main sequence)"
+          "description": "For a speech model: the id of the timeline its captions go on, or that has the caption track of wordsOf (default: the one you work on, see edit_timelines)"
         },
         "clips": {
           "type": "array",
@@ -6108,7 +6256,7 @@
         "sequence": {
           "type": "string",
           "minLength": 1,
-          "description": "Sequence to place it on (default: the main sequence)"
+          "description": "Timeline to place it on (default: the one you work on)"
         }
       },
       "additionalProperties": false,

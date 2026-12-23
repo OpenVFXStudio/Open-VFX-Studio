@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (cut_range, ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, transitions and fades (set_transition, set_fade), and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers."} -->
+<!-- ovs-guide: {"title":"Cutting and tracks","about":"Shortening or opening up a cut (cut_range, ripple_delete, close_gap, insert_gap), moving several clips (move_items), linked picture and sound (detach_audio), copies, transitions and fades (set_transition, set_fade), and tracks: tags, names, order, locked tracks, tracks that stay put on cuts (music), how few tracks to use, captions on one track, markers, several timelines in one project."} -->
 # Cutting and tracks
 
 ## Taking time out, making room
@@ -16,6 +16,13 @@
   `ripple_delete(items)` with the middle pieces. Everything after it moves earlier by one amount on every track that
   follows cuts (all but locked ones and those with `ripple: false`), with the markers and review comments, so what was in step stays in step. Name all the pieces of a tightening pass in one
   call: it closes each gap, and it is one undo.
+- **Hold a moment (freeze frame):** `split_item(item, atSec, holdSec: 2)` on a video clip. The picture stands still that long with
+  the clip's place, crop, colour and effects; its sound pauses, and everything after it moves on as with `insert_gap`. The answer's
+  `item` is the held picture, a clip like any other: put a title or an effect over it, or `trim_item` it longer or shorter. Its
+  last moment is the frame the video goes on with, so the cut out of it does not show.
+- **Take a frame as a picture:** `save_frame(atSec)` answers an `asset`. The last frame of a clip saved this way and given to `generate`
+  as the first picture lets a video model go on where the clip ends; it also makes a thumbnail. Take it where nothing is over the
+  picture (no caption or title), or that is in it too.
 - **Close a gap that is there:** `close_gap(track, atSec)`, with any time in the gap. Everything after it moves earlier
   in the same way, as far as the other tracks have room: a title that runs into the gap holds back what follows it there.
 - **Make room:** `insert_gap(atSec, durationSec)` moves everything that starts there or later. An item running through that
@@ -109,6 +116,22 @@ or the user's words come first.
 takes it away. They follow a ripple by themselves: do not move them after one.
 `get_timeline` gives the chapters as the text for a YouTube description (`chapters.text`), and in `chapters.problem` why YouTube
 would not take them.
+
+## Several timelines in one project
+
+One project can hold the film, a short made of it, a version for a client. They share the media and the scenes; each has its
+own tracks, captions, markers and length.
+
+- `edit_timelines(action: "duplicate", name: "Short")` when the user wants another version and the first must stay as it is; `"new"`
+  for an empty one. Not a second project, and not a second half on the same timeline behind a gap.
+- Your run works on one timeline: the one that was open when it began, until you open or make another. What the user looks at
+  meanwhile does not move it. `edit_timelines(action: "list")` says which there are, how long and which is open.
+- Editing one item needs no `sequence`: it is found wherever it lies. Adding, cutting, looking (`get_frame`) and rendering
+  happen on your run's timeline: pass `sequence` to reach another without moving the user's view.
+- `render` exports one timeline. When the user asks for "the video" and there are several, name the one you render.
+- One timeline can lie in another as a clip (`apply_ops`: `addItem` with `{type: "sequence", start, sequence, in, out}`, frames): a
+  change in it shows wherever it lies. Never one that holds the other, not through a third either.
+- Rename and delete only your own, or when the user asks.
 
 ## The media library
 

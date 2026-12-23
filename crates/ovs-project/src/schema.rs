@@ -1336,6 +1336,13 @@ pub struct CaptionItem {
         deserialize_with = "present"
     )]
     pub words: Option<Vec<CaptionWord>>,
+    /// The file (asset id) a speech model heard this line in; gone once somebody changes the line (`ops/engine.rs`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub heard: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2391,7 +2398,7 @@ fn pro_item(it: &Item) -> bool {
         || matches!(it, Item::Clip(c) if c.chroma.is_some() || c.steady.is_some() || c.shapes.is_some())
         || it.sound_fades() != (None, None)
         || matches!(it, Item::Scene(s) if s.shapes.is_some())
-        || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some())
+        || matches!(it, Item::Caption(c) if c.look.is_some() || c.words.is_some() || c.heard.is_some())
         // A curve with handles, wherever the item keeps its keys.
         || serde_json::to_string(it).is_ok_and(|s| s.contains(r#""ease":"bezier""#))
 }
@@ -2452,35 +2459,7 @@ pub fn schema_version<'a>(sequences: impl IntoIterator<Item = &'a Sequence>) -> 
 }
 
 pub fn create_project(name: &str, opts: CreateProjectOpts) -> (Project, Sequence) {
-    let track = |kind: TrackKind, name: &str| Track {
-        id: new_id("t"),
-        kind,
-        name: name.to_string(),
-        muted: false,
-        locked: false,
-        solo: false,
-        ripple: true,
-        height: None,
-        color: None,
-        group: None,
-        volume_db: None,
-        pan: None,
-        duck: None,
-        look: None,
-        items: vec![],
-    };
-    let sequence = Sequence {
-        id: new_id("q"),
-        name: "Main".to_string(),
-        tracks: vec![
-            track(TrackKind::Video, "V1"),
-            track(TrackKind::Audio, "A1"),
-            track(TrackKind::Caption, "CC"),
-        ],
-        markers: vec![],
-        comments: vec![],
-        master_db: None,
-    };
+    let sequence = crate::timeline_copy::empty_sequence("Main");
     let project = Project {
         schema: 1,
         id: new_id("p"),

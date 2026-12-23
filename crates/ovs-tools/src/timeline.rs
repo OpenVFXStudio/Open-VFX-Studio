@@ -798,7 +798,7 @@ impl ToolSession {
 
     /// Where the finished video would be black because no clip or scene lies there, within `part` seconds: a note for
     /// the end of an answer, or `None` when there is nothing to say (or the sequence could not be read: a note never
-    /// makes a call fail). `seq`: a sequence id, else the main one.
+    /// makes a call fail). `seq`: a timeline's id, else the open one.
     pub(crate) async fn black_gaps<C: Core>(
         &self,
         c: &C,

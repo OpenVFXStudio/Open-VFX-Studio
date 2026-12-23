@@ -86,9 +86,21 @@ async fn reversed_dest(
         if alpha { "alpha" } else { "opaque" }.into(),
         encoder.into(),
     ];
+    if crate::compose::matrix::pictures_until(src).await.is_some() {
+        // Those made before left out what comes after the last picture.
+        parts.push(b"held".into());
+    }
+    if ovs_media::probe(src).await?.sparse {
+        // Those made before have the picture after a still stretch too early.
+        parts.push(b"sparse".into());
+    }
     if hdr || alpha {
         // Those made before kept the HDR signal, in eight bits; one with transparency was not read exactly.
         parts.push(b"709".into());
+    }
+    if nvenc {
+        // In those made before, a last piece of a few frames stood too late: the frame before it was held.
+        parts.push(b"joined".into());
     }
     let hash = sha(&parts.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let dest = project_dir

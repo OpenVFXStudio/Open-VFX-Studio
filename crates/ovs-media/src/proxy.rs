@@ -143,7 +143,7 @@ pub(crate) fn proxy_decode(encoder: &str, info: &Probe) -> Decode {
 
 /// The width of the `height` high proxy of a source (16:9 when its size is unknown).
 fn proxy_width(info: &Probe, height: u32) -> u32 {
-    let (w, h) = (info.width.unwrap_or(16), info.height.unwrap_or(9));
+    let (w, h) = info.shown().unwrap_or((16, 9));
     (f64::from(height) * f64::from(w) / f64::from(h.max(1))).round() as u32
 }
 

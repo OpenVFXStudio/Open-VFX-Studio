@@ -42,6 +42,7 @@ export const wordsPtBR: typeof wordsEn = {
     silent: 'Nenhum clipe da linha do tempo tem som',
     writing: 'Criando legendas…',
     nothing: 'Nenhuma fala encontrada, então nenhuma legenda foi adicionada.',
+    typed: (lines) => `Aqui há ${lines === 1 ? '1 linha escrita ou alterada' : `${lines} linhas escritas ou alteradas`} à mão.`,
   },
   emptyTrack: 'Ainda não há linhas nesta trilha.',
   nothingFound: 'Nenhuma linha tem essas palavras.',

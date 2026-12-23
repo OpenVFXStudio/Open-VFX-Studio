@@ -555,6 +555,9 @@ fn prepare_with(
     // The card keeps the inputs as given: an asset by its id, never its path.
     let card_inputs = checked.clone();
     let (dir, state) = svc.require()?;
+    // Captions go on the timeline that is open now, whatever is open when they are ready.
+    let speech = recipe.kind == "captions";
+    let sequence = speech.then(|| svc.open_sequence()).transpose()?;
     for i in recipe.inputs.iter().filter(|i| i.kind == "asset") {
         let Some(aid) = checked
             .get(&i.id)
@@ -612,7 +615,10 @@ fn prepare_with(
         project: dir,
         again: None,
         look: None,
-        captions: Default::default(),
+        captions: super::captions::CaptionsAt {
+            sequence,
+            ..Default::default()
+        },
         card,
         meta: made_of(&recipe, &resolved.made, &resolved.guides),
         addons: resolved.entries,

@@ -40,6 +40,7 @@ export const words: typeof wordsEn = {
     silent: '時間軸上沒有帶聲音的片段',
     writing: '正在產生字幕…',
     nothing: '沒有找到語音，所以沒有加入字幕。',
+    typed: (lines) => `這裡有 ${lines} 行手動輸入或改過的字幕。`,
   },
   emptyTrack: '這條軌道還沒有字幕。',
   nothingFound: '沒有字幕包含這些字。',

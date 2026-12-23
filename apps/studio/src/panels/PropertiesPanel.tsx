@@ -95,7 +95,7 @@ export function PropertiesPanel({ tab }: { tab?: BaseTab } = {}) {
   const seq = useStudio((s) => (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined))
   const selected = useStudio((s) => s.selection[0] ?? null)
   // Dragged on the picture, its numbers go along.
-  const hand = useHand((s) => (s.drag && s.drag.item === selected ? s.drag.to : undefined))
+  const hand = useHand((s) => s.drag?.items.find((x) => x.item === selected)?.to)
   const playhead = useStudio((s) => s.playhead)
   const busy = useStudio(agentBusy)
   const chosen = useChosen()

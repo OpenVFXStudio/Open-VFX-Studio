@@ -24,6 +24,8 @@ export const wordsEn = {
     silent: 'No clip on the timeline has sound',
     writing: 'Writing captions…',
     nothing: 'No speech was found, so no captions were added.',
+    /** Asked before captions somebody typed or changed go: Replace or New track. */
+    typed: (lines: number) => `${lines === 1 ? '1 line here was' : `${lines} lines here were`} typed or changed by hand.`,
   },
   emptyTrack: 'No lines on this track yet.',
   nothingFound: 'No line has these words.',
@@ -136,6 +138,7 @@ export const wordsKo: typeof wordsEn = {
     silent: '타임라인에 소리가 있는 클립이 없어요',
     writing: '자막을 만드는 중…',
     nothing: '말소리를 찾지 못해서 자막을 넣지 않았어요.',
+    typed: (lines) => `여기에 직접 쓰거나 고친 자막이 ${lines}줄 있어요.`,
   },
   emptyTrack: '이 트랙에는 아직 줄이 없어요.',
   nothingFound: '이 말이 들어간 줄이 없어요.',

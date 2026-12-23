@@ -49,7 +49,7 @@ export function useVoiceTake({ rate, setRate, pos, fps }: { rate: number; setRat
     if (!id) return
     const s = useStudio.getState()
     const { voice, sequence } = voiceTake(s)!
-    const seq = sequence && s.sequences.has(sequence) ? sequence : (s.project?.mainSequence ?? s.currentSequence)
+    const seq = sequence && s.sequences.has(sequence) ? sequence : s.currentSequence
     setRate(0)
     usePreviewPrefs.setState({ hushed: true })
     quietTheRest()

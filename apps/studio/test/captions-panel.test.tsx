@@ -174,11 +174,12 @@ describe('Captions panel', () => {
     fireEvent.click(box(/Music/))
     expect(within(dialog).getByText('Stays as it is')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cut' }))
-    // The core is asked for the quietest places first; here nobody answers.
-    await waitFor(() => expect(edits).toHaveLength(1))
-    const s = useStudio.getState()
-    const items = s.sequences.get(s.currentSequence!)!.tracks.map((t) => t.items.map((i) => `${i.start}-${P.itemEnd(i)}`).join(' '))
-    expect(items).toEqual(['0-30 30-60', '0-90', '0-30 30-60'])
+    // It asks the core first where it is quiet; without an answer the line's own times do.
+    await waitFor(() => {
+      const s = useStudio.getState()
+      const items = s.sequences.get(s.currentSequence!)!.tracks.map((t) => t.items.map((i) => `${i.start}-${P.itemEnd(i)}`).join(' '))
+      expect(items).toEqual(['0-30 30-60', '0-90', '0-30 30-60'])
+    })
     expect(edits.map((e) => e.name)).toEqual(['Cut from the video'])
     expect(screen.queryByRole('dialog')).toBeNull()
   })

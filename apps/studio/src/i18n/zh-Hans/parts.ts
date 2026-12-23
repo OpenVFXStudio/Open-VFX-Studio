@@ -26,6 +26,7 @@ export const words: Messages['words'] = {
     silent: '时间线上没有带声音的片段',
     writing: '正在生成字幕…',
     nothing: '没有找到语音，所以没有添加字幕。',
+    typed: (lines) => `这里有 ${lines} 行手动输入或改过的字幕。`,
   },
   emptyTrack: '此轨道还没有字幕。',
   nothingFound: '没有字幕包含这些文字。',

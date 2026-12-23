@@ -36,6 +36,7 @@ export const wordsDe: typeof wordsEn = {
     silent: 'Kein Clip auf der Timeline hat Ton',
     writing: 'Untertitel werden erstellt…',
     nothing: 'Keine Sprache gefunden, daher keine Untertitel hinzugefügt.',
+    typed: (lines) => `Hier ${lines === 1 ? 'wurde 1 Zeile' : `wurden ${lines} Zeilen`} von Hand geschrieben oder geändert.`,
   },
   emptyTrack: 'Auf dieser Spur gibt es noch keine Zeilen.',
   nothingFound: 'Diese Wörter kommen in keiner Zeile vor.',

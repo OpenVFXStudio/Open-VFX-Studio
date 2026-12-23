@@ -1,5 +1,6 @@
 // Deutsch. Terms and style: docs/i18n/de.md (Open-VFX-Studio-dev). The editor, generating and the agent are files of their own (de/).
 import type { Messages } from './en'
+import { timelinesDe } from './timelines'
 import { agent } from './de/agent'
 import { editing } from './de/editing'
 import { making } from './de/making'
@@ -21,6 +22,7 @@ export const de: Messages = {
   track: trackDe,
   words: wordsDe,
   spoken: spokenDe,
+  pasted: pastedDe,
   chapters: {
     copy: 'Kapitel kopieren',
     few: 'YouTube braucht mindestens drei Kapitel.',
@@ -28,11 +30,11 @@ export const de: Messages = {
     name: (at: string) => `Das Kapitel bei ${at} braucht einen Namen.`,
     short: (at: string) => `Das Kapitel bei ${at} ist kürzer als 10 Sekunden, zu kurz für YouTube.`,
   },
-  pasted: pastedDe,
   cuts: cutsDe,
   projectSettings: projectDe,
   filters: filtersDe,
   noise: noiseDe,
+  timelines: timelinesDe,
   voice: voiceDe,
   said: saidDe,
   pauses: pausesDe,
@@ -214,6 +216,11 @@ export const de: Messages = {
       NothingRecorded: 'Es wurde nichts aufgenommen.',
       Exists: 'Diesen Namen gibt es schon. Wählen Sie einen anderen.',
       MissingTool: 'Ein Teil von OVS fehlt auf diesem Computer. Installieren Sie Open VFX Studio neu.',
+      NoSubtitles: 'Diese Datei enthält keine Untertitel, die OVS lesen kann. Möglich sind SRT und WebVTT.',
+      NothingThere: 'Dort gibt es kein Bild: Das Video endet vorher.',
+      NothingToHold: 'Nur ein Videoclip am Abspielkopf kann als Standbild stehen.',
+      OldLetters: 'Diese Datei ist nicht in Unicode. Speichern Sie sie als UTF-8 und importieren Sie sie noch einmal.',
+      NoCaptions: 'Dort gibt es keine Untertitel.',
       NoEncoder: 'Dieses Windows kann kein MP4-Video erstellen. Fügen Sie in den Windows-Einstellungen unter „Optionale Features“ das kostenlose Media Feature Pack von Microsoft hinzu und starten Sie den Computer neu.',
       NeedsModel: 'Dies braucht ein Modell, das nicht installiert ist. Installieren Sie es in der Modellbibliothek.',
       ModelNotInstalled: 'Dies braucht ein Modell, das nicht installiert ist. Installieren Sie es in der Modellbibliothek.',

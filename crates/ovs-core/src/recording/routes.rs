@@ -214,7 +214,7 @@ async fn start(State(app): State<AppState>, headers: HeaderMap, Body(b): Body) -
         Some(v) => Some(voice_of(v, &picks, timeline)?),
     };
     let (project, state) = app.svc.require()?;
-    let sequence = sequence.unwrap_or_else(|| state.project.main_sequence.clone());
+    let sequence = sequence.map_or_else(|| app.svc.open_sequence(), Ok)?;
     if !state.sequences.contains_key(&sequence) {
         return Err(ApiError::invalid(format!(
             "sequence: no sequence '{sequence}' in this project"

@@ -1,5 +1,5 @@
 // Select on the preview's picture: a press chooses what is under it, and the chosen clip, picture, title or scene has a box
-// with handles to move, scale and turn it. A drag changes the item's transform as the inspector's fields do, as one edit
+// with handles to move, scale and turn it; several chosen have one box round them all and go as one. A drag changes the item's transform as the inspector's fields do, as one edit
 // when it ends; what it does until then is in inHand.ts, its maths in hands.ts. Drawn like the handles of the masks
 // (cut/CutTools.tsx): light over dark. None of it is in a render or a still: those are made by the core.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
@@ -11,13 +11,14 @@ import { t, useT } from '../i18n'
 import { agentBusy, useStudio } from '../store'
 import { selectIds } from '../timeline/edits'
 import { holdStep } from '../timeline/held'
+import { trackCalled } from '../timeline/rows'
 import { SNAP_PX } from '../timeline/usePointer'
 import { useFollow } from '../track/follow'
 import { useDraft } from '../words/draft'
 import { captionRect } from '../words/TextOnPicture'
 import { onPicture, type Pt } from '../cut/shapes'
-import { aboutOf, cornersOf, extentOf, guidesOf, isIn, moveTo, nudged, placePatch, scaleTo, turnTo, type Box, type Grab, type Lie } from './hands'
-import { grabOf, isPictured, lieOf, placeable, thingOf, useHand, useParts, useSizes, type Thing } from './inHand'
+import { aboutOf, cornersOf, cornersOfAll, extentOf, goneWith, guidesOf, guidesOfAll, isIn, moveAll, moveTo, nudged, placePatch, roundAll, scaleAll, scaleTo, turnAll, turnTo, type Box, type Grab, type Lie } from './hands'
+import { grabOf, isPictured, lieOf, placeable, placeables, thingOf, useHand, useParts, useSizes, type HandDrag, type Thing } from './inHand'
 import type { PlayerLayer } from './player'
 import { usePreviewPrefs } from './prefs'
 import '../styles/onPicture.css'
@@ -25,15 +26,18 @@ import '../styles/onPicture.css'
 type Grip = 'move' | 'scale' | 'turn'
 interface Press {
   grip: Grip
-  item: string
-  version: number
+  /** What goes with the pointer, and the locked ones chosen with them, which stay. */
+  held: { item: string; version: number; grab: Grab }[]
+  stay: string[]
   frame: number
   from: Pt
-  grab: Grab
-  /** Chosen by a press that turns out to be a click. */
-  click: string | null
-  to: Lie | null
+  /** What a press that turns out to be a click does. */
+  click: (() => void) | null
+  /** How far it was turned by now. */
+  turned: number
+  to: HandDrag['items'] | null
 }
+type Chosen = NonNullable<ReturnType<typeof placeable>> & { thing: Thing }
 /** How near the visible edge a handle is held, in pixels of the screen. */
 const INSET_PX = 7
 const CORNERS = ['nw', 'ne', 'se', 'sw'] as const
@@ -56,7 +60,7 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
   const playhead = useStudio((s) => s.playhead)
   const playing = useStudio((s) => s.playing)
   const busy = useStudio(agentBusy)
-  const chosenId = useStudio((s) => s.selection[0])
+  useStudio((s) => s.selection)
   useStudio((s) => s.sequences)
   useSizes()
   useParts()
@@ -70,9 +74,17 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
     const l = layers.find((x) => x.itemId === id && isPictured(x))
     return l && isPictured(l) ? thingOf(l, layers, playhead, W, H) : null
   }
-  const found = placeable(keyedItem(useStudio.getState(), chosenId))
-  const thing = found && seen(found.item.id)
-  const shaped = shaping && useCut.getState().chosen?.item === found?.item.id
+  /** The chosen things that are seen now. The box is round those that can be changed. */
+  const chosenNow = (): Chosen[] =>
+    placeables(useStudio.getState(), layers).flatMap((f) => {
+      const thing = seen(f.item.id)
+      return thing ? [{ ...f, thing }] : []
+    })
+  const all = chosenNow()
+  const free = all.filter((f) => !f.locked)
+  const stay = all.filter((f) => f.locked)
+  const shapedItem = shaping ? useCut.getState().chosen?.item : undefined
+  const shaped = all.some((f) => f.item.id === shapedItem)
   // How much of the frame is in sight (zoomed in, the viewer shows a part of it), and how large a pixel of the screen is.
   const [view, setView] = useState<Box & { px: number }>({ l: -W / 2, t: -H / 2, r: W / 2, b: H / 2, px: 1 })
   useLayoutEffect(() => {
@@ -89,9 +101,17 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
     if ((Object.keys(next) as (keyof typeof next)[]).some((n) => Math.abs(next[n] - view[n]) > 1e-3)) setView(next)
   })
   // Handles held at the edge of the view would stand for nothing when all of it is past that edge.
-  const reach = thing && extentOf(cornersOf(thing.place, thing.box))
-  const shows = thing && reach && !playing && !shaped && !typing && reach.l < view.r && reach.r > view.l && reach.t < view.b && reach.b > view.t
-  const open = shows && !found.locked && !busy
+  const sees = (p: readonly Pt[]): boolean => {
+    const e = extentOf(p)
+    return e.l < view.r && e.r > view.l && e.t < view.b && e.b > view.t
+  }
+  const quiet = !playing && !shaped && !typing
+  const [first] = free
+  const round = !first ? null : free.length === 1 ? cornersOf(first.thing.place, first.thing.box) : (drag?.box ?? cornersOfAll(free.map((f) => grabOf(f.thing, lieOf(f.item, playhead).lie, 'middle', W, H))))
+  const corners = quiet && round && sees(round) ? round : null
+  const open = corners !== null && !busy
+  // Those the box is not round: the locked ones, and each one in a box of several.
+  const apart = quiet ? [...stay, ...(free.length > 1 ? free : [])].map((f) => ({ id: f.item.id, at: cornersOf(f.thing.place, f.thing.box) })).filter((o) => sees(o.at)) : []
 
   /** The front thing at a place of the frame. A scene is where its page has something. */
   const topAt = (p: Pt, e: { clientX: number; clientY: number }): string | null => {
@@ -116,18 +136,34 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
     }
     return null
   }
-  const choose = (id: string) => {
+  /** `more`: with those chosen before, as in the timeline; one of them is taken out. */
+  const choose = (id: string, more = false) => {
     const s = useStudio.getState()
     const seq = s.currentSequence ? s.sequences.get(s.currentSequence) : undefined
-    if (seq && s.selection[0] !== id) s.setSelection(selectIds(seq, [id], s.linking))
+    if (!seq) return
+    const own = selectIds(seq, [id], s.linking)
+    const rest = s.selection.filter((x) => !own.includes(x) && placeable(keyedItem(s, x))?.item.id !== id)
+    if (more) s.setSelection(isChosen(id) ? rest : [...own, ...rest])
+    else if (rest.length || own.some((x) => !s.selection.includes(x))) s.setSelection(own)
+  }
+  const isChosen = (id: string): boolean => {
+    const s = useStudio.getState()
+    return s.selection.some((x) => x === id || placeable(keyedItem(s, x))?.item.id === id)
+  }
+  /** Within the box, or on a locked one beside it. */
+  const inBox = (p: Pt): boolean => {
+    if (stay.some((f) => isIn(f.thing.place, f.thing.box, p))) return true
+    if (free.length === 1) return isIn(first!.thing.place, first!.thing.box, p)
+    const e = free.length ? roundAll(free.map((f) => f.thing)) : null
+    return e !== null && p.x >= e.l && p.x <= e.r && p.y >= e.t && p.y <= e.b
   }
 
   const letGo = () => {
     press.current = null
     if (useHand.getState().drag) useHand.setState({ drag: null })
   }
-  const now = useRef({ letGo, open, playhead })
-  now.current = { letGo, open: !!open, playhead }
+  const now = useRef({ letGo, open, playhead, free, stay })
+  now.current = { letGo, open, playhead, free, stay }
   // Another frame, an agent at work, or the preview going away ends a drag as Escape does.
   useEffect(() => now.current.letGo, [playhead, busy, playing])
 
@@ -135,18 +171,34 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
     if (e.button !== 0) return
     const p = at(e)
     if (grip !== 'move') e.stopPropagation()
+    const more = grip === 'move' && (e.shiftKey || e.ctrlKey || e.metaKey)
     const top = grip === 'move' ? topAt(p, e) : null
-    const onIt = grip !== 'move' || (shows && isIn(thing.place, thing.box, p))
-    const id = onIt ? found!.item.id : top
-    useHand.setState({ inHand: id !== null })
-    if (id === null) return useStudio.getState().setSelection([])
-    if (!onIt) choose(id)
+    const onIt = grip !== 'move' || (quiet && inBox(p))
+    if (!onIt && top === null) {
+      if (more) return
+      useHand.setState({ inHand: false })
+      return useStudio.getState().setSelection([])
+    }
+    useHand.setState({ inHand: true })
+    // One that is chosen already is only taken out by a click: a drag moves it with the others.
+    const out = more && top !== null && isChosen(top)
+    if (!onIt && !out) choose(top!, more)
+    const click = (onIt || out) && grip === 'move' && top ? () => choose(top, more) : null
     // While it plays, or over a mask that is being changed, a press only chooses.
-    const f = onIt ? found! : placeable(keyedItem(useStudio.getState(), id))
-    const its = f && seen(f.item.id)
-    if (!f || !its || playing || shaped) return onIt && top ? choose(top) : undefined
-    const base = lieOf(f.item, playhead).lie
-    press.current = { grip, item: f.item.id, version: f.item.version, frame: playhead, from: p, grab: grabOf(its, base, grip === 'move' ? 'middle' : aboutOf(f.item.transform, grip === 'turn' ? 'rotation' : 'scale'), W, H), click: onIt && grip === 'move' ? top : null, to: null }
+    const them = chosenNow()
+    if (!them.length || playing || them.some((f) => f.item.id === shapedItem)) return click?.()
+    const goes = them.filter((f) => !f.locked)
+    const about = (f: Chosen): Grab['about'] => (grip === 'move' || goes.length > 1 ? 'middle' : aboutOf(f.item.transform, grip === 'turn' ? 'rotation' : 'scale'))
+    press.current = {
+      grip,
+      held: goes.map((f) => ({ item: f.item.id, version: f.item.version, grab: grabOf(f.thing, lieOf(f.item, playhead).lie, about(f), W, H) })),
+      stay: them.filter((f) => f.locked).map((f) => f.item.id),
+      frame: playhead,
+      from: p,
+      click,
+      turned: grip === 'turn' && goes.length === 1 ? lieOf(goes[0]!.item, playhead).lie.rotation : 0,
+      to: null,
+    }
     hold(e)
   }
   const move = (e: ReactPointerEvent) => {
@@ -156,26 +208,37 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
     if (!h.to) {
       if (Math.hypot(p.x - h.from.x, p.y - h.from.y) < MOVED_PX * px()) return
       const s = useStudio.getState()
-      const f = placeable(keyedItem(s, h.item))
-      if (!f || f.locked || s.refusedNow()) {
+      if (!h.held.length || s.refusedNow()) {
         press.current = null
-        if (f?.locked) s.showToast(t().cut.locked)
+        if (!h.held.length) s.showToast(t().cut.locked)
         return
       }
     }
     // Alt holds snapping off, as in the timeline.
     const within = e.altKey || !useStudio.getState().snapping ? 0 : SNAP_PX * px()
-    const to = h.grip === 'move' ? moveTo(h.grab, h.from, p, { within, axis: e.shiftKey }) : h.grip === 'scale' ? scaleTo(h.grab, h.from, p, { within }) : turnTo(h.grab, h.from, p, h.to?.rotation ?? h.grab.base.rotation, { within, steps: e.shiftKey })
-    h.to = to
-    const guides = within === 0 || h.grip === 'turn' ? { x: [], y: [] } : guidesOf(h.grab, to, h.grip === 'move')
-    useHand.setState({ drag: { item: h.item, base: h.grab.base, to, guides } })
+    const how = { within, axis: e.shiftKey, steps: e.shiftKey }
+    const lines = within > 0 && h.grip !== 'turn'
+    const none = { x: [], y: [] }
+    if (h.held.length === 1) {
+      const { item, grab } = h.held[0]!
+      const to = h.grip === 'move' ? moveTo(grab, h.from, p, how) : h.grip === 'scale' ? scaleTo(grab, h.from, p, how) : turnTo(grab, h.from, p, h.turned, how)
+      h.turned = to.rotation
+      h.to = [{ item, base: grab.base, to }]
+      return useHand.setState({ drag: { items: h.to, guides: lines ? guidesOf(grab, to, h.grip === 'move') : none } })
+    }
+    const grabs = h.held.map((x) => x.grab)
+    const c = h.grip === 'move' ? moveAll(grabs, h.from, p, how) : h.grip === 'scale' ? scaleAll(grabs, h.from, p, how) : turnAll(grabs, h.from, p, h.turned, how)
+    h.turned = c.deg
+    h.to = h.held.map(({ item, grab }) => ({ item, base: grab.base, to: goneWith(grab, c) }))
+    useHand.setState({ drag: { items: h.to, guides: lines ? guidesOfAll(grabs, c, h.grip === 'move') : none, box: cornersOfAll(grabs, c) } })
   }
   const up = () => {
     const h = press.current
-    if (h && !h.to && h.click) choose(h.click)
+    if (h && !h.to) h.click?.()
     if (h?.to) {
-      const op = placeOp(h.item, h.frame, h.grab.base, h.to, h.version)
-      if (op) void useStudio.getState().applyLocal([op])
+      const ops = h.to.flatMap((x, i) => placeOp(x.item, h.frame, x.base, x.to, h.held[i]!.version) ?? [])
+      if (ops.length) void useStudio.getState().applyLocal(ops)
+      sayStayed(h.stay)
     }
     letGo()
   }
@@ -191,12 +254,15 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
       if (!now.current.open) return
       stop()
       if (press.current) return
+      const { free, stay, playhead: at } = now.current
       const s = useStudio.getState()
-      const f = placeable(keyedItem(s))
-      if (!f) return
-      const base = lieOf(f.item, now.current.playhead).lie
-      const op = placeOp(f.item.id, now.current.playhead, base, nudged(base, e.key, e.shiftKey)!, f.item.version)
-      if (op) holdStep('place', [op])
+      const ops = free.flatMap((f) => {
+        const item = placeable(keyedItem(s, f.item.id))?.item
+        const base = item && lieOf(item, at).lie
+        return (base && placeOp(item.id, at, base, nudged(base, e.key, e.shiftKey)!, item.version)) ?? []
+      })
+      if (ops.length) holdStep('place', ops)
+      if (!e.repeat) sayStayed(stay.map((f) => f.item.id))
     }
     // A press anywhere else gives the arrow keys back to the playhead.
     const onDown = (e: PointerEvent) => {
@@ -213,10 +279,8 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
 
   const pad = INSET_PX * view.px
   const inSight = (p: Pt): Pt => ({ x: clamp(p.x, view.l + pad, view.r - pad), y: clamp(p.y, view.t + pad, view.b - pad) })
-  const corners = shows ? cornersOf(thing.place, thing.box) : []
   // An upright box that goes past what is in sight is drawn along its edge, so its line is seen.
-  const upright = shows && Math.abs(((thing.place.rotation % 90) + 90) % 90) < 1e-6
-  const line = upright ? corners.map((p) => ({ x: clamp(p.x, view.l + view.px, view.r - view.px), y: clamp(p.y, view.t + view.px, view.b - view.px) })) : corners
+  const line = (at: readonly Pt[]): string => d(isUpright(at) ? at.map((p) => ({ x: clamp(p.x, view.l + view.px, view.r - view.px), y: clamp(p.y, view.t + view.px, view.b - view.px) })) : at)
   return (
     <div ref={ref} data-testid="on-picture" className="on-picture" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={letGo}>
       {drag && (drag.guides.x.length > 0 || drag.guides.y.length > 0) && (
@@ -224,7 +288,14 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
           <Outline W={W} H={H} d={[...drag.guides.x.map((x) => `M${clamp(x, view.l + view.px, view.r - view.px)} ${-H / 2}V${H / 2}`), ...drag.guides.y.map((y) => `M${-W / 2} ${clamp(y, view.t + view.px, view.b - view.px)}H${W / 2}`)].join('')} />
         </div>
       )}
-      {shows && <Outline W={W} H={H} d={d(line)} />}
+      {apart.length > 0 && (
+        <div data-testid="place-each" className="place-each">
+          {apart.map((o) => (
+            <Outline key={o.id} W={W} H={H} d={line(o.at)} />
+          ))}
+        </div>
+      )}
+      {corners && <Outline W={W} H={H} d={line(corners)} />}
       {open && (
         <svg className="cut-line cut-grab" viewBox={`${-W / 2} ${-H / 2} ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
           <path data-testid="place-body" d={d(corners)} />
@@ -235,6 +306,17 @@ function Hands({ layers }: { layers: PlayerLayer[] }) {
     </div>
   )
 }
+
+/** What is on a locked track did not go along: said as the timeline says it. */
+function sayStayed(ids: readonly string[]): void {
+  const s = useStudio.getState()
+  const tracks = (s.currentSequence ? s.sequences.get(s.currentSequence) : undefined)?.tracks ?? []
+  const i = tracks.findIndex((x) => x.items.some((it) => it.id === ids[0]))
+  if (i >= 0) s.showToast(t().timeline.leftLocked(trackCalled(tracks, i)))
+}
+
+/** Whether the first side of a box lies along the frame's. */
+const isUpright = ([a, b]: readonly Pt[]): boolean => Math.abs(a!.x - b!.x) < 1e-3 || Math.abs(a!.y - b!.y) < 1e-3
 
 /** The edit that puts an item at `to`; null when it is there, or was changed or taken away meanwhile. */
 function placeOp(id: string, frame: number, base: Lie, to: Lie, version: number): Op | null {

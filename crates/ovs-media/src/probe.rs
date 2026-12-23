@@ -2,8 +2,12 @@ use crate::bin::{ffprobe_path, os, run};
 use crate::{Colours, Hdr, MediaError, Result, RunOpts};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -23,6 +27,14 @@ pub struct Probe {
     pub height: Option<u32>,
     pub has_audio: bool,
     pub vfr: bool,
+    /// Its pictures may come unevenly, a second or more apart: `vfr`, or a format whose header does not say (what a
+    /// screen recorder writes while the screen stands still).
+    #[serde(skip)]
+    pub sparse: bool,
+    /// Where the video ends, in seconds of the file: before the file's end when its sound goes on longer. `None` when
+    /// the file does not say (what a browser records) or is no video.
+    #[serde(skip)]
+    pub pictures_end: Option<f64>,
     /// The picture carries transparency (an alpha pixel format, or VP9 with an alpha side channel).
     pub alpha: bool,
     /// The picture is stored turned and plays rotated (a display matrix, or the `rotate` tag phones write).
@@ -31,6 +43,9 @@ pub struct Probe {
     /// It plays on its other side: `rotated` by a quarter turn, so it is shown `height` wide and `width` high.
     #[serde(skip)]
     pub turned: bool,
+    /// How many times wider than high a pixel is shown, of the picture as stored: 1 for nearly all; HDV has 4/3.
+    #[serde(skip)]
+    pub pixel_shape: f64,
     /// HD YUV without a colour tag (and without transparency): BT.709 by its size, which nothing in the file says
     /// ([`is_untagged_hd`]).
     #[serde(skip)]
@@ -47,6 +62,29 @@ pub struct Probe {
 }
 
 impl Probe {
+    /// The width and height the picture is shown at: its sides swapped when it is stored turned (what a phone held
+    /// upright records), and made wider or higher when its pixels are not square, as [`SQUARE_PIXELS`] makes it.
+    /// `width` and `height` are the stored ones.
+    pub fn shown(&self) -> Option<(u32, u32)> {
+        let (w, h) = (self.width?, self.height?);
+        let (w, h) = if self.pixel_shape == 1.0 {
+            (w, h)
+        } else {
+            let even = |v: f64| (v / 2.0 + 0.5) as u32 * 2;
+            (
+                even(f64::from(w) * self.pixel_shape.max(1.0)),
+                even(f64::from(h) / self.pixel_shape.min(1.0)),
+            )
+        };
+        Some(if self.turned { (h, w) } else { (w, h) })
+    }
+
+    /// The width and height of its frames as a program that decodes it gets them: turned, whatever shape its pixels have.
+    pub fn decoded(&self) -> Option<(u32, u32)> {
+        let (w, h) = (self.width?, self.height?);
+        Some(if self.turned { (h, w) } else { (w, h) })
+    }
+
     /// How its colours are read.
     pub fn colours(&self) -> Colours {
         match self.hdr {
@@ -79,20 +117,84 @@ fn num_str(v: Option<&Value>) -> Option<f64> {
     }
 }
 
+/// Makes a picture whose pixels are not square one of square pixels: wider or higher, never smaller, to even sides
+/// ([`Probe::shown`]).
+pub const SQUARE_PIXELS: &str = "scale=w=trunc(iw*max(sar\\,1)/2+0.5)*2:h=trunc(ih/min(sar\\,1)/2+0.5)*2:flags=bicubic+accurate_rnd+full_chroma_int,setsar=1";
+
+/// The shape a stream says its pixels have (`4:3`); 1 when it says none, or one nobody can see.
+fn pixel_shape(v: &Value) -> f64 {
+    let said = v["sample_aspect_ratio"].as_str().unwrap_or_default();
+    let shape = rate(Some(&said.replace(':', "/"))).unwrap_or(1.0);
+    if (0.1..=10.0).contains(&shape) && (shape - 1.0).abs() >= 0.01 {
+        shape
+    } else {
+        1.0
+    }
+}
+
+const PROBE_ARGS: [&str; 6] = [
+    "-v",
+    "error",
+    "-print_format",
+    "json",
+    "-show_format",
+    "-show_streams",
+];
+
 pub async fn probe(file: &Path) -> Result<Probe> {
-    let mut args: Vec<OsString> = [
-        "-v",
-        "error",
-        "-print_format",
-        "json",
-        "-show_format",
-        "-show_streams",
-    ]
-    .map(os)
-    .into();
+    let mut args: Vec<OsString> = PROBE_ARGS.map(os).into();
     args.push(file.as_os_str().to_owned());
     let out = run(&ffprobe_path()?, &args, RunOpts::default()).await?;
     parse_probe(&out.stdout)
+}
+
+/// The size the picture of the video `file` is shown at ([`Probe::shown`]); `None` when it cannot be read. The project
+/// keeps the stored size of a file, so whoever measures on the picture asks here ([`picture_facts`]).
+pub fn shown_size(file: &Path) -> Option<(u32, u32)> {
+    picture_facts(file).map(|s| s.shown)
+}
+
+/// What is asked of a video's picture again and again: [`Probe::shown`], [`Probe::decoded`], [`Probe::sparse`] and
+/// [`Probe::pictures_end`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PictureFacts {
+    pub shown: (u32, u32),
+    pub decoded: (u32, u32),
+    /// [`Probe::sparse`].
+    pub sparse: bool,
+    /// [`Probe::pictures_end`].
+    pub pictures_end: Option<f64>,
+}
+
+/// The facts of the video `file`. Waits for ffprobe the first time (a few hundredths of a second); the answer is kept
+/// while the file stays as it is.
+pub fn picture_facts(file: &Path) -> Option<PictureFacts> {
+    type Known = HashMap<(PathBuf, u64, Option<SystemTime>), Option<PictureFacts>>;
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    let known = || KNOWN.lock().unwrap_or_else(|p| p.into_inner());
+    let m = std::fs::metadata(file).ok()?;
+    let key = (file.to_path_buf(), m.len(), m.modified().ok());
+    if let Some(sizes) = known().as_ref().and_then(|k| k.get(&key).copied()) {
+        return sizes;
+    }
+    let mut c = std::process::Command::new(ffprobe_path().ok()?);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(
+        &mut c,
+        crate::platform::CREATE_NO_WINDOW,
+    );
+    let out = c.args(PROBE_ARGS).arg(file).stdin(Stdio::null()).output();
+    let said = String::from_utf8_lossy(&out.ok()?.stdout).into_owned();
+    let sizes = parse_probe(&said).ok().and_then(|p| {
+        Some(PictureFacts {
+            shown: p.shown()?,
+            decoded: p.decoded()?,
+            sparse: p.sparse,
+            pictures_end: p.pictures_end,
+        })
+    });
+    known().get_or_insert_default().insert(key, sizes);
+    sizes
 }
 
 /// How many pictures the video of `file` holds: as its header says (.mov, .mp4), else its packets counted.
@@ -169,9 +271,12 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
             height: None,
             has_audio,
             vfr: false,
+            sparse: false,
+            pictures_end: None,
             alpha: false,
             rotated: false,
             turned: false,
+            pixel_shape: 1.0,
             untagged_hd: false,
             says_709: false,
             holds_709: false,
@@ -208,14 +313,37 @@ pub(crate) fn parse_probe(json: &str) -> Result<Probe> {
         height: dim("height"),
         has_audio,
         vfr,
+        sparse: !is_image && (vfr || format_name.contains("matroska") || format_name == "gif"),
+        pictures_end: (!is_image).then(|| pictures_end(v, fmt)).flatten(),
         alpha: has_alpha(v),
         rotated: rotations(v).any(|deg| deg.rem_euclid(360.0) != 0.0),
         turned: rotations(v).any(|deg| (deg.rem_euclid(180.0) - 90.0).abs() < 1.0),
+        // A photo's says how it is printed.
+        pixel_shape: if is_image { 1.0 } else { pixel_shape(v) },
         untagged_hd,
         says_709: says_709(v),
         holds_709: !is_full_range(v) && (untagged_hd || v["color_space"] == "bt709"),
         hdr: if is_image { None } else { hdr_of(v) },
     })
+}
+
+/// Where video stream `v` ends: its own start and length, or the end Matroska keeps in a tag (`00:00:02.023000000`).
+fn pictures_end(v: &Value, fmt: &Value) -> Option<f64> {
+    let start = |v: &Value| num_str(v.get("start_time")).unwrap_or(0.0);
+    let end = match num_str(v.get("duration")) {
+        Some(d) => start(v) + d,
+        None => {
+            let tags = v["tags"].as_object()?;
+            let (_, t) = tags
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("duration"))?;
+            t.as_str()?.split(':').try_fold(0.0, |sum, part| {
+                part.trim().parse::<f64>().ok().map(|n| sum * 60.0 + n)
+            })?
+        }
+    };
+    let end = end - start(fmt);
+    (end.is_finite() && end > 0.0).then_some(end)
 }
 
 /// The HDR signal a picture says it holds: HLG or PQ with BT.2020's matrix, and no other primaries than BT.2020's. One that
@@ -323,6 +451,24 @@ mod tests {
     }
 
     #[test]
+    fn the_pictures_can_end_before_the_sound() {
+        let of = |video: &str, format: &str| {
+            parse_probe(&format!(
+                r#"{{"streams":[{{"codec_type":"video","codec_name":"h264",{video}}},{{"codec_type":"audio"}}],"format":{format}}}"#
+            ))
+            .unwrap()
+            .pictures_end
+        };
+        let mp4 = r#"{"start_time":"0.5","duration":"4"}"#;
+        assert_eq!(of(r#""start_time":"0.5","duration":"2""#, mp4), Some(2.0));
+        // Matroska: the tag is the end on the file's clock.
+        let mkv = r#"{"start_time":"0.000000","duration":"4.023000"}"#;
+        let tag = r#""start_time":"0.023000","tags":{"DURATION":"00:01:02.500000000"}"#;
+        assert_eq!(of(tag, mkv), Some(62.5));
+        assert_eq!(of(r#""tags":{"language":"eng"}"#, mkv), None);
+    }
+
+    #[test]
     fn reads_alpha_from_pixel_format_or_the_vp9_tag() {
         let vp9 = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"vp9","pix_fmt":"yuv420p","r_frame_rate":"30/1","avg_frame_rate":"30/1","width":2,"height":2,"tags":{"ALPHA_MODE":"1"}}],"format":{"duration":"1","format_name":"matroska,webm"}}"#).unwrap();
         let png = parse_probe(r#"{"streams":[{"codec_type":"video","codec_name":"png","pix_fmt":"rgba","width":4,"height":4}],"format":{"format_name":"png_pipe"}}"#).unwrap();
@@ -343,6 +489,26 @@ mod tests {
             (side.turned, tag.turned, upright.turned),
             (true, false, false)
         );
+        let mut phone = side;
+        (phone.width, phone.height) = (Some(1920), Some(1080));
+        assert_eq!(phone.shown(), Some((1080, 1920)));
+        phone.turned = false;
+        assert_eq!(phone.shown(), Some((1920, 1080)));
+        // Pixels that are not square: the picture is wider or higher, never smaller.
+        for (said, turned, shape, shown) in [
+            ("4:3", false, 4.0 / 3.0, (2560, 1080)),
+            ("4:3", true, 4.0 / 3.0, (1080, 2560)),
+            ("8:9", false, 8.0 / 9.0, (1920, 1216)),
+            ("0:1", false, 1.0, (1920, 1080)),
+            ("3081:3080", false, 1.0, (1920, 1080)),
+        ] {
+            let v = serde_json::json!({ "sample_aspect_ratio": said });
+            (phone.turned, phone.pixel_shape) = (turned, pixel_shape(&v));
+            assert_eq!(phone.pixel_shape, shape);
+            assert_eq!(phone.shown(), Some(shown), "{said}");
+        }
+        phone.turned = true;
+        assert_eq!(phone.decoded(), Some((1080, 1920)));
     }
 
     #[test]
