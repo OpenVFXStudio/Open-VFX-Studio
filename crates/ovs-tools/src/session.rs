@@ -3843,6 +3843,14 @@ impl ToolSession {
                     }
                     body["wordsOf"] = t.clone();
                 }
+                for k in ["sequence", "clips"] {
+                    if let Some(v) = a.get(k).filter(|v| !v.is_null()) {
+                        if takes.is_some() || look.is_some() {
+                            return Ok(fail(format!("{k} says where a speech model's captions go: leave takes and look out.")));
+                        }
+                        body[k] = v.clone();
+                    }
+                }
                 if let Some(r) = run {
                     body["runId"] = json!(r);
                 }

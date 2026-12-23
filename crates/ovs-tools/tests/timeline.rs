@@ -146,7 +146,9 @@ impl Core for World {
             ("POST", "/api/runs") => Ok(json!({"id": "r1"})),
             ("POST", "/api/runs/r1/end") => Ok(json!({"id": "r1", "endedAt": "now"})),
             ("GET", "/api/audio/pauses") => Ok(json!({"tracks": ["tp"], "speaks": true,
-                "pauses": if path.contains("min=9&") { json!([]) } else { json!([[15, 45], [60, 90]]) }})),
+                "pauses": if path.contains("min=9&") { json!([]) } else { json!([{"start": 15, "end": 45, "before": "so", "after": "we go"}, {"start": 60, "end": 90}]) },
+                "fillers": [{"start": 50, "end": 60, "text": "um", "before": "we go"}], "language": "en", "words": ["um"],
+                "unheard": if path.contains("clips=") { json!(["av"]) } else { json!([]) }})),
             ("POST", "/api/render") => Ok(json!({"id": "j1", "kind": "render", "state": "queued"})),
             // Every edge two frames on.
             ("POST", "/api/audio/cut-edges") => {
@@ -358,18 +360,60 @@ async fn find_pauses_lists_them_and_changes_nothing() {
     let r = ok(&s, &w, "find_pauses", json!({"tracks": ["V1"]})).await;
     assert_eq!(
         r["pauses"][0],
-        json!({"startSec": 0.5, "endSec": 1.5, "sec": 1.0})
+        json!({"startSec": 0.5, "endSec": 1.5, "sec": 1.0, "before": "so", "after": "we go"})
     );
     assert_eq!(
         (&r["totalSec"], &r["tracks"][0]["tag"]),
         (&json!(2.0), &json!("V1"))
     );
-    has(&r["note"], &["on purpose", "user", "cut_range"]);
+    has(
+        &r["note"],
+        &["on purpose", "user", "cut_range", "words: true"],
+    );
+    assert!(
+        r.get("fillers").is_none() && r.get("unheard").is_none(),
+        "{r}"
+    );
     let r = ok(&s, &w, "find_pauses", json!({"minSec": 0.3, "startSec": 1})).await;
     has(&r["note"], &["No pause that long"]);
     assert!(w.edits().is_empty());
     let said = refused(&s, &w, "find_pauses", json!({"tracks": ["A9"]})).await;
     assert!(said.contains("A9 not found"), "{said}");
+}
+
+/// The ums: the user's list or the caller's words, only while some clips play, and which files nobody listened to.
+#[tokio::test]
+async fn find_pauses_lists_the_ums_too() {
+    let (w, s) = (cut(), agent());
+    let r = ok(&s, &w, "find_pauses", json!({"fillers": true})).await;
+    assert_eq!(
+        r["fillers"],
+        json!([{"startSec": 1.667, "endSec": 2.0, "sec": 0.333, "text": "um", "before": "we go"}])
+    );
+    assert_eq!(
+        (&r["language"], &r["lookedFor"]),
+        (&json!("en"), &json!(["um"]))
+    );
+    has(&r["fillersNote"], &["user decides"]);
+    let ask = json!({"clips": ["a", "b"], "fillerWords": ["you know", "like"], "language": "en"});
+    let r = ok(&s, &w, "find_pauses", ask).await;
+    assert_eq!(r["unheard"], json!(["av"]));
+    has(&r["fillersNote"], &["generate", "wordsOf"]);
+    let sent = w.sent.lock().unwrap().clone();
+    let asked = sent
+        .iter()
+        .rev()
+        .find(|(p, _)| p.starts_with("/api/audio/pauses"));
+    has(
+        &json!(asked.unwrap().0),
+        &[
+            "clips=a,b",
+            "words=you%20know,like",
+            "fillers=1",
+            "language=en",
+        ],
+    );
+    assert!(w.edits().is_empty());
 }
 
 /// Several moments come on one picture, with their times in words too.
@@ -1855,6 +1899,16 @@ async fn cut_range_by_the_words_goes_where_the_core_hears_them_end() {
     // The next picture has its sound on the voice track: the fade is there.
     assert!(items[1].get("soundFadeIn").is_none());
     assert_eq!(seq["tracks"][1]["items"][0]["soundFadeIn"], 1);
+    // A breath that stays is the core's to find.
+    let w = cut();
+    let a = json!({"ranges": ranges, "words": true, "breathSec": 0.3});
+    ok(&agent(), &w, "cut_range", a).await;
+    let sent = w.sent.lock().unwrap().clone();
+    let asked = sent.iter().find(|(p, _)| p == "/api/audio/cut-edges");
+    assert_eq!(asked.unwrap().1.as_ref().unwrap()["breath"], 0.3);
+    let a = json!({"ranges": ranges, "breathSec": 0.3});
+    let said = refused(&agent(), &cut(), "cut_range", a).await;
+    assert!(said.contains("words: true"), "{said}");
     // Exact seconds stay exact, with no fade.
     let w = cut();
     let r = ok(&agent(), &w, "cut_range", json!({"ranges": ranges})).await;

@@ -453,6 +453,21 @@ async fn several_takes_start_together_and_are_waited_for_together() {
 }
 
 #[tokio::test]
+async fn captions_go_on_the_sequence_and_the_clips_named() {
+    let (c, s) = new();
+    let mut ask = json!({"model": "picture", "inputs": {}, "sequence": "s2", "clips": ["a", "b"]});
+    answer(&s, &c, "generate", ask.clone()).await;
+    let sent = c.starts("/api/generate")[0].clone();
+    assert_eq!(
+        (&sent["sequence"], &sent["clips"]),
+        (&json!("s2"), &json!(["a", "b"]))
+    );
+    ask["takes"] = json!(2);
+    let e = refused(&s, &c, "generate", ask).await;
+    assert!(e.contains("captions go"), "{e}");
+}
+
+#[tokio::test]
 async fn a_model_is_written_with_its_notes() {
     let (c, s) = new();
     let notes = json!({"prompting": "Name the genre."});

@@ -1,7 +1,7 @@
 //! `GET /api/audio/pauses?sequence=&tracks=a,b&start=&end=&clips=a,b&min=&fillers=1&words=um,uh&language=`: where nobody
 //! speaks for `min` frames or longer, between the frames `start` and `end` (default: the whole sequence), or only while
 //! these clips play. Answers, in frames: `{tracks, music, speaks, pauses: [{start, end, before?, after?}], unheard,
-//! language?, fillers?: [{start, end, text, before?, after?}]}`.
+//! language?, words?, fillers?: [{start, end, text, before?, after?}]}` (`words`: the ones looked for).
 //!
 //! `tracks` were listened to. Without any named that is every track with sound but music: one that steps back under others,
 //! whose beats are marked, or (`music`) that never falls silent while another speaks. `speaks`: any word was heard at all.
@@ -347,6 +347,7 @@ pub(crate) async fn pauses(State(app): State<AppState>, uri: Uri) -> ApiResult<J
     fillers.sort_by_key(|r| r.start);
     out["fillers"] = json!(fillers);
     out["language"] = json!(language);
+    out["words"] = json!(words);
     Ok(Json(out))
 }
 
