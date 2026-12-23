@@ -19,6 +19,7 @@ pub mod smooth;
 pub mod speech;
 pub mod speed_media;
 pub mod speed_sound;
+mod stretch;
 pub mod tone;
 
 pub use caption_plain::wrap_plain;

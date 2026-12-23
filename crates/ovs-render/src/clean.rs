@@ -6,8 +6,8 @@
 //! only what clips play is made, and a trim, a split or a move inside it costs nothing. The folder is named by what is in the
 //! source, not by its time: a source that changed has nothing here, a copied project has all of it.
 //!
-//! The mix comes before everything else done to a clip's sound (speed, reverse, tone): two sounds that went through
-//! `atempo` each on its own would not fit on each other any more.
+//! The mix comes before everything else done to a clip's sound (speed, reverse, tone): two sounds that were
+//! stretched each on its own would not fit on each other any more.
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::File;

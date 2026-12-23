@@ -1435,8 +1435,8 @@ pub fn build_graph_on(
         let idx = inputs.len();
         // A clip with speed (Clip speed, stage 2 plan in Open-VFX-Studio-dev, 2026-12-17-clip-speed) reads its part of
         // its clip's speed sound, made once through the whole map before the render's chunks (pitch kept, the same file
-        // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: `atempo` starts
-        // every run afresh, and real sound clicked at every chunk boundary. A clip with a tone (`crate::tone`) is read
+        // whatever the chunks), as a clip at speed 1. Stretching each chunk on its own does not join: real sound
+        // clicked at every chunk boundary. A clip with a tone (`crate::tone`) is read
         // the same way: its file has the tone, and the time map if there is one.
         let (read_file, read_at, lead) = match (&l.speed, &l.tone) {
             (None, Some(_)) => {
