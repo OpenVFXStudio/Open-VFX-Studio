@@ -914,7 +914,7 @@ textarea {
 /* Its name and colour (a double click). */
 .menu.mark-popover {
   box-sizing: border-box;
-  width: 248px;
+  width: 264px;
   padding: 12px;
   display: flex;
   flex-direction: column;
