@@ -255,6 +255,24 @@ describe('Chat here: one line says the agent, its model and its state', () => {
     expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Install', 'Use Codex'])
   })
 
+  it('the agent offered in its place is one that is signed in, before one that still has to be', async () => {
+    settings.agent = 'antigravity'
+    const fetchNow = globalThis.fetch
+    const missing = { state: 'missing', installUrl: 'https://example.test/cli' }
+    let programs: any = { claude: { state: 'ready', signIn: 'signedOut' }, codex: { state: 'ready', signIn: 'signedIn' }, antigravity: missing }
+    vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok(programs) : fetchNow(url, init)))
+    useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } })
+    render(<ChatPanel />)
+    const offered = async () => within(await screen.findByRole('region', { name: 'Antigravity is not on this computer' })).getAllByRole('button').at(-1)!.textContent
+    expect(await offered()).toBe('Use Codex')
+    cleanup()
+    // None is signed in: the first one here, where the sign-in follows.
+    programs = { ...programs, codex: { state: 'ready', signIn: 'signedOut' } }
+    usePrograms.setState({ programs: null })
+    render(<ChatPanel />)
+    expect(await offered()).toBe('Use Claude Code')
+  })
+
   // Measured on a Mac, whose letters are wider: "Claude Code" broke in two in a quarter of the row, and its logo stood higher.
   it('no agent’s name breaks in two: a tile is never narrower than its name, and the logos start at one height', () => {
     const css = readFileSync(join(__dirname, '../src/styles/agent.css'), 'utf8').replace(/\r/g, '')

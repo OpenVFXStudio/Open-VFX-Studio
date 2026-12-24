@@ -45,8 +45,8 @@ const methodHint = (m: AuthMethod, msg: Messages) => {
 export function toolTitle(title: string, m: Messages): string {
   const name = /^(?:ovs: |mcp__ovs__)([a-z_]+)$/.exec(title)?.[1]
   if (name && Object.hasOwn(m.chat.ovsTool, name)) return m.chat.ovsTool[name as keyof Messages['chat']['ovsTool']]
-  // Antigravity's step for a file it reads ("File /C:/…/notes.md"): the file's name.
-  const file = /^File \/(?:.*\/)?([^/]+)$/.exec(title)?.[1]
+  // Antigravity's step for a file it reads ("File /C:/…/notes.md", "File ../…/notes.md"): the file's name.
+  const file = /^File .*\/([^/]+)$/.exec(title)?.[1]
   if (file) return file
   // Claude Code's own steps whose title is just the tool's name ("ToolSearch").
   if (Object.hasOwn(m.chat.agentTool, title)) return m.chat.agentTool[title as keyof Messages['chat']['agentTool']]
@@ -359,7 +359,9 @@ export function ChatPanel({ onOptions }: { onOptions?: () => void } = {}) {
   // The agent's program cannot start: the core found out with a message, or it is known before the first one.
   const programs = usePrograms((s) => s.programs)
   const problem: Problem | null = status.problem ?? (settings && !lacks(settings) && status.state === 'idle' ? wrongWith(programs, settings.agent) : null)
-  const second = problem && (Object.keys(PROGRAM_NAME) as ProgramAgent[]).find((a) => a !== problem.agent && programs?.[a]?.state === 'ready')
+  // One that is signed in first: taking it is then the last step.
+  const here = problem ? (Object.keys(PROGRAM_NAME) as ProgramAgent[]).filter((a) => a !== problem.agent && programs?.[a]?.state === 'ready') : []
+  const second = here.find((a) => programs?.[a]?.signIn === 'signedIn') ?? here[0]
   const other = second ? { name: PROGRAM_NAME[second], take: () => void saveAgentSettings({ agent: second }) } : null
 
   const send = () => {

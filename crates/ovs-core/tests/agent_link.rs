@@ -1540,6 +1540,48 @@ fn antigravitys_calls_of_ovs_are_known_by_the_server_not_by_the_title() {
     );
 }
 
+/// It reads its own copy of each tool before it calls it, and its own copy of what a tool answered: no step of the work,
+/// and the title is a long path with the home folder's name.
+#[test]
+fn antigravitys_reading_of_its_own_files_is_no_step_in_the_conversation() {
+    let read = |google: bool, title: &str, kind: &str| {
+        let l = AcpLink::new(open(None));
+        let mut l = if google { l.antigravity() } else { l };
+        let mut shown = 0;
+        for u in [
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "r", "title": title, "kind": kind, "status": "pending" }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "r", "status": "completed" }),
+        ] {
+            shown += l
+                .receive(&json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": u } }))
+                .events
+                .len();
+        }
+        shown
+    };
+    for own in [
+        "File /C:/Users/me/.gemini/antigravity-cli/mcp/ovs_app/get_timeline.json",
+        "File ../../../../Users/me/.gemini/antigravity-cli/mcp/ovs_app/get_timeline.json",
+        "File /Users/me/.gemini/antigravity-cli/brain/f46f/.system_generated/steps/13/output.txt",
+    ] {
+        assert_eq!(read(true, own, "read"), 0, "{own}");
+        assert_eq!(read(false, own, "read"), 2, "another agent's: {own}");
+        assert_eq!(
+            read(true, own, "edit"),
+            2,
+            "a change is always shown: {own}"
+        );
+    }
+    for other in [
+        "File /C:/Users/me/videos/scenes/intro.html",
+        "File /C:/Users/me/.gemini/config/plugins/x/SKILL.md",
+        "File /C:/Users/me/.gemini/antigravity-cli/mcp/../../../secret.txt",
+        "ls .gemini/antigravity-cli/mcp/",
+    ] {
+        assert_eq!(read(true, other, "read"), 2, "{other}");
+    }
+}
+
 /// Google's page in the browser is the one way offered: a key and a company's cloud are set up outside OVS.
 #[tokio::test(flavor = "multi_thread")]
 async fn antigravity_signs_in_with_google() {

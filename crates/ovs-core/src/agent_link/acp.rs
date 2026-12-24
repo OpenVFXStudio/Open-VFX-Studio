@@ -1,7 +1,7 @@
 //! Google's Antigravity and "Another agent…": any program that speaks the Agent Client Protocol (agentclientprotocol.com,
 //! version 1): JSON-RPC 2.0, one message per line. What only Google's does is in `antigravity.rs`. OVS offers the agent
 //! no file or terminal access of its own; it has OVS's tools.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
@@ -38,6 +38,8 @@ pub struct AcpLink {
     replaying: bool,
     /// It is Google's, whose session is set before the first message.
     antigravity: bool,
+    /// Its steps that are not shown ([`antigravity::own_reading`]): what comes later of one names only its id.
+    unseen: HashSet<String>,
     /// What is still to be set of the session, and what can be.
     to_set: Vec<Setting>,
     options: Value,
@@ -54,6 +56,7 @@ impl AcpLink {
             session: None,
             replaying: false,
             antigravity: false,
+            unseen: HashSet::new(),
             to_set: Vec::new(),
             options: Value::Null,
         }
@@ -218,6 +221,16 @@ impl AcpLink {
     fn update(&mut self, u: &Value) -> Step {
         if self.replaying {
             return Step::default();
+        }
+        if self.antigravity
+            && let Some(id) = u["toolCallId"].as_str()
+        {
+            if antigravity::own_reading(u) {
+                self.unseen.insert(id.to_string());
+            }
+            if self.unseen.contains(id) {
+                return Step::default();
+            }
         }
         let s = |v: &Value| v.as_str().map(str::to_string);
         let words = || s(&u["content"]["text"]).filter(|t| !t.is_empty());

@@ -124,6 +124,20 @@ pub fn own_tool(call: &Value) -> Option<(&str, &Value)> {
     is_ovs_tool_name(tool).then_some((tool, &input["Arguments"]))
 }
 
+/// Whether a step is the program reading its own copy of a tool or of a tool's answer: no step of the work.
+pub fn own_reading(update: &Value) -> bool {
+    let path = update["title"]
+        .as_str()
+        .and_then(|t| t.strip_prefix("File "));
+    update["kind"] == "read"
+        && path.is_some_and(|p| {
+            ["mcp/", "brain/"].iter().any(|dir| {
+                p.split_once(&format!("/.gemini/antigravity-cli/{dir}"))
+                    .is_some_and(|(_, rest)| !rest.split('/').any(|x| x == ".."))
+            })
+        })
+}
+
 /// What is set of a session before the first message, in this order: a model has its own efforts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {

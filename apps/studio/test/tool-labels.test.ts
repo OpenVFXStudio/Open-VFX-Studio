@@ -18,6 +18,8 @@ describe('step titles', () => {
     // Antigravity's step for a file it reads: the name, not the way to it.
     expect(toolTitle('File /C:/Users/me/내 영상/notes.md', en)).toBe('notes.md')
     expect(toolTitle('File /Users/me/notes.md', en)).toBe('notes.md')
+    // A file beside its own folder, as a Mac and another drive have it.
+    expect(toolTitle('File ../../videos/Coffee Shop/scenes/intro.html', en)).toBe('intro.html')
     expect(toolTitle('File the report', en)).toBe('File the report')
     expect(toolTitle('ovs: some_new_tool', en)).toBe('ovs: some_new_tool')
   })
