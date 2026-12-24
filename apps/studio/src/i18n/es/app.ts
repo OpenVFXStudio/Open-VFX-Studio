@@ -275,6 +275,8 @@ export const appEs = {
     command: 'Comando de inicio',
     model: 'Modelo',
     automatic: 'Automático',
+    effort: 'Esfuerzo',
+    efforts: { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo' },
     payWith: 'Se paga con',
     pay: { plan: 'Plan de Claude', apiKey: 'Clave de API' },
     billed: 'Pago por uso.',

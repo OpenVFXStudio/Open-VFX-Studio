@@ -2,6 +2,7 @@
 // the focus onto the page's body, and from there Escape reaches no dialog and Tab starts at the top of the window.
 // With a dialog open and the focus nowhere, the next key puts it back into the dialog, and Escape closes it. Tab goes round
 // in it: from its last button to its first, never to what lies behind it.
+import { inOpenList } from './field'
 
 /** The dialog on top, or null. The control editor is not one: it takes its keys from the window itself. */
 const onTop = (): HTMLElement | null =>
@@ -24,6 +25,8 @@ export function keepKeysInDialog(): () => void {
     if (!dialog.contains(document.activeElement)) dialog.querySelector<HTMLElement>(FOCUSABLE)?.focus()
   }
   const onKey = (e: KeyboardEvent) => {
+    // The browser closes the list by itself. What the list stands in would take the key as its own, and close too.
+    if (e.key === 'Escape' && inOpenList(e.target)) return e.stopImmediatePropagation()
     const at = document.activeElement
     const dialog = onTop()
     const from = dialog && (at?.closest<HTMLElement>('[aria-modal="true"]:not(.control-editor)') ?? dialog)

@@ -2002,6 +2002,9 @@ export const en = {
     model: 'Model',
     /** Automatic: the person's own setting for the agent's program. */
     automatic: 'Automatic',
+    /** How much the agent's model thinks before it answers. */
+    effort: 'Effort',
+    efforts: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
     payWith: 'Paid by',
     pay: { plan: 'Claude plan', apiKey: 'API key' },
     billed: 'Billed per use.',

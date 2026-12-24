@@ -1883,6 +1883,8 @@ export const fr: Messages = {
     command: 'Commande de démarrage',
     model: 'Modèle',
     automatic: 'Automatique',
+    effort: 'Effort',
+    efforts: { low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', max: 'Maximal' },
     payWith: 'Payé par',
     pay: { plan: 'Abonnement Claude', apiKey: 'Clé API' },
     billed: 'Facturé à l’usage.',

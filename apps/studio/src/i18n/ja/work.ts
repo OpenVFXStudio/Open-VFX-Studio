@@ -296,6 +296,8 @@ export const workJa: Pick<Messages, Part> = {
     command: '起動コマンド',
     model: 'モデル',
     automatic: '自動',
+    effort: '思考の深さ',
+    efforts: { low: '低', medium: '中', high: '高', xhigh: '非常に高い', max: '最大' },
     payWith: '支払い方法',
     pay: { plan: 'Claude プラン', apiKey: 'API キー' },
     billed: '従量課金です。',

@@ -1878,6 +1878,8 @@ export const ko: Messages = {
     command: '시작 명령어',
     model: '모델',
     automatic: '자동',
+    effort: '생각 깊이',
+    efforts: { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' },
     payWith: '결제 방식',
     pay: { plan: 'Claude 요금제', apiKey: 'API 키' },
     billed: '쓴 만큼 결제돼요.',

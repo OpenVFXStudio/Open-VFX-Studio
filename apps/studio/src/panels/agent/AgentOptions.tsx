@@ -1,6 +1,6 @@
 // The agent's settings: what the agent window shows after the button at its top right (AgentDock), in place of the
-// conversation. Which agent works here, its model, and who pays. Each choice counts at once; there is nothing to save but
-// a key and the start command of "Another agent".
+// conversation. Which agent works here, its model, how much it thinks, and who pays: one line each, all to be seen at once.
+// Each choice counts at once; there is nothing to save but a key and the start command of "Another agent".
 import { useEffect, useId, useState } from 'react'
 import { CHAT_AGENTS, pays, type ChatAgent } from '../../agents'
 import { api } from '../../api'
@@ -45,8 +45,7 @@ export function AgentOptions() {
   }
   return (
     <div className="agent-options scroll-area">
-      <fieldset>
-        <legend>{m.agentWindow.choice}</legend>
+      <fieldset className="agent-which" aria-label={m.agentWindow.choice}>
         {CHAT_AGENTS.map((a) => (
           <label key={a} className="agent-option" data-chosen={settings.agent === a || undefined}>
             <input type="radio" name={`${id}-agent`} checked={settings.agent === a} onChange={() => void change({ agent: a })} />
@@ -61,10 +60,14 @@ export function AgentOptions() {
       ) : (
         <>
           <ModelChoice key={settings.agent} agent={settings.agent} name={name} settings={settings} change={change} />
-          <fieldset>
-            <legend>{m.agentWindow.payWith}</legend>
-            {settings.agent === 'claude' ? <PayWith settings={settings} change={change} /> : <p className="agent-options-said">{pays(settings, m)}</p>}
-          </fieldset>
+          {settings.agent === 'claude' ? (
+            <PayWith settings={settings} change={change} />
+          ) : (
+            <div className="agent-row">
+              <span>{m.agentWindow.payWith}</span>
+              <span>{pays(settings, m)}</span>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -115,13 +118,16 @@ function PayWith({ settings, change }: { settings: AgentSettings; change: Change
   }
   return (
     <>
-      <div role="radiogroup" aria-label={m.agentWindow.payWith} className="pay-with">
-        {(['plan', 'apiKey'] as ClaudeAuth[]).map((a) => (
-          <label key={a} data-chosen={settings.claudeAuth === a || undefined}>
-            <input type="radio" name={`${id}-pay`} checked={settings.claudeAuth === a} onChange={() => void change({ claudeAuth: a })} />
-            <span>{m.agentWindow.pay[a]}</span>
-          </label>
-        ))}
+      <div className="agent-row">
+        <span aria-hidden="true">{m.agentWindow.payWith}</span>
+        <div role="radiogroup" aria-label={m.agentWindow.payWith} className="pay-with">
+          {(['plan', 'apiKey'] as ClaudeAuth[]).map((a) => (
+            <label key={a} data-chosen={settings.claudeAuth === a || undefined}>
+              <input type="radio" name={`${id}-pay`} checked={settings.claudeAuth === a} onChange={() => void change({ claudeAuth: a })} />
+              <span>{m.agentWindow.pay[a]}</span>
+            </label>
+          ))}
+        </div>
       </div>
       {byKey && <p className="hint">{m.agentWindow.billed}</p>}
       {byKey && saved && !other && (

@@ -299,6 +299,8 @@ export const agent: Agent = {
     command: 'Startbefehl',
     model: 'Modell',
     automatic: 'Automatisch',
+    effort: 'Denktiefe',
+    efforts: { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximal' },
     payWith: 'Bezahlt über',
     pay: { plan: 'Claude-Abo', apiKey: 'API-Schlüssel' },
     billed: 'Abrechnung nach Nutzung.',

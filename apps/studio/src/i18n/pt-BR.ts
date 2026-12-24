@@ -1870,6 +1870,8 @@ export const ptBR: Messages = {
     command: 'Comando de início',
     model: 'Modelo',
     automatic: 'Automático',
+    effort: 'Esforço',
+    efforts: { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' },
     payWith: 'Pago com',
     pay: { plan: 'Plano do Claude', apiKey: 'Chave de API' },
     billed: 'Cobrança por uso.',

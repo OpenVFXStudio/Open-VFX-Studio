@@ -28,6 +28,30 @@ const Box = ({ name, onEscape, focusable = true }: { name: string; onEscape: () 
   </div>
 )
 
+describe('Escape on an open list', () => {
+  it('closes the list, not the window around it', () => {
+    const close = vi.fn()
+    render(
+      <div role="dialog" aria-modal="true" onKeyDown={(e) => e.key === 'Escape' && close()}>
+        <select aria-label="List">
+          <option>One</option>
+        </select>
+      </div>,
+    )
+    const list = screen.getByRole('combobox') as HTMLSelectElement
+    // The browser says that it is open; the focus is on one of its options then.
+    let open = true
+    const matches = list.matches.bind(list)
+    list.matches = ((q: string) => (q === ':open' ? open : matches(q))) as typeof list.matches
+    // The browser closes the list itself: nothing may keep it from that.
+    expect(fireEvent.keyDown(list.options[0]!, { key: 'Escape' })).toBe(true)
+    expect(close).not.toHaveBeenCalled()
+    open = false
+    fireEvent.keyDown(list, { key: 'Escape' })
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('keys while a dialog is open and the focus is nowhere', () => {
   it('Escape closes the dialog on top, once', () => {
     const [under, top] = [vi.fn(), vi.fn()]
