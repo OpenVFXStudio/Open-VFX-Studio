@@ -168,14 +168,13 @@ in front of your titles. These use models from the library; green screen and mas
 |  | ✅ Today | 🔜 Coming soon |
 | --- | --- | --- |
 | **Operating system** | 🪟 Windows 10 / 11<br>🍎 macOS 13 or newer, Apple silicon | 🐧 Linux |
-| **Graphics (local models)** | 🟢 NVIDIA: image, video and all other models, as far as the card's memory goes<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA | Apple silicon · AMD Radeon · Intel Arc |
+| **Graphics (local models)** | 🟢 NVIDIA: image, video and all other models, as far as the card's memory goes<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA<br>🍎 Mac: captions, masks, cut-outs, depth, poses and object removal, with 2 to 7 GB of its memory each | Image and video models on Apple silicon · AMD Radeon · Intel Arc |
 | **Agents** | **Chat in OVS**: Claude Code · Codex · any agent that speaks ACP<br>**In your own app**: Claude Code (desktop app and terminal) · Codex · Antigravity · any MCP client | |
 | **Cloud models** | | ☁️ Paid image, video and voice models with your own API keys, price shown before anything runs |
 
 ### 🧾 What you need
 
 - **To edit by hand:** Windows 10 or 11 (64-bit, x64), or a Mac with Apple silicon (M1 or newer) and macOS 13 or newer. No graphics card, account or model.
-<!-- open: which models run on a Mac: say it here and in the table above once one ran on the chip and the adapters were tried -->
 - **To have an agent edit:** the agent's own account. Claude Code needs a paid Claude plan or an API key; a free Claude account does
   not include it. Codex works with a ChatGPT account, and how much you can use depends on your plan.
 - **To use AI models:** room on your disk. The first one also brings Python and PyTorch: about 3 GB to download, 5 GB on
