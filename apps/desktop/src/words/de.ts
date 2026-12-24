@@ -34,6 +34,10 @@ export const de: ShellWords = {
     updateUnfinishedDetail: 'OVS hat weiterhin Version {version} und funktioniert wie zuvor.',
     tryAgain: 'Erneut versuchen',
     later: 'Später',
+    moveIn: 'Open VFX Studio in „Programme“ bewegen?',
+    move: 'Bewegen',
+    closeFirst: 'Schließe zuerst das andere Open VFX Studio',
+    moveFailed: 'Ziehe Open VFX Studio im Finder in „Programme“',
   },
   // The same words as the studio's (apps/studio/src/i18n/de/parts.ts, `closing`).
   menu: {

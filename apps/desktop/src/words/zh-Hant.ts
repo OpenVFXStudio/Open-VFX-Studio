@@ -34,6 +34,10 @@ export const zhHant: ShellWords = {
     updateUnfinishedDetail: 'OVS 仍是 {version} 版，可以照常使用。',
     tryAgain: '重試',
     later: '稍後',
+    moveIn: '要將 Open VFX Studio 移到「應用程式」嗎？',
+    move: '移動',
+    closeFirst: '請先關閉另一個 Open VFX Studio',
+    moveFailed: '請在 Finder 中將 Open VFX Studio 拖到「應用程式」',
   },
   menu: {
     about: '關於 Open VFX Studio',

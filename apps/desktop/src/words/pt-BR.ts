@@ -36,6 +36,10 @@ export const ptBR: ShellWords = {
     updateUnfinishedDetail: 'O OVS continua na versão {version} e funciona como antes.',
     tryAgain: 'Tentar de novo',
     later: 'Mais tarde',
+    moveIn: 'Mover o Open VFX Studio para Aplicativos?',
+    move: 'Mover',
+    closeFirst: 'Feche primeiro o outro Open VFX Studio',
+    moveFailed: 'Arraste o Open VFX Studio para Aplicativos no Finder',
   },
   // The same words as the studio's (apps/studio/src/i18n/pt-BR/parts.ts, `closing`).
   menu: {

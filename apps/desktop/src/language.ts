@@ -63,6 +63,10 @@ const EN = {
   updateUnfinishedDetail: 'OVS is still on version {version} and works as before.',
   tryAgain: 'Retry',
   later: 'Later',
+  moveIn: 'Move Open VFX Studio to Applications?',
+  move: 'Move',
+  closeFirst: 'Close the other Open VFX Studio first',
+  moveFailed: 'Drag Open VFX Studio into Applications in Finder',
 }
 
 const KO: typeof EN = {
@@ -97,6 +101,10 @@ const KO: typeof EN = {
   updateUnfinishedDetail: 'OVS는 그대로 {version} 버전이고 전처럼 쓸 수 있어요.',
   tryAgain: '다시 시도',
   later: '나중에',
+  moveIn: 'Open VFX Studio를 응용 프로그램으로 옮길까요?',
+  move: '옮기기',
+  closeFirst: '열려 있는 다른 Open VFX Studio를 먼저 닫아 주세요',
+  moveFailed: 'Finder에서 Open VFX Studio를 응용 프로그램으로 끌어다 놓아 주세요',
 }
 
 export type ShellText = typeof EN
