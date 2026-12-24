@@ -653,7 +653,8 @@ describe('Preview', () => {
       withClipB(-1, { '/api/speed/reversed': { state: 'unavailable', message: 'no encoder' } })
       const { container } = render(<Preview />)
       await waitFor(() => expect(videoB(container)?.currentTime).toBeCloseTo(279 / 30, 4))
-      expect(screen.queryByText('Preparing reverse…')).toBeNull()
+      // It says so until the core has answered.
+      await waitFor(() => expect(screen.queryByText('Preparing reverse…')).toBeNull())
       cleanup()
       resetSpeedMedia()
       withClipB(-1, { '/api/speed/reversed': { state: 'ready', path: 'cache/reversed/r.mp4' } })
