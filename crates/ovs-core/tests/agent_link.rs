@@ -142,18 +142,21 @@ fn claude_is_started_with_the_persons_settings_and_not_the_projects() {
     );
 }
 
-/// The model the person chose in OVS goes along; without a choice Claude Code takes the one of its own settings.
+/// The model and the effort the person chose in OVS go along. Without a choice the person's own settings do not count: it
+/// starts with the account's default and thinks much.
 #[test]
-fn claude_is_given_the_model_only_when_one_was_chosen() {
+fn claude_is_given_what_was_chosen_or_the_recommended() {
     let mut o = open(None);
     let args = |o: &Open| claude::args(o, "g.md".as_ref());
-    assert!(!args(&o).iter().any(|a| a == "--model"));
+    let a = args(&o);
+    let at = a.iter().position(|a| a == "--model").unwrap();
+    assert_eq!(a[at + 1], "default");
     o.model = Some("sonnet".into());
     let a = args(&o);
     let at = a.iter().position(|a| a == "--model").unwrap();
     assert_eq!(a[at + 1], "sonnet");
-    // How much it thinks, in the same way.
-    assert!(!a.iter().any(|a| a == "--effort"));
+    let at = a.iter().position(|a| a == "--effort").unwrap();
+    assert_eq!(a[at + 1], "high");
     o.effort = Some("xhigh".into());
     let a = args(&o);
     let at = a.iter().position(|a| a == "--effort").unwrap();
@@ -544,45 +547,65 @@ fn own(model: &str, effort: &str) -> Value {
     json!({ "model": model, "modelProvider": "openai", "reasoningEffort": effort })
 }
 
-/// The person's settings may name a model their account cannot use: every message would fail. Without a choice in OVS
-/// Codex's own default model takes its place, with a way of thinking it knows.
+/// Without a choice in OVS the best model of the account answers and thinks much. Not the one in the
+/// person's own Codex settings: it was picked for other work, may be one the account cannot use, and would stay after
+/// the account got a better one.
 #[test]
-fn codex_takes_its_default_when_the_persons_model_is_not_the_accounts() {
+fn codex_takes_the_best_model_without_a_choice() {
     let list = || json!({ "result": codex_models() });
-    let (first, second, said) = codex_turns(None, false, own("gpt-6.2-astra", "ultra"), list());
+    for theirs in [
+        own("gpt-6.2-astra", "ultra"),
+        own("gpt-6-terra", "low"),
+        own("gpt-old", "ultra"),
+    ] {
+        let (first, second, said) = codex_turns(None, false, theirs, list());
+        assert_eq!(
+            (&first["model"], &first["effort"]),
+            (&json!("gpt-6-luna"), &json!("high"))
+        );
+        assert!(
+            second.get("model").is_none(),
+            "it holds for the turns after it"
+        );
+        assert!(
+            said.contains(&Event::Model("GPT-6-Luna".into())),
+            "{said:?}"
+        );
+    }
+    let (first, ..) = codex_turns(None, false, own("gpt-6-luna", "high"), list());
+    assert!(first.get("model").is_none(), "it is so already: {first}");
+    assert!(first.get("effort").is_none(), "{first}");
+
+    // The top of its line goes before the account's default, the newest one, and thinks as it can.
+    let mut better = codex_models();
+    for (id, hidden) in [
+        ("gpt-7-astra", true),
+        ("gpt-6.3-astra", false),
+        ("gpt-6-astra", false),
+    ] {
+        better["data"].as_array_mut().unwrap().push(json!({ "model": id, "displayName": id, "hidden": hidden,
+            "defaultReasoningEffort": "low", "supportedReasoningEfforts": [{ "reasoningEffort": "low" }] }));
+    }
+    let recommended: Vec<_> = codex::models(&better)
+        .into_iter()
+        .filter(|m| m.recommended)
+        .map(|m| (m.id, m.effort))
+        .collect();
+    assert_eq!(
+        recommended,
+        [("gpt-6.3-astra".to_string(), Some("low".to_string()))]
+    );
+    let better = json!({ "result": better });
+    let (first, ..) = codex_turns(None, false, own("gpt-6-luna", "high"), better);
     assert_eq!(
         (&first["model"], &first["effort"]),
-        (&json!("gpt-6-luna"), &json!("medium"))
+        (&json!("gpt-6.3-astra"), &json!("low"))
     );
-    assert!(
-        second.get("model").is_none(),
-        "it holds for the turns after it"
-    );
-    assert!(
-        said.contains(&Event::Model("GPT-6-Luna".into())),
-        "{said:?}"
-    );
-
-    // A way of thinking both know stays.
-    let (first, ..) = codex_turns(None, false, own("gpt-6.2-astra", "high"), list());
-    assert!(first.get("effort").is_none());
 }
 
 #[test]
-fn codex_keeps_the_persons_model_when_it_can_be_used_or_nobody_knows() {
+fn codex_keeps_the_persons_model_where_its_list_says_nothing() {
     for (what, thread, models, name) in [
-        (
-            "offered",
-            own("gpt-6-terra", "ultra"),
-            json!({ "result": codex_models() }),
-            "GPT-6-Terra",
-        ),
-        (
-            "no longer offered",
-            own("gpt-old", "ultra"),
-            json!({ "result": codex_models() }),
-            "GPT-Old",
-        ),
         (
             "of a provider the person set up",
             json!({ "model": "llama", "modelProvider": "ollama", "reasoningEffort": null }),
@@ -620,13 +643,13 @@ fn codex_uses_the_model_chosen_in_ovs() {
         list(),
     );
     assert_eq!(first["model"], "gpt-6-terra");
-    assert!(first.get("effort").is_none(), "it knows this one: {first}");
+    assert!(first.get("effort").is_none(), "it is so: {first}");
     assert!(second.get("model").is_none());
     assert!(said.contains(&Event::Model("GPT-6-Terra".into())));
 
     // One the account no longer has: as if none was chosen.
     let (first, ..) = codex_turns(Some("gone"), false, own("gpt-6-terra", "high"), list());
-    assert!(first.get("model").is_none(), "{first}");
+    assert_eq!(first["model"], "gpt-6-luna");
     // With a key, or without the list, it is the person's word that counts.
     let (first, ..) = codex_turns(Some("gone"), true, own("gpt-6-terra", "high"), list());
     assert_eq!(first["model"], "gone");
@@ -648,7 +671,7 @@ fn codex_thinks_as_much_as_chosen_in_ovs() {
     assert_eq!(turn(None, "high", luna(), list()), "high");
     assert_eq!(turn(None, "medium", luna(), list()), none, "it is so");
     // Kept from another model: as without a choice.
-    assert_eq!(turn(None, "ultra", luna(), list()), none);
+    assert_eq!(turn(None, "ultra", luna(), list()), "high");
     assert_eq!(turn(Some("gpt-6-terra"), "ultra", luna(), list()), "ultra");
     // The person's own model cannot be used: the default takes its place, with what was chosen.
     let theirs = own("gpt-6.2-astra", "ultra");
@@ -658,86 +681,37 @@ fn codex_thinks_as_much_as_chosen_in_ovs() {
     assert_eq!(turn(None, "ultra", luna(), unknown), "ultra");
 }
 
-/// A conversation goes on with the model it had. Back to Automatic means the person's own settings again, not the model
-/// chosen in between.
+/// A conversation goes on with the model it had. Without a choice it gets the one recommended now.
 #[test]
-fn codex_goes_back_to_the_persons_settings_in_a_conversation_that_goes_on() {
-    // Only the model is chosen: how much it thinks is still theirs, so the settings are asked for then too.
-    for (model, effort, asks) in [
-        (None, Some("low"), true),
-        (Some("gpt-6-terra"), None, true),
-        (Some("gpt-6-terra"), Some("low"), false),
-    ] {
-        let mut o = o_with(open(Some("t0")), model);
-        o.effort = effort.map(str::to_string);
-        let mut l = CodexLink::new(o, false);
+fn codex_gets_the_recommended_model_in_a_conversation_that_goes_on() {
+    let turn = |mut resumed: Value| {
+        let mut l = CodexLink::new(open(Some("t0")), false);
         let id = l.open()[0]["id"].clone();
         let sent = l.receive(&json!({ "id": id, "result": {} })).send;
         let account =
             json!({ "id": sent[1]["id"], "result": { "account": { "type": "chatgpt" } } });
         let sent = l.receive(&account).send;
-        let asked = sent.iter().any(|m| m["method"] == "config/read");
-        assert_eq!(asked, asks, "{model:?} {effort:?}");
-    }
-    let turn = |config: Value| {
-        let mut l = CodexLink::new(open(Some("t0")), false);
-        let id = l.open()[0]["id"].clone();
-        let sent = l.receive(&json!({ "id": id, "result": {} })).send;
-        let sent = l
-            .receive(
-                &json!({ "id": sent[1]["id"], "result": { "account": { "type": "chatgpt" } } }),
-            )
-            .send;
         let asked: Vec<_> = sent.iter().map(|m| m["method"].as_str().unwrap()).collect();
-        assert_eq!(asked, ["thread/resume", "model/list", "config/read"]);
-        let mut resumed = own("gpt-6-terra", "high");
+        assert_eq!(asked, ["thread/resume", "model/list"]);
         resumed["thread"] = json!({ "id": "t0" });
-        let answers = [
-            json!({ "result": resumed }),
-            json!({ "result": codex_models() }),
-            config,
-        ];
         let mut e = vec![];
-        for (m, mut a) in sent.iter().zip(answers) {
-            assert!(!e.contains(&Event::Ready), "not before all three are there");
-            a["id"] = m["id"].clone();
-            e.extend(events(&mut l, a));
+        for (m, r) in sent.iter().zip([resumed, codex_models()]) {
+            assert!(!e.contains(&Event::Ready), "not before both are there");
+            e.extend(events(&mut l, json!({ "id": m["id"], "result": r })));
         }
         assert_eq!(e.last(), Some(&Event::Ready));
         let p = l.prompt("go")[0]["params"].clone();
         (p["model"].clone(), p["effort"].clone())
     };
-    let config = |model: Value, provider: Value, effort: Value| json!({ "result": { "config": { "model": model, "model_provider": provider, "model_reasoning_effort": effort } } });
     let none = Value::Null;
-    let luna = json!("gpt-6-luna");
-    // Their own model, one they cannot use, and none at all.
     assert_eq!(
-        turn(config(json!("gpt-old"), none.clone(), json!("ultra"))),
-        (json!("gpt-old"), json!("ultra"))
+        turn(own("gpt-6-terra", "high")),
+        (json!("gpt-6-luna"), none.clone())
     );
-    assert_eq!(
-        turn(config(
-            json!("gpt-6.2-astra"),
-            json!("openai"),
-            json!("ultra")
-        )),
-        (luna.clone(), json!("medium"))
-    );
-    assert_eq!(
-        turn(config(none.clone(), none.clone(), none.clone())),
-        (luna, json!("medium"))
-    );
-    // Already so, a provider of their own, or a Codex that does not say: as it is.
-    for as_it_is in [
-        config(json!("gpt-6-terra"), none.clone(), json!("high")),
-        config(json!("llama"), json!("ollama"), none.clone()),
-        json!({ "error": { "code": -32601, "message": "unknown" } }),
-    ] {
-        assert_eq!(
-            turn(as_it_is.clone()),
-            (none.clone(), none.clone()),
-            "{as_it_is}"
-        );
+    // Already so, or a provider of their own: as it is.
+    let llama = json!({ "model": "llama", "modelProvider": "ollama", "reasoningEffort": null });
+    for as_it_is in [own("gpt-6-luna", "high"), llama] {
+        assert_eq!(turn(as_it_is), (none.clone(), none.clone()));
     }
 }
 
@@ -749,7 +723,8 @@ fn the_models_offered_are_those_the_programs_name() {
         name: name.into(),
         model: model.into(),
         efforts: efforts.iter().map(|e| e.to_string()).collect(),
-        usual: id == "gpt-6-luna" || id == "opus",
+        effort: efforts.contains(&"high").then(|| "high".into()),
+        recommended: id == "gpt-6-luna" || id == "opus",
         older: id == "claude-opus-5",
     };
     let three = ["low", "medium", "high"];
@@ -783,8 +758,47 @@ fn the_models_offered_are_those_the_programs_name() {
             named("mine", "Mine", "mine", &[])
         ]
     );
+    // The best one goes before the account's default, but not where it would be billed beside the plan.
+    let best = |says: &str| {
+        let all = claude::models(&json!({ "models": [
+            { "value": "default", "resolvedModel": "claude-sonnet-5-6", "displayName": "Default" },
+            { "value": "sonnet", "resolvedModel": "claude-sonnet-5-6", "displayName": "Sonnet 5.6" },
+            { "value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus 5.6", "description": says },
+        ] }));
+        let mut all = all.into_iter().filter(|m| m.recommended).map(|m| m.id);
+        (all.next().unwrap(), all.next())
+    };
+    assert_eq!(best("For complex work"), ("opus".into(), None));
+    assert_eq!(
+        best("For complex work · Requires usage credits"),
+        ("sonnet".into(), None)
+    );
     assert_eq!(claude::models(&json!({ "models": "?" })), vec![]);
     assert_eq!(codex::models(&json!(null)), vec![]);
+}
+
+/// Without a choice Claude Code is set to the best model of the account as soon as it has said which there are, when that is
+/// not the one it started with.
+#[test]
+fn claude_goes_to_the_best_model_without_a_choice() {
+    let set = |recommend: bool, default: &str| {
+        let mut l = ClaudeLink::new(false, false).recommend(recommend);
+        let id = l.open()[0]["request_id"].clone();
+        let step = l.receive(
+            &json!({ "type": "control_response", "response": { "subtype": "success",
+            "request_id": id, "response": { "account": { "subscriptionType": "pro" }, "models": [
+                { "value": "default", "resolvedModel": default },
+                { "value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus 5.6" },
+            ] } } }),
+        );
+        assert_eq!(step.events, vec![Event::Ready]);
+        let sent = step.send.iter().map(|m| m["request"].clone());
+        sent.collect::<Vec<_>>()
+    };
+    let to_opus = json!({ "subtype": "set_model", "model": "opus" });
+    assert_eq!(set(true, "claude-sonnet-5-6"), [to_opus]);
+    assert!(set(true, "claude-opus-5-6").is_empty(), "it is so already");
+    assert!(set(false, "claude-sonnet-5-6").is_empty(), "one was chosen");
 }
 
 fn codex_working() -> CodexLink {
@@ -1417,14 +1431,14 @@ async fn the_models_route_asks_the_program_and_starts_no_conversation() {
     let v = get("codex").await.json();
     assert_eq!(
         v["models"][0],
-        json!({ "id": "gpt-6-luna", "name": "GPT-6-Luna", "model": "gpt-6-luna", "efforts": ["low", "medium", "high"], "usual": true, "older": false })
+        json!({ "id": "gpt-6-luna", "name": "GPT-6-Luna", "model": "gpt-6-luna", "efforts": ["low", "medium", "high"], "effort": "high", "recommended": true, "older": false })
     );
     *c.agent.models.lock().unwrap() = json!([{ "value": "opus", "resolvedModel": "claude-opus-5-6",
         "displayName": "Opus", "description": "Opus 5.6 · For complex work" }]);
     let v = get("claude").await.json();
     assert_eq!(
         v,
-        json!({ "models": [{ "id": "opus", "name": "Opus 5.6", "model": "claude-opus-5-6", "efforts": [], "usual": false, "older": false }] })
+        json!({ "models": [{ "id": "opus", "name": "Opus 5.6", "model": "claude-opus-5-6", "efforts": [], "effort": null, "recommended": true, "older": false }] })
     );
     // Asked only this: none of the person's connections, hooks or projects.
     let spec = c.agent.spawns.lock().unwrap().last().unwrap().clone();
@@ -1484,7 +1498,7 @@ async fn the_chosen_model_reaches_the_agent() {
     assert_eq!(c.hub().status().model, None);
     c.say("again").await;
     c.until(ChatState::Ready).await;
-    assert_eq!(model(1), None);
+    assert_eq!(model(1).as_deref(), Some("default"));
 
     for bad in [
         json!(5),
@@ -1526,7 +1540,7 @@ async fn the_chosen_effort_reaches_the_agent() {
     assert_eq!(c.hub().status().state, ChatState::Idle);
     c.say("again").await;
     c.until(ChatState::Ready).await;
-    assert_eq!(effort(1), None);
+    assert_eq!(effort(1).as_deref(), Some("high"));
     for bad in [
         json!(5),
         json!(""),

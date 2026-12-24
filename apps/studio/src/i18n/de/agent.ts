@@ -298,7 +298,7 @@ export const agent: Agent = {
     keepWorking: 'Weiterarbeiten',
     command: 'Startbefehl',
     model: 'Modell',
-    automatic: 'Automatisch',
+    recommended: 'Empfohlen',
     effort: 'Denktiefe',
     efforts: { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximal' },
     payWith: 'Bezahlt über',

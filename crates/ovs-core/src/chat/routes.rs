@@ -3,7 +3,7 @@
 //! - `GET /api/chat` → `{status, entries}`; `POST /api/chat/prompt {text}`, `/cancel`, `/stop`,
 //!   `/permission {requestId, optionId|null}`, `/sign-in {methodId}`.
 //! - `GET /api/chat/programs` → `{claude, codex}`: what is installed, whether it is signed in, who pays.
-//! - `GET /api/chat/models?agent=claude|codex` → `{models: [{id, name, model, efforts, usual, older}]}`: what that program offers this person.
+//! - `GET /api/chat/models?agent=claude|codex` → `{models: [{id, name, model, efforts, effort, recommended, older}]}`: what that program offers this person.
 //! - `GET /api/settings` → `{agent, talk, customCommand, autoApproveOvsTools, keys: {anthropic, openai}}`;
 //!   `PUT /api/settings` with any of the first four (changing the agent ends the running session; changing where the
 //!   user talks, `talk: here|ownApp`, ends nothing).
@@ -76,7 +76,7 @@ async fn programs(State(app): State<AppState>) -> J {
     Ok(Json(json!(states)))
 }
 
-/// `?agent=claude|codex` → `{ models: [{ id, name, model, efforts, usual, older }] }`: what that program offers this person; empty when it cannot
+/// `?agent=claude|codex` → `{ models: [{ id, name, model, efforts, effort, recommended, older }] }`: what that program offers this person; empty when it cannot
 /// say ([`crate::agent_link::status::models`]).
 async fn models(
     State(app): State<AppState>,

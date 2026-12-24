@@ -2001,8 +2001,8 @@ export const en = {
     keepWorking: 'Keep working',
     command: 'Start command',
     model: 'Model',
-    /** Automatic: the person's own setting for the agent's program. */
-    automatic: 'Automatic',
+    /** Recommended: the best model the account can use, thinking much. What that is stands behind it: "Recommended (Opus 5.6)". */
+    recommended: 'Recommended',
     /** How much the agent's model thinks before it answers. */
     effort: 'Effort',
     efforts: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },

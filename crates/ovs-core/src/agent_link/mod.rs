@@ -38,9 +38,9 @@ pub struct Open {
     pub resume: Option<String>,
     /// What the agent is told about OVS, added to its own instructions.
     pub guide: String,
-    /// The model the person chose in OVS ([`ModelChoice::id`]). `None`: the one of their own settings.
+    /// The model the person chose in OVS ([`ModelChoice::id`]). `None`: the recommended one, [`ModelChoice::recommended`].
     pub model: Option<String>,
-    /// How much it is to think, one of [`ModelChoice::efforts`]. `None`: as their own settings say.
+    /// How much it is to think, one of [`ModelChoice::efforts`]. `None`: [`EFFORT`].
     pub effort: Option<String>,
     /// OVS's tools.
     pub tools: ToolServer,
@@ -57,11 +57,18 @@ pub struct ModelChoice {
     pub model: String,
     /// How much it can be told to think, by the program's own words (`low` … `max`). Empty: that is not to be chosen.
     pub efforts: Vec<String>,
-    /// The one the program takes for this person by itself.
-    pub usual: bool,
+    /// How much it thinks without a choice: [`EFFORT`], or as its maker has it where it does not know that.
+    pub effort: Option<String>,
+    /// The one that answers without a choice: the best the account can use (the user's rule: OVS is there for the best
+    /// result). Not the one of the person's own settings for the program: that was picked for other work, and would stay
+    /// after the account got a better one.
+    pub recommended: bool,
     /// The program lists it apart, after the current ones.
     pub older: bool,
 }
+
+/// How much an agent is to think when the person chose nothing.
+pub const EFFORT: &str = "high";
 
 /// `ovs mcp`: the program that gives an agent OVS's tools.
 #[derive(Debug, Clone, PartialEq, Eq)]

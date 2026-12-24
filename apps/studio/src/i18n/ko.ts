@@ -1878,7 +1878,7 @@ export const ko: Messages = {
     keepWorking: '계속 작업',
     command: '시작 명령어',
     model: '모델',
-    automatic: '자동',
+    recommended: '추천',
     effort: '생각 깊이',
     efforts: { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' },
     payWith: '결제 방식',

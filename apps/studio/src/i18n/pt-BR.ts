@@ -1870,7 +1870,7 @@ export const ptBR: Messages = {
     keepWorking: 'Continuar trabalhando',
     command: 'Comando de início',
     model: 'Modelo',
-    automatic: 'Automático',
+    recommended: 'Recomendado',
     effort: 'Esforço',
     efforts: { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' },
     payWith: 'Pago com',

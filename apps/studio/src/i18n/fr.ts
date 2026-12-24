@@ -1883,7 +1883,7 @@ export const fr: Messages = {
     keepWorking: 'Laisser travailler',
     command: 'Commande de démarrage',
     model: 'Modèle',
-    automatic: 'Automatique',
+    recommended: 'Recommandé',
     effort: 'Effort',
     efforts: { low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', max: 'Maximal' },
     payWith: 'Payé par',

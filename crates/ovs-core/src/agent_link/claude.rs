@@ -65,14 +65,12 @@ pub fn args(o: &Open, guide: &Path) -> Vec<OsString> {
         a.push("--resume".into());
         a.push(id.into());
     }
-    if let Some(model) = &o.model {
-        a.push("--model".into());
-        a.push(model.into());
-    }
-    if let Some(effort) = &o.effort {
-        a.push("--effort".into());
-        a.push(effort.into());
-    }
+    // Said always: the person's own settings would count otherwise. `default` is the account's; which one is the best shows
+    // only in the list it answers with ([`recommended`]). A model that knows no effort takes none.
+    a.push("--model".into());
+    a.push(o.model.as_deref().unwrap_or("default").into());
+    a.push("--effort".into());
+    a.push(o.effort.as_deref().unwrap_or(super::EFFORT).into());
     a
 }
 
@@ -97,12 +95,28 @@ pub fn asking_args() -> Vec<OsString> {
     .collect()
 }
 
+/// The best model of the account: Opus, which Claude Code itself calls `best`. Fable is not taken by itself: it has a limit
+/// of its own, past which it is billed beside the plan (code.claude.com/docs, "Model configuration"). An Opus the plan does
+/// not hold is not taken either, but the account's default.
+fn recommended(answer: &Value) -> Option<&str> {
+    let of = |id: &str| {
+        answer["models"]
+            .as_array()?
+            .iter()
+            .find(|m| m["value"] == id)
+    };
+    let paid = |m: &Value| {
+        let says = m["description"].as_str().unwrap_or("");
+        says.to_lowercase().contains("usage credits")
+    };
+    let best = of("opus").filter(|m| !paid(m)).or_else(|| of("default"))?;
+    best["resolvedModel"].as_str()
+}
+
 /// The models in the answer to `initialize`. `default` is left out: it is what Claude Code takes without a choice.
 pub fn models(answer: &Value) -> Vec<ModelChoice> {
     let list = || answer["models"].as_array().into_iter().flatten();
-    let usual = list()
-        .find(|m| m["value"] == "default")
-        .and_then(|m| m["resolvedModel"].as_str());
+    let best = recommended(answer);
     let mut found = false;
     list()
         .filter_map(|m| {
@@ -114,14 +128,15 @@ pub fn models(answer: &Value) -> Vec<ModelChoice> {
                 .and_then(|d| d.split(" · ").next());
             let name = long.filter(|l| l.starts_with(short)).unwrap_or(short);
             let model = m["resolvedModel"].as_str().unwrap_or(id);
+            let efforts =
+                super::efforts(m["supportedEffortLevels"].as_array().into_iter().flatten());
             (id != "default").then(|| ModelChoice {
                 id: id.into(),
                 name: one_line(name, 60),
                 model: model.into(),
-                efforts: super::efforts(
-                    m["supportedEffortLevels"].as_array().into_iter().flatten(),
-                ),
-                usual: usual == Some(model) && !std::mem::replace(&mut found, true),
+                effort: (efforts.iter().any(|e| e == super::EFFORT)).then(|| super::EFFORT.into()),
+                efforts,
+                recommended: best == Some(model) && !std::mem::replace(&mut found, true),
                 older: m["overflow"] == true,
             })
         })
@@ -194,6 +209,8 @@ struct Question {
 pub struct ClaudeLink {
     by_key: bool,
     resuming: bool,
+    /// Nobody chose a model: the best one is to answer.
+    recommend: bool,
     ready: bool,
     session: Option<String>,
     /// The model it said it answers with.
@@ -223,6 +240,11 @@ impl ClaudeLink {
         }
     }
 
+    pub fn recommend(mut self, yes: bool) -> ClaudeLink {
+        self.recommend = yes;
+        self
+    }
+
     fn control(&mut self, request: Value) -> Value {
         self.next += 1;
         json!({ "type": "control_request", "request_id": format!("ovs-{}", self.next), "request": request })
@@ -246,7 +268,17 @@ impl ClaudeLink {
             return Step::event(Event::SignedOut);
         }
         self.ready = true;
-        Step::event(Event::Ready)
+        let mut step = Step::event(Event::Ready);
+        let started = r["response"]["models"].as_array().and_then(|all| {
+            let d = all.iter().find(|m| m["value"] == "default")?;
+            d["resolvedModel"].as_str()
+        });
+        let best = self.models.iter().find(|m| m.recommended);
+        if let Some(to) = best.filter(|b| self.recommend && started != Some(&b.model)) {
+            let set = json!({ "subtype": "set_model", "model": to.id });
+            step.send.push(self.control(set));
+        }
+        step
     }
 
     /// A model by the name its list has for it. "[1m]" after it: the same one with room for more.

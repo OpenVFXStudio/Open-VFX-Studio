@@ -325,7 +325,7 @@ export const work: Pick<
     keepWorking: '繼續工作',
     command: '啟動指令',
     model: '模型',
-    automatic: '自動',
+    recommended: '推薦',
     effort: '思考深度',
     efforts: { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
     payWith: '付費方式',

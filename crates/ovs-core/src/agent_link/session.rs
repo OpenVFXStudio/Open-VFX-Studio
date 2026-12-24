@@ -323,7 +323,8 @@ impl<'a> Talk<'a> {
                     // The app keeps its copy up to date itself.
                     set.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
                 }
-                let link = claude::ClaudeLink::new(open.resume.is_some(), by_key);
+                let link = claude::ClaudeLink::new(open.resume.is_some(), by_key)
+                    .recommend(open.model.is_none());
                 let args = claude::args(&open, &file);
                 Ok(Ok((
                     launch(Maker::Claude, program, args, set, lose),

@@ -1,5 +1,5 @@
-// The model of the agent here and how much it thinks: Automatic (the person's own settings for the program), or one the
-// program says the account can use. Asked when the settings open: the program is started for the answer. The last answer
+// The model of the agent here and how much it thinks: Recommended (the best the account can use, thinking much; the core
+// says which that is), or one the program says the account can use. Asked when the settings open: the program is started for the answer. The last answer
 // stands meanwhile.
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
@@ -24,7 +24,7 @@ export function ModelChoice({ agent, name, settings, change }: { agent: keyof ty
     void api
       .get<{ models?: AgentModel[] }>(`/api/chat/models?agent=${agent}`)
       .then((r) => gone || keepModels(agent, r.models ?? []))
-      // Not to be had: Automatic and the one kept are still there.
+      // Not to be had: Recommended and the one kept are still there.
       .catch(() => {})
       .finally(() => gone || setAsking(false))
     return () => {
@@ -37,10 +37,16 @@ export function ModelChoice({ agent, name, settings, change }: { agent: keyof ty
   const effort = settings[EFFORT_FIELD[agent]] ?? null
   // The one in use, of this agent and not of the one before.
   const using = useStudio(({ chat: { status: s } }) => (s.agent === name && (s.state === 'ready' || s.state === 'working') ? s.model : null))
+  const of = (id: string | null) => models.find((x) => (id ? x.id === id : x.recommended))
+  // With an OpenAI key Codex keeps to its own settings: the list is about the plan.
+  const says = !(agent === 'codex' && byKey)
+  /** Recommended, and what that is. */
+  const recommended = (what?: string | null | false) => (what ? `${m.agentWindow.recommended} (${what})` : m.agentWindow.recommended)
   /** What a model can be told; `null`: not known. */
-  const effortsOf = (id: string | null) => models.find((x) => (id ? x.id === id : x.usual))?.efforts ?? null
+  const effortsOf = (id: string | null) => of(id)?.efforts ?? null
   const efforts = effortsOf(kept) ?? (effort ? [effort] : [])
   const words: Record<string, string> = m.agentWindow.efforts
+  const usual = of(kept)?.effort
   const oldest = models.findIndex((x) => x.older)
 
   const pickModel = (id: string | null) => {
@@ -54,7 +60,7 @@ export function ModelChoice({ agent, name, settings, change }: { agent: keyof ty
       <label className="agent-row">
         <span>{m.agentWindow.model}</span>
         <select value={kept ?? ''} aria-busy={asking && !known} onChange={(e) => pickModel(e.target.value || null)}>
-          <option value="">{kept === null && using ? `${m.agentWindow.automatic} (${using})` : m.agentWindow.automatic}</option>
+          <option value="">{recommended((kept === null && using) || (says && of(null)?.name))}</option>
           {kept && !models.some((x) => x.id === kept) && <option value={kept}>{kept}</option>}
           {models.map((x, i) => (
             <option key={x.id} value={x.id} className={i > 0 && i === oldest ? 'is-apart' : undefined}>
@@ -67,7 +73,7 @@ export function ModelChoice({ agent, name, settings, change }: { agent: keyof ty
         <label className="agent-row">
           <span>{m.agentWindow.effort}</span>
           <select value={effort ?? ''} onChange={(e) => void change({ [EFFORT_FIELD[agent]]: e.target.value || null })}>
-            <option value="">{m.agentWindow.automatic}</option>
+            <option value="">{recommended(says && usual ? (words[usual] ?? own(usual)) : null)}</option>
             {effort && !efforts.includes(effort) && <option value={effort}>{words[effort] ?? own(effort)}</option>}
             {efforts.map((x) => (
               <option key={x} value={x}>

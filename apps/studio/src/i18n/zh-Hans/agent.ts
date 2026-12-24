@@ -243,7 +243,7 @@ export const agent: Pick<Messages, Agent> = {
     keepWorking: '继续工作',
     command: '启动命令',
     model: '模型',
-    automatic: '自动',
+    recommended: '推荐',
     effort: '思考深度',
     efforts: { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
     payWith: '付费方式',

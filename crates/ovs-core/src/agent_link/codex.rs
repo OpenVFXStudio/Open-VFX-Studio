@@ -102,9 +102,35 @@ pub fn list_models(id: u64, hidden: bool) -> Value {
     json!({ "id": id, "method": "model/list", "params": { "includeHidden": hidden, "limit": 100 } })
 }
 
+/// OpenAI's top line of models. The list has the newest first.
+const TOP: &str = "astra";
+
+/// The best model of the account: the newest of the top line, else Codex's own default for it.
+fn recommended(models: &[Value]) -> Option<&Value> {
+    let named = |m: &&Value| m["model"].as_str().is_some_and(|id| id.contains(TOP));
+    let mut offered = models.iter().filter(|m| m["hidden"] != true);
+    let top = offered.find(named);
+    top.or_else(|| models.iter().find(|m| m["isDefault"] == true))
+}
+
+fn knows(model: &Value, effort: &str) -> bool {
+    let all = model["supportedReasoningEfforts"].as_array();
+    all.is_none_or(|all| all.iter().any(|e| e["reasoningEffort"] == effort))
+}
+
+/// How much a model thinks when nobody chose.
+fn effort_of(model: &Value) -> Option<&str> {
+    match knows(model, super::EFFORT) {
+        true => Some(super::EFFORT),
+        false => model["defaultReasoningEffort"].as_str(),
+    }
+}
+
 /// The models offered in an answer to [`list_models`].
 pub fn models(answer: &Value) -> Vec<ModelChoice> {
-    let list = answer["data"].as_array().into_iter().flatten();
+    let all = answer["data"].as_array().map_or(&[][..], Vec::as_slice);
+    let best = recommended(all).map(|m| &m["model"]);
+    let list = all.iter();
     list.filter(|m| m["hidden"] != true)
         .filter_map(|m| {
             let id = m["model"].as_str().filter(|v| super::is_model_id(v))?;
@@ -119,7 +145,8 @@ pub fn models(answer: &Value) -> Vec<ModelChoice> {
                         .flatten())
                     .map(|e| &e["reasoningEffort"]),
                 ),
-                usual: m["isDefault"] == true,
+                effort: (effort_of(m).filter(|e| super::is_effort(e))).map(str::to_string),
+                recommended: best == Some(&m["model"]),
                 older: false,
             })
         })
@@ -139,7 +166,6 @@ enum Asked {
     Resume,
     Start,
     Models,
-    Settings,
     Turn,
     Login,
     /// Its answer changes nothing.
@@ -169,9 +195,6 @@ pub struct CodexLink {
     begun: Option<Value>,
     /// The models of the account; empty when this Codex does not say.
     models: Option<Vec<Value>>,
-    /// The person's own settings as Codex reads them: asked when a conversation goes on, which keeps the model it had.
-    /// `Null`: not to be had.
-    own: Option<Value>,
     /// The model and way of thinking the next turn sets, for itself and those after it.
     change: serde_json::Map<String, Value>,
     turn: Option<String>,
@@ -200,7 +223,6 @@ impl CodexLink {
             thread: None,
             begun: None,
             models: None,
-            own: None,
             change: serde_json::Map::new(),
             turn: None,
             in_turn: false,
@@ -275,23 +297,16 @@ impl CodexLink {
             self.asked.insert(self.next, Asked::Models);
             send.push(list_models(self.next, true));
         }
-        self.own = Some(Value::Null);
-        let all_chosen = self.o.model.is_some() && self.o.effort.is_some();
-        if self.o.resume.is_some() && !all_chosen && !self.by_key {
-            self.own = None;
-            let p = json!({ "includeLayers": false });
-            send.push(self.request(Asked::Settings, "config/read", p));
-        }
         send
     }
 
     /// Ready once every answer is there.
     fn begun(&mut self) -> Step {
-        let (Some(models), Some(own), Some(thread)) = (&self.models, &self.own, &self.begun) else {
+        let (Some(models), Some(thread)) = (&self.models, &self.begun) else {
             return Step::default();
         };
         let id = thread["thread"]["id"].as_str().unwrap_or("").to_string();
-        let model = self.settle(models, own, thread);
+        let model = self.settle(models, thread);
         self.begun = None;
         self.ready = true;
         let mut events = vec![Event::Session(id)];
@@ -310,54 +325,35 @@ impl CodexLink {
 
     /// The model that is to answer, and what the first turn has to change for it.
     ///
-    /// The model and the effort chosen in OVS; without a choice the one of the person's own settings, which is what a new thread begins
-    /// with. Those may name a model the account cannot use, and then every turn fails: Codex's own default for the
-    /// account takes its place. Only where the list can tell: it is about OpenAI's models on a ChatGPT plan, not about a
-    /// key's or those of a provider the person set up.
+    /// What was chosen in OVS; without a choice the best of the account ([`recommended`]), in a conversation that goes on
+    /// too. Only where the list can tell: it is about OpenAI's models on a ChatGPT plan, not about a key's or those of a
+    /// provider the person set up. There the thread stays as Codex began it.
     fn settle(
         &self,
         models: &[Value],
-        own: &Value,
         thread: &Value,
     ) -> Option<(String, serde_json::Map<String, Value>)> {
         let of = |id: &str| models.iter().find(|m| m["model"] == id);
         let can_tell = !self.by_key && !models.is_empty();
-        let openai = |provider: &Value| provider == "openai";
-        // A conversation that goes on has the model it had, chosen or not: the settings say it instead.
-        let theirs = own.is_object() && can_tell && openai(&thread["modelProvider"]);
-        let theirs = theirs && (own["model_provider"].is_null() || openai(&own["model_provider"]));
-        let (set, effort) = match theirs {
-            true => (own["model"].as_str(), &own["model_reasoning_effort"]),
-            false => (thread["model"].as_str(), &thread["reasoningEffort"]),
-        };
         let chosen = (self.o.model.as_deref()).filter(|c| !can_tell || of(c).is_some());
-        let default = || {
-            let usable =
-                !can_tell || !openai(&thread["modelProvider"]) || set.and_then(of).is_some();
-            let default = models.iter().find(|m| m["isDefault"] == true);
-            default.filter(|_| !usable)?["model"].as_str()
-        };
-        let model = chosen.or_else(default).or(set)?;
+        let best = recommended(models).filter(|_| can_tell && thread["modelProvider"] == "openai");
+        let ours = chosen.or_else(|| best?["model"].as_str());
+        let model = ours.or(thread["model"].as_str())?;
         let mut change = serde_json::Map::new();
         if thread["model"] != model {
             change.insert("model".into(), json!(model));
         }
         // Not every model knows every way of thinking.
-        let knows = |m: &Value, effort: &Value| {
-            let all = m["supportedReasoningEfforts"].as_array();
-            all.is_none_or(|all| all.iter().any(|e| e["reasoningEffort"] == *effort))
-        };
-        let picked = self.o.effort.as_ref().map(|e| json!(e));
+        let picked = self.o.effort.as_deref();
         let picked = picked.filter(|e| of(model).is_none_or(|m| knows(m, e)));
-        let effort = match (&picked, of(model)) {
-            (Some(picked), _) => picked,
-            (None, Some(m)) if (effort.is_string() || theirs) && !knows(m, effort) => {
-                &m["defaultReasoningEffort"]
-            }
-            _ => effort,
+        let set = thread["reasoningEffort"].as_str();
+        let effort = match (picked, of(model)) {
+            (Some(picked), _) => Some(picked),
+            (None, Some(m)) if ours.is_some() || set.is_some_and(|e| !knows(m, e)) => effort_of(m),
+            _ => set,
         };
-        if effort.is_string() && thread["reasoningEffort"] != *effort {
-            change.insert("effort".into(), effort.clone());
+        if let Some(effort) = effort.filter(|e| set != Some(e)) {
+            change.insert("effort".into(), json!(effort));
         }
         Some((model.to_string(), change))
     }
@@ -397,15 +393,6 @@ impl CodexLink {
             (Asked::Models, why) => {
                 let list = r["data"].as_array().filter(|_| why.is_none());
                 self.models = Some(list.cloned().unwrap_or_default());
-                self.begun()
-            }
-            (Asked::Settings, why) => {
-                let config = &r["config"];
-                self.own = Some(if why.is_none() {
-                    config.clone()
-                } else {
-                    Value::Null
-                });
                 self.begun()
             }
             (Asked::Resume, Some(_)) => {

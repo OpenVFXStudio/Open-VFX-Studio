@@ -48,8 +48,12 @@ export function wrongWith(programs: Programs | null, agent: ChatAgent): AgentPro
 export const signedOut = (programs: Programs | null, s: AgentSettings): boolean =>
   s.agent !== 'custom' && !(s.agent === 'claude' && s.claudeAuth === 'apiKey') && programs?.[s.agent]?.state === 'ready' && programs[s.agent]!.signIn === 'signedOut'
 
-/** The model picked in OVS for this agent (`null`: Automatic). Its name is known once the program was asked. */
+/** The model picked in OVS for this agent, else the recommended one. Its name is known once the program was asked; the
+ *  recommended one is not known before that (`null`), nor with an OpenAI key, where Codex keeps to its own settings. */
 export function keptModel(s: AgentSettings, models: Models): { id: string; name: string } | null {
-  const id = s.agent === 'custom' ? null : s[MODEL_FIELD[s.agent]]
-  return id ? { id, name: models[s.agent]?.find((x) => x.id === id)?.name ?? id } : null
+  if (s.agent === 'custom') return null
+  const id = s[MODEL_FIELD[s.agent]]
+  if (id) return { id, name: models[s.agent]?.find((x) => x.id === id)?.name ?? id }
+  const best = s.agent === 'codex' && s.keys.openai ? undefined : models[s.agent]?.find((x) => x.recommended)
+  return best ? { id: best.id, name: best.name } : null
 }

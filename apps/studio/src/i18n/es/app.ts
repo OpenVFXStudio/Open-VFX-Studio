@@ -274,7 +274,7 @@ export const appEs = {
     keepWorking: 'Seguir trabajando',
     command: 'Comando de inicio',
     model: 'Modelo',
-    automatic: 'Automático',
+    recommended: 'Recomendado',
     effort: 'Esfuerzo',
     efforts: { low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo' },
     payWith: 'Se paga con',
