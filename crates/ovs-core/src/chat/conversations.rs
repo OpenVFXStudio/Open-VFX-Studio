@@ -25,7 +25,7 @@ pub struct ConversationMeta {
     pub title: String,
     pub created_at: String,
     pub updated_at: String,
-    /// The agent setting it was held with (`claude`, `codex`, `custom`); `None` before the first message.
+    /// The agent setting it was held with (`claude`, `codex`, `antigravity`, `custom`); `None` before the first message.
     pub agent: Option<String>,
     pub entries: usize,
 }

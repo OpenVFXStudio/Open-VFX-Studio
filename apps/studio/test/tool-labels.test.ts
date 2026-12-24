@@ -15,6 +15,10 @@ describe('step titles', () => {
   it('leaves everything else as the agent wrote it', () => {
     expect(toolTitle('WebFetch https://example.com', en)).toBe('WebFetch https://example.com')
     expect(toolTitle('ls -R scenes', en)).toBe('ls -R scenes')
+    // Antigravity's step for a file it reads: the name, not the way to it.
+    expect(toolTitle('File /C:/Users/me/내 영상/notes.md', en)).toBe('notes.md')
+    expect(toolTitle('File /Users/me/notes.md', en)).toBe('notes.md')
+    expect(toolTitle('File the report', en)).toBe('File the report')
     expect(toolTitle('ovs: some_new_tool', en)).toBe('ovs: some_new_tool')
   })
 

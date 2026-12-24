@@ -46,7 +46,7 @@ pub struct CoreOpts {
     pub ovs_home: Option<PathBuf>,
     /// Starts agent processes (the in-app chat, its installer); `None` = [`real_spawner`]. Tests pass a fake.
     pub spawner: Option<Arc<dyn Spawner>>,
-    /// Finds Claude Code and Codex; `None`: the ones installed on this computer.
+    /// Finds Claude Code, Codex and Antigravity; `None`: the ones installed on this computer.
     pub programs: Option<Arc<dyn crate::agent_link::program::Programs>>,
     /// The Node the scene packages use; `None`: `OVS_NODE`, else OVS's own.
     pub node: Option<PathBuf>,

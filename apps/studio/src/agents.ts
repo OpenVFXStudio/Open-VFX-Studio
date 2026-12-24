@@ -1,7 +1,7 @@
 // Who the agents are, in the words the studio uses: where one talks to them (the two tabs of the agent window), which of
 // them OVS offers for the chat, what a connected one calls itself, and what an agent in its own app has done here.
 // No import of './i18n' (index) here: the store imports this file.
-import type { AgentSettings, Chat } from './chat'
+import type { AgentChoice, AgentSettings, Chat } from './chat'
 import type { AgentWork, History } from './store'
 import type { Messages } from './i18n/en'
 
@@ -12,9 +12,9 @@ export type Talk = 'here' | 'ownApp'
 export type ConnectedAgent = { id: string; client: string; connectedAt: string; inApp?: boolean }
 export const inOwnApp = (a: ConnectedAgent): boolean => !a.inApp
 
-export type ChatAgent = 'claude' | 'codex' | 'custom'
+export type ChatAgent = AgentChoice
 /** The agents offered for the chat here: only what has been tried for real. */
-export const CHAT_AGENTS: readonly ChatAgent[] = ['claude', 'codex', 'custom']
+export const CHAT_AGENTS: readonly ChatAgent[] = ['claude', 'codex', 'antigravity', 'custom']
 
 /** Whether a request made elsewhere in OVS (a New effect button, the model library) goes to an agent in its own app: the
  *  user talks to one there, or one is connected from there and the agent here has not started. */
@@ -33,6 +33,7 @@ export function pays(s: AgentSettings, m: Messages): string | null {
   const p = m.agentWindow.pays
   if (s.agent === 'claude') return s.claudeAuth === 'apiKey' ? p.key : p.plan
   if (s.agent === 'codex') return s.keys?.openai ? p.codexKey : p.codexPlan
+  if (s.agent === 'antigravity') return p.google
   return null
 }
 

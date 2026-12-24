@@ -2,9 +2,9 @@
 // conversation. Which agent works here, its model, how much it thinks, and who pays: one line each, all to be seen at once.
 // Each choice counts at once; there is nothing to save but a key and the start command of "Another agent".
 import { useEffect, useId, useState } from 'react'
-import { CHAT_AGENTS, pays, type ChatAgent } from '../../agents'
+import { CHAT_AGENTS, pays } from '../../agents'
 import { api } from '../../api'
-import { chosenName, keyProvider, type AgentSettings, type ClaudeAuth } from '../../chat'
+import { PROGRAM_NAME, chosenName, keyProvider, type AgentSettings, type ClaudeAuth } from '../../chat'
 import { plainError } from '../../errors'
 import { t, useT } from '../../i18n'
 import { useStudio } from '../../store'
@@ -38,11 +38,9 @@ export function AgentOptions() {
     if ((now === 'working' || now === 'starting') && !(await askConfirm(m.agentWindow.stopsWork(name), m.agentWindow.stopAndChange, m.agentWindow.keepWorking))) return
     await useStudio.getState().saveAgentSettings(patch)
   }
-  /** What an agent needs before it can work, as far as is known. */
-  const needs = (agent: ChatAgent) => {
-    const p = wrongWith(programs, agent)
-    return p ? m.agentWindow.problem[p.kind].state : signedOut(programs, { ...settings, agent }) ? m.chat.state.needsSignIn : null
-  }
+  // What the one picked needs before it can work, as far as is known. Not of the others: that is seen when one is picked.
+  const wrong = wrongWith(programs, settings.agent)
+  const needs = wrong ? m.agentWindow.problem[wrong.kind].state : signedOut(programs, settings) ? m.chat.state.needsSignIn : null
   return (
     <div className="agent-options scroll-area">
       <fieldset className="agent-which" aria-label={m.agentWindow.choice}>
@@ -50,11 +48,15 @@ export function AgentOptions() {
           <label key={a} className="agent-option" data-chosen={settings.agent === a || undefined}>
             <input type="radio" name={`${id}-agent`} checked={settings.agent === a} onChange={() => void change({ agent: a })} />
             <AgentLogo of={a} />
-            <span>{a === 'claude' ? 'Claude Code' : a === 'codex' ? 'Codex' : m.agentWindow.anotherAgent}</span>
-            {needs(a) && <span className="agent-option-note">{needs(a)}</span>}
+            <span>{a === 'custom' ? m.agentWindow.anotherAgent : PROGRAM_NAME[a]}</span>
           </label>
         ))}
       </fieldset>
+      {needs && (
+        <p className="hint" data-testid="agent-needs">
+          {needs}
+        </p>
+      )}
       {settings.agent === 'custom' ? (
         <StartCommand settings={settings} change={change} />
       ) : (

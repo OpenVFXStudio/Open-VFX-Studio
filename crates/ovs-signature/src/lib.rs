@@ -1,6 +1,6 @@
 //! Who made a program: checks a file's signature with the system's own check (Windows: Authenticode; a Mac: Apple's
 //! `codesign` and a Developer ID) and names whom the signer's certificate was issued to. The core asks before it starts a
-//! program that will use the person's account (Claude Code, Codex).
+//! program that will use the person's account (Claude Code, Codex, Antigravity).
 //!
 //! It fails closed. Only a file the system calls signed, unchanged and trusted gets a publisher; every error, every answer
 //! this crate does not know and every other system is a [`Refusal`].

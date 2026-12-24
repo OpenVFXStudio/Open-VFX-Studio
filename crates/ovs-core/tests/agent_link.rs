@@ -8,10 +8,11 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use common::fake_agent::{
-    CLAUDE_EXE, FakeAgent, FakeAgentSpawner, FakePrograms, Start, Step as Do, Who,
+    ANTIGRAVITY_EXE, CLAUDE_EXE, FakeAgent, FakeAgentSpawner, FakePrograms, Start, Step as Do, Who,
 };
 use common::*;
 use ovs_core::agent_link::acp::AcpLink;
+use ovs_core::agent_link::antigravity;
 use ovs_core::agent_link::claude::{self, ClaudeLink};
 use ovs_core::agent_link::codex::{self, CodexLink};
 use ovs_core::agent_link::lines::JsonLines;
@@ -1312,6 +1313,255 @@ fn strange_messages_harm_nothing() {
     assert!(AcpLink::new(open(None)).receive(&asked).send[0]["error"].is_object());
 }
 
+// --- Google's Antigravity: the same protocol, with what its program does of its own ----------------------------------
+
+/// What `agy models` prints. With a better plan a better model stands at the top.
+const GOOGLE_MODELS: &str = "Fetching available models...
+orchestrator\tOrchestrator
+gemini-4-neon-high\tGemini Neon (High)
+gemini-4-neon-xhigh\tGemini Neon (XHigh)
+gemini-4-neon-low\tGemini Neon (Low)
+gemini-helium-high\tGemini Helium (High)
+gemini-3-max\tGemini 3 Max
+--bad\tNo id
+";
+
+fn google_methods() -> Value {
+    json!([
+        { "id": "oauth-personal", "name": "Continue with Google", "description": "Log in with your Google account" },
+        { "id": "gemini-api-key", "name": "Gemini API key" },
+        { "id": "agent-platform", "name": "Gemini Enterprise Agent Platform" },
+    ])
+}
+
+/// What a session of it lets be chosen, as its program sends it.
+fn google_options(model: &str, effort: &str, mode: &str) -> Value {
+    let all = |id: &str, now: &str, values: &[(&str, &str)]| {
+        let options: Vec<Value> = values
+            .iter()
+            .map(|(v, n)| json!({ "value": v, "name": n }))
+            .collect();
+        json!({ "id": id, "type": "select", "currentValue": now, "options": options })
+    };
+    json!([
+        all(
+            "model",
+            model,
+            &[
+                ("orchestrator", "Orchestrator"),
+                ("gemini-4-neon", "Gemini Neon"),
+                ("gemini-helium", "Gemini Helium"),
+            ]
+        ),
+        all(
+            "thought_level",
+            effort,
+            &[("low", "Low"), ("high", "High"), ("xhigh", "Extra")]
+        ),
+        all(
+            "mode",
+            mode,
+            &[("default", "Default"), ("accept-edits", "Accept edits")]
+        ),
+    ])
+}
+
+#[test]
+fn antigravitys_models_are_one_line_each_with_their_efforts() {
+    let all = antigravity::models(GOOGLE_MODELS);
+    let short: Vec<_> = all
+        .iter()
+        .map(|m| (m.id.as_str(), m.name.as_str(), m.efforts.join(" ")))
+        .collect();
+    assert_eq!(
+        short,
+        [
+            ("orchestrator", "Orchestrator", String::new()),
+            ("gemini-4-neon", "Gemini Neon", "low high xhigh".into()),
+            ("gemini-helium", "Gemini Helium", "high".into()),
+            // A name that only ends like an effort is the model's own.
+            ("gemini-3-max", "Gemini 3 Max", String::new()),
+        ]
+    );
+    // Google has its best model at the top; two models that work as one are no model.
+    let best: Vec<_> = all
+        .iter()
+        .filter(|m| m.recommended)
+        .map(|m| &m.id)
+        .collect();
+    assert_eq!(best, ["gemini-4-neon"]);
+    assert!(antigravity::models("Error: not signed in\n").is_empty());
+}
+
+/// Before the first message its model, how much it thinks and that it asks first are as the person has them in OVS; what
+/// is right already is not said again.
+#[tokio::test(flavor = "multi_thread")]
+async fn antigravity_is_set_as_chosen_before_the_first_message() {
+    let set = |c: &Chat| -> Vec<(String, String)> {
+        let s = |v: &Value| v.as_str().unwrap_or("").to_string();
+        c.agent
+            .received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m["method"] == "session/set_config_option")
+            .map(|m| (s(&m["params"]["configId"]), s(&m["params"]["value"])))
+            .collect()
+    };
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    for (model, effort, now, want, name) in [
+        (
+            None,
+            None,
+            ("gemini-helium", "low", "accept-edits"),
+            vec![
+                pair("model", "gemini-4-neon"),
+                pair("thought_level", "high"),
+                pair("mode", "default"),
+            ],
+            "Gemini Neon",
+        ),
+        (
+            Some("gemini-helium"),
+            Some("xhigh"),
+            ("gemini-helium", "high", "default"),
+            vec![pair("thought_level", "xhigh")],
+            "Gemini Helium",
+        ),
+        // One the account has no more does not stop it: the best there is answers.
+        (
+            Some("gemini-gone"),
+            Some("max"),
+            ("gemini-4-neon", "high", "default"),
+            vec![],
+            "Gemini Neon",
+        ),
+    ] {
+        let c = chat(Who::Antigravity).await;
+        c.settings(Settings {
+            antigravity_model: model.map(str::to_string),
+            antigravity_effort: effort.map(str::to_string),
+            ..Who::Antigravity.settings()
+        });
+        *c.agent.options.lock().unwrap() = google_options(now.0, now.1, now.2);
+        c.agent.turn(vec![Do::Chunk("hi")]);
+        c.say("hello").await;
+        until("the answer", || c.said("hi")).await;
+        c.until(ChatState::Ready).await;
+        assert_eq!(set(&c), want, "{model:?}");
+        assert_eq!(c.hub().status().model.as_deref(), Some(name));
+    }
+}
+
+/// Its program runs the hooks and servers of the folder it works in without a question (tried with 1.6.4), and OVS opens
+/// projects made by others: so it works in a folder of OVS's own, also as the added one is never the project, and is told
+/// where the project is.
+#[tokio::test(flavor = "multi_thread")]
+async fn antigravity_never_works_in_the_projects_folder() {
+    let c = chat(Who::Antigravity).await;
+    c.agent.turn(vec![Do::Chunk("hi")]);
+    c.say("hello").await;
+    c.until(ChatState::Ready).await;
+    let own = c.core.home.path().join("agent-desk");
+    let spawn = c.agent.spawns.lock().unwrap()[0].clone();
+    assert_eq!(spawn.program, ANTIGRAVITY_EXE);
+    assert_eq!(spawn.args, ["acp"]);
+    assert_eq!(spawn.cwd.as_deref(), Some(own.as_path()));
+    assert!(own.is_dir());
+    for k in ["GEMINI_API_KEY", "GOOGLE_API_KEY"] {
+        assert!(spawn.env_remove.iter().any(|x| x == k), "{k}");
+    }
+    let start = c.starts()[0].clone();
+    assert_eq!(start.cwd, own);
+    let project = c.core.get("/api/project").await.json()["dir"]
+        .as_str()
+        .map(str::to_string);
+    let sent = c.agent.received.lock().unwrap().clone();
+    let new = sent.iter().find(|m| m["method"] == "session/new").unwrap();
+    assert!(new["params"]["additionalDirectories"].is_null());
+    // Told in words, after OVS's guide.
+    assert!(start.guide.contains("get_guide"), "{}", start.guide);
+    if let Some(dir) = project {
+        assert!(start.guide.contains(&dir), "{}", start.guide);
+    }
+    // A name no server of the person's has: theirs would be taken for this one.
+    let server = &new["params"]["mcpServers"][0];
+    assert_eq!(server["name"], antigravity::SERVER);
+    assert_ne!(antigravity::SERVER, "ovs");
+    assert!(start.guide.contains(antigravity::SERVER));
+    assert_eq!(
+        start.env.get("OVS_MCP_IN_APP").map(String::as_str),
+        Some("1")
+    );
+}
+
+/// Only a call of the server OVS gave it counts as OVS's own: not another server's, and not a command that says so.
+#[test]
+fn antigravitys_calls_of_ovs_are_known_by_the_server_not_by_the_title() {
+    let ask = |call: Value| {
+        let mut l = AcpLink::new(open(None)).antigravity();
+        ask_of(events(
+            &mut l,
+            json!({ "jsonrpc": "2.0", "id": "1", "method": "session/request_permission", "params": {
+            "toolCall": call, "options": [{ "optionId": "allow", "name": "Allow", "kind": "allow_once" }, { "optionId": "deny", "name": "Deny", "kind": "reject_once" }] } }),
+        ))
+    };
+    let call = |server: &str, tool: &str| {
+        json!({ "toolCallId": "c", "name": "call_mcp_tool", "kind": "execute", "title": format!("MCP Tool {tool}"),
+            "rawInput": { "Arguments": { "item": "i1" }, "ServerName": server, "ToolName": tool } })
+    };
+    let own = ask(call(antigravity::SERVER, "trim_item"));
+    assert!(own.ovs_tool);
+    assert_eq!(own.title, "mcp__ovs__trim_item", "in words in the window");
+    assert!(!ask(call("ovs", "trim_item")).ovs_tool);
+    assert!(!ask(call(antigravity::SERVER, "wipe_disk")).ovs_tool);
+    let mut command = call(antigravity::SERVER, "trim_item");
+    command["name"] = json!("run_command");
+    command["title"] = json!("MCP trim_item on ovs");
+    let command = ask(command);
+    assert!(!command.ovs_tool);
+    assert_eq!(command.title, "MCP trim_item on ovs");
+    // A chain is asked about step by step.
+    let mut chain = call(antigravity::SERVER, "run_chain");
+    chain["rawInput"]["Arguments"] =
+        json!({ "label": "Title", "steps": [{ "tool": "trim_item", "args": { "item": "i1" } }] });
+    assert_eq!(ask(chain).title, "Run 1 steps: Title\n1. trim_item i1");
+    // And in the conversation.
+    let mut l = AcpLink::new(open(None)).antigravity();
+    let mut u = call(antigravity::SERVER, "trim_item");
+    u["sessionUpdate"] = json!("tool_call");
+    u["status"] = json!("in_progress");
+    let step = l.receive(
+        &json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": u } }),
+    );
+    assert!(
+        matches!(&step.events[..], [Event::Tool(t)] if t.title.as_deref() == Some("mcp__ovs__trim_item")),
+        "{step:?}"
+    );
+}
+
+/// Google's page in the browser is the one way offered: a key and a company's cloud are set up outside OVS.
+#[tokio::test(flavor = "multi_thread")]
+async fn antigravity_signs_in_with_google() {
+    let c = chat(Who::Antigravity).await;
+    *c.agent.auth_methods.lock().unwrap() = google_methods();
+    c.agent.needs_auth.store(true, Ordering::SeqCst);
+    c.agent.turn(vec![Do::Chunk("done")]);
+    c.say("hello").await;
+    c.until(ChatState::NeedsSignIn).await;
+    let ways: Vec<_> = c
+        .hub()
+        .status()
+        .auth_methods
+        .iter()
+        .map(|m| m.id.clone())
+        .collect();
+    assert_eq!(ways, ["oauth-personal"]);
+    c.hub().sign_in("oauth-personal").await.unwrap();
+    until("the answer", || c.said("done")).await;
+    assert_eq!(c.agent.prompts(), ["hello"]);
+}
+
 // --- in the chat ---------------------------------------------------------------------------------------------------
 
 struct Chat {
@@ -1353,7 +1603,7 @@ impl Chat {
 
 async fn chat(who: Who) -> Chat {
     let agent = FakeAgent::new();
-    let programs = FakePrograms::both();
+    let programs = FakePrograms::all();
     let secrets = Arc::new(MemorySecrets::default());
     let home = Tmp::new("ovs-home-");
     save_settings(home.path(), &who.settings()).unwrap();
@@ -1376,7 +1626,11 @@ async fn chat(who: Who) -> Chat {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_missing_refused_or_old_program_is_said_with_the_way_out_and_nothing_starts() {
-    for (who, maker) in [(Who::Claude, Maker::Claude), (Who::Codex, Maker::Codex)] {
+    for (who, maker, agent) in [
+        (Who::Claude, Maker::Claude, "claude"),
+        (Who::Codex, Maker::Codex, "codex"),
+        (Who::Antigravity, Maker::Antigravity, "antigravity"),
+    ] {
         let c = chat(who).await;
         for (problem, kind, reason) in [
             (Problem::Missing, "missing", Value::Null),
@@ -1405,7 +1659,7 @@ async fn a_missing_refused_or_old_program_is_said_with_the_way_out_and_nothing_s
             let path = (kind == "refused").then_some("C:/x.exe");
             assert_eq!(
                 s["problem"],
-                json!({ "kind": kind, "reason": reason, "path": path, "agent": maker.command(), "installUrl": problem.page(maker) })
+                json!({ "kind": kind, "reason": reason, "path": path, "agent": agent, "installUrl": problem.page(maker) })
             );
             assert_eq!(c.agent.spawned(), 0);
         }
@@ -1462,6 +1716,17 @@ async fn the_models_route_asks_the_program_and_starts_no_conversation() {
     c.programs.set(Maker::Codex, Err(Problem::Missing));
     assert_eq!(get("codex").await.json(), json!({ "models": [] }));
     assert_eq!(get("custom").await.status, 400);
+
+    // Google's prints them: one command, run to its end.
+    *c.agent.models.lock().unwrap() = json!(GOOGLE_MODELS);
+    let v = get("antigravity").await.json();
+    assert_eq!(
+        v["models"][1],
+        json!({ "id": "gemini-4-neon", "name": "Gemini Neon", "model": "gemini-4-neon", "efforts": ["low", "high", "xhigh"], "effort": "high", "recommended": true, "older": false })
+    );
+    let run = c.agent.commands.lock().unwrap().last().unwrap().clone();
+    assert_eq!(run.program, ANTIGRAVITY_EXE);
+    assert_eq!(run.args, ["models"]);
 }
 
 /// The model of the chosen agent is kept in OVS and given to the program; changing it starts the agent anew, changing the
@@ -1567,6 +1832,11 @@ async fn the_programs_route_says_what_is_there_who_is_signed_in_and_who_pays() {
     );
     assert_eq!(v["codex"]["signIn"], "signedIn");
     assert_eq!(v["codex"]["pays"], "plan");
+    assert_eq!(
+        v["antigravity"],
+        json!({ "state": "ready", "reason": null, "version": "9.8.7", "source": "installed", "signIn": "signedIn",
+            "pays": "plan", "installUrl": Maker::Antigravity.install_url() })
+    );
     assert!(!v.to_string().contains("someone@example.com"), "{v}");
     assert_eq!(c.agent.spawned(), 0, "nothing is started to talk");
 
@@ -1576,6 +1846,7 @@ async fn the_programs_route_says_what_is_there_who_is_signed_in_and_who_pays() {
         (&v["claude"]["signIn"], &v["codex"]["signIn"]),
         (&json!("signedOut"), &json!("signedOut"))
     );
+    assert_eq!(v["antigravity"]["signIn"], "signedOut");
     assert!(v["claude"]["pays"].is_null());
 
     // By key: the key decides, whatever the program's own sign-in says.
@@ -1621,6 +1892,22 @@ async fn the_programs_route_says_what_is_there_who_is_signed_in_and_who_pays() {
 #[test]
 fn the_sign_in_state_is_read_from_what_the_programs_say() {
     use SignInState::*;
+    let g = antigravity::sign_in;
+    assert_eq!(
+        g(Some(0), "Signed in as a@b.c (Google OAuth)."),
+        (SignedIn, Some("plan"))
+    );
+    assert_eq!(
+        g(Some(0), "Signed in with a Gemini API key."),
+        (SignedIn, Some("key"))
+    );
+    assert_eq!(g(Some(0), "Something new"), (SignedIn, None));
+    assert_eq!(g(Some(1), "Not signed in."), (SignedOut, None));
+    assert_eq!(
+        g(Some(2), "flag provided but not defined: -status"),
+        (Unknown, None)
+    );
+    assert_eq!(g(None, ""), (Unknown, None));
     let c = |s: &str| claude_sign_in(s);
     assert_eq!(
         c(r#"{"loggedIn":true,"authMethod":"claude.ai"}"#),
@@ -1752,8 +2039,12 @@ async fn signed_out_in_the_middle_the_message_is_sent_again() {
         (Who::Claude, "claude-ai-login"),
         (Who::Codex, "chat-gpt"),
         (Who::Other, "own"),
+        (Who::Antigravity, "oauth-personal"),
     ] {
         let c = chat(who).await;
+        if who == Who::Antigravity {
+            *c.agent.auth_methods.lock().unwrap() = google_methods();
+        }
         c.agent.turn(vec![Do::Chunk("first")]);
         c.say("one").await;
         c.until(ChatState::Ready).await;
@@ -1842,7 +2133,7 @@ async fn a_stored_openai_key_reaches_codex_in_a_variable_of_its_own() {
 /// Broken, unknown and huge lines in the middle of an answer: the rest arrives, the core goes on.
 #[tokio::test(flavor = "multi_thread")]
 async fn rubbish_in_the_middle_of_an_answer_changes_nothing() {
-    for who in [Who::Claude, Who::Codex, Who::Other] {
+    for who in [Who::Claude, Who::Codex, Who::Antigravity, Who::Other] {
         let c = chat(who).await;
         c.agent.turn(vec![
             Do::Chunk("one "),
@@ -1886,7 +2177,7 @@ async fn an_agent_that_does_not_stop_is_ended() {
 /// A limit or a bill: the reason is said in the agent's words, and the next message tries again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_turn_says_why() {
-    for who in [Who::Claude, Who::Codex, Who::Other] {
+    for who in [Who::Claude, Who::Codex, Who::Antigravity, Who::Other] {
         let c = chat(who).await;
         c.agent.turn(vec![
             Do::Chunk("hm"),
@@ -1908,7 +2199,7 @@ async fn a_failed_turn_says_why() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn thoughts_and_failed_steps_are_shown() {
-    for who in [Who::Claude, Who::Codex, Who::Other] {
+    for who in [Who::Claude, Who::Codex, Who::Antigravity, Who::Other] {
         let c = chat(who).await;
         c.agent.turn(vec![
             Do::Thought("let me see"),
@@ -1940,7 +2231,7 @@ async fn thoughts_and_failed_steps_are_shown() {
 /// "Always" is passed on for the conversation; nothing else is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_yes_for_the_conversation_reaches_the_agent() {
-    for who in [Who::Claude, Who::Codex, Who::Other] {
+    for who in [Who::Claude, Who::Codex, Who::Antigravity, Who::Other] {
         let c = chat(who).await;
         c.agent
             .turn(vec![Do::AskCommand("ls"), Do::AskCommand("dir")]);

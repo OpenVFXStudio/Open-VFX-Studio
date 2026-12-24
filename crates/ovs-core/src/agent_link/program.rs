@@ -1,5 +1,5 @@
-//! Finds the Claude Code or Codex a person has installed, and makes sure it is the maker's own program before OVS starts
-//! it. OVS downloads neither.
+//! Finds the Claude Code, Codex or Antigravity a person has installed, and makes sure it is the maker's own program before
+//! OVS starts it. OVS downloads none of them.
 //!
 //! An installation of its own comes first (PATH, then where the makers' installers put it), then the copy inside the
 //! maker's desktop app, which works with the sign-in it finds for itself. The search runs at every start, so a program
@@ -24,6 +24,8 @@ use serde::Serialize;
 pub enum Maker {
     Claude,
     Codex,
+    /// Google.
+    Antigravity,
 }
 
 impl Maker {
@@ -31,6 +33,7 @@ impl Maker {
         match self {
             Maker::Claude => "Claude Code",
             Maker::Codex => "Codex",
+            Maker::Antigravity => "Antigravity",
         }
     }
 
@@ -39,6 +42,7 @@ impl Maker {
         match self {
             Maker::Claude => "claude",
             Maker::Codex => "codex",
+            Maker::Antigravity => "agy",
         }
     }
 
@@ -50,24 +54,29 @@ impl Maker {
             (Maker::Claude, true) => "Anthropic PBC (Q6L2SF6YDW)",
             (Maker::Codex, false) => "OpenAI OpCo, LLC",
             (Maker::Codex, true) => "OpenAI OpCo, LLC (2DC432GLL2)",
+            (Maker::Antigravity, false) => "Google LLC",
+            (Maker::Antigravity, true) => "Google LLC (EQHXZ8M8AV)",
         }
     }
 
     /// The oldest version OVS talks to: for Claude Code the first that waits for the tool servers before the first turn,
-    /// for Codex the one this link was tried with.
+    /// for Codex and Antigravity the one this link was tried with.
     pub fn oldest(self) -> [u64; 3] {
         match self {
             Maker::Claude => [2, 1, 221],
             Maker::Codex => [0, 179, 0],
+            Maker::Antigravity => [1, 6, 4],
         }
     }
 
-    /// The maker's page on its desktop app: OVS uses the program inside, so nobody needs a terminal to get one.
+    /// The maker's page on its desktop app: OVS uses the program inside, so nobody needs a terminal to get one. Antigravity's
+    /// has none inside: there it is the page on the program itself.
     pub fn app_url(self) -> &'static str {
         match self {
             Maker::Claude => "https://code.claude.com/docs/en/desktop-quickstart",
             Maker::Codex if cfg!(windows) => "https://learn.chatgpt.com/docs/windows/windows-app",
             Maker::Codex => "https://learn.chatgpt.com/docs/app",
+            Maker::Antigravity => self.install_url(),
         }
     }
 
@@ -76,6 +85,7 @@ impl Maker {
         match self {
             Maker::Claude => "https://code.claude.com/docs/en/setup",
             Maker::Codex => "https://developers.openai.com/codex/cli",
+            Maker::Antigravity => "https://antigravity.google/docs/getting-started/?tab=cli",
         }
     }
 }
@@ -236,7 +246,7 @@ impl Places {
             local: dir("LOCALAPPDATA"),
             store: match maker {
                 Maker::Codex => store_folders("OpenAI.Codex_"),
-                Maker::Claude => Vec::new(),
+                Maker::Claude | Maker::Antigravity => Vec::new(),
             },
             // Homebrew's folder on an Apple chip, and the one of Intel Macs and other installers: an app that is opened
             // from the Dock gets a PATH without them.
@@ -293,6 +303,11 @@ pub fn candidates(maker: Maker, p: &Places) -> Vec<Candidate> {
     }
     match maker {
         Maker::Claude => files.extend(claude_desktop(p, &exe)),
+        Maker::Antigravity => {
+            if let Some(l) = &p.local {
+                files.push((l.join("agy").join("bin").join(&exe), Source::Installed));
+            }
+        }
         Maker::Codex => {
             for s in &p.store {
                 files.push((

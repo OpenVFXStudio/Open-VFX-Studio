@@ -1,6 +1,6 @@
 //! OVS's own link to the agent programs a person has installed: Claude Code over its streaming JSON input and output,
-//! Codex over `codex app-server`, and any other agent that speaks the Agent Client Protocol over a start command the
-//! person typed. Written from the makers' documents and from what the programs send.
+//! Codex over `codex app-server`, Google's Antigravity over `agy acp`, and any other agent that speaks the Agent Client
+//! Protocol over a start command the person typed. Written from the makers' documents and from what the programs send.
 //!
 //! A [`Link`] is one program's language and nothing else: it turns a message from the program into [`Event`]s and
 //! messages to send back. It starts no process and waits for nothing, so each is tested message by message.
@@ -11,6 +11,7 @@
 //! link knows is refused, so the program does not wait), and a permission question ends in a yes only through
 //! [`Link::answer`] with one of the options that allow.
 pub mod acp;
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod lines;

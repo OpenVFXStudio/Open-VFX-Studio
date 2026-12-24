@@ -203,15 +203,54 @@ describe('Chat here: one line says the agent, its model and its state', () => {
     expect(document.activeElement).toBe(back())
   })
 
-  it('each agent says what it needs before it can work', async () => {
+  it('what an agent needs before it can work is said once it is picked, never in the row of agents', async () => {
     const programs = { claude: { state: 'ready', signIn: 'signedOut' }, codex: { state: 'missing', installUrl: '' } }
     const fetchNow = globalThis.fetch
     vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok(programs) : fetchNow(url, init)))
     await openSettings()
-    const row = (name: string) => screen.getByRole('radio', { name: new RegExp(`^${name}`) }).closest('label')!
-    await waitFor(() => expect(row('Claude Code').textContent).toContain('Sign-in needed'))
-    expect(row('Codex').textContent).toContain('Not installed')
-    expect(row('Another agent').textContent).toBe('Another agent')
+    const tiles = () => screen.getAllByRole('radio').slice(0, 4).map((r) => r.closest('label')!.textContent)
+    const plain = ['Claude Code', 'Codex', 'Antigravity', 'Another agent']
+    const needs = () => screen.queryByTestId('agent-needs')?.textContent
+    await waitFor(() => expect(needs()).toBe('Sign-in needed'))
+    expect(tiles()).toEqual(plain)
+    fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
+    await waitFor(() => expect(needs()).toBe('Not installed'))
+    expect(tiles()).toEqual(plain)
+    fireEvent.click(screen.getByRole('radio', { name: 'Another agent' }))
+    await waitFor(() => expect(needs()).toBeUndefined())
+  })
+
+  it('Antigravity stands after Codex by its own name, with its models and the account that pays', async () => {
+    settings.keys = { anthropic: false, openai: true }
+    models.antigravity = () => ok({ models: [{ id: 'gemini-helium', name: 'Gemini Helium', model: 'gemini-helium', efforts: ['low', 'high', 'xhigh'], effort: 'high', recommended: true }] })
+    const fetchNow = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok({ antigravity: { state: 'ready', signIn: 'signedIn' } }) : fetchNow(url, init)))
+    await openSettings()
+    const group = screen.getByRole('group', { name: en.agentWindow.choice })
+    expect(within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'Another agent'])
+    fireEvent.click(within(group).getByRole('radio', { name: 'Antigravity' }))
+    await waitFor(() => expect(puts()).toEqual([{ agent: 'antigravity' }]))
+    const list = (of: string) => screen.getByRole('combobox', { name: of }) as HTMLSelectElement
+    // The key kept for OpenAI is not its own: the recommended one is still said.
+    await waitFor(() => expect([...list('Model').options].map((o) => o.textContent)).toEqual(['Auto (Gemini Helium)', 'Gemini Helium']))
+    expect([...list('Effort').options].map((o) => o.textContent)).toEqual(['Recommended (High)', 'Low', 'High', 'Very high'])
+    expect(screen.getByText('your Google account')).toBeTruthy()
+    fireEvent.change(list('Model'), { target: { value: 'gemini-helium' } })
+    await waitFor(() => expect(puts().at(-1)).toEqual({ antigravityModel: 'gemini-helium' }))
+    fireEvent.change(list('Effort'), { target: { value: 'xhigh' } })
+    await waitFor(() => expect(puts().at(-1)).toEqual({ antigravityEffort: 'xhigh' }))
+  })
+
+  it('without Antigravity the card says which program it is, for who has only the app', async () => {
+    settings.agent = 'antigravity'
+    const fetchNow = globalThis.fetch
+    const missing = { state: 'missing', installUrl: 'https://example.test/cli' }
+    vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok({ claude: missing, codex: { state: 'ready' }, antigravity: missing }) : fetchNow(url, init)))
+    useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } })
+    render(<ChatPanel />)
+    const card = await screen.findByRole('region', { name: 'Antigravity is not on this computer' })
+    expect(card.textContent).toContain('It needs Antigravity CLI. The Antigravity app alone is not enough.')
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Install', 'Use Codex'])
   })
 
   it('paying by key is a choice of Claude Code; Codex says which account pays', async () => {
@@ -364,6 +403,13 @@ describe('Chat here: one line says the agent, its model and its state', () => {
     expect(card.textContent).toContain('Claude Code needs a paid plan.')
     act(() => useStudio.setState({ chat: { status: status({ state: 'needsSignIn', agent: 'Codex', authMethods }), entries: [] } }))
     expect(card.textContent).toContain('How much you can use depends on your plan.')
+    const google = [{ id: 'oauth-personal', name: 'Continue with Google', description: null, kind: { type: 'agent' } }] as unknown as ChatStatus['authMethods']
+    settings.agent = 'antigravity'
+    await act(async () => useStudio.getState().loadAgentSettings())
+    act(() => useStudio.setState({ chat: { status: status({ state: 'needsSignIn', agent: 'Antigravity', authMethods: google }), entries: [] } }))
+    expect(card.textContent).toContain('Once, with your Google account. The free plan works too.')
+    // No key of it is kept in OVS.
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Sign in'])
     // An agent of the person's own: OVS knows nothing of its plans.
     settings.agent = 'custom'
     await act(async () => useStudio.getState().loadAgentSettings())
@@ -434,25 +480,25 @@ describe('The model of the agent here', () => {
     await waitFor(() => expect(usePrograms.getState().programs?.claude?.state).toBe('ready'))
     expect(asked()).toEqual([])
     fireEvent.click(cog())
-    await waitFor(() => expect(names()).toEqual(['Recommended (Opus 5.6)', 'Opus 5.6', 'Haiku 5.5', 'Haiku 4.5']))
+    await waitFor(() => expect(names()).toEqual(['Auto (Opus 5.6)', 'Opus 5.6', 'Haiku 5.5', 'Haiku 4.5']))
     expect(asked()).toEqual(['/api/chat/models?agent=claude'])
-    expect(chosen()).toBe('Recommended (Opus 5.6)')
+    expect(chosen()).toBe('Auto (Opus 5.6)')
     fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
-    await waitFor(() => expect(names()).toEqual(['Recommended (GPT-6 Luna)', 'GPT-6 Luna']))
+    await waitFor(() => expect(names()).toEqual(['Auto (GPT-6 Luna)', 'GPT-6 Luna']))
     // Opened anew: asked anew, with the last answer there at once.
     fireEvent.click(back())
     fireEvent.click(cog())
-    expect(names()).toEqual(['Recommended (GPT-6 Luna)', 'GPT-6 Luna'])
+    expect(names()).toEqual(['Auto (GPT-6 Luna)', 'GPT-6 Luna'])
     await waitFor(() => expect(asked()).toEqual(['claude', 'codex', 'codex'].map((a) => `/api/chat/models?agent=${a}`)))
   })
 
-  it('a pick is kept for that agent, and Recommended takes it back', async () => {
+  it('a pick is kept for that agent, and Auto takes it back', async () => {
     await opened()
     await waitFor(() => expect(names()).toContain('Haiku 5.5'))
     take('Haiku 5.5')
     await waitFor(() => expect(puts()).toEqual([{ claudeModel: 'haiku' }]))
     await waitFor(() => expect(chosen()).toBe('Haiku 5.5'))
-    take('Recommended (Opus 5.6)')
+    take('Auto (Opus 5.6)')
     await waitFor(() => expect(puts().at(-1)).toEqual({ claudeModel: null }))
     fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
     await waitFor(() => expect(names()).toContain('GPT-6 Luna'))
@@ -460,24 +506,24 @@ describe('The model of the agent here', () => {
     await waitFor(() => expect(puts().at(-1)).toEqual({ codexModel: 'gpt-6-luna' }))
   })
 
-  it('Recommended says which one that is, before a message and in use', async () => {
+  it('Auto says which one that is, before a message and in use', async () => {
     settings.agent = 'codex'
     models.codex = () => ok({ models: [...CODEX, { id: 'gpt-6-terra', name: 'GPT-6 Terra', model: 'gpt-6-terra', efforts: ['high'], effort: 'high' }] })
     await opened()
     const now = () => names()[0]
-    await waitFor(() => expect(now()).toBe('Recommended (GPT-6 Luna)'))
+    await waitFor(() => expect(now()).toBe('Auto (GPT-6 Luna)'))
     // One that answers says it itself: with a provider of the person's own it is another one.
     act(() => useStudio.setState({ chat: { status: status({ agent: 'Codex', model: 'llama' }), entries: [] } }))
-    expect(now()).toBe('Recommended (llama)')
+    expect(now()).toBe('Auto (llama)')
     // Not that of an agent that ran before, nor of one that has stopped, nor when another is picked.
     act(() => useStudio.setState({ chat: { status: status({ agent: 'Claude Code', model: 'Opus 5.6' }), entries: [] } }))
-    expect(now()).toBe('Recommended (GPT-6 Luna)')
+    expect(now()).toBe('Auto (GPT-6 Luna)')
     act(() => useStudio.setState({ chat: { status: status({ state: 'idle', agent: 'Codex', model: 'llama' }), entries: [] } }))
-    expect(now()).toBe('Recommended (GPT-6 Luna)')
+    expect(now()).toBe('Auto (GPT-6 Luna)')
     take('GPT-6 Terra')
     await waitFor(() => expect(chosen()).toBe('GPT-6 Terra'))
     act(() => useStudio.setState({ chat: { status: status({ agent: 'Codex', model: 'GPT-6 Terra' }), entries: [] } }))
-    expect(now()).toBe('Recommended (GPT-6 Luna)')
+    expect(now()).toBe('Auto (GPT-6 Luna)')
     expect(names('Effort')).toEqual(['Recommended (High)', 'High'])
   })
 
@@ -485,8 +531,8 @@ describe('The model of the agent here', () => {
     settings.agent = 'codex'
     settings.keys = { anthropic: false, openai: true }
     await opened()
-    await waitFor(() => expect(names()).toEqual(['Recommended', 'GPT-6 Luna']))
-    expect(names('Effort')[0]).toBe('Recommended')
+    await waitFor(() => expect(names()).toEqual(['Auto', 'GPT-6 Luna']))
+    expect(names('Effort')[0]).toBe('Auto')
   })
 
   it('a kept one stays chosen while the list is awaited, when it is not in it, and when there is none', async () => {
@@ -495,10 +541,10 @@ describe('The model of the agent here', () => {
     models.claude = () => new Promise<Response>((r) => (tell = r))
     await opened()
     await waitFor(() => expect(asked()).toHaveLength(1))
-    expect(names()).toEqual(['Recommended', 'old-one'])
+    expect(names()).toEqual(['Auto', 'old-one'])
     expect(chosen()).toBe('old-one')
     await act(async () => tell(ok({ models: CLAUDE })))
-    await waitFor(() => expect(names()).toEqual(['Recommended (Opus 5.6)', 'old-one', 'Opus 5.6', 'Haiku 5.5', 'Haiku 4.5']))
+    await waitFor(() => expect(names()).toEqual(['Auto (Opus 5.6)', 'old-one', 'Opus 5.6', 'Haiku 5.5', 'Haiku 4.5']))
     expect(chosen()).toBe('old-one')
     models.claude = () => new Response('{}', { status: 500 })
     cleanup()
@@ -507,7 +553,7 @@ describe('The model of the agent here', () => {
     await opened()
     await waitFor(() => expect(asked()).toHaveLength(1))
     await act(async () => new Promise((r) => setTimeout(r, 20)))
-    expect(names()).toEqual(['Recommended', 'old-one'])
+    expect(names()).toEqual(['Auto', 'old-one'])
     expect(useStudio.getState().toast).toBeNull()
   })
 
@@ -533,9 +579,9 @@ describe('The model of the agent here', () => {
     await opened()
     await waitFor(() => expect(asked()).toHaveLength(1))
     fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
-    await waitFor(() => expect(names()).toEqual(['Recommended (GPT-6 Luna)', 'GPT-6 Luna']))
+    await waitFor(() => expect(names()).toEqual(['Auto (GPT-6 Luna)', 'GPT-6 Luna']))
     await act(async () => tell(ok({ models: CLAUDE })))
-    expect(names()).toEqual(['Recommended (GPT-6 Luna)', 'GPT-6 Luna'])
+    expect(names()).toEqual(['Auto (GPT-6 Luna)', 'GPT-6 Luna'])
   })
 
   it('who pays may change what there is: asked again', async () => {
@@ -565,7 +611,7 @@ describe('The model of the agent here', () => {
     await waitFor(() => expect(useStudio.getState().confirm?.ok).toBe(en.agentWindow.stopAndChange))
     await act(async () => useStudio.getState().confirm!.resolve(false))
     expect(puts()).toEqual([])
-    expect(chosen()).toBe('Recommended (Opus 5.6)')
+    expect(chosen()).toBe('Auto (Opus 5.6)')
   })
 
   it('how much it thinks: what the model picked knows, in words of ours where there are some', async () => {
@@ -589,7 +635,7 @@ describe('The model of the agent here', () => {
     await waitFor(() => expect(puts().at(-1)).toEqual({ claudeModel: 'old', claudeEffort: null }))
     await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Effort' })).toBeNull())
     fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
-    await waitFor(() => expect(names('Effort')).toEqual(['Recommended (Low)', 'Low', 'Ultra']))
+    await waitFor(() => expect(names('Effort')).toEqual(['Auto (Low)', 'Low', 'Ultra']))
     take('Ultra', 'Effort')
     await waitFor(() => expect(puts().at(-1)).toEqual({ codexEffort: 'ultra' }))
   })
@@ -599,7 +645,7 @@ describe('The model of the agent here', () => {
     models.claude = () => new Promise<Response>(() => {})
     await opened()
     await waitFor(() => expect(asked()).toHaveLength(1))
-    expect(names('Effort')).toEqual(['Recommended', 'Max'])
+    expect(names('Effort')).toEqual(['Auto', 'Max'])
     expect(chosen('Effort')).toBe('Max')
   })
 

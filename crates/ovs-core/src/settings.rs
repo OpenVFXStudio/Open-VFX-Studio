@@ -15,6 +15,8 @@ pub enum AgentChoice {
     Claude,
     /// The person's own Codex, run in the in-app chat.
     Codex,
+    /// The person's own Antigravity (Google's `agy`), run in the in-app chat.
+    Antigravity,
     /// `custom_command`: the command of any agent that speaks the Agent Client Protocol, run in the in-app chat.
     Custom,
 }
@@ -55,6 +57,11 @@ pub struct Settings {
     /// The same for Codex.
     #[serde(default)]
     pub codex_effort: Option<String>,
+    /// The model and how much it is to think, for Antigravity.
+    #[serde(default)]
+    pub antigravity_model: Option<String>,
+    #[serde(default)]
+    pub antigravity_effort: Option<String>,
     /// The user develops OVS itself with their agent (spec: developer mode). Off by default.
     #[serde(default)]
     pub developer_mode: bool,
@@ -90,6 +97,7 @@ impl Settings {
         match agent {
             AgentChoice::Claude => self.claude_model.as_ref(),
             AgentChoice::Codex => self.codex_model.as_ref(),
+            AgentChoice::Antigravity => self.antigravity_model.as_ref(),
             AgentChoice::Custom => None,
         }
     }
@@ -99,6 +107,7 @@ impl Settings {
         match agent {
             AgentChoice::Claude => self.claude_effort.as_ref(),
             AgentChoice::Codex => self.codex_effort.as_ref(),
+            AgentChoice::Antigravity => self.antigravity_effort.as_ref(),
             AgentChoice::Custom => None,
         }
     }
@@ -133,6 +142,8 @@ impl Default for Settings {
             codex_model: None,
             claude_effort: None,
             codex_effort: None,
+            antigravity_model: None,
+            antigravity_effort: None,
             developer_mode: false,
             model_quality: Quality::default(),
             engine_idle_minutes: DEFAULT_IDLE_MINUTES,
@@ -161,6 +172,7 @@ pub fn load_settings(home: &Path) -> Settings {
     let agent = match v.get("agent").and_then(Value::as_str) {
         Some("claude") => AgentChoice::Claude,
         Some("codex") => AgentChoice::Codex,
+        Some("antigravity") => AgentChoice::Antigravity,
         Some("custom") => AgentChoice::Custom,
         _ => AgentChoice::Claude,
     };
@@ -243,6 +255,8 @@ pub fn load_settings(home: &Path) -> Settings {
         codex_model: model("codexModel"),
         claude_effort: effort("claudeEffort"),
         codex_effort: effort("codexEffort"),
+        antigravity_model: model("antigravityModel"),
+        antigravity_effort: effort("antigravityEffort"),
         developer_mode,
         model_quality,
         engine_idle_minutes,

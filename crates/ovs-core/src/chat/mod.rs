@@ -175,7 +175,7 @@ pub struct ChatDeps {
     pub home: PathBuf,
     pub spawner: Arc<dyn Spawner>,
     pub secrets: Arc<dyn Secrets>,
-    /// Finds Claude Code and Codex.
+    /// Finds Claude Code, Codex and Antigravity.
     pub programs: Arc<dyn Programs>,
     /// The Node the scene packages use when one is set (`OVS_NODE`, or a test's); else OVS manages its own.
     pub node: Option<PathBuf>,
@@ -201,7 +201,7 @@ struct Inner {
     project_id: Option<String>,
     /// The open conversation; `None`: a new one, not saved until it has a message.
     conv: Option<String>,
-    /// The agent the open conversation's session belongs to (`claude`, `codex`, `custom`).
+    /// The agent the open conversation's session belongs to (`claude`, `codex`, `antigravity`, `custom`).
     conv_agent: Option<String>,
     /// The agent the running session was started with.
     session_agent: Option<String>,
@@ -1346,7 +1346,7 @@ impl ChatHub {
         );
     }
 
-    /// The agent setting the running session was started with (`claude`, `codex`, `custom`).
+    /// The agent setting the running session was started with (`claude`, `codex`, `antigravity`, `custom`).
     pub(crate) fn set_session_agent(&self, generation: u64, choice: AgentChoice) {
         let mut g = self.lock();
         if let Some(g) = self.current(&mut g, generation) {

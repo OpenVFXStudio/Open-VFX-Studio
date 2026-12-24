@@ -1,9 +1,11 @@
-//! "Another agent…": any program that speaks the Agent Client Protocol (agentclientprotocol.com, version 1): JSON-RPC 2.0,
-//! one message per line. OVS offers the agent no file or terminal access of its own; it has OVS's tools.
+//! Google's Antigravity and "Another agent…": any program that speaks the Agent Client Protocol (agentclientprotocol.com,
+//! version 1): JSON-RPC 2.0, one message per line. What only Google's does is in `antigravity.rs`. OVS offers the agent
+//! no file or terminal access of its own; it has OVS's tools.
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use super::antigravity::{self, Setting};
 use super::{
     ALLOW_ALWAYS, ALLOW_ONCE, Ask, Event, Link, Open, SignIn, SignedIn, Step, ToolStep, ask_title,
     is_ovs_tool_name, ovs_tool,
@@ -18,6 +20,8 @@ enum Asked {
     Initialize,
     Load,
     New,
+    /// A setting of the session, before it is ready.
+    Set,
     Prompt,
     Authenticate,
 }
@@ -32,6 +36,11 @@ pub struct AcpLink {
     session: Option<String>,
     /// The program is showing the old conversation again: it is in the window already.
     replaying: bool,
+    /// It is Google's, whose session is set before the first message.
+    antigravity: bool,
+    /// What is still to be set of the session, and what can be.
+    to_set: Vec<Setting>,
+    options: Value,
 }
 
 impl AcpLink {
@@ -44,7 +53,16 @@ impl AcpLink {
             methods: Vec::new(),
             session: None,
             replaying: false,
+            antigravity: false,
+            to_set: Vec::new(),
+            options: Value::Null,
         }
+    }
+
+    /// The program is Google's own.
+    pub fn antigravity(mut self) -> AcpLink {
+        self.antigravity = true;
+        self
     }
 
     fn request(&mut self, what: Asked, method: &str, params: Value) -> Value {
@@ -61,11 +79,16 @@ impl AcpLink {
             .iter()
             .map(|(k, v)| json!({ "name": k, "value": v }))
             .collect();
+        let guide = json!({ "systemPrompt": { "append": self.o.guide } });
+        // Some agents add the guide to their own instructions; the others read the same in the tool server's.
+        let (server, meta) = match self.antigravity {
+            true => (antigravity::SERVER, json!({ "antigravity": guide })),
+            false => ("ovs", guide),
+        };
         json!({
             "cwd": self.o.dir.to_string_lossy(),
-            "mcpServers": [{ "name": "ovs", "command": self.o.tools.command, "args": self.o.tools.args, "env": env }],
-            // Some agents add this to their own instructions; the others read the same in the tool server's.
-            "_meta": { "systemPrompt": { "append": self.o.guide } },
+            "mcpServers": [{ "name": server, "command": self.o.tools.command, "args": self.o.tools.args, "env": env }],
+            "_meta": meta,
         })
     }
 
@@ -89,6 +112,8 @@ impl AcpLink {
                     events: vec![Event::NoMemory],
                 }
             }
+            // One the account does not have, or a program that no longer knows the setting: it works as it is.
+            Asked::Set => self.set_next(),
             Asked::New | Asked::Prompt if signed_out => Step::event(Event::SignedOut),
             Asked::Authenticate => Step::event(Event::SignInFailed(why)),
             _ if why.is_empty() => {
@@ -102,6 +127,9 @@ impl AcpLink {
         match what {
             Asked::Initialize => {
                 self.methods = parse_auth_methods(&r["authMethods"]);
+                if self.antigravity {
+                    self.methods.retain(|m| m.id == antigravity::GOOGLE);
+                }
                 let can_load = r["agentCapabilities"]["loadSession"] == true;
                 match self.o.resume.clone() {
                     Some(id) if can_load => {
@@ -119,10 +147,16 @@ impl AcpLink {
             Asked::Load => {
                 self.replaying = false;
                 let id = self.o.resume.clone().unwrap_or_default();
-                self.started(id)
+                self.started(id, r)
+            }
+            Asked::Set => {
+                if r["configOptions"].is_array() {
+                    self.options = r["configOptions"].clone();
+                }
+                self.set_next()
             }
             Asked::New => match r["sessionId"].as_str() {
-                Some(id) => self.started(id.to_string()),
+                Some(id) => self.started(id.to_string(), r),
                 None => Step::event(Event::Failed(
                     "The agent did not start a conversation.".into(),
                 )),
@@ -137,11 +171,47 @@ impl AcpLink {
         }
     }
 
-    fn started(&mut self, id: String) -> Step {
+    fn started(&mut self, id: String, r: &Value) -> Step {
         self.session = Some(id.clone());
+        if self.antigravity {
+            self.options = r["configOptions"].clone();
+            self.to_set = Setting::ALL.to_vec();
+        }
+        let mut step = self.set_next();
+        step.events.insert(0, Event::Session(id));
+        step
+    }
+
+    /// The next setting that is not as it should be; ready when there is none.
+    fn set_next(&mut self) -> Step {
+        while !self.to_set.is_empty() {
+            let setting = self.to_set.remove(0);
+            let chosen = match setting {
+                Setting::Model => self.o.model.as_deref(),
+                Setting::Effort => self.o.effort.as_deref(),
+                Setting::Mode => None,
+            };
+            if let Some(mut p) = setting.change(&self.options, chosen) {
+                p["sessionId"] = json!(self.session);
+                return Step::send(self.request(Asked::Set, "session/set_config_option", p));
+            }
+        }
+        let model = antigravity::model_name(&self.options).filter(|_| self.antigravity);
         Step {
             send: Vec::new(),
-            events: vec![Event::Session(id), Event::Ready],
+            events: model
+                .map(Event::Model)
+                .into_iter()
+                .chain([Event::Ready])
+                .collect(),
+        }
+    }
+
+    /// OVS's tool a call is of, and what it is given.
+    fn ovs_tool_of<'a>(&self, call: &'a Value) -> Option<(String, &'a Value)> {
+        match self.antigravity {
+            true => antigravity::own_tool(call).map(|(t, input)| (t.to_string(), input)),
+            false => ovs_tool_of(call).map(|t| (t, &call["rawInput"])),
         }
     }
 
@@ -157,9 +227,12 @@ impl AcpLink {
             "tool_call" | "tool_call_update" => s(&u["toolCallId"]).map(|id| {
                 // What some agents add about a subagent and its steps.
                 let more = &u["_meta"]["claudeCode"];
+                let own = antigravity::own_tool(u).filter(|_| self.antigravity);
                 Event::Tool(ToolStep {
                     id,
-                    title: s(&u["title"]),
+                    title: own
+                        .map(|(t, _)| format!("mcp__ovs__{t}"))
+                        .or_else(|| s(&u["title"])),
                     name: s(&more["toolName"]),
                     kind: s(&u["kind"]),
                     status: s(&u["status"]),
@@ -191,13 +264,20 @@ impl AcpLink {
         let title = call["title"]
             .as_str()
             .unwrap_or("The agent asks for permission");
-        let tool = ovs_tool_of(call);
+        let (title, ovs_tool) = match self.ovs_tool_of(call) {
+            Some((tool, input)) if self.antigravity => {
+                let name = format!("mcp__ovs__{tool}");
+                (ask_title(&name, Some(&tool), input), true)
+            }
+            Some((tool, input)) => (ask_title(title, Some(&tool), input), true),
+            None => (ask_title(title, None, &Value::Null), false),
+        };
         self.next += 1;
         let ask = Ask {
             id: self.next,
-            title: ask_title(title, tool.as_deref(), &call["rawInput"]),
+            title,
             options: options.clone(),
-            ovs_tool: tool.is_some(),
+            ovs_tool,
         };
         self.questions.insert(self.next, (id.clone(), options));
         Step::event(Event::Ask(ask))

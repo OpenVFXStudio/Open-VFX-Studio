@@ -1,5 +1,6 @@
-//! `GET /api/chat/programs`: the Claude Code and Codex on this computer, whether they are signed in and who pays, for the
-//! window to show before the first message.
+//! `GET /api/chat/programs`: the Claude Code, Codex and Antigravity on this computer, whether they are signed in and who
+//! pays, for the window to show before the first message.
+use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::lines::JsonLines;
 use super::program::{Maker, Problem, Program, Reason, Source};
-use super::{ModelChoice, claude, codex};
+use super::{ModelChoice, antigravity, claude, codex};
 use crate::chat::ChatDeps;
 use crate::process::{Ended, SpawnSpec, Spawner, Stream, run_to_end, spawn_with};
 use crate::settings::{ClaudeAuth, Settings};
@@ -45,14 +46,20 @@ pub struct ProgramState {
 pub struct ProgramStates {
     pub claude: ProgramState,
     pub codex: ProgramState,
+    pub antigravity: ProgramState,
 }
 
 pub async fn programs(deps: &ChatDeps, settings: &Settings) -> ProgramStates {
-    let (claude, codex) = tokio::join!(
+    let (claude, codex, antigravity) = tokio::join!(
         state(deps, Maker::Claude, settings),
-        state(deps, Maker::Codex, settings)
+        state(deps, Maker::Codex, settings),
+        state(deps, Maker::Antigravity, settings)
     );
-    ProgramStates { claude, codex }
+    ProgramStates {
+        claude,
+        codex,
+        antigravity,
+    }
 }
 
 async fn state(deps: &ChatDeps, maker: Maker, settings: &Settings) -> ProgramState {
@@ -84,16 +91,20 @@ async fn state(deps: &ChatDeps, maker: Maker, settings: &Settings) -> ProgramSta
     s.source = Some(program.source);
     let secrets = deps.secrets.clone();
     let provider = match maker {
-        Maker::Claude => "anthropic",
-        Maker::Codex => "openai",
+        Maker::Claude => Some("anthropic"),
+        Maker::Codex => Some("openai"),
+        // OVS keeps no key for it.
+        Maker::Antigravity => None,
     };
-    let stored = tokio::task::spawn_blocking(move || secrets.get(provider).is_some())
-        .await
-        .unwrap_or(false);
+    let stored =
+        tokio::task::spawn_blocking(move || provider.is_some_and(|p| secrets.get(p).is_some()))
+            .await
+            .unwrap_or(false);
     // The key OVS would pass decides; the program's own sign-in does not count then.
     let by_key = match maker {
         Maker::Claude => settings.claude_auth == ClaudeAuth::ApiKey,
         Maker::Codex => stored,
+        Maker::Antigravity => false,
     };
     if by_key {
         s.sign_in = match stored {
@@ -131,9 +142,14 @@ async fn ask_models(
     .await
     .ok()?;
     let program = program?;
+    if maker == Maker::Antigravity {
+        let (args, env) = (&["models"], antigravity::env());
+        let (code, said) = run(&deps.spawner, program, args, env, &deps.home).await?;
+        return (code == Some(0)).then(|| antigravity::models(&said));
+    }
     let (args, (set, lose)) = match maker {
         Maker::Claude => (claude::asking_args(), claude::env(key.as_deref())),
-        Maker::Codex => (codex::args(&deps.home), codex::env(None)),
+        _ => (codex::args(&deps.home), codex::env(None)),
     };
     let mut spec = SpawnSpec::new(program.path.clone())
         .args(args)
@@ -149,7 +165,7 @@ async fn ask_models(
     let first = match maker {
         Maker::Claude => json!({ "type": "control_request", "request_id": "ovs-1",
             "request": { "subtype": "initialize" } }),
-        Maker::Codex => codex::initialize(1),
+        _ => codex::initialize(1),
     };
     to.write_all(format!("{first}\n").as_bytes()).await.ok()?;
     to.flush().await.ok()?;
@@ -189,10 +205,30 @@ async fn own_sign_in(
     program: Program,
     home: &Path,
 ) -> (SignInState, Option<&'static str>) {
-    let (args, (set, lose)): (&[&str], _) = match maker {
+    let (args, env): (&[&str], _) = match maker {
         Maker::Claude => (&["auth", "status"], claude::env(None)),
         Maker::Codex => (&["login", "status"], codex::env(None)),
+        Maker::Antigravity => (&["login", "--status"], antigravity::env()),
     };
+    let Some((code, said)) = run(spawner, program, args, env, home).await else {
+        return (SignInState::Unknown, None);
+    };
+    match maker {
+        Maker::Claude => claude_sign_in(&said),
+        Maker::Codex => codex_sign_in(code == Some(0), &said),
+        Maker::Antigravity => antigravity::sign_in(code, &said),
+    }
+}
+
+/// Runs one of the program's commands to its end: how it ended and what it printed. `None`: it did not start, or not end in
+/// [`WAIT`].
+async fn run(
+    spawner: &Arc<dyn Spawner>,
+    program: Program,
+    args: &[&str],
+    (set, lose): (Vec<(OsString, OsString)>, Vec<OsString>),
+    home: &Path,
+) -> Option<(Option<i32>, String)> {
     let mut spec = SpawnSpec::new(program.path.clone())
         .args(args.iter().copied())
         .cwd(home);
@@ -200,9 +236,7 @@ async fn own_sign_in(
     spec.env_remove = lose;
     let started = spawn_with(spawner.clone(), spec).await;
     drop(program);
-    let Ok(sp) = started else {
-        return (SignInState::Unknown, None);
-    };
+    let sp = started.ok()?;
     let kill = CancellationToken::new();
     let timer = kill.clone();
     let alarm = tokio::spawn(async move {
@@ -222,12 +256,9 @@ async fn own_sign_in(
     })
     .await;
     alarm.abort();
-    let Ok(Ended::Exited(code)) = ended else {
-        return (SignInState::Unknown, None);
-    };
-    match maker {
-        Maker::Claude => claude_sign_in(&out),
-        Maker::Codex => codex_sign_in(code == Some(0), &format!("{out}{err}")),
+    match ended {
+        Ok(Ended::Exited(code)) => Some((code, out + &err)),
+        _ => None,
     }
 }
 

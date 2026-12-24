@@ -118,6 +118,17 @@ fn the_newest_copy_in_the_desktop_app_comes_first_by_number_not_by_letter() {
     assert_eq!(programs(Maker::Claude, &pc.places()), vec![new, old, older]);
 }
 
+/// Where Google's installer puts it on Windows; on a Mac it is `~/.local/bin`, looked in for all. The desktop app has no
+/// such program.
+#[test]
+fn antigravity_is_found_where_its_installer_puts_it() {
+    let pc = Pc::new();
+    let own = pc.exe("local/agy/bin/agy");
+    let home = pc.exe("home/.local/bin/agy");
+    pc.exe("local/Programs/antigravity/resources/bin/language_server");
+    assert_eq!(programs(Maker::Antigravity, &pc.places()), vec![home, own]);
+}
+
 #[test]
 fn codex_is_found_in_the_store_app() {
     let pc = Pc::new();
@@ -425,6 +436,9 @@ fn versions_are_read_from_what_the_programs_print() {
 /// Who has no program yet is sent to the maker's app, which needs no terminal; who has one to mend, to the page about it.
 #[test]
 fn who_has_no_program_is_sent_to_the_app() {
+    // Antigravity's app holds no program to use: the page on installing that is the only one.
+    let page = Maker::Antigravity.install_url();
+    assert_eq!(Problem::Missing.page(Maker::Antigravity), page);
     for maker in [Maker::Claude, Maker::Codex] {
         assert_ne!(maker.app_url(), maker.install_url());
         assert_eq!(Problem::Missing.page(maker), maker.app_url());
@@ -442,7 +456,7 @@ fn who_has_no_program_is_sent_to_the_app() {
 
 #[test]
 fn every_problem_says_what_to_do() {
-    for maker in [Maker::Claude, Maker::Codex] {
+    for maker in [Maker::Claude, Maker::Codex, Maker::Antigravity] {
         let missing = Problem::Missing.sentence(maker);
         assert!(missing.contains(maker.app_url()), "{missing}");
         assert!(missing.contains(maker.label()), "{missing}");
@@ -462,7 +476,7 @@ fn every_problem_says_what_to_do() {
 #[ignore = "needs the makers' programs"]
 fn what_this_computer_has() {
     use ovs_core::agent_link::program::{Installed, Programs};
-    for maker in [Maker::Claude, Maker::Codex] {
+    for maker in [Maker::Claude, Maker::Codex, Maker::Antigravity] {
         for c in candidates(maker, &Places::here(maker)) {
             let program = c.program.as_deref();
             let by = program.map(|p| ovs_signature::check(p).map(|c| c.publisher.clone()));

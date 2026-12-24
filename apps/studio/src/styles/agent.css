@@ -233,7 +233,7 @@ svg.agent-logo {
 }
 .agent-which {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
   min-width: 0;
@@ -277,11 +277,6 @@ svg.agent-logo {
   height: 1px;
   margin: 0;
   opacity: 0;
-}
-.agent-option-note {
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  font-weight: 400;
 }
 .agent-row {
   display: grid;

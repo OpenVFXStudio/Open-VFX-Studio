@@ -21,6 +21,8 @@ use tokio_util::sync::CancellationToken;
 pub enum Who {
     Claude,
     Codex,
+    /// Google's program: the Agent Client Protocol, started by `agy acp`.
+    Antigravity,
     Other,
 }
 
@@ -29,6 +31,7 @@ impl Who {
         match self {
             Who::Claude => AgentChoice::Claude,
             Who::Codex => AgentChoice::Codex,
+            Who::Antigravity => AgentChoice::Antigravity,
             Who::Other => AgentChoice::Custom,
         }
     }
@@ -41,22 +44,26 @@ impl Who {
         }
     }
 
+    pub fn speaks_acp(self) -> bool {
+        matches!(self, Who::Other | Who::Antigravity)
+    }
+
     /// The answers' ids in the window's question.
     pub fn no(self) -> &'static str {
         match self {
-            Who::Other => "reject",
+            Who::Other | Who::Antigravity => "reject",
             _ => "reject_once",
         }
     }
     pub fn once(self) -> &'static str {
         match self {
-            Who::Other => "allow",
+            Who::Other | Who::Antigravity => "allow",
             _ => "allow_once",
         }
     }
     pub fn always(self) -> &'static str {
         match self {
-            Who::Other => "always",
+            Who::Other | Who::Antigravity => "always",
             _ => "allow_always",
         }
     }
@@ -125,6 +132,8 @@ pub struct FakeAgent {
     pub auth_methods: Mutex<Value>,
     /// What it says of its models: Codex's answer to `model/list`, Claude Code's `models`.
     pub models: Mutex<Value>,
+    /// The `configOptions` of an agent of the Agent Client Protocol: what can be chosen of it, as it is now.
+    pub options: Mutex<Value>,
     /// Steps for each turn, in order (a turn with no script just ends).
     pub turns: Mutex<VecDeque<Vec<Step>>>,
     /// Every message the client sent, in order, across processes.
@@ -155,6 +164,7 @@ impl FakeAgent {
             load_fails: AtomicBool::new(false),
             auth_methods: Mutex::new(json!([{ "id": "own", "name": "Its own" }])),
             models: Mutex::default(),
+            options: Mutex::new(Value::Null),
             turns: Mutex::default(),
             received: Mutex::default(),
             answers: Mutex::default(),
@@ -234,7 +244,7 @@ struct Conn {
 
 impl Conn {
     async fn send(&self, mut v: Value) {
-        if self.who == Who::Other {
+        if self.who.speaks_acp() {
             v["jsonrpc"] = json!("2.0");
         }
         write(&self.out, &v.to_string()).await;
@@ -267,7 +277,7 @@ impl Conn {
     }
 
     async fn chunk(&self, t: &str) {
-        if self.who == Who::Other {
+        if self.who.speaks_acp() {
             return self
                 .update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": t } }))
                 .await;
@@ -342,7 +352,7 @@ impl Conn {
                 self.notify("item/started", json!({ "item": { "type": "dynamicToolCall", "id": id, "tool": title, "status": "inProgress" } }))
                     .await;
             }
-            Who::Other => {
+            Who::Other | Who::Antigravity => {
                 self.update(json!({ "sessionUpdate": "tool_call", "toolCallId": id, "title": title, "kind": "edit", "status": "in_progress" }))
                     .await;
             }
@@ -368,7 +378,7 @@ impl Conn {
                 self.notify("item/completed", json!({ "item": { "type": "dynamicToolCall", "id": id, "tool": title, "status": status } }))
                     .await;
             }
-            Who::Other => {
+            Who::Other | Who::Antigravity => {
                 self.update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "status": status }))
                     .await;
             }
@@ -406,8 +416,13 @@ impl Conn {
                 json!({ "id": number, "method": "item/commandExecution/requestApproval", "params": {
                     "threadId": session, "turnId": turn, "itemId": "c1", "command": command } })
             }
-            (Who::Other, _) => {
+            (Who::Other | Who::Antigravity, _) => {
                 let call = match ovs {
+                    // As `agy acp` 1.6.4 asks.
+                    Some(t) if self.who == Who::Antigravity => {
+                        json!({ "toolCallId": "u1", "name": "call_mcp_tool", "kind": "execute", "title": format!("MCP Tool {t}"),
+                            "rawInput": { "Arguments": input, "ServerName": "ovs_app", "ToolName": t } })
+                    }
                     Some(t) => {
                         json!({ "toolCallId": "u1", "title": format!("MCP {t} on ovs"), "rawInput": input })
                     }
@@ -439,7 +454,8 @@ impl Conn {
                 r if r["action"] == "accept" => "once",
                 _ => "no",
             },
-            Who::Other => match answer["result"]["outcome"]["optionId"].as_str() {
+            Who::Other | Who::Antigravity => match answer["result"]["outcome"]["optionId"].as_str()
+            {
                 Some("allow") => "once",
                 Some("always") => "always",
                 _ => "no",
@@ -474,7 +490,7 @@ impl Conn {
                         )
                         .await;
                     }
-                    Who::Other => {
+                    Who::Other | Who::Antigravity => {
                         self.update(json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text", "text": t } }))
                             .await;
                     }
@@ -556,7 +572,7 @@ impl Conn {
                 )
                 .await;
             }
-            Who::Other => {
+            Who::Other | Who::Antigravity => {
                 let m = match error {
                     Some((why, auth)) => {
                         json!({ "id": id, "error": { "code": if auth { -32000 } else { -32603 }, "message": why } })
@@ -756,11 +772,12 @@ impl Conn {
             let ovs = &p["mcpServers"][0];
             let env = ovs["env"].as_array().into_iter().flatten();
             Start {
-                who: Who::Other,
+                who: self.who,
                 resume,
                 cwd: PathBuf::from(p["cwd"].as_str().unwrap_or("")),
-                guide: p["_meta"]["systemPrompt"]["append"]
+                guide: p["_meta"]["antigravity"]["systemPrompt"]["append"]
                     .as_str()
+                    .or_else(|| p["_meta"]["systemPrompt"]["append"].as_str())
                     .unwrap_or("")
                     .to_string(),
                 command: ovs["command"].as_str().unwrap_or("").to_string(),
@@ -794,7 +811,9 @@ impl Conn {
             Some("session/new") => {
                 self.agent.starts.lock().unwrap().push(start(None));
                 let s = self.new_session();
-                self.result(id, json!({ "sessionId": s })).await;
+                let options = self.agent.options.lock().unwrap().clone();
+                self.result(id, json!({ "sessionId": s, "configOptions": options }))
+                    .await;
             }
             Some("session/load") => {
                 let old = p["sessionId"].as_str().unwrap_or("").to_string();
@@ -810,7 +829,24 @@ impl Conn {
                 // An agent shows the old conversation again while loading it.
                 self.update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "old reply" } }))
                     .await;
-                self.result(id, json!({})).await;
+                let options = self.agent.options.lock().unwrap().clone();
+                self.result(id, json!({ "configOptions": options })).await;
+            }
+            Some("session/set_config_option") => {
+                let all = {
+                    let mut all = self.agent.options.lock().unwrap();
+                    let known = all.as_array_mut().into_iter().flatten().find(|o| {
+                        o["id"] == p["configId"]
+                            && o["options"]
+                                .as_array()
+                                .is_some_and(|v| v.iter().any(|x| x["value"] == p["value"]))
+                    });
+                    if let Some(o) = known {
+                        o["currentValue"] = p["value"].clone();
+                    }
+                    all.clone()
+                };
+                self.result(id, json!({ "configOptions": all })).await;
             }
             Some("session/prompt") => {
                 self.asked_for(&p["prompt"]);
@@ -860,7 +896,7 @@ async fn serve(conn: Arc<Conn>, input: DuplexStream, start: Start) {
         match conn.who {
             Who::Claude => conn.claude(&m, &start).await,
             Who::Codex => conn.codex(&m).await,
-            Who::Other => conn.other(&m).await,
+            Who::Other | Who::Antigravity => conn.other(&m).await,
         }
         if conn.dead.is_cancelled() {
             break;
@@ -922,6 +958,8 @@ impl Spawner for FakeAgentSpawner {
             Who::Claude
         } else if args.last().is_some_and(|a| a == "app-server") {
             Who::Codex
+        } else if args == ["acp"] {
+            Who::Antigravity
         } else if spec.stdin_piped {
             Who::Other
         } else {
@@ -935,13 +973,21 @@ impl Spawner for FakeAgentSpawner {
                 }
                 "login status" if out => "Not logged in".into(),
                 "login status" => "Logged in using ChatGPT".into(),
+                "login --status" if out => "Not signed in.".into(),
+                "login --status" => "Signed in as someone@example.com (Google OAuth).".into(),
+                "models" => agent.models.lock().unwrap().as_str().unwrap_or("").into(),
                 _ => String::new(),
             };
             let login = args.len() > 1 && args[1] == "login";
             let a = agent.clone();
             let (err, mut err_out) = tokio::io::duplex(1 << 16);
             tokio::spawn(async move {
-                let ok = !login || a.log_in().await;
+                let asked = args.join(" ") == "login --status";
+                let ok = if asked {
+                    !out
+                } else {
+                    !login || a.log_in().await
+                };
                 if !ok {
                     let _ = err_out.write_all(b"The sign-in was refused.\n").await;
                 }
@@ -1032,12 +1078,14 @@ pub struct FakePrograms(Mutex<HashMap<&'static str, Result<(), Problem>>>);
 
 pub const CLAUDE_EXE: &str = "C:/프로그램 모음/claude.exe";
 pub const CODEX_EXE: &str = "C:/프로그램 모음/codex.exe";
+pub const ANTIGRAVITY_EXE: &str = "C:/프로그램 모음/agy.exe";
 
 impl FakePrograms {
-    pub fn both() -> Arc<FakePrograms> {
+    pub fn all() -> Arc<FakePrograms> {
         let p = FakePrograms::default();
         p.set(Maker::Claude, Ok(()));
         p.set(Maker::Codex, Ok(()));
+        p.set(Maker::Antigravity, Ok(()));
         Arc::new(p)
     }
 
@@ -1055,6 +1103,7 @@ impl Programs for FakePrograms {
                 path: PathBuf::from(match maker {
                     Maker::Claude => CLAUDE_EXE,
                     Maker::Codex => CODEX_EXE,
+                    Maker::Antigravity => ANTIGRAVITY_EXE,
                 }),
                 version: "9.8.7".into(),
                 source: Source::Installed,

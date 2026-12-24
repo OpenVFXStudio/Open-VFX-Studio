@@ -1,5 +1,6 @@
 // The agent window's list of conversations (spec: 2026-12-08-agent-conversations-design.md): the open project's (or the
 // welcome screen's), newest used first. Picking one opens it; each can be deleted (after a confirm).
+import { PROGRAM_NAME, type ProgramAgent } from '../chat'
 import type { KeyboardEvent } from 'react'
 import { deleteConversation, openConversation } from '../conversations'
 import type { Messages } from '../i18n/en'
@@ -22,7 +23,7 @@ export function relativeWhen(iso: string, now: Date, m: Messages): string {
 
 /** Agent names are names, never translated (DESIGN.md §2). */
 export const agentLabel = (agent: string | null, m: Messages): string =>
-  agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : agent ? m.conversations.otherAgent : ''
+  !agent ? '' : Object.hasOwn(PROGRAM_NAME, agent) ? PROGRAM_NAME[agent as ProgramAgent] : m.conversations.otherAgent
 
 /** The core's title before any message is English: the studio says it in the user's language. */
 const titleOf = (title: string, m: Messages) => (!title || title === 'New conversation' ? m.conversations.untitled : title)
