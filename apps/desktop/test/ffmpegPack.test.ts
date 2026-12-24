@@ -66,6 +66,20 @@ describe('packing ffmpeg', () => {
     expect(() => pack()).toThrow(/Build ffmpeg first/)
   })
 
+  // GitHub hands files from one machine to the next without their modes: 0.2.0's first release build stopped there on the Mac.
+  it('on a Mac the two programs may be run, before the first one is', () => {
+    const mac = ['bin/ffmpeg', 'bin/ffprobe', 'LICENSE.txt', 'NOTICES.txt']
+    const from = path.join(root, '.cache', 'ffmpeg', 'darwin-arm64')
+    mkdirSync(path.join(from, 'bin'), { recursive: true })
+    for (const f of mac) writeFileSync(path.join(from, f), f)
+    manifest({ platform: 'darwin-arm64', files: hashes(mac) }, from)
+    const done: string[] = []
+    const chmod = (f: string, mode: number) => void done.push(`${path.basename(f)} ${mode.toString(8)}`)
+    const to = packFfmpeg({ root, desktop, platform: 'darwin-arm64', env: {}, chmod, version: (exe: string) => (done.push(`run ${path.basename(exe)}`), good()) })
+    expect(done).toEqual(['ffmpeg 755', 'ffprobe 755', 'run ffmpeg'])
+    expect(existsSync(path.join(to, 'bin', 'ffprobe'))).toBe(true)
+  })
+
   it('never copies from or to outside the folder', () => {
     manifest({ files: hashes([...FILES, '../../ovs.exe']) })
     expect(() => pack()).toThrow(/outside its folder/)

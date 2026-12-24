@@ -7,7 +7,7 @@
 // installer never goes out without ffmpeg or with another one.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 
 /** What every build must have. */
@@ -57,7 +57,7 @@ export function checkVersion(text, build) {
 const runVersion = (exe) => execFileSync(exe, ['-hide_banner', '-version'], { encoding: 'utf8' })
 
 /** Copies the checked files to `<desktop>/build/ffmpeg` (emptied first) and checks the copies: electron-builder packs those. */
-export function packFfmpeg({ root, desktop, platform, env = process.env, args = [], version = runVersion }) {
+export function packFfmpeg({ root, desktop, platform, env = process.env, args = [], version = runVersion, chmod = chmodSync }) {
   const other = standIn(env, args)
   const from = other ?? path.join(root, '.cache', 'ffmpeg', platform)
   if (!existsSync(path.join(from, 'manifest.json'))) throw new Error(`ffmpeg is not ready to pack: ${path.join(from, 'manifest.json')} is missing. Build ffmpeg first.`)
@@ -78,6 +78,8 @@ export function packFfmpeg({ root, desktop, platform, env = process.env, args = 
     copyFileSync(path.join(from, f), path.join(to, f))
   }
   checkFiles(to, m.files)
+  // The build comes from another job of the release, and GitHub's artifacts do not keep that a file may be run.
+  if (!platform.startsWith('win32')) for (const f of required(platform).filter((x) => x.startsWith('bin/'))) chmod(path.join(to, f), 0o755)
   checkVersion(version(path.join(to, required(platform)[0])), m.build)
   return to
 }
