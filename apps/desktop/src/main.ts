@@ -800,6 +800,8 @@ app.on('before-quit', (e) => {
 app.on('window-all-closed', () => app.quit())
 // Electron's quit exits 0 whatever process.exitCode says: a failed smoke exits with its code (the core has stopped).
 app.on('will-quit', () => {
+  // A dialog without a window holds Electron's own end up: the app stayed, unseen. Nothing of OVS runs here yet.
+  if (passing) process.kill(process.pid, 'SIGKILL')
   if (smoke && process.exitCode) app.exit(Number(process.exitCode))
 })
 

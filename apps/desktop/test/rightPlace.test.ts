@@ -105,4 +105,8 @@ describe('main.ts', () => {
     expect(main).toMatch(/\.then\(passing \? settle : boot\)/)
     expect(main.match(/writeAppFile\(/g)).toHaveLength(1)
   })
+
+  it('a quit from outside (macOS shuts down) ends it although its question stands: left over without a window, the next start would only wake that one', () => {
+    expect(main).toMatch(/if \(passing\) process\.kill\(process\.pid, 'SIGKILL'\)/)
+  })
 })
