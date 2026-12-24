@@ -20,7 +20,7 @@
     "linux-nvidia": "works",
     "windows-amd": "unsupported",
     "linux-amd": "untested",
-    "mac": "untested"
+    "mac": "works"
   },
   "python": {
     "torch": true,

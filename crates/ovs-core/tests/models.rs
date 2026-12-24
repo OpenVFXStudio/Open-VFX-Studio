@@ -1378,6 +1378,37 @@ fn shipped_recipes_say_what_their_files_weigh() {
     }
 }
 
+/// What the models OVS ships need on a Mac: each did its work on an M1 Pro with its GPU memory held to this much
+/// (2026-12-24). Z-Image Turbo has not been run there.
+#[test]
+fn shipped_recipes_say_what_they_need_on_a_mac() {
+    let mut said: Vec<_> = ovs_core::models::recipe::load_recipes(&repo_root().join("recipes"))
+        .0
+        .into_iter()
+        .map(|r| (r.vram_on("mac"), r.platforms["mac"].clone(), r.id))
+        .collect();
+    said.sort_by(|a, b| a.2.cmp(&b.2));
+    let said: Vec<_> = said
+        .iter()
+        .map(|(gb, runs, id)| (id.as_str(), *gb, runs.as_str()))
+        .collect();
+    let turbo = said.iter().find(|r| r.0 == "z-image-turbo").unwrap();
+    assert_eq!(turbo.2, "untested");
+    assert_eq!(
+        said[..said.len() - 1],
+        [
+            ("big-lama", 6.0, "works"),
+            ("birefnet", 6.0, "works"),
+            ("depth-anything-v2-small", 2.0, "works"),
+            ("dwpose", 1.0, "works"),
+            ("grounding-dino-tiny", 3.0, "works"),
+            ("sam2-hiera-large", 6.0, "works"),
+            ("vitpose", 2.0, "works"),
+            ("whisper-turbo", 7.0, "works"),
+        ]
+    );
+}
+
 /// BiRefNet on a Mac needs more than its 4 GB (measured 2026-12-24: half precision ran in 6 GB, not in 5): the card, its
 /// reasons, the list agents read and `fit` all say so, and a Mac with 8 GB is told that it does not fit.
 #[tokio::test]
