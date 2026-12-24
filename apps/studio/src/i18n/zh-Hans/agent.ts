@@ -218,6 +218,7 @@ export const agent: Pick<Messages, Agent> = {
     options: '智能体设置',
     choice: '对话使用的智能体',
     anotherAgent: '其他智能体',
+    otherAgent: '其他',
     pays: { plan: '你的 Claude 套餐', key: '你的 API 密钥', codexPlan: '你的 ChatGPT 套餐', codexKey: '你的 API 密钥', google: '你的 Google 账号' },
     lacks: { key: '需要密钥', command: '需要命令' },
     problem: {

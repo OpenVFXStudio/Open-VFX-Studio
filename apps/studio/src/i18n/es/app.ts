@@ -249,6 +249,7 @@ export const appEs = {
     options: 'Ajustes del agente',
     choice: 'Agente del chat',
     anotherAgent: 'Otro agente',
+    otherAgent: 'Otro',
     pays: { plan: 'tu plan de Claude', key: 'tu clave de API', codexPlan: 'tu plan de ChatGPT', codexKey: 'tu clave de API', google: 'tu cuenta de Google' },
     lacks: { key: 'Falta la clave', command: 'Falta el comando' },
     problem: {

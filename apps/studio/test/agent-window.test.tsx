@@ -209,14 +209,14 @@ describe('Chat here: one line says the agent, its model and its state', () => {
     vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok(programs) : fetchNow(url, init)))
     await openSettings()
     const tiles = () => screen.getAllByRole('radio').slice(0, 4).map((r) => r.closest('label')!.textContent)
-    const plain = ['Claude Code', 'Codex', 'Antigravity', 'Another agent']
+    const plain = ['Claude Code', 'Codex', 'Antigravity', 'Other']
     const needs = () => screen.queryByTestId('agent-needs')?.textContent
     await waitFor(() => expect(needs()).toBe('Sign-in needed'))
     expect(tiles()).toEqual(plain)
     fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
     await waitFor(() => expect(needs()).toBe('Not installed'))
     expect(tiles()).toEqual(plain)
-    fireEvent.click(screen.getByRole('radio', { name: 'Another agent' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Other' }))
     await waitFor(() => expect(needs()).toBeUndefined())
   })
 
@@ -227,7 +227,7 @@ describe('Chat here: one line says the agent, its model and its state', () => {
     vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok({ antigravity: { state: 'ready', signIn: 'signedIn' } }) : fetchNow(url, init)))
     await openSettings()
     const group = screen.getByRole('group', { name: en.agentWindow.choice })
-    expect(within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'Another agent'])
+    expect(within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'Other'])
     fireEvent.click(within(group).getByRole('radio', { name: 'Antigravity' }))
     await waitFor(() => expect(puts()).toEqual([{ agent: 'antigravity' }]))
     const list = (of: string) => screen.getByRole('combobox', { name: of }) as HTMLSelectElement
@@ -257,7 +257,7 @@ describe('Chat here: one line says the agent, its model and its state', () => {
     await openSettings()
     const group = screen.getByRole('group', { name: en.agentWindow.choice })
     expect(within(group).getByRole('radio', { name: 'Claude Code' })).toBeTruthy()
-    expect(within(group).getByRole('radio', { name: 'Another agent' })).toBeTruthy()
+    expect(within(group).getByRole('radio', { name: 'Other' })).toBeTruthy()
     expect(within(group).getByRole('radio', { name: 'Codex' })).toBeTruthy()
     fireEvent.click(screen.getByRole('radio', { name: 'API key' }))
     await waitFor(() => expect(puts()).toEqual([{ claudeAuth: 'apiKey' }]))
@@ -437,7 +437,7 @@ describe('Chat here: one line says the agent, its model and its state', () => {
   it('changing the agent while it works asks first', async () => {
     useStudio.setState({ chat: { status: status({ state: 'working' }), entries: [] } })
     await openSettings()
-    fireEvent.click(screen.getByRole('radio', { name: 'Another agent' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Other' }))
     await waitFor(() => expect(useStudio.getState().confirm?.ok).toBe(en.agentWindow.stopAndChange))
     expect(puts()).toEqual([])
     await act(async () => useStudio.getState().confirm!.resolve(false))
@@ -598,7 +598,7 @@ describe('The model of the agent here', () => {
     await opened()
     await waitFor(() => expect(usePrograms.getState().programs?.claude?.state).toBe('missing'))
     expect(asked()).toEqual([])
-    fireEvent.click(screen.getByRole('radio', { name: 'Another agent' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Other' }))
     await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull())
     expect(asked()).toEqual([])
   })

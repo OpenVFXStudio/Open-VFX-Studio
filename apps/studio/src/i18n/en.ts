@@ -1973,6 +1973,8 @@ export const en = {
     options: 'Agent settings',
     choice: 'Agent for the chat',
     anotherAgent: 'Another agent',
+    /** The same in the row of agents, where all names are one line high. */
+    otherAgent: 'Other',
     pays: { plan: 'your Claude plan', key: 'your API key', codexPlan: 'your ChatGPT plan', codexKey: 'your API key', google: 'your Google account' },
     lacks: { key: 'Needs a key', command: 'Needs a command' },
     /** The agent's own program cannot be used as it is: OVS runs the one the person installed, and only when it is the

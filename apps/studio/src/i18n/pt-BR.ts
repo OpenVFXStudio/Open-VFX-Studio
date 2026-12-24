@@ -1845,6 +1845,7 @@ export const ptBR: Messages = {
     options: 'Configurações do agente',
     choice: 'Agente da conversa',
     anotherAgent: 'Outro agente',
+    otherAgent: 'Outro',
     pays: { plan: 'seu plano do Claude', key: 'sua chave de API', codexPlan: 'seu plano do ChatGPT', codexKey: 'sua chave de API', google: 'sua conta do Google' },
     lacks: { key: 'Falta a chave', command: 'Falta o comando' },
     problem: {

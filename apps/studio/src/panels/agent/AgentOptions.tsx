@@ -48,7 +48,7 @@ export function AgentOptions() {
           <label key={a} className="agent-option" data-chosen={settings.agent === a || undefined}>
             <input type="radio" name={`${id}-agent`} checked={settings.agent === a} onChange={() => void change({ agent: a })} />
             <AgentLogo of={a} />
-            <span>{a === 'custom' ? m.agentWindow.anotherAgent : PROGRAM_NAME[a]}</span>
+            <span>{a === 'custom' ? m.agentWindow.otherAgent : PROGRAM_NAME[a]}</span>
           </label>
         ))}
       </fieldset>

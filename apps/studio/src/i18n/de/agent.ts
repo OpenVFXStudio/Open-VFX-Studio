@@ -273,6 +273,7 @@ export const agent: Agent = {
     options: 'Agent einrichten',
     choice: 'Agent für den Chat',
     anotherAgent: 'Anderer Agent',
+    otherAgent: 'Andere',
     pays: { plan: 'Ihr Claude-Abo', key: 'Ihr API-Schlüssel', codexPlan: 'Ihr ChatGPT-Abo', codexKey: 'Ihr API-Schlüssel', google: 'Ihr Google-Konto' },
     lacks: { key: 'Braucht einen Schlüssel', command: 'Braucht einen Befehl' },
     problem: {

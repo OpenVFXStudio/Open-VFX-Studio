@@ -270,6 +270,7 @@ export const workJa: Pick<Messages, Part> = {
     options: 'エージェントの設定',
     choice: 'チャットのエージェント',
     anotherAgent: '別のエージェント',
+    otherAgent: 'その他',
     pays: { plan: 'Claude プラン', key: 'API キー', codexPlan: 'ChatGPT プラン', codexKey: 'API キー', google: 'Google アカウント' },
     lacks: { key: 'キーが必要', command: 'コマンドが必要' },
     problem: {

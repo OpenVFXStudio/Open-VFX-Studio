@@ -247,6 +247,7 @@ svg.agent-logo {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 12px 6px 10px;
   background: var(--btn-bg);

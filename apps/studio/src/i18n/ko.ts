@@ -1853,6 +1853,7 @@ export const ko: Messages = {
     options: '에이전트 설정',
     choice: '대화할 에이전트',
     anotherAgent: '다른 에이전트',
+    otherAgent: '기타',
     pays: { plan: '내 Claude 요금제', key: '내 API 키', codexPlan: '내 ChatGPT 요금제', codexKey: '내 API 키', google: '내 Google 계정' },
     lacks: { key: '키 필요', command: '명령어 필요' },
     problem: {

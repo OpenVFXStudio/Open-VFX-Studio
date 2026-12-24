@@ -300,6 +300,7 @@ export const work: Pick<
     options: 'AI 代理設定',
     choice: '對話使用的 AI 代理',
     anotherAgent: '其他 AI 代理',
+    otherAgent: '其他',
     pays: { plan: '你的 Claude 方案', key: '你的 API 金鑰', codexPlan: '你的 ChatGPT 方案', codexKey: '你的 API 金鑰', google: '你的 Google 帳號' },
     lacks: { key: '需要金鑰', command: '需要指令' },
     problem: {

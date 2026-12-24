@@ -1858,6 +1858,7 @@ export const fr: Messages = {
     options: 'Réglages de l’agent',
     choice: 'Agent de la discussion',
     anotherAgent: 'Un autre agent',
+    otherAgent: 'Autre',
     pays: { plan: 'votre abonnement Claude', key: 'votre clé API', codexPlan: 'votre abonnement ChatGPT', codexKey: 'votre clé API', google: 'votre compte Google' },
     lacks: { key: 'Clé manquante', command: 'Commande manquante' },
     problem: {
