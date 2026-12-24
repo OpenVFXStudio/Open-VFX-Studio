@@ -49,7 +49,17 @@ describe('UsageMeters', () => {
     expect(meters[2]!.classList.contains('full')).toBe(false)
   })
 
-  it('without an NVIDIA GPU it shows CPU and RAM only', async () => {
+  it('a Mac’s GPU works in the RAM: how busy it is, and no meter for a memory it does not have', async () => {
+    usage = { cpu: { percent: 22 }, ram: { usedGb: 11, totalGb: 32 }, gpu: { name: 'Apple M1 Pro', percent: 91 } }
+    render(<UsageMeters />)
+    await settle()
+    const meters = screen.getAllByRole('meter')
+    expect(meters.map((x) => x.getAttribute('aria-label'))).toEqual(['CPU', 'RAM', 'GPU'])
+    expect(meters[2]!.getAttribute('aria-valuenow')).toBe('91')
+    expect(meters[2]!.getAttribute('title')).toBe('GPU: Apple M1 Pro, 91% busy')
+  })
+
+  it('without a GPU it can read, it shows CPU and RAM only', async () => {
     usage = { cpu: { percent: 50 }, ram: { usedGb: 8, totalGb: 16 }, gpu: null }
     render(<UsageMeters />)
     await settle()

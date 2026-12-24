@@ -66,7 +66,30 @@ pub async fn gpu_usage_with(spawner: Arc<dyn Spawner>) -> Option<GpuUsage> {
     }
 }
 
+/// The GPU's name and how busy it is (0–100), from `ioreg -r -d 1 -w 0 -c IOAccelerator`. `None` when it says no such thing.
+pub fn parse_mac_usage(out: &str) -> Option<(String, f64)> {
+    let after = |key: &str| Some(&out[out.find(key)? + key.len()..]);
+    let name = after("\"model\" = \"")?.split('"').next()?;
+    let percent = after("\"Device Utilization %\"=")?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?;
+    Some((name.to_string(), percent.parse().ok()?))
+}
+
+/// A Mac's GPU, from macOS's own `ioreg` (no administrator needed, some 50 ms). It works in the RAM, so there is no
+/// memory of its own to tell of. Blocking: call from `spawn_blocking`.
+#[cfg(target_os = "macos")]
+fn gpu_usage() -> Option<Value> {
+    let out = std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"])
+        .output()
+        .ok()?;
+    let (name, percent) = parse_mac_usage(&String::from_utf8_lossy(&out.stdout))?;
+    Some(json!({ "name": name, "percent": percent }))
+}
+
 /// The GPU's use from `nvidia-smi` (NVIDIA only for now). Blocking: call from `spawn_blocking`.
+#[cfg(not(target_os = "macos"))]
 fn gpu_usage() -> Option<GpuUsage> {
     let exe = crate::process::resolve_program("nvidia-smi".as_ref(), None, None).ok()?;
     let mut cmd = std::process::Command::new(exe);
@@ -91,7 +114,7 @@ fn system() -> Option<&'static Mutex<sysinfo::System>> {
         .as_ref()
 }
 
-/// CPU, RAM and GPU use now. Blocking (it may run `nvidia-smi`): call from `spawn_blocking`.
+/// CPU, RAM and GPU use now. Blocking (it may run `nvidia-smi` or `ioreg`): call from `spawn_blocking`.
 pub fn read() -> Value {
     let (cpu, used, total) = system().map_or((0.0, 0.0, 0.0), |m| {
         let mut s = m.lock().unwrap();

@@ -37,10 +37,17 @@ async fn usage_reports_cpu_ram_and_the_gpu_if_any() {
     assert!((0.0..=100.0).contains(&cpu), "{u}");
     assert!(u["ram"]["totalGb"].as_f64().unwrap() > 0.5, "{u}");
     assert!(u["ram"]["usedGb"].as_f64().unwrap() > 0.0, "{u}");
-    assert!(
-        u["gpu"].is_null() || u["gpu"]["vramTotalGb"].as_f64().unwrap() > 0.0,
-        "{u}"
-    );
+    let gpu = &u["gpu"];
+    if cfg!(target_os = "macos") {
+        // A Mac's GPU works in the RAM: there is no memory of its own to tell of. A Mac without one (a virtual one) has none.
+        assert!(gpu.is_null() || gpu["name"].is_string(), "{u}");
+        assert!(gpu.get("vramTotalGb").is_none(), "{u}");
+    } else {
+        assert!(
+            gpu.is_null() || gpu["vramTotalGb"].as_f64().unwrap() > 0.0,
+            "{u}"
+        );
+    }
     core.with_project().await;
     let s = core.get("/api/status").await.json();
     assert!(s["usage"]["ram"]["totalGb"].is_number(), "{s}");
@@ -58,6 +65,27 @@ fn reads_nvidia_smi_usage() {
     );
     assert!(ovs_core::usage::parse_nvidia_usage("").is_none());
     assert!(ovs_core::usage::parse_nvidia_usage("[N/A], 1, 2, X").is_none());
+}
+
+#[test]
+fn reads_what_macos_says_of_its_gpu() {
+    // `ioreg -r -d 1 -w 0 -c IOAccelerator` on a MacBook Pro (macOS 27.3), shortened.
+    let out = r#"+-o AGXAcceleratorG13X  <class AGXAcceleratorG13X, id 0x100000a5c, registered, matched, active, busy 0 (16218 ms), retain 79>
+    {
+      "PerformanceStatistics" = {"In use system memory (driver)"=0,"Alloc system memory"=2417311744,"Tiler Utilization %"=8,"Renderer Utilization %"=76,"Device Utilization %"=91,"In use system memory"=146554880}
+      "model" = "Apple M1 Pro"
+      "gpu-core-count" = 16
+    }
+"#;
+    assert_eq!(
+        ovs_core::usage::parse_mac_usage(out),
+        Some(("Apple M1 Pro".to_string(), 91.0))
+    );
+    assert_eq!(ovs_core::usage::parse_mac_usage(""), None);
+    assert_eq!(
+        ovs_core::usage::parse_mac_usage("\"model\" = \"Apple M1 Pro\"\n"),
+        None
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
