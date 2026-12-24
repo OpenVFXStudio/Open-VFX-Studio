@@ -162,6 +162,21 @@ fn claude_is_given_the_model_only_when_one_was_chosen() {
         ]
     );
     assert_eq!(events(&mut l, init), vec![], "said once");
+
+    // By the name its own list has for it, which is what a person knows; "[1m]" is the same model with more room.
+    for said in ["claude-opus-5-6", "claude-opus-5-6[1m]"] {
+        let mut l = ClaudeLink::new(false, false);
+        l.open();
+        let list = json!([{ "value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus", "description": "Opus 5.6 · For complex work" }]);
+        l.receive(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": "ovs-1",
+            "response": { "account": { "subscriptionType": "max" }, "models": list } } }));
+        let init =
+            json!({ "type": "system", "subtype": "init", "session_id": "s1", "model": said });
+        assert!(
+            events(&mut l, init).contains(&Event::Model("Opus 5.6".into())),
+            "{said}"
+        );
+    }
 }
 
 /// Only an explicit yes allows; the input is the one that was asked about.
@@ -525,7 +540,7 @@ fn codex_takes_its_default_when_the_persons_model_is_not_the_accounts() {
         "it holds for the turns after it"
     );
     assert!(
-        said.contains(&Event::Model("gpt-6-luna".into())),
+        said.contains(&Event::Model("GPT-6-Luna".into())),
         "{said:?}"
     );
 
@@ -536,33 +551,39 @@ fn codex_takes_its_default_when_the_persons_model_is_not_the_accounts() {
 
 #[test]
 fn codex_keeps_the_persons_model_when_it_can_be_used_or_nobody_knows() {
-    for (what, thread, models) in [
+    for (what, thread, models, name) in [
         (
             "offered",
             own("gpt-6-terra", "ultra"),
             json!({ "result": codex_models() }),
+            "GPT-6-Terra",
         ),
         (
             "no longer offered",
             own("gpt-old", "ultra"),
             json!({ "result": codex_models() }),
+            "GPT-Old",
         ),
         (
             "of a provider the person set up",
             json!({ "model": "llama", "modelProvider": "ollama", "reasoningEffort": null }),
             json!({ "result": codex_models() }),
+            "llama",
         ),
         (
             "an older Codex without the list",
             own("gpt-6.2-astra", "ultra"),
             json!({ "error": { "code": -32601, "message": "unknown" } }),
+            "gpt-6.2-astra",
         ),
     ] {
-        let model = thread["model"].as_str().unwrap().to_string();
         let (first, _, said) = codex_turns(None, false, thread, models);
         assert!(first.get("model").is_none(), "{what}: {first}");
         assert!(first.get("effort").is_none(), "{what}: {first}");
-        assert!(said.contains(&Event::Model(model)), "{what}: {said:?}");
+        assert!(
+            said.contains(&Event::Model(name.into())),
+            "{what}: {said:?}"
+        );
     }
     // With a key the account's list says nothing of what the key may use.
     let thread = json!({ "model": "gpt-6.2-astra", "modelProvider": "ovs_openai", "reasoningEffort": "ultra" });
@@ -582,7 +603,7 @@ fn codex_uses_the_model_chosen_in_ovs() {
     assert_eq!(first["model"], "gpt-6-terra");
     assert!(first.get("effort").is_none(), "it knows this one: {first}");
     assert!(second.get("model").is_none());
-    assert!(said.contains(&Event::Model("gpt-6-terra".into())));
+    assert!(said.contains(&Event::Model("GPT-6-Terra".into())));
 
     // One the account no longer has: as if none was chosen.
     let (first, ..) = codex_turns(Some("gone"), false, own("gpt-6-terra", "high"), list());

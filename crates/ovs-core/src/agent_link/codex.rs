@@ -287,7 +287,9 @@ impl CodexLink {
         let mut events = vec![Event::Session(id)];
         if let Some((model, change)) = model {
             self.change = change;
-            events.push(Event::Model(model));
+            let known = self.models.iter().flatten().find(|m| m["model"] == model);
+            let name = known.and_then(|m| m["displayName"].as_str());
+            events.push(Event::Model(one_line(name.unwrap_or(&model), 60)));
         }
         events.push(Event::Ready);
         Step {

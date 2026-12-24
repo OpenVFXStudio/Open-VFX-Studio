@@ -115,6 +115,11 @@ export type AgentSettings = {
   keys: { anthropic: boolean; openai: boolean }
 }
 
+/** Where the model picked for each agent is kept. */
+export const MODEL_FIELD = { claude: 'claudeModel', codex: 'codexModel' } as const
+/** Whether every message is billed to a key of the person's. */
+export const byApiKey = (s: AgentSettings): boolean => (s.agent === 'claude' ? s.claudeAuth === 'apiKey' : s.agent === 'codex' && s.keys?.openai)
+
 /** The name to show for the agent chosen. The status keeps the last one that ran (`ran`) until the next starts, so it
  *  counts only for another agent, and only when it is not one of ours. */
 export const chosenName = (s: AgentSettings | null, ran: string | null | undefined, other: string): string =>

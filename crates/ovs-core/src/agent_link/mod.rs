@@ -92,7 +92,7 @@ pub enum Event {
     Ready,
     /// The agent's id of this conversation.
     Session(String),
-    /// The model that answers, as the program calls it.
+    /// The model that answers, by the name the program's list has for it.
     Model(String),
     /// The conversation to go on with is gone: a new one starts.
     NoMemory,

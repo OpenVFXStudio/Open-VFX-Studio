@@ -1,18 +1,19 @@
 // The model of the agent here: Automatic (the person's own setting for the program), or one the program says the account
-// can use. It is there only while the choice is open, and asks then: the program is started for the answer.
+// can use. Asked when the settings open: the program is started for the answer. The last answer stands meanwhile.
 import { useEffect, useId, useState } from 'react'
 import { api } from '../../api'
-import type { AgentModel, AgentSettings } from '../../chat'
+import { MODEL_FIELD, type AgentModel, type AgentSettings } from '../../chat'
 import { useT } from '../../i18n'
 import { useStudio } from '../../store'
-import { usePrograms } from './programs'
+import { Skeleton } from '../../ui/Skeleton'
+import type { Change } from './AgentOptions'
+import { keepModels, usePrograms } from './programs'
 
-const FIELD = { claude: 'claudeModel', codex: 'codexModel' } as const
-
-export function ModelChoice({ agent, name, settings, change }: { agent: keyof typeof FIELD; name: string; settings: AgentSettings; change: (patch: Partial<AgentSettings>) => Promise<void> }) {
+export function ModelChoice({ agent, name, settings, change }: { agent: keyof typeof MODEL_FIELD; name: string; settings: AgentSettings; change: Change }) {
   const m = useT()
   const id = useId()
-  const [models, setModels] = useState<AgentModel[]>([])
+  const known = usePrograms((s) => s.models[agent])
+  const [asking, setAsking] = useState(false)
   const here = usePrograms((s) => s.programs?.[agent]?.state === 'ready')
   // Who pays may change what there is.
   const byKey = agent === 'claude' ? settings.claudeAuth === 'apiKey' && settings.keys.anthropic : settings.keys.openai
@@ -20,32 +21,43 @@ export function ModelChoice({ agent, name, settings, change }: { agent: keyof ty
   useEffect(() => {
     if (!here) return
     let gone = false
+    setAsking(true)
     void api
       .get<{ models?: AgentModel[] }>(`/api/chat/models?agent=${agent}`)
-      .then((r) => gone || setModels(r.models ?? []))
+      .then((r) => gone || keepModels(agent, r.models ?? []))
       // Not to be had: Automatic and the one kept are still there.
       .catch(() => {})
+      .finally(() => gone || setAsking(false))
     return () => {
       gone = true
     }
   }, [agent, here, byKey, plan])
 
-  const kept = settings[FIELD[agent]] ?? null
+  const models = known ?? []
+  const kept = settings[MODEL_FIELD[agent]] ?? null
   // The one in use, of this agent and not of the one before.
-  const using = useStudio(({ chat: { status: s } }) => (s.agent === name && (s.state === 'ready' || s.state === 'working') ? (s.model ?? null) : null))
-  const inUse = !kept && using ? (models.find((x) => x.id === using || x.model === using)?.name ?? using) : null
+  const using = useStudio(({ chat: { status: s } }) => (s.agent === name && (s.state === 'ready' || s.state === 'working') ? s.model : null))
+  const row = (value: string | null, text: string) => (
+    <label key={value ?? ''} className="agent-option is-model">
+      <input type="radio" name={`${id}-model`} checked={kept === value} onChange={() => void change({ [MODEL_FIELD[agent]]: value })} />
+      <svg className="agent-option-check" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3.5 8.5l3 3 6-7" />
+      </svg>
+      <span>{text}</span>
+      {value === null && kept === null && using && (
+        <span data-testid="model-now" className="agent-option-note">
+          {using}
+        </span>
+      )}
+    </label>
+  )
   return (
-    <div className="agent-model">
-      <label htmlFor={id}>{m.agentWindow.model}</label>
-      <select id={id} value={kept ?? ''} onChange={(e) => void change({ [FIELD[agent]]: e.target.value || null })}>
-        <option value="">{inUse ? m.agentWindow.automaticNow(inUse) : m.agentWindow.automatic}</option>
-        {kept && !models.some((x) => x.id === kept) && <option value={kept}>{kept}</option>}
-        {models.map((x) => (
-          <option key={x.id} value={x.id}>
-            {x.name}
-          </option>
-        ))}
-      </select>
-    </div>
+    <fieldset>
+      <legend>{m.agentWindow.model}</legend>
+      {row(null, m.agentWindow.automatic)}
+      {kept && !models.some((x) => x.id === kept) && row(kept, kept)}
+      {models.map((x) => row(x.id, x.name))}
+      {asking && !known && <Skeleton count={3} className="agent-models-wait" />}
+    </fieldset>
   )
 }

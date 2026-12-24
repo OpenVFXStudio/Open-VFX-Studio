@@ -255,7 +255,8 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
   )
 }
 
-export function ChatPanel() {
+/** `onOptions`: turns the window to the agent's settings. */
+export function ChatPanel({ onOptions }: { onOptions?: () => void } = {}) {
   const chat = useStudio((s) => s.chat)
   const open = openComments(useStudio((s) => s.comments))
   const settings = useStudio((s) => s.agentSettings)
@@ -376,7 +377,7 @@ export function ChatPanel() {
         </div>
       ) : (
         <div role="tabpanel" id={panelId} aria-labelledby="agent-talk-here" className="talk-panel">
-          {settings && <AgentLine settings={settings} onChange={saveAgentSettings} />}
+          {settings && <AgentLine settings={settings} onOptions={onOptions} />}
           <div ref={log} className="chat-log scroll-area" aria-live="polite" onScroll={onLogScroll}>
             {chat.entries.length === 0 && status.state !== 'needsSignIn' && !problem && !(settings && lacks(settings)) && (
               <p className="chat-empty">
@@ -392,6 +393,14 @@ export function ChatPanel() {
               <Entry key={e.id} e={e} agent={agent} steps={steps} />
             ))}
             {status.state === 'needsSignIn' && <SignIn settings={settings} />}
+            {settings && lacks(settings) && (status.state === 'idle' || status.state === 'error') && (
+              <section data-testid="chat-lacks" className="sign-in" aria-label={m.agentWindow.lacks[lacks(settings)!]}>
+                <h2>{m.agentWindow.lacks[lacks(settings)!]}</h2>
+                <button type="button" className="primary wide" onClick={onOptions}>
+                  {m.agentWindow.options}
+                </button>
+              </section>
+            )}
             {problem && <AgentProblem problem={problem} agent={agent} other={other} />}
             {status.state === 'error' && !status.problem && (
               <div data-testid="chat-error" className="stopped">

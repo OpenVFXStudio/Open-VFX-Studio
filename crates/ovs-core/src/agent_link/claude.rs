@@ -183,6 +183,8 @@ pub struct ClaudeLink {
     session: Option<String>,
     /// The model it said it answers with.
     model: Option<String>,
+    /// The account's models, for their names.
+    models: Vec<ModelChoice>,
     next: u64,
     questions: HashMap<u64, Question>,
     /// The messages whose text came piece by piece: not taken again from the whole message.
@@ -220,6 +222,7 @@ impl ClaudeLink {
             let why = r["error"].as_str().unwrap_or("it did not start");
             return Step::event(Event::Failed(format!("Claude Code: {why}")));
         }
+        self.models = models(&r["response"]);
         let account = &r["response"]["account"];
         let own_api = account["apiProvider"].as_str().unwrap_or("firstParty") == "firstParty";
         let no_key = matches!(account["apiKeySource"].as_str(), None | Some("none"));
@@ -229,6 +232,14 @@ impl ClaudeLink {
         }
         self.ready = true;
         Step::event(Event::Ready)
+    }
+
+    /// A model by the name its list has for it. "[1m]" after it: the same one with room for more.
+    fn name_of(&self, id: &str) -> String {
+        let plain = id.split('[').next().unwrap_or(id);
+        let known = self.models.iter().find(|m| m.model == id);
+        let known = known.or_else(|| self.models.iter().find(|m| m.model == plain));
+        known.map_or_else(|| one_line(id, 60), |m| m.name.clone())
     }
 
     fn question(&mut self, id: &str, r: &Value) -> Step {
@@ -497,7 +508,8 @@ impl Link for ClaudeLink {
                     now.clone()
                 };
                 events.extend(new(&mut self.session, &m["session_id"]).map(Event::Session));
-                events.extend(new(&mut self.model, &m["model"]).map(Event::Model));
+                let model = new(&mut self.model, &m["model"]);
+                events.extend(model.map(|id| Event::Model(self.name_of(&id))));
                 Step {
                     send: Vec::new(),
                     events,

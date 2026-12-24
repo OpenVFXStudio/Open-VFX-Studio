@@ -73,7 +73,7 @@ pub struct ChatStatus {
     pub state: ChatState,
     /// The agent's display name, once one was chosen.
     pub agent: Option<String>,
-    /// The model that answers, as the agent's program calls it, once it said so.
+    /// The name of the model that answers, once the agent's program said so.
     pub model: Option<String>,
     pub auth_methods: Vec<AuthMethodInfo>,
     pub error: Option<String>,
