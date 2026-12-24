@@ -70,7 +70,7 @@ Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open
 
 <table>
   <tr>
-    <td width="50%"><a href="https://youtu.be/dJZESebx0YE"><img src=".github/readme/irl.webp" alt="A late-night talk show with an alligator, a headline stamp and two guests on a sofa" width="100%"></a></td>
+    <td width="50%"><a href="https://youtu.be/dJZESebx0YE"><img src=".github/readme/irl.webp" alt="A late-night host under a neon sign presses a red button, and two cartoon guests turn into real people" width="100%"></a></td>
     <td width="50%"><img src=".github/readme/game.jpg" alt="A game highlight with a title, a marker over the player and blurred names" width="100%"></td>
   </tr>
   <tr>
