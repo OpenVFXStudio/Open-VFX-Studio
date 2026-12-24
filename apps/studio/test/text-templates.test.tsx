@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as P from '@ovs/project'
 import type { Op, SceneItem, Track } from '@ovs/project'
+import { CAPTION_FONTS } from '@ovs/scene/caption'
 import { textWords } from '../src/cardWords'
 import { en } from '../src/i18n/en'
 import { LANGUAGES, MESSAGES } from '../src/i18n/prefs'
@@ -75,6 +76,10 @@ afterEach(() => {
 })
 
 describe('the templates OVS ships', () => {
+  it('fall back on the fonts the captions fall back on: the preview and the export are two browsers, and each takes a font of its own for `sans-serif`', () => {
+    for (const f of files) expect(source(f), f).toContain(`font-family: var(--font), ${CAPTION_FONTS};`)
+  })
+
   it('are a handful, each with its fields, in every language', () => {
     expect(files.length).toBeGreaterThanOrEqual(6)
     for (const c of cards) {
