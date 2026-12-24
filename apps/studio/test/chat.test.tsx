@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { applyChat, EMPTY_CHAT, type ChatEntry, type ChatStatus } from '../src/chat'
 import { ChatPanel } from '../src/panels/ChatPanel'
+import { Markdown } from '../src/panels/Markdown'
 import { readDraftsAgain } from '../src/panels/agent/drafts'
 
 import { useStudio, type StudioComment } from '../src/store'
@@ -279,6 +280,14 @@ describe('ChatPanel in current Chromium', () => {
 })
 
 describe('agent replies', () => {
+  it('show a link to a file as its name, and *words* set apart, without their marks', () => {
+    const { container } = render(<Markdown text={'Created [live-tag.html](file:///C:/my%20work/scenes/live-tag.html) above *"WHICH?"*, 2 * 3 * 4, [the `a.ts`](src/a.ts).'} />)
+    expect(container.textContent).toBe('Created live-tag.html above "WHICH?", 2 * 3 * 4, the a.ts.')
+    expect(container.querySelector('a')).toBeNull()
+    expect(container.querySelector('em')?.textContent).toBe('"WHICH?"')
+    expect(container.querySelector('code')?.textContent).toBe('a.ts')
+  })
+
   it('render Markdown as formatting, not as raw ** and - characters, and never as HTML', () => {
     stub()
     const text = 'Two things:\n\n- **Change to red**: done.\n- Used `undo_run` once.\n\n1. first\n2. second\n\n<img src=x onerror=alert(1)>'

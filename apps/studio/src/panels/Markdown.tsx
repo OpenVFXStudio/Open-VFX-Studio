@@ -13,10 +13,11 @@ function link(href: string, label: ReactNode, key: string): ReactNode {
   )
 }
 
-/** `**bold**`, `` `code` ``, `[label](https://…)` and bare `https://…` inside one line. */
+/** `**bold**`, `*set apart*`, `` `code` ``, `[label](https://…)` and bare `https://…` inside one line. A link to anywhere else (a file here:
+ *  agents write `[a.html](file:///…)`) is its label alone: such an address opens nothing from the page. */
 function inline(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = []
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"'`)\]]+)/g
+  const re = /(\*\*[^*]+\*\*|(?<![\w*])\*(?=[^\s*])[^*]*[^\s*]\*(?![\w*])|`[^`]+`|\[[^\]]+\]\([^\s)]+\)|https?:\/\/[^\s<>"'`)\]]+)/g
   let last = 0
   let i = 0
   for (const m of text.matchAll(re)) {
@@ -33,7 +34,10 @@ function inline(text: string, key: string): ReactNode[] {
     if (m.index > last) out.push(text.slice(last, m.index))
     if (t.startsWith('[')) {
       const at = t.indexOf('](')
-      out.push(link(t.slice(at + 2, -1), inline(t.slice(1, at), k), k))
+      const [to, label] = [t.slice(at + 2, -1), inline(t.slice(1, at), k)]
+      out.push(...(/^https?:\/\//.test(to) ? [link(to, label, k)] : label))
+    } else if (t.startsWith('*') && !t.startsWith('**')) {
+      out.push(<em key={k}>{inline(t.slice(1, -1), k)}</em>)
     } else {
       // Bold may hold code (`**name (`file`)**`), so its inside is formatted too.
       out.push(t.startsWith('**') ? <strong key={k}>{inline(t.slice(2, -2), k)}</strong> : <code key={k}>{t.slice(1, -1)}</code>)
