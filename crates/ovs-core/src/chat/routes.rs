@@ -2,14 +2,14 @@
 //!
 //! - `GET /api/chat` → `{status, entries}`; `POST /api/chat/prompt {text}`, `/cancel`, `/stop`,
 //!   `/permission {requestId, optionId|null}`, `/sign-in {methodId}`.
-//! - `GET /api/chat/programs` → `{claude, codex}`: what is installed, whether it is signed in, who pays.
-//! - `GET /api/chat/models?agent=claude|codex` → `{models: [{id, name, model, efforts, effort, recommended, older}]}`: what that program offers this person.
+//! - `GET /api/chat/programs` → `{claude, codex, antigravity}`: what is installed, whether it is signed in, who pays.
+//! - `GET /api/chat/models?agent=claude|codex|antigravity` → `{models: [{id, name, model, efforts, effort, recommended, older}]}`: what that program offers this person.
 //! - `GET /api/settings` → `{agent, talk, customCommand, autoApproveOvsTools, keys: {anthropic, openai}}`;
 //!   `PUT /api/settings` with any of the first four (changing the agent ends the running session; changing where the
 //!   user talks, `talk: here|ownApp`, ends nothing).
-//!   Also `claudeModel` and `codexModel` (an id of `/api/chat/models`, or null for the one of the program's own settings;
-//!   changing the chosen agent's ends the running session), and `claudeEffort` and `codexEffort` in the same way (one of
-//!   that model's `efforts`, or null). And `modelQuality` (`best|balanced|fastest`), `engineIdleMinutes` (`5|15|60|0`) and `engineRamShare`
+//!   Also `claudeModel`, `codexModel` and `antigravityModel` (an id of `/api/chat/models`, or null for the recommended
+//!   one; changing the chosen agent's ends the running session), and `claudeEffort`, `codexEffort` and
+//!   `antigravityEffort` in the same way (one of that model's `efforts`, or null). And `modelQuality` (`best|balanced|fastest`), `engineIdleMinutes` (`5|15|60|0`) and `engineRamShare`
 //!   (`0.25|0.5|0.75`): how models are picked and how long the engine keeps its memory. And `recordWithoutAsking`
 //!   (an agent's recording skips the user's Allow); a request changing it with an agent `actor` is 403.
 //! - `PUT /api/agent-keys/{provider} {key}` / `DELETE` → `{set}`. A key is never returned or written anywhere but the
@@ -68,7 +68,7 @@ async fn chat(State(app): State<AppState>) -> J {
     ))
 }
 
-/// The Claude Code and Codex on this computer ([`crate::agent_link::status`]).
+/// The Claude Code, Codex and Antigravity on this computer ([`crate::agent_link::status`]).
 async fn programs(State(app): State<AppState>) -> J {
     let home = app.home.clone();
     let settings = blocking(move || load_settings(&home)).await?;
@@ -76,7 +76,7 @@ async fn programs(State(app): State<AppState>) -> J {
     Ok(Json(json!(states)))
 }
 
-/// `?agent=claude|codex` → `{ models: [{ id, name, model, efforts, effort, recommended, older }] }`: what that program offers this person; empty when it cannot
+/// `?agent=claude|codex|antigravity` → `{ models: [{ id, name, model, efforts, effort, recommended, older }] }`: what that program offers this person; empty when it cannot
 /// say ([`crate::agent_link::status::models`]).
 async fn models(
     State(app): State<AppState>,
@@ -85,9 +85,10 @@ async fn models(
     let maker = match q.get("agent").map(String::as_str) {
         Some("claude") => Maker::Claude,
         Some("codex") => Maker::Codex,
+        Some("antigravity") => Maker::Antigravity,
         other => {
             return Err(ApiError::invalid(format!(
-                "agent: Expected 'claude' | 'codex', received '{}'",
+                "agent: Expected 'claude' | 'codex' | 'antigravity', received '{}'",
                 other.unwrap_or("")
             )));
         }
@@ -262,10 +263,11 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         Some(Value::String(s)) => Some(match s.as_str() {
             "claude" => AgentChoice::Claude,
             "codex" => AgentChoice::Codex,
+            "antigravity" => AgentChoice::Antigravity,
             "custom" => AgentChoice::Custom,
             _ => {
                 return Err(ApiError::invalid(format!(
-                    "agent: Invalid enum value. Expected 'claude' | 'codex' | 'custom', received '{s}'"
+                    "agent: Invalid enum value. Expected 'claude' | 'codex' | 'antigravity' | 'custom', received '{s}'"
                 )));
             }
         }),
@@ -318,6 +320,7 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         ))),
     };
     let (claude_model, codex_model) = (model("claudeModel")?, model("codexModel")?);
+    let antigravity_model = model("antigravityModel")?;
     let effort = |field: &str| match f.raw(field) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
@@ -327,6 +330,7 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         ))),
     };
     let (claude_effort, codex_effort) = (effort("claudeEffort")?, effort("codexEffort")?);
+    let antigravity_effort = effort("antigravityEffort")?;
     let model_quality = match f.raw("modelQuality") {
         None => None,
         Some(Value::String(s)) => Some(match s.as_str() {
@@ -413,6 +417,12 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         }
         if let Some(m) = codex_model {
             s.codex_model = m;
+        }
+        if let Some(m) = antigravity_model {
+            s.antigravity_model = m;
+        }
+        if let Some(e) = antigravity_effort {
+            s.antigravity_effort = e;
         }
         if let Some(e) = claude_effort {
             s.claude_effort = e;

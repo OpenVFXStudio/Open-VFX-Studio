@@ -17,8 +17,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::lines::JsonLines;
 use super::program::{Maker, Problem, Program, open_page};
-use super::{Event, Link, Open, SignIn, SignedIn, Step, ToolServer, acp, claude, codex, one_line};
-use crate::chat::{AgentProblem, AuthMethodInfo, ChatDeps, ChatHub, Cmd, PromptOrigin};
+use super::{
+    Event, Link, Open, SignIn, SignedIn, Step, ToolServer, acp, antigravity, claude, codex,
+    one_line,
+};
+use crate::chat::{AGENT_DESK, AgentProblem, AuthMethodInfo, ChatDeps, ChatHub, Cmd, PromptOrigin};
 use crate::mcp_launch::{McpLaunchOpts, mcp_launch_command_with};
 use crate::process::{
     BoxRead, BoxWrite, Ended, SpawnSpec, Spawned, Stream, run_to_end, spawn_with,
@@ -287,7 +290,7 @@ impl<'a> Talk<'a> {
         &self,
     ) -> Result<Result<(Launch, Box<dyn Link>), Vec<AuthMethodInfo>>, Failure> {
         let deps = self.deps();
-        let open = Open {
+        let mut open = Open {
             dir: self.dir.to_path_buf(),
             resume: self.hub.resume_id(self.generation),
             guide: guide(self.settings.developer_mode).await?,
@@ -347,6 +350,26 @@ impl<'a> Talk<'a> {
                 // It is told the project's folder in its own language (see `codex::args`).
                 launch.start_in = Some(deps.home.clone());
                 Ok(Ok((launch, Box::new(link))))
+            }
+            AgentChoice::Antigravity => {
+                let program = self.find(Maker::Antigravity).await?;
+                // Never the project's folder: see `antigravity.rs`.
+                let own = deps.home.join(AGENT_DESK);
+                let project = (open.dir != own).then_some(open.dir.as_path());
+                open.guide += &antigravity::note(project);
+                open.dir = own.clone();
+                let make = own.clone();
+                blocking(move || std::fs::create_dir_all(make))
+                    .await?
+                    .map_err(|e| format!("Could not make {}: {e}", own.display()))?;
+                let (set, lose) = antigravity::env();
+                let mut launch =
+                    launch(Maker::Antigravity, program, antigravity::args(), set, lose);
+                launch.start_in = Some(own);
+                Ok(Ok((
+                    launch,
+                    Box::new(acp::AcpLink::new(open).antigravity()),
+                )))
             }
             AgentChoice::Custom => {
                 let line = self.settings.custom_command.as_deref().unwrap_or("");

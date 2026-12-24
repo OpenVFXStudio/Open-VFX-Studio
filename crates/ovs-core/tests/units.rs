@@ -335,7 +335,7 @@ fn settings_fall_back_to_defaults_field_by_field() {
             .unwrap();
     assert_eq!(
         v,
-        json!({ "agent": "codex", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "claudeModel": null, "codexModel": null, "claudeEffort": null, "codexEffort": null, "developerMode": false,
+        json!({ "agent": "codex", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "claudeModel": null, "codexModel": null, "claudeEffort": null, "codexEffort": null, "antigravityModel": null, "antigravityEffort": null, "developerMode": false,
                 "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5, "recordWithoutAsking": false, "installWithoutAsking": false, "showAdultAddons": false })
     );
 }

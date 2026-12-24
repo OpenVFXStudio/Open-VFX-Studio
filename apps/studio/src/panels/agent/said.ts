@@ -1,6 +1,7 @@
 // What the core itself writes into the chat, in the person's language. It comes in English, as a sentence: a conversation
 // keeps its lines as they were written, and one that is opened again may be from an older OVS. What the agent, its maker or
 // the computer says is not in here and stays as it is. `test/chat-said.test.tsx` holds each sentence against the core's.
+import { isProgramName } from '../../chat'
 import type { Messages } from '../../i18n'
 
 /** `who`: the agent the sentence names. `found`: the rest of what stands in it. */
@@ -33,7 +34,7 @@ export function chatSaid(text: string, m: Messages, agent: string): string {
     const g = sentence.exec(text)
     const { who, a, b } = g?.groups ?? {}
     // Only of an agent: the same words about something else are not the core's.
-    if (!g || (who && ![agent, 'Claude Code', 'Codex', 'The agent'].includes(who))) continue
+    if (!g || (who && who !== agent && who !== 'The agent' && !isProgramName(who))) continue
     return say(m, !who || who === 'The agent' ? agent : who, ...[a, b].filter((x) => x !== undefined))
   }
   return text

@@ -205,7 +205,7 @@ describe('conversations in the window', () => {
     current: 'c1',
     conversations: [
       { id: 'c1', title: 'Add a title to the intro', createdAt: ago(10), updatedAt: ago(2), agent: 'claude', entries: 12 },
-      { id: 'c2', title: '', createdAt: ago(3000), updatedAt: ago(1500), agent: 'codex', entries: 40 },
+      { id: 'c2', title: '', createdAt: ago(3000), updatedAt: ago(1500), agent: 'antigravity', entries: 40 },
     ],
   }
 
@@ -227,7 +227,7 @@ describe('conversations in the window', () => {
     expect(rows[0]!.textContent).toContain('Claude Code')
     expect(rows[0]!.textContent).toContain('2 min ago')
     expect(rows[0]!.textContent).toContain('12 messages')
-    expect(rows[1]!.textContent).toContain('Codex')
+    expect(rows[1]!.textContent).toContain('Antigravity')
     expect(rows[1]!.textContent).toContain('Yesterday')
     expect(rows[0]!.querySelector('[aria-current=true]')).toBeTruthy()
     expect(rows[1]!.querySelector('[aria-current=true]')).toBeNull()

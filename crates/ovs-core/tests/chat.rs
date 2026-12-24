@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use common::fake_agent::{
-    CLAUDE_EXE, CODEX_EXE, FakeAgent, FakeAgentSpawner, FakePrograms, Step, Who,
+    ANTIGRAVITY_EXE, CLAUDE_EXE, CODEX_EXE, FakeAgent, FakeAgentSpawner, FakePrograms, Step, Who,
 };
 use common::*;
 use ovs_core::chat::{ChatHub, ChatState, EntryRole, PromptOrigin};
@@ -45,7 +45,7 @@ async fn chat_no_project(who: Who, secrets: Arc<dyn Secrets>) -> Chat {
     save_settings(home.path(), &who.settings()).unwrap();
     let core = Core::boot_with(Boot {
         spawner: Some(Arc::new(FakeAgentSpawner(agent.clone()))),
-        programs: Some(FakePrograms::both()),
+        programs: Some(FakePrograms::all()),
         secrets: Some(secrets),
         home: Some(home),
         ..Default::default()
@@ -64,6 +64,7 @@ fn name(who: Who) -> &'static str {
     match who {
         Who::Claude => "claude",
         Who::Codex => "codex",
+        Who::Antigravity => "antigravity",
         Who::Other => "custom",
     }
 }
@@ -77,9 +78,10 @@ fn state(hub: &ChatHub) -> ChatState {
 }
 
 /// The folder the agent's process is started in: the project's, and for Codex OVS's own (it reads the settings of the
-/// folder it starts in before OVS can say that the project is not trusted).
+/// folder it starts in before OVS can say that the project is not trusted). Antigravity is never let into the project's.
 fn starts_in(c: &Chat, project: &Path) -> PathBuf {
     match c.who {
+        Who::Antigravity => c.core.home.path().join("agent-desk"),
         Who::Codex => c.core.home.path().to_path_buf(),
         _ => project.to_path_buf(),
     }
@@ -113,6 +115,7 @@ async fn a_prompt_starts_the_agent_in_the_project_with_the_ovs_mcp_server_and_st
         match who {
             Who::Claude => CLAUDE_EXE,
             Who::Codex => CODEX_EXE,
+            Who::Antigravity => ANTIGRAVITY_EXE,
             Who::Other => "other-agent",
         }
     );
@@ -123,7 +126,7 @@ async fn a_prompt_starts_the_agent_in_the_project_with_the_ovs_mcp_server_and_st
     assert_eq!(starts.len(), 1);
     let start = &starts[0];
     assert_eq!((start.who, start.resume.clone()), (who, None));
-    assert_eq!(start.cwd, c.dir);
+    assert_eq!(start.cwd, works_in(&c, &c.dir));
     assert!(start.args.iter().any(|a| a == "mcp"), "{:?}", start.args);
     assert!(!start.command.is_empty());
     let home = c.core.home.path().to_string_lossy().into_owned();
@@ -392,7 +395,15 @@ async fn opening_another_project_stops_the_session(who: Who) {
     let starts = c.agent.starts();
     assert_eq!(starts.len(), 2);
     assert_eq!(starts[1].resume, None);
-    assert_eq!(starts[1].cwd, other);
+    assert_eq!(starts[1].cwd, works_in(&c, &other));
+}
+
+/// The folder its session works in.
+fn works_in(c: &Chat, project: &Path) -> PathBuf {
+    match c.who {
+        Who::Antigravity => starts_in(c, project),
+        _ => project.to_path_buf(),
+    }
 }
 
 /// The welcome screen's chat (spec: floating agent): with no project open, the agent starts in OVS's own folder; a
@@ -1615,6 +1626,7 @@ macro_rules! every_agent {
     ($($test:ident,)*) => {
         every_agent!(claude, Who::Claude, $($test,)*);
         every_agent!(codex, Who::Codex, $($test,)*);
+        every_agent!(antigravity, Who::Antigravity, $($test,)*);
         every_agent!(other, Who::Other, $($test,)*);
     };
     ($module:ident, $who:expr, $($test:ident,)*) => {

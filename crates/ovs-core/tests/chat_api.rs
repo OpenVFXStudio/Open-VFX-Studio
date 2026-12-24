@@ -22,7 +22,7 @@ async fn env() -> Env {
     let secrets = Arc::new(MemorySecrets::default());
     let core = Core::boot_with(Boot {
         spawner: Some(Arc::new(FakeAgentSpawner(agent.clone()))),
-        programs: Some(FakePrograms::both()),
+        programs: Some(FakePrograms::all()),
         secrets: Some(secrets.clone()),
         ..Default::default()
     })
@@ -192,7 +192,7 @@ async fn settings_round_trip_and_changing_the_agent_stops_the_session() {
     assert_eq!(d.status, 200);
     assert_eq!(
         d.json(),
-        json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "claudeModel": null, "codexModel": null, "claudeEffort": null, "codexEffort": null, "developerMode": false,
+        json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "claudeModel": null, "codexModel": null, "claudeEffort": null, "codexEffort": null, "antigravityModel": null, "antigravityEffort": null, "developerMode": false,
                 "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5,
                 "recordWithoutAsking": false, "installWithoutAsking": false, "showAdultAddons": false, "keys": { "anthropic": false, "openai": false } })
     );

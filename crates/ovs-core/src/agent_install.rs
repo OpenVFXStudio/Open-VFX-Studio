@@ -423,6 +423,7 @@ pub fn agent_label(agent: AgentChoice) -> &'static str {
     match agent {
         AgentChoice::Claude => "Claude Code",
         AgentChoice::Codex => "Codex",
+        AgentChoice::Antigravity => "Antigravity",
         AgentChoice::Custom => "Custom agent",
     }
 }

@@ -1,4 +1,4 @@
-// The Claude Code and Codex on this computer (`GET /api/chat/programs`), for the chat's line and its card: read when the
+// The Claude Code, Codex and Antigravity on this computer (`GET /api/chat/programs`), for the chat's line and its card: read when the
 // chat opens and again with its settings. `null`: not known yet (the core checks each program whole, which takes a moment).
 import { create } from 'zustand'
 import type { ChatAgent } from '../../agents'

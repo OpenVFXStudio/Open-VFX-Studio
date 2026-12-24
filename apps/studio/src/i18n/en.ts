@@ -1762,6 +1762,7 @@ export const en = {
       claude: 'Sign in',
       console: 'Use Console',
       chatGpt: 'Sign in',
+      google: 'Sign in',
       deviceCode: 'Use code',
       apiKey: 'Use API key',
     },
@@ -1770,6 +1771,7 @@ export const en = {
       claude: 'With your Claude account',
       console: 'With an Anthropic Console account, billed per use',
       chatGpt: 'With your ChatGPT account',
+      google: 'With your Google account',
       deviceCode: 'With a one-time code, on another device',
       apiKey: 'Billed per use',
     },
@@ -1942,6 +1944,7 @@ export const en = {
     signInTitle: (agent: string) => `Sign in to ${agent}`,
     signInCodex: 'Once, with your ChatGPT account. How much you can use depends on your plan.',
     signInClaude: 'Once, with your Claude account. Claude Code needs a paid plan.',
+    signInAntigravity: 'Once, with your Google account. The free plan works too.',
     finishInBrowser: 'Finish signing in with your browser.',
     useKeyInstead: 'Use API key',
     apiKey: 'API key',
@@ -1970,7 +1973,9 @@ export const en = {
     options: 'Agent settings',
     choice: 'Agent for the chat',
     anotherAgent: 'Another agent',
-    pays: { plan: 'your Claude plan', key: 'your API key', codexPlan: 'your ChatGPT plan', codexKey: 'your API key' },
+    /** The same in the row of agents, where all names are one line high. */
+    otherAgent: 'Other',
+    pays: { plan: 'your Claude plan', key: 'your API key', codexPlan: 'your ChatGPT plan', codexKey: 'your API key', google: 'your Google account' },
     lacks: { key: 'Needs a key', command: 'Needs a command' },
     /** The agent's own program cannot be used as it is: OVS runs the one the person installed, and only when it is the
      *  maker's. */
@@ -1990,6 +1995,8 @@ export const en = {
         title: (agent: string) => `This ${agent} is too old for OVS`,
         what: 'Update it, then send your message.',
       },
+      /** Antigravity's desktop app holds no program OVS can run: who has only that is told what is missing. */
+      needsCli: 'It needs Antigravity CLI. The Antigravity app alone is not enough.',
       install: 'Install',
       update: 'Update',
       page: "Opens the maker's page in your browser",
@@ -2001,7 +2008,9 @@ export const en = {
     keepWorking: 'Keep working',
     command: 'Start command',
     model: 'Model',
-    /** Recommended: the best model the account can use, thinking much. What that is stands behind it: "Recommended (Opus 5.6)". */
+    /** No choice: the best model the account can use, and it goes up with the plan. Which that is stands behind it: "Auto (Opus 5.6)". */
+    auto: 'Auto',
+    /** The effort OVS sets, high. Never of a model: the best a small plan has is not what OVS would advise. */
     recommended: 'Recommended',
     /** How much the agent's model thinks before it answers. */
     effort: 'Effort',

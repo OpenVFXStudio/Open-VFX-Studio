@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { api } from '../api'
 import { plainError } from '../errors'
 import { asksOwnApp, lacks, type Talk } from '../agents'
-import { chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentProblem as Problem, type AgentSettings, type AuthMethod, type ChatEntry, type ChatStatus } from '../chat'
+import { PROGRAM_NAME, chosenName, isSubagent, stepsBySubagent, keyProvider, type AgentProblem as Problem, type AgentSettings, type AuthMethod, type ProgramAgent, type ChatEntry, type ChatStatus } from '../chat'
 import { t, useT, type Messages } from '../i18n'
 import { formats } from '../i18n/format'
 import { useStudio } from '../store'
@@ -31,6 +31,7 @@ const METHOD_KEY: Record<string, keyof Messages['chat']['method']> = {
   'chat-gpt': 'chatGpt',
   'chat-gpt-device-code': 'deviceCode',
   'api-key': 'apiKey',
+  'oauth-personal': 'google',
 }
 const methodLabel = (m: AuthMethod, msg: Messages) => {
   const k = METHOD_KEY[m.id]
@@ -44,6 +45,9 @@ const methodHint = (m: AuthMethod, msg: Messages) => {
 export function toolTitle(title: string, m: Messages): string {
   const name = /^(?:ovs: |mcp__ovs__)([a-z_]+)$/.exec(title)?.[1]
   if (name && Object.hasOwn(m.chat.ovsTool, name)) return m.chat.ovsTool[name as keyof Messages['chat']['ovsTool']]
+  // Antigravity's step for a file it reads ("File /C:/…/notes.md"): the file's name.
+  const file = /^File \/(?:.*\/)?([^/]+)$/.exec(title)?.[1]
+  if (file) return file
   // Claude Code's own steps whose title is just the tool's name ("ToolSearch").
   if (Object.hasOwn(m.chat.agentTool, title)) return m.chat.agentTool[title as keyof Messages['chat']['agentTool']]
   return title
@@ -56,6 +60,7 @@ const toastError = (e: unknown) => useStudio.getState().showToast(plainError(e, 
 function providerFor(agentName: string | null, settings: AgentSettings | null): 'anthropic' | 'openai' | null {
   if (agentName === 'Claude Code') return 'anthropic'
   if (agentName === 'Codex') return 'openai'
+  if (agentName === 'Antigravity') return null
   return settings ? keyProvider(settings.agent) : 'anthropic'
 }
 
@@ -213,6 +218,7 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
     <section data-testid="chat-sign-in" className="sign-in" aria-labelledby="sign-in-title">
       <h2 id="sign-in-title">{m.chat.signInTitle(agent)}</h2>
       {!byKey && provider && <p>{provider === 'openai' ? m.chat.signInCodex : m.chat.signInClaude}</p>}
+      {agent === PROGRAM_NAME.antigravity && <p>{m.chat.signInAntigravity}</p>}
       {waiting && <p className="sign-in-wait">{m.chat.finishInBrowser}</p>}
       {status.error && <p className="error-text">{chatSaid(status.error, m, agent)}</p>}
       {first && (
@@ -353,8 +359,8 @@ export function ChatPanel({ onOptions }: { onOptions?: () => void } = {}) {
   // The agent's program cannot start: the core found out with a message, or it is known before the first one.
   const programs = usePrograms((s) => s.programs)
   const problem: Problem | null = status.problem ?? (settings && !lacks(settings) && status.state === 'idle' ? wrongWith(programs, settings.agent) : null)
-  const second = problem && (problem.agent === 'claude' ? 'codex' : 'claude')
-  const other = second && programs?.[second]?.state === 'ready' ? { name: second === 'codex' ? 'Codex' : 'Claude Code', take: () => void saveAgentSettings({ agent: second }) } : null
+  const second = problem && (Object.keys(PROGRAM_NAME) as ProgramAgent[]).find((a) => a !== problem.agent && programs?.[a]?.state === 'ready')
+  const other = second ? { name: PROGRAM_NAME[second], take: () => void saveAgentSettings({ agent: second }) } : null
 
   const send = () => {
     asked.current = null

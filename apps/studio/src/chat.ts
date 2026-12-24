@@ -16,7 +16,7 @@ export type AgentProblem = {
   reason?: 'unsigned' | 'wrongMaker' | 'cannotCheck' | 'notAProgram' | null
   /** The file that was refused. */
   path?: string | null
-  agent: 'claude' | 'codex'
+  agent: ProgramAgent
   installUrl: string
 }
 
@@ -97,7 +97,11 @@ export function applyChat(chat: Chat, ev: ChatEvent): Chat {
   return { status: ev.status ?? chat.status, entries }
 }
 
-export type AgentChoice = 'claude' | 'codex' | 'custom'
+export type AgentChoice = 'claude' | 'codex' | 'antigravity' | 'custom'
+/** The ones OVS knows by name: it runs the program their maker has out. */
+export type ProgramAgent = Exclude<AgentChoice, 'custom'>
+export const PROGRAM_NAME: Record<ProgramAgent, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
+export const isProgramName = (name: string): boolean => Object.values(PROGRAM_NAME).includes(name)
 /** How the in-app Claude Code is paid for: the user's Claude plan, or an Anthropic API key (pay per use). */
 export type ClaudeAuth = 'plan' | 'apiKey'
 /** A model the agent's program says this account can use (`GET /api/chat/models`). `id` is what is kept, `model` its whole
@@ -115,22 +119,24 @@ export type AgentSettings = {
   /** The model picked for each; `null`: the recommended one, the best the account can use. */
   claudeModel?: string | null
   codexModel?: string | null
+  antigravityModel?: string | null
   /** How much each is to think, one of the model's `efforts`; `null`: as recommended, high. */
   claudeEffort?: string | null
   codexEffort?: string | null
+  antigravityEffort?: string | null
   keys: { anthropic: boolean; openai: boolean }
 }
 
 /** Where the model picked for each agent is kept. */
-export const MODEL_FIELD = { claude: 'claudeModel', codex: 'codexModel' } as const
-export const EFFORT_FIELD = { claude: 'claudeEffort', codex: 'codexEffort' } as const
+export const MODEL_FIELD = { claude: 'claudeModel', codex: 'codexModel', antigravity: 'antigravityModel' } as const
+export const EFFORT_FIELD = { claude: 'claudeEffort', codex: 'codexEffort', antigravity: 'antigravityEffort' } as const
 /** Whether every message is billed to a key of the person's. */
 export const byApiKey = (s: AgentSettings): boolean => (s.agent === 'claude' ? s.claudeAuth === 'apiKey' : s.agent === 'codex' && s.keys?.openai)
 
 /** The name to show for the agent chosen. The status keeps the last one that ran (`ran`) until the next starts, so it
  *  counts only for another agent, and only when it is not one of ours. */
 export const chosenName = (s: AgentSettings | null, ran: string | null | undefined, other: string): string =>
-  s?.agent === 'codex' ? 'Codex' : s?.agent !== 'custom' ? 'Claude Code' : s.customCommand && ran && ran !== 'Claude Code' && ran !== 'Codex' ? ran : other
+  s?.agent !== 'custom' ? PROGRAM_NAME[s?.agent ?? 'claude'] : s.customCommand && ran && !isProgramName(ran) ? ran : other
 
 /** The keychain account whose key the agent uses (`null`: none). */
 export const keyProvider = (agent: AgentChoice): 'anthropic' | 'openai' | null => (agent === 'claude' ? 'anthropic' : agent === 'codex' ? 'openai' : null)
