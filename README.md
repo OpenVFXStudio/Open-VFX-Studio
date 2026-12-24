@@ -169,7 +169,7 @@ in front of your titles. These use models from the library; green screen and mas
 | --- | --- | --- |
 | **Operating system** | 🪟 Windows 10 / 11<br>🍎 macOS 13 or newer, Apple silicon | 🐧 Linux |
 | **Graphics (local models)** | 🟢 NVIDIA: image, video and all other models, as far as the card's memory goes<br>💻 No graphics card (or AMD / Intel): captions, masks, cut-outs, depth, poses and object removal run on the CPU, slower; image and video generation need NVIDIA<br>🍎 Mac: captions, masks, cut-outs, depth, poses and object removal, with 2 to 7 GB of its memory each | Image and video models on Apple silicon · AMD Radeon · Intel Arc |
-| **Agents** | **Chat in OVS**: Claude Code · Codex · any agent that speaks ACP<br>**In your own app**: Claude Code (desktop app and terminal) · Codex · Antigravity · any MCP client | |
+| **Agents** | **Chat in OVS**: Claude Code · Codex · Antigravity · any agent that speaks ACP<br>**In your own app**: Claude Code (desktop app and terminal) · Codex · Antigravity · any MCP client | |
 | **Cloud models** | | ☁️ Paid image, video and voice models with your own API keys, price shown before anything runs |
 
 ### 🧾 What you need
@@ -177,6 +177,7 @@ in front of your titles. These use models from the library; green screen and mas
 - **To edit by hand:** Windows 10 or 11 (64-bit, x64), or a Mac with Apple silicon (M1 or newer) and macOS 13 or newer. No graphics card, account or model.
 - **To have an agent edit:** the agent's own account. Claude Code needs a paid Claude plan or an API key; a free Claude account does
   not include it. Codex works with a ChatGPT account, and how much you can use depends on your plan.
+  Antigravity works with a Google account, a free one too.
 - **To use AI models:** room on your disk. The first one also brings Python and PyTorch: about 3 GB to download, 5 GB on
   your disk. After that, for example, Whisper (captions from speech) takes 1.6 GB and Z-Image Turbo (pictures) up to 33 GB. OVS shows a model's size and
   whether it runs on your PC before you install it.
@@ -195,8 +196,9 @@ By hand, on Windows ([on a Mac](#-on-a-mac) only the first step differs):
 2. 📂 **Open OVS.** It comes without models: you or your agent install the ones you want, into your `.ovs` folder or
    another drive you choose in Settings. Image and video models take many GB.
 3. 🤝 **Open the agent window** (the round button at the bottom right, or Ctrl+J) and choose where you talk:
-   - **Chat here**: OVS runs the Claude Code or Codex you have installed, or the one inside its desktop app. Sign in once
-     with your Claude or ChatGPT account, or pay by API key. **Another agent** takes the start command of any agent that
+   - **Chat here**: OVS runs the Claude Code or Codex you have installed, or the one inside its desktop app, or Google's
+     [Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) (the Antigravity app alone is not enough). Sign in once
+     with your Claude, ChatGPT or Google account, or pay for Claude Code and Codex by API key. **Another agent** takes the start command of any agent that
      speaks ACP.
    - **In your own app**: keep talking to Claude Code (desktop app or terminal), Codex or another agent where you
      always do. Press **Connect** beside it, start a new session there, and what it changes shows in OVS at once.
