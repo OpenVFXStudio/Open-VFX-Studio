@@ -10,8 +10,9 @@ const run = (cmd, args, opts = {}) => {
   return r
 }
 
-/** Twice from the maker's address, then twice from the maker's second one if there is one. The pinned hash decides, not the address. */
-async function get(url, file, mirror) {
+/** Twice from the maker's address, then twice from the maker's second one if there is one. `check` decides, not the address: it throws
+ *  when the file is not the right one, and the next address is asked. */
+export async function get(url, file, mirror, check) {
   const from = [url, url, ...(mirror ? [mirror, mirror].map((m) => new URL(path.basename(new URL(url).pathname), m).href) : [])]
   const wrong = []
   for (const u of from) {
@@ -23,8 +24,10 @@ async function get(url, file, mirror) {
       mkdirSync(path.dirname(file), { recursive: true })
       writeFileSync(`${file}.part`, bytes)
       renameSync(`${file}.part`, file)
+      check(file)
       return
     } catch (e) {
+      rmSync(file, { force: true })
       wrong.push(`${u}: ${e.cause?.message ?? e.message}`)
     }
   }
@@ -55,13 +58,13 @@ export async function getSources(platform, dir, { download = false, log = consol
   const parts = partsFor(platform)
   for (const part of parts) {
     const file = path.join(dir, part.name, part.file)
-    const wanted = [[part.url, file]]
-    if (part.signature) wanted.push([part.signature.url, signatureFile(dir, part)])
-    for (const [url, to] of wanted) {
+    const wanted = [[part.url, file, () => checkFile(file, part)]]
+    if (part.signature) wanted.push([part.signature.url, signatureFile(dir, part), () => checkSignature(dir, part)])
+    for (const [url, to, check] of wanted) {
       if (existsSync(to)) continue
       if (!download) throw new Error(`${to} is missing; --download fetches it from ${url}`)
       log(`fetching ${url}`)
-      await get(url, to, part.mirror)
+      await get(url, to, part.mirror, check)
     }
     checkFile(file, part)
     if (part.signature) checkSignature(dir, part)
