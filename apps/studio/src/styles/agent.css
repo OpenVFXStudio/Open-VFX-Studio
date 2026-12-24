@@ -233,7 +233,8 @@ svg.agent-logo {
 }
 .agent-which {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Equal while every name fits in a quarter; else a longer name takes from the shorter ones. */
+  grid-template-columns: repeat(4, minmax(max-content, 1fr));
   gap: 1px;
   overflow: hidden;
   min-width: 0;
@@ -247,14 +248,14 @@ svg.agent-logo {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 6px;
-  padding: 12px 6px 10px;
+  padding: 12px 4px 10px;
   background: var(--btn-bg);
   color: var(--ink-2);
   line-height: 1.25;
   text-align: center;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   cursor: pointer;
 }
 .agent-option:hover {

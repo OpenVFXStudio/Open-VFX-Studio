@@ -1,5 +1,7 @@
 // The agent window asks one thing: where do I talk to my agent? (spec: Open-VFX-Studio-dev
 // specs/2026-12-22-agent-window-design.md) Two tabs, here and in the agent's own app; neither locks the project.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { appOf, clientName, otherApps } from '../src/agents'
@@ -251,6 +253,15 @@ describe('Chat here: one line says the agent, its model and its state', () => {
     const card = await screen.findByRole('region', { name: 'Antigravity is not on this computer' })
     expect(card.textContent).toContain('It needs Antigravity CLI. The Antigravity app alone is not enough.')
     expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Install', 'Use Codex'])
+  })
+
+  // Measured on a Mac, whose letters are wider: "Claude Code" broke in two in a quarter of the row, and its logo stood higher.
+  it('no agent’s name breaks in two: a tile is never narrower than its name, and the logos start at one height', () => {
+    const css = readFileSync(join(__dirname, '../src/styles/agent.css'), 'utf8').replace(/\r/g, '')
+    const rule = (name: string) => new RegExp(`\\n\\.${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)![1]
+    expect(rule('agent-which')).toContain('repeat(4, minmax(max-content, 1fr))')
+    expect(rule('agent-option')).toContain('white-space: nowrap')
+    expect(rule('agent-option')).toContain('justify-content: flex-start')
   })
 
   it('paying by key is a choice of Claude Code; Codex says which account pays', async () => {
