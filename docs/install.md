@@ -16,8 +16,8 @@ Where **Smart App Control** is on (some Windows 11 PCs), Windows may block OVS c
 <!-- open: these steps come from macOS's own texts; go through them once by hand before publishing -->
 
 1. Open `Open-VFX-Studio-<version>-arm64.dmg` and drag **Open VFX Studio** onto **Applications**.
-2. Open it from Applications. OVS has no Apple certificate, so macOS says it could not verify the app. Press **Done**, not Move to Trash.
-3. Open **System Settings › Privacy & Security**, scroll down to the line about Open VFX Studio and press **Open Anyway**. Confirm with your Mac's password.
+2. Open it from Applications. OVS has no Apple certificate, so macOS says **"Open VFX Studio" Not Opened**. Press **Done**, not Move to Trash.
+3. Open **System Settings › Privacy & Security**, scroll down to **"Open VFX Studio" was blocked to protect your Mac** and press **Open Anyway**. macOS may ask once more; confirm with your Mac's password.
 
 After that it opens like any other app.
 
