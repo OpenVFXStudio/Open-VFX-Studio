@@ -1,6 +1,7 @@
 {
   "python": "3.12.15",
   "torchIndex": "https://download.pytorch.org/whl/cu128",
+  "instead": {"onnxruntime-gpu":"onnxruntime"},
   "packages": {
     "accelerate": {"version":"1.16.0","sha256":["180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e"],"size":389390,"needs":["huggingface-hub","numpy","packaging","psutil","pyyaml","safetensors","torch"]},
     "annotated-doc": {"version":"0.0.7","sha256":["6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6"],"size":5286,"needs":[]},
@@ -15,6 +16,7 @@
     "diffusers": {"version":"0.43.0","sha256":["8afb8ff1b09d693854de0412d8bdc94fc9e6e6e4efefb2386c616f64a4dc9ac6"],"size":6518637,"needs":["filelock","huggingface-hub","importlib-metadata","numpy","pillow","regex","requests","safetensors"]},
     "einops": {"version":"0.8.2","sha256":["54058201ac7087911181bfec4af6091bb59380360f069276601256a76af08193"],"size":65638,"needs":[]},
     "filelock": {"version":"4.2.4","sha256":["301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e"],"size":162475,"needs":[]},
+    "flatbuffers": {"version":"26.12.11","sha256":["d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3"],"size":30962,"needs":[]},
     "fsspec": {"version":"2026.9.0","sha256":["8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f"],"size":221738,"needs":[]},
     "gguf": {"version":"0.19.0","sha256":["70bcd10edfe697fb2dad6e40af2234b9d8ece9a41a99761405121ebda1c3c1cd"],"size":118475,"needs":["numpy","pyyaml","requests","tqdm"]},
     "h11": {"version":"0.16.0","sha256":["63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86"],"size":37515,"needs":[]},
@@ -50,9 +52,11 @@
     "nvidia-nvjitlink-cu12": {"version":"12.8.93","sha256":["adccd7161ace7261e01bb91e44e88da350895c270d23f744f0820c818b7229e7"],"size":38386204,"needs":[]},
     "nvidia-nvshmem-cu12": {"version":"3.4.5","sha256":["0b48363fc6964dede448029434c6abed6c5e37f823cb43c3bcde7ecfc0457e15"],"size":138936938,"needs":[]},
     "nvidia-nvtx-cu12": {"version":"12.8.90","sha256":["d7ad891da111ebafbf7e015d34879f7112832fc239ff0d7d776b6cb685274615"],"size":91161,"needs":[]},
+    "onnxruntime": {"version":"1.32.0","sha256":["e36c187006e7a7c8b8d6d57f1a209dd63f52430dca6c282b177718ad6b841054"],"size":23196724,"needs":["flatbuffers","numpy","packaging","protobuf"]},
     "packaging": {"version":"26.4","sha256":["81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"],"size":140049,"needs":[]},
     "peft": {"version":"0.22.0","sha256":["397f09710e3e1b6ad730211468839aa271732b51a50e99d4f44f2a6e8d9a9f0b"],"size":886740,"needs":["accelerate","huggingface-hub","numpy","packaging","psutil","pyyaml","safetensors","torch","tqdm","transformers"]},
     "pillow": {"version":"13.0.0","sha256":["8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d"],"size":6519309,"needs":[]},
+    "protobuf": {"version":"7.37.0","sha256":["368db08a4a6eacc7e49aef867bda17fb7c41cf1e96acab55dd199647717a5a9c","34913c332e903b77d163aa93648243d050ad93687dae8fdd4ea88a0a88911e6f"],"size":359447,"needs":[]},
     "psutil": {"version":"7.2.2","sha256":["b0726cecd84f9474419d67252add4ac0cd9811b04d61123054b9fb6f57df6e9e"],"size":156997,"needs":[]},
     "pydantic": {"version":"2.14.4","sha256":["653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc"],"size":494865,"needs":["annotated-types","pydantic-core","typing-extensions","typing-inspection"]},
     "pydantic-core": {"version":"2.50.5","sha256":["07a62d44515d674d750cfd86b7ce1dd93111be870f378d7c27b37aeb78d0cb4a"],"size":2131910,"needs":["typing-extensions"]},
