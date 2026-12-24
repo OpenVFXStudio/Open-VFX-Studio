@@ -42,6 +42,8 @@ Copy this to Claude Code, Codex or Antigravity. It installs Open VFX Studio (OVS
 Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open-VFX-Studio
 ```
 
+**Are you the agent?** Your steps are in [If you are an AI agent](#if-you-are-an-ai-agent).
+
 ## Why OVS
 
 - **Your own agent edits with you.** Claude Code, Codex, Antigravity or another agent works on the same timeline as you. Watch every step, stop it any time, undo it in one click.
@@ -51,15 +53,15 @@ Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open
 ## Made in OVS
 
 <p align="center">
-  <img src=".github/readme/animation.webp" alt="Scenes from an animated series: people in a dark concrete site under amber lamps" width="100%"><br>
+  <img src=".github/readme/animation.webp" alt="Scenes from an animated series: a red flare is lit, soldiers fire, a wall blows up, an eye stays open" width="100%"><br>
   <sub><b>An animated SCP series</b>, episode 1 in the making</sub>
 </p>
 
 <table>
   <tr>
-    <td width="33%"><a href="https://youtube.com/shorts/wtjxm-gx7JA"><img src=".github/readme/liberty.webp" alt="The Statue of Liberty fights a giant reptile in the snow" width="100%"></a></td>
-    <td width="33%"><a href="https://youtube.com/shorts/7wrG3tIzW5s"><img src=".github/readme/beta7.webp" alt="A hazmat team meets a frozen creature in a red ice cave" width="100%"></a></td>
-    <td width="33%"><a href="https://www.youtube.com/@SCPCinematic"><img src=".github/readme/colossus.webp" alt="A bronze colossus fights a sea monster in a storm" width="100%"></a></td>
+    <td width="33%"><a href="https://youtube.com/shorts/wtjxm-gx7JA"><img src=".github/readme/liberty.webp" alt="A giant reptile roars over the Statue of Liberty, who fights back with her torch" width="100%"></a></td>
+    <td width="33%"><a href="https://youtube.com/shorts/7wrG3tIzW5s"><img src=".github/readme/beta7.webp" alt="A frozen bear roars at a hazmat team with flamethrowers in a red ice cave" width="100%"></a></td>
+    <td width="33%"><a href="https://www.youtube.com/@SCPCinematic"><img src=".github/readme/colossus.webp" alt="A bronze colossus with a glowing purple arm fights a sea monster" width="100%"></a></td>
   </tr>
   <tr>
     <td align="center"><sub><a href="https://youtube.com/shorts/wtjxm-gx7JA">SCP-682 vs the Statue of Liberty</a></sub></td>
@@ -71,7 +73,7 @@ Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open
 <table>
   <tr>
     <td width="50%"><a href="https://youtu.be/dJZESebx0YE"><img src=".github/readme/irl.webp" alt="A late-night host under a neon sign presses a red button, and two cartoon guests turn into real people" width="100%"></a></td>
-    <td width="50%"><img src=".github/readme/game.jpg" alt="A game highlight with a title, a marker over the player and blurred names" width="100%"></td>
+    <td width="50%"><img src=".github/readme/game.webp" alt="League of Legends fights with a marker over the player and blurred names" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><sub><a href="https://youtu.be/dJZESebx0YE">IRL Tonight</a>, a 16-minute talk show</sub></td>
@@ -166,9 +168,9 @@ Linux, AMD and Intel cards, and image and video models on the Mac are planned.
 
 You would rather stay in your agent's own app? Choose **In your own app** and press **Connect**. More in [Use your agent](docs/agents.md).
 
-<details>
-<summary><b>Are you an AI agent setting this up? Start here</b></summary>
-<br>
+## If you are an AI agent
+
+You were asked to install or set up OVS. Do this, in order:
 
 1. Find the `ovs` program.
    - Windows: `%LOCALAPPDATA%\Programs\Open VFX Studio\resources\ovs.exe` (the user may have chosen another folder when installing).
@@ -179,8 +181,6 @@ You would rather stay in your agent's own app? Choose **In your own app** and pr
 3. Run `ovs connect claude --yes` (you are Claude Code) or `ovs connect codex --yes` (you are Codex), with the full path from step 1. For another client, register `ovs mcp` as a stdio MCP server named `ovs`.
 4. Read the skills before you edit: [ovs-editor](playbooks/claude/ovs-editor/SKILL.md) (editing, scenes, VFX), [ovs-models](playbooks/claude/ovs-models/SKILL.md) (bringing Hugging Face models in) and [ovs-styles](playbooks/claude/ovs-styles/SKILL.md). Other agents read [playbooks/AGENTS.md](playbooks/AGENTS.md). The topic guides are in [playbooks/guide](playbooks/guide) and come from the `get_guide` tool too.
 5. Tell the user to start a new session so the tools load. Then call `get_recovery` and `get_status` first.
-
-</details>
 
 ## Support
 
