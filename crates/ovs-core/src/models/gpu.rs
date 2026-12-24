@@ -140,6 +140,17 @@ pub fn parse_nvidia_smi(out: &str) -> Option<Gpu> {
     })
 }
 
+/// The kinds of PC a recipe can speak of.
+pub const PLATFORMS: [&str; 7] = [
+    "windows-nvidia",
+    "windows-amd",
+    "windows-none",
+    "linux-nvidia",
+    "linux-amd",
+    "linux-none",
+    "mac",
+];
+
 /// The recipe `platforms` key for this machine, by the backend models run on: `mac`, `<os>-nvidia`, else
 /// `<os>-none` (CPU only, AMD and Intel GPUs included for now).
 pub fn platform_key(os: &str, gpu: &Gpu) -> String {
@@ -174,9 +185,10 @@ pub fn fit(r: &Recipe, os: &str, gpu: &Gpu) -> &'static str {
     if !r.platforms.contains_key(&key) && !r.platforms.is_empty() {
         return "unsupported";
     }
-    if gpu.vram_gb >= r.vram_gb {
+    let need = r.vram_on(&key);
+    if gpu.vram_gb >= need {
         "fits"
-    } else if gpu.vram_gb >= r.vram_gb * 0.5 && has_own_memory(gpu) {
+    } else if gpu.vram_gb >= need * 0.5 && has_own_memory(gpu) {
         "tight"
     } else {
         "tooBig"
@@ -366,5 +378,13 @@ HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bf
         mac.platforms.insert("mac".into(), "untested".into());
         let of = |ram| fit(&mac, "macos", &Gpu::apple("Apple M1", ram).unwrap());
         assert_eq!((of(32.0), of(18.0)), ("fits", "tooBig"));
+        // One that says it needs another amount there is judged by that.
+        let mut m = r(4.0);
+        m.platforms.insert("mac".into(), "works".into());
+        let small = Gpu::apple("Apple M1", 8.0).unwrap();
+        assert_eq!((small.vram_gb, fit(&m, "macos", &small)), (5.3, "fits"));
+        m.vram_gb_on.insert("mac".into(), 6.0);
+        assert_eq!(fit(&m, "macos", &small), "tooBig");
+        assert_eq!(fit(&m, "windows", &g(4.0)), "fits");
     }
 }

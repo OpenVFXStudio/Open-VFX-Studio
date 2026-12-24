@@ -25,6 +25,7 @@ jobs:
     strategy:
       matrix:
         include:
+          - { runs-on: windows-2025-vs2026, platform: win32-x64 } # the compiler the recipe was tried with
           - { runs-on: macos-26, platform: darwin-arm64 }
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 120

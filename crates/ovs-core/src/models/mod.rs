@@ -486,7 +486,7 @@ impl Models {
         let mut mine = recipe::load_recipes(&self.paths.generated_recipes()).0;
         for r in agent::load_working(&self.paths.agent_models()) {
             if !mine.iter().any(|o| o.id == r.id) {
-                mine.push(r);
+                mine.push(collection::here(self, r));
             }
         }
         for r in collection::entries(self, &out.clone()) {
@@ -816,6 +816,7 @@ impl Models {
         let family = r.family.as_deref().and_then(|id| self.family(id));
         let mut r = r.clone();
         r.vram_gb = verdict::needs(&r, family.as_ref(), sys, prefs).0;
+        r.vram_gb_on.clear();
         gpu::fit(&r, self.place().os, &sys.gpu)
     }
 
@@ -862,6 +863,7 @@ impl Models {
                 if let agent::AgentState::NotWorkingYet { error } = agent::state(&self.paths, &id)
                     && let Some((r, _)) = agent::next_recipe(&self.paths, &id)
                 {
+                    let r = collection::here(self, r);
                     let notes = notes::read(&self.paths, &r.id);
                     list.push(ModelStatus {
                         installed: false,

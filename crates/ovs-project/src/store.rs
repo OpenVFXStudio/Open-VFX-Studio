@@ -460,7 +460,8 @@ impl Store {
     /// Loads project.json, its sequences and the history, all of one save: one under way is waited for, one that was cut
     /// off is ended first, or read as if it were where nothing can be written. When it cannot be ended (the files are
     /// not those it left), the project is read as it is and `restored` says so. `missing` is derived from whether each
-    /// asset file exists (asset paths are absolute or relative to the project folder).
+    /// asset file exists (asset paths are absolute or relative to the project folder), and a name whose letters were put
+    /// together or taken apart on the way from another computer is the one on the disk (names.rs).
     pub fn load(&self) -> R<LoadedProject> {
         let mut told = Vec::new();
         let mut loaded = self.load_told(&mut told)?;
@@ -568,6 +569,7 @@ impl Store {
         for id in &project.sequence_ids {
             sequences.push(Self::read(&of(&format!("sequences/{id}.json"))?)?);
         }
+        crate::names::as_on_disk(&self.dir, &mut project, &mut sequences);
         for a in project.assets.values_mut() {
             a.missing = if self.dir.join(&a.path).exists() {
                 None

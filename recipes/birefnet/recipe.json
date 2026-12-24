@@ -13,6 +13,9 @@
   "commercial": true,
   "reviewed": true,
   "vramGb": 4,
+  "vramGbOn": {
+    "mac": 6
+  },
   "diskGb": 0.5,
   "platforms": {
     "windows-nvidia": "works",
@@ -20,7 +23,7 @@
     "linux-nvidia": "works",
     "windows-amd": "unsupported",
     "linux-amd": "untested",
-    "mac": "untested"
+    "mac": "works"
   },
   "python": {
     "torch": true,

@@ -20,6 +20,7 @@ mod effect_page;
 mod golden_folder;
 mod half_saved;
 mod history;
+mod names;
 mod ops;
 mod otio;
 mod presets;
