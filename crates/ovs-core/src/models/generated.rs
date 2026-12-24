@@ -863,6 +863,7 @@ pub fn build_with(
         license_name: repo.model.license_name.clone(),
         reviewed: false,
         vram_gb: (vram * 100.0).round() / 100.0,
+        vram_gb_on: Default::default(),
         disk_gb: gb(bytes(&disk) as f64),
         platforms: super::store::runner_platforms(),
         python: PythonNeeds {

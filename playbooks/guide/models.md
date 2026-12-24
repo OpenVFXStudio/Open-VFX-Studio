@@ -169,7 +169,10 @@ so, and they say yes in the studio. Write one yourself only when none there does
      options, no torch or torchvision). Code that is only in a repository goes into `adapter.py` itself: the part the
      model needs, if its licence allows it;
    - `python.torch` (true or false) and, only if the model needs a specific one, `python.torchVersion`: OVS
-     installs PyTorch built for this GPU.
+     installs PyTorch built for this GPU;
+   - `vramGb`: the GPU memory it needs to run. Where a kind of PC needs another amount (a Mac often computes in full
+     precision and needs twice as much), `vramGbOn` says it: `{"mac": 8}`; keys `windows-nvidia`, `windows-none`,
+     `linux-nvidia`, `linux-none`, `mac`. Only what was measured or what the documentation says, never a guess.
 
    - `inputs`: each `{id, type, label, ...}` with `type` one of `text`, `asset`, `choice` (with `options`), `integer`
      or `number`; any other type is refused. A file the user picks (a voice sample, a picture, a video) is

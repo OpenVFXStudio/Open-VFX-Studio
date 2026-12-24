@@ -115,7 +115,7 @@ pub fn needs(
             let plan = super::variants::install_plan(f, s, prefs);
             (plan.need_gb, plan.disk_gb)
         }
-        None => (r.vram_gb, r.disk_gb),
+        None => (r.vram_on(&platform_key(&s.os, &s.gpu)), r.disk_gb),
     }
 }
 

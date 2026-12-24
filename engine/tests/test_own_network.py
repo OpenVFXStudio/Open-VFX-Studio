@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import torch
+from PIL import Image
 from torch import nn
 
 from ovs_engine import util
@@ -71,6 +72,50 @@ class OwnNetwork(unittest.TestCase):
             self.assertIsNone(own_network(self.model(d, recipe=None)))
             with self.assertRaisesRegex(RuntimeError, "no adapter.py"):
                 inpaint._load(self.model(d))
+
+
+class MattePrecision(unittest.TestCase):
+    """In which precision the background remover computes: half on NVIDIA; on a Mac half for OVS's own network, which was
+    measured there, and full for a model a person added, which nobody tried; full on the processor."""
+
+    def loaded(self, device: str, own: bool):
+        seen = []
+
+        class Net(nn.Conv2d):
+            def to(self, *a, **k):  # this machine may have neither
+                return self
+
+            def forward(self, x):
+                seen.append(x.dtype)
+                return torch.zeros(1, 1, 4, 4)
+
+        net = Net(3, 1, 1)
+        added = mock.Mock()
+        added.AutoModelForImageSegmentation.from_pretrained.return_value = net
+        here = lambda t, *a, **k: t if a and a[0] == device else real(t, *a, **k)  # noqa: E731
+        real = torch.Tensor.to
+        with (
+            mock.patch.object(matte, "device", lambda: device),
+            mock.patch.object(matte, "own_network", lambda model: net if own else None),
+            mock.patch.object(torch.Tensor, "to", here),
+            mock.patch.dict(sys.modules, {"transformers": added}),
+        ):
+            got, _ = matte._load({"repo": "org/name", "revision": "a" * 40})
+            matte._alpha(got, torch, Image.new("RGB", (8, 8)))
+        return got.weight.dtype, seen[0]
+
+    def test_by_device_and_by_whose_network_it_is(self) -> None:
+        half, full = (torch.float16,) * 2, (torch.float32,) * 2
+        for device, own, want in [
+            ("cuda", True, half),
+            ("cuda", False, half),
+            ("mps", True, half),
+            ("mps", False, full),
+            ("cpu", True, full),
+            ("cpu", False, full),
+        ]:
+            with self.subTest(device=device, own=own):
+                self.assertEqual(self.loaded(device, own), want)
 
 
 class ShippedNetworks(unittest.TestCase):
