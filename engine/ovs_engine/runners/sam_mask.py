@@ -11,9 +11,10 @@ Three uses:
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
-from ovs_engine import frames
+from ovs_engine import attention, frames
 from ovs_engine.runners import loading_args, test_image
 from ovs_engine.util import device
 
@@ -110,6 +111,12 @@ def session_of(proc, images: list, size: tuple[int, int], where: str, dtype):
     return session
 
 
+def looking_back():
+    """How the model looks back at the frames before. Up to 16 of them, so the first ones each make a new size, and a
+    Mac keeps the memory of every size: 24.6 GB in all on an M1 Pro, 5.0 GB in pieces, at the same speed."""
+    return attention.in_pieces() if device() == "mps" else contextlib.nullcontext()
+
+
 def _follow(proc, net, dtype, images: list, at: int, hint: tuple, found_so_far) -> dict:
     """The thing `hint` (box, points, labels) names on picture `at`, on every picture: its number to its mask."""
     import torch
@@ -125,7 +132,7 @@ def _follow(proc, net, dtype, images: list, at: int, hint: tuple, found_so_far) 
         kw["input_labels"] = [[labels]]
     proc.add_inputs_to_inference_session(inference_session=session, frame_idx=at, obj_ids=1, **kw)
     masks = {}
-    with torch.inference_mode():
+    with torch.inference_mode(), looking_back():
         net(inference_session=session, frame_idx=at)
         for reverse in (False, True):
             for o in net.propagate_in_video_iterator(session, start_frame_idx=at, reverse=reverse):

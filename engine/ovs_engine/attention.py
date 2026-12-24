@@ -9,9 +9,10 @@ any error. A family calls `report.attention(part, tokens)`, which does both.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 # diffusers' backend names (models/attention_dispatch.py): PyTorch's own kernels, no extra package.
 CANDIDATES = ("_native_cudnn", "_native_efficient", "native")
@@ -92,6 +93,34 @@ def apply(module: Any, backend: str) -> str:
         except Exception:  # noqa: BLE001
             pass
         return NATIVE
+
+
+# How many scores (rows × columns, for every head) attention works out at a time in pieces. 8 million are 32 MB in full
+# precision; pieces four times as large were no quicker for SAM 2 on an M1 Pro.
+PIECE = 8_000_000
+
+
+@contextlib.contextmanager
+def in_pieces(scores: int = PIECE) -> Iterator[None]:
+    """Meanwhile PyTorch's attention goes through its queries a part at a time, `scores` scores each; the answer is the
+    same. For a Mac: there PyTorch prepares attention anew for every size it meets and keeps the working memory of each,
+    a table of all the scores, until the program ends. A mask or a causal order is left whole."""
+    import torch
+    import torch.nn.functional as F
+
+    whole = F.scaled_dot_product_attention
+
+    def attend(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, **kw):
+        rows = max(1, scores // max(1, query.shape[:-2].numel() * key.shape[-2]))
+        if attn_mask is not None or is_causal or query.shape[-2] <= rows:
+            return whole(query, key, value, attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal, **kw)
+        return torch.cat([whole(q, key, value, dropout_p=dropout_p, **kw) for q in query.split(rows, dim=-2)], dim=-2)
+
+    F.scaled_dot_product_attention = attend
+    try:
+        yield
+    finally:
+        F.scaled_dot_product_attention = whole
 
 
 def _read(cache: Path) -> dict:
