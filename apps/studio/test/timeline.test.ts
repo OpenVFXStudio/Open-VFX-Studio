@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Actor, ClipItem, Item, Track } from '@ovs/project'
 import { DARK_PALETTE, draw, itemKeyTimes, itemLabel, lightInkOn, paletteFrom, smallPicture, type AssetImages, type DrawOptions } from '../src/timeline/draw'
-import { contentEnd, fitFramesPerPx, hitTest, rowAtY, trackAtY, visibleRange, RULER_H, type View } from '../src/timeline/hitTest'
+import { contentEnd, fitFramesPerPx, hitTest, rowShown, rowAtY, trackAtY, visibleRange, RULER_H, type View } from '../src/timeline/hitTest'
 import { buildRows, groupId } from '../src/timeline/rows'
 import { DragSession, conflictSummary, deleteOps, nextStep, planDrag, redoLast, splitOps, undoLast, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
 import { ImageCache, imageKey } from '../src/timeline/imageCache'
@@ -961,5 +961,19 @@ describe('key diamonds and fx', () => {
     const base = count([])
     expect(count(['k']) - base).toBe(5)
     expect(count(['other'])).toBe(base)
+  })
+})
+
+describe('the part of a row that shows', () => {
+  const row = { kind: 'track', track: 0, top: 28, height: 60 } as const
+  const at = (scrollY: number, h: number) => rowShown({ startFrame: 0, framesPerPx: 1, scrollY }, row, h)
+  it('is under the ruler and over the end of the timeline', () => {
+    expect(at(0, 300)).toEqual({ top: RULER_H + 28, height: 60 })
+    expect(at(38, 300)).toEqual({ top: RULER_H, height: 50 })
+    expect(at(0, RULER_H + 48)).toEqual({ top: RULER_H + 28, height: 20 })
+  })
+  it('is nothing once the row is scrolled away', () => {
+    expect(at(88, 300).height).toBe(0)
+    expect(at(0, RULER_H + 10).height).toBe(0)
   })
 })

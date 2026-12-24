@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createProject, type Op } from '@ovs/project'
 import { Timeline } from '../src/timeline/Timeline'
 import { useStudio } from '../src/store'
@@ -51,6 +51,17 @@ describe('Timeline component keyboard edits', () => {
     fireEvent.keyDown(tl, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(posts.some((p) => p.url === '/api/undo')).toBe(true))
     expect(posts.find((p) => p.url === '/api/undo')!.body.entryId).toBe('h1')
+  })
+
+  it('an empty timeline says where to drop media on its picture track, clear of the lines between the tracks', async () => {
+    await useStudio.getState().load()
+    const seq = useStudio.getState().sequences.get(seqId)!
+    render(<Timeline />)
+    expect(screen.queryByText('Drop media here to start')).toBeNull()
+    act(() => useStudio.setState({ sequences: new Map([[seqId, { ...seq, tracks: seq.tracks.map((t) => ({ ...t, items: [] })) } as typeof seq]]), lang: 'en' }))
+    const words = screen.getByText('Drop media here to start')
+    // The new project's rows: captions (28 px), the picture (60), sound; the ruler (26) is over them.
+    expect([words.style.top, words.style.height]).toEqual(['54px', '60px'])
   })
 
   it('is drawn again when its canvas comes back empty (the graphics process ended and started again)', async () => {

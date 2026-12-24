@@ -8,6 +8,7 @@ import { cutsFr } from './fr/cuts'
 import { filtersFr } from './fr/filters'
 import { needsFr } from './fr/needs'
 import { noiseFr, noiseJobsFr, pausesFr, saidFr, voiceFr } from './fr/noise'
+import { chatNotesFr } from './chatNotes'
 import { homeFr } from './home'
 import { timelinesFr } from './timelines'
 import { ownFr } from './fr/own'
@@ -2175,6 +2176,7 @@ export const fr: Messages = {
   filters: filtersFr,
   noise: noiseFr,
   home: homeFr,
+  chatNotes: chatNotesFr,
   timelines: timelinesFr,
   voice: voiceFr,
   said: saidFr,

@@ -10,6 +10,7 @@ import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
 import { pausesEn } from './pauses'
+import { chatNotesEn } from './chatNotes'
 import { homeEn } from './home'
 import { timelinesEn } from './timelines'
 import { saidEn } from './said'
@@ -2325,6 +2326,7 @@ export const en = {
   filters: filtersEn,
   noise: noiseEn,
   home: homeEn,
+  chatNotes: chatNotesEn,
   timelines: timelinesEn,
   voice: voiceEn,
   said: saidEn,

@@ -14,6 +14,7 @@ import { pastedJa } from './pasted'
 import { reframeJa } from './reframe'
 import { wordsJa } from './ja/words'
 import { workJa } from './ja/work'
+import { chatNotesJa } from './chatNotes'
 import { homeJa } from './home'
 import { timelinesJa } from './timelines'
 
@@ -41,6 +42,7 @@ export const ja: Messages = {
   filters: filtersJa,
   noise: noiseJa,
   home: homeJa,
+  chatNotes: chatNotesJa,
   timelines: timelinesJa,
   voice: voiceJa,
   said: saidJa,

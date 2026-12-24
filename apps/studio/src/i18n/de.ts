@@ -1,5 +1,6 @@
 // Deutsch. Terms and style: docs/i18n/de.md (Open-VFX-Studio-dev). The editor, generating and the agent are files of their own (de/).
 import type { Messages } from './en'
+import { chatNotesDe } from './chatNotes'
 import { homeDe } from './home'
 import { timelinesDe } from './timelines'
 import { agent } from './de/agent'
@@ -38,6 +39,7 @@ export const de: Messages = {
   filters: filtersDe,
   noise: noiseDe,
   home: homeDe,
+  chatNotes: chatNotesDe,
   timelines: timelinesDe,
   voice: voiceDe,
   said: saidDe,

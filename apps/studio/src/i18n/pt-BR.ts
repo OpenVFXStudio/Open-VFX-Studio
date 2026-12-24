@@ -1,6 +1,7 @@
 // Português (Brasil). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev (você, short sentences, the infinitive on
 // buttons). The parts that stand in files of their own in English are in pt-BR/parts.ts.
 import type { Messages, WhyParams } from './en'
+import { chatNotesPtBR } from './chatNotes'
 import { homePtBR } from './home'
 import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
@@ -2161,6 +2162,7 @@ export const ptBR: Messages = {
   filters: filtersPtBR,
   noise: noisePtBR,
   home: homePtBR,
+  chatNotes: chatNotesPtBR,
   timelines: timelinesPtBR,
   voice: voicePtBR,
   said: saidPtBR,

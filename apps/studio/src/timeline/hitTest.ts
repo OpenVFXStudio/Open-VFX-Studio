@@ -77,6 +77,11 @@ export const xOf = (view: View, frame: number): number => (frame - view.startFra
 export const frameAt = (view: View, x: number): number => view.startFrame + x * view.framesPerPx
 /** Where a row's top is on the canvas. */
 export const rowY = (view: View, row: Row): number => RULER_H + row.top - view.scrollY
+/** The part of a row that shows on a canvas `h` high: under the ruler, over the canvas's end (height 0: none of it). */
+export function rowShown(view: View, row: Row, h: number): { top: number; height: number } {
+  const top = Math.max(RULER_H, rowY(view, row))
+  return { top, height: Math.max(0, Math.min(h, rowY(view, row) + row.height) - top) }
+}
 /** The row at canvas pixel `y`: null on the ruler and below the last row. */
 export const rowAtY = (view: View, rows: readonly Row[], y: number): Row | null => (y < RULER_H ? null : rowAt(rows, y - RULER_H + view.scrollY))
 /** The track (its index) whose own row is at canvas pixel `y`; null on the ruler, a group's row or the divider. */

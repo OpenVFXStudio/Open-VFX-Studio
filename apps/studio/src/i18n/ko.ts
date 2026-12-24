@@ -8,6 +8,7 @@ import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
 import { pausesKo } from './pauses'
+import { chatNotesKo } from './chatNotes'
 import { homeKo } from './home'
 import { timelinesKo } from './timelines'
 import { saidKo } from './said'
@@ -2170,6 +2171,7 @@ export const ko: Messages = {
   filters: filtersKo,
   noise: noiseKo,
   home: homeKo,
+  chatNotes: chatNotesKo,
   timelines: timelinesKo,
   voice: voiceKo,
   said: saidKo,

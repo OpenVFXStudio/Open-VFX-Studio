@@ -730,7 +730,7 @@ textarea {
 }
 .tl-empty {
   position: absolute;
-  inset: 26px 0 0;
+  inset-inline: 0; /* over one row, whose place Timeline.tsx sets */
   margin: 0;
   display: grid;
   place-items: center;
