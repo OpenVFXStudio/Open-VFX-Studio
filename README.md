@@ -31,10 +31,10 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/editor.webp" alt="The Open VFX Studio editor with a short film on the timeline. The agent's window says it added the title ROUND 2, which stands on the picture.">
+  <img src=".github/readme/home.webp" alt="The home screen of Open VFX Studio, in nine languages one after the other: water rises over the letters OPEN VFX STUDIO, with a film strip around them" width="100%">
 </p>
 
-<p align="center"><sub>A real project in OVS. The agent was asked for the title "ROUND 2", and put it on the timeline.</sub></p>
+<p align="center"><sub>The home screen, in all nine languages. It moves, and you can play with it.</sub></p>
 
 ## Let your agent install it
 
@@ -51,6 +51,11 @@ Install and set up Open VFX Studio for me: https://github.com/OpenVFXStudio/Open
 - **Your own agent edits with you.** Claude Code, Codex, Antigravity or another agent works on the same timeline as you. Watch every step, stop it any time, undo it in one click.
 - **AI models without node graphs.** Pick one in the library, or let your agent bring one in from Hugging Face. It runs on your computer.
 - **Free, with nothing to buy.** No credits, no price per clip, no watermark. What you make is yours.
+
+<p align="center">
+  <img src=".github/readme/editor.webp" alt="The Open VFX Studio editor with a talk show on the timeline. The agent's window says it added a red LIVE tag, which stands in the corner of the picture." width="100%"><br>
+  <sub>A real project in OVS. The agent was asked for a red "LIVE" tag, and put it on the timeline.</sub>
+</p>
 
 ## Made in OVS
 
@@ -135,6 +140,15 @@ The library shows what a model needs and whether your computer can run it **befo
 </p>
 
 <a name="languages"></a>
+
+### In your language
+
+English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português (Brasil), Français and Deutsch.
+
+<p align="center">
+  <img src=".github/readme/languages.webp" alt="The home screen in nine languages, side by side, with a whale swimming behind the letters" width="100%">
+</p>
+
 <details>
 <summary><b>And more</b></summary>
 <br>
@@ -144,7 +158,6 @@ The library shows what a model needs and whether your computer can run it **befo
 - **Your own styles, looks and techniques**, saved for every project.
 - **Recording**: screen, computer sound, webcam and microphone, straight into your project.
 - **Jobs**: a queue you can reorder, and a notice when long work is done.
-- **Nine languages**: English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português (Brasil), Français, Deutsch.
 
 </details>
 
@@ -154,7 +167,7 @@ The library shows what a model needs and whether your computer can run it **befo
 | --- | --- | --- |
 | **System** | Windows 10 or 11, 64-bit | macOS 13 or newer, Apple silicon |
 | **Editing** | Any PC, no graphics card needed | Any of these Macs |
-| **Captions, masks, cut-outs, object removal, depth, poses** | Any PC, faster with an NVIDIA card | Yes, with 2 to 7 GB of memory each |
+| **Captions, masks, cut-outs, object removal, depth, poses** | Any PC, faster with an NVIDIA card | Yes, with 2 to 9 GB of memory each |
 | **Making images and video** | NVIDIA card | Not yet |
 
 - **For an agent:** its own account. Claude Code needs a paid Claude plan or an API key. Codex works with a ChatGPT account, and Antigravity with a Google account.
