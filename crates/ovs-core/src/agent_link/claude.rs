@@ -10,8 +10,8 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{
-    ALLOW_ALWAYS, ALLOW_ONCE, Ask, Event, Link, Open, SignIn, SignedIn, Step, ToolStep, ask_title,
-    one_line, options, ovs_tool,
+    ALLOW_ALWAYS, ALLOW_ONCE, Ask, Event, Link, ModelChoice, Open, SignIn, SignedIn, Step,
+    ToolStep, ask_title, one_line, options, ovs_tool,
 };
 use crate::chat::{AuthKind, AuthMethodInfo};
 
@@ -65,7 +65,82 @@ pub fn args(o: &Open, guide: &Path) -> Vec<OsString> {
         a.push("--resume".into());
         a.push(id.into());
     }
+    // Said always: the person's own settings would count otherwise. `default` is the account's; which one is the best shows
+    // only in the list it answers with ([`recommended`]). A model that knows no effort takes none.
+    a.push("--model".into());
+    a.push(o.model.as_deref().unwrap_or("default").into());
+    a.push("--effort".into());
+    a.push(o.effort.as_deref().unwrap_or(super::EFFORT).into());
     a
+}
+
+/// The arguments of a Claude Code that is asked for its models and nothing else: none of the person's settings (their
+/// hooks and plugins) and none of their connections start for it.
+pub fn asking_args() -> Vec<OsString> {
+    [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--mcp-config",
+        r#"{"mcpServers":{}}"#,
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect()
+}
+
+/// The best model of the account: Opus, which Claude Code itself calls `best`. Fable is not taken by itself: it has a limit
+/// of its own, past which it is billed beside the plan (code.claude.com/docs, "Model configuration"). An Opus the plan does
+/// not hold is not taken either, but the account's default.
+fn recommended(answer: &Value) -> Option<&str> {
+    let of = |id: &str| {
+        answer["models"]
+            .as_array()?
+            .iter()
+            .find(|m| m["value"] == id)
+    };
+    let paid = |m: &Value| {
+        let says = m["description"].as_str().unwrap_or("");
+        says.to_lowercase().contains("usage credits")
+    };
+    let best = of("opus").filter(|m| !paid(m)).or_else(|| of("default"))?;
+    best["resolvedModel"].as_str()
+}
+
+/// The models in the answer to `initialize`. `default` is left out: it is what Claude Code takes without a choice.
+pub fn models(answer: &Value) -> Vec<ModelChoice> {
+    let list = || answer["models"].as_array().into_iter().flatten();
+    let best = recommended(answer);
+    let mut found = false;
+    list()
+        .filter_map(|m| {
+            let id = m["value"].as_str().filter(|v| super::is_model_id(v))?;
+            let short = m["displayName"].as_str().unwrap_or(id);
+            // "Opus", described as "Opus 5.6 · For complex work": the version tells the person more.
+            let long = m["description"]
+                .as_str()
+                .and_then(|d| d.split(" · ").next());
+            let name = long.filter(|l| l.starts_with(short)).unwrap_or(short);
+            let model = m["resolvedModel"].as_str().unwrap_or(id);
+            let efforts =
+                super::efforts(m["supportedEffortLevels"].as_array().into_iter().flatten());
+            (id != "default").then(|| ModelChoice {
+                id: id.into(),
+                name: one_line(name, 60),
+                model: model.into(),
+                effort: (efforts.iter().any(|e| e == super::EFFORT)).then(|| super::EFFORT.into()),
+                efforts,
+                recommended: best == Some(model) && !std::mem::replace(&mut found, true),
+                older: m["overflow"] == true,
+            })
+        })
+        .collect()
 }
 
 /// What the program's environment gets and loses. On the plan no key reaches it, neither OVS's stored one nor one in the
@@ -134,8 +209,14 @@ struct Question {
 pub struct ClaudeLink {
     by_key: bool,
     resuming: bool,
+    /// Nobody chose a model: the best one is to answer.
+    recommend: bool,
     ready: bool,
     session: Option<String>,
+    /// The model it said it answers with.
+    model: Option<String>,
+    /// The account's models, for their names.
+    models: Vec<ModelChoice>,
     next: u64,
     questions: HashMap<u64, Question>,
     /// The messages whose text came piece by piece: not taken again from the whole message.
@@ -159,6 +240,11 @@ impl ClaudeLink {
         }
     }
 
+    pub fn recommend(mut self, yes: bool) -> ClaudeLink {
+        self.recommend = yes;
+        self
+    }
+
     fn control(&mut self, request: Value) -> Value {
         self.next += 1;
         json!({ "type": "control_request", "request_id": format!("ovs-{}", self.next), "request": request })
@@ -173,6 +259,7 @@ impl ClaudeLink {
             let why = r["error"].as_str().unwrap_or("it did not start");
             return Step::event(Event::Failed(format!("Claude Code: {why}")));
         }
+        self.models = models(&r["response"]);
         let account = &r["response"]["account"];
         let own_api = account["apiProvider"].as_str().unwrap_or("firstParty") == "firstParty";
         let no_key = matches!(account["apiKeySource"].as_str(), None | Some("none"));
@@ -181,7 +268,25 @@ impl ClaudeLink {
             return Step::event(Event::SignedOut);
         }
         self.ready = true;
-        Step::event(Event::Ready)
+        let mut step = Step::event(Event::Ready);
+        let started = r["response"]["models"].as_array().and_then(|all| {
+            let d = all.iter().find(|m| m["value"] == "default")?;
+            d["resolvedModel"].as_str()
+        });
+        let best = self.models.iter().find(|m| m.recommended);
+        if let Some(to) = best.filter(|b| self.recommend && started != Some(&b.model)) {
+            let set = json!({ "subtype": "set_model", "model": to.id });
+            step.send.push(self.control(set));
+        }
+        step
+    }
+
+    /// A model by the name its list has for it. "[1m]" after it: the same one with room for more.
+    fn name_of(&self, id: &str) -> String {
+        let plain = id.split('[').next().unwrap_or(id);
+        let known = self.models.iter().find(|m| m.model == id);
+        let known = known.or_else(|| self.models.iter().find(|m| m.model == plain));
+        known.map_or_else(|| one_line(id, 60), |m| m.name.clone())
     }
 
     fn question(&mut self, id: &str, r: &Value) -> Step {
@@ -442,13 +547,21 @@ impl Link for ClaudeLink {
             "user" => self.tool_results(m),
             "result" => self.result(m),
             // The conversation's id: said when the first turn starts, and anew when it changes.
-            "system" if m["subtype"] == "init" => match m["session_id"].as_str() {
-                Some(id) if self.session.as_deref() != Some(id) => {
-                    self.session = Some(id.to_string());
-                    Step::event(Event::Session(id.to_string()))
+            "system" if m["subtype"] == "init" => {
+                let mut events = Vec::new();
+                let new = |now: &mut Option<String>, said: &Value| {
+                    let said = said.as_str().filter(|s| now.as_deref() != Some(*s))?;
+                    *now = Some(said.to_string());
+                    now.clone()
+                };
+                events.extend(new(&mut self.session, &m["session_id"]).map(Event::Session));
+                let model = new(&mut self.model, &m["model"]);
+                events.extend(model.map(|id| Event::Model(self.name_of(&id))));
+                Step {
+                    send: Vec::new(),
+                    events,
                 }
-                _ => Step::default(),
-            },
+            }
             _ => Step::default(),
         }
     }

@@ -1,6 +1,7 @@
 // Português (Brasil). Terms and style: docs/i18n/pt-BR.md of Open-VFX-Studio-dev (você, short sentences, the infinitive on
 // buttons). The parts that stand in files of their own in English are in pt-BR/parts.ts.
 import type { Messages, WhyParams } from './en'
+import { chatNotesPtBR } from './chatNotes'
 import { homePtBR } from './home'
 import { timelinesPtBR } from './timelines'
 import { formatsOf } from './intl'
@@ -629,6 +630,7 @@ export const ptBR: Messages = {
     done: 'Concluir',
     cancel: 'Cancelar',
     hint: 'Arraste uma articulação para movê-la. Delete remove.',
+    nobody: 'Ninguém foi encontrado. Coloque você as articulações.',
     place: (joint) => `Clique na imagem para marcar: ${low(joint)}.`,
     people: 'Pessoas',
     person: (x) => `Pessoa ${x}`,
@@ -1837,7 +1839,7 @@ export const ptBR: Messages = {
     where: 'Onde você conversa com seu agente',
     tabs: { here: 'Conversar aqui', ownApp: 'No seu app' },
     dot: { working: 'trabalhando', ready: 'pronto' },
-    change: 'Trocar o agente',
+    options: 'Configurações do agente',
     choice: 'Agente da conversa',
     anotherAgent: 'Outro agente',
     pays: { plan: 'seu plano do Claude', key: 'sua chave de API', codexPlan: 'seu plano do ChatGPT', codexKey: 'sua chave de API' },
@@ -1867,6 +1869,10 @@ export const ptBR: Messages = {
     stopAndChange: 'Mudar',
     keepWorking: 'Continuar trabalhando',
     command: 'Comando de início',
+    model: 'Modelo',
+    recommended: 'Recomendado',
+    effort: 'Esforço',
+    efforts: { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' },
     payWith: 'Pago com',
     pay: { plan: 'Plano do Claude', apiKey: 'Chave de API' },
     billed: 'Cobrança por uso.',
@@ -2156,6 +2162,7 @@ export const ptBR: Messages = {
   filters: filtersPtBR,
   noise: noisePtBR,
   home: homePtBR,
+  chatNotes: chatNotesPtBR,
   timelines: timelinesPtBR,
   voice: voicePtBR,
   said: saidPtBR,

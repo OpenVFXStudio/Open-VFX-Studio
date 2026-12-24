@@ -11,6 +11,7 @@ import type { Sign } from '../mark/player'
 import { AppMark } from './AppMark'
 import { forgetKept, readKept, writeKept } from '../kept'
 import { newConversation } from '../conversations'
+import { AgentOptions } from './agent/AgentOptions'
 import { ChatPanel } from './ChatPanel'
 import { ConversationList } from './ConversationList'
 import { dialogOpen } from '../ui/dialogKeys'
@@ -114,8 +115,14 @@ export function AgentDock() {
   const dragged = useRef(false)
   const win = useRef<HTMLElement>(null)
   const orb = useRef<HTMLButtonElement>(null)
-  // The window shows the conversation, or the list of conversations.
-  const [pane, setPane] = useState<'chat' | 'list'>('chat')
+  // The window shows the conversation, or in its place the list of conversations or the agent's settings.
+  const [pane, setPane] = useState<'chat' | 'list' | 'options'>('chat')
+  const optionsButton = useRef<HTMLButtonElement>(null)
+  // From inside the chat, which goes: the focus moves to the button that brings it back.
+  const openOptions = () => {
+    setPane('options')
+    optionsButton.current?.focus({ preventScroll: true })
+  }
 
   // Which tab the window opens on, read before it opens, so the other one never flashes first.
   useEffect(() => void useStudio.getState().loadAgentSettings().catch(() => undefined), [])
@@ -277,8 +284,8 @@ export function AgentDock() {
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.stopPropagation()
-                // From the list, Escape goes back to the conversation (wherever the focus is); from there it closes.
-                if (pane === 'list') setPane('chat')
+                // From the list and the settings, Escape goes back to the conversation (wherever the focus is); from there it closes.
+                if (pane !== 'chat') setPane('chat')
                 else {
                   close()
                   orb.current?.focus({ preventScroll: true })
@@ -288,7 +295,7 @@ export function AgentDock() {
           >
             <header className="agent-window-head" onPointerDown={startDrag} onPointerMove={onDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
               <AppMark />
-              <span>{pane === 'list' ? m.conversations.list : m.agentDock.title}</span>
+              <span>{pane === 'list' ? m.conversations.list : pane === 'options' ? m.agentWindow.options : m.agentDock.title}</span>
               <button
                 type="button"
                 className="icon"
@@ -314,15 +321,32 @@ export function AgentDock() {
                   <path d="M12 5v14M5 12h14" />
                 </svg>
               </button>
+              <button
+                ref={optionsButton}
+                type="button"
+                className="icon"
+                aria-label={pane === 'options' ? m.conversations.back : m.agentWindow.options}
+                title={pane === 'options' ? m.conversations.back : m.agentWindow.options}
+                aria-pressed={pane === 'options'}
+                onClick={() => setPane(pane === 'options' ? 'chat' : 'options')}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                {/* Two sliders, each set where it is: the same strokes as its neighbours. */}
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 8.5h7M17 8.5h2M5 15.5h2M12 15.5h7" />
+                  <circle cx="14.5" cy="8.5" r="2.5" />
+                  <circle cx="9.5" cy="15.5" r="2.5" />
+                </svg>
+              </button>
               <button type="button" className="icon" aria-label={m.agentDock.close} title={m.agentDock.close} onClick={close} onPointerDown={(e) => e.stopPropagation()}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" />
                 </svg>
               </button>
             </header>
-            {/* Conversations and the chat swap in place: the one shown fades in (DESIGN.md §9). */}
+            {/* Conversations, the settings and the chat swap in place: the one shown fades in (DESIGN.md §9). */}
             <div key={pane} className="agent-window-body swap-in">
-              {pane === 'list' ? <ConversationList onDone={() => setPane('chat')} /> : <ChatPanel />}
+              {pane === 'list' ? <ConversationList onDone={() => setPane('chat')} /> : pane === 'options' ? <AgentOptions /> : <ChatPanel onOptions={openOptions} />}
             </div>
             {grips}
           </section>

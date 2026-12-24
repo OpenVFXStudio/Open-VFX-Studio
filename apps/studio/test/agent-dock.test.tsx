@@ -49,7 +49,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const orb = () => screen.getByRole('button', { name: /^Agent/ })
+const orb = () => screen.getByRole('button', { name: 'Agent' })
 const win = () => screen.queryByRole('dialog', { name: 'Agent' })
 
 describe('the floating agent', () => {

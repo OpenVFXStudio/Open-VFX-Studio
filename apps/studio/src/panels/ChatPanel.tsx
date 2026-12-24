@@ -16,6 +16,7 @@ import { sendDraft, useDraft } from './agent/drafts'
 import { EditQuestion } from './agent/EditQuestion'
 import { OwnApp } from './agent/OwnApp'
 import { usePrograms, wrongWith } from './agent/programs'
+import { askedSaid, chatSaid } from './agent/said'
 import { panelId, TalkTabs } from './agent/TalkTabs'
 import { relativeWhen } from './ConversationList'
 import { openComments } from './EditsPanel'
@@ -119,7 +120,7 @@ function Entry({ e, agent, steps }: { e: ChatEntry; agent: string; steps: Map<st
   if (isSubagent(e)) return <SubagentCard e={e} steps={steps} agent={agent} />
   switch (e.role) {
     case 'user':
-      return <div className="msg msg-you">{e.text}</div>
+      return <div className="msg msg-you">{askedSaid(e.text, m)}</div>
     case 'agent':
       return (
         <div className="msg msg-agent">
@@ -134,7 +135,7 @@ function Entry({ e, agent, steps }: { e: ChatEntry; agent: string; steps: Map<st
         </details>
       )
     case 'notice':
-      return <div className="msg-notice">{e.text}</div>
+      return <div className="msg-notice">{chatSaid(e.text, m, agent)}</div>
     case 'divider':
       return (
         <div className="chat-divider" role="separator">
@@ -213,7 +214,7 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
       <h2 id="sign-in-title">{m.chat.signInTitle(agent)}</h2>
       {!byKey && provider && <p>{provider === 'openai' ? m.chat.signInCodex : m.chat.signInClaude}</p>}
       {waiting && <p className="sign-in-wait">{m.chat.finishInBrowser}</p>}
-      {status.error && <p className="error-text">{status.error}</p>}
+      {status.error && <p className="error-text">{chatSaid(status.error, m, agent)}</p>}
       {first && (
         <button type="button" className="primary wide" onClick={() => void signIn(first)} title={methodHint(first, m)}>
           {methodLabel(first, m)}
@@ -255,7 +256,8 @@ function SignIn({ settings }: { settings: AgentSettings | null }) {
   )
 }
 
-export function ChatPanel() {
+/** `onOptions`: turns the window to the agent's settings. */
+export function ChatPanel({ onOptions }: { onOptions?: () => void } = {}) {
   const chat = useStudio((s) => s.chat)
   const open = openComments(useStudio((s) => s.comments))
   const settings = useStudio((s) => s.agentSettings)
@@ -376,7 +378,7 @@ export function ChatPanel() {
         </div>
       ) : (
         <div role="tabpanel" id={panelId} aria-labelledby="agent-talk-here" className="talk-panel">
-          {settings && <AgentLine settings={settings} onChange={saveAgentSettings} />}
+          {settings && <AgentLine settings={settings} onOptions={onOptions} />}
           <div ref={log} className="chat-log scroll-area" aria-live="polite" onScroll={onLogScroll}>
             {chat.entries.length === 0 && status.state !== 'needsSignIn' && !problem && !(settings && lacks(settings)) && (
               <p className="chat-empty">
@@ -392,10 +394,18 @@ export function ChatPanel() {
               <Entry key={e.id} e={e} agent={agent} steps={steps} />
             ))}
             {status.state === 'needsSignIn' && <SignIn settings={settings} />}
+            {settings && lacks(settings) && (status.state === 'idle' || status.state === 'error') && (
+              <section data-testid="chat-lacks" className="sign-in" aria-label={m.agentWindow.lacks[lacks(settings)!]}>
+                <h2>{m.agentWindow.lacks[lacks(settings)!]}</h2>
+                <button type="button" className="primary wide" onClick={onOptions}>
+                  {m.agentWindow.options}
+                </button>
+              </section>
+            )}
             {problem && <AgentProblem problem={problem} agent={agent} other={other} />}
             {status.state === 'error' && !status.problem && (
               <div data-testid="chat-error" className="stopped">
-                <p className="error-text">{status.error ?? m.chat.agentStopped(agent)}</p>
+                <p className="error-text">{status.error ? chatSaid(status.error, m, agent) : m.chat.agentStopped(agent)}</p>
                 <p className="hint">{m.chat.restartHint(agent)}</p>
               </div>
             )}

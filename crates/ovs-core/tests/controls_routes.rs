@@ -105,6 +105,10 @@ fn control_result(job: &Value) -> Value {
     }
     let mut r = json!({"kind": "image", "files": ["control.png"]});
     match runner {
+        // Without hands and face it finds nobody (`a_pose_map_without_a_person_says_so`).
+        "pose-dw" if i["settings"] == json!({"hands": false, "face": false}) => {
+            r["pose"] = json!({"width": 64, "height": 36, "people": []})
+        }
         "pose" | "pose-dw" => r["pose"] = found_pose(),
         "controlmap" if rerender => {
             let mut p = i["pose"].clone();
@@ -543,6 +547,29 @@ async fn dwpose_map_is_labelled_non_commercial() {
     let e = s.jobs().last().unwrap().clone();
     assert_eq!(e["runner"], "pose-dw", "{e}");
     assert_eq!(e["inputs"]["settings"], json!({"face": false}), "{e}");
+}
+
+/// Nobody in the picture, or nobody the model knows for a person (a drawing): the map is there to place joints on by
+/// hand, and whoever asked is told that it is empty.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pose_map_without_a_person_says_so() {
+    let s = setup().await;
+    install(&s.models, "dwpose");
+    let make = async |settings: Value| {
+        s.job(
+            "/api/controls/make",
+            json!({"from": {"asset": "ref"}, "kind": "pose", "detector": "dwpose", "settings": settings, "actor": agent()}),
+        )
+        .await
+    };
+    let job = make(json!({"hands": false, "face": false})).await;
+    let note = job["result"]["note"].as_str().unwrap_or_default();
+    assert!(note.contains("No person was found"), "{job}");
+    assert!(note.contains("set_pose"), "{job}");
+    let a = s.asset(job["result"]["asset"].as_str().unwrap()).await;
+    assert_eq!(a["meta"]["control"]["pose"]["people"], json!([]), "{a}");
+    let found = make(json!({"face": false})).await;
+    assert!(found["result"].get("note").is_none(), "{found}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -291,6 +291,8 @@ impl<'a> Talk<'a> {
             dir: self.dir.to_path_buf(),
             resume: self.hub.resume_id(self.generation),
             guide: guide(self.settings.developer_mode).await?,
+            model: self.settings.model_of(self.settings.agent).cloned(),
+            effort: self.settings.effort_of(self.settings.agent).cloned(),
             tools: tool_server(&deps.home, &deps.mcp)?,
         };
         let secrets = deps.secrets.clone();
@@ -321,7 +323,8 @@ impl<'a> Talk<'a> {
                     // The app keeps its copy up to date itself.
                     set.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
                 }
-                let link = claude::ClaudeLink::new(open.resume.is_some(), by_key);
+                let link = claude::ClaudeLink::new(open.resume.is_some(), by_key)
+                    .recommend(open.model.is_none());
                 let args = claude::args(&open, &file);
                 Ok(Ok((
                     launch(Maker::Claude, program, args, set, lose),
@@ -497,6 +500,7 @@ impl<'a> Talk<'a> {
                     hub.ready(generation);
                 }
                 Event::Session(id) => hub.session_started(generation, id),
+                Event::Model(name) => hub.set_model(generation, name),
                 Event::NoMemory => hub.without_memory(generation),
                 Event::Restart => return Ok(Some(End::Again)),
                 Event::SignedOut => {

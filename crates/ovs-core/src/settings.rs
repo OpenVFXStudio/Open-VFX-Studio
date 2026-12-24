@@ -43,6 +43,18 @@ pub struct Settings {
     pub auto_approve_ovs_tools: bool,
     /// How the in-app Claude Code pays: the user's Claude plan (its own sign-in) or a stored Anthropic API key.
     pub claude_auth: ClaudeAuth,
+    /// The model the person picked for Claude Code here. `None`: the one of its own settings, which OVS never writes.
+    #[serde(default)]
+    pub claude_model: Option<String>,
+    /// The same for Codex.
+    #[serde(default)]
+    pub codex_model: Option<String>,
+    /// How much Claude Code is to think here (`low` … `max`). `None`: as its own settings say, which OVS never writes.
+    #[serde(default)]
+    pub claude_effort: Option<String>,
+    /// The same for Codex.
+    #[serde(default)]
+    pub codex_effort: Option<String>,
     /// The user develops OVS itself with their agent (spec: developer mode). Off by default.
     #[serde(default)]
     pub developer_mode: bool,
@@ -72,6 +84,26 @@ pub struct Settings {
     pub fillers: BTreeMap<String, Vec<String>>,
 }
 
+impl Settings {
+    /// The model picked for an agent.
+    pub fn model_of(&self, agent: AgentChoice) -> Option<&String> {
+        match agent {
+            AgentChoice::Claude => self.claude_model.as_ref(),
+            AgentChoice::Codex => self.codex_model.as_ref(),
+            AgentChoice::Custom => None,
+        }
+    }
+
+    /// How much an agent is to think.
+    pub fn effort_of(&self, agent: AgentChoice) -> Option<&String> {
+        match agent {
+            AgentChoice::Claude => self.claude_effort.as_ref(),
+            AgentChoice::Codex => self.codex_effort.as_ref(),
+            AgentChoice::Custom => None,
+        }
+    }
+}
+
 /// Minutes the engine idles before it stops, by default.
 pub const DEFAULT_IDLE_MINUTES: u32 = 15;
 /// The default share of system RAM models may use.
@@ -97,6 +129,10 @@ impl Default for Settings {
             custom_command: None,
             auto_approve_ovs_tools: true,
             claude_auth: ClaudeAuth::Plan,
+            claude_model: None,
+            codex_model: None,
+            claude_effort: None,
+            codex_effort: None,
             developer_mode: false,
             model_quality: Quality::default(),
             engine_idle_minutes: DEFAULT_IDLE_MINUTES,
@@ -147,6 +183,14 @@ pub fn load_settings(home: &Path) -> Settings {
         Some("apiKey") => ClaudeAuth::ApiKey,
         _ => ClaudeAuth::Plan,
     };
+    let model = |field: &str| {
+        let id = v.get(field).and_then(Value::as_str)?;
+        crate::agent_link::is_model_id(id).then(|| id.to_string())
+    };
+    let effort = |field: &str| {
+        let word = v.get(field).and_then(Value::as_str)?;
+        crate::agent_link::is_effort(word).then(|| word.to_string())
+    };
     let developer_mode = v
         .get("developerMode")
         .and_then(Value::as_bool)
@@ -195,6 +239,10 @@ pub fn load_settings(home: &Path) -> Settings {
         custom_command,
         auto_approve_ovs_tools,
         claude_auth,
+        claude_model: model("claudeModel"),
+        codex_model: model("codexModel"),
+        claude_effort: effort("claudeEffort"),
+        codex_effort: effort("codexEffort"),
         developer_mode,
         model_quality,
         engine_idle_minutes,

@@ -1,7 +1,7 @@
 // The timeline's row model (spec 2026-12-22 stage 1): what shows, in what order, how tall.
 import { describe, expect, it } from 'vitest'
 import type { Track } from '@ovs/project'
-import { buildRows, CAPTIONS_GROUP, rowAt, rowOfTrack, rowsHeight, soundOff, trackTag, visibleRows, type Row, type RowOptions } from '../src/timeline/rows'
+import { buildRows, CAPTIONS_GROUP, inviteRow, rowAt, rowOfTrack, rowsHeight, soundOff, trackTag, visibleRows, type Row, type RowOptions } from '../src/timeline/rows'
 
 const track = (id: string, kind: Track['kind'], o: Partial<Track> = {}): Track => ({ id, kind, name: id, muted: false, items: [], ...o })
 const opts = (o: Partial<RowOptions> = {}): RowOptions => ({ open: new Set(), size: 'm', ...o })
@@ -47,6 +47,22 @@ describe('buildRows', () => {
     expect(heights({ drag: { track: 3, height: 77.4 } }).own).toBe(77)
     expect(heights({ drag: { track: 0, height: 4 } }).v).toBe(24)
     expect(heights({ drag: { track: 0, height: 900 } }).v).toBe(200)
+  })
+})
+
+describe('the row an empty timeline says "drop media here" on', () => {
+  const on = (t: Track[], o: Partial<RowOptions> = {}) => {
+    const row = inviteRow(buildRows(t, opts(o)), t)
+    return row && read(t, [row])[0]!.trim()
+  }
+  it('is the lowest picture track, whole, so no line between tracks runs through the words', () => {
+    expect(on([track('v1', 'video'), track('v2', 'video'), track('a1', 'audio'), track('c1', 'caption')])).toBe('v1')
+  })
+  it('is what shows in its place when that track is folded away or there is none', () => {
+    expect(on([track('v1', 'video', { group: 'Set' }), track('a1', 'audio')])).toBe('[Set 1]')
+    expect(on([track('c1', 'caption'), track('a1', 'audio')])).toBe('a1')
+    expect(on([track('c1', 'caption')])).toBe('c1')
+    expect(on([])).toBeNull()
   })
 })
 

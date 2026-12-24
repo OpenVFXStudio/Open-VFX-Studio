@@ -11,7 +11,7 @@ import { chosenCuts, heldOf, jointAt, putCut, type Joint } from './cuts'
 import { DARK_PALETTE, draw, paletteFrom, speedTag, type DrawOptions } from './draw'
 import { drifts, selectIds } from './edits'
 import { canTake, exchange } from './exchange'
-import { contentEnd, frameAt, hitTest, RULER_H, rowY, trackAtY, xOf } from './hitTest'
+import { contentEnd, frameAt, hitTest, RULER_H, rowShown, rowY, trackAtY, xOf } from './hitTest'
 import { droppedPaths, hasFiles, importDropped } from '../dropFiles'
 import { assetName } from '../media'
 import { markedBeats, useBeats, useMarkedBeats, withBeats } from '../sound/beats'
@@ -24,7 +24,7 @@ import { carried, EFFECT_DRAG_TYPE, filesComing, landing, type Coming, type Land
 import { isMenuKey, type MenuAt } from '../ui/ContextMenu'
 import { Leave } from '../ui/Leave'
 import { Playhead, TimeCode } from './Playhead'
-import { rowOfTrack } from './rows'
+import { inviteRow, rowOfTrack } from './rows'
 import { useMarks } from './marks'
 import { RulerMarks } from './RulerMarks'
 import { forgetText } from './text'
@@ -70,6 +70,8 @@ export function Timeline() {
   const { rows, size: rowSize, setSize: setRowSize, setOpen, setDragHeight } = useRows(tracks, project?.id ?? '')
   const tv = useTimelineView(project && sequence ? `${project.id}|${sequence.id}` : null, tracks, rows, fps)
   const { view, size, canvas } = tv
+  const inviteOn = contentEnd(tracks) === 0 ? inviteRow(rows, tracks) : null
+  const invite = inviteOn && rowShown(view, inviteOn, size.h)
   const { images, changed } = useAssetImages()
 
   const { blurKind, speedRamp } = m.timeline
@@ -405,7 +407,12 @@ export function Timeline() {
             onPointerLeave={pointer.onPointerLeave}
             onContextMenu={onContextMenu}
           />
-          {contentEnd(tracks) === 0 && <p className="tl-empty">{m.timeline.empty}</p>}
+          {/* Not in a sliver of the row: the words are a line high. */}
+          {invite && invite.height >= 20 && (
+            <p className="tl-empty" style={invite}>
+              {m.timeline.empty}
+            </p>
+          )}
         </div>
         {sequence && <RulerMarks sequence={sequence} fps={fps} tv={tv} />}
         <Playhead view={view} width={size.w} dpr={size.dpr} />

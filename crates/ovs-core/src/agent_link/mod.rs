@@ -38,9 +38,37 @@ pub struct Open {
     pub resume: Option<String>,
     /// What the agent is told about OVS, added to its own instructions.
     pub guide: String,
+    /// The model the person chose in OVS ([`ModelChoice::id`]). `None`: the recommended one, [`ModelChoice::recommended`].
+    pub model: Option<String>,
+    /// How much it is to think, one of [`ModelChoice::efforts`]. `None`: [`EFFORT`].
+    pub effort: Option<String>,
     /// OVS's tools.
     pub tools: ToolServer,
 }
+
+/// A model an agent program offers to this person.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ModelChoice {
+    /// What the program is given.
+    pub id: String,
+    /// What the person reads.
+    pub name: String,
+    /// The model's full name, by which the program reports it; Claude Code's ids are short ones (`opus`).
+    pub model: String,
+    /// How much it can be told to think, by the program's own words (`low` … `max`). Empty: that is not to be chosen.
+    pub efforts: Vec<String>,
+    /// How much it thinks without a choice: [`EFFORT`], or as its maker has it where it does not know that.
+    pub effort: Option<String>,
+    /// The one that answers without a choice: the best the account can use (the user's rule: OVS is there for the best
+    /// result). Not the one of the person's own settings for the program: that was picked for other work, and would stay
+    /// after the account got a better one.
+    pub recommended: bool,
+    /// The program lists it apart, after the current ones.
+    pub older: bool,
+}
+
+/// How much an agent is to think when the person chose nothing.
+pub const EFFORT: &str = "high";
 
 /// `ovs mcp`: the program that gives an agent OVS's tools.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +107,8 @@ pub enum Event {
     Ready,
     /// The agent's id of this conversation.
     Session(String),
+    /// The model that answers, by the name the program's list has for it.
+    Model(String),
     /// The conversation to go on with is gone: a new one starts.
     NoMemory,
     /// This process cannot go on; a new one is to be started.
@@ -231,6 +261,30 @@ pub fn options(always: bool) -> Vec<PermOption> {
     }
     v.push(o(REJECT_ONCE, "Don't allow"));
     v
+}
+
+/// Whether a text can be a model's id: what the person chose goes to a program as an argument.
+pub fn is_model_id(id: &str) -> bool {
+    (1..=200).contains(&id.len())
+        && !id.starts_with('-')
+        && !id.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// Whether a text can be one of a program's words for how much to think: it goes to it as an argument.
+pub fn is_effort(word: &str) -> bool {
+    (1..=30).contains(&word.len())
+        && word.starts_with(|c: char| c.is_ascii_lowercase())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+/// Those words in a program's answer.
+fn efforts<'a>(said: impl Iterator<Item = &'a serde_json::Value>) -> Vec<String> {
+    said.filter_map(|e| e.as_str())
+        .filter(|e| is_effort(e))
+        .map(str::to_string)
+        .collect()
 }
 
 /// One line of at most `max` characters, for a title.

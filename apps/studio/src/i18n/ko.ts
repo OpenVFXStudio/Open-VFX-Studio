@@ -8,6 +8,7 @@ import { cutsKo } from './cuts'
 import { filtersKo } from './filters'
 import { noiseJobsKo, noiseKo } from './noise'
 import { pausesKo } from './pauses'
+import { chatNotesKo } from './chatNotes'
 import { homeKo } from './home'
 import { timelinesKo } from './timelines'
 import { saidKo } from './said'
@@ -634,6 +635,7 @@ export const ko: Messages = {
     done: '완료',
     cancel: '취소',
     hint: '관절을 끌어서 옮기고, Delete로 지워요.',
+    nobody: '사람을 찾지 못했어요. 관절을 직접 놓아 주세요.',
     place: (joint: string) => `그림을 클릭해서 ${joint} 위치를 정해 주세요.`,
     people: '사람',
     person: (n: number) => `사람 ${n}`,
@@ -1845,7 +1847,7 @@ export const ko: Messages = {
     where: '에이전트와 대화할 곳',
     tabs: { here: '여기서 대화', ownApp: '쓰던 앱에서 대화' },
     dot: { working: '작업 중', ready: '준비됨' },
-    change: '에이전트 바꾸기',
+    options: '에이전트 설정',
     choice: '대화할 에이전트',
     anotherAgent: '다른 에이전트',
     pays: { plan: '내 Claude 요금제', key: '내 API 키', codexPlan: '내 ChatGPT 요금제', codexKey: '내 API 키' },
@@ -1875,6 +1877,10 @@ export const ko: Messages = {
     stopAndChange: '바꾸기',
     keepWorking: '계속 작업',
     command: '시작 명령어',
+    model: '모델',
+    recommended: '추천',
+    effort: '생각 깊이',
+    efforts: { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' },
     payWith: '결제 방식',
     pay: { plan: 'Claude 요금제', apiKey: 'API 키' },
     billed: '쓴 만큼 결제돼요.',
@@ -2165,6 +2171,7 @@ export const ko: Messages = {
   filters: filtersKo,
   noise: noiseKo,
   home: homeKo,
+  chatNotes: chatNotesKo,
   timelines: timelinesKo,
   voice: voiceKo,
   said: saidKo,

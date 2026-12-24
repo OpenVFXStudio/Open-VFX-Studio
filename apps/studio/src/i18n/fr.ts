@@ -8,6 +8,7 @@ import { cutsFr } from './fr/cuts'
 import { filtersFr } from './fr/filters'
 import { needsFr } from './fr/needs'
 import { noiseFr, noiseJobsFr, pausesFr, saidFr, voiceFr } from './fr/noise'
+import { chatNotesFr } from './chatNotes'
 import { homeFr } from './home'
 import { timelinesFr } from './timelines'
 import { ownFr } from './fr/own'
@@ -638,6 +639,7 @@ export const fr: Messages = {
     done: 'Terminé',
     cancel: 'Annuler',
     hint: 'Faites glisser une articulation pour la déplacer. Suppr la retire.',
+    nobody: 'Personne n’a été trouvé. Placez vous-même les articulations.',
     place: (joint: string) => `Cliquez sur l’image pour placer ce point : ${joint.toLowerCase()}.`,
     people: 'Personnes',
     person: (n: number) => `Personne ${n}`,
@@ -1850,7 +1852,7 @@ export const fr: Messages = {
     where: 'Où parler à votre agent',
     tabs: { here: 'Discuter ici', ownApp: 'Dans son application' },
     dot: { working: 'au travail', ready: 'prêt' },
-    change: 'Changer d’agent',
+    options: 'Réglages de l’agent',
     choice: 'Agent de la discussion',
     anotherAgent: 'Un autre agent',
     pays: { plan: 'votre abonnement Claude', key: 'votre clé API', codexPlan: 'votre abonnement ChatGPT', codexKey: 'votre clé API' },
@@ -1880,6 +1882,10 @@ export const fr: Messages = {
     stopAndChange: 'Changer',
     keepWorking: 'Laisser travailler',
     command: 'Commande de démarrage',
+    model: 'Modèle',
+    recommended: 'Recommandé',
+    effort: 'Effort',
+    efforts: { low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', max: 'Maximal' },
     payWith: 'Payé par',
     pay: { plan: 'Abonnement Claude', apiKey: 'Clé API' },
     billed: 'Facturé à l’usage.',
@@ -2170,6 +2176,7 @@ export const fr: Messages = {
   filters: filtersFr,
   noise: noiseFr,
   home: homeFr,
+  chatNotes: chatNotesFr,
   timelines: timelinesFr,
   voice: voiceFr,
   said: saidFr,

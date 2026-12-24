@@ -114,9 +114,9 @@ const pickMedia = (name: string, asset: string) => {
   fireEvent.change(guide(name).getByRole('combobox', { name: 'Picture' }), { target: { value: asset } })
 }
 /** The map job ends: the map is in the project and the job says so. */
-function mapMade(id = 'map1', kind = 'pose', label = { use: 'commercial', credit: false }, detector: string | null = 'vitpose') {
+function mapMade(id = 'map1', kind = 'pose', label = { use: 'commercial', credit: false }, detector: string | null = 'vitpose', people: unknown[] = [{ body: [[0.5, 0.2]] }]) {
   const s = useStudio.getState()
-  const map = { ...s.project!.assets.img1!, id, path: `generated/cj1/control.png`, role: 'control', of: 'img1', meta: { control: { kind, detector, label, licence: 'Apache-2.0', settings: {} } } }
+  const map = { ...s.project!.assets.img1!, id, path: `generated/cj1/control.png`, role: 'control', of: 'img1', meta: { control: { kind, detector, label, licence: 'Apache-2.0', settings: {}, ...(kind === 'pose' ? { pose: { width: 64, height: 36, people } } : {}) } } }
   const job: Job = { id: 'cj1', kind: 'control-make', label: 'Control map', state: 'done', progress: 1, etaSec: null, error: null, result: { asset: id, kind, path: map.path }, log: [] }
   act(() => {
     useStudio.setState({ project: { ...s.project!, assets: { ...s.project!.assets, [id]: map } } as never, jobs: [...s.jobs.filter((j) => j.id !== 'cj1'), job] })
@@ -352,6 +352,18 @@ describe('Guides in the Generate tab', () => {
     expect(img.src).toContain('/media/asset/map1')
     fireEvent.click(guide('Pose').getByRole('button', { name: 'Edit' }))
     expect(useStudio.getState().controlEdit).toMatchObject({ asset: 'map1', model: 'sdxl' })
+  })
+
+  it('says when no person was found in the picture: the map is empty', async () => {
+    await open()
+    add('pose')
+    fireEvent.click(guide('Pose').getByRole('button', { name: 'Make map' }))
+    await waitFor(() => expect(useStudio.getState().jobs.some((j) => j.id === 'cj1')).toBe(true))
+    mapMade('map1', 'pose', undefined, 'vitpose', [])
+    await waitFor(() => guide('Pose').getByRole('img', { name: 'Pose map' }))
+    expect(guide('Pose').getByText('No one was found. Place the joints yourself.')).toBeTruthy()
+    mapMade()
+    expect(guide('Pose').queryByText(/No one was found/)).toBeNull()
   })
 
   it('a guide holds Generate shut until it has its map; then Generate sends it as an add-on use with the map', async () => {

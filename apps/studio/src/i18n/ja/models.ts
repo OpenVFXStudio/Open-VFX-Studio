@@ -109,6 +109,7 @@ export const modelsJa: Pick<Messages, Part> = {
     done: '完了',
     cancel: 'キャンセル',
     hint: '関節はドラッグで移動、Delete で削除します。',
+    nobody: '人が見つかりませんでした。関節を自分で置いてください。',
     place: (joint) => `画像をクリックして${joint}を置いてください。`,
     people: '人物',
     person: (n) => `人物 ${n}`,

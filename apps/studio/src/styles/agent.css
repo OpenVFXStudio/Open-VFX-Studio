@@ -40,10 +40,19 @@
 }
 .agent-window-head > span {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .agent-window-head button.icon {
   width: 28px;
   height: 28px;
+}
+/* The button of what the window shows now, which goes back to the conversation. */
+.agent-window-head button.icon[aria-pressed='true'] {
+  background: var(--chosen);
+  color: var(--chosen-ink);
 }
 .agent-window-body {
   flex: 1;
@@ -140,7 +149,7 @@
   gap: var(--sp-2);
 }
 
-/* Chat here: the agent, its state and who pays, in one line; a click opens the choice under it. */
+/* Chat here: the agent, its model and its state in one line. */
 .agent-logo {
   flex: none;
   width: 18px;
@@ -159,14 +168,6 @@ svg.agent-logo {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.agent-choice {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 36px;
-  max-height: 70%;
-  border-bottom: 1px solid var(--line);
-}
 .agent-line {
   flex: none;
   display: flex;
@@ -176,6 +177,7 @@ svg.agent-logo {
   min-height: 36px;
   padding: 0 var(--sp-3);
   border: none;
+  border-bottom: 1px solid var(--line);
   border-radius: 0;
   background: none;
   box-shadow: none;
@@ -196,8 +198,9 @@ svg.agent-logo {
   white-space: nowrap;
   font-weight: 600;
 }
-.agent-line-pays {
-  flex: 1;
+/* The model, and a key that pays: beside the name, the first to give way. */
+.agent-line-more {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -205,34 +208,69 @@ svg.agent-logo {
   color: var(--ink-2);
   font-size: var(--fs-small);
 }
-.agent-line-more {
+.agent-line-more:empty {
+  display: none;
+}
+.agent-line > .state {
   flex: none;
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: var(--ink-2);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  margin-inline-start: auto;
 }
-.agent-line[aria-expanded='true'] .agent-line-more {
-  transform: rotate(180deg);
-}
-.agent-choice-grow {
-  min-height: 0;
+
+/* The agent's settings, in place of the conversation: the agents side by side, then a line for each choice, the names on
+ * the left and what is chosen on the right. */
+.agent-options {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  align-content: start;
+  gap: var(--sp-2) var(--sp-4);
   overflow: auto;
+  --scroll-pad: 14px;
+  padding-inline: 14px;
+  border-top: 1px solid var(--line);
 }
-.agent-choice-list {
+.agent-options > * {
+  grid-column: 1 / -1;
+}
+.agent-which {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  min-width: 0;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  border: none;
+  border-radius: var(--r-card);
+}
+.agent-option {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  margin: 0;
-  padding: 2px var(--sp-2) var(--sp-2);
-  border: none;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 6px 10px;
+  background: var(--btn-bg);
+  color: var(--ink-2);
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
-/* A row each, the chosen one filled; the radio button itself stays for the keys and screen readers. */
-.agent-choice-list input[type='radio'] {
+.agent-option:hover {
+  background: var(--btn-bg-hi);
+  color: var(--ink);
+}
+.agent-option[data-chosen] {
+  background: var(--chosen);
+  color: var(--chosen-ink);
+  font-weight: 600;
+}
+.agent-options label:has(> input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+/* The radio button itself stays for the keys and screen readers. */
+.agent-options input[type='radio'] {
   appearance: none;
   position: absolute;
   width: 1px;
@@ -240,51 +278,48 @@ svg.agent-logo {
   margin: 0;
   opacity: 0;
 }
-.agent-option-head:hover {
-  background: var(--raised);
-}
-.agent-option[data-chosen] > .agent-option-head {
-  background: var(--chosen);
-  color: var(--chosen-ink);
-}
-.agent-choice-list label:has(> input:focus-visible) {
-  outline: 2px solid var(--brand);
-  outline-offset: -2px;
-}
-.agent-option-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  position: relative;
-  min-height: 34px;
-  padding: 0 var(--sp-2);
-  border-radius: var(--r-card);
-  cursor: pointer;
-}
-.agent-option-wrong {
-  margin-inline-start: auto;
+.agent-option-note {
   color: var(--ink-2);
   font-size: var(--fs-small);
+  font-weight: 400;
 }
-.agent-option-more {
-  display: flex;
-  gap: 6px;
-  padding: var(--sp-2) var(--sp-2) 10px 34px;
+.agent-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 32px;
 }
-div.agent-option-more {
-  flex-direction: column;
-  align-items: flex-start;
+.agent-row > :first-child {
+  color: var(--ink-2);
 }
-.agent-option-more .key-form {
-  align-self: stretch;
+.agent-row > select {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
 }
-.agent-option-more input:not([type='radio']) {
+/* The older models of a long list. */
+option.is-apart {
+  position: relative;
+  margin-top: 9px;
+}
+option.is-apart::before {
+  content: '';
+  position: absolute;
+  inset: -5px 0 auto;
+  border-top: 1px solid var(--float-line);
+}
+.agent-options > .hint,
+.agent-options > .link {
+  justify-self: start;
+  margin: 0;
+}
+.agent-options input:not([type='radio']) {
   width: 100%;
   min-width: 0;
 }
 /* Two joined segments. */
 .pay-with {
-  display: inline-flex;
+  display: flex;
   gap: 1px;
   overflow: hidden;
   border-radius: var(--r-card);
@@ -292,9 +327,12 @@ div.agent-option-more {
 .pay-with label {
   position: relative;
   display: inline-flex;
+  flex: 1 1 auto;
   align-items: center;
-  min-height: 26px;
-  padding: 0 12px;
+  justify-content: center;
+  min-height: 32px;
+  padding: 2px 10px;
+  text-align: center;
   background: var(--btn-bg);
   color: var(--ink-2);
   cursor: pointer;

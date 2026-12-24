@@ -1,5 +1,5 @@
 // Writes the fixed versions and SHA-256 hashes of OVS's Python packages (crates/ovs-core/src/models/locks/*.json):
-// PyTorch, what the engine needs, and the packages of every shipped recipe and family, for each system.
+// PyTorch, what the engine needs, and the packages of every shipped recipe, family and runner, for each system.
 //
 //   node scripts/lock-python.mjs                      add what a recipe newly names, move nothing
 //   node scripts/lock-python.mjs transformers==5.30.0 move that one
@@ -44,10 +44,14 @@ const nameOf = (req) => pep503(/^[A-Za-z0-9._-]+/.exec(req)[0])
 
 const json = (f) => JSON.parse(fs.readFileSync(f, 'utf8'))
 const each = (dir, file) => fs.readdirSync(path.join(root, dir)).map((d) => path.join(root, dir, d, file)).filter(fs.existsSync)
+/** What OVS's own runners need: a model found on Hugging Face is installed with these (runners.rs). */
+const runners = () => [...fs.readFileSync(path.join(root, 'crates/ovs-core/src/models/runners.rs'), 'utf8').matchAll(/packages: &\[([^\]]*)\]/g)]
+  .flatMap(([, list]) => [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]))
 const wanted = [...new Set([
   'torch', 'torchvision', constant('HF_HUB'), constant('PEFT'),
   ...each('recipes', 'recipe.json').flatMap((f) => json(f).python?.packages ?? []),
   ...each('families', 'family.json').flatMap((f) => (json(f).packages ?? []).map((p) => p.name)),
+  ...runners(),
 ])].sort()
 
 const args = process.argv.slice(2)

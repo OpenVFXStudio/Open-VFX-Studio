@@ -298,7 +298,7 @@ function Editor({ asset, model, guideKey }: { asset: string; model?: string; gui
   // Only kinds with settings have Make again: the same model on the same picture makes the same depth or normal map.
   const fields = kind && SETTINGS[kind]?.length ? SETTINGS[kind] : undefined
   const origin = mapOrigin(map, assets)
-  const hint = placing !== null ? m.place(names[placing] ?? '') : busy ? m.making : savingNow ? m.saving : isPose ? m.hint : ''
+  const hint = placing !== null ? m.place(names[placing] ?? '') : busy ? m.making : savingNow ? m.saving : isPose ? (pose && !pose.people.length ? m.nobody : m.hint) : ''
 
   return (
     <div ref={root} data-testid="control-editor" className="control-editor" role="dialog" aria-modal="true" aria-label={m.title} onKeyDown={key}>

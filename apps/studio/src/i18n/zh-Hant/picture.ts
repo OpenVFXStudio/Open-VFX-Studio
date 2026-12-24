@@ -106,6 +106,7 @@ export const picture: Pick<Messages, 'generate' | 'control' | 'graph' | 'cut' | 
     done: '完成',
     cancel: '取消',
     hint: '拖曳關節來移動。按 Delete 移除。',
+    nobody: '沒有找到人。請自己放置關節。',
     place: (joint) => `在畫面上按一下，放置${joint}。`,
     people: '人物',
     person: (n) => `人物 ${n}`,

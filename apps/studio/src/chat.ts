@@ -37,6 +37,8 @@ export type ChatStatus = {
   authMethods: AuthMethod[]
   error: string | null
   problem?: AgentProblem | null
+  /** The model in use, as the program calls it. */
+  model?: string | null
   queued: number
 }
 
@@ -98,6 +100,11 @@ export function applyChat(chat: Chat, ev: ChatEvent): Chat {
 export type AgentChoice = 'claude' | 'codex' | 'custom'
 /** How the in-app Claude Code is paid for: the user's Claude plan, or an Anthropic API key (pay per use). */
 export type ClaudeAuth = 'plan' | 'apiKey'
+/** A model the agent's program says this account can use (`GET /api/chat/models`). `id` is what is kept, `model` its whole
+ *  name. `efforts`: how much it can be told to think, in the program's words; `effort`: how much it does without a
+ *  choice; `recommended`: the one that answers without a choice; `older`: the program lists it apart. A list kept by an older
+ *  OVS has none of them. */
+export type AgentModel = { id: string; name: string; model: string; efforts?: string[]; effort?: string | null; recommended?: boolean; older?: boolean }
 export type AgentSettings = {
   agent: AgentChoice
   /** Where the user talks to an agent: the tab of the agent window. */
@@ -105,8 +112,20 @@ export type AgentSettings = {
   customCommand: string | null
   autoApproveOvsTools: boolean
   claudeAuth: ClaudeAuth
+  /** The model picked for each; `null`: the recommended one, the best the account can use. */
+  claudeModel?: string | null
+  codexModel?: string | null
+  /** How much each is to think, one of the model's `efforts`; `null`: as recommended, high. */
+  claudeEffort?: string | null
+  codexEffort?: string | null
   keys: { anthropic: boolean; openai: boolean }
 }
+
+/** Where the model picked for each agent is kept. */
+export const MODEL_FIELD = { claude: 'claudeModel', codex: 'codexModel' } as const
+export const EFFORT_FIELD = { claude: 'claudeEffort', codex: 'codexEffort' } as const
+/** Whether every message is billed to a key of the person's. */
+export const byApiKey = (s: AgentSettings): boolean => (s.agent === 'claude' ? s.claudeAuth === 'apiKey' : s.agent === 'codex' && s.keys?.openai)
 
 /** The name to show for the agent chosen. The status keeps the last one that ran (`ran`) until the next starts, so it
  *  counts only for another agent, and only when it is not one of ours. */

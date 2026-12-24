@@ -102,6 +102,12 @@ impl Lock {
         meets(&at.version, req).then_some(name)
     }
 
+    /// `reqs` as the person reads them while they install: each by the package this system takes for it.
+    pub fn said(&self, reqs: &[String]) -> String {
+        let name = |r: &String| self.instead.get(r).unwrap_or(r).clone();
+        reqs.iter().map(name).collect::<Vec<_>>().join(", ")
+    }
+
     /// `names` with everything they need.
     pub fn with_needs(&self, names: impl IntoIterator<Item = String>) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
@@ -418,6 +424,20 @@ mod tests {
                 assert!(lock.packages.contains_key(there), "{name}: {there}");
             }
         }
+    }
+
+    #[test]
+    fn what_is_installed_is_said_by_the_name_it_has_here() {
+        let reqs = ["onnxruntime-gpu", "pillow", "diffusers>=0.43", "mine"].map(String::from);
+        let said = |at: &str| all()[at].said(&reqs);
+        assert_eq!(
+            said("macos-aarch64-mps"),
+            "onnxruntime, pillow, diffusers>=0.43, mine"
+        );
+        assert_eq!(
+            said("windows-x86_64-cuda"),
+            "onnxruntime-gpu, pillow, diffusers>=0.43, mine"
+        );
     }
 
     /// The one in its place counts as there, so a second install fetches nothing.

@@ -10,6 +10,7 @@ import { cutsEn } from './cuts'
 import { filtersEn } from './filters'
 import { noiseEn, noiseJobsEn } from './noise'
 import { pausesEn } from './pauses'
+import { chatNotesEn } from './chatNotes'
 import { homeEn } from './home'
 import { timelinesEn } from './timelines'
 import { saidEn } from './said'
@@ -663,6 +664,8 @@ export const en = {
     done: 'Done',
     cancel: 'Cancel',
     hint: 'Drag a joint to move it. Delete removes it.',
+    /** A pose map made from a picture without a person the model could find. */
+    nobody: 'No one was found. Place the joints yourself.',
     place: (joint: string) => `Click the picture to place the ${joint.toLowerCase()}.`,
     people: 'People',
     person: (n: number) => `Person ${n}`,
@@ -1964,7 +1967,7 @@ export const en = {
     tabs: { here: 'Chat here', ownApp: 'In your own app' },
     /** Read out after a tab's name, for its dot. */
     dot: { working: 'working', ready: 'ready' },
-    change: 'Change the agent',
+    options: 'Agent settings',
     choice: 'Agent for the chat',
     anotherAgent: 'Another agent',
     pays: { plan: 'your Claude plan', key: 'your API key', codexPlan: 'your ChatGPT plan', codexKey: 'your API key' },
@@ -1997,6 +2000,12 @@ export const en = {
     stopAndChange: 'Change',
     keepWorking: 'Keep working',
     command: 'Start command',
+    model: 'Model',
+    /** Recommended: the best model the account can use, thinking much. What that is stands behind it: "Recommended (Opus 5.6)". */
+    recommended: 'Recommended',
+    /** How much the agent's model thinks before it answers. */
+    effort: 'Effort',
+    efforts: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
     payWith: 'Paid by',
     pay: { plan: 'Claude plan', apiKey: 'API key' },
     billed: 'Billed per use.',
@@ -2317,6 +2326,7 @@ export const en = {
   filters: filtersEn,
   noise: noiseEn,
   home: homeEn,
+  chatNotes: chatNotesEn,
   timelines: timelinesEn,
   voice: voiceEn,
   said: saidEn,

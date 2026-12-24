@@ -73,6 +73,8 @@ pub struct ChatStatus {
     pub state: ChatState,
     /// The agent's display name, once one was chosen.
     pub agent: Option<String>,
+    /// The name of the model that answers, once the agent's program said so.
+    pub model: Option<String>,
     pub auth_methods: Vec<AuthMethodInfo>,
     pub error: Option<String>,
     /// With an error the person can mend: the agent's program is missing, refused or too old.
@@ -320,6 +322,7 @@ impl ChatHub {
                 status: ChatStatus {
                     state: ChatState::Idle,
                     agent: None,
+                    model: None,
                     auth_methods: Vec::new(),
                     error: None,
                     problem: None,
@@ -775,6 +778,9 @@ impl ChatHub {
             self.keep(g);
         }
         g.status.state = state;
+        if state == ChatState::Idle {
+            g.status.model = None;
+        }
         g.status.queued = g.queue.len();
         if state != ChatState::Error {
             g.status.error = None;
@@ -930,6 +936,7 @@ impl ChatHub {
                     kill: kill.clone(),
                 });
                 g.status.agent = None;
+                g.status.model = None;
                 self.set_state(&mut g, ChatState::Starting);
                 Some((g.generation, rx, kill))
             } else {
@@ -1373,6 +1380,14 @@ impl ChatHub {
         let mut g = self.lock();
         if let Some(g) = self.current(&mut g, generation) {
             g.status.agent = Some(label.to_string());
+            self.emit_status(g);
+        }
+    }
+
+    pub(crate) fn set_model(&self, generation: u64, name: String) {
+        let mut g = self.lock();
+        if let Some(g) = self.current(&mut g, generation) {
+            g.status.model = Some(name);
             self.emit_status(g);
         }
     }

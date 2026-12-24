@@ -271,7 +271,9 @@ const GuideRow = memo(function GuideRow({
       if (p) await importFile(p)
     })
   /** The map is a pose someone moved joints of: a fresh frame would leave those edits behind, so ask first. */
-  const edited = !!(map?.meta as { control?: { edited?: boolean } } | undefined)?.control?.edited
+  const control = (map?.meta as { control?: { edited?: boolean; pose?: { people?: unknown[] } } } | undefined)?.control
+  const edited = !!control?.edited
+  const nobody = control?.pose?.people?.length === 0
   const make = () =>
     run(async () => {
       if (edited && g.source === 'frame' && !(await askConfirm(m.replaceEdited, m.replaceOk))) return
@@ -436,6 +438,7 @@ const GuideRow = memo(function GuideRow({
           )}
         </div>
       )}
+      {map && nobody && <span className="gen-hint">{t.control.nobody}</span>}
       {map && mt && origin && <span className="gen-hint gen-guide-from">{m.from(origin.name, origin.time)}</span>}
       <div className="gen-addon-strength">
         <input type="range" aria-label={t.generate.addons.strength} min={0} max={max} step={STEP} value={g.strength ?? ''} onChange={(e) => patch({ strength: num(e.target.value) })} />
