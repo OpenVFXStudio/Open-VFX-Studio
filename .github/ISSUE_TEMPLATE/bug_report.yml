@@ -21,7 +21,7 @@ body:
       placeholder: |
         1. Open a project
         2. Add ...
-        3. Press Render
+        3. Press Export
     validations:
       required: true
   - type: input
@@ -29,7 +29,7 @@ body:
     attributes:
       label: OVS version
       description: Shown in OVS under Settings.
-      placeholder: 0.1.10
+      placeholder: 0.2.0
     validations:
       required: true
   - type: input
