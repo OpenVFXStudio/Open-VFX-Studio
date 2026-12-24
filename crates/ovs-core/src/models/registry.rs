@@ -29,13 +29,12 @@ use super::collection::Seen;
 use super::list::{self, Index};
 use super::{Models, builds, folder, kept};
 
-/// The public collection's repository on GitHub (`OpenVFXStudio/ovs-model-adapters`); empty until it is online: OVS then
-/// fetches nothing. This is the one place that names it.
-pub const COLLECTION: &str = "";
+/// The public collection's repository on GitHub (`owner/name`; empty: OVS fetches nothing). The one place that names it.
+pub const COLLECTION: &str = "OpenVFXStudio/ovs-model-adapters";
 
 /// When the newest list known at this release was made (its `generated`; empty: none was). An older one is an old copy
 /// served again, which an OVS that has no list yet could not tell otherwise. Set at each release.
-pub const REGISTRY_FLOOR: &str = "";
+pub const REGISTRY_FLOOR: &str = "2026-12-24T10:02:57.953Z";
 
 /// The maintainer's public key (its private half lives outside the repository).
 pub const REGISTRY_PUBLIC_KEY: [u8; 32] = [
@@ -127,17 +126,17 @@ pub async fn refresh(m: &Models, base: &str) -> Result<usize, String> {
 
 pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<usize, String> {
     let base = base.trim_end_matches('/');
-    let key = VerifyingKey::from_bytes(key).map_err(|e| e.to_string())?;
+    let whose = VerifyingKey::from_bytes(key).map_err(|e| e.to_string())?;
     let what = "the model list";
     let sig_text = get(m, format!("{base}/index.json.sig"), MAX_SIG, what).await?;
     // The same signature: the same list, which is here.
     let had = kept::home_list(m)
-        .filter(|(index, sig)| *sig == sig_text && signed(index, sig, &key) == Ok(true));
+        .filter(|(index, sig)| *sig == sig_text && signed(index, sig, &whose) == Ok(true));
     let index_bytes = match had {
         Some((index, _)) => index,
         None => get(m, format!("{base}/index.json"), MAX_INDEX, what).await?,
     };
-    if !signed(&index_bytes, &sig_text, &key)? {
+    if !signed(&index_bytes, &sig_text, &whose)? {
         for_a_newer_ovs(m);
         return Err("the model list's signature does not match: ignored".into());
     }
@@ -156,7 +155,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
     if count > MAX_ENTRIES {
         return Err("the model list is too long: ignored".into());
     }
-    if let Some(why) = too_old(index.generated.as_deref(), REGISTRY_FLOOR) {
+    if let Some(why) = too_old(index.generated.as_deref(), floor(key)) {
         return Err(why);
     }
     let target = m.paths.registry_recipes();
@@ -168,7 +167,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
     // Only among lists of one key: a new key (the old one was lost or stolen) starts anew, or a thief's list dated far
     // ahead would shut out every later one.
     let last = super::collection::seen(m);
-    let signed_with = hex(key.as_bytes());
+    let signed_with = hex(whose.as_bytes());
     if let Some(why) = last
         .generated
         .as_deref()
@@ -322,6 +321,15 @@ pub(super) fn about(index: &[u8]) -> (Option<String>, Vec<String>) {
     match serde_json::from_slice::<Index>(index) {
         Ok(i) => (i.generated, i.recipes.into_iter().map(|e| e.id).collect()),
         Err(_) => (None, Vec::new()),
+    }
+}
+
+/// The oldest list signed with `key` that is taken: [`REGISTRY_FLOOR`] is about the collection's own lists only.
+pub(super) fn floor(key: &[u8; 32]) -> &'static str {
+    if *key == REGISTRY_PUBLIC_KEY {
+        REGISTRY_FLOOR
+    } else {
+        ""
     }
 }
 
@@ -482,6 +490,17 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn a_list_from_before_this_release_is_refused_when_it_is_ours() {
+        // An OVS that names the collection knows the list it was released with.
+        assert!(!COLLECTION.is_empty() && REGISTRY_FLOOR.starts_with("202"));
+        let ours = floor(&REGISTRY_PUBLIC_KEY);
+        assert!(too_old(Some("2026-12-24T10:02:57.952Z"), ours).is_some());
+        assert!(too_old(None, ours).is_some());
+        assert!(too_old(Some(REGISTRY_FLOOR), ours).is_none());
+        assert!(too_old(Some("2020-01-01T00:00:00.000Z"), floor(&[7; 32])).is_none());
     }
 
     #[test]

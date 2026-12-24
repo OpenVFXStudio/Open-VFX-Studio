@@ -194,7 +194,12 @@ pub(super) fn lists(m: &Models, index: &[u8], sig: &[u8], id: &str, files: &kept
     let Some(mut index) = read(m, index, sig) else {
         return false;
     };
-    if registry::too_old(index.generated.as_deref(), registry::REGISTRY_FLOOR).is_some() {
+    if registry::too_old(
+        index.generated.as_deref(),
+        registry::floor(m.registry_key()),
+    )
+    .is_some()
+    {
         return false;
     }
     index.recipes.retain(|e| e.id == id);
