@@ -36,6 +36,10 @@ export const ja: ShellWords = {
     updateUnfinishedDetail: 'OVS はバージョン {version} のままで、これまでどおり使えます。',
     tryAgain: '再試行',
     later: '後で',
+    moveIn: 'Open VFX Studio を「アプリケーション」に移動しますか?',
+    move: '移動',
+    closeFirst: '開いているもう一つの Open VFX Studio を先に終了してください',
+    moveFailed: 'Finder で Open VFX Studio を「アプリケーション」にドラッグしてください',
   },
   menu: {
     about: 'Open VFX Studio について',

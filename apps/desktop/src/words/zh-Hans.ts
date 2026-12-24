@@ -34,6 +34,10 @@ export const zhHans: ShellWords = {
     updateUnfinishedDetail: 'OVS 仍是版本 {version}，可以照常使用。',
     tryAgain: '重试',
     later: '稍后',
+    moveIn: '将 Open VFX Studio 移到“应用程序”吗？',
+    move: '移动',
+    closeFirst: '请先关闭另一个 Open VFX Studio',
+    moveFailed: '请在“访达”中将 Open VFX Studio 拖到“应用程序”',
   },
   menu: {
     about: '关于 Open VFX Studio',

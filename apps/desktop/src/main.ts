@@ -25,6 +25,7 @@ import { resolveResources } from './resources.js'
 import { parseUiPrefs, UI_PREF_SET_CHANNEL, UI_PREFS_CHANNEL, withUiPref, type UiPrefs } from './uiPrefs.js'
 import { SPLASH_RISE, splashHold, splashMedia, splashOptions, splashPage, splashWait } from './splash.js'
 import { devUserDataDir, onSecondInstance, projectArg } from './instance.js'
+import { moveIn, passingPlace, readOnlyVolume } from './rightPlace.js'
 import { STUDIO_AWAITED, STUDIO_SEEN, STUDIO_STANDS } from './opening/channels.js'
 import { startOpening, type Opening } from './opening/opening.js'
 import { filmWanted, OPENING_PREF } from './opening/place.js'
@@ -799,11 +800,32 @@ app.on('before-quit', (e) => {
 app.on('window-all-closed', () => app.quit())
 // Electron's quit exits 0 whatever process.exitCode says: a failed smoke exits with its code (the core has stopped).
 app.on('will-quit', () => {
+  // A dialog without a window holds Electron's own end up: the app stayed, unseen. Nothing of OVS runs here yet.
+  if (passing) process.kill(process.pid, 'SIGKILL')
   if (smoke && process.exitCode) app.exit(Number(process.exitCode))
 })
 
+/** Opened from the disk image, or where a browser put it (rightPlace.ts): moved to Applications first, or closed. */
+const passing = !smoke && passingPlace({ platform: process.platform, packaged: isPackaged(), execPath: process.execPath, readOnly: readOnlyVolume })
+async function settle(): Promise<void> {
+  const ask = async (message: string, yes: string | null): Promise<boolean> => {
+    const buttons = [...(yes ? [yes] : []), words().quit]
+    const r = await dialog.showMessageBox({ type: 'info', message, buttons, defaultId: 0, cancelId: buttons.length - 1 })
+    return !!yes && r.response === 0
+  }
+  const moved = await moveIn({
+    ask: () => ask(words().moveIn, words().move),
+    closeFirst: () => ask(words().closeFirst, words().tryAgain),
+    failed: async () => void (await ask(words().moveFailed, null)),
+    alone: () => app.requestSingleInstanceLock(),
+    move: (conflictHandler) => app.moveToApplicationsFolder({ conflictHandler }),
+  })
+  // Electron quits this one itself once the moved app is on its way.
+  if (!moved) app.quit()
+}
+
 // One OVS at a time: a second launch hands its project to this one and quits (smoke checks run beside a real OVS).
-const first = smoke || app.requestSingleInstanceLock()
+const first = smoke || passing || app.requestSingleInstanceLock()
 if (!first) app.quit()
 // While OVS still opens, the studio comes as soon as it can; it is not shown beneath the film.
 app.on('second-instance', (_e, argv) => {
@@ -818,7 +840,7 @@ app.on('second-instance', (_e, argv) => {
 if (first) {
   app
     .whenReady()
-    .then(boot)
+    .then(passing ? settle : boot)
     .catch((e) => {
       opening?.end()
       process.stderr.write(`ovs desktop failed to start: ${e instanceof Error ? e.stack : String(e)}\n`)
