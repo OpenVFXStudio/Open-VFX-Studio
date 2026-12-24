@@ -209,7 +209,7 @@ Questions go to [Discussions](https://github.com/OpenVFXStudio/Open-VFX-Studio/d
 
 ## Privacy
 
-OVS sends no usage data. It goes online to look for updates, to search Hugging Face and sign in there if you want to, and to download what you pick and the parts that needs. A scene or effect written as a web page may load files from the internet too. Your agent talks to its own service.
+OVS sends no usage data. It goes online to look for updates, to fetch our list of models from GitHub when you look at the library, to search Hugging Face and sign in there if you want to, and to download what you pick and the parts that needs. A scene or effect written as a web page may load files from the internet too. Your agent talks to its own service.
 
 ## Code signing policy
 
