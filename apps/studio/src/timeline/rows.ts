@@ -155,5 +155,14 @@ export function trackCalled(tracks: readonly Track[], i: number): string {
   return nameIsTag(tracks[i]!) ? tag : name.startsWith(`${tag} `) ? name : `${tag} ${name}`
 }
 
+/** The row an empty timeline asks for media on: the lowest picture track, or its group while that is closed; with no
+ *  picture track, the sound's, then the captions'. The words stand in one row, whole: in the middle of the timeline a line
+ *  between two tracks can run through them. */
+export function inviteRow(rows: readonly Row[], tracks: readonly Track[]): TrackRow | GroupRow | null {
+  const lowest = (section: Section) =>
+    rows.reduce<TrackRow | GroupRow | null>((low, r) => (r.kind !== 'divider' && (r.kind === 'group' ? r.section : tracks[r.track]!.kind) === section ? r : low), null)
+  return lowest('video') ?? lowest('audio') ?? lowest('caption')
+}
+
 /** Sound that is not heard because it is off, or because another track of the sequence is on solo. */
 export const soundOff = (tracks: readonly Track[], t: Track): boolean => t.muted || (!t.solo && tracks.some((x) => x.solo))
