@@ -237,4 +237,4 @@ OVS ships FFmpeg as a separate program under the LGPL. Its source lies beside ev
 
 ## Who makes it
 
-Open VFX Studio is made by **Josh Cho** ([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96)) with AI agents. The aim is a company where agents do every role, one after another.
+Open VFX Studio is made by **Josh Cho** ([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96)).

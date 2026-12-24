@@ -200,10 +200,10 @@ OVS は無料で、これからも無料です。役に立ったら、ぜひ支�
 
 質問は [Discussions](https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions)、不具合とアイデアは [Issues](https://github.com/OpenVFXStudio/Open-VFX-Studio/issues/new/choose) へどうぞ。
 
-## 作っている人
-
-Open VFX Studio は **Josh Cho**([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96))が AI エージェントと一緒に作っています。
-
 ライセンスは AGPL-3.0 です。使う、調べる、変える、分け合うことができます。
 
 続きは英語の README にあります: [AI エージェント向けの手順](README.md#if-you-are-an-ai-agent)、[プライバシー](README.md#privacy)、[コード署名](README.md#code-signing-policy)、[ライセンス](README.md#license)
+
+## 作っている人
+
+Open VFX Studio は **Josh Cho**([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96))が作っています。

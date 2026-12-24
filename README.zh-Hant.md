@@ -200,10 +200,10 @@ OVS 是免費的，以後也免費。如果它幫到了你，請支持它：這�
 
 問題請發到 [Discussions](https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions)，錯誤和想法請發到 [Issues](https://github.com/OpenVFXStudio/Open-VFX-Studio/issues/new/choose)。
 
-## 誰在做
-
-Open VFX Studio 由 **Josh Cho**（[LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96)）和 AI 代理一起製作。
-
 授權條款是 AGPL-3.0：可以使用、研究、修改和分享。
 
 其餘內容在英文 README 裡: [給 AI 代理的步驟](README.md#if-you-are-an-ai-agent)、[隱私](README.md#privacy)、[程式碼簽章](README.md#code-signing-policy)、[授權條款](README.md#license)
+
+## 誰在做
+
+Open VFX Studio 由 **Josh Cho**（[LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96)）製作。

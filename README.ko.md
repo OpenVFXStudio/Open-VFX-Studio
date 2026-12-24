@@ -200,10 +200,10 @@ OVS는 무료이고 앞으로도 무료예요. 도움이 됐다면 후원해 주
 
 질문은 [Discussions](https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions), 버그와 아이디어는 [Issues](https://github.com/OpenVFXStudio/Open-VFX-Studio/issues/new/choose)에 남겨 주세요.
 
-## 만든 사람
-
-Open VFX Studio는 **Josh Cho**([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96))가 AI 에이전트와 함께 만들어요.
-
 라이선스는 AGPL-3.0이에요. 쓰고, 살펴보고, 고치고, 나눌 수 있어요.
 
 나머지는 영어 README에 있어요: [AI 에이전트를 위한 순서](README.md#if-you-are-an-ai-agent), [개인정보](README.md#privacy), [코드 서명](README.md#code-signing-policy), [라이선스](README.md#license)
+
+## 만든 사람
+
+Open VFX Studio는 **Josh Cho**([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96))가 만들어요.

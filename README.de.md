@@ -200,10 +200,10 @@ OVS ist kostenlos und bleibt es. Wenn es Ihnen hilft, unterstützen Sie es bitte
 
 Fragen gehören in die [Discussions](https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions), Fehler und Ideen in die [Issues](https://github.com/OpenVFXStudio/Open-VFX-Studio/issues/new/choose).
 
-## Wer es macht
-
-Open VFX Studio wird von **Josh Cho** ([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96)) mit KI-Agenten gemacht.
-
 Die Lizenz ist AGPL-3.0: nutzen, untersuchen, ändern und teilen erlaubt.
 
 Der Rest steht in der englischen README: [Schritte für KI-Agenten](README.md#if-you-are-an-ai-agent), [Datenschutz](README.md#privacy), [Codesignatur](README.md#code-signing-policy), [Lizenz](README.md#license)
+
+## Wer es macht
+
+Open VFX Studio wird von **Josh Cho** ([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96)) gemacht.
