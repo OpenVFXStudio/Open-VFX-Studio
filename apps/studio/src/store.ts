@@ -731,9 +731,23 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
       return 'ok'
     }
 
-    /** A consistent snapshot: the project and every sequence must carry the same revision, else refetch. */
-    const fetchServerState = async (): Promise<OpState & { dir: string; rev: number; savedRev?: number; saveProblem?: SaveProblem; openSequence?: string }> => {
+    /** The core says no project is open. False when it did not say: the project is asked for then. */
+    const noneOpen = () =>
+      api
+        .get<{ project?: string | null }>('/api/health')
+        .then((h) => h.project === null)
+        .catch(() => false)
+
+    /** Reads something of the open project again after an event; not once it is closed, whose own event can come later. */
+    const readOfProject = async <T>(path: string, take: (r: T) => void): Promise<void> => {
+      if (!(await noneOpen())) take(await api.get<T>(path))
+    }
+
+    /** A consistent snapshot: the project and every sequence must carry the same revision, else refetch. Null with no project open. */
+    const fetchServerState = async (): Promise<(OpState & { dir: string; rev: number; savedRev?: number; saveProblem?: SaveProblem; openSequence?: string }) | null> => {
       for (;;) {
+        // With no project open the core refuses what is one's, and the browser writes each refusal in its console as an error.
+        if (await noneOpen()) return null
         const { dir, project, rev, savedRev, saveProblem, openSequence } = await api.get<{ dir: string; project: Project; rev: number; savedRev?: number; saveProblem?: SaveProblem; openSequence?: string }>('/api/project')
         const sequences = new Map<string, Sequence>()
         let consistent = true
@@ -866,11 +880,12 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
     const refreshSide = async () => {
       const seq = ++stylesSeq
       void track(readStyles().then((styles) => void (styles && seq === stylesSeq && set({ styles }))))
+      const open = get().dir !== null
       const [jobs, comments, history, agents, chat, control, approvals, offers, agentWork, conversations] = await Promise.all([
-        // Each on its own: with no project open (the welcome screen) some answer NoProject, and the chat must still load.
+        // Each on its own: one that fails does not keep the chat from loading. Comments and history are the project's.
         api.get<{ jobs: Job[] }>('/api/jobs').catch(() => ({ jobs: [] as Job[] })),
-        api.get<{ comments: StudioComment[] }>('/api/comments').catch(() => ({ comments: [] as StudioComment[] })),
-        api.get<History>(HISTORY_URL).catch(() => get().history),
+        open ? api.get<{ comments: StudioComment[] }>('/api/comments').catch(() => ({ comments: [] as StudioComment[] })) : { comments: [] as StudioComment[] },
+        open ? api.get<History>(HISTORY_URL).catch(() => get().history) : get().history,
         api.get<{ agents: AgentInfo[] }>('/api/agents').catch(() => ({ agents: [] as AgentInfo[] })),
         api.get<Chat>('/api/chat').catch(() => EMPTY_CHAT),
         api.get<Control>('/api/control').catch(() => NO_CONTROL),
@@ -1087,11 +1102,11 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
           case 'pending_edits':
             return // for connected agents; the studio shows comment status instead
           case 'comments':
-            void track(api.get<{ comments: StudioComment[] }>('/api/comments').then((r) => set({ comments: r.comments })))
+            void track(readOfProject<{ comments: StudioComment[] }>('/api/comments', (r) => set({ comments: r.comments })))
             return
           case 'history':
             if (e.entries || e.runs) set({ history: mergeHistory(get().history, e.entries ?? [], e.runs ?? []) })
-            else void track(api.get<History>(HISTORY_URL).then((history) => set({ history })))
+            else void track(readOfProject<History>(HISTORY_URL, (history) => set({ history })))
             return
           case 'chat': {
             const before = get().chat

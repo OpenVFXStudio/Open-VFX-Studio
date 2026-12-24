@@ -45,6 +45,8 @@ class FakeServer {
   dir = '/p'
   /** No project is open (File › Close project). */
   closed = false
+  /** What was asked for, in order. */
+  asked: string[] = []
   private gets: (() => void)[] = []
   private replies: (() => void)[] = []
   private wsQueue: { ev: OpsEvent; to: Store[] }[] = []
@@ -54,6 +56,8 @@ class FakeServer {
     return {
       get: async (path: string) => {
         if (this.gone) throw new TypeError('Failed to fetch')
+        this.asked.push(path)
+        if (path === '/api/health') return { ok: true, project: this.closed ? null : this.dir }
         if (path === '/api/project') {
           this.projectGets++
           if (this.holdGets) await new Promise<void>((r) => this.gets.push(r))
@@ -499,7 +503,7 @@ describe('history events (I6)', () => {
     expect(runs.map((r) => r.id)).toEqual(['r1'])
     store.getState().handleEvent({ type: 'history' })
     await store.getState().whenIdle()
-    expect(gets).toEqual(['/api/history?summary=1'])
+    expect(gets).toEqual(['/api/health', '/api/history?summary=1'])
     expect(store.getState().history.entries.map((e) => e.description)).toEqual(['reloaded'])
   })
 })
@@ -753,6 +757,32 @@ describe('studio store: the control editor and the project', () => {
     await store.getState().whenIdle()
     expect(store.getState().project?.name).toBe('Other')
     expect(store.getState().dir).toBe('/q')
+  })
+
+  it('with no project open, nothing is asked that only a project can answer (each would stand in the console as an error)', async () => {
+    fresh()
+    const srv = new FakeServer()
+    srv.closed = true
+    const store = srv.client()
+    const ofProject = () => srv.asked.filter((p) => p === '/api/project' || p === '/api/comments' || p.startsWith('/api/history') || p.startsWith('/api/sequence'))
+    await store.getState().load()
+    expect(store.getState().dir).toBeNull()
+    expect(ofProject()).toEqual([])
+    expect(srv.asked).toContain('/api/agents')
+    // Opened, then closed again: only while it is open.
+    srv.closed = false
+    srv.reopen()
+    await store.getState().whenIdle()
+    expect(ofProject()).toEqual(expect.arrayContaining(['/api/project', '/api/comments', '/api/history?summary=1']))
+    srv.asked = []
+    // Its last lines can come before the word that it is closed.
+    srv.closed = true
+    store.getState().handleEvent({ type: 'history' })
+    store.getState().handleEvent({ type: 'comments', sequence: 's' })
+    srv.close()
+    await store.getState().whenIdle()
+    expect(store.getState().dir).toBeNull()
+    expect(ofProject()).toEqual([])
   })
 
   it('a recording that waits for its closed project says so, with Open; when it is added later, that is said too', () => {
