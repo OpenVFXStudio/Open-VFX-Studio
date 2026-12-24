@@ -256,6 +256,7 @@ export const making: Making = {
     done: 'Fertig',
     cancel: 'Abbrechen',
     hint: 'Ziehen verschiebt ein Gelenk. Entf entfernt es.',
+    nobody: 'Niemand wurde gefunden. Setzen Sie die Gelenke selbst.',
     place: (joint) => `Klicken Sie ins Bild, um den Punkt zu setzen: ${joint}.`,
     people: 'Personen',
     person: (x) => `Person ${x}`,

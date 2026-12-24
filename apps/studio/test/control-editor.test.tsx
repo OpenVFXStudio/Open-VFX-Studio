@@ -201,6 +201,14 @@ describe('The control editor over the preview', () => {
     expect(posts('/api/controls/pose')).toHaveLength(0)
   })
 
+  it('a pose map on which no one was found says so, until a person is added', async () => {
+    info.pose = { ...POSE(), people: [] }
+    await openEditor()
+    expect(await bar().findByText('No one was found. Place the joints yourself.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '+ Person' }))
+    expect(bar().getByText('Drag a joint to move it. Delete removes it.')).toBeTruthy()
+  })
+
   it('strength in the bar is the guide strength', async () => {
     await openEditor()
     fireEvent.change(bar().getByRole('slider', { name: 'Strength' }), { target: { value: '1.2' } })

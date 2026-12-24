@@ -638,6 +638,7 @@ export const fr: Messages = {
     done: 'Terminé',
     cancel: 'Annuler',
     hint: 'Faites glisser une articulation pour la déplacer. Suppr la retire.',
+    nobody: 'Personne n’a été trouvé. Placez vous-même les articulations.',
     place: (joint: string) => `Cliquez sur l’image pour placer ce point : ${joint.toLowerCase()}.`,
     people: 'Personnes',
     person: (n: number) => `Personne ${n}`,

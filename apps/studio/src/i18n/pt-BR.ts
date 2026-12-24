@@ -629,6 +629,7 @@ export const ptBR: Messages = {
     done: 'Concluir',
     cancel: 'Cancelar',
     hint: 'Arraste uma articulação para movê-la. Delete remove.',
+    nobody: 'Ninguém foi encontrado. Coloque você as articulações.',
     place: (joint) => `Clique na imagem para marcar: ${low(joint)}.`,
     people: 'Pessoas',
     person: (x) => `Pessoa ${x}`,

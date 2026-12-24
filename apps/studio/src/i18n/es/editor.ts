@@ -617,6 +617,7 @@ export const editorEs = {
     done: 'Listo',
     cancel: 'Cancelar',
     hint: 'Arrastra una articulación para moverla. Supr la elimina.',
+    nobody: 'No se encontró a nadie. Coloca tú las articulaciones.',
     place: (name) => `Haz clic en la imagen para colocar ${joint(name)}.`,
     people: 'Personas',
     person: (n) => `Persona ${n}`,

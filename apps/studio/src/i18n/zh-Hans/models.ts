@@ -303,6 +303,7 @@ export const models: Pick<Messages, Models> = {
     done: '完成',
     cancel: '取消',
     hint: '拖动关节可移动它。按 Delete 删除。',
+    nobody: '没有找到人。请自己放置关节。',
     place: (joint) => `在画面上点击，放置${joint}。`,
     people: '人物',
     person: (n) => `人物 ${n}`,

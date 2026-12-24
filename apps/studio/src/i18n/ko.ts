@@ -634,6 +634,7 @@ export const ko: Messages = {
     done: '완료',
     cancel: '취소',
     hint: '관절을 끌어서 옮기고, Delete로 지워요.',
+    nobody: '사람을 찾지 못했어요. 관절을 직접 놓아 주세요.',
     place: (joint: string) => `그림을 클릭해서 ${joint} 위치를 정해 주세요.`,
     people: '사람',
     person: (n: number) => `사람 ${n}`,

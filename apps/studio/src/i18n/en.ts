@@ -663,6 +663,8 @@ export const en = {
     done: 'Done',
     cancel: 'Cancel',
     hint: 'Drag a joint to move it. Delete removes it.',
+    /** A pose map made from a picture without a person the model could find. */
+    nobody: 'No one was found. Place the joints yourself.',
     place: (joint: string) => `Click the picture to place the ${joint.toLowerCase()}.`,
     people: 'People',
     person: (n: number) => `Person ${n}`,

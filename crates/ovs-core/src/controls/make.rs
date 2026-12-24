@@ -24,6 +24,10 @@ use crate::vfx::{Found, find_clip, unless_cancelled};
 
 /// The file the engine writes a map to.
 const MAP_FILE: &str = "control.png";
+/// Beside the result of a pose map without a person.
+const NOBODY: &str = "No person was found in the picture, so the map is empty and guides nothing. The models know photos of people best, \
+     drawings often not: take another picture or the other detector, or place the joints yourself (set_pose).";
+
 /// The licence of a map OVS's own code made (edges, soft edges, a pose drawn from given joints): nothing to follow.
 const OWN: &str = "OVS";
 
@@ -620,7 +624,11 @@ pub fn make(
             );
             let mut adds: Vec<&Asset> = grabbed.iter().collect();
             adds.push(&a);
-            let made = json!({ "asset": a.id, "reference": reference, "grabbed": adds.len() > 1, "kind": kind, "path": a.path });
+            let mut made = json!({ "asset": a.id, "reference": reference, "grabbed": adds.len() > 1, "kind": kind, "path": a.path });
+            if r["pose"]["people"].as_array().is_some_and(Vec::is_empty) {
+                ctx.log("No person was found in the picture.".to_string());
+                made["note"] = json!(NOBODY);
+            }
             let r = assets_made(&svc, &dir, &out, &adds, &actor, run_id, "Control map", made).await?;
             work.keep();
             Ok(r)
