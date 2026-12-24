@@ -233,7 +233,7 @@ impl ServerHandler for OvsMcp {
             .clone()
             .unwrap_or_else(ovs_core::session::ovs_home);
         let mut info = ServerConfig::new(caps).with_instructions(instructions_for(&home));
-        info.server_info = Implementation::new("open-vfx-studio", "0.0.0");
+        info.server_info = Implementation::new("open-vfx-studio", env!("CARGO_PKG_VERSION"));
         info
     }
 

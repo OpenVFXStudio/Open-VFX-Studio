@@ -2156,7 +2156,11 @@ async fn a_client_without_the_initialized_notification_still_shows_as_connected(
     )
     .await;
     let first = lines.next_line().await.unwrap().unwrap();
-    assert!(first.contains("\"id\":1"), "{first}");
+    let first: Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(first["id"], 1, "{first}");
+    // It says which OVS it is.
+    let version = &first["result"]["serverInfo"]["version"];
+    assert_eq!(version, env!("CARGO_PKG_VERSION"), "{first}");
     send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
     let listed = lines.next_line().await.unwrap().unwrap();
     assert!(listed.contains("\"id\":2"), "{listed}");
