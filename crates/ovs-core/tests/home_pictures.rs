@@ -296,7 +296,8 @@ async fn only_a_project_that_changed_gets_new_pictures() {
     )
     .await;
     leave(&core).await;
-    let q = made(&core, &dir, |q| q["stamp"] != p["stamp"]).await;
+    // Between the old set and the new one there may be none for a moment.
+    let q = made(&core, &dir, |q| !q.is_null() && q["stamp"] != p["stamp"]).await;
     assert_eq!(q["seconds"], json!(3.0));
     made(&core, &dir, |q| !q["loop"].is_null()).await;
     // The old set is gone.

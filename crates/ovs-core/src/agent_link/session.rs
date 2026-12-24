@@ -292,6 +292,7 @@ impl<'a> Talk<'a> {
             resume: self.hub.resume_id(self.generation),
             guide: guide(self.settings.developer_mode).await?,
             model: self.settings.model_of(self.settings.agent).cloned(),
+            effort: self.settings.effort_of(self.settings.agent).cloned(),
             tools: tool_server(&deps.home, &deps.mcp)?,
         };
         let secrets = deps.secrets.clone();

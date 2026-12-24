@@ -112,6 +112,15 @@ pub fn models(answer: &Value) -> Vec<ModelChoice> {
                 id: id.into(),
                 name: one_line(m["displayName"].as_str().unwrap_or(id), 60),
                 model: id.into(),
+                efforts: super::efforts(
+                    (m["supportedReasoningEfforts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten())
+                    .map(|e| &e["reasoningEffort"]),
+                ),
+                usual: m["isDefault"] == true,
+                older: false,
             })
         })
         .collect()
@@ -267,7 +276,8 @@ impl CodexLink {
             send.push(list_models(self.next, true));
         }
         self.own = Some(Value::Null);
-        if self.o.resume.is_some() && self.o.model.is_none() && !self.by_key {
+        let all_chosen = self.o.model.is_some() && self.o.effort.is_some();
+        if self.o.resume.is_some() && !all_chosen && !self.by_key {
             self.own = None;
             let p = json!({ "includeLayers": false });
             send.push(self.request(Asked::Settings, "config/read", p));
@@ -300,7 +310,7 @@ impl CodexLink {
 
     /// The model that is to answer, and what the first turn has to change for it.
     ///
-    /// The one chosen in OVS; without a choice the one of the person's own settings, which is what a new thread begins
+    /// The model and the effort chosen in OVS; without a choice the one of the person's own settings, which is what a new thread begins
     /// with. Those may name a model the account cannot use, and then every turn fails: Codex's own default for the
     /// account takes its place. Only where the list can tell: it is about OpenAI's models on a ChatGPT plan, not about a
     /// key's or those of a provider the person set up.
@@ -333,12 +343,17 @@ impl CodexLink {
             change.insert("model".into(), json!(model));
         }
         // Not every model knows every way of thinking.
-        let known = |m: &Value| {
+        let knows = |m: &Value, effort: &Value| {
             let all = m["supportedReasoningEfforts"].as_array();
             all.is_none_or(|all| all.iter().any(|e| e["reasoningEffort"] == *effort))
         };
-        let effort = match of(model) {
-            Some(m) if (effort.is_string() || theirs) && !known(m) => &m["defaultReasoningEffort"],
+        let picked = self.o.effort.as_ref().map(|e| json!(e));
+        let picked = picked.filter(|e| of(model).is_none_or(|m| knows(m, e)));
+        let effort = match (&picked, of(model)) {
+            (Some(picked), _) => picked,
+            (None, Some(m)) if (effort.is_string() || theirs) && !knows(m, effort) => {
+                &m["defaultReasoningEffort"]
+            }
             _ => effort,
         };
         if effort.is_string() && thread["reasoningEffort"] != *effort {

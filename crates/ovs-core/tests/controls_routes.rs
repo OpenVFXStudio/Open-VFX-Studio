@@ -554,6 +554,7 @@ async fn dwpose_map_is_labelled_non_commercial() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pose_map_without_a_person_says_so() {
     let s = setup().await;
+    install(&s.models, "dwpose");
     let make = async |settings: Value| {
         s.job(
             "/api/controls/make",

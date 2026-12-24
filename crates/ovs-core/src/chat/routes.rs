@@ -3,12 +3,13 @@
 //! - `GET /api/chat` → `{status, entries}`; `POST /api/chat/prompt {text}`, `/cancel`, `/stop`,
 //!   `/permission {requestId, optionId|null}`, `/sign-in {methodId}`.
 //! - `GET /api/chat/programs` → `{claude, codex}`: what is installed, whether it is signed in, who pays.
-//! - `GET /api/chat/models?agent=claude|codex` → `{models: [{id, name, model}]}`: what that program offers this person.
+//! - `GET /api/chat/models?agent=claude|codex` → `{models: [{id, name, model, efforts, usual, older}]}`: what that program offers this person.
 //! - `GET /api/settings` → `{agent, talk, customCommand, autoApproveOvsTools, keys: {anthropic, openai}}`;
 //!   `PUT /api/settings` with any of the first four (changing the agent ends the running session; changing where the
 //!   user talks, `talk: here|ownApp`, ends nothing).
 //!   Also `claudeModel` and `codexModel` (an id of `/api/chat/models`, or null for the one of the program's own settings;
-//!   changing the chosen agent's ends the running session). And `modelQuality` (`best|balanced|fastest`), `engineIdleMinutes` (`5|15|60|0`) and `engineRamShare`
+//!   changing the chosen agent's ends the running session), and `claudeEffort` and `codexEffort` in the same way (one of
+//!   that model's `efforts`, or null). And `modelQuality` (`best|balanced|fastest`), `engineIdleMinutes` (`5|15|60|0`) and `engineRamShare`
 //!   (`0.25|0.5|0.75`): how models are picked and how long the engine keeps its memory. And `recordWithoutAsking`
 //!   (an agent's recording skips the user's Allow); a request changing it with an agent `actor` is 403.
 //! - `PUT /api/agent-keys/{provider} {key}` / `DELETE` → `{set}`. A key is never returned or written anywhere but the
@@ -75,7 +76,7 @@ async fn programs(State(app): State<AppState>) -> J {
     Ok(Json(json!(states)))
 }
 
-/// `?agent=claude|codex` → `{ models: [{ id, name, model }] }`: what that program offers this person; empty when it cannot
+/// `?agent=claude|codex` → `{ models: [{ id, name, model, efforts, usual, older }] }`: what that program offers this person; empty when it cannot
 /// say ([`crate::agent_link::status::models`]).
 async fn models(
     State(app): State<AppState>,
@@ -317,6 +318,15 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         ))),
     };
     let (claude_model, codex_model) = (model("claudeModel")?, model("codexModel")?);
+    let effort = |field: &str| match f.raw(field) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) if crate::agent_link::is_effort(s) => Ok(Some(Some(s.clone()))),
+        Some(other) => Err(ApiError::invalid(format!(
+            "{field}: Expected one of the model's efforts or null, received {other}"
+        ))),
+    };
+    let (claude_effort, codex_effort) = (effort("claudeEffort")?, effort("codexEffort")?);
     let model_quality = match f.raw("modelQuality") {
         None => None,
         Some(Value::String(s)) => Some(match s.as_str() {
@@ -404,6 +414,12 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         if let Some(m) = codex_model {
             s.codex_model = m;
         }
+        if let Some(e) = claude_effort {
+            s.claude_effort = e;
+        }
+        if let Some(e) = codex_effort {
+            s.codex_effort = e;
+        }
         if let Some(d) = developer {
             s.developer_mode = d;
         }
@@ -434,6 +450,7 @@ async fn put_settings(State(app): State<AppState>, Body(b): Body) -> J {
         || before.custom_command != after.custom_command
         || before.claude_auth != after.claude_auth
         || before.model_of(after.agent) != after.model_of(after.agent)
+        || before.effort_of(after.agent) != after.effort_of(after.agent)
     {
         app.chat.stop().await;
     }

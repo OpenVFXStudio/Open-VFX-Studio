@@ -40,6 +40,8 @@ pub struct Open {
     pub guide: String,
     /// The model the person chose in OVS ([`ModelChoice::id`]). `None`: the one of their own settings.
     pub model: Option<String>,
+    /// How much it is to think, one of [`ModelChoice::efforts`]. `None`: as their own settings say.
+    pub effort: Option<String>,
     /// OVS's tools.
     pub tools: ToolServer,
 }
@@ -53,6 +55,12 @@ pub struct ModelChoice {
     pub name: String,
     /// The model's full name, by which the program reports it; Claude Code's ids are short ones (`opus`).
     pub model: String,
+    /// How much it can be told to think, by the program's own words (`low` … `max`). Empty: that is not to be chosen.
+    pub efforts: Vec<String>,
+    /// The one the program takes for this person by itself.
+    pub usual: bool,
+    /// The program lists it apart, after the current ones.
+    pub older: bool,
 }
 
 /// `ovs mcp`: the program that gives an agent OVS's tools.
@@ -253,6 +261,23 @@ pub fn is_model_id(id: &str) -> bool {
     (1..=200).contains(&id.len())
         && !id.starts_with('-')
         && !id.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// Whether a text can be one of a program's words for how much to think: it goes to it as an argument.
+pub fn is_effort(word: &str) -> bool {
+    (1..=30).contains(&word.len())
+        && word.starts_with(|c: char| c.is_ascii_lowercase())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+/// Those words in a program's answer.
+fn efforts<'a>(said: impl Iterator<Item = &'a serde_json::Value>) -> Vec<String> {
+    said.filter_map(|e| e.as_str())
+        .filter(|e| is_effort(e))
+        .map(str::to_string)
+        .collect()
 }
 
 /// One line of at most `max` characters, for a title.

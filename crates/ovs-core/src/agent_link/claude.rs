@@ -69,6 +69,10 @@ pub fn args(o: &Open, guide: &Path) -> Vec<OsString> {
         a.push("--model".into());
         a.push(model.into());
     }
+    if let Some(effort) = &o.effort {
+        a.push("--effort".into());
+        a.push(effort.into());
+    }
     a
 }
 
@@ -95,22 +99,33 @@ pub fn asking_args() -> Vec<OsString> {
 
 /// The models in the answer to `initialize`. `default` is left out: it is what Claude Code takes without a choice.
 pub fn models(answer: &Value) -> Vec<ModelChoice> {
-    let list = answer["models"].as_array().into_iter().flatten();
-    list.filter_map(|m| {
-        let id = m["value"].as_str().filter(|v| super::is_model_id(v))?;
-        let short = m["displayName"].as_str().unwrap_or(id);
-        // "Opus", described as "Opus 5.6 · For complex work": the version tells the person more.
-        let long = m["description"]
-            .as_str()
-            .and_then(|d| d.split(" · ").next());
-        let name = long.filter(|l| l.starts_with(short)).unwrap_or(short);
-        (id != "default").then(|| ModelChoice {
-            id: id.into(),
-            name: one_line(name, 60),
-            model: m["resolvedModel"].as_str().unwrap_or(id).into(),
+    let list = || answer["models"].as_array().into_iter().flatten();
+    let usual = list()
+        .find(|m| m["value"] == "default")
+        .and_then(|m| m["resolvedModel"].as_str());
+    let mut found = false;
+    list()
+        .filter_map(|m| {
+            let id = m["value"].as_str().filter(|v| super::is_model_id(v))?;
+            let short = m["displayName"].as_str().unwrap_or(id);
+            // "Opus", described as "Opus 5.6 · For complex work": the version tells the person more.
+            let long = m["description"]
+                .as_str()
+                .and_then(|d| d.split(" · ").next());
+            let name = long.filter(|l| l.starts_with(short)).unwrap_or(short);
+            let model = m["resolvedModel"].as_str().unwrap_or(id);
+            (id != "default").then(|| ModelChoice {
+                id: id.into(),
+                name: one_line(name, 60),
+                model: model.into(),
+                efforts: super::efforts(
+                    m["supportedEffortLevels"].as_array().into_iter().flatten(),
+                ),
+                usual: usual == Some(model) && !std::mem::replace(&mut found, true),
+                older: m["overflow"] == true,
+            })
         })
-    })
-    .collect()
+        .collect()
 }
 
 /// What the program's environment gets and loses. On the plan no key reaches it, neither OVS's stored one nor one in the
