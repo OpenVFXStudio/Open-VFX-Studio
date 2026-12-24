@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
+use super::lines::JsonLines;
 use super::program::{Maker, Problem, Program, Reason, Source};
-use super::{claude, codex};
+use super::{ModelChoice, claude, codex};
 use crate::chat::ChatDeps;
 use crate::process::{Ended, SpawnSpec, Spawner, Stream, run_to_end, spawn_with};
 use crate::settings::{ClaudeAuth, Settings};
@@ -103,6 +105,81 @@ async fn state(deps: &ChatDeps, maker: Maker, settings: &Settings) -> ProgramSta
     }
     (s.sign_in, s.pays) = own_sign_in(&deps.spawner, maker, program, &deps.home).await;
     s
+}
+
+/// The models a program offers this person, asked of the program itself: it is started for the one question and ended.
+/// Empty when it is not there or does not say in [`WAIT`].
+pub async fn models(deps: &ChatDeps, settings: &Settings, maker: Maker) -> Vec<ModelChoice> {
+    tokio::time::timeout(WAIT, ask_models(deps, settings, maker))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+async fn ask_models(
+    deps: &ChatDeps,
+    settings: &Settings,
+    maker: Maker,
+) -> Option<Vec<ModelChoice>> {
+    let (programs, secrets) = (deps.programs.clone(), deps.secrets.clone());
+    let by_key = maker == Maker::Claude && settings.claude_auth == ClaudeAuth::ApiKey;
+    let (program, key) = tokio::task::spawn_blocking(move || {
+        let key = by_key.then(|| secrets.get("anthropic")).flatten();
+        (programs.find(maker).ok(), key)
+    })
+    .await
+    .ok()?;
+    let program = program?;
+    let (args, (set, lose)) = match maker {
+        Maker::Claude => (claude::asking_args(), claude::env(key.as_deref())),
+        Maker::Codex => (codex::args(&deps.home), codex::env(None)),
+    };
+    let mut spec = SpawnSpec::new(program.path.clone())
+        .args(args)
+        .cwd(&deps.home)
+        .stdin_piped();
+    spec.env = set;
+    spec.env_remove = lose;
+    let started = spawn_with(deps.spawner.clone(), spec).await;
+    drop(program);
+    // Ended with this function, also when the time is up: a child that is dropped is killed.
+    let mut sp = started.ok()?;
+    let (mut to, from) = (sp.stdin.take()?, sp.stdout.take()?);
+    let first = match maker {
+        Maker::Claude => json!({ "type": "control_request", "request_id": "ovs-1",
+            "request": { "subtype": "initialize" } }),
+        Maker::Codex => codex::initialize(1),
+    };
+    to.write_all(format!("{first}\n").as_bytes()).await.ok()?;
+    to.flush().await.ok()?;
+    let mut lines = JsonLines::new(from);
+    let mut found = None;
+    while let Some(m) = lines.next().await {
+        match maker {
+            Maker::Claude if m["response"]["request_id"] == "ovs-1" => {
+                found = Some(claude::models(&m["response"]["response"]));
+                break;
+            }
+            Maker::Codex if m["id"] == 1 => {
+                let next = [
+                    json!({ "method": "initialized" }),
+                    codex::list_models(2, false),
+                ];
+                for n in next {
+                    to.write_all(format!("{n}\n").as_bytes()).await.ok()?;
+                }
+                to.flush().await.ok()?;
+            }
+            Maker::Codex if m["id"] == 2 => {
+                found = Some(codex::models(&m["result"]));
+                break;
+            }
+            _ => {}
+        }
+    }
+    let _ = sp.child.kill_tree().await;
+    found
 }
 
 /// What the program says about its own sign-in. OVS only asks it; it never looks at where the sign-in is kept.

@@ -123,6 +123,8 @@ pub struct FakeAgent {
     pub load_fails: AtomicBool,
     /// `authMethods` of an agent of the Agent Client Protocol.
     pub auth_methods: Mutex<Value>,
+    /// What it says of its models: Codex's answer to `model/list`, Claude Code's `models`.
+    pub models: Mutex<Value>,
     /// Steps for each turn, in order (a turn with no script just ends).
     pub turns: Mutex<VecDeque<Vec<Step>>>,
     /// Every message the client sent, in order, across processes.
@@ -152,6 +154,7 @@ impl FakeAgent {
             can_load: AtomicBool::new(true),
             load_fails: AtomicBool::new(false),
             auth_methods: Mutex::new(json!([{ "id": "own", "name": "Its own" }])),
+            models: Mutex::default(),
             turns: Mutex::default(),
             received: Mutex::default(),
             answers: Mutex::default(),
@@ -608,7 +611,7 @@ impl Conn {
                         } else {
                             json!({ "subscriptionType": "max", "apiProvider": "firstParty" })
                         };
-                        self.send(ok(json!({ "account": account, "commands": [] })))
+                        self.send(ok(json!({ "account": account, "commands": [], "models": *self.agent.models.lock().unwrap() })))
                             .await;
                     }
                     "interrupt" => {
@@ -636,7 +639,7 @@ impl Conn {
                     }
                     (None, _) => self.new_session(),
                 };
-                self.send(json!({ "type": "system", "subtype": "init", "session_id": id, "apiKeySource": "none" }))
+                self.send(json!({ "type": "system", "subtype": "init", "session_id": id, "apiKeySource": "none", "model": "claude-stand-in" }))
                     .await;
                 self.asked_for(&m["message"]["content"]);
                 tokio::spawn(self.clone().run_turn(Value::Null));
@@ -675,6 +678,10 @@ impl Conn {
                     json!({ "account": account, "requiresOpenaiAuth": true }),
                 )
                 .await;
+            }
+            Some("model/list") => {
+                let models = self.agent.models.lock().unwrap().clone();
+                self.result(id, models).await;
             }
             Some("account/login/start") => {
                 let device = p["type"] == "chatgptDeviceCode";

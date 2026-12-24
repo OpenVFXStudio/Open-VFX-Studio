@@ -192,7 +192,7 @@ async fn settings_round_trip_and_changing_the_agent_stops_the_session() {
     assert_eq!(d.status, 200);
     assert_eq!(
         d.json(),
-        json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "developerMode": false,
+        json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "claudeModel": null, "codexModel": null, "developerMode": false,
                 "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5,
                 "recordWithoutAsking": false, "installWithoutAsking": false, "showAdultAddons": false, "keys": { "anthropic": false, "openai": false } })
     );

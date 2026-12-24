@@ -3,7 +3,7 @@
 import { create } from 'zustand'
 import type { ChatAgent } from '../../agents'
 import { api } from '../../api'
-import type { AgentProblem, AgentProgram } from '../../chat'
+import type { AgentProblem, AgentProgram, AgentSettings } from '../../chat'
 
 type Programs = Partial<Record<ChatAgent, AgentProgram>>
 export const usePrograms = create<{ programs: Programs | null }>(() => ({ programs: null }))
@@ -23,3 +23,7 @@ export function wrongWith(programs: Programs | null, agent: ChatAgent): AgentPro
   const p = programs?.[agent]
   return p && p.state !== 'ready' && agent !== 'custom' ? { kind: p.state, reason: p.reason, agent, installUrl: p.installUrl } : null
 }
+
+/** Whether the person has yet to sign in to this agent, as far as is known. By key, the program's own sign-in does not count. */
+export const signedOut = (programs: Programs | null, s: AgentSettings): boolean =>
+  s.agent !== 'custom' && !(s.agent === 'claude' && s.claudeAuth === 'apiKey') && programs?.[s.agent]?.state === 'ready' && programs[s.agent]!.signIn === 'signedOut'

@@ -38,8 +38,21 @@ pub struct Open {
     pub resume: Option<String>,
     /// What the agent is told about OVS, added to its own instructions.
     pub guide: String,
+    /// The model the person chose in OVS ([`ModelChoice::id`]). `None`: the one of their own settings.
+    pub model: Option<String>,
     /// OVS's tools.
     pub tools: ToolServer,
+}
+
+/// A model an agent program offers to this person.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ModelChoice {
+    /// What the program is given.
+    pub id: String,
+    /// What the person reads.
+    pub name: String,
+    /// The model's full name, by which the program reports it; Claude Code's ids are short ones (`opus`).
+    pub model: String,
 }
 
 /// `ovs mcp`: the program that gives an agent OVS's tools.
@@ -79,6 +92,8 @@ pub enum Event {
     Ready,
     /// The agent's id of this conversation.
     Session(String),
+    /// The model that answers, as the program calls it.
+    Model(String),
     /// The conversation to go on with is gone: a new one starts.
     NoMemory,
     /// This process cannot go on; a new one is to be started.
@@ -231,6 +246,13 @@ pub fn options(always: bool) -> Vec<PermOption> {
     }
     v.push(o(REJECT_ONCE, "Don't allow"));
     v
+}
+
+/// Whether a text can be a model's id: what the person chose goes to a program as an argument.
+pub fn is_model_id(id: &str) -> bool {
+    (1..=200).contains(&id.len())
+        && !id.starts_with('-')
+        && !id.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
 /// One line of at most `max` characters, for a title.

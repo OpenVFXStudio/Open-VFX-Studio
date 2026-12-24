@@ -10,8 +10,8 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{
-    ALLOW_ALWAYS, ALLOW_ONCE, Ask, Event, Link, Open, SignIn, SignedIn, Step, ToolStep, ask_title,
-    one_line, options, ovs_tool,
+    ALLOW_ALWAYS, ALLOW_ONCE, Ask, Event, Link, ModelChoice, Open, SignIn, SignedIn, Step,
+    ToolStep, ask_title, one_line, options, ovs_tool,
 };
 use crate::chat::{AuthKind, AuthMethodInfo};
 
@@ -65,7 +65,52 @@ pub fn args(o: &Open, guide: &Path) -> Vec<OsString> {
         a.push("--resume".into());
         a.push(id.into());
     }
+    if let Some(model) = &o.model {
+        a.push("--model".into());
+        a.push(model.into());
+    }
     a
+}
+
+/// The arguments of a Claude Code that is asked for its models and nothing else: none of the person's settings (their
+/// hooks and plugins) and none of their connections start for it.
+pub fn asking_args() -> Vec<OsString> {
+    [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--mcp-config",
+        r#"{"mcpServers":{}}"#,
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect()
+}
+
+/// The models in the answer to `initialize`. `default` is left out: it is what Claude Code takes without a choice.
+pub fn models(answer: &Value) -> Vec<ModelChoice> {
+    let list = answer["models"].as_array().into_iter().flatten();
+    list.filter_map(|m| {
+        let id = m["value"].as_str().filter(|v| super::is_model_id(v))?;
+        let short = m["displayName"].as_str().unwrap_or(id);
+        // "Opus", described as "Opus 5.6 · For complex work": the version tells the person more.
+        let long = m["description"]
+            .as_str()
+            .and_then(|d| d.split(" · ").next());
+        let name = long.filter(|l| l.starts_with(short)).unwrap_or(short);
+        (id != "default").then(|| ModelChoice {
+            id: id.into(),
+            name: one_line(name, 60),
+            model: m["resolvedModel"].as_str().unwrap_or(id).into(),
+        })
+    })
+    .collect()
 }
 
 /// What the program's environment gets and loses. On the plan no key reaches it, neither OVS's stored one nor one in the
@@ -136,6 +181,8 @@ pub struct ClaudeLink {
     resuming: bool,
     ready: bool,
     session: Option<String>,
+    /// The model it said it answers with.
+    model: Option<String>,
     next: u64,
     questions: HashMap<u64, Question>,
     /// The messages whose text came piece by piece: not taken again from the whole message.
@@ -442,13 +489,20 @@ impl Link for ClaudeLink {
             "user" => self.tool_results(m),
             "result" => self.result(m),
             // The conversation's id: said when the first turn starts, and anew when it changes.
-            "system" if m["subtype"] == "init" => match m["session_id"].as_str() {
-                Some(id) if self.session.as_deref() != Some(id) => {
-                    self.session = Some(id.to_string());
-                    Step::event(Event::Session(id.to_string()))
+            "system" if m["subtype"] == "init" => {
+                let mut events = Vec::new();
+                let new = |now: &mut Option<String>, said: &Value| {
+                    let said = said.as_str().filter(|s| now.as_deref() != Some(*s))?;
+                    *now = Some(said.to_string());
+                    now.clone()
+                };
+                events.extend(new(&mut self.session, &m["session_id"]).map(Event::Session));
+                events.extend(new(&mut self.model, &m["model"]).map(Event::Model));
+                Step {
+                    send: Vec::new(),
+                    events,
                 }
-                _ => Step::default(),
-            },
+            }
             _ => Step::default(),
         }
     }

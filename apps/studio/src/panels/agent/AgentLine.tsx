@@ -1,5 +1,5 @@
-// The one line under "Chat here": the agent, its state and who pays. A click opens the choice under it: which agent, and
-// for Claude Code how it is paid for. "Another agent" takes a start command, for people who know one.
+// The one line under "Chat here": the agent, its state and who pays. A click opens the choice under it: which agent, its
+// model, and for Claude Code how it is paid for. "Another agent" takes a start command, for people who know one.
 import { useEffect, useId, useRef, useState } from 'react'
 import { CHAT_AGENTS, lacks, pays, type ChatAgent } from '../../agents'
 import { api } from '../../api'
@@ -10,7 +10,8 @@ import { useStudio } from '../../store'
 import { askConfirm } from '../../ui/ConfirmDialog'
 import { Grow } from '../../ui/Grow'
 import { AgentLogo } from './AgentLogo'
-import { readPrograms, usePrograms, wrongWith } from './programs'
+import { ModelChoice } from './ModelChoice'
+import { readPrograms, signedOut, usePrograms, wrongWith } from './programs'
 
 const toastError = (e: unknown) => useStudio.getState().showToast(plainError(e, t()))
 
@@ -39,16 +40,23 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
   const lacksNow = missing && (status.state === 'idle' || status.state === 'error')
   // Found out before a first message did. Until it is known, the line does not say that the agent is ready.
   const cannot = !lacksNow && status.state === 'idle' ? wrong(settings.agent) : null
-  // Back from the maker's page: it may be there now.
+  const out = signedOut(programs, settings)
+  const signIn = !lacksNow && !cannot && status.state === 'idle' && out
+  // Back from the maker's page: it may be there now, or signed in.
+  const lookAgain = !!cannot || signIn
   useEffect(() => {
-    if (!cannot) return
+    if (!lookAgain) return
     window.addEventListener('focus', readPrograms)
     return () => window.removeEventListener('focus', readPrograms)
-  }, [cannot])
+  }, [lookAgain])
+  // Ready: so it was signed in to since.
+  useEffect(() => {
+    if (out && status.state === 'ready') readPrograms()
+  }, [out, status.state])
   const unknown = !lacksNow && status.state === 'idle' && programs === null && settings.agent !== 'custom'
   // Not started is ready too: it starts with the first message.
-  const state = lacksNow ? 'needsSignIn' : cannot ? 'error' : status.state === 'idle' ? 'ready' : status.state
-  const said = lacksNow ? m.agentWindow.lacks[missing] : cannot ? cannot : status.problem ? m.agentWindow.problem[status.problem.kind].state : m.chat.state[status.state]
+  const state = lacksNow || signIn ? 'needsSignIn' : cannot ? 'error' : status.state === 'idle' ? 'ready' : status.state
+  const said = lacksNow ? m.agentWindow.lacks[missing] : cannot ? cannot : signIn ? m.chat.state.needsSignIn : status.problem ? m.agentWindow.problem[status.problem.kind].state : m.chat.state[status.state]
 
   /** Changing the agent or who pays starts it anew: work under way is asked about first. */
   const change = async (patch: Partial<AgentSettings>) => {
@@ -79,7 +87,7 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
           </span>
         )}
         <span data-testid="chat-billing" className="agent-line-pays">
-          {!lacksNow && !cannot && !status.problem && pays(settings, m)}
+          {!lacksNow && !cannot && !signIn && !status.problem && pays(settings, m)}
         </span>
         <svg className="agent-line-more" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M4 6l4 4 4-4" />
@@ -96,7 +104,12 @@ export function AgentLine({ settings, onChange }: { settings: AgentSettings; onC
                 <span>{a === 'claude' ? 'Claude Code' : a === 'codex' ? 'Codex' : m.agentWindow.anotherAgent}</span>
                 {wrong(a) && <span className="agent-option-wrong">{wrong(a)}</span>}
               </label>
-              {settings.agent === a && a === 'claude' && <PayWith settings={settings} change={change} />}
+              {settings.agent === a && a !== 'custom' && (
+                <div className="agent-option-more">
+                  <ModelChoice agent={a} name={name} settings={settings} change={change} />
+                  {a === 'claude' && <PayWith settings={settings} change={change} />}
+                </div>
+              )}
               {settings.agent === a && a === 'custom' && (
                 <form
                   className="agent-option-more key-form"
@@ -141,7 +154,7 @@ function PayWith({ settings, change }: { settings: AgentSettings; change: (patch
     }
   }
   return (
-    <div className="agent-option-more">
+    <>
       <div role="radiogroup" aria-label={m.agentWindow.payWith} className="pay-with">
         {(['plan', 'apiKey'] as ClaudeAuth[]).map((a) => (
           <label key={a} data-chosen={settings.claudeAuth === a || undefined}>
@@ -174,6 +187,6 @@ function PayWith({ settings, change }: { settings: AgentSettings; change: (patch
           <p className="hint">{m.chat.keyKept}</p>
         </form>
       )}
-    </div>
+    </>
   )
 }

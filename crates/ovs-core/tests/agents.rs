@@ -57,7 +57,7 @@ fn settings_defaults_to_claude_round_trips_through_ovs_home() {
     assert_eq!(load_settings(home.path()), Settings::default());
     assert_eq!(
         serde_json::to_value(Settings::default()).unwrap(),
-        json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "developerMode": false,
+        json!({ "agent": "claude", "talk": "here", "customCommand": null, "autoApproveOvsTools": true, "claudeAuth": "plan", "claudeModel": null, "codexModel": null, "developerMode": false,
                 "modelQuality": "balanced", "engineIdleMinutes": 15, "engineRamShare": 0.5, "recordWithoutAsking": false, "installWithoutAsking": false, "showAdultAddons": false })
     );
     let custom = Settings {

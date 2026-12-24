@@ -1997,6 +1997,10 @@ export const en = {
     stopAndChange: 'Change',
     keepWorking: 'Keep working',
     command: 'Start command',
+    model: 'Model',
+    /** Automatic: the person's own setting for the agent's program. `automaticNow`: with the model in use. */
+    automatic: 'Automatic',
+    automaticNow: (model: string) => `Automatic (${model})`,
     payWith: 'Paid by',
     pay: { plan: 'Claude plan', apiKey: 'API key' },
     billed: 'Billed per use.',

@@ -12,12 +12,13 @@ import { usePrograms } from '../src/panels/agent/programs'
 import { useStudio } from '../src/store'
 
 type Call = { method: string; url: string; body: any }
-const SETTINGS = { agent: 'claude', talk: 'here', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', keys: { anthropic: false, openai: false } }
+const SETTINGS = { agent: 'claude', talk: 'here', customCommand: null, autoApproveOvsTools: true, claudeAuth: 'plan', claudeModel: null, codexModel: null, keys: { anthropic: false, openai: false } }
 const status = (o: Partial<ChatStatus> = {}): ChatStatus => ({ state: 'ready', agent: 'Claude Code', authMethods: [], error: null, queued: 0, ...o })
 
 let calls: Call[]
 let settings: Record<string, any>
 let setups: Record<string, any>
+let models: Record<string, () => Response | Promise<Response>>
 let connectReply: (app: string) => Response
 
 const ok = (v: unknown) => new Response(JSON.stringify(v), { status: 200 })
@@ -28,6 +29,7 @@ const session = (id: string, client: string, inApp?: boolean) => ({ id, client, 
 beforeEach(() => {
   calls = []
   settings = { ...SETTINGS }
+  models = {}
   setups = {
     claude: { mcp: 'missing', skill: 'missing', cli: false, found: true },
     codex: { mcp: 'missing', skill: 'missing', cli: false, found: true },
@@ -44,6 +46,8 @@ beforeEach(() => {
       if (method === 'PUT') settings = { ...settings, ...body }
       return ok(settings)
     }
+    const asked = /^\/api\/chat\/models\?agent=(\w+)$/.exec(String(url))?.[1]
+    if (asked) return models[asked]?.() ?? ok({ models: [] })
     if (url === '/api/connect/other') return ok({ command: 'C:\\OVS\\ovs.exe', args: ['mcp'] })
     const app = /^\/api\/connect\/(\w+)$/.exec(String(url))?.[1]
     if (app) return method === 'POST' ? connectReply(app) : ok(setups[app])
@@ -349,6 +353,175 @@ describe('Chat here: one line says the agent, its state and who pays', () => {
     fireEvent.keyDown(screen.getByRole('radio', { name: 'Claude Code' }), { key: 'Escape' })
     expect(line().getAttribute('aria-expanded')).toBe('false')
     expect(outer).not.toHaveBeenCalled()
+  })
+})
+
+describe('The model of the agent here', () => {
+  const line = () => screen.getByTestId('chat-billing').closest('button')!
+  const select = () => screen.getByRole('combobox', { name: 'Model' }) as HTMLSelectElement
+  const names = () => [...select().options].map((o) => o.text)
+  const chosen = () => select().selectedOptions[0]?.text
+  const asked = () => calls.filter((c) => c.url.startsWith('/api/chat/models')).map((c) => c.url)
+  const PROGRAMS = { claude: { state: 'ready', signIn: 'signedIn' }, codex: { state: 'ready', signIn: 'signedIn' } }
+  const CLAUDE = [
+    { id: 'opus', name: 'Opus 5.6', model: 'claude-opus-5-6' },
+    { id: 'haiku', name: 'Haiku 5.5', model: 'claude-haiku-5-5' },
+  ]
+  const CODEX = [{ id: 'gpt-6-luna', name: 'GPT-6 Luna', model: 'gpt-6-luna' }]
+  let programs: Record<string, any>
+
+  beforeEach(() => {
+    programs = structuredClone(PROGRAMS)
+    models = { claude: () => ok({ models: CLAUDE }), codex: () => ok({ models: CODEX }) }
+    const fetchNow = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: any) => (url === '/api/chat/programs' ? ok(programs) : fetchNow(url, init)))
+  })
+  const opened = async () => {
+    render(<ChatPanel />)
+    await screen.findByTestId('chat-billing')
+    fireEvent.click(line())
+  }
+
+  it('is asked for only when the choice is open, and only of the agent chosen', async () => {
+    render(<ChatPanel />)
+    await waitFor(() => expect(usePrograms.getState().programs?.claude?.state).toBe('ready'))
+    expect(asked()).toEqual([])
+    fireEvent.click(line())
+    await waitFor(() => expect(names()).toEqual(['Automatic', 'Opus 5.6', 'Haiku 5.5']))
+    expect(asked()).toEqual(['/api/chat/models?agent=claude'])
+    expect(chosen()).toBe('Automatic')
+    fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
+    await waitFor(() => expect(names()).toEqual(['Automatic', 'GPT-6 Luna']))
+    // Opened anew: asked anew.
+    fireEvent.click(line())
+    fireEvent.click(line())
+    await waitFor(() => expect(asked()).toEqual(['claude', 'codex', 'codex'].map((a) => `/api/chat/models?agent=${a}`)))
+  })
+
+  it('a pick is kept for that agent, and Automatic takes it back', async () => {
+    await opened()
+    await waitFor(() => expect(names()).toContain('Haiku 5.5'))
+    fireEvent.change(select(), { target: { value: 'haiku' } })
+    await waitFor(() => expect(puts()).toEqual([{ claudeModel: 'haiku' }]))
+    await waitFor(() => expect(chosen()).toBe('Haiku 5.5'))
+    fireEvent.change(select(), { target: { value: '' } })
+    await waitFor(() => expect(puts().at(-1)).toEqual({ claudeModel: null }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
+    await waitFor(() => expect(names()).toContain('GPT-6 Luna'))
+    fireEvent.change(select(), { target: { value: 'gpt-6-luna' } })
+    await waitFor(() => expect(puts().at(-1)).toEqual({ codexModel: 'gpt-6-luna' }))
+  })
+
+  it('Automatic says which one is in use, once it is', async () => {
+    settings.agent = 'codex'
+    useStudio.setState({ chat: { status: status({ agent: 'Codex', model: 'gpt-6-luna' }), entries: [] } })
+    await opened()
+    await waitFor(() => expect(names()).toEqual(['Automatic (GPT-6 Luna)', 'GPT-6 Luna']))
+    // One the list does not name, as the program calls it.
+    act(() => useStudio.setState({ chat: { status: status({ agent: 'Codex', model: 'gpt-9' }), entries: [] } }))
+    expect(names()[0]).toBe('Automatic (gpt-9)')
+    // Not that of an agent that ran before, nor of one that has stopped.
+    act(() => useStudio.setState({ chat: { status: status({ agent: 'Claude Code', model: 'claude-opus-5-6' }), entries: [] } }))
+    expect(names()[0]).toBe('Automatic')
+    act(() => useStudio.setState({ chat: { status: status({ state: 'idle', agent: 'Codex', model: 'gpt-6-luna' }), entries: [] } }))
+    expect(names()[0]).toBe('Automatic')
+  })
+
+  it('is found by its whole name too, and not said of Automatic when another is picked', async () => {
+    useStudio.setState({ chat: { status: status({ model: 'claude-opus-5-6' }), entries: [] } })
+    await opened()
+    await waitFor(() => expect(names()[0]).toBe('Automatic (Opus 5.6)'))
+    fireEvent.change(select(), { target: { value: 'haiku' } })
+    await waitFor(() => expect(names()[0]).toBe('Automatic'))
+  })
+
+  it('a kept one stays chosen while the list is awaited, when it is not in it, and when there is none', async () => {
+    settings.claudeModel = 'old-one'
+    let tell = (_: Response) => {}
+    models.claude = () => new Promise<Response>((r) => (tell = r))
+    await opened()
+    await waitFor(() => expect(asked()).toHaveLength(1))
+    expect(names()).toEqual(['Automatic', 'old-one'])
+    expect(chosen()).toBe('old-one')
+    await act(async () => tell(ok({ models: CLAUDE })))
+    await waitFor(() => expect(names()).toEqual(['Automatic', 'old-one', 'Opus 5.6', 'Haiku 5.5']))
+    expect(chosen()).toBe('old-one')
+    models.claude = () => new Response('{}', { status: 500 })
+    cleanup()
+    calls = []
+    await opened()
+    await waitFor(() => expect(asked()).toHaveLength(1))
+    await act(async () => new Promise((r) => setTimeout(r, 20)))
+    expect(names()).toEqual(['Automatic', 'old-one'])
+    expect(useStudio.getState().toast).toBeNull()
+  })
+
+  it('a late list of the agent before does not come under the one chosen now', async () => {
+    let tell = (_: Response) => {}
+    models.claude = () => new Promise<Response>((r) => (tell = r))
+    await opened()
+    await waitFor(() => expect(asked()).toHaveLength(1))
+    fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
+    await waitFor(() => expect(names()).toEqual(['Automatic', 'GPT-6 Luna']))
+    await act(async () => tell(ok({ models: CLAUDE })))
+    expect(names()).toEqual(['Automatic', 'GPT-6 Luna'])
+  })
+
+  it('who pays may change what there is: asked again', async () => {
+    settings.keys = { anthropic: true, openai: false }
+    await opened()
+    await waitFor(() => expect(asked()).toHaveLength(1))
+    fireEvent.click(screen.getByRole('radio', { name: 'API key' }))
+    await waitFor(() => expect(asked()).toHaveLength(2))
+  })
+
+  it('no program, nothing to ask; another agent has no choice of OVS', async () => {
+    programs.claude = { state: 'missing', installUrl: '' }
+    settings.customCommand = 'my-agent'
+    await opened()
+    await waitFor(() => expect(usePrograms.getState().programs?.claude?.state).toBe('missing'))
+    expect(asked()).toEqual([])
+    fireEvent.click(screen.getByRole('radio', { name: 'Another agent' }))
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull())
+    expect(asked()).toEqual([])
+  })
+
+  it('changing it while the agent works asks first', async () => {
+    useStudio.setState({ chat: { status: status({ state: 'working' }), entries: [] } })
+    await opened()
+    await waitFor(() => expect(names()).toContain('Haiku 5.5'))
+    fireEvent.change(select(), { target: { value: 'haiku' } })
+    await waitFor(() => expect(useStudio.getState().confirm?.ok).toBe(en.agentWindow.stopAndChange))
+    await act(async () => useStudio.getState().confirm!.resolve(false))
+    expect(puts()).toEqual([])
+    expect(chosen()).toBe('Automatic')
+  })
+
+  it('signed out is said before the first message, and not who would pay', async () => {
+    programs.claude = { state: 'ready', signIn: 'signedOut' }
+    useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } })
+    render(<ChatPanel />)
+    await waitFor(() => expect(screen.getByTestId('chat-state').textContent).toBe('Sign-in needed'))
+    expect(screen.getByTestId('chat-state').className).toContain('state-needsSignIn')
+    expect(screen.getByTestId('chat-billing').textContent).toBe('')
+    // Signed in meanwhile: it is known when the agent is ready, and still when it rests.
+    programs.claude = { state: 'ready', signIn: 'signedIn' }
+    act(() => useStudio.setState({ chat: { status: status(), entries: [] } }))
+    await waitFor(() => expect(usePrograms.getState().programs?.claude?.signIn).toBe('signedIn'))
+    act(() => useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } }))
+    expect(screen.getByTestId('chat-state').textContent).toBe('Ready')
+    expect(screen.getByTestId('chat-billing').textContent).toBe('your Claude plan')
+  })
+
+  it('by key the sign-in of the program does not count', async () => {
+    settings.claudeAuth = 'apiKey'
+    settings.keys = { anthropic: true, openai: false }
+    programs.claude = { state: 'ready', signIn: 'signedOut' }
+    useStudio.setState({ chat: { status: status({ state: 'idle' }), entries: [] } })
+    render(<ChatPanel />)
+    await waitFor(() => expect(screen.getByTestId('chat-billing').textContent).toBe('your API key'))
+    await waitFor(() => expect(usePrograms.getState().programs?.claude?.signIn).toBe('signedOut'))
+    expect(screen.getByTestId('chat-state').textContent).toBe('Ready')
   })
 })
 

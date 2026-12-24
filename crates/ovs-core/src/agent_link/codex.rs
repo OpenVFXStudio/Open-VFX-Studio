@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::{
-    ALLOW_ALWAYS, ALLOW_ONCE, Ask, Event, Link, Open, SignIn, SignedIn, Step, ToolStep, ask_title,
-    is_ovs_tool_name, one_line, options,
+    ALLOW_ALWAYS, ALLOW_ONCE, Ask, Event, Link, ModelChoice, Open, SignIn, SignedIn, Step,
+    ToolStep, ask_title, is_ovs_tool_name, one_line, options,
 };
 use crate::chat::{AuthKind, AuthMethodInfo};
 
@@ -97,6 +97,26 @@ pub fn initialize(id: u64) -> Value {
     } })
 }
 
+/// The question for the models of the person's account. `hidden`: with those Codex no longer offers but still takes.
+pub fn list_models(id: u64, hidden: bool) -> Value {
+    json!({ "id": id, "method": "model/list", "params": { "includeHidden": hidden, "limit": 100 } })
+}
+
+/// The models offered in an answer to [`list_models`].
+pub fn models(answer: &Value) -> Vec<ModelChoice> {
+    let list = answer["data"].as_array().into_iter().flatten();
+    list.filter(|m| m["hidden"] != true)
+        .filter_map(|m| {
+            let id = m["model"].as_str().filter(|v| super::is_model_id(v))?;
+            Some(ModelChoice {
+                id: id.into(),
+                name: one_line(m["displayName"].as_str().unwrap_or(id), 60),
+                model: id.into(),
+            })
+        })
+        .collect()
+}
+
 /// Whether an `account/read` answer says that the person has to sign in.
 pub fn signed_out(result: &Value) -> bool {
     result["account"].is_null() && result["requiresOpenaiAuth"] == true
@@ -109,6 +129,8 @@ enum Asked {
     Account,
     Resume,
     Start,
+    Models,
+    Settings,
     Turn,
     Login,
     /// Its answer changes nothing.
@@ -134,6 +156,15 @@ pub struct CodexLink {
     asked: HashMap<u64, Asked>,
     questions: HashMap<u64, (Value, Question)>,
     thread: Option<String>,
+    /// What Codex answered when it began the thread, until the models are known too.
+    begun: Option<Value>,
+    /// The models of the account; empty when this Codex does not say.
+    models: Option<Vec<Value>>,
+    /// The person's own settings as Codex reads them: asked when a conversation goes on, which keeps the model it had.
+    /// `Null`: not to be had.
+    own: Option<Value>,
+    /// The model and way of thinking the next turn sets, for itself and those after it.
+    change: serde_json::Map<String, Value>,
     turn: Option<String>,
     in_turn: bool,
     stopping: bool,
@@ -158,6 +189,10 @@ impl CodexLink {
             asked: HashMap::new(),
             questions: HashMap::new(),
             thread: None,
+            begun: None,
+            models: None,
+            own: None,
+            change: serde_json::Map::new(),
             turn: None,
             in_turn: false,
             stopping: false,
@@ -223,6 +258,93 @@ impl CodexLink {
         }
     }
 
+    /// Asks for a thread, and beside it for what decides on the model ([`CodexLink::settle`]).
+    fn begin(&mut self) -> Vec<Value> {
+        let mut send = vec![self.thread_message()];
+        if self.models.is_none() {
+            self.next += 1;
+            self.asked.insert(self.next, Asked::Models);
+            send.push(list_models(self.next, true));
+        }
+        self.own = Some(Value::Null);
+        if self.o.resume.is_some() && self.o.model.is_none() && !self.by_key {
+            self.own = None;
+            let p = json!({ "includeLayers": false });
+            send.push(self.request(Asked::Settings, "config/read", p));
+        }
+        send
+    }
+
+    /// Ready once every answer is there.
+    fn begun(&mut self) -> Step {
+        let (Some(models), Some(own), Some(thread)) = (&self.models, &self.own, &self.begun) else {
+            return Step::default();
+        };
+        let id = thread["thread"]["id"].as_str().unwrap_or("").to_string();
+        let model = self.settle(models, own, thread);
+        self.begun = None;
+        self.ready = true;
+        let mut events = vec![Event::Session(id)];
+        if let Some((model, change)) = model {
+            self.change = change;
+            events.push(Event::Model(model));
+        }
+        events.push(Event::Ready);
+        Step {
+            send: Vec::new(),
+            events,
+        }
+    }
+
+    /// The model that is to answer, and what the first turn has to change for it.
+    ///
+    /// The one chosen in OVS; without a choice the one of the person's own settings, which is what a new thread begins
+    /// with. Those may name a model the account cannot use, and then every turn fails: Codex's own default for the
+    /// account takes its place. Only where the list can tell: it is about OpenAI's models on a ChatGPT plan, not about a
+    /// key's or those of a provider the person set up.
+    fn settle(
+        &self,
+        models: &[Value],
+        own: &Value,
+        thread: &Value,
+    ) -> Option<(String, serde_json::Map<String, Value>)> {
+        let of = |id: &str| models.iter().find(|m| m["model"] == id);
+        let can_tell = !self.by_key && !models.is_empty();
+        let openai = |provider: &Value| provider == "openai";
+        // A conversation that goes on has the model it had, chosen or not: the settings say it instead.
+        let theirs = own.is_object() && can_tell && openai(&thread["modelProvider"]);
+        let theirs = theirs && (own["model_provider"].is_null() || openai(&own["model_provider"]));
+        let (set, effort) = match theirs {
+            true => (own["model"].as_str(), &own["model_reasoning_effort"]),
+            false => (thread["model"].as_str(), &thread["reasoningEffort"]),
+        };
+        let chosen = (self.o.model.as_deref()).filter(|c| !can_tell || of(c).is_some());
+        let default = || {
+            let usable =
+                !can_tell || !openai(&thread["modelProvider"]) || set.and_then(of).is_some();
+            let default = models.iter().find(|m| m["isDefault"] == true);
+            default.filter(|_| !usable)?["model"].as_str()
+        };
+        let model = chosen.or_else(default).or(set)?;
+        let mut change = serde_json::Map::new();
+        if thread["model"] != model {
+            change.insert("model".into(), json!(model));
+        }
+        // Not every model knows every way of thinking.
+        let known = |m: &Value| {
+            let all = m["supportedReasoningEfforts"].as_array();
+            all.is_none_or(|all| all.iter().any(|e| e["reasoningEffort"] == *effort))
+        };
+        let effort = match of(model) {
+            Some(m) if (effort.is_string() || theirs) && !known(m) => &m["defaultReasoningEffort"],
+            _ => effort,
+        };
+        if effort.is_string() && thread["reasoningEffort"] != *effort {
+            change.insert("effort".into(), effort.clone());
+        }
+        Some((model.to_string(), change))
+    }
+
     fn reply(&mut self, what: Asked, m: &Value) -> Step {
         let error = m.get("error").filter(|e| !e.is_null());
         let why = error.map(|e| {
@@ -235,15 +357,15 @@ impl CodexLink {
         match (what, why) {
             (Asked::Initialize, None) => {
                 let mut send = vec![json!({ "method": "initialized" })];
-                send.push(if self.by_key {
-                    self.thread_message()
+                if self.by_key {
+                    send.extend(self.begin());
                 } else {
-                    self.request(
+                    send.push(self.request(
                         Asked::Account,
                         "account/read",
                         json!({ "refreshToken": false }),
-                    )
-                });
+                    ));
+                }
                 Step {
                     send,
                     events: Vec::new(),
@@ -251,7 +373,24 @@ impl CodexLink {
             }
             (Asked::Account, None) if signed_out(r) => Step::event(Event::SignedOut),
             // An account it cannot read is not a reason to stop: the first turn tells.
-            (Asked::Account, _) => Step::send(self.thread_message()),
+            (Asked::Account, _) => Step {
+                send: self.begin(),
+                events: Vec::new(),
+            },
+            (Asked::Models, why) => {
+                let list = r["data"].as_array().filter(|_| why.is_none());
+                self.models = Some(list.cloned().unwrap_or_default());
+                self.begun()
+            }
+            (Asked::Settings, why) => {
+                let config = &r["config"];
+                self.own = Some(if why.is_none() {
+                    config.clone()
+                } else {
+                    Value::Null
+                });
+                self.begun()
+            }
             (Asked::Resume, Some(_)) => {
                 self.o.resume = None;
                 Step {
@@ -267,11 +406,8 @@ impl CodexLink {
                 };
                 self.thread = Some(id.to_string());
                 self.o.resume = Some(id.to_string());
-                self.ready = true;
-                Step {
-                    send: Vec::new(),
-                    events: vec![Event::Session(id.to_string()), Event::Ready],
-                }
+                self.begun = Some(r.clone());
+                self.begun()
             }
             (Asked::Turn, None) => {
                 if let Some(id) = r["turn"]["id"].as_str().filter(|_| self.in_turn) {
@@ -609,7 +745,9 @@ impl CodexLink {
 
     /// Signed in: the thread starts, or (signed out in the middle) is taken up again, which says ready.
     fn go(&mut self) -> Vec<Value> {
-        vec![self.thread_message()]
+        // Another account may have other models.
+        self.models = None;
+        self.begin()
     }
 }
 
@@ -638,12 +776,16 @@ impl Link for CodexLink {
         self.turn = None;
         self.error = None;
         self.after_text = false;
-        let thread = self.thread.clone().unwrap_or_default();
-        vec![self.request(
-            Asked::Turn,
-            "turn/start",
-            json!({ "threadId": thread, "input": [{ "type": "text", "text": text, "text_elements": [] }] }),
-        )]
+        let mut p = std::mem::take(&mut self.change);
+        p.insert(
+            "threadId".into(),
+            json!(self.thread.clone().unwrap_or_default()),
+        );
+        p.insert(
+            "input".into(),
+            json!([{ "type": "text", "text": text, "text_elements": [] }]),
+        );
+        vec![self.request(Asked::Turn, "turn/start", Value::Object(p))]
     }
 
     fn stop(&mut self) -> Vec<Value> {

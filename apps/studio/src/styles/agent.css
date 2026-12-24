@@ -282,6 +282,20 @@ div.agent-option-more {
   width: 100%;
   min-width: 0;
 }
+.agent-model {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--sp-2);
+}
+.agent-model label {
+  color: var(--ink-2);
+}
+.agent-model select {
+  flex: 1;
+  min-width: 0;
+  max-width: 260px;
+}
 /* Two joined segments. */
 .pay-with {
   display: inline-flex;

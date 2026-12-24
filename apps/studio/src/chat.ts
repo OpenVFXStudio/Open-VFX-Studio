@@ -37,6 +37,8 @@ export type ChatStatus = {
   authMethods: AuthMethod[]
   error: string | null
   problem?: AgentProblem | null
+  /** The model in use, as the program calls it. */
+  model?: string | null
   queued: number
 }
 
@@ -98,6 +100,8 @@ export function applyChat(chat: Chat, ev: ChatEvent): Chat {
 export type AgentChoice = 'claude' | 'codex' | 'custom'
 /** How the in-app Claude Code is paid for: the user's Claude plan, or an Anthropic API key (pay per use). */
 export type ClaudeAuth = 'plan' | 'apiKey'
+/** A model the agent's program says this account can use (`GET /api/chat/models`). `id` is what is kept, `model` its whole name. */
+export type AgentModel = { id: string; name: string; model: string }
 export type AgentSettings = {
   agent: AgentChoice
   /** Where the user talks to an agent: the tab of the agent window. */
@@ -105,6 +109,9 @@ export type AgentSettings = {
   customCommand: string | null
   autoApproveOvsTools: boolean
   claudeAuth: ClaudeAuth
+  /** The model picked for each; `null`: Automatic, the person's own setting for that program. */
+  claudeModel?: string | null
+  codexModel?: string | null
   keys: { anthropic: boolean; openai: boolean }
 }
 

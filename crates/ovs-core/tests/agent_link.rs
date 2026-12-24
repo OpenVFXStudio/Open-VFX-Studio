@@ -19,8 +19,8 @@ use ovs_core::agent_link::program::{Maker, Problem, Reason};
 use ovs_core::agent_link::session::remove_old_adapters;
 use ovs_core::agent_link::status::{SignInState, claude_sign_in, codex_sign_in};
 use ovs_core::agent_link::{
-    ALLOW_ALWAYS, ALLOW_ONCE, Event, Link, Open, REJECT_ONCE, SignIn, SignedIn, ToolServer,
-    ovs_tool,
+    ALLOW_ALWAYS, ALLOW_ONCE, Event, Link, ModelChoice, Open, REJECT_ONCE, SignIn, SignedIn,
+    ToolServer, ovs_tool,
 };
 use ovs_core::chat::{ChatHub, ChatState, EntryRole, PromptOrigin};
 use ovs_core::secrets::{MemorySecrets, Secrets};
@@ -77,6 +77,7 @@ fn open(resume: Option<&str>) -> Open {
         dir: "C:/내 영상".into(),
         resume: resume.map(str::to_string),
         guide: "the guide".into(),
+        model: None,
         tools: ToolServer {
             command: "C:/프로그램/ovs.exe".into(),
             args: vec!["mcp".into()],
@@ -138,6 +139,29 @@ fn claude_is_started_with_the_persons_settings_and_not_the_projects() {
             .any(|x| x.contains("dangerously") || x == "bypassPermissions"),
         "{a:?}"
     );
+}
+
+/// The model the person chose in OVS goes along; without a choice Claude Code takes the one of its own settings.
+#[test]
+fn claude_is_given_the_model_only_when_one_was_chosen() {
+    let mut o = open(None);
+    let args = |o: &Open| claude::args(o, "g.md".as_ref());
+    assert!(!args(&o).iter().any(|a| a == "--model"));
+    o.model = Some("sonnet".into());
+    let a = args(&o);
+    let at = a.iter().position(|a| a == "--model").unwrap();
+    assert_eq!(a[at + 1], "sonnet");
+
+    let mut l = claude_working();
+    let init = json!({ "type": "system", "subtype": "init", "session_id": "s1", "model": "claude-sonnet-5-6" });
+    assert_eq!(
+        events(&mut l, init.clone()),
+        vec![
+            Event::Session("s1".into()),
+            Event::Model("claude-sonnet-5-6".into())
+        ]
+    );
+    assert_eq!(events(&mut l, init), vec![], "said once");
 }
 
 /// Only an explicit yes allows; the input is the one that was asked about.
@@ -405,7 +429,7 @@ fn who_pays_is_never_mixed() {
     let mut l = CodexLink::new(open(None), true);
     let id = l.open()[0]["id"].clone();
     let sent = l.receive(&json!({ "id": id, "result": {} })).send;
-    let start = sent.last().unwrap();
+    let start = &sent[1];
     assert_eq!(start["method"], "thread/start");
     assert_eq!(start["params"]["modelProvider"], "ovs_openai");
     let provider = &start["params"]["config"]["model_providers"]["ovs_openai"];
@@ -419,8 +443,254 @@ fn codex_keeps_the_persons_own_tool_time() {
     let mut l = CodexLink::new(open(None), true).tool_timeout(Some(1200.0));
     let id = l.open()[0]["id"].clone();
     let sent = l.receive(&json!({ "id": id, "result": {} })).send;
-    let ovs = &sent.last().unwrap()["params"]["config"]["mcp_servers.ovs"];
+    let ovs = &sent[1]["params"]["config"]["mcp_servers.ovs"];
     assert_eq!(ovs["tool_timeout_sec"], 1200.0);
+}
+
+/// What Codex says of the models of an account: `gpt-6-luna` is its default, `gpt-old` is not offered but works.
+fn codex_models() -> Value {
+    let m = |id: &str, name: &str, hidden: bool, default: bool, efforts: &[&str]| {
+        let efforts: Vec<_> = efforts
+            .iter()
+            .map(|e| json!({ "reasoningEffort": e, "description": "" }))
+            .collect();
+        json!({ "id": id, "model": id, "displayName": name, "hidden": hidden, "isDefault": default,
+            "defaultReasoningEffort": "medium", "supportedReasoningEfforts": efforts })
+    };
+    json!({ "nextCursor": null, "data": [
+        m("gpt-old", "GPT-Old", true, false, &["low", "medium", "ultra"]),
+        m("gpt-6-luna", "GPT-6-Luna", false, true, &["low", "medium", "high"]),
+        m("gpt-6-terra", "GPT-6-Terra", false, false, &["low", "medium", "high", "ultra"]),
+    ] })
+}
+
+/// The parameters of the first and the second turn, and the model the person is told of. `thread`: what Codex says of
+/// the thread it started with the person's own settings.
+fn codex_turns(
+    chosen: Option<&str>,
+    by_key: bool,
+    thread: Value,
+    models: Value,
+) -> (Value, Value, Vec<Event>) {
+    let mut o = open(None);
+    o.model = chosen.map(str::to_string);
+    let mut l = CodexLink::new(o, by_key);
+    let id = l.open()[0]["id"].clone();
+    let mut sent = l.receive(&json!({ "id": id, "result": {} })).send;
+    if !by_key {
+        let id = sent.last().unwrap()["id"].clone();
+        sent = l
+            .receive(&json!({ "id": id, "result": { "account": { "type": "chatgpt" } } }))
+            .send;
+    }
+    let id_of = |method: &str| {
+        let m = sent.iter().find(|m| m["method"] == method);
+        m.unwrap_or_else(|| panic!("{method}: {sent:?}"))["id"].clone()
+    };
+    let mut started = json!({ "thread": { "id": "t1" } });
+    for (k, v) in thread.as_object().unwrap() {
+        started[k] = v.clone();
+    }
+    // The list may come before or after; nothing is ready before both are there.
+    let mut e = events(
+        &mut l,
+        json!({ "id": id_of("thread/start"), "result": started }),
+    );
+    assert_eq!(e, vec![], "not ready before the models are known");
+    let mut list = models;
+    list["id"] = id_of("model/list");
+    e.extend(events(&mut l, list));
+    assert_eq!(e.first(), Some(&Event::Session("t1".into())));
+    assert_eq!(e.last(), Some(&Event::Ready));
+    let first = l.prompt("go")[0]["params"].clone();
+    (first, l.prompt("on")[0]["params"].clone(), e)
+}
+
+fn own(model: &str, effort: &str) -> Value {
+    json!({ "model": model, "modelProvider": "openai", "reasoningEffort": effort })
+}
+
+/// The person's settings may name a model their account cannot use: every message would fail. Without a choice in OVS
+/// Codex's own default model takes its place, with a way of thinking it knows.
+#[test]
+fn codex_takes_its_default_when_the_persons_model_is_not_the_accounts() {
+    let list = || json!({ "result": codex_models() });
+    let (first, second, said) = codex_turns(None, false, own("gpt-6.2-astra", "ultra"), list());
+    assert_eq!(
+        (&first["model"], &first["effort"]),
+        (&json!("gpt-6-luna"), &json!("medium"))
+    );
+    assert!(
+        second.get("model").is_none(),
+        "it holds for the turns after it"
+    );
+    assert!(
+        said.contains(&Event::Model("gpt-6-luna".into())),
+        "{said:?}"
+    );
+
+    // A way of thinking both know stays.
+    let (first, ..) = codex_turns(None, false, own("gpt-6.2-astra", "high"), list());
+    assert!(first.get("effort").is_none());
+}
+
+#[test]
+fn codex_keeps_the_persons_model_when_it_can_be_used_or_nobody_knows() {
+    for (what, thread, models) in [
+        (
+            "offered",
+            own("gpt-6-terra", "ultra"),
+            json!({ "result": codex_models() }),
+        ),
+        (
+            "no longer offered",
+            own("gpt-old", "ultra"),
+            json!({ "result": codex_models() }),
+        ),
+        (
+            "of a provider the person set up",
+            json!({ "model": "llama", "modelProvider": "ollama", "reasoningEffort": null }),
+            json!({ "result": codex_models() }),
+        ),
+        (
+            "an older Codex without the list",
+            own("gpt-6.2-astra", "ultra"),
+            json!({ "error": { "code": -32601, "message": "unknown" } }),
+        ),
+    ] {
+        let model = thread["model"].as_str().unwrap().to_string();
+        let (first, _, said) = codex_turns(None, false, thread, models);
+        assert!(first.get("model").is_none(), "{what}: {first}");
+        assert!(first.get("effort").is_none(), "{what}: {first}");
+        assert!(said.contains(&Event::Model(model)), "{what}: {said:?}");
+    }
+    // With a key the account's list says nothing of what the key may use.
+    let thread = json!({ "model": "gpt-6.2-astra", "modelProvider": "ovs_openai", "reasoningEffort": "ultra" });
+    let (first, ..) = codex_turns(None, true, thread, json!({ "result": codex_models() }));
+    assert!(first.get("model").is_none(), "{first}");
+}
+
+#[test]
+fn codex_uses_the_model_chosen_in_ovs() {
+    let list = || json!({ "result": codex_models() });
+    let (first, second, said) = codex_turns(
+        Some("gpt-6-terra"),
+        false,
+        own("gpt-6-luna", "high"),
+        list(),
+    );
+    assert_eq!(first["model"], "gpt-6-terra");
+    assert!(first.get("effort").is_none(), "it knows this one: {first}");
+    assert!(second.get("model").is_none());
+    assert!(said.contains(&Event::Model("gpt-6-terra".into())));
+
+    // One the account no longer has: as if none was chosen.
+    let (first, ..) = codex_turns(Some("gone"), false, own("gpt-6-terra", "high"), list());
+    assert!(first.get("model").is_none(), "{first}");
+    // With a key, or without the list, it is the person's word that counts.
+    let (first, ..) = codex_turns(Some("gone"), true, own("gpt-6-terra", "high"), list());
+    assert_eq!(first["model"], "gone");
+    let none = json!({ "error": { "code": -32601, "message": "unknown" } });
+    let (first, ..) = codex_turns(Some("gone"), false, own("gpt-6-terra", "high"), none);
+    assert_eq!(first["model"], "gone");
+}
+
+/// A conversation goes on with the model it had. Back to Automatic means the person's own settings again, not the model
+/// chosen in between.
+#[test]
+fn codex_goes_back_to_the_persons_settings_in_a_conversation_that_goes_on() {
+    let turn = |config: Value| {
+        let mut l = CodexLink::new(open(Some("t0")), false);
+        let id = l.open()[0]["id"].clone();
+        let sent = l.receive(&json!({ "id": id, "result": {} })).send;
+        let sent = l
+            .receive(
+                &json!({ "id": sent[1]["id"], "result": { "account": { "type": "chatgpt" } } }),
+            )
+            .send;
+        let asked: Vec<_> = sent.iter().map(|m| m["method"].as_str().unwrap()).collect();
+        assert_eq!(asked, ["thread/resume", "model/list", "config/read"]);
+        let mut resumed = own("gpt-6-terra", "high");
+        resumed["thread"] = json!({ "id": "t0" });
+        let answers = [
+            json!({ "result": resumed }),
+            json!({ "result": codex_models() }),
+            config,
+        ];
+        let mut e = vec![];
+        for (m, mut a) in sent.iter().zip(answers) {
+            assert!(!e.contains(&Event::Ready), "not before all three are there");
+            a["id"] = m["id"].clone();
+            e.extend(events(&mut l, a));
+        }
+        assert_eq!(e.last(), Some(&Event::Ready));
+        let p = l.prompt("go")[0]["params"].clone();
+        (p["model"].clone(), p["effort"].clone())
+    };
+    let config = |model: Value, provider: Value, effort: Value| json!({ "result": { "config": { "model": model, "model_provider": provider, "model_reasoning_effort": effort } } });
+    let none = Value::Null;
+    let luna = json!("gpt-6-luna");
+    // Their own model, one they cannot use, and none at all.
+    assert_eq!(
+        turn(config(json!("gpt-old"), none.clone(), json!("ultra"))),
+        (json!("gpt-old"), json!("ultra"))
+    );
+    assert_eq!(
+        turn(config(
+            json!("gpt-6.2-astra"),
+            json!("openai"),
+            json!("ultra")
+        )),
+        (luna.clone(), json!("medium"))
+    );
+    assert_eq!(
+        turn(config(none.clone(), none.clone(), none.clone())),
+        (luna, json!("medium"))
+    );
+    // Already so, a provider of their own, or a Codex that does not say: as it is.
+    for as_it_is in [
+        config(json!("gpt-6-terra"), none.clone(), json!("high")),
+        config(json!("llama"), json!("ollama"), none.clone()),
+        json!({ "error": { "code": -32601, "message": "unknown" } }),
+    ] {
+        assert_eq!(
+            turn(as_it_is.clone()),
+            (none.clone(), none.clone()),
+            "{as_it_is}"
+        );
+    }
+}
+
+/// What the window offers: what the programs say, by the names people know.
+#[test]
+fn the_models_offered_are_those_the_programs_name() {
+    let named = |id: &str, name: &str, model: &str| ModelChoice {
+        id: id.into(),
+        name: name.into(),
+        model: model.into(),
+    };
+    assert_eq!(
+        codex::models(&codex_models()),
+        vec![
+            named("gpt-6-luna", "GPT-6-Luna", "gpt-6-luna"),
+            named("gpt-6-terra", "GPT-6-Terra", "gpt-6-terra")
+        ]
+    );
+    let claude = json!({ "models": [
+        { "value": "default", "resolvedModel": "claude-opus-5-6", "displayName": "Default (recommended)", "description": "Use the default model (currently Opus 5.6)" },
+        { "value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus", "description": "Opus 5.6 · For complex work" },
+        { "value": "mine", "displayName": "Mine", "description": "Custom model" },
+        { "displayName": "broken" },
+    ] });
+    assert_eq!(
+        claude::models(&claude),
+        vec![
+            named("opus", "Opus 5.6", "claude-opus-5-6"),
+            named("mine", "Mine", "mine")
+        ]
+    );
+    assert_eq!(claude::models(&json!({ "models": "?" })), vec![]);
+    assert_eq!(codex::models(&json!(null)), vec![]);
 }
 
 fn codex_working() -> CodexLink {
@@ -439,10 +709,16 @@ fn codex_working() -> CodexLink {
     // Codex would end a tool call after 60 seconds.
     assert_eq!(p["config"]["mcp_servers.ovs"]["tool_timeout_sec"], 600.0);
     assert!(p.get("modelProvider").is_none());
-    let e = events(
+    assert!(p.get("model").is_none());
+    assert_eq!(start[1]["method"], "model/list");
+    let mut e = events(
+        &mut l,
+        json!({ "id": start[1]["id"], "result": { "data": [] } }),
+    );
+    e.extend(events(
         &mut l,
         json!({ "id": start[0]["id"], "result": { "thread": { "id": "t1" } } }),
-    );
+    ));
     assert_eq!(e, vec![Event::Session("t1".into()), Event::Ready]);
     l.prompt("go");
     l
@@ -1033,6 +1309,103 @@ async fn a_missing_refused_or_old_program_is_said_with_the_way_out_and_nothing_s
         c.until(ChatState::Ready).await;
         assert!(c.core.get("/api/chat").await.json()["status"]["problem"].is_null());
     }
+}
+
+/// `GET /api/chat/models`: what the window offers, asked of the program itself; no conversation is begun for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_models_route_asks_the_program_and_starts_no_conversation() {
+    let c = chat(Who::Claude).await;
+    let get = |agent: &'static str| {
+        let core = &c.core;
+        async move { core.get(&format!("/api/chat/models?agent={agent}")).await }
+    };
+    *c.agent.models.lock().unwrap() = codex_models();
+    let v = get("codex").await.json();
+    assert_eq!(
+        v["models"][0],
+        json!({ "id": "gpt-6-luna", "name": "GPT-6-Luna", "model": "gpt-6-luna" })
+    );
+    *c.agent.models.lock().unwrap() = json!([{ "value": "opus", "resolvedModel": "claude-opus-5-6",
+        "displayName": "Opus", "description": "Opus 5.6 · For complex work" }]);
+    let v = get("claude").await.json();
+    assert_eq!(
+        v,
+        json!({ "models": [{ "id": "opus", "name": "Opus 5.6", "model": "claude-opus-5-6" }] })
+    );
+    // Asked only this: none of the person's connections, hooks or projects.
+    let spec = c.agent.spawns.lock().unwrap().last().unwrap().clone();
+    let args: Vec<_> = spec.args.iter().map(|a| a.to_string_lossy()).collect();
+    let after = |flag: &str| args[args.iter().position(|x| x == flag).unwrap() + 1].clone();
+    assert_eq!(after("--setting-sources"), "");
+    assert_eq!(after("--mcp-config"), r#"{"mcpServers":{}}"#);
+    assert!(args.iter().any(|a| a == "--strict-mcp-config"), "{args:?}");
+    let sent = c.agent.received.lock().unwrap().clone();
+    assert!(
+        !sent
+            .iter()
+            .any(|m| m["type"] == "user" || m["method"] == "thread/start"),
+        "{sent:?}"
+    );
+    until("both are ended", || {
+        c.agent.kills.load(Ordering::SeqCst) == 2
+    })
+    .await;
+
+    c.programs.set(Maker::Codex, Err(Problem::Missing));
+    assert_eq!(get("codex").await.json(), json!({ "models": [] }));
+    assert_eq!(get("custom").await.status, 400);
+}
+
+/// The model of the chosen agent is kept in OVS and given to the program; changing it starts the agent anew, changing the
+/// other one's does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chosen_model_reaches_the_agent() {
+    let c = chat(Who::Claude).await;
+    let put = |v: Value| {
+        let core = &c.core;
+        async move { core.api("PUT", "/api/settings", Some(v)).await }
+    };
+    assert!(c.core.get("/api/settings").await.json()["claudeModel"].is_null());
+    assert_eq!(
+        put(json!({ "claudeModel": "sonnet" })).await.json()["claudeModel"],
+        "sonnet"
+    );
+    c.say("hi").await;
+    c.until(ChatState::Ready).await;
+    let model = |i: usize| {
+        let spec = c.agent.spawns.lock().unwrap()[i].clone();
+        let at = spec.args.iter().position(|a| a == "--model");
+        at.map(|at| spec.args[at + 1].to_string_lossy().into_owned())
+    };
+    assert_eq!(model(0).as_deref(), Some("sonnet"));
+    until("its name", || {
+        c.hub().status().model.as_deref() == Some("claude-stand-in")
+    })
+    .await;
+
+    put(json!({ "codexModel": "gpt-6-luna" })).await;
+    assert_eq!(c.hub().status().state, ChatState::Ready, "not its own");
+    put(json!({ "claudeModel": null })).await;
+    assert_eq!(c.hub().status().state, ChatState::Idle);
+    assert_eq!(c.hub().status().model, None);
+    c.say("again").await;
+    c.until(ChatState::Ready).await;
+    assert_eq!(model(1), None);
+
+    for bad in [
+        json!(5),
+        json!(""),
+        json!("two words"),
+        json!("-p"),
+        json!("x".repeat(201)),
+    ] {
+        let r = put(json!({ "codexModel": bad })).await;
+        assert_eq!(r.status, 400, "{bad}");
+    }
+    assert_eq!(
+        c.core.get("/api/settings").await.json()["codexModel"],
+        "gpt-6-luna"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

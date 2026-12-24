@@ -291,6 +291,7 @@ impl<'a> Talk<'a> {
             dir: self.dir.to_path_buf(),
             resume: self.hub.resume_id(self.generation),
             guide: guide(self.settings.developer_mode).await?,
+            model: self.settings.model_of(self.settings.agent).cloned(),
             tools: tool_server(&deps.home, &deps.mcp)?,
         };
         let secrets = deps.secrets.clone();
@@ -497,6 +498,7 @@ impl<'a> Talk<'a> {
                     hub.ready(generation);
                 }
                 Event::Session(id) => hub.session_started(generation, id),
+                Event::Model(name) => hub.set_model(generation, name),
                 Event::NoMemory => hub.without_memory(generation),
                 Event::Restart => return Ok(Some(End::Again)),
                 Event::SignedOut => {
