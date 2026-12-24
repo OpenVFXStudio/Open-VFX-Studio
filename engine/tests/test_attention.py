@@ -4,10 +4,12 @@ not be the fastest one left."""
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from ovs_engine import attention
 
@@ -162,6 +164,63 @@ class ReportAttentionTest(unittest.TestCase):
         report, _ = self.report_with(Settable())
         with mock.patch.object(attention, "pick", side_effect=AssertionError("nothing to time")):
             self.assertEqual(report.attention("vae", 1000), "native")
+
+
+@unittest.skipUnless(importlib.util.find_spec("torch"), "needs torch")
+class InPieces(unittest.TestCase):
+    """On a Mac, attention over many tokens is worked out a part at a time (`attention.in_pieces`)."""
+
+    def ask(self, q, k, v, **kw):
+        """What the pieces give, what the whole gives, and how many rows each call worked on."""
+        import torch.nn.functional as F
+
+        real, rows = F.scaled_dot_product_attention, []
+
+        def watched(q, *a, **kw):
+            rows.append(q.shape[-2])
+            return real(q, *a, **kw)
+
+        with mock.patch.object(F, "scaled_dot_product_attention", watched):
+            with attention.in_pieces(1000):
+                got = F.scaled_dot_product_attention(q, k, v, **kw)
+            self.assertIs(F.scaled_dot_product_attention, watched, "put back afterwards")
+        return got, real(q, k, v, **kw), rows
+
+    def test_a_large_one_is_split_and_says_the_same(self):
+        import torch
+
+        q, k = torch.randn(1, 2, 50, 8), torch.randn(1, 2, 100, 8)
+        got, whole, rows = self.ask(q, k, k)
+        self.assertEqual(rows, [5] * 10, "1,000 scores at a time: 5 rows of 100 for each of the two heads")
+        torch.testing.assert_close(got, whole)
+
+    def test_more_scores_than_allowed_in_one_row_still_go_row_by_row(self):
+        import torch
+
+        q, k = torch.randn(1, 1, 3, 8), torch.randn(1, 1, 5000, 8)
+        got, whole, rows = self.ask(q, k, k)
+        self.assertEqual(rows, [1, 1, 1])
+        torch.testing.assert_close(got, whole)
+
+    def test_a_small_one_and_one_with_a_mask_stay_whole(self):
+        import torch
+
+        q = torch.randn(1, 1, 10, 8)
+        self.assertEqual(self.ask(q, q, q)[2], [10])
+        q = torch.randn(1, 1, 60, 8)
+        got, whole, rows = self.ask(q, q, q, is_causal=True)
+        self.assertEqual(rows, [60])
+        torch.testing.assert_close(got, whole)
+        self.assertEqual(self.ask(q, q, q, attn_mask=torch.ones(60, 60, dtype=torch.bool))[2], [60])
+
+    def test_it_is_put_back_after_a_fault(self):
+        import torch.nn.functional as F
+
+        real = F.scaled_dot_product_attention
+        with self.assertRaises(ValueError), attention.in_pieces():
+            self.assertIsNot(F.scaled_dot_product_attention, real)
+            raise ValueError
+        self.assertIs(F.scaled_dot_product_attention, real)
 
 
 if __name__ == "__main__":

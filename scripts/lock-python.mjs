@@ -24,17 +24,19 @@ const python = constant('PYTHON_VERSION')
 const uv = process.env.OVS_UV ?? path.join(os.homedir(), '.ovs/runtime/uv', process.platform === 'win32' ? 'uv.exe' : 'uv')
 
 const TORCH = 'https://download.pytorch.org/whl'
+/** ONNX Runtime with CUDA is built for x86-64 alone; its plain build, by the same maker, has the same interface. */
+const ONNX = { 'onnxruntime-gpu': 'onnxruntime' }
 /** One lock per system PyTorch has wheels for and what its models run on (Windows on ARM and Intel Macs have none);
- * `without`: no wheel exists there. */
+ * `instead`: what is taken there for a package that has no wheel for it. */
 const TARGETS = {
   'windows-x86_64-cuda': { platform: 'x86_64-pc-windows-msvc', torch: 'cu128' },
   'windows-x86_64-cpu': { platform: 'x86_64-pc-windows-msvc', torch: 'cpu' },
   'linux-x86_64-cuda': { platform: 'x86_64-unknown-linux-gnu', torch: 'cu128' },
   'linux-x86_64-cpu': { platform: 'x86_64-unknown-linux-gnu', torch: 'cpu' },
-  'linux-aarch64-cuda': { platform: 'aarch64-unknown-linux-gnu', torch: 'cu128', without: ['onnxruntime-gpu'] },
-  'linux-aarch64-cpu': { platform: 'aarch64-unknown-linux-gnu', torch: 'cpu', without: ['onnxruntime-gpu'] },
+  'linux-aarch64-cuda': { platform: 'aarch64-unknown-linux-gnu', torch: 'cu128', instead: ONNX },
+  'linux-aarch64-cpu': { platform: 'aarch64-unknown-linux-gnu', torch: 'cpu', instead: ONNX },
   // PyPI's build has MPS.
-  'macos-aarch64-mps': { platform: 'aarch64-apple-darwin', without: ['onnxruntime-gpu'] },
+  'macos-aarch64-mps': { platform: 'aarch64-apple-darwin', instead: ONNX },
 }
 
 const pep503 = (n) => n.toLowerCase().replace(/[-_.]+/g, '-')
@@ -83,7 +85,7 @@ async function write(name, target, packages) {
   const index = target.torch ? `${TORCH}/${target.torch}` : 'https://pypi.org/simple'
   const sized = await withSizes(packages, index)
   const rows = Object.keys(sized).sort().map((n) => `    ${JSON.stringify(n)}: ${JSON.stringify(sized[n])}`)
-  fs.writeFileSync(path.join(out, `${name}.json`), `{\n  "python": ${JSON.stringify(python)},\n  "torchIndex": ${JSON.stringify(index)},\n  "packages": {\n${rows.join(',\n')}\n  }\n}\n`)
+  fs.writeFileSync(path.join(out, `${name}.json`), `{\n  "python": ${JSON.stringify(python)},\n  "torchIndex": ${JSON.stringify(index)},${target.instead ? `\n  "instead": ${JSON.stringify(target.instead)},` : ''}\n  "packages": {\n${rows.join(',\n')}\n  }\n}\n`)
   return rows.length
 }
 
@@ -118,7 +120,7 @@ try {
       .filter(([n]) => !upgrade || n === 'torch' || n === 'torchvision')
       .map(([n, p]) => [n, p.version.split('+')[0]])), ...moved }
     const input = path.join(work, 'wanted.in'), constraints = path.join(work, 'pins.txt')
-    fs.writeFileSync(input, wanted.filter((w) => !target.without?.includes(nameOf(w))).join('\n') + '\n')
+    fs.writeFileSync(input, wanted.map((w) => { const to = target.instead?.[nameOf(w)]; return to ? to + w.slice(nameOf(w).length) : w }).join('\n') + '\n')
     fs.writeFileSync(constraints, Object.entries(pins).map(([n, v]) => `${n}==${v}`).join('\n') + '\n')
 
     const packages = {}

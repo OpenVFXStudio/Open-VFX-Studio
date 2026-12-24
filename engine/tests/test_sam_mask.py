@@ -1,7 +1,9 @@
 """Following a thing through a clip (SAM 2): the clip's frames are not kept on the graphics card."""
 
+import importlib.util
 import types
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -39,6 +41,22 @@ class FramesOffTheCard(unittest.TestCase):
         self.assertEqual((s.video_width, s.video_height), (64, 48))
         # What is found on each frame grows with the clip too.
         self.assertEqual(proc.asked, {"inference_device": "cuda", "inference_state_device": "cpu", "dtype": "half"})
+
+
+@unittest.skipUnless(importlib.util.find_spec("torch"), "needs torch")
+class FollowingOnAMac(unittest.TestCase):
+    """SAM 2 looks back at more and more frames, up to 16: a new size each time, and a Mac's PyTorch keeps the working
+    memory of every size it met (24.6 GB on an M1 Pro, 5.0 GB in pieces)."""
+
+    def split_on(self, where: str) -> bool:
+        import torch.nn.functional as F
+
+        real = F.scaled_dot_product_attention
+        with mock.patch.object(sam_mask, "device", return_value=where), sam_mask.looking_back():
+            return F.scaled_dot_product_attention is not real
+
+    def test_it_looks_back_in_pieces_on_a_mac_only(self):
+        self.assertEqual([self.split_on(w) for w in ("mps", "cuda", "cpu")], [True, False, False])
 
 
 class LongShots(unittest.TestCase):

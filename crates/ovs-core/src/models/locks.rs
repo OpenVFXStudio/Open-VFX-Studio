@@ -30,6 +30,9 @@ pub struct Lock {
     /// The Python it was made for.
     pub python: String,
     pub torch_index: String,
+    /// What this system takes in the place of a package that has no wheel for it.
+    #[serde(default)]
+    pub instead: BTreeMap<String, String>,
     /// By PEP 503 name.
     pub packages: BTreeMap<String, Locked>,
 }
@@ -83,13 +86,18 @@ pub fn of(at: Place, backend: &str) -> Option<&'static Lock> {
 }
 
 impl Lock {
+    /// The package this system takes for `name`: itself, or what stands in its place ([`Lock::instead`]).
+    fn here(&self, name: String) -> String {
+        self.instead.get(&name).cloned().unwrap_or(name)
+    }
+
     /// `req` (`diffusers>=0.43`) as the lock has it: its name, when the locked version is one it asks for. One with
     /// extras is not: the lock does not know what those bring.
     pub fn name_of(&self, req: &str) -> Option<String> {
         if req.contains('[') {
             return None;
         }
-        let name = pep503(&pypi_parts(req)?.0);
+        let name = self.here(pep503(&pypi_parts(req)?.0));
         let at = self.packages.get(&name)?;
         meets(&at.version, req).then_some(name)
     }
@@ -119,7 +127,7 @@ impl Lock {
     ) -> Option<BTreeSet<String>> {
         let old = reqs.iter().any(|r| {
             there
-                .get(&super::install::requirement_name(r))
+                .get(&self.here(super::install::requirement_name(r)))
                 .is_some_and(|v| !v.is_empty() && !meets(v, r))
         });
         if old {
@@ -386,6 +394,49 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// DWPose's `onnxruntime-gpu` has wheels for Intel and AMD processors alone: elsewhere its plain build is taken.
+    #[test]
+    fn a_package_without_a_wheel_has_one_in_its_place() {
+        for (name, lock) in all() {
+            let arm = name.contains("aarch64");
+            let took = if arm {
+                "onnxruntime"
+            } else {
+                "onnxruntime-gpu"
+            };
+            assert_eq!(
+                lock.name_of("onnxruntime-gpu").as_deref(),
+                Some(took),
+                "{name}"
+            );
+            assert_eq!(lock.packages.contains_key("onnxruntime"), arm, "{name}");
+            // What asks for a version gets one of that version, or nothing.
+            assert_eq!(lock.name_of("onnxruntime-gpu>=99"), None, "{name}");
+            for there in lock.instead.values() {
+                assert!(lock.packages.contains_key(there), "{name}: {there}");
+            }
+        }
+    }
+
+    /// The one in its place counts as there, so a second install fetches nothing.
+    #[test]
+    fn a_package_in_the_place_of_another_is_seen_as_there() {
+        let lock = &all()["macos-aarch64-mps"];
+        let reqs = ["onnxruntime-gpu".to_string()];
+        let names = lock.missing(&BTreeMap::new(), &reqs, false).unwrap();
+        assert!(names.contains("onnxruntime"), "{names:?}");
+        let there = names
+            .iter()
+            .map(|n| (n.clone(), lock.packages[n].version.as_str()))
+            .collect();
+        assert_eq!(lock.missing(&there, &reqs, false), Some(BTreeSet::new()));
+        let old = BTreeMap::from([("onnxruntime".to_string(), "1.0.0")]);
+        assert_eq!(
+            lock.missing(&old, &["onnxruntime-gpu>=1.20".to_string()], false),
+            None
+        );
     }
 
     #[test]
