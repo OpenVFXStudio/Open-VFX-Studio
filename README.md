@@ -31,10 +31,22 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/home.webp" alt="The home screen of Open VFX Studio, in nine languages one after the other: water rises over the letters OPEN VFX STUDIO, with a film strip around them" width="100%">
+  <b>English</b> |
+  <a href="README.ko.md">한국어</a> |
+  <a href="README.ja.md">日本語</a> |
+  <a href="README.zh-Hans.md">简体中文</a> |
+  <a href="README.zh-Hant.md">繁體中文</a> |
+  <a href="README.es.md">Español</a> |
+  <a href="README.pt-BR.md">Português (Brasil)</a> |
+  <a href="README.fr.md">Français</a> |
+  <a href="README.de.md">Deutsch</a>
 </p>
 
-<p align="center"><sub>The home screen, in all nine languages. It moves, and you can play with it.</sub></p>
+<p align="center">
+  <img src=".github/readme/home-en.webp" alt="The home screen of Open VFX Studio: water rises over the letters OPEN VFX STUDIO, with a film strip around them" width="100%">
+</p>
+
+<p align="center"><sub>The home screen. It moves, and you can play with it.</sub></p>
 
 ## Let your agent install it
 
