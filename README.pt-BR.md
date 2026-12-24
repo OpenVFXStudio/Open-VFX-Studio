@@ -207,5 +207,3 @@ O Open VFX Studio é feito por **Josh Cho** ([LinkedIn](https://www.linkedin.com
 A licença é AGPL-3.0: use, estude, mude e compartilhe.
 
 O resto está no README em inglês: [passos para agentes de IA](README.md#if-you-are-an-ai-agent), [privacidade](README.md#privacy), [assinatura de código](README.md#code-signing-policy), [licença](README.md#license)
-
-<sub>The SCP videos shown here are based on [SCP-682](https://scpwiki.com/scp-682) by Dr Gears and Epic Phail Spy, [SCP-009](https://scpwiki.com/scp-009) by Chameleon X, [SCP-3023](https://scpwiki.com/scp-3023) by Akumeoy and [SCP-2406](https://scpwiki.com/scp-2406) by Metaphysician, from the SCP Wiki. Those pictures are under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).</sub>

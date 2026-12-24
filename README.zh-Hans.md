@@ -207,5 +207,3 @@ Open VFX Studio 由 **Josh Cho**（[LinkedIn](https://www.linkedin.com/in/josh-c
 许可证是 AGPL-3.0：可以使用、研究、修改和分享。
 
 其余内容在英文 README 里: [给 AI 智能体的步骤](README.md#if-you-are-an-ai-agent)、[隐私](README.md#privacy)、[代码签名](README.md#code-signing-policy)、[许可证](README.md#license)
-
-<sub>The SCP videos shown here are based on [SCP-682](https://scpwiki.com/scp-682) by Dr Gears and Epic Phail Spy, [SCP-009](https://scpwiki.com/scp-009) by Chameleon X, [SCP-3023](https://scpwiki.com/scp-3023) by Akumeoy and [SCP-2406](https://scpwiki.com/scp-2406) by Metaphysician, from the SCP Wiki. Those pictures are under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).</sub>

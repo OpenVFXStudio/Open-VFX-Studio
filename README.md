@@ -235,8 +235,6 @@ Committers, reviewers and approvers: [Josh Cho](https://github.com/joshcho96)
 
 OVS ships FFmpeg as a separate program under the LGPL. Its source lies beside every release.
 
-<sub>The SCP videos shown here are based on [SCP-682](https://scpwiki.com/scp-682) by Dr Gears and Epic Phail Spy, [SCP-009](https://scpwiki.com/scp-009) by Chameleon X, [SCP-3023](https://scpwiki.com/scp-3023) by Akumeoy and [SCP-2406](https://scpwiki.com/scp-2406) by Metaphysician, from the SCP Wiki. Those pictures are under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).</sub>
-
 ## Who makes it
 
 Open VFX Studio is made by **Josh Cho** ([LinkedIn](https://www.linkedin.com/in/josh-cho-731620158), [GitHub](https://github.com/joshcho96)) with AI agents. The aim is a company where agents do every role, one after another.
