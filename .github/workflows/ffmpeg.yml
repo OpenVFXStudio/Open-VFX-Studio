@@ -12,6 +12,8 @@
 name: ffmpeg
 
 on:
+  push:
+    branches: [try/ffmpeg-build]
   workflow_call:
   workflow_dispatch:
 
