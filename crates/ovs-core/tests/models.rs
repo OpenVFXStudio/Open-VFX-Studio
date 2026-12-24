@@ -3383,6 +3383,8 @@ fn every_shipped_package_is_locked() {
         ]
         .map(String::from),
     );
+    let runners = ovs_core::models::runners::RUNNERS.iter();
+    reqs.extend(runners.flat_map(|r| r.packages).map(|p| p.to_string()));
     for (at, lock) in ovs_core::models::locks::all() {
         for r in &reqs {
             assert!(

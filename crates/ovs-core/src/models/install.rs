@@ -1300,7 +1300,12 @@ pub(super) async fn make_ready(
     }
     {
         // huggingface_hub: the engine fetches model files with it.
-        ctx.log(format!("Installing {}…", packages.join(", ")));
+        // In an environment of its own a model gets what it names; in the engine's, what this system has for it.
+        let named = match super::builds::own_env(&r) || super::agent::own_env(&r) {
+            true => packages.join(", "),
+            false => lock_here(&m, m.gpu().await.backend())?.said(&packages),
+        };
+        ctx.log(format!("Installing {named}…"));
         if super::builds::own_env(&r) {
             install_lock_of(&m, ctx, &r, (0.35, 0.45)).await?;
         } else if super::agent::own_env(&r) {
