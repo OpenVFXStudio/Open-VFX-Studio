@@ -1283,6 +1283,7 @@ pub fn hf_recipe(m: &Models, p: &HfPlan, r: &Runner) -> Recipe {
         commercial: hub::commercial(p.repo.model.license.as_deref()).unwrap_or(false),
         reviewed: false,
         vram_gb: p.vram_gb,
+        vram_gb_on: Default::default(),
         disk_gb: gb(p.size_bytes),
         platforms: platforms_of_runner(Some(r)),
         python: PythonNeeds {

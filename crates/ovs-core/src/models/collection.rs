@@ -117,7 +117,7 @@ fn installed_build(m: &Models, id: &str) -> Option<String> {
 /// `r` as this PC's build: the one it was installed as, else the one for this PC's card. While the card is not known
 /// yet (nobody asked) `r` stays as it is; every listing and install asks first.
 pub fn here(m: &Models, r: Recipe) -> Recipe {
-    if r.entry.builds.is_empty() {
+    if r.entry.builds.is_empty() && r.vram_gb_on.is_empty() {
         return r;
     }
     if let Some(key) = installed_build(m, &r.id).filter(|k| r.entry.builds.contains_key(k)) {

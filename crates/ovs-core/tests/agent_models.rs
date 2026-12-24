@@ -412,6 +412,10 @@ fn an_agent_models_packages_come_from_pypi_by_name() {
     }
     // PyTorch's version goes into the same command.
     let mut r = recipe("musicgen-small");
+    r["vramGbOn"] = json!({"macos": 8});
+    let e = agent::check(&submitted(r.clone(), ADAPTER), &[]).unwrap_err();
+    assert!(e.contains("recipe.vramGbOn") && e.contains("mac"), "{e}");
+    r.as_object_mut().unwrap().remove("vramGbOn");
     r["python"]["torchVersion"] = json!("2.5 @ https://example.com/torch.whl");
     let e = agent::check(&submitted(r, ADAPTER), &[]).unwrap_err();
     assert!(e.contains("torchVersion"), "{e}");

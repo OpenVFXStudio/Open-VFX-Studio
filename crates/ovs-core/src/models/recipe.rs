@@ -36,6 +36,9 @@ pub struct Recipe {
     pub reviewed: bool,
     /// GPU memory it needs to run at full speed.
     pub vram_gb: f64,
+    /// Where a kind of PC needs another amount: the keys of `platforms` (`"mac": 6`). Read with [`Recipe::vram_on`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub vram_gb_on: BTreeMap<String, f64>,
     /// Download size (model files and packages), shown before installing.
     pub disk_gb: f64,
     /// `windows-nvidia`, `linux-nvidia`, `windows-amd`, `linux-amd`, `mac` → works | slower | unsupported | untested.
@@ -84,6 +87,21 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    /// The GPU memory it needs on `platform` ([`super::gpu::platform_key`]).
+    pub fn vram_on(&self, platform: &str) -> f64 {
+        self.vram_gb_on
+            .get(platform)
+            .copied()
+            .unwrap_or(self.vram_gb)
+    }
+
+    /// The recipe as it is on `platform`: `vram_gb` is what it needs there.
+    pub fn on(mut self, platform: &str) -> Recipe {
+        self.vram_gb = self.vram_on(platform);
+        self.vram_gb_on.clear();
+        self
+    }
+
     /// Whether a pipeline keeps this model's process between its calls: only its own `adapter.py` can say so.
     pub fn kept_loaded(&self) -> bool {
         self.keep_loaded && self.runner.is_none() && self.family.is_none()
@@ -163,10 +181,29 @@ pub fn is_commit(s: &str) -> bool {
 
 /// What a recipe must fit to be used at all.
 pub(super) fn check(r: &Recipe) -> Result<(), String> {
+    check_vram_on(r)?;
     if r.remote_code && !r.revision.as_deref().is_some_and(is_commit) {
         return Err("runs its own code but has no pinned commit (revision)".into());
     }
     super::release::check(&r.releases)
+}
+
+/// `vramGbOn` names kinds of PC OVS knows, each with an amount above 0.
+pub(super) fn check_vram_on(r: &Recipe) -> Result<(), String> {
+    for (platform, gb) in &r.vram_gb_on {
+        if !super::gpu::PLATFORMS.contains(&platform.as_str()) {
+            return Err(format!(
+                "vramGbOn {platform:?}: use one of {}",
+                super::gpu::PLATFORMS.join(", ")
+            ));
+        }
+        if !(gb.is_finite() && *gb > 0.0) {
+            return Err(format!(
+                "vramGbOn {platform:?}: {gb} GB is not an amount above 0"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The recipe in the folder `dir`, which is named after it.
@@ -280,6 +317,46 @@ pub fn check_form(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// What a kind of PC needs can differ (a Mac computes in another precision): the figure of that PC counts there, the
+    /// common one everywhere else, and a recipe that says nothing of it is as it was.
+    #[test]
+    fn the_memory_it_needs_can_differ_by_platform() {
+        let mut r = recipe();
+        let common = r.vram_gb;
+        assert_eq!(r.clone().on("mac"), r);
+        r.vram_gb_on = BTreeMap::from([("mac".to_string(), common * 2.0)]);
+        assert_eq!(r.vram_on("mac"), common * 2.0);
+        assert_eq!(r.vram_on("windows-nvidia"), common);
+        // Laid out for a PC it says one figure, and nothing that could be taken for another.
+        let mac = r.clone().on("mac");
+        assert_eq!((mac.vram_gb, mac.vram_gb_on.len()), (common * 2.0, 0));
+        assert_eq!(mac.vram_on("mac"), common * 2.0);
+        let pc = r.clone().on("windows-nvidia");
+        assert_eq!((pc.vram_gb, pc.vram_gb_on.len()), (common, 0));
+    }
+
+    #[test]
+    fn a_recipe_with_a_platform_or_an_amount_there_is_not_is_refused() {
+        let with = |key: &str, gb: f64| {
+            let mut r = recipe();
+            r.vram_gb_on = BTreeMap::from([(key.to_string(), gb)]);
+            check(&r)
+        };
+        for key in super::super::gpu::PLATFORMS {
+            assert_eq!(with(key, 6.0), Ok(()), "{key}");
+        }
+        for (key, gb) in [
+            ("macos", 6.0),
+            ("", 6.0),
+            ("mac", 0.0),
+            ("mac", -1.0),
+            ("mac", f64::NAN),
+        ] {
+            let e = with(key, gb).unwrap_err();
+            assert!(e.contains("vramGbOn"), "{key} {gb}: {e}");
+        }
+    }
 
     #[test]
     fn a_code_recipe_without_a_pinned_commit_is_not_loaded() {

@@ -156,7 +156,13 @@ pub fn for_pc(r: Recipe, os: &str, gpu: &Gpu) -> Recipe {
 }
 
 /// `r` with its build `key`, on the system `os`; `platform` is what the verdict calls this PC ([`platform_key`]).
-pub fn with_build(mut r: Recipe, key: &str, os: &str, platform: &str) -> Recipe {
+pub fn with_build(r: Recipe, key: &str, os: &str, platform: &str) -> Recipe {
+    // No PC in mind (two versions of an entry are compared): what it says of each stays.
+    let mut r = if platform.is_empty() {
+        r
+    } else {
+        r.on(platform)
+    };
     if r.entry.builds.is_empty() {
         return r;
     }
@@ -315,6 +321,29 @@ mod tests {
         let mut r = entry(json!({}));
         r.entry = Entry::default();
         assert_eq!(for_pc(r.clone(), "windows", &gpu("nvidia")), r);
+    }
+
+    /// What a build says it needs wins over the shared part's word for that kind of PC.
+    #[test]
+    fn the_memory_of_a_kind_of_pc_holds_where_its_build_says_none() {
+        let mut r = entry(json!({
+            "cuda": {"state": "tried", "tried": [ran("windows")]},
+            "cpu": {"state": "not-tried", "vramGb": 2},
+        }));
+        r.vram_gb_on = BTreeMap::from([
+            ("windows-nvidia".to_string(), 5.0),
+            ("windows-none".to_string(), 7.0),
+        ]);
+        let (n, c) = (
+            for_pc(r.clone(), "windows", &gpu("nvidia")),
+            for_pc(r.clone(), "windows", &gpu("none")),
+        );
+        assert_eq!((n.vram_gb, c.vram_gb), (5.0, 2.0));
+        // Without a PC in mind nothing of it is lost: an update that changes only this is seen as one.
+        assert_eq!(
+            with_build(r.clone(), "cuda", "windows", "").vram_gb_on,
+            r.vram_gb_on
+        );
     }
 
     #[test]

@@ -120,6 +120,17 @@ fn never_sets_electron_run_as_node_even_for_a_binary_inside_the_electron_app() {
 
 // --- startDetachedCore (R36) --------------------------------------------------------------------------------
 
+/// The core a stand-in started. Its session file is there, and so seen, a moment before the stand-in has the handle.
+async fn handle_of(started: &Mutex<Option<CoreHandle>>) -> CoreHandle {
+    for _ in 0..1500 {
+        if let Some(h) = started.lock().unwrap().take() {
+            return h;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the core did not start");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn spawns_ovs_core_headless_and_resolves_once_the_core_is_live() {
     let home = Tmp::new("ovs home 홈 ");
@@ -153,7 +164,7 @@ async fn spawns_ovs_core_headless_and_resolves_once_the_core_is_live() {
     })
     .await
     .unwrap();
-    let h = started.lock().unwrap().take().expect("the core started");
+    let h = handle_of(&started).await;
     assert_eq!(session.port, h.port);
     assert_eq!(session.token, h.token);
     assert_eq!(session.version.as_deref(), Some(ovs_core::VERSION));
@@ -381,7 +392,7 @@ async fn a_core_of_another_version_is_never_reused_and_a_new_core_starts_next_to
         })
         .await
         .unwrap();
-        let h = started.lock().unwrap().take().expect("the core started");
+        let h = handle_of(&started).await;
         assert_eq!(session.port, h.port);
         assert_ne!(session.port, old.port);
         assert_eq!(
@@ -428,7 +439,7 @@ async fn a_busy_default_port_starts_the_core_on_a_free_port() {
     })
     .await
     .unwrap();
-    let h = started.lock().unwrap().take().expect("the core started");
+    let h = handle_of(&started).await;
     assert_eq!(session.port, h.port);
     let args = calls.lock().unwrap()[0].args.clone();
     h.shutdown().await.unwrap();

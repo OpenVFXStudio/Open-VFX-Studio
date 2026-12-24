@@ -194,6 +194,7 @@ pub(crate) fn check_recipe(
     for i in r.inputs.iter().filter(|i| i.ask) {
         check_asked(i)?;
     }
+    recipe::check_vram_on(&r).map_err(|e| format!("recipe.{e}"))?;
     recipe::check_inputs(&r, example).map_err(|e| format!("example: {e}"))?;
     Ok(r)
 }

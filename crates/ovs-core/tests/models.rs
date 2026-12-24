@@ -1378,6 +1378,69 @@ fn shipped_recipes_say_what_their_files_weigh() {
     }
 }
 
+/// BiRefNet on a Mac needs more than its 4 GB (measured 2026-12-24: half precision ran in 6 GB, not in 5): the card, its
+/// reasons, the list agents read and `fit` all say so, and a Mac with 8 GB is told that it does not fit.
+#[tokio::test]
+async fn birefnet_says_what_it_needs_on_this_pc() {
+    let root = Tmp::new("ovs-recipes-");
+    let s = setup_in(root, repo_root().join("recipes"), Arc::new(FakeHub(vec![]))).await;
+    let said = async |sys: ovs_core::models::sysinfo::SystemInfo| {
+        s.models.play_for_tests(ovs_core::models::sysinfo::Place {
+            os: if sys.os == "macos" {
+                "macos"
+            } else {
+                crate::common::nvidia_pc().os
+            },
+            ..crate::common::nvidia_pc()
+        });
+        s.models.set_system_for_tests(Some(sys));
+        let r = s
+            .core
+            .api(
+                "GET",
+                "/api/models/store?source=verified&noHf=1&q=birefnet",
+                None,
+            )
+            .await
+            .json();
+        let card = r["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == "birefnet")
+            .unwrap()
+            .clone();
+        let l = s.core.api("GET", "/api/models", None).await.json();
+        let row = l["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == "birefnet")
+            .unwrap()
+            .clone();
+        assert_eq!(row["vramGbOn"], Value::Null, "one figure: {row}");
+        (
+            card["vramGb"].as_f64(),
+            card["verdict"]["reasons"]["gpu"]["needGb"].as_f64(),
+            row["vramGb"].as_f64(),
+            card["verdict"]["status"].as_str().unwrap().to_string(),
+        )
+    };
+    let mac = |ram: f64| ovs_core::models::sysinfo::SystemInfo {
+        os: "macos".into(),
+        gpu: ovs_core::models::gpu::Gpu::apple("Apple M1", ram).unwrap(),
+        ram_gb: ram,
+        free_disk_gb: 500.0,
+    };
+    let (six, four) = (Some(6.0), Some(4.0));
+    assert_eq!(said(mac(32.0)).await, (six, six, six, "installable".into()));
+    assert_eq!(said(mac(8.0)).await, (six, six, six, "tooBig".into()));
+    assert_eq!(
+        said(system(24.0, 64.0, 500.0)).await,
+        (four, four, four, "installable".into())
+    );
+}
+
 /// The recipes OVS ships all read (one generator, Z-Image Turbo; Wan 2.1 left: spec 2026-12-19-retire-wan-design.md
 /// in ovs-dev), each has its family, adapter or runner, and every one is free for commercial use except DWPose (its
 /// training data is non-commercial, and its recipe says so).

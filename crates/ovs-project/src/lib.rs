@@ -14,6 +14,7 @@ pub mod grade;
 pub mod history;
 pub mod ids;
 pub mod keys;
+mod names;
 pub mod ops;
 pub mod otio;
 pub mod pick;
