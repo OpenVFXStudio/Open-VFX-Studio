@@ -24,7 +24,7 @@
 
 <p align="center">
   <a href="https://openvfxstudio.com">Site web</a> |
-  <a href="https://youtu.be/Vl-5X4CAQ8o">Vidéo de présentation</a> |
+  <a href="https://youtu.be/X31SFJzG0eM">Vidéo de présentation</a> |
   <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions">Discussions</a> |
   <a href="https://www.patreon.com/c/openvfxstudio">Soutenir</a>
 </p>

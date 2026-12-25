@@ -24,7 +24,7 @@
 
 <p align="center">
   <a href="https://openvfxstudio.com">網站</a> |
-  <a href="https://youtu.be/Vl-5X4CAQ8o">介紹影片</a> |
+  <a href="https://youtu.be/X31SFJzG0eM">介紹影片</a> |
   <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions">討論區</a> |
   <a href="https://www.patreon.com/c/openvfxstudio">支持</a>
 </p>

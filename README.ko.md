@@ -24,7 +24,7 @@
 
 <p align="center">
   <a href="https://openvfxstudio.com">웹사이트</a> |
-  <a href="https://youtu.be/Vl-5X4CAQ8o">소개 영상</a> |
+  <a href="https://youtu.be/X31SFJzG0eM">소개 영상</a> |
   <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/discussions">질문과 이야기</a> |
   <a href="https://www.patreon.com/c/openvfxstudio">후원</a>
 </p>
