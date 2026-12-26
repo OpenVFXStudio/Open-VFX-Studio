@@ -10,6 +10,7 @@ import { AppMark } from './AppMark'
 import { AgentDock } from './AgentDock'
 import { MenuBar } from './MenuBar'
 import { PathPrompt } from './PathPrompt'
+import { FirstTry } from './FirstTry'
 import { ModelApprovals } from './ModelApprovals'
 import { ModelsNotice } from './ModelsNotice'
 import { RecoveryNotice } from './RecoveryNotice'
@@ -215,6 +216,7 @@ function Notices() {
       <ModelsNotice />
       <UpdateNotice />
       <ModelApprovals />
+      <FirstTry />
       <RecordingAsk />
     </div>
   )

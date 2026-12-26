@@ -11,8 +11,8 @@ connections say the version this card holds, then `write_model` when none fits (
 
 1. **Ask.** Take the repository the user names (`org/name`). For a goal rather than a name, search with
    `find_models(capability, query)` (`"text-to-image"`, `"text-to-video"`). When OVS's model collection has one for it
-   (`source: "verified"`), its connection is ready and picked for this PC's card: `install_model(id)`, no wiring; if it says
-   it was not tried on this kind of PC yet, tell the user. Answers come ten at a time (`more`, `page`), and without a
+   (`source: "verified"`), its connection is ready and picked for this PC's card: `install_model(id)`, no wiring.
+   Answers come ten at a time (`more`, `page`), and without a
    capability or query you get the jobs there are models for. Write a connection only when none there fits: it costs the
    user time and tokens that a ready one does not. Then pick two or three candidates (downloads, licence, size) and say why.
 2. **Look before downloading.** `inspect_model(repo)` reads metadata only, no weights: `connect`, `why`, `task`,

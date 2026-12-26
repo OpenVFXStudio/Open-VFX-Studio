@@ -9,7 +9,7 @@ import '../styles/collection.css'
 
 type Tried = { date: string; system: string; card: string; work: string; seconds?: number; note?: string }
 /** One size of a model's weights: `fits` when this PC's card holds it. */
-type Weights = { id: string; vramGb: number; diskGb: number; fits: boolean; untried?: boolean; limits?: string }
+type Weights = { id: string; vramGb: number; diskGb: number; fits: boolean; limits?: string }
 /** `collection` of a library card (crates/ovs-core/src/models/collection.rs, `Info`). */
 export type Entry = {
   build?: { state: 'tried' | 'not-tried' | 'does-not-run'; tried?: Tried; why?: string; limits?: string; version?: string; versions?: Weights[] }
@@ -34,7 +34,6 @@ export function EntryLines({ entry, installed }: { entry: Entry; installed: bool
     <>
       {entry.withdrawn && <p className="store-error">{c.withdrawn(entry.withdrawn.why)}</p>}
       {entry.newer && <p className="store-because">{c.newer}</p>}
-      {untried(entry) && !installed && !entry.withdrawn && <p className="store-because">{c.untried}</p>}
       {entry.build?.state === 'does-not-run' && !installed && entry.build.why && <p className="store-because">{entry.build.why}</p>}
     </>
   )
@@ -49,11 +48,7 @@ export function EntryDetails({ entry, installed, onInstall }: { entry: Entry; in
   const said = t && (t.seconds ? c.triedTook(t.work, formats().num(t.seconds), t.card, day(t.date)) : c.tried(t.work, t.card, day(t.date)))
   return (
     <div className="collection-details">
-      {said && (
-        <p>
-          {formats().sentences([said, b?.state === 'not-tried' && c.elsewhere])}
-        </p>
-      )}
+      {said && <p>{said}</p>}
       {b?.limits && <p>{b.limits}</p>}
       {!!b?.versions?.length && (
         <ul data-testid="store-versions" className="store-versions">
@@ -81,24 +76,6 @@ export function EntryDetails({ entry, installed, onInstall }: { entry: Entry; in
         </p>
       )}
     </div>
-  )
-}
-
-/** The question before an entry nobody tried on this kind of PC is installed. */
-export function UntriedAsk({ name, onInstall, onCancel }: { name: string; onInstall: () => void; onCancel: () => void }) {
-  const c = useT().collection
-  return (
-    <Ask title={c.askTitle} onClose={onCancel}>
-      <p>{c.askBody(name)}</p>
-      <div className="confirm-actions">
-        <button type="button" onClick={onCancel}>
-          {c.cancel}
-        </button>
-        <button type="button" className="primary" onClick={onInstall}>
-          {c.install}
-        </button>
-      </div>
-    </Ask>
   )
 }
 

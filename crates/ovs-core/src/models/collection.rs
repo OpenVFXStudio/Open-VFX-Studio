@@ -314,61 +314,17 @@ pub(super) fn is_update(m: &Models, id: &str, old: &Path, new: &Path) -> bool {
     material(old, key.as_ref(), os) != material(new, key.as_ref(), os)
 }
 
-const NOT_TRIED: &str = "NotTried";
-/// The kind of an agent's request to install an entry nobody tried on this kind of PC (`store::Approval`; its `repo` is
-/// the model's id).
-pub const UNTRIED: &str = "untried";
-
 /// What the collection adds to the rules of an install ([`store::check_install`] comes first): a withdrawn entry is not
-/// installed, and one nobody tried on this kind of PC only when the user, told so, says yes (`untried`; an agent's
-/// request goes to the user as a card).
-pub fn check_install(m: &Models, r: &Recipe, actor: &Actor, untried: bool) -> ApiResult<()> {
-    let conflict = |code: &str, msg: String| Err(ApiError::new(StatusCode::CONFLICT, code, msg));
-    if let Some(w) = withdrawn(m, r) {
-        return conflict(
+/// installed. One nobody ran on this kind of PC installs like any other and can be tried after ([`super::trial::start`]).
+pub fn check_install(m: &Models, r: &Recipe) -> ApiResult<()> {
+    match withdrawn(m, r) {
+        None => Ok(()),
+        Some(w) => Err(ApiError::new(
+            StatusCode::CONFLICT,
             "Withdrawn",
             format!("{} was withdrawn from the collection: {}", r.name, w.why),
-        );
+        )),
     }
-    let not_tried = r
-        .entry
-        .build
-        .as_ref()
-        .is_some_and(|b| b.state == State::NotTried);
-    if !not_tried || (m.installed(&r.id) && installed_as(m, r)) {
-        return Ok(());
-    }
-    if actor.kind == ActorKind::Agent {
-        return Err(store::request_untried(m, r, actor));
-    }
-    if untried {
-        return Ok(());
-    }
-    conflict(
-        NOT_TRIED,
-        format!("Nobody has tried {} on this kind of PC yet.", r.name),
-    )
-}
-
-/// The user's yes to an agent's request for an entry nobody tried on this kind of PC.
-pub async fn approved(
-    m: Arc<Models>,
-    svc: &ProjectService,
-    id: &str,
-    version: Option<&str>,
-) -> ApiResult<Job> {
-    let _ = m.gpu().await;
-    let r = m
-        .recipe(id)
-        .ok_or_else(|| ApiError::not_found(format!("model {id} not found")))?;
-    let r = match version {
-        Some(v) => in_version(&m, &r, v).await?,
-        None => r,
-    };
-    let user = crate::service::default_actor();
-    store::check_install(&m, &r, &user).await?;
-    check_install(&m, &r, &user, true)?;
-    Ok(start_install(m, svc, r))
 }
 
 /// The install job of `r`, or the one that runs already.
@@ -386,12 +342,22 @@ pub fn start_install(m: Arc<Models>, svc: &ProjectService, r: Recipe) -> Job {
     let update = r.dir.starts_with(m.paths.registry_newer());
     svc.jobs().add(
         JobSpec::new("install-model", label, false, move |ctx| async move {
-            if update {
-                install_update(m, deps, r, ctx).await
+            let (of, r) = if update {
+                (r.clone(), r)
             } else {
                 let r = list::bring(&m, r).await?;
-                install::install(m, deps, None, r, ctx).await
+                (r.clone(), r)
+            };
+            let mut done = if update {
+                install_update(m.clone(), deps, r, ctx).await?
+            } else {
+                install::install(m.clone(), deps, None, r, ctx).await?
+            };
+            // Nobody saw it work on such a PC: the studio asks whether to try it.
+            if super::trial::can(&m, &of) {
+                done["canTry"] = json!(true);
             }
+            Ok(done)
         })
         .about(subject)
         .in_lane(LANE_INSTALL),

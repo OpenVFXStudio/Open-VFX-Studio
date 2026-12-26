@@ -1093,9 +1093,7 @@ pub(crate) fn versions(build: &Value) -> Option<(Value, Value)> {
         if v["limits"].is_string() {
             out["limits"] = v["limits"].clone();
         }
-        if v["untried"] == true {
-            out["tried"] = json!("not yet on this kind of PC");
-        } else if v["tried"].is_object() {
+        if v["tried"].is_object() {
             out["tried"] = json!(run_of(&v["tried"]));
         }
         out
@@ -1116,11 +1114,6 @@ fn with_entry(out: &mut Value, entry: &Value) {
     let b = &entry["build"];
     match b["state"].as_str() {
         Some("tried") => out["tried"] = json!(run_of(&b["tried"])),
-        Some("not-tried") => {
-            out["tried"] = json!(
-                "not yet on this kind of PC: tell the user so; install_model asks them in the studio first"
-            )
-        }
         Some("does-not-run") if b["why"].is_string() => out["why"] = b["why"].clone(),
         _ => {}
     }

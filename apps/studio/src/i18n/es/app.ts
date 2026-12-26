@@ -438,6 +438,7 @@ export const appEs = {
       'install-scene-package': (s) => `Instalar paquete ${s}`,
       'install-addon': (s) => `Instalar complemento ${s}`,
       'agent-model': (s) => `Hacer funcionar ${s}`,
+      'try-model': (s) => `Probar ${s}`,
       render: (s) => `Exportar ${s}`,
       generate: (s) => `Generar: ${s}`,
       pipeline: (s) => `Flujo: ${s}`,

@@ -29,6 +29,14 @@ pub(crate) struct FakeEngine {
     constraints: Arc<Mutex<Vec<String>>>,
     /// What a download does with the files it is asked for and the cache folder; none: nothing.
     pub(crate) download: Arc<Mutex<Option<Download>>>,
+    /// What a run makes, its kind and the file's bytes; none: captions.
+    made: Arc<Mutex<Option<(String, Vec<u8>)>>>,
+}
+
+impl FakeEngine {
+    pub(crate) fn makes(&self, what: Option<(&str, Vec<u8>)>) {
+        *self.made.lock().unwrap() = what.map(|(kind, bytes)| (kind.to_string(), bytes));
+    }
 }
 
 struct Done(Option<tokio::sync::oneshot::Receiver<i32>>);
@@ -87,6 +95,7 @@ impl Spawner for FakeEngine {
         let log = self.calls.clone();
         let freeze = self.freeze.clone();
         let download = self.download.clone();
+        let made = self.made.lock().unwrap().clone();
         let (p, a) = (program.clone(), args.clone());
         if a.last().map(String::as_str) == Some("engine") {
             tokio::spawn(play_engine(p, a, in_r, out_w, tx, log));
@@ -198,7 +207,13 @@ impl Spawner for FakeEngine {
                 let job: Value = serde_json::from_str(&stdin).unwrap();
                 assert!(PathBuf::from(job["out"].as_str().unwrap()).is_dir());
                 out.push_str(&say(json!({"progress": 0.3}).to_string()));
-                if job["inputs"]["language"] == "ko" {
+                if let Some((kind, bytes)) = made {
+                    let dir = PathBuf::from(job["out"].as_str().unwrap());
+                    std::fs::write(dir.join("made.bin"), bytes).unwrap();
+                    out.push_str(&say(
+                        json!({"result": {"kind": kind, "files": ["made.bin"]}}).to_string(),
+                    ));
+                } else if job["inputs"]["language"] == "ko" {
                     // Two of whisper's windows: the second one's lines start before and with the first one's.
                     out.push_str(&say(json!({"result": {"kind": "captions", "segments": [
                         {"start": 25.0, "end": 29.0, "text": "세 번째"},

@@ -54,7 +54,7 @@ fn file(s: &Setup) -> std::path::PathBuf {
 }
 
 async fn takes(s: &Setup, id: &str) -> Value {
-    install(s, id, json!({"untried": true})).await
+    install(s, id, json!({})).await
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

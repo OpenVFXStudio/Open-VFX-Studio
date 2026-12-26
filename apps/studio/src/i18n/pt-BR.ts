@@ -2034,6 +2034,7 @@ export const ptBR: Messages = {
       'install-scene-package': (s) => `Instalar pacote ${s}`,
       'install-addon': (s) => `Instalar complemento ${s}`,
       'agent-model': (s) => `Fazer funcionar: ${s}`,
+      'try-model': (s) => `Testar ${s}`,
       render: (s) => `Exportar ${s}`,
       generate: (s) => `Gerar: ${s}`,
       pipeline: (s) => `Pipeline: ${s}`,

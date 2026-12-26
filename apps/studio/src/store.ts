@@ -25,7 +25,7 @@ import { loadLangPref, MESSAGES, saveLangPref, type Lang, type LangPref } from '
 import { viewOf, type RecordingView } from './recorder/bridge'
 import { applyChat, EMPTY_CHAT, NO_CONTROL, NO_CONVERSATIONS, type AgentSettings, type Chat, type ChatEvent, type Control, type ControlEvent, type Conversations, type ConversationsEvent } from './chat'
 import { agentName, type ConnectedAgent } from './agents'
-import { takenOff } from './takenOff'
+import { takenOff, testWorked } from './takenOff'
 import { voiceTake } from './voice/taking'
 
 /** The conflict toast in English (tests); the store shows it in the current language. */
@@ -186,9 +186,8 @@ export type ModelApproval = {
   /** `agentModel`: a model the user's agent made (`agent`); `agentFamily`: a family it wrote, whose code runs in the
    *  OVS engine (`agent`); `scenePackage`: an npm package for the project's scenes (`name` is `package 1.2.3`, the exact
    *  version);
-   *  `addon`: a LoRA, ControlNet or IP-Adapter (`addon`); `untried`: an entry of the model collection nobody tried on
-   *  this kind of PC; otherwise a Hugging Face install. */
-  kind?: 'untried' | 'hf' | 'agentModel' | 'agentFamily' | 'scenePackage' | 'addon'
+   *  `addon`: a LoRA, ControlNet or IP-Adapter (`addon`); otherwise a Hugging Face install. */
+  kind?: 'hf' | 'agentModel' | 'agentFamily' | 'scenePackage' | 'addon'
   /** `hf` of a repository OVS makes a family of: the version the agent asked for (none: the one this PC takes). */
   version?: string
   agent?: AgentModelRequest
@@ -1086,7 +1085,8 @@ export function createStudioStore(api: Api): UseBoundStore<StoreApi<StudioState>
             const jobs = get().jobs
             const at = jobs.findIndex((j) => j.id === e.job.id)
             // Said once, when it ends.
-            const gone = e.job.state === 'done' && jobs[at]?.state !== 'done' ? takenOff(e.job.result, MESSAGES[get().lang]) : null
+            const m = MESSAGES[get().lang]
+            const gone = e.job.state === 'done' && jobs[at]?.state !== 'done' ? (testWorked(e.job, m) ?? takenOff(e.job.result, m)) : null
             set({ jobs: at >= 0 ? jobs.map((j, k) => (k === at ? e.job : j)) : [...jobs, e.job], ...(gone ? { toast: gone, toastAbout: null } : {}) })
             return
           }

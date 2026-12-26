@@ -93,6 +93,9 @@ pub struct Card {
     /// The error of the one small run OVS gave a family it made from a Hugging Face repository right after installing
     /// it, when it failed (the model stays installed).
     pub trial_error: Option<String>,
+    /// Installed, never seen working on this kind of PC, and OVS can try it once ([`super::trial::start`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_try: bool,
     /// An agent-made model: `working`, or `notWorkingYet` (no version has worked: Remove clears it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_state: Option<&'static str>,
@@ -118,8 +121,7 @@ pub struct Approval {
     /// `hf` (a Hugging Face model OVS has a runner for or makes a family of), `agentModel` (one the user's agent made:
     /// `agent`), `agentFamily` (a family the user's agent wrote, whose code runs in the OVS engine: `agent`),
     /// `scenePackage` (an npm package for the project's scenes: `repo` is its name, `revision` the exact npm spec) or `addon`
-    /// (a LoRA, ControlNet or IP-Adapter: `addon`), or `untried` (an entry of the collection nobody tried on this kind of
-    /// PC: `repo` is its id).
+    /// (a LoRA, ControlNet or IP-Adapter: `addon`).
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<super::agent::AgentRequest>,
@@ -233,51 +235,6 @@ fn ask_user(m: &Models, asked: Asked, revision: &str, actor: &Actor) -> ApiError
         new,
         format!(
             "OVS has not verified {repo}, so it asked the user to allow the install in the studio. Tell the user, and check list_models later: it appears there once they said yes."
-        ),
-    )
-}
-
-/// Asks the user about an entry of the collection that nobody tried on this kind of PC (one request per model) and
-/// answers the agent.
-pub(crate) fn request_untried(m: &Models, r: &Recipe, actor: &Actor) -> ApiError {
-    let kind = super::collection::UNTRIED;
-    let download = download::now(m, r);
-    let version = r.entry.build.as_ref().and_then(|b| b.version.clone());
-    let (id, new) = {
-        let mut list = m.approvals.lock().unwrap();
-        // Another version of it asked for now is what the user answers.
-        list.retain(|a| a.kind != kind || a.repo != r.id || a.version == version);
-        let there = list.iter().find(|a| a.kind == kind && a.repo == r.id);
-        if let Some(a) = there {
-            (a.id.clone(), false)
-        } else {
-            let id = crate::jobs::random_uuid();
-            list.push(Approval {
-                id: id.clone(),
-                kind: kind.into(),
-                agent: None,
-                repo: r.id.clone(),
-                name: r.name.clone(),
-                size_gb: download.gb,
-                more: download.more,
-                remote_code: false,
-                revision: String::new(),
-                version,
-                client: actor.name.clone(),
-                at: crate::jobs::now_ms(),
-                project: None,
-                addon: None,
-                package: None,
-            });
-            (id, true)
-        }
-    };
-    super::allowed::asked(
-        id,
-        new,
-        format!(
-            "Nobody has tried {} on this kind of PC yet, so OVS asked the user to allow the install in the studio. Tell the user that it may not run here, and check list_models later: it appears there once they said yes.",
-            r.name
         ),
     )
 }
@@ -408,11 +365,6 @@ pub async fn decide_approval(
     announce_approvals(&m, svc);
     if !approve {
         return Ok(None);
-    }
-    if a.kind == super::collection::UNTRIED {
-        return super::collection::approved(m.clone(), svc, &a.repo, a.version.as_deref())
-            .await
-            .map(Some);
     }
     if let Some(ask) = &a.addon {
         return super::addon_install::approved(m.clone(), svc, ask, &a.repo, &a.revision)
@@ -558,12 +510,16 @@ pub async fn check_install(m: &Models, r: &Recipe, actor: &Actor) -> ApiResult<(
 
 /// The error a try after the install recorded in the install marker (`smoke` for a runner's, `trial` for a family's),
 /// if it failed.
-fn failed_try(m: &Models, id: &str, key: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(m.paths.marker(id)).ok()?).ok()?;
-    v[key]
-        .as_str()?
+pub(super) fn failed_try(m: &Models, id: &str, key: &str) -> Option<String> {
+    marker_field(m, id, key)?
         .strip_prefix("failed: ")
         .map(str::to_string)
+}
+
+/// What the install marker of `id` says under `key`.
+pub(super) fn marker_field(m: &Models, id: &str, key: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(m.paths.marker(id)).ok()?).ok()?;
+    v[key].as_str().map(str::to_string)
 }
 
 pub(crate) fn set_marker_field(m: &Models, id: &str, key: &str, value: Value) {
@@ -777,6 +733,7 @@ pub(crate) fn recipe_card_with(
         variants: family.map(|f| super::variants::install_plan(&f, sys, prefs).picks),
         smoke_error: failed_try(m, &r.id, "smoke"),
         trial_error: failed_try(m, &r.id, "trial"),
+        can_try: super::trial::can(m, r),
         agent_state: (source == Source::Agent).then_some("working"),
         agent_error: (source == Source::Agent)
             .then(|| match super::agent::state(&m.paths, &r.id) {
@@ -898,6 +855,7 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
         variants: None,
         smoke_error: None,
         trial_error: None,
+        can_try: false,
         agent_state: None,
         agent_error: None,
         note: None,

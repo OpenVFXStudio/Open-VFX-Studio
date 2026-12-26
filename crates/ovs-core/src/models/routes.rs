@@ -18,6 +18,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/models/engine", get(engine_status))
         .route("/api/models/engine/free", post(engine_free))
         .route("/api/models/{id}/install", post(install_model))
+        .route("/api/models/{id}/try", post(try_model))
         .route("/api/models/{id}/runs", get(runs_here))
         .route("/api/models/{id}/guide", axum::routing::put(set_guide))
         .route("/api/models/{id}", axum::routing::delete(remove_model))
@@ -536,7 +537,7 @@ async fn runs_here(State(app): State<AppState>, Path(id): Path<String>) -> J {
 async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
-    let (update, untried) = (f.opt_bool("update")?, f.opt_bool("untried")?);
+    let update = f.opt_bool("update")?;
     let version = f.opt_str("version")?;
     let m = app.models.clone();
     if update == Some(true) {
@@ -553,11 +554,17 @@ async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body
         None => r,
     };
     let checked = match super::store::check_install(&m, &r, &actor).await {
-        Ok(()) => super::collection::check_install(&m, &r, &actor, untried == Some(true)),
+        Ok(()) => super::collection::check_install(&m, &r),
         no => no,
     };
     let done = checked.map(|()| super::collection::start_install(m, &app.svc, r));
     Ok(Json(json!(or_ask(&app, done).await?)))
+}
+
+/// Tries an installed model once, small ([`super::trial::start`]): the job.
+async fn try_model(State(app): State<AppState>, Path(id): Path<String>) -> J {
+    let job = super::trial::start(app.models.clone(), &app.svc, &id).await?;
+    Ok(Json(json!(job)))
 }
 
 async fn remove_model(State(app): State<AppState>, Path(id): Path<String>) -> J {

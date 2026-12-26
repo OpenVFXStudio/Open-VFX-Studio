@@ -774,10 +774,8 @@ async fn find_models_says_what_is_known_of_a_collection_entry() {
             {"id": "2-bit", "vramGb": 15, "sizeGb": 12, "fits": true, "limits": "Rare voices are less exact."},
         ])
     );
-    assert!(
-        models[1]["tried"].as_str().unwrap().starts_with("not yet"),
-        "{v}"
-    );
+    // Nobody ran it on such a PC: nothing to warn the user of, it is tried after the install.
+    assert!(models[1]["tried"].is_null(), "{v}");
     assert_eq!(models[2]["why"], "It needs CUDA.");
     assert!(
         v["collection"].as_str().unwrap().contains("newer OVS"),

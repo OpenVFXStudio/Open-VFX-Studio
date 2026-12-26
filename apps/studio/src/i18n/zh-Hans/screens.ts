@@ -775,6 +775,7 @@ export const screens: Pick<Messages, Screens> = {
       'install-scene-package': (s) => `安装软件包：${s}`,
       'install-addon': (s) => `安装附加组件：${s}`,
       'agent-model': (s) => `适配模型：${s}`,
+      'try-model': (s) => `测试：${s}`,
       render: (s) => `导出：${s}`,
       generate: (s) => `生成：${s}`,
       pipeline: (s) => `流水线：${s}`,

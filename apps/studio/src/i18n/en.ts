@@ -2180,6 +2180,7 @@ export const en = {
       'install-scene-package': (s: string) => `Install package ${s}`,
       'install-addon': (s: string) => `Install add-on ${s}`,
       'agent-model': (s: string) => `Make ${s} work`,
+      'try-model': (s: string) => `Test ${s}`,
       render: (s: string) => `Export ${s}`,
       generate: (s: string) => `Generate: ${s}`,
       pipeline: (s: string) => `Pipeline: ${s}`,

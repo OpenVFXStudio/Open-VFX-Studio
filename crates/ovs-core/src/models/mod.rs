@@ -270,6 +270,14 @@ pub struct ModelStatus {
     /// An agent-made model whose adapter loads a decoder in half precision: what to change ([`agent::note_of`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Of an installed entry of the collection with code of its own: that file, for an agent asked to mend it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter_file: Option<String>,
+    /// Never seen working on this kind of PC, and what its test said, if it failed ([`trial::start`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_try: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial_error: Option<String>,
     /// A family model: which kinds of add-on it takes and for which base models (`addons.lora` and so on).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub addons: Option<addons::AddonSupport>,
@@ -841,6 +849,11 @@ impl Models {
                         .then(|| agent::next_error(&self.paths, &r.id))
                         .flatten(),
                     note: agent::note_of(&r),
+                    adapter_file: (installed && builds::own_env(&r))
+                        .then(|| r.dir.join(builds::adapter_file(&r)))
+                        .map(|p| p.to_string_lossy().into_owned()),
+                    can_try: trial::can(self, &r),
+                    trial_error: store::failed_try(self, &r.id, "trial"),
                     addons: r
                         .family
                         .as_deref()
@@ -873,6 +886,9 @@ impl Models {
                         agent_state: Some("notWorkingYet"),
                         agent_error: error,
                         note: agent::note_of(&r),
+                        adapter_file: None,
+                        can_try: false,
+                        trial_error: None,
                         addons: None,
                         control_detector: false,
                         label: crate::licence::recipe_label(&r),

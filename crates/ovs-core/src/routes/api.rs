@@ -141,11 +141,12 @@ async fn project_open(State(app): State<AppState>, Body(b): Body) -> J {
 
 /// Jobs that are not the open project's: they go on whatever is open (model, add-on and scene-package installs,
 /// the models moving to another folder, and the agent making a model work). Every other kind reads or writes the project.
-const APP_WIDE_JOBS: [&str; 5] = [
+const APP_WIDE_JOBS: [&str; 6] = [
     "install-model",
     "install-addon",
     "install-scene-package",
     "agent-model",
+    crate::models::trial::KIND,
     crate::models::folder_routes::KIND,
 ];
 

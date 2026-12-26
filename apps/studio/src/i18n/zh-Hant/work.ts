@@ -489,6 +489,7 @@ export const work: Pick<
       'install-scene-package': (s) => `安裝套件 ${s}`,
       'install-addon': (s) => `安裝附加元件 ${s}`,
       'agent-model': (s) => `讓 ${s} 能夠運作`,
+      'try-model': (s) => `測試：${s}`,
       render: (s) => `匯出 ${s}`,
       generate: (s) => `生成：${s}`,
       pipeline: (s) => `管線：${s}`,

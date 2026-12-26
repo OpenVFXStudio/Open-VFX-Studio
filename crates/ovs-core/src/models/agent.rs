@@ -832,52 +832,7 @@ pub fn install_and_try(m: Arc<Models>, svc: &ProjectService, id: &str) -> Job {
                 let out = r.dir.join("try");
                 let _ = std::fs::remove_dir_all(&out);
                 std::fs::create_dir_all(&out).map_err(JobError::failed)?;
-                // A model for one of OVS's own tools is tried on what OVS gives it, and held to what the tool needs.
-                if super::contract::is_ours(&r) {
-                    return super::contract::try_out(&m, &ctx, &r, &out).await;
-                }
-                let job = super::generate::engine_job(&r, &example, &out);
-                let python = super::install::python_for(&m, &r);
-                let result = super::install::gpu_step(
-                    &m,
-                    &ctx,
-                    &r,
-                    |runs| super::install::engine_spec_with(&m, &python, "generate", runs),
-                    Some(job.to_string()),
-                    (0.99, 1.0),
-                )
-                .await?
-                .ok_or_else(|| JobError::failed("the try finished without a result"))?;
-                let kind = result["kind"].as_str().unwrap_or_default().to_string();
-                if kind != r.output {
-                    return Err(JobError::failed(format!(
-                        "the adapter returned {kind:?}, but the recipe says it makes {:?}",
-                        r.output
-                    )));
-                }
-                if kind == "captions" {
-                    let n = result["segments"].as_array().map_or(0, Vec::len);
-                    if n == 0 {
-                        return Err(JobError::failed("the try made no captions"));
-                    }
-                    return Ok(json!({ "kind": "captions", "segments": n }));
-                }
-                let mut files: Vec<PathBuf> = Vec::new();
-                for f in result["files"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                {
-                    let p = out.join(f);
-                    if !p.is_file() || !super::inside(&out, &p) {
-                        return Err(JobError::failed(format!(
-                            "{f}: the adapter must write its files into out and return their names"
-                        )));
-                    }
-                    files.push(p);
-                }
-                judge(&kind, &files).await.map_err(JobError::failed)
+                super::trial::once(&m, &ctx, &r, &example, &out, (0.99, 1.0)).await
             }
             .await;
             match tried {

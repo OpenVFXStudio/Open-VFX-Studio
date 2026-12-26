@@ -464,6 +464,7 @@ export const agent: Agent = {
       'install-scene-package': (x) => `Paket installieren: ${x}`,
       'install-addon': (x) => `Add-on installieren: ${x}`,
       'agent-model': (x) => `Zum Laufen bringen: ${x}`,
+      'try-model': (x) => `Testen: ${x}`,
       render: (x) => `Exportieren: ${x}`,
       generate: (x) => `Generieren: ${x}`,
       pipeline: (x) => `Pipeline: ${x}`,

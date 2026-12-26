@@ -2048,6 +2048,7 @@ export const fr: Messages = {
       'install-scene-package': (s: string) => `Installation du paquet : ${s}`,
       'install-addon': (s: string) => `Installation de l’extension : ${s}`,
       'agent-model': (s: string) => `Mise en route : ${s}`,
+      'try-model': (s: string) => `Test : ${s}`,
       render: (s: string) => `Export : ${s}`,
       generate: (s: string) => `Génération : ${s}`,
       pipeline: (s: string) => `Pipeline : ${s}`,

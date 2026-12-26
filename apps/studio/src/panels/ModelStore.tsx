@@ -26,7 +26,8 @@ import { Skeleton } from '../ui/Skeleton'
 import { modelSummary } from '../cardWords'
 import { Refusal } from './AccountSettings'
 import { AddonStore, type AddonKind } from './AddonStore'
-import { EntryDetails, EntryLines, ListDate, ListNote, unproven, untried, UntriedAsk, type CollectionList, type Entry } from './Collection'
+import { fixModel, testModel } from './FirstTry'
+import { EntryDetails, EntryLines, ListDate, ListNote, unproven, untried, type CollectionList, type Entry } from './Collection'
 import { openSettings } from './SettingsDialog'
 import { EmptyState } from './EmptyState'
 import { Ask, Over } from '../ui/Ask'
@@ -80,6 +81,8 @@ export type StoreCard = {
   smokeError?: string | null
   /** The error of the one small run OVS gave a family it made from a Hugging Face repository (it stays installed). */
   trialError?: string | null
+  /** Installed and never seen working on this kind of PC: it can be tested. */
+  canTry?: boolean
   /** A model the user's agent made: `working`, or `notWorkingYet` (no version has worked; Remove clears it). */
   agentState?: 'working' | 'notWorkingYet'
   /** The last try's error of the version being made. */
@@ -392,6 +395,7 @@ type CardProps = {
   /** Takes the newer version of an entry of the collection. */
   onUpdate: (c: StoreCard) => void
   onAskAgent: (c: StoreCard) => void
+  onFix: (c: StoreCard) => void
   /** Asks the agent to update an agent-made model written by older model rules. */
   onUpdateRules: (c: StoreCard) => void
 }
@@ -405,7 +409,7 @@ function TryError({ text, say }: { text: string; say: (why: string | null) => st
   )
 }
 
-function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onUpdate, onAskAgent, onUpdateRules }: CardProps) {
+function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onUpdate, onAskAgent, onFix, onUpdateRules }: CardProps) {
   const m = useT()
   const lang = useStudio((s) => s.lang)
   const summary = modelSummary(c, lang)
@@ -413,6 +417,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
   const [details, setDetails] = useState(false)
   const jobs = useStudio((s) => s.jobs)
   const job = installJob(jobs, c)
+  const testing = jobs.some((j) => j.kind === 'try-model' && j.subject === c.name && (j.state === 'queued' || j.state === 'running'))
   const el = useRef<HTMLLIElement>(null)
   const repo = inspectable(c) ? c.repo : null
   // Judged from the repository once it comes into view (or at once where nothing tells what is in view).
@@ -593,6 +598,16 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
                 {m.collection.update}
               </button>
             )}
+            {c.trialError && (
+              <button type="button" onClick={() => onFix(c)}>
+                {m.collection.fix}
+              </button>
+            )}
+            {c.canTry && (
+              <button type="button" disabled={testing} onClick={() => void testModel(c.id, m)}>
+                {m.collection.test}
+              </button>
+            )}
             <button type="button" onClick={() => onRemove(c)}>
               {m.modelStore.remove}
             </button>
@@ -647,7 +662,6 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   const [fresh, setFresh] = useState(true)
   const [confirm, setConfirm] = useState<StoreCard | null>(null)
   // The version of its weights the question is about, when it is not the one this PC takes.
-  const [asked, setAsked] = useState<string>()
   const [tick, setTick] = useState(0)
   const [refused, setRefused] = useState<Record<string, Refused>>({})
   // Failed jobs refused for want of the account, hidden once it is connected (the store keeps the list).
@@ -674,7 +688,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   // The collection may have thousands: drawn a part at a time.
   const [drawn, setDrawn] = useState(DRAWN)
   const lastQs = useRef('')
-  const ended = useStudio((s) => s.jobs.filter((j) => j.kind === 'install-model' && (j.state === 'done' || j.state === 'failed')).length) + useFolderChanges()
+  const ended = useStudio((s) => s.jobs.filter((j) => (j.kind === 'install-model' || j.kind === 'try-model') && (j.state === 'done' || j.state === 'failed')).length) + useFolderChanges()
   const ref = useRef<HTMLDivElement>(null)
   // Another section is another list: its skeleton shows, not the last section's cards.
   const shownSection = useRef(section.id)
@@ -768,8 +782,8 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     return () => clearTimeout(again)
   }, [listComing, data])
 
-  /** `collection`: what the person said of an entry of the collection (install it untried, take its update). */
-  const startInstall = (c: StoreCard, allowCode: boolean, version?: string, collection: { untried?: true; update?: true; version?: string } = version ? { version } : {}) => {
+  /** `collection`: what the person said of an entry of the collection (another version of it, take its update). */
+  const startInstall = (c: StoreCard, allowCode: boolean, version?: string, collection: { update?: true; version?: string } = version ? { version } : {}) => {
     const req =
       c.source === 'huggingface' && c.repo
         ? api.post<Job>('/api/models/hf/install', { repo: c.repo, ...(version ? { version } : {}), ...(allowCode ? { allowCode: true } : {}), actor: HUMAN })
@@ -817,14 +831,16 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
       // Also after a refusal: that may have told OVS that it is too old for the new list.
       .finally(() => setTick((n) => n + 1))
   const install = (c: StoreCard, version?: string) => {
-    const one = c.collection?.build?.versions?.find((v) => v.id === version)
-    if (!((c.remoteCode && c.source === 'huggingface' && !version) || (one ? one.untried : untried(c.collection)))) return startInstall(c, false, version)
-    setAsked(one?.id)
-    setConfirm(c)
+    if (c.remoteCode && c.source === 'huggingface' && !version) setConfirm(c)
+    else startInstall(c, false, version)
   }
   // The agent window opens over the studio, not over this dialog: the library closes.
   const askAgent = (c: StoreCard) => {
     useStudio.getState().askAgent(m.modelStore.askAgentText(c.repo ?? c.name))
+    onClose()
+  }
+  const fix = (c: StoreCard) => {
+    fixModel(c.name, c.trialError ?? '', m)
     onClose()
   }
   // A model written by older model rules: the agent updates its family for the newer rules.
@@ -967,6 +983,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                     onRemove={remove}
                     onUpdate={(x) => startInstall(x, false, undefined, { update: true })}
                     onAskAgent={askAgent}
+                    onFix={fix}
                     onUpdateRules={updateRules}
                   />
                 ))}
@@ -987,16 +1004,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
           </button>
         </div>
         <Over>
-          {confirm && (asked || untried(confirm.collection) ? (
-            <UntriedAsk
-              name={confirm.name}
-              onInstall={() => {
-                startInstall(confirm, false, undefined, { untried: true, ...(asked && { version: asked }) })
-                setConfirm(null)
-              }}
-              onCancel={() => setConfirm(null)}
-            />
-          ) : (
+          {confirm && (
             <Ask title={m.modelStore.confirmTitle} onClose={() => setConfirm(null)}>
               <p>{m.modelStore.confirmBody(confirm.repo ?? confirm.name)}</p>
               <div className="confirm-actions">
@@ -1015,7 +1023,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                 </button>
               </div>
             </Ask>
-          ))}
+          )}
         </Over>
       </div>
     </Backdrop>

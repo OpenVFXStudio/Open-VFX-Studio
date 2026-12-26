@@ -36,11 +36,10 @@ describe('the words for the computer', () => {
     expect(asked).toContain('my PC model runs its own Python code on this Mac')
   })
 
-  it('leave no PC in any language but where another computer is meant', () => {
-    expect(forComputer(MESSAGES.en, true).collection.elsewhere).toBe(MESSAGES.en.collection.elsewhere)
+  it('leave no PC in any language', () => {
     for (const l of Object.keys(MESSAGES) as Lang[]) {
       const left = strings(forComputer(MESSAGES[l], true)).filter(([, s]) => /\bPC\b/.test(s))
-      expect(left.filter(([p]) => !p.endsWith('.elsewhere')), l).toEqual([])
+      expect(left, l).toEqual([])
     }
   })
 })

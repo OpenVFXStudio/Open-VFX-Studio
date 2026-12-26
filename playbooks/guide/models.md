@@ -165,8 +165,12 @@ out which one this card holds (`version`). Say that one to the user with its dow
 once, and install it: "Your card has 16 GB, so I suggest the 2-bit version, 13 GB to download. Shall I install it?" Do not
 work the sizes out yourself, and do not offer one that does not fit. When none fits (`tooBig`), say so and name another
 model for the same job that does. A run that was out of graphics memory says which smaller version helps: offer it
-(`install_model(id, version)` puts it in the place of the one there). One that is `not yet` tried on this kind of PC is made for it but has never run on one: tell the user
-so, and they say yes in the studio. Write one yourself only when none there does the job or runs here:
+(`install_model(id, version)` puts it in the place of the one there). **`canTry`** in the install's
+result: it is made for this kind of PC, but nobody ran it on one yet. Do not warn the user; make something short with it before
+the work that counts (they may also press Test in the studio). **When it fails, mend it:** `inspect_model({model})` gives the
+error of its test (`trialError`) and its code (`adapterFile`: read it, never change it, OVS checks that file). Find the cause,
+then bring in a mended copy with `write_model` (the recipe's files, packages and inputs, your adapter, an id of its own), which
+OVS tries at once. When the model cannot run here at all, say why and name another. Write one yourself only when none there does the job or runs here:
 1. Find a model on Hugging Face (`find_models(query)`) and read its official documentation (the model card, the
    repository README): its licence, how to use it, its recommended settings, how to prompt it, every repository file
    it loads and every Python package it needs. A gated model (Hugging Face asks for an account and for accepting its terms) works only from its official repository and once the user has connected their account: see "Gated models" below.

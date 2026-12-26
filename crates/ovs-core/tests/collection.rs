@@ -353,9 +353,9 @@ async fn a_pc_gets_the_version_its_card_holds_or_the_one_asked_for() {
     assert_eq!(marker()["version"], "2-bit");
 }
 
-/// The user's yes is to the version the agent asked for.
+/// A version nobody ran on this system installs like any other.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_untried_version_installs_as_it_was_asked_for() {
+async fn a_version_nobody_ran_here_installs_as_it_was_asked_for() {
     let (s, site) = start().await;
     let mut e = in_sizes("a");
     let mut r: Value = serde_json::from_str(&e[0].1).unwrap();
@@ -367,25 +367,7 @@ async fn an_untried_version_installs_as_it_was_asked_for() {
     site.publish("20", &[e], json!({}));
     refresh(&s).await.unwrap();
     let agent = json!({"actor": {"kind": "agent", "name": "Agent"}, "version": "2-bit"});
-    assert_eq!(
-        install(&s, "ovs.speaker", agent).await["error"]["code"],
-        "NeedsApproval"
-    );
-    let asked = s
-        .core
-        .api("GET", "/api/models/approvals", None)
-        .await
-        .json();
-    let a = &asked["approvals"][0];
-    assert_eq!(a["version"], "2-bit", "{asked}");
-    assert_eq!(a["sizeGb"].as_f64().unwrap().round(), 12.0);
-    let path = format!("/api/models/approvals/{}", a["id"].as_str().unwrap());
-    let yes = s
-        .core
-        .api("POST", &path, Some(json!({"approve": true})))
-        .await
-        .json();
-    let done = job_done(&s.core, yes["id"].as_str().unwrap()).await;
+    let done = install(&s, "ovs.speaker", agent).await;
     assert_eq!(done["state"], "done", "{done}");
     let marker = std::fs::read(s.models.paths.marker("ovs.speaker")).unwrap();
     assert_eq!(
@@ -481,59 +463,94 @@ async fn an_install_takes_only_files_a_signed_list_names() {
     assert_eq!(std::fs::read_to_string(adapter).unwrap(), "three");
 }
 
+/// An entry whose first try OVS can run: it needs nothing but words.
+fn speaker(over: Value) -> Vec<(&'static str, String)> {
+    let mut r = json!({"capabilities": ["text-to-speech"], "job": null, "inputs": [{"id": "text", "type": "text", "label": "Text", "required": true}]});
+    for (k, v) in over.as_object().unwrap() {
+        r[k] = v.clone();
+    }
+    entry("speaker", r)
+}
+
+async fn try_it(s: &Setup, id: &str) -> Value {
+    let r = s
+        .core
+        .api("POST", &format!("/api/models/{id}/try"), Some(json!({})))
+        .await;
+    if r.status != 200 {
+        return r.json();
+    }
+    job_done(&s.core, r.json()["id"].as_str().unwrap()).await
+}
+
+/// Nobody ran it on this kind of PC: it installs without a question, for the user and for an agent, and can be tried
+/// after. What the try said stays until another install.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_untried_entry_installs_at_once_when_the_user_lets_agents_install() {
+async fn one_nobody_ran_here_installs_at_once_and_can_be_tried_after() {
     let (s, site) = start().await;
-    site.publish("20", &[entry("cleaner", not_tried())], json!({}));
+    site.publish("20", &[speaker(not_tried())], json!({}));
     refresh(&s).await.unwrap();
-    crate::common::let_agents_install(&s.core).await;
     let agent = json!({"actor": {"kind": "agent", "name": "Agent"}});
-    let job = install(&s, "ovs.cleaner", agent).await;
-    assert!(job["error"].is_null() && job["id"].is_string(), "{job}");
+    for who in [json!({}), agent] {
+        let done = install(&s, "ovs.speaker", who).await;
+        assert_eq!(done["state"], "done", "{done}");
+        assert_eq!(done["result"]["canTry"], true, "{done}");
+        assert_eq!(card(&s, "ovs.speaker").await.unwrap()["canTry"], true);
+        remove(&s, "ovs.speaker").await;
+    }
+    install(&s, "ovs.speaker", json!({})).await;
+    s.engine.makes(None);
+    let no = try_it(&s, "ovs.speaker").await;
+    assert_eq!(no["state"], "failed", "{no}");
+    assert!(no["error"].as_str().unwrap().contains("captions"), "{no}");
+    let c = card(&s, "ovs.speaker").await.unwrap();
+    assert_eq!(c["trialError"], no["error"], "{c}");
+    assert_eq!(c["canTry"], true, "it may be tried again");
+    // An agent asked to mend it finds what it said and its code.
+    let all = s.core.api("GET", "/api/models", None).await.json();
+    let mine = all["models"].as_array().unwrap().iter();
+    let mine = mine.clone().find(|m| m["id"] == "ovs.speaker").unwrap();
+    assert_eq!(
+        (&mine["trialError"], &mine["canTry"]),
+        (&no["error"], &json!(true))
+    );
+    let code = std::fs::read_to_string(mine["adapterFile"].as_str().unwrap()).unwrap();
+    assert!(code.starts_with("def generate"), "{code}");
+    // It was given words to say.
+    let sent = calls(&s, "generate").pop().unwrap();
+    assert!(sent.contains("\"inputs\":{\"text\":\""), "{sent}");
+    s.engine.makes(Some(("audio", crate::common::a_sound())));
+    let yes = try_it(&s, "ovs.speaker").await;
+    assert_eq!(yes["state"], "done", "{yes}");
+    let c = card(&s, "ovs.speaker").await.unwrap();
+    assert!(c["trialError"].is_null() && c["canTry"].is_null(), "{c}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_untried_entry_installs_only_when_the_user_says_so() {
+async fn only_what_ovs_can_try_is_offered_a_try() {
     let (s, site) = start().await;
-    site.publish("20", &[entry("cleaner", not_tried())], json!({}));
+    // One that ran on such a PC; one that wants a file OVS has nothing fair for.
+    let picture = json!({"capabilities": ["pose-whole-body"], "output": "pose", "builds": not_tried()["builds"],
+        "inputs": [{"id": "source", "type": "asset", "label": "Picture", "required": true, "accepts": ["image"]}]});
+    let mut poser = speaker(picture);
+    poser[0].1 = poser[0].1.replace("speaker", "poser");
+    site.publish("20", &[speaker(json!({})), poser], json!({}));
     refresh(&s).await.unwrap();
-    let no = install(&s, "ovs.cleaner", json!({})).await;
-    assert_eq!(no["error"]["code"], "NotTried", "{no}");
-    // An agent's request waits for the user, whatever it says.
-    let agent = json!({"actor": {"kind": "agent", "name": "Agent"}, "untried": true});
-    let asked = install(&s, "ovs.cleaner", agent).await;
-    assert_eq!(asked["error"]["code"], "NeedsApproval", "{asked}");
-    assert!(!s.models.installed("ovs.cleaner"));
-    let list = s
-        .core
-        .api("GET", "/api/models/approvals", None)
-        .await
-        .json();
-    let a = &list["approvals"][0];
-    assert_eq!(
-        (a["kind"].as_str(), a["repo"].as_str()),
-        (Some("untried"), Some("ovs.cleaner"))
-    );
-    let yes = s
-        .core
-        .api(
-            "POST",
-            &format!("/api/models/approvals/{}", a["id"].as_str().unwrap()),
-            Some(json!({"approve": true})),
-        )
-        .await;
-    assert_eq!(yes.status, 200, "{}", yes.text());
-    for _ in 0..1500 {
-        if s.models.installed("ovs.cleaner") {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    for id in ["ovs.speaker", "ovs.poser"] {
+        let done = install(&s, id, json!({})).await;
+        assert_eq!(done["state"], "done", "{done}");
+        assert!(done["result"]["canTry"].is_null(), "{done}");
+        assert!(card(&s, id).await.unwrap()["canTry"].is_null());
     }
-    assert!(s.models.installed("ovs.cleaner"));
-    remove(&s, "ovs.cleaner").await;
-    // The user's own yes, in the library.
-    let done = install(&s, "ovs.cleaner", json!({"untried": true})).await;
-    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(
+        try_it(&s, "ovs.poser").await["error"]["code"],
+        "NothingToTry"
+    );
+    remove(&s, "ovs.speaker").await;
+    assert_eq!(
+        try_it(&s, "ovs.speaker").await["error"]["code"],
+        "ModelNotInstalled"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

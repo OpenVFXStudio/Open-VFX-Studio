@@ -141,9 +141,6 @@ pub struct Choice {
     pub disk_gb: f64,
     /// The card holds it.
     pub fits: bool,
-    /// Nobody ran this one on this system.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub untried: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limits: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -281,7 +278,6 @@ pub fn with_build(r: Recipe, key: &str, os: &str, platform: &str, pick: Pick) ->
         vram_gb: v.vram_gb,
         disk_gb: v.disk_gb,
         fits: v.vram_gb <= pick.vram_gb,
-        untried: newest(&v.tried, true).is_none(),
         limits: v.limits.clone(),
         tried: newest(&v.tried, true).or_else(|| newest(&v.tried, false)),
     };
@@ -600,10 +596,6 @@ mod tests {
         assert_eq!(b.limits.as_deref(), Some("English best."));
         let told: Vec<_> = b.versions.iter().map(|v| (v.id.as_str(), v.fits)).collect();
         assert_eq!(told, [("int4", false), ("4-bit", true), ("2-bit", true)]);
-        assert_eq!(
-            b.versions.iter().map(|v| v.untried).collect::<Vec<_>>(),
-            [false, false, true]
-        );
     }
 
     #[test]

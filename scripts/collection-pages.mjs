@@ -67,7 +67,7 @@ the people who made it, on Hugging Face or GitHub.
 2. Or find the model below and give your agent the one sentence on its page.
 3. Nothing here fits? Ask your agent for the model you want. It writes an adapter for it on your PC.
 `,
-    legend: '✓ tried on a real PC (its page says which) · ○ made for it, not tried yet: OVS asks before it installs · CPU: works without the card, slower · – does not run',
+    legend: '✓ tried on a real PC (its page says which) · ○ made for it, not tried yet: OVS offers to test it after the install · CPU: works without the card, slower · – does not run',
     cols: ['Model', 'Licence'],
     jobs: ['For', 'Adapters', ''],
     back: 'All models',
@@ -209,7 +209,7 @@ function page(r) {
     ...Object.keys(CARDS).flatMap((card) => buildsOf(r, card)).map(([k, b]) => stateRow(r, k, b)),
     '',
     ...(sizes.length ? ['It comes in several versions, the best first. OVS takes the first one your card holds; you or your agent can choose another.', ''] : []),
-    ...(untried ? ['*Not tried yet*: it is made for that card, and nobody has written down a run there. OVS says so and asks before it installs. Removing a model takes its files with it.', ''] : []),
+    ...(untried ? ['*Not tried yet*: it is made for that card, and nobody has written down a run there. OVS offers to test it after the install, and your agent can mend one that fails. Removing a model takes its files with it.', ''] : []),
     '## Good to know',
     '',
     esc(r.guide),

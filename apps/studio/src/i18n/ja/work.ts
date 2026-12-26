@@ -459,6 +459,7 @@ export const workJa: Pick<Messages, Part> = {
       'install-scene-package': (s) => `パッケージをインストール: ${s}`,
       'install-addon': (s) => `アドオンをインストール: ${s}`,
       'agent-model': (s) => `モデルを動くようにする: ${s}`,
+      'try-model': (s) => `テスト: ${s}`,
       render: (s) => `書き出し: ${s}`,
       generate: (s) => `生成: ${s}`,
       pipeline: (s) => `パイプライン: ${s}`,

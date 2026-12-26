@@ -1,8 +1,7 @@
-// The public model collection in the library: an entry nobody tried on this kind of PC asks first, one that was taken
-// back or has a newer version says so, and the list says when it needs a newer OVS.
+// The public model collection in the library: an entry nobody tried on this kind of PC installs at once and can be tried
+// after, one that was taken back or has a newer version says so, and the list says when it needs a newer OVS.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { ModelApprovals } from '../src/panels/ModelApprovals'
 import { ModelStore } from '../src/panels/ModelStore'
 import { useStudio } from '../src/store'
 import { ConfirmDialog } from '../src/ui/ConfirmDialog'
@@ -63,7 +62,7 @@ it('shows the versions of its weights with the one this PC takes, and installs a
     { id: 'int4', vramGb: 28, diskGb: 24, fits: false },
     { id: '4-bit', vramGb: 23, diskGb: 20, fits: true },
     { id: '2-bit', vramGb: 15, diskGb: 12, fits: true },
-    { id: '1-bit', vramGb: 9, diskGb: 7, fits: true, untried: true },
+    { id: '1-bit', vramGb: 9, diskGb: 7, fits: true },
   ]
   cards = [card('Speaker', 'installable', { build: { state: 'tried', tried: run, version: '4-bit', versions } })]
   const c = await open('Speaker')
@@ -77,12 +76,6 @@ it('shows the versions of its weights with the one this PC takes, and installs a
   ])
   fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Install' }))
   await waitFor(() => expect(installs()).toEqual([['/api/models/Speaker/install', { version: '2-bit' }]]))
-  // Nobody tried that one here: asked first, about that one.
-  fireEvent.click(within(rows[3]!).getByRole('button', { name: 'Install' }))
-  expect(installs()).toHaveLength(1)
-  const ask = await screen.findByRole('alertdialog', { name: 'Install one nobody has tried here?' })
-  fireEvent.click(within(ask).getByRole('button', { name: 'Install' }))
-  await waitFor(() => expect(installs()[1]).toEqual(['/api/models/Speaker/install', { untried: true, version: '1-bit' }]))
 })
 
 it('says which version is installed, also when the card holds a better one', async () => {
@@ -121,18 +114,32 @@ it('installs a tried entry at once and shows the record of its try under Details
   await waitFor(() => expect(installs()).toEqual([['/api/models/Tried/install', {}]]))
 })
 
-it('asks before it installs one nobody tried here', async () => {
+it('installs one nobody tried here without a question or a warning', async () => {
   const c = await open('Untried')
   expect(within(c).queryByText('Verified')).toBeNull()
-  expect(within(c).getByText('Not tried on this kind of PC yet.')).toBeTruthy()
   fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
   expect(within(c).queryByText('Checked by OVS')).toBeNull()
+  expect(c.textContent).not.toMatch(/not tried|nobody/i)
   fireEvent.click(within(c).getByRole('button', { name: 'Install' }))
-  const ask = await screen.findByRole('alertdialog', { name: 'Install one nobody has tried here?' })
-  expect(installs()).toEqual([])
-  fireEvent.click(within(ask).getByRole('button', { name: 'Install' }))
-  await waitFor(() => expect(installs()).toEqual([['/api/models/Untried/install', { untried: true }]]))
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  await waitFor(() => expect(installs()).toEqual([['/api/models/Untried/install', {}]]))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+})
+
+it('an installed one can be tested, and one that failed goes to the agent', async () => {
+  const askAgent = vi.fn()
+  useStudio.setState({ askAgent })
+  cards = [
+    { ...card('New', 'ready', { build: { state: 'not-tried' } }), canTry: true },
+    { ...card('Broken', 'ready', { build: { state: 'not-tried' } }), canTry: true, trialError: 'no kernel image' },
+  ]
+  const c = await open('New')
+  expect(within(c).queryByRole('button', { name: 'Fix with agent' })).toBeNull()
+  fireEvent.click(within(c).getByRole('button', { name: 'Test' }))
+  await waitFor(() => expect(installs()).toEqual([['/api/models/New/try', {}]]))
+  const b = screen.getByText('Broken').closest('[data-testid=store-card]') as HTMLElement
+  expect(within(b).getByRole('button', { name: 'Test' })).toBeTruthy()
+  fireEvent.click(within(b).getByRole('button', { name: 'Fix with agent' }))
+  expect(askAgent.mock.calls[0]![0]).toMatch(/Broken.*no kernel image/s)
 })
 
 it('offers an update and says that one was taken back', async () => {
@@ -182,12 +189,6 @@ it('offers Refresh only where there is a list, and says in plain words when it c
   await waitFor(() => expect(useStudio.getState().toast).toBe('The list could not be updated. The one here stays.'))
   // What it learned (a newer OVS is needed) shows.
   await waitFor(() => expect(calls.some((c) => c.url.startsWith('/api/models/store'))).toBe(true))
-})
-
-it("an agent's request for an untried one says so", () => {
-  useStudio.setState({ modelApprovals: [{ id: 'a', kind: 'untried', repo: 'ovs.x', name: 'X', sizeGb: 1, remoteCode: false, client: 'Agent', at: 1 }] })
-  render(<ModelApprovals />)
-  expect(screen.getByText(/wants to install X \(1\sGB\)\. Nobody has tried it on this kind of PC yet\./)).toBeTruthy()
 })
 
 it('asks before Remove of an entry with a newer version as for every model', async () => {

@@ -829,3 +829,19 @@ impl Core {
         panic!("nothing landed in {}", dir.display());
     }
 }
+
+/// A second of a tone, as a WAV file.
+pub fn a_sound() -> Vec<u8> {
+    let data: Vec<u8> = (0..8000)
+        .flat_map(|i| (((f64::from(i) * 0.35).sin() * 12000.0) as i16).to_le_bytes())
+        .collect();
+    let mut out = b"RIFF".to_vec();
+    out.extend((36 + data.len() as u32).to_le_bytes());
+    out.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    out.extend(8000u32.to_le_bytes());
+    out.extend(16000u32.to_le_bytes());
+    out.extend(b"\x02\0\x10\0data");
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    out
+}

@@ -64,7 +64,7 @@ pub fn fate(kind: &str) -> Option<Fate> {
         "render" => Fate::GoesOn,
         // The copies stay in the new folder, the models where they were: the move goes on from there.
         "install-model" | "move-models" => Fate::FilesKept,
-        "install-addon" | "install-scene-package" | "agent-model" => Fate::StartsOver,
+        "install-addon" | "install-scene-package" | "agent-model" | "try-model" => Fate::StartsOver,
         "chain" => Fate::RestNotMade,
         _ => Fate::Lost,
     })

@@ -2042,6 +2042,7 @@ export const ko: Messages = {
       'install-scene-package': (s: string) => `패키지 설치: ${s}`,
       'install-addon': (s: string) => `애드온 설치: ${s}`,
       'agent-model': (s: string) => `${s} 작동시키기`,
+      'try-model': (s: string) => `테스트: ${s}`,
       render: (s: string) => `내보내기: ${s}`,
       generate: (s: string) => `생성: ${s}`,
       pipeline: (s: string) => `파이프라인: ${s}`,
