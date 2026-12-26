@@ -111,22 +111,28 @@ def screen_first() -> None:
 
 
 OLD_ENCODER = "libopenh264"
+# In the order of crates/ovs-media/src/encoders.rs; mpeg4 works everywhere.
+_H264 = (
+    ("-c:v", "h264_videotoolbox"),
+    ("-c:v", "h264_nvenc"),
+    ("-c:v", "h264_qsv"),
+    ("-c:v", "h264_amf"),
+    ("-c:v", "h264_mf"),
+    ("-c:v", "mpeg4"),
+)
 _encoder: list[str] = []
 
 
 def _h264() -> str:
-    """The H.264 encoder that works here, tried once (the order of crates/ovs-media/src/encoders.rs); the old one's name
-    when none does, so that ffmpeg says what is wrong."""
+    """The H.264 encoder that works here, tried once."""
     if not _encoder:
         flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
         sample = ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=256x256", "-frames:v", "1"]
-        for name in ("h264_videotoolbox", "h264_nvenc", "h264_qsv", "h264_amf", "h264_mf"):
-            done = subprocess.run([ffmpeg(), *sample, "-c:v", name, "-f", "null", "-"], capture_output=True, check=False, creationflags=flags)
+        for codec in _H264:
+            done = subprocess.run([ffmpeg(), *sample, *codec, "-f", "null", "-"], capture_output=True, check=False, creationflags=flags)
             if done.returncode == 0:
-                _encoder.append(name)
                 break
-        else:
-            _encoder.append(OLD_ENCODER)
+        _encoder.append(codec[1])
     return _encoder[0]
 
 

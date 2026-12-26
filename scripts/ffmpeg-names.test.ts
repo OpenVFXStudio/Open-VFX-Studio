@@ -14,8 +14,8 @@ describe('what Python asks ffmpeg for', () => {
   // The collection's adapters are looked at where it is checked and signed: checkEntry in collection.mjs.
   it.each([...python('engine/ovs_engine'), ...python('recipes')])('%s asks for nothing OVS\'s own build lacks', (file) => {
     // The encoders of the cards are tried one after the other, with mpeg4 last.
-    const tries = file.endsWith('/generic.py') ? ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf', 'libopenh264'] : []
-    if (tries.length) expect([...namedIn(read(file)).encoder].at(-1)).toBe('mpeg4')
+    const tries = /\/(generic|util)\.py$/.test(file) ? ['h264_videotoolbox', 'h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf', 'libopenh264'] : []
+    if (tries.length) expect([...namedIn(read(file)).encoder].filter((e) => tries.includes(e) || e === 'mpeg4').at(-1)).toBe('mpeg4')
     expect(lacking(read(file), { tries })).toEqual([])
   })
 
