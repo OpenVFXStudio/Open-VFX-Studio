@@ -3302,6 +3302,11 @@ async fn a_new_environment_gets_fixed_versions_with_hashes() {
             set.contains(&("UV_NO_CONFIG".into(), "1".into())),
             "{a:?} {set:?}"
         );
+        // Each repository keeps its own files: OVS measures, checks, moves and deletes them there.
+        assert!(
+            set.contains(&("HF_HUB_DISABLE_SHARED_BLOBS".into(), "1".into())),
+            "{a:?} {set:?}"
+        );
     }
 }
 

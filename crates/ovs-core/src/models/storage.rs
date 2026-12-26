@@ -9,7 +9,7 @@
 //! last ones shown meanwhile.
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -572,5 +572,39 @@ pub fn clear_left(m: &Models, id: &str, python: bool) -> ApiResult<()> {
     if !folders(&root).contains(&name) {
         return Err(not_left());
     }
-    std::fs::remove_dir_all(root.join(&name)).map_err(|e| ApiError::internal(format!("{id}: {e}")))
+    remove_repo(&root.join(&name)).map_err(|e| ApiError::internal(format!("{id}: {e}")))
+}
+
+/// Deletes the folder `dir` of a repository in the Hugging Face cache, and the files it has in the store beside the
+/// repositories (`hub/blobs/<2 letters>/<hash>`, with `<hash>.refs` beside it), which OVS 0.2.0 let the library fill.
+/// What another repository has a link to stays.
+pub(super) fn remove_repo(dir: &Path) -> std::io::Result<()> {
+    let hub = dir.parent().unwrap_or(dir);
+    let store = hub.join("blobs").canonicalize().ok();
+    let stored = |repo: &Path| -> Vec<PathBuf> {
+        let Some(store) = &store else {
+            return Vec::new();
+        };
+        let entries = std::fs::read_dir(repo.join("blobs"));
+        let links = entries.into_iter().flatten().flatten();
+        links
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_symlink()))
+            .filter_map(|e| e.path().canonicalize().ok())
+            .filter(|to| to.starts_with(store) && to.is_file())
+            .collect()
+    };
+    let gone = stored(dir);
+    std::fs::remove_dir_all(dir)?;
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let used: BTreeSet<PathBuf> = folders(hub)
+        .iter()
+        .flat_map(|repo| stored(&hub.join(repo)))
+        .collect();
+    for file in gone.iter().filter(|f| !used.contains(*f)) {
+        let _ = std::fs::remove_file(file);
+        let _ = std::fs::remove_file(file.with_extension("refs"));
+    }
+    Ok(())
 }

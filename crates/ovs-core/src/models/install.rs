@@ -1629,7 +1629,7 @@ pub(crate) fn drop_unused(m: &Models, r: &Recipe, repos: Vec<String>) {
             None => (l.hf, m.paths.repo_dir(&repo)),
         };
         if super::inside(&root, &dir) {
-            let _ = std::fs::remove_dir_all(&dir);
+            let _ = super::storage::remove_repo(&dir);
         }
     }
 }

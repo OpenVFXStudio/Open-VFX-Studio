@@ -202,6 +202,9 @@ impl Paths {
                 s(self.engine().join("pycache")),
             ),
             ("HF_HUB_DISABLE_TELEMETRY".into(), "1".into()),
+            // Each repository's files in its own folder, where OVS measures, checks, moves and deletes them: not in a
+            // store beside them (`hub/blobs`), which nothing but that library empties.
+            ("HF_HUB_DISABLE_SHARED_BLOBS".into(), "1".into()),
             // Never a token Hugging Face's own tools saved (OVS reads none): only the download step is handed one.
             ("HF_HUB_DISABLE_IMPLICIT_TOKEN".into(), "1".into()),
             ("PYTHONUTF8".into(), "1".into()),
