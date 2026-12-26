@@ -206,6 +206,8 @@ OVS tries at once. When the model cannot run here at all, say why and name anoth
    The adapter applies the documentation's recommended settings, defines `generate(inputs, out, report)`, writes its files into `out` (nowhere else) and returns
    `{"kind": ..., "files": [names in out]}`. Load model files with `ovs_engine.util.model_dir(repo)` (runs are
    offline: anything the recipe does not list fails), and use `ovs_engine.util.ffmpeg()`, never an ffmpeg from pip.
+   It has no `libx264` and no `libopenh264`. For H.264 take the first that works of `h264_nvenc`, `h264_qsv`, `h264_amf`, `h264_mf` (on a Mac
+   `h264_videotoolbox`), else `mpeg4`.
    Read the pictures of a video the user picks with `ovs_engine.frames.decode(path, folder)`: `(PNG files, fps)`, in step with its
    sound. In a screen recording one picture may stand for many seconds; taken one by one they come out as a far too short video.
    Load the decoder (VAE or vocoder) in float32 (`torch.float32`), never bfloat16 or float16: in half precision it
