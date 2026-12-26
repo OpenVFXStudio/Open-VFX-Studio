@@ -92,6 +92,42 @@ def ffmpeg() -> str:
     return p
 
 
+OLD_ENCODER = "libopenh264"
+_encoder: list[str] = []
+
+
+def _h264() -> str:
+    """The H.264 encoder that works here, tried once (the order of crates/ovs-media/src/encoders.rs); the old one's name
+    when none does, so that ffmpeg says what is wrong."""
+    if not _encoder:
+        flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
+        sample = ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=256x256", "-frames:v", "1"]
+        for name in ("h264_videotoolbox", "h264_nvenc", "h264_qsv", "h264_amf", "h264_mf"):
+            done = subprocess.run([ffmpeg(), *sample, "-c:v", name, "-f", "null", "-"], capture_output=True, check=False, creationflags=flags)
+            if done.returncode == 0:
+                _encoder.append(name)
+                break
+        else:
+            _encoder.append(OLD_ENCODER)
+    return _encoder[0]
+
+
+def keep_old_encoder() -> None:
+    """Connections that agents wrote up to 0.1.9 may ask for `libopenh264`, which OVS's ffmpeg had then. It has it no
+    more: where OVS's ffmpeg is started with that name, it gets the encoder that works here."""
+    start = subprocess.Popen.__init__
+    if getattr(start, "old_encoder", False):
+        return
+
+    def init(self, args, *more, **named):
+        if isinstance(args, (list, tuple)) and OLD_ENCODER in args and str(args[0]) == os.environ.get("OVS_FFMPEG"):
+            args = [_h264() if a == OLD_ENCODER else a for a in args]
+        start(self, args, *more, **named)
+
+    init.old_encoder = True  # type: ignore[attr-defined]
+    subprocess.Popen.__init__ = init  # type: ignore[method-assign]
+
+
 KEEP_PLACE = "aresample=async=1:min_comp=0.002:first_pts=0"
 
 

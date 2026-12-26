@@ -43,7 +43,7 @@ import time
 import traceback
 from pathlib import Path
 
-from ovs_engine.util import error_words, python_file
+from ovs_engine.util import error_words, keep_old_encoder, python_file
 
 
 def say(**kw) -> None:
@@ -363,6 +363,7 @@ def keep(stdin=None) -> int:
 
 
 def main(argv: list[str]) -> int:
+    keep_old_encoder()
     if len(argv) >= 2 and argv[1] == "keep":
         return keep()
     if len(argv) >= 2 and argv[1] == "serve":

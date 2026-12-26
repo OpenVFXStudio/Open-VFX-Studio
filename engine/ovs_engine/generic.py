@@ -71,7 +71,7 @@ CODECS: tuple[tuple[str, ...], ...] = (
     ("-c:v", "h264_qsv", "-b:v", "12M"),
     ("-c:v", "h264_amf", "-b:v", "12M"),
     ("-c:v", "h264_mf", "-b:v", "12M"),
-    ("-c:v", "libopenh264", "-b:v", "12M"),
+    ("-c:v", "libopenh264", "-b:v", "12M"),  # only where OVS was started with another ffmpeg
     ("-c:v", "mpeg4", "-q:v", "2"),
 )
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
