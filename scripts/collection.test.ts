@@ -210,6 +210,16 @@ describe('the pages', () => {
     expect(page).toContain('10 s of speech, 2.5 s (2026-12-20, RTX 5090, Windows, driver 621.24)')
   })
 
+  it('have a heading for what makes speech, music and sounds', () => {
+    for (const [ability, en, ko] of [['text-to-speech', 'Speech', '말소리'], ['text-to-music', 'Music', '음악'], ['text-to-sound-effects', 'Sound effects', '효과음']]) {
+      const { root } = collection(recipe({ job: undefined, capabilities: [ability, 'text-to-audio'] }))
+      writePages(root)
+      const slug = en.toLowerCase().replace(' ', '-')
+      expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toContain(`| [${en}](jobs/${slug}.md) | 1 | Cleaner |`)
+      expect(readFileSync(path.join(root, 'README.ko.md'), 'utf8')).toContain(`| [${ko}](jobs/${slug}.ko.md) | 1 | Cleaner |`)
+    }
+  })
+
   it('go away with the last model of their job, and keep a notice written by hand', () => {
     const { root, dir } = collection()
     writePages(root)
