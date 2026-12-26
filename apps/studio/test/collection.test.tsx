@@ -80,6 +80,7 @@ it('shows the versions of its weights with the one this PC takes, and installs a
 
 it('says which version is installed, also when the card holds a better one', async () => {
   const versions = [
+    { id: 'int4', vramGb: 21.4, diskGb: 24, fits: false },
     { id: '4-bit', vramGb: 23, diskGb: 20, fits: true },
     { id: '2-bit', vramGb: 15, diskGb: 12, fits: true },
   ]
@@ -87,8 +88,10 @@ it('says which version is installed, also when the card holds a better one', asy
   const c = await open('Speaker')
   fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
   const rows = within(within(c).getByTestId('store-versions')).getAllByRole('listitem')
-  expect(within(rows[1]!).getByText('Installed')).toBeTruthy()
-  expect(within(rows[0]!).getByRole('button', { name: 'Install' })).toBeTruthy()
+  // A Mac has 21.3 GB for models: "Needs 21 GB" would not say why.
+  expect(rows[0]!.textContent!.replace(/\u00a0/g, ' ')).toContain('Needs 21.4 GB GPU memory')
+  expect(within(rows[2]!).getByText('Installed')).toBeTruthy()
+  expect(within(rows[1]!).getByRole('button', { name: 'Install' })).toBeTruthy()
 })
 
 it('draws a long list a part at a time', async () => {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import types
 import unittest
 
 from ovs_engine import engine
@@ -54,6 +55,38 @@ class TorchMoverTest(unittest.TestCase):
         self.mover.collect()
         self.mover.free_vram_gb()
         self.assertEqual(self.torch.cuda.emptied, 0)
+
+class _Mps:
+    def __init__(self) -> None:
+        self.emptied = 0
+
+    def is_available(self) -> bool:
+        return True
+
+    def empty_cache(self) -> None:
+        self.emptied += 1
+
+
+class MacMoverTest(unittest.TestCase):
+    """A Mac with Apple Silicon: no CUDA, and the GPU is torch's `mps`."""
+
+    def setUp(self) -> None:
+        self.mover = engine.TorchMover()
+        self.torch = _Torch()
+        self.torch.cuda.is_available = lambda: False
+        self.torch.mps = _Mps()
+        self.torch.backends = types.SimpleNamespace(mps=self.torch.mps)
+        self.mover._torch = self.torch
+
+    def test_a_part_goes_to_the_gpu_its_inputs_go_to(self) -> None:
+        # Left in RAM, the first layer met its input on the GPU: "Placeholder storage has not been allocated on MPS".
+        self.assertEqual(self.mover.to_gpu(_Part()).device, "mps")
+
+    def test_a_parked_part_gives_its_gpu_memory_back(self) -> None:
+        self.assertEqual(self.mover.to_ram(_Part()).device, "cpu")
+        self.mover.collect()
+        self.assertEqual(self.torch.mps.emptied, 1)
+
 
 class FileBackedMoverTest(unittest.TestCase):
     """Parking a part whose weights came memory-mapped from its file points them back at those pages: no new RAM."""

@@ -1,5 +1,6 @@
 //! Picking each part's variant for this PC and the quality setting (spec 2026-12-09-model-engine-design.md).
 //! Pure: no I/O. The installer calls [`pick_install`]; each run calls [`pick_run`] with what is installed.
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -120,6 +121,22 @@ fn all_fit(total: f64, b: Budget) -> bool {
 
 fn fits(need: f64, have: f64) -> bool {
     need <= have + EPS
+}
+
+/// `f` with the variants a GPU of `backend` can compute: Apple's have no fp8 (torch cannot even unpack it there), so its
+/// bf16 or a GGUF is picked in its place. A part with nothing else keeps it.
+pub fn on<'a>(f: &'a Family, backend: &str) -> Cow<'a, Family> {
+    let fp8 = |v: &Variant| v.precision == Precision::Fp8;
+    if backend != "mps" || !f.parts.values().any(|p| p.variants.iter().any(fp8)) {
+        return Cow::Borrowed(f);
+    }
+    let mut f = f.clone();
+    for p in f.parts.values_mut() {
+        if !p.variants.iter().all(fp8) {
+            p.variants.retain(|v| !fp8(v));
+        }
+    }
+    Cow::Owned(f)
 }
 
 /// `installed`: part -> variant ids present; `None` means every variant counts (install time).
@@ -411,6 +428,7 @@ pub struct InstallPlan {
 /// The variants to install for `sys`'s GPU and RAM at the user's `prefs`, and what that downloads. Planned with the
 /// card's budget ([`vram_budget`] of [`Vram::Card`]), as a run on it will find the GPU.
 pub fn install_plan(f: &Family, sys: &SystemInfo, prefs: Prefs) -> InstallPlan {
+    let f = &*on(f, sys.gpu.backend());
     let q = prefs.quality;
     let b = Budget {
         vram_gb: vram_budget(Vram::Card(sys.gpu.vram_gb)),
@@ -853,6 +871,32 @@ mod tests {
         assert_eq!(plan.picks["text_encoder"], "fp8", "{plan:?}");
         // The card it needs: the smallest budget that runs without offloading (4.6) plus the same 1.8 GB.
         assert!((plan.need_gb - 6.4).abs() < 1e-9, "{plan:?}");
+    }
+
+    /// Apple's GPUs have no fp8: torch stops at the first layer ("Trying to convert Float8_e4m3fn to the MPS backend").
+    #[test]
+    fn a_mac_gets_no_fp8() {
+        let f = family();
+        let mut mac = pc(21.3, 32.0);
+        mac.gpu.vendor = "apple".into();
+        for q in [Quality::Best, Quality::Balanced, Quality::Fastest] {
+            let picks = install_plan(
+                &f,
+                &mac,
+                Prefs {
+                    quality: q,
+                    ..Prefs::default()
+                },
+            )
+            .picks;
+            assert!(picks.values().all(|v| v != "fp8"), "{q:?}: {picks:?}");
+        }
+        assert_eq!(on(&f, "cuda").as_ref(), &f, "an NVIDIA card keeps them all");
+        // A part that comes in fp8 only stays: the run says what is wrong with it.
+        let mut only = f.clone();
+        only.parts.get_mut("text_encoder").unwrap().variants =
+            vec![var("fp8", Precision::Fp8, 4.0)];
+        assert_eq!(on(&only, "mps").parts["text_encoder"].variants.len(), 1);
     }
 
     #[test]

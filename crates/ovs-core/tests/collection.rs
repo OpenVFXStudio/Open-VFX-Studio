@@ -314,6 +314,17 @@ async fn a_pc_gets_the_version_its_card_holds_or_the_one_asked_for() {
 
     let refused = install(&s, "ovs.speaker", json!({"version": "int4"})).await;
     assert_eq!(refused["error"]["code"], "TooBig", "{refused}");
+    // A Mac's share of its memory is no whole number: "needs 23 GB, has 23 GB" would say nothing.
+    s.models
+        .set_system_for_tests(Some(system(22.9, 64.0, 500.0)));
+    let refused = install(&s, "ovs.speaker", json!({"version": "4-bit"})).await;
+    let said = refused["error"]["message"].as_str().unwrap();
+    assert!(
+        said.contains("needs 23 GB of graphics memory; this PC has 22.9 GB"),
+        "{said}"
+    );
+    s.models
+        .set_system_for_tests(Some(system(24.0, 64.0, 500.0)));
     let refused = install(&s, "ovs.speaker", json!({"version": "8-bit"})).await;
     let said = refused["error"]["message"].as_str().unwrap();
     assert!(said.contains("int4, 4-bit, 2-bit"), "{said}");
@@ -351,6 +362,69 @@ async fn a_pc_gets_the_version_its_card_holds_or_the_one_asked_for() {
     // Asked for again without a word on it: it stays.
     install(&s, "ovs.speaker", json!({})).await;
     assert_eq!(marker()["version"], "2-bit");
+}
+
+/// The cache of a Mac, of Linux and of a Windows that allows links keeps a file's bytes once, and each commit's folder
+/// has a link to them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_in_place_of_another_keeps_what_both_link_to() {
+    let (s, site) = start().await;
+    *s.engine.download.lock().unwrap() = Some(Box::new(|files, hf| {
+        for f in files.as_array().unwrap() {
+            let repo = f["repo"].as_str().unwrap().replace('/', "--");
+            let repo = hf.join("hub").join(format!("models--{repo}"));
+            let dir = repo.join("snapshots").join(f["revision"].as_str().unwrap());
+            std::fs::create_dir_all(repo.join("blobs")).unwrap();
+            std::fs::create_dir_all(&dir).unwrap();
+            for name in f["allow"].as_array().unwrap() {
+                let name = name.as_str().unwrap();
+                std::fs::write(repo.join("blobs").join(name), "x").unwrap();
+                let (to, at) = (format!("../../blobs/{name}"), dir.join(name));
+                #[cfg(windows)]
+                let made = std::os::windows::fs::symlink_file(to, &at);
+                #[cfg(unix)]
+                let made = std::os::unix::fs::symlink(to, &at);
+                // Windows without the right to make links: the cache has the file itself there.
+                if made.is_err() {
+                    std::fs::write(&at, "x").unwrap();
+                }
+            }
+        }
+    }));
+    // The smallest is of another commit; the settings file is the same in both.
+    let mut e = in_sizes("c");
+    let mut r: Value = serde_json::from_str(&e[0].1).unwrap();
+    for v in [1, 2] {
+        let f = &mut r["builds"]["cuda"]["versions"][v]["files"][0];
+        f["allow"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("config.json"));
+        f["sha256"]["config.json"] = json!("b".repeat(64));
+    }
+    e[0].1 = r.to_string();
+    site.publish("20", &[e], json!({}));
+    refresh(&s).await.unwrap();
+    let done = install(&s, "ovs.speaker", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let done = install(&s, "ovs.speaker", json!({"version": "2-bit"})).await;
+    assert_eq!(done["state"], "done", "{done}");
+
+    let repo = s.models.paths.repo_dir("acme/packed");
+    let at = |rev: &str, name: &str| repo.join("snapshots").join(rev.repeat(40)).join(name);
+    assert!(at("c", "two.gguf").is_file());
+    assert!(
+        at("c", "config.json").is_file(),
+        "a file of the new version went with the old one"
+    );
+    for name in ["four.gguf", "config.json"] {
+        assert!(
+            std::fs::symlink_metadata(at("a", name)).is_err(),
+            "the old version's {name} is still listed"
+        );
+    }
+    assert!(at("c", "config.json").is_file());
+    assert!(!repo.join("blobs/four.gguf").exists());
 }
 
 /// A version nobody ran on this system installs like any other.

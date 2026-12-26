@@ -41,6 +41,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 
+from ovs_engine.util import device_of
+
 
 class Cancelled(Exception):
     """Raised by a run's report (progress, message, check) once the run is cancelled."""
@@ -147,10 +149,10 @@ def offload(module: object) -> object:
     other module (a transformers model) accelerate's cpu_offload (its weights move in layer by layer). Slow."""
     import torch  # inside: the engine and its tests start without torch
 
-    cuda = torch.device("cuda")
+    gpu = torch.device(device_of(torch))
     if callable(getattr(module, "enable_group_offload", None)):
         module.enable_group_offload(
-            onload_device=cuda,
+            onload_device=gpu,
             offload_device=torch.device("cpu"),
             offload_type="block_level",
             num_blocks_per_group=1,
@@ -158,7 +160,7 @@ def offload(module: object) -> object:
         return module
     from accelerate import cpu_offload
 
-    cpu_offload(module, execution_device=cuda)
+    cpu_offload(module, execution_device=gpu)
     return module
 
 

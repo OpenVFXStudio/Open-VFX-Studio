@@ -275,6 +275,46 @@ async fn files_of_a_model_ovs_knows_too_little_about_are_not_left_over() {
     p.core.close().await;
 }
 
+/// The Hugging Face library of 0.2.0 kept large files beside the repositories, in `hub/blobs`, with links to them in
+/// each: a removed model left all its gigabytes there.
+#[cfg(unix)]
+#[tokio::test]
+async fn removing_a_model_takes_its_files_out_of_the_shared_store() {
+    let mut p = pc().await;
+    let h = p.core.home.path().to_path_buf();
+    let hub = h.join("models/hf/hub");
+    let name = |c: &str| c.repeat(64);
+    let stored = |c: &str| hub.join("blobs").join(c.repeat(2)).join(name(c));
+    let refs = |c: &str| stored(c).with_extension("refs");
+    for (c, repos) in [("a", &["one"][..]), ("b", &["one", "two"]), ("c", &["two"])] {
+        sized(&stored(c), 100);
+        sized(&refs(c), 5);
+        for repo in repos {
+            let blobs = hub.join(format!("models--org--{repo}/blobs"));
+            std::fs::create_dir_all(&blobs).unwrap();
+            let to = format!("../../blobs/{}/{}", c.repeat(2), name(c));
+            std::os::unix::fs::symlink(to, blobs.join(format!("etag-{c}"))).unwrap();
+        }
+    }
+    let mine = h.join("mine.bin");
+    sized(&mine, 9);
+    std::os::unix::fs::symlink(&mine, hub.join("models--org--one/blobs/mine")).unwrap();
+    let r = p.core.api("DELETE", "/api/models/one", None).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(!hub.join("models--org--one").exists());
+    assert!(
+        !stored("a").exists() && !refs("a").exists(),
+        "still on the disk"
+    );
+    assert!(
+        stored("b").is_file() && refs("b").is_file(),
+        "the other model's is gone"
+    );
+    assert!(stored("c").is_file());
+    assert!(mine.is_file(), "a file outside the store is gone");
+    p.core.close().await;
+}
+
 /// Removing one model leaves the files another one uses, however its recipe writes the repository's name; and all of
 /// them while a model is installed whose recipe is not known.
 #[tokio::test]

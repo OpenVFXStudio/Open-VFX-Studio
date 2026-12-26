@@ -404,6 +404,11 @@ fn short(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 
+/// `gb` to one decimal place: a whole number reads as one ("23", "21.3").
+fn tenths(gb: f64) -> f64 {
+    (gb * 10.0).round() / 10.0
+}
+
 /// Refuses an install the PC cannot take, with the verdict's reason (the same rule for agents and people).
 fn refuse_by_verdict(card: &Card) -> ApiResult<()> {
     refuse_verdict(&card.name, card.repo.as_deref(), &card.verdict)
@@ -417,8 +422,10 @@ fn refuse_verdict(name: &str, repo: Option<&str>, v: &Verdict) -> ApiResult<()> 
         Status::TooBig => (
             "TooBig",
             format!(
-                "{name} needs {:.0} GB of graphics memory; this PC has {:.0} GB ({}).",
-                r.gpu.need_gb, r.gpu.have_gb, r.gpu.name
+                "{name} needs {} GB of graphics memory; this PC has {} GB ({}).",
+                tenths(r.gpu.need_gb),
+                tenths(r.gpu.have_gb),
+                r.gpu.name
             ),
         ),
         Status::NotEnoughDisk => {
