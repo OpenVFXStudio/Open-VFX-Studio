@@ -36,6 +36,13 @@ def run(source):
 
 
 class TheBundle(unittest.TestCase):
+    def test_leaves_out_what_a_file_does_only_as_a_program(self):
+        text = bundle({
+            "pkg/a.py": "import math\n\n\ndef area():\n    return math.floor(4.5)\n\n\nif __name__ == '__main__':\n    import math\n    import socket\n    print(area())\n",
+        }, ["pkg.a:area"])
+        self.assertNotIn("__main__", text)
+        self.assertEqual(run(text)["area"](), 4)
+
     def test_takes_only_what_is_reached_and_never_runs_the_package(self):
         text = bundle({
             "pkg/__init__.py": "raise RuntimeError('ran')\n",

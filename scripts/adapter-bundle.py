@@ -45,7 +45,8 @@ class Module:
         self.binds = {}  # name -> ("def", statement) | ("ext", import text) | ("from", module, name) | ("module", module)
         self.effects = []
         for node in self.tree.body:
-            self.bind(node)
+            if not (isinstance(node, ast.If) and "__main__" in ast.unparse(node.test)):  # what the file does as a program
+                self.bind(node)
 
     def absolute(self, node):
         if not node.level:
