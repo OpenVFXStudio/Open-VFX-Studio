@@ -168,6 +168,11 @@ export function conflictSummary(conflicts: readonly string[]): string {
   return parts.length ? tl.list(parts) : tl.count.item(0)
 }
 
+/** A file whose import cannot be undone because a clip shows it by now, which is no change to the file. */
+const onTimeline = (conflict: string): boolean =>
+  conflict.startsWith('asset:') &&
+  [...useStudio.getState().sequences.values()].some((s) => s.tracks.some((k) => k.items.some((i) => 'asset' in i && i.asset === conflict.slice('asset:'.length))))
+
 let queue: Promise<void> = Promise.resolve()
 /** One undo/redo at a time, so rapid key presses see each other's history. */
 const serialized = (fn: () => Promise<void>): Promise<void> => {
@@ -197,7 +202,7 @@ async function pick(api: Api, toast: (m: string) => void, parity: 0 | 1, none: s
   if (!e) return toast(none)
   try {
     const r = await api.post<{ undone: number; conflicts: string[] }>('/api/undo', { entryId: e.id, actor: HUMAN })
-    if (r.conflicts.length > 0) toast(t().timeline.notUndone(conflictSummary(r.conflicts), r.conflicts.length))
+    if (r.conflicts.length > 0) toast(r.conflicts.every(onTimeline) ? t().errors.code.InUse : t().timeline.notUndone(conflictSummary(r.conflicts), r.conflicts.length))
   } catch (err) {
     toast(t().timeline.undoFailed(plainError(err, t())))
   }

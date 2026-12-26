@@ -6,6 +6,7 @@ import { buildRows, groupId } from '../src/timeline/rows'
 import { DragSession, conflictSummary, deleteOps, nextStep, planDrag, redoLast, splitOps, undoLast, canDropOn, LOCK_RENEW_MS } from '../src/timeline/interactions'
 import { ImageCache, imageKey } from '../src/timeline/imageCache'
 import type { Api } from '../src/api'
+import { useStudio } from '../src/store'
 
 const SEQ = 's1'
 const T = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
@@ -667,6 +668,19 @@ describe('undo / redo via the human actor history (R31)', () => {
     expect(toast1).toHaveBeenCalledWith('Not undone: 1 comment was changed since.')
     expect(conflictSummary(['a', 'b'])).toBe('2 items')
     expect(conflictSummary(['sequence:q', 'marker:m', 'asset:x'])).toBe('1 marker, 1 timeline and 1 asset')
+  })
+  it('an import whose file is on the timeline by now says that, not that the file was changed', async () => {
+    const { api } = core([e('h1', human, 'Import')], { undone: 0, conflicts: ['asset:a1'] })
+    const clip = (asset: string) => ({ tracks: [{ items: [{ id: 'c', type: 'clip', asset }] }] })
+    useStudio.setState({ sequences: new Map([['s', clip('a1')]]) as never })
+    const used = vi.fn()
+    await undoLast(api, used)
+    expect(used).toHaveBeenCalledWith('The video still uses it, so nothing was removed. Take it off the timeline first.')
+    // Not on it: someone changed it since.
+    useStudio.setState({ sequences: new Map([['s', clip('other')]]) as never })
+    const changed = vi.fn()
+    await undoLast(api, changed)
+    expect(changed).toHaveBeenCalledWith('Not undone: 1 asset was changed since.')
   })
   it('nothing to undo -> toast, no POST', async () => {
     const { api, posts } = core([e('a1', agent, 'x')])
