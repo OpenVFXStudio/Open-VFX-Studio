@@ -41,7 +41,7 @@ def generate(inputs, out, report):
     if inputs.get("bad"):
         raise ValueError("no such voice")
     if inputs.get("memory"):
-        raise RuntimeError("CUDA out of memory. Tried to allocate 3 GB")
+        raise RuntimeError(inputs["memory"])
     if inputs.get("child"):  # a program that reads its stdin gets nothing, not the core's next job
         got = subprocess.run([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], stdout=subprocess.PIPE).stdout
         return {"kind": "audio", "files": [], "read": got.decode().strip()}
@@ -141,7 +141,13 @@ class KeepTest(unittest.TestCase):
         self.assertNotEqual(self.text(jobs[1]), self.text(jobs[3]))
 
     def test_an_error_answers_and_ends_the_process(self) -> None:
-        for inputs, words in [({"bad": 1}, "no such voice"), ({"memory": 1}, "The GPU ran out of memory")]:
+        full = "The GPU ran out of memory"
+        for inputs, words in [
+            ({"bad": 1}, "no such voice"),
+            ({"memory": "CUDA out of memory. Tried to allocate 3 GB"}, full),
+            ({"memory": "MPS backend out of memory (MPS allocated: 1024.00 MiB, max allowed: 511.18 MiB)."}, full),
+            ({"memory": "Invalid buffer size: 40.00 GiB"}, full),  # a Mac: one tensor larger than its GPU takes
+        ]:
             kept = Kept(self)
             kept.call(self.job({"seed": 1}))
             last = kept.call(self.job(inputs, 2))[-1]

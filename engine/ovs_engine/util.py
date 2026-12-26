@@ -28,6 +28,19 @@ def private_stdin() -> TextIO:
     return open(fd, "r", encoding="utf-8")
 
 
+# How torch says that the GPU's memory is full: NVIDIA's words, which a Mac shares ("MPS backend out of memory"), and a
+# Mac's for one tensor larger than its GPU takes ("Invalid buffer size: 40.00 GiB").
+_NO_ROOM = ("out of memory", "invalid buffer size")
+
+
+def error_words(e: BaseException) -> str:
+    """What a failed run says of `e`. OVS knows a full GPU by "out of memory" in it."""
+    msg = str(e) or e.__class__.__name__
+    if any(words in msg.lower() for words in _NO_ROOM):
+        return "The GPU ran out of memory. Close other GPU apps or pick a smaller size, then try again."
+    return msg
+
+
 def device() -> str:
     """`cuda`, `mps`, else `cpu`: OVS offers a model on a PC with no GPU it can use only where its recipe says it runs
     on the CPU, so reaching the CPU here is meant."""

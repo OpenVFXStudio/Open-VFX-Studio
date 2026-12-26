@@ -85,7 +85,7 @@ from ovs_engine import addons, families
 from ovs_engine.families import Cancelled, FamilySpec
 from ovs_engine.memory import MemoryManager
 from ovs_engine.runners import engine_versions
-from ovs_engine.util import private_stdin
+from ovs_engine.util import error_words, private_stdin
 
 GB = 1024**3  # GB as the rest of OVS shows memory (usage.rs)
 # GPU memory left to other apps (the desktop, a browser) under the engine's limit: their use grows while it runs.
@@ -479,10 +479,10 @@ class Engine:
         except Exception as e:  # noqa: BLE001 - one failed run does not end the engine
             if not _pipeline_error(e):  # kit.run_pipeline logged the code's own traceback already
                 self.log(traceback.format_exc())
-            answer = {"error": _message(e)}
+            answer = {"error": error_words(e)}
         except BaseException as e:  # noqa: BLE001 - SystemExit or the like from a family: answered, the engine goes on
             self.log(traceback.format_exc())
-            answer = {"error": _message(e) if str(e) else e.__class__.__name__}
+            answer = {"error": error_words(e) if str(e) else e.__class__.__name__}
         finally:
             if op == "pipeline" and "error" in answer:
                 answer["changed"] = True  # agent code that did not end well may have left anything behind
@@ -521,7 +521,7 @@ class Engine:
         skipped: list[dict] = []
 
         def skip(folder: str, part: str, e: BaseException | str) -> None:
-            why = e if isinstance(e, str) else _message(e)
+            why = e if isinstance(e, str) else error_words(e)
             self.log(f"warm: skipped {part or 'every part'} of {folder or '(no family)'}: {why}\n")
             skipped.append({"family": folder, "part": part, "why": why})
 
@@ -935,13 +935,6 @@ def _round(gb: float | None) -> float | None:
     return round(gb, 2)
 
 
-def _message(e: BaseException) -> str:
-    msg = str(e) or e.__class__.__name__
-    if "out of memory" in msg.lower():
-        return "The GPU ran out of memory. Close other GPU apps or pick a smaller size, then try again."
-    return msg
-
-
 def _env_gb(env: Any, name: str, err: TextIO) -> float | None:
     raw = (env.get(name) or "").strip()
     if not raw:
@@ -1010,7 +1003,7 @@ def main(
                     break
             except Exception as e:  # noqa: BLE001 - one bad request does not end the engine
                 engine.log(traceback.format_exc())
-                engine.say(**_id_of(req), error=_message(e))
+                engine.say(**_id_of(req), error=error_words(e))
     finally:
         engine.close()
     return 0

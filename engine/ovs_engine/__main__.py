@@ -43,7 +43,7 @@ import time
 import traceback
 from pathlib import Path
 
-from ovs_engine.util import python_file
+from ovs_engine.util import error_words, python_file
 
 
 def say(**kw) -> None:
@@ -357,16 +357,9 @@ def keep(stdin=None) -> int:
             say(result=_made(adapter, job), call=job.get("call"))
         except Exception as e:  # noqa: BLE001 - what a failed call left behind is unknown: the process ends
             traceback.print_exc(file=sys.stderr)
-            say(error=_words(e), call=job.get("call"))
+            say(error=error_words(e), call=job.get("call"))
             return 1
     return 0
-
-
-def _words(e: BaseException) -> str:
-    msg = str(e) or e.__class__.__name__
-    if "out of memory" in msg.lower():
-        msg = "The GPU ran out of memory. Close other GPU apps or pick a smaller size, then try again."
-    return msg
 
 
 def main(argv: list[str]) -> int:
@@ -395,7 +388,7 @@ def main(argv: list[str]) -> int:
         return 1
     except Exception as e:  # noqa: BLE001 - every failure is reported to the core as one line
         traceback.print_exc(file=sys.stderr)
-        say(error=_words(e))
+        say(error=error_words(e))
         return 1
 
 
