@@ -14,6 +14,7 @@ use axum::routing::get;
 use serde_json::{Map, Value, json};
 
 use ovs_render::js::js_json_number;
+use ovs_render::scene::GONE_JS;
 
 use super::Query;
 use super::media::inside_project;
@@ -235,10 +236,13 @@ pub fn inject_scene_page(
 ) -> String {
     // A failed first mount (e.g. props the scene did not expect) must not block later setProps/seek calls.
     let bridge = concat!(
-        // What goes wrong in the page by itself: the studio says it when a frame does not come. A script's address holds
-        // the media token: only its name.
-        "var trouble=function(w){window.parent.postMessage({type:'ovs:trouble',error:String(w)},'*')};",
-        "window.addEventListener('error',function(e){if(e.message)trouble(e.message+(e.filename?' ('+e.filename.split('?')[0].split('/').pop()+':'+e.lineno+')':''))});",
+        // What goes wrong in the page by itself, for the studio to say. An export fails with any of it (`stops`), except what
+        // only the preview's page is refused (its origin is no one's). An address holds the media token: only the file's name.
+        "var trouble=function(w){w=String(w);window.parent.postMessage({type:'ovs:trouble',error:w,stops:!/^(Uncaught )?(SecurityError|ResizeObserver loop)/.test(w)},'*')};",
+        "var nameOf=function(u){return String(u).split('?')[0].split('/').pop()};",
+        "window.addEventListener('error',function(e){",
+        "if(e.message)return trouble(e.message+(e.filename?' ('+nameOf(e.filename)+':'+e.lineno+')':''));",
+        "var gone=ovsGone(e);if(gone)trouble('Could not load '+gone)},true);",
         "window.addEventListener('unhandledrejection',function(e){trouble(e.reason)});",
         "window.addEventListener('message',function(e){var d=e.data;if(e.source!==window.parent||!d)return;",
         // Where the page's own texts are (the elements that name a prop in data-text), for editing them on the picture.
@@ -253,7 +257,7 @@ pub fn inject_scene_page(
         .map(|c| format!("globalThis.__OVS_CONFIG__={};", lit(c)))
         .unwrap_or_default();
     let inject = format!(
-        "<script>globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{cfg}{PREVIEW}{PARTS}{bridge}</script>",
+        "<script>globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{cfg}{PREVIEW}{PARTS}{GONE_JS}{bridge}</script>",
         lit(&json!(asset_base)),
         lit(&json!(asset_query)),
     );

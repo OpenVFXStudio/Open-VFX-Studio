@@ -318,12 +318,14 @@ const BACK_SETTLE_MS = 150
  * seek is in flight; when it settles the latest wanted frame is sent (latest wins while playing).
  * An HTML scene that OVS seeks itself only moves forward (its JS state cannot run backwards): its reply says
  * forwardOnly, and going back opens the page again before seeking (motion graphics 2).
- * A frame that cannot be drawn is said on the picture, with what the page said went wrong (ovs:trouble).
+ * A frame that cannot be drawn is said on the picture, with what the page said went wrong (ovs:trouble); so is what an
+ * export would fail with (`stops`), even when the picture came.
  */
 function SceneFrame({ layer, hidden, version, mt, W, H, stageW, badges }: { layer: Extract<PlayerLayer, { type: 'scene' }>; hidden?: boolean; version?: string; mt: string; W: number; H: number; stageW: number; badges: HTMLElement | null }) {
   const m = useT()
   const [failed, setFailed] = useState<string | null>(null)
   const trouble = useRef<string | null>(null)
+  const stops = useRef(false)
   const late = useRef<{ id?: ReturnType<typeof setTimeout>; over: boolean }>({ over: false })
   useEffect(() => () => clearTimeout(late.current.id), [])
   const ref = useRef<HTMLIFrameElement>(null)
@@ -381,16 +383,18 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW, badges }: { laye
   }
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      const d = e.data as { type?: string; id?: string; forwardOnly?: boolean; error?: string | null } | null
+      const d = e.data as { type?: string; id?: string; forwardOnly?: boolean; error?: string | null; stops?: boolean } | null
       if (e.source !== ref.current?.contentWindow) return
       if (d?.type === 'ovs:trouble' && d.error) {
-        trouble.current ??= String(d.error).slice(0, 500)
-        if (late.current.over) setFailed(trouble.current)
+        const why = String(d.error).slice(0, 500)
+        trouble.current = d.stops && !stops.current ? why : (trouble.current ?? why)
+        stops.current ||= d.stops === true
+        if (stops.current || late.current.over) setFailed(trouble.current)
       }
       if (d?.type !== 'ovs:seeked') return
       clearTimeout(late.current.id)
       late.current = { over: false }
-      setFailed(d.error ? [String(d.error).slice(0, 500), trouble.current].filter(Boolean).join('\n') : null)
+      setFailed(d.error ? [String(d.error).slice(0, 500), trouble.current].filter(Boolean).join('\n') : stops.current ? trouble.current : null)
       forwardOnly.current = d.forwardOnly === true
       inflight.current = false
       pump()
@@ -411,6 +415,7 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW, badges }: { laye
   // Another page: what the last one said is over.
   useEffect(() => {
     trouble.current = null
+    stops.current = false
     setFailed(null)
   }, [src])
   // The box is the whole frame on the stage (its scale is in the box's transform): the W×H page is drawn to fit it.

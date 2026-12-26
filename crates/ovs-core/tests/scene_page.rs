@@ -344,8 +344,9 @@ async fn a_scenes_page_tells_what_went_wrong_in_it() {
     std::fs::write(
         dir.join("scenes/bad/index.html"),
         "<!doctype html><html><head><script>window.told = []
-        addEventListener('message', (e) => { if (e.data.type === 'ovs:trouble') told.push(e.data.error) })
-        </script></head><body><script>nowhere.at.all</script><script>Promise.reject(new Error('refused'))</script></body></html>",
+        addEventListener('message', (e) => { if (e.data.type === 'ovs:trouble') told.push(e.data.error + ' stops:' + !!e.data.stops) })
+        </script></head><body><script>nowhere.at.all</script><script>Promise.reject(new Error('refused'))</script>
+        <script>document.cookie</script><script type='module'>import './gone.js'</script></body></html>",
     )
     .unwrap();
     let url = format!(
@@ -354,11 +355,23 @@ async fn a_scenes_page_tells_what_went_wrong_in_it() {
     );
     let c = chrome().await;
     let page = c.browser.new_page(url.as_str()).await.unwrap();
-    let js = "(async () => { for (let i = 0; i < 100 && told.length < 2; i++) { const c = new MessageChannel(); await new Promise((r) => { c.port1.onmessage = r; c.port2.postMessage(0) }) } return told.join('|') })()";
+    let js = "(async () => { for (let i = 0; i < 5000 && told.length < 4; i++) { const c = new MessageChannel(); await new Promise((r) => { c.port1.onmessage = r; c.port2.postMessage(0) }) } return told.join('|') })()";
     let told = page.evaluate(js).await.unwrap().into_value::<String>();
     let told = told.unwrap();
     assert!(told.contains("nowhere is not defined"), "{told}");
-    assert!(told.contains("Error: refused"), "{told}");
+    assert!(told.contains("Error: refused stops:true"), "{told}");
+    // A script it asks for that is not there: the page says nothing by itself.
+    assert!(told.contains("Could not load"), "{told}");
+    let of = |part: &str| {
+        told.split('|')
+            .find(|t| t.contains(part))
+            .unwrap_or("")
+            .to_string()
+    };
+    assert!(of("nowhere").ends_with("stops:true"), "{told}");
+    assert!(of("Could not load").ends_with("stops:true"), "{told}");
+    // Refused only by the preview's page: an export goes well with it.
+    assert!(of("SecurityError").ends_with("stops:false"), "{told}");
     assert!(!told.contains(&core.media_token), "{told}");
 }
 

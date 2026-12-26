@@ -174,6 +174,19 @@ describe('Preview', () => {
       expect(screen.getByText('Scene failed: Hi').title).toBe('SecurityError')
     })
 
+    it('an error that fails the export is said also when the picture came', async () => {
+      const { says, sent } = await open()
+      says({ type: 'ovs:trouble', error: 'a small one' })
+      says({ type: 'ovs:trouble', error: 'Could not load paint.js', stops: true })
+      expect(screen.getByText('Scene failed: Hi').title).toBe('Could not load paint.js')
+      says({ type: 'ovs:seeked', frame: 0, error: null })
+      expect(screen.getByText('Scene failed: Hi')).toBeTruthy()
+      act(() => useStudio.getState().setPlayhead(140))
+      await waitFor(() => expect(sent()).toBe(2))
+      says({ type: 'ovs:seeked', frame: 1, error: null })
+      expect(screen.getByText('Scene failed: Hi')).toBeTruthy()
+    })
+
     it('an error that does not stop it is not shown', async () => {
       const { says } = await open()
       says({ type: 'ovs:trouble', error: 'a small one' })
