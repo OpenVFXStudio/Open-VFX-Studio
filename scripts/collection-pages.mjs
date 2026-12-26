@@ -18,6 +18,9 @@ const USES = {
   'pose-whole-body': { en: 'Depth and pose', ko: '깊이와 포즈', ask: 'find the pose, hands and face of the person in my clip' },
   'speech-to-text': { en: 'Captions', ko: '자막', ask: 'make captions for my video' },
   'text-to-image': { en: 'Pictures', ko: '그림', ask: 'make a picture for my video' },
+  'text-to-speech': { en: 'Speech', ko: '말소리', ask: 'say this line in my video: Good evening' },
+  'text-to-music': { en: 'Music', ko: '음악', ask: 'make calm music for my video' },
+  'text-to-sound-effects': { en: 'Sound effects', ko: '효과음', ask: 'make the sound of rain for my video' },
 }
 const OTHER = { en: 'Other', ko: '그 밖에', ask: 'use it on my video' }
 const use = (r) => USES[r.job?.id] ?? USES[r.capabilities.find((c) => USES[c])] ?? OTHER
