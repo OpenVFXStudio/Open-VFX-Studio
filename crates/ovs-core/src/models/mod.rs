@@ -773,6 +773,7 @@ impl Models {
             vram_gb: variants::vram_budget(variants::Vram::Card(sys.gpu.vram_gb)),
             ram_gb: sys.ram_gb * settings.engine_ram_share,
         };
+        let f = variants::on(&f, sys.gpu.backend());
         let Ok(pick) = variants::pick_run(&f, &installed, budget, settings.model_quality) else {
             return none();
         };

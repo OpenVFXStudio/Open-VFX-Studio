@@ -32,7 +32,7 @@ use super::Models;
 use super::family::Family;
 use super::install::Runs;
 use super::recipe::Recipe;
-use super::variants::{Budget, PickError, Place, RunPick, Vram, pick_run, vram_budget};
+use super::variants::{Budget, PickError, Place, RunPick, Vram, on, pick_run, vram_budget};
 use crate::jobs::{JobCtx, JobError};
 use crate::process::{
     BoxFuture, BoxRead, BoxWrite, ChildProc, SpawnSpec, Spawned, Spawner, Stream, spawn_with,
@@ -932,7 +932,8 @@ impl Engines {
             .max(0.0),
             ram_gb,
         };
-        let pick = pick_for(r, family, &installed, budget, settings.model_quality)?;
+        let can = on(family, sys.gpu.backend());
+        let pick = pick_for(r, &can, &installed, budget, settings.model_quality)?;
         ctx.log(describe(&pick));
         if pick.slow {
             ctx.log("Not every part fits in GPU memory now, so this run is slower.".to_string());
@@ -1022,7 +1023,8 @@ impl Engines {
                 continue;
             };
             let family = &families[at].1;
-            let pick = pick_for(r, family, &installed[at], budget, settings.model_quality)?;
+            let can = on(family, sys.gpu.backend());
+            let pick = pick_for(r, &can, &installed[at], budget, settings.model_quality)?;
             ctx.log(format!("{}: {}", r.name, describe(&pick)));
             let files = part_files(m, r, family, &pick)?;
             let sent =
