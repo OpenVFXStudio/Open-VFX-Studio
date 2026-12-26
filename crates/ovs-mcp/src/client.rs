@@ -89,6 +89,16 @@ fn updated_text(v: &str) -> String {
     )
 }
 
+/// That text, when the running OVS of `home` is newer.
+async fn updated(home: &std::path::Path) -> Option<String> {
+    match probe_session(home).await {
+        CoreProbe::Stale {
+            version: Some(v), ..
+        } if is_newer(&v, ovs_core::VERSION) => Some(updated_text(&v)),
+        _ => None,
+    }
+}
+
 /// A connection to one running core. Cheap to clone; [`CoreClient::close`] stops its events socket.
 #[derive(Clone)]
 pub struct CoreClient {
@@ -149,12 +159,8 @@ impl CoreClient {
         }
         // OVS was updated while this session kept its connection (this process is the old build): OVS is open, so
         // opening it again cannot help; the agent's client has to start this server anew.
-        if let CoreProbe::Stale {
-            version: Some(v), ..
-        } = probe_session(&home).await
-            && is_newer(&v, ovs_core::VERSION)
-        {
-            return Err(ClientError::Other(updated_text(&v)));
+        if let Some(text) = updated(&home).await {
+            return Err(ClientError::Other(text));
         }
         let mut o = StartDetachedCoreOpts {
             home: Some(home.clone()),
@@ -168,7 +174,11 @@ impl CoreClient {
         if let Some(i) = opts.interval {
             o.interval = i;
         }
-        open_ovs(o).await.map_err(|e| ClientError::Other(e.0))?;
+        if let Err(e) = open_ovs(o).await {
+            // It was closed, and what opened is the newer one.
+            let text = updated(&home).await.unwrap_or(e.0);
+            return Err(ClientError::Other(text));
+        }
         CoreClient::attach_home(home)
             .await?
             .ok_or_else(|| ClientError::Other("the OVS core went away right after starting".into()))

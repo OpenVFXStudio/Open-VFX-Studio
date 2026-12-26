@@ -2128,6 +2128,38 @@ async fn an_updated_ovs_asks_the_agent_to_reconnect_instead_of_opening_ovs_again
     assert_eq!(spawned.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
+/// The same when OVS was closed at the first call: opening it starts the newer app, whose core this old connection never
+/// takes. It says so as soon as that core is up, and does not wait for one of its own version until the time is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_updated_ovs_that_was_closed_asks_the_agent_to_reconnect_once_it_opened() {
+    let home = Tmp::new("ovs-home-");
+    let port = newer_core(json!({ "ok": true, "version": "999.0.0" })).await;
+    let h = home.path().to_path_buf();
+    let mut opts = opts_for(home.path());
+    opts.connect.timeout = Some(Duration::from_secs(20));
+    opts.connect.spawn = Some(Arc::new(move |_: &ovs_core::SpawnSpec| {
+        write_session(
+            &h,
+            &Session {
+                port,
+                token: "t".into(),
+                pid: std::process::id(),
+                version: Some("999.0.0".into()),
+            },
+        )
+    }));
+    let mcp = Mcp::connect("c", opts).await;
+    let t = Instant::now();
+    let r = mcp.tool("get_status", json!({})).await;
+    assert!(r.is_error);
+    assert!(
+        r.text.contains("updated") && r.text.contains("999.0.0") && r.text.contains("/mcp"),
+        "{}",
+        r.text
+    );
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+}
+
 /// A client on the 2026-07-28 MCP protocol (Claude Code now) sends no `notifications/initialized`: it still shows in
 /// OVS as a connected agent once it talks to this server, so the studio's chip says connected.
 #[tokio::test(flavor = "multi_thread")]

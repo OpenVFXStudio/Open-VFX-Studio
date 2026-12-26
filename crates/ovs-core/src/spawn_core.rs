@@ -247,7 +247,8 @@ pub async fn open_ovs(o: StartDetachedCoreOpts) -> Result<Session, StartCoreErro
     }
 }
 
-/// Spawns `launch` detached (with `OVS_HOME`) and waits until `home` names a live core of this build.
+/// Spawns `launch` detached (with `OVS_HOME`) and waits until `home` names a live core of this build. A core of another
+/// version that was not there before ends the wait: OVS was updated, and none of this build will come.
 async fn spawn_and_wait(
     home: &Path,
     launch: &McpLaunch,
@@ -271,6 +272,11 @@ async fn spawn_and_wait(
     for (k, v) in launch.env.iter().flatten() {
         spec = spec.env(k, v);
     }
+    let stale = async || match probe_session(home).await {
+        CoreProbe::Stale { session, version } => Some((session.pid, version)),
+        _ => None,
+    };
+    let before = stale().await;
     let spawn = o
         .spawn
         .clone()
@@ -283,6 +289,15 @@ async fn spawn_and_wait(
     loop {
         if let Some(s) = live_session(home).await {
             return Ok(s);
+        }
+        let other = stale().await;
+        if other != before
+            && let Some((_, Some(v))) = other
+        {
+            return Err(StartCoreError(format!(
+                "{what} that started is another version ({v}; this is {})",
+                crate::VERSION
+            )));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(StartCoreError(format!(
