@@ -85,6 +85,19 @@ it('shows the versions of its weights with the one this PC takes, and installs a
   await waitFor(() => expect(installs()[1]).toEqual(['/api/models/Speaker/install', { untried: true, version: '1-bit' }]))
 })
 
+it('says which version is installed, also when the card holds a better one', async () => {
+  const versions = [
+    { id: '4-bit', vramGb: 23, diskGb: 20, fits: true },
+    { id: '2-bit', vramGb: 15, diskGb: 12, fits: true },
+  ]
+  cards = [card('Speaker', 'ready', { build: { state: 'tried', tried: run, version: '2-bit', versions } })]
+  const c = await open('Speaker')
+  fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
+  const rows = within(within(c).getByTestId('store-versions')).getAllByRole('listitem')
+  expect(within(rows[1]!).getByText('Installed')).toBeTruthy()
+  expect(within(rows[0]!).getByRole('button', { name: 'Install' })).toBeTruthy()
+})
+
 it('draws a long list a part at a time', async () => {
   cards = Array.from({ length: 100 }, (_, n) => card(`Model ${n}`, 'installable', { build: { state: 'tried', tried: run } }))
   await open('Model 0')

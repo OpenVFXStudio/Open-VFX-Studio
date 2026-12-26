@@ -530,7 +530,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
       <Grow open={details}>
         <div className="store-details">
           {summary && firstSentence(summary) !== summary && <p>{summary}</p>}
-          {c.collection && <EntryDetails entry={c.collection} onInstall={job ? undefined : (v) => onInstall(c, v)} />}
+          {c.collection && <EntryDetails entry={c.collection} installed={c.verdict.status === 'ready'} onInstall={job ? undefined : (v) => onInstall(c, v)} />}
           {i?.connect === 'agent' && why && <p className={whyClass}>{why}</p>}
           {!!i?.versions.length && (
             <ul data-testid="store-versions" className="store-versions">
