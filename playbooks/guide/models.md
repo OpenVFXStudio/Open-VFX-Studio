@@ -170,7 +170,11 @@ so, and they say yes in the studio. Write one yourself only when none there does
 1. Find a model on Hugging Face (`find_models(query)`) and read its official documentation (the model card, the
    repository README): its licence, how to use it, its recommended settings, how to prompt it, every repository file
    it loads and every Python package it needs. A gated model (Hugging Face asks for an account and for accepting its terms) works only from its official repository and once the user has connected their account: see "Gated models" below.
-2. Tell the user which model, its licence (say if it is not for commercial use) and its size, and ask to go ahead.
+2. Choose the size for this PC: `inspect_model({repo})` lists the model's own weights and the smaller ones made from it, and marks those
+   that are `tooBig` here. Take the makers' own where they fit, else the biggest smaller one that does with the model's other parts, and
+   that your adapter can read (a GGUF of an unusual network needs a reader you would have to write: say so). Nothing goes into RAM to
+   make it fit: that is far too slow. When none fits, say so plainly and name another model. Then tell the user which model and which
+   size, what the smaller one loses, its licence (say if it is not for commercial use) and its download, and ask once.
 3. `write_model(recipe, adapter, example, notes)`. `notes`: what those documents say about using it (Notes on a model,
    above); write them now, while you have them open. The recipe lists everything it downloads:
    - `files`: each repository with `allow` patterns made of file names and `*` only (`"*.json"`,

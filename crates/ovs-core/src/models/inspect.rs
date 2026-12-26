@@ -46,6 +46,20 @@ pub struct Version {
     pub verdict: Verdict,
 }
 
+/// Weights of a model the agent wires itself: the repository's own, or what somebody made smaller from it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Weights {
+    pub repo: String,
+    /// The one file, where each file of the repository is a version of its own (GGUF).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    pub size_gb: f64,
+    /// They cannot fit this PC, whatever the adapter does. Not said: they may, the model's other parts still to be counted.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub too_big: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Inspection {
@@ -60,6 +74,9 @@ pub struct Inspection {
     pub task: Option<Task>,
     /// Best quality first; empty unless OVS makes the family itself.
     pub versions: Vec<Version>,
+    /// For one the agent wires with `write_model`: its weights and the smaller ones made from it, the biggest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub weights: Vec<Weights>,
     /// The version this PC and the user's quality setting would install.
     pub best: Option<String>,
     pub license: Option<String>,
@@ -78,8 +95,8 @@ impl Inspection {
 }
 
 /// What Hugging Face says about a repository, as an inspection reads it: the repository, its `model_index.json` when
-/// it has one, and, for a standard one, the repositories holding GGUF versions of it (most downloaded first) and how
-/// its components' weights are stored (read from their safetensors headers).
+/// it has one, the repositories holding smaller versions of it (most downloaded first; for a standard one those in GGUF)
+/// and, for a standard one, how its components' weights are stored (read from their safetensors headers).
 #[derive(Debug, Clone)]
 pub struct Metadata {
     pub repo: HfRepo,
@@ -108,6 +125,17 @@ impl Metadata {
 /// files, so a repository with many FP8 or 4-bit copies does not cost a read each.
 fn holds_gguf(m: &hub::HfModel) -> bool {
     m.library.as_deref() == Some("gguf") || m.tags.iter().any(|t| t.eq_ignore_ascii_case("gguf"))
+}
+
+/// Neither an image nor a video model by its own word: the agent wires it with `write_model`, which has no versions of its
+/// own, so an inspection says what weights there are.
+fn by_write_model(r: &HfRepo, standard: &Standard) -> bool {
+    matches!(standard, Standard::Agent(_)) && task_of_tag(r).is_none()
+}
+
+/// Weights for Apple's own MLX, which nothing here reads.
+fn for_mlx(m: &hub::HfModel) -> bool {
+    m.library.as_deref() == Some("mlx") || m.tags.iter().any(|t| t.eq_ignore_ascii_case("mlx"))
 }
 
 /// The metadata of `repo` (`org/name`), reused for [`store::HUB_TTL`] like the hub's own reads. A gated repository
@@ -139,17 +167,17 @@ pub async fn metadata(m: &Models, repo: &str) -> Result<Metadata, RepoError> {
     } else {
         None
     };
-    // Smaller versions are looked for only when OVS can make the family; a search or a read that fails leaves them
-    // out of this answer, which is then not kept.
+    // A search or a read of smaller versions that fails leaves them out of this answer, which is then not kept.
     let mut complete = true;
     let mut quants = Vec::new();
-    if matches!(
-        generated::classify(&r, index.as_ref()),
-        Standard::Yes { .. }
-    ) {
+    let standard = generated::classify(&r, index.as_ref());
+    if matches!(standard, Standard::Yes { .. }) || by_write_model(&r, &standard) {
         match hub::quantized_of(m.fetch.clone(), repo).await {
             Ok(hits) => {
-                let hits: Vec<_> = hits.into_iter().filter(holds_gguf).collect();
+                let hits: Vec<_> = match standard {
+                    Standard::Yes { .. } => hits.into_iter().filter(holds_gguf).collect(),
+                    _ => hits.into_iter().filter(|h| !for_mlx(h)).take(5).collect(),
+                };
                 let read =
                     futures::future::join_all(hits.iter().map(|h| store::hub_repo(m, &h.id))).await;
                 for q in read {
@@ -223,6 +251,52 @@ fn task_of_tag(r: &HfRepo) -> Option<Task> {
         .find(|t| r.model.pipeline_tag.as_deref() == Some(t.tag()))
 }
 
+/// The weights of `r`: each GGUF file by itself, else all it holds together (a second copy as `pytorch_model*.bin` not counted).
+fn weights_of(r: &HfRepo) -> Vec<(Option<String>, u64)> {
+    let ends = |f: &str, all: &[&str]| all.iter().any(|e| f.to_ascii_lowercase().ends_with(e));
+    let (mut out, mut whole) = (vec![], 0);
+    let safe = r.files.iter().any(|(f, _)| ends(f, &[".safetensors"]));
+    for (f, size) in &r.files {
+        if ends(f, &[".gguf"]) {
+            out.push((Some(f.clone()), *size));
+        } else if !(safe && f.contains("pytorch_model"))
+            && ends(f, &[".safetensors", ".bin", ".pt", ".pth", ".ckpt"])
+        {
+            whole += size;
+        }
+    }
+    if whole > 0 {
+        out.push((None, whole));
+    }
+    out
+}
+
+/// The weights of `meta`'s model and of the smaller ones made from it, the biggest first.
+fn weights(meta: &Metadata, sys: &SystemInfo) -> Vec<Weights> {
+    // What a model computes in comes on top of its weights: at the least a tenth and a gigabyte.
+    let room = match sys.gpu.backend() {
+        "cpu" => sys.ram_gb,
+        _ => sys.gpu.vram_gb,
+    };
+    let mut all: Vec<Weights> = std::iter::once(&meta.repo)
+        .chain(&meta.quants)
+        .flat_map(|r| {
+            weights_of(r)
+                .into_iter()
+                .map(|(file, size)| (r.model.id.clone(), file, size))
+        })
+        .map(|(repo, file, size)| Weights {
+            repo,
+            file,
+            size_gb: round2(size as f64 / 1e9),
+            too_big: size as f64 / (1u64 << 30) as f64 * 1.1 + 1.0 > room,
+        })
+        .collect();
+    all.sort_by(|a, b| b.size_gb.total_cmp(&a.size_gb));
+    all.truncate(20);
+    all
+}
+
 /// The inspection of `meta` on `sys` (the PC and the user's choices are read afresh each time; only Hugging Face's
 /// answers are cached).
 pub fn judge(m: &Models, meta: &Metadata, sys: &SystemInfo, prefs: Prefs) -> Inspection {
@@ -235,6 +309,7 @@ pub fn judge(m: &Models, meta: &Metadata, sys: &SystemInfo, prefs: Prefs) -> Ins
         why_params: None,
         task: task_of_tag(&meta.repo),
         versions: vec![],
+        weights: vec![],
         best: None,
         license: model.license.clone(),
         commercial: hub::commercial(model.license.as_deref()),
@@ -246,7 +321,12 @@ pub fn judge(m: &Models, meta: &Metadata, sys: &SystemInfo, prefs: Prefs) -> Ins
             out.connect = Connect::CantRun;
             out.set_why(why);
         }
-        Standard::Agent(why) => out.set_why(why),
+        Standard::Agent(why) => {
+            out.set_why(why);
+            if out.task.is_none() {
+                out.weights = weights(meta, sys);
+            }
+        }
         Standard::Yes { task } => {
             out.task = Some(task);
             match meta.build() {

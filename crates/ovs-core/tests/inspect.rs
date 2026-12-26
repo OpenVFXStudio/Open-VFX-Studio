@@ -602,6 +602,100 @@ async fn a_gated_repo_is_read_with_the_account_once_connected() {
     );
 }
 
+/// A voice model OVS does not wire by itself: its own weights, and what others made smaller from it.
+fn voice_hub() -> Vec<(String, Option<Value>)> {
+    let repo = |id: &str, more: Value, files: &[(&str, u64)]| {
+        let mut v = json!({"id": id, "sha": sha_of(id), "gated": false, "pipeline_tag": "text-to-speech", "tags": [],
+            "siblings": files.iter().map(|(f, s)| json!({"rfilename": f, "size": s})).collect::<Vec<_>>()});
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let from = json!({"cardData": {"base_model": "acme/voice"}});
+    let int4 = repo(
+        "acme/voice-int4",
+        from.clone(),
+        &[
+            ("model.safetensors", 21_500_000_000),
+            ("codec.pth", 1_900_000_000),
+        ],
+    );
+    let gguf = repo(
+        "small/voice-gguf",
+        from.clone(),
+        &[
+            ("voice-4bpw.gguf", 17_300_000_000),
+            ("voice-2bpw.gguf", 8_600_000_000),
+            ("README.md", 900),
+        ],
+    );
+    let mut mlx = repo(
+        "apple/voice-mlx",
+        from,
+        &[("model.safetensors", 9_000_000_000)],
+    );
+    mlx["library_name"] = json!("mlx");
+    let own = repo(
+        "acme/voice",
+        json!({}),
+        &[
+            ("model-1.safetensors", 40_000_000_000),
+            ("model-2.safetensors", 30_000_000_000),
+            ("pytorch_model.bin", 70_000_000_000),
+            ("config.json", 900),
+        ],
+    );
+    vec![
+        (
+            "base_model%3Aquantized".into(),
+            Some(json!([int4, gguf, mlx])),
+        ),
+        ("models/acme/voice-int4".into(), Some(int4.clone())),
+        ("models/small/voice-gguf".into(), Some(gguf.clone())),
+        ("models/apple/voice-mlx".into(), Some(mlx.clone())),
+        ("models/acme/voice".into(), Some(own)),
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_the_agent_wires_says_its_smaller_weights() {
+    let s = setup(Hub::new(voice_hub()), system(24.0, 64.0)).await;
+    let v = inspect(&s, "acme/voice").await.json();
+    assert_eq!(v["connect"], "agent", "{v}");
+    assert_eq!(v["versions"], json!([]));
+    // The biggest first; what surely does not fit this card says so, the others may.
+    let told: Vec<_> = v["weights"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{v}"))
+        .iter()
+        .map(|w| {
+            (
+                w["repo"].as_str().unwrap(),
+                w["file"].as_str(),
+                w["sizeGb"].as_f64().unwrap(),
+                w["tooBig"] == true,
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("acme/voice", None, 70.0, true),
+            ("acme/voice-int4", None, 23.4, true),
+            ("small/voice-gguf", Some("voice-4bpw.gguf"), 17.3, false),
+            ("small/voice-gguf", Some("voice-2bpw.gguf"), 8.6, false),
+        ]
+    );
+    // A bigger card holds more of them.
+    let s = setup(Hub::new(voice_hub()), system(32.0, 64.0)).await;
+    let v = inspect(&s, "acme/voice").await.json();
+    assert!(v["weights"][1]["tooBig"].is_null(), "{v}");
+    // One OVS wires has its versions, and nothing said twice.
+    let s = setup(Hub::new(flux_hub(json!(false))), system(16.0, 32.0)).await;
+    assert!(inspect(&s, FLUX).await.json()["weights"].is_null());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn inspections_are_cached() {
     let hub = Hub::new(flux_hub(json!(false)));
