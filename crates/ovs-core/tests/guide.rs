@@ -369,6 +369,30 @@ async fn the_guides_say_how_to_choose_a_model() {
 /// "Make an animation" can mean motion graphics written as code or a clip from a video model (the user, 2026-12-14):
 /// the agent takes the one the words or the style say, else asks in its reply with what each is good at, and may mix
 /// them; the choice holds for the rest of the conversation.
+/// The collection first, so that no agent writes again what is ready; then the makers' own code, wrapped, never a
+/// stranger's (the user, 2026-12-26).
+#[test]
+fn the_guides_say_where_a_connection_comes_from() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
+    for f in [
+        "AGENTS.md",
+        "claude/ovs-editor/SKILL.md",
+        "claude/ovs-models/SKILL.md",
+        "guide/bring-models-in.md",
+        "guide/models.md",
+    ] {
+        let text = std::fs::read_to_string(root.join(f)).unwrap();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for said in [
+            "model collection",
+            "wrap the makers' own code",
+            "never a port or copy by somebody else",
+        ] {
+            assert!(text.contains(said), "{f} does not say: {said}");
+        }
+    }
+}
+
 #[test]
 fn the_guides_say_how_to_make_an_animation() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -13,8 +13,8 @@ downloads. Music, voice and other kinds that are not image or video go through `
    `find_models(capability, query)` (`"text-to-image"`, `"text-to-video"`). When OVS's model collection has one for it
    (`source: "verified"`), its connection is ready and picked for this PC's card: `install_model(id)`, no wiring; if it says
    it was not tried on this kind of PC yet, tell the user. Answers come ten at a time (`more`, `page`), and without a
-   capability or query you get the jobs there are models for. Write a connection only when none there fits. Else pick two or three candidates (downloads,
-   licence, size) and say why.
+   capability or query you get the jobs there are models for. Write a connection only when none there fits: it costs the
+   user time and tokens that a ready one does not. Then pick two or three candidates (downloads, licence, size) and say why.
 2. **Look before downloading.** `inspect_model(repo)` reads metadata only, no weights: `connect`, `why`, `task`,
    `versions`, `best`, `license`, `commercial`, `gated`. It has already found the repository's smaller versions on
    Hugging Face (FP8 made from its own files; GGUF Q8 to Q4 from one repository quantized from it, the most
@@ -91,6 +91,10 @@ downloads. Music, voice and other kinds that are not image or video go through `
   only the biggest or the default one. OVS picks the set that fits this GPU with every part on it at once; with one
   big variant per part it has no choice but to park parts in system RAM, which is slow and can run the PC out of RAM.
   In `load_part`, load the variant's own `file`, never the first `*.gguf` a glob finds.
+- Whose code: wrap the makers' own code rather than writing the model again. Their classes in `diffusers` or
+  `transformers` first, then their own package on PyPI (the one their page names), else the part you need from their
+  repository, put into `family.py` with their copyright and licence named, if the licence allows it. Take it from them, never a port or copy by
+  somebody else, however good it looks.
 - The decoder (VAE, vocoder) loads in float32: give its part `"precision": "fp32"`, and never cast it to bfloat16 or
   float16 in `family.py`. In half precision it adds noise (banding in pictures, hiss in audio). The rest may stay in
   half precision.

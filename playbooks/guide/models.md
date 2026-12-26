@@ -166,8 +166,10 @@ so, and they say yes in the studio. Write one yourself only when none there does
    - `files`: each repository with `allow` patterns made of file names and `*` only (`"*.json"`,
      `"text_encoder/*"`; no `?`, `[ ]` or a trailing `/`), so the user sees exactly what downloads;
    - `python.packages`: packages from PyPI by name, with versions (no web address, git source, path or file, no pip
-     options, no torch or torchvision). Code that is only in a repository goes into `adapter.py` itself: the part the
-     model needs, if its licence allows it;
+     options, no torch or torchvision). **Whose code:** wrap the makers' own code rather than writing the model again.
+     Their package on PyPI, when they have one: take the name from their page, as another with a similar name may be a
+     stranger's. Code that is only in their repository goes into `adapter.py` itself: the part the model needs, with their
+     copyright and licence named, if the licence allows it. Take it from them, never a port or copy by somebody else, however good it looks;
    - `python.torch` (true or false) and, only if the model needs a specific one, `python.torchVersion`: OVS
      installs PyTorch built for this GPU;
    - `vramGb`: the GPU memory it needs to run. Where a kind of PC needs another amount (a Mac often computes in full
