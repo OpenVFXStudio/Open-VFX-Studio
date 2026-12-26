@@ -242,6 +242,98 @@ async fn a_scene_opens_at_its_own_path_so_relative_files_load() {
     assert!(out.status == 403 || out.status == 404, "{}", out.status);
 }
 
+/// The preview's pages have an opaque origin, a render's have not: there a page may keep things in the browser's storage
+/// and read back the project's pictures it draws. What a page does in the render it does in the preview too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_has_storage_and_may_read_its_pictures_as_in_a_render() {
+    let core = Core::boot().await;
+    let (dir, _, _) = core.with_project().await;
+    let of = |b64: &str| {
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64).unwrap()
+    };
+    // One red pixel, and a red VP9 film (this Chrome plays no H.264).
+    let red = of(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+    );
+    let film = of(
+        "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAHMEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggETTbuMU6uEHFO7a1OsggG27AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiEB5AAAAAAAAFlSua8iuAQAAAAAAAD/XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhVZfVlA5g4EBI+ODhAvrwgDgkLCBELqBEJqBAlWwhFW5gQESVMNn1HNz0WPAi2PFiAAAAAAAAAABZ8icRaOHRU5DT0RFUkSHj0xhdmMgbGlidnB4LXZwOWfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDAuNDAwMDAwMDAwAB9DtnXF54EAo6uBAACAgkmDQgAA8AD2ADgkHBhKAAAwYAAAEL//9x2v////X9/////yKsAAo5OBAMgAhgBAkpwAUAAAAyAAAEJAHFO7a5G7j7OBALeK94EB8YIBbPCBAw==",
+    );
+    let body = "<img id=\"markup\" src=\"red.png\"><video id=\"film\" src=\"red.webm\" muted></video><script>
+        sessionStorage.setItem('a', 1); localStorage.b = 'two'
+        window.kept = [sessionStorage.getItem('a'), sessionStorage.getItem('none'), sessionStorage.length, localStorage.b,
+          localStorage.getItem('b'), Object.keys(localStorage).join(), localStorage.key(0)]
+        localStorage.removeItem('b'); sessionStorage.clear()
+        window.kept.push(localStorage.length + sessionStorage.length)
+        </script></body></html>";
+    std::fs::create_dir_all(dir.join("scenes/own")).unwrap();
+    std::fs::create_dir_all(dir.join("effects/own")).unwrap();
+    std::fs::write(
+        dir.join("scenes/own/index.html"),
+        format!("<!doctype html><html><head></head><body>{body}"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("effects/own/index.html"),
+        format!("<!-- ovs-effect: {{\"title\":\"T\",\"about\":\"a\",\"settings\":[]}} --><!doctype html><html><head></head><body>{body}"),
+    )
+    .unwrap();
+    for at in ["scenes/own/red.png", "effects/own/red.png", "media/red.png"] {
+        std::fs::create_dir_all(dir.join(at).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(at), &red).unwrap();
+        std::fs::write(dir.join(at).with_file_name("red.webm"), &film).unwrap();
+    }
+    let own = format!("http://127.0.0.1:{}", core.port);
+    let c = chrome().await;
+    for page in ["scenes/own/?scene=1&duration=30", "effects/own/?effect=1"] {
+        let url = format!("{own}/media/__ovs__/{}/{page}", core.media_token);
+        let page = c.browser.new_page(url.as_str()).await.unwrap();
+        let js = "(async () => {
+          await window.__ovs?.ready
+          const read = async (img) => {
+            if (!img.complete || !img.naturalWidth) await new Promise((r) => { img.onload = r; img.onerror = r })
+            const g = document.createElement('canvas').getContext('2d')
+            g.drawImage(img, 0, 0)
+            try { return [...g.getImageData(0, 0, 1, 1).data].join() } catch (e) { return e.name }
+          }
+          const film = async (v) => {
+            if (v.readyState < 2) await new Promise((r) => { v.onloadeddata = r; v.onerror = r })
+            const g = document.createElement('canvas').getContext('2d')
+            g.drawImage(v, 0, 0)
+            try { return v.videoWidth > 0 && g.getImageData(0, 0, 1, 1).data.length } catch (e) { return e.name }
+          }
+          const another = Object.assign(document.createElement('video'), { muted: true, preload: 'auto', src: 'red.webm' })
+          const made = (f) => { const i = new Image(); f(i); return i }
+          const elsewhere = made((i) => { i.src = 'https://example.invalid/a.png' })
+          return JSON.stringify({
+            kept: window.kept,
+            markup: await read(document.getElementById('markup')),
+            src: await read(made((i) => { i.src = 'red.png' })),
+            attribute: await read(made((i) => i.setAttribute('src', 'red.png'))),
+            asset: await read(made((i) => { i.src = ovs.asset('media/red.png') })),
+            data: await read(made((i) => { i.src = 'data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>' })),
+            elsewhere: elsewhere.crossOrigin,
+            films: [await film(document.getElementById('film')), await film(another)],
+          })
+        })()";
+        let got = page.evaluate(js).await.unwrap();
+        let got: serde_json::Value =
+            serde_json::from_str(&got.into_value::<String>().unwrap()).unwrap();
+        let red = "255,0,0,255";
+        assert_eq!(
+            got,
+            json!({
+                "kept": ["1", null, 1, "two", "two", "b", "b", 0],
+                "markup": red, "src": red, "attribute": red, "asset": red,
+                "data": "0,0,0,0",
+                // Another site's picture is asked for as before: it may refuse to be read.
+                "elsewhere": null,
+                "films": [4, 4],
+            }),
+            "{url}"
+        );
+    }
+}
+
 // ---- effect pages and their host in the preview (stage 3 Task 11) ----------------------------------------------
 
 const EFFECT_PAGE: &str = "<!-- ovs-effect: {\"title\":\"Glow <head> test\",\"about\":\"draws <html> glow\",\"settings\":[]} -->\n\

@@ -101,7 +101,7 @@ async fn effect_host(State(app): State<AppState>, headers: HeaderMap) -> Respons
 /// (by URL, with the token), then the scene libraries' import map; never the scene runtime nor the scene bridge.
 pub fn inject_effect_page(page: &str, origin: &str, query: &str, config: &Value) -> String {
     let head = format!(
-        "<script>globalThis.__OVS_CONFIG__={};globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={}</script>\
+        "<script>globalThis.__OVS_CONFIG__={};globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{PREVIEW}</script>\
          <script src=\"{origin}/media/effect-libs/effect-runtime.js{query}\"></script>",
         lit(config),
         lit(&json!(format!("{origin}/media/"))),
@@ -217,6 +217,9 @@ fn lit(v: &Value) -> String {
         .replace('<', "\\u003c")
 }
 
+/// What a page has in a render and the preview's sandbox takes from it: storage, and pictures it may read.
+const PREVIEW: &str = include_str!("preview_page.js");
+
 /// `ovsParts`: where the page has something on it.
 const PARTS: &str = include_str!("scene_parts.js");
 
@@ -245,7 +248,7 @@ pub fn inject_scene_page(
         .map(|c| format!("globalThis.__OVS_CONFIG__={};", lit(c)))
         .unwrap_or_default();
     let inject = format!(
-        "<script>globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{cfg}{PARTS}{bridge}</script>",
+        "<script>globalThis.__OVS_ASSET_BASE__={};globalThis.__OVS_ASSET_QUERY__={};{cfg}{PREVIEW}{PARTS}{bridge}</script>",
         lit(&json!(asset_base)),
         lit(&json!(asset_query)),
     );
