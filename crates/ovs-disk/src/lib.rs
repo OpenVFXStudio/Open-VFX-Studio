@@ -13,6 +13,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 pub mod watch;
 
@@ -141,8 +142,25 @@ fn not_ours(e: &io::Error) -> bool {
         || (cfg!(windows) && e.raw_os_error() == Some(SHARING_VIOLATION))
 }
 
+/// How long a file that another program is reading is waited for.
+const IN_USE: Duration = Duration::from_secs(2);
+
+/// Windows refuses to put a file in place of one that another program has open (an ffmpeg reading the caption that two
+/// frames both draw). Such a reader is done in a moment.
+fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    let until = Instant::now() + IN_USE;
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if cfg!(windows) && not_ours(&e) && to.is_file() && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            r => return r,
+        }
+    }
+}
+
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    fs::rename(from, to)?;
+    replace(from, to)?;
     watch::renamed(from, to);
     // Unix keeps a rename in the folder, which is flushed on its own; NTFS journals it. Best effort: without it a power
     // cut brings back the old file, whole.

@@ -116,3 +116,39 @@ fn a_file_left_as_zeros_has_no_bytes() {
     fs::write(&f, whole).unwrap();
     assert!(ovs_disk::has_bytes(&f), "zeros in the middle are its own");
 }
+
+/// Windows refuses a new file over one that another program reads just then (ffmpeg shares its files for reading only):
+/// two frames made at the same time draw the same caption. The reader is done in a moment, and so is the rename.
+#[cfg(windows)]
+#[test]
+fn a_file_someone_is_reading_is_replaced_once_they_are_done() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const READ_ONLY_SHARE: u32 = 1;
+    let t = Tmp::new("읽는 중");
+    let f = t.0.join("caption.png");
+    fs::write(&f, "old").unwrap();
+    let read = |p: &std::path::Path| {
+        let mut o = fs::OpenOptions::new();
+        o.read(true).share_mode(READ_ONLY_SHARE).open(p).unwrap()
+    };
+    let reader = read(&f);
+    let done = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(reader);
+    });
+    let tmp = t.0.join("caption.part.png");
+    fs::write(&tmp, "new").unwrap();
+    publish(&tmp, &f).unwrap();
+    assert_eq!(fs::read_to_string(&f).unwrap(), "new");
+    done.join().unwrap();
+
+    // Someone who keeps it does not hold the caller up for long, and nothing is lost.
+    let reader = read(&f);
+    fs::write(&tmp, "newer").unwrap();
+    let from = std::time::Instant::now();
+    assert!(publish(&tmp, &f).is_err());
+    assert!(from.elapsed() < std::time::Duration::from_secs(4));
+    drop(reader);
+    assert_eq!(fs::read_to_string(&f).unwrap(), "new");
+    assert_eq!(fs::read_to_string(&tmp).unwrap(), "newer");
+}
