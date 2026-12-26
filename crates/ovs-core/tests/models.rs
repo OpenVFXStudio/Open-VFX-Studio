@@ -19,6 +19,9 @@ pub(crate) type Download = Box<dyn Fn(&Value, &std::path::Path) + Send>;
 /// (args, env set, env names removed) of one spawn.
 pub(crate) type EnvCall = (Vec<String>, Vec<(String, String)>, Vec<String>);
 
+/// What a run of the fake engine makes: its kind and its bytes.
+type Made = (String, Vec<u8>);
+
 #[derive(Default)]
 pub(crate) struct FakeEngine {
     pub(crate) calls: Arc<Mutex<Vec<Call>>>,
@@ -30,7 +33,7 @@ pub(crate) struct FakeEngine {
     /// What a download does with the files it is asked for and the cache folder; none: nothing.
     pub(crate) download: Arc<Mutex<Option<Download>>>,
     /// What a run makes, its kind and the file's bytes; none: captions.
-    made: Arc<Mutex<Option<(String, Vec<u8>)>>>,
+    made: Arc<Mutex<Option<Made>>>,
 }
 
 impl FakeEngine {
