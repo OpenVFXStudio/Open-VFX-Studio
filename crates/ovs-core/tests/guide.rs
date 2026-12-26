@@ -89,6 +89,41 @@ fn the_guide_says_how_to_cut_and_that_locks_are_the_users() {
     assert!(topic.contains("**Follow cuts.**"));
 }
 
+/// An agent hands in work a professional would, and looks at the changed place large before it says so: in the main guide,
+/// where something is put into a picture, and where a model makes one.
+#[test]
+fn the_guide_asks_for_careful_work_and_a_close_look() {
+    let read = |p: &str| {
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks");
+        let text = std::fs::read_to_string(f.join(p)).unwrap();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let main = read("AGENTS.md");
+    for says in [
+        "**Good the first time.**",
+        "not the quickest",
+        "A sheet is too small to show that",
+        "never show a rough version as finished",
+        "no extra paid or long runs without the user's yes",
+    ] {
+        assert!(main.contains(says), "{says}");
+    }
+    let vfx = read("guide/vfx.md");
+    let at = vfx
+        .find("## Putting something into a picture or clip")
+        .expect("the part on putting something in");
+    for says in ["matrix3d", "`subject_on_top", "`track_object", "light"] {
+        assert!(vfx[at..].contains(says), "{says}");
+    }
+    for topic in [
+        "guide/models.md",
+        "guide/pipelines.md",
+        "claude/ovs-models/SKILL.md",
+    ] {
+        assert!(read(topic).contains("faces, hands and writing"), "{topic}");
+    }
+}
+
 /// Ramp keys are timeline seconds of the clip as it is, but the ramp itself moves the moment it was aimed at (a slowed
 /// stretch pushes what follows later): the example says to read get_timeline again and adjust the keys.
 #[tokio::test(flavor = "multi_thread")]

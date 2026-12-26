@@ -74,6 +74,11 @@ timeline (a voice take you want to check), or where captions are already, nothin
 `lines` are what it says, with times from the start of the file. Write prompts as full sentences: subject, action, setting,
 light, camera.
 
+**Look before you show it.** A result that ran is not yet a good one. Look at it large: faces, hands and writing, things that
+melt into each other, what the prompt asked for and is missing; in a clip its first, middle and last frames and the fastest
+moment. When something is wrong, change what caused it (the prompt, a setting, the input picture) and make it again, but ask
+first when that costs money or a long run. Never pass a flaw over in silence.
+
 **Choosing a model.** Before the first picture, video or voice of a kind in a conversation, decide which model makes it:
 - The project uses a style (`get_status`): take the models in the style's needs, without asking.
 - The user named a model, or a look you use names one: take it.

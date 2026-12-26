@@ -13,7 +13,7 @@ OVS is a video editor you drive through MCP tools (server name `ovs`). The user 
 1. `get_pending_edits` first. It returns the user's open review comments (pending or already sent, not resolved), each with the frame it points at as an image. If there are any, they are your task unless the user told you something else.
 2. `get_project` (fps, size, assets) and `get_timeline` (tracks, items with `version`, markers) to learn the current state. Never guess ids; copy them from these results. If no project is open (`NoProject`), open the one the user means with `open_project` (`list_projects` shows recent ones) or make one with `new_project`; ask the user which, unless they already said (a new one goes beside their others unless they say where).
 3. `begin_run` with a one-line description, e.g. "Tighten intro, add title card". Every edit until `end_run` belongs to this run, so the user can undo all of it with one action (`undo_run`).
-4. Make the edits (below). Look with `get_frame` before and after any visual change, and look the finished part over with one sheet (`get_frame(startSec, endSec)`: up to 16 moments on one picture) before you say it is done.
+4. Make the edits (below). Look with `get_frame` before and after any visual change, and look the finished part over with one sheet (`get_frame(startSec, endSec)`: up to 16 moments on one picture), then the places you changed large (Good the first time, below), before you say it is done.
 5. `resolve_pending_edit` for each comment you handled, with a short note on what you did. Leave a comment unresolved if you could not do it, and say why in your reply.
 6. `end_run`.
 7. `get_pending_edits` once more: the user may have added comments while you worked.
@@ -32,7 +32,7 @@ titles go on another, separate review comments on different shots), split it and
 2. Start one subagent per part, in one message so they run together. Tell each: its part in one line, the ids it
    needs (tracks, items, assets), the time range it owns, and these rules: call `begin_run` with its part as the
    description, pass the returned id as `runId` to every edit and to `end_run`, edit only inside its range, check
-   its result with `get_frame`, and report what it did.
+   its result large with `get_frame` (Good the first time, below), and report what it did and what is still wrong.
 3. When they finish, check the whole result with a sheet (`get_frame(startSec: 0)`), fix seams between parts yourself (in a run of your
    own), resolve the comments that were done, and tell the user what each part did.
 
@@ -41,6 +41,7 @@ says it is stale or locked, another subagent changed that item: re-read it with 
 
 ## Rules
 
+- **Good the first time.** The user, and everyone they show the video to, sees only the result. Before you start, take the way that gives the best picture (a real mask, a track, the model made for it), not the quickest. Before you say a part is done, look at the place you changed in one large frame (`get_frame(atSec)`; a small place enlarged when you can, a moving one at its start, middle and end), compare it with how it was, and ask whether a professional would hand it in: edges, angle, light and shadow, sharpness, spelling, what should pass in front of it, and nothing changed that you did not mean to change. A sheet is too small to show that. Mend what fails first; never show a rough version as finished (a draft the user asked for is fine: call it one). What you cannot get right, say plainly. Careful is not more: no extra paid or long runs without the user's yes, and nothing they did not ask for.
 - **Ask how to make an animation.** A request for an animation, an intro, a clip or "something moving" does not say how. Unless the user's words say it ("motion graphics", "with code", "a title animation"; "AI video", "realistic", "with a video model") or the project's style does, ask the user and wait for the answer before you make anything: code (a scene), a video model, or both. Do not write a scene or a draft first and ask afterwards, even when you think code fits best: say which you suggest and why in the question. Words to show on screen do not decide it: a video model's clip can carry text written as code on top. No video model installed does not decide it either: say what one would need. See "An animation: code or a video model" below.
 - **Never render unless asked.** Rendering is slow and only needed for a final file; `get_frame` is how you look at the result.
 - **Look before and after.** For a visual change call `get_frame` at a time inside the affected item, change it, call `get_frame` again, and compare. Check the first and last second of a new scene too: one sheet of its time shows both ends and the way between.

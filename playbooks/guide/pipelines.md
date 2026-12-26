@@ -7,8 +7,8 @@ with a form, so the user (or you) can run it again in any project.
 
 **Try the simple way first.** Pick a model and run `generate` (with add-ons), or use a look (`list_looks`): that covers
 most asks. Write a pipeline only for what they do not cover: several models in a row, a step between them, many frames
-made into one video. Check the result with `get_frame` (or by looking at the asset), and save what worked with
-`save_technique`.
+made into one video. Look at the result large (`get_frame`, or the asset itself): faces, hands and writing, and in a video
+its first, middle and last frames. Mend what is wrong before you show it, then save what worked with `save_technique`.
 
 ## Running one
 

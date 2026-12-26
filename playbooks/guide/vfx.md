@@ -1,4 +1,4 @@
-<!-- ovs-guide: {"title":"VFX on clips","about":"Masks, cut-outs, subject on top, background replacement and object removal on clips: the look, find, act, check loop, targets, and doing it on your own inside a task."} -->
+<!-- ovs-guide: {"title":"VFX on clips","about":"Masks, cut-outs, subject on top, background replacement and object removal on clips: the look, find, act, check loop, targets, putting a logo, sign or screen into a picture so that it belongs there, and doing it on your own inside a task."} -->
 # VFX on clips
 
 VFX (masks and effects on clips; the same actions the user has in the VFX tab). Work in this loop: **look**
@@ -19,6 +19,29 @@ names the `model` that did it. Which one is the user's choice in the VFX tab; `m
 **A clip that looks soft** (a low resolution, or zoomed in): `upscale_clip(item, size?)` draws it larger with an installed model. `size: "project"`
 is as many pixels as it needs where it stands, more only costs time. Compare small faces and letters with the original: it draws
 detail, it does not find it.
+
+## Putting something into a picture or clip
+
+A logo on a card, a new sign, words on a screen: it must look as if it had been there when the camera ran. A flat box laid
+over the old letters at a guessed place is not that.
+
+1. **Find the place, do not guess it.** `find_objects(item, query)` for the thing it sits on, then its corners read off a
+   large `get_frame`.
+2. **Fill the whole surface**, not a patch on top of the old print: the card's whole face, the screen to its rim. What was
+   there may not show at any edge.
+3. **Its angle.** Seen straight on, `set_transform` is enough. A surface seen at an angle needs its four corners on the
+   four corners of the place: write an HTML scene with a transparent ground (`get_guide("scenes-html")`) and a CSS
+   `matrix3d` worked out from those corners.
+4. **What lies in front stays in front** (a finger, a clip, hair): `subject_on_top(item, target)` with that thing as the
+   target, and your picture on the "Behind subject" track.
+5. **Its light.** Take the darkest, the lightest and the tint from what is around it, keep the shadows and shine that fall
+   across it, and make its edges as soft, and its picture as grainy, as the footage. Pure white and pure black stand out.
+6. **In a moving clip** it follows: `track_object(item, box, size: true, turn: true)`. That moves, sizes and turns it; it does not
+   change the angle it is seen from. When that changes in the shot, give the scene its corners at several times, or say it
+   does not hold.
+7. **Look at it large**, before and after, at the start, the middle, the end and wherever something passes in front.
+
+When an installed image model edits pictures, it can be the better way for a still: compare both before you choose.
 
 ## Chroma key, drawn masks, adjustment clips
 
