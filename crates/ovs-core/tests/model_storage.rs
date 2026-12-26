@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use common::*;
+#[cfg(unix)]
 use ovs_core::jobs::JobSpec;
 use ovs_core::models::folder;
 use ovs_core::models::gpu::Gpu;
