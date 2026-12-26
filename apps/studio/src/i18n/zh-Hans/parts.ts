@@ -303,6 +303,8 @@ export const collection: Messages['collection'] = {
   tried: (work, card, date) => `已试过：${work}（${card}，${date}）`,
   triedTook: (work, seconds, card, date) => `已试过：${work}，${seconds} 秒（${card}，${date}）`,
   elsewhere: '只在其他类型的电脑上试过。',
+  needs: (size) => `需要 ${size} 显存`,
+  forThisPc: '适合这台电脑',
   withdrawn: (why) => `OVS 已下架此模型：${why}`,
   newer: '有新版本。',
   update: '更新',

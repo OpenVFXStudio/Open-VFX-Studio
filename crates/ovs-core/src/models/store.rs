@@ -135,7 +135,7 @@ pub struct Approval {
     /// The commit the request is for: approving installs this one only.
     pub revision: String,
     /// `hf` of a repository OVS makes a family of: the version of its denoiser the agent asked for (an inspection's
-    /// version id), which approving installs; none: the one this PC would take.
+    /// version id), or of the entry of the collection, which approving installs; none: the one this PC would take.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// The agent that asked (its actor name).
@@ -242,8 +242,11 @@ fn ask_user(m: &Models, asked: Asked, revision: &str, actor: &Actor) -> ApiError
 pub(crate) fn request_untried(m: &Models, r: &Recipe, actor: &Actor) -> ApiError {
     let kind = super::collection::UNTRIED;
     let download = download::now(m, r);
+    let version = r.entry.build.as_ref().and_then(|b| b.version.clone());
     let (id, new) = {
         let mut list = m.approvals.lock().unwrap();
+        // Another version of it asked for now is what the user answers.
+        list.retain(|a| a.kind != kind || a.repo != r.id || a.version == version);
         let there = list.iter().find(|a| a.kind == kind && a.repo == r.id);
         if let Some(a) = there {
             (a.id.clone(), false)
@@ -259,7 +262,7 @@ pub(crate) fn request_untried(m: &Models, r: &Recipe, actor: &Actor) -> ApiError
                 more: download.more,
                 remote_code: false,
                 revision: String::new(),
-                version: None,
+                version,
                 client: actor.name.clone(),
                 at: crate::jobs::now_ms(),
                 project: None,
@@ -407,7 +410,7 @@ pub async fn decide_approval(
         return Ok(None);
     }
     if a.kind == super::collection::UNTRIED {
-        return super::collection::approved(m.clone(), svc, &a.repo)
+        return super::collection::approved(m.clone(), svc, &a.repo, a.version.as_deref())
             .await
             .map(Some);
     }
@@ -713,11 +716,12 @@ pub(crate) fn recipe_candidate(
         account: gated && m.account_connected(),
         license: Some(r.license.clone()),
         commercial: Some(r.commercial),
-        installed: m.installed(&r.id),
+        installed: m.installed(&r.id) && super::collection::installed_as(m, r),
         there_gb: there_gb(m, r, family),
         supported: true,
         remote_code: r.remote_code,
         env_gb: env_gb_of(m, r, &download),
+        all_on_card: super::builds::own_env(r),
     }
 }
 
@@ -848,6 +852,7 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
         supported: p.runner.is_some(),
         remote_code: p.remote_code,
         env_gb: env_gb(m, true),
+        all_on_card: false,
     };
     Card {
         name: p

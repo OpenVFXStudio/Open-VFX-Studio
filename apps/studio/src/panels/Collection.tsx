@@ -4,12 +4,15 @@
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
 import { Ask } from '../ui/Ask'
+import { sizeText } from '../downloadSize'
 import '../styles/collection.css'
 
 type Tried = { date: string; system: string; card: string; work: string; seconds?: number; note?: string }
+/** One size of a model's weights: `fits` when this PC's card holds it. */
+type Weights = { id: string; vramGb: number; diskGb: number; fits: boolean; untried?: boolean; limits?: string }
 /** `collection` of a library card (crates/ovs-core/src/models/collection.rs, `Info`). */
 export type Entry = {
-  build?: { state: 'tried' | 'not-tried' | 'does-not-run'; tried?: Tried; why?: string; limits?: string }
+  build?: { state: 'tried' | 'not-tried' | 'does-not-run'; tried?: Tried; why?: string; limits?: string; version?: string; versions?: Weights[] }
   page?: string
   newer?: boolean
   withdrawn?: { id: string; why: string }
@@ -38,8 +41,9 @@ export function EntryLines({ entry, installed }: { entry: Entry; installed: bool
 }
 
 /** Under Details: the record of its try, its limits and its page. */
-export function EntryDetails({ entry }: { entry: Entry }) {
-  const c = useT().collection
+export function EntryDetails({ entry, onInstall }: { entry: Entry; onInstall?: (version: string) => void }) {
+  const m = useT()
+  const c = m.collection
   const b = entry.build
   const t = b?.tried
   const said = t && (t.seconds ? c.triedTook(t.work, formats().num(t.seconds), t.card, day(t.date)) : c.tried(t.work, t.card, day(t.date)))
@@ -51,6 +55,24 @@ export function EntryDetails({ entry }: { entry: Entry }) {
         </p>
       )}
       {b?.limits && <p>{b.limits}</p>}
+      {!!b?.versions?.length && (
+        <ul data-testid="store-versions" className="store-versions">
+          {b.versions.map((v) => (
+            <li key={v.id} className={v.id === b.version ? 'is-best' : undefined} title={v.limits}>
+              <span className="store-version-name">{v.id}</span>
+              <span className="store-version-size">{sizeText(v.diskGb)}</span>
+              <span className={`store-version-status is-${v.fits ? 'installable' : 'tooBig'}`}>
+                {!v.fits ? c.needs(sizeText(v.vramGb)) : v.id === b.version ? c.forThisPc : m.modelStore.status.installable}
+              </span>
+              {v.fits && v.id !== b.version && onInstall && (
+                <button type="button" className="link" onClick={() => onInstall(v.id)}>
+                  {c.install}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {entry.page && (
         <p className="store-meta">
           <a href={entry.page} target="_blank" rel="noopener noreferrer">

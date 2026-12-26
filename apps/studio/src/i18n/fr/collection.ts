@@ -12,6 +12,8 @@ export const collectionFr: typeof collectionEn = {
     tried: (work, card, date) => `Essayé : ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Essayé : ${work}, ${seconds} s (${card}, ${date})`,
     elsewhere: 'Essayé seulement sur un autre type de PC.',
+    needs: (size) => `Demande ${size} de mémoire GPU`,
+    forThisPc: 'Pour ce PC',
     withdrawn: (why) => `Retiré par OVS : ${why}`,
     newer: 'Une version plus récente est disponible.',
     update: 'Mettre à jour',

@@ -262,6 +262,152 @@ async fn a_pc_installs_its_own_build_and_nothing_of_the_others() {
     );
 }
 
+/// An entry whose weights come in three sizes, the best first; `rev` is the commit of the smallest's.
+fn in_sizes(rev: &str) -> Vec<(&'static str, String)> {
+    let of = |repo: &str, rev: &str, file: &str| json!([{"repo": repo, "revision": rev.repeat(40), "allow": [file], "sha256": {file: "b".repeat(64)}}]);
+    entry(
+        "speaker",
+        json!({"builds": {"cuda": {"state": "tried", "tried": [ran()], "versions": [
+            {"id": "int4", "vramGb": 28, "diskGb": 24, "files": of("acme/whole", "a", "int4.safetensors"), "tried": [ran()]},
+            {"id": "4-bit", "vramGb": 23, "diskGb": 20, "files": of("acme/packed", "a", "four.gguf"), "settings": {"gguf": "four.gguf"}, "tried": [ran()]},
+            {"id": "2-bit", "vramGb": 15, "diskGb": 12, "files": of("acme/packed", rev, "two.gguf"), "settings": {"gguf": "two.gguf"}, "tried": [ran()]},
+        ]}}}),
+    )
+}
+
+/// The fake engine downloads each file a job names.
+fn brings_files(s: &Setup) {
+    *s.engine.download.lock().unwrap() = Some(Box::new(|files, hf| {
+        for f in files.as_array().unwrap() {
+            let repo = f["repo"].as_str().unwrap().replace('/', "--");
+            let dir = hf
+                .join("hub")
+                .join(format!("models--{repo}"))
+                .join("snapshots");
+            let dir = dir.join(f["revision"].as_str().unwrap());
+            std::fs::create_dir_all(&dir).unwrap();
+            for name in f["allow"].as_array().unwrap() {
+                std::fs::write(dir.join(name.as_str().unwrap()), "x").unwrap();
+            }
+        }
+    }));
+}
+
+/// OVS takes the version the card holds; another one is the person's word, and it takes the first one's place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_gets_the_version_its_card_holds_or_the_one_asked_for() {
+    let (s, site) = start().await;
+    brings_files(&s);
+    site.publish("20", &[in_sizes("a")], json!({}));
+    refresh(&s).await.unwrap();
+    let c = card(&s, "ovs.speaker").await.unwrap();
+    let b = &c["collection"]["build"];
+    assert_eq!(b["version"], "4-bit", "{c}");
+    assert_eq!((&c["vramGb"], &c["sizeGb"]), (&json!(23.0), &json!(20.0)));
+    let fits: Vec<_> = b["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["fits"].as_bool().unwrap())
+        .collect();
+    assert_eq!(fits, [false, true, true]);
+
+    let refused = install(&s, "ovs.speaker", json!({"version": "int4"})).await;
+    assert_eq!(refused["error"]["code"], "TooBig", "{refused}");
+    let refused = install(&s, "ovs.speaker", json!({"version": "8-bit"})).await;
+    let said = refused["error"]["message"].as_str().unwrap();
+    assert!(said.contains("int4, 4-bit, 2-bit"), "{said}");
+
+    let done = install(&s, "ovs.speaker", json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let marker = || -> Value {
+        serde_json::from_slice(&std::fs::read(s.models.paths.marker("ovs.speaker")).unwrap())
+            .unwrap()
+    };
+    assert_eq!(marker()["version"], "4-bit");
+    assert!(calls(&s, "acme/whole").is_empty());
+
+    let file = |name: &str| {
+        s.models
+            .paths
+            .repo_dir("acme/packed")
+            .join("snapshots")
+            .join("a".repeat(40))
+            .join(name)
+    };
+    assert!(file("four.gguf").is_file());
+    let done = install(&s, "ovs.speaker", json!({"version": "2-bit"})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(marker()["version"], "2-bit");
+    assert!(file("two.gguf").is_file());
+    assert!(
+        !file("four.gguf").exists(),
+        "the version it replaced stays on the disk"
+    );
+    // Installed is installed, whatever the card would take.
+    let c = card(&s, "ovs.speaker").await.unwrap();
+    assert_eq!(c["collection"]["build"]["version"], "2-bit");
+    assert_eq!(c["verdict"]["status"], "ready", "{c}");
+    // Asked for again without a word on it: it stays.
+    install(&s, "ovs.speaker", json!({})).await;
+    assert_eq!(marker()["version"], "2-bit");
+}
+
+/// The user's yes is to the version the agent asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_untried_version_installs_as_it_was_asked_for() {
+    let (s, site) = start().await;
+    let mut e = in_sizes("a");
+    let mut r: Value = serde_json::from_str(&e[0].1).unwrap();
+    r["builds"]["cuda"]["versions"][2]
+        .as_object_mut()
+        .unwrap()
+        .remove("tried");
+    e[0].1 = r.to_string();
+    site.publish("20", &[e], json!({}));
+    refresh(&s).await.unwrap();
+    let agent = json!({"actor": {"kind": "agent", "name": "Agent"}, "version": "2-bit"});
+    assert_eq!(
+        install(&s, "ovs.speaker", agent).await["error"]["code"],
+        "NeedsApproval"
+    );
+    let asked = s
+        .core
+        .api("GET", "/api/models/approvals", None)
+        .await
+        .json();
+    let a = &asked["approvals"][0];
+    assert_eq!(a["version"], "2-bit", "{asked}");
+    assert_eq!(a["sizeGb"].as_f64().unwrap().round(), 12.0);
+    let path = format!("/api/models/approvals/{}", a["id"].as_str().unwrap());
+    let yes = s
+        .core
+        .api("POST", &path, Some(json!({"approve": true})))
+        .await
+        .json();
+    let done = job_done(&s.core, yes["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let marker = std::fs::read(s.models.paths.marker("ovs.speaker")).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&marker).unwrap()["version"],
+        "2-bit"
+    );
+}
+
+/// Only what the installed version uses is an update of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_of_another_version_is_none_of_this_pc() {
+    let (s, site) = start().await;
+    brings_files(&s);
+    site.publish("20", &[in_sizes("a")], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.speaker", json!({})).await;
+    site.publish("21", &[in_sizes("c")], json!({}));
+    refresh(&s).await.unwrap();
+    let newer = card(&s, "ovs.speaker").await.unwrap()["collection"]["newer"].clone();
+    assert_eq!(newer, Value::Null);
+}
+
 /// However many entries there are: the list, and at an install that entry's files for this kind of PC.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_list_comes_until_an_entry_is_installed() {

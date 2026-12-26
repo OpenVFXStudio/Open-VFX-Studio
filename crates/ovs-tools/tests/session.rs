@@ -249,7 +249,11 @@ impl Core for FakeCore {
                     {"id": "hf--a--popular", "source": "huggingface", "downloads": 9000, "verdict": {"status": "installable", "reasons": {}}},
                     entry("ovs.cannot", "unsupportedHere", json!({"state": "does-not-run", "why": "It needs CUDA."})),
                     entry("ovs.untried", "installable", json!({"state": "not-tried"})),
-                    entry("ovs.tried", "slow", json!({"state": "tried", "tried": run, "limits": "One voice."})),
+                    entry("ovs.tried", "slow", json!({"state": "tried", "tried": run, "limits": "One voice.", "version": "4-bit", "versions": [
+                        {"id": "int4", "vramGb": 28, "diskGb": 24, "fits": false, "tried": run},
+                        {"id": "4-bit", "vramGb": 23, "diskGb": 20, "fits": true},
+                        {"id": "2-bit", "vramGb": 15, "diskGb": 12, "fits": true, "limits": "Rare voices are less exact."},
+                    ]})),
                 ]})
             }
             p if p.starts_with("/api/models/store") && p.contains("capability=upscale-video") => {
@@ -760,6 +764,16 @@ async fn find_models_says_what_is_known_of_a_collection_entry() {
     );
     assert_eq!(models[0]["tried"], "10 s of speech on RTX 5090, 2026-12-20");
     assert_eq!(models[0]["limits"], "One voice.");
+    // The version OVS picked for this card, and the others the user may take.
+    assert_eq!(models[0]["version"], "4-bit");
+    assert_eq!(
+        models[0]["versions"],
+        json!([
+            {"id": "int4", "vramGb": 28, "sizeGb": 24, "fits": false, "tried": "10 s of speech on RTX 5090, 2026-12-20"},
+            {"id": "4-bit", "vramGb": 23, "sizeGb": 20, "fits": true},
+            {"id": "2-bit", "vramGb": 15, "sizeGb": 12, "fits": true, "limits": "Rare voices are less exact."},
+        ])
+    );
     assert!(
         models[1]["tried"].as_str().unwrap().starts_with("not yet"),
         "{v}"

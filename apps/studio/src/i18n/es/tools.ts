@@ -142,6 +142,8 @@ export const collectionEs: Messages['collection'] = {
   tried: (work, card, date) => `Probado: ${work} (${card}, ${date})`,
   triedTook: (work, seconds, card, date) => `Probado: ${work}, ${seconds} s (${card}, ${date})`,
   elsewhere: 'Solo se ha probado en otro tipo de equipo.',
+  needs: (size) => `Necesita ${size} de memoria de la GPU`,
+  forThisPc: 'Para este equipo',
   withdrawn: (why) => `Retirado por OVS: ${why}`,
   newer: 'Hay una versión más nueva.',
   update: 'Actualizar',

@@ -55,6 +55,8 @@ pub struct Candidate {
     pub remote_code: bool,
     /// Disk the shared Python environment with PyTorch still needs (0 once it is set up).
     pub env_gb: f64,
+    /// Its adapter keeps every part on the card: nothing of it can wait in RAM.
+    pub all_on_card: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -143,7 +145,11 @@ pub fn verdict(c: &Candidate, s: &SystemInfo) -> Verdict {
         "none"
     } else if s.gpu.vram_gb >= c.vram_gb {
         "fits"
-    } else if s.gpu.vram_gb >= 0.5 * c.vram_gb && s.ram_gb >= c.vram_gb && has_own_memory(&s.gpu) {
+    } else if !c.all_on_card
+        && s.gpu.vram_gb >= 0.5 * c.vram_gb
+        && s.ram_gb >= c.vram_gb
+        && has_own_memory(&s.gpu)
+    {
         "tight"
     } else {
         "tooBig"
@@ -231,7 +237,24 @@ mod tests {
             supported: true,
             remote_code: false,
             env_gb: 0.0,
+            all_on_card: false,
         }
+    }
+
+    /// An adapter of its own has every part on the card: what does not fit there does not run, RAM or not.
+    #[test]
+    fn a_model_that_stays_on_the_card_is_too_big_for_a_smaller_one() {
+        let s = sys(16.0, 64.0, 300.0);
+        assert_eq!(verdict(&cand(23.0, 20.0), &s).status, Status::Slow);
+        let c = Candidate {
+            all_on_card: true,
+            ..cand(23.0, 20.0)
+        };
+        assert_eq!(verdict(&c, &s).status, Status::TooBig);
+        assert_eq!(
+            verdict(&c, &sys(24.0, 64.0, 300.0)).status,
+            Status::Installable
+        );
     }
 
     #[test]

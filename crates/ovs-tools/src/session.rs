@@ -1084,21 +1084,38 @@ fn model_card(m: &Value) -> Value {
     out
 }
 
+/// The version of its weights this PC takes of an entry that comes in several, and all of them to choose from.
+pub(crate) fn versions(build: &Value) -> Option<(Value, Value)> {
+    let all = build["versions"].as_array().filter(|v| !v.is_empty())?;
+    let of = |v: &Value| {
+        let mut out =
+            json!({"id": v["id"], "vramGb": v["vramGb"], "sizeGb": v["diskGb"], "fits": v["fits"]});
+        if v["limits"].is_string() {
+            out["limits"] = v["limits"].clone();
+        }
+        if v["untried"] == true {
+            out["tried"] = json!("not yet on this kind of PC");
+        } else if v["tried"].is_object() {
+            out["tried"] = json!(run_of(&v["tried"]));
+        }
+        out
+    };
+    let all: Vec<Value> = all.iter().map(of).collect();
+    Some((build["version"].clone(), json!(all)))
+}
+
+/// The record of a run in words.
+fn run_of(t: &Value) -> String {
+    let said = |key: &str| t[key].as_str().unwrap_or_default();
+    format!("{} on {}, {}", said("work"), said("card"), said("date"))
+}
+
 /// What is known of an entry of the model collection on this kind of PC: whether it ran, its limits, a newer version
 /// (the user's to take) or that it was taken back.
 fn with_entry(out: &mut Value, entry: &Value) {
     let b = &entry["build"];
-    let run = || {
-        let t = &b["tried"];
-        format!(
-            "{} on {}, {}",
-            t["work"].as_str().unwrap_or_default(),
-            t["card"].as_str().unwrap_or_default(),
-            t["date"].as_str().unwrap_or_default()
-        )
-    };
     match b["state"].as_str() {
-        Some("tried") => out["tried"] = json!(run()),
+        Some("tried") => out["tried"] = json!(run_of(&b["tried"])),
         Some("not-tried") => {
             out["tried"] = json!(
                 "not yet on this kind of PC: tell the user so; install_model asks them in the studio first"
@@ -1109,6 +1126,10 @@ fn with_entry(out: &mut Value, entry: &Value) {
     }
     if b["limits"].is_string() {
         out["limits"] = b["limits"].clone();
+    }
+    if let Some((version, all)) = versions(b) {
+        out["version"] = version;
+        out["versions"] = all;
     }
     if entry["newer"] == true {
         out["update"] = json!("a newer version is there: the user takes it in the model library");
@@ -3796,7 +3817,10 @@ impl ToolSession {
             }
             "install_model" => {
                 let id = arg_str(a, "id").unwrap_or_default();
-                let body = json!({ "actor": self.actor() });
+                let mut body = json!({ "actor": self.actor() });
+                if let Some(v) = arg_str(a, "version").filter(|v| !v.is_empty()) {
+                    body["version"] = json!(v);
+                }
                 install_answer(
                     c.request("POST", &format!("/api/models/{}/install", enc(&id)), Some(&body))
                         .await,

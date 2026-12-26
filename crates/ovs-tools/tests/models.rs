@@ -30,7 +30,7 @@ impl FakeCore {
         let long = self.long.lock().unwrap().clone();
         let prompting = long.unwrap_or_else(|| "Tags in brackets.".into());
         json!({"gpu": {"name": "RTX"}, "models": [
-            {"id": "voice", "name": "Drama", "kind": "audio", "capabilities": ["text-to-speech"], "summary": "Speaks 80 languages.",
+            {"id": "voice", "build": {"state": "tried", "version": "2-bit", "versions": [{"id": "2-bit", "vramGb": 15, "diskGb": 12, "fits": true}]}, "name": "Drama", "kind": "audio", "capabilities": ["text-to-speech"], "summary": "Speaks 80 languages.",
              "installed": true, "fit": "fits", "guide": guide, "vramGb": 28, "license": "other", "keepLoaded": true,
              "inputs": [{"id": "text", "type": "text"}, {"id": "seed", "type": "integer"}],
              "files": [{"repo": "fish/drama", "revision": "abc", "allow": ["*"]}, {"repo": "fish/drama", "allow": ["x"]}],
@@ -262,6 +262,11 @@ async fn inspect_model_gives_everything_about_one_model() {
         assert!(!m[k].is_null(), "{k}: {m}");
     }
     assert_eq!(m["notes"]["takes"], "Make three.");
+    assert_eq!(m["version"], "2-bit");
+    assert_eq!(
+        m["versions"],
+        json!([{"id": "2-bit", "vramGb": 15, "sizeGb": 12, "fits": true}])
+    );
     assert_eq!(m["sources"], json!(["https://huggingface.co/fish/drama"]));
     assert!(
         m.get("todo").is_none() && m.get("promptNotes").is_none(),

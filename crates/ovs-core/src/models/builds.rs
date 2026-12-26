@@ -110,6 +110,44 @@ pub struct Build {
     /// Handed to the adapter (`ovs_engine.util.build_settings()`).
     #[serde(default)]
     pub settings: Option<Value>,
+    /// The sizes its weights come in, the best first: this PC gets the first its card holds, or the one asked for.
+    #[serde(default)]
+    pub versions: Vec<Version>,
+}
+
+/// The weights of a build in one size: its own files, and what is known of them. What it does not say is the build's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Version {
+    /// What it is called, also to the person (`int4`, `2-bit`).
+    pub id: String,
+    pub vram_gb: f64,
+    pub disk_gb: f64,
+    pub files: Vec<ModelFiles>,
+    #[serde(default)]
+    pub tried: Vec<Tried>,
+    #[serde(default)]
+    pub limits: Option<String>,
+    #[serde(default)]
+    pub settings: Option<Value>,
+}
+
+/// One of the versions, as this PC has them to choose from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    pub id: String,
+    pub vram_gb: f64,
+    pub disk_gb: f64,
+    /// The card holds it.
+    pub fits: bool,
+    /// Nobody ran this one on this system.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub untried: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limits: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tried: Option<Tried>,
 }
 
 /// The build this PC gets.
@@ -131,6 +169,49 @@ pub struct Here {
     pub adapter: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings: Option<Value>,
+    /// The size of the weights taken, of those in `versions` (empty: they come in one).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<Choice>,
+}
+
+/// Which version of a build to take: the one asked for or installed, else the first that `vram_gb` of the card hold.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pick<'a> {
+    pub version: Option<&'a str>,
+    pub vram_gb: f64,
+}
+
+impl Pick<'_> {
+    fn of(self, versions: &[Version]) -> Option<usize> {
+        let asked = versions
+            .iter()
+            .position(|v| Some(v.id.as_str()) == self.version);
+        let fits = || versions.iter().position(|v| v.vram_gb <= self.vram_gb);
+        asked.or_else(fits).or(versions.len().checked_sub(1))
+    }
+}
+
+/// To say when version runs of `r` had no room on the card, of which `free_gb` are free without it: what helps.
+pub fn smaller(r: &Recipe, free_gb: Option<f64>) -> Option<String> {
+    let b = r.entry.build.as_ref()?;
+    let at = b
+        .versions
+        .iter()
+        .position(|v| Some(&v.id) == b.version.as_ref())?;
+    let (v, next) = (&b.versions[at], b.versions.get(at + 1));
+    let left = free_gb.map_or(String::new(), |f| format!("; {f:.1} GB were free"));
+    let next = next.map_or(String::new(), |n| {
+        format!(
+            ", or take the smaller {} version, which needs {} GB (install_model with version)",
+            n.id, n.vram_gb
+        )
+    });
+    Some(format!(
+        "The {} version of {} needs {} GB of graphics memory{left}. Close other programs that use the card and try again{next}.",
+        v.id, r.name, v.vram_gb
+    ))
 }
 
 /// What a PC's models run on. The engine has PyTorch for NVIDIA, Apple Silicon and the CPU: a PC with an AMD or Intel
@@ -145,6 +226,11 @@ fn runs_on(os: &str, gpu: &Gpu) -> &'static str {
 /// `r` with the build of a PC with `os` and `gpu` laid over it. A recipe without builds, or one that has its build
 /// already, is returned as it is.
 pub fn for_pc(r: Recipe, os: &str, gpu: &Gpu) -> Recipe {
+    for_pc_as(r, os, gpu, None)
+}
+
+/// [`for_pc`] with the version of its weights asked for, if it has that one.
+pub fn for_pc_as(r: Recipe, os: &str, gpu: &Gpu, version: Option<&str>) -> Recipe {
     let on = runs_on(os, gpu);
     let narrow = format!("{os}-{on}");
     let key = if r.entry.builds.contains_key(&narrow) {
@@ -152,11 +238,15 @@ pub fn for_pc(r: Recipe, os: &str, gpu: &Gpu) -> Recipe {
     } else {
         on.to_string()
     };
-    with_build(r, &key, os, &platform_key(os, gpu))
+    let pick = Pick {
+        version,
+        vram_gb: gpu.vram_gb,
+    };
+    with_build(r, &key, os, &platform_key(os, gpu), pick)
 }
 
 /// `r` with its build `key`, on the system `os`; `platform` is what the verdict calls this PC ([`platform_key`]).
-pub fn with_build(r: Recipe, key: &str, os: &str, platform: &str) -> Recipe {
+pub fn with_build(r: Recipe, key: &str, os: &str, platform: &str, pick: Pick) -> Recipe {
     // No PC in mind (two versions of an entry are compared): what it says of each stays.
     let mut r = if platform.is_empty() {
         r
@@ -167,7 +257,7 @@ pub fn with_build(r: Recipe, key: &str, os: &str, platform: &str) -> Recipe {
         return r;
     }
     let mut builds = std::mem::take(&mut r.entry.builds);
-    let Some(b) = builds.remove(key) else {
+    let Some(mut b) = builds.remove(key) else {
         r.entry.build = Some(Here {
             key: String::new(),
             state: State::DoesNotRun,
@@ -176,18 +266,36 @@ pub fn with_build(r: Recipe, key: &str, os: &str, platform: &str) -> Recipe {
             limits: None,
             adapter: None,
             settings: None,
+            version: None,
+            versions: Vec::new(),
         });
         r.platforms = BTreeMap::from([(platform.to_string(), "unsupported".to_string())]);
         return r;
     };
-    let newest = |here: bool| {
-        b.tried
-            .iter()
-            .filter(|t| !here || t.system == os)
-            .max_by(|x, y| x.date.cmp(&y.date))
-            .cloned()
+    let newest = |tried: &[Tried], here: bool| {
+        let of = tried.iter().filter(|t| !here || t.system == os);
+        of.max_by(|x, y| x.date.cmp(&y.date)).cloned()
     };
-    let (mine, any) = (newest(true), newest(false));
+    let choice = |v: &Version| Choice {
+        id: v.id.clone(),
+        vram_gb: v.vram_gb,
+        disk_gb: v.disk_gb,
+        fits: v.vram_gb <= pick.vram_gb,
+        untried: newest(&v.tried, true).is_none(),
+        limits: v.limits.clone(),
+        tried: newest(&v.tried, true).or_else(|| newest(&v.tried, false)),
+    };
+    let versions = b.versions.iter().map(choice).collect();
+    let version = pick.of(&b.versions).map(|at| b.versions.swap_remove(at));
+    let version = version.map(|v| {
+        b.files = Some(v.files);
+        b.tried = v.tried;
+        (b.vram_gb, b.disk_gb) = (Some(v.vram_gb), Some(v.disk_gb));
+        b.limits = v.limits.or(b.limits.take());
+        b.settings = v.settings.or(b.settings.take());
+        v.id
+    });
+    let (mine, any) = (newest(&b.tried, true), newest(&b.tried, false));
     let state = match b.state {
         State::Tried if mine.is_none() => State::NotTried,
         s => s,
@@ -215,6 +323,8 @@ pub fn with_build(r: Recipe, key: &str, os: &str, platform: &str) -> Recipe {
         limits: b.limits,
         adapter: b.adapter,
         settings: b.settings,
+        version,
+        versions,
     });
     r
 }
@@ -341,7 +451,7 @@ mod tests {
         assert_eq!((n.vram_gb, c.vram_gb), (5.0, 2.0));
         // Without a PC in mind nothing of it is lost: an update that changes only this is seen as one.
         assert_eq!(
-            with_build(r.clone(), "cuda", "windows", "").vram_gb_on,
+            with_build(r.clone(), "cuda", "windows", "", Pick::default()).vram_gb_on,
             r.vram_gb_on
         );
     }
@@ -444,6 +554,84 @@ mod tests {
         );
         assert!(left_out("m", None, Some(&job("clean-sound", 2)), "0.2.0").is_some());
         assert!(left_out("m", None, Some(&job("wash-car", 1)), "0.2.0").is_some());
+    }
+
+    /// One entry whose weights come in several sizes, the best first.
+    fn sizes() -> Recipe {
+        let of = |file: &str| json!([{"repo": "a/b", "revision": "c1", "allow": [file]}]);
+        entry(
+            json!({"cuda": {"state": "tried", "limits": "English best.", "settings": {"tile": 1}, "versions": [
+                {"id": "int4", "vramGb": 28, "diskGb": 24, "files": of("int4"), "tried": [ran("windows")]},
+                {"id": "4-bit", "vramGb": 23, "diskGb": 21, "files": of("4.gguf"), "settings": {"gguf": "4.gguf"}, "tried": [ran("windows")]},
+                {"id": "2-bit", "vramGb": 15, "diskGb": 13, "files": of("2.gguf"), "settings": {"gguf": "2.gguf"},
+                    "limits": "Rare voices are less exact.", "tried": [ran("linux")]},
+            ]}}),
+        )
+    }
+
+    fn card(vram_gb: f64) -> Gpu {
+        Gpu {
+            vram_gb,
+            ..gpu("nvidia")
+        }
+    }
+
+    #[test]
+    fn the_best_version_the_card_holds_is_taken_and_all_are_told() {
+        let took = |gb| {
+            for_pc(sizes(), "windows", &card(gb))
+                .entry
+                .build
+                .unwrap()
+                .version
+        };
+        assert_eq!(took(31.8).as_deref(), Some("int4"));
+        assert_eq!(took(24.0).as_deref(), Some("4-bit"));
+        assert_eq!(took(16.0).as_deref(), Some("2-bit"));
+        // None fits: the smallest, which the verdict calls too big.
+        assert_eq!(took(8.0).as_deref(), Some("2-bit"));
+
+        let r = for_pc(sizes(), "windows", &card(24.0));
+        assert_eq!(r.files[0].allow, ["4.gguf"]);
+        assert_eq!((r.vram_gb, r.disk_gb), (23.0, 21.0));
+        let b = r.entry.build.unwrap();
+        assert_eq!((b.key.as_str(), b.state), ("cuda", State::Tried));
+        assert_eq!(b.settings, Some(json!({"gguf": "4.gguf"})));
+        assert_eq!(b.limits.as_deref(), Some("English best."));
+        let told: Vec<_> = b.versions.iter().map(|v| (v.id.as_str(), v.fits)).collect();
+        assert_eq!(told, [("int4", false), ("4-bit", true), ("2-bit", true)]);
+        assert_eq!(
+            b.versions.iter().map(|v| v.untried).collect::<Vec<_>>(),
+            [false, false, true]
+        );
+    }
+
+    #[test]
+    fn without_room_on_the_card_the_next_smaller_version_is_named() {
+        let said = |version| {
+            let r = for_pc_as(sizes(), "windows", &card(24.0), Some(version));
+            smaller(&r, Some(20.04))
+        };
+        assert_eq!(
+            said("4-bit").unwrap(),
+            "The 4-bit version of M needs 23 GB of graphics memory; 20.0 GB were free. Close other programs that use \
+             the card and try again, or take the smaller 2-bit version, which needs 15 GB (install_model with version)."
+        );
+        assert!(!said("2-bit").unwrap().contains("smaller"));
+        assert_eq!(smaller(&entry(json!({})), None), None);
+    }
+
+    #[test]
+    fn a_version_asked_for_is_taken_and_its_own_words_hold() {
+        let r = for_pc_as(sizes(), "windows", &card(31.8), Some("2-bit"));
+        assert_eq!((r.files[0].allow[0].as_str(), r.vram_gb), ("2.gguf", 15.0));
+        let b = r.entry.build.unwrap();
+        assert_eq!(b.limits.as_deref(), Some("Rare voices are less exact."));
+        // This version ran on Linux only, whatever the others did here.
+        assert_eq!(b.state, State::NotTried);
+        // One the entry no longer has: what fits.
+        let r = for_pc_as(sizes(), "windows", &card(16.0), Some("gone"));
+        assert_eq!(r.entry.build.unwrap().version.as_deref(), Some("2-bit"));
     }
 
     #[test]

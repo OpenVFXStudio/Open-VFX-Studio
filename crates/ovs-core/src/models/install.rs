@@ -17,7 +17,7 @@ use super::checked;
 use super::engine::EngineHold;
 use super::family::Family;
 use super::locks::{self, Lock};
-use super::recipe::Recipe;
+use super::recipe::{ModelFiles, Recipe};
 use super::release;
 use crate::agent_install::{InstallDeps, download_verified, unpack_as};
 use crate::errors::{ApiError, ApiResult};
@@ -1112,12 +1112,20 @@ pub async fn install_with(
     ctx: JobCtx,
 ) -> Result<Value, JobError> {
     let from_list = r.dir.starts_with(m.paths.registry_recipes());
+    // Another version of its weights takes the place of the one that is there.
+    let other = (m.paths.marked(&r.id) && !super::collection::installed_as(&m, &r))
+        .then(|| m.recipe(&r.id))
+        .flatten();
     let ready = make_ready(m.clone(), deps, uv, r, family, force, &ctx).await?;
     let done = ready.done();
     if from_list {
         let _one_at_a_time = m.registry_lock.lock().await;
         ready.still_listed(&m, &ready.r.dir)?;
+        let now = ready.r.clone();
         ready.write_as_listed(&m)?;
+        if let Some(old) = other {
+            drop_version(&m, &old, &now);
+        }
     } else {
         ready.write(&m)?;
     }
@@ -1241,7 +1249,7 @@ pub(super) async fn make_ready(
         // It may have waited long for its turn: what the list says now is what it was asked for.
         let now = match updates {
             true => super::collection::newer(&m, &r.id),
-            false => m.recipe(&r.id),
+            false => super::collection::now(&m, &r),
         };
         if version.is_some() && now.map(|n| super::collection::here(&m, n)).as_ref() != Some(&r) {
             return Err(list_changed(&r));
@@ -1376,6 +1384,9 @@ pub(super) async fn make_ready(
     }
     if let Some(b) = &r.entry.build {
         body["build"] = json!(b.key);
+        if let Some(v) = &b.version {
+            body["version"] = json!(v);
+        }
     }
     if let Some(plan) = plan {
         // What an earlier install left stays (a reinstall adds the variants picked now).
@@ -1555,6 +1566,40 @@ pub(crate) fn drop_unused_files(m: &Models, r: &Recipe) {
 /// [`drop_unused_files`] of a recipe whose family is given (one not kept yet).
 pub(crate) fn drop_unused_files_with(m: &Models, r: &Recipe, family: Option<&Family>) {
     drop_unused(m, r, repos_with(r, family));
+}
+
+/// Removes the files of `old` that `now`, another version of its weights in its place, does not use. What a run still
+/// holds open stays.
+fn drop_version(m: &Models, old: &Recipe, now: &Recipe) {
+    let mut gone = repos_with(old, None);
+    gone.retain(|repo| !now.files.iter().any(|f| &f.repo == repo));
+    drop_unused(m, now, gone);
+    let unused = super::storage::unused_but_by(m, &now.id);
+    for f in &old.files {
+        let same = |n: &&ModelFiles| n.repo == f.repo && n.revision == f.revision;
+        let kept: Vec<&String> = now
+            .files
+            .iter()
+            .filter(same)
+            .flat_map(|n| &n.allow)
+            .collect();
+        if !now.files.iter().any(|n| n.repo == f.repo) || !unused(&f.repo) {
+            continue;
+        }
+        let (root, dir) = (m.paths.repo_dir(&f.repo), m.snapshot_dir(f));
+        for name in f.allow.iter().filter(|n| !kept.contains(n)) {
+            let file = dir.join(name);
+            // The cache may keep the bytes elsewhere in the repository's folder, with a link to them here.
+            if let (Ok(root), Ok(to)) = (root.canonicalize(), file.canonicalize())
+                && super::inside(&root, &to)
+            {
+                let _ = std::fs::remove_file(to);
+            }
+            if super::inside(&dir, &file) {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+    }
 }
 
 /// Removes the downloaded files of `repos` (`r`'s) that no other installed model uses. None while a model is installed

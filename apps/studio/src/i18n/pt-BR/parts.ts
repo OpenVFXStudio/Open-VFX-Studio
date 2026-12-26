@@ -384,6 +384,8 @@ export const collectionPtBR: typeof collectionEn = {
     tried: (work, card, date) => `Testado: ${work} (${card}, ${date})`,
     triedTook: (work, seconds, card, date) => `Testado: ${work}, ${seconds} s (${card}, ${date})`,
     elsewhere: 'Testado só em outro tipo de PC.',
+    needs: (size) => `Precisa de ${size} de memória da GPU`,
+    forThisPc: 'Para este PC',
     withdrawn: (why) => `Retirado pelo OVS: ${why}`,
     newer: 'Há uma versão mais nova.',
     update: 'Atualizar',

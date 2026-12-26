@@ -8,8 +8,8 @@ description: Use when the user wants a Hugging Face model in OVS (image or video
 Use this when the user wants a Hugging Face image or video model in OVS ("this repo", "make videos like this"), asks
 whether a model runs on their PC, or a store card says **Needs the agent**. OVS does not ship every model: you bring
 the one the user wants in on their own PC, in six steps. Nothing downloads before the user has agreed to exactly what
-downloads. Music, voice and other kinds that are not image or video go through `write_model` instead
-(`get_guide("models")`).
+downloads. Music, voice and other kinds that are not image or video: `find_models(capability)` first, whose ready
+connections say the version this card holds, then `write_model` when none fits (`get_guide("models")`).
 
 ## The six steps
 

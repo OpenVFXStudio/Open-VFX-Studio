@@ -56,6 +56,13 @@ function lockBytes(text) {
   return out
 }
 
+/** Of the runs `tried`, the newest on each system. */
+function newestOf(tried) {
+  const newest = {}
+  for (const t of tried) if (!(newest[t.system]?.date >= t.date)) newest[t.system] = t
+  return Object.values(newest)
+}
+
 /** What the list itself says of the entry `r` in `dir`: what a person or an agent chooses by, and what an install will
  *  fetch. The rest (the guide, the hints, the hashes of the weights) is in its recipe.json, which comes when it is installed. */
 export function cardOf(r, dir) {
@@ -69,10 +76,9 @@ export function cardOf(r, dir) {
     card.builds = Object.fromEntries(
       Object.entries(r.builds).map(([key, { settings, ...b }]) => {
         if (b.files) b.files = weights(b.files)
+        if (b.versions) b.versions = b.versions.map(({ settings, ...v }) => ({ ...v, files: weights(v.files), ...(v.tried ? { tried: newestOf(v.tried) } : {}) }))
         if (b.python) b.python = python(b.python)
-        const newest = {}
-        for (const t of b.tried ?? []) if (!(newest[t.system]?.date >= t.date)) newest[t.system] = t
-        if (b.tried) b.tried = Object.values(newest)
+        if (b.tried) b.tried = newestOf(b.tried)
         return [key, b]
       }),
     )

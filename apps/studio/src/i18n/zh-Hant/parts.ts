@@ -367,6 +367,8 @@ export const collection: typeof collectionEn = {
     tried: (work, card, date) => `已試過：${work}（${card}，${date}）`,
     triedTook: (work, seconds, card, date) => `已試過：${work}，${seconds} 秒（${card}，${date}）`,
     elsewhere: '只在其他類型的電腦上試過。',
+    needs: (size) => `需要 ${size} 顯示記憶體`,
+    forThisPc: '適合這台電腦',
     withdrawn: (why) => `OVS 已下架這個模型：${why}`,
     newer: '有新版本。',
     update: '更新',

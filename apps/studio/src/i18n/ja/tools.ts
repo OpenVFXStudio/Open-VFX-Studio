@@ -19,6 +19,8 @@ export const collectionJa: typeof collectionEn = {
     tried: (work, card, date) => `動作確認済み: ${work} (${card}、${date})`,
     triedTook: (work, seconds, card, date) => `動作確認済み: ${work}、${seconds}秒 (${card}、${date})`,
     elsewhere: '別の種類の PC でのみ動作確認済みです。',
+    needs: (size) => `GPU メモリが ${size} 必要です`,
+    forThisPc: 'この PC 向け',
     withdrawn: (why) => `OVS が提供を取りやめました: ${why}`,
     newer: '新しいバージョンがあります。',
     update: '更新',

@@ -5310,7 +5310,7 @@
   },
   {
     "name": "find_models",
-    "description": "Finds models for this PC: the ones OVS verified (its model collection too: ready connections, one build for each kind of PC; tried says whether it ran on this kind) and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) its size, its download (all that comes to this PC, the Python packages that are not here included), licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). Ten at a time, those that run here first: more says how many are left, page gives the next. Without capability, query or source it answers with what is installed and the jobs there are models for (jobs), each with how many. When nothing found can run, note says so and what to do (write_model).",
+    "description": "Finds models for this PC: the ones OVS verified (its model collection too: ready connections, one build for each kind of PC; tried says whether it ran on this kind) and, with a query or capability, Hugging Face models OVS can run. Each has a status for this PC (ready, installable, slow, needsAccount, notEnoughDisk, tooBig, unsupportedHere, unsupportedModel) its size, its download (all that comes to this PC, the Python packages that are not here included), licence and whether it runs code from its download. Verified first, then what fits, most downloaded first; with sort \"trending\" (new models people use now) or \"newest\" (newest first, only ones with some likes), Hugging Face is searched in that order, among the ones that run here, with no head start for verified ones; each has createdAt and likes. One whose weights come in several versions has version (the best this card holds, which install_model takes) and versions (each with its vramGb, sizeGb, limits and whether it fits). Use them to compare what is new before choosing a model. Install a verified one with install_model, a Hugging Face one with install_hf_model (an image or video one after inspect_model, which judges its smaller versions too). Ten at a time, those that run here first: more says how many are left, page gives the next. Without capability, query or source it answers with what is installed and the jobs there are models for (jobs), each with how many. When nothing found can run, note says so and what to do (write_model).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5354,7 +5354,7 @@
   },
   {
     "name": "install_model",
-    "description": "Installs a model OVS verified (downloads its files and Python packages, once; of a model collection entry, this PC's build only; one nobody tried on this kind of PC waits for the user's yes in the studio). Returns the job; wait with get_job (waitSec). Say its download (find_models: all that comes to this PC, Python packages included) to the user. OVS refuses a model this PC cannot run, and says why. A gated model answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
+    "description": "Installs a model OVS verified (downloads its files and Python packages, once; of a model collection entry, this PC's build only; one nobody tried on this kind of PC waits for the user's yes in the studio). Returns the job; wait with get_job (waitSec). Say its download (find_models: all that comes to this PC, Python packages included) to the user, and with several versions which one and what it loses. version takes another one than the best this card holds, also of an installed model, whose place it takes: when the user asks for it or a run was out of graphics memory. OVS refuses a model this PC cannot run, and says why. A gated model answers NeedsAccount (connect Hugging Face in Settings > Accounts, or connect it again), AcceptTerms (accept the model's terms on its page, the url) or NoGatedAccess (the connected token cannot download gated models: sign in again or make a new token in Settings > Accounts), with url and settings when there is one: tell the user what to do, then try again; never ask for their token.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5362,6 +5362,10 @@
         "id": {
           "type": "string",
           "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "description": "One of its versions (find_models, inspect_model). Without it: the best this card holds, or the one installed."
         }
       },
       "required": [

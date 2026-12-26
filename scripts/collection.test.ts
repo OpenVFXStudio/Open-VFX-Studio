@@ -55,6 +55,56 @@ describe('what an adapter asks ffmpeg for', () => {
   })
 })
 
+describe('an entry whose weights come in several sizes', () => {
+  const of = (file: string) => [{ repo: 'acme/cleaner', revision: 'a'.repeat(40), allow: [file], sha256: { [file]: 'b'.repeat(64) } }]
+  const big = { id: 'int4', vramGb: 28, diskGb: 24, files: of('int4.safetensors'), tried: [ran] }
+  const small = { id: '2-bit', vramGb: 15, diskGb: 12, files: of('two.gguf'), limits: 'Rare voices are less exact.', settings: { gguf: 'two.gguf' }, tried: [ran] }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sizes = (versions: any[], more = {}) => ({ ...cuda({ state: 'tried', adapter: 'adapter-cuda.py', versions, ...more }) })
+  const own = { 'adapter-cuda.py': ADAPTER }
+  const wrong = (versions: unknown[], more = {}) => wrongWith(sizes(versions, more), own)
+
+  it('is in order, the best first', () => expect(wrong([big, small])).toBe(''))
+
+  it('names what is not', () => {
+    expect(wrong([small, big])).toContain('int4 needs more memory than 2-bit before it')
+    expect(wrong([big, { ...small, id: 'int4' }])).toContain('two versions are called int4')
+    expect(wrong([big, { ...small, files: undefined }])).toContain('2-bit names no file')
+    expect(wrong([big, { ...small, vramGb: undefined }])).toContain('2-bit does not say its vramGb')
+    expect(wrong([big, { ...small, tries: 1 }])).toContain('a field nobody reads: tries')
+    expect(wrong([big, { ...small, files: [{ ...of('two.gguf')[0], sha256: {} }] }])).toContain('two.gguf has no SHA-256')
+    expect(wrong([big], {})).toContain('one version is no choice')
+    expect(wrong([big, small], { tried: [ran] })).toContain('records belong to its versions')
+    expect(wrong([{ ...big, tried: undefined }, { ...small, tried: undefined }])).toContain('says tried and has no record')
+  })
+
+  it('stands in the list with each size and without the hashes', () => {
+    const { root } = collection(recipe(sizes([big, small])), own)
+    const { versions } = buildIndex(path.join(root, 'models')).recipes[0].card.builds.cuda
+    expect(versions.map((v: { id: string; vramGb: number }) => [v.id, v.vramGb])).toEqual([['int4', 28], ['2-bit', 15]])
+    expect(JSON.stringify(versions)).not.toMatch(/sha256|settings/)
+  })
+
+  it('has a row for each size on its page', () => {
+    const { root, dir } = collection(recipe(sizes([big, small])), own)
+    writePages(root)
+    const page = readFileSync(path.join(dir, 'README.md'), 'utf8')
+    expect(page).toMatch(/\| NVIDIA \(CUDA\), int4 \| Tried \|.*28 GB of graphics memory\. 24 GB to download\./)
+    expect(page).toMatch(/\| NVIDIA \(CUDA\), 2-bit \| Tried \|.*Rare voices are less exact\..*15 GB/)
+    expect(page).toContain('OVS takes the first one your card holds')
+    expect(page).toContain('two.gguf')
+  })
+
+  it('takes the record of one size', () => {
+    const { root, dir } = collection(recipe(sizes([big, { ...small, tried: undefined }])), own)
+    expect(addRecord(root, 'cleaner', 'cuda/2-bit', { ...ran, vramGb: 16 })).toEqual([])
+    const [, got] = JSON.parse(readFileSync(path.join(dir, 'recipe.json'), 'utf8')).builds.cuda.versions
+    expect([got.vramGb, got.tried]).toEqual([16, [ran]])
+    expect(addRecord(root, 'cleaner', 'cuda/8-bit', ran)[0]).toContain('no version 8-bit')
+    expect(addRecord(root, 'cleaner', 'cuda', ran)[0]).toContain('cuda/int4')
+  })
+})
+
 describe('the sizes in a list of packages', () => {
   const wheel = (size: number, h: string) => ({ packagetype: 'bdist_wheel', size, digests: { sha256: h.repeat(64) } })
   const ask = async (name: string) => (name === 'numpy' ? [wheel(12_000_000, 'd'), wheel(99, 'a'), { ...wheel(5e9, 'd'), packagetype: 'sdist' }] : [wheel(25_000, 'e')])
@@ -222,7 +272,7 @@ describe('the pages', () => {
   })
 
   it('have a heading for what makes speech, music and sounds', () => {
-    for (const [ability, en, ko] of [['text-to-speech', 'Speech', '말소리'], ['text-to-music', 'Music', '음악'], ['text-to-sound-effects', 'Sound effects', '효과음']]) {
+    for (const [ability, en, ko] of [['text-to-speech', 'Speech', '말소리'], ['text-to-music', 'Music', '음악'], ['text-to-sound-effects', 'Sound effects', '효과음']] as const) {
       const { root } = collection(recipe({ job: undefined, capabilities: [ability, 'text-to-audio'] }))
       writePages(root)
       const slug = en.toLowerCase().replace(' ', '-')

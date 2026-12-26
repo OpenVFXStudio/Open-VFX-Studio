@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::builds::{self, Here, JobOf, LeftOut, State};
+use super::builds::{self, Here, JobOf, LeftOut, Pick, State};
 use super::recipe::{self, Recipe};
 use super::{Models, agent, download, install, kept, list, registry, store};
 use crate::agent_install::InstallDeps;
@@ -107,11 +107,12 @@ fn seen_here(m: &Models) -> Arc<Seen> {
     })
 }
 
-/// The build an installed model was installed as (its marker says).
-fn installed_build(m: &Models, id: &str) -> Option<String> {
+/// The build an installed model was installed as, and the version of its weights (its marker says).
+fn installed_build(m: &Models, id: &str) -> Option<(String, Option<String>)> {
     let text = std::fs::read_to_string(m.paths.marker(id)).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
-    v["build"].as_str().map(str::to_string)
+    let said = |key: &str| v[key].as_str().map(str::to_string);
+    Some((said("build")?, said("version")))
 }
 
 /// `r` as this PC's build: the one it was installed as, else the one for this PC's card. While the card is not known
@@ -120,18 +121,67 @@ pub fn here(m: &Models, r: Recipe) -> Recipe {
     if r.entry.builds.is_empty() && r.vram_gb_on.is_empty() {
         return r;
     }
-    if let Some(key) = installed_build(m, &r.id).filter(|k| r.entry.builds.contains_key(k)) {
+    let installed = installed_build(m, &r.id).filter(|(k, _)| r.entry.builds.contains_key(k));
+    if let Some((key, version)) = installed {
         let os = m.place().os;
         let platform = match key.rsplit('-').next() {
             Some("mps") => "mac".to_string(),
             Some("cuda") => format!("{os}-nvidia"),
             _ => format!("{os}-none"),
         };
-        return builds::with_build(r, &key, os, &platform);
+        let pick = Pick {
+            version: version.as_deref(),
+            vram_gb: m.gpu_known().map_or(0.0, |g| g.vram_gb),
+        };
+        return builds::with_build(r, &key, os, &platform, pick);
     }
     match m.gpu_known() {
         Some(gpu) => builds::for_pc(r, m.place().os, &gpu),
         None => r,
+    }
+}
+
+/// Whether `r` is the version of its weights that is installed (an entry has versions, another model none).
+pub(super) fn installed_as(m: &Models, r: &Recipe) -> bool {
+    let version = r.entry.build.as_ref().and_then(|b| b.version.as_ref());
+    version.is_none() || installed_build(m, &r.id).is_none_or(|(_, v)| v.as_ref() == version)
+}
+
+/// Entry `r` in another version of its weights, as an install of that one takes it.
+pub async fn in_version(m: &Models, r: &Recipe, version: &str) -> ApiResult<Recipe> {
+    let build = r.entry.build.as_ref();
+    let versions = build.map_or(&[][..], |b| &b.versions);
+    if !versions.iter().any(|v| v.id == version) {
+        let ids: Vec<&str> = versions.iter().map(|v| v.id.as_str()).collect();
+        return Err(ApiError::invalid(if ids.is_empty() {
+            format!("version: {} comes in one version only", r.name)
+        } else {
+            format!("version: {} comes as {}", r.name, ids.join(", "))
+        }));
+    }
+    let id = entry_id(&r.id);
+    let whole = match recipe::load(&r.dir) {
+        Ok(whole) => whole,
+        // Not installed: what the list says of it.
+        Err(_) => match list::here(m).entries.get(id) {
+            Some(e) => e.card.clone(),
+            None => return Err(ApiError::not_found(format!("model {} not found", r.id))),
+        },
+    };
+    let gpu = m.gpu().await;
+    let whole = listed(whole);
+    Ok(builds::for_pc_as(whole, m.place().os, &gpu, Some(version)))
+}
+
+/// Entry `id` as the list has it here, in the version of `r`.
+pub(super) fn now(m: &Models, r: &Recipe) -> Option<Recipe> {
+    let version = r.entry.build.as_ref().and_then(|b| b.version.as_deref());
+    match (version, m.gpu_known()) {
+        (Some(v), Some(gpu)) if r.dir.starts_with(m.paths.registry_recipes()) => {
+            let whole = listed(recipe::load(&r.dir).ok()?);
+            Some(builds::for_pc_as(whole, m.place().os, &gpu, Some(v)))
+        }
+        _ => m.recipe(&r.id),
     }
 }
 
@@ -218,19 +268,24 @@ pub(super) fn newer(m: &Models, id: &str) -> Option<Recipe> {
         .into_iter()
         .map(listed)
         .find(|r| r.id == id)?;
+    let version = installed_build(m, id).and_then(|(_, version)| version);
     Some(match m.gpu_known() {
-        Some(gpu) => builds::for_pc(r, m.place().os, &gpu),
+        Some(gpu) => builds::for_pc_as(r, m.place().os, &gpu, version.as_deref()),
         None => r,
     })
 }
 
 /// Everything of the entry in `dir` that an install as build `key` puts on the PC or runs: two versions that agree in
 /// it differ in words only (another card was tried), which is no update to this PC. `None`: it does not read.
-fn material(dir: &Path, key: Option<&str>, os: &str) -> Option<Value> {
+fn material(dir: &Path, as_: Option<&(String, Option<String>)>, os: &str) -> Option<Value> {
     let text = std::fs::read_to_string(dir.join("recipe.json")).ok()?;
     let mut r: Recipe = serde_json::from_str(&text).ok()?;
-    if let Some(key) = key {
-        r = builds::with_build(r, key, os, "");
+    if let Some((key, version)) = as_ {
+        let pick = Pick {
+            version: version.as_deref(),
+            vram_gb: 0.0,
+        };
+        r = builds::with_build(r, key, os, "", pick);
     }
     let file = |name: &str| {
         std::fs::read(dir.join(name))
@@ -256,7 +311,7 @@ fn material(dir: &Path, key: Option<&str>, os: &str) -> Option<Value> {
 pub(super) fn is_update(m: &Models, id: &str, old: &Path, new: &Path) -> bool {
     let key = installed_build(m, id);
     let os = m.place().os;
-    material(old, key.as_deref(), os) != material(new, key.as_deref(), os)
+    material(old, key.as_ref(), os) != material(new, key.as_ref(), os)
 }
 
 const NOT_TRIED: &str = "NotTried";
@@ -280,7 +335,7 @@ pub fn check_install(m: &Models, r: &Recipe, actor: &Actor, untried: bool) -> Ap
         .build
         .as_ref()
         .is_some_and(|b| b.state == State::NotTried);
-    if !not_tried || m.installed(&r.id) {
+    if !not_tried || (m.installed(&r.id) && installed_as(m, r)) {
         return Ok(());
     }
     if actor.kind == ActorKind::Agent {
@@ -296,11 +351,20 @@ pub fn check_install(m: &Models, r: &Recipe, actor: &Actor, untried: bool) -> Ap
 }
 
 /// The user's yes to an agent's request for an entry nobody tried on this kind of PC.
-pub async fn approved(m: Arc<Models>, svc: &ProjectService, id: &str) -> ApiResult<Job> {
+pub async fn approved(
+    m: Arc<Models>,
+    svc: &ProjectService,
+    id: &str,
+    version: Option<&str>,
+) -> ApiResult<Job> {
     let _ = m.gpu().await;
     let r = m
         .recipe(id)
         .ok_or_else(|| ApiError::not_found(format!("model {id} not found")))?;
+    let r = match version {
+        Some(v) => in_version(&m, &r, v).await?,
+        None => r,
+    };
     let user = crate::service::default_actor();
     store::check_install(&m, &r, &user).await?;
     check_install(&m, &r, &user, true)?;

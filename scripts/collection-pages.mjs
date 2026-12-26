@@ -173,9 +173,13 @@ function stateRow(r, key, b) {
     const instead = ['rocm', 'xpu'].includes(card) && runs(r, 'cpu')
     return `| ${pc} | ${instead ? 'Without the card' : 'Does not run'} | ${esc(b.why)} |`
   }
-  const more = [...(b.tried ?? []).map(run), b.limits && esc(b.limits)].filter(Boolean)
-  const memory = `${b.vramGb ?? r.vramGb} GB of ${card === 'cuda' ? 'graphics ' : ''}memory.`
-  return `| ${pc} | ${b.state === 'tried' ? 'Tried' : 'Not tried yet'} | ${[...more, memory].join('<br>')} |`
+  const row = (name, v, tried) => {
+    const more = [...(v.tried ?? []).map(run), (v.limits ?? b.limits) && esc(v.limits ?? b.limits)].filter(Boolean)
+    const memory = `${v.vramGb ?? r.vramGb} GB of ${card === 'cuda' ? 'graphics ' : ''}memory.${b.versions ? ` ${size(v.diskGb)} to download.` : ''}`
+    return `| ${name} | ${tried ? 'Tried' : 'Not tried yet'} | ${[...more, memory].join('<br>')} |`
+  }
+  if (b.versions) return b.versions.map((v) => row(`${pc}, ${esc(v.id)}`, v, v.tried?.length)).join('\n')
+  return row(pc, b, b.state === 'tried')
 }
 
 function page(r) {
@@ -183,6 +187,7 @@ function page(r) {
   const untried = Object.values(r.builds).some((b) => b.state === 'not-tried')
   const files = (list) => list.map((f) => `- [${f.repo}](https://huggingface.co/${f.repo}/tree/${f.revision}) at \`${f.revision.slice(0, 12)}\`: ${f.allow.join(', ')}`)
   const special = Object.entries(r.builds).filter(([, b]) => b.files)
+  const sizes = Object.entries(r.builds).filter(([, b]) => b.versions)
   return [
     MADE,
     `# ${esc(r.name)}`,
@@ -203,6 +208,7 @@ function page(r) {
     '| --- | --- | --- |',
     ...Object.keys(CARDS).flatMap((card) => buildsOf(r, card)).map(([k, b]) => stateRow(r, k, b)),
     '',
+    ...(sizes.length ? ['It comes in several versions, the best first. OVS takes the first one your card holds; you or your agent can choose another.', ''] : []),
     ...(untried ? ['*Not tried yet*: it is made for that card, and nobody has written down a run there. OVS says so and asks before it installs. Removing a model takes its files with it.', ''] : []),
     '## Good to know',
     '',
@@ -210,7 +216,8 @@ function page(r) {
     '',
     '## What is downloaded',
     '',
-    ...files(r.files),
+    ...files(r.files ?? []),
+    ...sizes.flatMap(([k, b]) => b.versions.flatMap((v) => [`- For ${title(k.split('-').pop())}, ${esc(v.id)}:`, ...files(v.files).map((l) => `  ${l}`)])),
     ...(r.releases ?? []).map((f) => {
       const [, at, tag, name] = f.url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/download\/([^/]+)\/(.+)$/)
       return `- [${at}](https://github.com/${at}/releases/tag/${tag}), its makers' release ${tag}: ${name}`

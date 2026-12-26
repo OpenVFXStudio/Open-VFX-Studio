@@ -532,11 +532,12 @@ async fn runs_here(State(app): State<AppState>, Path(id): Path<String>) -> J {
 }
 
 /// Starts the install job (or returns the one already running for this model).
-/// `{actor?}`: the install follows the model's verdict here; agents install only what OVS verified.
+/// `{actor?, version?}`: the install follows the model's verdict here; agents install only what OVS verified.
 async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body(b): Body) -> J {
     let f = Fields::of(&b)?;
     let actor = f.opt_actor("actor")?.unwrap_or_else(default_actor);
     let (update, untried) = (f.opt_bool("update")?, f.opt_bool("untried")?);
+    let version = f.opt_str("version")?;
     let m = app.models.clone();
     if update == Some(true) {
         let job = super::collection::take_update(m, &app.svc, &id, &actor).await?;
@@ -547,6 +548,10 @@ async fn install_model(State(app): State<AppState>, Path(id): Path<String>, Body
     let r = m
         .recipe(&id)
         .ok_or_else(|| crate::errors::ApiError::not_found(format!("model {id} not found")))?;
+    let r = match version {
+        Some(v) => super::collection::in_version(&m, &r, &v).await?,
+        None => r,
+    };
     let checked = match super::store::check_install(&m, &r, &actor).await {
         Ok(()) => super::collection::check_install(&m, &r, &actor, untried == Some(true)),
         no => no,

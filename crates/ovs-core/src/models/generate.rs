@@ -680,6 +680,16 @@ pub fn engine_job(
     job
 }
 
+/// The error `e` of a run of `r` that had no room on the card, with what to do about it when `r` comes in several sizes.
+async fn what_helps(m: &Models, r: &super::recipe::Recipe, e: String) -> String {
+    let u = crate::usage::gpu_usage_with(m.spawner.clone()).await;
+    let free = u.map(|u| (u.vram_total_gb - u.vram_used_gb).max(0.0));
+    match super::builds::smaller(r, free) {
+        Some(help) => format!("{help} ({e})"),
+        None => e,
+    }
+}
+
 /// The job body, in the project it was asked in. The job's folder (`generated/<job>`) stays only with files the model
 /// finished: after a cancel, a failed run or a failed encode nothing of it is left, and captions leave no folder.
 pub async fn run(
@@ -727,7 +737,7 @@ pub async fn run(
                 .await
                 .map_err(|e| JobError::failed(e.to_string()))?;
         }
-        gpu_step(
+        let ran = gpu_step(
             &m,
             &ctx,
             &req.recipe,
@@ -735,7 +745,13 @@ pub async fn run(
             Some(job.to_string()),
             (0.0, 0.95),
         )
-        .await?
+        .await;
+        match ran {
+            Err(JobError::Failed(e)) if e.to_lowercase().contains("out of memory") => {
+                return Err(JobError::Failed(what_helps(&m, &req.recipe, e).await));
+            }
+            ran => ran?,
+        }
         .ok_or_else(|| JobError::failed("the model finished without a result"))?
     };
     if let Some(timing) = result.get("timing") {

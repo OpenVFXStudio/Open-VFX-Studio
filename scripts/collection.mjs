@@ -5,7 +5,7 @@
 //   node scripts/collection.mjs pages <folder>          writes the front pages, one a job and one a model from the entries
 //   node scripts/collection.mjs sizes <folder> <id>     writes the size of each package into the entry's lists (asks PyPI)
 //   node scripts/collection.mjs tried <folder> <id> <build> <record.json>
-//       writes a run into the entry and its page. The record: {"date", "system", "card", "driver", "work", "seconds"},
+//       writes a run into the entry and its page; <build>/<version> where the weights come in several. The record: {"date", "system", "card", "driver", "work", "seconds"},
 //       and what the run showed of the build: "limits", "vramGb", "note". One that does not run: {"why": "..."}.
 //   node scripts/collection.mjs release <folder> --key <file>
 //       all of it for a release, on the maintainer's PC: checks, writes the pages, signs the list, checks its own result
@@ -34,7 +34,9 @@ export const JOBS = { 'clean-sound': 1, 'track-points': 1, 'remove-object': 1, '
 
 const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'releases', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds']
 const REQUIRED = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'commercial', 'vramGb', 'diskGb', 'python', 'files', 'inputs', 'output', 'needsOvs', 'builds']
-const BUILD = ['state', 'tried', 'why', 'limits', 'files', 'python', 'adapter', 'vramGb', 'diskGb', 'settings']
+const BUILD = ['state', 'tried', 'why', 'limits', 'files', 'python', 'adapter', 'vramGb', 'diskGb', 'settings', 'versions']
+/** The weights of a build in one size, the best first: the same as Version in models/builds.rs. */
+const VERSION = ['id', 'vramGb', 'diskGb', 'files', 'tried', 'limits', 'settings']
 const TRIED = ['date', 'system', 'card', 'driver', 'work', 'seconds', 'note']
 const FILES = ['repo', 'revision', 'allow', 'gated', 'sha256']
 const RELEASE = ['url', 'size', 'sha256']
@@ -167,7 +169,33 @@ export function checkEntry(dir, today = latestDay()) {
     if (!(Number.isInteger(f.size) && f.size > 0)) say(`releases: ${f.url} does not say its size in bytes`)
   }
   if (new Set(released(r)).size !== released(r).length) say('releases: two files have the same name')
-  if (r.builds && !r.files?.length && !r.releases?.length) say('it names no file of a model')
+  const inVersions = Object.values(r.builds ?? {}).some((b) => b.versions)
+  if (r.builds && !r.files?.length && !r.releases?.length && !inVersions) say('it names no file of a model')
+
+  const records = (of, system, tried) => {
+    for (const t of tried ?? []) {
+      unknown(`a record of ${of}`, t, TRIED)
+      if (!/^\d{4}-\d\d-\d\d$/.test(t.date ?? '') || Number.isNaN(Date.parse(t.date)) || t.date > today) say(`a record of ${of} has no real date`)
+      if (!SYSTEMS.includes(t.system) || (system && t.system !== system)) say(`a record of ${of} is not from ${system || SYSTEMS.join(', ')}`)
+      for (const k of ['card', 'work']) if (!text(t[k])) say(`a record of ${of} does not say its ${k}`)
+      if (!text(t.note) && (!text(t.driver) || !(t.seconds > 0))) say(`a record of ${of} has no driver or seconds, and no note why`)
+    }
+  }
+  const versions = (key, system, b) => {
+    if (b.versions.length < 2) say(`the ${key} build: one version is no choice`)
+    if (b.tried || b.files) say(`the ${key} build: files and records belong to its versions`)
+    b.versions.forEach((v, i) => {
+      unknown(`version ${v.id} of ${key}`, v, VERSION)
+      if (!/^[A-Za-z0-9][A-Za-z0-9.-]{0,23}$/.test(v.id ?? '')) say(`the ${key} build: a version's id is a short name like 2-bit`)
+      if (b.versions.findIndex((o) => o.id === v.id) !== i) say(`the ${key} build: two versions are called ${v.id}`)
+      for (const k of ['vramGb', 'diskGb']) if (!(v[k] > 0)) say(`the ${key} build: ${v.id} does not say its ${k}`)
+      const before = b.versions[i - 1]
+      if (before && v.vramGb >= before.vramGb) say(`the ${key} build: ${v.id} needs more memory than ${before.id} before it; the best comes first`)
+      if (!v.files?.length) say(`the ${key} build: ${v.id} names no file`)
+      files(`version ${v.id} of ${key}`, v.files)
+      records(`${key}/${v.id}`, system, v.tried)
+    })
+  }
 
   const builds = r.builds ?? {}
   for (const on of RUNS_ON) if (!Object.keys(builds).some((k) => parts(k)[1] === on)) say(`it says nothing of ${on}`)
@@ -179,19 +207,15 @@ export function checkEntry(dir, today = latestDay()) {
       if (!text(b.why)) say(`the ${key} build does not say why it does not run`)
       continue
     }
-    if (b.state === 'tried' && !b.tried?.length) say(`the ${key} build says tried and has no record of it`)
-    if (b.state !== 'tried' && b.tried?.length) say(`the ${key} build has a record and does not say tried`)
+    if (b.versions) versions(key, system, b)
+    const tried = [...(b.tried ?? []), ...(b.versions ?? []).flatMap((v) => v.tried ?? [])]
+    if (b.state === 'tried' && !tried.length) say(`the ${key} build says tried and has no record of it`)
+    if (b.state !== 'tried' && tried.length) say(`the ${key} build has a record and does not say tried`)
     if (!['tried', 'not-tried'].includes(b.state)) say(`the ${key} build has no state (tried, not-tried or does-not-run)`)
-    for (const t of b.tried ?? []) {
-      unknown(`a record of ${key}`, t, TRIED)
-      if (!/^\d{4}-\d\d-\d\d$/.test(t.date ?? '') || Number.isNaN(Date.parse(t.date)) || t.date > today) say(`a record of ${key} has no real date`)
-      if (!SYSTEMS.includes(t.system) || (system && t.system !== system)) say(`a record of ${key} is not from ${system ?? SYSTEMS.join(', ')}`)
-      for (const k of ['card', 'work']) if (!text(t[k])) say(`a record of ${key} does not say its ${k}`)
-      if (!text(t.note) && (!text(t.driver) || !(t.seconds > 0))) say(`a record of ${key} has no driver or seconds, and no note why`)
-    }
+    records(key, system, b.tried)
     if (b.files) files(`the ${key} build`, b.files)
     if (b.python) python(`the ${key} build`, b.python)
-    adapter(`the ${key} build`, b.adapter ?? 'adapter.py', b.files ?? r.files)
+    adapter(`the ${key} build`, b.adapter ?? 'adapter.py', b.versions?.flatMap((v) => v.files ?? []) ?? b.files ?? r.files)
   }
   // A file says in its name who it is for: `adapter-cuda.py`, `adapter-linux-rocm.py`, `lock-windows.txt`.
   const used = usedBy(r, names)
@@ -281,20 +305,28 @@ export function addRecord(root, id, key, record) {
   if (!existsSync(file)) return [`there is no entry ${id}`]
   const before = readFileSync(file)
   const r = json(file)
-  const b = r.builds?.[key]
-  if (!b) return [`${id} has no build ${key} (it has ${Object.keys(r.builds ?? {}).join(', ')})`]
+  const [build, version] = key.split('/')
+  const b = r.builds?.[build]
+  if (!b) return [`${id} has no build ${build} (it has ${Object.keys(r.builds ?? {}).join(', ')})`]
+  const names = b.versions?.map((v) => `${build}/${v.id}`)
+  // A run is of one size; that none of them runs is of the build.
+  const of = b.versions && !(record.why && !version) ? b.versions.find((v) => v.id === version) : b
+  if (version && !of) return [`${id} has no version ${version} for ${build}${names ? ` (it has ${names.join(', ')})` : ''}`]
+  if (!of || (version && !names)) return [names ? `say which version ran: ${names.join(', ')}` : `${id} comes in one version for ${build}`]
+  if (version && record.why) return [`a version that does not run is not in the entry: take ${version} out`]
   const { limits, vramGb, why, ...run } = record
   if (why) {
     b.state = 'does-not-run'
     b.why = why
     delete b.tried
+    delete b.versions
   } else {
     b.state = 'tried'
-    b.tried = [...(b.tried ?? []), run]
+    of.tried = [...(of.tried ?? []), run]
     delete b.why
   }
-  if (limits !== undefined) b.limits = limits
-  if (vramGb !== undefined) b.vramGb = vramGb
+  if (limits !== undefined) of.limits = limits
+  if (vramGb !== undefined) of.vramGb = vramGb
   writeFileSync(file, JSON.stringify(r, null, 2) + '\n')
   const wrong = checkEntry(path.dirname(file))
   if (wrong.length) writeFileSync(file, before)

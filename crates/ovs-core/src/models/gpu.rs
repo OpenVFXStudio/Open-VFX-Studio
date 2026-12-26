@@ -188,7 +188,7 @@ pub fn fit(r: &Recipe, os: &str, gpu: &Gpu) -> &'static str {
     let need = r.vram_on(&key);
     if gpu.vram_gb >= need {
         "fits"
-    } else if gpu.vram_gb >= need * 0.5 && has_own_memory(gpu) {
+    } else if gpu.vram_gb >= need * 0.5 && has_own_memory(gpu) && !super::builds::own_env(r) {
         "tight"
     } else {
         "tooBig"

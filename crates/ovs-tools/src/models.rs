@@ -259,6 +259,10 @@ fn whole(m: &Value) -> Value {
     if let Some(d) = m["download"]["text"].as_str() {
         out.insert("download".into(), json!(d));
     }
+    if let Some((version, all)) = crate::session::versions(&m["build"]) {
+        out.insert("version".into(), version);
+        out.insert("versions".into(), all);
+    }
     if has_notes(m) {
         out.insert("notes".into(), notes_of(m));
         if let Some(t) = unfinished(m) {

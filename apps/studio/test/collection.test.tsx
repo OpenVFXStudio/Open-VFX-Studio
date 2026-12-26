@@ -58,6 +58,33 @@ it("links to the makers' release where a model has no Hugging Face page", async 
   expect((within(c).getByRole('link', { name: 'Model page' }) as HTMLAnchorElement).href).toBe(page)
 })
 
+it('shows the versions of its weights with the one this PC takes, and installs another on a click', async () => {
+  const versions = [
+    { id: 'int4', vramGb: 28, diskGb: 24, fits: false },
+    { id: '4-bit', vramGb: 23, diskGb: 20, fits: true },
+    { id: '2-bit', vramGb: 15, diskGb: 12, fits: true },
+    { id: '1-bit', vramGb: 9, diskGb: 7, fits: true, untried: true },
+  ]
+  cards = [card('Speaker', 'installable', { build: { state: 'tried', tried: run, version: '4-bit', versions } })]
+  const c = await open('Speaker')
+  fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
+  const rows = within(within(c).getByTestId('store-versions')).getAllByRole('listitem')
+  expect(rows.map((r) => [...r.children].map((x) => x.textContent!.replace(/\u00a0/g, ' ')))).toEqual([
+    ['int4', '24 GB', 'Needs 28 GB GPU memory'],
+    ['4-bit', '20 GB', 'For this PC'],
+    ['2-bit', '12 GB', 'Runs on this PC', 'Install'],
+    ['1-bit', '7 GB', 'Runs on this PC', 'Install'],
+  ])
+  fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Install' }))
+  await waitFor(() => expect(installs()).toEqual([['/api/models/Speaker/install', { version: '2-bit' }]]))
+  // Nobody tried that one here: asked first, about that one.
+  fireEvent.click(within(rows[3]!).getByRole('button', { name: 'Install' }))
+  expect(installs()).toHaveLength(1)
+  const ask = await screen.findByRole('alertdialog', { name: 'Install one nobody has tried here?' })
+  fireEvent.click(within(ask).getByRole('button', { name: 'Install' }))
+  await waitFor(() => expect(installs()[1]).toEqual(['/api/models/Speaker/install', { untried: true, version: '1-bit' }]))
+})
+
 it('draws a long list a part at a time', async () => {
   cards = Array.from({ length: 100 }, (_, n) => card(`Model ${n}`, 'installable', { build: { state: 'tried', tried: run } }))
   await open('Model 0')

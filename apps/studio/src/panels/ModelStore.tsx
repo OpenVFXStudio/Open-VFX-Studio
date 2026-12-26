@@ -530,7 +530,7 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
       <Grow open={details}>
         <div className="store-details">
           {summary && firstSentence(summary) !== summary && <p>{summary}</p>}
-          {c.collection && <EntryDetails entry={c.collection} />}
+          {c.collection && <EntryDetails entry={c.collection} onInstall={job ? undefined : (v) => onInstall(c, v)} />}
           {i?.connect === 'agent' && why && <p className={whyClass}>{why}</p>}
           {!!i?.versions.length && (
             <ul data-testid="store-versions" className="store-versions">
@@ -646,6 +646,8 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   // False from a request's start until its first answer: the cards on screen are the last answer's (dimmed).
   const [fresh, setFresh] = useState(true)
   const [confirm, setConfirm] = useState<StoreCard | null>(null)
+  // The version of its weights the question is about, when it is not the one this PC takes.
+  const [asked, setAsked] = useState<string>()
   const [tick, setTick] = useState(0)
   const [refused, setRefused] = useState<Record<string, Refused>>({})
   // Failed jobs refused for want of the account, hidden once it is connected (the store keeps the list).
@@ -767,7 +769,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
   }, [listComing, data])
 
   /** `collection`: what the person said of an entry of the collection (install it untried, take its update). */
-  const startInstall = (c: StoreCard, allowCode: boolean, version?: string, collection: { untried?: true; update?: true } = {}) => {
+  const startInstall = (c: StoreCard, allowCode: boolean, version?: string, collection: { untried?: true; update?: true; version?: string } = version ? { version } : {}) => {
     const req =
       c.source === 'huggingface' && c.repo
         ? api.post<Job>('/api/models/hf/install', { repo: c.repo, ...(version ? { version } : {}), ...(allowCode ? { allowCode: true } : {}), actor: HUMAN })
@@ -814,8 +816,12 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
       .catch((e: unknown) => useStudio.getState().showToast(storeRefusal(e, m) ?? plainError(e, m)))
       // Also after a refusal: that may have told OVS that it is too old for the new list.
       .finally(() => setTick((n) => n + 1))
-  const install = (c: StoreCard, version?: string) =>
-    (c.remoteCode && c.source === 'huggingface' && !version) || untried(c.collection) ? setConfirm(c) : startInstall(c, false, version)
+  const install = (c: StoreCard, version?: string) => {
+    const one = c.collection?.build?.versions?.find((v) => v.id === version)
+    if (!((c.remoteCode && c.source === 'huggingface' && !version) || (one ? one.untried : untried(c.collection)))) return startInstall(c, false, version)
+    setAsked(one?.id)
+    setConfirm(c)
+  }
   // The agent window opens over the studio, not over this dialog: the library closes.
   const askAgent = (c: StoreCard) => {
     useStudio.getState().askAgent(m.modelStore.askAgentText(c.repo ?? c.name))
@@ -981,11 +987,11 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
           </button>
         </div>
         <Over>
-          {confirm && (untried(confirm.collection) ? (
+          {confirm && (asked || untried(confirm.collection) ? (
             <UntriedAsk
               name={confirm.name}
               onInstall={() => {
-                startInstall(confirm, false, undefined, { untried: true })
+                startInstall(confirm, false, undefined, { untried: true, ...(asked && { version: asked }) })
                 setConfirm(null)
               }}
               onCancel={() => setConfirm(null)}
