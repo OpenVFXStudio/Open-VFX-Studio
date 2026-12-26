@@ -122,6 +122,7 @@ class StubbedTorchTest(unittest.TestCase):
         torch = types.ModuleType("torch")
         torch.bfloat16, torch.float32, torch.float8_e4m3fn = "bfloat16", "float32", "float8_e4m3fn"
         torch.device = lambda name: f"device:{name}"
+        torch.cuda = types.SimpleNamespace(is_available=lambda: True)
         diffusers = types.ModuleType("diffusers")
         diffusers.ZImageTransformer2DModel = _Model
         diffusers.GGUFQuantizationConfig = lambda **kw: ("gguf", kw)
@@ -194,6 +195,14 @@ class StubbedTorchTest(unittest.TestCase):
         encoder = _Encoder()
         self.assertIs(families.offload(encoder), encoder)
         self.assertEqual(self.accelerate_calls, [(encoder, {"execution_device": "device:cuda"})])
+
+    def test_offload_streams_to_the_gpu_of_a_mac(self) -> None:
+        torch = sys.modules["torch"]
+        torch.cuda.is_available = lambda: False
+        torch.backends = types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: True))
+        encoder = _Encoder()
+        families.offload(encoder)
+        self.assertEqual(self.accelerate_calls, [(encoder, {"execution_device": "device:mps"})])
 
 
 class FileBackedLoadTest(unittest.TestCase):

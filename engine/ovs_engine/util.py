@@ -41,16 +41,20 @@ def error_words(e: BaseException) -> str:
     return msg
 
 
+def device_of(torch) -> str:
+    """The device of this `torch`: `cuda`, `mps` (a Mac with Apple Silicon), else `cpu`."""
+    if torch.cuda.is_available():
+        return "cuda"
+    mps = getattr(getattr(torch, "backends", None), "mps", None)
+    return "mps" if mps and mps.is_available() else "cpu"
+
+
 def device() -> str:
     """`cuda`, `mps`, else `cpu`: OVS offers a model on a PC with no GPU it can use only where its recipe says it runs
     on the CPU, so reaching the CPU here is meant."""
     import torch
 
-    if torch.cuda.is_available():
-        return "cuda"
-    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
-        return "mps"
-    return "cpu"
+    return device_of(torch)
 
 
 def dtype():

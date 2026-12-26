@@ -85,7 +85,7 @@ from ovs_engine import addons, families
 from ovs_engine.families import Cancelled, FamilySpec
 from ovs_engine.memory import MemoryManager
 from ovs_engine.runners import engine_versions
-from ovs_engine.util import error_words, private_stdin
+from ovs_engine.util import device_of, error_words, private_stdin
 
 GB = 1024**3  # GB as the rest of OVS shows memory (usage.rs)
 # GPU memory left to other apps (the desktop, a browser) under the engine's limit: their use grows while it runs.
@@ -141,7 +141,7 @@ class TorchMover:
             # into fresh ones (under a VRAM cap the cache counts against it, and fragments made an 8 GB card's
             # encoder fail by megabytes on the second run).
             t.cuda.empty_cache()
-        return obj.to("cuda" if t.cuda.is_available() else "cpu") if hasattr(obj, "to") else obj
+        return obj.to(device_of(t)) if hasattr(obj, "to") else obj
 
     def to_ram(self, obj: Any) -> Any:
         self._t()
@@ -165,8 +165,9 @@ class TorchMover:
         if self._dirty and self._torch is not None:
             self._dirty = False
             gc.collect()
-            if self._torch.cuda.is_available():
-                self._torch.cuda.empty_cache()
+            gpu = device_of(self._torch)
+            if gpu != "cpu":
+                getattr(self._torch, gpu).empty_cache()
 
     def free_vram_gb(self, wake: bool = True) -> float | None:
         """Free GPU memory now; None without CUDA, or when torch is not loaded yet and `wake` is false."""
