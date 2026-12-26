@@ -568,6 +568,9 @@ struct NetWatch {
     missing: Vec<String>,
 }
 
+/// Names a script or a style of the page that is not there (gone.js; the preview's page uses it too).
+pub const GONE_JS: &str = include_str!("gone.js");
+
 impl NetWatch {
     /// Takes in the events so far (without waiting).
     fn drain(&mut self) {
@@ -840,7 +843,7 @@ async fn open_scene_page(
         "holdTimeoutMs": HOLD_TIMEOUT_MS,
     });
     page.execute(AddScriptToEvaluateOnNewDocumentParams::new(format!(
-        "globalThis.__OVS_CONFIG__={config};"
+        "globalThis.__OVS_CONFIG__={config};{GONE_JS}globalThis.__ovsNotThere=[];addEventListener('error',(e)=>{{const g=ovsGone(e);if(g)__ovsNotThere.push(g)}},true);"
     )))
     .await
     .map_err(cdp("cannot inject the scene config"))?;
@@ -918,6 +921,16 @@ async fn open_scene_page(
     }
     if let Some(m) = sp.net.missing() {
         return Err(scene_err(m));
+    }
+    let gone = sp
+        .page
+        .evaluate("[...new Set(__ovsNotThere)].join(', ')")
+        .await;
+    let gone = gone.ok().and_then(|r| r.into_value::<String>().ok());
+    if let Some(gone) = gone.filter(|g| !g.is_empty()) {
+        return Err(scene_err(format!(
+            "Could not load what the page asks for: {gone}"
+        )));
     }
     Ok(sp)
 }

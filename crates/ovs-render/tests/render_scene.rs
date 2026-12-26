@@ -1414,3 +1414,41 @@ async fn a_missing_resource_the_markup_asks_for_fails_the_frame_naming_it() {
         "{err}"
     );
 }
+
+/// A file of the project that is not there: a script tag's, and one a module imports, whose module then never runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_script_or_import_of_the_project_fails_the_frame_naming_it() {
+    prerequisites();
+    let _slot = CHROMES.acquire().await.unwrap();
+    let t = render_project();
+    let proj = t.path();
+    for (scene, body) in [
+        ("tag", "<script src='./gone.js'></script>"),
+        (
+            "import",
+            "<script type='module'>import './gone.js'; document.body.style.background = 'red'</script>",
+        ),
+        ("deeper", "<script type='module' src='./part.js'></script>"),
+    ] {
+        t.write(
+            "scenes/part.js",
+            "import { x } from './gone.js'; document.title = x",
+        );
+        let file = format!("scenes/{scene}.html");
+        t.write(
+            &file,
+            &format!("<!doctype html><html><head></head><body>{body}</body></html>"),
+        );
+        let made = render_scene(base(proj, &file, json!({}), 1, 64, 36)).await;
+        let err = made.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(err.contains("gone.js"), "{scene}: {err}");
+    }
+    // One the page loads by itself and does without stays the page's to handle.
+    t.write(
+        "scenes/own.html",
+        "<!doctype html><html><head></head><body><script type='module'>try { await import('./gone.js') } catch {}</script></body></html>",
+    );
+    render_scene(base(proj, "scenes/own.html", json!({}), 1, 64, 36))
+        .await
+        .unwrap();
+}

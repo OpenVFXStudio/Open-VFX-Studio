@@ -17,8 +17,8 @@ pub use bundle::{
 };
 pub use ovs_media::CancellationToken;
 pub use render_scene::{
-    HOLD_TIMEOUT_MS, PreparedScene, SceneRenderOutput, SceneRenderReq, file_stamp, prepare_scene,
-    render_prepared, render_scene, scene_pages_for, stable_stringify,
+    GONE_JS, HOLD_TIMEOUT_MS, PreparedScene, SceneRenderOutput, SceneRenderReq, file_stamp,
+    prepare_scene, render_prepared, render_scene, scene_pages_for, stable_stringify,
 };
 pub use sandbox::{
     SCENE_ASSET_BASE, SCENE_ORIGIN, SCENE_PAGE_URL, project_file_for, scene_page_url,
