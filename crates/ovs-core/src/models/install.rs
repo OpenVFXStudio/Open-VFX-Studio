@@ -1589,17 +1589,30 @@ fn drop_version(m: &Models, old: &Recipe, now: &Recipe) {
         let (root, dir) = (m.paths.repo_dir(&f.repo), m.snapshot_dir(f));
         for name in f.allow.iter().filter(|n| !kept.contains(n)) {
             let file = dir.join(name);
-            // The cache may keep the bytes elsewhere in the repository's folder, with a link to them here.
-            if let (Ok(root), Ok(to)) = (root.canonicalize(), file.canonicalize())
+            if !file.parent().is_some_and(|p| super::inside(&dir, p)) {
+                continue;
+            }
+            // The cache may keep the bytes elsewhere in the repository's folder, with a link to them here. Another
+            // commit's folder may have a link to the same ones: they stay then.
+            let bytes = file.canonicalize();
+            let _ = std::fs::remove_file(&file);
+            if let Ok(to) = bytes
                 && super::inside(&root, &to)
+                && !leads_to(&root.join("snapshots"), &to)
             {
                 let _ = std::fs::remove_file(to);
             }
-            if super::inside(&dir, &file) {
-                let _ = std::fs::remove_file(file);
-            }
         }
     }
+}
+
+/// Whether a file somewhere in `dir` is `to`, or a link to it.
+fn leads_to(dir: &Path, to: &Path) -> bool {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.map(|e| e.path()).any(|p| match p.is_dir() {
+        true => leads_to(&p, to),
+        false => p.canonicalize().is_ok_and(|p| p == to),
+    })
 }
 
 /// Removes the downloaded files of `repos` (`r`'s) that no other installed model uses. None while a model is installed
