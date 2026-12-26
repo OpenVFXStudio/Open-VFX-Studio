@@ -384,9 +384,9 @@ async fn a_version_in_place_of_another_keeps_what_both_link_to() {
                 let made = std::os::windows::fs::symlink_file(to, &at);
                 #[cfg(unix)]
                 let made = std::os::unix::fs::symlink(to, &at);
-                // Windows without the right to make links: the cache has the file itself there.
+                // Windows without the right to make links: the library moves the file itself there.
                 if made.is_err() {
-                    std::fs::write(&at, "x").unwrap();
+                    std::fs::rename(repo.join("blobs").join(name), &at).unwrap();
                 }
             }
         }
