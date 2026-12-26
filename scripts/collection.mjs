@@ -131,6 +131,9 @@ export function checkEntry(dir, today = latestDay()) {
     const loads = torchLoads(source)
     if (loads.some((l) => !/weights_only\s*=\s*True/.test(l))) say(`${what}: ${name} has a torch.load without weights_only=True`)
     if (UNPICKLES.test(source)) say(`${what}: ${name} uses ${source.match(UNPICKLES)[0].trim()}, which can run code out of a file`)
+    // A model run once gets a report with these two only; a stopped run ends at the next of them.
+    const asked = source.match(/\breport\.(?!progress\b|message\b)\w+/)
+    if (asked) say(`${what}: ${name} uses ${asked[0]}; an adapter has report.progress and report.message`)
     for (const l of lacking(source)) say(`${what}: ${name} asks ffmpeg for something OVS's own does not have: ${l}`)
     const pickles = [...(list ?? []).flatMap((f) => f.allow ?? []), ...released(r)].filter((n) => PICKLES.test(n))
     // util.torchscript_weights reads only the numbers of a TorchScript file.

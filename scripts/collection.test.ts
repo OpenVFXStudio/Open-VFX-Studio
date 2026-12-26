@@ -186,6 +186,8 @@ describe('checking an entry', () => {
   it.each([
     ['a pickle opened without weights_only', { 'adapter.py': 'torch.load(open(p, "rb"))' }, 'without weights_only=True'],
     ['one of two opened without it', { 'adapter.py': `${ADAPTER}torch.load(f(x), weights_only=False)` }, 'without weights_only=True'],
+    ['a report asked for what OVS does not always have', { 'adapter.py': `${ADAPTER}    report.check()\n` }, 'report.check'],
+    ['a report asked when it was stopped', { 'adapter.py': `${ADAPTER}    if report.cancelled: return\n` }, 'report.cancelled'],
     ['a pickle nobody opens in sight', { 'adapter.py': 'load_model()' }, 'can hold code'],
     ['pickle itself', { 'adapter.py': `import pickle\n${ADAPTER}` }, 'uses pickle'],
     ['weights in the entry', { 'model.safetensors': 'x' }, 'does not belong'],
