@@ -575,6 +575,63 @@ pub fn clear_left(m: &Models, id: &str, python: bool) -> ApiResult<()> {
     remove_repo(&root.join(&name)).map_err(|e| ApiError::internal(format!("{id}: {e}")))
 }
 
+/// Deletes the files in the store beside the repositories (`hub/blobs`) that no link in `hub` leads to: OVS 0.2.0 left
+/// them there when it removed a model. None when a link or a folder cannot be read. Only while nothing downloads into
+/// `hub`, which is OVS's own cache. Blocking.
+pub(super) fn sweep(hub: &Path) {
+    /// Adds what the links below `dir` lead to.
+    fn led_to(dir: &Path, out: &mut HashSet<PathBuf>) -> std::io::Result<()> {
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let t = e.file_type()?;
+            if t.is_dir() {
+                led_to(&e.path(), out)?;
+            } else if t.is_symlink() {
+                match e.path().canonicalize() {
+                    Ok(to) => drop(out.insert(to)),
+                    // Leads nowhere.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(())
+    }
+    let store = hub.join("blobs");
+    if !std::fs::symlink_metadata(&store).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let mut used = HashSet::new();
+    let read = std::fs::read_dir(hub).and_then(|rd| {
+        for e in rd {
+            let e = e?;
+            if e.file_type()?.is_dir() && e.path() != store {
+                led_to(&e.path(), &mut used)?;
+            }
+        }
+        store.canonicalize()
+    });
+    let Ok(store) = read else { return };
+    for two in folders(&store).into_iter().filter(|n| n.len() == 2) {
+        let dir = store.join(&two);
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            let Some((hash, more)) = name.to_str().and_then(|n| n.split_at_checked(64)) else {
+                continue;
+            };
+            let known = release::is_sha256(hash) && hash.starts_with(&two);
+            // Beside a file: who used it, and its lock.
+            let known = known && matches!(more, "" | ".refs" | ".lock" | ".lock.soft");
+            if known && e.file_type().is_ok_and(|t| t.is_file()) && !used.contains(&dir.join(hash))
+            {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        // Only when nothing is left in it.
+        let _ = std::fs::remove_dir(&dir);
+    }
+}
+
 /// Deletes the folder `dir` of a repository in the Hugging Face cache, and the files it has in the store beside the
 /// repositories (`hub/blobs/<2 letters>/<hash>`, with `<hash>.refs` beside it), which OVS 0.2.0 let the library fill.
 /// What another repository has a link to stays.

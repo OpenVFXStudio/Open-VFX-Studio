@@ -585,7 +585,12 @@ async fn remove_model(State(app): State<AppState>, Path(id): Path<String>) -> J 
     // The hold moves into the closure: it lasts as long as the deletion, even if this handler is dropped.
     let removed = tokio::task::spawn_blocking(move || {
         let _hold = hold;
-        install::remove(&m, &rid)
+        install::remove(&m, &rid)?;
+        // No job that may download, here or in another OVS. One that starts now writes nothing into the store.
+        if super::folder_routes::busy(&app).is_none() && !app.crash.others_now() {
+            super::storage::sweep(&m.paths.hf().join("hub"));
+        }
+        Ok::<_, crate::errors::ApiError>(())
     })
     .await;
     removed.map_err(|e| crate::errors::ApiError::internal(e.to_string()))??;

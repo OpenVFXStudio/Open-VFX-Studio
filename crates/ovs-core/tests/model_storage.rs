@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use common::*;
+use ovs_core::jobs::JobSpec;
 use ovs_core::models::folder;
 use ovs_core::models::gpu::Gpu;
 use serde_json::{Value, json};
@@ -312,6 +313,67 @@ async fn removing_a_model_takes_its_files_out_of_the_shared_store() {
     );
     assert!(stored("c").is_file());
     assert!(mine.is_file(), "a file outside the store is gone");
+    p.core.close().await;
+}
+
+/// What OVS 0.2.0 left in the store when it removed a model has no link any more. It goes with the next model that is
+/// removed, but not while something may be downloading, here or in another OVS, nor when a link cannot be read.
+#[cfg(unix)]
+#[tokio::test]
+async fn what_no_link_leads_to_leaves_the_shared_store_with_the_next_removed_model() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut p = pc().await;
+    let h = p.core.home.path().to_path_buf();
+    let hub = h.join("models/hf/hub");
+    let stored = |repo: &str, bytes: &[u8]| {
+        crate::model_move::in_store(&hub, repo, "a/deep/w.bin", bytes).unwrap()
+    };
+    let used = stored("models--org--three", b"used");
+    let left = stored("models--org--gone", b"left");
+    std::fs::remove_dir_all(hub.join("models--org--gone")).unwrap();
+    // A link of a snapshot alone keeps a file too; one that leads nowhere keeps nothing.
+    let direct = stored("models--org--direct", b"direct");
+    let snapshot = hub.join("models--org--direct/snapshots/a/deep/w.bin");
+    std::fs::remove_dir_all(hub.join("models--org--direct/blobs")).unwrap();
+    std::fs::remove_file(&snapshot).unwrap();
+    std::os::unix::fs::symlink(&direct, &snapshot).unwrap();
+    std::os::unix::fs::symlink("nowhere", snapshot.with_file_name("lost")).unwrap();
+    let mine = hub.join("blobs/ab/mine.txt");
+    sized(&mine, 3);
+    let all = [&used, &left, &direct, &mine];
+    let marker = h.join("models/installed/one.json");
+    let remove = async || {
+        put(&marker, b"{}");
+        let r = p.core.api("DELETE", "/api/models/one", None).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+    };
+
+    let jobs = p.core.handle().service().jobs().clone();
+    let (end, ended) = tokio::sync::oneshot::channel::<()>();
+    let spec = JobSpec::new("install-model", "Install X (1 GB)", false, |_| async move {
+        let _ = ended.await;
+        Ok(json!({}))
+    });
+    let job = jobs.add(spec).id;
+    remove().await;
+    assert!(
+        all.iter().all(|f| f.is_file()),
+        "while a model is installed"
+    );
+    end.send(()).unwrap();
+    crate::models::job_done(&p.core, &job).await;
+
+    let shut = hub.join("models--org--three/snapshots/a");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    remove().await;
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(all.iter().all(|f| f.is_file()), "a folder cannot be read");
+
+    remove().await;
+    assert!(!left.exists(), "still on the disk");
+    assert!(!left.with_extension("refs").exists() && !left.with_extension("lock").exists());
+    assert!(used.is_file() && used.with_extension("refs").is_file());
+    assert!(direct.is_file() && mine.is_file());
     p.core.close().await;
 }
 
