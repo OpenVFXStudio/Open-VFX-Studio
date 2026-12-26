@@ -92,6 +92,24 @@ def ffmpeg() -> str:
     return p
 
 
+def screen_first() -> None:
+    """Windows gives the card to every program in turn, and a model's work comes in long pieces: a window that is drawn
+    meanwhile (OVS's preview, any other) stood still for up to a second. The engine asks to come after them. It loses
+    nothing while nobody else wants the card."""
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    below_normal = 1  # D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL
+    try:
+        me = ctypes.windll.kernel32.GetCurrentProcess
+        me.restype = wintypes.HANDLE
+        ctypes.windll.gdi32.D3DKMTSetProcessSchedulingPriorityClass(wintypes.HANDLE(me()), below_normal)
+    except (AttributeError, OSError):
+        pass  # a Windows without it: as before
+
+
 OLD_ENCODER = "libopenh264"
 _encoder: list[str] = []
 
