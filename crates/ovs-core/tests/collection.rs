@@ -314,6 +314,17 @@ async fn a_pc_gets_the_version_its_card_holds_or_the_one_asked_for() {
 
     let refused = install(&s, "ovs.speaker", json!({"version": "int4"})).await;
     assert_eq!(refused["error"]["code"], "TooBig", "{refused}");
+    // A Mac's share of its memory is no whole number: "needs 23 GB, has 23 GB" would say nothing.
+    s.models
+        .set_system_for_tests(Some(system(22.9, 64.0, 500.0)));
+    let refused = install(&s, "ovs.speaker", json!({"version": "4-bit"})).await;
+    let said = refused["error"]["message"].as_str().unwrap();
+    assert!(
+        said.contains("needs 23 GB of graphics memory; this PC has 22.9 GB"),
+        "{said}"
+    );
+    s.models
+        .set_system_for_tests(Some(system(24.0, 64.0, 500.0)));
     let refused = install(&s, "ovs.speaker", json!({"version": "8-bit"})).await;
     let said = refused["error"]["message"].as_str().unwrap();
     assert!(said.contains("int4, 4-bit, 2-bit"), "{said}");

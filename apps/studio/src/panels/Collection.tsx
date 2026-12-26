@@ -57,7 +57,7 @@ export function EntryDetails({ entry, installed, onInstall }: { entry: Entry; in
               <span className="store-version-name">{v.id}</span>
               <span className="store-version-size">{sizeText(v.diskGb)}</span>
               <span className={`store-version-status is-${v.fits ? 'installable' : 'tooBig'}`}>
-                {installed && v.id === b.version ? m.modelStore.status.ready : !v.fits ? c.needs(sizeText(v.vramGb)) : v.id === b.version ? c.forThisPc : m.modelStore.status.installable}
+                {installed && v.id === b.version ? m.modelStore.status.ready : !v.fits ? c.needs(formats().gb(v.vramGb, 2)) : v.id === b.version ? c.forThisPc : m.modelStore.status.installable}
               </span>
               {v.fits && v.id !== b.version && onInstall && (
                 <button type="button" className="link" onClick={() => onInstall(v.id)}>
