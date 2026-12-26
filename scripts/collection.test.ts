@@ -88,6 +88,17 @@ describe('checking an entry', () => {
     expect(wrong).toBe('')
   })
 
+  it('takes a run of today in Seoul where it is still yesterday, as on the server of the check', () => {
+    vi.stubEnv('TZ', 'UTC')
+    vi.useFakeTimers({ now: new Date('2026-12-26T15:59:00Z') })
+    const on = (date: string) => wrongWith(cuda({ state: 'tried', tried: [{ ...ran, date }] }))
+    const [today, later] = [on('2026-12-27'), on('2026-12-28')]
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    expect(today).toBe('')
+    expect(later).toContain('no real date')
+  })
+
   it.each([
     ['a card it says nothing of', { builds: { cuda: { state: 'not-tried' } } }, 'it says nothing of mps'],
     ['tried without its record', cuda({ state: 'tried' }), 'says tried and has no record'],

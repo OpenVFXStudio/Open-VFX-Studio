@@ -65,8 +65,11 @@ function torchLoads(source) {
   return found
 }
 
+/** The latest day that has begun anywhere on earth: a record holds the day of the PC it was run on. */
+const latestDay = () => new Date(Date.now() + 14 * 3600e3).toISOString().slice(0, 10)
+
 /** What is wrong with the entry in `dir`, one sentence each. */
-export function checkEntry(dir, today = new Date().toLocaleDateString('sv')) {
+export function checkEntry(dir, today = latestDay()) {
   const wrong = []
   const say = (what) => wrong.push(what)
   const unknown = (what, o, known) => {
