@@ -334,6 +334,34 @@ async fn a_page_has_storage_and_may_read_its_pictures_as_in_a_render() {
     }
 }
 
+/// What goes wrong in a scene's page is told to the studio, with the script's name and never its address (it holds the
+/// media token).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scenes_page_tells_what_went_wrong_in_it() {
+    let core = Core::boot().await;
+    let (dir, _, _) = core.with_project().await;
+    std::fs::create_dir_all(dir.join("scenes/bad")).unwrap();
+    std::fs::write(
+        dir.join("scenes/bad/index.html"),
+        "<!doctype html><html><head><script>window.told = []
+        addEventListener('message', (e) => { if (e.data.type === 'ovs:trouble') told.push(e.data.error) })
+        </script></head><body><script>nowhere.at.all</script><script>Promise.reject(new Error('refused'))</script></body></html>",
+    )
+    .unwrap();
+    let url = format!(
+        "http://127.0.0.1:{}/media/__ovs__/{}/scenes/bad/?scene=1&duration=30",
+        core.port, core.media_token
+    );
+    let c = chrome().await;
+    let page = c.browser.new_page(url.as_str()).await.unwrap();
+    let js = "(async () => { for (let i = 0; i < 100 && told.length < 2; i++) { const c = new MessageChannel(); await new Promise((r) => { c.port1.onmessage = r; c.port2.postMessage(0) }) } return told.join('|') })()";
+    let told = page.evaluate(js).await.unwrap().into_value::<String>();
+    let told = told.unwrap();
+    assert!(told.contains("nowhere is not defined"), "{told}");
+    assert!(told.contains("Error: refused"), "{told}");
+    assert!(!told.contains(&core.media_token), "{told}");
+}
+
 // ---- effect pages and their host in the preview (stage 3 Task 11) ----------------------------------------------
 
 const EFFECT_PAGE: &str = "<!-- ovs-effect: {\"title\":\"Glow <head> test\",\"about\":\"draws <html> glow\",\"settings\":[]} -->\n\

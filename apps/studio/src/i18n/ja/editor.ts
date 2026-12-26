@@ -309,6 +309,8 @@ export const editorJa: Pick<Messages, Part> = {
     preparingReverse: '逆再生を準備中…',
     loadingEffect: 'エフェクトを読み込み中…',
     effectFailed: (title) => `エフェクトのエラー: ${title}`,
+    sceneFailed: (title) => `シーンのエラー: ${title}`,
+    sceneFixText: (src, why) => `シーン ${src} がプレビューに表示されません。直してください。ページのエラー: ${why}`,
     effectMissing: (path) => `エフェクトのページが見つかりません: ${path}`,
     effectsUnavailable: 'ここではエフェクトを表示できません',
     effectsNotRead: 'エフェクトを読み込めませんでした。再試行しています',

@@ -533,6 +533,8 @@ export const work: Pick<
     preparingReverse: '正在準備倒放…',
     loadingEffect: '正在載入特效…',
     effectFailed: (title) => `特效失敗：${title}`,
+    sceneFailed: (title) => `場景失敗：${title}`,
+    sceneFixText: (src, why) => `場景 ${src} 在預覽中沒有顯示。請修正它。頁面的錯誤：${why}`,
     effectMissing: (path) => `找不到特效頁面：${path}`,
     effectsUnavailable: '這裡無法顯示特效',
     effectsNotRead: '無法讀取特效，正在重試',

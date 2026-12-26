@@ -482,6 +482,8 @@ export const appEs = {
     preparingReverse: 'Preparando clip al revés…',
     loadingEffect: 'Cargando efecto…',
     effectFailed: (title) => `Falló el efecto: ${title}`,
+    sceneFailed: (title) => `Falló la escena: ${title}`,
+    sceneFixText: (src, why) => `La escena ${src} no se ve en la vista previa. Arréglala. Lo que dijo su página: ${why}`,
     effectMissing: (path) => `No se encontró la página del efecto: ${path}`,
     effectsUnavailable: 'Aquí no se pueden mostrar efectos',
     effectsNotRead: 'No se pudieron leer los efectos; intentándolo de nuevo',

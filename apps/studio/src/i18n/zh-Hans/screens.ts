@@ -819,6 +819,8 @@ export const screens: Pick<Messages, Screens> = {
     preparingReverse: '正在准备倒放…',
     loadingEffect: '正在加载效果…',
     effectFailed: (title) => `效果出错：${title}`,
+    sceneFailed: (title) => `场景出错：${title}`,
+    sceneFixText: (src, why) => `场景 ${src} 在预览中没有显示。请修复它。页面的错误：${why}`,
     effectMissing: (path) => `找不到效果页面：${path}`,
     effectsUnavailable: '这里无法显示效果',
     effectsNotRead: '无法读取效果，正在重试',

@@ -235,6 +235,11 @@ pub fn inject_scene_page(
 ) -> String {
     // A failed first mount (e.g. props the scene did not expect) must not block later setProps/seek calls.
     let bridge = concat!(
+        // What goes wrong in the page by itself: the studio says it when a frame does not come. A script's address holds
+        // the media token: only its name.
+        "var trouble=function(w){window.parent.postMessage({type:'ovs:trouble',error:String(w)},'*')};",
+        "window.addEventListener('error',function(e){if(e.message)trouble(e.message+(e.filename?' ('+e.filename.split('?')[0].split('/').pop()+':'+e.lineno+')':''))});",
+        "window.addEventListener('unhandledrejection',function(e){trouble(e.reason)});",
         "window.addEventListener('message',function(e){var d=e.data;if(e.source!==window.parent||!d)return;",
         // Where the page's own texts are (the elements that name a prop in data-text), for editing them on the picture.
         "if(d.type==='ovs:texts'){window.parent.postMessage({type:'ovs:texts',id:d.id,texts:Array.prototype.map.call(document.querySelectorAll('[data-text]'),function(el){var r=el.getBoundingClientRect();return{name:el.dataset.text,x:r.x,y:r.y,w:r.width,h:r.height}})},'*');return}",

@@ -2229,6 +2229,10 @@ export const en = {
     loadingEffect: 'Loading effect…',
     /** A page effect that failed in the preview: it is skipped (its input passes through); the message is the tooltip. */
     effectFailed: (title: string) => `Effect failed: ${title}`,
+    /** A scene whose page cannot draw the frame; the reason is the tooltip. */
+    sceneFailed: (title: string) => `Scene failed: ${title}`,
+    /** Asked of the agent from there. */
+    sceneFixText: (src: string, why: string) => `The scene ${src} does not show in the preview. Mend it. What its page said: ${why}`,
     /** Why (the badge's tooltip) a page effect whose file is not in the project is left out. */
     effectMissing: (path: string) => `Effect page not found: ${path}`,
     /** The effect host itself cannot draw (no WebGL, its context lost twice): the clip shows without its effects. */

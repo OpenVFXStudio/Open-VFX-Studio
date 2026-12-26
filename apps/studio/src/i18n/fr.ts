@@ -2089,6 +2089,8 @@ export const fr: Messages = {
     preparingReverse: 'Préparation de la lecture à l’envers…',
     loadingEffect: 'Chargement de l’effet…',
     effectFailed: (title: string) => `Échec de l’effet : ${title}`,
+    sceneFailed: (title: string) => `Échec de la scène : ${title}`,
+    sceneFixText: (src: string, why: string) => `La scène ${src} ne s’affiche pas dans l’aperçu. Corrigez-la. Message de sa page : ${why}`,
     effectMissing: (path: string) => `Page de l’effet introuvable : ${path}`,
     effectsUnavailable: 'Les effets ne peuvent pas s’afficher ici',
     effectsNotRead: 'Impossible de lire les effets ; nouvel essai en cours',

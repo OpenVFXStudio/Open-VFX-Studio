@@ -2318,6 +2318,8 @@
  "preview.preparingReverse": "a591dbdd",
  "preview.loadingEffect": "5a219d6b",
  "preview.effectFailed": "bef31197",
+ "preview.sceneFailed": "5c84fa7d",
+ "preview.sceneFixText": "6c5eb361",
  "preview.effectMissing": "c01fd615",
  "preview.effectsUnavailable": "534f059c",
  "preview.effectsNotRead": "46d58ceb",

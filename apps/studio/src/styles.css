@@ -2390,6 +2390,12 @@ button.danger:hover:not(:disabled) {
 .effect-badges .mask-badge {
   position: static;
 }
+.badge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
 
 /* The Select tool (VFX): picking a subject on the preview. */
 .subject-picker {

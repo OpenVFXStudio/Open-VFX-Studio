@@ -134,6 +134,54 @@ describe('Preview', () => {
     expect(sent[1]!.frame).toBe(first - 5)
   })
 
+  describe('a scene that cannot be drawn', () => {
+    const open = async () => {
+      const { container } = render(<Preview />)
+      await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy())
+      const frame = container.querySelector('iframe')!
+      const win = frame.contentWindow!
+      let sent = 0
+      win.postMessage = ((m: { type: string }) => m.type === 'ovs:seek' && sent++) as never
+      const says = (data: object) => act(() => window.dispatchEvent(new MessageEvent('message', { data, source: win })))
+      fireEvent.load(frame)
+      await waitFor(() => expect(sent).toBe(1))
+      return { says, sent: () => sent }
+    }
+
+    it('says so on the picture, with the reason, and the agent can be asked to mend it', async () => {
+      const { says, sent } = await open()
+      says({ type: 'ovs:trouble', error: 'x is not defined (app.js:3)' })
+      says({ type: 'ovs:seeked', frame: 0, error: 'Error: waiting for holds: start' })
+      const badge = await screen.findByText('Scene failed: Hi')
+      expect(badge.title).toContain('waiting for holds: start')
+      expect(badge.title).toContain('x is not defined (app.js:3)')
+      fireEvent.click(screen.getByRole('button', { name: 'Fix with agent' }))
+      const asked = useStudio.getState().agentDraft!
+      expect(asked).toContain('scenes/title.tsx')
+      expect(asked).toContain('x is not defined')
+      // The next frame is drawn.
+      act(() => useStudio.getState().setPlayhead(140))
+      await waitFor(() => expect(sent()).toBe(2))
+      says({ type: 'ovs:seeked', frame: 1, error: null })
+      expect(screen.queryByText('Scene failed: Hi')).toBeNull()
+    })
+
+    it('says so after a few seconds when an error keeps it waiting, not when it only takes long', async () => {
+      const { says } = await open()
+      await act(() => new Promise((r) => setTimeout(r, 3200)))
+      expect(screen.queryByText('Scene failed: Hi')).toBeNull()
+      says({ type: 'ovs:trouble', error: 'SecurityError' })
+      expect(screen.getByText('Scene failed: Hi').title).toBe('SecurityError')
+    })
+
+    it('an error that does not stop it is not shown', async () => {
+      const { says } = await open()
+      says({ type: 'ovs:trouble', error: 'a small one' })
+      says({ type: 'ovs:seeked', frame: 0, error: null })
+      expect(screen.queryByText('Scene failed: Hi')).toBeNull()
+    })
+  })
+
   it('a page that can seek back is not reloaded', async () => {
     const { container } = render(<Preview />)
     await waitFor(() => expect(container.querySelector('iframe')).toBeTruthy())

@@ -42,6 +42,7 @@ import { useChannels } from './channels'
 import { dropSound, IDENTITY, playSound, restAudio, silence } from './soundGraph'
 import { cutGroups, CutStage, Placed } from './CutStage'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
+import { sceneLabel } from '../timeline/draw'
 import { cutLayers, cutsAhead, effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, steadyRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
 import { onEveryTick, windowHidden } from './ticker'
@@ -305,6 +306,9 @@ type EffectSlot = { shown: boolean; onElement: OnElement }
  *  bitmap host takes), not seen. */
 const UNSEEN: CSSProperties = { opacity: 0 }
 
+/** How long a frame of a scene may take before an error its page had is said to be the reason. */
+const STUCK_MS = 3000
+
 /** How long the playhead must rest after going back before a forward-only scene page is opened again. */
 const BACK_SETTLE_MS = 150
 
@@ -314,8 +318,14 @@ const BACK_SETTLE_MS = 150
  * seek is in flight; when it settles the latest wanted frame is sent (latest wins while playing).
  * An HTML scene that OVS seeks itself only moves forward (its JS state cannot run backwards): its reply says
  * forwardOnly, and going back opens the page again before seeking (motion graphics 2).
+ * A frame that cannot be drawn is said on the picture, with what the page said went wrong (ovs:trouble).
  */
-function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extract<PlayerLayer, { type: 'scene' }>; hidden?: boolean; version?: string; mt: string; W: number; H: number; stageW: number }) {
+function SceneFrame({ layer, hidden, version, mt, W, H, stageW, badges }: { layer: Extract<PlayerLayer, { type: 'scene' }>; hidden?: boolean; version?: string; mt: string; W: number; H: number; stageW: number; badges: HTMLElement | null }) {
+  const m = useT()
+  const [failed, setFailed] = useState<string | null>(null)
+  const trouble = useRef<string | null>(null)
+  const late = useRef<{ id?: ReturnType<typeof setTimeout>; over: boolean }>({ over: false })
+  useEffect(() => () => clearTimeout(late.current.id), [])
   const ref = useRef<HTMLIFrameElement>(null)
   const loaded = useRef(false)
   const inflight = useRef(false)
@@ -359,12 +369,28 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
     inflight.current = true
     sent.current = w
     furthest.current = Math.max(furthest.current, w.frame)
+    clearTimeout(late.current.id)
+    late.current = {
+      over: false,
+      id: setTimeout(() => {
+        late.current.over = true
+        if (trouble.current) setFailed(trouble.current)
+      }, STUCK_MS),
+    }
     win.postMessage({ type: 'ovs:seek', id: layer.itemId, frame: w.frame, ...(propsChanged ? { props: layer.props } : {}) }, '*')
   }
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      const d = e.data as { type?: string; id?: string; forwardOnly?: boolean } | null
-      if (e.source !== ref.current?.contentWindow || d?.type !== 'ovs:seeked') return
+      const d = e.data as { type?: string; id?: string; forwardOnly?: boolean; error?: string | null } | null
+      if (e.source !== ref.current?.contentWindow) return
+      if (d?.type === 'ovs:trouble' && d.error) {
+        trouble.current ??= String(d.error).slice(0, 500)
+        if (late.current.over) setFailed(trouble.current)
+      }
+      if (d?.type !== 'ovs:seeked') return
+      clearTimeout(late.current.id)
+      late.current = { over: false }
+      setFailed(d.error ? [String(d.error).slice(0, 500), trouble.current].filter(Boolean).join('\n') : null)
       forwardOnly.current = d.forwardOnly === true
       inflight.current = false
       pump()
@@ -382,32 +408,46 @@ function SceneFrame({ layer, hidden, version, mt, W, H, stageW }: { layer: Extra
   const path = layer.src.split('/').map(encodeURIComponent).join('/')
   const size = useSizeQuery()
   const src = `/media/__ovs__/${encodeURIComponent(mt)}/${path}?scene=1&duration=${layer.duration}${size}${propsQuery}${version ? `&v=${encodeURIComponent(version)}` : ''}${reloads ? `&r=${reloads}` : ''}`
+  // Another page: what the last one said is over.
+  useEffect(() => {
+    trouble.current = null
+    setFailed(null)
+  }, [src])
   // The box is the whole frame on the stage (its scale is in the box's transform): the W×H page is drawn to fit it.
   const k = stageW / W
   const { box, inner } = boxStyle(layer, W, H)
   const shapes = useShapeMask(layer, { w: W, h: H })
   return (
-    <div style={{ ...box, ...shapes.style, ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
-      {shapes.svg}
-      <div style={inner}>
-        <iframe
-          ref={ref}
-          title={`scene ${layer.src}`}
-          src={src}
-          sandbox="allow-scripts"
-          onLoad={() => {
-            loaded.current = true
-            inflight.current = false
-            sent.current = null
-            forwardOnly.current = false
-            furthest.current = -1
-            pump()
-          }}
-          // colorScheme: the scene page is light; a frame whose scheme differs from its page is painted opaque (white).
-          style={{ border: 0, background: 'transparent', colorScheme: 'normal', width: W, height: H, transform: `scale(${k || 1})`, transformOrigin: '0 0' }}
-        />
+    <>
+      {failed && !hidden && (
+        <Badge text={m.preview.sceneFailed(sceneLabel(layer))} title={failed} z={layer.z} into={badges}>
+          <button type="button" onClick={() => useStudio.getState().askAgent(m.preview.sceneFixText(layer.src, failed))}>
+            {m.collection.fix}
+          </button>
+        </Badge>
+      )}
+      <div style={{ ...box, ...shapes.style, ...(hidden ? { visibility: 'hidden' as const } : {}) }} data-testid={`scene-${layer.itemId}`}>
+        {shapes.svg}
+        <div style={inner}>
+          <iframe
+            ref={ref}
+            title={`scene ${layer.src}`}
+            src={src}
+            sandbox="allow-scripts"
+            onLoad={() => {
+              loaded.current = true
+              inflight.current = false
+              sent.current = null
+              forwardOnly.current = false
+              furthest.current = -1
+              pump()
+            }}
+            // colorScheme: the scene page is light; a frame whose scheme differs from its page is painted opaque (white).
+            style={{ border: 0, background: 'transparent', colorScheme: 'normal', width: W, height: H, transform: `scale(${k || 1})`, transformOrigin: '0 0' }}
+          />
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 
@@ -997,7 +1037,7 @@ export function Preview() {
           {mt &&
             scenes.map(({ l, hidden, key }) => (
               <Placed key={key} at={cuts.sideOf.get(l)}>
-                <SceneFrame layer={withDraft(l, draft)} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} />
+                <SceneFrame layer={withDraft(l, draft)} hidden={hidden} version={sceneVersions[l.src]} mt={mt} W={W} H={H} stageW={stageW} badges={badges} />
               </Placed>
             ))}
           {mt &&
@@ -1007,7 +1047,7 @@ export function Preview() {
               </Placed>
             ))}
           </CutStage>
-          {/* The effect frames' badges, one list so several clips' badges never cover each other. */}
+          {/* The scenes' and effect frames' badges, one list so several clips' badges never cover each other. */}
           <div ref={setBadges} className="effect-badges" />
           {overBudget.map((l) => (
             <Badge key={`budget:${l.itemId}`} text={m.preview.effectsOverBudget} z={l.z} into={badges} />

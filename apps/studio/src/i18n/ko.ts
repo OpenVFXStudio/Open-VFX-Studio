@@ -2083,6 +2083,8 @@ export const ko: Messages = {
     preparingReverse: '역재생 준비 중…',
     loadingEffect: '효과 불러오는 중…',
     effectFailed: (title: string) => `효과를 그리지 못했어요: ${title}`,
+    sceneFailed: (title: string) => `장면을 그리지 못했어요: ${title}`,
+    sceneFixText: (src: string, why: string) => `장면 ${src} 이(가) 미리보기에 나오지 않아요. 고쳐 주세요. 페이지에서 나온 오류: ${why}`,
     effectMissing: (path: string) => `효과 페이지가 없어요: ${path}`,
     effectsUnavailable: '여기서는 효과를 보여 줄 수 없어요',
     effectsNotRead: '효과를 읽지 못했어요. 다시 해 볼게요',

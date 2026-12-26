@@ -643,6 +643,8 @@ export const editing: Editing = {
     preparingReverse: 'Rückwärtslauf wird vorbereitet…',
     loadingEffect: 'Effekt wird geladen…',
     effectFailed: (title) => `Effekt fehlgeschlagen: ${title}`,
+    sceneFailed: (title) => `Szene fehlgeschlagen: ${title}`,
+    sceneFixText: (src, why) => `Die Szene ${src} erscheint nicht in der Vorschau. Repariere sie. Meldung ihrer Seite: ${why}`,
     effectMissing: (path) => `Effektseite nicht gefunden: ${path}`,
     effectsUnavailable: 'Effekte lassen sich hier nicht anzeigen',
     effectsNotRead: 'Die Effekte konnten nicht gelesen werden; neuer Versuch läuft',

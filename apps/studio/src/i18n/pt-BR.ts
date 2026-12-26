@@ -2075,6 +2075,8 @@ export const ptBR: Messages = {
     preparingReverse: 'Preparando reverso…',
     loadingEffect: 'Carregando efeito…',
     effectFailed: (title) => `O efeito falhou: ${title}`,
+    sceneFailed: (title) => `A cena falhou: ${title}`,
+    sceneFixText: (src, why) => `A cena ${src} não aparece na prévia. Corrija-a. O que a página dela disse: ${why}`,
     effectMissing: (path) => `Página do efeito não encontrada: ${path}`,
     effectsUnavailable: 'Não é possível mostrar efeitos aqui',
     effectsNotRead: 'Não foi possível ler os efeitos; tentando de novo',

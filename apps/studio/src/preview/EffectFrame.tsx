@@ -289,13 +289,14 @@ export type EffectFrameProps = {
   badges?: HTMLElement | null
 }
 
-/** A badge over the stage: in the shared list when there is one. */
-export function Badge({ text, title, busy, z, into }: { text: string; title?: string; busy?: boolean; z: number; into?: HTMLElement | null }) {
-  const el: ReactNode = (
+/** A badge over the stage: in the shared list when there is one. `children`: what can be done about it. */
+export function Badge({ text, title, busy, z, into, children }: { text: string; title?: string; busy?: boolean; z: number; into?: HTMLElement | null; children?: ReactNode }) {
+  const said = (
     <span className={busy ? 'mask-badge sweep' : 'mask-badge'} role="status" title={title} style={into ? undefined : { zIndex: z }}>
       {text}
     </span>
   )
+  const el: ReactNode = children ? <div className="badge-row">{said}{children}</div> : said
   return into ? createPortal(el, into) : el
 }
 
