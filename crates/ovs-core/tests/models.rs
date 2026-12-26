@@ -4117,6 +4117,29 @@ async fn a_family_installs_the_variants_that_fit_this_pc() {
     assert_eq!(have["vae"], vec!["bf16".to_string()]);
 }
 
+/// The job of an install is named with what comes to this PC, as the model's card says it, not with the largest weights.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_familys_install_is_named_with_the_size_for_this_pc() {
+    let mut said = Vec::new();
+    for vram in [32.0, 8.0] {
+        let s = family_setup().await;
+        s.models
+            .set_system_for_tests(Some(system(vram, 64.0, 300.0)));
+        let all = s.core.api("GET", "/api/models", None).await.json();
+        let card = all["models"].as_array().unwrap()[0].clone();
+        let text = card["download"]["text"].as_str().unwrap().to_string();
+        let path = "/api/models/z-image-turbo/install";
+        let job = s.core.api("POST", path, None).await.json();
+        assert_eq!(
+            job["label"],
+            format!("Install {} ({text})", card["name"].as_str().unwrap())
+        );
+        job_done(&s.core, job["id"].as_str().unwrap()).await;
+        said.push(text);
+    }
+    assert_ne!(said[0], said[1]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_family_on_a_big_gpu_installs_bf16() {
     let s = family_setup().await;

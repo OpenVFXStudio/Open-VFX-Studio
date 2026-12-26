@@ -801,6 +801,16 @@ impl Models {
         variants::Prefs::from(&self.settings().await)
     }
 
+    /// This PC with its GPU `gpu`, and the user's prefs, for a message: read here and now (a small file, the RAM and disks).
+    pub(crate) fn system_with(&self, gpu: Gpu) -> (sysinfo::SystemInfo, variants::Prefs) {
+        let fixed = self.system_override.lock().unwrap().clone();
+        let settings = crate::settings::load_settings(&self.paths.home);
+        (
+            fixed.unwrap_or_else(|| sysinfo::read(&self.paths.hf(), self.place().os, gpu)),
+            variants::Prefs::from(&settings),
+        )
+    }
+
     /// This PC now: the GPU (cached), RAM and the free space where models download.
     pub async fn system(&self) -> sysinfo::SystemInfo {
         if let Some(s) = self.system_override.lock().unwrap().clone() {

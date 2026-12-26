@@ -100,7 +100,17 @@ pub fn now(m: &Models, r: &Recipe) -> Download {
     match m.gpu_seen() {
         Some(g) => {
             let family = r.family.as_deref().and_then(|id| m.family(id));
-            of(m, r, family.as_ref(), g.backend(), r.disk_gb)
+            let family = family.as_ref();
+            let backend = g.backend();
+            // A family comes in the variants this PC takes, not in the largest ones.
+            let gb = match family {
+                Some(f) => {
+                    let (sys, prefs) = m.system_with(g);
+                    super::verdict::needs(r, Some(f), &sys, prefs).1
+                }
+                None => r.disk_gb,
+            };
+            of(m, r, family, backend, gb)
         }
         None => Download::new(
             r.disk_gb,
