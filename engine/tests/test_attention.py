@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -212,6 +213,16 @@ class InPieces(unittest.TestCase):
         self.assertEqual(rows, [60])
         torch.testing.assert_close(got, whole)
         self.assertEqual(self.ask(q, q, q, attn_mask=torch.ones(60, 60, dtype=torch.bool))[2], [60])
+
+    def test_a_model_gets_pieces_on_a_mac_only(self):
+        import torch.nn.functional as F
+
+        real = F.scaled_dot_product_attention
+        for gpu, pieces in (("mps", True), ("cuda", False), ("cpu", False)):
+            with mock.patch.object(attention, "device_of", return_value=gpu), attention.for_the_gpu():
+                self.assertIs(F.scaled_dot_product_attention is not real, pieces, gpu)
+        with mock.patch.dict(sys.modules, {"torch": None}), attention.for_the_gpu():
+            pass  # a run that has not loaded torch
 
     def test_it_is_put_back_after_a_fault(self):
         import torch.nn.functional as F

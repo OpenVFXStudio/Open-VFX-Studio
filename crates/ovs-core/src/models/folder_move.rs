@@ -15,7 +15,7 @@
 //!
 //! No link is followed. One that leads out of the folder stops the move before it begins; files that are not OVS's are
 //! neither copied nor deleted, and are named.
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -43,11 +43,35 @@ pub struct Item {
     pub at: u64,
 }
 
-/// A link inside the folder (the Hugging Face cache makes them where Windows allows it) and the file it leads to.
+/// A link inside the folder (the Hugging Face cache makes them where Windows allows it) and what it leads to: a file, or
+/// another link ([`Ends`]).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Link {
     pub rel: String,
     pub to: String,
+}
+
+/// The file at the end of each link. A snapshot's leads to one in the repository's `blobs`, and that one, of a model OVS
+/// 0.2.0 installed, to the file in the store beside the repositories (`hub/blobs`).
+struct Ends<'a>(HashMap<&'a str, &'a str>);
+
+impl<'a> Ends<'a> {
+    fn of(links: &'a [Link]) -> Self {
+        let to = links.iter().map(|l| (l.rel.as_str(), l.to.as_str()));
+        Ends(to.collect())
+    }
+
+    /// `None`: links that lead to each other.
+    fn end(&self, l: &'a Link) -> Option<&'a str> {
+        let mut to = l.to.as_str();
+        for _ in 0..8 {
+            match self.0.get(to) {
+                Some(next) => to = next,
+                None => return Some(to),
+            }
+        }
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -122,7 +146,10 @@ impl Journal {
         if !self.flat {
             return self.files.iter().map(|f| one(f, &f.rel)).collect();
         }
-        let linked: HashSet<&str> = self.links.iter().map(|l| l.to.as_str()).collect();
+        let ends = Ends::of(&self.links);
+        let linked: HashSet<&str> = self.links.iter().filter_map(|l| ends.end(l)).collect();
+        // Another link leads through it: the file is written where that one is.
+        let through: HashSet<&str> = self.links.iter().map(|l| l.to.as_str()).collect();
         let mut out: Vec<Copy> = self
             .files
             .iter()
@@ -130,10 +157,14 @@ impl Journal {
             .map(|f| one(f, &f.rel))
             .collect();
         for l in &self.links {
+            if through.contains(l.rel.as_str()) {
+                continue;
+            }
+            let end = ends.end(l);
             out.extend(
                 self.files
                     .iter()
-                    .filter(|f| f.rel == l.to)
+                    .filter(|f| Some(f.rel.as_str()) == end)
                     .map(|f| one(f, &l.rel)),
             );
         }
@@ -332,8 +363,16 @@ fn ours(rel: &[&str], path: &Path, dir: bool) -> bool {
                 matches!(n, ".agent_harnesses.json" | "CACHEDIR.TAG" | "version.txt")
             }
         }
+        // The store of large files beside the repositories, which OVS 0.2.0 let the library fill.
+        ["hf", "hub", "blobs", n] if dir => n.len() == 2 && is_hex(n),
+        ["hf", "hub", "blobs", n] => n.starts_with(".huggingface-shared-blobs"),
+        ["hf", "hub", "blobs", d, n] => {
+            // The file, and beside it who uses it (`.refs`) and its lock.
+            !dir && n.starts_with(d) && n.get(..64).is_some_and(super::release::is_sha256)
+        }
+        ["hf", "hub", "blobs", ..] if rel.len() > 3 => false,
         ["hf", "hub", n] if dir => {
-            n == ".locks"
+            matches!(n, ".locks" | "blobs")
                 || ["models--", "datasets--", "spaces--"]
                     .iter()
                     .any(|p| n.starts_with(p))
@@ -356,6 +395,10 @@ fn ours(rel: &[&str], path: &Path, dir: bool) -> bool {
         }
         _ => true,
     }
+}
+
+fn is_hex(n: &str) -> bool {
+    n.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// The name of the file that was put aside as `rel`; any other is its own.
@@ -391,13 +434,18 @@ pub fn scan(l: &Layout) -> Result<Found, Unlisted> {
     found.files.sort();
     let known: HashSet<&str> = found.files.iter().map(|f| f.rel.as_str()).collect();
     for (path, rel) in links {
-        let to = inside(&path, &rel).filter(|t| known.contains(t.as_str()));
-        match to {
+        match inside(&path, &rel) {
             Some(to) => found.links.push(Link { rel, to }),
             None => return Err(Unlisted::Leads(path)),
         }
     }
     found.links.sort();
+    let ends = Ends::of(&found.links);
+    for x in &found.links {
+        if !ends.end(x).is_some_and(|to| known.contains(to)) {
+            return Err(Unlisted::Leads(l.of(&x.rel).unwrap_or_default()));
+        }
+    }
     Ok(found)
 }
 
@@ -797,9 +845,11 @@ impl Move<'_> {
             sums.push((c.to.clone(), c.size, sum));
         }
         if !j.flat {
+            let ends = Ends::of(&j.links);
             for l in &j.links {
                 self.link(j, l, to)?;
-                let of = sums.iter().find(|(rel, ..)| *rel == l.to);
+                let end = ends.end(l);
+                let of = sums.iter().find(|(rel, ..)| Some(rel.as_str()) == end);
                 if let Some((_, size, sum)) = of.cloned() {
                     sums.push((l.rel.clone(), size, sum));
                 }
@@ -1406,13 +1456,15 @@ fn real_folders(l: &Layout, file: &Path) -> bool {
         .all(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir()))
 }
 
-/// Removes the link `rel` of `l` when the folder in use has it too (as a link, or the file it led to).
+/// Removes the link `rel` of `l` when the folder in use has it too (as a link, or the file it led to), or when it leads
+/// nowhere any more: its file was deleted from `l` a moment ago, and the folder in use has that under another name.
 fn remove_link(l: &Layout, rel: &str, in_use: &Layout) {
     let has = |p: PathBuf| std::fs::metadata(p).is_ok_and(|m| m.is_file());
     if let Some(p) = l.of(rel)
         && std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_symlink())
         && real_folders(l, &p)
-        && in_use.of(rel).is_some_and(has)
+        && (in_use.of(rel).is_some_and(has)
+            || std::fs::metadata(&p).is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
     {
         let _ = std::fs::remove_file(&p);
     }
@@ -1472,6 +1524,47 @@ fn prune(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where no links can be made, each file is written once, under the name it is loaded by.
+    #[test]
+    fn a_place_without_links_gets_a_file_only_where_the_last_link_to_it_is() {
+        let link = |rel: &str, to: &str| Link {
+            rel: rel.into(),
+            to: to.into(),
+        };
+        let item = |rel: &str| Item {
+            rel: rel.into(),
+            size: 1,
+            at: 1,
+        };
+        let j = Journal {
+            id: "x".into(),
+            from: None,
+            from_id: None,
+            to: None,
+            files: vec![item("hub/blobs/ab/abc"), item("hub/r/refs/main")],
+            links: vec![
+                link("hub/r/blobs/e", "hub/blobs/ab/abc"),
+                link("hub/r/snapshots/c/w", "hub/r/blobs/e"),
+            ],
+            flat: true,
+            stay: Vec::new(),
+            done: false,
+            why: None,
+            file: None,
+        };
+        let to: Vec<(String, String)> = j.copies().into_iter().map(|c| (c.from, c.to)).collect();
+        let same = |from: &str, to: &str| (from.to_string(), to.to_string());
+        assert_eq!(
+            to,
+            [
+                same("hub/r/refs/main", "hub/r/refs/main"),
+                same("hub/blobs/ab/abc", "hub/r/snapshots/c/w"),
+            ]
+        );
+        let round = [link("a", "b"), link("b", "a")];
+        assert_eq!(Ends::of(&round).end(&round[0]), None);
+    }
 
     #[test]
     fn only_the_very_same_known_time_stands_for_the_same_bytes() {

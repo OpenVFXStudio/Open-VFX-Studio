@@ -1597,10 +1597,19 @@ fn drop_version(m: &Models, old: &Recipe, now: &Recipe) {
             let bytes = file.canonicalize();
             let _ = std::fs::remove_file(&file);
             if let Ok(to) = bytes
-                && super::inside(&root, &to)
                 && !leads_to(&root.join("snapshots"), &to)
             {
-                let _ = std::fs::remove_file(to);
+                // Its entry may be a link to a file beside the repositories, which goes when nothing leads there
+                // ([`super::storage::sweep`]).
+                let entries = std::fs::read_dir(root.join("blobs")).into_iter();
+                for p in entries.flatten().flatten().map(|e| e.path()) {
+                    if p.is_symlink() && p.canonicalize().is_ok_and(|p| p == to) {
+                        let _ = std::fs::remove_file(p);
+                    }
+                }
+                if super::inside(&root, &to) {
+                    let _ = std::fs::remove_file(to);
+                }
             }
         }
     }

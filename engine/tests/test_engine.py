@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import json
@@ -177,6 +178,25 @@ class EngineTest(unittest.TestCase):
         result = lines[-1]["result"]
         self.assertEqual(result["parts"], {"text_encoder": "bf16", "transformer": "bf16", "vae": "bf16"})
         self.assertTrue((self.tmp / "out" / "r1").is_dir())
+
+    def test_a_family_computes_with_the_attention_its_gpu_needs(self) -> None:
+        said = []
+
+        @contextlib.contextmanager
+        def needed():
+            said.append("on")
+            yield
+            said.append("off")
+
+        e = self.start()
+        with mock.patch.object(engine.attention, "for_the_gpu", needed):
+            msg, release = self.hold("r1")
+            e.send(**msg)
+            e.until(lambda line: line.get("progress") == 0.5)
+            self.assertEqual(said, ["on"], "while it runs")
+            release.touch()
+            e.until(ends("r1"))
+        self.assertEqual(said, ["on", "off"])
 
     def test_a_run_result_reports_the_variants_it_loaded_and_the_engine_versions(self) -> None:
         e = self.start()

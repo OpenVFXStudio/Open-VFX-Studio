@@ -779,6 +779,42 @@ fn what_starts_an_engine_without_a_look_is_known() {
     assert_eq!(starts, ["models/install.rs".to_string()].into());
 }
 
+/// OVS 0.2.0 let the cache keep large files beside the repositories, for all of them, with links there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_cache_keeps_for_all_repositories_is_checked_like_the_others() {
+    let (t, hub) = (Tmp::new("ovs-own-"), Hub::made());
+    let to = t.path().join("own");
+    let s = ovs(&hub, json!({})).await;
+    install(&s, "made").await;
+    moved(&s.models.paths.home, &to);
+    let at = made(&to).join("lama.pt");
+    std::fs::remove_file(&at).unwrap();
+    let stored = model_move::in_store(
+        &to.join("hf/hub"),
+        "models--acme--made",
+        &format!("{REV}/lama.pt"),
+        b"torchscript",
+    );
+    let Ok(stored) = stored else {
+        eprintln!("skipped: Windows makes links only with developer mode or as administrator");
+        return;
+    };
+    hub.fetched();
+    assert_eq!(run(&s).await, None);
+    assert!(hub.fetched().is_empty(), "nothing is downloaded again");
+    assert!(
+        std::fs::symlink_metadata(&at).unwrap().is_symlink() && stored.is_file(),
+        "it is right where it is"
+    );
+    std::fs::write(&stored, b"torchscrape").unwrap();
+    let e = run(&s).await.expect("other bytes ran");
+    assert_eq!(e["code"], "ModelNotChecked", "{e}");
+    let done = install(&s, "made").await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(std::fs::read(&at).unwrap(), b"torchscript");
+    assert_eq!(run(&s).await, None);
+}
+
 /// Where links are allowed the cache holds each file once, under `blobs`, and a commit links to it.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_links_of_the_cache_are_followed_only_into_it() {

@@ -301,18 +301,28 @@ fn files_of(paths: &Paths, repo: &str, rev: &str) -> io::Result<Vec<Found>> {
             }]);
         }
     }
-    let blobs = root.join("blobs");
-    let blobs = is_dir(&blobs).then(|| blobs.canonicalize()).transpose()?;
     let mut out = Vec::new();
-    walk(&dir, "", &rel, blobs.as_deref(), &mut out)?;
+    walk(&dir, "", &rel, &stores(&root)?, &mut out)?;
     Ok(out)
+}
+
+/// Where the cache keeps the files the links of the repository `root` lead to: its own `blobs`, and the store for all of
+/// them beside it, which OVS 0.2.0 let the library fill.
+fn stores(root: &Path) -> io::Result<Vec<PathBuf>> {
+    [Some(root), root.parent()]
+        .into_iter()
+        .flatten()
+        .map(|d| d.join("blobs"))
+        .filter(|b| is_dir(b))
+        .map(|b| b.canonicalize())
+        .collect()
 }
 
 fn walk(
     dir: &Path,
     above: &str,
     rel: &str,
-    blobs: Option<&Path>,
+    blobs: &[PathBuf],
     out: &mut Vec<Found>,
 ) -> io::Result<()> {
     let copies = dir.file_name().is_some_and(|d| d == "__pycache__");
@@ -346,9 +356,9 @@ fn walk(
             path,
         };
         if m.is_symlink() {
-            // The cache's own: to a file among its `blobs`.
+            // The cache's own: to a file among its blobs ([`stores`]).
             let to = f.path.canonicalize().ok();
-            match to.filter(|t| blobs.is_some_and(|b| t.starts_with(b)) && t.is_file()) {
+            match to.filter(|t| blobs.iter().any(|b| t.starts_with(b)) && t.is_file()) {
                 Some(t) => {
                     let m = std::fs::metadata(t)?;
                     (f.size, f.at) = (m.len(), written_at(&m));
@@ -683,7 +693,7 @@ pub async fn before_addons(m: &Models, ids: Vec<String>) -> Result<(), JobError>
         for (dir, a) in addons {
             let mut found = Vec::new();
             if is_dir(&dir) {
-                walk(&dir, "", "", None, &mut found)?;
+                walk(&dir, "", "", &[], &mut found)?;
             } else if !not_there(&dir) {
                 return Ok(Some((a.name, "its folder is a link".into())));
             }
@@ -1070,8 +1080,15 @@ impl Check {
         for e in std::fs::read_dir(blobs)? {
             let e = e?;
             let (p, name) = (e.path(), e.file_name());
-            if !is_aside(&name.to_string_lossy()) && !led.contains(&p.canonicalize()?) {
-                return Ok(true);
+            if is_aside(&name.to_string_lossy()) {
+                continue;
+            }
+            match p.canonicalize() {
+                Ok(to) if led.contains(&to) => {}
+                Ok(_) => return Ok(true),
+                // A link whose file in the store was put aside holds nothing.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
             }
         }
         Ok(false)
@@ -1088,11 +1105,9 @@ fn put_aside(path: &Path) -> io::Result<()> {
         .ancestors()
         .find(|a| a.file_name().is_some_and(|n| n == "snapshots"))
         .and_then(Path::parent)
-        .map(|r| r.join("blobs"))
-        .filter(|b| is_dir(b))
-        .and_then(|b| b.canonicalize().ok());
+        .and_then(|root| stores(root).ok());
     if let (Some(blobs), Ok(to)) = (blobs, path.canonicalize())
-        && to.starts_with(&blobs)
+        && blobs.iter().any(|b| to.starts_with(b))
         && to.is_file()
     {
         aside(&to)?;

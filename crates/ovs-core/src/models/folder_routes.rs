@@ -204,7 +204,7 @@ fn in_use(what: Option<&Job>) -> ApiError {
 }
 
 /// A live job that uses a model.
-fn busy(app: &AppState) -> Option<Job> {
+pub(super) fn busy(app: &AppState) -> Option<Job> {
     let jobs = app.svc.jobs().list();
     jobs.into_iter()
         .find(|j| j.state.is_live() && !NO_MODEL.contains(&j.kind.as_str()))
@@ -265,6 +265,7 @@ async fn clear(State(app): State<AppState>, Body(b): Body) -> J {
             return Err(folder::Closed::Away(place.folder().map(Path::to_path_buf)).into());
         }
         storage::clear_left(&app.models, &id, python)?;
+        storage::sweep(&app.models.paths.hf().join("hub"));
         Ok(Json(json!({ "removed": id })))
     })
     .await?

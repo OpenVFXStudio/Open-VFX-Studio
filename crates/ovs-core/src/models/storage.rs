@@ -287,15 +287,29 @@ pub fn measure(m: &Models) -> Sizes {
     };
     let hub = l.hf.join("hub");
     let mut other = 0;
+    let store = hub.join("blobs").canonicalize().ok();
+    // The files in the store beside the repositories that are counted with a repository, the first with a link to it.
+    let mut counted: HashSet<PathBuf> = HashSet::new();
+    let mut of_repos = 0;
     // What is downloaded, each with the name it is used by, the one people see, and its bytes.
     let mut there = Vec::new();
     for dir in folders(&hub) {
-        let bytes = size_of(&hub.join(&dir));
+        let mut bytes = size_of(&hub.join(&dir));
         match dir.strip_prefix(REPO).map(|r| r.replacen("--", "/", 1)) {
-            Some(repo) => there.push((repo.clone(), repo, u.left(&dir), bytes)),
+            Some(repo) => {
+                for file in stored(store.as_deref(), &hub.join(&dir)) {
+                    let len = std::fs::metadata(&file).map_or(0, |m| m.len());
+                    if counted.insert(file) {
+                        bytes += len;
+                        of_repos += len;
+                    }
+                }
+                there.push((repo.clone(), repo, u.left(&dir), bytes));
+            }
             None => other += bytes,
         }
     }
+    other = other.saturating_sub(of_repos);
     for dir in folders(&l.files) {
         let (key, mut name, mut bytes) = (release::key_of(&dir), None, 0);
         each(&l.files.join(&dir), &mut |n, m| {
@@ -575,32 +589,92 @@ pub fn clear_left(m: &Models, id: &str, python: bool) -> ApiResult<()> {
     remove_repo(&root.join(&name)).map_err(|e| ApiError::internal(format!("{id}: {e}")))
 }
 
+/// Deletes the files in the store beside the repositories (`hub/blobs`) that no link in `hub` leads to: OVS 0.2.0 left
+/// them there when it removed a model. None when a link or a folder cannot be read. Only while nothing downloads into
+/// `hub`, which is OVS's own cache. Blocking.
+pub(super) fn sweep(hub: &Path) {
+    /// Adds what the links below `dir` lead to.
+    fn led_to(dir: &Path, out: &mut HashSet<PathBuf>) -> std::io::Result<()> {
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let t = e.file_type()?;
+            if t.is_dir() {
+                led_to(&e.path(), out)?;
+            } else if t.is_symlink() {
+                match e.path().canonicalize() {
+                    Ok(to) => drop(out.insert(to)),
+                    // Leads nowhere.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(())
+    }
+    let store = hub.join("blobs");
+    if !std::fs::symlink_metadata(&store).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let mut used = HashSet::new();
+    let read = std::fs::read_dir(hub).and_then(|rd| {
+        for e in rd {
+            let e = e?;
+            if e.file_type()?.is_dir() && e.path() != store {
+                led_to(&e.path(), &mut used)?;
+            }
+        }
+        store.canonicalize()
+    });
+    let Ok(store) = read else { return };
+    for two in folders(&store).into_iter().filter(|n| n.len() == 2) {
+        let dir = store.join(&two);
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            let Some((hash, more)) = name.to_str().and_then(|n| n.split_at_checked(64)) else {
+                continue;
+            };
+            let known = release::is_sha256(hash) && hash.starts_with(&two);
+            // Beside a file: who used it, and its lock.
+            let known = known && matches!(more, "" | ".refs" | ".lock" | ".lock.soft");
+            if known && e.file_type().is_ok_and(|t| t.is_file()) && !used.contains(&dir.join(hash))
+            {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        // Only when nothing is left in it.
+        let _ = std::fs::remove_dir(&dir);
+    }
+}
+
+/// The files in the store beside the repositories (`hub/blobs`, its real path) that the repository in the folder `repo`
+/// has a link to.
+fn stored(store: Option<&Path>, repo: &Path) -> Vec<PathBuf> {
+    let Some(store) = store else {
+        return Vec::new();
+    };
+    let entries = std::fs::read_dir(repo.join("blobs"));
+    let links = entries.into_iter().flatten().flatten();
+    links
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_symlink()))
+        .filter_map(|e| e.path().canonicalize().ok())
+        .filter(|to| to.starts_with(store) && to.is_file())
+        .collect()
+}
+
 /// Deletes the folder `dir` of a repository in the Hugging Face cache, and the files it has in the store beside the
 /// repositories (`hub/blobs/<2 letters>/<hash>`, with `<hash>.refs` beside it), which OVS 0.2.0 let the library fill.
 /// What another repository has a link to stays.
 pub(super) fn remove_repo(dir: &Path) -> std::io::Result<()> {
     let hub = dir.parent().unwrap_or(dir);
     let store = hub.join("blobs").canonicalize().ok();
-    let stored = |repo: &Path| -> Vec<PathBuf> {
-        let Some(store) = &store else {
-            return Vec::new();
-        };
-        let entries = std::fs::read_dir(repo.join("blobs"));
-        let links = entries.into_iter().flatten().flatten();
-        links
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_symlink()))
-            .filter_map(|e| e.path().canonicalize().ok())
-            .filter(|to| to.starts_with(store) && to.is_file())
-            .collect()
-    };
-    let gone = stored(dir);
+    let gone = stored(store.as_deref(), dir);
     std::fs::remove_dir_all(dir)?;
     if gone.is_empty() {
         return Ok(());
     }
     let used: BTreeSet<PathBuf> = folders(hub)
         .iter()
-        .flat_map(|repo| stored(&hub.join(repo)))
+        .flat_map(|repo| stored(store.as_deref(), &hub.join(repo)))
         .collect();
     for file in gone.iter().filter(|f| !used.contains(*f)) {
         let _ = std::fs::remove_file(file);

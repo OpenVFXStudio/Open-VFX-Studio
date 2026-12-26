@@ -50,6 +50,7 @@ def fake_torch() -> dict:
     torch.set_default_dtype = lambda d: flags.__setitem__("dtype", d)
     torch.are_deterministic_algorithms_enabled = lambda: flags["deterministic"]
     torch.use_deterministic_algorithms = lambda on: flags.__setitem__("deterministic", bool(on))
+    torch.cuda = types.SimpleNamespace(is_available=lambda: False)
     torch.backends = types.SimpleNamespace(
         cuda=types.SimpleNamespace(matmul=types.SimpleNamespace(allow_tf32=False)),
         cudnn=types.SimpleNamespace(allow_tf32=True, benchmark=False, deterministic=False),

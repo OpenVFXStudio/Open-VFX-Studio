@@ -407,10 +407,20 @@ async fn a_version_in_place_of_another_keeps_what_both_link_to() {
     refresh(&s).await.unwrap();
     let done = install(&s, "ovs.speaker", json!({})).await;
     assert_eq!(done["state"], "done", "{done}");
+    let repo = s.models.paths.repo_dir("acme/packed");
+    // As OVS 0.2.0 installed it: the bytes beside the repositories, a link to them here.
+    #[cfg(unix)]
+    {
+        let hash = "ab".repeat(32);
+        let store = repo.with_file_name("blobs").join("ab");
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::rename(repo.join("blobs/four.gguf"), store.join(&hash)).unwrap();
+        let to = format!("../../blobs/ab/{hash}");
+        std::os::unix::fs::symlink(to, repo.join("blobs/four.gguf")).unwrap();
+    }
     let done = install(&s, "ovs.speaker", json!({"version": "2-bit"})).await;
     assert_eq!(done["state"], "done", "{done}");
 
-    let repo = s.models.paths.repo_dir("acme/packed");
     let at = |rev: &str, name: &str| repo.join("snapshots").join(rev.repeat(40)).join(name);
     assert!(at("c", "two.gguf").is_file());
     assert!(

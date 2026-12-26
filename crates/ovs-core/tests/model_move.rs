@@ -673,6 +673,79 @@ fn links_inside_the_cache_come_along() {
     assert!(!repo.exists());
 }
 
+fn link_file(to: &str, at: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(at.parent().unwrap())?;
+    // Windows takes no `/` in a link.
+    let to: PathBuf = to.split('/').collect();
+    #[cfg(windows)]
+    return std::os::windows::fs::symlink_file(to, at);
+    #[cfg(not(windows))]
+    return std::os::unix::fs::symlink(to, at);
+}
+
+/// Puts `bytes` where OVS 0.2.0 let the download library put large files: once for all repositories in
+/// `hub/blobs/<2 letters>/<hash>`, with a link there in the repository's own `blobs` and one to that in the snapshot.
+/// → the file; an error where links cannot be made.
+pub fn in_store(hub: &Path, repo: &str, snapshot: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let hash = crate::models::sha(bytes);
+    let file = hub.join("blobs").join(&hash[..2]).join(&hash);
+    let root = hub.join(repo);
+    link_file(
+        &format!("../../blobs/{}/{hash}", &hash[..2]),
+        &root.join("blobs").join(&hash),
+    )?;
+    let up = "../".repeat(snapshot.split('/').count());
+    link_file(
+        &format!("{up}blobs/{hash}"),
+        &root.join("snapshots").join(snapshot),
+    )?;
+    put(&file, bytes);
+    put(&file.with_extension("refs"), b"a list");
+    put(&file.with_extension("lock"), b"");
+    put(&hub.join("blobs/.huggingface-shared-blobs"), b"1");
+    Ok(file)
+}
+
+/// A model OVS 0.2.0 installed where links can be made: its large files are in the store beside the repositories.
+#[test]
+fn what_the_cache_keeps_for_all_repositories_comes_along() {
+    let h = home();
+    let hub = h.path().join("models/hf/hub");
+    let two = "models--org--two";
+    for repo in ["models--org--name", two] {
+        if in_store(&hub, repo, "abc/deep/linked.bin", b"weights").is_err() {
+            eprintln!("skipped: Windows makes links only with developer mode or as administrator");
+            return;
+        }
+    }
+    let real = |hub: &Path| {
+        let links = |p: &Path| std::fs::symlink_metadata(p).unwrap().is_symlink();
+        let all = files(hub).into_iter();
+        all.filter(|(k, v)| v == b"weights" && !links(&hub.join(k)))
+            .count()
+    };
+    let was = files(h.path());
+    let t = Tmp::new("ovs-new-");
+    let to = t.path().join("ovs-models");
+    for (to, new) in [(Some(to.as_path()), to.join("hf/hub")), (None, hub.clone())] {
+        let old = folder::place(h.path()).layout(h.path()).hf;
+        let r = run(h.path(), to, None).unwrap();
+        assert!(r.others.is_empty(), "{r:?}");
+        whole(h.path(), &was);
+        assert_eq!(real(&new), 1, "once on the disk");
+        let (held, _) = folder::use_in(h.path()).unwrap();
+        let d = folder_move::delete_old(h.path(), &held).unwrap();
+        assert!(d.kept.is_empty(), "{d:?}");
+        assert!(!old.exists(), "the old place still holds some of it");
+        whole(h.path(), &was);
+    }
+    // What is no part of the store is not OVS's.
+    put(&hub.join("blobs/my notes/one.txt"), b"mine");
+    put(&hub.join("blobs/ab/two.txt"), b"mine");
+    let r = run(h.path(), Some(&to), None).unwrap();
+    assert_eq!(r.others.len(), 2, "{r:?}");
+}
+
 /// Another OVS took the folder after it was looked at: its mark is not written over.
 #[test]
 fn a_new_move_goes_into_no_folder_that_has_a_mark() {
