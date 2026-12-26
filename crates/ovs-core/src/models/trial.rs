@@ -140,7 +140,11 @@ const WORDS: [(&str, &str); 6] = [
     ("text-to-video", PROMPT),
 ];
 
-/// The inputs of a first try of `r`: its one required input is words, and a length is kept short. `None`: it wants
+/// The steps a first try takes of a model that would take more: enough to see that it runs (on a Mac one made 100 in over
+/// eight minutes).
+const FEW_STEPS: f64 = 20.0;
+
+/// The inputs of a first try of `r`: its one required input is words, a length is kept short and the steps few. `None`: it wants
 /// something OVS has no fair sample of.
 fn example_of(r: &Recipe) -> Option<Map<String, Value>> {
     let words = WORDS
@@ -158,6 +162,13 @@ fn example_of(r: &Recipe) -> Option<Map<String, Value>> {
             d.id.clone(),
             json!(5f64.clamp(d.min.unwrap_or(0.0), d.max.unwrap_or(f64::MAX))),
         );
+    }
+    let steps = r.inputs.iter().find(|i| i.id == "steps");
+    if let Some((i, usual)) = steps.and_then(|i| Some((i, i.default.as_ref()?.as_f64()?))) {
+        let few = FEW_STEPS.max(i.min.unwrap_or(0.0));
+        if usual > few {
+            out.insert(i.id.clone(), json!(few as i64));
+        }
     }
     Some(out)
 }

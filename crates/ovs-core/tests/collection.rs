@@ -483,6 +483,35 @@ async fn try_it(s: &Setup, id: &str) -> Value {
     job_done(&s.core, r.json()["id"].as_str().unwrap()).await
 }
 
+/// The try is there to see whether it runs: a model that takes many steps takes few, never under its least.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_try_is_short() {
+    let (s, site) = start().await;
+    let mut over = not_tried();
+    let steps = |id: &str, min: i64, default: Value| json!({"id": id, "type": "integer", "label": "S", "required": false, "min": min, "max": 200, "default": default});
+    let text = json!({"id": "text", "type": "text", "label": "Text", "required": true});
+    s.engine.makes(Some(("audio", crate::common::a_sound())));
+    for (n, (input, sent)) in [
+        (steps("steps", 10, json!(100)), "\"steps\":20"),
+        (steps("steps", 30, json!(100)), "\"steps\":30"),
+        (steps("steps", 4, json!(10)), ""),
+        (steps("steps", 4, json!(null)), ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        over["inputs"] = json!([text, input]);
+        site.publish(&format!("2{n}"), &[speaker(over.clone())], json!({}));
+        refresh(&s).await.unwrap();
+        install(&s, "ovs.speaker", json!({})).await;
+        assert_eq!(try_it(&s, "ovs.speaker").await["state"], "done");
+        let call = calls(&s, "generate").pop().unwrap();
+        assert_eq!(call.contains("\"steps\""), !sent.is_empty(), "{call}");
+        assert!(call.contains(sent), "{call}");
+        remove(&s, "ovs.speaker").await;
+    }
+}
+
 /// Nobody ran it on this kind of PC: it installs without a question, for the user and for an agent, and can be tried
 /// after. What the try said stays until another install.
 #[tokio::test(flavor = "multi_thread")]
