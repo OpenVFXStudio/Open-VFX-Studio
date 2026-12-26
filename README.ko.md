@@ -42,10 +42,10 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/home-ko.webp" alt="홈 화면이에요. 움직이고, 마우스로 가지고 놀 수 있어요." width="100%">
+  <a href="https://youtu.be/X31SFJzG0eM"><img src=".github/readme/home-ko.webp" alt="소개 영상 재생. 사진은 Open VFX Studio의 홈 화면이에요" width="100%"></a>
 </p>
 
-<p align="center"><sub>홈 화면이에요. 움직이고, 마우스로 가지고 놀 수 있어요.</sub></p>
+<p align="center"><sub><a href="https://youtu.be/X31SFJzG0eM">소개 영상 보기 (2분)</a></sub></p>
 
 ## 에이전트에게 설치 맡기기
 

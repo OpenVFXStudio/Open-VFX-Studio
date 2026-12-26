@@ -42,10 +42,10 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/home-es.webp" alt="La pantalla de inicio. Se mueve, y puedes jugar con ella." width="100%">
+  <a href="https://youtu.be/X31SFJzG0eM"><img src=".github/readme/home-es.webp" alt="Reproducir el vídeo de presentación. La imagen es la pantalla de inicio de Open VFX Studio" width="100%"></a>
 </p>
 
-<p align="center"><sub>La pantalla de inicio. Se mueve, y puedes jugar con ella.</sub></p>
+<p align="center"><sub><a href="https://youtu.be/X31SFJzG0eM">Ver el vídeo de presentación (2 minutos)</a></sub></p>
 
 ## Deja que tu agente lo instale
 

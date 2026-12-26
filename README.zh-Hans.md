@@ -42,10 +42,10 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/home-zh-Hans.webp" alt="主屏幕。它会动，你可以用鼠标玩一玩。" width="100%">
+  <a href="https://youtu.be/X31SFJzG0eM"><img src=".github/readme/home-zh-Hans.webp" alt="播放介绍视频。图片是 Open VFX Studio 的主屏幕" width="100%"></a>
 </p>
 
-<p align="center"><sub>主屏幕。它会动，你可以用鼠标玩一玩。</sub></p>
+<p align="center"><sub><a href="https://youtu.be/X31SFJzG0eM">观看介绍视频（2 分钟）</a></sub></p>
 
 ## 让智能体来安装
 

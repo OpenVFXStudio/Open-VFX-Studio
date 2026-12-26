@@ -42,10 +42,10 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/home-zh-Hant.webp" alt="主畫面。它會動，你可以用滑鼠玩玩看。" width="100%">
+  <a href="https://youtu.be/X31SFJzG0eM"><img src=".github/readme/home-zh-Hant.webp" alt="播放介紹影片。圖片是 Open VFX Studio 的主畫面" width="100%"></a>
 </p>
 
-<p align="center"><sub>主畫面。它會動，你可以用滑鼠玩玩看。</sub></p>
+<p align="center"><sub><a href="https://youtu.be/X31SFJzG0eM">觀看介紹影片（2 分鐘）</a></sub></p>
 
 ## 讓代理來安裝
 

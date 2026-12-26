@@ -43,10 +43,10 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/home-en.webp" alt="The home screen of Open VFX Studio: water rises over the letters OPEN VFX STUDIO, with a film strip around them" width="100%">
+  <a href="https://youtu.be/X31SFJzG0eM"><img src=".github/readme/home-en.webp" alt="Play the intro video. The picture is the home screen of Open VFX Studio" width="100%"></a>
 </p>
 
-<p align="center"><sub>The home screen. It moves, and you can play with it.</sub></p>
+<p align="center"><sub><a href="https://youtu.be/X31SFJzG0eM">Watch the intro video (2 minutes)</a></sub></p>
 
 ## Let your agent install it
 

@@ -42,10 +42,10 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/home-fr.webp" alt="L’écran d’accueil. Il bouge, et vous pouvez jouer avec." width="100%">
+  <a href="https://youtu.be/X31SFJzG0eM"><img src=".github/readme/home-fr.webp" alt="Lire la vidéo de présentation. L’image est l’écran d’accueil d’Open VFX Studio" width="100%"></a>
 </p>
 
-<p align="center"><sub>L’écran d’accueil. Il bouge, et vous pouvez jouer avec.</sub></p>
+<p align="center"><sub><a href="https://youtu.be/X31SFJzG0eM">Voir la vidéo de présentation (2 minutes)</a></sub></p>
 
 ## Laissez votre agent l’installer
 
