@@ -175,12 +175,12 @@ English、한국어、日本語、简体中文、繁體中文、Español、Portu
 | **システム** | Windows 10 または 11(64 ビット) | macOS 13 以降、Apple シリコン |
 | **編集** | どの PC でも。グラフィックカードは不要 | 上の条件の Mac すべて |
 | **字幕、マスク、切り抜き、物の消去、奥行き、ポーズ** | どの PC でも。NVIDIA のカードならより速い | 使えます。それぞれメモリ 2~9 GB |
-| **画像と動画の生成** | NVIDIA のカード | まだ使えません |
+| **画像と動画の生成** | NVIDIA のカード | 使えます。モデルが Mac のメモリに収まる場合 |
 
 - **エージェントには**それぞれのアカウントが必要です。Claude Code は有料の Claude プランか API キー、Codex は ChatGPT、Antigravity は Google のアカウントです。
 - **AI モデルには**空き容量が必要です。最初のモデルは Python と PyTorch を含めて約 5 GB、さらに Whisper(字幕)は 1.6 GB、Z-Image Turbo(画像)は最大 33 GB です。
 
-Linux、AMD と Intel のカード、Mac での画像と動画の生成は今後の予定です。
+Linux と、AMD と Intel のカードは今後の予定です。
 
 ## はじめかた
 

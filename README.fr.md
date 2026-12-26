@@ -175,12 +175,12 @@ English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português 
 | **Système** | Windows 10 ou 11, 64 bits | macOS 13 ou plus récent, puce Apple |
 | **Montage** | N’importe quel PC, sans carte graphique | N’importe lequel de ces Mac |
 | **Sous-titres, masques, détourage, effacement d’objets, profondeur, poses** | N’importe quel PC, plus vite avec une carte NVIDIA | Oui, avec 2 à 9 Go de mémoire chacun |
-| **Créer des images et des vidéos** | Carte NVIDIA | Pas encore |
+| **Créer des images et des vidéos** | Carte NVIDIA | Oui, si le modèle tient dans la mémoire du Mac |
 
 - **Pour un agent :** son propre compte. Claude Code demande un forfait Claude payant ou une clé d’API. Codex marche avec un compte ChatGPT, et Antigravity avec un compte Google.
 - **Pour les modèles d’IA :** de l’espace disque. Le premier apporte aussi Python et PyTorch, environ 5 Go. Whisper (sous-titres) prend 1,6 Go de plus, Z-Image Turbo (images) jusqu’à 33 Go.
 
-Linux, les cartes AMD et Intel, et les modèles d’image et de vidéo sur Mac sont prévus.
+Linux et les cartes AMD et Intel sont prévus.
 
 ## Commencer
 

@@ -175,12 +175,12 @@ English、한국어、日本語、简体中文、繁體中文、Español、Portu
 | **系统** | Windows 10 或 11，64 位 | macOS 13 或更新，Apple 芯片 |
 | **剪辑** | 任何电脑，不需要显卡 | 上述任何 Mac |
 | **字幕、蒙版、抠像、移除物体、深度、姿势** | 任何电脑，有 NVIDIA 显卡更快 | 可以，每项需要 2 到 9 GB 内存 |
-| **生成图片和视频** | NVIDIA 显卡 | 暂时不行 |
+| **生成图片和视频** | NVIDIA 显卡 | 可以，只要模型装得进 Mac 的内存 |
 
 - **用智能体**需要它自己的账号。Claude Code 需要付费的 Claude 方案或 API 密钥，Codex 用 ChatGPT 账号，Antigravity 用 Google 账号。
 - **用 AI 模型**需要磁盘空间。第一个模型会带上 Python 和 PyTorch，约 5 GB。Whisper（字幕）再占 1.6 GB，Z-Image Turbo（图片）最多 33 GB。
 
-Linux、AMD 和 Intel 显卡，以及在 Mac 上生成图片和视频，都在计划中。
+Linux、AMD 和 Intel 显卡都在计划中。
 
 ## 开始使用
 

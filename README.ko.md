@@ -175,12 +175,12 @@ English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português 
 | **시스템** | Windows 10 또는 11, 64비트 | macOS 13 이상, Apple 칩 |
 | **편집** | 그래픽카드 없이도 모든 PC | 위 조건의 모든 Mac |
 | **자막, 마스크, 배경 지우기, 물체 지우기, 깊이, 자세** | 모든 PC, NVIDIA 카드면 더 빨라요 | 돼요. 각각 메모리 2~9GB |
-| **그림과 영상 만들기** | NVIDIA 카드 | 아직 안 돼요 |
+| **그림과 영상 만들기** | NVIDIA 카드 | 돼요. 모델이 Mac 메모리에 들어가면요 |
 
 - **에이전트를 쓰려면** 그 에이전트의 계정이 필요해요. Claude Code는 유료 Claude 요금제나 API 키, Codex는 ChatGPT 계정, Antigravity는 Google 계정이에요.
 - **AI 모델을 쓰려면** 저장 공간이 필요해요. 첫 모델은 Python과 PyTorch까지 약 5GB, Whisper(자막)는 1.6GB, Z-Image Turbo(그림)는 최대 33GB가 더 들어요.
 
-Linux, AMD와 Intel 카드, Mac에서 그림과 영상 만들기는 앞으로 할 계획이에요.
+Linux, AMD와 Intel 카드는 앞으로 할 계획이에요.
 
 ## 시작하기
 

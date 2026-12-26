@@ -180,12 +180,12 @@ English, 한국어, 日本語, 简体中文, 繁體中文, Español, Português 
 | **System** | Windows 10 or 11, 64-bit | macOS 13 or newer, Apple silicon |
 | **Editing** | Any PC, no graphics card needed | Any of these Macs |
 | **Captions, masks, cut-outs, object removal, depth, poses** | Any PC, faster with an NVIDIA card | Yes, with 2 to 9 GB of memory each |
-| **Making images and video** | NVIDIA card | Not yet |
+| **Making images and video** | NVIDIA card | Yes, when the model fits in the Mac's memory |
 
 - **For an agent:** its own account. Claude Code needs a paid Claude plan or an API key. Codex works with a ChatGPT account, and Antigravity with a Google account.
 - **For AI models:** disk space. The first one also brings Python and PyTorch, about 5 GB. Whisper (captions) takes 1.6 GB more, Z-Image Turbo (pictures) up to 33 GB.
 
-Linux, AMD and Intel cards, and image and video models on the Mac are planned.
+Linux, and AMD and Intel cards are planned.
 
 ## Get started
 
