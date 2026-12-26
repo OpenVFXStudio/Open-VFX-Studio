@@ -287,15 +287,29 @@ pub fn measure(m: &Models) -> Sizes {
     };
     let hub = l.hf.join("hub");
     let mut other = 0;
+    let store = hub.join("blobs").canonicalize().ok();
+    // The files in the store beside the repositories that are counted with a repository, the first with a link to it.
+    let mut counted: HashSet<PathBuf> = HashSet::new();
+    let mut of_repos = 0;
     // What is downloaded, each with the name it is used by, the one people see, and its bytes.
     let mut there = Vec::new();
     for dir in folders(&hub) {
-        let bytes = size_of(&hub.join(&dir));
+        let mut bytes = size_of(&hub.join(&dir));
         match dir.strip_prefix(REPO).map(|r| r.replacen("--", "/", 1)) {
-            Some(repo) => there.push((repo.clone(), repo, u.left(&dir), bytes)),
+            Some(repo) => {
+                for file in stored(store.as_deref(), &hub.join(&dir)) {
+                    let len = std::fs::metadata(&file).map_or(0, |m| m.len());
+                    if counted.insert(file) {
+                        bytes += len;
+                        of_repos += len;
+                    }
+                }
+                there.push((repo.clone(), repo, u.left(&dir), bytes));
+            }
             None => other += bytes,
         }
     }
+    other = other.saturating_sub(of_repos);
     for dir in folders(&l.files) {
         let (key, mut name, mut bytes) = (release::key_of(&dir), None, 0);
         each(&l.files.join(&dir), &mut |n, m| {
@@ -632,32 +646,35 @@ pub(super) fn sweep(hub: &Path) {
     }
 }
 
+/// The files in the store beside the repositories (`hub/blobs`, its real path) that the repository in the folder `repo`
+/// has a link to.
+fn stored(store: Option<&Path>, repo: &Path) -> Vec<PathBuf> {
+    let Some(store) = store else {
+        return Vec::new();
+    };
+    let entries = std::fs::read_dir(repo.join("blobs"));
+    let links = entries.into_iter().flatten().flatten();
+    links
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_symlink()))
+        .filter_map(|e| e.path().canonicalize().ok())
+        .filter(|to| to.starts_with(store) && to.is_file())
+        .collect()
+}
+
 /// Deletes the folder `dir` of a repository in the Hugging Face cache, and the files it has in the store beside the
 /// repositories (`hub/blobs/<2 letters>/<hash>`, with `<hash>.refs` beside it), which OVS 0.2.0 let the library fill.
 /// What another repository has a link to stays.
 pub(super) fn remove_repo(dir: &Path) -> std::io::Result<()> {
     let hub = dir.parent().unwrap_or(dir);
     let store = hub.join("blobs").canonicalize().ok();
-    let stored = |repo: &Path| -> Vec<PathBuf> {
-        let Some(store) = &store else {
-            return Vec::new();
-        };
-        let entries = std::fs::read_dir(repo.join("blobs"));
-        let links = entries.into_iter().flatten().flatten();
-        links
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_symlink()))
-            .filter_map(|e| e.path().canonicalize().ok())
-            .filter(|to| to.starts_with(store) && to.is_file())
-            .collect()
-    };
-    let gone = stored(dir);
+    let gone = stored(store.as_deref(), dir);
     std::fs::remove_dir_all(dir)?;
     if gone.is_empty() {
         return Ok(());
     }
     let used: BTreeSet<PathBuf> = folders(hub)
         .iter()
-        .flat_map(|repo| stored(&hub.join(repo)))
+        .flat_map(|repo| stored(store.as_deref(), &hub.join(repo)))
         .collect();
     for file in gone.iter().filter(|f| !used.contains(*f)) {
         let _ = std::fs::remove_file(file);

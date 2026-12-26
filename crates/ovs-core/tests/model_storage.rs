@@ -150,6 +150,36 @@ async fn every_byte_is_counted_once_and_the_largest_comes_first() {
     p.core.close().await;
 }
 
+/// A large file OVS 0.2.0 installed lies in the store beside the repositories: it is the model's all the same.
+#[tokio::test]
+async fn a_file_in_the_shared_store_counts_with_the_model_that_links_to_it() {
+    let mut p = pc().await;
+    let hub = p.core.home.path().join("models/hf/hub");
+    let stored = |repo: &str, bytes: &[u8]| {
+        crate::model_move::in_store(&hub, repo, "a/large.bin", bytes).map(|_| ())
+    };
+    let (own, both, left) = (vec![1; 20_000], vec![2; 700], vec![3; 50]);
+    if stored("models--org--one", &own).is_err() {
+        eprintln!("skipped: Windows makes links only with developer mode or as administrator");
+        return p.core.close().await;
+    }
+    stored("models--org--two", &both).unwrap();
+    // Two repositories have a link to this one: it counts once, for the first.
+    std::fs::remove_dir_all(hub.join("models--org--one/snapshots/a")).unwrap();
+    stored("models--org--one", &both).unwrap();
+    stored("models--org--gone", &left).unwrap();
+    std::fs::remove_dir_all(hub.join("models--org--gone")).unwrap();
+    let v = sizes(&p.core).await;
+    assert_eq!(row(&v, "model", "one")["bytes"], 20_000 + 700);
+    assert_eq!(row(&v, "model", "two")["bytes"], 900);
+    // What no model links to, and the store's own lists: 6 bytes for each file, 1 for the mark.
+    assert_eq!(row(&v, "other", "other")["bytes"], 11 + 50 + 3 * 6 + 1);
+    let rows = v["sizes"]["rows"].as_array().unwrap();
+    let all: u64 = rows.iter().map(|r| r["bytes"].as_u64().unwrap()).sum();
+    assert_eq!(v["sizes"]["total"], json!(all));
+    p.core.close().await;
+}
+
 #[tokio::test]
 async fn each_row_says_what_stops_working_without_it() {
     let mut p = pc().await;
