@@ -81,7 +81,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
 
-from ovs_engine import addons, families
+from ovs_engine import addons, attention, families
 from ovs_engine.families import Cancelled, FamilySpec
 from ovs_engine.memory import MemoryManager
 from ovs_engine.runners import engine_versions
@@ -570,7 +570,8 @@ class Engine:
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
         report.check()
-        result = spec.module.run(pipe, inputs, out, report)
+        with attention.for_the_gpu():
+            result = spec.module.run(pipe, inputs, out, report)
         if isinstance(result, dict):  # what this run used, for the asset's recipe card, and where its time went
             timing = report.timing()
             report.message("timing: " + _timing_line(timing))
