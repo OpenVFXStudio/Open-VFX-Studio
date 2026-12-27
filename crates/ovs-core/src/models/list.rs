@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 
 use super::builds::{LeftOut, State};
 use super::collection::{self, Withdrawn, entry_id};
+use super::family::{self, Family};
 use super::recipe::{self, Recipe};
 use super::registry::{self, entry_file, hex, plain, swap_in};
 use super::{Models, builds, install, kept};
@@ -62,6 +63,9 @@ pub(super) struct Entry {
     /// Its recipe as the library shows it (an add-on has none).
     #[serde(default)]
     card: Value,
+    /// Its parts and the sizes each comes in (`family.json`), when the engine runs it by a family.
+    #[serde(default)]
+    family: Value,
     pub files: Vec<FileEntry>,
 }
 
@@ -85,6 +89,7 @@ impl FileEntry {
 pub(super) struct Listed {
     /// Its recipe as the list has it, under its id in the collection.
     pub card: Recipe,
+    pub family: Option<Family>,
     files: Vec<FileEntry>,
 }
 
@@ -164,9 +169,37 @@ pub(super) fn check(index: &mut Index, dir: &Path) -> Result<List, String> {
         }
         card.dir = dir.join(&e.id);
         let files = std::mem::take(&mut e.files);
-        out.entries.insert(e.id.clone(), Listed { card, files });
+        let mut family = serde_json::from_value::<Option<Family>>(e.family.take()).unwrap_or(None);
+        if !whole(&card, family.as_ref(), &files) {
+            out.left_out.push(unread());
+            continue;
+        }
+        if let Some(f) = &mut family {
+            f.dir = card.dir.clone();
+        }
+        let entry = Listed {
+            card,
+            family,
+            files,
+        };
+        out.entries.insert(e.id.clone(), entry);
     }
     Ok(out)
+}
+
+/// Whether an entry that names a family brings it: its own, the list's word of it and both files. One that names none
+/// brings none.
+fn whole(card: &Recipe, family: Option<&Family>, files: &[FileEntry]) -> bool {
+    let has = |name: &str| files.iter().any(|f| f.path == name);
+    match &card.family {
+        None => family.is_none() && !has("family.json") && !has("family.py"),
+        Some(id) => {
+            *id == card.id
+                && family.is_some_and(|f| family::check(f, &card.id).is_ok())
+                && has("family.json")
+                && has("family.py")
+        }
+    }
 }
 
 /// `index` when it is a list of the collection (signed with `sig`) in the form this OVS reads.
@@ -222,6 +255,16 @@ fn told(r: &Recipe) -> Recipe {
     r
 }
 
+/// Of a family, what the list says of it: its parts, their sizes and files.
+fn told_parts(f: Family) -> Family {
+    let mut f = f;
+    f.dir.clear();
+    for v in f.parts.values_mut().flat_map(|p| &mut p.variants) {
+        v.files.sha256.clear();
+    }
+    f
+}
+
 /// `r` with all its files here: of an entry that is not installed, those this kind of PC runs are fetched, checked by
 /// the signed list and put with the installed ones. When the site has others by now, its new list comes first; the
 /// install goes on when that says the same of the entry as the person was told.
@@ -231,6 +274,7 @@ pub async fn bring(m: &Models, r: Recipe) -> Result<Recipe, JobError> {
     }
     let gpu = m.gpu().await;
     let r = collection::here(m, r);
+    let parts = m.family_of(&r).map(told_parts);
     let mut asked_again = false;
     loop {
         let from = collection::seen(m).from.or_else(registry::registry_url);
@@ -247,7 +291,11 @@ pub async fn bring(m: &Models, r: Recipe) -> Result<Recipe, JobError> {
             let version = r.entry.build.as_ref().and_then(|b| b.version.as_deref());
             let here = |whole| builds::for_pc_as(whole, m.place().os, &gpu, version);
             let now = here(collection::listed(e.card.clone()));
-            if told(&now) != told(&r) {
+            let parts_now = e.family.clone().map(|mut f| {
+                f.id = now.family.clone().unwrap_or_default();
+                told_parts(f)
+            });
+            if told(&now) != told(&r) || parts_now != parts {
                 return Err(install::list_changed(&r));
             }
             let key = now.entry.build.as_ref().map(|b| b.key.as_str());

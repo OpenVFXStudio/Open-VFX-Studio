@@ -93,11 +93,18 @@ pub(super) fn plain(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
-/// The files an entry may have beside its page: the recipe, adapters, package locks, and the makers' licence and notice
-/// (texts: kept beside the adapter that follows their code, never run).
+/// The files an entry may have beside its page: the recipe, adapters, package locks, its family (a model of several
+/// parts), and the makers' licence and notice (texts: kept beside the adapter that follows their code, never run).
 pub(super) fn entry_file(s: &str) -> bool {
     plain(s)
-        && (["recipe.json", "LICENSE", "NOTICE"].contains(&s)
+        && ([
+            "recipe.json",
+            "family.json",
+            "family.py",
+            "LICENSE",
+            "NOTICE",
+        ]
+        .contains(&s)
             || (s.starts_with("adapter") && s.ends_with(".py"))
             || (s.starts_with("lock") && s.ends_with(".txt")))
 }

@@ -906,7 +906,7 @@ impl Engines {
         let family = match how.family {
             Some(f) => f,
             None => {
-                read = m.family(fid).ok_or_else(|| {
+                read = m.family_of(r).ok_or_else(|| {
                     JobError::failed(format!(
                         "{} needs the model family {fid}, which is missing or unreadable.",
                         r.name
@@ -985,7 +985,7 @@ impl Engines {
         let mut families: Vec<(&Recipe, Family)> = Vec::new();
         for r in run.models {
             if let Some(fid) = r.family.as_deref() {
-                let f = m.family(fid).ok_or_else(|| {
+                let f = m.family_of(r).ok_or_else(|| {
                     JobError::failed(format!(
                         "{} needs the model family {fid}, which is missing or unreadable.",
                         r.name

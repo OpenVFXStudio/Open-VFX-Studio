@@ -171,7 +171,7 @@ pub async fn prepare(
             .with_fields(json!({ "look": id, "model": look.model, "whyCode": "modelUnavailable" })));
         }
     };
-    let family = recipe.family.as_deref().and_then(|f| m.family(f));
+    let family = m.family_of(&recipe);
     let support = family.as_ref().map(|f| m.addon_support(f));
 
     // The look's add-ons: installed and fitting the model, else refused or (withoutMissing) left out.

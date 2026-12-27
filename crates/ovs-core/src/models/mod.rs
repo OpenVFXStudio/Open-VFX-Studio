@@ -463,7 +463,8 @@ impl Models {
         self
     }
 
-    /// The family `id`, if it reads: a shipped one first, else one made on this PC ([`Paths::home_families`]).
+    /// The family `id`, if it reads: a shipped one first, else one made on this PC ([`Paths::home_families`]), else one of
+    /// the list.
     pub fn family(&self, id: &str) -> Option<family::Family> {
         family::load_families(&self.families_dir)
             .0
@@ -473,6 +474,16 @@ impl Models {
                     .0
                     .remove(id)
             })
+            .or_else(|| collection::families(self).find(|f| f.id == id))
+    }
+
+    /// The family of `r`. One of the list brings its own: that of an update is the update's.
+    pub fn family_of(&self, r: &Recipe) -> Option<family::Family> {
+        if collection::from_list(self, r) {
+            collection::family_of(self, r)
+        } else {
+            self.family(r.family.as_deref()?)
+        }
     }
 
     /// Every family that reads, by id: the shipped ones, then those made on this PC; a shipped id wins.
@@ -480,6 +491,9 @@ impl Models {
         let mut out = family::load_families(&self.families_dir).0;
         for (id, f) in family::load_families(&self.paths.home_families()).0 {
             out.entry(id).or_insert(f);
+        }
+        for f in collection::families(self) {
+            out.entry(f.id.clone()).or_insert(f);
         }
         out
     }
@@ -568,9 +582,7 @@ impl Models {
         if !agent_family::made_by_agent(r) {
             return Vec::new();
         }
-        r.family
-            .as_deref()
-            .and_then(|id| self.family(id))
+        self.family_of(&r)
             .map(|f| family_rules::behind(f.rules))
             .unwrap_or_default()
     }
@@ -660,12 +672,9 @@ impl Models {
         let Some(marker) = marker else {
             return Default::default();
         };
-        let family = self.recipe(id).and_then(|r| {
-            r.family
-                .as_deref()
-                .and_then(|fid| self.family(fid))
-                .map(|f| (r, f))
-        });
+        let family = self
+            .recipe(id)
+            .and_then(|r| self.family_of(&r).map(|f| (r, f)));
         let have: std::collections::BTreeMap<String, Vec<String>> = match marker.get("variants") {
             // Recorded: believe it or nothing (a damaged record must not claim bf16 for a quantised install).
             Some(v) => match serde_json::from_value(v.clone()) {
@@ -756,7 +765,7 @@ impl Models {
     pub async fn runs_here(&self, id: &str) -> Option<Value> {
         let r = self.recipe(id)?;
         let none = || Some(serde_json::json!({ "runs": null }));
-        let Some(f) = r.family.as_deref().and_then(|fid| self.family(fid)) else {
+        let Some(f) = self.family_of(&r) else {
             return none();
         };
         let installed = self.installed_variants(id);
@@ -835,7 +844,7 @@ impl Models {
         sys: &sysinfo::SystemInfo,
         prefs: variants::Prefs,
     ) -> &'static str {
-        let family = r.family.as_deref().and_then(|id| self.family(id));
+        let family = self.family_of(&r);
         let mut r = r.clone();
         r.vram_gb = verdict::needs(&r, family.as_ref(), sys, prefs).0;
         r.vram_gb_on.clear();
@@ -868,11 +877,7 @@ impl Models {
                         .map(|p| p.to_string_lossy().into_owned()),
                     can_try: trial::can(self, &r),
                     trial_error: store::failed_try(self, &r.id, "trial"),
-                    addons: r
-                        .family
-                        .as_deref()
-                        .and_then(|f| self.family(f))
-                        .map(|f| self.addon_support(&f)),
+                    addons: self.family_of(&r).map(|f| self.addon_support(&f)),
                     control_detector: crate::controls::is_detector(&r.id),
                     label: crate::licence::recipe_label(&r),
                     prompt_notes: notes.as_ref().and_then(|n| n.prompting.clone()),

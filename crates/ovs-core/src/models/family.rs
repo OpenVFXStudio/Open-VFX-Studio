@@ -191,6 +191,19 @@ pub fn check(f: &Family, folder: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The family in the folder `dir`, which is named by its id.
+pub fn load(dir: &Path) -> Result<Family, String> {
+    let folder = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let text = std::fs::read_to_string(dir.join("family.json")).map_err(|e| e.to_string())?;
+    let mut f: Family = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    check(&f, &folder)?;
+    f.dir = dir.to_path_buf();
+    Ok(f)
+}
+
 /// Every `families/<id>/family.json` under `dir`, by id; one that does not read is reported, not fatal.
 pub fn load_families(dir: &Path) -> (BTreeMap<String, Family>, Vec<String>) {
     let mut out = BTreeMap::new();
@@ -209,17 +222,8 @@ pub fn load_families(dir: &Path) -> (BTreeMap<String, Family>, Vec<String>) {
         if !file.is_file() {
             continue;
         }
-        let folder = d
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let parsed = std::fs::read_to_string(&file)
-            .map_err(|e| e.to_string())
-            .and_then(|t| serde_json::from_str::<Family>(&t).map_err(|e| e.to_string()))
-            .and_then(|f| check(&f, &folder).map(|_| f));
-        match parsed {
-            Ok(mut f) => {
-                f.dir = d.clone();
+        match load(&d) {
+            Ok(f) => {
                 out.insert(f.id.clone(), f);
             }
             Err(e) => problems.push(format!("{}: {e}", file.display())),

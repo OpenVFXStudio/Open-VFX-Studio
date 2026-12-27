@@ -198,7 +198,7 @@ fn resolve_addons(
     if uses.is_empty() {
         return Ok(out);
     }
-    let family = recipe.family.as_deref().and_then(|f| m.family(f));
+    let family = m.family_of(&recipe);
     let Some(family) = family else {
         return Err(refused(
             "addonNotFamily",
@@ -907,8 +907,8 @@ async fn finish_card(m: &Models, req: &Request, result: &Value) -> RecipeCard {
 /// pinned revision.
 pub fn model_version(m: &Models, r: &Recipe) -> Option<String> {
     match r.family.as_deref() {
-        Some(fid) => m
-            .family(fid)
+        Some(_) => m
+            .family_of(r)
             .map(|f| super::recipe_card::family_version(&f, &m.engine_src)),
         None => r.revision.clone(),
     }

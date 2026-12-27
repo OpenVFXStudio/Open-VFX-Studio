@@ -130,7 +130,7 @@ async fn guides(State(app): State<AppState>, uri: axum::http::Uri) -> J {
         let recipe = m
             .recipe(&model)
             .ok_or_else(|| ApiError::not_found(format!("There is no model {model}.")))?;
-        let family = recipe.family.as_deref().and_then(|f| m.family(f));
+        let family = m.family_of(&recipe);
         Ok::<Value, ApiError>(super::guides_for(&m, family.as_ref()))
     })
     .await

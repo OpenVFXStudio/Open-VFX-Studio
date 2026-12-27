@@ -260,7 +260,7 @@ pub fn plan(m: &Models, svc: &ProjectService, ask: &Ask) -> ApiResult<Plan> {
     let mut force = BTreeMap::new();
     let mut not_exact = BTreeMap::new();
     if ask.mode == AgainMode::Exact && !card.variants.is_empty() {
-        let family = recipe.family.as_deref().and_then(|f| m.family(f));
+        let family = m.family_of(&recipe);
         let installed = m.installed_variants(&card.model);
         for (part, v) in &card.variants {
             if family.as_ref().is_some_and(|f| !f.parts.contains_key(part)) {
@@ -436,11 +436,7 @@ fn plan_pipeline(
     let mut not_exact: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     if ask.mode == AgainMode::Exact {
         for s in p.steps.iter().filter(|s| !s.variants.is_empty()) {
-            let Some(family) = m
-                .recipe(&s.model)
-                .and_then(|r| r.family)
-                .and_then(|f| m.family(&f))
-            else {
+            let Some(family) = m.recipe(&s.model).and_then(|r| m.family_of(&r)) else {
                 continue;
             };
             let installed = m.installed_variants(&s.model);

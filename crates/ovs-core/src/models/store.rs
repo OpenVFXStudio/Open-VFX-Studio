@@ -477,7 +477,7 @@ pub async fn check_install(m: &Models, r: &Recipe, actor: &Actor) -> ApiResult<(
     refuse_by_verdict(&card)?;
     room_for(m, &card.name, &card.verdict).await?;
     // Files in a gated repository: the account must read it (terms accepted) before anything is asked or installed.
-    let family = r.family.as_deref().and_then(|id| m.family(id));
+    let family = m.family_of(&r);
     for (repo, allow) in gated_repos(r, family.as_ref(), &sys, prefs) {
         read_gated(m, &repo, &allow)
             .await
@@ -575,7 +575,7 @@ pub(crate) fn download_of(
     sys: &SystemInfo,
     prefs: super::variants::Prefs,
 ) -> Download {
-    let family = r.family.as_deref().and_then(|id| m.family(id));
+    let family = m.family_of(&r);
     let family = family.as_ref();
     let disk_gb = super::verdict::needs(r, family, sys, prefs).1;
     let files_gb = disk_gb - there_gb(m, r, family);
@@ -694,7 +694,7 @@ pub(crate) fn recipe_card(
     sys: &SystemInfo,
     prefs: super::variants::Prefs,
 ) -> Card {
-    let family = r.family.as_deref().and_then(|id| m.family(id));
+    let family = m.family_of(&r);
     recipe_card_with(m, r, family, sys, prefs)
 }
 

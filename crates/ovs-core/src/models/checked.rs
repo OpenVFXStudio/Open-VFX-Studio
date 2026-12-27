@@ -450,8 +450,7 @@ fn used(m: &Models, r: &Recipe, family: Option<&Family>) -> BTreeSet<(String, Op
     {
         out.insert((repo.clone(), r.revision.clone()));
     }
-    let own = r.family.as_deref().filter(|_| family.is_none());
-    let own = own.and_then(|id| m.family(id));
+    let own = family.is_none().then(|| m.family_of(r)).flatten();
     if let Some(f) = family.or(own.as_ref()) {
         let files = named(m, r, f).map(|(_, v)| (v.files.repo.clone(), v.files.revision.clone()));
         out.extend(files);

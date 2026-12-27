@@ -77,7 +77,11 @@ impl Site {
                 listed.push(f);
                 files.insert(format!("/{id}/{name}"), text.clone().into_bytes());
             }
-            recipes.push(json!({"id": id, "needsOvs": recipe["needsOvs"], "card": in_list(&recipe), "files": listed}));
+            let mut of = json!({"id": id, "needsOvs": recipe["needsOvs"], "card": in_list(&recipe), "files": listed});
+            if let Some((_, f)) = e.iter().find(|f| f.0 == "family.json") {
+                of["family"] = serde_json::from_str(f).unwrap();
+            }
+            recipes.push(of);
         }
         let mut index = json!({"version": 3, "generated": format!("2026-12-{day}T00:00:00.000Z"), "recipes": recipes});
         for (k, v) in more.as_object().unwrap() {
@@ -1657,4 +1661,154 @@ async fn the_list_is_fetched_when_a_day_old_and_kept_when_the_site_is_down() {
     set("at", now + 900 * DAY);
     due().await;
     assert_eq!(asked(), 1);
+}
+
+/// An entry of several parts, which the engine runs by its family: the denoiser in two sizes, `day` in its code.
+fn painter(code: &str) -> Vec<(&'static str, String)> {
+    let at = |allow: &str| json!({"repo": "acme/painter", "revision": "a".repeat(40), "allow": [allow], "sha256": {allow: "b".repeat(64)}});
+    let part = |role: &str, variants: Value| json!({"role": role, "variants": variants});
+    let family = json!({"id": "painter", "name": "Painter", "parts": {
+        "transformer": part("denoiser", json!([
+            {"id": "bf16", "precision": "bf16", "format": "safetensors", "files": at("big.safetensors"), "vramGb": 60, "diskGb": 60},
+            {"id": "q4", "precision": "q4", "format": "gguf", "file": "small.gguf", "files": at("small.gguf"), "vramGb": 12, "diskGb": 11}])),
+        "vae": part("decoder", json!([
+            {"id": "bf16", "precision": "bf16", "format": "safetensors", "files": at("vae.safetensors"), "vramGb": 1, "diskGb": 1}]))},
+        "packages": [{"name": "gguf", "licence": "MIT"}]});
+    let r = json!({
+        "id": "painter", "name": "Painter", "kind": "image", "capabilities": ["text-to-image"], "license": "MIT", "commercial": true,
+        "vramGb": 60, "diskGb": 61, "python": {"torch": true, "packages": ["diffusers>=0.43"]}, "family": "painter",
+        "files": [{"repo": "acme/painter", "revision": "a".repeat(40), "allow": ["model_index.json"], "sha256": {"model_index.json": "b".repeat(64)}}],
+        "inputs": [{"id": "prompt", "type": "text", "label": "Prompt", "required": true}], "output": "image", "needsOvs": "0.1.0",
+        "builds": {"cuda": {"state": "tried", "tried": [ran()]}, "cpu": {"state": "does-not-run", "why": "No."}}
+    });
+    vec![
+        ("recipe.json", r.to_string()),
+        ("family.json", family.to_string()),
+        ("family.py", code.into()),
+    ]
+}
+
+/// The families of the engine's runs so far, by their folders.
+fn ran_by(s: &Setup) -> Vec<PathBuf> {
+    let all = s.engine.calls.lock().unwrap();
+    all.iter()
+        .filter_map(|(_, _, i)| serde_json::from_str::<Value>(i).ok())
+        .filter(|v| v["op"] == "run")
+        .map(|v| PathBuf::from(v["family"].as_str().unwrap()))
+        .collect()
+}
+
+async fn paint(s: &Setup, id: &str) -> Value {
+    let body = json!({"model": id, "inputs": {"prompt": "a fox"}, "actor": crate::common::human()});
+    let r = s.core.api("POST", "/api/generate", Some(body)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    job_done(&s.core, r.json()["id"].as_str().unwrap()).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_of_several_parts_installs_in_this_pcs_sizes_and_runs_its_own_code() {
+    let (s, site) = start().await;
+    site.publish("20", &[painter("# one")], json!({}));
+    refresh(&s).await.unwrap();
+    // Before anything of it is here its card says the size this card gets, from the list alone.
+    assert_eq!(site.paths(), ["/index.json.sig", "/index.json"]);
+    let c = card(&s, "ovs.painter").await.unwrap();
+    assert_eq!(c["variants"]["transformer"], "q4", "{c}");
+    assert_eq!(c["sizeGb"].as_f64(), Some(12.0), "{c}");
+
+    let job = install(&s, "ovs.painter", json!({})).await;
+    assert_eq!(job["state"], "done", "{job}");
+    let got = &calls(&s, "acme/painter")[0];
+    assert!(got.contains("small.gguf") && !got.contains("big.safetensors"));
+    assert!(
+        calls(&s, "gguf==").len() + calls(&s, "gguf\n").len() > 0,
+        "its family's packages"
+    );
+    assert!(
+        !s.models.paths.model_env("ovs.painter").exists(),
+        "it runs in the engine"
+    );
+
+    let job = paint(&s, "ovs.painter").await;
+    assert_eq!(job["state"], "done", "{job}");
+    let here = s.models.paths.registry_recipes().join("painter");
+    assert_eq!(ran_by(&s), [here]);
+}
+
+/// The user's agent made a family of the same name: two models, each run by its own code.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_family_of_the_list_is_not_the_users_own_of_that_name() {
+    let (s, site) = start().await;
+    let mine = s.models.paths.home_families().join("painter");
+    let recipe = s.models.paths.generated_recipes().join("painter");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::create_dir_all(&recipe).unwrap();
+    let own = painter("# mine");
+    std::fs::write(mine.join("family.json"), &own[1].1).unwrap();
+    std::fs::write(mine.join("family.py"), "# mine").unwrap();
+    let mut r: Value = serde_json::from_str(&own[0].1).unwrap();
+    for k in ["builds", "needsOvs"] {
+        r.as_object_mut().unwrap().remove(k);
+    }
+    r["name"] = json!("Mine");
+    r["source"] = json!("agent");
+    std::fs::write(recipe.join("recipe.json"), r.to_string()).unwrap();
+
+    site.publish("20", &[painter("# theirs")], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.painter", json!({})).await;
+    paint(&s, "ovs.painter").await;
+    let theirs = s.models.paths.registry_recipes().join("painter");
+    assert_eq!(ran_by(&s), [theirs.clone()]);
+    let of = |id: &str| s.models.family_of(&s.models.recipe(id).unwrap()).unwrap();
+    assert_eq!((of("painter").dir, of("ovs.painter").dir), (mine, theirs));
+    assert_eq!(of("ovs.painter").id, "ovs.painter");
+    assert!(!s.models.family_made_by_agent(&of("ovs.painter")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_code_of_a_family_is_an_update_and_the_old_runs_until_it_is_taken() {
+    let (s, site) = start().await;
+    site.publish("20", &[painter("# one")], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.painter", json!({})).await;
+    site.publish("21", &[painter("# two")], json!({}));
+    refresh(&s).await.unwrap();
+    assert_eq!(
+        card(&s, "ovs.painter").await.unwrap()["collection"]["newer"],
+        true
+    );
+    let code = || {
+        let f = s.models.family("ovs.painter").unwrap();
+        std::fs::read_to_string(f.dir.join("family.py")).unwrap()
+    };
+    assert_eq!(code(), "# one");
+    let job = install(&s, "ovs.painter", json!({"update": true})).await;
+    assert_eq!(job["state"], "done", "{job}");
+    assert_eq!(code(), "# two");
+}
+
+/// A family without its files, or one that is another's, is no entry this OVS can run.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_whose_family_is_not_whole_is_left_out() {
+    let (s, site) = start().await;
+    let whole = painter("# one");
+    let without = |name: &str| {
+        whole
+            .iter()
+            .filter(|f| f.0 != name)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let mut other = whole.clone();
+    other[0].1 = other[0]
+        .1
+        .replace("\"family\":\"painter\"", "\"family\":\"z-image\"");
+    for bad in [without("family.json"), without("family.py"), other] {
+        site.publish("20", &[bad, entry("cleaner", json!({}))], json!({}));
+        refresh(&s).await.unwrap();
+        assert!(card(&s, "ovs.painter").await.is_none());
+        assert!(card(&s, "ovs.cleaner").await.is_some());
+        let _ = std::fs::remove_dir_all(s.models.paths.home.join("registry"));
+    }
 }

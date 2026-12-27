@@ -1213,7 +1213,7 @@ pub(super) async fn make_ready(
     let family = match (family, r.family.as_deref()) {
         (Some(f), _) => Some(f),
         (None, None) => None,
-        (None, Some(fid)) => Some(m.family(fid).ok_or_else(|| {
+        (None, Some(fid)) => Some(m.family_of(&r).ok_or_else(|| {
             JobError::failed(format!(
                 "{} needs the model family {fid}, which is missing or unreadable.",
                 r.name
@@ -1537,7 +1537,7 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
 /// Every Hugging Face repository `r` may have files in: its own, and for a family recipe each variant's. A file from a
 /// GitHub release is among them by its key ([`release`]).
 pub(crate) fn repos_of(m: &Models, r: &Recipe) -> Vec<String> {
-    let family = r.family.as_deref().and_then(|id| m.family(id));
+    let family = m.family_of(&r);
     repos_with(r, family.as_ref())
 }
 

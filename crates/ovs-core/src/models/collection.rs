@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::builds::{self, Here, JobOf, LeftOut, Pick, State};
+use super::family::{self, Family};
 use super::recipe::{self, Recipe};
 use super::{Models, agent, download, install, kept, list, registry, store};
 use crate::agent_install::InstallDeps;
@@ -35,7 +36,12 @@ pub(super) fn id_here(dir: &Path) -> String {
         .ok()
         .and_then(|b| serde_json::from_slice::<Recipe>(&b).ok())
         .is_some_and(|r| !r.entry.builds.is_empty());
-    if entry { format!("{PREFIX}{id}") } else { id }
+    if entry { own_id(&id) } else { id }
+}
+
+/// The id on this PC of entry `id`, which has builds.
+fn own_id(id: &str) -> String {
+    format!("{PREFIX}{id}")
 }
 
 /// The id in the collection of the model `id` here.
@@ -46,7 +52,12 @@ pub(super) fn entry_id(id: &str) -> &str {
 /// `r` as read from the list, with its id here.
 pub(super) fn listed(mut r: Recipe) -> Recipe {
     if !r.entry.builds.is_empty() {
-        r.id = format!("{PREFIX}{}", r.id);
+        let id = own_id(&r.id);
+        // Its family is called as it is here, or one the user's agent made could be taken for it.
+        if r.family.as_ref() == Some(&r.id) {
+            r.family = Some(id.clone());
+        }
+        r.id = id;
     }
     // The list is OVS's, whatever a file in it says.
     r.source = None;
@@ -244,7 +255,23 @@ pub fn info(m: &Models, r: &Recipe) -> Option<Info> {
     })
 }
 
-fn from_list(m: &Models, r: &Recipe) -> bool {
+/// The family of `r`, an entry of the list: the one beside its recipe, else (nothing of it is here) what the list says.
+pub(super) fn family_of(m: &Models, r: &Recipe) -> Option<Family> {
+    let mut f = match family::load(&r.dir) {
+        Ok(f) => f,
+        Err(_) => list::here(m).entries.get(entry_id(&r.id))?.family.clone()?,
+    };
+    f.id = r.family.clone()?;
+    Some(f)
+}
+
+/// The families the list brings, by their ids on this PC.
+pub(super) fn families(m: &Models) -> impl Iterator<Item = Family> {
+    let of = m.recipes().into_iter().filter(|r| from_list(m, r));
+    of.filter_map(|r| family_of(m, &r))
+}
+
+pub(super) fn from_list(m: &Models, r: &Recipe) -> bool {
     r.dir.starts_with(m.paths.registry_recipes()) || r.dir.starts_with(m.paths.registry_newer())
 }
 
@@ -304,6 +331,7 @@ fn material(dir: &Path, as_: Option<&(String, Option<String>)>, os: &str) -> Opt
         "state": r.entry.build.as_ref().is_some_and(|b| b.state == State::DoesNotRun),
         "inputs": r.inputs, "output": r.output, "runner": r.runner, "family": r.family, "repo": r.repo,
         "revision": r.revision, "remoteCode": r.remote_code, "keepLoaded": r.keep_loaded,
+        "parts": [file("family.json"), file("family.py")],
     }))
 }
 
@@ -406,7 +434,7 @@ pub async fn take_update(
 /// version has as well are not downloaded again.
 async fn room_for_update(m: &Models, r: &Recipe) -> ApiResult<()> {
     let (sys, prefs) = (m.system().await, m.prefs().await);
-    let family = r.family.as_deref().and_then(|id| m.family(id));
+    let family = m.family_of(&r);
     let needs = store::recipe_card(m, r, &sys, prefs).verdict.reasons.disk;
     let files = install::files_of(r, family.as_ref(), &sys, prefs).0;
     let here = std::fs::read(m.paths.marker(&r.id))
