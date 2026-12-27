@@ -1443,6 +1443,14 @@ async fn a_missing_script_or_import_of_the_project_fails_the_frame_naming_it() {
         let err = made.err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("gone.js"), "{scene}: {err}");
     }
+    // A name is said as it is written, not as an address spells it.
+    t.write(
+        "scenes/korean.html",
+        "<!doctype html><html><head></head><body><script type='module'>import './없는 파일.js'</script></body></html>",
+    );
+    let made = render_scene(base(proj, "scenes/korean.html", json!({}), 1, 64, 36)).await;
+    let err = made.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(err.contains("없는 파일.js"), "{err}");
     // One the page loads by itself and does without stays the page's to handle.
     t.write(
         "scenes/own.html",

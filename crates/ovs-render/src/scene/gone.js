@@ -3,7 +3,10 @@
 function ovsGone(e) {
   var t = e.target, tag = t && t.tagName
   if (e.message || (tag !== 'SCRIPT' && tag !== 'LINK')) return null
-  var name = function (u) { return String(u).split('?')[0].split('/').pop() }
+  var name = function (u) {
+    var n = String(u).split('?')[0].split('/').pop()
+    try { return decodeURIComponent(n) } catch (e) { return n }
+  }
   var failed = performance.getEntriesByType('resource').filter(function (r) { return r.responseStatus >= 400 }).map(function (r) { return name(r.name) })
   return failed.join(', ') || name(t.src || t.href || '') || 'a script'
 }
