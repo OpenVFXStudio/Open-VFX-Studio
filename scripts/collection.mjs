@@ -211,6 +211,9 @@ export function checkEntry(dir, today = latestDay()) {
   /** A model of several parts, which OVS's engine runs: the sizes of each, and the code that puts them together. */
   const family = (id) => {
     if (id !== r.id) return say(`its family is its own, called ${r.id}`)
+    // An older OVS that is not told to pass over the entry refuses the whole list for its files.
+    const [major, minor, patch] = String(r.needsOvs).split('.').map(Number)
+    if (major * 1e6 + minor * 1e3 + patch < 2002) say('a family needs OVS 0.2.2 or newer: needsOvs')
     const missing = ['family.json', 'family.py'].filter((f) => !names.includes(f))
     for (const f of missing) say(`${f} is missing`)
     if (missing.length) return

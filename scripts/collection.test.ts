@@ -119,7 +119,7 @@ describe('a model of several parts', () => {
     const root = tmp()
     const dir = path.join(root, 'models', 'painter')
     mkdirSync(dir, { recursive: true })
-    const r = recipe({ id: 'painter', name: 'Painter', kind: 'video', capabilities: ['text-to-video'], output: 'video', job: undefined, family: 'painter', python: { torch: true, packages: ['diffusers>=0.43'] }, files: [at('model_index.json')], builds, ...over })
+    const r = recipe({ id: 'painter', name: 'Painter', kind: 'video', capabilities: ['text-to-video'], output: 'video', job: undefined, family: 'painter', python: { torch: true, packages: ['diffusers>=0.43'] }, files: [at('model_index.json')], builds, needsOvs: '0.2.2', ...over })
     const files = { 'recipe.json': JSON.stringify(r), ...(family ? { 'family.json': JSON.stringify(family) } : {}), ...(code === null ? {} : { 'family.py': code }), ...extra }
     for (const [name, body] of Object.entries(files)) writeFileSync(path.join(dir, name), body)
     return { root, dir }
@@ -132,6 +132,7 @@ describe('a model of several parts', () => {
     ['no parts beside it', wrong({}, null), 'family.json is missing'],
     ['no code beside it', wrong({}, parts(), null), 'family.py is missing'],
     ["another entry's family", wrong({ family: 'cleaner' }), 'its family is its own, called painter'],
+    ['parts for an OVS that knows none', wrong({ needsOvs: '0.2.1' }), 'a family needs OVS 0.2.2 or newer'],
     ['parts nobody asks for', wrong({ family: undefined }), 'family.json is there and the recipe names no family'],
     ['parts of another name', wrong({}, parts({}, { id: 'other' })), 'family.json is of other'],
     ['a file without its hash', wrong({}, parts({ files: { ...at('q6.gguf'), sha256: {} } })), 'transformer/q6: q6.gguf has no SHA-256'],

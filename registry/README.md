@@ -13,7 +13,7 @@ What OVS shows as **OVS verified** in its model store, published online so new m
   (Mac), `cpu` (no card), or one of these on one system (`linux-rocm`). The narrower one wins.
 - A file that one build uses is named after it (`adapter-cuda.py`, `lock-linux-rocm.txt`), one that all of a system use
   after that (`adapter-windows.py`), one that several kinds use has no such ending (`adapter.py`, `lock.txt`).
-- Source: the recipe folders in `recipes/` (one per model: `recipe.json`, `adapter.py`), reviewed by the maintainers.
+- Source: the recipe folders in `recipes/` (one per model: `recipe.json` with its `adapter.py`, or with `family.json` and `family.py`), reviewed by the maintainers.
 - Publish: `node scripts/registry-sign.mjs recipes <out-dir> --key <private.pem>` writes `index.json` (each file with
   its SHA-256), `index.json.sig` (Ed25519 over the exact index bytes, hex) and the recipe files. Upload `<out-dir>`
   to the address the app reads from (`OVS_REGISTRY_URL`, else `COLLECTION` in `registry.rs`, e.g. a GitHub repository's raw files).
