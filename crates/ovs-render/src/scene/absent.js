@@ -7,7 +7,8 @@ function ovsAbsent(pictures, fonts) {
   var walk = function (root) {
     root.querySelectorAll('*').forEach(function (el) {
       var tag = el.localName
-      if (tag === 'img') used.add(at(el.currentSrc || el.src))
+      // One the scene hides when it fails (a hidden one drawn on a canvas throws by itself).
+      if (tag === 'img' && el.getClientRects().length) used.add(at(el.currentSrc || el.src))
       if (tag === 'image' && el.href) used.add(at(el.href.baseVal))
       if (tag === 'video') {
         if (el.poster) used.add(at(el.poster))

@@ -1580,6 +1580,10 @@ async fn a_missing_picture_video_or_font_of_the_project_fails_the_frame_naming_i
         ),
         ("away", "<img src='no.png' onerror='this.remove()'>"),
         (
+            "hidden",
+            "<img src='no.png' onerror=\"this.style.display = 'none'\">",
+        ),
+        (
             "next",
             "<video muted><source src='no.webm' onerror='this.parentNode.remove()'></video>",
         ),
