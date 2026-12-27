@@ -48,6 +48,10 @@ const PYTHON = ['torch', 'packages', 'lock']
 const FAMILY = ['id', 'name', 'parts', 'packages', 'addons', 'rules']
 const PART = ['role', 'precision', 'variants']
 const VARIANT = ['id', 'precision', 'format', 'files', 'file', 'vramGb', 'diskGb']
+const ROLES = ['encoder', 'denoiser', 'decoder', 'other']
+const PART_PRECISIONS = ['fp32', 'bf16', 'fp16']
+const PRECISIONS = ['bf16', 'fp16', 'fp8', 'q8', 'q6', 'q5', 'q4']
+const FORMATS = ['diffusers', 'safetensors', 'gguf']
 const LOCKS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../crates/ovs-core/src/models/locks')
 /** In a list of packages, after each: the bytes of its largest wheel. */
 const SIZE = /^\s*# size [1-9][0-9]*\s*$/
@@ -229,10 +233,14 @@ export function checkEntry(dir, today = latestDay()) {
     if (!parts.length) say('family.json has no parts')
     for (const [name, p] of parts) {
       unknown(`the part ${name}`, p, PART)
+      if (!ROLES.includes(p.role)) say(`the part ${name}: ${p.role} is no role`)
+      if (p.precision && !PART_PRECISIONS.includes(p.precision)) say(`the part ${name}: ${p.precision} is no precision`)
       if (!p.variants?.length) say(`the part ${name} comes in no size`)
       for (const v of p.variants ?? []) {
         const what = `${name}/${v.id}`
         unknown(what, v, VARIANT)
+        if (!PRECISIONS.includes(v.precision)) say(`${what}: ${v.precision} is no precision`)
+        if (!FORMATS.includes(v.format)) say(`${what}: ${v.format} is no format`)
         for (const k of ['vramGb', 'diskGb']) if (!(v[k] > 0)) say(`${what} does not say its ${k}`)
         if (!v.files?.allow?.length) say(`${what} names no file`)
         files(what, v.files ? [v.files] : [])
