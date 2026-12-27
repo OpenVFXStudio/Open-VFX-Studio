@@ -71,7 +71,7 @@ the people who made it, on Hugging Face or GitHub.
 2. Or find the model below and give your agent the one sentence on its page.
 3. Nothing here fits? Ask your agent for the model you want. It writes an adapter for it on your PC.
 `,
-    legend: '✓ tried on a real PC (its page says which) · ○ made for it, not tried yet: OVS offers to test it after the install · CPU: works without the card, slower · – does not run',
+    legend: '✓ tried on a real PC (its page says which) · ○ made for it, not tried yet: OVS offers to test it after the install · CPU: works without the card, slower · – not with this connection',
     cols: ['Model', 'Licence'],
     jobs: ['For', 'Adapters', ''],
     back: 'All models',
@@ -102,7 +102,7 @@ keeps the licence of its makers, named on its page.
 2. 또는 아래에서 모델 페이지를 열고, 거기 있는 한 문장을 에이전트에게 그대로 전해 주세요.
 3. 맞는 모델이 없으면 에이전트에게 원하는 모델을 말하세요. 내 PC에서 어댑터를 직접 만들어 줘요.
 `,
-    legend: '✓ 실제 PC에서 써 봤어요(어떤 PC인지는 모델 페이지에) · ○ 맞게 만들었지만 아직 써 보지 않았어요(설치하기 전에 OVS가 물어봐요) · CPU: 그래픽카드 없이 돌아가요(느려요) · – 안 돌아가요',
+    legend: '✓ 실제 PC에서 써 봤어요(어떤 PC인지는 모델 페이지에) · ○ 맞게 만들었지만 아직 써 보지 않았어요(설치한 뒤에 OVS가 시험해 볼지 물어봐요) · CPU: 그래픽카드 없이 돌아가요(느려요) · – 이 연결로는 안 돼요',
     cols: ['모델', '라이선스'],
     jobs: ['하는 일', '어댑터 수', ''],
     back: '모델 전체',
@@ -175,7 +175,7 @@ function stateRow(r, key, b) {
   const pc = `${title(card)}${BY[card] ? ` (${BY[card]})` : ''}${system ? ` on ${SYSTEMS[system]}` : ''}`
   if (b.state === 'does-not-run') {
     const instead = ['rocm', 'xpu'].includes(card) && runs(r, 'cpu')
-    return `| ${pc} | ${instead ? 'Without the card' : 'Does not run'} | ${esc(b.why)} |`
+    return `| ${pc} | ${instead ? 'Without the card' : 'Not with this connection'} | ${esc(b.why)} |`
   }
   const row = (name, v, tried) => {
     const more = [...(v.tried ?? []).map(run), (v.limits ?? b.limits) && esc(v.limits ?? b.limits)].filter(Boolean)
