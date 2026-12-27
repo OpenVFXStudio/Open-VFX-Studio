@@ -4,10 +4,10 @@ One process per GPU, kept while OVS runs. Loaded model parts stay between runs; 
 them between the GPU and RAM. JSON lines in on stdin, JSON lines out on stdout (one object per line):
 
     startup                                                  → {"ready": true}
-    {"op": "run", "id", "family": dir, "pick": {part: {"variant", "place"}}, "files": {part: path, "shared": dir},
-     "inputs": {}, "out": dir}                               → {"id", "progress"}, {"id", "message"}, then
+    {"op": "run", "id", "family": dir, "familyId": the model's id,
+     "pick": {part: {"variant", "place"}}, "files": {part: path, "shared": dir}, "inputs": {}, "out": dir}                               → {"id", "progress"}, {"id", "message"}, then
                                                                {"id", "result": {...}} or {"id", "error"}
-    {"op": "pipeline", "id", "code", "name", "models": {id: {"family": dir, "pick", "files"} | {"oneShot": true}},
+    {"op": "pipeline", "id", "code", "name", "models": {id: {"family": dir, "familyId", "pick", "files"} | {"oneShot": true}},
      "addons": {id: record}, "inputs": {}, "out": dir}      → as a run, then {"id", "result": {"outputs": [{"kind",
                                                                "file"}], "steps": [{"model", "variants"?}], "engine"}}
                                                                or {"id", "error"}; a one-shot model asks the core:
@@ -17,7 +17,7 @@ them between the GPU and RAM. JSON lines in on stdin, JSON lines out on stdout (
                                                                result has "changed": true when the code changed
                                                                global state (ovs_engine/state.py), an error always
                                                                has it beside: {"id", "error", "changed": true}
-    {"op": "warm", "id", "families": [{"family": dir, "pick": {part: {"variant", "place": "ram"}}, "files"}]}
+    {"op": "warm", "id", "families": [{"family": dir, "familyId", "pick": {part: {"variant", "place": "ram"}}, "files"}]}
                                                              → {"id", "result": {"loaded": [{"family", "part",
                                                                "variant"}], "skipped": [{"family", "part", "why"}]}}
                                                                or {"id", "error": "cancelled"}
@@ -536,7 +536,7 @@ class Engine:
                 skip(folder, "", "a warm entry names a family folder and its pick")
                 continue
             try:
-                spec = self._family(folder)
+                spec = self._family(entry)
             except Exception as e:  # noqa: BLE001 - its files are gone (removed meanwhile): the others still load
                 for part in pick:
                     skip(folder, str(part), e)
@@ -562,7 +562,7 @@ class Engine:
         return {"loaded": loaded, "skipped": skipped}
 
     def _run_family(self, report: Report, spec_req: dict, inputs: dict, out: str | Path) -> Any:
-        """One run of a family (`spec_req`: its "family" folder, "pick" and "files") with `inputs`, writing into `out`:
+        """One run of a family (`spec_req`: its "family" folder, "familyId", "pick" and "files") with `inputs`, writing into `out`:
         a `run` op, or one step of a pipeline."""
         report.phase("load")
         spec, keys, pipe = self._ready_family(report, spec_req, inputs)
@@ -586,7 +586,7 @@ class Engine:
     def _ready_family(self, report: Report, spec_req: dict, inputs: dict) -> tuple[FamilySpec, dict, Any]:
         """The family's picked parts loaded and placed (with the ControlNets of `inputs["addons"]`) and its pipeline:
         (spec, {part: memory key}, pipe). The parts become the running run's (park and unload leave them alone)."""
-        spec = self._family(str(spec_req["family"]))
+        spec = self._family(spec_req)
         pick: dict = spec_req.get("pick") or {}
         if not pick:
             raise RuntimeError("the run picks no parts")
@@ -772,11 +772,15 @@ class Engine:
             report.controlnets[key[1]] = self.mm.get(key)
         return net_keys
 
-    def _family(self, folder: str) -> FamilySpec:
-        where = str(Path(folder).resolve())
+    def _family(self, req: dict) -> FamilySpec:
+        """The family of a request (its "family" folder and "familyId"). After an update its folder holds other code: that
+        is read, and the parts the old code loaded go."""
+        where, model = str(Path(str(req["family"])).resolve()), str(req.get("familyId") or "")
         spec = self._families.get(where)
-        if spec is None:
-            spec = families.load_family(where)
+        if spec is None or spec.model != model or spec.code != families.code_of(where):
+            old, spec = spec, families.load_family(where, model)
+            if old is not None:
+                self.forget({p["key"] for p in self.mm.status() if isinstance(p["key"], tuple) and p["key"][0] == old.id})
             self._families[where] = spec
         return spec
 

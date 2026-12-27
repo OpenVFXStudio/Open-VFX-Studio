@@ -32,6 +32,7 @@ stored in float8_e4m3fn with layerwise casting. The dtype comes from `dtype_for`
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import importlib.util
 import json
@@ -53,10 +54,12 @@ class FamilySpec:
     data: dict  # family.json
     module: ModuleType  # family.py
     dir: Path
+    model: str = ""  # the model's id in OVS: two makers may call their families alike
+    code: str = ""  # `code_of` the folder as it was read
 
     @property
     def id(self) -> str:
-        return str(self.data["id"])
+        return self.model or str(self.data["id"])
 
     def variant(self, part: str, variant_id: str) -> dict:
         """The variant `variant_id` of `part` from family.json."""
@@ -69,14 +72,24 @@ class FamilySpec:
         raise RuntimeError(f"the {self.id} family's {part} has no variant {variant_id!r}")
 
 
-def load_family(dir: str | Path) -> FamilySpec:
-    """Reads `family.json` and imports `family.py` from the folder (any path: spaces, Korean)."""
+def code_of(dir: str | Path) -> str:
+    """What is in the folder's `family.json` and `family.py`: another text after an update."""
+    of = hashlib.sha256()
+    for name in ("family.json", "family.py"):
+        file = Path(dir) / name
+        of.update(hashlib.sha256(file.read_bytes() if file.is_file() else b"").digest())
+    return of.hexdigest()
+
+
+def load_family(dir: str | Path, model: str = "") -> FamilySpec:
+    """Reads `family.json` and imports `family.py` from the folder (any path: spaces, Korean), as the family of `model`."""
     d = Path(dir)
+    stamp = code_of(d)
     data = json.loads((d / "family.json").read_text(encoding="utf-8"))
     code = d / "family.py"
     if not code.is_file():
         raise RuntimeError(f"missing family.py in {d}")
-    name = "ovs_family_" + re.sub(r"\W", "_", str(data.get("id", d.name)))
+    name = "ovs_family_" + re.sub(r"\W", "_", model or str(data.get("id", d.name)))
     spec = importlib.util.spec_from_file_location(name, code)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot import {code}")
@@ -87,7 +100,7 @@ def load_family(dir: str | Path) -> FamilySpec:
     except BaseException:
         sys.modules.pop(name, None)
         raise
-    return FamilySpec(data=data, module=module, dir=d)
+    return FamilySpec(data=data, module=module, dir=d, model=model, code=stamp)
 
 
 # A part's own `precision` (the core's family check allows the same three: family.rs `PART_PRECISIONS`).

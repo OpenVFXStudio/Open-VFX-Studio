@@ -664,7 +664,7 @@ fn warm_families(status: &Value, sent: &BTreeMap<String, Value>) -> Vec<Value> {
         if let Some(s) = req["files"].get("shared") {
             files.insert("shared".into(), s.clone());
         }
-        out.push(json!({"family": req["family"], "pick": pick, "files": files}));
+        out.push(json!({"family": req["family"], "familyId": fid, "pick": pick, "files": files}));
     }
     out
 }
@@ -954,6 +954,7 @@ impl Engines {
             "op": "run",
             "id": id,
             "family": family.dir.to_string_lossy(),
+            "familyId": family.id,
             "pick": pick.parts,
             "files": files,
             "inputs": inputs,
@@ -961,7 +962,7 @@ impl Engines {
         });
         self.keep_sent(
             &family.id,
-            json!({"family": req["family"], "pick": req["pick"], "files": req["files"]}),
+            json!({"family": req["family"], "familyId": family.id, "pick": req["pick"], "files": req["files"]}),
         );
         let ended = live.run(ctx, &id, &req).await;
         // Only a pipeline's code changes the engine (Decision 2); a family's own run never restarts it.
@@ -1027,8 +1028,7 @@ impl Engines {
             let pick = pick_for(r, &can, &installed[at], budget, settings.model_quality)?;
             ctx.log(format!("{}: {}", r.name, describe(&pick)));
             let files = part_files(m, r, family, &pick)?;
-            let sent =
-                json!({"family": family.dir.to_string_lossy(), "pick": pick.parts, "files": files});
+            let sent = json!({"family": family.dir.to_string_lossy(), "familyId": family.id, "pick": pick.parts, "files": files});
             self.keep_sent(&family.id, sent.clone());
             models.insert(r.id.clone(), sent);
         }

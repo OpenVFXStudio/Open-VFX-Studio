@@ -283,6 +283,35 @@ class EngineTest(unittest.TestCase):
         second = run("r2")
         self.assertEqual(second["encodes"] - first["encodes"], 1)
 
+    def test_an_updated_family_runs_its_new_code_on_parts_it_loaded(self) -> None:
+        fam = self.tmp / "fam"
+        shutil.copytree(FAKE, fam)
+        e = self.start()
+
+        def run(run_id: str) -> dict:
+            e.send(**{**self.run_msg(run_id, {"cache": "a fox"}), "family": str(fam)})
+            return e.until(ends(run_id))[-1]["result"]
+
+        self.assertEqual(run("r1")["loads"]["vae"], 1)
+        py = fam / "family.py"
+        py.write_text(py.read_text(encoding="utf-8").replace("LOADS: dict[str, int] = {}", 'LOADS = {"vae": 40}'), encoding="utf-8")
+        new = run("r2")
+        self.assertEqual((new["loads"], new["builds"], new["encodes"]), ({"vae": 41, "text_encoder": 1, "transformer": 1}, 1, 1))
+        self.assertEqual(run("r3")["loads"]["vae"], 41, "loaded once")
+
+    def test_two_models_whose_makers_name_them_alike_share_no_parts(self) -> None:
+        mine, theirs = self.tmp / "mine", self.tmp / "theirs"
+        for d in (mine, theirs):
+            shutil.copytree(FAKE, d)
+        e = self.start()
+        for i, (d, model) in enumerate([(mine, "fake"), (theirs, "ovs.fake"), (mine, "fake")]):
+            e.send(**{**self.run_msg(f"r{i}"), "family": str(d), "familyId": model})
+            lines = e.until(ends(f"r{i}"))
+            self.assertEqual(lines[-1]["result"]["builds"], 1 if i < 2 else 2)
+            e.send(op="status")
+            parts = e.until(lambda line: "status" in line)[-1]["status"]["parts"]
+            self.assertEqual({p["family"] for p in parts}, {model})
+
     def test_second_run_reuses_loaded_parts(self) -> None:
         e = self.start()
         e.send(**self.run_msg("r1"))
