@@ -56,6 +56,15 @@ pub(crate) fn scene_path_of(url: &str) -> Option<String> {
         .map(|p| p.into_owned())
 }
 
+/// How a message names what a page asked for: a project file by its place in the project, as it is written there, anything
+/// else by its address.
+pub(crate) fn said(url: &str) -> String {
+    match scene_path_of(url) {
+        Some(p) => p.trim_start_matches('/').to_string(),
+        None => url.to_string(),
+    }
+}
+
 /// Whether a request URL is the page itself (the same decoded path, whatever the query or the escaping).
 pub(crate) fn is_page(url: &str, page_url: &str) -> bool {
     scene_path_of(url).is_some_and(|p| Some(p) == scene_path_of(page_url))

@@ -1415,6 +1415,44 @@ async fn a_missing_resource_the_markup_asks_for_fails_the_frame_naming_it() {
     );
 }
 
+/// A project file is named by its place in the project, as it is written there: not by the address the page has for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_file_the_markup_asks_for_is_named_by_its_place_in_the_project() {
+    prerequisites();
+    let _slot = CHROMES.acquire().await.unwrap();
+    let t = render_project();
+    let proj = t.path();
+    for (scene, tag, name) in [
+        (
+            "tag",
+            "<script src='./없는 파일.js'></script>",
+            "scenes/없는 파일.js",
+        ),
+        (
+            "style",
+            "<link rel='stylesheet' href='../모양/없는 모양.css?v=2'>",
+            "모양/없는 모양.css",
+        ),
+        (
+            "percent",
+            "<script src='100% 없는.js'></script>",
+            "scenes/100% 없는.js",
+        ),
+    ] {
+        let file = format!("scenes/{scene}.html");
+        t.write(
+            &file,
+            &format!("<!doctype html><html><head>{tag}</head><body>x</body></html>"),
+        );
+        let made = render_scene(base(proj, &file, json!({}), 1, 64, 36)).await;
+        let err = made.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(
+            err.ends_with(&format!("asks for: {name}")),
+            "{scene}: {err}"
+        );
+    }
+}
+
 /// A file of the project that is not there: a script tag's, and one a module imports, whose module then never runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_missing_script_or_import_of_the_project_fails_the_frame_naming_it() {

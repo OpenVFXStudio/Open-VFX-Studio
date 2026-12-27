@@ -15,7 +15,7 @@
 //!   partial file.
 use super::browser::SceneBrowser;
 use super::sandbox::{
-    SCENE_ASSET_BASE, SCENE_LIBS_URL, SCENE_ORIGIN, Serve, sandbox_page, scene_page_url,
+    SCENE_ASSET_BASE, SCENE_LIBS_URL, SCENE_ORIGIN, Serve, said, sandbox_page, scene_page_url,
 };
 use super::{RenderError, at_head_start, bundle_scene, import_map, scene_runtime_path, sha};
 use crate::js::{js_json_number, js_num};
@@ -593,7 +593,11 @@ impl NetWatch {
         }
         while let Some(Some(ev)) = self.failed.next().now_or_never() {
             if let Some(url) = self.pending.remove(ev.request_id.inner()) {
-                let e = format!("{url} ({})", ev.error_text);
+                // Of a project file Chrome's reason says nothing: it is not there, or OVS may not read it.
+                let e = match url.starts_with(SCENE_ASSET_BASE) {
+                    true => said(&url),
+                    false => format!("{url} ({})", ev.error_text),
+                };
                 if self.required.remove(ev.request_id.inner()) && !self.missing.contains(&e) {
                     self.missing.push(e.clone());
                 }
@@ -637,7 +641,7 @@ Could not load: {}",
             ));
         }
         if timed_out && !self.pending.is_empty() {
-            let mut p: Vec<&String> = self.pending.values().collect();
+            let mut p: Vec<String> = self.pending.values().map(|u| said(u)).collect();
             p.sort();
             m.push_str(&format!(
                 "
