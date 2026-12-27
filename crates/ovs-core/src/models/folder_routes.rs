@@ -404,13 +404,15 @@ async fn adopt(State(app): State<AppState>, Body(b): Body) -> J {
     .inspect(|_| fetch_list(&app))
 }
 
-/// An entry that came with the folder waits for this home's first list: it is asked for now, not waited for.
+/// An entry that came with the folder waits for this home's first list, or a model of it for its code: the list is asked
+/// for now, not waited for.
 fn fetch_list(app: &AppState) {
     let models = app.models.clone();
     tokio::spawn(async move {
         if kept::waits(&models) {
             super::registry::refresh_when_due(&models, false).await;
         }
+        super::registry::bring_left_behind(models).await;
     });
 }
 

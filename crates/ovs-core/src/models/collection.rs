@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::builds::{self, Here, JobOf, LeftOut, Pick, State};
 use super::family::{self, Family};
-use super::recipe::{self, Recipe};
+use super::recipe::{self, ModelFiles, Recipe};
 use super::{Models, agent, download, install, kept, list, registry, store};
 use crate::agent_install::InstallDeps;
 use crate::errors::{ApiError, ApiResult};
@@ -467,7 +467,15 @@ async fn room_for_update(m: &Models, r: &Recipe) -> ApiResult<()> {
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .unwrap_or_default();
     let releases = here["releases"].as_array().cloned().unwrap_or_default();
-    let files_gb = if json!(files) == here["files"] && json!(r.releases) == json!(releases) {
+    let had: Vec<ModelFiles> = serde_json::from_value(here["files"].clone()).unwrap_or_default();
+    // An older OVS wrote down the commit only: a file of the same one is the same file.
+    let is_here = |f: &ModelFiles| {
+        had.iter().any(|h| {
+            let commit = h.repo == f.repo && h.revision.is_some() && h.revision == f.revision;
+            h == f || (commit && h.sha256.is_empty())
+        })
+    };
+    let files_gb = if files.iter().all(is_here) && json!(r.releases) == json!(releases) {
         0.0
     } else {
         needs.need_gb - needs.env_gb
@@ -503,7 +511,12 @@ async fn put_in_place(m: &Models, r: &Recipe, ready: install::Ready) -> Result<(
     // So that the marker names the old version, also one an older OVS installed.
     kept::heal(m, &r.id).map_err(JobError::failed)?;
     ready.still_listed(m, &r.dir)?;
-    let old = m.recipe(&r.id);
+    // Repositories only the old version used, its parts' among them (read now: the folders change places below).
+    let mut gone = m
+        .recipe(&r.id)
+        .map_or(Vec::new(), |old| install::repos_of(m, &old));
+    let now = install::repos_of(m, r);
+    gone.retain(|of| !now.contains(of));
     let (env, next) = (
         m.paths.model_env(&r.id),
         agent::next_env_of(&m.paths, &r.id, true),
@@ -548,13 +561,7 @@ async fn put_in_place(m: &Models, r: &Recipe, ready: install::Ready) -> Result<(
         return Err(e);
     }
     let _ = std::fs::remove_dir_all(&aside);
-    // Repositories only the old version used.
-    if let Some(old) = old {
-        let now = install::repos_with(r, None);
-        let mut gone = install::repos_with(&old, None);
-        gone.retain(|of| !now.contains(of));
-        install::drop_unused(m, r, gone);
-    }
+    install::drop_unused(m, r, gone);
     Ok(())
 }
 

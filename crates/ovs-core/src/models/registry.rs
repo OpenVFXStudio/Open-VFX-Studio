@@ -12,7 +12,8 @@
 //! of that folder as it is. `scripts/registry-sign.mjs` makes and signs lists.
 //!
 //! The list is that of the public model collection ([`COLLECTION`]). It is fetched when a person or an agent looks at
-//! the library and the one here is a day old ([`refresh_when_due`]), never at start; the request says nothing of the
+//! the library and the one here is a day old ([`refresh_when_due`]), at start only for a model OVS brought itself once
+//! ([`bring_left_behind`]); the request says nothing of the
 //! person but that it is OVS. What somebody between OVS and the site can do: withhold a new list (its age is shown),
 //! or serve an old one to an OVS that never had a newer one (not older than [`REGISTRY_FLOOR`]). An older list than the
 //! one here, a changed file and a made-up list are all refused.
@@ -395,6 +396,9 @@ pub(super) fn write_seen(m: &Models, s: &Seen) {
 
 const HOUR: i64 = 3600 * 1000;
 
+/// How long after a failed fetch the next one may be while a model waits for its code.
+const SOON: i64 = 5 * 60 * 1000;
+
 /// How long an agent's search waits for a list that is due.
 const WAIT: Duration = Duration::from_secs(8);
 
@@ -408,10 +412,11 @@ pub async fn refresh_when_due(m: &Arc<Models>, wait: bool) -> bool {
 }
 
 /// Asks for the list when a model OVS brought itself once lacks its code here: projects may be made with it before
-/// anybody looks at the library.
-pub async fn bring_left_behind(m: &Arc<Models>) {
-    if !super::collection::left_behind(m).is_empty() {
-        refresh_when_due(m, false).await;
+/// anybody looks at the library. The PC may still be offline: again until it is here.
+pub async fn bring_left_behind(m: Arc<Models>) {
+    while registry_url().is_some() && !super::collection::left_behind(&m).is_empty() {
+        refresh_when_due(&m, false).await;
+        tokio::time::sleep(Duration::from_millis(SOON as u64)).await;
     }
 }
 
@@ -445,19 +450,18 @@ pub async fn refresh_when_due_from(
     !wait || tokio::time::timeout(WAIT, coming).await.is_err()
 }
 
-/// No fetch failed within the hour, and the list here is a day old (an hour, where it is to bring the code of a model
+/// No fetch failed within the hour ([`SOON`] in that case), and the list here is a day old (an hour, where it is to bring the code of a model
 /// that was OVS's own), came with another version of OVS, does not read, or lacks files an update needs ([`Seen::again`]). A time in the future (the PC's clock was wrong) counts as long ago.
 fn due(m: &Models) -> bool {
     let (s, now) = (super::collection::seen(m), crate::jobs::now_ms());
     let within = |at: i64, for_: i64| (0..for_).contains(&(now - at));
-    let day = if super::collection::left_behind(m).is_empty() {
-        24
-    } else {
-        1
+    let (day, pause) = match super::collection::left_behind(m).is_empty() {
+        true => (24, HOUR),
+        false => (1, SOON),
     };
     let ours = s.ovs.as_deref() == Some(crate::VERSION);
     let good = ours && within(s.at, day * HOUR) && !s.again && list::here(m).reads;
-    !good && !s.failed_at.is_some_and(|at| within(at, HOUR))
+    !good && !s.failed_at.is_some_and(|at| within(at, pause))
 }
 
 const OLD: &str = ".old-";

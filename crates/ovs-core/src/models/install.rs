@@ -1251,7 +1251,12 @@ pub(super) async fn make_ready(
             true => super::collection::newer(&m, &r.id),
             false => super::collection::now(&m, &r),
         };
-        if version.is_some() && now.map(|n| super::collection::here(&m, n)).as_ref() != Some(&r) {
+        // (Its parts are read before this: a list that came in between may have others under the same card.)
+        let parts = |r: &Recipe| m.family_of(r).map(|f| f.parts);
+        if version.is_some()
+            && (now.map(|n| super::collection::here(&m, n)).as_ref() != Some(&r)
+                || parts(&r) != family.as_ref().map(|f| f.parts.clone()))
+        {
             return Err(list_changed(&r));
         }
         version
@@ -1395,6 +1400,19 @@ pub(super) async fn make_ready(
         } else {
             m.installed_variants(&r.id)
         };
+        // An update may name other files under the same id: those of the version before are not here then.
+        if let Some(old) = m.recipe(&r.id).and_then(|old| m.family_of(&old)) {
+            let files = |f: Option<&Family>, part: &str, id: &str| {
+                let of = f?.parts.get(part)?.variants.iter().find(|v| v.id == id)?;
+                Some(of.files.clone())
+            };
+            for (part, ids) in &mut variants {
+                ids.retain(|id| {
+                    let now = files(family.as_ref(), part, id);
+                    now.is_some() && now == files(Some(&old), part, id)
+                });
+            }
+        }
         let there = there.into_iter().map(|(part, id, _)| (part, id));
         for (part, id) in there.chain(plan.picks) {
             let have = variants.entry(part).or_default();

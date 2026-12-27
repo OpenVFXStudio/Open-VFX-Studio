@@ -1805,6 +1805,104 @@ async fn new_code_of_a_family_is_an_update_and_the_old_runs_until_it_is_taken() 
     assert_eq!(code(), "# two");
 }
 
+/// The painter with its own files and its parts' at other places.
+fn painter_from(own: &str, parts: &str, revision: &str) -> Vec<(&'static str, String)> {
+    let mut of = painter("# moved");
+    let at = |text: &str, repo: &str| {
+        text.replace("acme/painter", repo)
+            .replace(&"a".repeat(40), &revision.repeat(40))
+    };
+    of[0].1 = at(&of[0].1, own);
+    of[1].1 = at(&of[1].1, parts);
+    of
+}
+
+/// What only the old version used goes after an update, never what the new one's parts are in.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_keeps_what_its_parts_need_and_drops_what_only_the_old_one_had() {
+    let (s, site) = start().await;
+    let hub = s.models.paths.home.join("models/hf/hub");
+    let folder = |repo: &str| hub.join(format!("models--acme--{repo}"));
+    let lay = |repo: &str| {
+        std::fs::create_dir_all(folder(repo).join("blobs")).unwrap();
+        std::fs::write(folder(repo).join("blobs/x"), "weights").unwrap();
+    };
+    let update = async |at: &str, of: Vec<(&'static str, String)>| {
+        site.publish(at, &[of], json!({}));
+        refresh(&s).await.unwrap();
+        let job = install(&s, "ovs.painter", json!({"update": true})).await;
+        assert_eq!(job["state"], "done", "{job}");
+    };
+    site.publish(
+        "20",
+        &[painter_from("acme/one", "acme/one", "a")],
+        json!({}),
+    );
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.painter", json!({})).await;
+    lay("one");
+    lay("two");
+    lay("three");
+    update("21", painter_from("acme/two", "acme/one", "a")).await;
+    assert!(folder("one").join("blobs/x").is_file(), "its parts");
+    update("22", painter_from("acme/two", "acme/three", "a")).await;
+    assert!(!folder("one").exists(), "nobody's any more");
+    assert!(folder("two").join("blobs/x").is_file());
+    assert!(folder("three").join("blobs/x").is_file());
+}
+
+/// A size of the version before counts as here only when its files are those of the new version.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_claims_no_size_it_did_not_fetch() {
+    let (s, site) = start().await;
+    site.publish(
+        "20",
+        &[painter_from("acme/one", "acme/one", "a")],
+        json!({}),
+    );
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.painter", json!({})).await;
+    let marker = s.models.paths.marker("ovs.painter");
+    let read = || -> Value { serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap() };
+    let mut both = read();
+    assert_eq!(both["variants"]["transformer"], json!(["q4"]));
+    both["variants"]["transformer"] = json!(["bf16", "q4"]);
+    std::fs::write(&marker, both.to_string()).unwrap();
+    let mut code = painter_from("acme/one", "acme/one", "a");
+    code[2].1 = "# only the code".into();
+    site.publish("21", &[code], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.painter", json!({"update": true})).await;
+    assert_eq!(read()["variants"]["transformer"], json!(["bf16", "q4"]));
+    site.publish(
+        "22",
+        &[painter_from("acme/one", "acme/one", "c")],
+        json!({}),
+    );
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.painter", json!({"update": true})).await;
+    assert_eq!(read()["variants"]["transformer"], json!(["q4"]));
+}
+
+/// 0.2.1 wrote down which folders it fetched, not each file: the same commits are the same files.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_of_the_code_asks_for_no_room_for_weights_that_are_here() {
+    let (s, site) = start().await;
+    site.publish("20", &[painter("# one")], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.painter", json!({})).await;
+    let marker = s.models.paths.marker("ovs.painter");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+    old["files"] =
+        json!([{"repo": "acme/painter", "revision": "a".repeat(40), "allow": ["transformer/*"]}]);
+    std::fs::write(&marker, old.to_string()).unwrap();
+    site.publish("21", &[painter("# two")], json!({}));
+    refresh(&s).await.unwrap();
+    s.models.set_system_for_tests(Some(system(24.0, 64.0, 1.0)));
+    let job = install(&s, "ovs.painter", json!({"update": true})).await;
+    assert_eq!(job["state"], "done", "{job}");
+}
+
 /// A family without its files, or one that is another's, is no entry this OVS can run.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_entry_whose_family_is_not_whole_is_left_out() {
@@ -1887,7 +1985,14 @@ async fn who_had_it_from_ovs_goes_on_with_the_lists() {
     let fetched = s.models.paths.home.join("registry").join("fetched.json");
     let mut seen: Value =
         serde_json::from_str(&std::fs::read_to_string(&fetched).unwrap()).unwrap();
-    seen["at"] = json!(seen["at"].as_i64().unwrap() - 2 * 3600 * 1000);
+    let at = seen["at"].as_i64().unwrap();
+    seen["at"] = json!(at - 2 * 3600 * 1000);
+    // The PC was offline a moment ago: that waits minutes here, not the hour of a list that only gets old.
+    seen["failedAt"] = json!(at - 60 * 1000);
+    std::fs::write(&fetched, seen.to_string()).unwrap();
+    due().await;
+    assert!(!s.models.installed("z-image-turbo"), "asked a minute ago");
+    seen["failedAt"] = json!(at - 6 * 60 * 1000);
     std::fs::write(&fetched, seen.to_string()).unwrap();
     due().await;
     assert!(s.models.installed("z-image-turbo"));

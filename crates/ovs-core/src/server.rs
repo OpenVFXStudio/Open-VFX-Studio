@@ -345,7 +345,7 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
         let look = m.clone();
         let look = move || crate::models::checked::look_again(&look);
         let _ = tokio::task::spawn_blocking(look).await;
-        crate::models::registry::bring_left_behind(&m).await;
+        crate::models::registry::bring_left_behind(m).await;
     }));
     let chat = ChatHub::new(ChatDeps {
         svc: service.clone(),
