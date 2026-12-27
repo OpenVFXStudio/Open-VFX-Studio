@@ -1661,6 +1661,23 @@ async fn the_list_is_fetched_when_a_day_old_and_kept_when_the_site_is_down() {
     set("at", now + 900 * DAY);
     due().await;
     assert_eq!(asked(), 1);
+    // OVS was updated since: what the version before left out or did not know comes now, not tomorrow.
+    site.publish("20", &[entry("cleaner", json!({}))], json!({}));
+    set("failedAt", 0);
+    due().await;
+    asked();
+    due().await;
+    assert_eq!(asked(), 0);
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&fetched).unwrap()).unwrap();
+    assert_eq!(
+        old.as_object_mut().unwrap().remove("ovs"),
+        Some(json!(ovs_core::VERSION))
+    );
+    std::fs::write(&fetched, old.to_string()).unwrap();
+    due().await;
+    assert_ne!(asked(), 0);
+    due().await;
+    assert_eq!(asked(), 0);
 }
 
 /// An entry of several parts, which the engine runs by its family: the denoiser in two sizes, `day` in its code.
@@ -1904,4 +1921,43 @@ async fn a_job_is_named_by_the_words_given_whatever_their_input_is_called() {
         label(json!({"voice": "low"})).await,
         "speaker of the collection"
     );
+}
+
+/// Projects may be made with it before anybody looks at the library: OVS asks for its code when it starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_asks_for_the_code_of_a_model_ovs_brought_itself() {
+    let starts = async |had: bool| {
+        let site = Arc::new(Site::default());
+        let home = crate::common::Tmp::new("ovs-home-");
+        let models = Arc::new(crate::common::models(
+            home.path().join("recipes"),
+            "engine".into(),
+            home.path().to_path_buf(),
+            Arc::new(crate::models::FakeEngine::default()),
+            site.clone(),
+            None,
+        ));
+        if had {
+            let marker = models.paths.marker("z-image-turbo");
+            std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+            let files = [json!({"repo": "acme/z", "allow": ["a"]})];
+            let was = json!({"id": "z-image-turbo", "packages": [], "files": files, "at": 1});
+            std::fs::write(marker, was.to_string()).unwrap();
+        }
+        let _core = crate::common::Core::boot_with(crate::common::Boot {
+            home: Some(home),
+            models: Some(models),
+            ..Default::default()
+        })
+        .await;
+        for _ in 0..40 {
+            if site.asked.load(Ordering::SeqCst) > 0 {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        false
+    };
+    assert!(starts(true).await);
+    assert!(!starts(false).await, "nobody asked for a list");
 }

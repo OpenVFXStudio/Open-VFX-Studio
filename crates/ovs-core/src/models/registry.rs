@@ -312,6 +312,7 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
             m,
             &Seen {
                 at: crate::jobs::now_ms(),
+                ovs: Some(crate::VERSION.into()),
                 failed_at: None,
                 again: false,
                 count,
@@ -406,6 +407,14 @@ pub async fn refresh_when_due(m: &Arc<Models>, wait: bool) -> bool {
     refresh_when_due_from(m, &base, &REGISTRY_PUBLIC_KEY, wait).await
 }
 
+/// Asks for the list when a model OVS brought itself once lacks its code here: projects may be made with it before
+/// anybody looks at the library.
+pub async fn bring_left_behind(m: &Arc<Models>) {
+    if !super::collection::left_behind(m).is_empty() {
+        refresh_when_due(m, false).await;
+    }
+}
+
 /// [`refresh_when_due`] of the list at `base` signed with `key` (tests have their own).
 pub async fn refresh_when_due_from(
     m: &Arc<Models>,
@@ -437,7 +446,7 @@ pub async fn refresh_when_due_from(
 }
 
 /// No fetch failed within the hour, and the list here is a day old (an hour, where it is to bring the code of a model
-/// that was OVS's own), does not read, or lacks files an update needs ([`Seen::again`]). A time in the future (the PC's clock was wrong) counts as long ago.
+/// that was OVS's own), came with another version of OVS, does not read, or lacks files an update needs ([`Seen::again`]). A time in the future (the PC's clock was wrong) counts as long ago.
 fn due(m: &Models) -> bool {
     let (s, now) = (super::collection::seen(m), crate::jobs::now_ms());
     let within = |at: i64, for_: i64| (0..for_).contains(&(now - at));
@@ -446,7 +455,8 @@ fn due(m: &Models) -> bool {
     } else {
         1
     };
-    let good = within(s.at, day * HOUR) && !s.again && list::here(m).reads;
+    let ours = s.ovs.as_deref() == Some(crate::VERSION);
+    let good = ours && within(s.at, day * HOUR) && !s.again && list::here(m).reads;
     !good && !s.failed_at.is_some_and(|at| within(at, HOUR))
 }
 

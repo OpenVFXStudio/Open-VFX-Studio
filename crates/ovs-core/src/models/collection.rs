@@ -102,6 +102,9 @@ pub struct Withdrawn {
 pub struct Seen {
     /// When the list here was fetched (milliseconds).
     pub at: i64,
+    /// The version of OVS that fetched it: another one may know entries that this one left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ovs: Option<String>,
     /// When fetching failed last: not asked again for an hour.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed_at: Option<i64>,

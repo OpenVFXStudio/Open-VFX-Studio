@@ -341,8 +341,11 @@ pub async fn start_core(opts: CoreOpts) -> Result<CoreHandle, StartError> {
     drop(tokio::task::spawn_blocking(ovs_media::left::clear_temp));
     // A folder may have been changed while OVS was not running. Not waited for: a run looks by itself.
     let m = models.clone();
-    drop(tokio::task::spawn_blocking(move || {
-        crate::models::checked::look_again(&m);
+    drop(tokio::spawn(async move {
+        let look = m.clone();
+        let look = move || crate::models::checked::look_again(&look);
+        let _ = tokio::task::spawn_blocking(look).await;
+        crate::models::registry::bring_left_behind(&m).await;
     }));
     let chat = ChatHub::new(ChatDeps {
         svc: service.clone(),
