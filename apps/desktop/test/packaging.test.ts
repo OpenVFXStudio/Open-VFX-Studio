@@ -24,7 +24,9 @@ describe('installer layout', () => {
   })
 
   it("ships what the core reads next to its binary: the generator's recipes and engine, the agent playbooks, the HTML scene runtime", () => {
-    for (const name of ['recipes', 'families', 'engine', 'playbooks', 'scene-html-runtime.js', 'scene-libs']) expect(shipped).toContain(name)
+    for (const name of ['recipes', 'engine', 'playbooks', 'scene-html-runtime.js', 'scene-libs']) expect(shipped).toContain(name)
+    // What makes pictures, videos and voices comes from the collection, when somebody installs it.
+    expect(shipped).not.toContain('families')
   })
 
   it("ships OVS's own ffmpeg, only as the packing step checked it, and nothing downloads one", () => {
@@ -41,8 +43,8 @@ describe('installer layout', () => {
     }
   })
 
-  it('leaves Python caches out of every folder of Python it ships (families have a family.py)', () => {
-    for (const name of ['recipes', 'families', 'engine']) {
+  it('leaves Python caches out of every folder of Python it ships', () => {
+    for (const name of ['recipes', 'engine']) {
       const block = new RegExp(`- from: \\.\\./\\.\\./${name}\\s*\\n\\s+to: ${name}\\s*\\n\\s+filter: \\[[^\\]]*'!\\*\\*/__pycache__/\\*\\*'`)
       expect(yml, name).toMatch(block)
     }

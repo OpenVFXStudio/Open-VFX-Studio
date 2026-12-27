@@ -195,7 +195,7 @@ fn blocked_by_any_file_hash() {
 #[test]
 fn support_from_family_json() {
     let tmp = Tmp::new("ovs-addons-");
-    let m = models(&tmp).with_families_dir(repo_root().join("families"));
+    let m = models(&tmp).with_families_dir(repo_root().join("crates/ovs-core/tests/fixtures"));
     let f = m.family("z-image-turbo").unwrap();
     assert_eq!(
         m.addon_support(&f),

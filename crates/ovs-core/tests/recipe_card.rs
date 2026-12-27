@@ -210,8 +210,8 @@ fn system() -> ovs_core::models::sysinfo::SystemInfo {
 /// `runner-test` (a runner model, no family), in a folder named with a space and Korean.
 fn model_root() -> Tmp {
     let root = Tmp::new("ovs-card 레시피-");
-    let z = include_str!("../../../recipes/z-image-turbo/recipe.json");
-    let zf = include_str!("../../../families/z-image-turbo/family.json");
+    let z = include_str!("fixtures/z-image-turbo/recipe.json");
+    let zf = include_str!("fixtures/z-image-turbo/family.json");
     let fd = root.path().join("families").join("card-test");
     std::fs::create_dir_all(&fd).unwrap();
     let mut f: Value = serde_json::from_str(zf).unwrap();
@@ -648,7 +648,7 @@ fn family_dir(root: &Path, id: &str, generated: bool) -> ovs_core::models::famil
     let dir = root.join("families").join(id);
     std::fs::create_dir_all(&dir).unwrap();
     let mut f: Value =
-        serde_json::from_str(include_str!("../../../families/z-image-turbo/family.json")).unwrap();
+        serde_json::from_str(include_str!("fixtures/z-image-turbo/family.json")).unwrap();
     f["id"] = json!(id);
     if generated {
         f["generated"] = json!(true);

@@ -592,7 +592,7 @@ async fn pipelines_is_a_guide_topic() {
         !text.contains(".from_pipe("),
         "from_pipe in the guide's code"
     );
-    // Every model and add-on the examples use is one OVS ships or verifies.
+    // Every model and add-on the examples use is one OVS ships or verifies, or is in the collection (Z-Image Turbo).
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..");
@@ -601,7 +601,6 @@ async fn pipelines_is_a_guide_topic() {
             .join("depth-anything-v2-small")
             .is_dir()
     );
-    assert!(root.join("recipes").join("z-image-turbo").is_dir());
     assert!(
         root.join("addons")
             .join("hf--xinsir--controlnet-union-sdxl-1.0.json")

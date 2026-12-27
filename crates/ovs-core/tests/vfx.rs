@@ -337,13 +337,13 @@ async fn setup_with(family: bool) -> Setup {
         let fam = Tmp::new("ovs-families-");
         std::fs::create_dir_all(rec.path().join("z-image-turbo")).unwrap();
         std::fs::copy(
-            repo_root().join("recipes/z-image-turbo/recipe.json"),
+            repo_root().join("crates/ovs-core/tests/fixtures/z-image-turbo/recipe.json"),
             rec.path().join("z-image-turbo/recipe.json"),
         )
         .unwrap();
         std::fs::create_dir_all(fam.path().join("z-image-turbo")).unwrap();
         std::fs::copy(
-            repo_root().join("families/z-image-turbo/family.json"),
+            repo_root().join("crates/ovs-core/tests/fixtures/z-image-turbo/family.json"),
             fam.path().join("z-image-turbo/family.json"),
         )
         .unwrap();

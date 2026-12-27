@@ -73,7 +73,19 @@ impl ovs_core::agent_install::Fetch for Offline {
     }
 }
 
+/// Z-Image Turbo in the list of the home `home`, as the collection brings it.
+fn put_z_image(home: &Path) {
+    let to = home.join("registry/recipes/z-image-turbo");
+    std::fs::create_dir_all(&to).unwrap();
+    let from =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ovs-core/tests/fixtures/z-image-turbo");
+    for f in ["recipe.json", "family.json", "family.py"] {
+        std::fs::copy(from.join(f), to.join(f)).unwrap();
+    }
+}
+
 pub async fn core_in(home: &Path, project_dir: Option<PathBuf>) -> CoreHandle {
+    put_z_image(home);
     let home = home.to_path_buf();
     let opts = tokio::task::spawn_blocking(move || {
         use ovs_core::server::{resolve_engine, resolve_families, resolve_recipes};

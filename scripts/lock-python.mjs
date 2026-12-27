@@ -1,5 +1,6 @@
 // Writes the fixed versions and SHA-256 hashes of OVS's Python packages (crates/ovs-core/src/models/locks/*.json):
-// PyTorch, what the engine needs, and the packages of every shipped recipe, family and runner, for each system.
+// PyTorch, what the engine needs, the packages of every shipped recipe and runner, and those a model of the
+// collection may ask for when it runs in OVS's engine (a family), for each system.
 //
 //   node scripts/lock-python.mjs                      add what a recipe newly names, move nothing
 //   node scripts/lock-python.mjs transformers==5.30.0 move that one
@@ -39,6 +40,9 @@ const TARGETS = {
   'macos-aarch64-mps': { platform: 'aarch64-apple-darwin', instead: ONNX },
 }
 
+/** What a family of the collection may name (scripts/collection.mjs refuses others). */
+const FAMILIES = ['diffusers>=0.43', 'transformers>=5', 'accelerate>=1.16', 'sentencepiece', 'pillow', 'gguf']
+
 const pep503 = (n) => n.toLowerCase().replace(/[-_.]+/g, '-')
 const nameOf = (req) => pep503(/^[A-Za-z0-9._-]+/.exec(req)[0])
 
@@ -50,7 +54,7 @@ const runners = () => [...fs.readFileSync(path.join(root, 'crates/ovs-core/src/m
 const wanted = [...new Set([
   'torch', 'torchvision', constant('HF_HUB'), constant('PEFT'),
   ...each('recipes', 'recipe.json').flatMap((f) => json(f).python?.packages ?? []),
-  ...each('families', 'family.json').flatMap((f) => (json(f).packages ?? []).map((p) => p.name)),
+  ...FAMILIES,
   ...runners(),
 ])].sort()
 

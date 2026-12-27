@@ -848,7 +848,7 @@ fn home_families_are_found_and_shipped_wins() {
     let tmp = Tmp::new("ovs-genfam-");
     let shipped = tmp.path().join("shipped families");
     let home = tmp.path().join("홈 home");
-    let zit = repo_root().join("families").join("z-image-turbo");
+    let zit = repo_root().join("crates/ovs-core/tests/fixtures/z-image-turbo");
     std::fs::create_dir_all(shipped.join("z-image-turbo")).unwrap();
     std::fs::copy(
         zit.join("family.json"),

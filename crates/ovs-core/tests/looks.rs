@@ -97,6 +97,7 @@ async fn bench() -> Bench {
         ..Default::default()
     })
     .await;
+    crate::common::put_z_image(core.home.path());
     put_addon(core.home.path(), "style", "lora");
     put_addon(core.home.path(), "openpose", "controlnet");
     put_addon(core.home.path(), "face", "ipadapter");

@@ -198,7 +198,7 @@ fn resolve_addons(
     if uses.is_empty() {
         return Ok(out);
     }
-    let family = m.family_of(&recipe);
+    let family = m.family_of(recipe);
     let Some(family) = family else {
         return Err(refused(
             "addonNotFamily",

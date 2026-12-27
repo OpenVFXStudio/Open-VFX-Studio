@@ -26,11 +26,17 @@ fn recipes_and_families(root: &Path) -> (PathBuf, PathBuf) {
     let recipes = root.join("recipes");
     let families = root.join("families");
     let zr: Value = serde_json::from_str(
-        &std::fs::read_to_string(repo_root().join("recipes/z-image-turbo/recipe.json")).unwrap(),
+        &std::fs::read_to_string(
+            repo_root().join("crates/ovs-core/tests/fixtures/z-image-turbo/recipe.json"),
+        )
+        .unwrap(),
     )
     .unwrap();
     let zf: Value = serde_json::from_str(
-        &std::fs::read_to_string(repo_root().join("families/z-image-turbo/family.json")).unwrap(),
+        &std::fs::read_to_string(
+            repo_root().join("crates/ovs-core/tests/fixtures/z-image-turbo/family.json"),
+        )
+        .unwrap(),
     )
     .unwrap();
     for (id, family) in [("sdxl", "sdxl"), ("zimg", "z-image-turbo")] {

@@ -39,6 +39,16 @@ pub fn models(
     m
 }
 
+/// Z-Image Turbo in the list of the home `home`, as the collection brings it: a real model with a family.
+pub fn put_z_image(home: &Path) {
+    let to = home.join("registry").join("recipes").join("z-image-turbo");
+    std::fs::create_dir_all(&to).unwrap();
+    let from = repo_root().join("crates/ovs-core/tests/fixtures/z-image-turbo");
+    for f in ["recipe.json", "family.json", "family.py"] {
+        std::fs::copy(from.join(f), to.join(f)).unwrap();
+    }
+}
+
 /// A temp folder removed on drop.
 pub struct Tmp(pub PathBuf);
 

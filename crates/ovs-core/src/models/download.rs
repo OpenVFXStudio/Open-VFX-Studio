@@ -99,7 +99,7 @@ pub fn of(
 pub fn now(m: &Models, r: &Recipe) -> Download {
     match m.gpu_seen() {
         Some(g) => {
-            let family = m.family_of(&r);
+            let family = m.family_of(r);
             let family = family.as_ref();
             let backend = g.backend();
             // A family comes in the variants this PC takes, not in the largest ones.

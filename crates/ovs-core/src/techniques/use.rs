@@ -353,7 +353,7 @@ pub fn prepare(m: &Models, svc: &ProjectService, ask: Ask) -> ApiResult<(Request
             let mut not_exact: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
             let mut record = false;
             for r in &req.models {
-                let Some(family) = m.family_of(&r) else {
+                let Some(family) = m.family_of(r) else {
                     continue;
                 };
                 let Some(mp) = p.models.get(&r.id) else {

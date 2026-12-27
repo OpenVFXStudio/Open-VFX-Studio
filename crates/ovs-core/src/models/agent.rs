@@ -102,7 +102,7 @@ pub(crate) fn check_recipe(
             "recipe.id {id:?}: use 2 to 63 lowercase letters, digits and dashes, e.g. \"musicgen-small\""
         ));
     }
-    if taken.iter().any(|t| t == id) {
+    if taken.iter().any(|t| t == id) || super::collection::PLAIN.contains(&id) {
         return Err(format!(
             "recipe.id {id:?} is another model's: pick another id"
         ));

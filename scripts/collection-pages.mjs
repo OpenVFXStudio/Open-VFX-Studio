@@ -49,8 +49,10 @@ const esc = (s) => String(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()
 const first = (s) => esc(s).match(/^.*?[.!?](?= |$)/)?.[0] ?? esc(s)
 const licence = (s) => ({ mit: 'MIT', 'apache-2.0': 'Apache-2.0' })[s.toLowerCase()] ?? esc(s)
 const size = (gb) => (gb < 1 ? `${Math.round(gb * 1000)} MB` : `${gb} GB`)
+/** Models that were the program's own once keep the id they had there (`PLAIN` in crates/ovs-core/src/models/collection.rs). */
+const PLAIN = ['z-image-turbo']
 /** The id a model has inside OVS: the program's own keep theirs. */
-const idInOvs = (r) => (r.shipped ? r.id : `ovs.${r.id}`)
+const idInOvs = (r) => (r.shipped || PLAIN.includes(r.id) ? r.id : `ovs.${r.id}`)
 const MADE = '<!-- Made from the entries by scripts/collection.mjs in OpenVFXStudio/Open-VFX-Studio. Change recipe.json, not this page. -->'
 
 const WORDS = {

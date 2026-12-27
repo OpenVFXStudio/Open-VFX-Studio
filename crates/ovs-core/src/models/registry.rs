@@ -287,6 +287,18 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
                 }
             }
         }
+        // The code of a model OVS brought itself once: what else it needs is here since then.
+        let left_behind = super::collection::left_behind(m);
+        for id in &left_behind {
+            if let Some(entry) = new.entries.get(*id) {
+                let now = builds::for_pc(entry.card.clone(), m.place().os, &gpu);
+                let mut files = kept::Files::new();
+                for f in entry.files_for(now.entry.build.as_ref().map(|b| b.key.as_str())) {
+                    files.insert(f.path.clone(), list::get_file(m, Some(base), id, f).await?);
+                }
+                kept::write_all(&staging.join(id), &files).map_err(|e| e.to_string())?;
+            }
+        }
         // The list goes in first, then the add-ons: should a move fail, the recipes (what installed models depend on)
         // are as they were, and the next refresh puts the rest in order.
         kept::keep_list(m, &index_bytes, &sig_text)
@@ -312,6 +324,11 @@ pub async fn refresh_with_key(m: &Models, base: &str, key: &[u8; 32]) -> Result<
             },
         );
         kept::bring_waiting(m);
+        for id in left_behind {
+            if let Err(e) = kept::heal(m, id) {
+                eprintln!("warning: the files of {id} were not kept: {e}");
+            }
+        }
         Ok(count)
     }
     .await;
@@ -419,12 +436,17 @@ pub async fn refresh_when_due_from(
     !wait || tokio::time::timeout(WAIT, coming).await.is_err()
 }
 
-/// No fetch failed within the hour, and the list here is a day old, does not read, or lacks files an update needs
-/// ([`Seen::again`]). A time in the future (the PC's clock was wrong) counts as long ago.
+/// No fetch failed within the hour, and the list here is a day old (an hour, where it is to bring the code of a model
+/// that was OVS's own), does not read, or lacks files an update needs ([`Seen::again`]). A time in the future (the PC's clock was wrong) counts as long ago.
 fn due(m: &Models) -> bool {
     let (s, now) = (super::collection::seen(m), crate::jobs::now_ms());
     let within = |at: i64, for_: i64| (0..for_).contains(&(now - at));
-    let good = within(s.at, 24 * HOUR) && !s.again && list::here(m).reads;
+    let day = if super::collection::left_behind(m).is_empty() {
+        24
+    } else {
+        1
+    };
+    let good = within(s.at, day * HOUR) && !s.again && list::here(m).reads;
     !good && !s.failed_at.is_some_and(|at| within(at, HOUR))
 }
 

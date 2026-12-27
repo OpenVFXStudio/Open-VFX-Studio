@@ -1759,7 +1759,7 @@ async fn a_family_of_the_list_is_not_the_users_own_of_that_name() {
     install(&s, "ovs.painter", json!({})).await;
     paint(&s, "ovs.painter").await;
     let theirs = s.models.paths.registry_recipes().join("painter");
-    assert_eq!(ran_by(&s), [theirs.clone()]);
+    assert_eq!(ran_by(&s), std::slice::from_ref(&theirs));
     let of = |id: &str| s.models.family_of(&s.models.recipe(id).unwrap()).unwrap();
     assert_eq!((of("painter").dir, of("ovs.painter").dir), (mine, theirs));
     assert_eq!(of("ovs.painter").id, "ovs.painter");
@@ -1811,4 +1811,97 @@ async fn an_entry_whose_family_is_not_whole_is_left_out() {
         assert!(card(&s, "ovs.cleaner").await.is_some());
         let _ = std::fs::remove_dir_all(s.models.paths.home.join("registry"));
     }
+}
+
+/// The painter as Z-Image Turbo, which OVS brought itself up to 0.2.1.
+fn z_image() -> Vec<(&'static str, String)> {
+    let named = |t: String| t.replace("\"painter\"", "\"z-image-turbo\"");
+    let of = painter("# theirs");
+    of.into_iter().map(|(n, t)| (n, named(t))).collect()
+}
+
+/// It has the id it had: what people made with it, their notes and their add-ons name that one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_ovs_brought_itself_keeps_its_id_in_the_list() {
+    let (s, site) = start().await;
+    site.publish("20", &[z_image()], json!({}));
+    refresh(&s).await.unwrap();
+    assert!(card(&s, "ovs.z-image-turbo").await.is_none());
+    install(&s, "z-image-turbo", json!({})).await;
+    paint(&s, "z-image-turbo").await;
+    let here = s.models.paths.registry_recipes().join("z-image-turbo");
+    assert_eq!(ran_by(&s), [here]);
+    assert_eq!(
+        s.models.family("z-image-turbo").unwrap().id,
+        "z-image-turbo"
+    );
+}
+
+/// Somebody had it from OVS itself: its code comes with the list, and what they downloaded stays theirs.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_had_it_from_ovs_goes_on_with_the_lists() {
+    let (s, site) = start().await;
+    site.publish("20", &[z_image()], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "z-image-turbo", json!({})).await;
+    // As 0.2.1 left it: a marker that names no list, and the list that was fetched this morning.
+    let marker = s.models.paths.marker("z-image-turbo");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+    for k in ["list", "build", "version"] {
+        old.as_object_mut().unwrap().remove(k);
+    }
+    std::fs::write(&marker, old.to_string()).unwrap();
+    let installed = marker.parent().unwrap();
+    for k in files(installed).keys().filter(|k| k.contains('@')) {
+        std::fs::remove_file(installed.join(k)).unwrap();
+    }
+    let list = s.models.paths.registry_recipes();
+    let _ = std::fs::remove_dir_all(list.join("z-image-turbo"));
+    assert!(!s.models.installed("z-image-turbo"));
+    let before = s.engine.calls.lock().unwrap().len();
+
+    let key = test_key().verifying_key().to_bytes();
+    let due = || registry::refresh_when_due_from(&s.models, URL, &key, true);
+    due().await;
+    assert!(
+        !s.models.installed("z-image-turbo"),
+        "the list came just now"
+    );
+    let fetched = s.models.paths.home.join("registry").join("fetched.json");
+    let mut seen: Value =
+        serde_json::from_str(&std::fs::read_to_string(&fetched).unwrap()).unwrap();
+    seen["at"] = json!(seen["at"].as_i64().unwrap() - 2 * 3600 * 1000);
+    std::fs::write(&fetched, seen.to_string()).unwrap();
+    due().await;
+    assert!(s.models.installed("z-image-turbo"));
+    let now: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+    assert_eq!(now["list"].as_str().map(str::len), Some(64), "{now}");
+    assert_eq!(s.engine.calls.lock().unwrap().len(), before, "nothing else");
+    paint(&s, "z-image-turbo").await;
+    assert_eq!(ran_by(&s), [list.join("z-image-turbo")]);
+}
+
+/// The Jobs tab says what is being made: the words, whatever the model calls that input, or the model's name alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_is_named_by_the_words_given_whatever_their_input_is_called() {
+    let (s, site) = start().await;
+    let inputs = json!([{"id": "voice", "type": "choice", "label": "Voice", "options": ["low"]},
+        {"id": "text", "type": "text", "label": "Text"}]);
+    site.publish("20", &[speaker(json!({"inputs": inputs}))], json!({}));
+    refresh(&s).await.unwrap();
+    install(&s, "ovs.speaker", json!({})).await;
+    let label = async |inputs: Value| {
+        let body =
+            json!({"model": "ovs.speaker", "inputs": inputs, "actor": crate::common::human()});
+        let r = s.core.api("POST", "/api/generate", Some(body)).await;
+        r.json()["label"].as_str().unwrap_or_default().to_string()
+    };
+    assert_eq!(
+        label(json!({"voice": "low", "text": "Good evening."})).await,
+        "speaker of the collection: Good evening."
+    );
+    assert_eq!(
+        label(json!({"voice": "low"})).await,
+        "speaker of the collection"
+    );
 }

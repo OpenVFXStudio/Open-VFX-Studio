@@ -582,7 +582,7 @@ impl Models {
         if !agent_family::made_by_agent(r) {
             return Vec::new();
         }
-        self.family_of(&r)
+        self.family_of(r)
             .map(|f| family_rules::behind(f.rules))
             .unwrap_or_default()
     }
@@ -844,7 +844,7 @@ impl Models {
         sys: &sysinfo::SystemInfo,
         prefs: variants::Prefs,
     ) -> &'static str {
-        let family = self.family_of(&r);
+        let family = self.family_of(r);
         let mut r = r.clone();
         r.vram_gb = verdict::needs(&r, family.as_ref(), sys, prefs).0;
         r.vram_gb_on.clear();

@@ -181,8 +181,8 @@ fn system(vram: f64) -> ovs_core::models::sysinfo::SystemInfo {
 /// The shipped Z-Image Turbo, and `ctl-test`: the same with a family that takes every kind of add-on.
 fn family_root() -> Tmp {
     let root = Tmp::new("ovs-gen-addons-");
-    let z = include_str!("../../../recipes/z-image-turbo/recipe.json");
-    let zf = include_str!("../../../families/z-image-turbo/family.json");
+    let z = include_str!("fixtures/z-image-turbo/recipe.json");
+    let zf = include_str!("fixtures/z-image-turbo/family.json");
     for (id, recipe, family) in [
         ("z-image-turbo", z.to_string(), zf.to_string()),
         (

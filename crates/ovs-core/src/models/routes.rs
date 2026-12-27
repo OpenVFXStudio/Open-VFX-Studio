@@ -694,8 +694,11 @@ async fn generate_media(State(app): State<AppState>, Body(b): Body) -> J {
 /// Queues one generation in the GPU lane.
 fn start_generate(app: &AppState, req: generate::Request) -> crate::jobs::Job {
     let (m, svc) = (app.models.clone(), app.svc.clone());
-    let label = format!("{}: {}", req.recipe.name, summary(&req.inputs));
-    let subject = summary(&req.inputs);
+    let label = match summary(&req.recipe, &req.inputs) {
+        s if s.is_empty() => req.recipe.name.clone(),
+        s => format!("{}: {s}", req.recipe.name),
+    };
+    let subject = summary(&req.recipe, &req.inputs);
     let work = svc.require().ok().map(|(_, s)| {
         super::work::of_generation(&req.recipe, req.addons.len(), &req.card.inputs, &s.project)
     });
@@ -780,11 +783,12 @@ async fn make_again(State(app): State<AppState>, Body(b): Body) -> J {
     Ok(Json(out))
 }
 
-/// A short label for the Jobs tab: the prompt, else the first input.
-fn summary(inputs: &serde_json::Map<String, Value>) -> String {
-    let s = inputs
-        .get("prompt")
-        .and_then(Value::as_str)
+/// A short label for the Jobs tab: the prompt, else the first words given (what a voice says), else the first file.
+fn summary(r: &super::recipe::Recipe, inputs: &serde_json::Map<String, Value>) -> String {
+    let words = |id: &str| inputs.get(id)?.as_str().filter(|s| !s.trim().is_empty());
+    let mut texts = r.inputs.iter().filter(|i| i.kind == "text");
+    let s = words("prompt")
+        .or_else(|| texts.find_map(|i| words(&i.id)))
         .map(str::to_string)
         .or_else(|| {
             inputs.values().find_map(|v| {

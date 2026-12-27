@@ -161,7 +161,7 @@ fn addon_refused(code: &str, why: &str, id: &str, message: String) -> ApiError {
 /// Whether add-on `a` fits family model `r`: made for its base, a kind its family takes (a ControlNet: with a pipeline
 /// OVS has for it), and the family not one an agent made (its code does not apply add-ons).
 fn fits_model(m: &Models, a: &Addon, r: &Recipe) -> bool {
-    let Some(f) = m.family_of(&r) else {
+    let Some(f) = m.family_of(r) else {
         return false;
     };
     if m.family_made_by_agent(&f) || fits(a, &m.addon_support(&f)).is_err() {

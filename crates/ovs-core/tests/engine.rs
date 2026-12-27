@@ -383,12 +383,12 @@ fn family_root() -> Tmp {
     std::fs::create_dir_all(&fd).unwrap();
     std::fs::write(
         rd.join("recipe.json"),
-        include_str!("../../../recipes/z-image-turbo/recipe.json"),
+        include_str!("fixtures/z-image-turbo/recipe.json"),
     )
     .unwrap();
     std::fs::write(
         fd.join("family.json"),
-        include_str!("../../../families/z-image-turbo/family.json"),
+        include_str!("fixtures/z-image-turbo/family.json"),
     )
     .unwrap();
     root

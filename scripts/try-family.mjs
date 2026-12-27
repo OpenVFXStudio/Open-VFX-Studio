@@ -4,7 +4,7 @@
 //     [--pick transformer=fp8:gpu,text_encoder=bf16:ramThenGpu] [--file transformer=D:/q4.gguf]
 //     [--shared <dir>] [--hub <dir>] [--out <dir>]
 //
-// The family is `families/<id>` (or `--family <dir>`). Each part runs its `--pick` variant and place (default: its
+// The family is the folder given, or `<id>` in the collection beside this repository (`../ovs-model-adapters/models`). Each part runs its `--pick` variant and place (default: its
 // first variant on the GPU) from its `--file` (default: the variant's files in the Hugging Face cache, `--hub`,
 // default <OVS_HOME or ~/.ovs>/models/hf/hub, at the variant's pinned commit). `--shared` is the folder of the recipe's
 // shared files (default: the snapshot of the family's first variant's repository). The engine runs offline with the
@@ -56,7 +56,7 @@ function snapshot(hub, files) {
 }
 
 function buildRun(opts) {
-  const familyDir = isAbsolute(opts.family) || existsSync(opts.family) ? resolve(opts.family) : join(root, 'families', opts.family)
+  const familyDir = isAbsolute(opts.family) || existsSync(opts.family) ? resolve(opts.family) : join(root, '..', 'ovs-model-adapters', 'models', opts.family)
   const family = JSON.parse(readFileSync(join(familyDir, 'family.json'), 'utf8'))
   const hub = opts.hub || join(home, 'models', 'hf', 'hub')
   const parts = family.parts || {}

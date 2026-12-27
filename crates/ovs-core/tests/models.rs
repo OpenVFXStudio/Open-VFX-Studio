@@ -1397,7 +1397,7 @@ fn shipped_recipes_say_what_their_files_weigh() {
 }
 
 /// What the models OVS ships need on a Mac: each did its work on an M1 Pro with its GPU memory held to this much
-/// (2026-12-24). Z-Image Turbo has not been run there.
+/// (2026-12-24).
 #[test]
 fn shipped_recipes_say_what_they_need_on_a_mac() {
     let mut said: Vec<_> = ovs_core::models::recipe::load_recipes(&repo_root().join("recipes"))
@@ -1410,10 +1410,8 @@ fn shipped_recipes_say_what_they_need_on_a_mac() {
         .iter()
         .map(|(gb, runs, id)| (id.as_str(), *gb, runs.as_str()))
         .collect();
-    let turbo = said.iter().find(|r| r.0 == "z-image-turbo").unwrap();
-    assert_eq!(turbo.2, "untested");
     assert_eq!(
-        said[..said.len() - 1],
+        said,
         [
             ("big-lama", 6.0, "works"),
             ("birefnet", 6.0, "works"),
@@ -1490,8 +1488,8 @@ async fn birefnet_says_what_it_needs_on_this_pc() {
     );
 }
 
-/// The recipes OVS ships all read (one generator, Z-Image Turbo; Wan 2.1 left: spec 2026-12-19-retire-wan-design.md
-/// in ovs-dev), each has its family, adapter or runner, and every one is free for commercial use except DWPose (its
+/// The recipes OVS ships all read (what its own tools use; the models that make things are in the collection), each has
+/// its adapter or runner, and every one is free for commercial use except DWPose (its
 /// training data is non-commercial, and its recipe says so).
 #[test]
 fn shipped_recipes_load() {
@@ -1508,8 +1506,7 @@ fn shipped_recipes_load() {
             "grounding-dino-tiny",
             "sam2-hiera-large",
             "vitpose",
-            "whisper-turbo",
-            "z-image-turbo"
+            "whisper-turbo"
         ]
     );
     // What a recipe downloads is what was looked at: every repository at a commit, and the one it loads too.
@@ -1529,23 +1526,6 @@ fn shipped_recipes_load() {
             r.id
         );
     }
-    // A recipe that names a family names one that ships; z-image-turbo's has one decoder.
-    let (families, problems) =
-        ovs_core::models::family::load_families(&repo_root().join("families"));
-    assert!(problems.is_empty(), "{problems:?}");
-    for r in &list {
-        if let Some(id) = &r.family {
-            assert!(families.contains_key(id), "{}: family {id}", r.id);
-        }
-    }
-    let z = list.iter().find(|r| r.id == "z-image-turbo").unwrap();
-    let fam = &families[z.family.as_deref().expect("z-image-turbo has a family")];
-    let decoders = fam
-        .parts
-        .values()
-        .filter(|p| p.role == ovs_core::models::family::Role::Decoder)
-        .count();
-    assert_eq!(decoders, 1);
     for r in &list {
         // Each says how to use and prompt it, from its official documentation, with the link.
         let guide = r.guide.as_deref().unwrap_or_default();
@@ -1554,33 +1534,15 @@ fn shipped_recipes_load() {
             "{}: {guide:?}",
             r.id
         );
-        // Its family's code (run by the engine), its own adapter, or a generic runner OVS ships.
-        match &r.family {
-            Some(id) => {
-                assert!(
-                    repo_root()
-                        .join("families")
-                        .join(id)
-                        .join("family.py")
-                        .is_file(),
-                    "{}: family {id} has no family.py",
-                    r.id
-                );
-                assert!(
-                    !r.dir.join("adapter.py").exists(),
-                    "{}: a family recipe runs in the engine, not an adapter",
-                    r.id
-                );
-            }
-            None => assert!(
-                r.dir.join("adapter.py").is_file()
-                    || r.runner
-                        .as_deref()
-                        .is_some_and(|x| ovs_core::models::runners::by_id(x).is_some()),
-                "{}",
-                r.id
-            ),
-        }
+        // Its own adapter, or a generic runner OVS ships.
+        assert!(
+            r.dir.join("adapter.py").is_file()
+                || r.runner
+                    .as_deref()
+                    .is_some_and(|x| ovs_core::models::runners::by_id(x).is_some()),
+            "{}",
+            r.id
+        );
         if r.id == "dwpose" {
             assert!(!r.commercial && r.license_name.is_some(), "{}", r.id);
         } else {
@@ -2508,11 +2470,11 @@ async fn gated_family_setup(fetch: Arc<dyn ovs_core::agent_install::Fetch>) -> S
     std::fs::create_dir_all(&fd).unwrap();
     std::fs::write(
         rd.join("recipe.json"),
-        include_str!("../../../recipes/z-image-turbo/recipe.json"),
+        include_str!("fixtures/z-image-turbo/recipe.json"),
     )
     .unwrap();
     let mut fam: Value =
-        serde_json::from_str(include_str!("../../../families/z-image-turbo/family.json")).unwrap();
+        serde_json::from_str(include_str!("fixtures/z-image-turbo/family.json")).unwrap();
     for v in fam["parts"]["transformer"]["variants"]
         .as_array_mut()
         .unwrap()
@@ -3383,11 +3345,13 @@ async fn a_package_out_of_the_lock_moves_nothing() {
     assert_eq!(held, ["huggingface-hub==1.2.0\ntransformers==5.0.0\n"]);
 }
 
-/// Every package of a shipped recipe or family has a fixed version on every system PyTorch runs on.
+/// Every package of a shipped recipe, and of Z-Image Turbo, has a fixed version on every system PyTorch runs on.
 #[test]
 fn every_shipped_package_is_locked() {
     let (list, _) = ovs_core::models::recipe::load_recipes(&repo_root().join("recipes"));
-    let (families, _) = ovs_core::models::family::load_families(&repo_root().join("families"));
+    let (families, _) = ovs_core::models::family::load_families(
+        &repo_root().join("crates/ovs-core/tests/fixtures"),
+    );
     let mut reqs: Vec<String> = list
         .iter()
         .flat_map(|r| r.python.packages.clone())
@@ -4046,12 +4010,12 @@ async fn family_setup() -> Setup {
     std::fs::create_dir_all(&fd).unwrap();
     std::fs::write(
         rd.join("recipe.json"),
-        include_str!("../../../recipes/z-image-turbo/recipe.json"),
+        include_str!("fixtures/z-image-turbo/recipe.json"),
     )
     .unwrap();
     std::fs::write(
         fd.join("family.json"),
-        include_str!("../../../families/z-image-turbo/family.json"),
+        include_str!("fixtures/z-image-turbo/family.json"),
     )
     .unwrap();
     let recipes_dir = root.path().join("recipes");

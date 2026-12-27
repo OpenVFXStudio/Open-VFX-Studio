@@ -488,7 +488,7 @@ fn is_digest(d: &str) -> bool {
 }
 
 /// The digest `id`'s marker names.
-fn named(m: &Models, id: &str) -> Option<String> {
+pub(super) fn named(m: &Models, id: &str) -> Option<String> {
     let v: Value = serde_json::from_slice(&std::fs::read(m.paths.marker(id)).ok()?).ok()?;
     let d = v[FIELD].as_str()?;
     is_digest(d).then(|| d.to_string())

@@ -1,4 +1,4 @@
-"""The shipped Z-Image Turbo family's code without torch: its classes, settings, and how it readies each part."""
+"""The code of a family of the collection (Z-Image Turbo, as OVS brought it up to 0.2.1) without torch: its classes, settings, and how it readies each part."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from unittest import mock
 
 from ovs_engine import families
 
-FAMILY = Path(__file__).resolve().parents[2] / "families" / "z-image-turbo"
+FAMILY = Path(__file__).resolve().parents[2] / "crates" / "ovs-core" / "tests" / "fixtures" / "z-image-turbo"
 
 
 class FakeReport:

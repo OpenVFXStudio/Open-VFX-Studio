@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -363,6 +363,17 @@ describe('the pages', () => {
     writePages(root)
     const text = readFileSync(path.join(dir, 'README.md'), 'utf8')
     expect(text).toContain("- [acme/net](https://github.com/acme/net/releases/tag/v1.2), its makers' release v1.2: net.pth")
+  })
+
+  it('names a model that was the program\'s own by the id it has in OVS, as OVS does', () => {
+    const { root, dir } = collection(recipe())
+    renameSync(dir, path.join(path.dirname(dir), 'z-image-turbo'))
+    const now = path.join(path.dirname(dir), 'z-image-turbo')
+    writeFileSync(path.join(now, 'recipe.json'), JSON.stringify({ ...recipe(), id: 'z-image-turbo' }))
+    writePages(root)
+    expect(readFileSync(path.join(now, 'README.md'), 'utf8')).toContain('(`z-image-turbo`)')
+    const plain = /PLAIN: &\[&str\] = &\[([^\]]*)\]/.exec(readFileSync('crates/ovs-core/src/models/collection.rs', 'utf8'))
+    expect(plain?.[1]).toBe('"z-image-turbo"')
   })
 
   it('says of a model of the program that only its adapter is there', () => {

@@ -25,7 +25,7 @@ use crate::service::ProjectService;
 /// have the id of a model made on the PC: their files, environments and what names them stay apart.
 pub const PREFIX: &str = "ovs.";
 
-/// The id on this PC of what the list's folder `dir` holds: an entry with builds gets [`PREFIX`]; a plain recipe (a list
+/// The id on this PC of what the list's folder `dir` holds: an entry with builds gets [`PREFIX`] ([`PLAIN`] says which not); a plain recipe (a list
 /// from before the collection) keeps its own.
 pub(super) fn id_here(dir: &Path) -> String {
     let id = dir
@@ -39,9 +39,31 @@ pub(super) fn id_here(dir: &Path) -> String {
     if entry { own_id(&id) } else { id }
 }
 
+/// Entries OVS brought itself before the collection had them: they keep the id they had, by which what people made with
+/// them, their notes and their add-ons name them. No model an agent makes gets it ([`agent::check_recipe`]).
+pub(super) const PLAIN: &[&str] = &["z-image-turbo"];
+
 /// The id on this PC of entry `id`, which has builds.
 fn own_id(id: &str) -> String {
-    format!("{PREFIX}{id}")
+    if PLAIN.contains(&id) {
+        id.to_string()
+    } else {
+        format!("{PREFIX}{id}")
+    }
+}
+
+/// Those of [`PLAIN`] this home installed from an OVS that brought them: their downloads are here, their code comes with
+/// the next list.
+pub(super) fn left_behind(m: &Models) -> Vec<&'static str> {
+    let of = |id: &&str| {
+        m.paths.marker(id).is_file()
+            && super::checked::knows(&m.paths.home, id)
+            && kept::named(m, id).is_none()
+            && ![m.paths.registry_recipes(), m.recipes_dir.clone()]
+                .iter()
+                .any(|d| d.join(id).join("recipe.json").is_file())
+    };
+    PLAIN.iter().copied().filter(of).collect()
 }
 
 /// The id in the collection of the model `id` here.
@@ -434,7 +456,7 @@ pub async fn take_update(
 /// version has as well are not downloaded again.
 async fn room_for_update(m: &Models, r: &Recipe) -> ApiResult<()> {
     let (sys, prefs) = (m.system().await, m.prefs().await);
-    let family = m.family_of(&r);
+    let family = m.family_of(r);
     let needs = store::recipe_card(m, r, &sys, prefs).verdict.reasons.disk;
     let files = install::files_of(r, family.as_ref(), &sys, prefs).0;
     let here = std::fs::read(m.paths.marker(&r.id))

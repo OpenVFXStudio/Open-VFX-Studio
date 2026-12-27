@@ -558,8 +558,8 @@ pub fn runner(id: &str, name: &str, licence: &str, commercial: bool) -> Value {
 /// Korean.
 pub fn model_root() -> Tmp {
     let root = Tmp::new("ovs-pipe 파이프-");
-    let z = include_str!("../../../../recipes/z-image-turbo/recipe.json");
-    let zf = include_str!("../../../../families/z-image-turbo/family.json");
+    let z = include_str!("../fixtures/z-image-turbo/recipe.json");
+    let zf = include_str!("../fixtures/z-image-turbo/family.json");
     let fd = root.path().join("families").join("pipe-fam");
     std::fs::create_dir_all(&fd).unwrap();
     let mut f: Value = serde_json::from_str(zf).unwrap();

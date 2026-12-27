@@ -83,7 +83,7 @@ fn write_model_refuses_a_family() {
 
 #[test]
 fn check_refuses_bad_ids_taken_ids_and_wrong_kinds() {
-    let taken = vec!["z-image-turbo".to_string()];
+    let taken = vec!["taken-already".to_string()];
     for bad in ["Bad Id", "../x", "음악", "a", "x/y", "-lead"] {
         let e = agent::check(&submitted(recipe(bad), ADAPTER), &taken).unwrap_err();
         assert!(e.contains("id"), "{bad}: {e}");
@@ -99,11 +99,14 @@ fn check_refuses_bad_ids_taken_ids_and_wrong_kinds() {
     assert_eq!(ok.source.as_deref(), Some("agent"));
     assert!(!ok.reviewed);
 
-    let e = agent::check(&submitted(recipe("z-image-turbo"), ADAPTER), &taken).unwrap_err();
+    let e = agent::check(&submitted(recipe("taken-already"), ADAPTER), &taken).unwrap_err();
     assert!(
-        e.contains("z-image-turbo") && e.contains("another id"),
+        e.contains("taken-already") && e.contains("another id"),
         "{e}"
     );
+    // The collection's, which has its id without a prefix, whether the list is here yet or not.
+    let e = agent::check(&submitted(recipe("z-image-turbo"), ADAPTER), &[]).unwrap_err();
+    assert!(e.contains("another id"), "{e}");
 
     let mut smell = recipe("smelly");
     smell["kind"] = json!("smell");

@@ -1537,7 +1537,7 @@ pub fn remove(m: &Models, id: &str) -> ApiResult<()> {
 /// Every Hugging Face repository `r` may have files in: its own, and for a family recipe each variant's. A file from a
 /// GitHub release is among them by its key ([`release`]).
 pub(crate) fn repos_of(m: &Models, r: &Recipe) -> Vec<String> {
-    let family = m.family_of(&r);
+    let family = m.family_of(r);
     repos_with(r, family.as_ref())
 }
 

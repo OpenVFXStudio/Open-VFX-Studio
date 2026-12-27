@@ -219,8 +219,8 @@ fn system() -> ovs_core::models::sysinfo::SystemInfo {
 /// input), in a folder named with a space and Korean.
 fn model_root() -> Tmp {
     let root = Tmp::new("ovs-again 다시-");
-    let z = include_str!("../../../recipes/z-image-turbo/recipe.json");
-    let zf = include_str!("../../../families/z-image-turbo/family.json");
+    let z = include_str!("fixtures/z-image-turbo/recipe.json");
+    let zf = include_str!("fixtures/z-image-turbo/family.json");
     let fd = root.path().join("families").join("again-fam");
     std::fs::create_dir_all(&fd).unwrap();
     let mut f: Value = serde_json::from_str(zf).unwrap();
