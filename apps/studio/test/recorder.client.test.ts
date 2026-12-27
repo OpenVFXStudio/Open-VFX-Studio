@@ -176,6 +176,25 @@ describe('runRecorder', () => {
     })
   })
 
+  it('a Mac that refuses the screen: the source list says why it is empty and where to allow it, and still has the devices', async () => {
+    const t = setup()
+    const refused = { code: 'NoPermission', device: 'screen', message: 'OVS may not record the screen. Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then open OVS again.' }
+    vi.mocked(t.bridge.sources).mockRejectedValueOnce(refused)
+    t.command({ do: 'listSources', requestId: 'q1' })
+    await vi.waitFor(() => expect(t.posts().length).toBe(1))
+    expect(t.posts()[0]!.body).toMatchObject({ requestId: 'q1', result: { screens: [], windows: [], cameras: [{ id: 'cam1' }], mics: [{ id: 'default' }, { id: 'mic2' }], note: refused.message } })
+  })
+
+  it('a source list that failed for another reason is empty, without a note', async () => {
+    const t = setup()
+    vi.mocked(t.bridge.sources).mockRejectedValueOnce({ code: 'Error', message: 'Failed to get sources.' })
+    t.command({ do: 'listSources', requestId: 'q1' })
+    await vi.waitFor(() => expect(t.posts().length).toBe(1))
+    const { result } = t.posts()[0]!.body as { result: Record<string, unknown> }
+    expect(result).toMatchObject({ screens: [], windows: [] })
+    expect(result).not.toHaveProperty('note')
+  })
+
   it('an ask shows the asking bar; Allow and Don’t allow send the user’s answer', async () => {
     const t = setup()
     t.command({ do: 'ask', recording: view({ phase: 'asking' }) })

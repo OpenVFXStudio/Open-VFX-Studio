@@ -3,7 +3,7 @@
 // `recording` events, drives the capture, and answers through the bridge's `request` (the shell adds the recorder's
 // key; the page never talks to the core itself). It keeps the bar's state (BarState) and tells the shell the window's
 // mode (`ui`) and the recording's phase (`phase`, for the shell's close and quit rules).
-import { recError, viewOf, type CoreReply, type OpenSource, type OvsRecorder, type Phase, type RecError, type RecordingView, type RecSources, type SourceKind } from './bridge'
+import { recError, viewOf, type CaptureSource, type CoreReply, type OpenSource, type OvsRecorder, type Phase, type RecError, type RecordingView, type RecSources, type SourceKind } from './bridge'
 import { Capture, browserCaptureDeps } from './capture'
 import { t } from '../i18n'
 
@@ -222,13 +222,21 @@ export class RecorderClient {
   }
 
   private async reply(requestId: string): Promise<void> {
-    const [list, devices] = await Promise.all([this.d.bridge.sources().catch(() => []), this.d.enumerateDevices().catch(() => [] as MediaDevice[])])
+    // macOS may keep the screen from OVS: the list is empty then, and `note` tells the agent why and where to allow it.
+    let note: string | undefined
+    const noList = (e: unknown): CaptureSource[] => {
+      const { code, message } = recError(e)
+      if (code === 'NoPermission') note = message
+      return []
+    }
+    const [list, devices] = await Promise.all([this.d.bridge.sources().catch(noList), this.d.enumerateDevices().catch(() => [] as MediaDevice[])])
     const result = {
       screens: list.filter((s) => s.kind === 'screen').map(({ id, name }) => ({ id, name })),
       windows: list.filter((s) => s.kind === 'window').map(({ id, name }) => ({ id, name })),
       cameras: deviceList(devices, 'videoinput'),
       mics: deviceList(devices, 'audioinput'),
       utcOffsetMin: -new Date().getTimezoneOffset(),
+      ...(note ? { note } : {}),
     }
     await this.d.bridge.request('POST', '/api/recorder/reply', { requestId, result })
   }

@@ -5,7 +5,7 @@ function ovsGone(e) {
   if (e.message || (tag !== 'SCRIPT' && tag !== 'LINK')) return null
   var name = function (u) {
     var n = String(u).split('?')[0].split('/').pop()
-    try { return decodeURIComponent(n) } catch (e) { return n }
+    return n.replace(/(%[0-9a-f]{2})+/gi, function (c) { try { return decodeURIComponent(c) } catch (e) { return c } })
   }
   var failed = performance.getEntriesByType('resource').filter(function (r) { return r.responseStatus >= 400 }).map(function (r) { return name(r.name) })
   return failed.join(', ') || name(t.src || t.href || '') || 'a script'
