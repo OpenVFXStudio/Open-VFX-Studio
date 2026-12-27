@@ -18,6 +18,8 @@ const USES = {
   'pose-whole-body': { en: 'Depth and pose', ko: '깊이와 포즈', ask: 'find the pose, hands and face of the person in my clip' },
   'speech-to-text': { en: 'Captions', ko: '자막', ask: 'make captions for my video' },
   'text-to-image': { en: 'Pictures', ko: '그림', ask: 'make a picture for my video' },
+  'text-to-video': { en: 'Video', ko: '영상', ask: 'make a five second clip for my video: waves at sunset' },
+  'image-to-video': { en: 'Video', ko: '영상', ask: 'make a five second clip from the picture I have selected' },
   'text-to-speech': { en: 'Speech', ko: '말소리', ask: 'say this line in my video: Good evening' },
   'text-to-music': { en: 'Music', ko: '음악', ask: 'make calm music for my video' },
   'text-to-sound-effects': { en: 'Sound effects', ko: '효과음', ask: 'make the sound of rain for my video' },
@@ -182,6 +184,11 @@ function stateRow(r, key, b) {
   return row(pc, b, b.state === 'tried')
 }
 
+function partsTable(r) {
+  const rows = Object.entries(r.parts).flatMap(([name, p]) => p.variants.map((v) => `| ${name} | ${v.id} | ${v.vramGb} GB | ${v.diskGb} GB |`))
+  return ['It has several parts, and OVS takes the largest size of each that your card holds. You or your agent can choose others.', '', '| Part | Size | Graphics memory | Download |', '| --- | --- | --- | --- |', ...rows, '']
+}
+
 function page(r) {
   const id = idInOvs(r)
   const untried = Object.values(r.builds).some((b) => b.state === 'not-tried')
@@ -210,6 +217,7 @@ function page(r) {
     '',
     ...(sizes.length ? ['It comes in several versions, the best first. OVS takes the first one your card holds; you or your agent can choose another.', ''] : []),
     ...(untried ? ['*Not tried yet*: it is made for that card, and nobody has written down a run there. OVS offers to test it after the install, and your agent can mend one that fails. Removing a model takes its files with it.', ''] : []),
+    ...(r.parts ? partsTable(r) : []),
     '## Good to know',
     '',
     esc(r.guide),
@@ -217,6 +225,7 @@ function page(r) {
     '## What is downloaded',
     '',
     ...files(r.files ?? []),
+    ...Object.entries(r.parts ?? {}).flatMap(([name, p]) => [`- For the part ${name}, one of:`, ...files(p.variants.map((v) => v.files)).map((l) => `  ${l}`)]),
     ...sizes.flatMap(([k, b]) => b.versions.flatMap((v) => [`- For ${title(k.split('-').pop())}, ${esc(v.id)}:`, ...files(v.files).map((l) => `  ${l}`)])),
     ...(r.releases ?? []).map((f) => {
       const [, at, tag, name] = f.url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/download\/([^/]+)\/(.+)$/)

@@ -105,6 +105,66 @@ describe('an entry whose weights come in several sizes', () => {
   })
 })
 
+describe('a model of several parts', () => {
+  const at = (file: string) => ({ repo: 'acme/painter', revision: 'a'.repeat(40), allow: [file], sha256: { [file]: 'b'.repeat(64) } })
+  const variant = (over = {}) => ({ id: 'q6', precision: 'q6', format: 'gguf', file: 'q6.gguf', files: at('q6.gguf'), vramGb: 12, diskGb: 11, ...over })
+  const parts = (over = {}, more = {}) => ({
+    id: 'painter', name: 'Painter', packages: [{ name: 'gguf', licence: 'MIT' }], rules: 5,
+    parts: { transformer: { role: 'denoiser', variants: [variant(over)] }, vae: { role: 'decoder', precision: 'fp32', variants: [variant({ id: 'bf16', precision: 'bf16', format: 'safetensors', file: undefined, files: at('vae.safetensors') })] } },
+    ...more,
+  })
+  const CODE = 'def build(parts, files):\n    parts["vae"].eval()\n    return parts\n\n\ndef run(pipe, inputs, out, report):\n    report.check()\n'
+  const builds = { ...recipe().builds, cuda: { state: 'tried', tried: [ran] }, cpu: { state: 'does-not-run', why: 'Too large.' }, mps: { state: 'does-not-run', why: 'Written for NVIDIA cards.' } }
+  function painter(over = {}, family: unknown = parts(), code: string | null = CODE, extra: Record<string, string> = {}) {
+    const root = tmp()
+    const dir = path.join(root, 'models', 'painter')
+    mkdirSync(dir, { recursive: true })
+    const r = recipe({ id: 'painter', name: 'Painter', kind: 'video', capabilities: ['text-to-video'], output: 'video', job: undefined, family: 'painter', python: { torch: true, packages: ['diffusers>=0.43'] }, files: [at('model_index.json')], builds, ...over })
+    const files = { 'recipe.json': JSON.stringify(r), ...(family ? { 'family.json': JSON.stringify(family) } : {}), ...(code === null ? {} : { 'family.py': code }), ...extra }
+    for (const [name, body] of Object.entries(files)) writeFileSync(path.join(dir, name), body)
+    return { root, dir }
+  }
+  const wrong = (...of: Parameters<typeof painter>) => checkEntry(painter(...of).dir).join('\n')
+
+  it('is in order', () => expect(wrong()).toBe(''))
+
+  it.each([
+    ['no parts beside it', wrong({}, null), 'family.json is missing'],
+    ['no code beside it', wrong({}, parts(), null), 'family.py is missing'],
+    ["another entry's family", wrong({ family: 'cleaner' }), 'its family is its own, called painter'],
+    ['parts nobody asks for', wrong({ family: undefined }), 'family.json is there and the recipe names no family'],
+    ['parts of another name', wrong({}, parts({}, { id: 'other' })), 'family.json is of other'],
+    ['a file without its hash', wrong({}, parts({ files: { ...at('q6.gguf'), sha256: {} } })), 'transformer/q6: q6.gguf has no SHA-256'],
+    ['a pattern', wrong({}, parts({ files: { ...at('q6.gguf'), allow: ['*.gguf'] } })), 'is a pattern'],
+    ['a size without its memory', wrong({}, parts({ vramGb: 0 })), 'transformer/q6 does not say its vramGb'],
+    ['a file it does not fetch', wrong({}, parts({ file: 'q8.gguf' })), 'transformer/q6 loads q8.gguf, which it does not fetch'],
+    ["a package OVS's engine has not", wrong({}, parts({}, { packages: [{ name: 'gradio', licence: 'Apache-2.0' }] })), 'gradio is not in OVS'],
+    ['a package of its recipe', wrong({ python: { torch: true, packages: ['gradio'] } }), 'gradio is not in OVS'],
+    ['a field nobody reads', wrong({}, parts({}, { source: 'agent' })), 'a field nobody reads: source'],
+    ['code that is no family', wrong({}, parts(), 'def build(parts, files): pass\n'), 'family.py does not define run'],
+    ['code that runs code', wrong({}, parts(), CODE + 'eval("1")\n'), 'family.py uses eval('],
+    ['pickles', wrong({}, parts(), CODE + 'torch.load(x)\n'), 'without weights_only=True'],
+    ['an adapter of its own', wrong({ builds: { ...builds, cuda: { ...builds.cuda, adapter: 'adapter-cuda.py' } } }), 'the cuda build: a family has no adapter'],
+  ])('refuses %s', (_name, said, why) => expect(said).toContain(why))
+
+  it('stands in the list with its parts and without their hashes', () => {
+    const { root } = painter()
+    const [entry] = buildIndex(path.join(root, 'models')).recipes
+    expect(entry.family.parts.transformer.variants[0]).toEqual({ ...variant(), files: { repo: 'acme/painter', revision: 'a'.repeat(40), allow: ['q6.gguf'] } })
+    expect(entry.files.map((f: { path: string }) => f.path)).toEqual(['recipe.json', 'family.json', 'family.py'])
+    expect(entry.files.some((f: object) => 'for' in f)).toBe(false)
+  })
+
+  it('names every size on its page, under the job it does', () => {
+    const { root, dir } = painter()
+    writePages(root)
+    const page = readFileSync(path.join(dir, 'README.md'), 'utf8')
+    expect(page).toContain('| transformer | q6 | 12 GB | 11 GB |')
+    expect(page).toContain('[acme/painter](https://huggingface.co/acme/painter/tree/' + 'a'.repeat(40) + ')')
+    expect(existsSync(path.join(root, 'jobs', 'video.md'))).toBe(true)
+  })
+})
+
 describe('the sizes in a list of packages', () => {
   const wheel = (size: number, h: string) => ({ packagetype: 'bdist_wheel', size, digests: { sha256: h.repeat(64) } })
   const ask = async (name: string) => (name === 'numpy' ? [wheel(12_000_000, 'd'), wheel(99, 'a'), { ...wheel(5e9, 'd'), packagetype: 'sdist' }] : [wheel(25_000, 'e')])

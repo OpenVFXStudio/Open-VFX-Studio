@@ -20,12 +20,12 @@ import { userInfo } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-/** The files of a recipe folder that OVS fetches: the recipe, its adapters, its package locks, and the licence and notice
+/** The files of a recipe folder that OVS fetches: the recipe, its family, its adapters, its package locks, and the licence and notice
  *  of the makers whose code an adapter follows (texts, which nothing runs or reads as code). */
 export const entryFiles = (dir) => [
   'recipe.json',
   ...readdirSync(dir)
-    .filter((f) => /^(adapter[a-z0-9-]*\.py|lock[a-z0-9-]*\.txt|LICENSE|NOTICE)$/.test(f))
+    .filter((f) => /^(family\.json|family\.py|adapter[a-z0-9-]*\.py|lock[a-z0-9-]*\.txt|LICENSE|NOTICE)$/.test(f))
     .sort(),
 ]
 
@@ -85,6 +85,16 @@ export function cardOf(r, dir) {
   return card
 }
 
+/** The parts of the entry in `dir` and the sizes each comes in, as the list says them: `family.json` without the hashes. */
+function partsOf(dir) {
+  const file = path.join(dir, 'family.json')
+  if (!existsSync(file)) return {}
+  const f = JSON.parse(readFileSync(file, 'utf8'))
+  const plain = ({ files: { sha256, ...files }, ...v }) => ({ ...v, files })
+  const parts = Object.entries(f.parts).map(([name, p]) => [name, { ...p, variants: p.variants.map(plain) }])
+  return { family: { ...f, parts: Object.fromEntries(parts) } }
+}
+
 /** The index for every recipe folder (sorted): its card, and its files, each with the builds it is for (none named: all). */
 export function buildIndex(recipesDir, generated = new Date().toISOString()) {
   const recipes = []
@@ -100,7 +110,7 @@ export function buildIndex(recipesDir, generated = new Date().toISOString()) {
       sha256: createHash('sha256').update(readFileSync(path.join(dir, f))).digest('hex'),
       ...(used[f] && used[f].length < running ? { for: used[f] } : {}),
     }))
-    recipes.push({ id, ...(recipe.needsOvs ? { needsOvs: recipe.needsOvs } : {}), card: cardOf(recipe, dir), files })
+    recipes.push({ id, ...(recipe.needsOvs ? { needsOvs: recipe.needsOvs } : {}), card: cardOf(recipe, dir), ...partsOf(dir), files })
   }
   return { version: 3, generated, recipes }
 }

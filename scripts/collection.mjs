@@ -44,11 +44,16 @@ const RELEASE = ['url', 'size', 'sha256']
 const RELEASED = /^https:\/\/github\.com\/(?:[A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?\/){2}releases\/download\/[A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?\/([A-Za-z0-9_+-](?:[A-Za-z0-9_+.-]*[A-Za-z0-9_+-])?)$/
 const released = (r) => (r.releases ?? []).map((f) => String(f.url).match(RELEASED)?.[1]).filter(Boolean)
 const PYTHON = ['torch', 'packages', 'lock']
+/** `family.json`, the same as Family, Part and Variant in models/family.rs. */
+const FAMILY = ['id', 'name', 'parts', 'packages', 'addons', 'rules']
+const PART = ['role', 'precision', 'variants']
+const VARIANT = ['id', 'precision', 'format', 'files', 'file', 'vramGb', 'diskGb']
+const LOCKS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../crates/ovs-core/src/models/locks')
 /** In a list of packages, after each: the bytes of its largest wheel. */
 const SIZE = /^\s*# size [1-9][0-9]*\s*$/
 const PICKLES = /\.(bin|pt|pth|ckpt|pkl|pickle|joblib)$/i
 /** Python that unpickles, or that would hide it. */
-const UNPICKLES = /\b(pickle|cPickle|joblib|dill|cloudpickle)\b|allow_pickle\s*=\s*True|torch\.jit\.load|\b(eval|exec|__import__)\s*\(/
+const UNPICKLES = /\b(pickle|cPickle|joblib|dill|cloudpickle|builtins)\b|allow_pickle\s*=\s*True|torch\.jit\.load|(?<![.\w])(eval|exec|__import__)\s*\(/
 
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
 const text = (v) => typeof v === 'string' && v.trim() !== ''
@@ -112,8 +117,6 @@ export function checkEntry(dir, today = latestDay()) {
     for (const f of list ?? []) {
       unknown(`${what} of ${f.repo}`, f, FILES)
       if (!/^[0-9a-f]{40}$/.test(f.revision ?? '')) say(`${what}: ${f.repo} is not pinned to a commit`)
-      // The files of a family are pinned where the program keeps it.
-      if (r.family) continue
       if (!f.allow?.length) say(`${what}: ${f.repo} does not say which files it needs`)
       for (const name of f.allow ?? []) {
         if (/[*?[\]]/.test(name)) say(`${what}: ${name} is a pattern; name each file`)
@@ -125,15 +128,20 @@ export function checkEntry(dir, today = latestDay()) {
   const adapter = (what, name, list) => {
     // One a runner runs may bring its model's network in an adapter.
     if (!own && !entryFiles(dir).includes(name)) return
-    const file = path.join(dir, name)
     if (!entryFiles(dir).includes(name)) return say(`${what}: ${name} is missing`)
-    const source = readFileSync(file, 'utf8').replace(/^\s*#.*$/gm, '')
+    code(what, name, list, (source) => {
+      // A model run once gets a report with these two only; a stopped run ends at the next of them.
+      const asked = source.match(/\breport\.(?!progress\b|message\b)\w+/)
+      if (asked) say(`${what}: ${name} uses ${asked[0]}; an adapter has report.progress and report.message`)
+    })
+  }
+  /** Python that runs on somebody's PC: what it opens and what it asks for. */
+  const code = (what, name, list, more) => {
+    const source = readFileSync(path.join(dir, name), 'utf8').replace(/^\s*#.*$/gm, '')
     const loads = torchLoads(source)
     if (loads.some((l) => !/weights_only\s*=\s*True/.test(l))) say(`${what}: ${name} has a torch.load without weights_only=True`)
     if (UNPICKLES.test(source)) say(`${what}: ${name} uses ${source.match(UNPICKLES)[0].trim()}, which can run code out of a file`)
-    // A model run once gets a report with these two only; a stopped run ends at the next of them.
-    const asked = source.match(/\breport\.(?!progress\b|message\b)\w+/)
-    if (asked) say(`${what}: ${name} uses ${asked[0]}; an adapter has report.progress and report.message`)
+    more(source)
     for (const l of lacking(source)) say(`${what}: ${name} asks ffmpeg for something OVS's own does not have: ${l}`)
     const pickles = [...(list ?? []).flatMap((f) => f.allow ?? []), ...released(r)].filter((n) => PICKLES.test(n))
     // util.torchscript_weights reads only the numbers of a TorchScript file.
@@ -200,7 +208,50 @@ export function checkEntry(dir, today = latestDay()) {
     })
   }
 
+  /** A model of several parts, which OVS's engine runs: the sizes of each, and the code that puts them together. */
+  const family = (id) => {
+    if (id !== r.id) return say(`its family is its own, called ${r.id}`)
+    const missing = ['family.json', 'family.py'].filter((f) => !names.includes(f))
+    for (const f of missing) say(`${f} is missing`)
+    if (missing.length) return
+    let f
+    try {
+      f = json(path.join(dir, 'family.json'))
+    } catch (e) {
+      return say(`family.json does not read: ${e.message}`)
+    }
+    unknown('family.json', f, FAMILY)
+    if (f.id !== r.id) say(`family.json is of ${f.id}`)
+    const parts = Object.entries(f.parts ?? {})
+    if (!parts.length) say('family.json has no parts')
+    for (const [name, p] of parts) {
+      unknown(`the part ${name}`, p, PART)
+      if (!p.variants?.length) say(`the part ${name} comes in no size`)
+      for (const v of p.variants ?? []) {
+        const what = `${name}/${v.id}`
+        unknown(what, v, VARIANT)
+        for (const k of ['vramGb', 'diskGb']) if (!(v[k] > 0)) say(`${what} does not say its ${k}`)
+        if (!v.files?.allow?.length) say(`${what} names no file`)
+        files(what, v.files ? [v.files] : [])
+        if (v.format === 'gguf' && !v.file) say(`${what} does not say which file it loads`)
+        if (v.file && !v.files?.allow?.includes(v.file)) say(`${what} loads ${v.file}, which it does not fetch`)
+      }
+    }
+    // It runs in OVS's own engine: nothing is installed there that OVS does not bring itself.
+    const locks = readdirSync(LOCKS).map((l) => json(path.join(LOCKS, l)).packages)
+    for (const want of [...(r.python?.packages ?? []), ...(f.packages ?? []).map((p) => p.name)]) {
+      const name = plain(want.match(/^[A-Za-z0-9._-]+/)?.[0] ?? '')
+      if (!locks.every((l) => l[name])) say(`${want} is not in OVS's own packages, and a family can bring none`)
+    }
+    const all = parts.flatMap(([, p]) => p.variants ?? []).map((v) => v.files)
+    code('its family', 'family.py', [...(r.files ?? []), ...all].filter(Boolean), (source) => {
+      for (const d of ['build', 'run']) if (!new RegExp(`^(def ${d}\\(|.*\\b${d}\\b.*=)`, 'm').test(source)) say(`family.py does not define ${d}`)
+    })
+  }
+
   const builds = r.builds ?? {}
+  if (r.family) family(r.family)
+  else for (const f of ['family.json', 'family.py']) if (names.includes(f)) say(`${f} is there and the recipe names no family`)
   for (const on of RUNS_ON) if (!Object.keys(builds).some((k) => parts(k)[1] === on)) say(`it says nothing of ${on}`)
   for (const [key, b] of Object.entries(builds)) {
     const [system, on] = parts(key)
@@ -210,6 +261,7 @@ export function checkEntry(dir, today = latestDay()) {
       if (!text(b.why)) say(`the ${key} build does not say why it does not run`)
       continue
     }
+    if (r.family) for (const k of ['adapter', 'python', 'files', 'versions']) if (b[k]) say(`the ${key} build: a family has no ${k} of its own for a card; its parts have the sizes`)
     if (b.versions) versions(key, system, b)
     const tried = [...(b.tried ?? []), ...(b.versions ?? []).flatMap((v) => v.tried ?? [])]
     if (b.state === 'tried' && !tried.length) say(`the ${key} build says tried and has no record of it`)
@@ -218,7 +270,7 @@ export function checkEntry(dir, today = latestDay()) {
     records(key, system, b.tried)
     if (b.files) files(`the ${key} build`, b.files)
     if (b.python) python(`the ${key} build`, b.python)
-    adapter(`the ${key} build`, b.adapter ?? 'adapter.py', b.versions?.flatMap((v) => v.files ?? []) ?? b.files ?? r.files)
+    if (!r.family) adapter(`the ${key} build`, b.adapter ?? 'adapter.py', b.versions?.flatMap((v) => v.files ?? []) ?? b.files ?? r.files)
   }
   // A file says in its name who it is for: `adapter-cuda.py`, `adapter-linux-rocm.py`, `lock-windows.txt`.
   const used = usedBy(r, names)
@@ -278,7 +330,11 @@ const NOTICE = /<!-- notice -->[\s\S]*?<!-- \/notice -->\n/
 /** Writes the pages, and removes those of a job that has no model any more; returns the paths that changed. With `look`,
  *  only says which would. */
 export function writePages(root, look = false) {
-  const all = ids(root).map((id) => json(path.join(root, 'models', id, 'recipe.json')))
+  const all = ids(root).map((id) => {
+    const dir = path.join(root, 'models', id)
+    const parts = existsSync(path.join(dir, 'family.json')) ? { parts: json(path.join(dir, 'family.json')).parts } : {}
+    return { ...json(path.join(dir, 'recipe.json')), ...parts }
+  })
   const changed = []
   const made = pages(all, withdrawn(root))
   for (const [name, page] of Object.entries(made)) {
