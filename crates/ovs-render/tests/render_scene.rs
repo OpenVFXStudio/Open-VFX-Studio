@@ -1453,6 +1453,167 @@ async fn a_missing_file_the_markup_asks_for_is_named_by_its_place_in_the_project
     }
 }
 
+/// A picture, a video or a font of the project that is not there: the frame it is missing from fails, naming it, instead
+/// of being drawn without it. What the scene deals with itself stays the scene's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_picture_video_or_font_of_the_project_fails_the_frame_naming_it() {
+    prerequisites();
+    let _slot = CHROMES.acquire().await.unwrap();
+    let t = render_project();
+    let proj = t.path();
+    let page = |head: &str, body: &str| {
+        format!("<!doctype html><html><head>{head}</head><body>{body}</body></html>")
+    };
+    for (scene, head, body, name) in [
+        (
+            "img",
+            "",
+            "<img src='../media/없는 그림.png'>",
+            "media/없는 그림.png",
+        ),
+        (
+            "srcset",
+            "",
+            "<img srcset='no.png 1x, no2.png 2x'>",
+            "scenes/no",
+        ),
+        (
+            "svg",
+            "",
+            "<svg width='9' height='9'><image href='no.png' width='9' height='9'/></svg>",
+            "scenes/no.png",
+        ),
+        (
+            "video",
+            "",
+            "<video src='../media/no.mp4' muted></video>",
+            "media/no.mp4",
+        ),
+        (
+            "source",
+            "",
+            "<video muted><source src='../media/no.webm'></video>",
+            "media/no.webm",
+        ),
+        (
+            "poster",
+            "",
+            "<video poster='no.jpg'></video>",
+            "scenes/no.jpg",
+        ),
+        (
+            "css",
+            "<style>body { background: url(no.png) }</style>",
+            "x",
+            "scenes/no.png",
+        ),
+        (
+            "made",
+            "",
+            "<script>document.body.append(Object.assign(document.createElement('video'), { src: ovs.asset('media/no.mp4') }))</script>",
+            "media/no.mp4",
+        ),
+        (
+            "shadow",
+            "",
+            "<div id='h'></div><script>h.attachShadow({ mode: 'open' }).innerHTML = '<img src=\"no.png\">'</script>",
+            "scenes/no.png",
+        ),
+        (
+            "font",
+            "<style>@font-face { font-family: Own; src: url(no.woff2) } body { font-family: Own }</style>",
+            "x",
+            "scenes/no.woff2",
+        ),
+    ] {
+        let file = format!("scenes/{scene}.html");
+        t.write(&file, &page(head, body));
+        let made = render_scene(base(proj, &file, json!({}), 1, 64, 36)).await;
+        let err = made.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(
+            err.contains(&format!("asks for: {name}")),
+            "{scene}: {err:?}"
+        );
+    }
+    t.write(
+        "scenes/part.tsx",
+        "import { Img, asset } from '@ovs/scene'\nexport default () => <Img src={asset('media/없는 그림.png')} />",
+    );
+    let made = render_scene(base(proj, "scenes/part.tsx", json!({}), 1, 64, 36)).await;
+    let err = made.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(err.contains("asks for: media/없는 그림.png"), "{err:?}");
+    // One that comes later fails the frame it comes on.
+    t.write(
+        "scenes/later.html",
+        &page(
+            "",
+            "<img id='i'><script>ovs.onFrame((f) => { if (f === 3) i.src = 'no.png' })</script>",
+        ),
+    );
+    let made = render_scene(base(proj, "scenes/later.html", json!({}), 6, 64, 36)).await;
+    match made.unwrap_err() {
+        RenderError::Scene { frame, message } => {
+            assert!(
+                frame >= 3 && message.ends_with("scenes/no.png"),
+                "{frame}: {message}"
+            )
+        }
+        e => panic!("{e}"),
+    }
+
+    t.write(
+        "media/there.svg",
+        "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+    );
+    for (scene, body) in [
+        (
+            "fetched",
+            "<script type='module'>const r = await fetch('no.png'); document.title = r.status</script>",
+        ),
+        (
+            "loaded",
+            "<script>const i = new Image(); i.onerror = () => { document.title = 'none' }; i.src = 'no.png'</script>",
+        ),
+        (
+            "other",
+            "<img src='no.png' onerror=\"this.onerror = null; this.src = '../media/there.svg'\">",
+        ),
+        ("away", "<img src='no.png' onerror='this.remove()'>"),
+        (
+            "next",
+            "<video muted><source src='no.webm' onerror='this.parentNode.remove()'></video>",
+        ),
+    ] {
+        let file = format!("scenes/{scene}.html");
+        t.write(&file, &page("", body));
+        let made = render_scene(base(proj, &file, json!({}), 1, 64, 36)).await;
+        assert!(made.is_ok(), "{scene}: {}", made.unwrap_err());
+    }
+    // What an OVS drew that did not ask yet is drawn again, once.
+    let away = || render_scene(base(proj, "scenes/away.html", json!({}), 1, 64, 36));
+    let out = away().await.unwrap();
+    assert!(out.cached);
+    let note = out.out_file.with_extension("json");
+    let mut old: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&note).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("absentAsked");
+    std::fs::write(&note, old.to_string()).unwrap();
+    assert!(!away().await.unwrap().cached);
+    assert!(away().await.unwrap().cached);
+
+    // Also behind more loads than a page keeps a list of by itself (250).
+    let many: String = (0..260)
+        .map(|i| format!("<i style='background: url(../media/there.svg?{i})'>.</i>"))
+        .collect();
+    t.write(
+        "scenes/many.html",
+        &page("", &format!("{many}<script>onload = () => {{ document.body.style.background = 'url(no.png)' }}</script>")),
+    );
+    let made = render_scene(base(proj, "scenes/many.html", json!({}), 2, 64, 36)).await;
+    let err = made.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(err.contains("scenes/no.png"), "{err:?}");
+}
+
 /// A file of the project that is not there: a script tag's, and one a module imports, whose module then never runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_missing_script_or_import_of_the_project_fails_the_frame_naming_it() {

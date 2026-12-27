@@ -27,7 +27,7 @@ use chromiumoxide::cdp::browser_protocol::emulation::{
 };
 use chromiumoxide::cdp::browser_protocol::network::{
     EnableParams as NetworkEnable, EventLoadingFailed, EventLoadingFinished,
-    EventRequestWillBeSent, InitiatorType, ResourceType,
+    EventRequestWillBeSent, EventResponseReceived, InitiatorType, ResourceType,
 };
 use chromiumoxide::cdp::browser_protocol::page::{
     AddScriptToEvaluateOnNewDocumentParams, CaptureScreenshotFormat, CaptureScreenshotParams,
@@ -386,6 +386,7 @@ pub async fn render_prepared(p: PreparedScene) -> Result<SceneRenderOutput, Rend
             "durationInFrames": req.duration_in_frames,
             "startFrame": plan.start,
             "frameCount": plan.count,
+            "absentAsked": true,
         });
         let mut meta = meta;
         if !req.alpha {
@@ -469,8 +470,13 @@ async fn cache_holds(project: &Path, cached_file: &Path, count: u32) -> bool {
         let Some(loads) = meta.as_ref().and_then(|m| m["loads"].as_array()) else {
             return (true, counted);
         };
+        // Drawn by an OVS that did not ask whether the page goes without a file that is not there: asked now.
+        let asked = meta.as_ref().is_some_and(|m| m["absentAsked"] == true);
         let same = loads.iter().all(|l| match l[0].as_str() {
-            Some(rel) => file_stamp(&project.join(rel)).as_deref() == l[1].as_str(),
+            Some(rel) => {
+                file_stamp(&project.join(rel)).as_deref() == l[1].as_str()
+                    && (asked || !l[1].is_null())
+            }
             None => false,
         });
         (same, counted)
@@ -560,13 +566,19 @@ struct NetWatch {
     sent: chromiumoxide::listeners::EventStream<EventRequestWillBeSent>,
     finished: chromiumoxide::listeners::EventStream<EventLoadingFinished>,
     failed: chromiumoxide::listeners::EventStream<EventLoadingFailed>,
+    answered: chromiumoxide::listeners::EventStream<EventResponseReceived>,
     pending: HashMap<String, String>,
     errors: Vec<String>,
     /// Loads the page's markup asks for (images, stylesheets, scripts in the HTML; fonts): one that fails fails the
     /// frame. What a scene loads from its script it handles itself.
     required: std::collections::HashSet<String>,
     missing: Vec<String>,
+    /// Pictures and videos of the project the page asked for that are not there, and fonts. Whether the page goes without
+    /// them it says itself (absent.js).
+    absent: [std::collections::BTreeSet<String>; 2],
 }
+
+const ABSENT_JS: &str = include_str!("absent.js");
 
 /// Names a script or a style of the page that is not there (gone.js; the preview's page uses it too).
 pub const GONE_JS: &str = include_str!("gone.js");
@@ -586,6 +598,16 @@ impl NetWatch {
                 if markup || asset {
                     self.required.insert(ev.request_id.inner().clone());
                 }
+            }
+        }
+        while let Some(Some(ev)) = self.answered.next().now_or_never() {
+            let kind = match ev.r#type {
+                ResourceType::Image | ResourceType::Media => 0,
+                ResourceType::Font => 1,
+                _ => continue,
+            };
+            if ev.response.status == 404 && ev.response.url.starts_with(SCENE_ASSET_BASE) {
+                self.absent[kind].insert(ev.response.url.clone());
             }
         }
         while let Some(Some(ev)) = self.finished.next().now_or_never() {
@@ -670,6 +692,36 @@ impl ScenePage {
         first
     }
 
+    /// What the page goes without now, as a scene error message: what its markup asked for and could not load, or a
+    /// picture, a video or a font of the project that is not there.
+    async fn missing(&mut self) -> Result<Option<String>, String> {
+        if let Some(m) = self.net.missing() {
+            return Ok(Some(m));
+        }
+        let [pictures, fonts] = &self.net.absent;
+        if pictures.is_empty() && fonts.is_empty() {
+            return Ok(None);
+        }
+        let ask = format!(
+            "{ABSENT_JS};ovsAbsent({}, {})",
+            json!(pictures),
+            json!(fonts)
+        );
+        let gone = self
+            .page
+            .evaluate_expression(ask)
+            .await
+            .map_err(|e| e.to_string())?;
+        let gone: Vec<String> = gone.into_value().map_err(|e| e.to_string())?;
+        let names: Vec<String> = gone.iter().take(5).map(|u| said(u)).collect();
+        Ok((!names.is_empty()).then(|| {
+            format!(
+                "Could not load what the page asks for: {}",
+                names.join(", ")
+            )
+        }))
+    }
+
     /// Seeks to `frame` and returns its screenshot (PNG bytes).
     async fn frame(
         &mut self,
@@ -699,7 +751,7 @@ impl ScenePage {
         if let Some(e) = page_error {
             return Err(scene_err(self.net.explain(e, false)));
         }
-        if let Some(m) = self.net.missing() {
+        if let Some(m) = self.missing().await.map_err(scene_err)? {
             return Err(scene_err(m));
         }
         let shot = CaptureScreenshotParams {
@@ -830,10 +882,15 @@ async fn open_scene_page(
             .event_listener::<EventLoadingFailed>()
             .await
             .map_err(listen)?,
+        answered: page
+            .event_listener::<EventResponseReceived>()
+            .await
+            .map_err(listen)?,
         pending: HashMap::new(),
         errors: Vec::new(),
         required: Default::default(),
         missing: Vec::new(),
+        absent: Default::default(),
     };
     page.execute(NetworkEnable::default())
         .await
@@ -846,8 +903,9 @@ async fn open_scene_page(
         "props": req.props,
         "holdTimeoutMs": HOLD_TIMEOUT_MS,
     });
+    // The page's own list of its loads (gone.js and absent.js read it) would stop at 250.
     page.execute(AddScriptToEvaluateOnNewDocumentParams::new(format!(
-        "globalThis.__OVS_CONFIG__={config};{GONE_JS}globalThis.__ovsNotThere=[];addEventListener('error',(e)=>{{const g=ovsGone(e);if(g)__ovsNotThere.push(g)}},true);"
+        "globalThis.__OVS_CONFIG__={config};{GONE_JS}performance.setResourceTimingBufferSize(1e6);globalThis.__ovsNotThere=[];addEventListener('error',(e)=>{{const g=ovsGone(e);if(g)__ovsNotThere.push(g)}},true);"
     )))
     .await
     .map_err(cdp("cannot inject the scene config"))?;
@@ -923,7 +981,7 @@ async fn open_scene_page(
     if let Some(e) = page_error {
         return Err(scene_err(sp.net.explain(e, false)));
     }
-    if let Some(m) = sp.net.missing() {
+    if let Some(m) = sp.missing().await.map_err(scene_err)? {
         return Err(scene_err(m));
     }
     let gone = sp
