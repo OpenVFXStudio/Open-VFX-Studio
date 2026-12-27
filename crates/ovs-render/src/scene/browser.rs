@@ -761,15 +761,18 @@ mod kill_tests {
         sys
     }
 
-    /// The processes below `root` (its children, theirs, …): Chrome's helpers (GPU, network, renderers).
+    /// The processes below `root` (its children, theirs, …): Chrome's helpers (GPU, network, renderers). A process older
+    /// than its parent is another's: Windows gives the number of one that ended to a new one.
     fn descendants(root: u32) -> Vec<Process> {
         let sys = processes();
         let mut found = vec![root];
         let mut i = 0;
         while i < found.len() {
             let parent = sysinfo::Pid::from_u32(found[i]);
+            let since = sys.process(parent).map_or(0, |p| p.start_time());
             for (pid, p) in sys.processes() {
-                if p.parent() == Some(parent) && !found.contains(&pid.as_u32()) {
+                let child = p.parent() == Some(parent) && p.start_time() >= since;
+                if child && !found.contains(&pid.as_u32()) {
                     found.push(pid.as_u32());
                 }
             }
