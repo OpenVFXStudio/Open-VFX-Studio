@@ -876,7 +876,77 @@ impl History {
     /// The core's undo (`ProjectService.undo`): plans with the R35 guards; with conflicts and no `force` nothing
     /// is applied. Otherwise the plan is applied to `state` as one batch, recorded as `Undo: <description>` with
     /// `undo_of` set, and the target's entries are marked undone.
+    ///
+    /// What a redo brought back is taken back by undoing that redo ([`History::redos_of`]). When the target needs more
+    /// than one such step, all of them are taken or, with a conflict and no `force`, none.
     pub fn undo(
+        &mut self,
+        state: &mut State,
+        target: &UndoTarget,
+        force: bool,
+        actor: &Actor,
+        opts: ApplyOpts,
+    ) -> Result<UndoOutcome, HistoryError> {
+        let own = self.target_entries(target)?;
+        let mut steps: Vec<UndoTarget> = self
+            .redos_of(&own)
+            .into_iter()
+            .map(|i| UndoTarget::entry(self.list[i].id.clone()))
+            .collect();
+        if steps.is_empty() || own.iter().any(|&i| !self.list[i].undone) {
+            steps.push(target.clone());
+        }
+        if let [one] = &steps[..] {
+            return self.undo_step(state, one, force, actor, opts);
+        }
+        let (mut history, mut after) = (self.clone(), state.clone());
+        let mut all = UndoOutcome {
+            undone: 0,
+            conflicts: vec![],
+            ops: vec![],
+            result: None,
+            changed: vec![],
+        };
+        for step in &steps {
+            // Each step's conflicts are gathered, so that the person sees all of them at once.
+            let o = history.undo_step(&mut after, step, true, actor, opts)?;
+            all.undone += o.undone;
+            for c in o.conflicts {
+                if !all.conflicts.contains(&c) {
+                    all.conflicts.push(c);
+                }
+            }
+            all.ops.extend(o.ops);
+            all.changed.extend(o.changed);
+            match (&mut all.result, o.result) {
+                (Some(sum), Some(r)) => {
+                    // The way back is the last step's first.
+                    sum.inverse.splice(0..0, r.inverse);
+                    sum.touched.extend(r.touched);
+                    for s in r.dirty_sequences {
+                        if !sum.dirty_sequences.contains(&s) {
+                            sum.dirty_sequences.push(s);
+                        }
+                    }
+                }
+                (sum @ None, r) => *sum = r,
+                (Some(_), None) => {}
+            }
+        }
+        if !all.conflicts.is_empty() && !force {
+            return Ok(UndoOutcome {
+                undone: 0,
+                conflicts: all.conflicts,
+                ops: vec![],
+                result: None,
+                changed: vec![],
+            });
+        }
+        (*self, *state) = (history, after);
+        Ok(all)
+    }
+
+    fn undo_step(
         &mut self,
         state: &mut State,
         target: &UndoTarget,
@@ -970,6 +1040,34 @@ impl History {
         }
     }
 
+    /// The redos through which entries marked undone are in effect again, newest first. The mark stays for good: an undo
+    /// that was itself undone leaves both marked.
+    fn redos_of(&self, own: &[usize]) -> Vec<usize> {
+        let mut redos: Vec<usize> = own
+            .iter()
+            .filter_map(|&i| {
+                let (last, effect) = self.last_word_on(i);
+                (effect && last != i).then_some(last)
+            })
+            .collect();
+        redos.sort_unstable_by(|a, b| b.cmp(a));
+        redos.dedup();
+        redos
+    }
+
+    /// Follows the undos of undos from an entry: the last of them, and whether the entry is in effect.
+    fn last_word_on(&self, mut i: usize) -> (usize, bool) {
+        let mut effect = true;
+        while self.list[i].undone {
+            let Some(u) = self.undoer_of(&self.list[i], i) else {
+                break;
+            };
+            effect = !effect;
+            i = u;
+        }
+        (i, effect)
+    }
+
     /// The entry that undid `e` (at `index`): the first later entry whose `undo_of` covers it.
     fn undoer_of(&self, e: &Entry, index: usize) -> Option<usize> {
         (index + 1..self.list.len()).find(|&i| match &self.list[i].undo_of {
@@ -983,18 +1081,7 @@ impl History {
     /// the undo that took it back cancel out (Ctrl+Z twice on one track is not someone else's edit), unless that undo
     /// was itself undone. TS `foreignEntries`.
     fn foreign_entries(&self, from: usize, in_chain: &HashSet<usize>) -> Vec<usize> {
-        let in_effect = |mut i: usize| -> bool {
-            // An undone entry is in effect when its undo is not: flip along the chain of undos.
-            let mut effect = true;
-            while self.list[i].undone {
-                let Some(u) = self.undoer_of(&self.list[i], i) else {
-                    break;
-                };
-                effect = !effect;
-                i = u;
-            }
-            effect
-        };
+        let in_effect = |i: usize| self.last_word_on(i).1;
         let later = |i: &usize| *i > from && !in_chain.contains(i);
         (from + 1..self.list.len())
             .filter(later)

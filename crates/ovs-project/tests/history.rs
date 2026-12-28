@@ -784,6 +784,114 @@ fn undo_records_an_undo_entry_and_marks_the_run_undone() {
     ));
 }
 
+fn undo(s: &mut Session, target: &UndoTarget) -> ovs_project::UndoOutcome {
+    let o = s
+        .history
+        .undo(&mut s.state, target, false, &human(), ApplyOpts::default())
+        .unwrap();
+    assert!(o.conflicts.is_empty(), "{:?}", o.conflicts);
+    o
+}
+
+/// History's Undo on what a Redo brought back did nothing (seen on 0.2.0, 2026-12-27): an entry stays marked undone
+/// after its undo was undone, and the plan stopped at the mark.
+#[test]
+fn what_a_redo_brought_back_can_be_undone_again() {
+    let mut s = Session::new();
+    let before = without_versions(&s.state);
+    let run = UndoTarget::run(&agent_run(&mut s));
+    let made = without_versions(&s.state);
+    for round in 0..3 {
+        let undone = undo(&mut s, &run).changed[0].id.clone();
+        assert_eq!(without_versions(&s.state), before, "undone, round {round}");
+        assert_eq!(undo(&mut s, &run).undone, 0, "nothing of it is left");
+        undo(&mut s, &UndoTarget::entry(&undone));
+        assert_eq!(without_versions(&s.state), made, "redone, round {round}");
+    }
+    // One edit of a person, the same way.
+    let m = s.mv("c2", 400);
+    let e = UndoTarget::entry(&s.edit(&human(), "move c2", vec![m], None).id);
+    let u = undo(&mut s, &e).changed[0].id.clone();
+    undo(&mut s, &UndoTarget::entry(&u));
+    undo(&mut s, &e);
+    assert_eq!(without_versions(&s.state), made);
+}
+
+/// Ctrl+Z and Ctrl+Shift+Z go edit by edit: then each of the run's edits has a redo of its own, or only some have.
+#[test]
+fn a_run_redone_edit_by_edit_is_undone_as_one() {
+    for steps in 1..=3 {
+        let mut s = Session::new();
+        let before = without_versions(&s.state);
+        let run = agent_run(&mut s);
+        let made = without_versions(&s.state);
+        let of_run = |e: &&Entry| e.run_id.as_ref() == Some(&run);
+        let mut mine: Vec<String> = Vec::new();
+        mine.extend(
+            s.history
+                .entries()
+                .iter()
+                .filter(of_run)
+                .map(|e| e.id.clone()),
+        );
+        let undos: Vec<String> = mine
+            .iter()
+            .rev()
+            .take(steps)
+            .map(|id| undo(&mut s, &UndoTarget::entry(id)).changed[0].id.clone())
+            .collect();
+        for id in undos.iter().rev() {
+            undo(&mut s, &UndoTarget::entry(id));
+        }
+        assert_eq!(without_versions(&s.state), made);
+        let o = undo(&mut s, &UndoTarget::run(&run));
+        assert_eq!(without_versions(&s.state), before, "{steps} redone");
+        let r = o.result.unwrap();
+        assert_eq!(r.dirty_sequences, vec![s.seq.clone()]);
+        assert!(
+            ["c1", "c2", "c3"]
+                .iter()
+                .all(|c| r.touched.contains_key(*c))
+        );
+        assert_eq!(undo(&mut s, &UndoTarget::run(&run)).undone, 0);
+    }
+}
+
+/// Someone's later edit on it is still asked about, and then nothing at all has changed.
+#[test]
+fn a_redone_run_someone_edited_since_is_a_conflict_and_left_whole() {
+    let mut s = Session::new();
+    let run = agent_run(&mut s);
+    let last = s.history.entries().last().unwrap().id.clone();
+    let u = undo(&mut s, &UndoTarget::entry(&last)).changed[0]
+        .id
+        .clone();
+    undo(&mut s, &UndoTarget::entry(&u));
+    let m = s.mv("c2", 400);
+    s.edit(&human(), "move c2", vec![m], None);
+    let (now, entries) = (to_wire(&s.state), s.history.entries().len());
+    let target = UndoTarget::run(&run);
+    let o = s
+        .history
+        .undo(&mut s.state, &target, false, &human(), ApplyOpts::default())
+        .unwrap();
+    assert_eq!((o.undone, o.conflicts), (0, vec!["c2".to_string()]));
+    assert!(o.changed.is_empty() && o.result.is_none());
+    assert_eq!(
+        (to_wire(&s.state), s.history.entries().len()),
+        (now, entries)
+    );
+    // The rest, when they say so.
+    let o = s
+        .history
+        .undo(&mut s.state, &target, true, &human(), ApplyOpts::default())
+        .unwrap();
+    assert_eq!(o.conflicts, vec!["c2".to_string()]);
+    assert!(matches(&s.state, &s.seq, "c2", json!({ "start": 400 })));
+    assert!(matches(&s.state, &s.seq, "c1", json!({ "start": 0 })));
+    assert!(matches(&s.state, &s.seq, "c3", json!({ "start": 60 })));
+}
+
 /// Live check (2026-12-07): undoing an added track reported `undone: 0`, which reads as "nothing was undone" to an
 /// agent. Effects that are not items (tracks, markers, comments…) count too, one each.
 #[test]
